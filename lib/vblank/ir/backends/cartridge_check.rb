@@ -66,9 +66,10 @@ module VBlank
 
         private
 
-        # A moment read only after the next pass was shown (CartridgeHeadlessRun#record_moment_read_late)
-        # is reported first, since the passes the run missed meanwhile follow from it: nil where none
-        # was. A console that knows why its sounds came late reports it in its own words.
+        # A moment read only after the next pass was shown
+        # (CartridgeHeadlessRun#record_moment_read_late) is reported first, since the passes the run
+        # missed meanwhile follow from it: nil where none was. A console that knows why its sounds
+        # came late reports it in its own words.
         def late_moments_difference
           return if moments_read_late.empty?
 
@@ -161,6 +162,8 @@ module VBlank
                      .each_vblank { |frame| interpreted << moment_of(interpreter, frame, width, height) }
                      .run(program, frames: frames)
           @interpreter_sounds = interpreter.audio.dup
+          @interpreter_timed_sounds = interpreter.timed_audio
+          @interpreter_frame = interpreter.sound_timeline&.blank(1)
           @interpreter_places = interpreter.sound_places
           interpreted << moment_of(interpreter, :end, width, height)
         end

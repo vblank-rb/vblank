@@ -1,0 +1,71 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "sound_moments_game"
+
+# The Color's checked run holds each entry a sound wake made to that wake's moment, not only the
+# count of entries at the end of a pass (RunComparison#wake_moments_difference). The cartridge's
+# moments are real (its entries are stamped with the processor's clock as the routine that makes
+# them is reached); the nearest-wrong cartridges are the same entries moved the way a lowering
+# that played its wakes wrongly would move them.
+class TestGBCCheckedRunWakeMoments < Minitest::Test
+  GBC = VBlank::IR::Backends::GBC
+  MadeEntry = VBlank::IR::Backends::RunComparison::MadeEntry
+  Game = SoundMomentsGame
+
+  FRAMES = 60
+  FRAME = VBlank::Console::COLOR.cycles_a_frame
+  LATEST = GBC::CheckedRun::MOST_DOTS_AFTER_TIMER_WAKE
+
+  # The interpreter's run of a song and a chime on the timer.
+  private def interpreter
+    program = Game.program(console: :gbc, song_on: { 1 => nil }, chime_on: { 12 => nil, 30 => nil })
+    VBlank::IR::Backends::Reference.new.run(program, frames: FRAMES)
+  end
+
+  private def difference(made) = GBC::CheckedRun.wake_moments_difference(interpreter.timed_audio, made, latest: LATEST, ran_to: FRAMES * FRAME)
+
+  # What a cartridge making each wake's entries +after+ dots after the wake does, +after+ called
+  # with the timed entry.
+  private def made_by(&after)
+    interpreter.timed_audio.filter_map { |t| MadeEntry.new(entry: t.entry, moment: t.moment + after.call(t)) if t.wake }
+  end
+
+  def test_a_cartridge_making_each_entry_just_after_its_wake_matches
+    assert_nil difference(made_by { 2000 })
+  end
+
+  def test_a_cartridge_making_the_entries_of_a_wake_in_turn_after_the_first_matches
+    assert_nil difference(made_by { |t| t.entry.first == :note ? 2000 : 3 * LATEST })
+  end
+
+  def test_wakes_batched_at_the_end_of_their_frame_are_late
+    batched = made_by { |t| (((t.moment / FRAME).floor + 1) * FRAME) - t.moment }
+
+    assert_match(/wake \d+ \(timer\).*first entry \d+ after it/, difference(batched))
+  end
+
+  def test_one_wake_late_is_late
+    period = interpreter.sound_timeline.wake_period
+
+    assert_match(/first entry/, difference(made_by { period }))
+  end
+
+  def test_an_entry_before_its_wake_is_early
+    assert_match(/before it/, difference(made_by { -1 }))
+  end
+
+  def test_an_entry_never_made_is_missing
+    made = made_by { 2000 }
+    made.pop
+
+    assert_match(/never made/, difference(made))
+  end
+
+  def test_the_cartridge_plays_the_game_as_the_interpreter_does_wake_by_wake
+    program = Game.program(console: :gbc, song_on: { 1 => nil }, chime_on: { 12 => nil, 30 => nil })
+    run = GBC::CheckedRun.new.run(program, frames: FRAMES)
+
+    assert_operator run.sound_entries_made.size, :>, 20
+  end
+end

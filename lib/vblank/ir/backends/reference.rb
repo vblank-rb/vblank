@@ -136,8 +136,8 @@ module VBlank
         def loudness_by_voice = @mixer.loudness_by_voice
 
         # Every voice of the mix, as it is now — see {Mixer#places}. Asked by the checked run of a
-        # console that plays each recording on a voice of its own sound chip (SNES::CheckedRun), which
-        # holds the voice's registers to these.
+        # console that plays each recording on a voice of its own sound chip (SNES::CheckedRun),
+        # which holds the voice's registers to these.
         def recording_places = @mixer.places
 
         # The sprites this run is drawing, each knowing which one the game declared it for.
@@ -187,31 +187,38 @@ module VBlank
         # #exec_rumble): never on a console whose cartridge has no motor.
         def motor_on? = @motor_on
 
+        # The sound program's timeline (IR::SoundTimeline) of the program played, nil before one is:
+        # where each blank and wake falls, in the clock of the console the program was played as.
+        attr_reader :sound_timeline
+
         # Which song is playing, by its name, or nil for none (Player#playing). A song the pass
         # named is playing from the next frame boundary, as the player takes it up there.
         def music_playing = @player.playing
 
-        # Every entry of #audio the sound program has timed, each a TimedSound with the moment of the
-        # wake that made it, in moment order (SoundProgram#timed): what a build's sound is held to
-        # sample by sample. The game's own sound in a pass not yet over is not in it yet.
+        # Every entry of #audio the sound program has timed, each a TimedSound with the moment of
+        # the wake that made it, in moment order (SoundProgram#timed): what a build's sound is held
+        # to sample by sample. The game's own sound in a pass not yet over is not in it yet.
         def timed_audio = @sound ? @sound.timed : []
 
-        # Before a run: stamp the plain sound requests of the passes ending at these blanks (frame => moment) at the
-        # moment given and not at the blank, and the requests sent at a row (row stamp => moment) at the moment given
-        # (SoundProgram#move_stamps).
+        # Before a run: stamp the plain sound requests of the passes ending at these blanks (frame
+        # => moment) at the moment given and not at the blank, and the requests sent at a row (row
+        # stamp => moment) at the moment given (SoundProgram#move_stamps).
         def move_request_stamps(moves, rows: {})
           @request_stamp_moves = moves
           @row_stamp_moves = rows
           self
         end
 
-        # The moment each request sent at a row was stamped at, in the order sent (SoundProgram#row_stamps).
+        # The moment each request sent at a row was stamped at, in the order sent
+        # (SoundProgram#row_stamps).
         def row_request_stamps = @sound ? @sound.row_stamps : []
 
-        # Each sound effect a timer wake took in, with that wake's number (Reference::SoundProgram#heard_effects).
+        # Each sound effect a timer wake took in, with that wake's number
+        # (Reference::SoundProgram#heard_effects).
         def heard_effects = @sound ? @sound.heard_effects : []
 
-        # The number of each timer wake on which the effects' count came round (Reference::SoundProgram#effect_tick_wakes).
+        # The number of each timer wake on which the effects' count came round
+        # (Reference::SoundProgram#effect_tick_wakes).
         def effect_tick_wakes = @sound ? @sound.effect_tick_wakes : []
 
         # +save+ is the cartridge's save memory (an IR::SaveImage) — it outlives the
@@ -503,9 +510,10 @@ module VBlank
           self
         end
 
-        # Watch the mix: the block is called at each blank, after the sound program's wakes before it and
-        # before the mix of that blank (and the shapes stepped after it), with the blank's number. Purely an
-        # observer, for a lowering whose sound unit works between the blanks. Returns self.
+        # Watch the mix: the block is called at each blank, after the sound program's wakes before
+        # it and before the mix of that blank (and the shapes stepped after it), with the blank's
+        # number. Purely an observer, for a lowering whose sound unit works between the blanks.
+        # Returns self.
         def before_each_mix(&block)
           @on_before_mix = block
           self
@@ -1383,8 +1391,8 @@ module VBlank
           @sound.deliver(:own_sound, [[:stop_wave], Player::WAVE_CHANNEL])
         end
 
-        # Names the tune; the sound program picks it up at the wake after its stamp (SoundProgram), or
-        # here when the game set `this_frame: true`.
+        # Names the tune; the sound program picks it up at the wake after its stamp (SoundProgram),
+        # or here when the game set `this_frame: true`.
         def exec_play_song(node)
           return @sound.deliver(:song, [node.name], at_row: row_stamp(node)) unless node.this_frame
 
@@ -1412,8 +1420,9 @@ module VBlank
           @sound.play_here(@screen_frame) { @player.request_effect(node.name, which, this_frame: true) }
         end
 
-        # The moment a request sent at a row (`sent_after_rows:`) is stamped with: that many screen lines
-        # after the blank that started this pass (IR::SoundTimeline#row). Nil for a plain request.
+        # The moment a request sent at a row (`sent_after_rows:`) is stamped with: that many screen
+        # lines after the blank that started this pass (IR::SoundTimeline#row). Nil for a plain
+        # request.
         def row_stamp(node) = node.sent_after_rows && @sound_timeline.row(@screen_frame, node.sent_after_rows)
 
         def exec_stop_music(node)
@@ -1550,14 +1559,15 @@ module VBlank
           # starts with a shape takes its shape's first step as it is played, so it has climbed
           # before it is heard too (Mixer#start).
           #
-          # The sound program runs lazily, here, through every blank the pass spanned, with every request
-          # the pass sent stamped (SoundProgram), the music volume it left among them. A program that never
-          # called `music_volume` has no level, rather than a level of 0.
+          # The sound program runs lazily, here, through every blank the pass spanned, with every
+          # request the pass sent stamped (SoundProgram), the music volume it left among them. A
+          # program that never called `music_volume` has no level, rather than a level of 0.
           level = @vars.fetch(IR::Tunes::LEVEL, nil)
           @sound.deliver(:level, [level]) unless level.nil?
           @sound.end_pass(@screen_frame, @screen_frame + took)
-          # On the timer clock, the wakes inside a frame run before its blank's mix, so a recording keyed
-          # on one is heard from the slice the blank makes. The game's own sound is in that slice too.
+          # On the timer clock, the wakes inside a frame run before its blank's mix, so a recording
+          # keyed on one is heard from the slice the blank makes. The game's own sound is in that
+          # slice too.
           (@screen_frame + 1..@screen_frame + took).each do |blank|
             @sound.run_wakes_before(blank)
             @sound.play_own_sound_before(blank)

@@ -103,13 +103,26 @@ module VBlank
             @follows_level = places.music_follows_level
             @recordings = places.recordings
             @entries = []
+            @entry_cycles = [] # the console's clock as the cartridge made each entry, in step with @entries
             @music = [] # what the player did since the last wait ended, logged where the next one ends
             @playing = false
+            @music_cycles = [] # the same for @music
+            @blank_cycles = [] # the console's clock as each vertical blank's interrupt was taken
             @passes = [] # how many entries the log held as each pass's wait ended
           end
 
           # Every entry so far, oldest first.
           attr_reader :entries
+
+          # The console's clock, in the processor's cycles since power-on, as the cartridge made
+          # each entry of #entries: when the routine that plays or logs it was reached
+          # (Core#take_arrivals). An entry the music player makes is held to its pass's wait before
+          # it joins the log, but keeps the clock it was made at.
+          attr_reader :entry_cycles
+
+          # The console's clock as the processor took each vertical blank's interrupt, oldest first:
+          # the cartridge's own blanks, which place its clock on the interpreter's axis.
+          attr_reader :blank_cycles
 
           # How many entries the log held at the end of pass +pass+ (counted from 1), the music of
           # the frame boundary after it included.
@@ -127,9 +140,12 @@ module VBlank
 
           # Reads +arrivals+ (Core#take_arrivals), oldest first, into the log.
           def read(arrivals)
-            arrivals.each do |pc, af, bc, _de, hl, _sp, back, handed|
+            arrivals.each do |pc, af, bc, _de, hl, _sp, back, handed, cycle|
+              @blank_cycles << cycle if pc == Console::GBCHardware::VBLANK_VECTOR
               next unless record_new_arrival!(pc, back)
 
+              entries_before = @entries.size
+              music_before = @music.size
               case @routines[pc]
               when "rt_sound_writes" then @entries << @tables.fetch(handed)
               when "rt_music_note" then note_arrived(@notes.fetch(note_key(af >> 8, hl - 2))) # handed past the note's frame
@@ -140,7 +156,9 @@ module VBlank
               when "rt_music_from_the_top" then @playing = true
               when "rt_wait_vblank_buttons"
                 @entries.concat(@music)
+                @entry_cycles.concat(@music_cycles)
                 @music.clear
+                @music_cycles.clear
                 @passes << @entries.size
               when *RELEVELS.keys then @music << [:loudness, RELEVELS.fetch(@routines[pc]), bc >> 8]
               when *WOBBLE_TURNS.keys
@@ -159,6 +177,8 @@ module VBlank
               when :table_effect_starting then @music << [:sound_effect, @effect_names.fetch(af >> 8)]
               when :table_voice_let_go then voice_let_go(@effect_names.fetch(bc >> 8), bc & 0xFF)
               end
+              @entry_cycles.concat([cycle] * (@entries.size - entries_before)) unless @routines[pc] == "rt_wait_vblank_buttons"
+              @music_cycles.concat([cycle] * (@music.size - music_before)) unless @routines[pc] == "rt_wait_vblank_buttons"
             end
             self
           end

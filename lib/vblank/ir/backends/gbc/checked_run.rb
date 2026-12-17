@@ -38,7 +38,52 @@ module VBlank
 
           def further_difference(program, before)
             difference = self.class.sounds_difference(@interpreter_sounds, audio_played)
+            difference ||= wake_moments_difference
             difference || (self.class.save_difference(before, @save) if SaveLayout.named_by?(program))
+          end
+
+          # How long after its wake's moment the cartridge may make an entry, in dots of the
+          # screen's clock, by what runs at the wake. Each is a bound on what mGBA measured of the
+          # cartridge's own sound routines, as the processor's clock at the entry's routine less the
+          # interpreter's wake (test_gbc_sound_driver_timer.rb,
+          # test_gbc_sound_driver_timer_recording.rb):
+          #
+          # * a game on the blank clock: its wake is the vertical blank's interrupt, and its entry comes inside the blank,
+          #   which is ten lines long.
+          # * a game on a timer: up to two lines for the line the wake is found on, the blank's copies where it comes due
+          #   in the blank (the interrupt does not nest, so a wake due then waits for it), the screen's interrupt, and the
+          #   wake's own work up to the entry, which the samples of a recording take a share of.
+          #
+          # A wake a frame late is 154 lines, so a wake batched at the pass's wait, as a lowering
+          # that plays its wakes with the pass does, is later than this for a share of every game's
+          # wakes.
+          MOST_DOTS_AFTER_BLANK_WAKE = 10 * 456
+          MOST_DOTS_AFTER_TIMER_WAKE = 28 * 456
+
+          # Each entry the interpreter's wakes made, held to the moment its wake has
+          # (RunComparison#wake_moments_difference), with the cartridge's clock put on the
+          # interpreter's by its vertical blanks: the n-th blank's interrupt is the interpreter's
+          # blank n, so the clock's cycles are the dots of the screen's clock the blanks' spacing
+          # says they are.
+          #
+          # A recording's loop coming round is left out: the clip's own clock brings it round and
+          # the cartridge logs it then, where the interpreter stamps it at a blank's wake, so its
+          # moment is not a wake's and the log's order holds it.
+          def wake_moments_difference
+            blanks = blank_cycles
+            return if blanks.size < 2 || @interpreter_frame.nil?
+
+            # The interpreter plays a program built for no console as the Advance, so its clock's
+            # frame is not always the Color's (CartridgeCheck#play_on_interpreter), and a moment is
+            # told in frames: the cartridge's blanks are one frame apart.
+            frames = ->(cycles) { 1 + Rational(cycles - blanks.first, blanks.last - blanks.first) * (blanks.size - 1) }
+            made = sound_entries_made.reject { |entry, _| entry.first == :sample }.map do |entry, cycles|
+              RunComparison::MadeEntry.new(entry: entry, moment: frames.(cycles) * @interpreter_frame)
+            end
+            clock = @interpreter_timed_sounds.filter_map(&:wake).first&.clock
+            latest = (clock == :timer ? MOST_DOTS_AFTER_TIMER_WAKE : MOST_DOTS_AFTER_BLANK_WAKE) * Rational(@interpreter_frame, Console::COLOR.cycles_a_frame)
+            self.class.wake_moments_difference(@interpreter_timed_sounds.reject { |timed| timed.entry.first == :sample }, made,
+                                               latest: latest, ran_to: (frames.(blanks.last) * @interpreter_frame) - latest)
           end
 
           # The same clock on both sides, started at the same moment (#clock_at): the Color's chip,

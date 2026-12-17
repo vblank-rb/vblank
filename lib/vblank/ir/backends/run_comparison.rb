@@ -176,13 +176,57 @@ module VBlank
           at && "entry #{at} of the sound log: #{lowered_side} has #{got[at].inspect}, Reference #{want[at].inspect}"
         end
 
-        # The first entry of the sound log, in moment order, that the two made at different moments or by
-        # different wakes (Reference#timed_audio), or nil when every entry is at the same moment.
+        # The first entry of the sound log, in moment order, that the two made at different moments
+        # or by different wakes (Reference#timed_audio), or nil when every entry is at the same
+        # moment.
         def timed_sounds_difference(want, got)
           timing = ->(timed) { timed && [timed.moment, timed.wake, timed.entry] }
           at = (0...[want.size, got.size].max).find { |index| timing.(want[index]) != timing.(got[index]) }
           at && "entry #{at} of the sound log in moment order: #{lowered_side} has #{timing.(got[at]).inspect}, " \
                 "Reference #{timing.(want[at]).inspect}"
+        end
+
+        # One entry of a cartridge's sound log with the moment the cartridge made it at, on the
+        # interpreter's axis (IR::SoundTimeline: the console's clock from the start of pass 0).
+        MadeEntry = Data.define(:entry, :moment)
+
+        # The first wake of the interpreter (Reference#timed_audio, an entry whose wake is not nil)
+        # whose entries the cartridge made too early, too late or not at all, in words, or nil.
+        # +made+ is every MadeEntry of the cartridge. No entry of a wake may come before the wake's
+        # moment, and the first entry of a wake may come no more than +latest+ after it, which is
+        # the console's own latency (what it takes to reach the wake's routine, a number each
+        # console's checked run gives with the measurement it comes from). The rest of a wake's
+        # entries follow the first as that wake's work goes on, which a wake with a good deal to do
+        # spends longer on, so each of those is held only to come after the wake. A wake that was
+        # held back and played with the pass's wait, as a lowering that batches its wakes does,
+        # makes its first entry up to a frame late and fails here, however the pass's log ends up.
+        #
+        # The game's own sound (a wake of nil) is stamped at its pass's end on the interpreter and
+        # made where the game asks for it on the cartridge, so it is not compared here: the log's
+        # order and the end-of-pass counts hold it. A wake whose moment is after +ran_to+ is not
+        # asked of the cartridge, which may not have run that far.
+        #
+        # An entry is taken to be the first one the cartridge made that is not yet taken for an
+        # earlier wake, so a game that makes the same entry at every wake is told the way the
+        # interpreter tells it.
+        def wake_moments_difference(want, made, latest:, ran_to:)
+          free = made.sort_by(&:moment)
+          wakes = want.select(&:wake).take_while { |timed| timed.moment <= ran_to }.group_by(&:wake)
+          wakes.each do |wake, entries|
+            where = "wake #{wake.number} (#{wake.clock}) at #{entries.first.moment.to_f.round} of the console's clock"
+            lates = entries.map do |timed|
+              at = free.index { |held| held.entry == timed.entry }
+              return "#{where}: #{timed.entry.inspect} was never made by the cartridge, though the interpreter's wake made it" unless at
+
+              free.delete_at(at).moment - timed.moment
+            end
+            return "#{where}: the cartridge made #{entries[lates.index(&:negative?)].entry.inspect} #{-lates.min.to_f.round} before it" if lates.min.negative?
+            next if lates.min <= latest
+
+            return "#{where}: the cartridge made its first entry #{lates.min.to_f.round} after it, where only up to #{latest} " \
+                   "after is the console's own latency"
+          end
+          nil
         end
 
         # The first frame's slice of mixed sound the two disagree on — the frame and the first

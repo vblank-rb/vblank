@@ -56,6 +56,14 @@ module VBlank
           # by its count of frames (Runtime::Clips::SOUNDING).
           def active_samples = @active_samples || []
 
+          # Every entry the cartridge made, each with the console's clock, in the processor's cycles
+          # since power-on, as it made it (GBC::SoundLog#entry_cycles).
+          def sound_entries_made = @sound_log.entries.zip(@sound_log.entry_cycles)
+
+          # The console's clock as the cartridge took each vertical blank's interrupt
+          # (GBC::SoundLog#blank_cycles).
+          def blank_cycles = @sound_log.blank_cycles
+
           # The rest of what the interpreter answers, each refused by name.
           refuses :mixed_sound
 
