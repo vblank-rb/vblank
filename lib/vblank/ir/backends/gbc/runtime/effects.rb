@@ -60,7 +60,7 @@ module VBlank
               effects.each do |effect|
                 emit_frame(asm, memory, effect, bytes)
                 emit_finish(asm, memory, effect)
-                if DriverTimer.any?(memory)
+                if DriverTimer.requests?(memory)
                   emit_ask(asm, memory, effect, effects, now: false, applied: true)
                 else
                   emit_ask(asm, memory, effect, effects, now: false)
@@ -68,13 +68,13 @@ module VBlank
                 end
               end
               emit_note(asm, memory, slides, pans)
-              emit_timer_asks(asm, memory, effects) if DriverTimer.any?(memory)
+              emit_timer_asks(asm, memory, effects) if DriverTimer.requests?(memory)
             end
 
-            # On a driver's timer the game's asking goes on the program's list, and rt_sfx_ask_apply
-            # is what a wake does with one, its number in E (Music#emit_timer_game_side). One asked
-            # for `this_frame: true` has the whole list acted on first, and starts whether or not
-            # this is a tick.
+            # With a request list (a driver's timer, or the blank's wake) the game's asking goes on
+            # the program's list, and rt_sfx_ask_apply is what a wake does with one, its number in E
+            # (Music#emit_timer_game_side). One asked for `this_frame: true` has the whole list
+            # acted on first, and starts whether or not this is a tick.
             def emit_timer_asks(asm, memory, effects)
               effects.each do |effect|
                 n = effect.number
@@ -87,9 +87,16 @@ module VBlank
                   asm.call("rt_timer_send")
                   if word == "now"
                     asm.call("rt_timer_drain_all")
-                    asm.load(:a, 1)
-                    asm.load([memory[DriverTimer::EFFECT_TICK]], :a)
-                    emit_start_here(asm, memory, effect, effects.sort_by { |other| -other.rank })
+                    unless DriverTimer.blank?(memory)
+                      asm.load(:a, 1)
+                      asm.load([memory[DriverTimer::EFFECT_TICK]], :a)
+                    end
+                    by_rank = effects.sort_by { |other| -other.rank }
+                    if DriverTimer.blank?(memory) # a recording's samples go on, as in a game with no list
+                      Clips.emit_timer_let_in_around(asm, memory) { emit_start_here(asm, memory, effect, by_rank) }
+                    else
+                      emit_start_here(asm, memory, effect, by_rank)
+                    end
                   end
                   asm.reti
                 end

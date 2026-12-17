@@ -888,7 +888,9 @@ module VBlank
                   asm.reti
                 end
               end
-              return if sharing && !blank # on a timer the effects' own asks define it
+              # Effects with routines of their own define it, on a timer or on the blank's list.
+              # Effects played from their rows (EffectTable) define it on a timer only.
+              return if sharing && (!blank || !EffectTable.in_use?(memory))
 
               asm.label("rt_sfx_ask_apply")
               asm.ret

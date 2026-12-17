@@ -132,6 +132,36 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
     assert_match(/first entry/, check.(FRAME))
   end
 
+  # A sound effect asked for in a pass that takes two frames is heard from the blank that ends it,
+  # as the interpreter's blank wake hears it, so the blank in the middle of the pass does not
+  # start it. The cartridge decides the ask at that wake, from the request list.
+  def test_a_blank_clock_effect_asked_in_a_two_frame_pass_starts_at_the_blank_that_ends_it
+    run = GBC::CheckedRun.new.run(two_frame_pass_effect_program, frames: 40)
+
+    assert_operator run.sound_entries_made.size, :>, 8
+  end
+
+  private def two_frame_pass_effect_program
+    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
+    builder.instance_eval do
+      enable_sound
+      chime = VBlank::Audio::Score.new(tempo: 600, ticks_per_beat: 24, length: 24, plays_once: true,
+                                       parts: [VBlank::Audio::Score::Part.new(notes: (0...4).map do |k|
+                                         VBlank::Audio::Score::Note.new(at: k * 6, key: :A5, length: 3)
+                                       end)])
+      effects = sound_effects :sfx, { chime: chime }
+      x = 1
+      passes = 0
+      game_loop do
+        effects.play :chime if passes == 1 || passes == 5
+        passes += 1
+        repeat(60) { x = (x * 1103) + 12_345 }
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+
   # The moments of the song's first note, from the interpreter played with passes of two frames.
   private def notes_by_moment(program, moves)
     player = VBlank::IR::Backends::Reference.new.frames_each_pass { 2 }
