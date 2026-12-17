@@ -35,6 +35,8 @@ require_relative "genesis/lowering/pose_rooms"
 require_relative "genesis/lowering/shown_sort"
 require_relative "genesis/lowering/bends"
 require_relative "genesis/lowering"
+require_relative "genesis/sound_clock"
+require_relative "genesis/wake_order"
 require_relative "genesis/headless_run"
 require_relative "genesis/checked_run"
 

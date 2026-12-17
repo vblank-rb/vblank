@@ -546,6 +546,9 @@ module VBlank
               asm.jsr(asm.abs_l("rt_music_slides")) if Music.slides?(memory)
               asm.jsr(asm.abs_l("rt_music_wobbles")) if Music.wobbles?(memory)
               asm.jsr(asm.abs_l("rt_music_shapes")) if Music.steps_shapes?(memory)
+              # Where the wake is about to return: the emulator reads when the processor reaches it
+              # (SoundClock). A label costs no bytes.
+              asm.label("rt_music_wake_done")
               asm.rts
             end
 

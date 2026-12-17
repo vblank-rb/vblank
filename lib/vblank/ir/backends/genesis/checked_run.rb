@@ -27,11 +27,47 @@ module VBlank
           def further_difference(program, before)
             difference = self.class.sounds_difference(@interpreter_sounds, audio_played)
             difference ||= chip_difference
+            difference ||= wake_moments_difference
             difference || (self.class.save_difference(before, @save) if SaveLayout.named_by?(program))
           end
 
           # The recording sounding, as the cartridge's moments keep it.
           def sounding_levels(run) = run.active_samples
+
+          # Each entry the interpreter's wakes made, held to the wake it came from
+          # (RunComparison#wake_moments_difference), with the cartridge's clock put on the
+          # interpreter's by the blank its wakes' clock started at (SoundClock#counted_arrivals).
+          #
+          # A wake is held to the order the cartridge's routines were reached in (WakeOrder):
+          # entered where its moment says (by the line interrupt, the blank's interrupt, or the wait
+          # for a wake that fell while the game was waiting) and never after the game's next pass
+          # has begun. Every entry of it is made before it returns, between its arrival and the
+          # arrival at its return, and none before its moment. The interpreter's wake number is the
+          # cartridge's n-th arrival at the wake.
+          def wake_moments_difference
+            clock = sound_clock
+            blanks = clock&.blank_cycles
+            return if blanks.nil? || blanks.size < 2 || @interpreter_frame.nil?
+
+            # The console's clock and the interpreter's are the same count, so the blank the wakes'
+            # clock started at is the interpreter's blank 1 and nothing is fitted.
+            on_axis = ->(cycles) { @interpreter_frame + cycles - blanks.first }
+            order = WakeOrder.new(clock.counted_arrivals)
+            numbers = @interpreter_timed_sounds.select(&:wake).to_h { |timed| [timed.moment, timed.wake.number] }
+            ran_to = on_axis.(blanks.last) - @interpreter_frame
+            out_of_order = order.wake_order_difference(numbers.invert.select { |_, moment| moment <= ran_to },
+                                                       frame: @interpreter_frame, cycles_a_line: Console::GENESIS.cycles_a_line)
+            return out_of_order if out_of_order
+
+            made = sound_entries_made.map do |entry, cycles|
+              RunComparison::MadeEntry.new(entry: entry, moment: [on_axis.(cycles), 0].max)
+            end
+            latest = lambda do |moment|
+              ends = numbers[moment] && order.wake_end_cycle(numbers[moment])
+              ends ? on_axis.(ends) - moment : 0
+            end
+            self.class.wake_moments_difference(@interpreter_timed_sounds, made, latest: latest, ran_to: ran_to)
+          end
 
           def chip_difference
             voicing = rom.built.sound_voicing

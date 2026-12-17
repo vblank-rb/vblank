@@ -57,6 +57,21 @@ module VBlank
           # Every sample the console made in a run that asked for them (+keep_sound+), left and right in turn.
           attr_reader :sound_made
 
+          # Where the 68000 reached the routines that say when the game's sound was made, each with
+          # the console's clock (SoundClock), for a game on its sound driver's timer; nil for any
+          # other.
+          attr_reader :sound_clock
+
+          # Every entry the cartridge logged, in the interpreter's words, each with the console's
+          # clock as it was logged (SoundClock#entry_cycles): [entry, clock]. Empty where
+          # #sound_clock is nil.
+          def sound_entries_made
+            return [] unless @sound_clock
+
+            entries = in_interpreter_words(audio_as_logged)
+            entries.zip(@sound_clock.entry_cycles).reject { |_, clock| clock.nil? }
+          end
+
           # The recording sounding as the run ended (Reference#active_samples): the cartridge's own count
           # (Runtime::Recordings), at most the one a Genesis plays.
           def active_samples = @sounding || []
@@ -106,6 +121,7 @@ module VBlank
           # A game that reads the third, fourth or fifth player is played with a Team Player in the second
           # port, as a person playing it with five would have.
           def power_on
+            start_sound_clock
             program = @rom.built.source_program
             @core.plug_in_team_player(six_buttons: Runtime::Frame.reads_six_buttons?(program)) if Runtime::Frame.reads_team_player?(program)
             set_buttons(@held)
@@ -157,6 +173,15 @@ module VBlank
           end
 
           def sound? = @places.runtime.key?(Runtime::Sound::LOGGED)
+
+          # Starts the emulator recording the sound's routines (SoundClock) in a game on a driver's
+          # timer.
+          def start_sound_clock
+            return unless sound? && on_timer?
+
+            @sound_clock = SoundClock.new(@places.code)
+            @core.watch_arrivals(@sound_clock.addresses)
+          end
 
           # How many entries the sound log held as pass +pass+'s wait ended.
           def logged_by_pass(pass) = half(logged_slot(pass) + 2)
@@ -225,6 +250,7 @@ module VBlank
           # frame before it is the first's, and the interrupts of those read the buttons the script gave
           # for it.
           def start_run(_program)
+            @sound_clock = nil
             @setting_up = nil
             @frames_played = 0
             @deciding = true
@@ -326,6 +352,7 @@ module VBlank
             @frames_played += 1
             decide_buttons unless @frames_played == 1
             @core.run_frame
+            @sound_clock&.read(@core.take_arrivals.last)
             sound = @core.take_audio
             @loudest_each_frame << (sound.map(&:abs).max || 0)
             @sound_made.concat(sound) if @keep_sound

@@ -348,6 +348,9 @@ module VBlank
               asm.jsr(asm.abs_l("rt_read_buttons"))
               asm.clr(:w, at.call(WAITING))
               asm.jsr(asm.abs_l("rt_sound_frame")) if sound # the music of the frames the pass took (Sound)
+              # Where the wait is over and the game's next pass begins (SoundClock reads when it is
+              # reached).
+              asm.label("rt_wait_vblank_over")
               asm.rts
 
               # What keeps time by the frame, moved on — unless the reader has taken the last pass it
