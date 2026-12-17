@@ -3661,6 +3661,11 @@ module VBlank
               asm.load_high(:a, h::LY)
               asm.cp_a(:e)
               asm.jump(:c, "rt_hblank_interrupt_done")
+              # Not from the last drawn line's end either: a check begun there is still running as
+              # the blank begins, and keeps the game from the blank's copies for lines. The blank
+              # asks.
+              asm.cp_a(h::SCREEN_HEIGHT - 1)
+              asm.jump(:nc, "rt_hblank_interrupt_done")
               asm.load(:a, [memory[wakes::BUSY]])
               asm.and_a(:a)
               asm.jump(:nz, "rt_hblank_interrupt_done")

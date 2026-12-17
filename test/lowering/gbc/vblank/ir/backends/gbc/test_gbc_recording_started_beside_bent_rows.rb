@@ -8,6 +8,11 @@ require "sound_moments_game"
 # and a busy loop of a chosen length before the recording is started moves the start to the line
 # where the fault is (the lengths below were found by trying each).
 #
+# One fault is in the last drawn line. Its bent-row interrupt asked for a wake check at the line's
+# end, and the check was still running as the blank began: the blank's interrupt came inside it, and
+# the game, which makes the blank's copies, got the processor only many lines later, with the first
+# rows of the next frame already drawn.
+#
 # Starting a recording ends with a read of the interrupt flags and a write of them back with the
 # timer's bit cleared. The display asks for a bent row's interrupt as it ends drawing a line, and a
 # request that comes between that read and write is written over: the row's scroll is never set and
@@ -53,5 +58,11 @@ class TestGBCRecordingStartedBesideBentRows < Minitest::Test
 
   def test_a_recording_started_at_another_line_does_not_lose_a_rows_scroll
     VBlank::IR::Backends::GBC::CheckedRun.new.run(bent_game(69), frames: PASSES)
+  end
+
+  def test_a_wake_check_does_not_start_at_the_last_drawn_lines_end
+    [129, 130].each do |spin|
+      VBlank::IR::Backends::GBC::CheckedRun.new.run(bent_game(spin), frames: PASSES)
+    end
   end
 end
