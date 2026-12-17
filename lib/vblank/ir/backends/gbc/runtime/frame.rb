@@ -373,15 +373,25 @@ module VBlank
               # this label (GBC::SoundLog), so it is reached with interrupts held off: one taken just
               # as the processor reaches it comes back to it, and the pass would be counted twice.
               asm.call("rt_timer_run_held_for_blank") if DriverTimer.any?(memory)
-              asm.di
+              if blank && songs
+                emit_wait_settled(asm, memory)
+              else
+                asm.di
+              end
               asm.label("rt_wait_vblank_buttons")
+              if blank && songs # no longer waiting before a blank can be taken, so it plays its own wake
+                asm.xor_a(:a)
+                asm.load([memory[WAITING]], :a)
+              end
               asm.load(:a, [memory[HOLD]])
               asm.ei
               asm.and_a(:a)
               asm.jump(:nz, "rt_stopped")
               asm.call("rt_read_buttons")
-              asm.xor_a(:a)
-              asm.load([memory[WAITING]], :a)
+              unless blank && songs # cleared with the interrupt held off, above
+                asm.xor_a(:a)
+                asm.load([memory[WAITING]], :a)
+              end
               asm.jump("rt_timer_run_waiting") if DriverTimer.any?(memory)
               asm.ret
 
@@ -449,6 +459,23 @@ module VBlank
               emit_music_owed(asm, memory, rows_bent) if songs
             end
 
+            # The end of a wait in a game on the blank clock with music: interrupts held off, and
+            # the frames owed played until none is left with them off. rt_music_owed lets
+            # interrupts back in as it returns, so a blank taken between that and the DI here was
+            # owed while the game was still marked as waiting, and nothing played it until the next
+            # pass's wait, a pass late. Looking again under DI, and clearing the mark before the EI
+            # that follows (rt_wait_vblank_buttons), leaves a blank no gap to be owed in: one that
+            # comes after the mark is cleared plays its wake from the interrupt.
+            def emit_wait_settled(asm, memory)
+              asm.label("rt_wait_vblank_settle")
+              asm.di
+              asm.load(:a, [memory[MUSIC_OWED]])
+              asm.and_a(:a)
+              asm.jump_relative(:z, "rt_wait_vblank_buttons")
+              asm.call("rt_music_owed")
+              asm.jump_relative("rt_wait_vblank_settle")
+            end
+
             # The sleep in a game on its sound driver's timer, entered with interrupts off. There
             # the timer interrupts too, and a wake of it can end with the blank's interrupt
             # pending: taken between the look at the flag and the HALT, it would set the flag and
@@ -496,8 +523,12 @@ module VBlank
               asm.call("rt_sleep_until_vblank")
               emit_add_dark_frames(asm, memory, count_at) if dark?(memory)
               asm.call("rt_music_owed")
-              asm.di
-              asm.jump_relative("rt_wait_vblank_buttons")
+              if DriverTimer.blank?(memory)
+                asm.jump_relative("rt_wait_vblank_settle")
+              else
+                asm.di
+                asm.jump_relative("rt_wait_vblank_buttons")
+              end
               asm.label("rt_wait_vblank_sleep")
               asm.call("rt_sleep_until_vblank")
               asm.call("rt_upload_whole")
