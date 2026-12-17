@@ -63,22 +63,42 @@ module VBlank
           end
 
           # Each wake of the interpreter's timer held to the order the program's routines were
-          # reached in
-          # (WakeOrder), whether it logged an entry or not: entered by the first look at the wake
-          # clock at or
-          # after its line, with the blanks before its frame served, and every entry the
-          # interpreter's wake
-          # made is made while the program's wake of that number runs. The wakes asked of the
-          # program are those
-          # before the last blank it came to, less one frame.
+          # reached in (WakeOrder), whether it logged an entry or not: entered by the first look at
+          # the wake clock at or after its line, with the blanks before its frame served, and every
+          # entry the interpreter's wake made is made while the program's wake of that number runs.
+          # The wakes asked of the program are those before the last blank it came to, less one
+          # frame, and before where the interpreter's run ends.
           def wake_moments_difference
             clock = sound_clock or return nil
             order = WakeOrder.new(clock.arrivals)
             nought = order.clock_nought_blank or return nil
             timeline = @interpreter_timeline or return nil
-            ran_to = (order.last_blank - 1) * @interpreter_frame
+            ran_to = [order.last_blank - 1, frames_through_last_pass].min * @interpreter_frame
             wakes = (1..timeline.wakes_before(ran_to)).to_h { |number| [number, wake_at(timeline.timer_wake(number), nought)] }
-            order.wake_order_difference(wakes) || wake_entries_difference(order, wakes.keys)
+            order.wake_order_difference(wakes) || wake_moments_on_the_console_clock_difference(clock, nought, wakes) ||
+              wake_entries_difference(order, wakes.keys) || wake_key_writes_difference(clock, order, wakes.keys)
+          end
+
+          # The voices a wake's entries start and let go, started and let go by writes to the sound
+          # chip made inside that wake and not later (WakeMoments).
+          def wake_key_writes_difference(clock, order, numbers)
+            voicing = rom.built.sound_voicing or return nil
+            meant = SPUWrites.each_entry_writes(audio_as_logged, voicing).to_a
+            by_wake = numbers.to_h do |number|
+              [number, order.entry_ordinals(number).filter_map { |ordinal| meant[ordinal] }.flat_map { |_, writes| writes }]
+            end
+            started = clock.arrivals.find { |arrival| arrival.kind == :clock_starts }
+            WakeMoments.new(clock.arrivals, LineClock.new(clock.raises, started.cycle), clock.raises, order.clock_nought_blank)
+                       .key_entry_difference(by_wake, clock.spu_writes)
+          end
+
+          # The wakes held to the console's own lines (LineClock), the blanks left to the wait held
+          # to the runtime's rule, and every write that starts or lets go a voice held to a wake or
+          # a sound played where it was reached (WakeMoments).
+          def wake_moments_on_the_console_clock_difference(clock, nought_blank, wakes)
+            started = clock.arrivals.find { |arrival| arrival.kind == :clock_starts }
+            moments = WakeMoments.new(clock.arrivals, LineClock.new(clock.raises, started.cycle), clock.raises, nought_blank)
+            moments.deferral_difference || moments.timing_difference(wakes) || moments.key_write_difference(clock.spu_writes)
           end
 
           # Where +moment+ falls on the wake clock that started at blank +nought_blank+: the first
@@ -90,9 +110,9 @@ module VBlank
           end
 
           # The first wake whose entries the interpreter logged and the program's wake of the same
-          # number did
-          # not log, in the same order: the program's may log more (the game's own sound a wake
-          # picks up).
+          # number did not log, in the same order, no more and no fewer: a wake that logs an entry
+          # of its own that the interpreter's wake of its number did not is a sound played in the
+          # wrong wake, however alike the whole log is.
           def wake_entries_difference(order, numbers)
             made = in_interpreter_words(audio_as_logged)
             if order.entry_count < made.size
@@ -102,21 +122,11 @@ module VBlank
             numbers.each do |number|
               want = @interpreter_timed_sounds.select { |timed| timed.wake&.timer? && timed.wake.number == number }.map(&:entry)
               logged = order.entry_ordinals(number).filter_map { |ordinal| made[ordinal] }
-              next if in_order_within?(want, logged)
+              next if want == logged
 
               return "wake #{number} of the interpreter logged #{want.inspect}, and the program's wake #{number} logged #{logged.inspect}"
             end
             nil
-          end
-
-          # Whether every one of +want+ is in +logged+, in that order, with others allowed between.
-          def in_order_within?(want, logged)
-            rest = logged.dup
-            want.all? do |entry|
-              at = rest.index(entry) or next false
-              rest = rest.drop(at + 1)
-              true
-            end
           end
 
           def spu_difference

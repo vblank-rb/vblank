@@ -169,6 +169,11 @@ module VBlank
         # it (Reference#frames_each_pass): one, for a game that keeps up.
         def frames_took(pass) = @frames_took.fetch(pass, 1)
 
+        # The frames of every pass the run has played, which is where the interpreter's run ends,
+        # since it is told each pass's frames: a frame the cartridge shows after that is one the
+        # interpreter never plays.
+        def frames_through_last_pass = @frames_took.values.sum
+
         # What it drew at the moment the run ended, as the interpreter gives it (Reference#sprites):
         # every sprite, back to front, or the ones the game declared as +name+.
         def sprites(name = nil) = name ? @drawn_sprites.rows_named(@sprites, name) : @sprites

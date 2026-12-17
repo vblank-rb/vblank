@@ -37,6 +37,8 @@ require_relative "ps1/lowering/shown_sort"
 require_relative "ps1/lowering"
 require_relative "ps1/sound_clock" # where the program reached the routines that time its sound, for the checked run
 require_relative "ps1/wake_order" # those arrivals held to the order the interpreter's wakes came in
+require_relative "ps1/line_clock" # the line timer's lines on the console's clock, from the interrupts it raised
+require_relative "ps1/wake_moments" # the wakes and the chip's key writes held to those lines
 require_relative "ps1/headless_run"
 require_relative "ps1/polygon_fill" # the chip's fill of a triangle, the answer key the checked run draws faces with
 require_relative "ps1/semi_transparency" # the chip's mix of a see-through texel, the answer key the checked run mixes with

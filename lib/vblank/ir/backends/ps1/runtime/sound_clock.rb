@@ -196,6 +196,7 @@ module VBlank
               asm.move(:a0, :s1)
               asm.move(:a1, :s2)
               asm.jalr(:s0)
+              asm.label("rt_sound_play_here_done") # the routine has run (PS1::SoundClock)
               DriverTimer.emit_here_kept(asm, at) if timer
               asm.sw(:zero, at.call(LOCK), :gp)
               if timer # the wakes that came due meanwhile, and any blank's ahead of them
@@ -278,6 +279,7 @@ module VBlank
               asm.jal("rt_recordings_shapes") if samples # every shape a frame on, after the tune
               asm.jal("rt_sound_fades")
               asm.jal("rt_sound_keys")
+              asm.label("rt_sound_wake_done") # the wake is about to return (PS1::SoundClock)
               Music.leave(asm)
             end
 
@@ -381,6 +383,7 @@ module VBlank
               asm.addu(:s0, :s0, :t2)
               asm.addiu(:s0, :s0, 1) # the first blank not served
               asm.blez(:t0, "rt_sound_blank_run")
+              asm.label("rt_sound_blank_serving") # a blank waits for its wake and the pass is not ending (PS1::SoundClock)
               asm.bne(:t1, :zero, "rt_sound_blank_run") # the game's code serves it
               asm.jal("rt_timer_run") { asm.move(:a0, :s0) }
               asm.jal("rt_sound_wake")
@@ -454,6 +457,7 @@ module VBlank
               asm.sw(:t0, at.call(LOCK), :gp)
               asm.jal("rt_sound_apply")
               asm.jal("rt_sound_keys")
+              asm.label("rt_sound_stopping_done") # (PS1::SoundClock)
               Music.leave(asm)
             end
           end

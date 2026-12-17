@@ -330,6 +330,8 @@ module VBlank
 
             @sound_clock = SoundClock.new(@places.code, ->(name) { runtime_place(name) })
             @core.watch_arrivals(@sound_clock.watches)
+            @core.take_raises # starts the log
+            @core.take_spu_writes # starts the log
           end
 
           def sound? = @places.runtime.key?(Runtime::Sound::LOGGED)
@@ -481,6 +483,8 @@ module VBlank
             end
             @core.run_frame
             @sound_clock&.read(*@core.take_arrivals)
+            @sound_clock&.read_raises(*@core.take_raises)
+            @sound_clock&.read_spu_writes(*@core.take_spu_writes(timed: true))
             sound = @core.take_audio
             @loudest_each_frame << (sound.map(&:abs).max || 0)
             @sound_made.concat(sound) if @keep_sound

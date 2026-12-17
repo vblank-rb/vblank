@@ -4,6 +4,7 @@ require "test_helper"
 require "sound_moments_game"
 require "ractor_workers"
 require "delegate"
+require "ps1_pass_work"
 
 # Each wake of a PlayStation program's sound driver timer held to the order the program's routines
 # were
@@ -86,6 +87,37 @@ class TestPS1WakeOrder < Minitest::Test
     assert_equal 4, order.entry_count
   end
 
+  def moments(arrivals) = PS1::WakeMoments.new(arrivals, nil, [], 1)
+
+  def timed(kind, cycle, *words) = Arrival.new(kind: kind, cycle: cycle, words: words)
+
+  def test_a_voice_started_inside_a_wake_is_in_its_place
+    arrivals = [timed(:wake, 100), timed(:wake_returns, 200)]
+    assert_nil moments(arrivals).key_write_difference([[PS1::WakeMoments::KEY_REGISTERS.first, 1, 150]])
+  end
+
+  def test_a_voice_started_between_wakes_is_refused
+    arrivals = [timed(:wake, 100), timed(:wake_returns, 200), timed(:wake, 300), timed(:wake_returns, 400)]
+    assert_match(/started or let go at clock 250/, moments(arrivals).key_write_difference([[PS1::WakeMoments::KEY_REGISTERS.first, 1, 250]]))
+  end
+
+  def test_a_voice_let_go_inside_a_sound_played_where_it_was_reached_is_in_its_place
+    arrivals = [timed(:here, 100), timed(:here_returns, 200)]
+    assert_nil moments(arrivals).key_write_difference([[PS1::WakeMoments::KEY_REGISTERS.last, 1, 199]])
+  end
+
+  def test_a_blank_found_waiting_while_the_pass_is_not_ending_must_be_served_before_the_next_interrupt
+    left = [timed(:blank_irq, 10, 0, 1), timed(:blank_serving, 20, 0), timed(:blank_wake, 30), timed(:blank_irq, 40, 0, 1)]
+    assert_nil moments(left).deferral_difference
+    batched = [timed(:blank_irq, 10, 0, 1), timed(:blank_serving, 20, 0), timed(:timer_irq, 40, 0, 1), timed(:blank_wake, 50)]
+    assert_match(/left it to the wait/, moments(batched).deferral_difference)
+  end
+
+  def test_a_blank_found_waiting_while_the_pass_is_ending_may_be_left_to_the_wait
+    ending = [timed(:blank_irq, 10, 0, 1), timed(:blank_serving, 20, 1), timed(:blank_irq, 40, 0, 1)]
+    assert_nil moments(ending).deferral_difference
+  end
+
   # --- cartridges ---
 
   # A driver that wakes once a frame, +lines+ screen lines after each blank.
@@ -155,6 +187,136 @@ class TestPS1WakeOrder < Minitest::Test
       __getobj__.addiu(rt, rs, immediate)
       __getobj__.addiu(rt, rs, immediate) if [rt, rs, immediate] == [:s0, :s0, 1]
     end
+  end
+
+  # Sets the line timer's target a number of lines off from the wake's line, as the runtime writes
+  # it.
+  class TargetShifted < SimpleDelegator
+    def initialize(asm, by)
+      super(asm)
+      @by = by
+    end
+
+    def sh(rt, imm, base)
+      if imm == (VBlank::Console::PS1Hardware::TIMER1_TARGET & 0xFFFF)
+        __getobj__.addiu(:t0, :t0, @by)
+        __getobj__.andi(:t0, :t0, 0xFFFF)
+      end
+      __getobj__.sh(rt, imm, base)
+    end
+  end
+
+  # Starts the wake clock a number of lines off from the blank it is at: the count it takes as its
+  # nought a number of lines more than the timer's, where the blank's interrupt read it, so the
+  # clock runs that many lines behind the timer's own count and its wakes come early.
+  class NoughtOff < SimpleDelegator
+    def initialize(asm, by)
+      super(asm)
+      @by = by
+      @read_blank_line = false
+    end
+
+    def lw(rt, imm, base)
+      __getobj__.lw(rt, imm, base)
+      if rt == :t0 && !@seen
+        @seen = true
+        @read_blank_line = true
+      end
+    end
+
+    def sw(rt, imm, base)
+      if rt == :t0 && @read_blank_line
+        __getobj__.addiu(:t0, :t0, @by)
+        @read_blank_line = false
+      end
+      __getobj__.sw(rt, imm, base)
+    end
+  end
+
+  # Serves each blank's wake from the game's wait whatever the pass is doing, as if the pass were
+  # always ending.
+  class BlankWakesAtTheWait < SimpleDelegator
+    def bne(rs, rt, label)
+      return __getobj__.b(label) if [rs, rt, label] == [:t1, :zero, "rt_sound_blank_run"]
+
+      __getobj__.bne(rs, rt, label)
+    end
+  end
+
+  # A game on a 120 a second driver whose every pass is a loop of work as long as +turns+ say, with
+  # its song playing.
+  private def long_pass_game(turns)
+    tune = Game.tune
+    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
+    builder.instance_eval do
+      enable_sound
+      sound_driver(interrupts_per_second: 120)
+      music = songs :music, [tune]
+      count = var(:count, 0)
+      total = var(:total, 0)
+      func(:work) { repeat(turns) { total = total + 3 } }
+      game_loop do
+        music.play 0 if count == 1
+        count = count + 1
+        call :work
+        wait_vblank
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+
+  # Turns that make a pass about two frames and a half long: its end 100 to 160 lines into the
+  # second frame after the blank it began before, as the pass's measure (PS1PassWork) counts, so it
+  # takes three blanks.
+  private def long_pass_turns = PS1PassWork.turns_ending_within((263 + 100)..(263 + 160))
+
+  private def played_with(owner, name, wrapper, program, frames: 40)
+    message = nil
+    while_swapped(owner, name, wrapper) { message = disagreement_of(program, frames: frames) }
+    message
+  end
+
+  def test_a_cartridge_with_a_pass_of_two_frames_and_a_half_is_in_order
+    played(long_pass_game(long_pass_turns), frames: 40)
+  end
+
+  def test_a_cartridge_at_a_wake_rate_of_480_a_second_is_in_order
+    played(game({ interrupts_per_second: 480 }), frames: 30)
+  end
+
+  def test_a_cartridge_whose_timer_target_is_a_line_late_is_refused
+    late = ->(asm, at, plan) { __real_emit_step(TargetShifted.new(asm, 1), at, plan) }
+    assert_match(/raised no interrupt at that line/, played_with(Runtime::DriverTimer, :emit_step, late, game({ interrupts_per_second: 120 })))
+  end
+
+  def test_a_cartridge_whose_timer_target_is_eight_lines_late_is_refused
+    late = ->(asm, at, plan) { __real_emit_step(TargetShifted.new(asm, 8), at, plan) }
+    assert_match(/raised no interrupt at that line/, played_with(Runtime::DriverTimer, :emit_step, late, game({ interrupts_per_second: 120 })))
+  end
+
+  def test_a_cartridge_whose_timer_target_is_never_reached_is_refused
+    never = ->(asm, at, plan) { __real_emit_step(TargetShifted.new(asm, -1), at, plan) }
+    assert_match(/raised no interrupt at that line/, played_with(Runtime::DriverTimer, :emit_step, never, game({ interrupts_per_second: 600 }), frames: 30))
+  end
+
+  def test_a_cartridge_whose_wake_clock_starts_twenty_lines_off_is_refused
+    off = ->(asm, at, plan) { __real_emit_start(NoughtOff.new(asm, 20), at, plan) }
+    assert_match(/was entered at clock \d+, before its line began/, played_with(Runtime::DriverTimer, :emit_start, off, game({ interrupts_per_second: 120 })))
+  end
+
+  def test_a_cartridge_that_leaves_every_blank_of_a_long_pass_to_the_wait_is_refused
+    left = ->(asm, at) { __real_emit_timer_blank(BlankWakesAtTheWait.new(asm), at) }
+    message = played_with(Runtime::SoundClock, :emit_timer_blank, left, long_pass_game(long_pass_turns))
+    assert_match(/found a blank waiting for its wake with the pass not ending, and left it to the wait/, message)
+  end
+
+  def test_a_cartridge_whose_wake_writes_its_voices_to_the_chip_at_the_wait_is_refused
+    unkeyed = lambda do |asm, at, memory, plan, songs:, effects:, level:|
+      __real_emit_wake(Without.new(asm, "rt_timer_wake_song_done", "rt_sound_keys"), at, memory, plan, songs: songs, effects: effects, level: level)
+    end
+    message = played_with(Runtime::DriverTimer, :emit_wake, unkeyed, game({ interrupts_per_second: 120 }))
+    assert_match(/logged entries that start voices .* the rest are written outside it/, message)
   end
 
   def test_a_cartridge_whose_wakes_come_at_their_lines_is_in_order

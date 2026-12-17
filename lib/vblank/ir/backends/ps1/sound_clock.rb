@@ -36,6 +36,16 @@ module VBlank
             "rt_timer_wake" => Watch.new(:wake, []), # one wake of the timer's begins
             "rt_timer_wake_done" => Watch.new(:wake_returns, []), # ...and is about to return
             "rt_sound_wake" => Watch.new(:blank_wake, []), # the wake of one blank begins
+            "rt_sound_wake_done" => Watch.new(:blank_wake_returns, []),
+            "rt_sound_play_here" => Watch.new(:here, []), # a routine of the game's is played where it was reached...
+            "rt_sound_play_here_done" => Watch.new(:here_returns, []), # ...and has run
+            "rt_sound_stopping" => Watch.new(:stopping, []), # the last pass's requests are played as the game stops...
+            "rt_sound_stopping_done" => Watch.new(:stopping_returns, []),
+            # The blank's wakes are about to be looked for, with whether the pass is ending, and
+            # where a blank waits for its wake and the pass is not ending, the interrupt must serve
+            # it.
+            "rt_sound_blank_next" => Watch.new(:blank_looks, [Runtime::SoundClock::ENDING]),
+            "rt_sound_blank_serving" => Watch.new(:blank_serving, [Runtime::SoundClock::ENDING]),
             # An interrupt is about to ask for its wakes: whether the game's code holds the player,
             # and
             # whether the first pass's end has been served.
@@ -51,10 +61,19 @@ module VBlank
             @watched = WATCHED.filter_map { |label, watch| [code.fetch(label) & 0x1FFF_FFFF, watch] if code.key?(label) }.to_h
             @places = place
             @arrivals = []
+            @raises = []
+            @spu_writes = []
           end
 
           # Every arrival so far, oldest first.
           attr_reader :arrivals
+
+          # Every interrupt of the blank's and of the line timer's the console raised so far, oldest
+          # first (RubyPS1Emulator::Core::Raise), on the same clock as the arrivals.
+          attr_reader :raises
+
+          # Every write to the sound chip's registers, as [register, value, clock], oldest first.
+          attr_reader :spu_writes
 
           # What the emulator is told to watch: each address, with the RAM words kept at it.
           def watches = @watched.transform_values { |watch| watch.places.map { |name| @places.call(name) } }
@@ -73,6 +92,28 @@ module VBlank
               watch = @watched.fetch(address & 0x1FFF_FFFF)
               @arrivals << Arrival.new(watch.kind, clock, words.first(watch.places.size))
             end
+            self
+          end
+
+          # Reads what Core#take_spu_writes(timed: true) gave.
+          def read_spu_writes(dropped, writes)
+            if dropped.positive?
+              raise RunComparison::CannotAnswer, "the emulator kept no more than a million writes to the sound chip and dropped " \
+                                                 "#{dropped}; play fewer frames to check the order of the wakes"
+            end
+
+            @spu_writes.concat(writes)
+            self
+          end
+
+          # Reads what Core#take_raises gave, as #read does the arrivals.
+          def read_raises(dropped, raises)
+            if dropped.positive?
+              raise RunComparison::CannotAnswer, "the emulator kept no more than a million interrupts and dropped #{dropped}; " \
+                                                 "play fewer frames to check the order of the wakes"
+            end
+
+            @raises.concat(raises)
             self
           end
         end

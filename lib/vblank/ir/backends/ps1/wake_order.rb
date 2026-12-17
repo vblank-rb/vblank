@@ -40,9 +40,13 @@ module VBlank
           # follows.
           WakeAt = Data.define(:line, :frame)
 
+          # The arrivals that mark where a routine ends or whether a blank waits (WakeMoments reads
+          # them) and are no part of the order of the looks, the wakes and the interrupts.
+          NOT_OF_THE_ORDER = %i[blank_looks blank_serving blank_wake_returns here here_returns stopping stopping_returns].freeze
+
           # +arrivals+ are the SoundClock::Arrival of a run, oldest first.
           def initialize(arrivals)
-            @arrivals = arrivals
+            @arrivals = arrivals.reject { |arrival| NOT_OF_THE_ORDER.include?(arrival.kind) }
             @wakes = positions_of(:wake)
             @starts = arrivals.find { |arrival| arrival.kind == :clock_starts }
           end
