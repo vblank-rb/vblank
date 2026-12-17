@@ -29,9 +29,10 @@ module VBlank
     # * onsets: for each key put down in the log, how long after it each side's sound rises to a quarter
     #   of its peak nearby, as the later side's milliseconds after the earlier's.
     #
-    # Only windows that both sides make a clear sound in are compared for loudness and
-    # spectrum: a window where one side is quiet and the other is not shows in the onsets and in the
-    # count of those windows (+unmatched+).
+    # A window either side sounds in (above AUDIBLE of its own loudest) is measured for loudness,
+    # even where the other is quiet: the gap in decibels is then large, and a window with a gap over
+    # UNMATCHED_GAP is counted as sounding in one chip only (+unmatched+). The spectrum is compared
+    # where both sides sound, since the shape of nothing is none.
     #
     # DOSBox's side is played by the runtime's own player of logs, which writes at the timer
     # interrupt (eight a frame, or about 1.8 milliseconds), so an onset can differ by up to that
@@ -47,6 +48,10 @@ module VBlank
 
       # A window is one that sounds when its level is above this fraction of the loudest window's.
       AUDIBLE = 0.02
+
+      # A window sounding in one chip only is one whose loudness differs by more than this, in
+      # decibels.
+      UNMATCHED_GAP = 20
 
       # How many frames DOSBox is played at a time, so that the sound it holds is a few seconds'
       # worth.
@@ -65,7 +70,8 @@ module VBlank
         end
       end
 
-      Window = Data.define(:seconds, :loudness_db, :spectrum_db)
+      Window = Data.define(:seconds, :spectrum_db)
+      Loudness = Data.define(:seconds, :db)
       Note = Data.define(:from, :to, :hertz)
 
       # The frequency of a note is looked for within this many cents of where the log puts it.
@@ -73,8 +79,8 @@ module VBlank
       NOTE_WINDOW = 2048
       NOTE_AFTER_KEY = 0.08
       NOTE_LEAST_HELD = 0.2
-      # Notes below or above these are not looked for: the first is a bin or two of a window, the
-      # second well inside the analysis rate.
+      # Notes below or above these are counted as not found, not looked for: the first is a bin or
+      # two of a window, the second near the analysis rate's own limit.
       NOTE_LOWEST_HERTZ = 60
       NOTE_HIGHEST_HERTZ = 8000
 
@@ -99,8 +105,8 @@ module VBlank
         windows = compared_windows(ours, theirs)
         pitch = pitch_differences(ours, theirs, log_starts_at)
         Report.new(name: @name, seconds: [ours.size, theirs.size].min.fdiv(ANALYSIS_RATE).round(2), ticks_per_second: @ticks_per_second,
-                   gain_db: windows[:gain].round(2), windows: windows[:both].size, unmatched: windows[:unmatched],
-                   loudness: Stat.of(windows[:both].map(&:loudness_db)), pitch: Stat.of(pitch.first), pitch_unfound: pitch.last, spectrum: Stat.of(windows[:both].map(&:spectrum_db)),
+                   gain_db: windows[:gain].round(2), windows: windows[:loudness].size, unmatched: windows[:unmatched],
+                   loudness: Stat.of(windows[:loudness].map(&:db)), pitch: Stat.of(pitch.first), pitch_unfound: pitch.last, spectrum: Stat.of(windows[:both].map(&:spectrum_db)),
                    onsets: Stat.of(onset_differences(ours, theirs, log_starts_at)), worst_windows: windows[:both].max_by(5, &:spectrum_db))
       end
 
@@ -235,21 +241,19 @@ module VBlank
         ours_peak = seen.map { |window| window[3] }.max.to_f
         theirs_peak = seen.map { |window| window[4] }.max.to_f
         sounding = lambda { |level, peak| level > peak * AUDIBLE }
-        both = seen.select { |_, _, _, level_a, level_b| sounding.call(level_a, ours_peak) && sounding.call(level_b, theirs_peak) }
-        # A window one side sounds clearly in (twice the audible level) and the other hardly at all
-        # (half of it): a window at the edge of the level counts as neither.
-        unmatched = seen.count do |_, _, _, level_a, level_b|
-          (level_a > ours_peak * AUDIBLE * 2 && level_b < theirs_peak * AUDIBLE / 2) ||
-            (level_b > theirs_peak * AUDIBLE * 2 && level_a < ours_peak * AUDIBLE / 2)
-        end
+        either = seen.select { |_, _, _, level_a, level_b| sounding.call(level_a, ours_peak) || sounding.call(level_b, theirs_peak) }
+        both = either.select { |_, _, _, level_a, level_b| sounding.call(level_a, ours_peak) && sounding.call(level_b, theirs_peak) }
         gain = median(both.map { |_, _, _, level_a, level_b| decibels(level_b) - decibels(level_a) }) || 0.0
-        compared = both.map do |from, a, b, level_a, level_b|
+        louder = either.map do |from, _, _, level_a, level_b|
+          Loudness.new(seconds: from.fdiv(ANALYSIS_RATE).round(3), db: decibels(level_a) + gain - decibels(level_b))
+        end
+        compared = both.map do |from, a, b, _, _|
           spectrum_a = band_levels(a)
           spectrum_b = band_levels(b)
-          Window.new(seconds: from.fdiv(ANALYSIS_RATE).round(3), loudness_db: decibels(level_a) + gain - decibels(level_b),
+          Window.new(seconds: from.fdiv(ANALYSIS_RATE).round(3),
                      spectrum_db: Math.sqrt(spectrum_a.zip(spectrum_b).sum { |x, y| (x + gain - y)**2 } / spectrum_a.size))
         end
-        { both: compared, unmatched: unmatched, gain: gain }
+        { both: compared, loudness: louder, unmatched: louder.count { |window| window.db.abs > UNMATCHED_GAP }, gain: gain }
       end
 
       def median(values) = values.empty? ? nil : values.sort[values.size / 2]
@@ -298,8 +302,12 @@ module VBlank
         unfound = 0
         notes.each do |note|
           from = ((note.from + NOTE_AFTER_KEY) * ANALYSIS_RATE).round + log_starts_at
-          next unless note.hertz.between?(NOTE_LOWEST_HERTZ, NOTE_HIGHEST_HERTZ)
           next if from.negative? || note.to - note.from < NOTE_LEAST_HELD || from + NOTE_WINDOW > [ours.size, theirs.size].min
+
+          unless note.hertz.between?(NOTE_LOWEST_HERTZ, NOTE_HIGHEST_HERTZ) # a bass note is under a window's bins
+            unfound += 1
+            next
+          end
 
           a = hertz_near(spectrum_of(ours[from, NOTE_WINDOW]), NOTE_WINDOW, note.hertz)
           b = hertz_near(spectrum_of(theirs[from, NOTE_WINDOW]), NOTE_WINDOW, note.hertz)

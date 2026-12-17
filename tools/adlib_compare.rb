@@ -47,6 +47,6 @@ files.each do |file|
                 stat(report.onsets.median), stat(report.onsets.p95), stat(report.onsets.worst), report.onsets.count)
   puts line
   report.worst_windows.each do |window|
-    puts format("    worst spectrum at %.2f s: %.1f dB (loudness %+.1f dB)", window.seconds, window.spectrum_db, window.loudness_db)
+    puts format("    worst spectrum at %.2f s: %.1f dB", window.seconds, window.spectrum_db)
   end
 end
