@@ -28,7 +28,13 @@ class TestGBAWakeMoments < Minitest::Test
       def wake_period = Thread.current[:gba_wrong] == :slow_rate ? super * Rational(1001, 1000) : super
 
       # Every wake a wake late: the first one is a period after where it should be.
-      def first_wake = Thread.current[:gba_wrong] == :a_wake_late ? super + wake_period : super
+      def first_wake
+        case Thread.current[:gba_wrong]
+        when :a_wake_late then super + wake_period
+        when :two_counts_early then super - (2 * GBA::DriverTimer::CYCLES_A_COUNT)
+        else super
+        end
+      end
     end
 
     # The timer's interrupt never enabled, so what it has to say waits for the blank to ask.
@@ -204,6 +210,11 @@ class TestGBAWakeMoments < Minitest::Test
   end
 
   # The timer started a line late after a restart, and none of the voices missed.
+  # The check allows the prescaler's one step (WakeMoments): two steps early is not that state.
+  def test_a_cartridge_whose_timer_runs_two_counts_early_is_refused
+    assert_refused_though_every_voice_is_started(game(wrong: :two_counts_early), /more wakes were entered|before its moment|raised no interrupt within a count/)
+  end
+
   def test_a_cartridge_whose_restart_starts_the_timer_a_line_late_is_refused
     assert_refused_though_every_voice_is_started(game(wrong: :late_restart), /wake \d+ \(moment at frame \d+, line \d+\).*(raised no interrupt within a count|was entered)/)
   end

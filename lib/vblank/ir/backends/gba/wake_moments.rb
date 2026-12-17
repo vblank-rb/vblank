@@ -23,11 +23,16 @@ module VBlank
         # part, and the wake is entered in that one.
         #
         # - A timer counts in whole steps (DriverTimer::CYCLES_A_COUNT cycles), on the console's
-        #   own prescaler, which runs from power-on and which the program that starts the timer
-        #   cannot see (every raise the emulator records is a whole number of steps from
-        #   power-on). So its interrupt comes within one step of the wake's moment, before or
-        #   after, and none may come at any other time. A wake is entered no more than a step
-        #   before its moment either.
+        #   own prescaler, which the program that starts the timer cannot see. The emulator starts
+        #   a timer's counting from the prescaler's last step before it was enabled, not from the
+        #   moment it was enabled (mGBA, src/gba/timer.c, GBATimerWriteTMCNT_HI: the timer's last
+        #   event is the current time with the prescaler's low bits cleared). So the first
+        #   overflow comes up to one step before the program counted on, and the program's own
+        #   counts, rounded up to whole steps, leave it up to one step after the moment. Every
+        #   overflow after the first keeps that phase. So a timer's interrupt comes within one
+        #   step of the wake's moment, before or after, and none may come at any other time. A
+        #   wake is entered no more than a step before its moment either. No more than that one
+        #   step is allowed, and a cartridge two steps early is refused in the tests.
         # - The line match raises its interrupt as the first line that starts at or after the
         #   moment does. Where none is raised for that line, the routine must be in its clock's
         #   part already, which asks again once it has set the match for the next wake.
