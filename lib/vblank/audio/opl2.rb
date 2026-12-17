@@ -107,33 +107,38 @@ module VBlank
       SLOWEST_RATE = 4
       RATES = 64
 
-      # An attack takes a fraction of what is left off the loss at each of the chip's steps, so the
-      # loss falls fast at first and a note rises from silence slowly at first and fast at the end:
-      # Nuked and DOSBox, whose chips are the ones held to, take 2/16 of the loss and one step more
-      # (the 0.875 is a step's factor). The steps come at a rate: every 2^(13 - the rate's top four
-      # bits) of the chip's samples, and more often the higher the rate's low two bits (1, 1.25, 1.5
-      # and 1.75 times as often). At the top three rates a step is each sample and takes 2, 4 or
-      # 8/16, and at the top rate the loss is nought at once. ATTACK_STEP_SAMPLES is how many steps'
-      # worth of samples one step takes, as measured against DOSBox (tools/adlib_compare.rb).
-      ATTACK_BITS = 24
-      ATTACK_STEP_FACTOR = 0.875
-      ATTACK_STEP_SAMPLES = 0.9
-      ATTACK_STEPS_OFTEN = [1.0, 1.25, 1.5, 1.75].freeze
+      # An attack is the chip's own rule, which Nuked OPL3 and DOSBox's dbopl both keep
+      # (ruby-dos-emulator's DOSBox ships dbopl, mame's OPL and mame's OPL3 and no Nuked, and its
+      # configuration leaves the default, dbopl): at each step of the envelope generator the loss
+      # falls by the loss and 1, shifted down by 3 (round up: ((~loss) << shift) >> 4 is -ceil((loss
+      # + 1) * 2^shift / 16), and shift 1 is the usual one), so it falls fast at first and a note
+      # rises from silence slowly at first and fast at the end, and it reaches nought from 511 in 35
+      # steps. A step is a count of the chip's samples (49716 a second). Below the top four rates
+      # (rate 48), a step comes when the trailing zeros of a timer that moves every other sample are
+      # 11 less the rate's top four bits, and also when one more (the rate's second low bit) or two
+      # more (its low bit) are. Above them (see ATTACK_STEP_SHIFTS) a step comes each sample, from
+      # the rate's low two bits and the sample's place in four; and at the top rate the loss is
+      # nought at once.
+      ATTACK_FASTEST_HIGH = 15
+      ATTACK_EACH_SAMPLE_HIGH = 12
+      ATTACK_STEP_SHIFTS = Ractor.make_shareable([[0, 0, 0, 0], [1, 0, 0, 0], [1, 0, 1, 0], [1, 1, 1, 0]])
+      NATIVE_STEP_ONE = 1 << 16
 
       # A place in a cycle moves by the pitch times a clock's phase ratio, out of 1 << PHASE_RATIO_BITS.
       PHASE_RATIO_BITS = 10
 
       # How often an operator is stepped, and what that makes of its tables. The chip steps at
-      # NATIVE_RATE. A program can step it at a lower rate, so it moves further each step: by +phase_ratio+ out of 1 << PHASE_RATIO_BITS, and its envelope by
-      # its own +fall+ and +rise+ for each rate.
-      Clock = Data.define(:phase_ratio, :fall, :rise, :rise_floor)
+      # NATIVE_RATE. A program can step it at a lower rate, so it moves further each step: by
+      # +phase_ratio+ out of 1 << PHASE_RATIO_BITS, and its envelope by its own +fall+ for each
+      # rate, and its attack by +native_steps+ of the chip's own samples (out of NATIVE_STEP_ONE) a
+      # step.
+      Clock = Data.define(:phase_ratio, :fall, :native_steps)
 
       def self.clock(rate)
         Clock.new(
           phase_ratio: ((NATIVE_RATE.to_f / rate) * (1 << PHASE_RATIO_BITS)).round,
           fall: envelope_steps((SILENT + 1) << ENVELOPE_BITS, SLOWEST_DECAY_SECONDS, rate),
-          rise: attack_fractions(rate).first,
-          rise_floor: attack_fractions(rate).last
+          native_steps: ((NATIVE_RATE.to_f / rate) * NATIVE_STEP_ONE).round
         )
       end
 
@@ -147,31 +152,8 @@ module VBlank
         end
       end
 
-      # What one sample of an attack takes off the loss, for each of the 64 rates: the fraction of
-      # what is left (out of 1 << ATTACK_BITS), and the least, in the loss's own units, so that a
-      # loss near nought still gets there (the chip's step is never less than one). Nought for the
-      # four rates that never move.
-      def self.attack_fractions(rate)
-        rows = (0...RATES).map do |chip_rate|
-          high = chip_rate >> 2
-          low = chip_rate & 3
-          if chip_rate < SLOWEST_RATE
-            [0, 0]
-          elsif high >= 15
-            [1 << ATTACK_BITS, 1 << ENVELOPE_BITS]
-          elsif high >= 12
-            [((2**(high - 11) / 16.0) * (1 << ATTACK_BITS)).round, 1 << ENVELOPE_BITS]
-          else
-            samples = (2.0**(13 - high)) / ATTACK_STEPS_OFTEN.fetch(low) * ATTACK_STEP_SAMPLES * rate / NATIVE_RATE
-            [((1 - (ATTACK_STEP_FACTOR**(1.0 / samples))) * (1 << ATTACK_BITS)).round, ((1 << ENVELOPE_BITS) / samples).round]
-          end
-        end
-        [rows.map(&:first), rows.map(&:last)]
-      end
-
       NATIVE_CLOCK = Ractor.make_shareable(clock(NATIVE_RATE))
       FALL = NATIVE_CLOCK.fall
-      RISE = NATIVE_CLOCK.rise
       FASTEST_REGISTER = 15
 
       # Twice the multiple of the pitch each of the sixteen settings gives, the first being a half.
@@ -217,6 +199,13 @@ module VBlank
       class Operator
         attr_reader :stage
 
+        # Where the wave is in its cycle, in 1 << PHASE_FRACTION_BITS places to a place (for a
+        # test).
+        attr_reader :phase
+
+        # The envelope's loss now, in the chip's own steps, 0 to 511 (for a test).
+        def loss = @loss >> ENVELOPE_BITS
+
         # +clock+ is how often #step is called (OPL2.clock).
         def initialize(clock)
           @clock = clock
@@ -237,6 +226,9 @@ module VBlank
           @stage = OFF
           @loss = SILENT << ENVELOPE_BITS
           @phase = 0
+          @native_clock = 0
+          @chip_samples = 0
+          @chip_timer = 0
           retune
         end
 
@@ -293,6 +285,9 @@ module VBlank
           return if @stage == ATTACK || @stage == DECAY || @stage == SUSTAIN
 
           @phase = 0
+          @chip_samples = 0
+          @chip_timer = 0
+          @native_clock = 0
           if @attack == FASTEST_REGISTER
             @stage = DECAY
             @loss = 0
@@ -325,6 +320,9 @@ module VBlank
           (wave_at(((@phase >> PHASE_FRACTION_BITS) + bend) & (SINE_PLACES - 1)) * GAIN[loss]) >> GAIN_BITS
         end
 
+        # One of the chip's samples with the operator off: its wave goes round all the same.
+        def idle = (@phase = (@phase + @step) & PHASE_MASK)
+
         def quiet? = @stage == OFF || (@loss >> ENVELOPE_BITS) + @level >= QUIET
 
         private
@@ -336,8 +334,7 @@ module VBlank
           @step = phase_step(@fnum)
           key_code = (@block * 2) | ((@fnum >> 9) & 1)
           offset = @key_scale_rate == 1 ? key_code : key_code >> 2
-          @rise = @clock.rise[rate(@attack, offset)]
-          @rise_floor = @clock.rise_floor[rate(@attack, offset)]
+          @attack_rate = rate(@attack, offset)
           @decay_fall = @clock.fall[rate(@decay, offset)]
           @release_fall = @clock.fall[rate(@release, offset)]
           @scale_loss = scale_loss
@@ -390,15 +387,60 @@ module VBlank
         end
 
         def rise
-          return if @rise.zero?
+          return if @attack_rate < SLOWEST_RATE
 
-          drop = (((@loss + (1 << ENVELOPE_BITS)) * @rise) >> ATTACK_BITS)
-          drop = @rise_floor if drop < @rise_floor
-          @loss -= drop
-          return if @loss.positive?
+          @native_clock += @clock.native_steps
+          while @native_clock >= NATIVE_STEP_ONE
+            @native_clock -= NATIVE_STEP_ONE
+            attack_step
+            return unless @stage == ATTACK
+          end
+        end
 
-          @loss = 0
-          @stage = DECAY
+        # One of the chip's samples of an attack (see ATTACK_FASTEST_HIGH).
+        def attack_step
+          high = @attack_rate >> 2
+          low = @attack_rate & 3
+          place = @chip_samples
+          @chip_samples += 1
+          if high >= ATTACK_FASTEST_HIGH
+            @loss = 0
+            @stage = DECAY
+            return
+          end
+
+          shift = high < ATTACK_EACH_SAMPLE_HIGH ? step_shift_below_the_top(high, low, place) : step_shift_at_the_top(high, low, place)
+          return if shift.zero?
+
+          loss = (@loss >> ENVELOPE_BITS) - ((((@loss >> ENVELOPE_BITS) + 1) << shift) + 15 >> 4)
+          if loss.positive?
+            @loss = loss << ENVELOPE_BITS
+          else
+            @loss = 0
+            @stage = DECAY
+          end
+        end
+
+        # The shift of a step for a rate below the top four: only every other sample counts, and
+        # then only the sample whose timer has the trailing zeros the rate asks for.
+        def step_shift_below_the_top(high, low, place)
+          return 0 if place.even?
+
+          @chip_timer += 1
+          trailing = (@chip_timer & -@chip_timer).bit_length
+          trailing = 0 if trailing > 12
+          case high + trailing
+          when 12 then 1
+          when 13 then (low >> 1) & 1
+          when 14 then low & 1
+          else 0
+          end
+        end
+
+        def step_shift_at_the_top(high, low, place)
+          shift = (high & 3) + ATTACK_STEP_SHIFTS[low][place & 3]
+          shift = 3 if shift > 3
+          shift.zero? ? place & 1 : shift
         end
 
         # One sample down toward +floor+, by +fall+: whether the loss has got there.

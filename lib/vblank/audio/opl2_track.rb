@@ -127,14 +127,28 @@ module VBlank
         # carrier is heard; joined additively both are heard and neither bends the other.
         def step(tremor)
           out = 0
-          unless @modulator.stage == OPL2::OFF
+          if @modulator.stage == OPL2::OFF
+            @modulator.idle
+          else
             bend = @feedback.zero? ? 0 : (@last + @before_last) >> (FEEDBACK_SHIFT - @feedback)
             out = @modulator.step(bend, tremor)
             @before_last = @last
             @last = out
           end
-          heard = @carrier.stage == OPL2::OFF ? 0 : @carrier.step(@additive == 1 ? 0 : out, tremor)
+          heard = 0
+          if @carrier.stage == OPL2::OFF
+            @carrier.idle
+          else
+            heard = @carrier.step(@additive == 1 ? 0 : out, tremor)
+          end
           @additive == 1 ? out + heard : heard
+        end
+
+        # A step of a channel that sounds nothing: the chip's waves go round all the same, whether
+        # or not an operator is sounding.
+        def idle
+          @modulator.idle
+          @carrier.idle
         end
 
         private
@@ -207,7 +221,7 @@ module VBlank
             @step_remainder %= @ticks_per_second
             steps_in_tick.times do
               sum = 0
-              @channels.each { |channel| sum += channel.step(@tremor) unless channel.silent? }
+              @channels.each { |channel| channel.silent? ? channel.idle : sum += channel.step(@tremor) }
               @steps += 1
               yield sum
             end
