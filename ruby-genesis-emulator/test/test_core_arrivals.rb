@@ -61,6 +61,16 @@ class TestCoreArrivals < Minitest::Test
   # T-states (330 of the core's counts); stamped with the 68000's clock, a line's writes would all
   # carry one value.
   Z80_LOOP = [0x21, 0x11, 0x7F, 0x36, 0x9F, 0x18, 0xFC].freeze # LD HL,$7F11; LD (HL),$9F; JR back
+  # The JR jumps back to the second instruction ($FC is -4: from the byte after the JR, three
+  # bytes back), so a turn is LD (HL),n (10 T-states) and JR (12 T-states): 22 T-states
+  # (Zilog Z80 manual, instruction timings). The write goes to the PSG through the 68000's bus
+  # ($7F11 is the video chip's window), where the core makes the Z80 wait 3 T-states on average
+  # (z80_request_68k_bus_access in Genesis Plus GX's memz80.c, "average Z80 wait-states when
+  # accessing 68k bus"; the console's measured figure is in the Sega Genesis technical overview
+  # notes it cites). The Z80 runs on the master clock divided by 15 (3.58 MHz against 53.69 MHz),
+  # and the core counts the master clock (a line of 228 T-states is 3420), so one turn is
+  # (10 + 12 + 3) * 15 = 375 counts. Without the wait it would be 330.
+  Z80_TURN_CLOCK = (10 + 12 + 3) * 15
   BUS_REQUEST = 0xA11100
   Z80_RESET = 0xA11200
 
@@ -75,7 +85,7 @@ class TestCoreArrivals < Minitest::Test
 
     assert_operator clocks.size, :>, 100
     gaps = clocks.each_cons(2).map { |before, after| after - before }
-    assert_empty gaps.reject { |gap| gap.between?(1, 1000) }.first(3)
+    assert_empty gaps.reject { |gap| gap == Z80_TURN_CLOCK }.first(3)
     core.destroy
   end
 
