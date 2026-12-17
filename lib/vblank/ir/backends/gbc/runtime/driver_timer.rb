@@ -930,7 +930,7 @@ module VBlank
               asm.and_a(:a)
               asm.ret
 
-              emit_publish(asm, memory, level)
+              emit_publish(asm, memory, plan, level)
               emit_pick_up(asm, memory, plan)
             end
 
@@ -1030,25 +1030,27 @@ module VBlank
             # rt_timer_publish: the pass is over, so what it sent is heard from the blank that ends
             # it: the frames counted so far and one. The music volume it left is sent first, where
             # it moved.
-            def emit_publish(asm, memory, level)
+            def emit_publish(asm, memory, plan, level)
               list = memory[LIST]
               asked = memory[ASKED]
               published = memory[PUBLISHED]
               asm.label("rt_timer_publish")
+              line_let_in = plan.uses_line_interrupt && !blank?(memory)
+              emit_only_line_interrupt_on(asm) if line_let_in
               if level
                 asm.call("rt_music_level_of_game")
                 asm.load(:a, [memory[LEVEL_SENT]])
                 asm.cp_a(:c)
                 asm.jump_relative(:z, "rt_timer_publish_level_said")
                 asm.load(:b, VOLUME)
-                asm.di
+                asm.di unless line_let_in
                 asm.call("rt_timer_send")
                 asm.jump_relative(:nz, "rt_timer_publish_level_said")
                 asm.load(:a, :c)
                 asm.load([memory[LEVEL_SENT]], :a)
                 asm.label("rt_timer_publish_level_said")
               end
-              asm.di unless blank?(memory) # a blank game's interrupt only owes its frame while this runs
+              asm.di unless blank?(memory) || line_let_in # a blank game's interrupt only owes its frame while this runs
               # The blank's frame count is taken once, into DE: the interrupt raises its two
               # bytes one after the other, so a blank between two reads would give a low byte
               # from before it and a high byte from after (256 frames ahead where the low byte
@@ -1090,9 +1092,27 @@ module VBlank
               unless blank?(memory)
                 asm.xor_a(:a)
                 asm.load([memory[COPIES_DONE]], :a)
+                emit_interrupts_back_on(asm) if line_let_in
                 asm.ei
               end
               asm.ret
+            end
+
+            # The timer's and the blank's interrupts held off, and the display's left on, until
+            # emit_interrupts_back_on. Listing a request takes about half a line, and a bent
+            # row's interrupt held off that long would draw the row late.
+            def emit_only_line_interrupt_on(asm)
+              h = Console::GBCHardware
+              asm.load_high(:a, h::IE)
+              asm.push(:af)
+              asm.and_a(h::INT_STAT)
+              asm.load_high(h::IE, :a)
+            end
+
+            # The interrupts emit_only_line_interrupt_on held off, on again.
+            def emit_interrupts_back_on(asm)
+              asm.pop(:af)
+              asm.load_high(Console::GBCHardware::IE, :a)
             end
 
             # rt_timer_pick_up: every published request whose frame has come, acted on in the order
