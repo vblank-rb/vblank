@@ -22,7 +22,7 @@ class TestPictureChurn < Minitest::Test
       game_loop do
         clear_screen :blue
         fill_rect count % 200, 40, 20, 20, :red
-        count.store! count + 1
+        count += 1
       end
     end
   end
