@@ -177,3 +177,127 @@ class TestDOSWakeMoments < Minitest::Test
                  key_entries([chip_write(KEY + 3, 0x0E), chip_write(KEY + 3, 0x2E)], [write(KEY + 3, 0x0E, 120), write(KEY + 3, 0x2E, 250)]))
   end
 end
+
+# The same, on cartridges built with the runtime made wrong in the nearest way: each is shown
+# refused by the check, and
+# the same game built right is in order.
+# A game on a 150 a second driver whose every pass is a loop of work, with its song playing.
+module LongPassGame
+  def self.program(turns)
+    tune = SoundMomentsGame.tune
+    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :dos))
+    builder.instance_eval do
+      enable_sound
+      sound_driver(interrupts_per_second: 150)
+      music = songs :music, [tune]
+      count = var(:count, 0)
+      work = var(:work, 0)
+      game_loop do
+        music.play 0 if count == 1
+        count = count + 1
+        repeat(turns) { work += 1 }
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+end
+
+class TestDOSWakeMomentsCartridges < Minitest::Test
+  include RactorWorkers
+
+  runs_on_the_main_ractor! # stands methods of the runtime in for others while it builds
+
+  DOS = VBlank::IR::Backends::DOS
+  Runtime = DOS::Runtime
+  Game = SoundMomentsGame
+
+  private def game(rate, **options) = Game.program(console: :dos, driver: { interrupts_per_second: rate }, song_on: { 1 => nil }, **options)
+
+  private def played(program, frames: 40)
+    run = DOS::CheckedRun.new
+    run.run(program, frames: frames)
+    run
+  end
+
+  # The checked run without the wake check (DOS::CheckedRun#wake_moments_difference), which holds
+  # what it held before
+  # it: the sound log at each pass's end and the chip's writes in order.
+  class WithoutWakeMoments < DOS::CheckedRun
+    private def wake_moments_difference(_program) = nil
+  end
+
+  private def disagreement_of(program, frames: 40)
+    assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) { played(program, frames: frames) }.message
+  end
+
+  # The program built with the runtime made wrong as +stand_in+ says, played with the wake check
+  # off, which it
+  # passes, and then on, which refuses it: the message of that refusal.
+  private def refused_by_the_wake_check_only(owner, name, stand_in, program, frames: 40)
+    message = nil
+    while_swapped(owner, name, stand_in) do
+      WithoutWakeMoments.new.run(program, frames: frames)
+      message = disagreement_of(program, frames: frames)
+    end
+    message
+  end
+
+  # Turns that make a pass take one frame or three, as the run's own count of the frames it took
+  # says (the first
+  # test below holds that to the frames the passes took, not to the turns' count).
+  LONG_PASS_TURNS = 22_500
+
+  def test_a_cartridge_at_150_wakes_a_second_is_in_order
+    played(game(150))
+  end
+
+  def test_a_cartridge_at_a_high_wake_rate_is_in_order
+    played(game(560), frames: 30)
+  end
+
+  def test_a_cartridge_with_passes_of_up_to_three_frames_is_in_order
+    run = played(LongPassGame.program(LONG_PASS_TURNS), frames: 60)
+    took = (1..8).map { |pass| run.frames_took(pass) }
+    assert_operator took.max, :>=, 3, "some pass is three frames long"
+  end
+
+  def test_a_cartridge_whose_timer_interrupt_leaves_its_wakes_to_the_pass_end_is_refused
+    batched = ->(asm, _at, _timer) { asm.label("rt_music_timer_wake").then { asm.ret } }
+    message = refused_by_the_wake_check_only(Runtime::Music, :emit_timer_wake, batched, game(150))
+    assert_match(/was played where the pass ended, at clock \d+, though the interrupt raised at clock \d+ \(in frame \d+ at line \d+\) could have played it/, message)
+  end
+
+  # The wake clock started a number of units off from the retrace it counts from.
+  private def clock_started_off_by(units)
+    lambda do |program|
+      timer = __real_driver_timer(program)
+      timer&.with(first_units: timer.first_units + units)
+    end
+  end
+
+  private def tick_units_of(program) = DOS::Lowering::Sound.driver_timer(program).frame_units / Runtime::TICKS_A_FRAME
+
+  def test_a_cartridge_whose_wake_clock_starts_an_eighth_of_a_tick_late_is_refused
+    program = game(150)
+    late = clock_started_off_by(tick_units_of(program) / 8)
+    message = refused_by_the_wake_check_only(DOS::Lowering::Sound, :driver_timer, late, program, frames: 20)
+    assert_match(/after the next interrupt was taken at clock \d+, though the interrupt that could play it was raised at clock/, message)
+  end
+
+  def test_a_cartridge_whose_wake_clock_starts_an_eighth_of_a_tick_early_is_refused
+    program = game(150)
+    early = clock_started_off_by(-(tick_units_of(program) / 8))
+    message = refused_by_the_wake_check_only(DOS::Lowering::Sound, :driver_timer, early, program, frames: 20)
+    assert_match(/before its moment at clock \d+/, message)
+  end
+
+  def test_a_cartridge_whose_wakes_are_a_part_in_a_thousand_too_far_apart_is_refused
+    slow = lambda do |program|
+      timer = __real_driver_timer(program)
+      timer&.with(wake_units: timer.wake_units + [timer.wake_units / 1000, 1].max)
+    end
+    message = refused_by_the_wake_check_only(DOS::Lowering::Sound, :driver_timer, slow, game(150), frames: 30)
+    assert_match(/was (entered|played)/, message)
+  end
+end
