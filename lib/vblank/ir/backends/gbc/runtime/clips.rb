@@ -129,8 +129,9 @@ module VBlank
             # +entry_bytes+ is how many bytes an entry of the table takes (GBC::Clips#entry_bytes). +lines+
             # means the game bends a background's rows (GBC::Clips#rows_bent?).
             def emit(asm, memory, counts:, entry_bytes:, lines: false)
-              emit_play(asm, memory, counts, entry_bytes)
-              emit_stop(asm, memory)
+              emit_play(asm, memory, counts, entry_bytes, lines)
+              emit_stop(asm, memory, lines)
+              emit_lines_let_in(asm, memory) if lines
               emit_timer_let_in(asm, memory)
               emit_tick(asm, memory, lines)
               emit_frame(asm, memory)
@@ -166,16 +167,13 @@ module VBlank
               asm.cp_a(Frame::DARK_OVER)
             end
 
-            def emit_play(asm, memory, counts, entry_bytes)
+            def emit_play(asm, memory, counts, entry_bytes, lines)
               h = Console::GBCHardware
               # Held from the screen's interrupt while it is set up: the music player runs there, and
               # until the timer is on it would not stand aside (#emit_return_while_recording_plays), so
               # a note could write its own waveform, or turn the voice off, under the one being set up.
               asm.label("rt_clip_play")
-              asm.di
-              asm.call("rt_clip_play_held")
-              asm.ei
-              asm.ret
+              emit_held_call(asm, "rt_clip_play_held", lines)
               asm.label("rt_clip_play_held")
               asm.load(:c, :a)
               # One is sounding, as the interpreter counts it — played this pass, or sounding at the
@@ -278,6 +276,51 @@ module VBlank
               asm.ret
             end
 
+            # What a game's call to play or stop a recording does: +routine+ with the interrupts
+            # that would change what it is changing held off. On a screen with bent rows the line
+            # interrupt is not one of them: it writes each row's scroll as the line before it ends,
+            # and is late once the routine has held it off for longer than part of a line. Setting
+            # a recording up takes more than a line, so there the line interrupt is let in while
+            # it runs (#emit_lines_let_in), with the registers the routine is given kept.
+            def emit_held_call(asm, routine, lines)
+              asm.di
+              asm.call("rt_lines_let_in") if lines
+              asm.call(routine)
+              asm.call("rt_lines_let_out") if lines
+              asm.ei
+              asm.ret
+            end
+
+            # rt_lines_let_in, called with interrupts off, keeps which the console takes and lets
+            # the display's line interrupt alone in, and no wake starts while it is let in.
+            # rt_lines_let_out turns them off again, puts back the ones kept and checks the wakes
+            # that came due meanwhile (Runtime::LineWakes). A is kept; the flags are spent.
+            def emit_lines_let_in(asm, memory)
+              h = Console::GBCHardware
+              asm.label("rt_lines_let_in")
+              asm.push(:af)
+              asm.load_high(:a, h::IE)
+              asm.load([memory[HELD_INTERRUPTS]], :a)
+              asm.and_a(h::INT_STAT)
+              asm.load_high(h::IE, :a)
+              hold_wakes_off(asm, memory)
+              asm.pop(:af)
+              asm.ei
+              asm.ret
+              asm.label("rt_lines_let_out")
+              asm.di
+              asm.push(:af)
+              asm.load(:a, [memory[HELD_INTERRUPTS]])
+              asm.load_high(h::IE, :a)
+              if LineWakes.any?(memory)
+                asm.xor_a(:a)
+                asm.load([memory[LineWakes::BUSY]], :a)
+                asm.call("rt_wake_check")
+              end
+              asm.pop(:af)
+              asm.ret
+            end
+
             # A sample is lost, not only late, when the timer waits longer than a sample for the
             # processor (a few hundred cycles), since the timer counts on and interrupts once for both.
             # So the game's own routines that hold every interrupt off while they play a frame of
@@ -327,15 +370,12 @@ module VBlank
             end
 
             # Stopped: the timer off, so no more samples come, and the wave voice off, quiet.
-            def emit_stop(asm, memory)
+            def emit_stop(asm, memory, lines)
               h = Console::GBCHardware
               # Held from the screen's interrupt, whose frame takes up what the game asked for
               # (#emit_frame) at its own blank, between any two of the game's instructions.
               asm.label("rt_clip_stop")
-              asm.di
-              asm.call("rt_clip_stop_held")
-              asm.ei
-              asm.ret
+              emit_held_call(asm, "rt_clip_stop_held", lines)
               asm.label("rt_clip_stop_held")
               asm.load(:c, :a)
               # As the interpreter counts it: a clip played this pass is not started, and the one

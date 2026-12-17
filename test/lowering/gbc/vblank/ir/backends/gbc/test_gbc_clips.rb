@@ -349,6 +349,33 @@ class TestGBCClips < Minitest::Test
     assert_equal Color.resolve(:red), i.screen.pixel(3, 2), "row 2 moved 2 to the right"
   end
 
+  # A recording started and stopped while the screen is being drawn: the routines that set the
+  # recording up and take it down hold every interrupt off, and the line interrupt that bends the
+  # next row has to come between two lines. Held off for longer than a line, a row is drawn as the
+  # row before it. The picture is held to the interpreter's after every pass.
+  def test_a_bent_screen_keeps_its_rows_while_a_recording_starts_and_stops
+    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
+    recording = square_recording(20)
+    b.instance_eval do
+      screen :tiled
+      image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
+      tiles :stripes, "#" => :bar
+      water = background :water, tiles: :stripes, map: Array.new(18) { "#" * 20 }
+      water.scroll_each_row { |row| row & 7 }
+      hum = sample :hum, pcm: recording
+      count = var(:count, 0)
+      game_loop do
+        hum.play if count & 7 == 3
+        hum.stop if count & 7 == 6
+        count += 1
+        wait_vblank
+      end
+    end
+    b.finalize_program
+
+    VBlank::IR::Backends::GBC::CheckedRun.new.run(b.program, frames: 60) # raises where the two part
+  end
+
   # A recording in a game whose own code is in the cartridge's banks: a routine of 2000 additions is
   # more than a bank, so its parts are in banks of their own, and the timer's interrupt comes while
   # one of them is in view. It reads the clip from the clip's bank and puts the game's back, so the
