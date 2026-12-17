@@ -77,23 +77,24 @@ module VBlank
             # is playing (Runtime::Clips), at the wave voice's level for the volume named, looping or
             # not. Logged either way, as the interpreter logs a play it drops; the log goes through a
             # table of no writes, which is how every sound the game makes reaches the run's log
-            # (GBC::SoundLog).
+            # (GBC::SoundLog). It follows the routine, so the checked run takes the moment of the
+            # call from the routine's arrival and holds the entry to come right after it.
             def emit_play_sample(node)
-              sound_writes([], [:sample, node.name])
               @asm.load(:a, @clips.entry(node.name, node.pitch))
               @asm.load(:b, Runtime::Clips::LEVELS.fetch(node.volume))
               @asm.load(:d, node.loop ? 1 : 0) if @clips.loops?
               @asm.call("rt_clip_play")
+              sound_writes([], [:sample, node.name])
             end
 
             # Reference::Mixer#stop: the recording named, or whichever is playing for none, stopped.
             # One the game never plays is never playing, so nothing is stopped for it.
             def emit_stop_sample(node)
-              sound_writes([], [:stop_sample])
-              return if node.name && !@clips.plays?(node.name)
+              return sound_writes([], [:stop_sample]) if node.name && !@clips.plays?(node.name)
 
               @asm.load(:a, node.name ? @clips.recording(node.name) : Runtime::Clips::ALL)
               @asm.call("rt_clip_stop")
+              sound_writes([], [:stop_sample])
             end
 
             # Reference#exec_play_song: the tune named, from the next frame, unless it is the one

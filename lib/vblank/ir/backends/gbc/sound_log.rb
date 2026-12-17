@@ -53,7 +53,9 @@ module VBlank
           SWELLS_ON = Runtime::Music::SWELL_VOICES.to_h { |voice| ["rt_swell_struck_swelling_#{voice}", voice] }.freeze
 
           ROUTINES = (%w[rt_sound_writes rt_music_note rt_music_note_voice rt_music_quiet rt_music_from_the_top
-                         rt_wait_vblank_buttons rt_sfx_note rt_clip_came_round rt_music_play_now rt_sfx_now rt_sfx_ask_apply] + RELEVELS.keys + WOBBLE_TURNS.keys + SHAPE_CHANGES.keys +
+                         rt_wait_vblank_buttons rt_sfx_note rt_clip_came_round rt_music_play_now rt_sfx_now rt_sfx_ask_apply
+                         rt_clip_play rt_clip_stop rt_blank_wake rt_shown_is_passes rt_music_owed_next rt_vblank_music_done] +
+                      RELEVELS.keys + WOBBLE_TURNS.keys + SHAPE_CHANGES.keys +
                       SWELLS_HELD.keys + SWELLS_ON.keys).freeze
 
           # Where the processor goes for each interrupt (#record_new_arrival!).
@@ -111,6 +113,10 @@ module VBlank
             @music_cycles = [] # the same for @music
             @call_cycles = [] # the console's clock as the game made each call to start a song or effect this frame
             @recording_cycles = [] # the console's clock as the game played or stopped a recording
+            @clip_routine_reached = false # a recording's play or stop routine ran, and its log entry follows
+            @wake_cycles = [] # the console's clock as each blank wake (rt_blank_wake) was entered
+            @wake_end_cycles = [] # ...and as the code after each wake's return was reached
+            @copies_end_cycles = [] # ...as the wait finished the blank's copies (rt_shown_is_passes)
             @ask_cycles = [] # the console's clock as a wake decided each effect asked for
             @blank_cycles = [] # the console's clock as each vertical blank's interrupt was taken
             @passes = [] # how many entries the log held as each pass's wait ended
@@ -132,6 +138,12 @@ module VBlank
           # The console's clock as the game logged a play or stop of a recording (the entry is made
           # as the call is), one for each it wrote, in the order it reached them.
           attr_reader :recording_cycles
+
+          # The console's clock as the processor entered each blank wake (rt_blank_wake), as it
+          # reached the code that follows a wake's return (the owed loop's next turn, or the
+          # interrupt's end of its music), and as the wait ended the blank's copies and went on to
+          # play the wake. Oldest first, for a game on the blank clock.
+          attr_reader :wake_cycles, :wake_end_cycles, :copies_end_cycles
 
           # The console's clock as a wake decided an effect asked for (rt_sfx_ask_apply), one for
           # each effect, in the order decided.
@@ -167,7 +179,10 @@ module VBlank
               when "rt_sound_writes"
                 entry = @tables.fetch(handed)
                 if entry.first == :sample || entry == [:stop_sample] # a call the game made on a recording
-                  @recording_cycles << cycle
+                  # The play or stop routine ran just before and gave the call's moment; a stop of a
+                  # recording the game never plays has no routine, so its entry gives it.
+                  @recording_cycles << cycle unless @clip_routine_reached
+                  @clip_routine_reached = false
                   # On the blank clock the interpreter plays it where the call was made among the
                   # blanks' own entries (Reference#move_recording_calls), so after the ones the
                   # blanks of this pass have made so far, which are held back until the pass's wait.
@@ -181,6 +196,12 @@ module VBlank
                 @music << [:stop_music] if @playing
                 @playing = false
               when "rt_music_from_the_top" then @playing = true
+              when "rt_clip_play", "rt_clip_stop"
+                @recording_cycles << cycle
+                @clip_routine_reached = true
+              when "rt_blank_wake" then @wake_cycles << cycle
+              when "rt_music_owed_next", "rt_vblank_music_done" then @wake_end_cycles << cycle
+              when "rt_shown_is_passes" then @copies_end_cycles << cycle
               when "rt_music_play_now", "rt_sfx_now" then @call_cycles << cycle
               when "rt_sfx_ask_apply" then @ask_cycles << cycle
               when "rt_wait_vblank_buttons"
