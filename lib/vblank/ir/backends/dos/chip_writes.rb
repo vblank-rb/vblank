@@ -57,7 +57,6 @@ module VBlank
             end
           end
 
-
           # Channel 0's operators: the registers of one operator are spaced through the chip, and the
           # channel's two are three cells apart (Audio::OPL2Track::CELLS). MODULATOR and CARRIER are channel
           # 0's; #cell gives another channel's.
@@ -508,17 +507,27 @@ module VBlank
           end
 
           def stream_steps(stream, entries, voicing, channel)
+            each_entry_in_context(entries, voicing).each_with_index.map do |(entry, writes), number|
+              expected = writes.select { |write| stream_of(write.register) == stream }
+              swells_now = swelling_voice?(entry) if entry.first == :voice && entry[1] == channel
+              Step.new(number: number, entry: entry, expected: expected, swells_now: swells_now)
+            end
+          end
+
+          # Each of +entries+ with the writes it means as the entries before it leave the chip:
+          # the voices a sound effect holds are left alone by a stopped song, and a wobble moves
+          # the pitch a note was struck at.
+          def each_entry_in_context(entries, voicing)
+            return enum_for(:each_entry_in_context, entries, voicing) unless block_given?
+
             effect_voices = 0
             frequencies = {} # the pitch each channel's note was struck at, which a wobble moves from
             silent = {} # whether each channel's note is one that sounds nothing, which a wobble leaves silent
-            entries.each_with_index.map do |entry, number|
+            entries.each do |entry|
               effect_voices = held_by_effects(effect_voices, entry, voicing) if entry.first == :voice
               frequencies[entry[1]] = entry[3] if entry.first == :voice
               silent[entry[1]] = !sounds?(entry[1], entry[3], entry[4], entry[FADE_OF_VOICE_ENTRY]) if entry.first == :voice
-              expected = for_entry(entry, voicing, effect_voices: effect_voices, frequency: frequencies[entry[1]], silent: silent[entry[1]])
-                         .select { |write| stream_of(write.register) == stream }
-              swells_now = swelling_voice?(entry) if entry.first == :voice && entry[1] == channel
-              Step.new(number: number, entry: entry, expected: expected, swells_now: swells_now)
+              yield entry, for_entry(entry, voicing, effect_voices: effect_voices, frequency: frequencies[entry[1]], silent: silent[entry[1]])
             end
           end
 

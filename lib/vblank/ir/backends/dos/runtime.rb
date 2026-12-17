@@ -184,7 +184,7 @@ module VBlank
             names = Frame::WORDS + [Frame::FAULT, Frame::STEPS] + (sprites ? Sprites.places(memory) : []) + (view ? View::PLACES : []) + (sound ? Sound::PLACES : []) + (samples ? Samples.places(memory).keys : []) +
                     (memory.reserved?(Frame::LAST_PASS) ? [Frame::LAST_PASS] : []) +
                     (memory.reserved?(Music::PLAYING) ? Music::WORDS : []) +
-                    (memory.reserved?(Music::SLOTS) ? [Music::SLOTS, Music::LOGGED_CLOSED] : [])
+                    (memory.reserved?(Music::SLOTS) ? [Music::SLOTS, Music::LOGGED_CLOSED, Music::WAKES_LIVE, Music::WAKES_HELD] : [])
             names.to_h { |name| [name, memory[name]] }
           end
 

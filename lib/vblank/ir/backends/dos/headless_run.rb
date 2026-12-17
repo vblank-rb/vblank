@@ -73,6 +73,10 @@ module VBlank
           # emulator's core logged (RubyDOSEmulator::Core#take_opl_writes), for a game that makes sound.
           attr_reader :opl_writes
 
+          # Where the program reached its sound routines and what the machine's hardware did
+          # meanwhile (SoundClock), for a game on a sound driver's timer; nil for any other.
+          attr_reader :sound_clock
+
           # What was heard: the loudest sample in each frame from power-on, a number from 0 to 32768, for a
           # game that makes sound.
           attr_reader :loudest_each_frame
@@ -149,6 +153,7 @@ module VBlank
             end
             press_before_first_pass
             write32(runtime_place(Runtime::Frame::READER_HOLDS), 1) # each pass waits to be read (Frame::READER_HOLDS)
+            start_sound_clock
             @core.release_gate
             set_buttons(buttons_sent(1))
             @decided = 1
@@ -235,6 +240,7 @@ module VBlank
             @audio = []
             @audio_handed = 0
             @opl_writes = []
+            @sound_clock = nil
             @loudest_each_frame = []
             @pitch_each_frame = []
             @left_before = nil
@@ -393,7 +399,11 @@ module VBlank
 
           # What the card was written and what it sounded in the frame just played.
           def record_frame_sound
-            @opl_writes.concat(@core.take_opl_writes)
+            written = @core.take_opl_writes(timed: true)
+            @opl_writes.concat(written.map { |write| write.first(3) })
+            @sound_clock&.read_opl_writes(written)
+            @sound_clock&.read(*@core.take_arrivals)
+            @sound_clock&.read_raises(*@core.take_raises)
             heard = @core.take_audio
             @loudest_each_frame << (heard.flatten.map(&:abs).max || 0)
             @pitch_each_frame << pitch_heard(heard)
@@ -407,6 +417,19 @@ module VBlank
             pitch = left.map(&:abs).max.to_i < 100 ? nil : Diagnostics::FramePitch.hertz_of(left, rate: @core.sample_rate, before: @left_before || [])
             @left_before = left
             pitch
+          end
+
+          # Starts the emulator recording the sound's routines (SoundClock) in a game on a driver's
+          # timer, as the program waits at its gate. The code is at the data segment less where the
+          # build put it.
+          def start_sound_clock
+            return unless sound? && on_timer?
+
+            data_at = Diagnostics::DOSMemory.linear(@core, 0)
+            @sound_clock = SoundClock.new(code_at: data_at - (@places.data_segment << 4), labels: @places.labels, data_at: data_at,
+                                          place: ->(name) { runtime_place(name) })
+            @core.watch_arrivals(@sound_clock.watches)
+            @sound_clock.read_raises(*@core.take_raises) # what the machine did before it was held at its gate
           end
 
           # A GAME ON A DRIVER'S TIMER HAS WAKES PLAYING FROM THE TIMER'S INTERRUPT while a pass's
