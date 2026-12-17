@@ -260,6 +260,40 @@ class TestDOSCheckedRun < Minitest::Test
     assert_match(/does not make that yet/, error.message)
   end
 
+  # A game that divides by a number that has come to nought stops where the interpreter stops it,
+  # with the same words (the runtime's rt_div32 and rt_mod32 each have a branch for it).
+  def test_dividing_by_nought_stops_the_game_as_the_interpreter_does
+    error = assert_raises(VBlank::IR::ProgramError) do
+      checked(frames: 8) do
+        screen :bitmap
+        left = var :left, 3
+        result = var :result, 0
+        game_loop do
+          left -= 1
+          result = 12 / left
+        end
+      end
+    end
+
+    assert_match(/divided by 0/, error.message)
+  end
+
+  def test_the_remainder_by_nought_stops_the_game_as_the_interpreter_does
+    error = assert_raises(VBlank::IR::ProgramError) do
+      checked(frames: 8) do
+        screen :bitmap
+        left = var :left, 3
+        result = var :result, 0
+        game_loop do
+          left -= 1
+          result = 12 % left
+        end
+      end
+    end
+
+    assert_match(/divided by 0/, error.message)
+  end
+
   private
 
   def program_of(&game)

@@ -576,7 +576,10 @@ module VBlank
             # always took it before the retrace and nothing is held; the time held is the next pass's.
             asm.cmp(at.call(Frame::READER_HOLDS), 0)
             asm.je("rt_wait_not_held")
-            asm.mov(at.call(Music::WAKES_HELD), 1) if timer # the pass is read as it ended, so no wake plays until it is taken
+            if timer # the pass is read as it ended, so no wake plays until it is taken
+              asm.mov(at.call(Music::WAKES_HELD), 1)
+              asm.mov(at.call(Music::WAKES_LIVE), 0)
+            end
             asm.label("rt_wait_held")
             asm.mov(:eax, at.call(Frame::PASSES))
             asm.cmp(:eax, at.call(Frame::PASS_TAKEN))
@@ -584,7 +587,15 @@ module VBlank
             asm.hlt # until the timer's next tick
             asm.jmp("rt_wait_held")
             asm.label("rt_wait_held_over")
-            asm.mov(at.call(Music::WAKES_HELD), 0) if timer
+            if timer
+              asm.mov(at.call(Music::WAKES_HELD), 0)
+              asm.cmp(at.call(Music::WAKES_OFF), 0)
+              asm.jne("rt_wait_wakes_stay_off")
+              asm.cmp(at.call(Music::WAKES_COUNTED), 0)
+              asm.je("rt_wait_wakes_stay_off")
+              asm.mov(at.call(Music::WAKES_LIVE), 1)
+              asm.label("rt_wait_wakes_stay_off")
+            end
             asm.label("rt_wait_not_held")
             asm.mov(:eax, at.call(Frame::HOLD))
             asm.test(:eax, :eax)
@@ -617,6 +628,7 @@ module VBlank
             asm.call("rt_scenery_paint_owed") if scenery
             asm.call("rt_picture_shown") if second
             asm.mov(at.call(Frame::STATE), Frame::HALTED)
+            asm.mov(at.call(Music::WAKES_LIVE), 0) if timer
             asm.call("rt_walk_work") if walks
             asm.call("rt_sleep_until_retrace")
             asm.call("rt_walk_send") if walks
@@ -643,6 +655,7 @@ module VBlank
             asm.call("rt_walk_send") if walks
             asm.call("rt_show_picture") # what the pass drew before it went wrong
             asm.mov(at.call(Frame::STATE), Frame::WENT_WRONG)
+            asm.mov(at.call(Music::WAKES_LIVE), 0) if timer
             asm.jmp("rt_stopped")
           end
 
@@ -686,7 +699,9 @@ module VBlank
               asm.mov(X86.mem(nil, h::TIMER_VECTOR, seg: :es), :ax)
               asm.mov(X86.mem(nil, h::TIMER_VECTOR + 2, seg: :es), :cs)
             end
-            asm.mov(:al, h::PIT_SET_COUNTER_0)
+            # A game whose songs play from this interrupt reads where the counter is (Music), so it
+            # counts as a rate generator.
+            asm.mov(:al, memory.reserved?(Music::NEXT_WAKE) ? h::PIT_RATE_GENERATOR_COUNTER_0 : h::PIT_SET_COUNTER_0)
             asm.out_byte(h::PIT_COMMAND)
             asm.mov(:al, timer_count(memory.screen) & 0xFF)
             asm.out_byte(h::PIT_COUNTER_0)

@@ -213,7 +213,7 @@ class TestDOSSoundEffects < Minitest::Test
     # The song asked for in the first pass starts on the first wake after that pass ends, a wake
     # period and the chip's attack after the retrace, so it is heard in the frame after the one the
     # retrace ends.
-    assert_includes 12..14, heard.first, "the song sounds soon after it is asked for"
+    assert_includes 12..13, heard.first, "the song sounds soon after it is asked for"
     loud.each_index.find { |frame| frame > 12 && loud[frame] < 100 }
   end
 
@@ -262,12 +262,17 @@ class TestDOSSoundEffects < Minitest::Test
     played(program, 140)
   end
 
-  # On a timer a wake walks the effects once a side, starting and moving on as it goes. Same budget
-  # and measure as above: 64 effects on a timer of 480 wakes a second, one sounding, still fit the
-  # work a frame holds. The wakes play from the timer's interrupt, inside the pass, so they take
-  # their share of the pass's time: measured in DOSBox, 20000 passes of work fit a frame beside them
-  # and 22000 do not.
-  def test_a_frame_with_sixty_four_effects_on_a_timer_fits_the_same_work
+  # On a timer a wake walks the effects once a side, starting and moving on as it goes. 64 effects
+  # on a timer of 480 wakes a second, one sounding, take a wake's share of every pass: the wakes
+  # play from the timer's interrupt, inside the pass, and the pass's frames are counted from the
+  # ticks it took.
+  #
+  # The budget is a busy loop of 20000 turns, measured in DOSBox as the frames the whole run took
+  # (the runtime's own count, Frame::STEPS, is taken before the wakes of a game that plays them
+  # where its pass ends, and said one frame for 22000 turns where the run took two): the interrupts
+  # fit 20000 turns in a frame and not 20500, where wakes played at the pass's end fit 21000 and not
+  # 21500.
+  def test_a_frame_with_sixty_four_effects_on_a_timer_fits_the_work_beside_its_wakes
     timed = lambda do |notes, priority|
       Score.new(tempo: 600, ticks_per_beat: 24, length: 400, plays_once: true, priority: priority,
                 parts: [Score::Part.new(notes: notes)])
@@ -294,9 +299,9 @@ class TestDOSSoundEffects < Minitest::Test
 
   # A cap on the effects running at once (`effects_at_once:`) looks at the waiting ones only on a
   # wake that can start one, so effects left waiting cost what effects never asked for do. Same
-  # budget and measure as above, at 480 wakes a second: one effect sounding through the whole run
-  # and 63 asked with it, waiting.
-  def test_a_frame_with_sixty_three_effects_waiting_for_room_fits_the_same_work
+  # budget and measure as above (20000 turns), at 480 wakes a second: one effect sounding through
+  # the whole run and 63 asked with it, waiting.
+  def test_a_frame_with_sixty_three_effects_waiting_for_room_fits_the_work_beside_its_wakes
     timed = lambda do |notes, priority|
       Score.new(tempo: 600, ticks_per_beat: 24, length: 400, plays_once: true, priority: priority,
                 parts: [Score::Part.new(notes: notes)])

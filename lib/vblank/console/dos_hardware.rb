@@ -67,6 +67,14 @@ module VBlank
       PIT_COUNTER_0 = 0x40
       # The command for "counter 0, the number's low byte then its high byte, a square wave".
       PIT_SET_COUNTER_0 = 0x36
+      # The same with a rate generator (mode 2) in place of the square wave: the counter counts down
+      # once from its number to 1 and starts again, so a reading of it says how long ago the
+      # interrupt came. A square wave counts down twice a period, and a reading cannot say which
+      # half it is in.
+      PIT_RATE_GENERATOR_COUNTER_0 = 0x34
+      # Reading what the interrupt controller has raised and not yet delivered: OCW3 asks, and the
+      # next read of the controller's port answers.
+      PIC_READ_RAISED = 0x0A
       TIMER_VECTOR = 8 * 4
 
       # --- sound: the AdLib (an OPL2, the YM3812) ---

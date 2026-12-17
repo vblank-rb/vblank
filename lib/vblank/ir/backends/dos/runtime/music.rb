@@ -126,7 +126,7 @@ module VBlank
             WALKED = "rt music walked" # The frame of the song the last wake walked (Reference::Player#song_step)
             LEVEL_HEARD = "rt music level heard" # The music volume the wakes hear, as LEVEL_SEEN keeps it
             TICK_POS = "rt music tick position" # Units past the frame's start the timer interrupts have reached
-            TICK_FRACTION = "rt music tick fraction" # Eighths of a unit carried between ticks (TICK_POS)
+            WAKES_LIVE = "rt music wakes live" # 1 while the timer's interrupt plays wakes: armed, not held, not off, game running
             TICK_COUNT = "rt music tick count" # The timer interrupts of this frame so far, 0 to 8
             FRAMES_DONE = "rt music frames done" # Frames the interrupts have played whole since a pass last ended
             WAKES_HELD = "rt music wakes held" # Nonzero while the wakes wait, for a reader to take a pass
@@ -137,7 +137,7 @@ module VBlank
             SLOT_LOGGED = 4
             SLOT_PLAYING = 8
             TIMER_WORDS = [SONG_COUNT, SONG_TICK, NEXT_WAKE, WAKES_COUNTED, QUEUE_COUNT, QUEUE_AT, WALKED, LEVEL_HEARD,
-                           TICK_POS, TICK_FRACTION, TICK_COUNT, FRAMES_DONE, WAKES_HELD, WAKES_OFF, LOGGED_CLOSED].freeze
+                           TICK_POS, WAKES_LIVE, TICK_COUNT, FRAMES_DONE, WAKES_HELD, WAKES_OFF, LOGGED_CLOSED].freeze
             QUEUE_MOST = 32
             QUEUE_ENTRY_BYTES = 16
             QUEUE_PLAY = 1
@@ -344,7 +344,7 @@ module VBlank
             #
             # rt_music_timer_wake, called by the interrupt with DS the data segment and interrupts
             # off, moves the clock one tick on (TICK_POS, in units, with the part of a unit an
-            # eighth of the frame leaves in TICK_FRACTION) and plays each wake whose moment is
+            # eighth of the frame leaves over) and plays each wake whose moment is
             # before it. The frame's eighth tick ends the frame: the clock goes back to its start
             # and NEXT_WAKE is counted from there. It plays nothing before the first pass has ended
             # (WAKES_COUNTED), while a reader holds a pass (WAKES_HELD), once the last pass compared
@@ -363,60 +363,93 @@ module VBlank
               emit_pass_close(asm, memory, at, timer)
             end
 
+            # The interrupt's own work is kept short, since it comes eight times a frame whether a
+            # wake is due or not: one flag (WAKES_LIVE) says whether to play at all, and a tick with
+            # no wake due moves the clock and returns. A tick is a whole number of units (a frame's
+            # eighth, less the part of a unit left over), which the frame's last tick makes up by
+            # setting the clock to the frame's own length.
             def self.emit_timer_wake(asm, at, timer)
-              whole, eighths = timer.frame_units.divmod(TICKS_A_FRAME)
+              tick = timer.frame_units / TICKS_A_FRAME
               asm.label("rt_music_timer_wake")
-              asm.cmp(at.call(WAKES_COUNTED), 0)
+              asm.cmp(at.call(WAKES_LIVE), 0)
               asm.je("rt_music_timer_wake_none")
-              asm.cmp(at.call(WAKES_HELD), 0)
-              asm.jne("rt_music_timer_wake_none")
-              asm.cmp(at.call(WAKES_OFF), 0)
-              asm.jne("rt_music_timer_wake_none")
-              asm.cmp(at.call(Frame::STATE), Frame::RUNNING)
-              asm.jne("rt_music_timer_wake_none")
               asm.push(:eax)
-              asm.push(:ecx)
               asm.push(:edx)
-              asm.cld
+              asm.mov(:edx, at.call(TICK_COUNT))
+              asm.inc(:edx)
+              asm.mov(at.call(TICK_COUNT), :edx)
               asm.mov(:eax, at.call(TICK_POS))
-              asm.add(:eax, whole)
-              asm.mov(:edx, at.call(TICK_FRACTION))
-              asm.add(:edx, eighths)
-              asm.cmp(:edx, TICKS_A_FRAME)
-              asm.jb("rt_music_timer_wake_carried")
-              asm.sub(:edx, TICKS_A_FRAME)
-              asm.inc(:eax)
-              asm.label("rt_music_timer_wake_carried")
-              asm.mov(at.call(TICK_FRACTION), :edx)
-              asm.inc(at.call(TICK_COUNT))
-              asm.cmp(at.call(TICK_COUNT), TICKS_A_FRAME)
-              asm.jne("rt_music_timer_wake_placed")
-              asm.mov(:eax, timer.frame_units)
-              asm.label("rt_music_timer_wake_placed")
+              asm.add(:eax, tick)
               asm.mov(at.call(TICK_POS), :eax)
+              asm.cmp(at.call(NEXT_WAKE), :eax)
+              asm.jl("rt_music_timer_wake_plays")
+              asm.cmp(:edx, TICKS_A_FRAME)
+              asm.jne("rt_music_timer_wake_quiet")
+              asm.label("rt_music_timer_wake_plays")
+              asm.push(:ecx)
+              asm.cld
               asm.label("rt_music_timer_wake_next")
               asm.mov(:ecx, at.call(NEXT_WAKE))
               asm.cmp(:ecx, :eax)
-              asm.jae("rt_music_timer_wake_played")
+              asm.jge("rt_music_timer_wake_played")
               asm.add(:ecx, timer.wake_units)
               asm.mov(at.call(NEXT_WAKE), :ecx)
               asm.call("rt_music_frame")
               asm.jmp("rt_music_timer_wake_next")
               asm.label("rt_music_timer_wake_played")
               asm.cmp(at.call(TICK_COUNT), TICKS_A_FRAME)
-              asm.jne("rt_music_timer_wake_done")
+              asm.jne("rt_music_timer_wake_popped")
               asm.sub(:ecx, timer.frame_units)
               asm.mov(at.call(NEXT_WAKE), :ecx)
+              asm.sub(at.call(TICK_POS), timer.frame_units)
               asm.mov(at.call(TICK_COUNT), 0)
-              asm.mov(at.call(TICK_POS), 0)
-              asm.mov(at.call(TICK_FRACTION), 0)
               asm.inc(at.call(FRAMES_DONE))
-              asm.label("rt_music_timer_wake_done")
-              asm.pop(:edx)
+              asm.label("rt_music_timer_wake_popped")
               asm.pop(:ecx)
+              asm.label("rt_music_timer_wake_quiet")
+              asm.pop(:edx)
               asm.pop(:eax)
               asm.label("rt_music_timer_wake_none")
               asm.ret
+            end
+
+            # The timer interrupts are not locked to the retrace: the next one comes some part of a
+            # period after it. The clock is set to where the retrace falls among them, so that an
+            # interrupt reads the time it really is, and a wake is never played before its moment.
+            # The counter, which counts down once a period (Runtime#emit_timer_start), says how long
+            # ago the last interrupt came; one raised and not yet served, with interrupts off here,
+            # comes at the retrace itself. The clock is that part of a tick before the first
+            # interrupt's, so it is negative.
+            def self.emit_clock_set_to_retrace(asm, at, memory, timer)
+              h = Console::DOSHardware
+              period = Runtime.timer_count(memory.screen)
+              asm.push(:edx)
+              asm.mov(:al, 0) # latch counter 0, then read its low and high bytes
+              asm.out_byte(h::PIT_COMMAND)
+              asm.in_byte(h::PIT_COUNTER_0)
+              asm.mov(:cl, :al)
+              asm.in_byte(h::PIT_COUNTER_0)
+              asm.mov(:ah, :al)
+              asm.mov(:al, :cl)
+              asm.movzx(:eax, :ax)
+              asm.mov(:ecx, period)
+              asm.sub(:ecx, :eax) # how long since the last interrupt, in counts
+              asm.mov(:al, h::PIC_READ_RAISED)
+              asm.out_byte(h::INTERRUPT_CONTROLLER)
+              asm.in_byte(h::INTERRUPT_CONTROLLER)
+              asm.test(:al, 1)
+              asm.je("rt_music_pass_close_not_raised")
+              asm.mov(:ecx, period)
+              asm.label("rt_music_pass_close_not_raised")
+              asm.mov(:eax, :ecx)
+              asm.mov(:edx, timer.frame_units / TICKS_A_FRAME)
+              asm.mul(:edx)
+              asm.mov(:ecx, period)
+              asm.div(:ecx)
+              asm.neg(:eax)
+              asm.mov(at.call(TICK_POS), :eax)
+              asm.mov(at.call(TICK_COUNT), 0)
+              asm.pop(:edx)
             end
 
             def self.emit_pass_close(asm, memory, at, timer)
@@ -441,6 +474,7 @@ module VBlank
               asm.cmp(at.call(WAKES_COUNTED), 0)
               asm.jne("rt_music_pass_close_frame")
               asm.mov(at.call(WAKES_COUNTED), 1)
+              asm.mov(at.call(WAKES_LIVE), 1)
               asm.mov(at.call(NEXT_WAKE), timer.first_units)
               # The frames the interrupts did not play are played here, from the wake the clock is
               # at.
@@ -450,7 +484,7 @@ module VBlank
               asm.label("rt_music_pass_close_wake")
               asm.mov(:eax, at.call(NEXT_WAKE))
               asm.cmp(:eax, timer.frame_units)
-              asm.jae("rt_music_pass_close_frame_over")
+              asm.jge("rt_music_pass_close_frame_over")
               asm.add(:eax, timer.wake_units)
               asm.mov(at.call(NEXT_WAKE), :eax)
               asm.call("rt_music_frame")
@@ -460,8 +494,6 @@ module VBlank
               asm.mov(at.call(NEXT_WAKE), :eax)
               asm.inc(at.call(FRAMES_DONE))
               asm.mov(at.call(TICK_COUNT), 0)
-              asm.mov(at.call(TICK_POS), 0)
-              asm.mov(at.call(TICK_FRACTION), 0)
               asm.jmp("rt_music_pass_close_frame")
               asm.label("rt_music_pass_close_played")
               # Frames the interrupts played beyond this pass's stay counted for the next. With
@@ -471,9 +503,19 @@ module VBlank
               asm.sub(:eax, :ecx)
               asm.mov(at.call(FRAMES_DONE), :eax)
               asm.jne("rt_music_pass_close_phase_kept")
-              asm.mov(at.call(TICK_COUNT), 0)
-              asm.mov(at.call(TICK_POS), 0)
-              asm.mov(at.call(TICK_FRACTION), 0)
+              # The interrupts end a frame at the eighth tick, a part of a tick before the retrace,
+              # and the wakes that fall between are then before the clock's start: they belong to
+              # this pass.
+              asm.label("rt_music_pass_close_late")
+              asm.mov(:eax, at.call(NEXT_WAKE))
+              asm.test(:eax, :eax)
+              asm.jns("rt_music_pass_close_clock")
+              asm.add(:eax, timer.wake_units)
+              asm.mov(at.call(NEXT_WAKE), :eax)
+              asm.call("rt_music_frame")
+              asm.jmp("rt_music_pass_close_late")
+              asm.label("rt_music_pass_close_clock")
+              emit_clock_set_to_retrace(asm, at, memory, timer)
               asm.label("rt_music_pass_close_phase_kept")
               asm.call("rt_sound_deliver")
               asm.mov(:ebx, at.call(Frame::PASSES))
@@ -503,6 +545,7 @@ module VBlank
               end
               asm.label("rt_music_pass_close_off")
               asm.mov(at.call(WAKES_OFF), 1)
+              asm.mov(at.call(WAKES_LIVE), 0)
               asm.label("rt_music_pass_close_done")
               asm.pop(:ecx)
               asm.pop(:ebx)

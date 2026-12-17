@@ -5,14 +5,18 @@ require "ractor_workers"
 require "delegate"
 
 # When a DOS game on its sound driver's timer keys each voice, in DOSBox, against the interpreter's
-# wake moments. The program is built with a few instructions put in that note, as a wake writes a
-# voice's key bit to the AdLib, the frames the runtime has counted and the timer interrupts since
-# the last retrace, and keep them in memory the game does not use.
+# wake moments. The program is built with a few instructions put in that note the time as a wake
+# writes a voice's key bit to the AdLib, and as the runtime sees each retrace, and keep them in
+# memory the game does not use.
 #
-# The clock is the runtime's own: a time of `frames + ticks / 8`, where the timer chip interrupts
-# Runtime::TICKS_A_FRAME times a frame (Runtime#emit_timer) and the interpreter's moments are cycles
-# of the display's clock from the start of pass 0, a frame being Console::Description#cycles_a_frame
-# of them.
+# THE CLOCK IS THE TIMER CHIP'S OWN, not the runtime's count of its interrupts: the chip is not
+# locked to the retrace, so an interrupt is counted at the same eighth of a frame whether it came at
+# the start of that eighth or at its end. A time is the interrupts counted times the chip's count,
+# plus how far its counter has gone down since (counter 0 counts down once a period, which
+# Runtime#emit_timer_start arranges for a game on a timer). A key-on is placed in frames from the
+# retrace before it, whose time is taken the same way, and the retrace's frame is the runtime's own
+# count. The interpreter's moments are cycles of the display's clock from the start of pass 0, a
+# frame being Console::Description#cycles_a_frame of them.
 class TestDOSSoundDriverKeyOns < Minitest::Test
   include RactorWorkers
 
@@ -22,13 +26,18 @@ class TestDOSSoundDriverKeyOns < Minitest::Test
   Runtime = DOS::Runtime
   Score = VBlank::Audio::Score
 
-  # What the instructions keep: how many key-ons, and for each two double words, the frames counted
-  # when it was written and the timer interrupts since the last retrace.
+  # What the instructions keep: how many key-ons, and for each two double words, the interrupts
+  # counted when it was written and the timer's counter then. And the same for each retrace, with
+  # the frames the runtime has counted at it first.
   LOG = "rt test key log"
   COUNT = "rt test key count"
   INSIDE = "rt test inside a wake"
   ENTRIES = 600
   ENTRY_BYTES = 8
+  RETRACE_LOG = "rt test retrace log"
+  RETRACE_COUNT = "rt test retrace count"
+  RETRACE_ENTRIES = 600
+  RETRACE_ENTRY_BYTES = 12
 
   # How many wakes a second the driver has. The tune ticks 50 times a second with a note on every
   # tick, so a note is keyed on every third wake.
@@ -87,11 +96,9 @@ class TestDOSSoundDriverKeyOns < Minitest::Test
     asm.jae("#{skip}_full")
     asm.mov(:ebx, :ecx)
     asm.shl(:ebx, 3)
-    asm.mov(:eax, at.call(Runtime::Frame::FRAMES))
-    asm.mov(X86.mem(:bx, memory[LOG], size: 32), :eax)
-    asm.mov(:eax, at.call(Runtime::Frame::TIMER_TICKS))
-    asm.sub(:eax, at.call(Runtime::Frame::TICKS_MARK))
-    asm.mov(X86.mem(:bx, memory[LOG] + 4, size: 32), :eax)
+    asm.push(:edx)
+    emit_time_noted(asm, at, X86.mem(:bx, memory[LOG], size: 32), X86.mem(:bx, memory[LOG] + 4, size: 32))
+    asm.pop(:edx)
     asm.inc(at.call(COUNT))
     asm.label("#{skip}_full")
     asm.pop(:ecx)
@@ -103,16 +110,98 @@ class TestDOSSoundDriverKeyOns < Minitest::Test
 
   X86 = DOS::X86
 
+  # The interrupts counted and then the counter, put at +ticks_place+ and +counter_place+. Read
+  # again if an interrupt came between, which only happens outside an interrupt's own routine.
+  # Changes EAX, ECX, EDX.
+  def self.emit_time_noted(asm, at, ticks_place, counter_place)
+    again = "time_noted_#{asm.here}"
+    asm.label(again)
+    asm.mov(:edx, at.call(Runtime::Frame::TIMER_TICKS))
+    asm.mov(:al, 0) # latch counter 0, then read its low and high bytes
+    asm.out_byte(VBlank::Console::DOSHardware::PIT_COMMAND)
+    asm.in_byte(VBlank::Console::DOSHardware::PIT_COUNTER_0)
+    asm.mov(:cl, :al)
+    asm.in_byte(VBlank::Console::DOSHardware::PIT_COUNTER_0)
+    asm.mov(:ah, :al)
+    asm.mov(:al, :cl)
+    asm.movzx(:eax, :ax)
+    asm.cmp(:edx, at.call(Runtime::Frame::TIMER_TICKS))
+    asm.jne(again)
+    asm.mov(ticks_place, :edx)
+    asm.mov(counter_place, :eax)
+  end
+
+  # An assembler that notes the time as the retrace is seen: where rt_music_pass_close begins, which
+  # the runtime calls once the wait's retrace has begun.
+  class WatchingRetrace < SimpleDelegator
+    def initialize(asm, memory)
+      super(asm)
+      @memory = memory
+    end
+
+    def label(name)
+      __getobj__.label(name)
+      TestDOSSoundDriverKeyOns.emit_retrace_noted(__getobj__, @memory) if name == "rt_music_pass_close"
+    end
+  end
+
+  def self.emit_retrace_noted(asm, memory)
+    at = ->(name) { X86.mem(nil, memory[name], size: 32) }
+    skip = "retrace_noted_#{asm.here}"
+    asm.pushf
+    asm.push(:eax)
+    asm.push(:ebx)
+    asm.push(:ecx)
+    asm.push(:edx)
+    asm.mov(:ebx, at.call(RETRACE_COUNT))
+    asm.cmp(:ebx, RETRACE_ENTRIES)
+    asm.jae(skip)
+    asm.mov(:eax, RETRACE_ENTRY_BYTES)
+    asm.mul(:ebx)
+    asm.mov(:ebx, :eax)
+    asm.mov(:eax, at.call(Runtime::Frame::FRAMES))
+    asm.add(:eax, at.call(Runtime::Frame::FRAMES_TAKEN))
+    asm.mov(X86.mem(:bx, memory[RETRACE_LOG], size: 32), :eax)
+    emit_time_noted(asm, at, X86.mem(:bx, memory[RETRACE_LOG] + 4, size: 32), X86.mem(:bx, memory[RETRACE_LOG] + 8, size: 32))
+    asm.inc(at.call(RETRACE_COUNT))
+    asm.label(skip)
+    asm.pop(:edx)
+    asm.pop(:ecx)
+    asm.pop(:ebx)
+    asm.pop(:eax)
+    asm.popf
+  end
+
   # A run that keeps what the instructions noted as each pass is read.
   class WatchingRun < DOS::HeadlessRun
-    attr_reader :keys, :passes_each_frame
+    # When each voice was keyed, in frames from the start of pass 0, placed from the retrace before
+    # it.
+    def keys
+      period = Runtime.timer_count(DOS::Screen.of(@built_for))
+      @key_times.filter_map do |ticks, counter|
+        retrace = @retrace_times.reverse_each.find { |_, retraced_ticks, retraced_counter| clocks(retraced_ticks, retraced_counter, period) <= clocks(ticks, counter, period) }
+        next unless retrace
+
+        frame, retraced_ticks, retraced_counter = retrace
+        frame + Rational(clocks(ticks, counter, period) - clocks(retraced_ticks, retraced_counter, period), period * Runtime::TICKS_A_FRAME)
+      end
+    end
+
+    # The chip's clocks at a time: whole periods counted, and the clocks since the last began.
+    private def clocks(ticks, counter, period) = (ticks * period) + (period - counter)
 
     private def record_moment(frame, variables, lists, picture, sounds)
-      @keys ||= []
+      @key_times ||= []
+      @retrace_times ||= []
       count = read32(runtime_place(COUNT))
-      (@keys.size...count).each do |number|
+      (@key_times.size...count).each do |number|
         at = runtime_place(LOG) + (number * ENTRY_BYTES)
-        @keys << (read32(at) + (Rational(read32(at + 4), Runtime::TICKS_A_FRAME)))
+        @key_times << [read32(at), read32(at + 4)]
+      end
+      retraces = read32(runtime_place(RETRACE_COUNT))
+      (@retrace_times.size...retraces).each do |number|
+        at = runtime_place(RETRACE_LOG) + (number * RETRACE_ENTRY_BYTES)
+        @retrace_times << [read32(at), read32(at + 4), read32(at + 8)]
       end
       super
     end
@@ -157,11 +246,15 @@ class TestDOSSoundDriverKeyOns < Minitest::Test
       memory.reserve(TestDOSSoundDriverKeyOns::COUNT, 4)
       memory.reserve(TestDOSSoundDriverKeyOns::INSIDE, 4)
       memory.reserve(TestDOSSoundDriverKeyOns::LOG, TestDOSSoundDriverKeyOns::ENTRIES * TestDOSSoundDriverKeyOns::ENTRY_BYTES)
+      memory.reserve(TestDOSSoundDriverKeyOns::RETRACE_COUNT, 4)
+      memory.reserve(TestDOSSoundDriverKeyOns::RETRACE_LOG, TestDOSSoundDriverKeyOns::RETRACE_ENTRIES * TestDOSSoundDriverKeyOns::RETRACE_ENTRY_BYTES)
     end
     placing = lambda do |memory, **options|
       __real_places(memory, **options).merge(
         TestDOSSoundDriverKeyOns::LOG => memory[TestDOSSoundDriverKeyOns::LOG],
-        TestDOSSoundDriverKeyOns::COUNT => memory[TestDOSSoundDriverKeyOns::COUNT]
+        TestDOSSoundDriverKeyOns::COUNT => memory[TestDOSSoundDriverKeyOns::COUNT],
+        TestDOSSoundDriverKeyOns::RETRACE_LOG => memory[TestDOSSoundDriverKeyOns::RETRACE_LOG],
+        TestDOSSoundDriverKeyOns::RETRACE_COUNT => memory[TestDOSSoundDriverKeyOns::RETRACE_COUNT]
       )
     end
     watching_wakes = lambda do |asm, at, effects, timer, changes = DOS::Runtime::Music::NO_CHANGES, level = false|
@@ -170,12 +263,17 @@ class TestDOSSoundDriverKeyOns < Minitest::Test
     watching_keys = lambda do |asm, memory|
       __real_emit(TestDOSSoundDriverKeyOns::WatchingKeys.new(asm, memory), memory)
     end
+    watching_retraces = lambda do |asm, memory, at, timer|
+      __real_emit_pass_close(TestDOSSoundDriverKeyOns::WatchingRetrace.new(asm, memory), memory, at, timer)
+    end
     run = WatchingRun.new
     while_swapped(Runtime, :reserve, reserving) do
       while_swapped(Runtime, :places, placing) do
         while_swapped(Runtime::Music, :emit_frame, watching_wakes) do
-          while_swapped(Runtime::Sound, :emit, watching_keys) do
-            run.run(program_of(game), frames: frames)
+          while_swapped(Runtime::Music, :emit_pass_close, watching_retraces) do
+            while_swapped(Runtime::Sound, :emit, watching_keys) do
+              run.run(program_of(game), frames: frames)
+            end
           end
         end
       end
@@ -195,11 +293,12 @@ class TestDOSSoundDriverKeyOns < Minitest::Test
   # One timer interrupt, in frames: a wake is served by the first interrupt past its moment.
   TICK = Rational(1, Runtime::TICKS_A_FRAME)
 
-  # The most a voice is keyed after its wake's moment, in frames. Measured: the most is just under
-  # one interrupt (the wake waits for the interrupt after its moment, and its work is a small part
-  # of one), and none is early. Half an interrupt more is allowed for the work; a wake that waited
-  # for a second interrupt is two late and fails.
-  LATENCY = TICK * 3 / 2
+  # The most a voice is keyed after its wake's moment, in frames: one interrupt, since a wake waits
+  # for the interrupt after its moment, and a quarter of one for the wake's own work before it keys.
+  # Measured with the timer chip's clock: every voice is keyed between 0.02 and 0.15 of a frame
+  # after its moment, one interrupt being 0.125. None is early. A wake served by the interrupt after
+  # the right one is a whole interrupt later, and fails.
+  LATENCY = TICK * 5 / 4
 
   def test_every_voice_is_keyed_after_the_interpreters_wake_and_within_the_measured_latency
     game = moments_game
