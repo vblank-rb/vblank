@@ -50,6 +50,8 @@ module RubyGenesisEmulator
     FM_REGISTERS = 0x8008
     PROCESSOR_TIME = 0x8009
     SOUND_WRITES = 0x800A
+    WATCHED_ADDRESSES = 0x800B
+    ARRIVALS = 0x800C
 
     # How much each of the PSG's sixteen loudness steps is in the core's numbers, the last being silence,
     # and the bits of its noise setting.
@@ -264,15 +266,43 @@ module RubyGenesisEmulator
     # 0x1FF, the second part from 0x100), and dropped is how many more than a million came and were counted, not
     # kept. The DAC's sample (0x2A) and the timers (0x24 to 0x27) are left out: the sound processor writes them
     # every sample of a recording, and they start no note. The first ask starts the log and answers nothing.
-    def take_sound_writes
+    # +timed+ adds the console's clock (#take_arrivals says what it counts) as each write was made, as a
+    # fourth item.
+    def take_sound_writes(timed: false)
       bytes = memory(SOUND_WRITES)
       return [0, []] if bytes.empty?
 
       dropped = bytes.unpack1("L<")
-      writes = bytes.byteslice(4..).unpack("CS<C" * ((bytes.bytesize - 4) / 4)).each_slice(3).map do |chip, register, value|
-        [chip.zero? ? :psg : :fm, register, value]
+      writes = bytes.byteslice(4..).unpack("CS<CQ<" * ((bytes.bytesize - 4) / 12)).each_slice(4).map do |chip, register, value, clock|
+        [chip.zero? ? :psg : :fm, register, value, *(clock if timed)]
       end
       [dropped, writes]
+    end
+
+    # Starts keeping each time the 68000 is about to run the instruction at one of +addresses+ (a routine's
+    # first instruction, as the cartridge's code laid it out), for #take_arrivals. Addresses add up over
+    # calls. Nothing is checked at the other instructions until this is first called, so a run that never
+    # watches pays nothing.
+    def watch_arrivals(addresses)
+      addresses.each do |address|
+        at = (address & 0xFFFFFF) >> 3
+        bits = @frontend.memory_read(WATCHED_ADDRESSES, at, 1).getbyte(0)
+        @frontend.memory_write(WATCHED_ADDRESSES, at, [bits | (1 << (address & 7))].pack("C"))
+      end
+      take_arrivals
+      self
+    end
+
+    # Each arrival at a watched address since this was last asked, oldest first: [dropped, arrivals], where
+    # an arrival is [address, clock] and dropped is how many more than a million came and were counted, not
+    # kept. The clock is the console's own count, seven to a cycle of the 68000, running on across frames
+    # from power-on (a frame is 3420 of them to a line of the picture), as the instruction was reached.
+    def take_arrivals
+      bytes = memory(ARRIVALS)
+      return [0, []] if bytes.empty?
+
+      arrivals = bytes.byteslice(4..).unpack("L<Q<" * ((bytes.bytesize - 4) / 12)).each_slice(2).to_a
+      [bytes.unpack1("L<"), arrivals]
     end
 
     # The 68000's registers by name (REGISTER_NAMES): the data registers, the address registers,

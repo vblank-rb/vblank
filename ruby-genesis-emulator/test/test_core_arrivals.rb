@@ -1,0 +1,66 @@
+# frozen_string_literal: true
+
+require_relative "test_helper"
+
+# The probe patch's clock: where the 68000 reached a watched instruction and when each write to the sound
+# chips was made, both on one count that runs on across frames.
+class TestCoreArrivals < Minitest::Test
+  include HandMadeCartridge
+  extend HandMadeCartridge
+
+  # The PSG's port (byte writes at $C00011).
+  PSG_PORT = 0xC00011
+
+  # NOP at $0200, a byte written to the PSG, and back to the NOP for ever: each turn of the loop is one
+  # arrival at $0200 and one write after it.
+  LOOP_HEAD = 0x200
+  CODE = [0x4E, 0x71, *move_byte(0x9F, PSG_PORT), 0x60, 0xF4].freeze
+
+  # The core's count of a frame of the picture: 262 lines of 3420.
+  FRAME_CLOCK = 262 * 3420
+
+  def setup
+    @dir = Dir.mktmpdir
+    @core = RubyGenesisEmulator::Core.new(HandMadeCartridge.write(@dir, CODE))
+    @core.take_sound_writes # starts the log
+    @core.watch_arrivals([LOOP_HEAD])
+    3.times { @core.run_frame }
+    @dropped, @arrivals = @core.take_arrivals
+    _, @writes = @core.take_sound_writes(timed: true)
+  end
+
+  def teardown
+    @core&.destroy
+    FileUtils.rm_rf(@dir)
+  end
+
+  def test_every_turn_of_the_loop_is_an_arrival_at_its_first_instruction
+    assert_equal 0, @dropped
+    assert_operator @arrivals.size, :>, 1000
+    assert_equal [LOOP_HEAD], @arrivals.map(&:first).uniq
+  end
+
+  def test_the_clock_runs_on_across_frames
+    clocks = @arrivals.map(&:last)
+    assert_equal clocks.sort.uniq, clocks
+    assert_operator clocks.last, :>, 2 * FRAME_CLOCK
+    assert_operator clocks.first, :<, FRAME_CLOCK
+  end
+
+  def test_each_sound_write_is_stamped_between_the_arrivals_of_its_own_turn
+    assert_equal @arrivals.size, @writes.size
+    @writes.zip(@arrivals, @arrivals.drop(1)).each_with_index do |((chip, _register, value, clock), (_, turn_begins), (_, next_turn)), turn|
+      assert_equal [:psg, 0x9F], [chip, value]
+      assert_operator clock, :>, turn_begins, "write #{turn}"
+      assert_operator clock, :<, next_turn, "write #{turn}" if next_turn
+    end
+  end
+
+  def test_an_address_not_watched_is_not_an_arrival
+    core = RubyGenesisEmulator::Core.new(HandMadeCartridge.write(@dir, CODE))
+    core.watch_arrivals([LOOP_HEAD + 2])
+    core.run_frame
+    assert_equal [LOOP_HEAD + 2], core.take_arrivals.last.map(&:first).uniq
+    core.destroy
+  end
+end

@@ -1,8 +1,6 @@
-diff --git a/core/m68k/m68kcpu.c b/core/m68k/m68kcpu.c
-index 07d2514..9438fe5 100644
---- a/core/m68k/m68kcpu.c
-+++ b/core/m68k/m68kcpu.c
-@@ -19,6 +19,47 @@ extern int vdp_68k_irq_ack(int int_level);
+--- a/core/m68k/m68kcpu.c	2026-10-30 10:16:39
++++ b/core/m68k/m68kcpu.c	2026-12-17 12:06:44
+@@ -19,6 +19,94 @@
  #include "m68kcpu.h"
  #include "m68kops.h"
  
@@ -47,10 +45,57 @@ index 07d2514..9438fe5 100644
 +  return size;
 +}
 +
++/* THE PROBE PATCH: the console's clock and where the 68000 has been. The clock is the core's own count (seven to
++   a processor cycle) kept running across frames: the core takes a frame's length off m68k.cycles as each frame
++   ends (system_frame_gen), and adds it to probe_clock_base there. A bitmap of watched addresses, one bit each,
++   is filled in by the frontend (it is the memory 0x800B); where the 68000 is about to run an instruction
++   whose bit is set, its address and the clock are kept. Nothing is checked until the bitmap is first asked for.
++   probe_arrivals_take hands over what was kept since it last was: a 4-byte little-endian count of arrivals
++   dropped (past a million), then each as a 32-bit address and a 64-bit clock, little-endian. */
++#include <string.h>
++unsigned long long probe_clock_base = 0;
++unsigned char *probe_watched = NULL;
++#define PROBE_ARRIVALS_MAX (1 << 20)
++static unsigned char *probe_arrival_log = NULL;
++static unsigned int probe_arrival_count = 0;
++static unsigned int probe_arrival_dropped = 0;
++unsigned char *probe_arrival_bytes = NULL;
++
++unsigned long long probe_clock(void) { return probe_clock_base + m68k.cycles; }
++
++unsigned char *probe_watched_bitmap(void)
++{
++  if (!probe_watched) probe_watched = calloc(1 << 21, 1);
++  return probe_watched;
++}
++
++static void probe_arrival(unsigned int address, unsigned long long clock)
++{
++  unsigned int byte;
++  unsigned char *entry;
++  if (!probe_arrival_log) probe_arrival_log = malloc((size_t)PROBE_ARRIVALS_MAX * 12);
++  if (probe_arrival_count >= PROBE_ARRIVALS_MAX) { probe_arrival_dropped++; return; }
++  entry = probe_arrival_log + (size_t)probe_arrival_count * 12;
++  for (byte = 0; byte < 4; byte++) entry[byte] = address >> (byte * 8);
++  for (byte = 0; byte < 8; byte++) entry[4 + byte] = clock >> (byte * 8);
++  probe_arrival_count++;
++}
++
++unsigned int probe_arrivals_take(void)
++{
++  unsigned int n, size = 4 + probe_arrival_count * 12;
++  probe_arrival_bytes = realloc(probe_arrival_bytes, size);
++  for (n = 0; n < 4; n++) probe_arrival_bytes[n] = probe_arrival_dropped >> (n * 8);
++  if (probe_arrival_count) memcpy(probe_arrival_bytes + 4, probe_arrival_log, (size_t)probe_arrival_count * 12);
++  probe_arrival_count = 0;
++  probe_arrival_dropped = 0;
++  return size;
++}
++
  /* ======================================================================== */
  /* ================================= DATA ================================= */
  /* ======================================================================== */
-@@ -268,7 +309,9 @@ void m68k_run(unsigned int cycles)
+@@ -268,7 +356,9 @@
    /* Make sure we're not stopped */
    if (CPU_STOPPED)
    {
@@ -60,16 +105,18 @@ index 07d2514..9438fe5 100644
      return;
    }
  
-@@ -297,6 +340,8 @@ void m68k_run(unsigned int cycles)
+@@ -297,6 +387,10 @@
  #endif
  
      /* Decode next instruction */
 +    unsigned int probe_address = REG_PC;
 +    unsigned int probe_before = m68k.cycles;
++    if (probe_watched && (probe_watched[(probe_address & 0xffffff) >> 3] & (1 << (probe_address & 7))))
++      probe_arrival(probe_address, probe_clock_base + m68k.cycles);
      REG_IR = m68ki_read_imm_16();
  
      /* 68K bus access refresh delay (Mega Drive / Genesis specific) */
-@@ -309,6 +354,7 @@ void m68k_run(unsigned int cycles)
+@@ -309,6 +403,7 @@
      /* Execute instruction */
      m68ki_instruction_jump_table[REG_IR]();
      USE_CYCLES(CYC_INSTRUCTION[REG_IR]);
@@ -77,11 +124,9 @@ index 07d2514..9438fe5 100644
  
      /* Trace m68k_exception, if necessary */
      m68ki_exception_if_trace(); /* auto-disable (see m68kcpu.h) */
-diff --git a/core/sound/psg.c b/core/sound/psg.c
-index cf7069e..fa407fb 100644
---- a/core/sound/psg.c
-+++ b/core/sound/psg.c
-@@ -224,8 +224,12 @@ int psg_context_load(uint8 *state)
+--- a/core/sound/psg.c	2026-10-30 10:16:39
++++ b/core/sound/psg.c	2026-12-17 12:06:30
+@@ -224,8 +224,12 @@
    return bufferptr;
  }
  
@@ -94,19 +139,18 @@ index cf7069e..fa407fb 100644
    int index;
  
    /* PSG chip synchronization */
-diff --git a/core/sound/ym2612.c b/core/sound/ym2612.c
-index 3cba674..f1b6272 100644
---- a/core/sound/ym2612.c
-+++ b/core/sound/ym2612.c
-@@ -1954,10 +1954,61 @@ void YM2612ResetChip(void)
+--- a/core/sound/ym2612.c	2026-10-30 10:16:39
++++ b/core/sound/ym2612.c	2026-12-17 12:07:10
+@@ -1954,9 +1954,65 @@
  /* n = number  */
  /* a = address */
  /* v = value   */
 +unsigned char probe_fm_registers[0x200]; /* THE PROBE PATCH: what each register was last told */
 +
 +/* THE PROBE PATCH: every write to the sound chips, for a probe that lists them. Nothing is logged until the
-+   log is first taken (probe_sound_writes_take), so a run that never watches pays nothing. An entry is four
-+   bytes: the chip (0 the PSG, 1 the FM chip), the register as a little-endian 16-bit number, and the value.
++   log is first taken (probe_sound_writes_take), so a run that never watches pays nothing. An entry is twelve
++   bytes: the chip (0 the PSG, 1 the FM chip), the register as a little-endian 16-bit number, the value, and the
++   console's clock as it was written (probe_clock, in m68kcpu.c) as a little-endian 64-bit number.
 +   Past a million entries, writes are counted and not kept. */
 +#include <stdlib.h>
 +#include <string.h>
@@ -115,17 +159,21 @@ index 3cba674..f1b6272 100644
 +static unsigned int probe_sound_count = 0;
 +static unsigned int probe_sound_dropped = 0;
 +unsigned char *probe_sound_writes_bytes = NULL;
++extern unsigned long long probe_clock(void);
 +
 +void probe_sound_write(unsigned int chip, unsigned int reg, unsigned int value)
 +{
 +  unsigned char *entry;
++  unsigned long long clock = probe_clock();
++  unsigned int byte;
 +  if (!probe_sound_log) return;
 +  if (probe_sound_count >= PROBE_SOUND_ENTRIES) { probe_sound_dropped++; return; }
-+  entry = probe_sound_log + probe_sound_count * 4;
++  entry = probe_sound_log + probe_sound_count * 12;
 +  entry[0] = chip;
 +  entry[1] = reg & 0xff;
 +  entry[2] = (reg >> 8) & 0xff;
 +  entry[3] = value;
++  for (byte = 0; byte < 8; byte++) entry[4 + byte] = clock >> (byte * 8);
 +  probe_sound_count++;
 +}
 +
@@ -136,13 +184,13 @@ index 3cba674..f1b6272 100644
 +  unsigned int n, size;
 +  if (!probe_sound_log)
 +  {
-+    probe_sound_log = malloc(PROBE_SOUND_ENTRIES * 4);
++    probe_sound_log = malloc((size_t)PROBE_SOUND_ENTRIES * 12);
 +    return 0;
 +  }
-+  size = 4 + probe_sound_count * 4;
++  size = 4 + probe_sound_count * 12;
 +  probe_sound_writes_bytes = realloc(probe_sound_writes_bytes, size);
 +  for (n = 0; n < 4; n++) probe_sound_writes_bytes[n] = probe_sound_dropped >> (n * 8);
-+  memcpy(probe_sound_writes_bytes + 4, probe_sound_log, probe_sound_count * 4);
++  memcpy(probe_sound_writes_bytes + 4, probe_sound_log, (size_t)probe_sound_count * 12);
 +  probe_sound_count = 0;
 +  probe_sound_dropped = 0;
 +  return size;
@@ -151,20 +199,29 @@ index 3cba674..f1b6272 100644
  void YM2612Write(unsigned int a, unsigned int v)
  {
    v &= 0xff;  /* adjust to 8 bit bus */
- 
++
 +  if (a & 1) probe_fm_registers[ym2612.OPN.ST.address & 0x1ff] = v;
 +  /* the DAC's sample (0x2A) and the timers (0x24 to 0x27) start no note, and a recording writes them every sample */
 +  if ((a & 1) && ym2612.OPN.ST.address != 0x2a && (ym2612.OPN.ST.address < 0x24 || ym2612.OPN.ST.address > 0x27))
 +    probe_sound_write(1, ym2612.OPN.ST.address & 0x1ff, v);
-+
+ 
    switch( a )
    {
-     case 0:  /* address port 0 */
-diff --git a/libretro/libretro.c b/libretro/libretro.c
-index 798c6cc..75f19bb 100644
---- a/libretro/libretro.c
-+++ b/libretro/libretro.c
-@@ -3743,10 +3743,55 @@ void retro_unload_game(void)
+--- a/core/system.c	2026-10-30 10:16:39
++++ b/core/system.c	2026-12-17 12:06:47
+@@ -691,7 +691,8 @@
+   /* adjust timings for next frame */
+   input_end_frame(mcycles_vdp);
+   m68k.refresh_cycles -= mcycles_vdp;
+-  m68k.cycles -= mcycles_vdp;
++  { extern unsigned long long probe_clock_base; probe_clock_base += mcycles_vdp; } /* THE PROBE PATCH: the clock goes on across frames */
++  m68k.cycles -= mcycles_vdp;
+   Z80.cycles -= mcycles_vdp;
+   dma_endCycles = 0;
+ }
+--- a/libretro/libretro.c	2026-10-30 10:16:39
++++ b/libretro/libretro.c	2026-12-17 12:07:17
+@@ -3743,10 +3743,62 @@
  
  unsigned retro_get_region(void) { return vdp_pal ? RETRO_REGION_PAL : RETRO_REGION_NTSC; }
  
@@ -181,6 +238,8 @@ index 798c6cc..75f19bb 100644
 +#define PROBE_FM_REGS   0x8008
 +#define PROBE_PROFILE   0x8009
 +#define PROBE_SOUND_WRITES 0x800A
++#define PROBE_WATCH     0x800B
++#define PROBE_ARRIVALS  0x800C
 +
 +extern int *probe_psg_registers(void);
 +extern unsigned char probe_fm_registers[0x200];
@@ -188,6 +247,9 @@ index 798c6cc..75f19bb 100644
 +extern unsigned int probe_profile_take(void);
 +extern unsigned char *probe_sound_writes_bytes;
 +extern unsigned int probe_sound_writes_take(void);
++extern unsigned char *probe_watched_bitmap(void);
++extern unsigned char *probe_arrival_bytes;
++extern unsigned int probe_arrivals_take(void);
 +
 +static unsigned int probe_m68k_regs[18];
 +
@@ -217,10 +279,12 @@ index 798c6cc..75f19bb 100644
 +      case PROBE_M68K_REGS: probe_read_m68k_regs(); return probe_m68k_regs;
 +      case PROBE_PROFILE:   return probe_profile_bytes;
 +      case PROBE_SOUND_WRITES: return probe_sound_writes_bytes;
++      case PROBE_WATCH:     return probe_watched_bitmap();
++      case PROBE_ARRIVALS:  return probe_arrival_bytes;
        case RETRO_MEMORY_SAVE_RAM:
           return sram.on ? sram.sram : NULL;
        case RETRO_MEMORY_SYSTEM_RAM:
-@@ -3762,6 +3807,16 @@ size_t retro_get_memory_size(unsigned id)
+@@ -3762,6 +3814,18 @@
  
     switch (id)
     {
@@ -234,6 +298,8 @@ index 798c6cc..75f19bb 100644
 +      case PROBE_M68K_REGS: return sizeof(probe_m68k_regs);
 +      case PROBE_PROFILE:   return probe_profile_take();
 +      case PROBE_SOUND_WRITES: return probe_sound_writes_take();
++      case PROBE_WATCH:     return 1 << 21;
++      case PROBE_ARRIVALS:  return probe_arrivals_take();
        case RETRO_MEMORY_SAVE_RAM:
        {
           /* return 0 if SRAM is disabled */
