@@ -32,6 +32,8 @@ class TestGBAWakeMoments < Minitest::Test
         case Thread.current[:gba_wrong]
         when :a_wake_late then super + wake_period
         when :two_counts_early then super - (2 * GBA::DriverTimer::CYCLES_A_COUNT)
+        when :one_count_early then super - GBA::DriverTimer::CYCLES_A_COUNT
+        when :one_count_late then super + GBA::DriverTimer::CYCLES_A_COUNT
         else super
         end
       end
@@ -285,6 +287,29 @@ class TestGBAWakeMoments < Minitest::Test
     assert_refused_though_every_voice_is_started(game(wrong: :two_counts_early), /wake 1 \(moment at frame 1, line \d+\): the timer raised no interrupt within a count/)
   end
 
+  # The timer's first overflow is the start rounded down to a step plus the counts, exactly: the
+  # check holds every raise to that (WakeMoments), with the start the write that enabled it.
+  def test_the_first_raise_is_the_start_rounded_down_to_a_step_plus_the_counts
+    built = game
+    clock = GBA::SoundClock.play(built, frames: 4)
+    address = VBlank::Console::Hardware::REG_TM0CNT_L + (4 * clock.clock_raise_kind.to_s[-1].to_i)
+    enabled = clock.writes.find { |write| write.address == address + 2 && write.value.anybits?(0x80) }
+    reload = clock.writes.reverse_each.find { |write| write.address == address && write.cycle <= enabled.cycle }
+    counts = 0x10000 - reload.value
+    first = clock.raises.find { |raised| raised.kind == clock.clock_raise_kind }
+
+    assert_equal ((enabled.cycle / 1024) * 1024) + (counts * 1024), first.cycle
+  end
+
+  # One step is the least the program can be wrong by, and either way it is refused.
+  def test_a_cartridge_whose_timer_runs_one_count_early_is_refused
+    assert_refused_though_every_voice_is_started(game(wrong: :one_count_early), /wake \d+ \(moment at frame \d+, line \d+\)/)
+  end
+
+  def test_a_cartridge_whose_timer_runs_one_count_late_is_refused
+    assert_refused_though_every_voice_is_started(game(wrong: :one_count_late), /wake \d+ \(moment at frame \d+, line \d+\)/)
+  end
+
   def test_a_cartridge_whose_restart_starts_the_timer_a_line_late_is_refused
     assert_refused_though_every_voice_is_started(game(wrong: :late_restart), /wake \d+ \(moment at frame \d+, line \d+\).*(raised no interrupt within a count|was entered)/)
   end
@@ -401,5 +426,28 @@ class TestGBAWakeMoments < Minitest::Test
     moments = moments_over(hold + [arrival(:leaves, at + 3000)] + later, [raised(at + 4)])
 
     assert_match(/wake 1 .*after the part of the interrupt routine that answered its interrupt finished/, moments.timing_difference.to_s)
+  end
+  # A restart of the timer holds every other interrupt off for as long as it takes, and a bent
+  # background's line interrupt waits behind it, so a row would be drawn late by that long. Measured
+  # from the last wake of a part to the end of the part, on a driver held off by a neighbour's
+  # handler: a restart that waited three lines ahead and counted a count at a time held it for
+  # about three lines at the most and over two and a half on average; now under two on average.
+  def test_a_restart_of_the_timer_holds_interrupts_off_for_under_three_lines
+    clock = GBA::SoundClock.play(game(rate: 420, hold: 5000), frames: FRAMES)
+    arrivals = clock.arrivals.sort_by(&:cycle)
+    held = []
+    returned = nil
+    arrivals.each do |arrival|
+      returned = arrival.cycle if arrival.kind == :wake_returns
+      next unless arrival.kind == :looks_end && returned
+
+      held << arrival.cycle - returned
+      returned = nil
+    end
+    restarts = held.select { |cycles| cycles > 300 } # a part that only finishes takes under 100
+
+    assert_operator restarts.size, :>, 5, "the game restarts the timer"
+    assert_operator restarts.max, :<, 3 * Console.cycles_a_line
+    assert_operator restarts.sum.fdiv(restarts.size), :<, 2 * Console.cycles_a_line
   end
 end

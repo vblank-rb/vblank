@@ -27,12 +27,15 @@ module VBlank
         #   a timer's counting from the prescaler's last step before it was enabled, not from the
         #   moment it was enabled (mGBA, src/gba/timer.c, GBATimerWriteTMCNT_HI: the timer's last
         #   event is the current time with the prescaler's low bits cleared). So the first
-        #   overflow comes up to one step before the program counted on, and the program's own
-        #   counts, rounded up to whole steps, leave it up to one step after the moment. Every
-        #   overflow after the first keeps that phase. So a timer's interrupt comes within one
-        #   step of the wake's moment, before or after, and none may come at any other time. A
-        #   wake is entered no more than a step before its moment either. No more than that one
-        #   step is allowed, and a cartridge two steps early is refused in the tests. GBATEK's
+        #   overflow comes at the start rounded down to a step, plus the counts: the recording
+        #   has every raise on that grid (test_advance_raises.rb), and the write that enabled
+        #   the timer (SoundClock watches it) says where the start fell in its step, the phase.
+        #   Every overflow after the first keeps that phase. The raise as the program counted on
+        #   it is the raise and that phase later, less how far past a line's start the timer was
+        #   started (the program counts its counts from the start of a line, the blank's line for
+        #   the first). That is held to the wake's moment: at or after it, and less than the
+        #   step after it that the program rounds up by. A wake is entered no earlier than its
+        #   moment less the phase. A cartridge one step or two steps early is refused in the tests. GBATEK's
         #   timer section ("GBA Timers") gives the prescaler's divisors and nothing of where it
         #   starts or whether enabling a timer restarts it, so mGBA is the only source here.
         # - The line match raises its interrupt as the first line that starts at or after the
@@ -58,6 +61,7 @@ module VBlank
             @line = console.cycles_a_line
             @step = clock.clock_raise_kind == :vcount ? @line : DriverTimer::CYCLES_A_COUNT
             @raises = clock.raises.select { |raised| raised.kind == clock.clock_raise_kind }
+            @enables = clock.writes.select { |write| write.address == timer_control_address && write.value.anybits?(DriverTimer::ENABLED) }
             @nought = nought_clock
           end
 
@@ -170,7 +174,7 @@ module VBlank
 
             name = name_of(wake)
             return "#{name} was not entered, though its interrupt was answered by clock #{span.end}" unless entry
-            return "#{name} was entered at #{where(entry.cycle)} (clock #{entry.cycle}), before its moment" if entry.cycle < wake.moment - early_allowance
+            return "#{name} was entered at #{where(entry.cycle)} (clock #{entry.cycle}), before its moment" if entry.cycle < wake.moment - phase_at(entry.cycle)
             return "#{name} was entered at #{where(entry.cycle)} (clock #{entry.cycle}), before its interrupt was raised at clock #{span.begin}" if span && entry.cycle < span.begin && !asked_in_part?(entry)
             return nil if span.nil? || entry.cycle <= span.end
 
@@ -199,8 +203,8 @@ module VBlank
           # Whichever comes first has the wake entered, so the wake is held to the earlier end.
           def timer_span(wake, entry)
             candidates = []
-            raised = @raises.find { |candidate| candidate.cycle >= wake.moment - @step }
-            candidates << span_answered(raised.cycle) if raised && raised.cycle < latest_raise(wake)
+            raised = @raises.find { |candidate| counted_on(candidate) >= wake.moment }
+            candidates << span_answered(raised.cycle) if raised && counted_on(raised) < latest_raise(wake)
             asked = blank_asking_for(wake, entry)
             candidates << span_from(asked.cycle) if asked
             return nil if candidates.empty? && entry && entry.cycle >= wake.moment && asked_in_part?(entry)
@@ -229,14 +233,28 @@ module VBlank
             end
           end
 
-          # How long before its moment a wake may be entered: none for the line match, which
-          # raises its interrupt on a line the program names, and for a timer as long as its
-          # interrupt may be raised before it (a step), since the timer counts on the console's
-          # prescaler.
-          def early_allowance = @clock.clock_raise_kind == :vcount ? 0 : @step
-
-          # The clock the timer's interrupt is raised before for +wake+: a step past the moment.
+          # The clock a timer's interrupt is raised before for +wake+: a step past the moment (the
+          # step the program rounds its counts up by).
           def latest_raise(wake) = wake.moment + @step
+
+          # The raise as the program counted on it: later by how far into its step the timer was
+          # started, since the console starts the count from the step before, and earlier by how
+          # far past the start of a line the program started it, since it counted from there.
+          def counted_on(raised) = raised.cycle + phase_at(raised.cycle) - past_line_start_at(raised.cycle)
+
+          def past_line_start_at(clock)
+            enabled = @enables.reverse_each.find { |write| write.cycle <= clock } or return 0
+            (enabled.cycle - @nought) % @line
+          end
+
+          # How far into a step the last write that enabled the timer fell, at or before +clock+:
+          # 0 where there was none, or for the line match.
+          def phase_at(clock)
+            enabled = @enables.reverse_each.find { |write| write.cycle <= clock } or return 0
+            enabled.cycle % DriverTimer::CYCLES_A_COUNT
+          end
+
+          def timer_control_address = Console::Hardware::REG_TM0CNT_L + 2 + (4 * @clock.clock_raise_kind.to_s[-1].to_i)
 
           # From +from+ to the end of the first clock's part that began at or after it.
           def span_answered(from)
@@ -292,7 +310,7 @@ module VBlank
               next if raised.cycle < due_wakes.first&.moment.to_i || raised.cycle > horizon
               next if timer_reload_unchangeable_at?(raised.cycle)
 
-              held = due_wakes.any? { |wake| raised.cycle >= wake.moment - @step && raised.cycle < latest_raise(wake) }
+              held = due_wakes.any? { |wake| counted_on(raised) >= wake.moment && counted_on(raised) < latest_raise(wake) }
               return "the timer raised an interrupt at #{where(raised.cycle)} (clock #{raised.cycle}) that is within a count of no wake's moment" unless held
             end
             nil

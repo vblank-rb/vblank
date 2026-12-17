@@ -71,7 +71,7 @@ module VBlank
           def record(core, frames)
             core.record_arrivals(@kinds_at.keys)
             core.watch_raises
-            WATCHED.each { |address| core.watch(address, true) }
+            (WATCHED + timer_registers).each { |address| core.watch(address, true) }
             frames.times do
               core.run_frame
               take(core)
@@ -79,6 +79,16 @@ module VBlank
           end
 
           private
+
+          # The clock's own timer's reload and control registers, where there is one: what the
+          # program wrote to start it and to set each period, so a raise can be held to them.
+          def timer_registers
+            kind = clock_raise_kind.to_s
+            return [] unless kind.match?(/\Atimer\d\z/)
+
+            low = H::REG_TM0CNT_L + (4 * kind[-1].to_i)
+            [low, low + 2]
+          end
 
           def take(core)
             refuse_dropped(core.arrivals_missed, "arrivals at the sound driver's clock")
