@@ -216,10 +216,19 @@ module VBlank
                               :screen_of_its_own, :largest_list_bytes, :sound_unit_hz, :cycles_a_line,
                               :background_colour_zero_drawn, :save_snapshots_in_save_memory, :mix_rates, :fm_voices,
                               :sound_requests_wait_for_pass_end, :timer_requests_wait_for_pass_end,
-                              :timer_plays_this_frame) do
+                              :timer_plays_this_frame, :timer_hears_last_request_alone,
+                              :timer_rows_end_with_frame) do
       # +timer_plays_this_frame+ marks a console whose build can start a sound where the game asks
       # (`this_frame: true`) in a game whose sound driver wakes on a timer. A build that cannot
       # refuses such a game (Guardrails::Checks::SoundDriverNotMadeYet).
+      #
+      # +timer_hears_last_request_alone+ marks a console whose timer wakes can hear the last of several
+      # requests alone (`keeps_last_request`). Where it is false the build refuses such a game
+      # (Guardrails::Checks::SoundDriverNotMadeYet).
+      #
+      # +timer_rows_end_with_frame+ marks a console whose timer wakes hear a request at a row of the
+      # frame they are in, so a row past the frame's last line is refused, and whose one timer is
+      # taken by a recording's samples, so rows scrolled apart beside them are refused too.
       #
       # +fm_voices+ is how many voices of an FM chip the console has: the most parts of a song that can
       # play an FM instrument (Audio::FMInstrument) at once. 0 where the console has no FM chip, and the
@@ -335,6 +344,7 @@ module VBlank
                      cycles_a_line: nil, background_colour_zero_drawn: false, save_snapshots_in_save_memory: false, mix_rates: nil,
                      fm_voices: 0, narrow_list_slots: false, sound_requests_wait_for_pass_end: false,
                      timer_requests_wait_for_pass_end: false, timer_plays_this_frame: true,
+                     timer_hears_last_request_alone: true, timer_rows_end_with_frame: false,
                      **rest) = super
 
       # Whether one sprite can show poses drawn from different lists of colours (see +pose_lists+).
@@ -537,7 +547,7 @@ module VBlank
                             # 154 lines of 456 cycles: the Advance's frame exactly, on a clock a
                             # quarter as fast. Double speed doubles the cycles, not the frames.
                             cycles_a_second: 4_194_304, cycles_a_frame: 70_224,
-                            timer_requests_wait_for_pass_end: true,
+                            timer_requests_wait_for_pass_end: true, timer_rows_end_with_frame: true,
                             # A pass's sound words are heard from the blank that ends it, on the
                             # blank's clock too (Runtime::DriverTimer's request list, published as
                             # the pass ends).
@@ -744,6 +754,8 @@ module VBlank
                               # a pass's wait ends, not where a game asks, so `this_frame:` is
                               # refused beside a timer.
                               cycles_a_line: 3420, timer_requests_wait_for_pass_end: true, timer_plays_this_frame: false,
+                              # Only the Genesis's wakes do not hear the last request alone.
+                              timer_hears_last_request_alone: false,
                               # No timer hands the sound chip samples: the sound processor writes a
                               # recording to the FM chip's sixth voice, a byte at a time, and its program
                               # (IR::Backends::Genesis::Runtime::Recordings) takes this many a second.

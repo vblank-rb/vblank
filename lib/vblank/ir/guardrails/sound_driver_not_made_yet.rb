@@ -84,8 +84,7 @@ module VBlank
                 found[EFFECTS_ON_NEXT_TICK] ||= node if node.starts_on_tick
                 found[SILENT_MUSIC_STOPS_TICKS] ||= node if node.silent_music_stops_ticks
                 found[EFFECTS_AT_ONCE] ||= node if node.effects_at_once
-                # Only the Genesis's wakes do not hear the last request alone.
-                found[KEEPS_LAST_REQUEST] ||= node if node.keeps_last_request && program.described_console.name == :genesis
+                found[KEEPS_LAST_REQUEST] ||= node if node.keeps_last_request && !program.described_console.timer_hears_last_request_alone
               elsif Tunes::ROW_REQUESTS.include?(node.kind) && node.sent_after_rows
                 found[ROWS] ||= node
               end
@@ -110,7 +109,7 @@ module VBlank
           # apart need at the end of every line, and a row is still late now and then.
           def color_timer_habits(program, found)
             console = program.described_console
-            return unless found.key?(TIMER) && console.name == :gbc
+            return unless found.key?(TIMER) && console.timer_rows_end_with_frame
 
             nodes = program.walk.to_a
             rows = nodes.find { |node| node.kind == :scroll_rows }
