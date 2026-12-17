@@ -50,6 +50,8 @@ require_relative "gba/effect_strikes" # sound effects on a timer, written to the
 require_relative "gba/sound_requests" # what a game asks of its sound program, until it is picked up
 require_relative "gba/driver_timer"   # the clock of a sound program that wakes on a driver's timer
 require_relative "gba/driver_line_clock" # ...and that clock where the game holds every timer
+require_relative "gba/sound_clock"      # what the driver did on the console's clock, read back from the emulator
+require_relative "gba/wake_moments"     # each wake of the driver held to that clock
 require_relative "gba/audio"
 require_relative "gba/divide"
 require_relative "gba/expressions"
@@ -650,6 +652,7 @@ module VBlank
                                    emitted: @attribution.emitted,
                                    routines: routine_addresses,
                                    timer_handlers: timer_handler_addresses,
+                                   sound_clock_places: sound_clock_addresses,
                                    video_copies: video_copy_addresses, late_pages: late_page_addresses,
                                    gap_ends: gap_end_addresses,
                                    lists: @lists.list_places,
@@ -779,6 +782,19 @@ module VBlank
           irq = routine_addresses[Placement::IRQ_ROUTINE] or return {}
 
           @timer_handlers.to_h { |name, info| [name, { hz: info[:hz], at: irq.begin + info[:at] }] }
+        end
+
+        # Where the processor reaches each place the sound driver's clock is checked by
+        # (Emit#mark), by name, as the address the console runs it from. They sit inside the
+        # interrupt routine, so each is its offset in that routine added to where the routine
+        # runs, which already accounts for its being copied into the quick memory.
+        def sound_clock_addresses
+          irq = routine_addresses[Placement::IRQ_ROUTINE]
+          return nil unless irq && @audio.driver
+
+          start = func_ranges.fetch(Placement::IRQ_ROUTINE).begin
+          marks = @emit.marks.transform_values { |offsets| offsets.map { |offset| irq.begin + (offset - start) } }
+          VBlank::Cartridge::BuildRecord::SoundClockPlaces.new(marks: marks, enters: irq.begin, raise_kind: @audio.driver.raise_kind)
         end
 
         # Where each run-time copy into video memory starts, as the address the console really
@@ -1665,6 +1681,7 @@ module VBlank
               end
             end
           end
+          @emit.mark(:leaves)
           @emit.emit(ASM.pop(*IRQ_SAVED_REGS))
           @emit.emit(ASM.return) # BX LR back to the BIOS dispatcher
           # The routines the music player calls to find its notes a voice, past the return and

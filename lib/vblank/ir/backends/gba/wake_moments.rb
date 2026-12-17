@@ -1,0 +1,297 @@
+# frozen_string_literal: true
+
+module VBlank
+  module IR
+    module Backends
+      class GBA
+        # Where each wake of an Advance program's sound driver was entered and where its writes to
+        # the sound chip were made, held to the console's own clock (SoundClock): the interrupts
+        # the hardware raised and the places the processor reached, never what the program says
+        # the time is.
+        #
+        # A wake of the interpreter is at a moment counted from the start of pass 0, and the frame
+        # the driver's clock starts in is the interpreter's frame 1. So a moment is laid on the
+        # console's clock from the vertical blank that frame began at: the blank whose interrupt
+        # the program reached its :clock_started place in.
+        #
+        # ### The first opportunity
+        #
+        # A wake is served by the first interrupt of the driver's clock raised at or after its
+        # moment, and is entered before the clock's part of the interrupt routine (:looks to
+        # :looks_end) that answers it has finished. The routine reads the interrupts pending as
+        # its part begins, so an interrupt raised while another wake plays is answered by the next
+        # part, and the wake is entered in that one.
+        #
+        # - A timer counts in whole steps (DriverTimer::CYCLES_A_COUNT cycles), on the console's
+        #   own prescaler, which runs from power-on and which the program that starts the timer
+        #   cannot see (every raise the emulator records is a whole number of steps from
+        #   power-on). So its interrupt comes within one step of the wake's moment, before or
+        #   after, and none may come at any other time. A wake is entered no more than a step
+        #   before its moment either.
+        # - The line match raises its interrupt as the first line that starts at or after the
+        #   moment does. Where none is raised for that line, the routine must be in its clock's
+        #   part already, which asks again once it has set the match for the next wake.
+        # - A blank that finds the next wake's frame over asks the timer's part to look
+        #   (DriverTimer's LOOK, marked :asks) and the wake is entered in that part. That is the
+        #   runtime's own rule for a wake whose interrupt was held off, and it restarts the timer,
+        #   so the interrupt that was to come for it never does.
+        class WakeMoments
+          Wake = Data.define(:number, :moment)
+
+          # +clock+ is a SoundClock, +timeline+ the interpreter's IR::SoundTimeline, +timed_audio+
+          # the interpreter's timed sounds (Reference#timed_audio) and +console+ the console's
+          # Console::Description.
+          def initialize(clock, timeline, timed_audio, console)
+            @clock = clock
+            @timeline = timeline
+            @timed_audio = timed_audio
+            @console = console
+            @arrivals = clock.arrivals
+            @frame = console.cycles_a_frame
+            @line = console.cycles_a_line
+            @step = clock.clock_raise_kind == :vcount ? @line : DriverTimer::CYCLES_A_COUNT
+            @raises = clock.raises.select { |raised| raised.kind == clock.clock_raise_kind }
+            @nought = nought_clock
+          end
+
+          # Whether the program's clock started in the run at all.
+          def started? = !@nought.nil?
+
+          # A sentence about the first wake entered where the console's clock says it should not
+          # be, or nil.
+          def timing_difference
+            entered = arrivals_of(:wake)
+            return "more wakes were entered (#{entered.size}) than the interpreter has by the end of the run (#{due_wakes.size})" if entered.size > due_wakes.size
+
+            settled_wakes.each do |wake|
+              entry = entered[wake.number - 1]
+              difference = wake_difference(wake, entry)
+              return difference if difference
+            end
+            stray_raise_difference || answered_difference
+          end
+
+          # A sentence about the first write that started a voice outside every wake and every sound
+          # played where the game reached it, or about the first wake whose voices were started in a
+          # number other than the interpreter's, or nil.
+          def voice_write_difference
+            spans = spans_of(:wake, :wake_returns) + spans_of(:here, :here_returns)
+            started = @clock.writes.select { |write| started_voice(write) }
+            stray = started.find { |write| spans.none? { |span| span.cover?(write.cycle) } }
+            return "a voice was started at #{where(stray.cycle)} (clock #{stray.cycle}), outside every wake and every sound played where the game reached it" if stray
+
+            wake_spans = spans_of(:wake, :wake_returns)
+            settled_wakes.each do |wake|
+              span = wake_spans[wake.number - 1] or next
+              meant = voices_meant(wake.number)
+              got = started.select { |write| span.cover?(write.cycle) }.map { |write| voice_of(write) }.tally
+              next if meant == got
+
+              return "#{name_of(wake)} meant voices started #{meant.sort.to_h}, and the writes to the sound chip inside the wake started #{got.sort.to_h}"
+            end
+            nil
+          end
+
+          # A sentence about the first interrupt of the driver's clock that the processor left
+          # unanswered until the clock raised its next, though no routine was running to hold it
+          # off, or nil. The processor takes an interrupt as soon as the one it is in has returned
+          # (GBATEK, "GBA Interrupt Control"), so each raise is followed by the routine's entry
+          # before the clock's next raise unless the routine was already running when it was
+          # raised.
+          private def answered_difference
+            @raises.each_cons(2) do |raised, following|
+              next if raised.cycle < @nought || following.cycle > horizon
+              next if routine_running_at?(raised.cycle)
+              next if @arrivals.any? { |arrival| arrival.kind == :enters && arrival.cycle >= raised.cycle && arrival.cycle < following.cycle }
+
+              return "the interrupt raised at #{where(raised.cycle)} (clock #{raised.cycle}) was not answered before the next of the clock's, raised at clock #{following.cycle}, though no interrupt routine was running"
+            end
+            nil
+          end
+
+          private
+
+          def arrivals_of(kind) = @arrivals.select { |arrival| arrival.kind == kind }
+
+          def spans_of(from, to)
+            arrivals_of(from).filter_map do |start|
+              finish = @arrivals.find { |arrival| arrival.kind == to && arrival.cycle >= start.cycle }
+              start.cycle..finish.cycle if finish
+            end
+          end
+
+          # The clock of the blank the driver's clock was started in: the blank raised before the
+          # interrupt routine that reached the place it started at was entered.
+          def nought_clock
+            started = arrivals_of(:clock_started).first or return nil
+            entered = arrivals_of(:enters).select { |arrival| arrival.cycle <= started.cycle }.last or return nil
+            blank = @clock.raises.select { |raised| raised.kind == :vblank && raised.cycle <= entered.cycle }.last or return nil
+            blank.cycle
+          end
+
+          # Where the interpreter's wake +number+ falls on the console's clock.
+          def clock_of(number) = @nought + @timeline.timer_wake(number) - @timeline.blank(1)
+
+          # The last moment the program is known to have run to: where its clock's part of the
+          # interrupt routine last finished.
+          def horizon = arrivals_of(:looks_end).last&.cycle || 0
+
+          # Every wake of the interpreter whose moment the run reached.
+          def due_wakes
+            @due_wakes ||= (1..).lazy.map { |number| Wake.new(number, clock_of(number)) }.take_while { |wake| wake.moment <= horizon }.to_a
+          end
+
+          # The wakes whose interrupt had come by the end of the run, so the program had its answer
+          # to give.
+          def settled_wakes = due_wakes.select { |wake| wake.moment + @step <= horizon }
+
+          # Where in the run +clock+ is, the way the interpreter and the display count it: the
+          # frame (the driver's clock starts in frame 1) and the line.
+          def where(clock)
+            frames, into = (clock - @nought).divmod(@frame)
+            "frame #{frames + 1}, line #{(160 + (into / @line).floor) % 228}"
+          end
+
+          def name_of(wake) = "wake #{wake.number} (moment at #{where(wake.moment)})"
+
+          def wake_difference(wake, entry)
+            span = deadline_span(wake, entry)
+            return span if span.is_a?(String)
+            return nil if span.nil? && entry.nil?
+
+            name = name_of(wake)
+            return "#{name} was not entered, though its interrupt was answered by clock #{span.end}" unless entry
+            return "#{name} was entered at #{where(entry.cycle)} (clock #{entry.cycle}), before its moment" if entry.cycle < wake.moment - early_allowance
+            return "#{name} was entered at #{where(entry.cycle)} (clock #{entry.cycle}), before its interrupt was raised at clock #{span.begin}" if span && entry.cycle < span.begin && !asked_in_part?(entry)
+            return nil if span.nil? || entry.cycle <= span.end
+
+            "#{name} was entered at #{where(entry.cycle)} (clock #{entry.cycle}), after the part of the interrupt routine that answered its interrupt finished at clock #{span.end}"
+          end
+
+          # The clock's span in which the wake has to be entered: from the interrupt that serves
+          # it to where the part of the routine that answers it finishes. A sentence where no
+          # interrupt was raised for it, and nil where the run ended before one was answered.
+          def deadline_span(wake, entry)
+            if @clock.clock_raise_kind == :vcount
+              line_start = @nought + (((wake.moment - @nought) / @line).ceil * @line)
+              raised = @raises.find { |candidate| candidate.cycle == line_start }
+              return span_answered(raised.cycle) if raised
+
+              return span_from(line_start) if in_clock_part?(line_start)
+
+              "#{name_of(wake)}: the line match raised no interrupt at the first line that starts at or after it (clock #{line_start}), and the routine was not in its clock's part to ask again"
+            else
+              timer_span(wake, entry)
+            end
+          end
+
+          # The timer clock's way to a wake: its own interrupt, raised within a step of the
+          # moment, and a blank that finds the wake's frame over and asks the routine to look.
+          # Whichever comes first has the wake entered, so the wake is held to the earlier end.
+          def timer_span(wake, entry)
+            candidates = []
+            raised = @raises.find { |candidate| candidate.cycle >= wake.moment - @step }
+            candidates << span_answered(raised.cycle) if raised && raised.cycle < latest_raise(wake)
+            asked = blank_asking_for(wake, entry)
+            candidates << span_from(asked.cycle) if asked
+            return nil if candidates.empty? && entry && entry.cycle >= wake.moment && asked_in_part?(entry)
+            return "#{name_of(wake)}: the timer raised no interrupt within a count (#{@step} cycles) of its moment, and no blank asked the routine to look" if candidates.empty?
+
+            spans = candidates.compact
+            spans.empty? ? nil : spans.map(&:begin).min..spans.map(&:end).min
+          end
+
+          # Whether the routine had asked itself to look in the part of it that entered +entry+: a
+          # wake that is due once another has played (its overflow shared that one's interrupt) is
+          # played by that part's loop and not by an interrupt of its own, and the timer is
+          # started again after, so none is raised for it.
+          def asked_in_part?(entry)
+            began = @arrivals.select { |arrival| arrival.kind == :enters && arrival.cycle < entry.cycle }.last
+            began && arrivals_of(:asks).any? { |asked| asked.cycle > began.cycle && asked.cycle < entry.cycle }
+          end
+
+          # The first place a blank asked the routine to look after the wake's moment, the blank
+          # being one raised after that moment too (a blank asks only about a wake whose frame is
+          # over).
+          def blank_asking_for(wake, entry)
+            arrivals_of(:asks).find do |asked|
+              asked.cycle > wake.moment && (entry.nil? || asked.cycle <= entry.cycle) &&
+                @clock.raises.select { |raised| raised.kind == :vblank && raised.cycle <= asked.cycle }.last&.cycle.to_i > wake.moment
+            end
+          end
+
+          # How long before its moment a wake may be entered: none for the line match, which
+          # raises its interrupt on a line the program names, and for a timer as long as its
+          # interrupt may be raised before it (a step), since the timer counts on the console's
+          # prescaler.
+          def early_allowance = @clock.clock_raise_kind == :vcount ? 0 : @step
+
+          # The clock the timer's interrupt is raised before for +wake+: one step past the moment,
+          # and a line more where a blank had asked the routine to look earlier in the run. The
+          # look starts the timer again (DriverTimer::RESTART), working out its counts from the
+          # start of the line the display was drawing, which the program reads as a line number
+          # and cannot place more closely in. The timer starts some way into that line, and after
+          # the routine has counted its steps (a loop, which takes about as long as a line), so
+          # every overflow after it is that much later than the program worked out, up to two
+          # lines. That is the lowering's own lateness, measured on the cartridge, and is allowed
+          # only after a restart.
+          def latest_raise(wake)
+            restarted = arrivals_of(:asks).any? { |asked| asked.cycle < wake.moment }
+            wake.moment + @step + (restarted ? 2 * @line : 0)
+          end
+
+          # From +from+ to the end of the first clock's part that began at or after it.
+          def span_answered(from)
+            began = arrivals_of(:looks).find { |arrival| arrival.cycle >= from } or return nil
+            finished = arrivals_of(:looks_end).find { |arrival| arrival.cycle >= began.cycle } or return nil
+            from..finished.cycle
+          end
+
+          # From +from+ to the end of the clock's part that is running or comes next.
+          def span_from(from)
+            finished = arrivals_of(:looks_end).find { |arrival| arrival.cycle >= from } or return nil
+            from..finished.cycle
+          end
+
+          # Whether an interrupt routine was running at +clock+: entered and not yet left.
+          def routine_running_at?(clock)
+            last = @arrivals.select { |arrival| %i[enters leaves].include?(arrival.kind) && arrival.cycle < clock }.last
+            last&.kind == :enters
+          end
+
+          # Whether the interrupt routine was inside its clock's part at +clock+: it had been
+          # entered and had not finished the part.
+          def in_clock_part?(clock)
+            last = @arrivals.select { |arrival| %i[enters looks_end].include?(arrival.kind) && arrival.cycle < clock }.last
+            last&.kind == :enters
+          end
+
+          # An interrupt of a timer at a time no wake's step holds is a timer running at a rate of
+          # its own.
+          def stray_raise_difference
+            return nil if @clock.clock_raise_kind == :vcount
+
+            @raises.each do |raised|
+              next if raised.cycle < due_wakes.first&.moment.to_i || raised.cycle > horizon
+
+              held = due_wakes.any? { |wake| raised.cycle >= wake.moment - @step && raised.cycle < latest_raise(wake) }
+              return "the timer raised an interrupt at #{where(raised.cycle)} (clock #{raised.cycle}) that is within a count of no wake's moment" unless held
+            end
+            nil
+          end
+
+          # The voice a write to a trigger register starts, or nil.
+          def voice_of(write) = SoundClock::TRIGGERS.key(write.address)
+
+          def started_voice(write) = voice_of(write) && write.value.anybits?(SoundClock::TRIGGER_BIT)
+
+          # How many voices of each channel the interpreter's wake starts or retriggers.
+          def voices_meant(number)
+            @timed_audio.select { |timed| timed.entry.first == :voice && timed.wake&.timer? && timed.wake.number == number }
+                        .map { |timed| timed.entry[1] }.tally
+          end
+        end
+      end
+    end
+  end
+end

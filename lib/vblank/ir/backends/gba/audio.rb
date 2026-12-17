@@ -930,6 +930,7 @@ module VBlank
           def emit_routine_called_by_game(label)
             e = @emitter
             e.place_label(label)
+            e.mark(:here)
             e.emit(ASM.push(*GAME_CALL_KEEPS))
             e.emit(ASM.load_immediate(TMP, REG_IME))
             e.emit(ASM.load_halfword(ADDR, TMP))
@@ -941,6 +942,7 @@ module VBlank
             e.emit(ASM.load_immediate(TMP, REG_IME))
             e.emit(ASM.store_halfword(ACC, TMP))
             e.emit(ASM.pop(*GAME_CALL_KEEPS))
+            e.mark(:here_returns)
             e.emit(ASM.return)
           end
 

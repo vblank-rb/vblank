@@ -43,6 +43,8 @@ module VBlank
 
           def interrupt_bit = IRQ_VCOUNT
 
+          def raise_kind = :vcount
+
           def display_announces = DISPSTAT_VCOUNT_IRQ
 
           def emit_setup
@@ -80,6 +82,7 @@ module VBlank
             e = @emitter
             answer, top, wakes, set, done = Array.new(5) { e.gensym }
             unmatched = e.gensym
+            e.mark(:looks)
             e.emit(ASM.load_immediate(TMP, REG_IF))
             e.emit(ASM.load_halfword(ACC, TMP))
             e.emit(ASM.tst_imm(ACC, IRQ_VCOUNT))
@@ -101,13 +104,16 @@ module VBlank
             e.emit(ASM.cmp_imm(ACC, 0))
             e.emit_branch(:bcond, set, cond: :eq)
             emit_branch_unless_wake_due(set)
+            e.mark(:wake)
             wake.call
+            e.mark(:wake_returns)
             e.emit_branch(:b, top)
 
             e.place_label(set)
             @placement.emit_call_cold_routine(SET_MATCH)
             emit_look_again(top, done, mix)
             e.place_label(done)
+            e.mark(:looks_end)
           end
 
           private

@@ -58,6 +58,15 @@ module VBlank
           VARIABLES = [ON, PASS_PUBLISHED, VBLANKS, START_FRAME, WAKE_FRAME, INTO, SLACK, SONG_COUNT, SONG_SHARE,
                        EFFECT_COUNT, EFFECT_SHARE, SONG_TICK, EFFECT_TICK, WALKED, LOOK].freeze
 
+          # The places a checked run watches the processor reach (Emit#mark), by what each is. They
+          # take no bytes. The wake clock starts at the blank that reaches CLOCK_STARTED; a LOOKS
+          # begins the clock's part of an interrupt and LOOKS_END finishes it; WAKE and WAKE_RETURNS
+          # bracket one wake of the program; and ASKS is a blank asking the clock's interrupt to
+          # look, because the next wake's frame is over.
+          MARKS = %i[clock_started asks looks looks_end wake wake_returns].freeze
+
+          # The interrupt routine's own places are marked where it is written
+          # (GBA#emit_irq_handler): its end is :leaves, its beginning where the routine starts.
           START = :__driver_timer_start_clock
           NEXT_PERIOD = :__driver_timer_next_period
           MOVE_ON = :__driver_timer_move_on
@@ -90,6 +99,9 @@ module VBlank
 
           def interrupt_bit = 1 << (3 + @timer)
 
+          # The kind of raise the emulator records for this clock's interrupt (Core#take_raises).
+          def raise_kind = :"timer#{@timer}"
+
           # What DISPSTAT announces for the clock: nothing, for a hardware timer.
           def display_announces = 0
 
@@ -109,6 +121,7 @@ module VBlank
             @primitives.load_var(TMP, VBLANKS)
             e.emit(ASM.cmp_reg(ACC, TMP))
             e.emit_branch(:bcond, kept_up, cond: :ge)
+            e.mark(:asks)
             @primitives.load_var(ACC, ON)
             @primitives.store_var(ACC, LOOK)
             e.place_label(kept_up)
@@ -125,6 +138,7 @@ module VBlank
             e = @emitter
             top, play, unraised, asked, done = Array.new(5) { e.gensym }
             e.place_label(top)
+            e.mark(:looks)
             e.emit(ASM.load_immediate(TMP, REG_IF))
             e.emit(ASM.load_halfword(ACC, TMP))
             e.emit(ASM.tst_imm(ACC, interrupt_bit))
@@ -135,7 +149,9 @@ module VBlank
             e.emit(ASM.cmp_imm(ACC, 0))
             e.emit_branch(:bcond, asked, cond: :ne)
             e.place_label(play)
+            e.mark(:wake)
             wake.call
+            e.mark(:wake_returns)
             @primitives.load_var(ACC, LOOK)
             e.emit(ASM.cmp_imm(ACC, 0))
             e.emit_branch(:bcond, done, cond: :eq)
@@ -148,6 +164,7 @@ module VBlank
             emit_branch_if_wake_due(play)
             @placement.emit_call_cold_routine(RESTART)
             e.place_label(done)
+            e.mark(:looks_end)
           end
 
           def emit_blank_counted
@@ -165,6 +182,7 @@ module VBlank
             @primitives.load_var(ACC, PASS_PUBLISHED)
             e.emit(ASM.cmp_imm(ACC, 0))
             e.emit_branch(:bcond, done, cond: :eq)
+            e.mark(:clock_started)
             @placement.emit_call_cold_routine(START)
             e.place_label(done)
           end

@@ -79,7 +79,7 @@ module VBlank
           # word it would be no smaller, and it would be slower.
           TABLED_FROM = 3
 
-          attr_reader :code, :labels, :fixups, :data_blobs, :data_positions, :address_register,
+          attr_reader :code, :labels, :marks, :fixups, :data_blobs, :data_positions, :address_register,
                       :list_register, :video_copies, :late_pages_shown, :gap_ends, :number_loads
 
           # How many jumps have been emitted so far. Counted here because this is where a
@@ -91,6 +91,7 @@ module VBlank
           def initialize
             @code = +"".b          # emitted machine code; byte 0 is where execution starts
             @labels = {}           # label name -> byte offset within @code
+            @marks = {}            # mark name -> byte offsets within @code (see #mark)
             @fixups = []           # branch placeholders to resolve once labels are known
             @branches = 0
             @label_seq = 0
@@ -131,6 +132,13 @@ module VBlank
             @address_register.forget
             @list_register.forget
             @labels[name.to_sym] = pos
+          end
+
+          # Note that the next instruction is a place a checked run watches the processor reach, by
+          # +name+ (a name may be marked in several places). It takes no bytes and changes nothing about the code around it, unlike a label,
+          # which a jump may reach and so makes the register tracking start again.
+          def mark(name)
+            (@marks[name.to_sym] ||= []) << pos
           end
 
           # Where label +name+ is, as a byte offset into the code.

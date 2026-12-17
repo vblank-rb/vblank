@@ -136,6 +136,9 @@ module VBlank
     # the cartridge, and +number_tables+ the part of a span that is a table of numbers the routine
     # reads and not instructions, and +statement_spans+ where each statement's code is and what wrote it
     # (see Diagnostics::FuncDumper, which lists a routine from them).
+    # +sound_clock_places+ is, by name, where the processor reaches each place the sound driver's
+    # clock is checked by, each name's addresses as the console runs them
+    # (GBA#sound_clock_addresses).
     # +sound_player+ is where the cartridge's sound player keeps what it is playing, and the names
     # of the songs and sound effects it knows only by number (SoundPlayer). It is what lets a
     # running cartridge be asked which effect it started on a frame and which song it is on, by
@@ -143,14 +146,14 @@ module VBlank
     class BuildRecord < Data.define(:source_program, :placement, :var_addresses, :loop_shapes,
                                     :palette_entries, :column_stretches, :compression,
                                     :build_options, :findings, :emitted, :routines, :video_memory,
-                                    :roomy_memory, :timer_handlers, :voices, :sound_drops,
+                                    :roomy_memory, :timer_handlers, :sound_clock_places, :voices, :sound_drops,
                                     :sprite_slots, :sprite_offsets, :sprite_pictures, :sprite_pose_choices, :streamed_sprite_pose_vars,
                                     :video_copies, :late_pages, :lists, :sprite_runs, :scene_sets,
                                     :missed_routine_parts, :colors_short, :sprite_turns, :held_sprites,
                                     :runtime, :data_assets, :gap_ends, :routine_statements, :func_spans, :number_tables, :statement_spans,
                                     :sound_player)
       def initialize(findings: [], emitted: nil, routines: {}, video_memory: nil,
-                     roomy_memory: nil, timer_handlers: {}, voices: nil, sound_drops: nil,
+                     roomy_memory: nil, timer_handlers: {}, sound_clock_places: nil, voices: nil, sound_drops: nil,
                      sprite_slots: {}, sprite_offsets: {}, sprite_pictures: {}, sprite_pose_choices: {}, streamed_sprite_pose_vars: {},
                      video_copies: [], late_pages: [], gap_ends: [], lists: {}, sprite_runs: [], scene_sets: nil,
                      missed_routine_parts: {}, routine_statements: {}, colors_short: nil, sprite_turns: {}, held_sprites: nil, runtime: {},
@@ -162,6 +165,11 @@ module VBlank
       # file, +size+ how many bytes it takes there (packed, when it is), +codec+ is :lz77, :rle or
       # :none, and +unpacked_size+ how many bytes it is once unpacked.
       DataAsset = Data.define(:name, :at, :size, :codec, :unpacked_size)
+
+      # Where the processor reaches each place the sound driver's clock is checked by (+marks+, each
+      # name's addresses), where the interrupt routine begins (+enters+), and the kind of raise the
+      # clock's interrupt is (Core#take_raises).
+      SoundClockPlaces = Data.define(:marks, :enters, :raise_kind)
 
       # Where a game that lends groups of sprite colours counts the sprites that found none
       # (+count_at+) and keeps the number of the last list that found none (+list_at+), and which
