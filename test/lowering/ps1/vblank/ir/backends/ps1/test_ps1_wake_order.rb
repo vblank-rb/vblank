@@ -118,6 +118,26 @@ class TestPS1WakeOrder < Minitest::Test
     assert_nil moments(ending).deferral_difference
   end
 
+  KEY_ON = PS1::WakeMoments::KEY_REGISTERS.first
+  KEY_OFF = PS1::WakeMoments::KEY_REGISTERS.last - 2
+
+  def key_entries(meant, writes) = moments([timed(:wake, 100), timed(:wake_returns, 200)]).key_entry_difference({ 1 => meant }, writes)
+
+  def test_a_voice_let_go_in_its_wake_is_in_order
+    assert_nil key_entries([[:silence, [0, 0, 0, 1]]], [[KEY_OFF, 0b1000, 150]])
+  end
+
+  def test_a_voice_let_go_after_its_wake_is_refused
+    assert_match(/let go voices 1000, and the writes to the sound chip inside the wake let go 0000/,
+                 key_entries([[:silence, [0, 0, 0, 1]]], [[KEY_OFF, 0b1000, 250]]))
+  end
+
+  def test_a_voice_let_go_and_started_again_in_one_wake_is_written_as_started
+    meant = [[:key_off, 1], [:key_on, 1]]
+    assert_nil key_entries(meant, [[KEY_ON, 0b10, 150]])
+    assert_match(/start voices 0010, and .* start 0000/, key_entries(meant, [[KEY_OFF, 0b10, 150]]))
+  end
+
   # --- cartridges ---
 
   # A driver that wakes once a frame, +lines+ screen lines after each blank.

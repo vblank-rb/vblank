@@ -59,25 +59,30 @@ module VBlank
             nil
           end
 
-          # A sentence about the first wake of the program's whose entries start voices and whose
-          # span does not hold the writes that start them, or nil. +writes_by_wake+ is each wake's
-          # number from 1 with the SPUWrites it means ([:key_on, voice] is the one read), and
-          # +writes+ the chip's, as [register, value, clock].
+          # A sentence about the first wake of the program's whose entries start or let go voices
+          # and whose span does not hold the writes that do, or nil. +writes_by_wake+ is each wake's
+          # number from 1 with the SPUWrites it means ([:key_on, voice], [:key_off, voice] and
+          # [:silence, voices]), and +writes+ the chip's, as [register, value, clock].
           #
-          # Only the start of a voice is held to its wake. A stop of a voice that is already quiet
-          # writes no let-go, so the writes a stop's entry means cannot be told from the chip's
-          # alone; every let-go is still held to some wake by #key_write_difference.
+          # The runtime gathers what a wake asks of the chip's voices and writes it once as the wake
+          # ends, and the last ask for a voice wins (Runtime::Sound#emit_key): a voice let go and
+          # started again in one wake is written as started alone, since the chip starts it from the
+          # beginning of its loop either way. So each voice is held to what the wake's entries leave
+          # it asked for.
           def key_entry_difference(writes_by_wake, writes)
             entered = @arrivals.each_index.select { |at| @arrivals[at].kind == :wake }
             writes_by_wake.each do |number, meant|
               at = entered[number - 1] or next
               span = @arrivals[at].cycle..return_cycle(at)
-              wanted = meant.inject(0) { |bits, write| write.first == :key_on ? bits | (1 << write[1]) : bits }
-              got = writes.inject(0) { |bits, (register, value, clock)| register == KEY_ON_REGISTER && span.cover?(clock) ? bits | value : bits }
-              next if wanted & got == wanted
+              asked = voices_asked(meant)
+              [[:on, KEY_ON_REGISTER, "start"], [:off, KEY_OFF_REGISTER, "let go"]].each do |ask, register, verb|
+                wanted = asked.fetch(ask)
+                got = writes.inject(0) { |bits, (reg, value, clock)| reg == register && span.cover?(clock) ? bits | value : bits }
+                next if wanted & got == wanted
 
-              return "wake #{number} logged entries that start voices #{format('%04b', wanted)}, and the writes to the sound chip " \
-                     "inside the wake start #{format('%04b', wanted & got)}: the rest are written outside it"
+                return "wake #{number} logged entries that #{verb} voices #{format('%04b', wanted)}, and the writes to the " \
+                       "sound chip inside the wake #{verb} #{format('%04b', wanted & got)}: the rest are written outside it"
+              end
             end
             nil
           end
@@ -102,6 +107,26 @@ module VBlank
           private
 
           KEY_ON_REGISTER = Console::PS1Hardware::SPU_KEY_ON
+          KEY_OFF_REGISTER = Console::PS1Hardware::SPU_KEY_OFF
+
+          # The voices (a bit each) a wake's writes leave asked to start (:on) and to let go (:off):
+          # the last ask wins.
+          def voices_asked(meant)
+            asked = { on: 0, off: 0 }
+            meant.each do |write|
+              case write.first
+              when :key_on then ask(asked, :on, 1 << write[1])
+              when :key_off then ask(asked, :off, 1 << write[1])
+              when :silence then ask(asked, :off, (0...SPUWrites::VOICES).sum { |voice| write[1][voice] == 1 ? 1 << voice : 0 })
+              end
+            end
+            asked
+          end
+
+          def ask(asked, which, voices)
+            asked[which] |= voices
+            asked[which == :on ? :off : :on] &= ~voices
+          end
 
           def return_cycle(at)
             came_back = @arrivals[(at + 1)..].find { |arrival| arrival.kind == :wake_returns }
