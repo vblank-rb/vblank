@@ -20,10 +20,18 @@ module VBlank
         #   next pass begins.
         #
         # A tick's line is told from the clock it was reached at: the line whose start it follows.
+        # The cartridge stamps it where the 68000 starts reading the beam, so the line is the
+        # one the read sees.
+        #
+        # Whether a tick or the blank leaves a wake to the wait is held to the runtime's own rule,
+        # not taken from what it did: only while the pass is waiting (Runtime::Wakes::ENDING, read
+        # off the arrivals where it is set and cleared), and for a tick only from the line
+        # Runtime::Wakes::DEFER_FROM_LINE on.
         class WakeOrder
           # One arrival that can serve a wake: its place in the list, the clock its line began at,
-          # whether it left the wake to the wait, and whether it is a blank.
-          Candidate = Data.define(:position, :starts, :defers, :blank)
+          # whether it left the wake to the wait, whether it is a blank, whether the game's pass was
+          # waiting when it came, and (for a tick) the picture's line it read, from 0.
+          Candidate = Data.define(:position, :starts, :defers, :blank, :waiting, :counter)
 
           # +arrivals+ are the SoundClock::Arrival of a run from the interpreter's blank 1 on
           # (SoundClock#counted_arrivals), oldest first. +frame+ is how long a frame is on the
@@ -34,6 +42,7 @@ module VBlank
             @line = cycles_a_line
             @blanks = positions_of(:blank)
             @wakes = positions_of(:wake)
+            @origin = @blanks.empty? ? 0 : line_start(arrivals.fetch(@blanks.first).cycle)
             @candidates = candidates_of(arrivals)
             @candidate_positions = @candidates.map(&:position)
           end
@@ -67,12 +76,11 @@ module VBlank
           # wake's moment on the console's clock by its number (#on_console_clock): every wake the
           # interpreter's run played, with an entry in the sound log or none.
           def wake_order_difference(moments)
-            after = -1
+            before = nil # the arrival that served the wake before, not where that wake was entered
             moments.sort.each do |number, moment|
-              serving = @candidates.find { |candidate| candidate.starts >= moment && candidate.position > after } or next
+              serving = @candidates.find { |candidate| candidate.starts >= moment && follows?(candidate, before) } or next
               position = @wakes[number - 1]
-              where = "wake #{number}, whose moment falls before the #{serving.blank ? 'blank' : 'tick'} at line " \
-                      "#{(serving.starts / @line).floor}"
+              where = "wake #{number}, whose moment falls before the #{serving.blank ? 'blank' : 'tick'} at #{place_of(serving.starts)}"
               if position.nil?
                 return "#{where}, was never entered" unless serving.equal?(@candidates.last)
 
@@ -80,15 +88,53 @@ module VBlank
               end
               return "#{where}, was entered before its moment" if position < serving.position
 
-              difference = serving.defers ? waited_difference(serving, position) : served_difference(serving, position)
+              difference = deferral_difference(serving)
+              difference ||= serving.defers ? waited_difference(serving, position) : served_difference(serving, position)
               return "#{where}, #{difference}" if difference
 
-              after = position
+              before = serving
             end
             nil
           end
 
           private
+
+          # Whether +candidate+ can serve the wake after the one +before+ served. A tick or the
+          # blank that left its wakes to the wait left every one it found due, so it can serve the
+          # next as well; any other serves one wake, and the next is served by an arrival after it.
+          def follows?(candidate, before)
+            before.nil? || candidate.position > before.position || (candidate.position == before.position && before.defers)
+          end
+
+          # Where the clock +starts+ (a line's start) falls, in the interpreter's words: its frame
+          # (the blank the wakes' clock started at begins frame 1) and the picture's line, or the
+          # line of the blank.
+          def place_of(starts)
+            frame, line = (starts - @origin).divmod(@frame)
+            line /= @line
+            blank_lines = Runtime::Wakes::BLANK_LINES
+            lines = line >= blank_lines ? "picture line #{line - blank_lines}" : "line #{line} of the blank"
+            "frame #{frame + 1}, #{lines}"
+          end
+
+          # What went wrong with whether the serving tick or blank left its wake to the wait, or
+          # nil. A blank leaves it exactly while the pass is waiting; a tick exactly while the pass
+          # is waiting and from the line the runtime names.
+          def deferral_difference(serving)
+            from = Runtime::Wakes::DEFER_FROM_LINE
+            must = serving.waiting && (serving.blank || serving.counter >= from)
+            return if serving.defers == must
+
+            what = serving.blank ? "the blank" : "the tick"
+            if serving.defers
+              return "#{what} left it to the wait while the game's pass was not waiting" unless serving.waiting
+
+              "#{what} left it to the wait at picture line #{serving.counter}, before line #{from}, where the line interrupt serves"
+            else
+              "#{what} played it, and it must leave it to the wait " \
+                "#{serving.blank ? '' : "from line #{from} "}while the game's pass waits"
+            end
+          end
 
           # What went wrong with a wake a tick or the blank should have entered itself, or nil.
           def served_difference(serving, position)
@@ -125,24 +171,33 @@ module VBlank
           # arrival where it left its wakes to the wait is marked as having deferred. A tick is
           # only one while the picture is drawn: the video chip raises none in the blank, so a look
           # the line interrupt takes there, after a wake that ran on into it, serves nothing.
+          #
+          # Each also says whether the game's pass was waiting as it came: from where the pass sets
+          # Runtime::Wakes::ENDING until it clears it, or the wakes' clock starts. The interrupt
+          # that came holds the game's code off, so what it finds set is what it was when it came.
           def candidates_of(arrivals)
             found = []
-            origin = @blanks.empty? ? 0 : line_start(arrivals.fetch(@blanks.first).cycle)
+            waiting = false
             arrivals.each_with_index do |arrival, position|
               case arrival.kind
+              when :wait_marked then waiting = true
+              when :wait_unmarked, :clock_starts then waiting = false
               when :blank
-                found << Candidate.new(position, line_start(arrival.cycle), false, true) unless position == @blanks.first
+                found << Candidate.new(position, line_start(arrival.cycle), false, true, waiting, nil) unless position == @blanks.first
               when :tick, :tick_again
                 next if arrival.kind == :tick_again && arrivals[position - 1].kind == :tick
-                next unless in_picture?(line_start(arrival.cycle) - origin)
+                next unless in_picture?(line_start(arrival.cycle) - @origin)
 
-                found << Candidate.new(position, line_start(arrival.cycle), false, false)
+                found << Candidate.new(position, line_start(arrival.cycle), false, false, waiting, counter_of(line_start(arrival.cycle)))
               when :tick_defers, :blank_defers
                 found[-1] = found.last.with(defers: true) if found.any? && arrivals[(found.last.position + 1)...position].all? { |between| between.kind == :tick_again }
               end
             end
             found
           end
+
+          # The picture's line (the video chip's counter) the line that begins at +starts+ is.
+          def counter_of(starts) = ((starts - @origin) % @frame) / @line - Runtime::Wakes::BLANK_LINES
 
           def in_picture?(past_origin)
             (past_origin % @frame) / @line >= Runtime::Wakes::BLANK_LINES

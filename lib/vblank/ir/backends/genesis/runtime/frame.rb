@@ -338,7 +338,12 @@ module VBlank
               asm.jsr(asm.abs_l("rt_frame_begins_unless_last"))
               asm.jsr(asm.abs_l("rt_tint_prepare"))
               asm.jsr(asm.abs_l("rt_picture_prepare"))
-              asm.move(:w, asm.imm(1), at.call(Wakes::ENDING)) if wakes
+              if wakes
+                # Where the pass is marked as waiting: on the write, so an interrupt before it finds
+                # the pass busy and one after it finds it waiting (SoundClock).
+                asm.label("rt_wait_vblank_ending")
+                asm.move(:w, asm.imm(1), at.call(Wakes::ENDING))
+              end
               asm.move(:w, asm.imm(1), at.call(WAITING))
               asm.jsr(asm.abs_l("rt_show_pass"))
               asm.tst(:l, at.call(HOLD))

@@ -95,6 +95,10 @@ module VBlank
             # the blank: the copy of a picture is worked out to fit in it. The heaviest wakes
             # measured are longer, and delay it all the same where they start before this.
             BLANK_MARGIN_LINES = BLANK_LINES
+            # The picture's line (the video chip's counter) from which the line interrupt leaves
+            # what is due to the wait while the pass is waiting: the first of the BLANK_MARGIN_LINES
+            # last lines. The checked run holds the cartridge to this line (SoundClock, WakeOrder).
+            DEFER_FROM_LINE = DRAWN_LINES - BLANK_MARGIN_LINES
             # The picture's lines between two line interrupts (register $0A is one less).
             STRIDE = 8
             # What no line is: the next wake is not due on the picture being drawn.
@@ -360,6 +364,8 @@ module VBlank
               asm.bra("rt_wakes_pass_ends_next")
               asm.label("rt_wakes_pass_ends_done")
               asm.clr(:w, at.call(APPLY))
+              # Where the pass stops being marked as waiting, interrupts held off (SoundClock).
+              asm.label("rt_wakes_ending_clears")
               asm.clr(:w, at.call(ENDING))
               asm.jsr(asm.abs_l("rt_wakes_serve_due"))
               asm.move_to_sr(asm.imm(Frame::INTERRUPTS_ON))
@@ -375,10 +381,12 @@ module VBlank
               asm.label("rt_wakes_line")
               asm.move(:l, asm.d(0), asm.pre(M68000::SP))
               asm.moveq(0, asm.d(0))
-              asm.move(:b, asm.abs_l(Console::GenesisHardware::VDP_COUNTER), asm.d(0))
-              # Where the beam's line has been read, for every tick (SoundClock reads when the
-              # processor gets here). A label costs no bytes.
+              # Where the beam's line is read, for every tick: on the read itself, so the checked
+              # run has the moment the line was seen and not that of the instruction after it, a
+              # line's fraction later (SoundClock reads when the processor gets here). A label
+              # costs no bytes.
               asm.label("rt_wakes_line_read")
+              asm.move(:b, asm.abs_l(Console::GenesisHardware::VDP_COUNTER), asm.d(0))
               asm.cmp(:w, at.call(NEXT_LINE), asm.d(0))
               asm.branch(:cc, "rt_wakes_line_due")
               asm.move(:l, asm.post(M68000::SP), asm.d(0))
@@ -389,16 +397,16 @@ module VBlank
               asm.movem_push(:l, *WAKE_REGISTERS)
               asm.label("rt_wakes_line_next")
               asm.moveq(0, asm.d(0))
-              asm.move(:b, asm.abs_l(Console::GenesisHardware::VDP_COUNTER), asm.d(0))
-              # The same look again, after the first wake and each after it.
+              # The same look again, after the first wake and each after it, labelled on the read.
               asm.label("rt_wakes_line_reread")
+              asm.move(:b, asm.abs_l(Console::GenesisHardware::VDP_COUNTER), asm.d(0))
               asm.cmp(:w, asm.imm(BLANK_COUNTER), asm.d(0))
               asm.branch(:cc, "rt_wakes_line_done")
               asm.cmp(:w, at.call(NEXT_LINE), asm.d(0))
               asm.branch(:cs, "rt_wakes_line_done")
               asm.tst(:w, at.call(ENDING))
               asm.branch(:eq, "rt_wakes_line_serve")
-              asm.cmp(:w, asm.imm(DRAWN_LINES - BLANK_MARGIN_LINES), asm.d(0))
+              asm.cmp(:w, asm.imm(DEFER_FROM_LINE), asm.d(0))
               asm.branch(:cs, "rt_wakes_line_serve")
               # Where the tick leaves the wake to the wait: only reached that way (SoundClock).
               asm.label("rt_wakes_line_defers")

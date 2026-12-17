@@ -13,6 +13,10 @@ module VBlank
         # labels are kept in the cartridge's own code (Places#code), at no cost in bytes but one:
         # line interrupt's way out where it leaves a wake to the wait is a jump to the interrupt's
         # end, so that way has an instruction of its own to be told from the others.
+        #
+        # An arrival is stamped as the processor is about to run the instruction at its label, so a
+        # label placed on an instruction that reads or writes something says when it is read or
+        # written, and one placed after it says when the next instruction starts, which is later.
         class SoundClock
           # One place the processor reached, by its kind (KINDS) and the console's clock, in the
           # core's own count (seven to a cycle of the 68000, a line of the picture is 3420), running
@@ -31,6 +35,8 @@ module VBlank
             "rt_wakes_boundary_defers" => :blank_defers, # the vertical interrupt leaves what is due to the wait
             "rt_wakes_pass_ends" => :wait_serves, # the wait plays the wakes the interrupts left it
             "rt_wait_vblank" => :wait_begins, # the game's pass reaches its wait
+            "rt_wait_vblank_ending" => :wait_marked, # the pass is about to be marked as waiting for its blank
+            "rt_wakes_ending_clears" => :wait_unmarked, # the wait is about to stop being marked as waiting
             "rt_wait_vblank_over" => :wait_over, # the wait is over and the game's next pass begins
             "rt_sound_log_held" => :entry # an entry is put in the sound log
           }.freeze
