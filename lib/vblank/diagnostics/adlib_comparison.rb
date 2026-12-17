@@ -236,7 +236,12 @@ module VBlank
         theirs_peak = seen.map { |window| window[4] }.max.to_f
         sounding = lambda { |level, peak| level > peak * AUDIBLE }
         both = seen.select { |_, _, _, level_a, level_b| sounding.call(level_a, ours_peak) && sounding.call(level_b, theirs_peak) }
-        unmatched = seen.count { |_, _, _, level_a, level_b| sounding.call(level_a, ours_peak) != sounding.call(level_b, theirs_peak) }
+        # A window one side sounds clearly in (twice the audible level) and the other hardly at all
+        # (half of it): a window at the edge of the level counts as neither.
+        unmatched = seen.count do |_, _, _, level_a, level_b|
+          (level_a > ours_peak * AUDIBLE * 2 && level_b < theirs_peak * AUDIBLE / 2) ||
+            (level_b > theirs_peak * AUDIBLE * 2 && level_a < ours_peak * AUDIBLE / 2)
+        end
         gain = median(both.map { |_, _, _, level_a, level_b| decibels(level_b) - decibels(level_a) }) || 0.0
         compared = both.map do |from, a, b, level_a, level_b|
           spectrum_a = band_levels(a)
