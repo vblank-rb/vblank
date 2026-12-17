@@ -241,6 +241,7 @@ struct mgba_core {
     struct recorded_arrival {
         uint16_t pc, af, bc, de, hl, sp;
         uint16_t stack[2];          /* the two words on the top of the stack */
+        uint64_t cycle;             /* the console's clock as the instruction was reached (Core#global_time) */
     } arrival_records[ARRIVAL_RECORDS_MAX];
     /* Every write the game makes to the display — see Core#watch_display. NULL until asked
      * for, since it puts a shim in front of the renderer that costs a call per write. */
@@ -2538,6 +2539,8 @@ mgba_core_bios_loaded_p(VALUE self)
 /* What the Game Boy's processor holds as it reaches a recorded instruction, kept for
  * Core#take_arrivals. The stack is read the way the processor would read it, without going
  * through the debugger, so the reading is not itself something watched. */
+static uint64_t core_global_time(struct mgba_core *mc);
+
 static void
 record_arrival(struct mgba_core *mc)
 {
@@ -2553,6 +2556,7 @@ record_arrival(struct mgba_core *mc)
     slot->de = cpu->de;
     slot->hl = cpu->hl;
     slot->sp = cpu->sp;
+    slot->cycle = core_global_time(mc);
     for (int i = 0; i < 2; i++) {
         uint16_t at = (uint16_t)(cpu->sp + (i * 2));
         slot->stack[i] = (uint16_t)(mc->core->rawRead8(mc->core, at, -1) |
@@ -2703,7 +2707,8 @@ mgba_core_record_arrivals(VALUE self, VALUE rb_addresses)
 }
 
 /* Core#take_arrivals — every arrival recorded since the last time this was asked, oldest first,
- * each [pc, af, bc, de, hl, sp, top of the stack, the word under it]; and the record starts again.
+ * each [pc, af, bc, de, hl, sp, top of the stack, the word under it, the console's clock then];
+ * and the record starts again.
  * Drained once a frame, so it only has to hold a frame's worth. */
 static VALUE
 mgba_core_take_arrivals(VALUE self)
@@ -2713,7 +2718,7 @@ mgba_core_take_arrivals(VALUE self)
 
     for (int i = 0; i < mc->arrival_record_count; i++) {
         const struct recorded_arrival *a = &mc->arrival_records[i];
-        VALUE entry = rb_ary_new_capa(8);
+        VALUE entry = rb_ary_new_capa(9);
         rb_ary_push(entry, UINT2NUM(a->pc));
         rb_ary_push(entry, UINT2NUM(a->af));
         rb_ary_push(entry, UINT2NUM(a->bc));
@@ -2722,6 +2727,7 @@ mgba_core_take_arrivals(VALUE self)
         rb_ary_push(entry, UINT2NUM(a->sp));
         rb_ary_push(entry, UINT2NUM(a->stack[0]));
         rb_ary_push(entry, UINT2NUM(a->stack[1]));
+        rb_ary_push(entry, ULL2NUM(a->cycle));
         rb_ary_push(out, entry);
     }
     mc->arrival_record_count = 0;
