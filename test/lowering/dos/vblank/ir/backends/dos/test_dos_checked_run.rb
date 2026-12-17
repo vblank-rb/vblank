@@ -37,7 +37,7 @@ class TestDOSCheckedRun < Minitest::Test
     assert_equal VBlank::Graphics::Color.resolve(:green), played.screen.pixel(0, 0)
   end
 
-  # Wrapping, division by nought, by -1, shifts of 32 or more and a negative count: the numbers the
+  # Wrapping, division by -1, shifts of 32 or more and a negative count: the numbers the
   # processor does not give the way IR::Int32 does without help.
   EDGES = [0, 1, -1, 7, -7, 31, 32, 33, 255, 65_535, 2_147_483_647, -2_147_483_648, 123_456_789, -98_765].freeze
 
@@ -68,8 +68,8 @@ class TestDOSCheckedRun < Minitest::Test
               plus = left + right
               minus = left - right
               times = left * right
-              divided = left / right
-              modded = left % right
+              divided = left / right if right != 0 # a game that divides by nought stops, as Ruby raises
+              modded = left % right if right != 0
               shifted_left = left << right
               shifted_right = left >> right
               anded = left & right
