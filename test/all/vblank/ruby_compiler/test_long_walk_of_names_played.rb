@@ -11,8 +11,9 @@ class TestLongWalkOfNamesPlayed < Minitest::Test
   # one or two of them, so a driver is asked for one to three effects a frame (pret's pokered
   # stores one request per call, home/audio.asm), and what it plays is chosen when the driver next
   # runs. Eighty in one pass is not a case a console has. The walk still reaches every name, so
-  # every effect in the table is shown to play, one a pass.
-  ASKS_A_PASS = 1
+  # every effect in the table is shown to play, two a pass. Three a pass waits on the cost of a
+  # frame of each effect still sounding, which the Color's blank wake does not keep up with yet.
+  ASKS_A_PASS = 2
   FIRST_PASS = 3
   PASSES_TO_WALK = FIRST_PASS + (NAMES / ASKS_A_PASS) + 6
 

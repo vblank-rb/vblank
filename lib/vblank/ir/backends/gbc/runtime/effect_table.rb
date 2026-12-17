@@ -93,7 +93,7 @@ module VBlank
               emit_frame(asm, memory)
               emit_part(asm, memory, keeps, bytes)
               emit_finish(asm, memory, effects)
-              emit_ask(asm, memory, effects)
+              emit_ask(asm, memory)
             end
 
             # The routines that return where things are, which everything below leans on.
@@ -518,14 +518,14 @@ module VBlank
             # rt_sfx_ask(A = an effect) and rt_sfx_now, Runtime::Effects#emit_ask's, in the
             # frame's interrupt held off. rt_sfx_decide sees to the effect's group and, unless it
             # is not to be played, answers with no carry and the effect marked asked for.
-            def emit_ask(asm, memory, effects)
+            def emit_ask(asm, memory)
               requests = DriverTimer.requests?(memory)
               requests ? emit_timer_ask(asm, memory) : emit_blank_ask(asm, memory)
 
               emit_decide(asm, memory, requests)
               emit_wake(asm, memory)
               emit_start_here(asm, memory)
-              emit_sort_awake(asm, memory, effects) if requests
+              emit_sort_awake(asm, memory) if requests
             end
 
             def emit_blank_ask(asm, memory)
@@ -712,22 +712,15 @@ module VBlank
               asm.ret # A is 0, carry clear
             end
 
-            # How many asks at one wake make building AWAKE again from the rank table cheaper than
-            # putting each ask in its place. Putting k asks in place walks the list about k times
-            # k halves, a few dozen cycles a step; building it again looks at every effect once,
-            # about a hundred and fifty cycles each. The two meet where k squared is about 3.3 times
-            # the number of effects.
-            def rebuild_from(effects) = Math.sqrt(3.3 * effects.length).ceil.clamp(2, 255)
-
             # rt_sfx_append (with a request list): the effect asked for goes on the end of AWAKE,
             # out of rank order, and PENDING counts it. The group walk of rt_sfx_decide does not
             # care about the order. Carry is clear and A is 0 as rt_sfx_wake leaves them.
             #
             # rt_sfx_sort_awake: once a wake has acted on its requests, the PENDING entries are
-            # put in their places by rank, each as rt_sfx_wake does when there are few, and by one
-            # walk over the effects in rank order (rt_sfx_rebuild_awake) when there are many. A
-            # retail Game Boy sound driver takes a request with a store and works out what to play
-            # when its driver next runs: pret's pokered asks for a sound with one
+            # put in their places by rank, each as rt_sfx_wake does.
+            #
+            # A retail Game Boy sound driver takes a request with a store and works out what to
+            # play when its driver next runs: pret's pokered asks for a sound with one
             # `ld [wNewSoundID], a` (home/audio.asm, PlayMusic and PlayDefaultMusicCommon), and
             # PlaySound reads wNewSoundID and hands it to Audio1_PlaySound (audio/engine_1.asm),
             # which stores it in wSoundID and, for an effect, walks the effect's channels
@@ -736,7 +729,7 @@ module VBlank
             # runs. Unlike that driver, which holds one request and plays the better one per
             # channel, every ask here must still start and be logged, as the interpreter's player
             # does.
-            def emit_sort_awake(asm, memory, effects)
+            def emit_sort_awake(asm, memory)
               now = memory[NOW]
               awake = memory[AWAKE]
               asm.label("rt_sfx_append")
@@ -773,11 +766,6 @@ module VBlank
               asm.load(:b, :a)
               asm.xor_a(:a)
               asm.load([now + PENDING], :a)
-              unless EffectsAtOnce.any?(memory) # which keeps effects off AWAKE that are asked for
-                asm.load(:a, :b)
-                asm.cp_a(rebuild_from(effects))
-                asm.jump(:nc, "rt_sfx_rebuild_awake")
-              end
               asm.load(:a, [now + ASKED_FOR]) # which rt_sfx_start_here reads
               asm.push(:af)
               asm.load(:hl, awake)
@@ -802,45 +790,6 @@ module VBlank
               asm.pop(:af)
               asm.load([now + ASKED_FOR], :a)
               asm.ret
-
-              unless EffectsAtOnce.any?(memory)
-                # AWAKE built again: every effect, highest rank first, that is asked for or running.
-                asm.label("rt_sfx_rebuild_awake")
-                asm.load(:hl, "music_sfx_by_rank")
-                asm.load(:de, awake + 1)
-                asm.load(:c, 0)
-                asm.load(:b, effects.length & 0xFF)
-                asm.label("rt_sfx_rebuild_each")
-                asm.load(:a, [:hli])
-                asm.load([now + WALKED], :a)
-                asm.push(:hl)
-                asm.push(:de)
-                asm.call("rt_sfx_asleep")
-                asm.pop(:de)
-                asm.pop(:hl)
-                asm.jump_relative(:z, "rt_sfx_rebuild_past")
-                asm.push(:hl)
-                asm.push(:de)
-                asm.load(:a, [now + WALKED])
-                asm.call("rt_sfx_index")
-                asm.load(:de, INDEX_RANK)
-                asm.add_hl(:de)
-                asm.load(:a, [:hl])
-                asm.pop(:de)
-                asm.load([:de], :a)
-                asm.inc(:de)
-                asm.load(:a, [now + WALKED])
-                asm.load([:de], :a)
-                asm.inc(:de)
-                asm.pop(:hl)
-                asm.inc(:c)
-                asm.label("rt_sfx_rebuild_past")
-                asm.dec(:b)
-                asm.jump_relative(:nz, "rt_sfx_rebuild_each")
-                asm.load(:a, :c)
-                asm.load([awake], :a)
-                asm.ret
-              end
             end
 
             # Runtime::Effects#emit_start_here: every effect awake in rank order, the one asked for
