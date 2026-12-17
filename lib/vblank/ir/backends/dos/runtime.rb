@@ -339,8 +339,12 @@ module VBlank
             # the next, or the one after if the pass ran past it. Begun at a retrace, every pass that fits a
             # frame ends at the next one.
             asm.call("rt_sleep_until_retrace")
-            asm.mov(:eax, X86.mem(nil, memory[Frame::TIMER_TICKS], size: 32))
-            asm.mov(X86.mem(nil, memory[Frame::TICKS_MARK], size: 32), :eax)
+            if memory.reserved?(Music::NEXT_WAKE)
+              asm.call("rt_music_mark_retrace")
+            else
+              asm.mov(:eax, X86.mem(nil, memory[Frame::TIMER_TICKS], size: 32))
+              asm.mov(X86.mem(nil, memory[Frame::TICKS_MARK], size: 32), :eax)
+            end
             Rows.emit_picture_segment(asm, memory.screen, :back)
             asm.call("main")
             asm.jmp("rt_halt")
@@ -418,8 +422,12 @@ module VBlank
             asm.mov(X86.mem(nil, memory[Frame::KEY_PRESSED], size: 32), 0)
             asm.sti
             asm.call("rt_sleep_until_retrace")
-            asm.mov(:eax, X86.mem(nil, memory[Frame::TIMER_TICKS], size: 32))
-            asm.mov(X86.mem(nil, memory[Frame::TICKS_MARK], size: 32), :eax)
+            if memory.reserved?(Music::NEXT_WAKE)
+              asm.call("rt_music_mark_retrace")
+            else
+              asm.mov(:eax, X86.mem(nil, memory[Frame::TIMER_TICKS], size: 32))
+              asm.mov(X86.mem(nil, memory[Frame::TICKS_MARK], size: 32), :eax)
+            end
             Rows.emit_picture_segment(asm, memory.screen, :back)
             asm.call("main")
             asm.jmp("rt_halt")
@@ -501,7 +509,7 @@ module VBlank
             end
             asm.call("rt_scenery_paint_owed") if scenery
             asm.call("rt_picture_shown") if second # before a reader is told the pass has ended
-            emit_frames_this_pass(asm, at)
+            emit_frames_this_pass(asm, at, memory)
             asm.mov(at.call(Frame::WAITING), 1)
             if music && !timer
               # The songs move on before the wait, so a reader sees them with the pass, unless the reader has taken
@@ -543,8 +551,12 @@ module VBlank
             asm.call("rt_sleep_until_retrace")
             # The next pass's frames are counted from this retrace, so the time the picture takes to send, which
             # can run past a retrace, is counted in the pass after it and no frame is lost.
-            asm.mov(:eax, at.call(Frame::TIMER_TICKS))
-            asm.mov(at.call(Frame::TICKS_MARK), :eax)
+            if timer
+              asm.call("rt_music_mark_retrace")
+            else
+              asm.mov(:eax, at.call(Frame::TIMER_TICKS))
+              asm.mov(at.call(Frame::TICKS_MARK), :eax)
+            end
             # The buttons, taken from the keyboard's interrupt with interrupts off, so a key cannot go down
             # between the two halves and be lost. THEY ARE TAKEN AS THE RETRACE BEGINS, before anything is
             # sent to the card: a pass that changed the whole picture takes longer to send than the retrace
@@ -768,10 +780,14 @@ module VBlank
           # ended, a frame at a time, and the retrace the wait is for. At least one, and at most what a byte
           # of the reader's record holds (Frame::STEPS). The songs, the beep's fade, the timers and the reader
           # all take this one number.
-          def emit_frames_this_pass(asm, at)
-            asm.mov(:ecx, at.call(Frame::TIMER_TICKS))
-            asm.sub(:ecx, at.call(Frame::TICKS_MARK))
-            asm.shr(:ecx, TICKS_A_FRAME.bit_length - 1)
+          def emit_frames_this_pass(asm, at, memory)
+            if memory.reserved?(Music::NEXT_WAKE)
+              emit_frames_gone_by_the_counter(asm, at, memory)
+            else
+              asm.mov(:ecx, at.call(Frame::TIMER_TICKS))
+              asm.sub(:ecx, at.call(Frame::TICKS_MARK))
+              asm.shr(:ecx, TICKS_A_FRAME.bit_length - 1)
+            end
             asm.inc(:ecx)
             # THE FIRST PASS TAKES ONE FRAME however long the game took to set up: the frames before its first
             # picture move no music, timer or fade (Reference#frames_setting_up), and only the count of frames
@@ -787,6 +803,35 @@ module VBlank
             asm.mov(:ecx, 255)
             asm.label("rt_frames_this_pass_kept")
             asm.mov(at.call(Frame::FRAMES_TAKEN), :ecx)
+          end
+
+          # ECX = the whole frames gone by since the retrace was seen, for a game whose songs play
+          # from the timer (Music, "Wakes from the timer's interrupt"). The interrupts are not
+          # locked to the retrace, so the count of them says a frame has gone by for a part of a
+          # tick before it has: it is the clocks since, read from the counter
+          # (Music.emit_counter_now), that are divided by a frame's. Changes only ECX.
+          def emit_frames_gone_by_the_counter(asm, at, memory)
+            period = timer_count(memory.screen)
+            asm.pushf
+            asm.cli
+            asm.push(:eax)
+            asm.push(:edx)
+            Music.emit_counter_now(asm, period)
+            asm.push(:eax)
+            asm.mov(:eax, at.call(Frame::TIMER_TICKS))
+            asm.sub(:eax, at.call(Frame::TICKS_MARK))
+            asm.mov(:ecx, period)
+            asm.mul(:ecx)
+            asm.pop(:edx)
+            asm.add(:eax, at.call(Music::MARK_COUNT))
+            asm.sub(:eax, :edx)
+            asm.xor(:edx, :edx)
+            asm.mov(:ecx, period * TICKS_A_FRAME)
+            asm.div(:ecx)
+            asm.mov(:ecx, :eax)
+            asm.pop(:edx)
+            asm.pop(:eax)
+            asm.popf
           end
 
           def emit_show_picture(asm, memory, shown)

@@ -126,6 +126,7 @@ module VBlank
             WALKED = "rt music walked" # The frame of the song the last wake walked (Reference::Player#song_step)
             LEVEL_HEARD = "rt music level heard" # The music volume the wakes hear, as LEVEL_SEEN keeps it
             TICK_POS = "rt music tick position" # Units past the frame's start the timer interrupts have reached
+            MARK_COUNT = "rt music mark count" # The timer's counter where the retrace was last seen, as COUNTER_NOW gives it
             WAKES_LIVE = "rt music wakes live" # 1 while the timer's interrupt plays wakes: armed, not held, not off, game running
             TICK_COUNT = "rt music tick count" # The timer interrupts of this frame so far, 0 to 8
             FRAMES_DONE = "rt music frames done" # Frames the interrupts have played whole since a pass last ended
@@ -137,7 +138,7 @@ module VBlank
             SLOT_LOGGED = 4
             SLOT_PLAYING = 8
             TIMER_WORDS = [SONG_COUNT, SONG_TICK, NEXT_WAKE, WAKES_COUNTED, QUEUE_COUNT, QUEUE_AT, WALKED, LEVEL_HEARD,
-                           TICK_POS, WAKES_LIVE, TICK_COUNT, FRAMES_DONE, WAKES_HELD, WAKES_OFF, LOGGED_CLOSED].freeze
+                           TICK_POS, WAKES_LIVE, MARK_COUNT, TICK_COUNT, FRAMES_DONE, WAKES_HELD, WAKES_OFF, LOGGED_CLOSED].freeze
             QUEUE_MOST = 32
             QUEUE_ENTRY_BYTES = 16
             QUEUE_PLAY = 1
@@ -359,6 +360,7 @@ module VBlank
             # the pass (SLOTS), which is what a reader sees of it: wakes go on from the interrupt
             # while it reads.
             def self.emit_timer_wake_and_close(asm, memory, at, timer)
+              emit_retrace_mark(asm, memory, at)
               emit_timer_wake(asm, at, timer)
               emit_pass_close(asm, memory, at, timer)
             end
@@ -450,6 +452,55 @@ module VBlank
               asm.mov(at.call(TICK_POS), :eax)
               asm.mov(at.call(TICK_COUNT), 0)
               asm.pop(:edx)
+            end
+
+            # EAX = the timer's counter now, counted from the number it counts down from
+            # (Runtime#emit_timer_start), less a whole period when an interrupt has been raised and
+            # not served, so that the interrupts counted so far and this say the time. Interrupts
+            # must be off, and ECX is changed. The counter is latched, read as two bytes, and the
+            # interrupt controller asked what it holds raised (OCW3, the port's next read).
+            def self.emit_counter_now(asm, period)
+              h = Console::DOSHardware
+              asm.mov(:al, 0)
+              asm.out_byte(h::PIT_COMMAND)
+              asm.in_byte(h::PIT_COUNTER_0)
+              asm.mov(:cl, :al)
+              asm.in_byte(h::PIT_COUNTER_0)
+              asm.mov(:ah, :al)
+              asm.mov(:al, :cl)
+              asm.movzx(:eax, :ax)
+              asm.push(:eax)
+              asm.mov(:al, h::PIC_READ_RAISED)
+              asm.out_byte(h::INTERRUPT_CONTROLLER)
+              asm.in_byte(h::INTERRUPT_CONTROLLER)
+              asm.test(:al, 1)
+              asm.pop(:eax)
+              served = "rt_music_counter_served_#{asm.here}"
+              asm.je(served)
+              asm.sub(:eax, period)
+              asm.label(served)
+            end
+
+            # rt_music_mark_retrace: where a retrace has been seen, for the frames the pass after it
+            # takes. The interrupts are not locked to the retrace, so the whole interrupts counted
+            # since (Frame::TICKS_MARK) are not the frames gone by: the eighth comes a part of a
+            # tick before the next retrace, and a pass that reached its wait after it would count
+            # two frames for one. So the counter is kept as well (MARK_COUNT), and the frames are
+            # the clocks gone by since.
+            def self.emit_retrace_mark(asm, memory, at)
+              asm.label("rt_music_mark_retrace")
+              asm.pushf
+              asm.cli
+              asm.push(:eax)
+              asm.push(:ecx)
+              emit_counter_now(asm, Runtime.timer_count(memory.screen))
+              asm.mov(at.call(MARK_COUNT), :eax)
+              asm.mov(:eax, at.call(Frame::TIMER_TICKS))
+              asm.mov(at.call(Frame::TICKS_MARK), :eax)
+              asm.pop(:ecx)
+              asm.pop(:eax)
+              asm.popf
+              asm.ret
             end
 
             def self.emit_pass_close(asm, memory, at, timer)

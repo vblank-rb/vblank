@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "tmpdir"
 
 # Sound effects struck over a song on the AdLib (DOS::Runtime::Effects). The song and an effect share the
 # chip's voices, so a voice an effect takes is silent for the song while the effect sounds, and the effect
@@ -262,70 +263,90 @@ class TestDOSSoundEffects < Minitest::Test
     played(program, 140)
   end
 
-  # On a timer a wake walks the effects once a side, starting and moving on as it goes. 64 effects
-  # on a timer of 480 wakes a second, one sounding, take a wake's share of every pass: the wakes
-  # play from the timer's interrupt, inside the pass, and the pass's frames are counted from the
-  # ticks it took.
-  #
-  # The budget is a busy loop of 20000 turns, measured in DOSBox as the frames the whole run took
-  # (the runtime's own count, Frame::STEPS, is taken before the wakes of a game that plays them
-  # where its pass ends, and said one frame for 22000 turns where the run took two): the interrupts
-  # fit 20000 turns in a frame and not 20500, where wakes played at the pass's end fit 21000 and not
-  # 21500.
-  def test_a_frame_with_sixty_four_effects_on_a_timer_fits_the_work_beside_its_wakes
+  # How many passes a program makes in 100 frames of DOSBox, playing free: the probe holds no pass
+  # for a reader, as the checked run does, and a held pass waits for the reader to take it at the
+  # next frame, so a pass that is long enough to reach its wait near the retrace takes two frames
+  # there that it does not take on a person's PC.
+  private def passes_in_a_hundred_free_frames(program)
+    exe = VBlank::IR::Backends::DOS.new.build(program)
+    Dir.mktmpdir("effects-free") do |dir|
+      path = File.join(dir, "GAME.EXE")
+      exe.write(path)
+      probe = VBlank::Diagnostics::DOSProbe.new(path)
+      probe.step(10)
+      place = exe.built.runtime.fetch(VBlank::IR::Backends::DOS::Runtime::Frame::PASSES)
+      before = probe.read32(place)
+      probe.step(100)
+      probe.read32(place) - before
+    ensure
+      probe&.close
+    end
+  end
+
+  private def sixty_four_timed_effects(sounding_priority:)
     timed = lambda do |notes, priority|
       Score.new(tempo: 600, ticks_per_beat: 24, length: 400, plays_once: true, priority: priority,
                 parts: [Score::Part.new(notes: notes)])
     end
-    sounding = timed.call([note(0, 72, 400)], 1)
-    others = Array.new(63) { |number| timed.call([note(0, 60 + (number % 12), 4)], number % 3) }
+    sounding = timed.call([note(0, 72, 400)], sounding_priority)
+    [sounding] + Array.new(63) { |number| timed.call([note(0, 60 + (number % 12), 4)], number % 3) }
+  end
+
+  # On a timer a wake walks the effects once a side, starting and moving on as it goes. 64 effects
+  # on a timer of 480 wakes a second, one sounding, take a wake's share of every pass, and the pass
+  # still fits a frame with 21000 turns of a busy loop beside them.
+  #
+  # Measured in DOSBox playing free (#passes_in_a_hundred_free_frames): wakes played from the
+  # timer's interrupt make 100 passes in 100 frames up to 21200 turns and 54 at 21600. Counting the
+  # frames of a pass from whole interrupts, as it was before the counter was read, made a pass that
+  # reached its wait between the eighth interrupt and the retrace two frames long and made 72 at
+  # 20400; the tree that played the wakes where the pass ended made 100 at 20000 and 72 at 20400.
+  # The checked run holds each pass for its reader and cannot say: it takes a pass of this many
+  # turns for two frames.
+  def test_a_frame_with_sixty_four_effects_on_a_timer_fits_the_work_beside_its_wakes
+    effects = sixty_four_timed_effects(sounding_priority: 1)
     program = program_of do
       screen :bitmap
       enable_sound
       sound_driver interrupts_per_second: 480
-      sfx = sound_effects :sfx, [sounding] + others
+      sfx = sound_effects :sfx, effects
       pass = var :pass, 0
       work = var :work, 0
       game_loop do
         pass += 1
         sfx.play 0 if pass == 2
-        repeat(20_000) { work += 1 } if pass > 4
+        repeat(21_000) { work += 1 } if pass > 4
       end
     end
-    run = played(program, 30)
 
-    assert_equal [1], (5..14).map { |pass| run.frames_took(pass) }.uniq
+    assert_equal 100, passes_in_a_hundred_free_frames(program)
   end
 
   # A cap on the effects running at once (`effects_at_once:`) looks at the waiting ones only on a
   # wake that can start one, so effects left waiting cost what effects never asked for do. Same
-  # budget and measure as above (20000 turns), at 480 wakes a second: one effect sounding through
-  # the whole run and 63 asked with it, waiting.
+  # budget and measure as above (21000 turns), at 480 wakes a second: one effect sounding through
+  # the whole run and 63 asked with it, waiting. Only the one sounds, as played in the checked run.
   def test_a_frame_with_sixty_three_effects_waiting_for_room_fits_the_work_beside_its_wakes
-    timed = lambda do |notes, priority|
-      Score.new(tempo: 600, ticks_per_beat: 24, length: 400, plays_once: true, priority: priority,
-                parts: [Score::Part.new(notes: notes)])
-    end
-    sounding = timed.call([note(0, 72, 400)], 3)
-    others = Array.new(63) { |number| timed.call([note(0, 60 + (number % 12), 4)], number % 3) }
-    program = program_of do
-      screen :bitmap
-      enable_sound
-      sound_driver interrupts_per_second: 480, effects_at_once: 1
-      sfx = sound_effects :sfx, [sounding] + others
-      pass = var :pass, 0
-      work = var :work, 0
-      game_loop do
-        pass += 1
-        32.times { |which| sfx.play which } if pass == 2
-        32.times { |which| sfx.play which + 32 } if pass == 3 # a pass keeps at most 32 requests
-        repeat(20_000) { work += 1 } if pass > 4
+    effects = sixty_four_timed_effects(sounding_priority: 3)
+    game = lambda do |turns|
+      program_of do
+        screen :bitmap
+        enable_sound
+        sound_driver interrupts_per_second: 480, effects_at_once: 1
+        sfx = sound_effects :sfx, effects
+        pass = var :pass, 0
+        work = var :work, 0
+        game_loop do
+          pass += 1
+          32.times { |which| sfx.play which } if pass == 2
+          32.times { |which| sfx.play which + 32 } if pass == 3 # a pass keeps at most 32 requests
+          repeat(turns) { work += 1 } if pass > 4
+        end
       end
     end
-    run = played(program, 30)
 
-    assert_equal [1], (5..14).map { |pass| run.frames_took(pass) }.uniq
-    assert_equal 1, run.audio.count { |entry| entry.first == :sound_effect }
+    assert_equal 100, passes_in_a_hundred_free_frames(game.call(21_000))
+    assert_equal 1, played(game.call(1_000), 30).audio.count { |entry| entry.first == :sound_effect }
   end
 
   # An effect held back for room and then asked for `this_frame: true`. The guardrails refuse the
