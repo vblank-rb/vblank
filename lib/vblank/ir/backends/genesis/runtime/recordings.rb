@@ -831,14 +831,14 @@ module VBlank
             # while a chunk is copied is seen at the next look and sounds that much late, but not so late
             # that the next tick is lost.
             def driver(glides: false)
-              Z80Program.new.tap do |z|
-                z.bytes(0xF3) # DI
-                z.bytes(0x31, 0xF0, 0x1F) # LD SP,$1FF0
-                z.jump(0xC3, :init) # JP
+              Z80.new.tap do |z|
+                z.di
+                z.load :sp, 0x1FF0
+                z.jump :init
                 # The two one-byte calls' addresses, 8 and 16 (ENTRY_CALL and ENTRY_OWED).
                 [[ENTRY_CALL_AT, :entry], [ENTRY_OWED_AT, :owed]].each do |at, target|
-                  z.bytes(*Array.new(at - z.length, 0x00))
-                  z.jump(0xC3, target) # JP
+                  z.data_bytes(Array.new(at - z.length, 0x00))
+                  z.jump target
                 end
                 emit_entry_taken(z, glides: glides)
                 emit_driver_idle(z)
@@ -851,7 +851,9 @@ module VBlank
                 emit_copy_past_end(z)
                 emit_direct_play(z)
                 emit_glide_entry(z) if glides
-              end.assembled
+              end.assembled.tap do |program|
+                raise ArgumentError, "the Z80's program is #{program.length} bytes, past its read-ahead at #{FIFO}" if program.length > FIFO
+              end
             end
 
             # The labels of the mailbox's fields and the Z80's copy of them, in its memory.
@@ -861,14 +863,15 @@ module VBlank
             # The queue's entry at L taken: QUEUE_READ moved past it for the 68000, and the call left in
             # the sample loop when another waits. +name+ names its one label.
             def emit_queue_moved_on(z, name)
-              z.bytes(0x2C, 0x7D) # INC L ; LD A,L
-              z.word(0x32, mailbox_at(QUEUE_READ)) # LD (queue read),A
-              z.word(0x3A, mailbox_at(QUEUE_WRITTEN)) # LD A,(queue written)
-              z.bytes(0xBD) # CP L
-              z.jump(0xCA, name) # JP Z
-              z.bytes(0x3E, ENTRY_CALL) # LD A,the call
-              z.jump(0x32, :entry_looked_for) # LD (the sample loop's look),A
-              z.jump(0x32, :direct_entry_looked_for) # LD (the direct loop's look),A
+              z.inc :l
+              z.load :a, :l
+              z.load [mailbox_at(QUEUE_READ)], :a
+              z.load :a, [mailbox_at(QUEUE_WRITTEN)]
+              z.cp_a :l
+              z.jump :z, name
+              z.load :a, ENTRY_CALL
+              z.load [:entry_looked_for], :a # the sample loop's look
+              z.load [:direct_entry_looked_for], :a # the direct loop's look
               z.label(name)
             end
 
@@ -879,34 +882,48 @@ module VBlank
             # above). DE must be the chip's first port.
             def emit_entry_taken(z, glides:)
               z.label(:entry)
-              z.bytes(0xF5, 0xE5) # PUSH AF ; PUSH HL
-              z.bytes(0xAF) # XOR A: NOP
-              z.jump(0x32, :entry_looked_for) # LD (the sample loop's look),A
-              z.jump(0x32, :direct_entry_looked_for) # LD (the direct loop's look),A
-              z.word(0x2A, mailbox_at(QUEUE_READ)) # LD HL,(queue read): L the entry's place
-              z.word(0x3A, mailbox_at(QUEUE_WRITTEN)) # LD A,(queue written)
-              z.bytes(0xBD) # CP L
-              z.jump(0xCA, :entry_done) # JP Z: none
-              z.bytes(0x26, QUEUE >> 8) # LD H,the queue's page
-              z.bytes(0x7E, 0xB7) # LD A,(HL) ; OR A
-              z.jump(0xFA, glides ? :entry_kind : :entry_play) # JP M: a play
+              z.push :af
+              z.push :hl
+              z.xor_a :a # a NOP
+              z.load [:entry_looked_for], :a # the sample loop's look
+              z.load [:direct_entry_looked_for], :a # the direct loop's look
+              z.load :hl, [mailbox_at(QUEUE_READ)] # L the entry's place
+              z.load :a, [mailbox_at(QUEUE_WRITTEN)]
+              z.cp_a :l
+              z.jump :z, :entry_done # none
+              z.load :h, QUEUE >> 8
+              z.load :a, [:hl]
+              z.or_a :a
+              z.jump :m, glides ? :entry_kind : :entry_play # a play
               z.label(:entry_busy)
-              z.bytes(0x1A, 0x87) # LD A,(DE) ; ADD A,A
-              z.jump(0xDA, :entry_busy) # JP C: the chip is still taking the last value
-              z.bytes(0x5E) # LD E,(HL): the part's ports
-              z.bytes(0x24, 0x7E, 0x12) # INC H ; LD A,(HL) ; LD (DE),A: the register named
-              z.bytes(0x24, 0x7E, 0x1C, 0x12) # INC H ; LD A,(HL) ; INC E ; LD (DE),A: its value
-              z.bytes(0x1E, 0x00, 0x3E, ChipWrites::DAC_SAMPLE, 0x12) # LD E,0 ; LD A,$2A ; LD (DE),A
+              z.load :a, [:de]
+              z.add_a :a
+              z.jump :c, :entry_busy # the chip is still taking the last value
+              z.load :e, [:hl] # the part's ports
+              z.inc :h
+              z.load :a, [:hl]
+              z.load [:de], :a # the register named
+              z.inc :h
+              z.load :a, [:hl]
+              z.inc :e
+              z.load [:de], :a # its value
+              z.load :e, 0
+              z.load :a, ChipWrites::DAC_SAMPLE
+              z.load [:de], :a
               emit_queue_moved_on(z, :entry_written)
-              z.bytes(0xE1) # POP HL
+              z.pop :hl
               emit_reader_moved(z)
-              z.bytes(0x04, 0xF1, 0xC9) # INC B ; POP AF ; RET
+              z.inc :b
+              z.pop :af
+              z.ret
               z.label(:entry_done)
-              z.bytes(0xE1, 0xF1, 0xC9) # POP HL ; POP AF ; RET
+              z.pop :hl
+              z.pop :af
+              z.ret
               z.label(:entry_play)
               emit_queue_moved_on(z, :entry_play_moved_on)
-              z.bytes(0x31, 0xF0, 0x1F) # LD SP,$1FF0: whatever was under way is dropped
-              z.jump(0xC3, :new_play) # JP
+              z.load :sp, 0x1FF0 # whatever was under way is dropped
+              z.jump :new_play
             end
 
             # :init, the timers' lengths set; then :idle, the DAC at the middle of its range (quiet), and
@@ -914,25 +931,27 @@ module VBlank
             def emit_driver_idle(z)
               z.label(:init)
               [[0x24, TIMER_A >> 2], [0x25, TIMER_A & 3], [0x26, TIMER_B]].each do |register, value|
-                z.word(0x21, (register << 8) | value) # LD HL,register and value
-                z.jump(0xCD, :set_fm) # CALL
+                z.load :hl, (register << 8) | value # H the register, L its value
+                z.call :set_fm
               end
-              z.word(0x11, 0x4000) # LD DE,$4000
+              z.load :de, 0x4000
               z.label(:idle)
-              z.bytes(0x3E, ChipWrites::DAC_SAMPLE, 0x32, 0x00, 0x40) # LD A,$2A ; LD ($4000),A
-              z.bytes(0x3E, 0x80, 0x32, 0x01, 0x40) # LD A,$80 ; LD ($4001),A
-              z.bytes(0xAF) # XOR A: off the cartridge, if a chunk was dropped or a play read it directly
-              z.word(0x32, mailbox_at(UNSAFE)) # LD (unsafe),A
-              z.bytes(0x3E, MODE_IDLE) # LD A,idle
-              z.word(0x32, playing_at(PLAYING_MODE)) # LD (mode),A
+              z.load :a, ChipWrites::DAC_SAMPLE
+              z.load [0x4000], :a
+              z.load :a, 0x80
+              z.load [0x4001], :a
+              z.xor_a :a # off the cartridge, if a chunk was dropped or a play read it directly
+              z.load [mailbox_at(UNSAFE)], :a
+              z.load :a, MODE_IDLE
+              z.load [playing_at(PLAYING_MODE)], :a
               z.label(:wait)
-              z.word(0x3A, mailbox_at(QUEUE_READ)) # LD A,(queue read)
-              z.bytes(0x47) # LD B,A
-              z.word(0x3A, mailbox_at(QUEUE_WRITTEN)) # LD A,(queue written)
-              z.bytes(0xB8) # CP B
-              z.jump(0xCA, :wait) # JP Z
-              z.jump(0xCD, :entry) # CALL
-              z.jump(0xC3, :wait) # JP
+              z.load :a, [mailbox_at(QUEUE_READ)]
+              z.load :b, :a
+              z.load :a, [mailbox_at(QUEUE_WRITTEN)]
+              z.cp_a :b
+              z.jump :z, :wait
+              z.call :entry
+              z.jump :wait
             end
 
             # :new_play, the play in the mailbox started: the timers stopped, its fields copied, the step
@@ -941,96 +960,92 @@ module VBlank
             # together, so the second comes round with the 256th sample of this play. Nought plays, quiet.
             def emit_new_play(z)
               z.label(:new_play)
-              z.word(0x3A, mailbox_at(PLAYS)) # LD A,(plays)
-              z.bytes(0xB7) # OR A
-              z.jump(0xCA, :idle) # JP Z
-              z.bytes(0x21) # LD HL,timers and stopped
-              z.label(:stopped)
-              z.bytes(TIMERS_STOPPED, TIMERS)
-              z.jump(0xCD, :set_fm) # CALL
-              z.word(0x21, mailbox_at(PLAYING_FIELDS.first)) # LD HL,the mailbox's fields
-              z.word(0x11, PLAYING) # LD DE,the Z80's copy
-              z.word(0x01, PLAYING_FIELDS.size) # LD BC,their length
-              z.bytes(0xED, 0xB0) # LDIR
+              z.load :a, [mailbox_at(PLAYS)]
+              z.or_a :a
+              z.jump :z, :idle
+              z.load :hl, (TIMERS << 8) | TIMERS_STOPPED, at: :stopped # the timers, stopped
+              z.call :set_fm
+              z.load :hl, mailbox_at(PLAYING_FIELDS.first) # the mailbox's fields
+              z.load :de, PLAYING # the Z80's copy
+              z.load :bc, PLAYING_FIELDS.size # their length
+              z.ldir
               # LOOPS made 1 for a recording that goes round inside the bank it ends on, which is nearly
               # all of them, and 2 for one that goes back to another bank. Showing a bank takes longer than
               # a tick, and a short loop comes round hundreds of times a second.
-              z.word(0x3A, playing_at(PLAYING_LOOPS)) # LD A,(loops)
-              z.bytes(0xB7) # OR A
-              z.jump(0xCA, :loop_known) # JP Z
-              z.word(0x2A, playing_at(PLAYING_LOOP_BANK)) # LD HL,(loop bank)
-              z.bytes(0xED)
-              z.word(0x5B, playing_at(PLAYING_END_BANK)) # LD DE,(end bank)
-              z.bytes(0xB7, 0xED, 0x52) # OR A ; SBC HL,DE
-              z.bytes(0x3E, 0x01) # LD A,1
-              z.jump(0xCA, :loop_noted) # JP Z
-              z.bytes(0x3C) # INC A
+              z.load :a, [playing_at(PLAYING_LOOPS)]
+              z.or_a :a
+              z.jump :z, :loop_known
+              z.load :hl, [playing_at(PLAYING_LOOP_BANK)]
+              z.load :de, [playing_at(PLAYING_END_BANK)]
+              z.or_a :a
+              z.sbc_hl :de
+              z.load :a, 1
+              z.jump :z, :loop_noted
+              z.inc :a
               z.label(:loop_noted)
-              z.word(0x32, playing_at(PLAYING_LOOPS)) # LD (loops),A
+              z.load [playing_at(PLAYING_LOOPS)], :a
               z.label(:loop_known)
-              z.word(0x2A, playing_at(PLAYING_END_AT)) # LD HL,(end at)
-              z.bytes(0xED)
-              z.word(0x5B, playing_at(PLAYING_LOOP_AT)) # LD DE,(loop at)
-              z.bytes(0xB7, 0xED, 0x52) # OR A ; SBC HL,DE
-              z.word(0x22, playing_at(PLAYING_BACK)) # LD (back),HL
+              z.load :hl, [playing_at(PLAYING_END_AT)]
+              z.load :de, [playing_at(PLAYING_LOOP_AT)]
+              z.or_a :a
+              z.sbc_hl :de
+              z.load [playing_at(PLAYING_BACK)], :hl
               emit_step_written(z)
-              z.bytes(0xAF) # XOR A: nothing owed, and not gone round
-              z.word(0x32, playing_at(PLAYING_OWED)) # LD (owed),A
-              z.word(0x32, playing_at(PLAYING_LOOPED)) # LD (looped),A
+              z.xor_a :a # nothing owed, and not gone round
+              z.load [playing_at(PLAYING_OWED)], :a
+              z.load [playing_at(PLAYING_LOOPED)], :a
               emit_owed_calls_written(z)
-              z.word(0x3A, mailbox_at(Z80_STEP + 1)) # LD A,(step's whole samples)
-              z.bytes(0xFE, DIRECT_STEP) # CP direct
-              z.jump(0xD2, :direct_play) # JP NC
-              z.bytes(0xAF) # XOR A: MODE_COPIED
-              z.word(0x32, playing_at(PLAYING_MODE)) # LD (mode),A
-              z.bytes(0xD9) # EXX
-              z.word(0x2A, mailbox_at(BANK)) # LD HL,(bank)
-              z.call_bank
-              z.word(0x2A, mailbox_at(AT)) # LD HL,(at)
-              z.word(0x11, FIFO) # LD DE,FIFO
-              z.bytes(0xD9) # EXX
-              z.word(0x11, 0x4000) # LD DE,$4000
-              z.bytes(0x06, FIFO_FIRST_CHUNKS) # LD B,chunks
-              z.jump(0x21, :first_chunk_copied) # LD HL,label
-              z.jump(0x22, :chunk_copied_then) # LD (the chunk's last jump),HL
-              z.jump(0xC3, :fill) # JP
+              z.load :a, [mailbox_at(Z80_STEP + 1)] # the step's whole samples
+              z.cp_a DIRECT_STEP
+              z.jump :nc, :direct_play
+              z.xor_a :a # MODE_COPIED
+              z.load [playing_at(PLAYING_MODE)], :a
+              z.exx
+              z.load :hl, [mailbox_at(BANK)]
+              z.call :set_bank
+              z.load :hl, [mailbox_at(AT)]
+              z.load :de, FIFO
+              z.exx
+              z.load :de, 0x4000
+              z.load :b, FIFO_FIRST_CHUNKS
+              z.load :hl, :first_chunk_copied
+              z.load [:chunk_copied_then], :hl # the chunk's last jump
+              z.jump :fill
 
               z.label(:first_chunk_copied)
-              z.bytes(0x05) # DEC B
-              z.jump(0xC2, :fill) # JP NZ
-              z.jump(0x21, :fill_poll) # LD HL,label
-              z.jump(0x22, :chunk_copied_then) # LD (the chunk's last jump),HL
-              z.bytes(0x21) # LD HL,timers and counting
-              z.label(:counting)
-              z.bytes(TIMERS_COUNTING, TIMERS)
-              z.jump(0xCD, :set_fm) # CALL
-              z.word(0x21, FIFO) # LD HL,FIFO
-              z.word(0x01, 0x0000) # LD BC,0: no samples sounded, and no fraction
-              z.jump(0xC3, :fill_poll) # JP
+              z.dec :b
+              z.jump :nz, :fill
+              z.load :hl, :fill_poll
+              z.load [:chunk_copied_then], :hl
+              z.load :hl, (TIMERS << 8) | TIMERS_COUNTING, at: :counting # the timers, counting
+              z.call :set_fm
+              z.load :hl, FIFO
+              z.load :bc, 0x0000 # no samples sounded, and no fraction
+              z.jump :fill_poll
             end
 
             # The mailbox's step written into the readers' adds, the copied play's and the direct one's.
             def emit_step_written(z)
-              z.word(0x3A, mailbox_at(Z80_STEP)) # LD A,(step's fraction)
-              z.jump(0x32, :step_fraction) # LD (the add),A
-              z.jump(0x32, :direct_step_fraction) # LD (the add),A
-              z.word(0x3A, mailbox_at(Z80_STEP + 1)) # LD A,(step's whole samples)
-              z.jump(0x32, :step_whole) # LD (the add),A
-              z.jump(0x32, :direct_step_whole) # LD (the add),A
+              z.load :a, [mailbox_at(Z80_STEP)] # the step's fraction
+              z.load [:step_fraction], :a
+              z.load [:direct_step_fraction], :a
+              z.load :a, [mailbox_at(Z80_STEP + 1)] # the step's whole samples
+              z.load [:step_whole], :a
+              z.load [:direct_step_whole], :a
             end
 
             # UNSAFE made UNSAFE_STOPPED, and BLOCK waited out, so the 68000 stops the Z80 for its next
             # read of the controllers and is not reading them now. The same order as a chunk's: the flag
             # first, then BLOCK. A is lost. +wait+ names its one label.
             def emit_stopped_for_pad(z, wait)
-              z.bytes(0x3E, UNSAFE_STOPPED) # LD A,stopped
-              z.word(0x32, mailbox_at(UNSAFE)) # LD (unsafe),A
+              z.load :a, UNSAFE_STOPPED
+              z.load [mailbox_at(UNSAFE)], :a
               z.label(wait)
-              z.word(0x3A, mailbox_at(BLOCK)) # LD A,(block)
-              z.bytes(0xB7) # OR A
-              z.jump(0xC2, wait) # JP NZ
-              z.bytes(0x3E, MODE_DIRECT) # LD A,direct
-              z.word(0x32, playing_at(PLAYING_MODE)) # LD (mode),A
+              z.load :a, [mailbox_at(BLOCK)]
+              z.or_a :a
+              z.jump :nz, wait
+              z.load :a, MODE_DIRECT
+              z.load [playing_at(PLAYING_MODE)], :a
             end
 
             # :direct_play, from :new_play: a play of DIRECT_STEP or more read straight from the cartridge,
@@ -1045,93 +1060,106 @@ module VBlank
             def emit_direct_play(z)
               z.label(:direct_play)
               emit_stopped_for_pad(z, :direct_play_waits)
-              z.word(0x2A, mailbox_at(BANK)) # LD HL,(bank)
-              z.call_bank
-              z.bytes(0x21) # LD HL,timers and counting
-              z.label(:direct_counting)
-              z.bytes(TIMERS_COUNTING, TIMERS)
-              z.jump(0xCD, :set_fm) # CALL
-              z.word(0x2A, mailbox_at(AT)) # LD HL,(at)
-              z.word(0x11, 0x4000) # LD DE,$4000
-              z.word(0x01, 0x0000) # LD BC,0
+              z.load :hl, [mailbox_at(BANK)]
+              z.call :set_bank
+              z.load :hl, (TIMERS << 8) | TIMERS_COUNTING, at: :direct_counting # the timers, counting
+              z.call :set_fm
+              z.load :hl, [mailbox_at(AT)]
+              z.load :de, 0x4000
+              z.load :bc, 0x0000
 
               z.label(:direct_loop)
-              z.bytes(0x7E, 0x08) # LD A,(HL) ; EX AF,AF'
+              z.load :a, [:hl]
+              z.ex_af
               z.label(:direct_wait)
-              z.bytes(0x1A, 0x0F) # LD A,(DE) ; RRCA
-              z.jump(0xD2, :direct_wait) # JP NC
-              z.bytes(0x0F) # RRCA: the second timer's flag
-              z.jump(0xDA, :direct_second_timer) # JP C
+              z.load :a, [:de]
+              z.rrca
+              z.jump :nc, :direct_wait
+              z.rrca # the second timer's flag
+              z.jump :c, :direct_second_timer
               emit_timers_written(z, SAMPLE_TICK_SEEN, :direct_tick_seen)
-              z.bytes(0x08, 0x1C, 0x12, 0x1D, 0x04) # EX AF,AF' ; INC E ; LD (DE),A ; DEC E ; INC B
-              z.jump(0xCD, :direct_moved_on) # CALL
+              z.ex_af
+              z.inc :e
+              z.load [:de], :a
+              z.dec :e
+              z.inc :b
+              z.call :direct_moved_on
               z.label(:direct_entry_looked_for)
-              z.bytes(ENTRY_NONE)
-              z.jump(0xC3, :direct_loop) # JP
+              z.data_bytes(ENTRY_NONE) # a NOP, or the call the 68000 writes over it
+              z.jump :direct_loop
 
               z.label(:direct_second_timer)
               emit_timers_written(z, BOTH_TICKS_SEEN, :direct_both_ticks_seen)
-              z.bytes(0x08, 0x1C, 0x12, 0x1D, 0x04) # EX AF,AF' ; INC E ; LD (DE),A ; DEC E ; INC B
-              z.jump(0xCD, :direct_moved_on) # CALL
-              z.bytes(0xAF, 0x90, 0x06, 0x00) # XOR A ; SUB B ; LD B,0
-              z.jump(0xCA, :direct_loop) # JP Z
-              z.jump(0xFA, :direct_loop) # JP M
-              z.bytes(0x47) # LD B,A
+              z.ex_af
+              z.inc :e
+              z.load [:de], :a
+              z.dec :e
+              z.inc :b
+              z.call :direct_moved_on
+              z.xor_a :a
+              z.sub_a :b
+              z.load :b, 0
+              z.jump :z, :direct_loop
+              z.jump :m, :direct_loop
+              z.load :b, :a
               z.label(:direct_missed)
-              z.jump(0xCD, :direct_moved_on) # CALL
-              z.bytes(0x05) # DEC B
-              z.jump(0xC2, :direct_missed) # JP NZ
-              z.jump(0xC3, :direct_loop) # JP
+              z.call :direct_moved_on
+              z.dec :b
+              z.jump :nz, :direct_missed
+              z.jump :direct_loop
 
               # :direct_moved_on: HL moved on by the step, into the next bank when it runs off the window,
               # and back by PLAYING_BACK as many times as it takes past the end, or to where the loop is
               # in another bank; a play played once ends there. A is lost.
               z.label(:direct_moved_on)
-              z.bytes(0x79, 0xC6) # LD A,C ; ADD A,the step's fraction
-              z.label(:direct_step_fraction)
-              z.bytes(0x00)
-              z.bytes(0x4F, 0x7D, 0xCE) # LD C,A ; LD A,L ; ADC A,the step's whole samples
-              z.label(:direct_step_whole)
-              z.bytes(0x00)
-              z.bytes(0x6F) # LD L,A
-              z.jump(0xD2, :direct_in_window) # JP NC
-              z.bytes(0x24) # INC H
-              z.jump(0xC2, :direct_in_window) # JP NZ
-              z.bytes(0x26, WINDOW >> 8, 0xE5) # LD H,the window's start ; PUSH HL
-              z.word(0x2A, playing_at(PLAYING_BANK_NOW)) # LD HL,(bank now)
-              z.bytes(0x23) # INC HL
-              z.call_bank
-              z.bytes(0xE1) # POP HL
+              z.load :a, :c
+              z.add_a 0, at: :direct_step_fraction # the step's fraction
+              z.load :c, :a
+              z.load :a, :l
+              z.adc_a 0, at: :direct_step_whole # the step's whole samples
+              z.load :l, :a
+              z.jump :nc, :direct_in_window
+              z.inc :h
+              z.jump :nz, :direct_in_window
+              z.load :h, WINDOW >> 8 # the window's start
+              z.push :hl
+              z.load :hl, [playing_at(PLAYING_BANK_NOW)]
+              z.inc :hl
+              z.call :set_bank
+              z.pop :hl
               z.label(:direct_in_window)
-              z.bytes(0x7D, 0xD6) # LD A,L ; SUB end low
-              z.label(:direct_end_low)
-              z.bytes(0x00)
-              z.bytes(0x7C, 0xDE) # LD A,H ; SBC A,end high
-              z.label(:direct_end_high)
-              z.bytes(0x00)
-              z.bytes(0xF8) # RET M: before the end
-              z.word(0x3A, playing_at(PLAYING_LOOPS)) # LD A,(loops)
-              z.bytes(0x3D) # DEC A
-              z.jump(0xFA, :direct_ended) # JP M: played once
-              z.jump(0xC2, :direct_other_bank) # JP NZ
-              z.bytes(0xD5, 0xED) # PUSH DE ; LD DE,(back)
-              z.word(0x5B, playing_at(PLAYING_BACK))
-              z.bytes(0xB7, 0xED, 0x52, 0xD1) # OR A ; SBC HL,DE ; POP DE
-              z.jump(0xC3, :direct_in_window) # JP
+              z.load :a, :l
+              z.sub_a 0, at: :direct_end_low
+              z.load :a, :h
+              z.sbc_a 0, at: :direct_end_high
+              z.ret :m # before the end
+              z.load :a, [playing_at(PLAYING_LOOPS)]
+              z.dec :a
+              z.jump :m, :direct_ended # played once
+              z.jump :nz, :direct_other_bank
+              z.push :de
+              z.load :de, [playing_at(PLAYING_BACK)]
+              z.or_a :a
+              z.sbc_hl :de
+              z.pop :de
+              z.jump :direct_in_window
               z.label(:direct_other_bank)
-              z.word(0x2A, playing_at(PLAYING_LOOP_BANK)) # LD HL,(loop bank)
-              z.call_bank
-              z.word(0x2A, playing_at(PLAYING_LOOP_AT)) # LD HL,(loop at)
-              z.bytes(0xC9) # RET
+              z.load :hl, [playing_at(PLAYING_LOOP_BANK)]
+              z.call :set_bank
+              z.load :hl, [playing_at(PLAYING_LOOP_AT)]
+              z.ret
               z.label(:direct_ended)
-              z.bytes(0x31, 0xF0, 0x1F) # LD SP,$1FF0
-              z.jump(0xC3, :idle) # JP
+              z.load :sp, 0x1FF0
+              z.jump :idle
             end
 
             # Fewer than FIFO_FULL bytes in FIFO not sounded yet: carry set. In the first set; A is lost.
             def emit_fill_looked_at(z)
-              z.bytes(0xD9, 0x7B, 0xD9, 0x95) # EXX ; LD A,E ; EXX ; SUB L
-              z.bytes(0xFE, FIFO_FULL) # CP full
+              z.exx
+              z.load :a, :e
+              z.exx
+              z.sub_a :l
+              z.cp_a FIFO_FULL
             end
 
             # :fill_poll, between two chunks: the tick, if it has come, and the next chunk if FIFO is not
@@ -1143,73 +1171,77 @@ module VBlank
             # the tick.
             def emit_fifo_filled(z)
               z.label(:fill_poll)
-              z.bytes(0x1A, 0x0F) # LD A,(DE) ; RRCA: the first timer's flag
-              z.jump(0xDA, :tick) # JP C
-              z.bytes(0xD9, 0x7B, 0xD9, 0x95) # EXX ; LD A,E ; EXX ; SUB L
-              z.jump(0xFA, :full) # JP M: FIFO_FULL or more
+              z.load :a, [:de]
+              z.rrca # the first timer's flag
+              z.jump :c, :tick
+              z.exx
+              z.load :a, :e
+              z.exx
+              z.sub_a :l
+              z.jump :m, :full # FIFO_FULL or more
               z.label(:fill)
-              z.bytes(0xD9) # EXX
-              z.bytes(0x3E, UNSAFE_COPYING) # LD A,copying
-              z.word(0x32, mailbox_at(UNSAFE)) # LD (unsafe),A
-              z.word(0x3A, mailbox_at(BLOCK)) # LD A,(block)
-              z.bytes(0xB7) # OR A
-              z.jump(0xC2, :blocked) # JP NZ
+              z.exx
+              z.load :a, UNSAFE_COPYING
+              z.load [mailbox_at(UNSAFE)], :a
+              z.load :a, [mailbox_at(BLOCK)]
+              z.or_a :a
+              z.jump :nz, :blocked
               CHUNK_TICKS_LOOKED_FOR_AFTER.each_cons(2) do |from, to|
-                (to - from).times { z.bytes(0xED, 0xA0) } # LDI
+                (to - from).times { z.ldi }
                 emit_chunk_tick_looked_for(z) if to < FIFO_CHUNK
               end
               # HL less the end, which is nought short of the last bank: no higher than nought, or past
               # the end by less than a chunk.
-              z.bytes(0x7D, 0xD6) # LD A,L ; SUB end low
-              z.label(:end_low)
-              z.bytes(0x00)
-              z.bytes(0x7C, 0xDE) # LD A,H ; SBC A,end high
-              z.label(:end_high)
-              z.bytes(0x00)
-              z.jump(0xF4, :copy_past_end) # CALL P
-              z.bytes(0x16, FIFO >> 8) # LD D,FIFO's page: the chunk that ends it moves DE off it
-              z.bytes(0xAF) # XOR A
-              z.word(0x32, mailbox_at(UNSAFE)) # LD (unsafe),A
-              z.bytes(0xD9) # EXX
-              z.bytes(0xC3) # JP
-              z.label(:chunk_copied_then)
-              z.address(:fill_poll)
+              z.load :a, :l
+              z.sub_a 0, at: :end_low
+              z.load :a, :h
+              z.sbc_a 0, at: :end_high
+              z.call :p, :copy_past_end
+              z.load :d, FIFO >> 8 # the chunk that ends it moves DE off FIFO's page
+              z.xor_a :a
+              z.load [mailbox_at(UNSAFE)], :a
+              z.exx
+              z.jump :fill_poll, at: :chunk_copied_then # :fill_poll, or the first chunks' own jump
 
               z.label(:blocked)
-              z.bytes(0xAF) # XOR A
-              z.word(0x32, mailbox_at(UNSAFE)) # LD (unsafe),A
-              z.bytes(0xD9) # EXX
+              z.xor_a :a
+              z.load [mailbox_at(UNSAFE)], :a
+              z.exx
               z.label(:blocked_wait)
-              z.bytes(0x1A, 0x0F) # LD A,(DE) ; RRCA
-              z.jump(0xDA, :tick) # JP C
-              z.word(0x3A, mailbox_at(BLOCK)) # LD A,(block)
-              z.bytes(0xB7) # OR A
-              z.jump(0xC2, :blocked_wait) # JP NZ
-              z.jump(0xC3, :fill) # JP
+              z.load :a, [:de]
+              z.rrca
+              z.jump :c, :tick
+              z.load :a, [mailbox_at(BLOCK)]
+              z.or_a :a
+              z.jump :nz, :blocked_wait
+              z.jump :fill
 
               # :chunk_tick, called in the second set with A the chip's status turned right once: the tick
               # sounded as :tick sounds it, the chip's ports named by their addresses, since DE is the copy's.
               z.label(:chunk_tick)
-              z.bytes(0x0F) # RRCA: the second timer's flag
-              z.jump(0xDA, :chunk_second_timer) # JP C
-              z.bytes(0x3E, TIMERS, 0x32, 0x00, 0x40) # LD A,timers ; LD ($4000),A
-              z.bytes(0x3E) # LD A,value
-              z.label(:chunk_tick_seen)
-              z.bytes(SAMPLE_TICK_SEEN)
-              z.bytes(0x32, 0x01, 0x40) # LD ($4001),A
-              z.bytes(0x3E, ChipWrites::DAC_SAMPLE, 0x32, 0x00, 0x40) # LD A,$2A ; LD ($4000),A
-              z.bytes(0xD9) # EXX
+              z.rrca # the second timer's flag
+              z.jump :c, :chunk_second_timer
+              z.load :a, TIMERS
+              z.load [0x4000], :a
+              z.load :a, SAMPLE_TICK_SEEN, at: :chunk_tick_seen
+              z.load [0x4001], :a
+              z.load :a, ChipWrites::DAC_SAMPLE
+              z.load [0x4000], :a
+              z.exx
               emit_sample_to_dac(z)
               emit_reader_moved(z)
-              z.bytes(0xD9, 0xC9) # EXX ; RET
+              z.exx
+              z.ret
               z.label(:chunk_second_timer)
-              z.bytes(0xD9) # EXX
-              z.jump(0xCD, :second_timer) # CALL
-              z.bytes(0xD9, 0xC9) # EXX ; RET
+              z.exx
+              z.call :second_timer
+              z.exx
+              z.ret
 
               z.label(:full)
-              z.bytes(0x1A, 0x0F) # LD A,(DE) ; RRCA
-              z.jump(0xD2, :full) # JP NC
+              z.load :a, [:de]
+              z.rrca
+              z.jump :nc, :full
             end
 
             # Where in a chunk the tick is looked for: after this many bytes of it. A tick that comes while
@@ -1219,34 +1251,41 @@ module VBlank
 
             # In the second set, partway through a chunk: the tick sounded (:chunk_tick) if it has come.
             def emit_chunk_tick_looked_for(z)
-              z.word(0x3A, 0x4000) # LD A,($4000)
-              z.bytes(0x0F) # RRCA
-              z.jump(0xDC, :chunk_tick) # CALL C
+              z.load :a, [0x4000]
+              z.rrca
+              z.call :c, :chunk_tick
             end
 
             # The timers' register named, +value+ written to it with the third voice's mode (the value's
             # label +patched+, TIMER_WRITES), and the DAC's named again. In the first set, E nought.
             def emit_timers_written(z, value, patched)
-              z.bytes(0x3E, TIMERS, 0x12, 0x1C) # LD A,timers ; LD (DE),A ; INC E
-              z.bytes(0x3E) # LD A,value
-              z.label(patched)
-              z.bytes(value)
-              z.bytes(0x12, 0x1D) # LD (DE),A ; DEC E
-              z.bytes(0x3E, ChipWrites::DAC_SAMPLE, 0x12) # LD A,$2A ; LD (DE),A
+              z.load :a, TIMERS
+              z.load [:de], :a
+              z.inc :e
+              z.load :a, value, at: patched
+              z.load [:de], :a
+              z.dec :e
+              z.load :a, ChipWrites::DAC_SAMPLE
+              z.load [:de], :a
             end
 
             # The sample at the reader sent to the DAC, and counted. In the first set, E nought.
             def emit_sample_to_dac(z)
-              z.bytes(0x7E, 0x1C, 0x12, 0x1D) # LD A,(HL) ; INC E ; LD (DE),A ; DEC E
-              z.bytes(0x04) # INC B
+              z.load :a, [:hl]
+              z.inc :e
+              z.load [:de], :a
+              z.dec :e
+              z.inc :b
             end
 
             # The reader moved on by the step, read from where :step_fraction and :step_whole hold it.
             def emit_reader_moved(z)
-              z.jump(0x3A, :step_fraction) # LD A,(the step's fraction)
-              z.bytes(0x81, 0x4F) # ADD A,C ; LD C,A
-              z.jump(0x3A, :step_whole) # LD A,(the step's whole samples)
-              z.bytes(0x8D, 0x6F) # ADC A,L ; LD L,A
+              z.load :a, [:step_fraction] # the step's fraction
+              z.add_a :c
+              z.load :c, :a
+              z.load :a, [:step_whole] # the step's whole samples
+              z.adc_a :l
+              z.load :l, :a
             end
 
             # :tick, in the first set with A the chip's status turned right once: the tick sounded, then
@@ -1259,28 +1298,27 @@ module VBlank
             # it. The second timer's flag, next to the first timer's, sends it to :second_timer first.
             def emit_sample_sounded(z)
               z.label(:tick)
-              z.bytes(0x0F) # RRCA: the second timer's flag
-              z.jump(0xDA, :tick_second_timer) # JP C
+              z.rrca # the second timer's flag
+              z.jump :c, :tick_second_timer
               emit_timers_written(z, SAMPLE_TICK_SEEN, :sample_tick_seen)
               emit_sample_to_dac(z)
-              z.bytes(0x79, 0xC6) # LD A,C ; ADD A,the step's fraction
-              z.label(:step_fraction)
-              z.bytes(0x00)
-              z.bytes(0x4F, 0x7D, 0xCE) # LD C,A ; LD A,L ; ADC A,the step's whole samples
-              z.label(:step_whole)
-              z.bytes(0x00)
-              z.bytes(0x6F) # LD L,A
+              z.load :a, :c
+              z.add_a 0, at: :step_fraction # the step's fraction
+              z.load :c, :a
+              z.load :a, :l
+              z.adc_a 0, at: :step_whole # the step's whole samples
+              z.load :l, :a
               z.label(:tick_sounded)
               emit_fill_looked_at(z)
               z.label(:entry_looked_for)
-              z.bytes(ENTRY_NONE)
-              z.jump(0xDA, :fill) # JP C
+              z.data_bytes(ENTRY_NONE) # a NOP, or the call the 68000 writes over it
+              z.jump :c, :fill
               z.label(:owed_looked_for)
-              z.bytes(ENTRY_NONE)
-              z.jump(0xC3, :full) # JP
+              z.data_bytes(ENTRY_NONE) # likewise
+              z.jump :full
               z.label(:tick_second_timer)
-              z.jump(0xCD, :second_timer) # CALL
-              z.jump(0xC3, :tick_sounded) # JP
+              z.call :second_timer
+              z.jump :tick_sounded
             end
 
             # :second_timer, called in the first set: the second timer has come round. The tick is sounded
@@ -1297,58 +1335,66 @@ module VBlank
               emit_timers_written(z, BOTH_TICKS_SEEN, :both_ticks_seen)
               emit_sample_to_dac(z)
               emit_reader_moved(z)
-              z.bytes(0xAF, 0x90, 0x06, 0x00) # XOR A ; SUB B ; LD B,0
-              z.bytes(0xC8) # RET Z
-              z.bytes(0xF8) # RET M
+              z.xor_a :a
+              z.sub_a :b
+              z.load :b, 0
+              z.ret :z
+              z.ret :m
               # Added to what is still owed from rounds before, and held at 255.
-              z.bytes(0xE5) # PUSH HL
-              z.word(0x21, playing_at(PLAYING_OWED)) # LD HL,owed
-              z.bytes(0x86) # ADD A,(HL)
-              z.jump(0xD2, :owed_added) # JP NC
-              z.bytes(0x3E, 0xFF) # LD A,255
+              z.push :hl
+              z.load :hl, playing_at(PLAYING_OWED)
+              z.add_a [:hl]
+              z.jump :nc, :owed_added
+              z.load :a, 0xFF
               z.label(:owed_added)
-              z.bytes(0x77, 0xE1) # LD (HL),A ; POP HL
-              z.bytes(0x3E, ENTRY_OWED) # LD A,the call
+              z.load [:hl], :a
+              z.pop :hl
+              z.load :a, ENTRY_OWED # the call
               emit_owed_calls_written(z)
-              z.bytes(0xC9) # RET
+              z.ret
 
               # :owed, which ENTRY_OWED calls: the reader moved on once more, unless it is FIFO_KEPT_BEHIND
               # short of what is copied, which ends what is owed. Every register but the reader's is kept.
               z.label(:owed)
-              z.bytes(0xF5) # PUSH AF
-              z.bytes(0x78, 0xE6, OWED_PAID_EVERY - 1) # LD A,B ; AND every less one
-              z.jump(0xC2, :owed_kept) # JP NZ: not this tick
-              z.bytes(0xD9, 0x7B, 0xD9, 0x95) # EXX ; LD A,E ; EXX ; SUB L
-              z.bytes(0xFE, FIFO_KEPT_BEHIND) # CP kept behind
-              z.jump(0xDA, :owed_paid) # JP C
+              z.push :af
+              z.load :a, :b
+              z.and_a OWED_PAID_EVERY - 1
+              z.jump :nz, :owed_kept # not this tick
+              z.exx
+              z.load :a, :e
+              z.exx
+              z.sub_a :l
+              z.cp_a FIFO_KEPT_BEHIND
+              z.jump :c, :owed_paid
               emit_reader_moved(z)
-              z.word(0x3A, playing_at(PLAYING_OWED)) # LD A,(owed)
-              z.bytes(0x3D) # DEC A
-              z.word(0x32, playing_at(PLAYING_OWED)) # LD (owed),A
-              z.jump(0xC2, :owed_kept) # JP NZ
+              z.load :a, [playing_at(PLAYING_OWED)]
+              z.dec :a
+              z.load [playing_at(PLAYING_OWED)], :a
+              z.jump :nz, :owed_kept
               z.label(:owed_paid)
-              z.bytes(0x3E, ENTRY_NONE) # LD A,NOP
+              z.load :a, ENTRY_NONE
               emit_owed_calls_written(z)
               z.label(:owed_kept)
-              z.bytes(0xF1, 0xC9) # POP AF ; RET
+              z.pop :af
+              z.ret
             end
 
             # A written into :owed_looked_for.
-            def emit_owed_calls_written(z) = z.jump(0x32, :owed_looked_for) # LD (owed looked for),A
+            def emit_owed_calls_written(z) = z.load([:owed_looked_for], :a)
 
             # :set_fm, FM register H set to L, and the DAC's named again. A is lost.
             def emit_fm_set(z)
               z.label(:set_fm)
-              z.word(0x3A, 0x4000) # LD A,($4000)
-              z.bytes(0x87) # ADD A,A
-              z.jump(0xDA, :set_fm) # JP C: the chip is still taking the last write
-              z.bytes(0x7C) # LD A,H
-              z.word(0x32, 0x4000) # LD ($4000),A
-              z.bytes(0x7D) # LD A,L
-              z.word(0x32, 0x4001) # LD ($4001),A
-              z.bytes(0x3E, ChipWrites::DAC_SAMPLE) # LD A,$2A
-              z.word(0x32, 0x4000) # LD ($4000),A
-              z.bytes(0xC9) # RET
+              z.load :a, [0x4000]
+              z.add_a :a
+              z.jump :c, :set_fm # the chip is still taking the last write
+              z.load :a, :h
+              z.load [0x4000], :a
+              z.load :a, :l
+              z.load [0x4001], :a
+              z.load :a, ChipWrites::DAC_SAMPLE
+              z.load [0x4000], :a
+              z.ret
             end
 
             # :set_bank, the bank in HL shown in the window and noted, and the end a chunk is held to
@@ -1360,46 +1406,50 @@ module VBlank
             # :bank_registered shows the bank and keeps HL, and :bank_end_noted writes the end.
             def emit_bank_shown(z)
               z.label(:set_bank)
-              z.jump(0xCD, :bank_registered) # CALL
-              z.jump(0xC3, :bank_end_noted) # JP
+              z.call :bank_registered
+              z.jump :bank_end_noted
               z.label(:bank_registered)
-              z.word(0x22, playing_at(PLAYING_BANK_NOW)) # LD (bank now),HL
-              z.bytes(0x7D) # LD A,L
-              8.times { z.bytes(0x32, 0x00, 0x60, 0x0F) } # LD ($6000),A ; RRCA
-              z.bytes(0x7C, 0x32, 0x00, 0x60) # LD A,H ; LD ($6000),A
-              z.bytes(0xC9) # RET
+              z.load [playing_at(PLAYING_BANK_NOW)], :hl
+              z.load :a, :l
+              8.times do
+                z.load [0x6000], :a
+                z.rrca
+              end
+              z.load :a, :h
+              z.load [0x6000], :a
+              z.ret
               z.label(:bank_end_noted)
-              z.word(0x3A, playing_at(PLAYING_END_BANK)) # LD A,(end bank, low)
-              z.bytes(0xBD) # CP L
-              z.jump(0xC2, :not_last) # JP NZ
-              z.word(0x3A, playing_at(PLAYING_END_BANK + 1)) # LD A,(end bank, high)
-              z.bytes(0xBC) # CP H
-              z.jump(0xC2, :not_last) # JP NZ
-              z.word(0x2A, playing_at(PLAYING_END_AT)) # LD HL,(end at)
-              z.jump(0xC3, :end_noted) # JP
+              z.load :a, [playing_at(PLAYING_END_BANK)] # the end bank, low
+              z.cp_a :l
+              z.jump :nz, :not_last
+              z.load :a, [playing_at(PLAYING_END_BANK + 1)] # the end bank, high
+              z.cp_a :h
+              z.jump :nz, :not_last
+              z.load :hl, [playing_at(PLAYING_END_AT)]
+              z.jump :end_noted
               z.label(:not_last)
-              z.word(0x21, 0x0000) # LD HL,0
+              z.load :hl, 0x0000
               z.label(:end_noted)
               emit_end_written(z)
-              z.bytes(0xC9) # RET
+              z.ret
             end
 
             # The bank in HL shown, in the second set inside a chunk: the tick looked for between the
             # bank's nine writes and the end's, which together take longer than a tick may wait.
             def emit_bank_shown_in_chunk(z)
-              z.jump(0xCD, :bank_registered) # CALL
+              z.call :bank_registered
               emit_chunk_tick_looked_for(z)
-              z.jump(0xCD, :bank_end_noted) # CALL
+              z.call :bank_end_noted
             end
 
             # HL written into the chunk and the direct reader as the end they are held to. A is lost.
             def emit_end_written(z)
-              z.bytes(0x7D) # LD A,L
-              z.jump(0x32, :end_low) # LD (end low),A
-              z.jump(0x32, :direct_end_low) # LD (end low),A
-              z.bytes(0x7C) # LD A,H
-              z.jump(0x32, :end_high) # LD (end high),A
-              z.jump(0x32, :direct_end_high) # LD (end high),A
+              z.load :a, :l
+              z.load [:end_low], :a
+              z.load [:direct_end_low], :a
+              z.load :a, :h
+              z.load [:end_high], :a
+              z.load [:direct_end_high], :a
             end
 
             # :copy_past_end, in the second set, called from a chunk that ran past its end: the bytes past
@@ -1414,73 +1464,83 @@ module VBlank
             # queue's.
             def emit_copy_past_end(z)
               z.label(:copy_past_end)
-              z.bytes(0x16, FIFO >> 8) # LD D,FIFO's page
+              z.load :d, FIFO >> 8 # FIFO's page
               emit_chunk_tick_looked_for(z)
-              z.jump(0x3A, :end_low) # LD A,(end low)
-              z.bytes(0x47, 0x7D, 0x90, 0x4F) # LD B,A ; LD A,L ; SUB B ; LD C,A: how far past
-              z.bytes(0x7B, 0x91, 0x5F) # LD A,E ; SUB C ; LD E,A
-              z.jump(0x3A, :end_high) # LD A,(end high)
-              z.bytes(0xB7) # OR A
-              z.jump(0xC2, :recording_ended) # JP NZ: the recording's end, not the window's
-              z.word(0x2A, playing_at(PLAYING_BANK_NOW)) # LD HL,(bank now)
-              z.bytes(0x23) # INC HL
+              z.load :a, [:end_low]
+              z.load :b, :a
+              z.load :a, :l
+              z.sub_a :b
+              z.load :c, :a # how far past
+              z.load :a, :e
+              z.sub_a :c
+              z.load :e, :a
+              z.load :a, [:end_high]
+              z.or_a :a
+              z.jump :nz, :recording_ended # the recording's end, not the window's
+              z.load :hl, [playing_at(PLAYING_BANK_NOW)]
+              z.inc :hl
               emit_bank_shown_in_chunk(z)
-              z.word(0x21, WINDOW) # LD HL,the window's start
-              z.jump(0xC3, :copy_moved_on) # JP
+              z.load :hl, WINDOW # the window's start
+              z.jump :copy_moved_on
               z.label(:recording_ended)
-              z.word(0x3A, playing_at(PLAYING_LOOPS)) # LD A,(loops)
-              z.bytes(0x3D) # DEC A
-              z.jump(0xCA, :loop_in_bank) # JP Z
-              z.jump(0xFA, :played_once) # JP M
-              z.bytes(0x3D) # DEC A
-              z.jump(0xC2, :silence_counted) # JP NZ: LOOPS_SILENCE
-              z.word(0x2A, playing_at(PLAYING_LOOP_BANK)) # LD HL,(loop bank)
+              z.load :a, [playing_at(PLAYING_LOOPS)]
+              z.dec :a
+              z.jump :z, :loop_in_bank
+              z.jump :m, :played_once
+              z.dec :a
+              z.jump :nz, :silence_counted # LOOPS_SILENCE
+              z.load :hl, [playing_at(PLAYING_LOOP_BANK)]
               emit_bank_shown_in_chunk(z)
               z.label(:loop_in_bank)
-              z.bytes(0x3E, 0x01) # LD A,1
-              z.word(0x32, playing_at(PLAYING_LOOPED)) # LD (looped),A
-              z.word(0x2A, playing_at(PLAYING_LOOP_AT)) # LD HL,(loop at)
+              z.load :a, 0x01
+              z.load [playing_at(PLAYING_LOOPED)], :a
+              z.load :hl, [playing_at(PLAYING_LOOP_AT)]
               z.label(:copy_moved_on)
               emit_chunk_tick_looked_for(z)
-              z.bytes(0x79, 0xB7) # LD A,C ; OR A
-              z.jump(0xCA, :copy_whole) # JP Z
-              z.bytes(0x06, 0x00) # LD B,0
+              z.load :a, :c
+              z.or_a :a
+              z.jump :z, :copy_whole
+              z.load :b, 0
               # Two bytes at a time, the tick looked for between.
               z.label(:copy_rest)
-              z.bytes(0xED, 0xA0) # LDI
-              z.jump(0xE2, :copy_rest_done) # JP PO: BC is nought
-              z.bytes(0xED, 0xA0) # LDI
-              z.jump(0xE2, :copy_rest_done) # JP PO
+              z.ldi
+              z.jump :po, :copy_rest_done # BC is nought
+              z.ldi
+              z.jump :po, :copy_rest_done
               emit_chunk_tick_looked_for(z)
-              z.jump(0xC3, :copy_rest) # JP
+              z.jump :copy_rest
               z.label(:copy_rest_done)
-              z.bytes(0x16, FIFO >> 8) # LD D,FIFO's page
+              z.load :d, FIFO >> 8
               z.label(:copy_whole)
-              z.jump(0x3A, :end_low) # LD A,(end low)
-              z.bytes(0x47, 0x7D, 0x90) # LD B,A ; LD A,L ; SUB B
-              z.jump(0x3A, :end_high) # LD A,(end high)
-              z.bytes(0x47, 0x7C, 0x98) # LD B,A ; LD A,H ; SBC A,B
-              z.jump(0xF2, :copy_past_end) # JP P
-              z.bytes(0xC9) # RET
+              z.load :a, [:end_low]
+              z.load :b, :a
+              z.load :a, :l
+              z.sub_a :b
+              z.load :a, [:end_high]
+              z.load :b, :a
+              z.load :a, :h
+              z.sbc_a :b
+              z.jump :p, :copy_past_end
+              z.ret
               z.label(:played_once)
-              z.jump(0x21, :silence_end) # LD HL,the silence's end
+              z.load :hl, :silence_end
               emit_end_written(z)
-              z.bytes(0x3E, LOOPS_SILENCE) # LD A,silence
-              z.word(0x32, playing_at(PLAYING_LOOPS)) # LD (loops),A
-              z.bytes(0x3E, SILENCE_CHUNKS) # LD A,chunks
-              z.word(0x32, playing_at(PLAYING_SILENCE_LEFT)) # LD (silence left),A
+              z.load :a, LOOPS_SILENCE
+              z.load [playing_at(PLAYING_LOOPS)], :a
+              z.load :a, SILENCE_CHUNKS
+              z.load [playing_at(PLAYING_SILENCE_LEFT)], :a
               z.label(:silence_counted)
-              z.jump(0x21, :silence) # LD HL,the silence
-              z.word(0x3A, playing_at(PLAYING_SILENCE_LEFT)) # LD A,(silence left)
-              z.bytes(0x3D) # DEC A
-              z.word(0x32, playing_at(PLAYING_SILENCE_LEFT)) # LD (silence left),A
-              z.jump(0xC2, :copy_moved_on) # JP NZ
+              z.load :hl, :silence
+              z.load :a, [playing_at(PLAYING_SILENCE_LEFT)]
+              z.dec :a
+              z.load [playing_at(PLAYING_SILENCE_LEFT)], :a
+              z.jump :nz, :copy_moved_on
               # The reader is past the recording's end: nothing more to sound.
-              z.bytes(0x31, 0xF0, 0x1F) # LD SP,$1FF0: the chunk under way dropped
-              z.bytes(0xD9) # EXX: the first set, whose DE is the chip's port
-              z.jump(0xC3, :idle) # JP
+              z.load :sp, 0x1FF0 # the chunk under way dropped
+              z.exx # the first set, whose DE is the chip's port
+              z.jump :idle
               z.label(:silence)
-              z.bytes(*Array.new(FIFO_CHUNK, 0x80))
+              z.data_bytes(Array.new(FIFO_CHUNK, 0x80))
               z.label(:silence_end)
             end
 
@@ -1492,144 +1552,114 @@ module VBlank
             # #emit_queued read.
             def emit_glide_entry(z)
               z.label(:entry_kind) # A the entry's first byte
-              z.bytes(0xFE, GLIDE_ENTRY) # CP glide
-              z.jump(0xC2, :entry_play) # JP NZ
+              z.cp_a GLIDE_ENTRY
+              z.jump :nz, :entry_play
               emit_queue_moved_on(z, :glide_moved_on)
               emit_step_written(z)
               # A copied play glided to DIRECT_STEP or more goes on read straight from the cartridge, from
               # where the reader is: the copy's place less what is read ahead of the reader, brought back
               # inside the loop when that is before where it goes round.
-              z.word(0x3A, mailbox_at(Z80_STEP + 1)) # LD A,(step's whole samples)
-              z.bytes(0xFE, DIRECT_STEP) # CP direct
-              z.jump(0xDA, :entry_done) # JP C
-              z.word(0x3A, playing_at(PLAYING_MODE)) # LD A,(mode)
-              z.bytes(0xB7) # OR A: MODE_COPIED
-              z.jump(0xC2, :entry_done) # JP NZ
-              z.word(0x3A, playing_at(PLAYING_LOOPS)) # LD A,(loops)
-              z.bytes(0xFE, LOOPS_SILENCE) # CP silence: the recording is copied to its end already
-              z.jump(0xCA, :entry_done) # JP Z
-              z.bytes(0xE1, 0xF1) # POP HL ; POP AF: the reader back
+              z.load :a, [mailbox_at(Z80_STEP + 1)] # the step's whole samples
+              z.cp_a DIRECT_STEP
+              z.jump :c, :entry_done
+              z.load :a, [playing_at(PLAYING_MODE)]
+              z.or_a :a # MODE_COPIED
+              z.jump :nz, :entry_done
+              z.load :a, [playing_at(PLAYING_LOOPS)]
+              z.cp_a LOOPS_SILENCE # the recording is copied to its end already
+              z.jump :z, :entry_done
+              z.pop :hl
+              z.pop :af # the reader back
               emit_stopped_for_pad(z, :glide_waits)
-              z.bytes(0xD9, 0x7B, 0xD9, 0x95) # EXX ; LD A,E ; EXX ; SUB L: read ahead of the reader
-              z.bytes(0xD9, 0x4F, 0x06, 0x00) # EXX ; LD C,A ; LD B,0
-              z.bytes(0xB7, 0xED, 0x42) # OR A ; SBC HL,BC
+              z.exx
+              z.load :a, :e
+              z.exx
+              z.sub_a :l # read ahead of the reader
+              z.exx
+              z.load :c, :a
+              z.load :b, 0
+              z.or_a :a
+              z.sbc_hl :bc
               emit_glide_place_banked(z)
               # Behind where the recording goes round, once the copy has gone round: as far before the end.
-              z.word(0x3A, playing_at(PLAYING_LOOPED)) # LD A,(looped)
-              z.bytes(0xB7) # OR A
-              z.jump(0xCA, :glide_placed) # JP Z
-              z.bytes(0xE5) # PUSH HL
-              z.word(0x2A, playing_at(PLAYING_BANK_NOW)) # LD HL,(bank now)
-              z.bytes(0xED)
-              z.word(0x5B, playing_at(PLAYING_LOOP_BANK)) # LD DE,(loop bank)
-              z.bytes(0xB7, 0xED, 0x52, 0xE1) # OR A ; SBC HL,DE ; POP HL
-              z.jump(0xDA, :glide_bank_before) # JP C: a bank before the loop's
-              z.jump(0xC2, :glide_placed) # JP NZ: a bank after it
-              z.bytes(0xED)
-              z.word(0x5B, playing_at(PLAYING_LOOP_AT)) # LD DE,(loop at)
-              z.bytes(0xEB, 0xB7, 0xED, 0x52) # EX DE,HL ; OR A ; SBC HL,DE: the loop's start less the place
-              z.jump(0xDA, :glide_after_loop) # JP C: not before it
-              z.jump(0xC3, :glide_short) # JP
+              z.load :a, [playing_at(PLAYING_LOOPED)]
+              z.or_a :a
+              z.jump :z, :glide_placed
+              z.push :hl
+              z.load :hl, [playing_at(PLAYING_BANK_NOW)]
+              z.load :de, [playing_at(PLAYING_LOOP_BANK)]
+              z.or_a :a
+              z.sbc_hl :de
+              z.pop :hl
+              z.jump :c, :glide_bank_before # a bank before the loop's
+              z.jump :nz, :glide_placed # a bank after it
+              z.load :de, [playing_at(PLAYING_LOOP_AT)]
+              z.ex_de_hl
+              z.or_a :a
+              z.sbc_hl :de # the loop's start less the place
+              z.jump :c, :glide_after_loop # not before it
+              z.jump :glide_short
               z.label(:glide_after_loop)
-              z.bytes(0xEB) # EX DE,HL: the place back
-              z.jump(0xC3, :glide_placed) # JP
+              z.ex_de_hl # the place back
+              z.jump :glide_placed
               z.label(:glide_bank_before)
-              z.bytes(0xED)
-              z.word(0x5B, playing_at(PLAYING_LOOP_AT)) # LD DE,(loop at)
-              z.bytes(0xEB, 0xB7, 0xED, 0x52) # EX DE,HL ; OR A ; SBC HL,DE
-              z.word(0x11, WINDOW) # LD DE,the window's size
-              z.bytes(0x19) # ADD HL,DE: and the bank between
+              z.load :de, [playing_at(PLAYING_LOOP_AT)]
+              z.ex_de_hl
+              z.or_a :a
+              z.sbc_hl :de
+              z.load :de, WINDOW # the window's size
+              z.add_hl :de # and the bank between
               z.label(:glide_short) # HL how far before the loop's start, under a read-ahead
-              z.word(0x3A, playing_at(PLAYING_LOOPS)) # LD A,(loops)
-              z.bytes(0x3D) # DEC A
-              z.jump(0xC2, :glide_from_end) # JP NZ: a loop in another bank is longer than a read-ahead
+              z.load :a, [playing_at(PLAYING_LOOPS)]
+              z.dec :a
+              z.jump :nz, :glide_from_end # a loop in another bank is longer than a read-ahead
               z.label(:glide_round_again)
-              z.bytes(0xED)
-              z.word(0x5B, playing_at(PLAYING_BACK)) # LD DE,(back)
-              z.bytes(0xE5, 0x37, 0xED, 0x52) # PUSH HL ; SCF ; SBC HL,DE: less a loop and one more
-              z.jump(0xDA, :glide_round_done) # JP C: no more than one loop
-              z.bytes(0x23, 0xE3, 0xE1) # INC HL ; EX (SP),HL ; POP HL: less a loop
-              z.jump(0xC3, :glide_round_again) # JP
+              z.load :de, [playing_at(PLAYING_BACK)]
+              z.push :hl
+              z.scf
+              z.sbc_hl :de # less a loop and one more
+              z.jump :c, :glide_round_done # no more than one loop
+              z.inc :hl
+              z.ex_sp_hl
+              z.pop :hl # less a loop
+              z.jump :glide_round_again
               z.label(:glide_round_done)
-              z.bytes(0xE1) # POP HL
+              z.pop :hl
               z.label(:glide_from_end)
-              z.bytes(0xEB) # EX DE,HL
-              z.word(0x2A, playing_at(PLAYING_END_BANK)) # LD HL,(end bank)
-              z.word(0x22, playing_at(PLAYING_BANK_NOW)) # LD (bank now),HL
-              z.word(0x2A, playing_at(PLAYING_END_AT)) # LD HL,(end at)
-              z.bytes(0xB7, 0xED, 0x52) # OR A ; SBC HL,DE
+              z.ex_de_hl
+              z.load :hl, [playing_at(PLAYING_END_BANK)]
+              z.load [playing_at(PLAYING_BANK_NOW)], :hl
+              z.load :hl, [playing_at(PLAYING_END_AT)]
+              z.or_a :a
+              z.sbc_hl :de
               emit_glide_place_banked(z)
               z.label(:glide_placed)
-              z.bytes(0xE5) # PUSH HL
-              z.word(0x2A, playing_at(PLAYING_BANK_NOW)) # LD HL,(bank now)
-              z.call_bank
-              z.bytes(0xE1) # POP HL
-              z.bytes(0xE5, 0xD9, 0xE1) # PUSH HL ; EXX ; POP HL
-              z.bytes(0x31, 0xF0, 0x1F) # LD SP,$1FF0
-              z.jump(0xC3, :direct_loop) # JP
+              z.push :hl
+              z.load :hl, [playing_at(PLAYING_BANK_NOW)]
+              z.call :set_bank
+              z.pop :hl
+              z.push :hl
+              z.exx
+              z.pop :hl
+              z.load :sp, 0x1FF0
+              z.jump :direct_loop
             end
 
             # HL, a place counted back from one in the bank PLAYING_BANK_NOW, made a place in the window
             # again: a place before the window's start is in the bank before. DE and A are lost.
             def emit_glide_place_banked(z)
               label = :"glide_banked_#{z.length}"
-              z.bytes(0x7C, 0xB7) # LD A,H ; OR A
-              z.jump(0xFA, label) # JP M: in the window
-              z.word(0x11, WINDOW) # LD DE,the window's size
-              z.bytes(0x19, 0xE5) # ADD HL,DE ; PUSH HL
-              z.word(0x2A, playing_at(PLAYING_BANK_NOW)) # LD HL,(bank now)
-              z.bytes(0x2B) # DEC HL
-              z.word(0x22, playing_at(PLAYING_BANK_NOW)) # LD (bank now),HL
-              z.bytes(0xE1) # POP HL
+              z.load :a, :h
+              z.or_a :a
+              z.jump :m, label # in the window
+              z.load :de, WINDOW # the window's size
+              z.add_hl :de
+              z.push :hl
+              z.load :hl, [playing_at(PLAYING_BANK_NOW)]
+              z.dec :hl
+              z.load [playing_at(PLAYING_BANK_NOW)], :hl
+              z.pop :hl
               z.label(label)
-            end
-
-            # A very small Z80 assembler, as much of one as the program above takes: bytes, an instruction
-            # with a 16-bit number low byte first, and an instruction naming a label's address (a jump, a
-            # call, or a load or store at a place in the program itself). Assembled, it is the program's
-            # bytes (#code) and where each label is in them (#address_of), for the 68000 to write into.
-            class Z80Program
-              attr_reader :code
-
-              def initialize
-                @code = []
-                @labels = {}
-                @jumps = {}
-              end
-
-              def bytes(*values) = @code.concat(values)
-              def word(opcode, value) = @code.push(opcode, value & 0xFF, value >> 8)
-              def label(name) = @labels[name] = @code.length
-              def address_of(name) = @labels.fetch(name)
-              def length = @code.length
-
-              def jump(opcode, target)
-                @code.push(opcode)
-                address(target)
-              end
-
-              # +target+'s address, two bytes, low first, with no instruction before it.
-              def address(target)
-                @jumps[@code.length] = target
-                @code.push(0, 0)
-              end
-
-              def call_bank = jump(0xCD, :set_bank)
-
-              # The jumps filled in. The program must end below what it reads ahead into, which is the
-              # Z80's memory from FIFO on.
-              def assembled
-                @jumps.each do |at, target|
-                  place = @labels.fetch(target)
-                  @code[at] = place & 0xFF
-                  @code[at + 1] = place >> 8
-                end
-                raise ArgumentError, "the Z80's program is #{length} bytes, past its read-ahead at #{FIFO}" if length > FIFO
-
-                @code.freeze
-                @labels.freeze
-                freeze
-              end
             end
           end
         end
