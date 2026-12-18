@@ -48,7 +48,13 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
   # loaded an instrument and in one that did not (see Z80WakeOrder for what the retail driver
   # takes). A voice's instrument is loaded again each time the song comes round, so the song has
   # both kinds.
-  OUR_LATEST_FM = { [:fm_key_on, false] => 98_952, [:fm_key_on, true] => 397_275, [:psg_volume, false] => 42_882, [:psg_volume, true] => 443_940 }.freeze
+  OUR_LATEST_FM = { [:fm_key_on, false] => 98_952, [:fm_key_on, true] => 397_275, [:fm_total_level, false] => 78_648, [:fm_total_level, true] => 359_856,
+                    [:psg_volume, false] => 42_882, [:psg_volume, true] => 443_940 }.freeze
+
+  # The latest an FM operator's total level was set after its overflow, by a level change reaching
+  # the sounding voices of the FM song below, in a wake that loaded no instrument and in one that
+  # did.
+  OUR_LATEST_LEVEL_TOTAL_LEVEL = { false => 100_866, true => 377_184 }.freeze
 
   private def note(at, key, length = 1, **options) = Score::Note.new(at: at, key: key, length: length, **options)
 
@@ -72,7 +78,7 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
   end
 
   # The key writes of the song played for 120 frames, as Z80WakeOrder::KeyWrite.
-  private def key_writes(score = three_part_song)
+  private def key_writes(score = three_part_song, levels: {})
     game = VBlank.game("Z80 LATE", consoles: %i[genesis]) do
       enable_sound
       sound_driver interrupts_per_second: 50
@@ -80,6 +86,7 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
       count = 0
       game_loop do
         tunes.play 0 if count == 2
+        music_volume levels.fetch(count) if levels.key?(count)
         count += 1
         wait_vblank
       end
@@ -108,5 +115,29 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
 
     assert_equal OUR_LATEST_FM.keys.sort_by(&:to_s), latest.keys.sort_by(&:to_s)
     OUR_LATEST_FM.each { |kind, most| assert_operator latest.fetch(kind), :<=, most, "#{kind.inspect} writes" }
+  end
+  # The retail driver sets an operator's total level only as it loads an instrument, in the most
+  # 557,655 cycles after the overflow (Z80WakeOrder::FM_TOTAL_LEVEL_LATE_BY_MOST); the writes of a
+  # level change, made at the start of the wake that takes the request, are held to the same figure
+  # and to what they are today.
+  def test_an_fm_songs_level_changes_write_total_levels_no_later_than_today_and_than_retail
+    writes = key_writes(fm_song, levels: { 6 => 50, 10 => 100, 20 => 25 }).select { |write| write.kind == :fm_total_level }
+    latest = writes.group_by(&:after_load).transform_values { |each| each.map(&:late_by).max }
+
+    assert_operator writes.size, :>=, 12
+    OUR_LATEST_LEVEL_TOTAL_LEVEL.each { |after_load, most| assert_operator latest.fetch(after_load, 0), :<=, most, "after_load #{after_load}" }
+    assert_operator latest.values.max, :<=, Genesis::Z80WakeOrder::FM_TOTAL_LEVEL_LATE_BY_MOST
+  end
+  # An operator's total level, in either half of the chip, made one cycle later than the retail
+  # driver makes its own is named; at the figure it is not.
+  def test_an_operator_level_write_one_cycle_over_the_retail_figure_is_named
+    order = Genesis::Z80WakeOrder.new(moments: [], overflows: [0], arrivals: [], blanks: [])
+    most = Genesis::Z80WakeOrder::FM_TOTAL_LEVEL_LATE_BY_MOST
+
+    [0x40, 0x4C, 0x140].each do |register|
+      assert_nil order.key_write_lateness_difference([[:fm, register, 20, most]])
+      assert_match(/level of an FM operator/, order.key_write_lateness_difference([[:fm, register, 20, most + 1]]))
+    end
+    assert_nil order.key_write_lateness_difference([[:fm, 0x50, 20, most + 1]]) # not a total level
   end
 end

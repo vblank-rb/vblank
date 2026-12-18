@@ -136,11 +136,20 @@ module VBlank
           FM_KEY_ON_LATE_BY_MOST = 132_951
           PSG_VOLUME_AFTER_LOAD_LATE_BY_MOST = 947_370
           FM_KEY_ON_AFTER_LOAD_LATE_BY_MOST = 575_868
+          # An FM operator's total level (registers $40 to $4F), which a level change writes for
+          # each
+          # operator that is heard. The retail driver writes it only as it loads an instrument,
+          # never in a tick that loads none, so the one figure it gives holds for a write in either:
+          # 116 writes over the same frames, the 95th percentile of them 557,655 cycles after the
+          # overflow.
+          FM_TOTAL_LEVEL_LATE_BY_MOST = 557_655
+          FM_TOTAL_LEVEL_REGISTERS = (0x40..0x4F)
           INSTRUMENT_LOAD_WRITES = 8
           FM_OPERATOR_REGISTERS = (0x30..0x9F)
 
-          # A write that keys an FM voice on or sets a PSG voice's loudness: +kind+ is :psg_volume
-          # or :fm_key_on, +clock+ when it was made, +late_by+ the cycles after the latest overflow
+          # A write that keys an FM voice on, sets a PSG voice's loudness or sets an FM operator's
+          # total level: +kind+ is :psg_volume, :fm_key_on or :fm_total_level, +clock+ when it was
+          # made, +late_by+ the cycles after the latest overflow
           # at or before it, and +after_load+ whether the wake had loaded an instrument by then.
           KeyWrite = Data.define(:kind, :clock, :late_by, :after_load)
 
@@ -155,7 +164,9 @@ module VBlank
               overflow = overflows.reverse_each.find { |at| at <= clock } or next
               loaded[overflow] += 1 if chip == :fm && FM_OPERATOR_REGISTERS.cover?(register & 0xFF)
               kind = if chip == :fm
-                       :fm_key_on if register == FM_KEY_REGISTER && value >= FM_KEY_ON
+                       if register == FM_KEY_REGISTER && value >= FM_KEY_ON then :fm_key_on
+                       elsif FM_TOTAL_LEVEL_REGISTERS.cover?(register & 0xFF) then :fm_total_level
+                       end
                      elsif (value & PSG_VOLUME_LATCH) == PSG_VOLUME_LATCH
                        :psg_volume
                      end
@@ -169,7 +180,7 @@ module VBlank
             late = key_write_lateness(writes, starts: starts).find { |write| write.late_by > late_by_most(write) }
             return unless late
 
-            "a #{late.kind == :fm_key_on ? "note of the FM chip was started" : "voice of the PSG had its loudness set"} at clock " \
+            "a #{WRITE_WORDS.fetch(late.kind)} at clock " \
               "#{late.clock.round}, #{late.late_by.round} cycles after its wake's overflow, over the #{late_by_most(late)} the retail sound driver takes" \
               "#{" in a tick that loads an instrument" if late.after_load}"
           end
@@ -195,8 +206,13 @@ module VBlank
 
           private
 
+          WRITE_WORDS = { fm_key_on: "note of the FM chip was started", fm_total_level: "level of an FM operator was set",
+                          psg_volume: "voice of the PSG had its loudness set" }.freeze
+
           def late_by_most(write)
-            if write.kind == :fm_key_on
+            if write.kind == :fm_total_level
+              FM_TOTAL_LEVEL_LATE_BY_MOST
+            elsif write.kind == :fm_key_on
               write.after_load ? FM_KEY_ON_AFTER_LOAD_LATE_BY_MOST : FM_KEY_ON_LATE_BY_MOST
             else
               write.after_load ? PSG_VOLUME_AFTER_LOAD_LATE_BY_MOST : PSG_VOLUME_LATE_BY_MOST
