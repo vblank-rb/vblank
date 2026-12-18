@@ -272,4 +272,35 @@ class TestGenesisZ80WakeOrder < Minitest::Test
   def test_records_the_emulator_dropped_make_the_order_unreadable
     assert_match(/dropped 3 records/, order(records_missed: 3).difference)
   end
+  # --- How late after its overflow a key write may be ---
+
+  # Overflows a wake's period apart, far more than the retail driver's lateness.
+  PERIOD = 1_000_000
+  SPACED = [105_000, 105_000 + PERIOD, 105_000 + (2 * PERIOD)].freeze
+
+  private def late_by(writes) = order(overflows: SPACED).key_write_lateness_difference(writes)
+
+  # A write at the retail driver's 95th percentile after the overflow is allowed, one cycle past it
+  # is named, and so is one a whole wake late (made in the wake after its own).
+  def test_a_psg_volume_write_past_what_the_retail_driver_takes_is_named
+    most = Order::PSG_VOLUME_LATE_BY_MOST
+
+    assert_nil late_by([[:psg, 0, 0x9F, SPACED.first + most]])
+    assert_match(/voice of the PSG .*at clock #{SPACED.first + most + 1}, #{most + 1} cycles after its wake's overflow/,
+                 late_by([[:psg, 0, 0x9F, SPACED.first + most + 1]]))
+    assert_match(/voice of the PSG/, late_by([[:psg, 0, 0x9F, SPACED.first + PERIOD - 1]]))
+  end
+
+  def test_an_fm_key_write_past_what_the_retail_driver_takes_is_named
+    most = Order::FM_KEY_LATE_BY_MOST
+
+    assert_nil late_by([[:fm, 0x28, 0xF0, SPACED.first + most]])
+    assert_match(/note of the FM chip .*#{most + 1} cycles after/, late_by([[:fm, 0x28, 0xF0, SPACED.first + most + 1]]))
+  end
+
+  def test_a_write_is_late_from_the_overflow_before_it_and_writes_that_are_not_keys_are_not_held
+    second = SPACED[1]
+
+    assert_nil late_by([[:psg, 0, 0x9F, second + 1_000], [:fm, 0x30, 1, second + 900_000], [:psg, 0, 0x0F, second + 900_000]])
+  end
 end

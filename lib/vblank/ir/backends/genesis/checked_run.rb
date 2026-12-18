@@ -108,6 +108,7 @@ module VBlank
             end
             order = Z80WakeOrder.for_log(log, wake_moments: wakes, blanks: blanks, batches: batches)
             order.difference || (z80_plays? && order.key_write_difference(sound_clock.sound_writes, starts: log.arrivals.first&.cycle.to_i)) ||
+              (z80_plays? && order.key_write_lateness_difference(sound_clock.sound_writes, starts: log.arrivals.first&.cycle.to_i)) ||
               z80_start_difference(log, blank_cycles.first, wakes.first) || z80_entries_difference(log)
           end
 

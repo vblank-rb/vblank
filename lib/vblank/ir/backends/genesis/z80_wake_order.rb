@@ -113,6 +113,18 @@ module VBlank
             overflow_difference || entry_difference || blank_work_difference || batch_difference || log_entry_difference
           end
 
+          # The most cycles after its wake's overflow a PSG voice's loudness write may be made: the
+          # 95th percentile of the same write in the retail sound driver Compile wrote for a game on
+          # this console (its Z80 routine at $0436 of the program), measured
+          # in Genesis Plus GX over the title tune's frames 894 to 1500 from power-on with no button
+          # pressed, 1661 writes in 552 ticks of 287.7 lines: how long after Timer B's overflow (as
+          # Core#take_timer_overflows logs it) each latch of a voice's loudness was written.
+          PSG_VOLUME_LATE_BY_MOST = 179_862
+
+          # The same measure for a write to the FM chip's key register (register $28, which starts
+          # and lets go of a note): 202 writes of that run.
+          FM_KEY_LATE_BY_MOST = 277_287
+
           # A write that starts or lets go of a note or sets a PSG voice's loudness: +kind+ is
           # :psg_volume or :fm_key, +clock+ when it was made and +late_by+ the cycles after the
           # latest overflow at or before it.
@@ -133,6 +145,17 @@ module VBlank
               overflow = @overflows.reverse_each.find { |at| at <= clock } or next
               KeyWrite.new(kind: kind, clock: clock, late_by: clock - overflow)
             end
+          end
+
+          # A sentence about the first key write made later than the retail driver makes it
+          # (PSG_VOLUME_LATE_BY_MOST, FM_KEY_LATE_BY_MOST) after its wake's overflow, or nil.
+          def key_write_lateness_difference(writes, starts: 0)
+            most = {psg_volume: PSG_VOLUME_LATE_BY_MOST, fm_key: FM_KEY_LATE_BY_MOST}
+            late = key_write_lateness(writes, starts: starts).find { |write| write.late_by > most.fetch(write.kind) }
+            return unless late
+
+            "a #{late.kind == :fm_key ? "note of the FM chip was started or let go" : "voice of the PSG had its loudness set"} at clock " \
+              "#{late.clock.round}, #{late.late_by.round} cycles after its wake's overflow, over the #{most.fetch(late.kind)} the retail sound driver takes"
           end
 
           # A sentence about the first write that starts or lets go of a note, or sets a PSG voice's
