@@ -85,6 +85,32 @@ class TestGenesisZ80CheckedRun < Minitest::Test
     assert_match(/wake 5 .*plan's rate counted from the first overflow puts it at clock/, failure.message)
   end
 
+  # The batches of a game that asks for sound are held to the interpreter's pickup: a batch is taken
+  # inside the first wake due at or after the blank that ends its pass. Here the first batch taken
+  # is moved into the wake after the one that took it, as a Z80 a wake late would take it.
+  def test_a_batch_taken_a_wake_late_is_named_by_the_checked_run
+    failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      run_with_log_changed do |log|
+        taken = log.arrivals.index { |arrival| arrival.kind == :batch_taken }
+        wakes = log.arrivals.select { |arrival| arrival.kind == :wake }
+        wake_after = wakes.find { |arrival| arrival.cycle > log.arrivals.fetch(taken).cycle }
+        log.with(arrivals: log.arrivals.each_with_index.map { |arrival, at| at == taken ? arrival.with(cycle: wake_after.cycle + 100) : arrival }
+                                      .sort_by(&:cycle))
+      end
+    end
+
+    assert_match(/batch \d+ \(blank \d+, put in the ring at clock \d+\) was taken at clock \d+, outside wake \d+/, failure.message)
+  end
+
+  # A game whose batches are all taken where the interpreter picks them up passes, and the run does
+  # hold batches: the checker reads the ring's tags and the 68000's publishes (not nothing).
+  def test_the_checked_run_holds_the_batches_the_game_published
+    log = played.z80_log
+
+    assert_operator log.batches.size, :>=, 2
+    assert_equal log.batches.size, log.arrivals.count { |arrival| arrival.kind == :batch_taken }
+  end
+
   def test_a_run_cut_short_of_its_last_wakes_is_named_by_the_checked_run
     failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
       run_with_log_changed { |log| log.with(arrivals: log.arrivals.first(log.arrivals.size - 8)) }

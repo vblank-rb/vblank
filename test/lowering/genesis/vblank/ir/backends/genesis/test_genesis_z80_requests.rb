@@ -161,14 +161,16 @@ class TestGenesisZ80Requests < Minitest::Test
     assert_equal [CHIME_PASS + 2, ["rt_sfx_play_applied"]], chime
   end
 
-  # The rule is the checker's (Z80WakeOrder): each batch is taken inside the first wake the Z80
-  # enters
-  # after the batch is put in the ring.
-  def test_the_z80_takes_a_batch_in_the_first_wake_it_enters_after_the_batch_is_put_in
+  # Which wake takes which batch is the checker's rule (Z80WakeOrder, held in the checked run of
+  # test_genesis_z80_checked_run.rb against the interpreter's moments); here, that every batch is
+  # taken, each inside a wake and after the 68000 put it in the ring.
+  def test_the_z80_takes_each_batch_inside_a_wake_after_it_is_put_in
     run = played
 
     assert_equal 3, run.taken_at.size
-    order = Genesis::Z80WakeOrder.new(moments: [], overflows: [], arrivals: run.arrivals, blanks: [], batches: run.published_at)
-    assert_nil order.difference
+    run.taken_at.zip(run.published_at).each do |taken, put_in|
+      assert_operator taken, :>, put_in
+      assert(run.wake_spans.any? { |entered, returned| taken.between?(entered, returned) }, "a batch taken at clock #{taken} is inside a wake")
+    end
   end
 end

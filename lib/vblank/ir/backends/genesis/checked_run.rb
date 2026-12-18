@@ -92,7 +92,10 @@ module VBlank
             blanks = blank_cycles.each_with_index.map do |arrival, at|
               Z80WakeOrder::Blank.new(moment: on_clock.(timeline.blank(at + 1)), arrival: arrival)
             end
-            Z80WakeOrder.for_log(log, wake_moments: wakes, blanks: blanks).difference ||
+            batches = log.batches.map do |batch|
+              Z80WakeOrder::Batch.new(tag: batch.tag, moment: on_clock.(timeline.blank(batch.tag)), put_in: batch.put_in)
+            end
+            Z80WakeOrder.for_log(log, wake_moments: wakes, blanks: blanks, batches: batches).difference ||
               z80_start_difference(log, blank_cycles.first, wakes.first)
           end
 

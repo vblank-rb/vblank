@@ -62,6 +62,9 @@ module VBlank
             ELAPSED_OVER = MAILBOX + 3 # Cycles over the whole ticks that the lines make, two bytes
             FIRST_WAITED = MAILBOX + 5 # Cycles the looks at the throw-away tick's flag add up to, two bytes
             FIRST_REMAINDER = MAILBOX + 7 # Cycles the first overflow falls past the first wake's moment, two bytes
+            DUE_BLANK = MAILBOX + 9 # The last blank whose moment the wake being played is at or after, a byte that comes round
+            MOMENT_PAST_BLANK = MAILBOX + 0x0A # Cycles from that blank to the wake's moment, three bytes
+            MOMENT_FRACTION = MAILBOX + 0x0D # The part of a cycle the wakes' moments carry, in 65536ths, two bytes
             ELAPSED = MAILBOX + 0x10 # Whole ticks that the lines since blank 0 make
             WRITING = MAILBOX + 0x14 # One while the Z80 is part way through a write of the chip
             BLANKS = MAILBOX + 0x16 # Vertical interrupts the 68000 has taken since the clock started, a byte that comes round
@@ -75,9 +78,9 @@ module VBlank
 
             # The ring of requests, one page of the Z80's memory so a place in it is one byte and
             # wraps by itself. The 68000 writes a batch for each pass's end, at the wait, and the
-            # Z80 takes it at its first wake after: the batch's tag (the blank it belongs to, a
-            # byte), the number of commands, then each command (COMMAND_BYTES): which request, then
-            # the two numbers the game handed it, a long each, high byte first.
+            # Z80 takes it at the first wake at or after that blank: the batch's tag (the blank it
+            # belongs to, a byte), the number of commands, then each command (COMMAND_BYTES): which
+            # request, then the two numbers the game handed it, a long each, high byte first.
             RING = 0x1C00
             COMMAND_BYTES = 9
             REMAINDER = MAILBOX + 0x12 # Cycles the next run-out falls past its wake, two bytes
@@ -203,6 +206,7 @@ module VBlank
             START_LATE_CYCLES = CHIP_SAMPLE_CYCLES + POLL_TURN_CYCLES + ((16 + 4 + 10) * 7) + ((8 + 10) * 7) +
                                 ARRIVAL_SPREAD_CYCLES + START_WINDOW_CYCLES
             LINES_A_FRAME = 262
+            FRAME_CYCLES = LINES_A_FRAME * CYCLES_A_LINE
             # The blank's lines the counter runs through before it jumps back (from $E0 to $EA), and
             # the lines the jump leaves out (from $EA to $E5, one more than it skips).
             LINES_BEFORE_COUNTER_JUMP = 11
@@ -255,10 +259,12 @@ module VBlank
               Z80.new.tap do |z|
                 z.di
                 z.load :sp, 0x1FF0
+                emit_moment_start(z, first)
                 emit_wait_for_start(z)
                 emit_first_count(z, first)
                 emit_poll(z, whole, fraction)
                 emit_take_batches(z)
+                emit_advance_moment(z, whole, fraction)
                 emit_step(z)
                 emit_chip_write(z)
               end.assembled
@@ -449,6 +455,7 @@ module VBlank
               z.label :wake_entry
               z.nop
               z.call :take_batches
+              z.call :advance_moment
               z.load :a, TIMER_CONTROL
               z.load :c, TIMER_B_RUNNING
               z.call :chip_write
@@ -475,10 +482,63 @@ module VBlank
               z.jump :count_written
             end
 
-            # Every batch the 68000 has put in the ring taken, oldest first: the Z80 reads each
-            # one's tag and count and moves the ring's tail past it, and counts it (TAKEN). The
-            # commands are not carried out yet; the 68000's player still does the work. A batch is
-            # whole when the head moves, as the 68000 writes it with the bus held.
+            # Where the wakes' moments stand, for the batches (#emit_take_batches). The interpreter
+            # picks a pass's requests up at the first wake at or after the blank that ends the pass,
+            # so a wake has to know which blanks it is at or after: the Z80 keeps the moment of the
+            # wake it is playing as the whole blanks since blank 0 (DUE_BLANK, which comes round as
+            # a byte does) and the cycles past the last of them (MOMENT_PAST_BLANK). The first
+            # wake's moment is in at the start, and each wake adds its gap when it is done
+            # (#emit_advance_moment).
+            def emit_moment_start(z, first)
+              blank, past = first.divmod(FRAME_CYCLES)
+              z.load :a, blank & 0xFF
+              z.load [DUE_BLANK], :a
+              z.load :hl, past & 0xFFFF
+              z.load [MOMENT_PAST_BLANK], :hl
+              z.load :a, past >> 16
+              z.load [MOMENT_PAST_BLANK + 2], :a
+              z.load :hl, 0
+              z.load [MOMENT_FRACTION], :hl
+            end
+
+            # The next wake's moment: the gap in whole cycles (+period+) and the part of a cycle
+            # over (+fraction+, added up so it carries into a whole cycle when it comes to one),
+            # then a blank taken off for each whole frame the moment has gone past.
+            def emit_advance_moment(z, period, fraction)
+              z.label :advance_moment
+              z.load :hl, [MOMENT_FRACTION]
+              z.load :de, fraction
+              z.add_hl :de
+              z.load [MOMENT_FRACTION], :hl
+              z.load :hl, [MOMENT_PAST_BLANK]
+              z.load :de, period & 0xFFFF
+              z.adc_hl :de
+              z.load [MOMENT_PAST_BLANK], :hl
+              z.load :a, [MOMENT_PAST_BLANK + 2]
+              z.adc_a period >> 16
+              z.load [MOMENT_PAST_BLANK + 2], :a
+              z.label :advance_blank
+              z.load :hl, [MOMENT_PAST_BLANK]
+              z.load :de, FRAME_CYCLES & 0xFFFF
+              z.or_a :a
+              z.sbc_hl :de
+              z.load :a, [MOMENT_PAST_BLANK + 2]
+              z.sbc_a FRAME_CYCLES >> 16
+              z.ret :c
+              z.load [MOMENT_PAST_BLANK], :hl
+              z.load [MOMENT_PAST_BLANK + 2], :a
+              z.load :a, [DUE_BLANK]
+              z.inc :a
+              z.load [DUE_BLANK], :a
+              z.jump :advance_blank
+            end
+
+            # Every batch the 68000 has put in the ring that is due taken, oldest first: the Z80
+            # reads each one's tag and count and moves the ring's tail past it, and counts it
+            # (TAKEN). A batch is due when the wake is at or after the blank its tag names:
+            # DUE_BLANK less the tag is under half a byte. The commands are not carried out yet;
+            # the 68000's player still does the work. A batch is whole when the head moves, as the
+            # 68000 writes it with the bus held.
             def emit_take_batches(z)
               z.label :take_batches
               z.load :a, [HEAD]
@@ -489,6 +549,10 @@ module VBlank
               z.ret :z
               z.load :l, :a
               z.load :h, RING >> 8
+              z.load :a, [DUE_BLANK]
+              z.sub_a [:hl]
+              z.cp_a 0x80
+              z.ret :nc
               z.inc :l
               z.load :b, [:hl] # the count of commands
               z.inc :l

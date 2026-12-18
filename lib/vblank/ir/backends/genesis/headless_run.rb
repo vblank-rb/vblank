@@ -76,8 +76,8 @@ module VBlank
           # clocks of the 68000): the counter's byte, the ticks of its loop, the ticks it loaded,
           # the cycles its looks at the timer's flag added up to and the cycles it kept for the
           # first overflow's fall past the wake's moment.
-          Z80Log = Data.define(:arrivals, :overflows, :records_missed, :start) do
-            def initialize(arrivals:, overflows:, records_missed:, start: nil) = super
+          Z80Log = Data.define(:arrivals, :overflows, :records_missed, :start, :batches) do
+            def initialize(arrivals:, overflows:, records_missed:, start: nil, batches: []) = super
 
             def wakes = arrivals.count { |arrival| arrival.kind == :wake }
 
@@ -91,6 +91,11 @@ module VBlank
 
           Z80Start = Data.define(:counter_byte, :loop_ticks, :first_ticks, :waited, :first_remainder)
 
+          # A batch of requests the 68000 put in the Z80's ring: the number of the blank that ends
+          # the pass it is of (+tag+, from the ring itself) and the console's clock when the 68000
+          # had put it there (+put_in+).
+          Z80Batch = Data.define(:tag, :put_in)
+
           # The Z80's log so far (Z80Log), or nil where the game has no Z80 clock.
           def z80_log
             return unless @z80_driver
@@ -98,7 +103,25 @@ module VBlank
             start = @z80_start
             # The first run-out is the throw-away tick that lines the Z80 up with the chip (see
             # ClockDriver): no wake is its.
-            Z80Log.new(arrivals: @z80_arrivals, overflows: @timer_overflows.drop(1), records_missed: @z80_records_missed, start: start)
+            Z80Log.new(arrivals: @z80_arrivals, overflows: @timer_overflows.drop(1), records_missed: @z80_records_missed, start: start,
+                       batches: z80_batches)
+          end
+
+          # The batches the 68000 put in the ring, oldest first. The ring says which blank each is
+          # of (a byte that comes round, made whole here as the blanks go on) and the 68000's
+          # arrivals at the two places that finish a batch say when. A batch left out for want of
+          # room is in neither.
+          def z80_batches
+            put_ins = @sound_clock&.arrivals&.select { |arrival| arrival.kind == :batch_put_in }&.map(&:cycle) || []
+            round = 0
+            before = 0
+            @z80_batch_tags.zip(put_ins).filter_map do |tag, put_in|
+              next unless put_in
+
+              round += 256 if tag < before
+              before = tag
+              Z80Batch.new(tag: round + tag, put_in: put_in)
+            end
           end
 
           # Every entry the cartridge logged, in the interpreter's words, each with the console's
@@ -254,6 +277,18 @@ module VBlank
             @z80_arrivals.concat(arrivals.map { |address, cycle| Z80WakeOrder::Arrival.new(@z80_kinds.fetch(address), cycle) })
             @timer_overflows.concat(overflows.select { |timer, _| timer == :b }.map(&:last))
             keep_z80_start
+            keep_batch_tags
+          end
+
+          # The tag of each batch the 68000 has put in the Z80's ring since the last frame, read
+          # from the ring itself: a batch is its tag, the number of commands and the commands.
+          def keep_batch_tags
+            head = @core.z80_ram_read8(Runtime::ClockDriver::HEAD)
+            ring = ->(place) { @core.z80_ram_read8(Runtime::ClockDriver::RING + (place & 0xFF)) }
+            while @z80_ring_read != head
+              @z80_batch_tags << ring.(@z80_ring_read)
+              @z80_ring_read = (@z80_ring_read + 2 + (ring.(@z80_ring_read + 1) * Runtime::ClockDriver::COMMAND_BYTES)) & 0xFF
+            end
           end
 
           # What the Z80 kept of its start in its own memory, read while the console is still open
@@ -341,6 +376,8 @@ module VBlank
             @sound_clock = nil
             @z80_driver = nil
             @z80_arrivals = []
+            @z80_batch_tags = []
+            @z80_ring_read = 0
             @timer_overflows = []
             @z80_records_missed = 0
             @setting_up = nil

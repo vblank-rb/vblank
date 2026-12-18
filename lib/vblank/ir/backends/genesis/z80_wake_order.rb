@@ -28,9 +28,10 @@ module VBlank
         # * Blank work begins after the blank's arrival and after every wake whose moment is before
         #   the blank has returned (or the blank work enters it), and before any other wake is
         #   entered.
-        # * Each batch of requests the 68000 puts in the Z80's ring is taken inside the first wake
-        #   entered after it was put there (a batch is a pass's requests; a wake takes every batch
-        #   put there before it was entered, oldest first).
+        # * Each batch of requests the 68000 puts in the Z80's ring (a pass's requests) is taken
+        #   inside the first wake due at or after the blank that ends its pass, as the interpreter
+        #   picks them up (Reference::SoundProgram#pick_up_before). A batch put in after that wake
+        #   was entered is named as put in too late.
         # * Every write that starts or lets go of a note, or sets the loudness of a PSG voice, is
         #   made inside a wake or inside blank work (#key_write_difference).
         #
@@ -45,6 +46,11 @@ module VBlank
           # 68000 +arrival+ at it was made at.
           Blank = Data.define(:moment, :arrival)
 
+          # A batch of requests in the Z80's ring: the number of the blank that ends the pass it is
+          # of (+tag+), that blank's +moment+ on the console's clock, and the clock the 68000 had
+          # put it in the ring at (+put_in+).
+          Batch = Data.define(:tag, :moment, :put_in)
+
           # The register of the FM chip that starts and lets go notes, and the bits of a byte to the
           # PSG that make it a latch of a voice's loudness.
           FM_KEY_REGISTER = 0x28
@@ -58,8 +64,8 @@ module VBlank
           # the default is none. +first_remainder+ is the cycles the first overflow falls past wake
           # 1's moment as the Z80 counted it, where the log has it: the later overflows are then
           # held to the plan's rate from it, and where it is nil they are not.
-          # +batches+ are the clocks the 68000 finished putting each batch of requests in the Z80's
-          # ring at, oldest first.
+          # +batches+ (Batch) are the batches of requests the 68000 put in the Z80's ring, oldest
+          # first, as the ring holds them.
           # +moments+ are the clock each wake is due at, wake 1 first. +overflows+ are the clocks
           # the timer ran out at, in the order they came, one for each wake (wake n is overflow n).
           # +arrivals+ are the Z80's (Arrival) and +blanks+ the 68000's (Blank), oldest first.
@@ -179,18 +185,22 @@ module VBlank
             counts.map { |count| first + (count * @tick) }
           end
 
-          # The first batch that was not taken inside the first wake entered after it was put in the
-          # ring, or nil. A batch put in after the run's last wake was entered has nothing to be
-          # held to.
+          # The first batch that was not taken inside the first wake due at or after the blank that
+          # ends its pass, or nil. The ring is read oldest first, so the n-th batch is the n-th
+          # taken. A batch whose blank has no wake after it in the run has nothing to be held to.
           def batch_difference
-            @batches.each_with_index do |put_in, at|
-              wake = @wake_spans.find { |entered, _| entered > put_in } or next
+            @batches.each_with_index do |batch, at|
+              index = @moments.index { |moment| moment >= batch.moment } or next
+              span = @wake_spans[index] or next
+              name = "batch #{at + 1} (blank #{batch.tag}, put in the ring at clock #{batch.put_in.round})"
+              wake = "wake #{index + 1} (clocks #{span.first.round} to #{span.last.round})"
               taken = @batches_taken[at]
-              name = "batch #{at + 1} (put in the ring at clock #{put_in.round})"
-              if taken.nil?
-                return "#{name} was not taken by the wake entered at clock #{wake.first.round}"
-              elsif !taken.between?(wake.first, wake.last)
-                return "#{name} was taken at clock #{taken.round}, outside the first wake entered after it (clocks #{wake.first.round} to #{wake.last.round})"
+              if batch.put_in > span.first
+                return "#{name} was put in the ring after #{wake}, the first due at or after its blank, was entered"
+              elsif taken.nil?
+                return "#{name} was not taken by #{wake}, the first due at or after its blank"
+              elsif !taken.between?(span.first, span.last)
+                return "#{name} was taken at clock #{taken.round}, outside #{wake}, the first due at or after its blank"
               end
             end
             nil

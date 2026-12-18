@@ -28,6 +28,8 @@ module VBlank
             "rt_vblank_interrupt" => :blank, # the vertical interrupt is taken
             "rt_wakes_begin" => :clock_starts, # the first pass is shown and the wakes' clock starts
             "rt_clock_driver_line_seen" => :clock_line_seen, # the Z80 clock is told the counter's line
+            "rt_clock_driver_published" => :batch_put_in, # a pass's requests are in the Z80's ring
+            "rt_clock_driver_published_early" => :batch_put_in, # the same, for a queue applied part way through
             "rt_music_wake" => :wake, # one wake of the player begins
             "rt_music_wake_done" => :wake_returns, # that wake is about to return
             "rt_wakes_line_read" => :tick, # the line interrupt has read the beam's line

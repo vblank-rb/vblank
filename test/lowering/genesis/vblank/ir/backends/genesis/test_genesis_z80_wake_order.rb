@@ -146,19 +146,53 @@ class TestGenesisZ80WakeOrder < Minitest::Test
     assert_match(/wake 2 .*#{sample} off/, order(overflows: off, arrivals: first_arrivals(100_000, second: 7, third: 13), **settings).difference)
   end
 
-  # A batch of requests the 68000 put in the ring at clock 150_000 is taken in the first wake the
-  # Z80
-  # enters after it: here the second wake (218_196 to 220_196).
-  def test_a_batch_is_taken_in_the_first_wake_entered_after_it_was_put_in
+  # A batch of requests is taken inside the first wake due at or after the blank that ends its
+  # pass, as the interpreter picks them up: a blank at 150_000 is before the second wake (due at
+  # 204_832, entered 218_196 to 220_196), which is the first at or after it.
+  def test_a_batch_is_taken_in_the_first_wake_due_at_or_after_its_blank
     taken = ->(at) { Arrival.new(:batch_taken, at) }
     arrivals = ->(*takes) { [*wake(105_300), *wake(218_196), *blank_work(260_300), *wake(314_964), *takes.map(&taken)] }
-    check = ->(*takes) { order(arrivals: arrivals.(*takes), batches: [150_000]).difference }
+    batch = ->(moment, put_in: 140_000, tag: 2) { Order::Batch.new(tag: tag, moment: moment, put_in: put_in) }
+    check = ->(*takes, of: batch.(150_000)) { order(arrivals: arrivals.(*takes), batches: [of]).difference }
 
     assert_nil check.(219_000)
-    assert_match(/batch 1 \(put in the ring at clock 150000\) was taken at clock 315500, outside the first wake .*218196 to 220196/, check.(315_500))
-    assert_match(/batch 1 .*taken at clock 105500, outside/, check.(105_500))
-    assert_match(/batch 1 .*was not taken by the wake entered at clock 218196/, check.call)
-    assert_nil order(arrivals: arrivals.(219_000), batches: [400_000]).difference, "put in after the last wake: nothing to hold it to"
+    assert_match(/batch 1 \(blank 2, put in the ring at clock 140000\) was taken at clock 315500, outside wake 2 \(clocks 218196 to 220196\)/, check.(315_500))
+    assert_match(/batch 1 .*taken at clock 105500, outside wake 2/, check.(105_500))
+    assert_match(/batch 1 .*was not taken by wake 2/, check.call)
+    assert_nil order(arrivals: arrivals.(219_000), batches: [batch.(400_000)]).difference, "its blank is after the last wake: nothing to hold it to"
+    # A blank exactly at a wake's moment is one the wake is at, and one a cycle after it is not.
+    assert_nil check.(219_000, of: batch.(204_832))
+    assert_match(/batch 1 .*was taken at clock 219000, outside wake 3/, check.(219_000, of: batch.(204_833)))
+    assert_nil check.(315_000, of: batch.(204_833))
+  end
+
+  # A wake due before the blank that is entered after the batch was put in does not take it: it is
+  # not at the blank yet. The wake due after is the one, so it is named when the earlier one takes
+  # it.
+  def test_a_wake_entered_after_the_batch_but_due_before_its_blank_does_not_take_it
+    arrivals = [*wake(105_300), *wake(218_196), *blank_work(260_300), *wake(314_964), Arrival.new(:batch_taken, 106_000)]
+    found = order(arrivals: arrivals, batches: [Order::Batch.new(tag: 2, moment: 150_000, put_in: 100_000)]).difference
+
+    assert_match(/batch 1 .*taken at clock 106000, outside wake 2/, found)
+  end
+
+  # A batch put in after the wake that was due at or after its blank was entered could not have been
+  # taken by it: the 68000 put it in too late.
+  def test_a_batch_put_in_after_its_wake_was_entered_is_named
+    arrivals = [*wake(105_300), *wake(218_196), *blank_work(260_300), *wake(314_964), Arrival.new(:batch_taken, 315_500)]
+    found = order(arrivals: arrivals, batches: [Order::Batch.new(tag: 2, moment: 150_000, put_in: 218_500)]).difference
+
+    assert_match(/batch 1 \(blank 2, put in the ring at clock 218500\) was put in the ring after wake 2 .*was entered/, found)
+  end
+
+  # Each batch is held to its own blank, by the tag it carries, so the second batch of two is held
+  # to the wake its blank names and not to the next wake after the first.
+  def test_each_batch_is_held_to_the_wake_its_own_blank_names
+    batches = [Order::Batch.new(tag: 2, moment: 150_000, put_in: 140_000), Order::Batch.new(tag: 3, moment: 250_000, put_in: 240_000)]
+    arrivals = ->(*takes) { [*wake(105_300), *wake(218_196), *blank_work(260_300), *wake(314_964), *takes.map { |at| Arrival.new(:batch_taken, at) }] }
+
+    assert_nil order(arrivals: arrivals.(219_000, 315_500), batches: batches).difference
+    assert_match(/batch 2 \(blank 3, .*taken at clock 219500, outside wake 3/, order(arrivals: arrivals.(219_000, 219_500), batches: batches).difference)
   end
 
   def test_blank_work_before_an_earlier_wake_returned_is_named
