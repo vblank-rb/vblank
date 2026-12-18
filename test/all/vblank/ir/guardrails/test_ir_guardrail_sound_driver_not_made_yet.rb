@@ -105,6 +105,15 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
     assert_match(/on_next_tick/, messages(unplayed).join("\n"))
   end
 
+  # The Super Nintendo makes each habit, so its refusal names what keeps the game off the sound
+  # program and does not say the habit is not made.
+  def test_snes_names_what_keeps_the_game_off_the_sound_program
+    text = messages(game(:snes, starts_on_tick: true, played: false)).join("\n")
+
+    assert_match(/never asks for a song or a sound effect/, text)
+    refute_match(/does not make that yet/, text)
+  end
+
   # The PlayStation's build plays the timer's wakes, effects keyed on a tick, ticks that silent
   # music stops, requests sent at a row and the cap on effects at once.
   def test_ps1_makes_the_timer_and_its_habits

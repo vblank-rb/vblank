@@ -70,7 +70,7 @@ module VBlank
             made = MADE.fetch(console.name, [])
             made = HABITS_OF_THE_SOUND_PROGRAM if console.name == SUPER_NINTENDO && sound_program_plays?(program)
             habits(program).except(*made).map do |what, node|
-              Finding.new(check: NAME, severity: :error, node: node, message: message(what, console))
+              Finding.new(check: NAME, severity: :error, node: node, message: message(what, console, program))
             end
           end
 
@@ -135,10 +135,23 @@ module VBlank
             found[CLOCK_WITH_RECORDING] = clock if clock && nodes.any? { |node| node.kind == :play_sample }
           end
 
-          def message(what, console)
+          # The Super Nintendo makes each habit in a game its sound program plays, so a game it
+          # refuses is refused for what keeps it off the sound program
+          # (Backends::SNES::SoundProgramRefusal.reasons_for), and not for the habit.
+          def message(what, console, program)
+            return not_played_message(what, console, program) if console.name == SUPER_NINTENDO
+
             "This game is built for the #{console.title}. Its sound driver has #{what}, and the #{console.title}'s " \
               "build does not make that yet. To fix this, remove it from the game, or build the game for a console " \
               "that makes it."
+          end
+
+          def not_played_message(what, console, program)
+            reasons = Backends::SNES::SoundProgramRefusal.reasons_for(program, chip: false)
+            "This game is built for the #{console.title}. Its sound driver has #{what}. The #{console.title} makes " \
+              "that in its sound program, but the sound program cannot play this game. Reasons:\n" \
+              "#{reasons.map { |reason| "- #{reason}" }.join("\n")}\n" \
+              "To fix this, change the game so the sound program can play it."
           end
         end
       end

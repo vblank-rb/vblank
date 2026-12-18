@@ -27,6 +27,9 @@ module VBlank
           # Never empty: a failure no check above names is said as one more reason.
           def self.reasons_for(program, chip:)
             found = []
+            unless program.walk.any? { |node| %i[play_song play_from_list play_sound_effect].include?(node.kind) }
+              found << "The game never asks for a song or a sound effect to play, so the sound program has nothing to play."
+            end
             found << "The board has a Super FX chip. The sound program cannot run on that board." if chip
             found.concat(effect_reasons(program))
             found.concat(timer_reasons(program))
