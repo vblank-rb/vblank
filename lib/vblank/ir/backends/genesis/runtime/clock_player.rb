@@ -56,6 +56,7 @@ module VBlank
             VOICE_ENTRY = PLAYER + 0x1E
             HIT_ENTRY = PLAYER + 0x20
             LOOP_COUNT = PLAYER + 0x22 # A counter for a loop where the registers are all in use
+            TICKING = PLAYER + 0x46 # One while a tick is part way through, when the log and the chip's registers can differ
             STRETCHES = PLAYER + 0x24 # The song's tempo stretches, STRETCH_BYTES each, at most MOST_STRETCHES
             MOST_STRETCHES = 8
             PARTS = 0x1F70 # A record for each part
@@ -106,7 +107,7 @@ module VBlank
             def emit_cleared(z)
               z.load :hl, PLAYER
               z.load :de, PLAYER + 1
-              z.load :bc, LIST_ASKED + 2 - PLAYER - 1
+              z.load :bc, TICKING + 1 - PLAYER - 1
               z.load [:hl], 0
               z.ldir
             end
@@ -163,6 +164,8 @@ module VBlank
             # count adds its step, and on a tick the song walks.
             def emit_song_tick(z)
               z.label :song_tick
+              z.load :a, 1
+              z.load [TICKING], :a
               z.call :rom_open
               z.call :song_switch
               z.call :song_count
@@ -173,6 +176,8 @@ module VBlank
               z.or_a :a
               z.call :nz, :song_frame
               z.label :song_tick_done
+              z.xor_a :a
+              z.load [TICKING], :a
               z.jump :rom_close
             end
 

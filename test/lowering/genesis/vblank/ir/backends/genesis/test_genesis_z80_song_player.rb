@@ -79,6 +79,28 @@ class TestGenesisZ80SongPlayer < Minitest::Test
     assert_nil at, -> { "the Z80's entry #{at} is #{z80[at].inspect}, the interpreter's is #{interpreter[at].inspect}" }
   end
 
+  # --- The checked run: the cartridge against the interpreter ---
+
+  # Played by the checked run, the game's sound log, pass for pass, is the interpreter's (the Z80's
+  # entries held at the blank their wake or their request is of), the chips hold what the log says
+  # at every wait, each wake is entered after its moment and before the next overflow, and every
+  # write that starts a note or sets a PSG voice's loudness is made inside a wake.
+  def test_the_checked_run_holds_the_z80s_songs_to_the_interpreter
+    [squares_and_noise, plays_once].each do |score|
+      run = Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(score), frames: 120) }
+
+      assert_operator run.audio.size, :>=, 8
+    end
+  end
+
+  def test_the_checked_run_holds_a_song_asked_for_every_pass_to_the_interpreter
+    run = Driver.with_clock_driver_built(plays_songs: true) do
+      Genesis::CheckedRun.new.run(program_asking_every_pass(squares_and_noise), frames: 120)
+    end
+
+    assert_operator run.audio.size, :>=, 100
+  end
+
   # --- A table that crosses a bank of the window ---
 
   # The game with +filler+ bytes of table ahead of the songs, which puts the songs' table that far

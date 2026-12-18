@@ -129,6 +129,7 @@ module VBlank
           # #sound_clock is nil.
           def sound_entries_made
             return [] unless @sound_clock
+            return z80_entries_made if z80_plays?
 
             entries = in_interpreter_words(audio_as_logged)
             entries.zip(@sound_clock.entry_cycles).reject { |_, clock| clock.nil? }
@@ -172,6 +173,18 @@ module VBlank
 
           # The rest of what the interpreter answers, each refused by name.
           refuses :clock_at, :mixed_sound
+
+          # The moments' sound counts, once the run is over and every wake of it is in the Z80's log
+          # (#z80_entries_by_moment): a wake before a pass's blank can enter after it, so the count
+          # cannot be taken as the pass is found waiting.
+          def run(...)
+            super.tap do
+              next unless z80_plays?
+
+              @moments = @moments.map { |moment| moment.with(sounds: z80_entries_by_moment(moment.frame)) }
+              @sounds = @moments.last.sounds
+            end
+          end
 
           private
 
@@ -224,6 +237,7 @@ module VBlank
           # a game that makes no sound.
           def read_sounds
             return 0 unless sound?
+            return read_z80_sounds if z80_plays?
 
             logged = half(runtime_place(Runtime::Sound::LOGGED))
             read_sound_entries(logged)
@@ -251,6 +265,70 @@ module VBlank
             @core.watch_arrivals(@sound_clock.addresses)
             @core.take_sound_writes # starts the log
           end
+
+          # Whether the Z80 plays this game's songs (Runtime::ClockPlayer), so the sound log is the
+          # one it makes and not the 68000's.
+          def z80_plays? = !@z80_driver.nil? && @rom.built.code.key?("rt_clock_driver_plays")
+
+          # How many entries the Z80's log holds now, those in +@logged_entries+ (the interpreter's
+          # words as the cartridge logged them), and the chips' registers kept beside the count
+          # unless the Z80 is part way through a tick (ClockPlayer::TICKING) or the 68000 in an
+          # interrupt.
+          def read_z80_sounds
+            @logged_entries = @z80_entries
+            count = @z80_entries.size
+            ticking = @core.z80_ram_read8(Runtime::ClockPlayer::TICKING) == 1
+            @chip_reads << [count, [@core.psg_registers, @core.fm_registers.dup]] unless ticking || inside_interrupt_handler?
+            count
+          end
+
+          # How many entries the Z80 made that the interpreter holds as the blank that ends pass
+          # +frame+ comes (or, for the moment the run ended on, as its last blank comes): those of a
+          # wake whose moment on the plan is before the blank, however late the Z80 entered it (how
+          # late is held apart, by Z80WakeOrder), and those of a request in a batch of that blank or
+          # before it, which the 68000 logs where it applies its queue at the blank. Pass n ends at
+          # the n-th blank the wakes' clock counts, and the plan's moments are lines from the first
+          # of them.
+          def z80_entries_by_moment(frame)
+            blanks = @sound_clock&.blank_cycles or return @z80_entries.size
+            pass = frame == :end ? blanks.size : frame
+            plan = Runtime::Wakes.plan_of(@rom.built.source_program)
+            blank_lines = (pass - 1) * Runtime::Wakes.lines_a_frame
+            z80_entry_origins.count do |kind, number, _clock|
+              kind == :wake ? plan.first + ((number - 1) * plan.wake) < blank_lines : number <= pass
+            end
+          end
+
+          # Where each entry of the Z80's log came from, in order: [:wake, the number of the wake it
+          # was made in, the clock it was made at] or [:batch, the number of the blank its request
+          # is of, the clock of that blank, where the 68000 logs such a request].
+          def z80_entry_origins
+            batches = z80_batches
+            blanks = @sound_clock.blank_cycles
+            pending = []
+            origins = []
+            taken = 0
+            wakes = 0
+            @z80_arrivals.each do |arrival|
+              case arrival.kind
+              when :wake then wakes += 1
+              when :log_entry then pending << arrival.cycle
+              when :batch_taken
+                tag = batches[taken]&.tag || 0
+                taken += 1
+                origins.concat(pending.map { |cycle| [:batch, tag, blanks[tag - 1] || cycle] })
+                pending.clear
+              when :wake_returns
+                origins.concat(pending.map { |cycle| [:wake, wakes, cycle] })
+                pending.clear
+              end
+            end
+            origins.concat(pending.map { |cycle| [:wake, wakes, cycle] })
+          end
+
+          # Every entry of the Z80's log, in the interpreter's words, with the console's clock it is
+          # held at (#z80_entry_origins).
+          def z80_entries_made = in_interpreter_words(@z80_entries).zip(z80_entry_origins.map(&:last))
 
           # Starts the emulator logging where the Z80 enters its wakes and when the timer runs out,
           # in a game built with the Z80 clock driver.
@@ -329,7 +407,11 @@ module VBlank
 
           # Whether the cartridge has kept that count for +pass+ yet: its slot carries the pass's
           # number. True for a game that makes no sound.
-          def sounds_counted?(pass) = !sound? || half(logged_slot(pass)) == (pass & 0xFFFF)
+          def sounds_counted?(pass)
+            return true if z80_plays?
+
+            !sound? || half(logged_slot(pass)) == (pass & 0xFFFF)
+          end
 
           def logged_slot(pass)
             runtime_place(Runtime::Sound::LOGGED_BY_PASS) + ((pass % Runtime::Frame::STEPS_KEPT) * Runtime::Sound::LOGGED_SLOT_BYTES)
@@ -337,6 +419,8 @@ module VBlank
 
           # The cartridge's sound log read into the interpreter's words as far as +logged+ entries.
           def read_sound_entries(logged)
+            return if z80_plays?
+
             if logged - @logged_entries.size > Runtime::Sound::LOG_LENGTH
               raise CannotAnswer, "the Genesis cartridge logged more than #{Runtime::Sound::LOG_LENGTH} sounds in one pass, " \
                                   "more than its sound log holds"
@@ -449,6 +533,7 @@ module VBlank
           # driver's timer the wakes since the last blank are beyond what the interpreter plays, so
           # it holds the count of the last blank.
           def sounds_at_moment(frame, sounds)
+            return sounds if z80_plays?
             return sounds unless sound?
             return logged_by_pass(frame) unless frame == :end
             return sounds unless on_timer? && state == runtime::Frame::RUNNING

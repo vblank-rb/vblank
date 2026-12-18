@@ -61,18 +61,29 @@ module VBlank
             moments = (1..timeline.wakes_before(ran_to)).to_h do |number|
               [number, order.on_console_clock(wake_moment(timeline, number), interpreter_frame: @interpreter_frame)]
             end
-            out_of_order = order.wake_order_difference(moments) || order.key_write_difference(clock.sound_writes) ||
-                           z80_order_difference(on_console_start: blanks.first, timeline: timeline)
+            out_of_order = if z80_plays?
+                             # The 68000 plays no wake here: the order is the Z80's alone, and the
+                             # writes are its writes.
+                             z80_order_difference(on_console_start: blanks.first, timeline: timeline)
+                           else
+                             order.wake_order_difference(moments) || order.key_write_difference(clock.sound_writes) ||
+                               z80_order_difference(on_console_start: blanks.first, timeline: timeline)
+                           end
             return out_of_order if out_of_order
 
             made = sound_entries_made.map do |entry, cycles|
               RunComparison::MadeEntry.new(entry: entry, moment: [on_axis.(cycles), 0].max)
             end
             latest = lambda do |moment|
-              ends = numbers[moment] && order.wake_end_cycle(numbers[moment])
+              ends = numbers[moment] && (z80_plays? ? z80_wake_end_cycle(numbers[moment]) : order.wake_end_cycle(numbers[moment]))
               ends ? on_axis.(ends) - moment : 0
             end
             self.class.wake_moments_difference(@interpreter_timed_sounds, made, latest: latest, ran_to: ran_to)
+          end
+
+          # The console's clock as the Z80 returned from wake +number+, or nil where it had not.
+          def z80_wake_end_cycle(number)
+            z80_log.arrivals.select { |arrival| arrival.kind == :wake_returns }[number - 1]&.cycle
           end
 
           # Where the Z80 entered each wake of a game built with the Z80 clock driver, held to the
@@ -95,7 +106,8 @@ module VBlank
             batches = log.batches.map do |batch|
               Z80WakeOrder::Batch.new(tag: batch.tag, moment: on_clock.(timeline.blank(batch.tag)), put_in: batch.put_in)
             end
-            Z80WakeOrder.for_log(log, wake_moments: wakes, blanks: blanks, batches: batches).difference ||
+            order = Z80WakeOrder.for_log(log, wake_moments: wakes, blanks: blanks, batches: batches)
+            order.difference || (z80_plays? && order.key_write_difference(sound_clock.sound_writes, starts: log.arrivals.first&.cycle.to_i)) ||
               z80_start_difference(log, blank_cycles.first, wakes.first) || z80_entries_difference(log)
           end
 
