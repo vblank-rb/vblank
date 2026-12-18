@@ -303,7 +303,7 @@ module VBlank
               end
               ClockDriver.emit_blank_counted(asm, at) if clock_driver
               asm.movem_push(:l, :d0, :d1, :d2, :d3)
-              asm.jsr(asm.abs_l(samples ? "rt_z80_kept_off_for_pad" : "rt_pad_read"))
+              asm.jsr(asm.abs_l(samples || (clock_driver && ClockDriver.reads_rom?) ? "rt_z80_kept_off_for_pad" : "rt_pad_read"))
               asm.addq(:l, 1, at.call(FRAMES))
               asm.move(:w, asm.imm(1), at.call(VBLANK))
               if wakes

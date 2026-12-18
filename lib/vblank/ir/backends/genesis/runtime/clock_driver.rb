@@ -85,6 +85,28 @@ module VBlank
             COMMAND_BYTES = 9
             REMAINDER = MAILBOX + 0x12 # Cycles the next run-out falls past its wake, two bytes
 
+            # The cartridge reader (#emit_rom_reader), in the page after the ring. The Z80 sees the
+            # cartridge through a window of 32 KB at $8000 to $FFFF, whose place in the cartridge is
+            # a nine-bit bank register at $6000 (plutiedev's page on the Z80's memory map), so a
+            # place in the cartridge is a bank (its bits 15 to 23) and a place in the window. The
+            # 68000 sets ROM_BLOCK while it reads the controllers and the Z80 sets ROM_UNSAFE while
+            # it may be reading the cartridge: Sega's rule that the controllers are not read just
+            # before a Z80 read of the cartridge, kept as Sega's GEMS driver kept it
+            # (Recordings#emit_z80_kept_off_for_pad, which has the handshake in full).
+            READER = 0x1D00
+            ROM_BLOCK = READER
+            ROM_UNSAFE = READER + 1
+            ROM_BANK_SHOWN = READER + 2 # The bank the window shows, two bytes, ROM_NO_BANK before the first read
+            ROM_NO_BANK = 0xFFFF
+            # A test's request to copy bytes of the cartridge (#emit_probe): how many (nought once
+            # copied), the bank and the place in the window, then the reply.
+            PROBE_COUNT = READER + 0x10
+            PROBE_BANK = READER + 0x11 # two bytes, low first
+            PROBE_PLACE = READER + 0x13 # two bytes, low first
+            PROBE_REPEAT = READER + 0x15 # Not nought: the request stays, and is served again at the next wake
+            PROBE_REPLY = READER + 0x20
+            BANK_REGISTER = 0x6000
+
             YM_ADDRESS = 0x4000
             YM_DATA = 0x4001
             TIMER_B_COUNT = 0x26
@@ -226,15 +248,23 @@ module VBlank
             # as a game with more work in its blank would start it.
             # +start_delay_cycles+ is for a test too: the delay the Z80 counts to the timer's start
             # (START_DELAY_CYCLES), changed to show the order check names a start that is out.
-            def with_clock_driver_built(begin_pad_nops: 0, start_delay_cycles: START_DELAY_CYCLES)
-              before = %i[genesis_clock_driver_built genesis_clock_driver_pad genesis_clock_driver_delay].map { |key| Thread.current.thread_variable_get(key) }
+            # +rom_reader+ makes the Z80 able to read the cartridge (#emit_rom_reader) and the 68000 read the
+            # controllers with the Z80 kept off it, as a game with recordings does.
+            def with_clock_driver_built(begin_pad_nops: 0, start_delay_cycles: START_DELAY_CYCLES, rom_reader: false)
+              keys = %i[genesis_clock_driver_built genesis_clock_driver_pad genesis_clock_driver_delay genesis_clock_driver_reader]
+              before = keys.map { |key| Thread.current.thread_variable_get(key) }
               Thread.current.thread_variable_set(:genesis_clock_driver_built, true)
               Thread.current.thread_variable_set(:genesis_clock_driver_pad, begin_pad_nops)
               Thread.current.thread_variable_set(:genesis_clock_driver_delay, start_delay_cycles)
+              Thread.current.thread_variable_set(:genesis_clock_driver_reader, rom_reader)
               yield
             ensure
-              %i[genesis_clock_driver_built genesis_clock_driver_pad genesis_clock_driver_delay].zip(before) { |key, value| Thread.current.thread_variable_set(key, value) }
+              keys.zip(before) { |key, value| Thread.current.thread_variable_set(key, value) }
             end
+
+            # Whether the build in progress gives the Z80 the cartridge reader
+            # (#with_clock_driver_built).
+            def reads_rom? = Thread.current.thread_variable_get(:genesis_clock_driver_reader) == true
 
             # The delay the Z80 counts to the timer's start in the build in progress.
             def start_delay_cycles = Thread.current.thread_variable_get(:genesis_clock_driver_delay) || START_DELAY_CYCLES
@@ -267,6 +297,7 @@ module VBlank
                 emit_advance_moment(z, whole, fraction)
                 emit_step(z)
                 emit_chip_write(z)
+                emit_rom_reader(z) if reads_rom?
               end.assembled
             end
 
@@ -459,6 +490,7 @@ module VBlank
               z.call :chip_write
               z.call :next_count
               z.label :wake_return
+              z.call :serve_probe if reads_rom?
               z.jump :poll
               # The count for the run-out after the next, by the period's own ticks and cycles.
               emit_next_count(z, :next_count, ticks, over, fraction)
@@ -646,14 +678,98 @@ module VBlank
               asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + STARTED))
               asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + WRITING))
               [BLANKS, HEAD, TAIL, TAKEN, PUBLISHED, LOST, FRACTION, FRACTION + 1, FIRST_TICKS].each { |place| asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + place)) }
+              emit_reader_cleared(asm) if reads_rom?
               asm.clr(:w, asm.abs_l(h::Z80_RESET))
               8.times { asm.nop }
               asm.move(:w, asm.imm(h::Z80_REQUEST), asm.abs_l(h::Z80_RESET))
               asm.clr(:w, asm.abs_l(h::Z80_BUS_REQUEST))
               asm.rts
+              Recordings.emit_z80_kept_off_for_pad(asm, block_at: ROM_BLOCK, unsafe_at: ROM_UNSAFE) if reads_rom?
               asm.label("rt_clock_driver_program")
               asm.data_bytes(code.code)
               asm.data_bytes(0) if code.length.odd?
+            end
+
+            # The reader's flags and its probe clear, and no bank shown, as the game starts.
+            def emit_reader_cleared(asm)
+              [ROM_BLOCK, ROM_UNSAFE, PROBE_COUNT].each { |place| asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + place)) }
+              2.times { |byte| asm.move(:b, asm.imm(ROM_NO_BANK >> 8), asm.abs_l(Recordings::Z80_MEMORY + ROM_BANK_SHOWN + byte)) }
+            end
+
+            # The Z80's reads of the cartridge. :rom_open takes the cartridge before a stretch of
+            # reads: UNSAFE is set first and BLOCK looked at after, so the 68000 can never set BLOCK
+            # and find UNSAFE clear while a read is under way; if BLOCK is set the Z80 lets go
+            # (UNSAFE clear) and waits for it to clear. :rom_close lets go. :rom_show_bank shows the
+            # bank in BC in the window, writing the bank register's nine bits low bit first (the
+            # register is one bit wide) unless it shows that bank already. :rom_byte reads the byte
+            # at window place HL of bank BC into A. A is lost by the first two, HL by
+            # :rom_show_bank.
+            def emit_rom_reader(z)
+              z.label :rom_open
+              z.load :a, 1
+              z.load [ROM_UNSAFE], :a
+              z.load :a, [ROM_BLOCK]
+              z.or_a :a
+              z.ret :z
+              z.xor_a :a
+              z.load [ROM_UNSAFE], :a
+              z.label :rom_open_wait
+              z.load :a, [ROM_BLOCK]
+              z.or_a :a
+              z.jump :nz, :rom_open_wait
+              z.jump :rom_open
+              z.label :rom_close
+              z.xor_a :a
+              z.load [ROM_UNSAFE], :a
+              z.ret
+              z.label :rom_show_bank
+              z.load :hl, [ROM_BANK_SHOWN]
+              z.or_a :a
+              z.sbc_hl :bc
+              z.ret :z
+              z.load [ROM_BANK_SHOWN], :bc
+              z.load :a, :c
+              8.times do
+                z.load [BANK_REGISTER], :a
+                z.rrca
+              end
+              z.load :a, :b
+              z.load [BANK_REGISTER], :a
+              z.ret
+              z.label :rom_byte
+              z.push :hl
+              z.call :rom_show_bank
+              z.pop :hl
+              z.load :a, [:hl]
+              z.ret
+              emit_probe(z)
+            end
+
+            # :serve_probe, after each wake: a request in PROBE_COUNT, PROBE_BANK and PROBE_PLACE
+            # copied to PROBE_REPLY, and the count made nought. It is there for the test of the
+            # reader and goes where the song player reads its songs.
+            def emit_probe(z)
+              z.label :serve_probe
+              z.load :a, [PROBE_COUNT]
+              z.or_a :a
+              z.ret :z
+              z.call :rom_open
+              z.label :probe_reading
+              z.load :bc, [PROBE_BANK]
+              z.call :rom_show_bank
+              z.load :hl, [PROBE_PLACE]
+              z.load :de, PROBE_REPLY
+              z.load :a, [PROBE_COUNT]
+              z.load :c, :a
+              z.load :b, 0
+              z.ldir
+              z.label :probe_read
+              z.call :rom_close
+              z.load :a, [PROBE_REPEAT]
+              z.or_a :a
+              z.ret :nz
+              z.load [PROBE_COUNT], :a
+              z.ret
             end
 
             # rt_clock_driver_publish, as a pass's requests are about to be applied

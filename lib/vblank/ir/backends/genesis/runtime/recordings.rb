@@ -349,12 +349,12 @@ module VBlank
             # A play stepping DIRECT_STEP samples or more is read from the cartridge on every tick and not
             # copied ahead (#driver), and its UNSAFE is UNSAFE_STOPPED: the Z80 is kept stopped through the
             # read instead, as before it read ahead.
-            def emit_z80_kept_off_for_pad(asm)
-              block = asm.abs_l(Z80_MEMORY + MAILBOX + BLOCK)
+            def emit_z80_kept_off_for_pad(asm, block_at: MAILBOX + BLOCK, unsafe_at: MAILBOX + UNSAFE)
+              block = asm.abs_l(Z80_MEMORY + block_at)
               asm.label("rt_z80_kept_off_for_pad")
               emit_bus_requested(asm)
               asm.move(:b, asm.imm(1), block)
-              asm.move(:b, asm.abs_l(Z80_MEMORY + MAILBOX + UNSAFE), asm.d(0))
+              asm.move(:b, asm.abs_l(Z80_MEMORY + unsafe_at), asm.d(0))
               asm.cmp(:b, asm.imm(UNSAFE_STOPPED), asm.d(0))
               asm.branch(:eq, "rt_z80_kept_off_for_pad_stopped")
               emit_bus_released(asm)
