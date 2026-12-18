@@ -40,11 +40,14 @@ class TestFormsTheCompilerRefusesByName < Minitest::Test
     end
   end
 
-  def test_an_array_that_holds_vars_and_is_changed
-    refused("[var, var][0] = 7", /An Array that holds a number the game works out, and that the game changes/, on: :compiled) do
+  # A place of such an Array set or changed (`pair[0] = 7`, `pair[1] -= 1`) is that variable set
+  # or changed (test_array_of_vars_assigned.rb, test_array_of_vars.rb); one grown is refused.
+  def test_an_array_that_holds_vars_and_is_grown
+    words = /An Array that holds a number the game works out, and that the game changes/
+    refused("[var, var] << 7", words, on: :compiled) do
       pair = [var(:first, 1), var(:second, 1)]
       game_loop do
-        pair[0] = 7
+        pair << 7
         pair[1] -= 1
       end
     end

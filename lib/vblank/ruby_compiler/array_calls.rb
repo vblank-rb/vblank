@@ -262,6 +262,8 @@ module VBlank
         return NOT_ANSWERED if receiver.instance_of?(Array) && !CHANGING.include?(name) && arguments.any? { |given| holds_made?(given) }
         refuse_tally!(node) if name == :tally && arguments.empty? && keywords.empty? && !tallied_while_building?(receiver, node)
         refuse_missing_block!(node, name) if ArrayWalks::BLOCK_ONLY.include?(name) && arguments.empty? && keywords.empty?
+        return set_handle_item(node, receiver, arguments) if name == :[]= && keywords.empty? && arguments.size == 2 && var_handle_item(receiver, arguments.first)
+
         if CHANGING.include?(name)
           refuse_change_in_walk!(node) if @walks_open&.any?
           refuse_array_call!(node, name, receiver) unless keywords.empty? || LIST_VERBS.include?(name)
@@ -1397,6 +1399,15 @@ module VBlank
 
         item = array[at]
         item if item.is_a?(DSL::Value) && item.handle?
+      end
+
+      # `vars[at] = value` on a `var` in an Array sets the variable, as `count = value` does on
+      # one kept in a local. The line's answer is the value, as Ruby's is.
+      def set_handle_item(node, array, arguments)
+        handle = var_handle_item(array, arguments.first)
+        given = arguments.last
+        handle.write_value(settled(given, node))
+        given
       end
 
       # `vars[at] += 1` on a `var` in an Array changes the variable, as `count += 1` does on
