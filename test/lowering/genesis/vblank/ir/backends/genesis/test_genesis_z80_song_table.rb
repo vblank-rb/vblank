@@ -85,28 +85,31 @@ class TestGenesisZ80SongTable < Minitest::Test
   end
 
   private def read_table(bytes)
-    songs_at = u16(bytes, 4)
-    Array.new(bytes[1]) { |number| (place = u16(bytes, songs_at + (2 * number))).zero? ? nil : read_song(bytes, place) }
+    songs_at = u16(bytes, Table::SONGS_PLACE_AT)
+    Array.new(bytes[Table::SONG_COUNT_AT]) { |number| (place = u16(bytes, songs_at + (2 * number))).zero? ? nil : read_song(bytes, place) }
   end
 
   private def read_song(bytes, at)
-    length = u16(bytes, at)
-    loop_to = u16(bytes, at + 2)
-    part_count = bytes[at + 5]
-    stretch_count = bytes[at + 6]
-    parts = Array.new(part_count) { |number| read_part(bytes, at + 8 + (8 * number), length, loop_to) }
-    stretches_at = at + 8 + (8 * part_count)
-    stretches = Array.new(stretch_count) { |number| [u16(bytes, stretches_at + (4 * number)), u16(bytes, stretches_at + (4 * number) + 2)] }
-    ReadSong.new(length: length, loop_to: loop_to, plays_once: bytes[at + 4] == 1, parts: parts, stretches: stretches)
+    length = u16(bytes, at + Table::SONG_LENGTH_AT)
+    loop_to = u16(bytes, at + Table::SONG_LOOP_TO_AT)
+    part_count = bytes[at + Table::SONG_PARTS_AT]
+    stretch_count = bytes[at + Table::SONG_STRETCHES_AT]
+    parts = Array.new(part_count) { |number| read_part(bytes, at + Table::SONG_HEAD_BYTES + (Table::PART_BYTES * number), length, loop_to) }
+    stretches_at = at + Table::SONG_HEAD_BYTES + (Table::PART_BYTES * part_count)
+    stretches = Array.new(stretch_count) { |number| [u16(bytes, stretches_at + (Table::STRETCH_BYTES * number)), u16(bytes, stretches_at + (Table::STRETCH_BYTES * number) + 2)] }
+    ReadSong.new(length: length, loop_to: loop_to, plays_once: bytes[at + Table::SONG_FLAGS_AT] == Table::SONG_PLAYS_ONCE, parts: parts, stretches: stretches)
   end
 
   private def read_part(bytes, at, length, loop_to)
-    channel, volume, patch, flags = bytes[at, 4]
-    first_wait, events_at = read_wait(bytes, u16(bytes, at + 4))
+    channel = bytes[at + Table::PART_CHANNEL_AT]
+    volume = bytes[at + Table::PART_VOLUME_AT]
+    patch = bytes[at + Table::PART_PATCH_AT]
+    flags = bytes[at + Table::PART_FLAGS_AT]
+    first_wait, events_at = read_wait(bytes, u16(bytes, at + Table::PART_STREAM_AT))
     held = { volume: volume, patch: (patch == 0xFF ? nil : patch) }
     first, ending, last_wait = read_events(bytes, events_at, first_wait, held)
     again = read_again(bytes, first, ending, last_wait, held, length, loop_to)
-    ReadPart.new(channel: channel, volume: volume, patch: patch, metallic: flags == 1, first: first.map { |event, _| event }, again: again)
+    ReadPart.new(channel: channel, volume: volume, patch: patch, metallic: flags == Table::PART_METALLIC, first: first.map { |event, _| event }, again: again)
   end
 
   # Events from +at+ up to the LOOP or END that ends the stream: each with where its bytes began
@@ -228,7 +231,7 @@ class TestGenesisZ80SongTable < Minitest::Test
 
   def test_a_patch_holds_the_instruments_registers
     table = Table.new(program_of(fm_song))
-    patch = table.data[u16(table.data, 8), Table::PATCH_BYTES]
+    patch = table.data[u16(table.data, Table::PATCHES_PLACE_AT), Table::PATCH_BYTES]
 
     assert_equal [bell.algorithm, bell.feedback, bell.carriers.sum { |number| 1 << (number - 1) }, 0xFF], [patch[0] & 7, patch[0] >> 3, patch[1], patch[2]]
     bell.operators.each_with_index do |operator, at|
@@ -290,7 +293,7 @@ class TestGenesisZ80SongTable < Minitest::Test
         read = Array.new(wanted) { |at| core.z80_ram_read8(Driver::PROBE_REPLY + at) }
 
         assert_equal table.data.first(wanted), read
-        assert_equal [Table::FORMAT, 2, 1], read.first(3)
+        assert_equal [Table::FORMAT, 2, 1], read.values_at(Table::FORMAT_AT, Table::SONG_COUNT_AT, Table::LIST_COUNT_AT)
       ensure
         core.destroy
       end
