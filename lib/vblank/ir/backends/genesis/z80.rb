@@ -73,13 +73,24 @@ module VBlank
           ALU = { add_a: 0, adc_a: 1, sub_a: 2, sbc_a: 3, and_a: 4, xor_a: 5, or_a: 6, cp_a: 7 }.freeze
 
           # The one-byte instructions that take no operand.
-          SINGLES = { nop: 0x00, rrca: 0x0F, cpl: 0x2F, scf: 0x37, ccf: 0x3F, halt: 0x76, di: 0xF3, ei: 0xFB, exx: 0xD9,
+          SINGLES = { nop: 0x00, rlca: 0x07, rrca: 0x0F, rla: 0x17, rra: 0x1F, cpl: 0x2F, scf: 0x37, ccf: 0x3F, halt: 0x76, di: 0xF3, ei: 0xFB, exx: 0xD9,
                       ex_af: 0x08, ex_de_hl: 0xEB, ex_sp_hl: 0xE3 }.freeze
 
           # The two-byte block copies, behind the 0xED prefix: a byte from (HL) to (DE), both moved
           # on and
           # BC counted down (LDI), and that done until BC is nought (LDIR).
-          BLOCKS = { ldi: 0xA0, ldir: 0xB0 }.freeze
+          BLOCKS = { ldi: 0xA0, ldir: 0xB0, ldd: 0xA8, lddr: 0xB8, neg: 0x44 }.freeze
+
+          # The two index registers, each a 16-bit address that an instruction adds a signed byte to
+          # (IX+d): the same instructions as HL's behind a prefix byte, DD for IX and FD for IY. A
+          # byte at one is written [:ix, d]. They are the way to keep a record of fields in memory
+          # and reach each by its offset, as a part's wait and place are kept.
+          INDEX_PREFIX = { ix: 0xDD, iy: 0xFD }.freeze
+
+          # The shifts and rotates of a register or of (HL) or (IX+d), behind the 0xCB prefix, by
+          # the number in the opcode's high bits: left and right through the carry, round by the
+          # carry, and the arithmetic and logical shifts.
+          ROTATES = { rlc: 0x00, rrc: 0x08, rl: 0x10, rr: 0x18, sla: 0x20, sra: 0x28, srl: 0x38 }.freeze
 
           attr_reader :code
 
@@ -109,6 +120,7 @@ module VBlank
 
           # LD: +src+ into +dst+ (see the operands above).
           def load(dst, src, at: nil)
+            return load_indexed(dst, src, at) if indexed?(dst) || indexed?(src) || index?(dst) || index?(src)
             return load_register(dst, src, at) if register8?(dst) || dst == [:hl]
             return load_pair(dst, src, at) if PAIRS.key?(dst)
             return load_to_memory(dst, src, at) if dst.is_a?(Array)
@@ -116,8 +128,34 @@ module VBlank
             raise Error, "LD cannot load #{dst.inspect}"
           end
 
-          def push(pair) = emit(0xC5 | (STACKED.fetch(pair) << 4))
-          def pop(pair) = emit(0xC1 | (STACKED.fetch(pair) << 4))
+          def push(pair) = index?(pair) ? emit(INDEX_PREFIX.fetch(pair), 0xE5) : emit(0xC5 | (STACKED.fetch(pair) << 4))
+          def pop(pair) = index?(pair) ? emit(INDEX_PREFIX.fetch(pair), 0xE1) : emit(0xC1 | (STACKED.fetch(pair) << 4))
+
+          # ADD IX,rr or ADD IY,rr: +pair+ is BC, DE, SP, or the index register itself.
+          def add_index(index, pair)
+            pairs = { bc: 0, de: 1, index => 2, sp: 3 }
+            emit(INDEX_PREFIX.fetch(index), 0x09 | (pairs.fetch(pair) << 4))
+          end
+
+          # JP (IX) or JP (IY).
+          def jump_index(index) = emit(INDEX_PREFIX.fetch(index), 0xE9)
+
+          # --- bits, shifts and rotates ---
+
+          # BIT, SET and RES: bit +number+ (0 to 7) of a register, (HL) or (IX+d) tested (the Z flag
+          # is set where it is clear), set or cleared.
+          { bit: 0x40, res: 0x80, set: 0xC0 }.each do |name, base|
+            define_method(name) do |number, operand|
+              raise Error, "a bit is 0 to 7, not #{number.inspect}" unless number.is_a?(Integer) && number.between?(0, 7)
+
+              prefixed(base | (number << 3), operand)
+            end
+          end
+
+          # RLC, RRC, RL, RR, SLA, SRA and SRL of a register, (HL) or (IX+d).
+          ROTATES.each do |name, opcode|
+            define_method(name) { |operand| prefixed(opcode, operand) }
+          end
 
           # --- sums ---
 
@@ -125,8 +163,8 @@ module VBlank
             define_method(name) { |operand, at: nil| alu(number, operand, at) }
           end
 
-          def inc(operand) = step(operand, 0x04, 0x03)
-          def dec(operand) = step(operand, 0x05, 0x0B)
+          def inc(operand) = index?(operand) ? emit(INDEX_PREFIX.fetch(operand), 0x23) : step(operand, 0x04, 0x03)
+          def dec(operand) = index?(operand) ? emit(INDEX_PREFIX.fetch(operand), 0x2B) : step(operand, 0x05, 0x0B)
 
           def add_hl(pair) = emit(0x09 | (PAIRS.fetch(pair) << 4))
           def adc_hl(pair) = emit(0xED, 0x4A | (PAIRS.fetch(pair) << 4))
@@ -199,6 +237,59 @@ module VBlank
 
           # A number or an address still to be filled in, and where in the code it goes.
           Fixup = Data.define(:kind, :at, :label)
+
+          def index?(operand) = INDEX_PREFIX.key?(operand)
+          def indexed?(operand) = operand.is_a?(Array) && operand.size == 2 && INDEX_PREFIX.key?(operand.first)
+
+          # The signed byte of (IX+d).
+          def displacement(operand)
+            offset = operand.last
+            raise Error, "an offset from IX or IY is -128 to 127, not #{offset.inspect}" unless offset.is_a?(Integer) && offset.between?(-128, 127)
+
+            offset & 0xFF
+          end
+
+          # A 0xCB-prefixed instruction on a register, (HL) or (IX+d). The indexed form has the
+          # displacement before the opcode.
+          def prefixed(opcode, operand)
+            if indexed?(operand)
+              emit(INDEX_PREFIX.fetch(operand.first), 0xCB, displacement(operand), opcode | AT_HL)
+            else
+              emit(0xCB, opcode | reg_or_hl(operand))
+            end
+          end
+
+          # LD with an index register or a byte at one.
+          def load_indexed(dst, src, at)
+            if indexed?(dst)
+              prefix = INDEX_PREFIX.fetch(dst.first)
+              if src.is_a?(Integer)
+                emit(prefix, 0x36, displacement(dst))
+                return emit_byte_operand(src, at)
+              end
+              raise Error, "LD (#{dst.first}+d),#{src.inspect} is not an instruction" unless register8?(src)
+
+              emit(prefix, 0x70 | REG8.fetch(src), displacement(dst))
+            elsif indexed?(src)
+              raise Error, "LD #{dst.inspect},(#{src.first}+d) is not an instruction" unless register8?(dst)
+
+              emit(INDEX_PREFIX.fetch(src.first), 0x46 | (REG8.fetch(dst) << 3), displacement(src))
+            elsif index?(dst)
+              prefix = INDEX_PREFIX.fetch(dst)
+              if src.is_a?(Array)
+                emit(prefix, 0x2A)
+                emit_address(src.first, at)
+              else
+                emit(prefix, 0x21)
+                emit_address(src, at)
+              end
+            else
+              raise Error, "LD #{dst.inspect},#{src.inspect} is not an instruction" unless dst.is_a?(Array) && index?(src)
+
+              emit(INDEX_PREFIX.fetch(src), 0x22)
+              emit_address(dst.first, at)
+            end
+          end
 
           def register?(operand) = REG8.key?(operand) || PAIRS.key?(operand) || STACKED.key?(operand)
           def register8?(operand) = REG8.key?(operand)
@@ -319,7 +410,9 @@ module VBlank
           end
 
           def alu(number, operand, at)
-            if operand.is_a?(Integer)
+            if indexed?(operand)
+              emit(INDEX_PREFIX.fetch(operand.first), 0x86 | (number << 3), displacement(operand))
+            elsif operand.is_a?(Integer)
               emit(0xC6 | (number << 3))
               emit_byte_operand(operand, at)
             else
@@ -328,7 +421,9 @@ module VBlank
           end
 
           def step(operand, eight_bit, pair)
-            if PAIRS.key?(operand)
+            if indexed?(operand)
+              emit(INDEX_PREFIX.fetch(operand.first), eight_bit | (AT_HL << 3), displacement(operand))
+            elsif PAIRS.key?(operand)
               emit(pair | (PAIRS.fetch(operand) << 4))
             else
               emit(eight_bit | (reg_or_hl(operand) << 3))
