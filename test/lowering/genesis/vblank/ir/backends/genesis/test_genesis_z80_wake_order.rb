@@ -65,7 +65,7 @@ class TestGenesisZ80WakeOrder < Minitest::Test
     found = order(overflows: [105_000, 200_000 + TICK, 305_000],
                   arrivals: [*wake(105_300), *wake(late), *blank_work(250_300), *wake(305_300)]).difference
 
-    assert_match(/timer ran out for wake 2 .*#{TICK} after its moment, which is a whole tick/, found)
+    assert_match(/timer ran out for wake 2 .*#{TICK} after its moment, which is a whole tick/o, found)
   end
 
   def test_blank_work_before_an_earlier_wake_returned_is_named
@@ -120,6 +120,37 @@ class TestGenesisZ80WakeOrder < Minitest::Test
     arrivals = overflows.flat_map { |at| wake(at + 300) }
 
     assert_nil order(arrivals: arrivals, overflows: overflows, moments: moments, blanks: []).difference
+  end
+
+  def test_a_blank_with_no_blank_work_is_named
+    found = order(arrivals: [*wake(105_300), *wake(205_300), *wake(305_300)]).difference
+
+    assert_match(/blank 1 \(due at clock 250000\) had no blank work after its arrival \(clock 250100\)/, found)
+  end
+
+  # Blank work belongs to the blank whose arrival it follows, not to the blank in the same place
+  # in the list: here only the second blank has work.
+  def test_blank_work_is_paired_with_its_blank_by_clock
+    blanks = [Blank.new(150_000, 150_100), Blank.new(250_000, 250_100)]
+    found = order(blanks: blanks).difference
+
+    assert_match(/blank 1 \(due at clock 150000\) had no blank work after its arrival \(clock 150100\)/, found)
+  end
+
+  def test_a_wake_due_after_the_blank_entered_by_its_blank_work_is_named
+    found = order(arrivals: [*wake(105_300), *wake(205_300), *blank_work(305_100, 5000)] +
+                            [Arrival.new(:wake, 305_300), Arrival.new(:wake_returns, 305_900)]).difference
+
+    assert_match(/wake 3 .*was entered by the work for blank 1 \(due at clock 250000\), though the wake is due at or after that blank/, found)
+  end
+
+  # A wake with no entry that the run was long enough to owe, though no later overflow came.
+  def test_a_wake_never_entered_before_the_run_ended_is_named
+    blanks = [BLANK, Blank.new(300_500, 300_600)]
+    found = order(arrivals: [*wake(105_300), *wake(205_300), *blank_work(250_300), *blank_work(310_000)],
+                  blanks: blanks).difference
+
+    assert_match(/wake 3 \(due at clock 300000\) was never entered, though the run went on to clock 311000/, found)
   end
 
   def test_records_the_emulator_dropped_make_the_order_unreadable

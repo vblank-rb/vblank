@@ -127,18 +127,27 @@ module VBlank
 
           def inside_blank_work?(cycle) = @blank_work.any? { |from, to| cycle.between?(from, to) }
 
-          # The blank work whose blank arrived at or before +cycle+, the latest of them.
-          def blank_work_of(cycle)
-            @blank_work.each_index.select { |at| @blanks[at] && @blanks[at].arrival <= @blank_work[at].first }
-                       .select { |at| @blank_work[at].first <= cycle }.last
+          # The [begin, end] clocks of the blank work for blank number +at+ (from 0): the first work
+          # that begins after that blank's arrival and before the next blank's, or nil.
+          def work_for(at)
+            from = @blanks[at].arrival
+            upto = @blanks[at + 1]&.arrival || Float::INFINITY
+            @blank_work.find { |start, _| start >= from && start < upto }
           end
+
+          def run_end = [@arrivals.last&.cycle, @overflows.last].compact.max
 
           def entry_difference
             @moments.each_index do |index|
               next_overflow = @overflows[index + 1]
               entered = @entries[index]
               unless entered
-                return "#{wake_name(index)} was never entered, though the timer ran out again at clock #{next_overflow.round}" if next_overflow
+                if next_overflow
+                  return "#{wake_name(index)} was never entered, though the timer ran out again at clock #{next_overflow.round}"
+                end
+                if run_end && @moments[index] < run_end
+                  return "#{wake_name(index)} was never entered, though the run went on to clock #{run_end.round}"
+                end
 
                 next
               end
@@ -160,28 +169,42 @@ module VBlank
             "#{wake_name(index)} was entered at clock #{entered.round}, #{(own - entered).round} before the timer ran out for it (clock #{own.round})"
           end
 
-          # Entered by blank work: after the blank's arrival, which the blank work's own span
-          # follows.
+          # Entered by blank work: only a wake due before that blank (the catch-up the work makes),
+          # never one due at or after it, which waits for its own overflow.
           def entered_by_blank_work_difference(index, entered)
-            work = blank_work_of(entered) or return nil
-            blank = @blanks[work]
-            return nil if entered >= blank.arrival
+            at = @blanks.each_index.find { |each| (work = work_for(each)) && entered.between?(*work) }
+            return nil unless at
 
-            "#{wake_name(index)} was entered by blank work at clock #{entered.round}, #{(blank.arrival - entered).round} before the blank's arrival (clock #{blank.arrival.round})"
+            blank = @blanks[at]
+            return nil if @moments[index] < blank.moment
+
+            "#{wake_name(index)} was entered by the work for blank #{at + 1} (due at clock #{blank.moment.round}), " \
+              "though the wake is due at or after that blank"
           end
 
           def blank_work_difference
-            @blank_work.each_with_index do |(from, to), at|
-              blank = @blanks[at] or next
+            paired = @blanks.each_index.filter_map { |at| work_for(at) }
+            @blanks.each_with_index do |blank, at|
               name = "blank #{at + 1} (due at clock #{blank.moment.round})"
-              if from < blank.arrival
-                return "the blank work for #{name} began at clock #{from.round}, #{(blank.arrival - from).round} before the blank's arrival (clock #{blank.arrival.round})"
-              end
-
-              found = wakes_before_difference(name, blank, from, to) || wakes_after_difference(name, blank, from)
+              work = work_for(at) || (return no_work_sentence(name, blank, paired, at))
+              found = wakes_before_difference(name, blank, work.first, work.last) ||
+                      wakes_after_difference(name, blank, work.first)
               return found if found
             end
             nil
+          end
+
+          # A blank with no work after its arrival: work that began before the arrival is named
+          # as such, where there is none at all the blank is named.
+          def no_work_sentence(name, blank, paired, at)
+            floor = at.zero? ? -Float::INFINITY : @blanks[at - 1].arrival
+            early = @blank_work.reverse.find { |start, to| !paired.include?([start, to]) && start < blank.arrival && start >= floor }
+            if early
+              return "the blank work for #{name} began at clock #{early.first.round}, #{(blank.arrival - early.first).round} " \
+                     "before the blank's arrival (clock #{blank.arrival.round})"
+            end
+
+            "#{name} had no blank work after its arrival (clock #{blank.arrival.round})"
           end
 
           # Every wake due before the blank has returned before the work begins, or is entered by
@@ -209,7 +232,6 @@ module VBlank
 
               entered = @entries[index] or next
               next if inside_blank_work?(entered) || entered >= from
-              next if @blank_work.any? { |start, _| start > from && entered >= start } # a later blank's
 
               return "#{wake_name(index)} was entered at clock #{entered.round}, #{(from - entered).round} before the blank work for #{name} began (clock #{from.round})"
             end
