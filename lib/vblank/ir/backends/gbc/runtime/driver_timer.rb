@@ -234,6 +234,7 @@ module VBlank
             CLOCK_ORIGIN = "rt timer clock origin" # ...and the one the alarm keeps of the last it heard
             CLOCK_NAME = "rt timer clock name" # What the change names (see clock_name_of)
             CLOCK_CHANGE = "rt timer clock change" # What the alarm heard for its wake: 0 none, 1 the timer, 2 the frame's pace
+            REMOVE_TOTAL = "rt timer remove total" # How many requests the list held when it was walked to remove some
             CLOCK_TARGET = "rt timer clock target" # 32 bits: the distance the alarm waits for its next wake, in units
 
             LEAST_REQUESTS = 16
@@ -268,7 +269,7 @@ module VBlank
 
             CLOCK_MEMORY = { CLOCK_MODE => 1, CLOCK_SKIP => 1, ALARM_MODE => 1, ALARM_FRAME => 2, ALARM_INTO => 4,
                              CLOCK_DELAY => 4, CLOCK_FRAME => 2, CLOCK_ORIGIN => 2, CLOCK_NAME => 1,
-                             CLOCK_CHANGE => 1, CLOCK_TARGET => 4 }.freeze
+                             CLOCK_CHANGE => 1, CLOCK_TARGET => 4, REMOVE_TOTAL => 1 }.freeze
 
             # The part of the timer's memory the blank's wake needs: the request list and what it
             # keeps, with no timer.
@@ -1607,6 +1608,7 @@ module VBlank
               emit_request_address(asm, list)
               emit_skip_replaced(asm, memory) if plan.keeps_last_request
               asm.load(:a, [:hli])
+              emit_keep_unpublished_clock(asm, memory) if plan.switching
               asm.load(:e, [:hl])
               asm.call("rt_timer_act_one")
               asm.label("rt_timer_act_skip")
@@ -1638,8 +1640,25 @@ module VBlank
               asm.load([memory[LEVEL]], :a)
               asm.ret
 
-              # rt_timer_remove: the first B requests off the front of the list.
+              # rt_timer_remove: the first B requests off the front of the list. A driver that
+              # changes its clock keeps the changes not published yet
+              # (emit_remove_keeping_clock_changes).
               asm.label("rt_timer_remove")
+              if plan.switching
+                emit_remove_keeping_clock_changes(asm, memory)
+              else
+                emit_remove_front(asm, memory)
+              end
+
+              emit_replaced(asm, memory) if plan.keeps_last_request
+              emit_before_row(asm, memory, plan) unless plan.rows.empty?
+            end
+
+            # rt_timer_remove: the first B requests off the front of the list.
+            def emit_remove_front(asm, memory)
+              list = memory[LIST]
+              asked = memory[ASKED]
+              published = memory[PUBLISHED]
               asm.load(:a, [asked])
               asm.sub_a(:b)
               asm.load([asked], :a)
@@ -1666,9 +1685,76 @@ module VBlank
               asm.dec(:c)
               asm.jump_relative(:nz, "rt_timer_remove_byte")
               asm.ret
+            end
 
-              emit_replaced(asm, memory) if plan.keeps_last_request
-              emit_before_row(asm, memory, plan) unless plan.rows.empty?
+            # In rt_timer_act_each, A = a request's kind and C its place: a change of the driver's
+            # clock that is not published yet is passed over, so the call that drains the list
+            # (`this_frame: true`) leaves it for the blank that ends its pass, as the interpreter
+            # does (SoundProgram#play_here).
+            def emit_keep_unpublished_clock(asm, memory)
+              acting = "rt_timer_act_acting"
+              asm.cp_a(CLOCK)
+              asm.jump_relative(:nz, acting)
+              asm.load(:a, [memory[PUBLISHED]])
+              asm.cp_a(:c)
+              asm.jump(:c, "rt_timer_act_skip")
+              asm.jump(:z, "rt_timer_act_skip")
+              asm.load(:a, CLOCK)
+              asm.label(acting)
+            end
+
+            # rt_timer_remove for a driver that changes its clock: B requests at the front acted on
+            # and taken off the list, except a change of the clock that was not published (kept in
+            # its place, ahead of the requests after the B). Every request is walked once, copied
+            # down over the ones taken off.
+            def emit_remove_keeping_clock_changes(asm, memory)
+              asked = memory[ASKED]
+              published = memory[PUBLISHED]
+              total = memory[REMOVE_TOTAL]
+              asm.load(:a, [asked])
+              asm.load([total], :a)
+              asm.load(:hl, memory[LIST])
+              asm.load(:de, memory[LIST])
+              asm.load(:c, 0)
+              asm.label("rt_timer_remove_each")
+              asm.load(:a, :c)
+              asm.cp_a(:b)
+              asm.jump_relative(:nc, "rt_timer_remove_copy") # past the B acted on: stays
+              asm.load(:a, [published])
+              asm.cp_a(:c)
+              asm.jump_relative(:z, "rt_timer_remove_unpublished")
+              asm.jump_relative(:nc, "rt_timer_remove_drop") # published: off the list
+              asm.label("rt_timer_remove_unpublished")
+              asm.load(:a, [:hl])
+              asm.cp_a(CLOCK)
+              asm.jump_relative(:nz, "rt_timer_remove_drop")
+              asm.label("rt_timer_remove_copy")
+              REQUEST_BYTES.times do
+                asm.load(:a, [:hli])
+                asm.load([:de], :a)
+                asm.inc(:de)
+              end
+              asm.jump_relative("rt_timer_remove_next")
+              asm.label("rt_timer_remove_drop")
+              asm.load(:a, [asked])
+              asm.dec(:a)
+              asm.load([asked], :a)
+              asm.push(:de)
+              asm.load(:de, REQUEST_BYTES)
+              asm.add_hl(:de)
+              asm.pop(:de)
+              asm.label("rt_timer_remove_next")
+              asm.inc(:c)
+              asm.load(:a, [total])
+              asm.cp_a(:c)
+              asm.jump_relative(:nz, "rt_timer_remove_each")
+              asm.load(:a, [published])
+              asm.sub_a(:b)
+              asm.jump_relative(:nc, "rt_timer_remove_published")
+              asm.xor_a(:a)
+              asm.label("rt_timer_remove_published")
+              asm.load([published], :a)
+              asm.ret
             end
 
             # rt_timer_before_row: A = a request's row as LIST has it. Carry set while the wake's
