@@ -178,16 +178,18 @@ module VBlank
             # the blank's steps (Sound's rt_sound_fades and rt_sound_falls, Recordings's
             # rt_recordings_frame).
             def emit(asm, memory, plan, effects:, level_from:, samples:, falls:)
+              clock_driver = !samples && ClockDriver.wanted?
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
               level = memory.reserved?(LEVEL)
               emit_start(asm, at, plan, level: level)
               emit_stubs(asm, at, memory, effects: effects.positive?)
-              emit_apply(asm, at, level_from)
+              emit_apply(asm, at, level_from, clock_driver: clock_driver)
+              ClockDriver.emit_publish(asm, at, request_routines(memory, effects: effects.positive?)) if clock_driver
               emit_boundary(asm, at, plan, samples: samples, falls: falls)
               emit_pass_ends(asm, at)
               emit_line(asm, at, plan)
               emit_set_line(asm, at, plan)
-              emit_begin(asm, at, plan, clock_driver: !samples && ClockDriver.wanted?)
+              emit_begin(asm, at, plan, clock_driver: clock_driver)
               emit_stopping(asm, at)
               emit_song_step(asm, at, plan)
               emit_wake(asm, at, memory, plan, effects: effects, level: level)
@@ -203,6 +205,21 @@ module VBlank
               asm.rts
             end
 
+            # The routines a game's request can name, in the order of their numbers in the Z80's
+            # ring (ClockDriver): the label each request is applied by, as the queue holds it.
+            def request_routines(memory, effects:)
+              stubbed = MUSIC_ROUTINES + (Music.holds?(memory) ? HOLD_ROUTINES : []) + (effects ? EFFECT_ROUTINES : [])
+              stubbed.map { |name| "#{name}#{APPLIED}" } + own_sound_routines(memory)
+            end
+
+            def own_sound_routines(memory)
+              own = OWN_SOUND_ROUTINES.dup
+              own << "rt_music_stop_wobble" if Music.wobbles?(memory)
+              own << "rt_music_stop_shapes" if Music.steps_shapes?(memory)
+              own << "rt_music_stop_swell" if Music.swells?(memory)
+              own
+            end
+
             # The game's name for each routine it asks through: it puts the request in the queue.
             # A0 is the routine that applies it; D0 and D1 are what the game handed.
             def emit_stubs(asm, at, memory, effects:)
@@ -212,11 +229,7 @@ module VBlank
                 asm.lea(asm.abs_l("#{name}#{APPLIED}"), asm.a(0))
                 asm.bra("rt_wakes_ask")
               end
-              own = OWN_SOUND_ROUTINES.dup
-              own << "rt_music_stop_wobble" if Music.wobbles?(memory)
-              own << "rt_music_stop_shapes" if Music.steps_shapes?(memory)
-              own << "rt_music_stop_swell" if Music.swells?(memory)
-              own.each do |name|
+              own_sound_routines(memory).each do |name|
                 asm.label("#{DEFER}#{name}")
                 asm.lea(asm.abs_l(name), asm.a(0))
                 asm.bra("rt_wakes_ask")
@@ -250,8 +263,9 @@ module VBlank
             #
             # rt_wakes_drain: the same without the volume; the game stopping makes its pass's
             # requests with it (#emit_stopping).
-            def emit_apply(asm, at, level_from)
+            def emit_apply(asm, at, level_from, clock_driver: false)
               asm.label("rt_wakes_apply")
+              asm.jsr(asm.abs_l("rt_clock_driver_publish")) if clock_driver
               asm.jsr(asm.abs_l("rt_wakes_drain"))
               asm.move(:l, asm.abs_l(level_from), at.call(LEVEL)) if level_from
               asm.clr(:w, at.call(APPLY))
@@ -459,13 +473,16 @@ module VBlank
               asm.movem_push(:l, *WAKE_REGISTERS)
               asm.move_from_sr(asm.pre(M68000::SP))
               asm.ori_to_sr(Frame::INTERRUPTS_OFF_BITS)
-              asm.jsr(asm.abs_l("rt_clock_driver_begin")) if clock_driver
+              asm.jsr(asm.abs_l("rt_clock_driver_blanks_start")) if clock_driver
               asm.move(:l, asm.imm(first_units(plan)), at.call(NEXT))
               asm.move(:w, asm.imm(1), at.call(APPLY))
               asm.jsr(asm.abs_l("rt_wakes_blank_work"))
               asm.clr(:w, at.call(ENDING))
               asm.jsr(asm.abs_l("rt_wakes_serve_due"))
               asm.move(:w, asm.imm(1), at.call(STARTED))
+              # Last of the bus's uses here, so nothing the 68000 does holds the Z80 up while it
+              # works out how far the beam is into the frame and starts the timer.
+              asm.jsr(asm.abs_l("rt_clock_driver_begin")) if clock_driver
               asm.move(:w, asm.imm(mode1_word(true)), asm.abs_l(Console::GenesisHardware::VDP_CONTROL))
               asm.move_to_sr(asm.post(M68000::SP))
               asm.movem_pop(:l, *WAKE_REGISTERS)

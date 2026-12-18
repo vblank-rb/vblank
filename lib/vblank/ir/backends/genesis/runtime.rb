@@ -122,6 +122,7 @@ module VBlank
             Recordings.emit(asm, memory) if plays
             ClockDriver.emit_start(asm, wakes) if clock_driver
             ClockDriver.emit_begin(asm) if clock_driver
+            ClockDriver.emit_blanks_start(asm) if clock_driver
             emit_start(asm, samples: !plays.nil?, counting_at: (memory.displacement(Frame::COUNTING) if count_at), wakes: !wakes.nil? && !music.nil?,
                              clock_driver: clock_driver)
             emit_frame_begins(asm, frame_begins)

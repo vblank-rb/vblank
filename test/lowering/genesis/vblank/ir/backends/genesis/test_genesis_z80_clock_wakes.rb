@@ -17,9 +17,15 @@ class TestGenesisZ80ClockWakes < Minitest::Test
   # exact: the core once made a timer period a sample short where a frame ended, and the run-outs
   # then fell early by a tick in about three hundred frames. Four hundred frames hold that.
   FRAMES = 400
+  # The Z80 gets from the last store of the timer's start to the arrival it is watched at in 30
+  # T-states (LD A,0 7; LD (nn),A 13; RET 10, the Zilog manual's lengths), each 15 of the console's
+  # count.
+  AFTER_START_WRITE_CYCLES = 30 * Runtime::ClockDriver::CYCLES_A_TSTATE
   FRAME_CYCLES = 262 * 3420
-  # The chip is run in whole samples: a status read can see a flag a little before the clock its
-  # overflow is logged at.
+  # The chip is run in whole samples: it starts its timer on a sample of its own, so an overflow can
+  # come a sample after the count puts it, as can the waits on the path to the timer's start
+  # (Z80WakeOrder), and a status read can see a flag a little before the clock its overflow is
+  # logged at.
   SAMPLE_CYCLES = 1008
 
   private def game
@@ -43,7 +49,7 @@ class TestGenesisZ80ClockWakes < Minitest::Test
     builder.program
   end
 
-  Played = Data.define(:order, :wakes, :dropped, :blanks_read)
+  Played = Data.define(:order, :wakes, :dropped, :blanks_read, :start_delay, :lines)
 
   private def played
     program = program_of(game)
@@ -59,22 +65,27 @@ class TestGenesisZ80ClockWakes < Minitest::Test
       core = VBlank::Console.for(:genesis).open_core(path, save_dir: dir)
       begin
         clock = Genesis::SoundClock.new(rom.built.code)
-        core.watch_arrivals(clock.addresses)
+        line_seen = rom.built.code.fetch("rt_clock_driver_line_seen")
+        core.watch_arrivals(clock.addresses + [line_seen])
         entry = driver.address_of(:wake_entry)
         returns = driver.address_of(:wake_return)
-        core.watch_z80_arrivals([entry, returns])
+        core.watch_z80_arrivals([entry, returns, driver.address_of(:timer_started)])
         core.take_timer_overflows
         # Each frame's end: the blanks the 68000 has taken since the wakes' clock started, and the
         # count the Z80 holds in its own memory (a byte, so it comes round).
         blanks_read = []
+        line_seen_at = nil
         FRAMES.times do
           core.run_frame
-          clock.read(*core.take_arrivals)
+          dropped, records = core.take_arrivals
+          line_seen_at = records.find { |address, _| address == line_seen }&.last || line_seen_at
+          clock.read(dropped, records.reject { |address, _| address == line_seen })
           blanks_read << [clock.blank_cycles.size & 0xFF, core.z80_ram_read8(Runtime::ClockDriver::BLANKS)] unless clock.counted_arrivals.empty?
         end
         z80_dropped, z80 = core.take_z80_arrivals
+        started = z80.find { |address, _| address == driver.address_of(:timer_started) }
         overflow_dropped, log = core.take_timer_overflows
-        arrivals = z80.map do |address, cycle|
+        arrivals = z80.reject { |address, _| address == driver.address_of(:timer_started) }.map do |address, cycle|
           Genesis::Z80WakeOrder::Arrival.new(address == entry ? :wake : :wake_returns, cycle)
         end
         overflows = log.select { |timer, _| timer == :b }.map(&:last)
@@ -84,8 +95,10 @@ class TestGenesisZ80ClockWakes < Minitest::Test
         kept = overflows.size - 1
         order = Genesis::Z80WakeOrder.new(moments: moments.first(kept), overflows: overflows.first(kept), arrivals: arrivals,
                                           blanks: [], records_missed: z80_dropped + overflow_dropped,
-                                          entered_early_by: SAMPLE_CYCLES)
-        Played.new(order: order, wakes: arrivals.count { |arrival| arrival.kind == :wake }, dropped: z80_dropped + overflow_dropped, blanks_read: blanks_read)
+                                          entered_early_by: SAMPLE_CYCLES, late_by_up_to: SAMPLE_CYCLES + Runtime::ClockDriver::START_WAIT_CYCLES_MOST)
+        Played.new(order: order, wakes: arrivals.count { |arrival| arrival.kind == :wake }, dropped: z80_dropped + overflow_dropped, blanks_read: blanks_read,
+                   start_delay: started.last - line_seen_at - AFTER_START_WRITE_CYCLES,
+                   lines: core.z80_ram_read8(Runtime::ClockDriver::LINES) - Runtime::Wakes::BLANK_COUNTER)
       ensure
         core.destroy
       end
@@ -99,6 +112,19 @@ class TestGenesisZ80ClockWakes < Minitest::Test
 
     assert_operator run.blanks_read.size, :>, FRAMES - 10
     assert_equal run.blanks_read.map(&:first), run.blanks_read.map(&:last)
+  end
+
+  # The delay the program counts from the go-ahead to the timer's start (START_DELAY_CYCLES, worked
+  # out from the instructions' lengths, and the loop's turn for each line) is no more than the time
+  # it took, and the time it took is no more than the waits on the path add
+  # (START_WAIT_CYCLES_MOST).
+  def test_the_timer_starts_no_sooner_than_the_counted_delay_and_by_no_more_than_its_waits_after
+    run = played
+    counted = Runtime::ClockDriver::START_DELAY_CYCLES + (run.lines * Runtime::ClockDriver::LOOP_TSTATES * Runtime::ClockDriver::CYCLES_A_TSTATE)
+
+    assert_operator run.lines, :positive?
+    assert_operator run.start_delay, :>=, counted
+    assert_operator run.start_delay, :<, counted + Runtime::ClockDriver::START_WAIT_CYCLES_MOST
   end
 
   def test_the_z80_enters_each_wake_after_its_overflow_and_before_the_next
