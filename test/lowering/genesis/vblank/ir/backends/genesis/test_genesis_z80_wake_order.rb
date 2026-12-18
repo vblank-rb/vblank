@@ -92,6 +92,26 @@ class TestGenesisZ80WakeOrder < Minitest::Test
                  order(overflows: [105_000, count_too_long, 305_000], arrivals: arrivals.(count_too_long), late_by_up_to: sample).difference)
   end
 
+  # The allowance the clock driver is held to (Runtime::ClockDriver::LATE_BY_UP_TO): the nearest
+  # wrong
+  # starts and counts each fail it. A start a chip sample late moves every overflow a sample, so the
+  # wake already at the end of its window goes out of it; a start a sample early puts the first
+  # overflow before its moment; and a count a tick too long on a wake that landed early in its
+  # window (past the allowance, so not a wake the allowance hides) is a whole tick later.
+  def test_the_clock_drivers_allowance_names_a_start_a_sample_late_or_early_and_a_count_a_tick_long
+    late_by = Genesis::Runtime::ClockDriver::LATE_BY_UP_TO
+    sample = Genesis::Runtime::ClockDriver::CHIP_SAMPLE_CYCLES
+    arrivals = ->(overflow) { [*wake(105_300), *wake(overflow + 300), *blank_work(250_300), *wake(305_300)] }
+    at_window_end = 200_000 + TICK + late_by - 1
+    early_in_window = 200_000 + late_by + 10
+    check = ->(overflow) { order(overflows: [105_000, overflow, 305_000], arrivals: arrivals.(overflow), late_by_up_to: late_by).difference }
+
+    assert_nil check.(at_window_end)
+    assert_match(/wake 2 .*which is a whole tick/, check.(at_window_end + sample), "a start a sample late")
+    assert_match(/wake 2 .*before its moment/, check.(200_000 - 1), "a start earlier than the count puts it")
+    assert_match(/wake 2 .*which is a whole tick/, check.(early_in_window + TICK), "a count a tick too long")
+  end
+
   def test_blank_work_before_an_earlier_wake_returned_is_named
     found = order(arrivals: [*wake(105_300), *wake(205_300), *blank_work(250_300), *wake(305_300)]
                               .reject { |a| a.kind == :wake_returns && a.cycle == 207_300 } +

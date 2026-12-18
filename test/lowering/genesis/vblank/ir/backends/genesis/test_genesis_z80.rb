@@ -82,6 +82,7 @@ class TestGenesisZ80 < Minitest::Test
     assert_equal [0xF3, 0x00, 0x0F, 0x37, 0xD9, 0x08, 0xEB, 0xE3],
                  assemble { |z| z.di; z.nop; z.rrca; z.scf; z.exx; z.ex_af; z.ex_de_hl; z.ex_sp_hl }
     assert_equal [0xED, 0xA0, 0xED, 0xB0], assemble { |z| z.ldi; z.ldir }
+    assert_equal [0x2F], assemble(&:cpl)
   end
 
   def test_jumps_calls_and_returns_take_a_label_or_an_address

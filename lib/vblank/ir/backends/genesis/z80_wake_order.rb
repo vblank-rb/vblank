@@ -5,15 +5,14 @@ module VBlank
     module Backends
       class Genesis
         # Where a Genesis cartridge's sound program on the Z80 entered each wake of a sound driver's
-        # timer,
-        # held to the timer's own overflows as the emulator logged them (Core#take_timer_overflows)
-        # and to
-        # the order the two processors reached their routines in, never to a count of cycles the
-        # program is
-        # allowed to be late by. The wakes of the plan (TimerBSchedule) say when each is due; the
-        # log says
-        # when the chip's second timer ran out for it, and that is what each wake is held to, not a
-        # computed period: the core can make one period a sample short across the end of a frame.
+        # timer, held to the timer's own overflows as the emulator logged them
+        # (Core#take_timer_overflows) and to the order the two processors reached their routines in.
+        # The wakes of the plan (TimerBSchedule) say when each is due; the log says when the chip's
+        # second timer ran out for it, and each wake is held to its own logged overflow, not to a
+        # computed period. Each overflow is held to its wake's moment: not before it, and less
+        # than a
+        # tick after it, with the one allowance of +late_by_up_to+ (see #initialize) for what the
+        # hardware and the handoff to the Z80 cannot put exactly.
         #
         # ### The rules
         #
@@ -49,14 +48,22 @@ module VBlank
           PSG_VOLUME_LATCH = 0x90
 
           # +entered_early_by+ is how many cycles before its logged overflow a wake may be entered.
-          # The
-          # core runs the chip in whole samples (1008 cycles), so a flag can be read a little before
-          # the clock the overflow is logged at; the default is none. +late_by_up_to+ is how many
-          # cycles past a whole tick after its moment an overflow may be: the chip starts its timer
-          # on a sample of its own, and the Z80's write is not lined up with it, so an overflow can
-          # be up to a sample later than the count puts it (YM2612, plutiedev's notes on the
-          # timers). A count a tick too long is later than that and is still named; the default is
-          # none.
+          # The core runs the chip in whole samples (1008 cycles), so a flag can be read a little
+          # before the clock the overflow is logged at; the default is none.
+          #
+          # +late_by_up_to+ is how many cycles past a whole tick after its moment an overflow may
+          # be; the default is none. The chip locks a timer's load on a sample of its own
+          # (Nuked-OPN2,
+          # the die-traced model: OPN2_DoTimerB sets timer_b_load_lock at cycle 2 of a sample), and
+          # the Z80's write is not lined up with that, so the first overflow is up to a sample after
+          # the count puts it. Where the real chip differs, it differs the other way: its
+          # divide-by-16
+          # prescaler (timer_b_subcnt, never cleared by a load) keeps running across a load, so the
+          # first period after a load can be up to fifteen samples SHORT, which Genesis Plus GX does
+          # not model (it counts a fresh period of whole samples from the write), so a run on this
+          # core never shows it. The caller adds to a sample what its own handoffs cost (the
+          # clock driver's LATE_BY_UP_TO names each); a count a tick too long is later than that
+          # and is still named.
           # +moments+ are the clock each wake is due at, wake 1 first. +overflows+ are the clocks
           # the
           # timer ran out at, in the order they came, one for each wake (wake n is overflow n).

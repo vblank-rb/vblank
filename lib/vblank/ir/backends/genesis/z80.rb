@@ -73,7 +73,7 @@ module VBlank
           ALU = { add_a: 0, adc_a: 1, sub_a: 2, sbc_a: 3, and_a: 4, xor_a: 5, or_a: 6, cp_a: 7 }.freeze
 
           # The one-byte instructions that take no operand.
-          SINGLES = { nop: 0x00, rrca: 0x0F, scf: 0x37, ccf: 0x3F, halt: 0x76, di: 0xF3, ei: 0xFB, exx: 0xD9,
+          SINGLES = { nop: 0x00, rrca: 0x0F, cpl: 0x2F, scf: 0x37, ccf: 0x3F, halt: 0x76, di: 0xF3, ei: 0xFB, exx: 0xD9,
                       ex_af: 0x08, ex_de_hl: 0xEB, ex_sp_hl: 0xE3 }.freeze
 
           # The two-byte block copies, behind the 0xED prefix: a byte from (HL) to (DE), both moved

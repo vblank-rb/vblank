@@ -23,17 +23,23 @@ module VBlank
           # remainder) is carried in a 16-bit count. The count for a run-out is written one run-out
           # ahead, since the chip reloads from register $26 at the moment it runs out.
           #
-          # The Z80 owns register $27, the timer control. The period is rounded to a whole number of
-          # cycles, so a very long run drifts by under a cycle a wake.
+          # The Z80 owns register $27, the timer control. The gap between wakes is worked out to a
+          # sixty-five-thousandth of a cycle, and the part of a cycle over is added up wake by wake
+          # (FRACTION), so the count follows the plan's gap and does not drift.
           #
-          # ### What this does not hold yet
+          # ### How the start is held to the plan
           #
-          # The count is worked out from the plan alone, and nothing tells the Z80 the time again.
-          # Genesis Plus GX makes a timer period one sample (1008 cycles) short now and then where a
-          # frame ends, so the run-outs drift early by that much each time, about once in nineteen
-          # frames in the test game. The re-anchoring at each blank (the 68000's blank count, read
-          # by
-          # the Z80) is what brings them back to the plan.
+          # The count is open loop: nothing tells the Z80 the time after the start. The start is
+          # counted from the video chip's line counter as the 68000 read it, so every path from the
+          # go-ahead to the timer's write takes a time that does not depend on the numbers (no jump
+          # on the way changes how long it takes, or the loop credits what the path took), and the
+          # constants below say how far the real start can be from the count: never sooner, and by
+          # no more than the chip's sample and the two looks of a handoff between processors
+          # (LATE_BY_UP_TO).
+          #
+          # What it does not hold: Genesis Plus GX ran a timer a sample short where a frame ended
+          # until the core's patch kept that sample
+          # (ruby-genesis-emulator/core/gpgx-vblank-probe.patch).
           module ClockDriver
             MAILBOX = 0x1F00
             STARTED = MAILBOX # One once the 68000 has written LINES
@@ -46,6 +52,7 @@ module VBlank
             TAKEN = MAILBOX + 0x19 # Batches the Z80 has taken from the ring, a byte that comes round
             PUBLISHED = MAILBOX + 0x1A # Batches the 68000 has put in the ring, a byte that comes round
             LOST = MAILBOX + 0x1B # Batches the 68000 found no room for and left out
+            FRACTION = MAILBOX + 0x1C # The part of a cycle the wakes' gap carries, in 65536ths, two bytes
 
             # The ring of requests, one page of the Z80's memory so a place in it is one byte and
             # wraps by itself. The 68000 writes a batch for each pass's end, at the wait, and the
@@ -75,22 +82,23 @@ module VBlank
             # How long the Z80's loop takes over one line of the 68000's count, in T-states, so each
             # turn adds the time the Z80 itself spent as well as the line (#emit_first_count). The
             # turn is 78 T-states (LD A,B 4; OR C 4; JP Z 10; LD DE 10; ADD HL,DE 11; LD DE 10; OR A
-            # 4; SBC HL,DE 15; JP NC 10) and then either 30 (a tick is over: LD A,(nn) 13; INC A 4;
-            # LD (nn),A 13) or 29 (two NOPs, ADD HL,DE 11, JP 10, made the same length by the NOPs
-            # but for one), and 16 (DEC BC 6; JP 10): 124 at most.
-            LOOP_TSTATES = 124
+            # 4; SBC HL,DE 15; JP NC 10) and then, where no tick is over, 29 (two NOPs, ADD HL,DE
+            # 11, JP 10) and 16 (DEC BC 6; JP 10): 123. Where a tick is over it is one T-state more
+            # (LD A,(nn) 13; INC A 4; LD (nn),A 13 take 30 in place of 29), which the loop credits
+            # itself by comparing against a tick less TICK_TURN_EXTRA_TSTATES and counting the
+            # difference as the time that turn took (the Zilog manual's lengths).
+            LOOP_TSTATES = 123
+            TICK_TURN_EXTRA_TSTATES = 1
 
             # What the Z80 takes from seeing the 68000's go-ahead to writing the timer's start, in
             # T-states, counted as time already elapsed so the first run-out is not late by it. It
-            # is the straight path, with the chip taking each write at once: after the loop (above),
-            # from the first load of the lines to the last store of the timer's control byte, by the
-            # Zilog manual's lengths: the work before the loop 54, its last look 18, up to the call
-            # of the step 59, the step 55, the count's writing 32, and two writes of the chip at 118
-            # each (without their last store's wait: the chip takes it when it is made) with the
-            # loading of the second 31. A wait for the chip's busy flag or for the go-ahead only
-            # makes it longer, by less than a sample of the chip (SoundWakesAtStart in the Z80 tests
-            # measures it).
-            START_TSTATES = 502
+            # is the path with no waits (the loop above and the lines are counted apart): the work
+            # before the loop, its last look, the step, the count's writing and two writes of the
+            # chip. The Zilog manual's lengths for those add up to 559 and the Z80 in the emulator
+            # takes 88 more (measured with the 68000's start put at different places in the blank,
+            # and the sum of every turn of the loop counted, in test_genesis_z80_clock_wakes.rb),
+            # which is the figure that keeps the count from being later than the start.
+            START_TSTATES = 647
             # And the 68000's own time from the line counter seen to change to the go-ahead stored:
             # two stores (MOVE.B D0 to an absolute long address 16 cycles; MOVE.B immediate to one
             # 20, Motorola's M68000 manual, the instruction timings), in cycles of the 68000, which
@@ -98,25 +106,44 @@ module VBlank
             START_CYCLES_68000 = 16 + 20
             START_DELAY_CYCLES = (START_TSTATES * CYCLES_A_TSTATE) + (START_CYCLES_68000 * 7)
 
-            # The most the waits on the straight path add, once each: the Z80's poll for the
-            # go-ahead (JP Z loop: LD A,(nn) 13; OR A 4; JP Z 10, so the go-ahead is seen up to 27
-            # T-states after it is stored) and, for each of the two writes of the chip, one turn of
-            # the wait on its busy flag (30 T-states). A chip's write is busy for 32 of its own
-            # clocks, less than one turn of the wait's loop and its next write.
-            START_WAIT_CYCLES_MOST = (27 + (2 * 30)) * CYCLES_A_TSTATE
+            # How far the 68000's entry to the vertical interrupt (the blank the plan's moments are
+            # counted from) is after the video chip's counter reaches $E0, in cycles: the chip
+            # raises
+            # the interrupt a little way into the line and the 68000 takes it when the instruction
+            # it is in is done. This is the least, and the Z80 counts from the interrupt: it takes
+            # that much off the time it counts since the blank. ARRIVAL_SPREAD_CYCLES is how much
+            # later than that it can be (the 68000's look at the counter's change, a turn of its
+            # three-instruction wait, 210 of them, and the rest the interrupt's entry). Both are
+            # the smallest and the largest of the starts measured at fourteen places in the blank,
+            # in test_genesis_z80_clock_wakes.rb.
+            ARRIVAL_AFTER_EDGE_CYCLES = 496
+            ARRIVAL_SPREAD_CYCLES = 350
+
+            # How long after the 68000 stores the go-ahead the Z80 can see it, at the most: the Z80
+            # looks at the byte once a turn of its wait (LD A,(nn) 13; OR A 4; JP Z 10), and the
+            # 68000's store falls anywhere in a turn. The start is no sooner than counted and less
+            # than this much later.
+            GO_AHEAD_LOOK_CYCLES = (13 + 4 + 10) * CYCLES_A_TSTATE
 
             # The chip's sample, 144 cycles of its clock, which is a seventh of the master's (Sega's
-            # Genesis hardware manual, the sound section). The core runs the chip in whole samples,
-            # so the Z80 can read a timer's flag up to a sample before the clock the overflow is
-            # logged at.
+            # Genesis hardware manual, the sound section). The chip starts a timer on a sample of
+            # its own and the core runs it in whole samples, so an overflow comes up to a sample
+            # after the
+            # count puts it, and the Z80 can read a timer's flag up to a sample before the clock the
+            # overflow is logged at.
             CHIP_SAMPLE_CYCLES = 144 * 7
 
-            # How far past a whole tick after its wake's moment an overflow of the timer may come:
-            # the chip starts a timer on a sample of its own, which the Z80's write is not lined up
-            # with, and the waits on the path to the start add (START_WAIT_CYCLES_MOST).
+            # How far past a whole tick after its wake's moment an overflow of the timer may come: a
+            # sample of the chip (CHIP_SAMPLE_CYCLES), the Z80's look at the go-ahead
+            # (GO_AHEAD_LOOK_CYCLES) and how much later than the least the 68000 can enter the
+            # interrupt (ARRIVAL_SPREAD_CYCLES). The start carries no other wait.
             # Z80WakeOrder holds a count a tick too long to be still later than this.
-            LATE_BY_UP_TO = CHIP_SAMPLE_CYCLES + START_WAIT_CYCLES_MOST
+            LATE_BY_UP_TO = CHIP_SAMPLE_CYCLES + GO_AHEAD_LOOK_CYCLES + ARRIVAL_SPREAD_CYCLES
             LINES_A_FRAME = 262
+            # The blank's lines the counter runs through before it jumps back (from $E0 to $EA), and
+            # the lines the jump leaves out (from $EA to $E5, one more than it skips).
+            LINES_BEFORE_COUNTER_JUMP = 11
+            COUNTER_JUMP_LINES = 6
 
             module_function
 
@@ -127,27 +154,46 @@ module VBlank
             def wanted? = Ractor.current[:genesis_clock_driver_built] == true
 
             # Runs the block with the clock driver (and the 68000's guard of each FM write, which it
-            # needs)
-            # made by the builds in it.
-            def with_clock_driver_built
-              before = Ractor.current[:genesis_clock_driver_built]
+            # needs) made by the builds in it. +begin_pad_nops+ is for a test: that many NOPs of the
+            # 68000 are put where the clock starts, so the start comes that much later in the blank,
+            # as a game with more work in its blank would start it.
+            # +start_delay_cycles+ is for a test too: the delay the Z80 counts to the timer's start
+            # (START_DELAY_CYCLES), changed to show the order check names a start that is out.
+            def with_clock_driver_built(begin_pad_nops: 0, start_delay_cycles: START_DELAY_CYCLES)
+              before = %i[genesis_clock_driver_built genesis_clock_driver_pad genesis_clock_driver_delay].map { |key| Ractor.current[key] }
               Ractor.current[:genesis_clock_driver_built] = true
+              Ractor.current[:genesis_clock_driver_pad] = begin_pad_nops
+              Ractor.current[:genesis_clock_driver_delay] = start_delay_cycles
               yield
             ensure
-              Ractor.current[:genesis_clock_driver_built] = before
+              %i[genesis_clock_driver_built genesis_clock_driver_pad genesis_clock_driver_delay].zip(before) { |key, value| Ractor.current[key] = value }
             end
+
+            # The delay the Z80 counts to the timer's start in the build in progress.
+            def start_delay_cycles = Ractor.current[:genesis_clock_driver_delay] || START_DELAY_CYCLES
+
+            # The NOPs a test asked to put before the clock starts (#with_clock_driver_built).
+            def begin_pad_nops = Ractor.current[:genesis_clock_driver_pad] || 0
 
             # The program for +plan+ (IR::Backends::SoundWakePlan), assembled.
             def program(plan)
-              schedule = TimerBSchedule.for_plan(plan, cycles_a_line: CYCLES_A_LINE, cycles_a_frame: CYCLES_A_LINE * LINES_A_FRAME)
-              period = schedule.period.round
+              # The wakes as the plan says them exactly, not in the whole units of a line the 68000
+              # counts in: the Z80 has the gap to a sixty-five-thousandth of a cycle, and the units
+              # make a gap that is a cycle or so a wake out, which adds up.
+              schedule = TimerBSchedule.new(period: plan.wake * CYCLES_A_LINE, first_wake: (plan.first + LINES_A_FRAME) * CYCLES_A_LINE)
+              # The gap between wakes in whole cycles and the part over, in 65536ths, which the Z80
+              # adds up at each wake so the whole cycles it counts follow the plan's gap and the
+              # remainder of a cycle does not add up to a drift.
+              whole = schedule.period.floor
+              fraction = ((schedule.period - whole) * 65_536).round
+              whole, fraction = whole + 1, 0 if fraction == 65_536
               first = schedule.first_wake.round
               Z80.new.tap do |z|
                 z.di
                 z.load :sp, 0x1FF0
                 emit_wait_for_start(z)
                 emit_first_count(z, first)
-                emit_poll(z, period)
+                emit_poll(z, whole, fraction)
                 emit_take_batches(z)
                 emit_step(z)
                 emit_chip_write(z)
@@ -167,16 +213,8 @@ module VBlank
             # over (HL).
             def emit_first_count(z, first)
               ticks, over = first.divmod(TimerBSchedule::TICK_CYCLES)
-              frame_ticks, frame_over = ((LINES_A_FRAME * CYCLES_A_LINE) + START_DELAY_CYCLES).divmod(TimerBSchedule::TICK_CYCLES)
-              # The counter of the video chip, as the 68000 left it, as lines past the start of the
-              # blank (0 where the beam is back in the picture).
-              z.load :a, [LINES]
-              z.sub_a Wakes::BLANK_COUNTER
-              z.jump :nc, :lines_known
-              z.xor_a :a
-              z.label :lines_known
-              z.load :c, :a
-              z.load :b, 0
+              frame_ticks, frame_over = frame_and_start_delay.divmod(TimerBSchedule::TICK_CYCLES)
+              emit_lines_since_blank(z)
               z.load :hl, frame_over
               z.load :a, frame_ticks
               z.load [ELAPSED], :a
@@ -186,7 +224,7 @@ module VBlank
               z.jump :z, :elapsed_done
               z.load :de, CYCLES_A_LINE + (LOOP_TSTATES * CYCLES_A_TSTATE)
               z.add_hl :de
-              z.load :de, TimerBSchedule::TICK_CYCLES
+              z.load :de, TimerBSchedule::TICK_CYCLES - (TICK_TURN_EXTRA_TSTATES * CYCLES_A_TSTATE)
               z.or_a :a
               z.sbc_hl :de
               z.jump :nc, :tick_elapsed
@@ -223,10 +261,43 @@ module VBlank
               z.call :next_count
             end
 
+            # A frame and the time the Z80 is counted to take to the timer's start, less the 68000's
+            # entry to the interrupt after the counter's edge: how far on the clock is, when the
+            # lines gone by since the blank are added, from the blank before.
+            def frame_and_start_delay = (LINES_A_FRAME * CYCLES_A_LINE) + start_delay_cycles - ARRIVAL_AFTER_EDGE_CYCLES
+
+            # The counter of the video chip as the 68000 left it (LINES), as the lines gone by since
+            # the blank began, in BC, with no jump on the way so the Z80's time over it does not
+            # depend on where the beam was.
+            #
+            # In a 224-line picture the counter runs from $E0 to $EA through the first eleven lines
+            # of the blank, then jumps back to $E5 and runs on to $FF (the vertical counter on
+            # plutiedev's page about the video chip), so a counter past $EA is six lines short of
+            # the lines gone by. A counter below $E0 is the next picture: the blank's thirty-eight
+            # lines and the counter's own. A counter from $E5 to $EA never gets here: the 68000
+            # leaves it for the Z80 only past the second run (#emit_begin).
+            # The sums are all on A, so the answer is the counter less $E0 (a byte that comes round
+            # below $E0), plus six where it is outside the first run, with the carry out of that
+            # sum the high byte.
+            def emit_lines_since_blank(z)
+              z.load :a, [LINES]
+              z.sub_a Wakes::BLANK_COUNTER
+              z.load :c, :a
+              z.cp_a LINES_BEFORE_COUNTER_JUMP
+              z.sbc_a :a # all ones where the counter is in the first run, else none
+              z.cpl
+              z.and_a COUNTER_JUMP_LINES
+              z.add_a :c
+              z.load :c, :a
+              z.load :a, 0
+              z.adc_a 0
+              z.load :b, :a
+            end
+
             # The poll: Timer B's flag is a wake. The tick is empty; the flag is cleared and the
             # count
             # after the next written.
-            def emit_poll(z, period)
+            def emit_poll(z, period, fraction)
               ticks, over = period.divmod(TimerBSchedule::TICK_CYCLES)
               z.label :poll
               z.load :a, [YM_ADDRESS]
@@ -243,8 +314,15 @@ module VBlank
               z.jump :poll
               # The count for the run-out after the next, by the period's own ticks and cycles.
               z.label :next_count
-              z.load :b, ticks
+              z.load :hl, [FRACTION]
+              z.load :de, fraction
+              z.add_hl :de
+              z.load [FRACTION], :hl
               z.load :de, over
+              z.jump :nc, :fraction_kept
+              z.inc :de
+              z.label :fraction_kept
+              z.load :b, ticks
               z.load :hl, [REMAINDER]
               z.call :step
               z.jump :count_written
@@ -298,11 +376,19 @@ module VBlank
               z.label :step
               z.or_a :a
               z.sbc_hl :de
-              z.jump :nc, :step_whole
-              z.load :de, TimerBSchedule::TICK_CYCLES
+              # A tick is put back and counted where the sum went below nought, with no jump on the
+              # way so the time the step takes does not depend on the numbers: the carry becomes a
+              # byte of ones, which picks the tick's high byte (its low byte is none) and, taken
+              # from B, adds one to it.
+              z.sbc_a :a
+              z.load :c, :a
+              z.and_a TimerBSchedule::TICK_CYCLES >> 8
+              z.load :d, :a
+              z.load :e, 0
               z.add_hl :de
-              z.inc :b
-              z.label :step_whole
+              z.load :a, :b
+              z.sub_a :c
+              z.load :b, :a
               z.load [REMAINDER], :hl
               z.ret
               z.label :count_written
@@ -353,7 +439,7 @@ module VBlank
               asm.dbra(asm.d(0), "rt_clock_driver_copy")
               asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + STARTED))
               asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + WRITING))
-              [BLANKS, HEAD, TAIL, TAKEN, PUBLISHED, LOST].each { |place| asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + place)) }
+              [BLANKS, HEAD, TAIL, TAKEN, PUBLISHED, LOST, FRACTION, FRACTION + 1].each { |place| asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + place)) }
               asm.clr(:w, asm.abs_l(h::Z80_RESET))
               8.times { asm.nop }
               asm.move(:w, asm.imm(h::Z80_REQUEST), asm.abs_l(h::Z80_RESET))
@@ -477,6 +563,7 @@ module VBlank
               h = Console::GenesisHardware
               mail = ->(place) { asm.abs_l(Recordings::Z80_MEMORY + place) }
               asm.label("rt_clock_driver_begin")
+              begin_pad_nops.times { asm.nop }
               Recordings.emit_bus_requested(asm)
               asm.moveq(0, asm.d(1))
               asm.move(:b, asm.abs_l(h::VDP_COUNTER), asm.d(1))
@@ -485,6 +572,16 @@ module VBlank
               asm.move(:b, asm.abs_l(h::VDP_COUNTER), asm.d(0))
               asm.cmp(:b, asm.d(0), asm.d(1))
               asm.branch(:eq, "rt_clock_driver_next_line")
+              # A counter from $E5 to $EA is two lines of the blank, six apart: the counter runs
+              # through them twice (#emit_lines_since_blank). The Z80 cannot tell which, so the
+              # 68000 waits on, line by line, until the counter is past them.
+              asm.cmp(:b, asm.imm(Wakes::BLANK_COUNTER + LINES_BEFORE_COUNTER_JUMP - COUNTER_JUMP_LINES), asm.d(0))
+              asm.branch(:cs, "rt_clock_driver_line_known")
+              asm.cmp(:b, asm.imm(Wakes::BLANK_COUNTER + LINES_BEFORE_COUNTER_JUMP), asm.d(0))
+              asm.branch(:cc, "rt_clock_driver_line_known")
+              asm.move(:b, asm.d(0), asm.d(1))
+              asm.bra("rt_clock_driver_next_line")
+              asm.label("rt_clock_driver_line_known")
               # The two stores after the counter is seen to change (START_CYCLES_68000 counts them):
               # the emulator reads when the 68000 gets here (a label costs no bytes).
               asm.label("rt_clock_driver_line_seen")
