@@ -75,6 +75,23 @@ class TestGenesisZ80WakeOrder < Minitest::Test
     assert_match(/timer ran out for wake 2 .*#{TICK} after its moment, which is a whole tick/o, found)
   end
 
+  # The chip starts its timer on a sample of its own clock, which the program's write does not line
+  # up with, so an overflow can be a sample later than the program's count puts it. A sample past a
+  # whole tick is allowed where asked, and a wake a count too long (a whole tick later than that) is
+  # still named.
+  def test_an_overflow_a_sample_past_a_whole_tick_is_allowed_where_the_chip_runs_in_samples
+    sample = 1008
+    arrivals = ->(overflow) { [*wake(105_300), *wake(overflow + 300), *blank_work(250_300), *wake(305_300)] }
+    just_in = 200_000 + TICK + sample - 1
+    count_too_long = 200_000 + 2 * TICK
+
+    assert_nil order(overflows: [105_000, just_in, 305_000], arrivals: arrivals.(just_in), late_by_up_to: sample).difference
+    assert_match(/wake 2 .*which is a whole tick/,
+                 order(overflows: [105_000, just_in + 1, 305_000], arrivals: arrivals.(just_in + 1), late_by_up_to: sample).difference)
+    assert_match(/wake 2 .*which is a whole tick/,
+                 order(overflows: [105_000, count_too_long, 305_000], arrivals: arrivals.(count_too_long), late_by_up_to: sample).difference)
+  end
+
   def test_blank_work_before_an_earlier_wake_returned_is_named
     found = order(arrivals: [*wake(105_300), *wake(205_300), *blank_work(250_300), *wake(305_300)]
                               .reject { |a| a.kind == :wake_returns && a.cycle == 207_300 } +

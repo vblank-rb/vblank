@@ -51,7 +51,12 @@ module VBlank
           # +entered_early_by+ is how many cycles before its logged overflow a wake may be entered.
           # The
           # core runs the chip in whole samples (1008 cycles), so a flag can be read a little before
-          # the clock the overflow is logged at; the default is none.
+          # the clock the overflow is logged at; the default is none. +late_by_up_to+ is how many
+          # cycles past a whole tick after its moment an overflow may be: the chip starts its timer
+          # on a sample of its own, and the Z80's write is not lined up with it, so an overflow can
+          # be up to a sample later than the count puts it (YM2612, plutiedev's notes on the
+          # timers). A count a tick too long is later than that and is still named; the default is
+          # none.
           # +moments+ are the clock each wake is due at, wake 1 first. +overflows+ are the clocks
           # the
           # timer ran out at, in the order they came, one for each wake (wake n is overflow n).
@@ -60,7 +65,7 @@ module VBlank
           # is how
           # many records the emulator had no room to keep: the order cannot be read then.
           def initialize(moments:, overflows:, arrivals:, blanks:, tick_cycles: TimerBSchedule::TICK_CYCLES,
-                         records_missed: 0, entered_early_by: 0)
+                         records_missed: 0, entered_early_by: 0, late_by_up_to: 0)
             @moments = moments
             @overflows = overflows
             @arrivals = arrivals
@@ -68,6 +73,7 @@ module VBlank
             @tick = tick_cycles
             @records_missed = records_missed
             @entered_early_by = entered_early_by
+            @late_by_up_to = late_by_up_to
             @entries = arrivals.select { |arrival| arrival.kind == :wake }.map(&:cycle)
             @wake_spans = spans_of(:wake, :wake_returns)
             @blank_work = spans_of(:blank_work, :blank_work_returns)
@@ -122,7 +128,7 @@ module VBlank
               due = @moments[index] or break
               return "the timer ran out for #{wake_name(index)} at clock #{overflow.round}, #{(due - overflow).round} before its moment" if overflow < due
 
-              if overflow >= due + @tick
+              if overflow >= due + @tick + @late_by_up_to
                 return "the timer ran out for #{wake_name(index)} at clock #{overflow.round}, #{(overflow - due).round} after its moment, " \
                        "which is a whole tick (#{@tick}) or more"
               end
