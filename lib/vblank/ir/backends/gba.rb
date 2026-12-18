@@ -1762,9 +1762,7 @@ module VBlank
         # mode kept, as ordinary code that an interrupt may stop. The way back undoes each step
         # in the opposite order (GBATEK, "BIOS Interrupt handling").
         def emit_nested_timer_handler
-          allowed = IRQ_VBLANK | IRQ_HBLANK | IRQ_VCOUNT
-          allowed |= @audio.driver.interrupt_bit if @audio.driver_on_timer?
-          allowed |= @audio.strikes.interrupt_bit if @audio.striking?
+          allowed = interrupts_let_in_by_timer_handler
           @emit.emit(ASM.load_immediate(TMP, REG_IE))
           @emit.emit(ASM.load_halfword(2, TMP))
           @emit.emit(ASM.mrs_spsr(3))
@@ -1781,6 +1779,14 @@ module VBlank
           @emit.emit(ASM.msr_spsr_flags_control(3))
           @emit.emit(ASM.load_immediate(TMP, REG_IE))
           @emit.emit(ASM.store_halfword(2, TMP))
+        end
+
+        # The REG_IE bits that stay on while a timer's handler runs (#emit_nested_timer_handler).
+        def interrupts_let_in_by_timer_handler
+          allowed = IRQ_VBLANK | IRQ_HBLANK | IRQ_VCOUNT
+          allowed |= @audio.driver.interrupt_bit if @audio.driver_on_timer?
+          allowed |= @audio.strikes.interrupt_bit if @audio.striking?
+          allowed
         end
 
         # Service one source: if its +bit+ is pending in REG_IF, run its handler (the block,

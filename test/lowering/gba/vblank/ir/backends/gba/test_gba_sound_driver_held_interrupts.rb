@@ -8,6 +8,19 @@ require "test_helper"
 # come due while it runs, and every one of them must still be played: a wake lost would put each
 # wake after it a period late for the rest of the game.
 class TestGBASoundDriverHeldInterrupts < Minitest::Test
+  runs_on_the_main_ractor! # the nearest-wrong build stands in for a method of the lowering while it builds
+
+  # A timer's handler that does not let the sound driver's own timer interrupt in while it runs.
+  module DriverHeldOff
+    private def interrupts_let_in_by_timer_handler
+      allowed = super
+      return allowed unless Thread.current[:gba_wrong] == :driver_held_off
+
+      allowed & ~@audio.driver.interrupt_bit
+    end
+  end
+  VBlank::IR::Backends::GBA.prepend(DriverHeldOff)
+
   Score = VBlank::Audio::Score
   Part = Score::Part
   Note = Score::Note
@@ -21,12 +34,14 @@ class TestGBASoundDriverHeldInterrupts < Minitest::Test
   HOLD_TURNS = 5000
   # Every effect is asked for well after the last hold.
   ASKED_ON = Array.new(30) { |at| 330 + (at * 13) }.freeze
+  # ...and, for a handler running when a wake comes due, effects asked for while the holds run.
+  ASKED_DURING_HOLDS = Array.new(30) { |at| 12 + (at * 4) }.freeze
   FRAMES = 730
 
-  private def game(timers:, turns:, driver: { interrupts_per_second: WAKES })
+  private def game(timers:, turns:, driver: { interrupts_per_second: WAKES }, wrong: nil, asked_on: ASKED_ON)
+    Thread.current[:gba_wrong] = wrong
     hit = Score.new(tempo: 75, ticks_per_beat: 48, length: 4, plays_once: true,
                     parts: [Part.new(notes: [Note.new(at: 0, key: :A5, length: 2)])])
-    asked_on = ASKED_ON
     holds = HOLDS
     VBlank.build("GBAHELD", console: :gba, out: nil, err: nil) do
       screen :bitmap
@@ -48,6 +63,8 @@ class TestGBASoundDriverHeldInterrupts < Minitest::Test
         count = count + 1
       end
     end
+  ensure
+    Thread.current[:gba_wrong] = nil
   end
 
   private def wakes_due(built)
@@ -143,16 +160,38 @@ class TestGBASoundDriverHeldInterrupts < Minitest::Test
     ((voice_set_at(built).first - wakes_due(built).first) / FRAME).floor * FRAME
   end
 
-  private def assert_on_its_wakes(built, offset:)
+  private def assert_on_its_wakes(built, offset:, asked: ASKED_ON)
     due = wakes_due(built)
     heard = voice_set_at(built)
 
-    assert_equal ASKED_ON.size, due.size
-    assert_equal ASKED_ON.size, heard.size, "each ask starts the effect once"
+    assert_equal asked.size, due.size
+    assert_equal asked.size, heard.size, "each ask starts the effect once"
     late = heard.zip(due).map { |at, moment| (at - offset - moment).to_f }
 
     assert_operator late.min, :>=, 0, "no note before its wake: #{late.map(&:round)}"
     assert_operator late.max, :<=, 6 * LINE, "none past its wake, its line and its work: #{late.map(&:round)}"
+  end
+
+  # Effects asked for while the handler runs have their wakes due inside it: each is played on its
+  # own moment, as the driver's interrupt comes in to the handler.
+  private def assert_wakes_inside_the_handler_on_their_moments(wrong:)
+    held = game(timers: 1, turns: HOLD_TURNS, wrong: wrong, asked_on: ASKED_DURING_HOLDS)
+    offset = frames_apart(game(timers: 1, turns: 1, asked_on: ASKED_DURING_HOLDS))
+    assert_on_its_wakes(held, offset: offset, asked: ASKED_DURING_HOLDS)
+  end
+
+  def test_a_wake_due_inside_the_handler_is_played_on_its_moment
+    assert_wakes_inside_the_handler_on_their_moments(wrong: nil)
+  end
+
+  # The nearest wrong cartridge: the same handler, which keeps the driver's timer interrupt off
+  # while it runs. A wake due inside it waits for the handler to return, which is far past its
+  # moment, and no catching up by the driver can play it earlier.
+  def test_a_handler_that_holds_the_drivers_timer_interrupt_off_plays_a_wake_late
+    refused = assert_raises(Minitest::Assertion) do
+      assert_wakes_inside_the_handler_on_their_moments(wrong: :driver_held_off)
+    end
+    assert_match(/none past its wake/, refused.message)
   end
 
   def test_no_wake_is_lost_on_the_line_match
