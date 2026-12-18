@@ -577,55 +577,86 @@ class TestGBAWakeMoments < Minitest::Test
   end
 
   # A restart of the timer holds every other interrupt off for as long as it takes, and a bent
-  # background's line interrupt waits behind it, so a row would be drawn late by that long. Measured
-  # from the last wake of a part to the end of the part, on a driver held off by a neighbour's
-  # handler: a restart that waited three lines ahead and counted a count at a time held it for
-  # about three lines at the most and over two and a half on average.
+  # background's line interrupt waits behind it, so a row would be drawn late by that long. So a
+  # restart starts the timer as soon as it can: on the line RESTART_LINES_AHEAD after the one it
+  # read to count from, and when the counting is not done by then, on the line twice as far on, and
+  # so on (DriverTimer#emit_restart_routine). Each restart's timer-enable write is held to that
+  # order, read from the console's own clock: the arrival just after the restart reads its line
+  # (:restart_counts_from) and the write that enables the timer. A restart that starts its timer
+  # one line further on (RESTART_LINES_AHEAD of 2) is a line late at every rate and every length of
+  # run, where an average of holds needs more restarts than a test can play to tell it.
   #
-  # The bounds are set per game from what the cartridge measures, and a restart that starts its
-  # timer a line further on (DriverTimer::RESTART_LINES_AHEAD of 2) averages about one and
-  # nine-tenths lines in each of these but the first, so the means below tell it from the right one.
   # A neighbour's handler lets the clock in while it runs (GBA#emit_nested_timer_handler), so a
-  # hold no longer makes the restarts these tests were first measured on: the restarts are those
-  # a blank asks for, whatever the handler's length. A longer run, with more holds, finds enough
-  # of them, and the bounds below are measured again on it.
+  # long handler no longer makes the restarts these tests were first measured on: the restarts are
+  # those a blank asks for, whatever the handler's length.
   RESTART_FRAMES = 600
 
-  private def assert_restart_holds(rate:, hold:, hold_rate:, mean_under:, max_under:)
-    clock = GBA::SoundClock.play(game(rate: rate, hold: hold, hold_rate: hold_rate, holds: 60), frames: RESTART_FRAMES)
-    held = []
-    returned = nil
-    clock.arrivals.sort_by(&:cycle).each do |arrival|
-      returned = arrival.cycle if arrival.kind == :wake_returns
-      next unless arrival.kind == :looks_end && returned
-
-      held << arrival.cycle - returned
-      returned = nil
+  # The cycles from each restart's read of the line to the write that enables the timer, as lines
+  # between them, with how many reads that restart made (it reads again each time it moves the line
+  # on). Restarts that find the wake due start no timer, and are left out.
+  private def restart_lines(clock)
+    line = Console.cycles_a_line
+    blank_phase = clock.raises.find { |raise| raise.kind == :vblank }.cycle % line
+    line_of = ->(cycle) { (cycle - blank_phase) / line }
+    enable = VBlank::Console::Hardware::REG_TM0CNT_L + (4 * clock.clock_raise_kind.to_s[-1].to_i) + 2
+    enables = clock.writes.select { |write| write.address == enable && write.value.anybits?(0x80) }
+    reads = clock.arrivals.select { |arrival| arrival.kind == :restart_counts_from }
+    events = (reads.map { |read| [read.cycle, :read] } + enables.map { |write| [write.cycle, :enable] }).sort
+    reads_made = 0
+    last_read = nil
+    events.each_with_object([]) do |(cycle, kind), restarts|
+      if kind == :read
+        reads_made += 1
+        last_read = cycle
+      elsif last_read
+        restarts << [line_of.call(cycle) - line_of.call(last_read), reads_made]
+        reads_made = 0
+        last_read = nil
+      end
     end
-    restarts = held.select { |cycles| cycles > 300 } # a part that only finishes takes under 100
+  end
 
+  # The line a restart starts the timer on, from the line it read: the next one. Written here and
+  # not read from DriverTimer, so a restart built for a later line fails.
+  NEXT_LINE = 1
+
+  # Each restart whose timer started on a line other than the one it should have, as
+  # [lines on, times it read the line], over a game built as +wrong+ names (or the real one).
+  private def restarts_off_order(rate:, hold:, hold_rate:, wrong: nil)
+    clock = GBA::SoundClock.play(game(rate: rate, hold: hold, hold_rate: hold_rate, holds: 60, wrong: wrong),
+                                 frames: RESTART_FRAMES)
+    restarts = restart_lines(clock)
     assert_operator restarts.size, :>, 5, "the game restarts the timer"
-    assert_operator restarts.max, :<, max_under * Console.cycles_a_line
-    assert_operator restarts.sum.fdiv(restarts.size), :<, mean_under * Console.cycles_a_line
+    restarts.reject { |lines, reads| lines == NEXT_LINE << (reads - 1) }
   end
 
-  # Measured on 600 frames: mean 1.28 and longest 2.69 lines.
-  def test_a_restart_of_the_timer_at_420_wakes_with_a_5000_turn_neighbour_handler_restarts_within_its_measured_lines
-    assert_restart_holds(rate: 420, hold: 5000, hold_rate: 7, mean_under: 1.5, max_under: 2.8)
+  private def assert_restart_holds(rate:, hold:, hold_rate:)
+    assert_empty restarts_off_order(rate: rate, hold: hold, hold_rate: hold_rate),
+                 "restarts that did not start the timer on the line they counted to"
   end
 
-  # Measured on 600 frames: mean 1.28 and longest 2.69 lines, the same whatever the hold.
-  def test_a_restart_of_the_timer_at_420_wakes_with_a_9000_turn_neighbour_handler_restarts_within_its_measured_lines
-    assert_restart_holds(rate: 420, hold: 9000, hold_rate: 11, mean_under: 1.5, max_under: 2.8)
+  # The nearest wrong cartridge, one that waits a line more before it starts the timer, at every
+  # rate: its restarts all come a line late, however few the run holds.
+  [[420, 5000, 7], [200, 14_000, 9], [120, 20_000, 7]].each do |rate, hold, hold_rate|
+    define_method(:"test_a_restart_a_line_late_is_found_at_#{rate}_wakes_a_second") do
+      late = restarts_off_order(rate: rate, hold: hold, hold_rate: hold_rate, wrong: :late_restart)
+      assert_operator late.size, :>, 5
+    end
   end
 
-  # Measured on 600 frames: mean 1.61 and longest 2.70 lines.
-  def test_a_restart_of_the_timer_at_200_wakes_with_a_14000_turn_neighbour_handler_restarts_within_its_measured_lines
-    assert_restart_holds(rate: 200, hold: 14_000, hold_rate: 9, mean_under: 1.8, max_under: 2.85)
+  def test_a_restart_of_the_timer_at_420_wakes_with_a_5000_turn_neighbour_handler_starts_the_timer_on_the_line_it_counted_to
+    assert_restart_holds(rate: 420, hold: 5000, hold_rate: 7)
   end
 
-  # Measured on 600 frames: mean 1.99 and longest 2.77 lines.
-  def test_a_restart_of_the_timer_at_120_wakes_with_a_20000_turn_neighbour_handler_restarts_within_its_measured_lines
-    assert_restart_holds(rate: 120, hold: 20_000, hold_rate: 7, mean_under: 2.2, max_under: 2.9)
+  def test_a_restart_of_the_timer_at_420_wakes_with_a_9000_turn_neighbour_handler_starts_the_timer_on_the_line_it_counted_to
+    assert_restart_holds(rate: 420, hold: 9000, hold_rate: 11)
+  end
+
+  def test_a_restart_of_the_timer_at_200_wakes_with_a_14000_turn_neighbour_handler_starts_the_timer_on_the_line_it_counted_to
+    assert_restart_holds(rate: 200, hold: 14_000, hold_rate: 9)
+  end
+
+  def test_a_restart_of_the_timer_at_120_wakes_with_a_20000_turn_neighbour_handler_starts_the_timer_on_the_line_it_counted_to
+    assert_restart_holds(rate: 120, hold: 20_000, hold_rate: 7)
   end
 end

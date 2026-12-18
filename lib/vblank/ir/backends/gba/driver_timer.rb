@@ -73,8 +73,10 @@ module VBlank
           # take no bytes. The wake clock starts at the blank that reaches CLOCK_STARTED; a LOOKS
           # begins the clock's part of an interrupt and LOOKS_END finishes it; WAKE and WAKE_RETURNS
           # bracket one wake of the program; and ASKS is a blank asking the clock's interrupt to
-          # look, because the next wake's frame is over.
-          MARKS = %i[clock_started asks looks looks_end wake wake_returns].freeze
+          # look, because the next wake's frame is over. RESTART_COUNTS_FROM is where a restart
+          # has just read the line it counts the timer's counts from: the timer starts
+          # RESTART_LINES_AHEAD lines after it.
+          MARKS = %i[clock_started asks looks looks_end wake wake_returns restart_counts_from].freeze
 
           # The interrupt routine's own places are marked where it is written
           # (GBA#emit_irq_handler): its end is :leaves, its beginning where the routine starts.
@@ -255,11 +257,13 @@ module VBlank
           # r2 = the lines since the blank and r3 = the frame that is in. A blank that has come and
           # whose interrupt has not been answered is not in VBLANKS yet, so it is added; only
           # early in the frame, since a blank that came after the line was read belongs to the
-          # frame after. Uses r0, r1 and r12.
-          def emit_read_moment(count_pending_blank: true)
+          # frame after. Uses r0, r1 and r12. +mark+ names a place for a checked run, put just
+          # after the line is read (Emit#mark, no bytes).
+          def emit_read_moment(count_pending_blank: true, mark: nil)
             e = @emitter
             counted = e.gensym
             emit_read_line(2)
+            e.mark(mark) if mark
             e.emit(ASM.subs_imm(2, 2, BLANK_LINE))
             e.emit(ASM.add_imm_cond(:lt, 2, 2, lines_a_frame))
             @primitives.load_var(3, VBLANKS)
@@ -355,7 +359,7 @@ module VBlank
             e.emit(ASM.push(4, 5, 6, LR))
             e.emit(ASM.load_immediate(5, RESTART_LINES_AHEAD))
             e.place_label(again)
-            emit_read_moment
+            emit_read_moment(mark: :restart_counts_from)
             e.emit(ASM.add_reg(2, 2, 5))
             e.emit(ASM.cmp_imm(2, lines_a_frame))
             e.emit(ASM.sub_imm_cond(:ge, 2, 2, lines_a_frame))
