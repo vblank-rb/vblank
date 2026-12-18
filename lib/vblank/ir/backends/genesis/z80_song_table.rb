@@ -329,8 +329,8 @@ module VBlank
           # A part's stream: the wait before its first event, its first pass's events, and then
           # where it goes next.
           def part_stream(song, channel, part, pass, total, from)
-            first = pass.first
-            again = pass.again
+            first = events_before_a_repeated_frame(pass.first)
+            again = events_before_a_repeated_frame(pass.again)
             return Stream.new(body: [0, END_OF_STREAM], loops: [], slides: []) if first.empty?
 
             kind = IR::Tunes.part_kind(part)
@@ -367,6 +367,16 @@ module VBlank
               out.concat([LOOP, 0, 0])
             end
             Stream.new(body: out, loops: loops, slides: held.slides)
+          end
+
+          # +events+ up to the first that falls on the frame of the one before it. The interpreter
+          # plays one event of a part a frame and takes the next when its frame comes, so an event
+          # on a frame already played is never due: the part plays nothing more until the song comes
+          # round (Reference::Player#play_song_frame). So the table never has a wait of nought
+          # between events, which would play the second at once.
+          def events_before_a_repeated_frame(events)
+            repeated = (1...events.size).find { |at| events.fetch(at).first <= events.fetch(at - 1).first }
+            repeated ? events.first(repeated) : events
           end
 
           # An event: the commands that change what it is struck with, then NOTE and its chip bytes
@@ -583,10 +593,12 @@ module VBlank
 
           def words_le(words) = words.flat_map { |word| [word & 0xFF, (word >> 8) & 0xFF] }
 
-          # The part of a song's notes the table does not carry yet, in plain words.
+          # The part of a song's notes the table does not carry yet, in plain words. A part's
+          # +places+ are not here: they move an event only in a loop that keeps its fraction of a
+          # frame (IR::Tunes.due_frame), which #refuse_not_made_yet! refuses on its own.
           def said_by(part)
             { fade: (part.fade unless IR::Tunes.part_kind(part) == :square), slide: (part.slide unless IR::Tunes.part_kind(part) == :square), vibrato: (part.vibrato unless IR::Tunes.part_kind(part) == :square), pan: part.pan, chip_envelope: part.chip_envelope,
-              envelope: part.envelope, places: part.places, from_file: part.from_file,
+              envelope: part.envelope, from_file: part.from_file,
               wave_from_file: part.wave_from_file }.find { |_, value| !value.nil? }&.first
           end
 
