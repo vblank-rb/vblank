@@ -655,7 +655,10 @@ module VBlank
             # The volume the voice has +ticks+ song ticks after its note, by the interpreter's own
             # count: the swell it holds under the music volume (IR::Tunes::Swell) for a note that
             # climbs, and the same
-            # count downward (IR::Tunes.faded_volume) for one that fades.
+            # count downward (IR::Tunes.faded_volume) for one that fades. The interpreter logs
+            # a fade only as the voice entry's Audio::NoteFade, never a loudness a frame, so
+            # this is held to the shared model, not to a per-frame answer, until the
+            # interpreter steps fades and slides each frame for every console.
             def volume_after(ticks)
               return IR::Tunes.faded_volume(volume, -step, ticks) if step.negative?
 
