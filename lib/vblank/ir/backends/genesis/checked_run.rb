@@ -221,6 +221,34 @@ module VBlank
             end
           end
 
+          # A sentence for each voice whose last note slides (ChipWrites.sliding_after) whose
+          # registers
+          # are not what the shared model says by now (ChipWrites::SlidingVoice#tone_after), counted
+          # in the wakes the Z80 had made since the wake that struck it (as #falling_difference
+          # counts a fall). The interpreter logs a slide only as the voice entry's slide, never a
+          # pitch a wake, so the tone is held to Audio::PitchSlide itself until it does
+          # (gba-krba.279.92). A voice the slide switched off must hold silence.
+          def sliding_difference(entries, voicing, psg, wakes)
+            return [] unless wakes
+
+            struck_in = z80_wakes_started_at_entries
+            ChipWrites.sliding_after(entries, voicing).filter_map do |voice, sliding|
+              since = wakes - struck_in.fetch(sliding.entry)
+              expected = sliding.tone_after(since)
+              tone = psg.fetch(ChipWrites.psg_tone_register(voice))
+              loudness = psg.fetch(ChipWrites.psg_volume_register(voice))
+              if expected == :silent
+                next if loudness == ChipWrites::SILENT
+
+                next format("sliding voice %<voice>d holds attenuation %<got>d, %<since>d wakes after its note the slide has switched it off", voice: voice, got: loudness, since: since)
+              end
+              next format("sliding voice %<voice>d holds tone %<got>d, %<since>d wakes after its note the slide says %<expected>d", voice: voice, got: tone, since: since, expected: expected) if tone != expected
+              next if sliding.volume.nil? || loudness == sliding.volume
+
+              format("sliding voice %<voice>d holds attenuation %<got>d, its note was struck at %<expected>d", voice: voice, got: loudness, expected: sliding.volume)
+            end
+          end
+
           def chip_difference
             voicing = rom.built.sound_voicing
             # Only as far as the interpreter's log goes: past it, nothing held the cartridge's
@@ -236,6 +264,7 @@ module VBlank
               end
               wrong += falling_difference(logged_entries.take(logged), voicing, psg, song_ticks_at_chip_reads.fetch(i))
               wrong += fading_difference(logged_entries.take(logged), voicing, psg, song_ticks_at_chip_reads.fetch(i))
+              wrong += sliding_difference(logged_entries.take(logged), voicing, psg, wakes_at_chip_reads.fetch(i))
               return "the wait at the end of pass #{i + 1}: the sound chips: #{wrong.join(', ')}" unless wrong.empty?
             end
             nil

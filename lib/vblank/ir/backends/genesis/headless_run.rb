@@ -57,6 +57,12 @@ module VBlank
           # attenuation depends on it.
           attr_reader :song_ticks_at_chip_reads
 
+          # For each of #chip_reads, how many wakes the Z80 had stepped its song through by then
+          # (Runtime::ClockPlayer's :song_tick, once a wake, a tick of the song or not); nil in a
+          # read of
+          # any other game. What the player steps a wake at a time, a slide's pitch, depends on it.
+          attr_reader :wakes_at_chip_reads
+
           # What was heard: the loudest sample in each screen frame from power-on, left or right, as
           # a number from 0 to 32768. A frame is the finest it sees.
           attr_reader :loudest_each_frame
@@ -249,7 +255,7 @@ module VBlank
 
             logged = half(runtime_place(Runtime::Sound::LOGGED))
             read_sound_entries(logged)
-            keep_chip_read(logged, nil) unless inside_interrupt_handler?
+            keep_chip_read(logged, nil, nil) unless inside_interrupt_handler?
             logged
           end
 
@@ -286,16 +292,30 @@ module VBlank
             @logged_entries = @z80_entries
             count = @z80_entries.size
             ticking = @core.z80_ram_read8(Runtime::ClockPlayer::TICKING) == 1
-            keep_chip_read(count, z80_song_ticks_walked) unless ticking || inside_interrupt_handler?
+            keep_chip_read(count, z80_song_ticks_walked, z80_wakes_stepped) unless ticking || inside_interrupt_handler?
             count
           end
 
-          def keep_chip_read(entries, song_ticks)
+          def keep_chip_read(entries, song_ticks, wakes)
             @chip_reads << [entries, [@core.psg_registers, @core.fm_registers.dup]]
             @song_ticks_at_chip_reads << song_ticks
+            @wakes_at_chip_reads << wakes
           end
 
           def z80_song_ticks_walked = @z80_arrivals.count { |arrival| arrival.kind == :song_tick }
+
+          # The wakes the Z80 has finished stepping its song through (the end of :song_tick).
+          def z80_wakes_stepped = @z80_arrivals.count { |arrival| arrival.kind == :wake_stepped }
+
+          # The number of wakes the Z80 had begun stepping its song through when it made each entry
+          # of its sound log, in order: the wake a note struck in is the one a slide counts from.
+          def z80_wakes_started_at_entries
+            wakes = 0
+            @z80_arrivals.each_with_object([]) do |arrival, begun|
+              wakes += 1 if arrival.kind == :wake_started
+              begun << wakes if arrival.kind == :log_entry
+            end
+          end
 
           # The number of song ticks the Z80 had begun when it made each entry of its sound log, in
           # order (the tick a note struck in is the one its fall counts from).
@@ -366,6 +386,8 @@ module VBlank
                            @z80_driver.address_of(:timer_started) => :timer_loaded }
             @z80_kinds[@z80_driver.address_of(:log_made)] = :log_entry if @rom.built.code.key?("rt_clock_driver_logs")
             @z80_kinds[@z80_driver.address_of(:song_frame)] = :song_tick if z80_plays?
+            @z80_kinds[@z80_driver.address_of(:song_tick)] = :wake_started if z80_plays?
+            @z80_kinds[@z80_driver.address_of(:song_tick_over)] = :wake_stepped if z80_plays?
             @core.watch_z80_arrivals(@z80_kinds.keys)
             @core.take_timer_overflows # starts the log
           end
@@ -522,6 +544,7 @@ module VBlank
             @audio_handed = 0
             @chip_reads = []
             @song_ticks_at_chip_reads = []
+            @wakes_at_chip_reads = []
             @loudest_each_frame = []
             @sound_made = []
           end

@@ -249,6 +249,91 @@ module VBlank
           def slide_frequency(count) = SQUARE_CLOCK / (VBlank::Audio::PitchSlide::COUNT_TOP - count)
           def slide_count(frequency) = VBlank::Audio::PitchSlide::COUNT_TOP - (SQUARE_CLOCK / frequency).round
 
+          # What the voice's pitch count is at each wake of a sliding note: for each wake from the
+          # strike (wake 0), the counts the slide steps through in it
+          # (Audio::PitchSlide#counts_until_still),
+          # a nil among them where the voice switches itself off. A wake is counted as a frame
+          # (IR::Tunes::COUNTED_A_FRAME 256ths of a 64th, which is that many 128ths once shifted
+          # down seven places), the way SongTable#slide_record counts the Advance's. The interpreter
+          # logs a slide only as the voice entry's slide, never a pitch a wake
+          # (gba-krba.279.92 is to give it per-wake answers), so this shared model is what the Z80's
+          # tone is held to.
+          def slide_frames(slide, count)
+            ticks = ->(frame) { (frame * IR::Tunes::COUNTED_A_FRAME) >> 7 }
+            counts = slide.counts_until_still(count)
+            frames = [counts.first.nil? ? counts.shift(1) : []]
+            (1..).each do |frame|
+              break if counts.empty?
+
+              frames << counts.shift((ticks.call(frame) / slide.every) - (ticks.call(frame - 1) / slide.every))
+            end
+            frames
+          end
+
+          # The table's record of a note of +frequency+ Hz that slides: one word for each wake from
+          # the strike, the voice's length of wave (1 to PSG_TOP) where the wake moves it, nought
+          # where
+          # it moves nothing, SLIDE_SILENCE where the voice switches itself off. Wakes at the end
+          # that
+          # write what the wake before wrote are left off, and the voice holds what it has after the
+          # last.
+          def slide_words(frequency, slide)
+            words = slide_frames(slide, slide_count(frequency)).map do |taken|
+              if taken.empty? then 0
+              elsif taken.include?(nil) then SLIDE_SILENCE
+              else tone_length(slide_frequency(taken.last))
+              end
+            end
+            words.pop while words.size > 1 && words.last != SLIDE_SILENCE && (words.last.zero? || words.last == words[-2])
+            words
+          end
+
+          # A square voice whose last note slides: the position in the log of the entry that struck
+          # it
+          # (+entry+), the note's +frequency+ and its +slide+, and the attenuation it was struck at
+          # (+volume+, nil where the note also fades or falls and the voice's loudness is not held).
+          SlidingVoice = Data.define(:entry, :frequency, :slide, :volume) do
+            # What the voice holds +wakes+ wakes after the strike: its length of wave, or :silent
+            # where the slide ran off the top.
+            def tone_after(wakes)
+              tone = ChipWrites.tone_length(frequency)
+              ChipWrites.slide_words(frequency, slide).first(wakes + 1).each do |word|
+                return :silent if word == SLIDE_SILENCE
+
+                tone = word if word.positive?
+              end
+              tone
+            end
+          end
+
+          # The PSG voices whose last note slides after the sound log +entries+, by voice: those a
+          # later tone or silence has not taken over. #after leaves their registers out, since where
+          # a slide has got to depends on the wakes since its note.
+          def sliding_after(entries, voicing = NO_VOICING)
+            sliding = {}
+            each_entry_writes(entries, voicing).with_index do |(entry, writes), position|
+              writes.each do |write|
+                voice = write[1]
+                case write.first
+                when :tone then sliding.delete(voice)
+                when :silence then [0, 1, NOISE_VOICE].each { |each| sliding.delete(each) if voice[each] == 1 }
+                end
+              end
+              next unless entry.first == :voice && VBlank::Audio::PitchSlide.moves?(entry[SLIDE_OF_VOICE_ENTRY])
+
+              tone = writes.find { |write| write.first == :tone } or next
+              loud = writes.find { |write| write.first == :loud }
+              steady = loud && loud[3].zero? && writes.none? { |write| %i[fall attenuate].include?(write.first) }
+              sliding[tone[1]] = SlidingVoice.new(entry: position, frequency: entry[3], slide: entry[SLIDE_OF_VOICE_ENTRY],
+                                                  volume: (ATTENUATION.fetch(loud[2]) if steady))
+            end
+            sliding
+          end
+
+          # Ends a slide's record in the Z80's table, and marks the voice switched off.
+          SLIDE_END = 0xFFFF
+          SLIDE_SILENCE = 0xFFFE
+
           # A slide run off the top: the voice silent at once.
           def slide_stop(channel)
             return [[:fm, KEY, key_code(fm_voice(channel))]] if fm_channel?(channel)
@@ -719,7 +804,9 @@ module VBlank
           end
 
           # What the log cannot answer for. A slide logs nothing as it moves, so while the last note of a
-          # channel slides, its voice's pitch has no expected value.
+          # channel slides, its voice's pitch has no expected value. A run that knows the wakes
+          # since the
+          # note (the Z80's checked run) asks the shared model instead (#sliding_after).
           def slide_registers(entries)
             entries.select { |entry| entry.first == :voice && entry[3].positive? }.group_by { |entry| entry[1] }.flat_map do |channel, notes|
               next [] unless VBlank::Audio::PitchSlide.moves?(notes.last[SLIDE_OF_VOICE_ENTRY])

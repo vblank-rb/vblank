@@ -69,7 +69,18 @@ module VBlank
         # and the note after it, or a rest, that does not by CLEAR_SHAPES. The PSG has one shape
         # and writes none: the player only logs each change of shape, as the interpreter does.
         #
-        # What a part's notes may say beyond that (a slide, a vibrato, a swell on the noise voice, a
+        # A square note that slides its pitch (Audio::PitchSlide) is preceded by SET_SLIDE and the
+        # place, in the table, of its record: one 16-bit word for each wake from the strike, the
+        # voice's
+        # length of wave where that wake moves it, 0 where it moves nothing, SLIDE_SILENCE where the
+        # voice
+        # switches itself off, and SLIDE_END after the last (ChipWrites.slide_words). The Z80 writes
+        # a
+        # word's tone as it reads it, one a wake. The note after it, or a rest, that does not slide
+        # is
+        # preceded by CLEAR_SLIDE.
+        #
+        # What a part's notes may say beyond that (a vibrato, a swell on the noise voice, a
         # recording, a sound effect's priority) is refused in plain words until a slice makes it.
         # Tags from
         # FIRST_SPARE_TAG up are kept for them.
@@ -138,6 +149,8 @@ module VBlank
           CLEAR_FADE = 0x15 # the voice's last note faded or swelled and this one does not, or is a rest
           SET_SHAPES = 0x16 # the next note steps through tone shapes: a byte of four shapes, the lowest sound log entry number they make (u16), and each shape's entry past it (4 bytes)
           CLEAR_SHAPES = 0x17 # the voice's last note stepped its shapes and this one does not, or is a rest
+          SET_SLIDE = 0x18 # the next note slides: the place of its record of tone words in the table (u16)
+          CLEAR_SLIDE = 0x19 # the voice's last note slid and this one does not, or is a rest
           FADE_UP = 0x80
           SET_VOLUME = 0x10
           SET_PATCH = 0x11
@@ -185,8 +198,9 @@ module VBlank
 
           # What a part's notes carry while the stream is read: the volume and the patch the next
           # note is struck with.
-          Held = Struct.new(:volume, :patch, :falling, :may_fall, :fading, :may_fade, :shaping, :may_shape)
-          Stream = Data.define(:body, :loops)
+          Held = Struct.new(:volume, :patch, :falling, :may_fall, :fading, :may_fade, :shaping, :may_shape, :sliding, :may_slide, :slides)
+          # +slides+ are each [where a SET_SLIDE's operand is, the number of its record].
+          Stream = Data.define(:body, :loops, :slides)
 
           # A song's head and the streams its parts read. A stream's +loops+ are each
           # [where a LOOP's operand is, where it goes].
@@ -194,6 +208,8 @@ module VBlank
 
           def build_data(number_of)
             @number_of = number_of || ->(_entry) { 0 }
+            @slide_records = []
+            @slide_fixups = []
             @songs.each { |song| refuse_not_made_yet!(song) unless @effect_names.include?(song.name) }
             @patches = fm_instruments.uniq
             records = @songs.map { |song| song_record(song) unless @effect_names.include?(song.name) }
@@ -212,8 +228,20 @@ module VBlank
             table.concat(bodies.flatten)
             table.concat(@patches.flat_map { |patch| patch_bytes(patch) })
             table.concat(laid)
+            append_slide_records(table)
             refuse_table_too_long!(table)
             table
+          end
+
+          # The slides' records after the songs, and the places they are at written where each
+          # SET_SLIDE asks for one.
+          def append_slide_records(table)
+            places = []
+            @slide_records.each do |words|
+              places << table.size
+              table.concat(words_le(words.last == ChipWrites::SLIDE_SILENCE ? words : [*words, ChipWrites::SLIDE_END]))
+            end
+            @slide_fixups.each { |operand, number| table[operand, 2] = words_le([places.fetch(number)]) }
           end
 
           # Each song's place, and all the records' bytes, the first starting at +at+.
@@ -238,6 +266,7 @@ module VBlank
             cursor = at + record.head.size
             starts = record.streams.map { |stream| cursor.tap { cursor += stream.body.size } }
             head = record.head.dup
+            record.streams.each_with_index { |stream, number| stream.slides.each { |operand, slide| @slide_fixups << [starts.fetch(number) + operand, slide] } }
             starts.each_with_index { |start, number| head[SONG_HEAD_BYTES + (number * PART_BYTES) + PART_STREAM_AT, 2] = words_le([start]) }
             head + record.streams.each_with_index.flat_map do |stream, number|
               stream.body.dup.tap { |bytes| stream.loops.each { |operand, target| bytes[operand, 2] = words_le([starts.fetch(number) + target]) } }
@@ -278,12 +307,13 @@ module VBlank
           def part_stream(song, channel, part, pass, total, from)
             first = pass.first
             again = pass.again
-            return Stream.new(body: [0, END_OF_STREAM], loops: []) if first.empty?
+            return Stream.new(body: [0, END_OF_STREAM], loops: [], slides: []) if first.empty?
 
             kind = IR::Tunes.part_kind(part)
             held = Held.new(part.volume, (@patches.index(part.fm) if part.fm), false, part.events.any? { |event| IR::Tunes.said_fall(event) }, false,
                             part.events.any? { |event| said_fade_stepping(part, kind, event) },
-                            false, !part.duties.nil? || part.events.any? { |event| event[Audio::Music::Part::DUTY_SLOT] })
+                            false, !part.duties.nil? || part.events.any? { |event| event[Audio::Music::Part::DUTY_SLOT] },
+                            false, kind == :square && part.events.any? { |event| Audio::PitchSlide.moves?(IR::Tunes.said_slide(part, event)) }, [])
             out = []
             loops = []
             append_wait(out, first.first.first)
@@ -311,7 +341,7 @@ module VBlank
               loops << [out.size + 1, again_at]
               out.concat([LOOP, 0, 0])
             end
-            Stream.new(body: out, loops: loops)
+            Stream.new(body: out, loops: loops, slides: held.slides)
           end
 
           # An event: the commands that change what it is struck with, then NOTE and its chip bytes
@@ -323,6 +353,7 @@ module VBlank
               falls = said_fall_heard(event, volume)
               out << CLEAR_FALL if (held.falling || (force && held.may_fall)) && !falls&.steps&.positive?
               append_shapes(out, channel, IR::Tunes.said_duty(part, event), held, force: force)
+              append_slide(out, channel, part, kind, event, volume, held, force: force)
               fade = said_fade_heard(part, kind, event, volume, falls)
               out << CLEAR_FADE if (held.fading || (force && held.may_fade)) && !fade
               held.fading = !fade.nil?
@@ -339,13 +370,33 @@ module VBlank
               out << CLEAR_FALL if held.falling || (force && held.may_fall)
               out << CLEAR_FADE if held.fading || (force && held.may_fade)
               out << CLEAR_SHAPES if held.shaping || (force && held.may_shape)
+              out << CLEAR_SLIDE if held.sliding || (force && held.may_slide)
               held.shaping = false
+              held.sliding = false
               held.falling = false
               held.fading = false
               out << REST
             end
             out.concat(words_le(entry_numbers(song, channel, part, kind, event)))
             append_wait(out, wait)
+          end
+
+          # SET_SLIDE before a heard note on the first square voice that slides, naming its record
+          # (one for each distinct frequency and slide, kept once); CLEAR_SLIDE where the note after
+          # a
+          # sliding one, or the first after a loop, does not.
+          def append_slide(out, channel, part, kind, event, volume, held, force:)
+            slide = IR::Tunes.said_slide(part, event)
+            if kind == :square && channel == SLIDING_CHANNEL && volume.positive? && Audio::PitchSlide.moves?(slide)
+              words = ChipWrites.slide_words(event[1], slide)
+              number = @slide_records.index(words) || @slide_records.push(words).size - 1
+              out.concat([SET_SLIDE, 0, 0])
+              held.slides << [out.size - 2, number]
+              held.sliding = true
+            elsif held.sliding || (force && held.may_slide)
+              out << CLEAR_SLIDE
+              held.sliding = false
+            end
           end
 
           # The tone shapes of a note that steps them (Audio::Duty): SET_SHAPES before it, with
@@ -487,7 +538,7 @@ module VBlank
 
           # The part of a song's notes the table does not carry yet, in plain words.
           def said_by(part)
-            { fade: (part.fade unless IR::Tunes.part_kind(part) == :square), slide: part.slide, vibrato: part.vibrato, pan: part.pan, chip_envelope: part.chip_envelope,
+            { fade: (part.fade unless IR::Tunes.part_kind(part) == :square), slide: (part.slide unless IR::Tunes.part_kind(part) == :square), vibrato: part.vibrato, pan: part.pan, chip_envelope: part.chip_envelope,
               envelope: part.envelope, own_loop: part.own_loop, places: part.places, from_file: part.from_file,
               wave_from_file: part.wave_from_file }.find { |_, value| !value.nil? }&.first
           end
@@ -513,7 +564,7 @@ module VBlank
           # Whether +event+ names anything past its frame, pitch, volume and (on an FM part)
           # instrument.
           def event_sets_more?(event, kind)
-            event.each_with_index.any? { |slot, at| !slot.nil? && ((at > 3 && at != Audio::Music::Part::FALL_SLOT && at != Audio::Music::Part::DUTY_SLOT && !(at == Audio::Music::Part::FADE_SLOT && kind == :square)) || (at == 2 && kind != :fm)) }
+            event.each_with_index.any? { |slot, at| !slot.nil? && ((at > 3 && at != Audio::Music::Part::FALL_SLOT && at != Audio::Music::Part::DUTY_SLOT && !(at == Audio::Music::Part::FADE_SLOT && kind == :square) && !(at == Audio::Music::Part::SLIDE_SLOT && kind == :square)) || (at == 2 && kind != :fm)) }
           end
 
           def raise_not_made_yet(song, what, fix)

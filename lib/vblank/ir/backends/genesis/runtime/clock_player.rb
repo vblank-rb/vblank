@@ -111,8 +111,8 @@ module VBlank
             # them, so one shape's number is not the next's). The PSG has one square shape, so a
             # shape is written to no register: all the Z80 does is log [:duty, voice, shape] each
             # wake one differs from the wake before's (Reference::Player#step_shapes), which the
-            # checked run holds to the interpreter's log. SHAPING is the number of voices that
-            # step, nought where none does, so a wake with none costs a test.
+            # checked run holds to the interpreter's log. STEPPING's SHAPING_BIT is set while any
+            # voice steps.
             SHAPES = VOICE_STATE + 0x20
             SHAPE_BYTES = 8
             SHAPE_OFFSETS = 4 # four bytes: what each shape's entry number is past the entry number in SHAPE_ENTRY
@@ -122,7 +122,22 @@ module VBlank
             SHAPE_ENTRY = 2
             SHAPE_ACTIVE_BIT = 7
             SHAPE_FRESH_BIT = 6 # struck this tick: frame 0, which logs nothing
-            SHAPING = PLAYER + 0x4D
+            # STEPPING is one byte for what the wake steps after the song: bit SHAPING_BIT while a
+            # voice
+            # steps its shapes and SLIDING_BIT while a note slides, so a wake with neither costs one
+            # test.
+            STEPPING = PLAYER + 0x4D
+            SHAPING_BIT = 0
+            SLIDING_BIT = 1
+            # The first square voice's slide (Audio::PitchSlide), which the Advance's own circuit
+            # does
+            # and the PSG has none of: the record of the note's tone words that the table holds
+            # (Z80SongTable, ChipWrites.slide_words), read a word a wake. SLIDE holds where the next
+            # word is (a place in the window, two bytes, and its bank, two bytes) and STEPPING's
+            # SLIDING_BIT is set while a note slides.
+            SLIDE = VOICE_STATE + 0x38
+            SLIDE_BYTES = 4
+            SLIDING_VOICE = ChipWrites::SQUARE_VOICES.fetch(1) # the voice the first square part plays
             # The step byte of a square note that fades or swells (NOTE_FADES) has this
             # bit set where the note climbs.
             FADE_UP_BIT = 7
@@ -192,7 +207,7 @@ module VBlank
             def emit_cleared(z)
               z.load :hl, PLAYER
               z.load :de, PLAYER + 1
-              z.load :bc, SHAPING + 1 - PLAYER - 1
+              z.load :bc, STEPPING + 1 - PLAYER - 1
               z.load [:hl], 0
               z.ldir
             end
@@ -248,7 +263,7 @@ module VBlank
             # :song_tick, once a wake (Reference::Player#timer_wake): the song picked up starts,
             # the count adds its step, and on a tick the song walks. The tone shapes step on every
             # wake, a tick or not, as the interpreter's end of a frame does
-            # (Reference::Player#finish_frame).
+            # (Reference::Player#finish_frame), and so does a slide's pitch.
             def emit_song_tick(z)
               z.label :song_tick
               z.load :a, 1
@@ -263,11 +278,12 @@ module VBlank
               z.or_a :a
               z.call :nz, :song_frame
               z.label :song_tick_done
-              z.load :a, [SHAPING]
+              z.load :a, [STEPPING]
               z.or_a :a
-              z.call :nz, :shapes_step
+              z.call :nz, :voices_step
               z.xor_a :a
               z.load [TICKING], :a
+              z.label :song_tick_over # where the checked run counts the wakes stepped
               z.jump :rom_close
             end
 
@@ -666,6 +682,10 @@ module VBlank
               z.jump :z, :event_set_shapes
               z.cp_a Z80SongTable::CLEAR_SHAPES
               z.jump :z, :event_clear_shapes
+              z.cp_a Z80SongTable::SET_SLIDE
+              z.jump :z, :event_set_slide
+              z.cp_a Z80SongTable::CLEAR_SLIDE
+              z.jump :z, :event_clear_slide
               z.set DONE_BIT, [:ix, PART_INFO]
               z.jump :event_saved
               z.label :event_volume
@@ -801,8 +821,9 @@ module VBlank
                 z.load [:de], :a
                 z.inc :de unless byte == 5
               end
-              z.load :a, 1
-              z.load [SHAPING], :a
+              z.load :a, [STEPPING]
+              z.or_a 1 << SHAPING_BIT
+              z.load [STEPPING], :a
               z.jump :event_next
               z.label :event_clear_shapes
               z.push :hl
@@ -810,6 +831,29 @@ module VBlank
               z.inc :l
               z.load [:hl], 0
               z.pop :hl
+              z.jump :event_next
+              # SET_SLIDE: the record's place in the table, turned into a place in the window and
+              # its bank (:table_at, which spoils HL and BC, the stream's place) and kept in SLIDE.
+              z.label :event_set_slide
+              z.call :fetch
+              z.load :e, :a
+              z.call :fetch
+              z.load :d, :a
+              z.push :hl
+              z.push :bc
+              z.call :table_at
+              z.load [SLIDE], :hl
+              z.load [SLIDE + 2], :bc
+              z.pop :bc
+              z.pop :hl
+              z.load :a, [STEPPING]
+              z.or_a 1 << SLIDING_BIT
+              z.load [STEPPING], :a
+              z.jump :event_next
+              z.label :event_clear_slide
+              z.load :a, [STEPPING]
+              z.and_a ~(1 << SLIDING_BIT) & 0xFF
+              z.load [STEPPING], :a
               z.jump :event_next
               z.label :event_note
               z.label :event_note_pitch
@@ -974,6 +1018,7 @@ module VBlank
               emit_falls(z)
               emit_fades(z)
               emit_shapes(z)
+              emit_slides(z)
               emit_fm_effects(z)
             end
 
@@ -1142,9 +1187,9 @@ module VBlank
             # SHAPING is set to the voices still stepping. :shapes_cleared forgets what a song
             # before left.
             def emit_shapes(z)
-              z.label :shapes_cleared
+              z.label :shapes_cleared # and the slide: STEPPING is nought
               z.xor_a :a
-              z.load [SHAPING], :a
+              z.load [STEPPING], :a
               SHAPE_VOICES.times { |voice| z.load [SHAPES + (voice * SHAPE_BYTES) + SHAPE_FLAGS], :a }
               z.ret
               z.label :shape_record
@@ -1207,8 +1252,64 @@ module VBlank
               z.pop :de
               z.dec :b
               z.jump :nz, :shapes_voice
+              z.load :a, [STEPPING]
+              z.and_a ~(1 << SHAPING_BIT) & 0xFF
+              z.load :e, :a
               z.load :a, :d
-              z.load [SHAPING], :a
+              z.or_a :a
+              z.load :a, :e
+              z.jump :z, :shapes_stopped
+              z.or_a 1 << SHAPING_BIT
+              z.label :shapes_stopped
+              z.load [STEPPING], :a
+              z.ret
+            end
+
+            # :slides_step, once a wake after the song's tick while a note slides: the next word of
+            # the
+            # note's record read (an end leaves the voice where it is, and SLIDE_SILENCE switches it
+            # off), and where it is a length of wave, written to the voice's tone. The strike's own
+            # wake reads the first word, as the table counts it (ChipWrites.slide_words).
+            def emit_slides(z)
+              # :voices_step, what the wake steps after the song, as STEPPING says.
+              z.label :voices_step
+              z.bit SHAPING_BIT, :a
+              z.call :nz, :shapes_step
+              z.load :a, [STEPPING]
+              z.bit SLIDING_BIT, :a
+              z.ret :z
+              z.label :slides_step
+              z.load :hl, [SLIDE]
+              z.load :bc, [SLIDE + 2]
+              z.call :bank_shown
+              z.call :fetch
+              z.load :e, :a
+              z.call :fetch
+              z.load :d, :a
+              z.load [SLIDE], :hl
+              z.load [SLIDE + 2], :bc
+              z.load :a, :d
+              z.cp_a ChipWrites::SLIDE_END >> 8 # a length of wave is under 1024
+              z.jump :nz, :slides_tone
+              z.load :a, :e
+              z.cp_a ChipWrites::SLIDE_SILENCE & 0xFF
+              z.jump :nz, :slides_ended
+              z.load :a, 0x9F | (SLIDING_VOICE << 5)
+              z.load [PSG], :a
+              z.label :slides_ended
+              z.load :a, [STEPPING]
+              z.and_a ~(1 << SLIDING_BIT) & 0xFF
+              z.load [STEPPING], :a
+              z.ret
+              z.label :slides_tone
+              z.or_a :e
+              z.ret :z
+              z.load :a, :e
+              z.load [PITCH], :a
+              z.load :a, :d
+              z.load [PITCH + 1], :a
+              z.load :d, SLIDING_VOICE << 5
+              emit_tone(z, 0x80)
               z.ret
             end
 

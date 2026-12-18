@@ -320,7 +320,11 @@ class TestGenesisZ80SongPlayer < Minitest::Test
   # The longest tick of the FM song that loads instruments, measured on this build: a wake that
   # loads two (each is 28 writes to the chip, which the Z80 makes at about 200 T-states apiece, as
   # the retail driver's measured ticks leave no room for much less) and starts their notes.
-  OUR_LONGEST_LOADING_TICK_TSTATES = 31_543
+  # The chip's busy flag is waited on for each of those writes, so the figure moves a few dozen
+  # T-states with where the program's length puts the Z80 against the chip's busy time (31,543
+  # before
+  # the slide tags, 31,597 with them).
+  OUR_LONGEST_LOADING_TICK_TSTATES = 31_597
 
   # The T-states of each wake of the FM song, with whether it loaded an instrument (eight or more
   # of the chip's operator registers written inside it, as Z80WakeOrder::INSTRUMENT_LOAD_WRITES).

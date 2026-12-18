@@ -26,7 +26,13 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
   # call that is not taken) and the two tags for them (SET_SHAPES, CLEAR_SHAPES), tried before a
   # stream's last tag, moved it 354 cycles more; still under the retail driver's steady PSG
   # loudness write (175,191).
-  OUR_LATEST_PSG_VOLUME_CYCLES = 119_403
+  # A slide's flag shares the shapes' byte (STEPPING), so a wake costs the one test, and the
+  # wake's tag tests are two longer (SET_SLIDE, CLEAR_SLIDE). The write's place is also moved by
+  # where the 68000's bus access falls against the Z80's reads of the window, which any change to
+  # the
+  # program's length shifts: measured now at 118,812, still under the retail driver's steady PSG
+  # loudness write (175,191).
+  OUR_LATEST_PSG_VOLUME_CYCLES = 118_812
 
   # The latest each kind of write of the FM song below was made after its overflow, in a wake that
   # loaded an instrument and in one that did not (see Z80WakeOrder for what the retail driver
