@@ -1802,10 +1802,14 @@ module VBlank
             # Only a flag whose interrupt is switched on in REG_IE counts: a timer's handler that
             # is running has switched its own off (#emit_nested_timer_handler), and a flag that
             # was raised meanwhile must not run it again inside itself.
+            # REG_IF is tested first and alone, as for any source, so a pass for another interrupt
+            # (a line of the screen, 228 a frame) costs no more than for a source that does not
+            # nest; REG_IE is read only for a flag that is set.
             @emit.emit(ASM.load_immediate(TMP, REG_IE))
+            @emit.emit(ASM.load_halfword_offset(ACC, TMP, 2))
+            @emit.emit(ASM.tst_imm(ACC, bit))
+            @emit.emit_branch(:bcond, skip, cond: :eq)
             @emit.emit(ASM.load_halfword(ACC, TMP))
-            @emit.emit(ASM.load_halfword_offset(2, TMP, 2)) # REG_IF is the halfword after REG_IE
-            @emit.emit(ASM.and_reg(ACC, ACC, 2))
           else
             @emit.emit(ASM.load_immediate(TMP, REG_IF))
             @emit.emit(ASM.load_halfword(ACC, TMP))     # r0 = pending interrupt flags
