@@ -14,6 +14,16 @@ class TestRemovedInPlaceVerbs < Minitest::Test
     assert_missing("clamp!") { |speed| speed.clamp!(0, 9) }
   end
 
+  # The refusal says what to write: the answer assigned back.
+  def test_each_removed_verb_says_to_assign_the_answer_back
+    { "clamp!" => ->(speed) { speed.clamp!(0, 9) }, "approach!" => ->(speed) { speed.approach!(0, 1) },
+      "abs!" => ->(speed) { speed.abs! }, "flip!" => ->(speed) { speed.flip! } }.each do |name, change|
+      error = assert_missing(name, &change)
+      assert_includes error.message, "assign the answer back", name
+      assert_includes error.message, "x = x.#{name.delete_suffix('!')}(", name
+    end
+  end
+
   def test_flip_bang_is_a_missing_method
     assert_missing("flip!") { |speed| speed.flip! }
   end
@@ -67,5 +77,6 @@ class TestRemovedInPlaceVerbs < Minitest::Test
       end
     end
     assert_includes error.message, name
+    error
   end
 end

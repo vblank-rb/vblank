@@ -1888,6 +1888,7 @@ module VBlank
         return enumerator_next(node, receiver) if enumerator_asked_next?(receiver, name, arguments)
         refuse_array_verb!(node, name) if receiver.is_a?(Array) || receiver.is_a?(ArrayRoom)
         refuse_old_variable_method!(node, name) if OLD_VARIABLE_METHODS.include?(name) && (receiver.is_a?(Numeric) || receiver.is_a?(DSL::Value))
+        refuse_in_place_number_method!(node, name) if IN_PLACE_NUMBER_METHODS.include?(name) && (receiver.is_a?(Numeric) || receiver.is_a?(DSL::Value))
         refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(receiver)}")
       end
 
@@ -1900,6 +1901,19 @@ module VBlank
         raise Refused.at(place(node), "`#{name}` on a number",
                          why: "On the compiler, a counter is a plain Ruby number. A plain number has no `store!`, `increase!` or `decrease!`.",
                          fix: "To fix this, use a local (`at = block.from`, then `at += 1`). Or change a `block.variable` with `write_value`, `write_increase` and `write_decrease`.")
+      end
+
+      # The methods that changed a number in place before a number was a plain Ruby number.
+      IN_PLACE_NUMBER_METHODS = %i[clamp! flip! abs! negate_abs! approach! bounce!].freeze
+
+      # A number is not changed by a method, as in Ruby: the line assigns the answer back. That
+      # is on purpose (.claude/dsl/variables.md, "a method ending in `!`").
+      def refuse_in_place_number_method!(node, name)
+        plain = name.to_s.delete_suffix("!")
+        raise Refused.at(place(node), "`#{name}` on a number",
+                         why: "In Ruby a method does not change the number it is called on. " \
+                              "The compiler builds no `#{name}` for a number.",
+                         fix: "To fix this, assign the answer back: `x = x.#{plain}(...)` in place of `x.#{name}(...)`.")
       end
 
       # Is this a write to a key of a Hash of VBlank's own that holds a variable of the game there
