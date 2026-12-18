@@ -21,4 +21,15 @@ class TestStringByteslice < Minitest::Test
       end
     end
   end
+
+  def test_a_prefix_cut_from_a_symbols_name_reads_as_ruby_gives_it
+    agrees("label.to_s.delete_prefix('effect_').to_i", reads: %i[a b], passes: 2, on: COMPILER) do
+      label = :effect_12
+      a = b = 0
+      game_loop do
+        a = label.to_s.delete_prefix("effect_").to_i
+        b = label.to_s.delete_suffix("_12").size
+      end
+    end
+  end
 end

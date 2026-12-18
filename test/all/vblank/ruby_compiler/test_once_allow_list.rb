@@ -252,6 +252,20 @@ class TestOnceAllowList < Minitest::Test
     end
   end
 
+  # A name worked out from a Symbol and bytes cut from a String, which setup holds fixed, leave
+  # the once a part of the build.
+  def test_a_once_that_cuts_a_name_and_a_slice_of_bytes_is_made_while_building
+    assert_built do
+      label = :effect_12
+      rom = [1, 2, 3, 4, 5, 6].pack("C*").freeze
+      n = 0
+      game_loop do
+        sized = once { label.to_s.delete_prefix("effect_").size + rom.byteslice(1, 3).bytes.size }
+        n = sized
+      end
+    end
+  end
+
   # A once runs while building where Ruby runs it, so what setup changes on a later line is no part of its answer:
   # each case below changes, after the once's line and above `game_loop`, a field the once reads (a line below the loop
   # is refused, BelowLoop).

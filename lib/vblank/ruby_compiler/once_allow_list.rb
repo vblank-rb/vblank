@@ -68,9 +68,11 @@ module VBlank
                      upto: rule(:same, :int_args, yields: :ints), downto: rule(:same, :int_args, yields: :ints) },
         Float => { **ARITHMETIC.slice(:+, :-, :*, :/), **COMPARING, **ROUNDING, to_f: rule(:float, :no_args) },
         Comparable => { clamp: rule(:number, :number_args), between?: rule(:boolean, :number_args) },
-        Symbol => { :== => rule(:boolean, :plain_args), :=== => rule(:boolean, :plain_args) },
+        Symbol => { :== => rule(:boolean, :plain_args), :=== => rule(:boolean, :plain_args), to_s: rule(:string, :no_args) },
         String => { :+ => rule(:string, :plain_args), size: rule(:int), :== => rule(:boolean, :plain_args), :=== => rule(:boolean, :plain_args),
-                    to_sym: rule(:symbol), :<< => rule(:same, :made, :plain_args) },
+                    to_sym: rule(:symbol), :<< => rule(:same, :made, :plain_args), byteslice: rule(:string, :int_args),
+                    delete_prefix: rule(:string, :plain_args), delete_suffix: rule(:string, :plain_args),
+                    bytes: rule(:bytes, :no_args) },
         Array => { **ITEMS.except(:to_a), size: rule(:int), length: rule(:int), empty?: rule(:boolean), last: rule(:item, :no_args),
                    :[] => rule(:item, :int_args), to_a: rule(:same), freeze: rule(:frozen, :made),
                    :<< => rule(:same, :made, :same_items), push: rule(:same, :made, :same_items),
@@ -534,6 +536,7 @@ module VBlank
         when :string then of(String, :made)
         when :symbol then of(Symbol)
         when :list_items then of(Array, :made, receiver.item)
+        when :bytes then of(Array, :made, of(Integer))
         when :mapped then of(Array, :made, given)
         when :copy then of(receiver.kind, :made, receiver.item)
         when :rows then of(Array, :made, of(Array, :made, receiver.item))
