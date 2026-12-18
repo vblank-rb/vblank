@@ -265,6 +265,7 @@ module VBlank
           EVENT_SHARED = 4           # Each event of an effect's step there, looked at for a recorded part's
           LANE_EFFECT = 117          # Each effect with a recorded part, its turn taken and nothing to do
           LANE_EFFECT_STEP = 40      # ...its step found
+          LANE_EFFECT_IDLE = 91      # Each effect with a recorded part that a cap leaves out of a wake, its turn taken with nothing to do
           LANE_EVENT_PASSED = 36     # ...each voice's event of it passed over
           LANE_EVENT = 417           # ...each recorded event, a note made ready and its voice written, its places aside
           LANE_EVENT_POINTER = 41    # ...and in a game of more than TABLED_ROWS rows, its row's address worked out
@@ -474,6 +475,7 @@ module VBlank
             every_lane_effects = plan.effects.zip(effect_songs).select { |_, song| IR::Tunes.recorded_parts(song).positive? }
             lane_effects = kept_pairs.select { |_, song| IR::Tunes.recorded_parts(song).positive? }
             @effects_recorded = !every_lane_effects.empty?
+            @idle_lane_effects = every_lane_effects.size - lane_effects.size
             every_lane = @lanes + every_lane_effects.sum { |_, song| IR::Tunes.recorded_parts(song) }
             @places = CompactSongs.places_for(every_lane, shaped: shaped)
             @every_lane = every_lane
@@ -678,10 +680,12 @@ module VBlank
           def walked_bytes = CompactSongs.walked_bytes(@walked)
 
           # The sound effects' turns in the lanes' frame (### Recorded parts), +lane_effects+ the
-          # [EffectPlan::Effect, its song] pairs with a recorded part: each at its dearest step, or the
-          # places it holds given back; of a group, one started in a wake and one cut off.
+          # [EffectPlan::Effect, its song] pairs with a recorded part: each at its dearest step, or
+          # the places it holds given back; of a group, one started in a wake and one cut off. Each
+          # effect with a recorded part takes its turn whether it runs or not, so the ones a cap
+          # leaves out (+@idle_lane_effects+) take theirs with nothing to do (LANE_EFFECT_IDLE).
           def effect_lanes_cycles(lane_effects)
-            return 0 if lane_effects.empty?
+            return 0 if lane_effects.empty? && @idle_lane_effects.zero?
 
             given = LANE_EFFECT_GIVEN + (@shaped ? LANE_EFFECT_SHAPED : 0)
             looked = LANE_EFFECT_PLACE + (@shaped ? LANE_EFFECT_PLACE_SHAPED : 0)
@@ -690,7 +694,7 @@ module VBlank
             free, grouped = lane_effects.partition { |effect, _| effect.group.zero? }
             turns = free.sum { |_, song| [step.call(song), release.call(song)].max } +
                     grouped.group_by { |effect, _| effect.group }.values.sum { |members| members.map { |_, song| release.call(song) }.max + members.map { |_, song| step.call(song) }.max }
-            LANES_SHARED + (lane_effects.size * LANE_EFFECT) + turns
+            LANES_SHARED + (lane_effects.size * LANE_EFFECT) + (@idle_lane_effects * LANE_EFFECT_IDLE) + turns
           end
 
           # The recorded events of +step+ (a Step, whose recorded events are on no voice) played in the

@@ -223,9 +223,11 @@ class TestSNESEffectsAtOnce < Minitest::Test
     assert_operator longest, :<=, bound, "bsnes takes #{longest}, the sum says #{bound}"
   end
 
-  # The sum the build checks the game against, held to bsnes: the dearest wake never takes more than the sum says, and the sum
-  # is no more than a fifth over it, so what the cap's holding and counting cost (EffectWakeCost's CAP terms) is in it, no less
-  # and no more. One effect at a time and five are the two ends of what fits.
+  # The sum the build checks the game against, held to bsnes: the dearest wake never takes more than
+  # the sum says, and the sum is no more than a third over it (a fifth before it counted the turns
+  # of the effects a cap leaves out, at the dearest one takes), so what the cap's holding and
+  # counting cost (EffectWakeCost's CAP terms) is in it, no less and no more. One effect at a time
+  # and five are the two ends of what fits.
   def test_the_dearest_wake_is_within_the_sum_the_cap_is_checked_against
     [1, 5].each do |cap|
       built = game(limit: cap)
@@ -233,7 +235,7 @@ class TestSNESEffectsAtOnce < Minitest::Test
       real = wake_lengths(built).max
 
       assert_operator real, :<=, bound, "a cap of #{cap}: bsnes takes #{real}, the sum says #{bound}"
-      assert_operator real, :>=, bound * 0.8, "a cap of #{cap}: the sum says #{bound}, bsnes takes #{real}"
+      assert_operator real, :>=, bound * 0.75, "a cap of #{cap}: the sum says #{bound}, bsnes takes #{real}"
     end
   end
 

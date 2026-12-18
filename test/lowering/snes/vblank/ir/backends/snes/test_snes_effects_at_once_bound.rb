@@ -43,10 +43,13 @@ class TestSNESEffectsAtOnceBound < Minitest::Test
     # A cap as high as the ten effects is not made, and leaves the cap's own terms out, so the steps stop at nine.
     steps = (1..8).map { |count| wake_at_once(program, count + 1) - wake_at_once(program, count) }
 
-    # An effect of a recorded part costs a start, a lane's turn and its finish, which bsnes measures as the marginal wake of
-    # one more effect (test_snes_effect_walk_cost.rb), so a step must not be below it. The sum counts each effect as if it ran
-    # alone, which is a little above the measure where effects share a word, and no more than that.
-    assert(steps.all? { |step| step.between?(1300, 1800) }, "each effect adds one effect's cost, not #{steps.inspect}")
+    # An effect of a recorded part costs a start, a lane's turn and its finish, which bsnes measures
+    # as the marginal wake of one more effect (test_snes_effect_walk_cost.rb), so a step must not be
+    # below it. The sum counts each effect as if it ran alone, which is a little above the measure
+    # where effects share a word, and no more than that. The effect that runs takes the turn its
+    # idle one took (EffectWakeCost::LANE_EFFECT_IDLE), which the sum counts for the effects a cap
+    # leaves out, so the step is that much below the whole of a running effect's cost.
+    assert(steps.all? { |step| step.between?(1300 - SNES::EffectWakeCost::LANE_EFFECT_IDLE, 1800) }, "each effect adds one effect's cost, not #{steps.inspect}")
   end
 
   def test_the_cap_takes_the_dearest_effects
