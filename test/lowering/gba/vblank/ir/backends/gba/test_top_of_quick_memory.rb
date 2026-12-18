@@ -238,4 +238,53 @@ class TestTopOfQuickMemory < Minitest::Test
     assert_operator v.var(:hits), :>, 500, "the handler kept answering ticks"
     assert_equal v.var(:passes) * (3000 * 2999 / 2), v.var(:sum), "every turn of the loop was counted once"
   end
+
+  # A nested handler's body runs on the game's own stack, below wherever the game loop had got to
+  # when the interrupt came, so the stack room counts it, past the room the game asked for its loop.
+  private def nested_deep_handler_game(room:)
+    hit = tune
+    VBlank.build("NESTSTK", console: :gba, stack_room: room, out: StringIO.new, err: StringIO.new) do
+      sound_driver interrupts_per_second: 300
+      sfx = sound_effects :sfx, { hit: hit }
+      hits = 0
+      passes = 0
+      bad = 0
+      num = 1000
+      den = 7
+      (1..TICK_DEPTH).each do |level|
+        func(:"tick#{level}") do
+          if level < TICK_DEPTH
+            call(:"tick#{level + 1}")
+          else
+            hits += 1
+          end
+        end
+      end
+      timer(:beat, per_second: 2000).on_tick { call :tick1 }
+      game_loop do
+        sfx.play :hit if passes == 5
+        repeat(200) { bad += 1 if num / den != 142 }
+        den = 7 # a divisor the build cannot work out, so the game loop calls the divide routine
+        passes += 1
+      end
+    end
+  end
+
+  def test_a_nested_handler_forty_routines_deep_leaves_a_game_loop_that_divides_correct_in_the_room_it_asked_for
+    rom = nested_deep_handler_game(room: 128)
+    v = assert_emulator_loads_rom(rom, frames: 30, vars: rom.var_addresses)
+
+    assert_operator v.var(:passes), :>, 20, "the game loop kept finishing passes"
+    assert_equal 0, v.var(:bad), "every division came out right"
+  end
+
+  def test_the_stack_room_counts_a_nested_handlers_calls_on_top_of_the_room_asked_for
+    program = nested_deep_handler_game(room: 128).source_program
+    assert_operator Top.for(program, stack_room: 128).stack_bytes, :>=, 128 + (TICK_DEPTH * Top::STACK_BYTES_PER_CALL)
+  end
+
+  def test_the_interrupt_room_leaves_out_a_nested_handlers_calls
+    program = nested_deep_handler_game(room: 128).source_program
+    assert_equal END_OF_QUICK - 256 - NESTED_BYTES, Top.for(program, stack_room: 128).stack_starts_at
+  end
 end

@@ -45,6 +45,10 @@ module VBlank
         # them: the game's own stack starts that much lower (#stack_starts_at, which the boot code
         # sets), and the gap is the interrupt stack's to grow into.
         #
+        # A timer's handler that lets the blank and the sound driver in while it runs is the
+        # exception: it runs on the game's own stack, so its calls are counted in the game's stack
+        # room instead (.nested_handler_bytes), on top of what the game loop asked for.
+        #
         # The routine that fills a face of a place goes below the divide routines, for a game that
         # draws a place (see Faces): it runs once for every pixel of every face, and from the
         # cartridge each of its instructions would wait on the cartridge to be read.
@@ -102,6 +106,7 @@ module VBlank
           def self.for(program, stack_room: nil, divides: false, divides_fractions: false, fills_faces: false,
                        lights_faces: false, stretch_runs: Faces::STRETCH_RUNS, see_through_runs: [])
             stack = stack_room || stack_needed(program).clamp(DEFAULT_STACK_BYTES, MOST_STACK_BYTES)
+            stack += nested_handler_bytes(program)
             starts_at = END_OF_QUICK - CONSOLE_BYTES - interrupt_room_needed(program)
             fix_at = starts_at - stack - (divides_fractions ? Divide::FIX_ROUTINE_BYTES : 0)
             divide_at = fix_at - (divides ? Divide::ROUTINE_BYTES : 0)
@@ -182,13 +187,37 @@ module VBlank
           # A handler that calls nothing needs none, which is every
           # game that does not write one that does, so the game's stack stays where it always was.
           def self.interrupt_room_needed(program)
-            depth = deepest_call_depth(program, interrupt_bodies(program))
+            nested = nests_timer_handlers?(program)
+            bodies = nested ? interrupt_bodies(program) - nested_handler_bodies(program) : interrupt_bodies(program)
+            depth = deepest_call_depth(program, bodies)
             return UNBOUNDED_INTERRUPT_BYTES if depth == Float::INFINITY
 
-            saved = boundary_plan(program).for_handler.values.map(&:bytes).max || 0
-            nested = nests_timer_handlers?(program) ? NESTED_INTERRUPT_BYTES : 0
-            (depth * STACK_BYTES_PER_CALL) + saved + nested
+            saved = nested ? 0 : (boundary_plan(program).for_handler.values.map(&:bytes).max || 0)
+            (depth * STACK_BYTES_PER_CALL) + saved + (nested ? NESTED_INTERRUPT_BYTES : 0)
           end
+
+          # What the game's stack needs for the timer handlers that let the blank in
+          # (GBA#emit_nested_timer_handler): they run on the game's own stack, from whatever depth
+          # the game loop had reached when the tick came. So their calls, the state they save
+          # (FrameBoundaryCalls::SavedState#bytes), the link register the handler pushes and what a
+          # handler does itself (HANDLER_OWN_BYTES) come on top of the loop's own deepest point.
+          # None for a game that does not nest, whose handlers run on the interrupt stack.
+          def self.nested_handler_bytes(program)
+            return 0 unless nests_timer_handlers?(program)
+
+            depth = deepest_call_depth(program, nested_handler_bodies(program))
+            return UNBOUNDED_STACK_BYTES if depth == Float::INFINITY
+
+            saved = boundary_plan(program).for_handler.values.map(&:bytes).max || 0
+            (depth * STACK_BYTES_PER_CALL) + saved + HANDLER_OWN_BYTES + LINK_REGISTER_BYTES
+          end
+
+          LINK_REGISTER_BYTES = 4
+
+          def self.nested_handler_bodies(program)
+            interrupt_bodies(program).select { |node| node.kind == :on_timer }
+          end
+          private_class_method :nested_handler_bodies
 
           # A timer's handler lets the screen's interrupt and the sound driver's in while it runs
           # (GBA#emit_nested_timer_handler), where the game has a sound driver on interrupts. The
