@@ -107,6 +107,14 @@ class TestPS1KindCoverage < Minitest::Test
         file = save_data(:file) { keep hearts }
         game_loop { file[0].save }
       end,
+      save_list: on_tiles do
+        hearts = var :hearts, 3
+        to_save = save_list
+        to_save.keep hearts
+        file = save_data(:file)
+        to_save.keep_in file
+        game_loop { file[0].save }
+      end,
       saves_keep_everything: on_tiles do
         hearts = var :hearts, 3
         file = save_data(:file) { keep hearts }
