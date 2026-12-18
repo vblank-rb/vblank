@@ -13,13 +13,10 @@ class TestGenesisZ80ClockWakes < Minitest::Test
   Runtime = Genesis::Runtime
   Score = VBlank::Audio::Score
 
-  # Twenty frames, no more: the Z80 counts open loop, from the plan alone, and the core makes a
-  # timer
-  # period a sample short now and then where a frame ends. Those shortfalls add up to a whole tick
-  # by
-  # about three hundred frames, and a run-out then falls before its wake's moment. The re-anchoring
-  # at each blank (a later step) is what lets this play long.
-  FRAMES = 20
+  # The Z80 counts open loop, from the plan alone, so this holds only while the chip's timer is
+  # exact: the core once made a timer period a sample short where a frame ended, and the run-outs
+  # then fell early by a tick in about three hundred frames. Four hundred frames hold that.
+  FRAMES = 400
   FRAME_CYCLES = 262 * 3420
   # The chip is run in whole samples: a status read can see a flag a little before the clock its
   # overflow is logged at.
