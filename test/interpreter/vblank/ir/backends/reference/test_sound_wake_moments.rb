@@ -34,6 +34,19 @@ class TestSoundWakeMoments < Minitest::Test
     assert_equal 0, moments.last % frame, "and they are at the blanks"
   end
 
+  # The change back is stamped with its pass's other requests at the blank that ends the pass. The
+  # first wake at or after that blank hears it, and the frame's pace takes over at the blank after
+  # that wake.
+  def test_the_frame_pace_takes_over_at_the_blank_after_the_wake_that_heard_the_change_back
+    player, timeline = played({ TO_TIMER_PASS => [:timer, { first_wake_after: DELAY }], TO_FRAMES_PASS => [:frames, {}] })
+    moments = player.sound_wake_moments
+    frame = timeline.blank(1)
+    heard = moments.index { |moment| moment >= timeline.blank(TO_FRAMES_PASS + 2) }
+
+    assert_operator moments[heard] % frame, :!=, 0, "the wake that hears it is a timer wake, between two blanks"
+    assert_equal ((moments[heard] / frame).floor + 1) * frame, moments[heard + 1]
+  end
+
   # A request for a song `this_frame: true` plays where the game asks. The clock change the pass
   # sent before it is not that request: it is stamped with the pass's other requests at the blank
   # that ends the pass, so the timer's first wake is still the delay after that blank.
