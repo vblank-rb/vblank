@@ -636,6 +636,11 @@ module VBlank
               z.load :a, [FADING]
               z.or_a :a
               z.call :nz, :fades_step
+              # Parts that come round each on its own leave the song's own tick where it is, as the
+              # interpreter does (Reference::Player#advance_part_frames): it does not come round.
+              z.load :a, [PLAYS_ONCE]
+              z.cp_a Z80SongTable::SONG_PARTS_LOOP
+              z.ret :z
               z.load :hl, [FRAME]
               z.inc :hl
               z.load [FRAME], :hl
@@ -737,6 +742,9 @@ module VBlank
               z.load [:ix, PART_PATCH_ENTRY + 1], :a
               z.jump :event_next
               z.label :event_loop
+              # The voice forgets the instrument it loaded, as a part coming round does
+              # (Reference::Player#advance_part_frames); the event it goes to loads it again.
+              z.load [:ix, PART_LOADED], 0xFF
               z.call :fetch
               z.load :e, :a
               z.call :fetch

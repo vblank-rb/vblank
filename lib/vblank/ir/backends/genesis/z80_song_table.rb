@@ -60,6 +60,11 @@ module VBlank
         # where not. The event a LOOP names starts with SET_VOLUME and SET_PATCH, so it needs no
         # state from the end.
         #
+        # A song whose parts loop each on its own (IR::Tunes.part_loops?) has SONG_PARTS_LOOP in its
+        # flags: nothing of it comes round as a whole, so its length and loop point are unused and
+        # its tick count stays put. Each part's stream is made as above from the part's own end and
+        # loop point, and the player forgets the part's loaded instrument at each LOOP.
+        #
         # A square note that fades out or swells in is NOTE_FADES, the step it counts by (FADE_UP
         # set
         # where it climbs) then the pitch; the note after it, or a rest, that does not is preceded
@@ -126,6 +131,7 @@ module VBlank
           SONG_STOP_ENTRY_AT = 8
           SONG_HEAD_BYTES = 10
           SONG_PLAYS_ONCE = 1
+          SONG_PARTS_LOOP = 2 # The parts come round each on its own, so the song as a whole does not
           PART_BYTES = 8
           STRETCH_BYTES = 4
 
@@ -287,13 +293,22 @@ module VBlank
             total = song.total_frames
             from = IR::Tunes.loop_frame(song)
             passes = IR::Tunes.loop_passes(song)
-            streams = channels.each_with_index.map { |(part, _channel), number| part_stream(song, channels.fetch(number).last, part, passes.fetch(number), total, from) }
+            streams = channels.each_with_index.map do |(part, _channel), number|
+              own = part.own_loop
+              part_stream(song, channels.fetch(number).last, part, passes.fetch(number), own ? own.end_frame : total, own ? own.from_frame : from)
+            end
             stretches = IR::Tunes.song_wake_steps(song, @wakes_a_second)
             stop = @number_of.call(Music.stop_entry(song.name))
-            head = [*words_le([total, from]), IR::Tunes.plays_once?(song) ? SONG_PLAYS_ONCE : 0, channels.size, stretches.size, 0, *words_le([stop])]
+            head = [*words_le([total, from]), song_flags(song), channels.size, stretches.size, 0, *words_le([stop])]
             channels.each { |part, channel| head.concat([channel, part.volume, part_start_patch(part), part_flags(part), 0, 0, *words_le([part_start_entry(channel, part)])]) }
             stretches.each { |at, step| head.concat(words_le([at, step])) }
             Record.new(head: head, streams: streams)
+          end
+
+          def song_flags(song)
+            return SONG_PARTS_LOOP if IR::Tunes.part_loops?(song)
+
+            IR::Tunes.plays_once?(song) ? SONG_PLAYS_ONCE : 0
           end
 
           def part_flags(part) = IR::Tunes.part_kind(part) == :noise && IR::Tunes.said_metallic(part, []) ? PART_METALLIC : 0
@@ -571,14 +586,13 @@ module VBlank
           # The part of a song's notes the table does not carry yet, in plain words.
           def said_by(part)
             { fade: (part.fade unless IR::Tunes.part_kind(part) == :square), slide: (part.slide unless IR::Tunes.part_kind(part) == :square), vibrato: (part.vibrato unless IR::Tunes.part_kind(part) == :square), pan: part.pan, chip_envelope: part.chip_envelope,
-              envelope: part.envelope, own_loop: part.own_loop, places: part.places, from_file: part.from_file,
+              envelope: part.envelope, places: part.places, from_file: part.from_file,
               wave_from_file: part.wave_from_file }.find { |_, value| !value.nil? }&.first
           end
 
           def refuse_not_made_yet!(song)
             raise_not_made_yet(song, "a game whose sound driver names no timer", "Name a timer with `sound_driver`.") unless @wakes_a_second
             raise_not_made_yet(song, "a song that keeps the fraction of a frame its loop has", "Leave out `exact_loop:`.") if IR::Tunes.exact_loop(song) || IR::Tunes.part_exact_loops?(song)
-            raise_not_made_yet(song, "a song whose parts loop on their own", "Give the parts the song's own loop.") if IR::Tunes.part_loops?(song)
             if song.laid_in_ticks && song.tick_rates.size > Runtime::ClockPlayer::MOST_STRETCHES
               raise_not_made_yet(song, "a song with more than #{Runtime::ClockPlayer::MOST_STRETCHES} tempo changes", "Give the song fewer tempo changes.")
             end

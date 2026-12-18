@@ -35,7 +35,9 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
   # A wobble's test of its flag in the wake's step, its two tags and the program's length moved
   # it again: measured now at 118,923, still under the retail driver's steady PSG loudness write
   # (175,191).
-  OUR_LATEST_PSG_VOLUME_CYCLES = 118_923
+  # A part's loop (a song-flag test ending a tick, an instrument forgotten at each LOOP) moved
+  # it once more: measured now at 119,310, still under the same bound.
+  OUR_LATEST_PSG_VOLUME_CYCLES = 119_310
 
   # The latest each kind of write of the FM song below was made after its overflow, in a wake that
   # loaded an instrument and in one that did not (see Z80WakeOrder for what the retail driver
