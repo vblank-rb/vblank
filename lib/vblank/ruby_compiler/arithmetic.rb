@@ -76,7 +76,7 @@ module VBlank
         when :divmod then raise Refused.not_built_yet(place, "`#{name}` on a number the game works out")
         when :<=> then arguments.size == 1 ? order(builder, receiver, arguments.first) : NONE
         when :clamp then clamp_call(builder, receiver, arguments, place, in_library)
-        when :[] then whole?(receiver, arguments) && !receiver.is_a?(Integer) ? bit_of(receiver, arguments.first) : NONE
+        when :[] then whole?(receiver, arguments) && !receiver.is_a?(Integer) && !receiver.is_a?(DSL::SaveDataPeek) ? bit_of(receiver, arguments.first) : NONE
         when :anybits?, :allbits?, :nobits?
           whole?(receiver, arguments) && receiver.is_a?(DSL::Value) ? bits_test(receiver, name, arguments.first) : NONE
         else NONE
