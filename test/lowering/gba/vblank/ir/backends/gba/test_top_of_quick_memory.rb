@@ -163,4 +163,79 @@ class TestTopOfQuickMemory < Minitest::Test
     assert_operator v.var(:passes), :>, 20, "the game loop kept finishing passes"
     assert_operator v.var(:hits), :>, 1000, "the handler kept answering ticks"
   end
+  # --- a handler that lets the blank and the sound driver in (GBA#emit_nested_timer_handler) ---
+
+  NESTED_BYTES = 68 # 24 the console's handler saves, 36 the dispatcher's, 8 kept across the switch
+
+  private def tune
+    score = VBlank::Audio::Score
+    score.new(tempo: 75, ticks_per_beat: 48, length: 4, plays_once: true,
+              parts: [score::Part.new(notes: [score::Note.new(at: 0, key: :A5, length: 2)])])
+  end
+
+  # +driver+ is whether the game has a sound driver on interrupts, +handler+ whether it has a
+  # timer's handler that does not wait.
+  private def stack_starts_for(driver:, handler:)
+    hit = tune
+    rom = VBlank.build("NESTROOM", console: :gba, out: StringIO.new, err: StringIO.new) do
+      sound_driver interrupts_per_second: 300 if driver
+      sfx = sound_effects :sfx, { hit: hit }
+      count = var(:count, 0)
+      timer(:beat, per_second: 20).on_tick { count = count + 1 } if handler
+      game_loop do
+        sfx.play :hit if count == 3
+        count = count + 1 unless handler
+      end
+    end
+    Top.for(rom.source_program).stack_starts_at
+  end
+
+  def test_the_interrupt_stack_keeps_room_for_a_nested_interrupt_where_a_handler_lets_the_blank_in
+    assert_equal END_OF_QUICK - 256 - NESTED_BYTES, stack_starts_for(driver: true, handler: true)
+  end
+
+  def test_the_interrupt_stack_keeps_no_room_for_a_nested_interrupt_without_a_sound_driver
+    assert_equal END_OF_QUICK - 256, stack_starts_for(driver: false, handler: true)
+  end
+
+  def test_the_interrupt_stack_keeps_no_room_for_a_nested_interrupt_without_a_timer_handler
+    assert_equal END_OF_QUICK - 256, stack_starts_for(driver: true, handler: false)
+  end
+
+  # The blank and the sound driver's wakes come in on top of a handler forty routines deep, while
+  # the game loop sits two routines deep in a long counted loop: the game's registers and stack,
+  # the handler's and the interrupt stack all come back as they were. The sum counts every turn of
+  # the loop, so one lost or doubled turn shows.
+  def test_a_handler_forty_routines_deep_with_the_blank_and_the_sound_driver_nested_in_it_leaves_the_game_correct
+    hit = tune
+    rom = VBlank.build("NESTDEEP", console: :gba, out: StringIO.new, err: StringIO.new) do
+      sound_driver interrupts_per_second: 300
+      sfx = sound_effects :sfx, { hit: hit }
+      hits = 0
+      passes = 0
+      sum = 0
+      (1..TICK_DEPTH).each do |level|
+        func(:"tick#{level}") do
+          if level < TICK_DEPTH
+            call(:"tick#{level + 1}")
+          else
+            hits += 1
+          end
+        end
+      end
+      timer(:beat, per_second: 2000).on_tick { call :tick1 }
+      func(:inner) { repeat(3000) { |i| sum = sum + i } }
+      func(:outer) { call :inner }
+      game_loop do
+        sfx.play :hit if passes == 5
+        call :outer
+        passes += 1
+      end
+    end
+    v = assert_emulator_loads_rom(rom, frames: 30, vars: rom.var_addresses)
+
+    assert_operator v.var(:passes), :>, 20, "the game loop kept finishing passes"
+    assert_operator v.var(:hits), :>, 500, "the handler kept answering ticks"
+    assert_equal v.var(:passes) * (3000 * 2999 / 2), v.var(:sum), "every turn of the loop was counted once"
+  end
 end

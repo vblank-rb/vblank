@@ -627,7 +627,7 @@ module VBlank
           # bit that holds interrupts off. Switching to system mode with that bit clear lets
           # interrupts in again (GBATEK, "ARM CPU Flags & Condition Field", "Control bits").
           def msr_cpsr_control(imm8)
-            raise ArgumentError, "control byte #{imm8} is outside 0..255" unless (0..255).cover?(imm8)
+            raise ArgumentError, "control byte #{imm8} is not 0..255" unless (0..255).cover?(imm8)
 
             [0xE321F000 | imm8].pack("V")
           end
