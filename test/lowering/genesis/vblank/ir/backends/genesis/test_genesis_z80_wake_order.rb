@@ -112,6 +112,21 @@ class TestGenesisZ80WakeOrder < Minitest::Test
     assert_match(/wake 2 .*which is a whole tick/, check.(early_in_window + TICK), "a count a tick too long")
   end
 
+  # A batch of requests the 68000 put in the ring at clock 150_000 is taken in the first wake the
+  # Z80
+  # enters after it: here the second wake (205_300 to 207_300).
+  def test_a_batch_is_taken_in_the_first_wake_entered_after_it_was_put_in
+    taken = ->(at) { Arrival.new(:batch_taken, at) }
+    arrivals = ->(*takes) { [*wake(105_300), *wake(205_300), *blank_work(250_300), *wake(305_300), *takes.map(&taken)] }
+    check = ->(*takes) { order(arrivals: arrivals.(*takes), batches: [150_000]).difference }
+
+    assert_nil check.(206_000)
+    assert_match(/batch 1 \(put in the ring at clock 150000\) was taken at clock 306000, outside the first wake .*205300 to 207300/, check.(306_000))
+    assert_match(/batch 1 .*taken at clock 105500, outside/, check.(105_500))
+    assert_match(/batch 1 .*was not taken by the wake entered at clock 205300/, check.call)
+    assert_nil order(arrivals: arrivals.(206_000), batches: [400_000]).difference, "put in after the last wake: nothing to hold it to"
+  end
+
   def test_blank_work_before_an_earlier_wake_returned_is_named
     found = order(arrivals: [*wake(105_300), *wake(205_300), *blank_work(250_300), *wake(305_300)]
                               .reject { |a| a.kind == :wake_returns && a.cycle == 207_300 } +

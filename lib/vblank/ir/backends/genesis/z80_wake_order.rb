@@ -24,6 +24,9 @@ module VBlank
         # * Blank work begins after the blank's arrival and after every wake whose moment is before
         # the
         #   blank has returned (or the blank work enters it), and before any other wake is entered.
+        # * Each batch of requests the 68000 puts in the Z80's ring is taken inside the first wake
+        #   entered after it was put there (a batch is a pass's requests; a wake takes every batch
+        #   put there before it was entered, oldest first).
         # * Every write that starts or lets go of a note, or sets the loudness of a PSG voice, is
         # made
         #   inside a wake or inside blank work (#key_write_difference).
@@ -32,7 +35,7 @@ module VBlank
         # between.
         class Z80WakeOrder
           # A point the Z80 reached: its +kind+ (:wake entered, :wake_returns, :blank_work,
-          # :blank_work_returns)
+          # :blank_work_returns, :batch_taken)
           # and the console's clock there.
           Arrival = Data.define(:kind, :cycle)
 
@@ -64,6 +67,8 @@ module VBlank
           # core never shows it. The caller adds to a sample what its own handoffs cost (the
           # clock driver's LATE_BY_UP_TO names each); a count a tick too long is later than that
           # and is still named.
+          # +batches+ are the clocks the 68000 finished putting each batch of requests in the Z80's
+          # ring at, oldest first.
           # +moments+ are the clock each wake is due at, wake 1 first. +overflows+ are the clocks
           # the
           # timer ran out at, in the order they came, one for each wake (wake n is overflow n).
@@ -72,7 +77,7 @@ module VBlank
           # is how
           # many records the emulator had no room to keep: the order cannot be read then.
           def initialize(moments:, overflows:, arrivals:, blanks:, tick_cycles: TimerBSchedule::TICK_CYCLES,
-                         records_missed: 0, entered_early_by: 0, late_by_up_to: 0)
+                         records_missed: 0, entered_early_by: 0, late_by_up_to: 0, batches: [])
             @moments = moments
             @overflows = overflows
             @arrivals = arrivals
@@ -81,6 +86,8 @@ module VBlank
             @records_missed = records_missed
             @entered_early_by = entered_early_by
             @late_by_up_to = late_by_up_to
+            @batches = batches
+            @batches_taken = arrivals.select { |arrival| arrival.kind == :batch_taken }.map(&:cycle)
             @entries = arrivals.select { |arrival| arrival.kind == :wake }.map(&:cycle)
             @wake_spans = spans_of(:wake, :wake_returns)
             @blank_work = spans_of(:blank_work, :blank_work_returns)
@@ -92,11 +99,11 @@ module VBlank
           # work for a blank. The last overflow may be one whose wake the run ended before, so it is
           # left out. A program with no blank work in its log is held to no blank's, since it has
           # none to hold.
-          def self.for_log(log, wake_moments:, blanks: [])
+          def self.for_log(log, wake_moments:, blanks: [], batches: [])
             kept = [log.overflows.size - 1, wake_moments.size].min
             blank_work = log.arrivals.any? { |arrival| arrival.kind == :blank_work }
             new(moments: wake_moments.first(kept), overflows: log.overflows.first(kept), arrivals: log.arrivals,
-                blanks: blank_work ? blanks : [], records_missed: log.records_missed,
+                blanks: blank_work ? blanks : [], records_missed: log.records_missed, batches: batches,
                 entered_early_by: Runtime::ClockDriver::CHIP_SAMPLE_CYCLES, late_by_up_to: Runtime::ClockDriver::LATE_BY_UP_TO)
           end
 
@@ -104,7 +111,7 @@ module VBlank
           def difference
             return "the emulator dropped #{@records_missed} records of the run, which is too many to read its order" if @records_missed.positive?
 
-            overflow_difference || entry_difference || blank_work_difference
+            overflow_difference || entry_difference || blank_work_difference || batch_difference
           end
 
           # A sentence about the first write that starts or lets go of a note, or sets a PSG voice's
@@ -152,6 +159,23 @@ module VBlank
               if overflow >= due + @tick + @late_by_up_to
                 return "the timer ran out for #{wake_name(index)} at clock #{overflow.round}, #{(overflow - due).round} after its moment, " \
                        "which is a whole tick (#{@tick}) or more"
+              end
+            end
+            nil
+          end
+
+          # The first batch that was not taken inside the first wake entered after it was put in the
+          # ring, or nil. A batch put in after the run's last wake was entered has nothing to be
+          # held to.
+          def batch_difference
+            @batches.each_with_index do |put_in, at|
+              wake = @wake_spans.find { |entered, _| entered > put_in } or next
+              taken = @batches_taken[at]
+              name = "batch #{at + 1} (put in the ring at clock #{put_in.round})"
+              if taken.nil?
+                return "#{name} was not taken by the wake entered at clock #{wake.first.round}"
+              elsif !taken.between?(wake.first, wake.last)
+                return "#{name} was taken at clock #{taken.round}, outside the first wake entered after it (clocks #{wake.first.round} to #{wake.last.round})"
               end
             end
             nil
