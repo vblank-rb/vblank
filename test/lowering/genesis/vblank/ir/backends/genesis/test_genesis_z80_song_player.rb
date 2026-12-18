@@ -79,6 +79,63 @@ class TestGenesisZ80SongPlayer < Minitest::Test
     assert_nil at, -> { "the Z80's entry #{at} is #{z80[at].inspect}, the interpreter's is #{interpreter[at].inspect}" }
   end
 
+  # --- A table that crosses a bank of the window ---
+
+  # The game with +filler+ bytes of table ahead of the songs, which puts the songs' table that far
+  # on in the cartridge.
+  private def program_after(filler, scores)
+    game = VBlank.game("Z80 FILLER", consoles: %i[genesis]) do
+      enable_sound
+      sound_driver interrupts_per_second: WAKES
+      tunes = songs :music, scores
+      padding = table :padding, Array.new(filler) { |at| at & 0x7F }, width: :byte
+      count = 0
+      seen = 0
+      game_loop do
+        tunes.play 0 if count == 2
+        seen = padding[count & 7]
+        count += 1
+        wait_vblank
+      end
+    end
+    game.program(console: :genesis)
+  end
+
+  # Where the songs' table is in a cartridge built with +filler+ bytes of table ahead of it.
+  private def table_address_after(filler, scores)
+    rom = Driver.with_clock_driver_built(plays_songs: true) do
+      VBlank.build("Z80 FILLER", console: :genesis, out: StringIO.new, err: StringIO.new) do
+        enable_sound
+        sound_driver interrupts_per_second: WAKES
+        tunes = songs :music, scores
+        padding = table :padding, Array.new(filler) { |at| at & 0x7F }, width: :byte
+        count = var(:count, 0)
+        seen = var(:seen, 0)
+        game_loop do
+          tunes.play 0 if count == 2
+          seen = padding[count & 7]
+          count = count + 1
+          wait_vblank
+        end
+      end
+    end
+    rom.built.code.fetch("z80_music_data")
+  end
+
+  # The table starts a few bytes before the end of the window's first 32 KB, so the Z80 reads its
+  # head in one bank and its streams in the next: the place carries into the bank register and a
+  # read runs on from the end of the window into the next bank.
+  def test_the_z80_plays_from_a_table_that_crosses_into_the_next_bank_of_the_window
+    scores = [squares_and_noise]
+    first = table_address_after(1000, scores)
+    filler = 1000 + 0x8000 - 40 - first
+    address = table_address_after(filler, scores)
+
+    assert_equal 0x8000 - 40, address
+    assert_operator address + Genesis::Z80SongTable.new(program_of(*scores)).data.size, :>, 0x8000
+    assert_logs_what_the_interpreter_logs(program_after(filler, scores), 90, least: 20)
+  end
+
   # --- The writes to the PSG ---
 
   # The bytes the PSG takes for the chip writes (ChipWrites) of +entries+, in order: a voice's
