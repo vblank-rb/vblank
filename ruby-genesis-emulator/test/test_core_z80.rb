@@ -141,6 +141,33 @@ class TestCoreZ80 < Minitest::Test
     assert_equal [TIMER_B_TICKS * TIMER_B_TICK_CLOCK], gaps.uniq
   end
 
+  # A real chip's Timer B counts the wraps of a divide-by-16 prescaler that runs on every sample and is never
+  # cleared by a load (Nuked-OPN2, OPN2_DoTimerB: timer_b_subcnt), so a load at any phase of it gives a first period
+  # from 0 to 15 samples short of N * 16 and every period after it exact. The program is started late by a few
+  # NOPs (60 cycles each, so a sample is about seventeen) so its load falls at different phases.
+  def test_timer_bs_first_period_is_short_by_the_prescalers_phase_and_the_wraps_are_on_a_grid
+    ticks = 3
+    period = ticks * TIMER_B_TICK_CLOCK
+    runs = (0..36).step(3).map do |pad|
+      @core&.destroy
+      @core = core_playing([0x00] * pad + self.class.timer_b_program(ticks))
+      @core.take_timer_overflows
+      @core.watch_z80_arrivals([0x14 + pad]) # the instruction after the one that loads the timer
+      @core.z80_ram_write8(STOP_AFTER_AT, 8)
+      4.times { @core.run_frame }
+      _, overflows = @core.take_timer_overflows
+      _, arrivals = @core.take_z80_arrivals
+      { loaded_at: arrivals.first.last, runs_out: overflows.map(&:last) }
+    end
+
+    first_periods = runs.map { |run| run[:runs_out].first - run[:loaded_at] }
+    assert_operator first_periods.max, :<=, period + SAMPLE_CLOCK, "the first period is at most a sample past N * 16"
+    assert_operator first_periods.min, :>=, period - (16 * SAMPLE_CLOCK), "and at least 15 samples short of it"
+    assert_operator first_periods.min, :<=, period - (8 * SAMPLE_CLOCK), "and some load fell late in the prescaler's turn"
+    assert_equal [period], runs.flat_map { |run| run[:runs_out].each_cons(2).map { |a, b| b - a } }.uniq
+    assert_equal 1, runs.map { |run| run[:runs_out].first % TIMER_B_TICK_CLOCK }.uniq.size, "the wraps are on one grid"
+  end
+
   # A real chip runs once per sample whatever the processors do at a frame's end, so a timer's period is the same
   # every time. Timer B at 2, 4, 5 and 6 ticks is polled by this program just past a frame end, where the core
   # ran the chip a sample past the frame and then ran that sample again in the next frame.

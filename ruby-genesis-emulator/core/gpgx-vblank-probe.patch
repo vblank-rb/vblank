@@ -253,7 +253,15 @@
  }
 --- a/core/sound/ym2612.c
 +++ b/core/sound/ym2612.c
-@@ -779,13 +779,65 @@ INLINE void CSMKeyControll(FM_CH *CH)
+@@ -572,6 +572,7 @@ typedef struct
+   INT32   TB;             /* timer b value        */
+   INT32   TBL;            /* timer b base         */
+   INT32   TBC;            /* timer b counter      */
++  INT32   TBS;            /* timer b prescaler: samples since it last wrapped (THE PROBE PATCH) */
+   INT32   dt_tab[8][32];  /* DeTune table         */
+ 
+ } FM_ST;
+@@ -779,13 +780,65 @@ INLINE void CSMKeyControll(FM_CH *CH)
    ym2612.OPN.SL3.key_csm = 1;
  }
  
@@ -320,15 +328,31 @@
        /* set status (if enabled) */
        if (ym2612.OPN.ST.mode & 0x04)
          ym2612.OPN.ST.status |= 0x01;
-@@ -804,6 +856,7 @@ INLINE void INTERNAL_TIMER_B(int step)
+@@ -800,10 +853,23 @@ INLINE void INTERNAL_TIMER_A(void)
+   }
+ }
+ 
++/* THE PROBE PATCH: Timer B counts the wraps of a divide-by-16 prescaler that runs on every sample of the chip and is
++   never cleared by a load, as Nuked-OPN2's OPN2_DoTimerB (the die-traced model) has it:
++
++     if (chip->cycles == 1) chip->timer_b_subcnt++;                                  the prescaler, once a sample
++     if ((chip->timer_b_subcnt == 0x10 && chip->timer_b_load_lock) ...) time++;      the counter, at a wrap, when loaded
++     chip->timer_b_subcnt &= 0x0f;                                                   nothing else touches it
++
++   So the first period after a load ends at the (N-1)th wrap after the next one: from 0 to 15 samples SHORT of the
++   N * 16 samples the register says, by the samples the prescaler has gone since its last wrap (TBS), and every period
++   after it is exact. The core counted a fresh N * 16 samples from the write. */
+ INLINE void INTERNAL_TIMER_B(int step)
  {
++  int probe_prescaler = ym2612.OPN.ST.TBS;
++  ym2612.OPN.ST.TBS = (probe_prescaler + step) & 15;
    if (ym2612.OPN.ST.mode & 0x02)
    {
 +    int probe_sample = ym2612.OPN.ST.TBC; /* THE PROBE PATCH: the sample the counter first runs out on */
      ym2612.OPN.ST.TBC-=step;
      if (ym2612.OPN.ST.TBC <= 0)
      {
-@@ -814,6 +867,8 @@ INLINE void INTERNAL_TIMER_B(int step)
+@@ -814,6 +880,8 @@ INLINE void INTERNAL_TIMER_B(int step)
        /* reload the counter */
        do
        {
@@ -337,7 +361,24 @@
          ym2612.OPN.ST.TBC += ym2612.OPN.ST.TBL;
        }
        while (ym2612.OPN.ST.TBC <= 0);
-@@ -1954,10 +2009,69 @@ void YM2612ResetChip(void)
+@@ -854,7 +922,7 @@ INLINE void set_timers(int v )
+   if ((v&1) && !(ym2612.OPN.ST.mode&1))
+     ym2612.OPN.ST.TAC = ym2612.OPN.ST.TAL;
+   if ((v&2) && !(ym2612.OPN.ST.mode&2))
+-    ym2612.OPN.ST.TBC = ym2612.OPN.ST.TBL;
++    ym2612.OPN.ST.TBC = ym2612.OPN.ST.TBL - ym2612.OPN.ST.TBS; /* THE PROBE PATCH: short by the prescaler's phase */
+   
+   /* reset Timers flags */
+   ym2612.OPN.ST.status &= (~v >> 4); 
+@@ -1924,6 +1992,7 @@ void YM2612ResetChip(void)
+ 
+   ym2612.OPN.ST.TAC       = 0;
+   ym2612.OPN.ST.TBC       = 0;
++  ym2612.OPN.ST.TBS       = 0; /* THE PROBE PATCH */
+ 
+   ym2612.OPN.SL3.key_csm  = 0;
+ 
+@@ -1954,10 +2023,69 @@ void YM2612ResetChip(void)
  /* n = number  */
  /* a = address */
  /* v = value   */
@@ -407,7 +448,7 @@
    switch( a )
    {
      case 0:  /* address port 0 */
-@@ -2149,7 +2263,7 @@ void YM2612Update(int *buffer, int length)
+@@ -2149,7 +2277,7 @@ void YM2612Update(int *buffer, int length)
      ym2612.OPN.SL3.key_csm <<= 1;
  
      /* timer A control */
