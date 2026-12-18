@@ -276,4 +276,20 @@ class TestCoreZ80 < Minitest::Test
     assert_operator dropped, :>, 0
     assert_equal [0, []], @core.take_z80_arrivals
   end
+
+  # A Z80 read of the chip just past the end of a frame leaves a sample of the chip's time kept for the next
+  # frame (the patch's fm_carry_cycles), which a saved state counts. A power cycle starts every chip over, so
+  # that sample is gone: the console is the one a fresh cartridge makes, and it saves as the same state.
+  # Timer B set to 2 ticks is one of the counts that read past the frame's end (see TIMER_B_TICKS).
+  def test_a_power_cycle_leaves_no_fm_sample_carried_from_the_run_before
+    @core = core_playing(self.class.timer_b_program(2))
+    fresh = @core.serialize
+    @core.run_frame
+    @core.power_cycle
+
+    again = @core.serialize
+    differ = (0...fresh.bytesize).select { |at| fresh.getbyte(at) != again.getbyte(at) }
+
+    assert_empty differ, "the state a power cycle leaves differs from a fresh console's at bytes #{differ.first(8)}"
+  end
 end

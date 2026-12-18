@@ -125,8 +125,17 @@ module RubyGenesisEmulator
       @height = HEIGHT
       @save_path = (File.join(save_dir, "#{File.basename(rom_path, '.*')}.srm") if save_dir)
       start_frontend(save_dir || @dir, SETTINGS.merge(settings))
+      @rom_path = rom_path
       load_cartridge(rom_path)
       read_save_file
+    end
+
+    # The console switched off and on again with its cartridge in: every chip and processor as at
+    # power-on, the frames played and the picture kept.
+    def power_cycle
+      @frontend.unload_game
+      load_cartridge(@rom_path)
+      self
     end
 
     # The buttons down on controller +port+ (0 for the first), by name (BUTTONS). Ports 2 to 4 are

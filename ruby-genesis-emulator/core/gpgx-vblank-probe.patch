@@ -183,7 +183,15 @@
    YM2612Write(a, v);
  }
  
-@@ -451,9 +465,12 @@ int sound_update(unsigned int cycles)
+@@ -393,6 +407,7 @@ void sound_reset(void)
+   
+   /* reset FM cycle counters */
+   fm_cycles_start = fm_cycles_count = 0;
++  fm_carry_cycles = 0; /* THE PROBE PATCH: a reset starts the chip over, and the sample kept for the next frame goes with the run before */
+ }
+ 
+ #ifdef __LIBRETRO__
+@@ -451,9 +466,12 @@ int sound_update(unsigned int cycles)
    if (YM_Update)
    {
      int prev_l, prev_r, preamp, time, l, r, *ptr;
@@ -196,7 +204,7 @@
  
      /* FM output pre-amplification */
      preamp = config.fm_preamp;
-@@ -509,8 +526,22 @@ int sound_update(unsigned int cycles)
+@@ -509,8 +527,22 @@ int sound_update(unsigned int cycles)
        time += (((cycles - time + fm_cycles_ratio - 1) / fm_cycles_ratio) + 1) * fm_cycles_ratio;
      }
  
@@ -219,7 +227,7 @@
  
      /* save last FM output for next frame */
      fm_last[0] = prev_l;
-@@ -518,6 +549,8 @@ int sound_update(unsigned int cycles)
+@@ -518,6 +550,8 @@ int sound_update(unsigned int cycles)
  
      /* adjust FM cycle counters for next frame */
      fm_cycles_count = fm_cycles_start = time - cycles;
@@ -228,7 +236,7 @@
      if (fm_cycles_busy > cycles)
      {
        fm_cycles_busy -= cycles;
-@@ -579,7 +612,12 @@ int sound_context_save(uint8 *state)
+@@ -579,7 +613,12 @@ int sound_context_save(uint8 *state)
  
    bufferptr += psg_context_save(&state[bufferptr]);
  
@@ -242,7 +250,7 @@
  
    return bufferptr;
  }
-@@ -632,6 +670,8 @@ int sound_context_load(uint8 *state)
+@@ -632,6 +671,8 @@ int sound_context_load(uint8 *state)
  
    load_param(&fm_cycles_start,sizeof(fm_cycles_start));
    fm_cycles_count = fm_cycles_start;

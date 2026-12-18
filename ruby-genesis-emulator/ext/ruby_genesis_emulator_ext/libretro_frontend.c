@@ -607,6 +607,16 @@ static VALUE frontend_load_game(VALUE self, VALUE path, VALUE bytes)
     return loaded ? Qtrue : Qfalse;
 }
 
+/* Takes the cartridge out (retro_unload_game), so that #load_game can put one in again: a power cycle. */
+static VALUE frontend_unload_game(VALUE self)
+{
+    struct frontend *f = open_frontend(self);
+    if (!f->game_loaded) return Qnil;
+    WITH_CURRENT(f, f->call.unload_game());
+    f->game_loaded = false;
+    return Qnil;
+}
+
 static VALUE frontend_set_controller_port_device(VALUE self, VALUE port, VALUE device)
 {
     struct frontend *f = open_frontend(self);
@@ -796,6 +806,7 @@ void libretro_frontend_define(VALUE outer)
     rb_define_alloc_func(frontend, frontend_allocate);
     rb_define_method(frontend, "initialize", frontend_initialize, 5);
     rb_define_method(frontend, "load_game", frontend_load_game, 2);
+    rb_define_method(frontend, "unload_game", frontend_unload_game, 0);
     rb_define_method(frontend, "set_controller_port_device", frontend_set_controller_port_device, 2);
     rb_define_method(frontend, "set_buttons", frontend_set_buttons, 2);
     rb_define_method(frontend, "run", frontend_run, 0);
