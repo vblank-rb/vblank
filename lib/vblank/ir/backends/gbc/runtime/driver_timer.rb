@@ -860,10 +860,13 @@ module VBlank
               asm.load(:a, 1)
               asm.load([memory[ALARM_MODE]], :a)
               emit_copy32(asm, memory[CLOCK_DELAY], memory[CLOCK_TARGET])
+              emit_take_frames_past_change(asm, memory, plan)
               emit_sub32_memory(asm, memory[CLOCK_TARGET], memory[ALARM_INTO])
               asm.jump_relative(:nc, "rt_timer_clock_to_timer_from")
+              asm.label("rt_timer_clock_target_none")
               emit_store32(asm, memory[CLOCK_TARGET], 0)
               asm.label("rt_timer_clock_to_timer_from")
+              emit_store16(asm, memory[LEFT], 0)
               asm.load(:a, [memory[CLOCK_ORIGIN]])
               asm.load([memory[ALARM_FRAME]], :a)
               asm.load(:a, [memory[CLOCK_ORIGIN] + 1])
@@ -882,6 +885,38 @@ module VBlank
               asm.inc(:hl)
               asm.inc([:hl])
               asm.ret
+            end
+
+            # CLOCK_TARGET is the new place's distance from the alarm's: the change's delay past the
+            # blank it was sent for (CLOCK_ORIGIN). Where the wake that heard it is in a later frame
+            # (a driver that wakes less often than the frame does), that wake is a frame past the
+            # blank for each frame in between, so each takes a frame off the distance. A distance
+            # that goes below nought is none: the first wake comes at once.
+            def emit_take_frames_past_change(asm, memory, plan)
+              left = memory[LEFT]
+              asm.load(:a, [memory[CLOCK_ORIGIN]])
+              asm.load([left], :a)
+              asm.load(:a, [memory[CLOCK_ORIGIN] + 1])
+              asm.load([left + 1], :a)
+              asm.label("rt_timer_clock_frames_past")
+              asm.load(:hl, memory[ALARM_FRAME])
+              asm.load(:a, [left])
+              asm.sub_a([:hl])
+              asm.jump_relative(:nz, "rt_timer_clock_frame_past")
+              asm.inc(:hl)
+              asm.load(:a, [left + 1])
+              asm.sub_a([:hl])
+              asm.jump_relative(:z, "rt_timer_clock_frames_taken")
+              asm.label("rt_timer_clock_frame_past")
+              emit_sub32(asm, memory[CLOCK_TARGET], plan.clock.frame)
+              asm.jump(:c, "rt_timer_clock_target_none")
+              asm.load(:hl, left)
+              asm.inc([:hl])
+              asm.jump_relative(:nz, "rt_timer_clock_frames_past")
+              asm.inc(:hl)
+              asm.inc([:hl])
+              asm.jump_relative("rt_timer_clock_frames_past")
+              asm.label("rt_timer_clock_frames_taken")
             end
 
             # rt_timer_distance_counts: LEFT and SLACK for a wake CLOCK_TARGET units on, from the
