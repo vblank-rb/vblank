@@ -28,6 +28,30 @@ class TestGenesisZ80CheckedRun < Minitest::Test
     assert_equal 0, log.records_missed
   end
 
+  # A checked run whose Z80 log is changed on the way to the check, to show the check reads it:
+  # every overflow a tick late (the count a tick too long) and the last wakes' entries gone (a run
+  # cut short).
+  private def run_with_log_changed(&change)
+    run = Class.new(Genesis::CheckedRun) { define_method(:z80_log) { super()&.then(&change) } }
+    Runtime::ClockDriver.with_clock_driver_built { run.new.run(program, frames: FRAMES) }
+  end
+
+  def test_overflows_a_tick_late_are_named_by_the_checked_run
+    failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      run_with_log_changed { |log| log.with(overflows: log.overflows.map { |clock| clock + Genesis::TimerBSchedule::TICK_CYCLES }) }
+    end
+
+    assert_match(/a whole tick/, failure.message)
+  end
+
+  def test_a_run_cut_short_of_its_last_wakes_is_named_by_the_checked_run
+    failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      run_with_log_changed { |log| log.with(arrivals: log.arrivals.first(log.arrivals.size - 8)) }
+    end
+
+    assert_match(/was never entered/, failure.message)
+  end
+
   def test_a_game_built_without_the_clock_driver_has_no_z80_log
     assert_nil Genesis::CheckedRun.new.run(program, frames: 10).z80_log
   end

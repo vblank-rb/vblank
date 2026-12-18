@@ -86,6 +86,20 @@ module VBlank
             @blank_work = spans_of(:blank_work, :blank_work_returns)
           end
 
+          # The order of a run's Z80 as the emulator logged it (HeadlessRun::Z80Log: +arrivals+,
+          # +overflows+, +records_missed+), held to +wake_moments+, the console's clock at each wake
+          # the interpreter played, wake 1 first, and to +blanks+ (Blank) for a program that does
+          # work for a blank. The last overflow may be one whose wake the run ended before, so it is
+          # left out. A program with no blank work in its log is held to no blank's, since it has
+          # none to hold.
+          def self.for_log(log, wake_moments:, blanks: [])
+            kept = [log.overflows.size - 1, wake_moments.size].min
+            blank_work = log.arrivals.any? { |arrival| arrival.kind == :blank_work }
+            new(moments: wake_moments.first(kept), overflows: log.overflows.first(kept), arrivals: log.arrivals,
+                blanks: blank_work ? blanks : [], records_missed: log.records_missed,
+                entered_early_by: Runtime::ClockDriver::CHIP_SAMPLE_CYCLES, late_by_up_to: Runtime::ClockDriver::LATE_BY_UP_TO)
+          end
+
           # A sentence about the first rule a wake or a blank's work breaks, or nil.
           def difference
             return "the emulator dropped #{@records_missed} records of the run, which is too many to read its order" if @records_missed.positive?

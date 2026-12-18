@@ -59,7 +59,7 @@ module VBlank
             # logged nothing is still entered and returned, in its place.
             timeline = @interpreter_timeline
             moments = (1..timeline.wakes_before(ran_to)).to_h do |number|
-              [number, order.on_console_clock(timeline.timer_wake(number), interpreter_frame: @interpreter_frame)]
+              [number, order.on_console_clock(wake_moment(timeline, number), interpreter_frame: @interpreter_frame)]
             end
             out_of_order = order.wake_order_difference(moments) || order.key_write_difference(clock.sound_writes) ||
                            z80_order_difference(on_console_start: blanks.first, timeline: timeline)
@@ -76,19 +76,29 @@ module VBlank
           end
 
           # Where the Z80 entered each wake of a game built with the Z80 clock driver, held to the
-          # interpreter's moments and to the overflows the emulator logged
-          # (Z80WakeOrder). +on_console_start+ is the console's clock at the interpreter's blank 1,
-          # which puts the interpreter's moments on the console's clock. The last overflow may be
-          # one whose wake the run ended before, so it is left out.
+          # interpreter's moments and to the overflows the emulator logged (Z80WakeOrder.for_log).
+          # +on_console_start+ is the console's clock at the interpreter's blank 1, which puts the
+          # interpreter's moments on the console's clock. A game that changes its sound driver's
+          # clock is held to the moment of each wake the interpreter recorded.
           def z80_order_difference(on_console_start:, timeline:)
             log = z80_log or return
-            kept = log.overflows.size - 1
-            return if kept < 1
 
-            moments = (1..kept).map { |number| on_console_start + timeline.timer_wake(number) - @interpreter_frame }
-            Z80WakeOrder.new(moments: moments, overflows: log.overflows.first(kept), arrivals: log.arrivals, blanks: [],
-                             records_missed: log.records_missed, entered_early_by: Runtime::ClockDriver::CHIP_SAMPLE_CYCLES,
-                             late_by_up_to: Runtime::ClockDriver::LATE_BY_UP_TO).difference
+            on_clock = ->(moment) { on_console_start + moment - @interpreter_frame }
+            known = @interpreter_wake_moments.empty? ? log.overflows.size : [log.overflows.size, @interpreter_wake_moments.size].min
+            wakes = (1..known).map do |number|
+              on_clock.(wake_moment(timeline, number))
+            end
+            blank_cycles = sound_clock.blank_cycles
+            blanks = blank_cycles.each_with_index.map do |arrival, at|
+              Z80WakeOrder::Blank.new(moment: on_clock.(timeline.blank(at + 1)), arrival: arrival)
+            end
+            Z80WakeOrder.for_log(log, wake_moments: wakes, blanks: blanks).difference
+          end
+
+          # The interpreter's moment of wake +number+: the one it recorded where the game changes
+          # its sound driver's clock, else the timeline's.
+          def wake_moment(timeline, number)
+            @interpreter_wake_moments.empty? ? timeline.timer_wake(number) : @interpreter_wake_moments.fetch(number - 1)
           end
 
           def chip_difference
