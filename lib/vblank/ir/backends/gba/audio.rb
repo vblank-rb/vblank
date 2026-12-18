@@ -18,7 +18,7 @@ module VBlank
           # The statements this part writes (Lowering#statements_written_by), each by its own method.
           STATEMENT_KINDS = %i[
             wait_vblank enable_sound beep noise wave stop_wave play_song stop_music hold_music play_from_list
-            play_sound_effect
+            play_sound_effect sound_clock
           ].freeze
 
           def emit_statement(node)
@@ -32,6 +32,7 @@ module VBlank
             when :play_song then emit_play_song(node)
             when :stop_music then emit_stop_music(node)
             when :hold_music then emit_hold_music(node)
+            when :sound_clock then emit_sound_clock(node)
             when :play_from_list then emit_play_from_list(node)
             when :play_sound_effect then emit_play_sound_effect(node)
             else raise LoweringError, "no writer here for #{node.kind.inspect}"
@@ -1127,6 +1128,11 @@ module VBlank
           def emit_hold_music(node)
             @requests&.emit_send(SoundRequests::HOLD, node.held ? 1 : 0)
           end
+#
+# A change of the sound driver's clock writes nothing for the Advance. A game that makes one is
+# refused before anything is lowered (Guardrails::Checks::SoundDriverNotMadeYet), so this
+          # is reached only in a routine nothing calls.
+          def emit_sound_clock(_node); end
 
           # One frame of the music player, emitted inside the screen's own interrupt.
           #

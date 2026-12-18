@@ -32,10 +32,12 @@ module SoundMomentsGame
   # The game, built for +console+. On each pass of +stop_on+ the game stops the music, and on +silent_on+
   # it sets the music volume to 0, and on each of +beep_on+ it beeps on the second square voice, which the
   # tune leaves alone. A second effect, the bell, is the chime again under another name, asked for on
-  # +bell_on+ as the chime is. On the pass +switch_on+ the game names +second_tune+, the list's second song.
+  # +bell_on+ as the chime is. On each pass of +clock_on+ (`pass => [clock, settings]`) the game
+  # changes its sound driver's clock (`sound_driver_clock`). On the pass +switch_on+ the game names
+  # +second_tune+, the list's second song.
   def self.program(console: :snes, driver: { interrupts_per_second: WAKES }, chime_on: {}, song_on: {}, chime: self.chime,
                    stop_on: [], silent_on: nil, bell_on: {}, beep_on: [], tune: self.tune,
-                   second_tune: nil, switch_on: nil, halt_on: nil)
+                   second_tune: nil, switch_on: nil, halt_on: nil, clock_on: {})
     music = [tune, *second_tune]
     hit = chime
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: console))
@@ -54,6 +56,7 @@ module SoundMomentsGame
         beep_on.each { |pass| beep :ping if count == pass }
         chime_on.each { |pass, rows| effects.play :chime, sent_after_rows: rows if count == pass }
         bell_on.each { |pass, rows| effects.play :bell, sent_after_rows: rows if count == pass }
+        clock_on.each { |pass, change| sound_driver_clock(change.first, **change.last) if count == pass }
         halt if halt_on && count == halt_on
         count = count + 1
         wait_vblank

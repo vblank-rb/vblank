@@ -319,6 +319,7 @@ module VBlank
                             "too, and a request's `sent_after_rows:`, played by the program on the sound CPU. `effects_at_once:` works " \
                             "too, with `effects_start: :on_next_tick` as well. A game that names none gets the most the " \
                             "program can work in one wake, where its effects asked at once do not fit one."),
+        sound_driver_clock: works("a game that changes its sound driver's clock is refused: this build does not make it yet."),
         songs: works("see `song`. #{Answers::GLIDES_CARRY_ON} #{Answers::NOTE_VOICES_NOT_UNDER_VOLUME} The songs " \
                      "stay in the cartridge, and the console reads their notes from there. They do not go into the " \
                      "sound chip's memory. A song can be longer than a bank of the cartridge: the notes go into " \

@@ -271,6 +271,7 @@ module VBlank
         fade_music_out: works,
         sound_driver: works("the timer (`interrupts_per_second:`) works, with `effects_start: :on_next_tick`, " \
                             "`silent_music_stops_ticks: true`, `effects_at_once:` and a request's `sent_after_rows:`."),
+        sound_driver_clock: works("a game that changes its sound driver's clock is refused: this build does not make it yet."),
         songs: works("see `song`. #{Answers::GLIDES_CARRY_ON} #{Answers::NOTE_VOICES_NOT_UNDER_VOLUME}"),
         sound_effects: works("see `song`. #{Answers::NOTE_FADE_MIXED}"),
         sample: works("the sound chip plays recordings itself, each on a voice of its own with its own loudness and " \
@@ -374,7 +375,8 @@ module VBlank
         "the painted (bitmap) screen" => %i[draw_column_at camera camera_follows shake_screen],
         "fades, lights and screen effects" => %i[pixelate pixelate_in pixelate_out spotlight iris_in iris_out],
         "sprites and tiled backgrounds" => %i[canvas tile_pictures sprite_tiles picture_groups pulse],
-        "save memory" => %i[save_var save_data save_list saves_keep_everything]
+        "save memory" => %i[save_var save_data save_list saves_keep_everything],
+        "a sound driver clock that changes" => %i[sound_driver_clock]
       })
 
       # What the page says of the steps the PlayStation's build does not make yet: for each part, the

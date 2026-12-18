@@ -49,22 +49,38 @@ module VBlank
       # The timeline of +program+'s sound on +console+: the timer its driver names, or the blank clock.
       def self.of(program, console = program.described_console)
         new(console: console, wakes_a_second: Tunes.effect_interrupt_rate(program),
-            first_wake_at: Tunes.first_wake_at(program))
+            first_wake_at: Tunes.first_wake_at(program), switching: Tunes.clock_switches?(program) && !Tunes.effect_interrupt_rate(program).nil?)
       end
 
       attr_reader :wakes_a_second
 
       # +wakes_a_second+ is the driver's timer as its code names it, or nil for the blank clock.
       # +first_wake_at+ is where its first wake is, in seconds from the start of pass 0, or nil for
-      # one wake after the first frame is shown.
-      def initialize(console:, wakes_a_second: nil, first_wake_at: nil)
+      # one wake after the first frame is shown. +switching+ marks a game that changes its driver's
+      # clock as it plays (`sound_driver_clock`): it starts on the blank clock, and each move to the
+      # timer gives the timer's wakes a start of their own (#switched_wake), so no fixed first wake
+      # applies.
+      def initialize(console:, wakes_a_second: nil, first_wake_at: nil, switching: false)
         @console = console
+        @switching = switching
         @wakes_a_second = wakes_a_second && Rational(wakes_a_second)
         @first_wake_at = first_wake_at && Rational(first_wake_at)
       end
 
       # Whether the sound program wakes on a timer of the driver's, rather than at every blank.
-      def timer? = !@wakes_a_second.nil?
+      def timer? = !@wakes_a_second.nil? && !@switching
+
+      # Whether the game changes its sound driver's clock as it plays, so which clock wakes the
+      # sound program at a moment is only known as the game runs.
+      def switching? = @switching
+
+      # The moment of the timer's wake +number+, counted from 0, after a change to the timer
+      # stamped at +origin+: the first wake +delay+ seconds on (nil for one wake's length), then a
+      # period apart.
+      def switched_wake(origin, delay, number)
+        first = origin + (delay ? Rational(delay) * @console.cycles_a_second : wake_period)
+        first + (number * wake_period)
+      end
 
       # The vertical blank that ends frame +frame+ - 1 and starts frame +frame+.
       def blank(frame) = frame * @console.cycles_a_frame
@@ -76,7 +92,7 @@ module VBlank
 
       # Whether a plain request is handed over as its pass ends, on this clock.
       def waits_for_pass_end?
-        @console.sound_requests_wait_for_pass_end || (timer? && @console.timer_requests_wait_for_pass_end)
+        @console.sound_requests_wait_for_pass_end || ((timer? || switching?) && @console.timer_requests_wait_for_pass_end)
       end
 
       # +rows+ screen lines after the blank that starts frame +frame+.

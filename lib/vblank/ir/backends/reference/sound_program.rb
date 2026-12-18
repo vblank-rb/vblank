@@ -124,6 +124,11 @@ module VBlank
             @calls_here = []  # the calls a blank's wake still comes before (HereCall)
             @heard_effects = [] # each sound effect a timer wake took in (HeardEffect), in the order heard
             @effect_tick_wakes = [] # the numbers of the timer wakes the effects' count came round on
+            @clock = timeline.timer? ? :timer : :frames # the clock waking the program now (`sound_driver_clock` changes it)
+            @switch_serial = 0      # how many changes to the timer the program has picked up
+            @timer_origin = nil     # where the last change to the timer was stamped
+            @timer_delay = nil      # ...and the seconds to its first wake, nil for one wake's length
+            @timer_wakes_since = 0  # ...and how many of the timer's wakes have run since
           end
 
           # Stamp the plain requests of the passes ending at these blanks (frame => moment) at the
@@ -154,6 +159,8 @@ module VBlank
           # The kinds:
           #
           # - :effect, :song, :song_in_list, :stop and :hold, which the Player takes (#pick_up);
+          # - :clock, the sound driver's clock changing, given as whether it is to the timer and the
+          #   seconds to its first wake;
           # - :level, the music volume the pass left, which a wake plays the music at;
           # - :own_sound, the game's own sound on a voice (a beep, a noise, a wave or its stop), given as the
           #   log entry it makes and the voice it takes, or nil. The game writes the chip itself, so this is
@@ -236,6 +243,7 @@ module VBlank
           # The timer clock's wakes before blank +frame+, each picking up what is stamped at or
           # before it.
           def run_wakes_before(frame)
+            return run_switched_wakes_before(frame) if @timeline.switching?
             return unless @timeline.timer?
 
             last = @timeline.wakes_before(@timeline.blank(frame))
@@ -258,6 +266,7 @@ module VBlank
 
           # The blank clock's wake at blank +frame+, picking up what the pass ending there sent.
           def wake_at_blank(frame)
+            return wake_switched_at_blank(frame) if @timeline.switching?
             return if @timeline.timer?
 
             pick_up_before(Stamp.new(moment: @timeline.blank(frame), rank: BLANK_WAKE_RANK))
@@ -271,6 +280,51 @@ module VBlank
           # What the program logged, each with its moment (TimedSound), in moment order: everything
           # up to the last gap, since the game's own sound in a pass not yet over has no stamp.
           def timed = @timed.sort_by { |placed| [placed.stamp, placed.order] }.map(&:sound)
+
+          # ### A game that changes its clock
+          #
+          # It starts on the frame's pace. A change to the timer (`sound_driver_clock :timer`)
+          # is a request, picked up by the wake that follows its stamp as a sound effect's is,
+          # and that wake still comes on the clock it was on. From then the timer's wakes come
+          # at the stamp plus the first wake's delay, then a period apart
+          # (IR::SoundTimeline#switched_wake), and no wake comes at a blank. A change back is
+          # picked up by the first timer wake at or after its stamp, and the wakes then come at
+          # the blanks again. A wake on either clock walks the song and the effects as the
+          # timer's does (Player#timer_wake), so the song's count stands still between the
+          # change and the timer's first wake.
+
+          # The timer's wakes before blank +frame+ of a game that changes its clock.
+          def run_switched_wakes_before(frame)
+            limit = @timeline.blank(frame)
+            while @clock == :timer && (moment = @timeline.switched_wake(@timer_origin, @timer_delay, @timer_wakes_since)) < limit
+              stamp = Stamp.new(moment: moment, rank: TIMER_WAKE_RANK)
+              @woken += 1
+              serial = @switch_serial
+              wake_with_timer_counting(stamp, Wake.timer(@woken))
+              @timer_wakes_since += 1 if serial == @switch_serial
+            end
+          end
+
+          # The blank's wake of a game that changes its clock: made only while the frame's pace
+          # is the clock.
+          def wake_switched_at_blank(frame)
+            return unless @clock == :frames
+
+            @woken += 1
+            stamp = Stamp.new(moment: @timeline.blank(frame), rank: BLANK_WAKE_RANK)
+            pick_up_before(stamp)
+            @player.timer_wake(level: @level)
+            @effect_tick_wakes << @woken if @player.effects_ticked?
+          end
+
+          # One wake of the timer's, run at +stamp+ with the game that changes its clock: what
+          # it picks up, then the player's wake, timed as +wake+.
+          def wake_with_timer_counting(stamp, wake)
+            pick_up_before(stamp)
+            @player.timer_wake(level: @level)
+            @effect_tick_wakes << @woken if @player.effects_ticked?
+            time_logged(stamp, wake)
+          end
 
           private
 
@@ -319,6 +373,7 @@ module VBlank
             when :song_in_list then @player.request_song_at(*details)
             when :stop then @player.stop
             when :hold then @player.hold(*details)
+            when :clock then switch_clock(*details, request.stamp.moment)
             when :level then @level = details.first
             when :own_sound then play_own_sound(*details, at)
             else raise ArgumentError, "No sound request is a #{request.kind.inspect}."
@@ -333,6 +388,18 @@ module VBlank
             (call.plain + held).sort_by(&:order).each { |request| pick_up(request, at: here) }
             call.block.call
             time_logged(here, Wake.blank(call.frame))
+          end
+
+          # The clock changed as a request stamped at +origin+ asked: to the timer, whose wakes then
+          # count from there, or to the frame's pace.
+          def switch_clock(to_timer, delay, origin)
+            @switch_serial += 1
+            @clock = to_timer ? :timer : :frames
+            return unless to_timer
+
+            @timer_origin = origin
+            @timer_delay = delay
+            @timer_wakes_since = 0
           end
 
           # The game's own sound: +entry+ logged at +stamp+, and +channel+, the voice it takes, no

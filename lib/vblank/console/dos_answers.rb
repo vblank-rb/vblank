@@ -169,6 +169,7 @@ module VBlank
         data_pack: works("the program holds what each slot holds, as if the game had written it."),
         dump_func: refused("it lists the ARM a routine was made into, and a PC has no ARM processor to list it for."),
         entry: refused("`entry` is raw ARM for the Advance's processor, which a PC does not have."),
+        sound_driver_clock: works("a game that changes its sound driver's clock is refused: this build does not make it yet."),
 
         # --- input ---
         held: works("a game names the pad's buttons by the shared names: `:a` is Ctrl, `:b` Alt, `:l` Z, `:r` X, " \
@@ -280,6 +281,7 @@ module VBlank
       PART_SEE_THROUGH = "a layer seen through another"
       PART_PULL = "how far a trigger is pulled"
       PART_RUMBLE = "rumble"
+      PART_SOUND_CLOCK = "a sound driver clock that changes"
       PART_TILE_BLOCKS = "a block of tiles set at once"
 
       # The steps of each part (Backends::DOS::Lowering::NOT_LOWERED_YET lists the ones still not lowered).
@@ -289,6 +291,7 @@ module VBlank
         PART_SEE_THROUGH => %i[see_through],
         PART_PULL => %i[pulled],
         PART_RUMBLE => %i[rumble],
+        PART_SOUND_CLOCK => %i[sound_clock],
         PART_TILE_BLOCKS => %i[set_tile_block]
       })
 
@@ -304,6 +307,7 @@ module VBlank
         PART_SEE_THROUGH => %i[],
         PART_PULL => %i[pulled],
         PART_RUMBLE => %i[rumble],
+        PART_SOUND_CLOCK => %i[sound_driver_clock],
         PART_TILE_BLOCKS => %i[background]
       })
 

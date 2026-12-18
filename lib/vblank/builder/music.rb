@@ -170,6 +170,34 @@ module VBlank
         record(Build.hold_music(false))
       end
 
+      # Changes the clock the game's sound driver wakes on, between the frame's pace and its timer.
+      #
+      # A game that uses this starts on the frame's pace: the driver wakes once at every frame.
+      # `sound_driver_clock :timer` moves it to the timer that
+      # `sound_driver interrupts_per_second:` names. The timer's first wake comes
+      # `first_wake_after:` seconds after the point where this is called (one wake's length, if
+      # you leave it out), and the
+      # song waits until then. The change is heard as a sound effect's request is: it takes
+      # effect at the end of the pass that asks for it. `sound_driver_clock :frames` goes back
+      # to the frame's pace. The song counts one tick on each wake on either clock.
+      #
+      # ```ruby
+      # sound_driver interrupts_per_second: 4096 / 68r
+      # ...
+      # sound_driver_clock :timer, first_wake_after: 195 / 4096r   # the screen cut starts
+      # sound_driver_clock :frames                                 # the cut is over
+      # ```
+      def sound_driver_clock(clock, first_wake_after: nil)
+        refuse_unknown_driver_clock!(clock)
+        refuse_driver_clock_without_timer!
+        if clock == :frames && first_wake_after
+          raise ArgumentError, "The frame clock wakes at every frame, so `first_wake_after:` has no meaning for " \
+                               "`sound_driver_clock :frames`. Remove `first_wake_after:`, or change to `:timer`."
+        end
+        refuse_bad_first_wake_after!(first_wake_after)
+        record(Build.sound_clock(clock == :timer, first_wake_after: first_wake_after))
+      end
+
       # Sets how loud the music plays, or reads how loud it is now.
       #
       # The volume goes from 0 (silent) to 100 (as written). It reaches the song playing now,
@@ -327,6 +355,35 @@ module VBlank
                              "#{IR::Tunes.timer_rate_words(wakes)}. A song walks one tick on a wake at most. " \
                              "Give the song a `tempo:` at or below the wakes, or give `sound_driver` a higher " \
                              "`interrupts_per_second:` (and `first_wake_at:` to set where the first wake falls)."
+      end
+
+      private def refuse_unknown_driver_clock!(clock)
+        return if %i[timer frames].include?(clock)
+
+        raise ArgumentError, "`sound_driver_clock` is given #{clock.inspect}. The clocks are :timer and :frames. " \
+                             "Use one of them."
+      end
+
+      # The timer a clock change moves to is the one `sound_driver` names, and a game that changes
+      # its clock starts on frames, so the driver's own `first_wake_at:` has nothing to say.
+      private def refuse_driver_clock_without_timer!
+        unless driver_interrupts
+          raise ArgumentError, "`sound_driver_clock` needs a timer to change to. Give `sound_driver` an " \
+                               "`interrupts_per_second:` before the songs and sound effects."
+        end
+        return unless @sound_driver.first_wake_at
+
+        raise ArgumentError, "The sound driver has `first_wake_at:`, and the game also changes its clock. The " \
+                             "game starts on the frame clock, and each change to the timer gives its own " \
+                             "first wake. Remove `first_wake_at:` from `sound_driver`, and give " \
+                             "`first_wake_after:` to `sound_driver_clock`."
+      end
+
+      private def refuse_bad_first_wake_after!(delay)
+        return if delay.nil? || (delay.is_a?(Rational) || delay.is_a?(Integer)) && delay >= 0
+
+        raise ArgumentError, "`first_wake_after:` is #{delay.inspect}. It is a number of seconds from nought up, as a whole " \
+                             "number or a fraction like `195 / 4096r`. A decimal point makes a number that is not exact."
       end
 
       private def refuse_effect_faster_than_timer!(effect, rate)

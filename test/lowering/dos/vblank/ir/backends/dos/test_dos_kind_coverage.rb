@@ -67,6 +67,7 @@ class TestDOSKindCoverage < Minitest::Test
       iris_shut?: tiled.call { shut = var :shut, 0; game_loop { shut = iris_shut? ? 1 : 0 } },
       pulled: paint.call { pull = var :pull, 0; game_loop { pull = pulled(:l2) } },
       rumble: paint.call { game_loop { rumble frames: 5 } },
+      sound_driver_clock: paint.call { sound_driver interrupts_per_second: 60; game_loop { sound_driver_clock :timer } },
       background: tiled.call { field = background :cells, tiles: :ground, map: ["#" * 32] * 20; game_loop { field.restore_cells 1, 1, 4, 4 } },
     }
   end

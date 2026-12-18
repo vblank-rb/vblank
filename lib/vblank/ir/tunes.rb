@@ -686,6 +686,10 @@ module VBlank
       # wake after the first frame is shown (Audio::SoundDriver's +first_wake_at+).
       def first_wake_at(program) = program.walk.find { |node| node.kind == :song && node.first_wake_at }&.first_wake_at
 
+      # Does the game change its sound driver's clock (`sound_driver_clock`)? It then starts on the
+      # frame's pace and moves to the driver's timer where it says.
+      def clock_switches?(program) = program.walk.any? { |node| node.kind == :sound_clock }
+
       # Does any request say the screen row it is sent at (`sent_after_rows:`)?
       def requests_at_rows?(program) = row_request_count(program).positive?
 

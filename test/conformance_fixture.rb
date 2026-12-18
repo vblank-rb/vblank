@@ -104,6 +104,11 @@ module ConformanceFixture
              B.raw([0xE1A00000].pack("V")),   # a single ARM NOP
              B.set(:hw_scanline, B.read_scanline)), # a hardware-only value read (VCOUNT)
 
+# Uncalled, as the one above is: a change of the sound driver's clock needs a driver with a timer,
+# which this program has none of, and only the Game Boy Color's build makes it. This keeps the
+# kind in coverage without changing how the rest of the program sounds.
+B.func(:driver_clock, B.sound_clock(true, first_wake_after: 1), B.sound_clock(false)),
+
       # --- variable ops ---
       B.set(:x, 5), B.add(:x, 3), B.sub(:x, 1), B.copy(:y, :x),
       B.negate(:y), B.abs(:y), B.negate_abs(:y), B.clamp(:y, 0, 100),

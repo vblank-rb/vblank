@@ -148,6 +148,7 @@ a test fails when the two differ. The Advance's answers are in `.claude/dsl/game
 - `fade_music_in` — works: the same as on the Advance.
 - `fade_music_out` — works: the same as on the Advance.
 - `sound_driver` — works: the timer (`interrupts_per_second:`) works, with `effects_start: :on_next_tick`, `silent_music_stops_ticks: true`, `effects_at_once:` and a request's `sent_after_rows:`.
+- `sound_driver_clock` — works: a game that changes its sound driver's clock is refused: this build does not make it yet.
 - `songs` — works: see `song`. A recorded note with `glides: true` carries on the note sounding at a new pitch, loudness and side: it goes on from where it has got to, and the voice is not struck again. A note on the noise voice can have its own `metallic:`, and a note on the wave voice can have its own `wave:`. The note sets them when it starts. If the game sets its music volume, such a note is refused: this build does not make it yet.
 - `sound_effects` — works: see `song`. A recorded note of a Score with `note_fade_out:` falls to silence over the frame after it ends, the nearest the mixer can come to a shorter fade.
 - `sample` — works: the sound chip plays recordings itself, each on a voice of its own with its own loudness and shape, 16 at once.
@@ -164,3 +165,4 @@ and a game that reaches one of these steps is refused, naming the step, until it
 - fades, lights and screen effects: the verbs `pixelate`, `pixelate_in`, `pixelate_out`, `spotlight`, `iris_in`, `iris_out`; the steps `pixelate`, `shade_outside`
 - sprites and tiled backgrounds: the verbs `canvas`, `tile_pictures`, `sprite_tiles`, `picture_groups`, `pulse`; the steps `copy_tiles`, `box_background`, `copy_owed_tiles`, `load_sprite_tiles`, `affine_background`, `scroll_rows`, `show_held_tiles`, `show_picture_group`
 - save memory: the verbs `save_var`, `save_data`, `save_list`, `saves_keep_everything`; the steps `save_init`, `save_store`, `save_write`, `save_erase`, `save_read`, `save_sum`, `save_load_list`, `save_store_list`
+- a sound driver clock that changes: the verbs `sound_driver_clock`; the steps `sound_clock`

@@ -411,6 +411,13 @@ module VBlank
         Nodes.build(:hold_music, held: held)
       end
 
+      # The sound driver's clock changes to its timer (+to_timer+ true), first waking
+      # +first_wake_after+ seconds after the request is stamped, or back to the frame's pace.
+      def sound_clock(to_timer, first_wake_after: nil)
+        delay = first_wake_after ? { first_wake_after: Rational(first_wake_after) } : {}
+        Nodes.build(:sound_clock, to_timer: to_timer, **delay)
+      end
+
       # A named list of songs, in order, to be picked by number.
       def song_list(name, songs)
         Nodes.build(:song_list, name: name, songs: songs)

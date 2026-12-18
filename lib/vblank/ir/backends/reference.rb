@@ -751,7 +751,7 @@ module VBlank
           @sound = SoundProgram.new(player: @player, log: @sound_log, timeline: timeline, keeps_last_request: IR::Tunes.keeps_last_request?(node))
           @sound.move_stamps(@request_stamp_moves, rows: @row_stamp_moves || {}) if @request_stamp_moves
           @sound.move_calls(@sound_call_moves) if @sound_call_moves
-          @player.count_on_timer(Player::TimerCounting.of(node, timeline.wakes_a_second)) if timeline.timer?
+          @player.count_on_timer(Player::TimerCounting.of(node, timeline.wakes_a_second)) if timeline.timer? || timeline.switching?
           node.walk do |n|
             case n.kind
             when :func
@@ -917,7 +917,7 @@ module VBlank
           affine_background background_colors color_list_holds show_picture_group load_table_group scroll_rows shade_outside
           show_light_now camera fade tint pixelate see_through present_objects set_tile set_tile_block show_held_tiles
           show_map copy_tiles copy_owed_tiles load_sprite_tiles enable_sound beep noise wave stop_wave
-          play_song play_from_list play_sound_effect stop_music hold_music play_sample stop_sample
+          play_song play_from_list play_sound_effect stop_music hold_music sound_clock play_sample stop_sample
           timer_start timer_stop on_timer set_clock
         ] + Nodes.of_role(:declaration)).freeze
 
@@ -1013,6 +1013,7 @@ module VBlank
           when :play_sound_effect then exec_play_sound_effect(node)
           when :stop_music then exec_stop_music(node)
           when :hold_music then exec_hold_music(node)
+          when :sound_clock then exec_sound_clock(node)
           when :play_sample then exec_play_sample(node)
           when :stop_sample then exec_stop_sample(node)
           when :timer_start then exec_timer_start(node)
@@ -1447,6 +1448,10 @@ module VBlank
 
         def exec_hold_music(node)
           @sound.deliver(:hold, [node.held])
+        end
+
+        def exec_sound_clock(node)
+          @sound.deliver(:clock, [node.to_timer, node.first_wake_after])
         end
 
         # A recording started where the game called for it. Played as the call is made, which the

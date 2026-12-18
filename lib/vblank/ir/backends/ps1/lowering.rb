@@ -152,7 +152,8 @@ module VBlank
                                                                                           scroll_rows show_held_tiles
                                                                                           show_picture_group],
                                                     "save memory" => %i[save_init save_store save_write save_erase save_read save_sum
-                                                                        save_load_list save_store_list]
+                                                                        save_load_list save_store_list],
+                                                    "a sound driver clock that changes" => %i[sound_clock]
                                                   })
 
           # Where a list went: the address of its header, how many items it holds, the bytes of a slot,

@@ -171,7 +171,8 @@ module VBlank
           NOT_LOWERED_YET = Ractor.make_shareable({
                                                     "the status bar" => %i[place_bar],
                                                     "sprite tiles the game loads" => %i[load_sprite_tiles],
-                                                    "layers see-through" => %i[see_through]
+                                                    "layers see-through" => %i[see_through],
+                                                    "a sound driver clock that changes" => %i[sound_clock]
                                                   })
 
           # How the runtime's list copy knows each way of keeping an entry (Runtime::Lists::KEPT), by

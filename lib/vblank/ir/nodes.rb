@@ -2335,6 +2335,17 @@ module VBlank
         operands held: :flag
       end
 
+      # The sound driver's clock changes (a request, as a sound effect's is): to its timer
+      # (+to_timer+ true), whose first wake comes +first_wake_after+ seconds after the request is
+      # stamped (nil for one wake's length), or back to the frame's pace (+to_timer+ false), where
+      # it wakes at each vertical blank.
+      class SoundClock
+        include Node
+        kind :sound_clock
+        category :sound
+        operands to_timer: :flag, first_wake_after: :rate
+      end
+
       class StopSample
         include Node
         kind :stop_sample

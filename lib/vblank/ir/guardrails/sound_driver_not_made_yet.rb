@@ -16,6 +16,9 @@ module VBlank
         # (Audio::SoundDriver). The interpreter plays them all; a build that does not is refused
         # here, rather than playing the effects on other beats than the interpreter does.
         #
+        # A game that changes its driver's clock as it plays (`sound_driver_clock`) is a habit too.
+        # The interpreter plays it, and no console's cartridge makes it yet.
+        #
         # The interpreter's sound program runs them on the one clock of exact moments
         # (IR::SoundTimeline, Reference::SoundProgram), and so do the C, JavaScript and Ruby
         # runtimes, which play a game as any console. So this is a check only a build that makes a
@@ -38,6 +41,7 @@ module VBlank
           EFFECTS_AT_ONCE = "`effects_at_once:`"
           ROWS = "a request with `sent_after_rows:`"
           ROW_PAST_THE_FRAME = "a request with `sent_after_rows:` at a row past the frame's last line"
+          CLOCK_CHANGES = "a sound driver clock that changes (`sound_driver_clock`)"
           THIS_FRAME = "a timer and a request with `this_frame: true`"
           TIMER_WITH_RECORDED_ROWS = "a timer, recorded sound (`play_sample`) and rows scrolled apart (`scroll_each_row`)"
 
@@ -54,11 +58,15 @@ module VBlank
           # every habit in a game it plays (see #sound_program_plays?).
           SUPER_NINTENDO = :snes
 
+          # Every habit but a clock that changes, which the Super Nintendo's program does not make.
+          HABITS_OF_THE_SOUND_PROGRAM = [TIMER, EFFECTS_ON_NEXT_TICK, KEEPS_LAST_REQUEST, SILENT_MUSIC_STOPS_TICKS,
+                                         EFFECTS_AT_ONCE, ROWS, ROW_PAST_THE_FRAME, THIS_FRAME,
+                                         TIMER_WITH_RECORDED_ROWS].freeze
+
           def detect(program)
             console = program.described_console
-            return [] if console.name == SUPER_NINTENDO && sound_program_plays?(program)
-
             made = MADE.fetch(console.name, [])
+            made = HABITS_OF_THE_SOUND_PROGRAM if console.name == SUPER_NINTENDO && sound_program_plays?(program)
             habits(program).except(*made).map do |what, node|
               Finding.new(check: NAME, severity: :error, node: node, message: message(what, console))
             end
@@ -85,6 +93,8 @@ module VBlank
                 found[SILENT_MUSIC_STOPS_TICKS] ||= node if node.silent_music_stops_ticks
                 found[EFFECTS_AT_ONCE] ||= node if node.effects_at_once
                 found[KEEPS_LAST_REQUEST] ||= node if node.keeps_last_request && !program.described_console.timer_hears_last_request_alone
+              elsif node.kind == :sound_clock
+                found[CLOCK_CHANGES] ||= node
               elsif Tunes::ROW_REQUESTS.include?(node.kind) && node.sent_after_rows
                 found[ROWS] ||= node
               end

@@ -120,6 +120,7 @@ a test fails when the two differ. The Advance's answers are in `.claude/dsl/game
 - `data_pack` — works: the program holds what each slot holds, as if the game had written it.
 - `dump_func` — **refused**: it lists the ARM a routine was made into, and a PC has no ARM processor to list it for.
 - `entry` — **refused**: `entry` is raw ARM for the Advance's processor, which a PC does not have.
+- `sound_driver_clock` — works: a game that changes its sound driver's clock is refused: this build does not make it yet.
 - `held` — works: a game names the pad's buttons by the shared names: `:a` is Ctrl, `:b` Alt, `:l` Z, `:r` X, `:start` Enter, `:select` Right Shift, and the arrows are the D-pad. There is no `:x` or `:y`, and no joystick: the build reads the keyboard alone. `player: 2` is refused.
 - `pressed` — works: see `held`.
 - `pulled` — works: 0 or 100. Each key of a keyboard is up or down, so a button reads 100 while it is held and 0 otherwise.
@@ -169,6 +170,7 @@ and a game that reaches one of these parts is refused, naming the part, until it
 - a layer seen through another: no verb of its own reaches it; the steps `see_through`
 - how far a trigger is pulled: reached with `pulled`; the steps `pulled`
 - rumble: reached with `rumble`; the steps `rumble`
+- a sound driver clock that changes: reached with `sound_driver_clock`; the steps `sound_clock`
 - a block of tiles set at once: reached with `background`; the steps `set_tile_block`
 - the 640 × 480 screen (variants: { dos: :vesa_640x480 }): a game that uses one is refused.
 - sprites put in order by a list: a game that uses one is refused.

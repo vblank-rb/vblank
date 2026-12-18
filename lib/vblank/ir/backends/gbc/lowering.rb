@@ -165,7 +165,7 @@ module VBlank
           # Every kind this lowering cannot make yet, by what it is part of. A kind leaves the list the
           # day the Color does it; test_gbc_kind_coverage.rb holds the list and the kind lists above to
           # every kind there is.
-          NOT_LOWERED_YET = Ractor.make_shareable({})
+          NOT_LOWERED_YET = Ractor.make_shareable({ "a sound driver clock that changes" => %i[sound_clock] })
 
           # How many bytes of save memory a read or a write moves, by the width it names.
           SAVE_BYTES = Ractor.make_shareable({ byte: 1, half: 2, word: 4 })

@@ -297,6 +297,7 @@ module VBlank
                             "`sent_after_rows:` work. A timer in a game with recorded sound and `scroll_each_row` is refused: this build " \
                             "does not make that yet. A loop of a written count that asks for more than 128 sound effects " \
                             "in one pass is refused: the timer keeps 128 until it wakes."),
+        sound_driver_clock: works("a game that changes its sound driver's clock is refused: this build does not make it yet."),
         songs: works("a part played on a recording is refused, as `song` says, so a recorded note with " \
                      "`glides: true` is refused too. #{Answers::NOTE_VOICES}"),
         sound_effects: works("see `song` for recordings, so `cuts_own_notes: true` and `note_fade_out:` change nothing. " \
