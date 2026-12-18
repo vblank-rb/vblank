@@ -919,6 +919,10 @@ module VBlank
                 z.load [:de], :a
                 z.inc :de unless field == 3
               end
+              if level?
+                z.call :level_fall_start
+                z.load [:de], :a
+              end
               z.add_a NAMED_ATTENUATION
               z.load [:ix, PART_VOLUME], :a
               z.load :a, 1
@@ -934,6 +938,7 @@ module VBlank
               z.ex_de_hl
               z.pop :hl
               z.call :fetch
+              z.call :level_fall_start if level?
               z.add_a NAMED_ATTENUATION
               z.load [:ix, PART_VOLUME], :a
               z.jump :event_note_pitch
@@ -2127,6 +2132,35 @@ module VBlank
               z.load :a, [:hl]
               z.pop :de
               z.pop :hl
+              z.ret
+              # :level_fall_start, A the attenuation a note that falls starts at as the table has
+              # it (the volume as written, or the attenuation the note names): A the one it starts
+              # at under the level. Where the level leaves the volume as it is, that is A as it
+              # came, so a note that names an attenuation keeps it at the full level; else the
+              # attenuation of the volume at the level, which is what the interpreter's
+              # [:loudness ...] says the note is struck at.
+              z.label :level_fall_start
+              z.push :bc
+              z.push :de
+              z.push :hl
+              z.load :c, :a
+              z.load :a, [WRITTEN]
+              z.load :b, :a
+              z.call :scale_a
+              z.cp_a :b
+              z.jump_relative :z, :level_fall_start_kept
+              z.load :e, :a
+              z.load :d, 0
+              z.load :hl, :attenuation
+              z.add_hl :de
+              z.load :a, [:hl]
+              z.jump_relative :level_fall_start_done
+              z.label :level_fall_start_kept
+              z.load :a, :c
+              z.label :level_fall_start_done
+              z.pop :hl
+              z.pop :de
+              z.pop :bc
               z.ret
               emit_sounding(z)
               emit_level_apply(z)

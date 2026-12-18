@@ -710,6 +710,7 @@ module VBlank
           # time asks the fall (Audio::NoteFall#attenuation_at).
           def falling_after(entries, voicing = NO_VOICING)
             struck = {}
+            struck_volume = {} # the volume each voice's note was struck at, before the music volume
             falling = {}
             fall = nil # the last [:voice ...] entry's fall, which a noise hit after it takes
             each_entry_writes(entries, voicing).with_index do |(entry, writes), position|
@@ -719,16 +720,30 @@ module VBlank
                 case write.first
                 when :loud
                   struck[voice] = ATTENUATION.fetch(write[2])
+                  struck_volume[voice] = write[2]
                   falling.delete(voice)
                 when :attenuate
                   struck[voice] = write[3]
+                  struck_volume[voice] = write[2]
                   falling.delete(voice)
+                when :level
+                  falling[voice] = falling_at_level(falling[voice], write[2], struck_volume[voice]) if falling.key?(voice)
                 when :fall then falling[voice] = FallingVoice.new(entry: position, fall: fall, start: struck.fetch(voice))
                 when :silence then [0, 1, NOISE_VOICE].each { |each| falling.delete(each) if voice[each] == 1 }
                 end
               end
             end
             falling
+          end
+
+          # A falling voice after the music volume has set the note's loudness to +volume+: the
+          # fall counts from the attenuation of that volume, as the interpreter's [:loudness ...]
+          # says. Where the volume is the one the note was struck at (+struck_volume+) the music
+          # volume left it, and a note that named its own attenuation keeps that.
+          def falling_at_level(falling, volume, struck_volume)
+            return falling if volume == struck_volume
+
+            falling.with(start: ATTENUATION.fetch(volume))
           end
 
           # A PSG voice that fades or swells by itself (its last loudness write was a [:loud ...]
@@ -766,7 +781,10 @@ module VBlank
                 when :loud
                   fading.delete(voice)
                   fading[voice] = FadingVoice.new(entry: position, volume: write[2], step: write[3]) unless write[3].zero?
-                when :attenuate, :fall, :level then fading.delete(voice)
+                when :attenuate, :fall then fading.delete(voice)
+                # The music volume sets a note that fades to its volume at the level, and it fades
+                # from there.
+                when :level then fading[voice] = fading[voice].with(volume: write[2]) if fading.key?(voice)
                 when :silence then [0, 1, NOISE_VOICE].each { |each| fading.delete(each) if voice[each] == 1 }
                 end
               end

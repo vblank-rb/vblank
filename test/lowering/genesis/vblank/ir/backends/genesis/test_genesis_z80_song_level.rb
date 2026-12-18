@@ -250,6 +250,58 @@ class TestGenesisZ80SongLevel < Minitest::Test
     assert_match(/holds/, failure.message)
   end
 
+  # A note that falls, struck below the full level, starts from the attenuation of its volume at the
+  # level (the [:loudness ...] the interpreter logs after it) and drops from there; the checked run
+  # holds the voice to that (ChipWrites.falling_after).
+  private def slow_fall_score
+    Score.new(tempo: 60, ticks_per_beat: 24, length: 30, plays_once: true,
+              parts: [Score::Part.new(notes: [note(1, :A4, 20, volume: 12, fall: { steps: 3, every: 6, after: 12 })]),
+                      Score::Part.new(notes: [note(0, :C4, 30, volume: 12)])])
+  end
+
+  def test_the_checked_run_holds_a_fall_struck_at_a_reduced_level_to_the_level
+    [slow_fall_score, fall_score, fade_score].each do |score|
+      run = Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(score, levels: { 0 => 50, 40 => 25 }), frames: FRAMES) }
+
+      assert_includes loudnesses(run.z80_log.entries).map(&:last), 6
+    end
+  end
+
+  # The nearest wrong player: the voice struck at the volume as written, not at the level.
+  def test_a_fall_that_starts_at_the_unscaled_attenuation_is_named_by_the_checked_run
+    register = Chip.psg_volume_register(0)
+    unscaled = Chip::ATTENUATION.fetch(12)
+    scaled = Chip::ATTENUATION.fetch(6)
+    changed = false
+    failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      run = Class.new(Genesis::CheckedRun) do
+        define_method(:chip_reads) do
+          super().map do |logged, (psg, fm)|
+            next [logged, [psg, fm]] unless !changed && psg[register] == scaled
+
+            changed = true
+            [logged, [psg.dup.tap { |registers| registers[register] = unscaled }, fm]]
+          end
+        end
+      end
+      Driver.with_clock_driver_built(plays_songs: true) { run.new.run(program_of(slow_fall_score, levels: { 0 => 50 }), frames: FRAMES) }
+    end
+
+    assert changed
+    assert_match(/falling voice/, failure.message)
+  end
+
+  # A note that names its own attenuation keeps it at the full level, and takes the level's
+  # volume below it.
+  def test_the_checked_run_holds_a_note_that_names_an_attenuation_to_the_level
+    score = Score.new(tempo: 60, ticks_per_beat: 24, length: 30, plays_once: true,
+                      parts: [Score::Part.new(notes: [note(1, :A4, 8, attenuation: 5), note(12, :A4, 10, attenuation: 3, fall: { steps: 2, every: 4, after: 4 })]),
+                              Score::Part.new(notes: [note(0, :C4, 30, volume: 12)])])
+    [{ 0 => 100 }, { 0 => 50 }, { 0 => 100, 10 => 25 }].each do |levels|
+      Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(score, levels: levels), frames: FRAMES) }
+    end
+  end
+
   def test_a_game_with_a_swelling_note_under_the_music_volume_is_still_refused
     score = Score.new(tempo: 60, ticks_per_beat: 24, length: 8, plays_once: true,
                       parts: [Score::Part.new(swell: :fast, notes: [note(0, :C4, 4, volume: 5)])])
