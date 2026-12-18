@@ -47,7 +47,9 @@ module VBlank
         #   [:noise_setting, bits]         the noise voice's setting (NOISE_CLOCKED_BY_TONE with its bit for a hiss)
         #   [:fm, register, value]         a register of the FM chip, the second part's at $100 and up
         #   [:loud, voice, volume, step]   a PSG voice set to +volume+, then moved a step every +step+ 64ths of
-        #                                  a second (up when +step+ is above nought, down when it is below)
+        #                                  a second (up when +step+ is above nought, down when it is below). A fifth
+        #                                  element says how the Z80's player counts the steps: :per_wake for a note a
+        #                                  music volume holds, OWN_WAKE for the game's own sound's
         #   [:attenuate, voice, volume, attenuation]
         #                                  a PSG voice set to the chip's own +attenuation+ (a Score::Note's `attenuation:`), +volume+
         #                                  being the nearest linear one that the runtime keeps for it
@@ -61,6 +63,11 @@ module VBlank
           # PSG voice's loudness by. The wave voice is no PSG voice: its bit is the third, the place the
           # PSG's third voice would have, which plays no sound of its own here.
           BEEP_VOICE = 1
+          # What a [:loud ...] of the game's own sound (`beep`, `noise`) says in its fifth place:
+          # the Z80's player steps its fade once a wake, from the wake after the one that struck
+          # it, where a song's note fades by its song's ticks (Runtime::ClockPlayer, OWN_FADING).
+          # The 68000's player counts both by the frame.
+          OWN_WAKE = :own_wake
           WAVE_VOICE = 2
           NOISE_VOICE = 3
           NOISE_CLOCK_VOICE = 2 # The PSG voice that steps the noise voice
@@ -447,7 +454,7 @@ module VBlank
           # A beep: its voice's length of wave and its loudness.
           def beep(effect)
             step = VBlank::Audio::Sound::FADE_STEP_SIXTY_FOURTHS.fetch(effect.decay)
-            [[:tone, BEEP_VOICE, tone_length(effect.frequency)], [:loud, BEEP_VOICE, effect.volume, -step]]
+            [[:tone, BEEP_VOICE, tone_length(effect.frequency)], [:loud, BEEP_VOICE, effect.volume, -step, OWN_WAKE]]
           end
 
           # A noise hit (Audio::Sound.resolve_noise's hash, or a song's noise note, whose pitch is a
@@ -564,6 +571,7 @@ module VBlank
             note_volume = nil
             loudness = [] # what a new note's loudness has just written
             previous = nil
+            last_entry = nil
             effect_voices = 0 # the voices a sound effect holds, a bit each
             side = nil # the speaker the note just logged plays from
             fade = nil # the fade it named
@@ -607,10 +615,15 @@ module VBlank
               end
               writes = for_entry(played, voicing, song: song, effect_voices: effect_voices, patches: patches)
               writes = under_loudness(writes, loudness) if voice_own_entry?(entry)
-              writes = (fall ? with_fall(writes, fall) : with_fade(writes, fade)) if (fall || fade) && noise_note?(entry)
+              if noise_note?(entry) && !song_noise_note?(last_entry)
+                writes = own_fades(writes) # a `noise` of the game's own, with the fade it names itself
+              elsif (fall || fade) && noise_note?(entry)
+                writes = fall ? with_fall(writes, fall) : with_fade(writes, fade)
+              end
               writes = heard_from_one_side(writes, side) if side && (voice_own_entry?(entry) || fm_voice_entry?(entry))
               loudness = entry.first == :loudness && previous == :voice ? writes : []
               previous = entry.first
+              last_entry = entry
               yield entry, writes
             end
           end
@@ -624,6 +637,14 @@ module VBlank
               write.first == :loud && volume ? [:loud, write[1], volume, write[3]] : write
             end
           end
+
+          # Whether +entry+, the one before a [:noise ...] one, is of a song's drum, which that
+          # entry is the note of, and not the game's own `noise`: the drum's voice entry, or its
+          # [:loudness ...] under a music volume, which comes between.
+          def song_noise_note?(entry) = !entry.nil? && %i[voice loudness].include?(entry.first) && CHANNEL_VOICES[entry[1]] == NOISE_VOICE
+
+          # The game's own sound's loudness writes marked as its own (OWN_WAKE).
+          def own_fades(writes) = writes.map { |write| write.first == :loud ? [*write.first(4), OWN_WAKE] : write }
 
           # A drum's fade, given in the [:voice ...] before it, in place of the part's.
           def with_fade(writes, fade)
@@ -751,7 +772,7 @@ module VBlank
           # (+entry+), the +volume+ it was struck at and the +step+ it counts by, below nought where
           # it fades and
           # above where it climbs (#signed_step).
-          FadingVoice = Data.define(:entry, :volume, :step, :per_wake) do
+          FadingVoice = Data.define(:entry, :volume, :step, :per_wake, :own) do
             # The volume the voice has +ticks+ song ticks after its note, by the interpreter's own
             # count: the swell it holds under the music volume (IR::Tunes::Swell) for a note that
             # climbs, and the same
@@ -786,7 +807,7 @@ module VBlank
                 case write.first
                 when :loud
                   fading.delete(voice)
-                  fading[voice] = FadingVoice.new(entry: position, volume: write[2], step: write[3], per_wake: write[4] == :per_wake) unless write[3].zero?
+                  fading[voice] = FadingVoice.new(entry: position, volume: write[2], step: write[3], per_wake: write[4] == :per_wake, own: write[4] == OWN_WAKE) unless write[3].zero?
                 when :attenuate, :fall then fading.delete(voice)
                 # The music volume sets a note that fades to its volume at the level, and it fades
                 # from there.

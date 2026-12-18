@@ -254,7 +254,7 @@ module VBlank
                                              music: music,
                                              music_level_at: (follows_level ? (wakes ? Runtime::Wakes.level_at(memory) : lowering.variables[IR::Tunes::LEVEL]) : nil),
                                              effects: effects, effect_clock_step: clock_step, effect_tempo_step: wakes ? wakes.effect_step : tempo_step,
-                                             wakes: wakes, level_from: (lowering.variables[IR::Tunes::LEVEL] if wakes && follows_level),
+                                             wakes: wakes, level_from: (lowering.variables[IR::Tunes::LEVEL] if wakes && follows_level), own_sounds: (songs && Lowering::Sound.own_sounds?(program)),
                                              effect_count_at_song_start: count_at_song_start, tune_tempo_steps: tune_tempo_steps,
                                              plays: (lowering.recordings_sections if samples),
                                              recorded_parts: lowering.recorded_parts?,

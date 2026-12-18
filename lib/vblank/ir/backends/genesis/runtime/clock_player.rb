@@ -42,7 +42,7 @@ module VBlank
             # The Z80's memory is one 8 KB that program, data and stack share. The program grows up
             # from nought and must stay below this block (checked as it is built), so the records
             # sit where only a program grown past them could reach.
-            VOICE_STATE = 0x1A00
+            VOICE_STATE = 0x1AC0
             VOICE_STATE_END = 0x1C00
             WANTED = PLAYER # The song the game asked for, from 1, or nought
             PLAYING = PLAYER + 1 # The song the player is on, or nought
@@ -73,6 +73,9 @@ module VBlank
             FM_SLOT = PLAYER + 0x49 # The FM voice's place among the three of its half of the chip (0 to 2)
             FM_KEY = PLAYER + 0x4A # What register $28 takes for the FM voice
             PARTS = 0x1F70 # A record for each part
+            # The few bytes of state that follow the parts, at the top of the Z80's memory: the
+            # swell's and the game's own sound's.
+            TOP_STATE = 0x1FE8 # the end of the parts' records (test_genesis_z80_ram_map holds it there)
             # Nought, or one while the game holds the tune (hold_music). A held tune walks none of
             # its parts and its frame stays where it is, the wobbles and the tone shapes of its
             # voices stop, and the tempo count, the slides, the falls and the fades go on, as the
@@ -134,10 +137,18 @@ module VBlank
             SWELL_ENTRY = 5
             SWELL_PENDING = 8 # one where the voice has an entry to log (SWELL_PENDING + 1, two bytes)
             SWELL_CEILING = VOICE_STATE + 0x6F
-            SWELL_VOICE = VOICE_STATE + 0x100
-            SWELL_ANY = VOICE_STATE + 0x101
-            SWELL_DONE = VOICE_STATE + 0x102 # one once this wake's swells are counted (:swells_step), before the notes' entries
+            SWELL_VOICE = TOP_STATE
+            SWELL_ANY = TOP_STATE + 1
+            SWELL_DONE = TOP_STATE + 2 # one once this wake's swells are counted (:swells_step), before the notes' entries
             SWELLING_BIT = 3 # in STEPPING: a voice swells under the music volume
+            # In a game that makes sounds of its own (ClockDriver.takes_own_sounds?): how many
+            # voices the game's own sound is fading, which the wake steps (:own_fades_step, a step
+            # every wake, as the music volume's swells are counted). The sound's fade is the record
+            # of its voice in FADES with FADE_OWN_BIT set, so a song's note struck on the voice
+            # afterwards takes it back (:own_fade_taken_back).
+            OWN_FADING = TOP_STATE + 3
+            OWN_MODE = TOP_STATE + 4 # the kind of fade :fades_loop takes: FADE_OWN_BIT, or nought for a song's
+            FADE_OWN_BIT = 6
             # What a square or noise voice that falls keeps, FALL_BYTES for each of the four PSG
             # voices (the block VOICE_STATE): the steps it drops, the
             # ticks between drops, the ticks to the next drop (nought where the voice is not
@@ -277,6 +288,19 @@ module VBlank
             HOLD_REQUEST = 3 # hold_music: the tune stays where it is
             RELEASE_REQUEST = 4 # release_music: it carries on
             LEVEL_REQUEST = 5 # the music volume, in a game that sets it (Wakes::LEVEL_ROUTINE)
+            # The requests of the game's own sound (Wakes::Z80_OWN_SOUND_ROUTINES), numbered from
+            # .own_request_base in the order of that list: the chip writes the 68000 player would
+            # have made, then the sound log entry, then the stops of a song's note's wobbles,
+            # shapes and swells on the voice the sound took (Reference::Player#game_sound_on).
+            OWN_PSG_WRITE = 0 # a byte to the PSG, and a second unless the second number is Sound::ONE_BYTE
+            OWN_FM_WRITE = 1 # no game's own sound writes the FM chip yet: `wave` is refused
+            OWN_LOUD = 2 # a voice and its volume, and the step it fades by (Sound::SET_LOUD)
+            OWN_LEVEL = 3 # not sent by a game's own sound
+            OWN_SILENCE = 4 # the voices whose bits are set, stopped
+            OWN_LOG = 5 # the sound log's entry: the driver's own request (ClockDriver::LOG_REQUEST)
+            OWN_STOP_WOBBLE = 6
+            OWN_STOP_SHAPES = 7
+            OWN_STOP_SWELL = 8
 
             module_function
 
@@ -292,6 +316,7 @@ module VBlank
               emit_part_step(z)
               emit_part_finish(z)
               emit_effects(z)
+              emit_own_commands(z) if own?
               emit_table_reading(z)
               z.label :attenuation
               z.data_bytes(ChipWrites::ATTENUATION, (0..15).to_a) # then each attenuation as it is named (NAMED_ATTENUATION)
@@ -307,6 +332,13 @@ module VBlank
             # Whether this player keeps the music volume (ClockDriver.follows_level?).
             def level? = ClockDriver.follows_level?
 
+            # Whether this player takes the game's own sounds (ClockDriver.takes_own_sounds?).
+            def own? = ClockDriver.takes_own_sounds?
+
+            # The number the first request of the game's own sound has in the ring: after the five
+            # of the songs and the music volume's, where the game has one.
+            def own_request_base = 5 + (level? ? 1 : 0)
+
             # The player's memory cleared, as the program starts.
             def emit_cleared(z)
               z.load :hl, PLAYER
@@ -316,6 +348,10 @@ module VBlank
               z.ldir
               z.xor_a :a
               z.load [HELD], :a
+              if own?
+                z.load [OWN_FADING], :a
+                4.times { |voice| z.load [FADES + (voice * FADE_BYTES) + FADE_STEP], :a }
+              end
               if level?
                 z.load [SOUNDING_COUNT], :a
                 z.load [CHANGING], :a
@@ -342,6 +378,10 @@ module VBlank
               z.push :hl
               z.push :bc
               z.load :a, [:hl]
+              if own?
+                z.cp_a own_request_base
+                z.jump :nc, :player_own_command
+              end
               z.or_a :a
               z.jump :z, :player_play
               z.dec :a
@@ -435,6 +475,11 @@ module VBlank
               z.or_a :a
               z.call :nz, :song_frame
               z.label :song_tick_done
+              if own?
+                z.load :a, [OWN_FADING]
+                z.or_a :a
+                z.call :nz, :own_fades_step
+              end
               z.load :a, [STEPPING]
               z.or_a :a
               z.call :nz, :voices_step
@@ -512,6 +557,12 @@ module VBlank
                 z.jump :z, :"silence_skip_#{voice}"
                 z.load :a, 0x9F | (voice << 5)
                 z.load [PSG], :a
+                if own?
+                  # The chip's silence is a write of the game's own sound's voice too: it fades no
+                  # more.
+                  z.xor_a :a
+                  z.load [FADES + (voice * FADE_BYTES) + FADE_STEP], :a
+                end
                 z.label :"silence_skip_#{voice}"
               end
               # Each FM voice the song played keyed off, the lowest first (ChipWrites.tune_stopped).
@@ -845,6 +896,189 @@ module VBlank
               z.load :a, [FADING]
               z.or_a :a
               z.jump :nz, :fades_step
+              z.ret
+            end
+
+            # The game's own sound (`beep`, `noise`, `stop_wave`), as the requests the 68000 player
+            # would have run (OWN_PSG_WRITE and the rest), taken from the ring by
+            # :take_player_command, which has the request's byte in A and HL on it. Each number the
+            # 68000 handed the routine is a long, high byte first, so a command's bytes are the
+            # request, the first number's four bytes (the word the routine reads is the last two)
+            # and the second's: HL walks them with INC L, since the ring is one page and a place in
+            # it wraps by itself. BC is kept by the caller; A, DE, HL and IX are free. The sound
+            # log's entry is the driver's own request (ClockDriver#emit_sound_log), not one of
+            # these.
+            #
+            # A voice the game's sound takes is the sound's until a song's note is struck on it
+            # (:own_fade_taken_back), and the game's sound stops what a song's note on the voice was
+            # doing by itself (Reference::Player#game_sound_on): its wobble, its tone shapes and its
+            # swell under the music volume, and a fall or a fade it had, which the sound's own
+            # loudness replaces (Runtime::Sound's rt_sound_loud).
+            def emit_own_commands(z)
+              z.label :player_own_command
+              z.sub_a own_request_base
+              z.jump :z, :own_psg_write
+              z.dec :a # the FM chip's write: no sound of the game's own makes one
+              z.jump :z, :player_command_done
+              z.dec :a
+              z.jump :z, :own_loud
+              z.dec :a # a voice's level: not sent by a game's own sound
+              z.jump :z, :player_command_done
+              z.dec :a
+              z.jump :z, :own_silence
+              z.dec :a # the log's entry: the driver takes it itself
+              z.jump :z, :player_command_done
+              z.dec :a
+              z.jump :z, :own_stop_wobble
+              z.dec :a
+              z.jump :z, :own_stop_shapes
+              z.dec :a
+              z.jump :nz, :player_command_done
+              level? ? z.jump(:own_stop_swell) : z.jump(:player_command_done)
+              emit_own_psg_write(z)
+              emit_own_loud(z)
+              emit_own_silence(z)
+              emit_own_stops(z)
+              emit_own_fade_taken_back(z)
+            end
+
+            # A byte to the PSG, and a second unless the second number is ONE_BYTE (both its bytes
+            # of ones).
+            def emit_own_psg_write(z)
+              z.label :own_psg_write
+              4.times { z.inc :l }
+              z.load :a, [:hl]
+              z.load [PSG], :a
+              3.times { z.inc :l }
+              z.load :a, [:hl]
+              z.cp_a 0xFF
+              z.jump :z, :player_command_done
+              z.inc :l
+              z.load :a, [:hl]
+              z.load [PSG], :a
+              z.jump :player_command_done
+            end
+
+            # A voice set to a volume, fading by a step each wake where the step is below nought and
+            # the volume above it (Runtime::Sound's rt_sound_loud). D the voice, E the volume.
+            def emit_own_loud(z)
+              z.label :own_loud
+              3.times { z.inc :l }
+              z.load :a, [:hl]
+              z.load :d, :a
+              z.inc :l
+              z.load :a, [:hl]
+              z.load :e, :a
+              4.times { z.inc :l }
+              z.load :a, [:hl]
+              z.push :af
+              z.load :a, :d
+              z.add_a :a
+              z.add_a :a
+              z.load :c, :a
+              z.load :b, 0
+              z.load :ix, FALLS
+              z.add_index :ix, :bc
+              z.load [:ix, FALL_COUNT], 0 # a note struck plain stops a fall
+              z.load :ix, FADES
+              z.add_index :ix, :bc
+              z.pop :af
+              z.load [:ix, FADE_STEP], 0
+              z.bit 7, :a
+              z.jump :z, :own_loud_written # no step, or a climb, which no sound of the game's makes
+              z.neg
+              z.or_a 1 << FADE_OWN_BIT
+              z.load [:ix, FADE_STEP], :a
+              z.load :a, :e
+              z.or_a :a
+              z.jump :nz, :own_loud_fades
+              z.load [:ix, FADE_STEP], 0 # a sound that starts silent has nothing to fade
+              z.jump :own_loud_written
+              z.label :own_loud_fades
+              z.load [:ix, FADE_VOLUME], :a
+              z.load [:ix, FADE_COUNT], 0
+              z.load [:ix, FADE_COUNT + 1], 0
+              z.load :a, 1
+              z.load [OWN_FADING], :a
+              z.label :own_loud_written
+              z.load :a, :d
+              z.and_a 3
+              3.times { z.rrca }
+              z.load :d, :a # the voice's number in the bits a register's first byte holds it
+              z.load :c, :e
+              z.load :hl, :attenuation
+              z.add_hl :bc
+              z.load :a, [:hl]
+              z.or_a 0x90
+              z.or_a :d
+              z.load [PSG], :a
+              z.jump :player_command_done
+            end
+
+            # The voices whose bits are set, stopped: each PSG voice written silent and what it
+            # fell or faded by itself forgotten, and the wave voice's bit keys the first FM voice
+            # off (Runtime::Sound's rt_sound_silence).
+            def emit_own_silence(z)
+              z.label :own_silence
+              4.times { z.inc :l }
+              z.load :a, [:hl]
+              z.load :e, :a
+              [0, 1, ChipWrites::NOISE_VOICE].each do |voice|
+                skipped = :"own_silence_skipped_#{voice}"
+                z.bit voice, :e
+                z.jump :z, skipped
+                z.xor_a :a
+                z.load [FADES + (voice * FADE_BYTES) + FADE_STEP], :a
+                z.load [FALLS + (voice * FALL_BYTES) + FALL_COUNT], :a
+                z.load :a, 0x9F | (voice << 5)
+                z.load [PSG], :a
+                z.label skipped
+              end
+              z.bit ChipWrites::WAVE_VOICE, :e
+              z.jump :z, :player_command_done
+              z.load :c, ChipWrites.key_code(0) | ChipWrites::KEY_OFF
+              z.load :a, ChipWrites::KEY
+              z.call :chip_write
+              z.jump :player_command_done
+            end
+
+            # A song's note on the channel the request names (from 1) stops what it did by itself:
+            # the first byte of the channel's record, one of +voices+ records of 1 << +shift+ bytes
+            # from +first+. A channel with no record is left alone. The swing of a wobble stays, for
+            # a vibrato that carries.
+            def emit_own_stops(z)
+              [[:own_stop_wobble, WOBBLE_VOICES, 4, WOBBLES + WOBBLE_ACTIVE], [:own_stop_shapes, SHAPE_VOICES, 3, SHAPES + SHAPE_FLAGS],
+               (level? ? [:own_stop_swell, SWELL_VOICES, 4, SWELLS + SWELL_STEP] : nil)].compact.each do |name, voices, shift, first|
+                z.label name
+                4.times { z.inc :l }
+                z.load :a, [:hl]
+                z.dec :a
+                z.cp_a voices # channel 0 is below the first and wraps to 255
+                z.jump :nc, :player_command_done
+                shift.times { z.rlca }
+                z.load :e, :a
+                z.load :d, 0
+                z.load :hl, first
+                z.add_hl :de
+                z.load [:hl], 0
+                z.jump :player_command_done
+              end
+            end
+
+            # :own_fade_taken_back, a song's note about to be written on the voice of the part IX
+            # points to (a PSG part): a fade the game's own sound began on the voice is over.
+            def emit_own_fade_taken_back(z)
+              z.label :own_fade_taken_back
+              z.load :a, [:ix, PART_INFO]
+              z.and_a 3
+              2.times { z.rlca }
+              z.load :e, :a
+              z.load :d, 0
+              z.load :hl, FADES + FADE_STEP
+              z.add_hl :de
+              z.bit FADE_OWN_BIT, [:hl]
+              z.ret :z
+              z.load [:hl], 0
               z.ret
             end
 
@@ -1219,6 +1453,7 @@ module VBlank
               z.label :effects_written
               z.bit FM_BIT, [:ix, PART_INFO]
               z.jump :nz, :effects_fm
+              z.call :own_fade_taken_back if own?
               z.load :a, [:ix, PART_INFO]
               z.and_a 3
               3.times { z.rrca }
@@ -1413,10 +1648,38 @@ module VBlank
             # fading. :fades_cleared forgets the steps a song before left.
             def emit_fades(z)
               z.label :fades_cleared
-              z.xor_a :a
-              4.times { |voice| z.load [FADES + (voice * FADE_BYTES) + FADE_STEP], :a }
+              if own?
+                # A voice the game's own sound fades keeps its record (FADE_OWN_BIT).
+                4.times do |voice|
+                  z.load :a, [FADES + (voice * FADE_BYTES) + FADE_STEP]
+                  z.and_a 1 << FADE_OWN_BIT
+                  z.load [FADES + (voice * FADE_BYTES) + FADE_STEP], :a
+                end
+              else
+                z.xor_a :a
+                4.times { |voice| z.load [FADES + (voice * FADE_BYTES) + FADE_STEP], :a }
+              end
               z.ret
-              z.label :fades_step
+              emit_fades_loop(z)
+            end
+
+            # The loop through the four voices' fade records, :fades_step, once a tick after a
+            # song's parts. In a game with sounds of its own (own?) it is also :own_fades_step,
+            # once a wake, and the one loop takes the records of the kind it is asked for: OWN_MODE
+            # holds FADE_OWN_BIT for the game's own sound's fades and nought for a song's. The
+            # voices still fading are counted in FADING, or in OWN_FADING.
+            def emit_fades_loop(z)
+              if own?
+                z.label :fades_step
+                z.xor_a :a
+                z.load [OWN_MODE], :a
+                z.jump :fades_loop
+                z.label :own_fades_step
+                z.load :a, 1 << FADE_OWN_BIT
+                z.load [OWN_MODE], :a
+              end
+              z.label :fades_loop
+              z.label :fades_step unless own?
               z.load :ix, FADES
               z.load :b, 4
               z.load :c, 0x90
@@ -1425,6 +1688,14 @@ module VBlank
               z.load :a, [:ix, FADE_STEP]
               z.or_a :a
               z.jump :z, :fades_next
+              if own?
+                z.load :e, :a
+                z.load :a, [OWN_MODE]
+                z.xor_a :e
+                z.bit FADE_OWN_BIT, :a
+                z.jump :nz, :fades_next
+                z.load :a, :e
+              end
               z.and_a 7 # the step; FADE_UP_BIT says which way
               z.load :e, :a
               z.inc :d
@@ -1483,7 +1754,17 @@ module VBlank
               z.load :c, :a
               z.dec :b
               z.jump :nz, :fades_voice
-              z.load :a, :d
+              if own?
+                z.load :a, [OWN_MODE]
+                z.or_a :a
+                z.load :a, :d
+                z.jump :z, :fades_counted_in_ticks
+                z.load [OWN_FADING], :a
+                z.ret
+                z.label :fades_counted_in_ticks
+              else
+                z.load :a, :d
+              end
               z.load [FADING], :a
               z.ret
             end

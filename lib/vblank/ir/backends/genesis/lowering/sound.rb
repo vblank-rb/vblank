@@ -41,6 +41,10 @@ module VBlank
               program.walk.any? { |node| %i[song play_song stop_music hold_music play_from_list play_sound_effect].include?(node.kind) }
             end
 
+            # Whether +program+ makes a sound of its own on the chips (`beep`, `noise`,
+            # `stop_wave`), which the Z80's song player takes as requests (Runtime::ClockPlayer).
+            def self.own_sounds?(program) = program.walk.any? { |node| %i[beep noise stop_wave].include?(node.kind) }
+
             # Whether +program+ holds its music, so its player looks (Runtime::Music::TUNE_HELD).
             def self.holds_music?(program) = program.walk.any? { |node| node.kind == :hold_music }
 
@@ -169,7 +173,7 @@ module VBlank
               Genesis::Z80SongTable.new(@program).data
               asked = {
                 "sound effects" => @music.effects?,
-                "a sound of the game's own (`beep`, `noise`, `wave`)" => @program.walk.any? { |node| %i[beep noise wave stop_wave].include?(node.kind) },
+                "a sound of the game's own (`wave`)" => @program.walk.any? { |node| node.kind == :wave },
                 "a song asked for with `this_frame: true`" => @program.walk.any? { |node| %i[play_song play_from_list].include?(node.kind) && node.this_frame },
                 "a song that starts the sound effects' count" => !IR::Tunes.effect_count_at_song_start(@program).nil?
               }.find { |_, found| found }&.first

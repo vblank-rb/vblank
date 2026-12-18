@@ -229,7 +229,21 @@ module VBlank
             # RELEASE_REQUEST) reads the same numbers in every game.
             def hold_routines?(memory) = Music.holds?(memory) || ClockDriver.plays_songs?
 
+            # Where the Z80 plays the songs, the game's own sound is made by the Z80, so the 68000
+            # has nothing to do for the request: each routine is a label of its own that only
+            # returns (the name and this), and the list holds all of them in every game, so the
+            # Z80's player (ClockPlayer::OWN_PSG_WRITE and the rest) reads the same numbers in
+            # every game.
+            Z80_MADE = "_made_on_z80"
+            Z80_OWN_SOUND_ROUTINES = (OWN_SOUND_ROUTINES + %w[rt_music_stop_wobble rt_music_stop_shapes rt_music_stop_swell]).freeze
+
+            # What the 68000 queues for the game's own sound request +name+: the routine, or in a
+            # game the Z80 plays the songs of, the label that does nothing.
+            def own_sound_label(name) = ClockDriver.plays_songs? ? "#{name}#{Z80_MADE}" : name
+
             def own_sound_routines(memory)
+              return Z80_OWN_SOUND_ROUTINES.map { |name| own_sound_label(name) } if ClockDriver.plays_songs?
+
               own = OWN_SOUND_ROUTINES.dup
               own << "rt_music_stop_wobble" if Music.wobbles?(memory)
               own << "rt_music_stop_shapes" if Music.steps_shapes?(memory)
@@ -247,9 +261,17 @@ module VBlank
                 asm.bra("rt_wakes_ask")
               end
               own_sound_routines(memory).each do |name|
-                asm.label("#{DEFER}#{name}")
+                asm.label("#{DEFER}#{name.delete_suffix(Z80_MADE)}")
                 asm.lea(asm.abs_l(name), asm.a(0))
                 asm.bra("rt_wakes_ask")
+              end
+              # Where the Z80 makes them, each is a label of its own (the ring names a request by
+              # its address) that returns at once.
+              if ClockDriver.plays_songs?
+                own_sound_routines(memory).each do |name|
+                  asm.label(name)
+                  asm.rts
+                end
               end
               asm.label("rt_wakes_ask")
               asm.move(:w, at.call(QUEUED), asm.d(2))

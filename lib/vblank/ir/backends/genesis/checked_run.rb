@@ -228,18 +228,23 @@ module VBlank
             struck_in = z80_song_ticks_at_entries
             woken_in = z80_wakes_started_at_entries
             ChipWrites.fading_after(entries, voicing).filter_map do |voice, fading|
-              next if fading.per_wake && wakes.nil?
+              next if (fading.per_wake || fading.own) && wakes.nil?
 
-              # A swell the music volume holds is counted a wake at a time, the other fades a song
-              # tick.
-              since = fading.per_wake ? wakes - woken_in.fetch(fading.entry) : song_ticks - struck_in.fetch(fading.entry)
+              # A swell the music volume holds is counted a wake at a time, the strike's wake
+              # included; a fade of the game's own sound a wake at a time too, from the wake after
+              # the one that took its request (the entry is made before that wake's song step, so
+              # the wake it counts from is the next one); the other fades a song tick.
+              since = if fading.own then wakes - woken_in.fetch(fading.entry) - 1
+                      elsif fading.per_wake then wakes - woken_in.fetch(fading.entry)
+                      else song_ticks - struck_in.fetch(fading.entry)
+                      end
               volume = fading.per_wake ? fading.volume_after_wakes(since) : fading.volume_after(since)
               expected = ChipWrites::ATTENUATION.fetch(volume)
               got = psg.fetch(ChipWrites.psg_volume_register(voice))
               next if got == expected
 
               format("fading voice %<voice>d holds attenuation %<got>d, %<since>d %<unit>s after its note the fade says %<expected>d",
-                     voice: voice, got: got, since: since, expected: expected, unit: fading.per_wake ? "wakes" : "ticks")
+                     voice: voice, got: got, since: since, expected: expected, unit: fading.per_wake || fading.own ? "wakes" : "ticks")
             end
           end
 

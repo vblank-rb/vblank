@@ -1,0 +1,285 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# The game's own sounds (`beep`, `noise`, `stop_wave`) with the Z80 playing the songs
+# (Runtime::ClockPlayer). Each sound travels from the 68000 to the Z80's ring as the commands the
+# 68000 player would have run (the chip writes, then the sound log's entry, and the stops of what a
+# song's note was doing on the voice) and takes effect on the first wake at or after the blank
+# that ends the pass that made it, where the interpreter's program stamps it
+# (Reference::SoundProgram#end_pass). A beep takes the second square voice, so a song's note there
+# stops wobbling, stepping its shapes and swelling (Reference::Player#game_sound_on), and a fall
+# or a fade it had gives way to the beep's own loudness. The sound's own fade is counted a wake at
+# a time (Runtime::ClockPlayer, OWN_FADING).
+#
+# `wave` is not made on the Z80 yet: it is thirty writes of the FM chip, which a wake that also
+# plays a song cannot afford, and it is refused in plain words.
+class TestGenesisZ80OwnSounds < Minitest::Test
+  Genesis = VBlank::IR::Backends::Genesis
+  Driver = Genesis::Runtime::ClockDriver
+  Score = VBlank::Audio::Score
+  Chip = Genesis::ChipWrites
+
+  WAKES = 50
+  FRAMES = 110
+  BEEP_AT = 10
+
+  private def note(at, key, length = 1, **options) = Score::Note.new(at: at, key: key, length: length, **options)
+
+  private def ruler(length) = (0...length).map { |tick| note(tick, tick.even? ? :C5 : :D5, 1, volume: 5) }
+
+  # A ruler on the first square voice, so each wake is known by what it writes, and +second+ on the
+  # second, the voice a beep takes.
+  private def score_with(second, **options)
+    Score.new(tempo: 60, ticks_per_beat: 24, length: 40, plays_once: true, parts: [Score::Part.new(notes: ruler(40)), second], **options)
+  end
+
+  private def plain_score = score_with(Score::Part.new(notes: (0..9).map { |step| note(step * 4, :C4, 4, volume: 9) }))
+
+  # A long note on the second voice, so a beep finds it sounding.
+  private def long_note_score(**part) = score_with(Score::Part.new(notes: [note(1, :C4, 38, volume: 9)], **part))
+
+  # The game plays the song on pass 2, beeps on +beep_at+ (decaying as +beep_decay+ says), makes a
+  # noise on +noise_at+, stops the wave on +stop_wave_at+ and sets the music volume to +level+ on
+  # pass +level_at+ (nil: never).
+  private def program_of(score, beep_at: nil, beep_decay: :fast, noise_at: nil, stop_wave_at: nil, level_at: nil, level: 50, second_beep_at: nil)
+    game = VBlank.game("Z80 OWN", consoles: %i[genesis]) do
+      enable_sound
+      sound_driver interrupts_per_second: WAKES
+      tunes = songs :music, [score]
+      count = 0
+      game_loop do
+        tunes.play 0 if count == 2
+        music_volume level if count == level_at
+        beep 880, decay: beep_decay if count == beep_at
+        beep 440, decay: :none if count == second_beep_at
+        noise :explosion if count == noise_at
+        stop_wave if count == stop_wave_at
+        count += 1
+        wait_vblank
+      end
+    end
+    game.program(console: :genesis)
+  end
+
+  private def z80_log(program, frames: FRAMES)
+    Driver.with_clock_driver_built(plays_songs: true) { Genesis::HeadlessRun.new.run(program, frames: frames) }.z80_log.entries
+  end
+
+  private def interpreter_log(program, frames: FRAMES) = Reference.new.run(program, frames: frames).audio
+
+  private def checked_run(program, frames: FRAMES) = Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program, frames: frames) }
+
+  private def assert_logs_alike(score, at_least: 10, **own)
+    program = program_of(score, **own)
+    z80 = z80_log(program)
+    interpreter = interpreter_log(program)
+
+    assert_operator z80.size, :>=, at_least
+    assert_equal interpreter.first(z80.size), z80.first(interpreter.size)
+    z80
+  end
+
+  private def entries_of(log, kind, channel) = log.select { |entry| entry.first == kind && entry[1] == channel }
+
+  def test_a_beep_over_a_song_logs_what_the_interpreter_logs
+    z80 = assert_logs_alike(plain_score, beep_at: BEEP_AT)
+
+    assert_equal 1, z80.count { |entry| entry.first == :beep }
+  end
+
+  def test_each_decay_of_a_beep_logs_what_the_interpreter_logs
+    %i[fast medium slow none].each { |decay| assert_logs_alike(plain_score, beep_at: BEEP_AT, beep_decay: decay) }
+  end
+
+  def test_a_noise_over_a_song_logs_what_the_interpreter_logs
+    z80 = assert_logs_alike(plain_score, noise_at: BEEP_AT)
+
+    assert_equal 1, z80.count { |entry| entry.first == :noise }
+  end
+
+  def test_two_sounds_in_one_pass_log_what_the_interpreter_logs
+    z80 = assert_logs_alike(plain_score, beep_at: BEEP_AT, noise_at: BEEP_AT, stop_wave_at: BEEP_AT)
+
+    assert_equal %i[beep noise stop_wave], z80.map(&:first) & %i[beep noise stop_wave]
+  end
+
+  def test_stopping_the_wave_logs_what_the_interpreter_logs
+    z80 = assert_logs_alike(plain_score, stop_wave_at: BEEP_AT)
+
+    assert_equal 1, z80.count { |entry| entry.first == :stop_wave }
+  end
+
+  # The beep is heard from the wake that takes its request: a pass later is a different log.
+  def test_a_beep_a_pass_late_is_not_the_interpreters_log
+    z80 = z80_log(program_of(plain_score, beep_at: BEEP_AT))
+
+    refute_equal interpreter_log(program_of(plain_score, beep_at: BEEP_AT + 3)).first(z80.size), z80
+  end
+
+  def test_the_checked_run_passes_a_beep_over_a_song
+    checked_run(program_of(plain_score, beep_at: BEEP_AT))
+  end
+
+  def test_the_checked_run_passes_a_beep_that_decays_slowly
+    run = checked_run(program_of(plain_score, beep_at: BEEP_AT, beep_decay: :slow))
+
+    assert_equal 1, run.z80_log.entries.count { |entry| entry.first == :beep }
+  end
+
+  def test_the_checked_run_passes_a_beep_after_a_beep
+    checked_run(program_of(plain_score, beep_at: BEEP_AT, beep_decay: :slow, second_beep_at: BEEP_AT + 3))
+  end
+
+  def test_the_checked_run_passes_a_noise_over_a_song
+    checked_run(program_of(plain_score, noise_at: BEEP_AT))
+  end
+
+  def test_the_checked_run_passes_the_wave_stopped
+    checked_run(program_of(plain_score, stop_wave_at: BEEP_AT))
+  end
+
+  # The bytes the PSG is sent for the sound, in the order the 68000 player would have sent them
+  # (Runtime::Sound.command_for): a noise is its tone's two bytes, its setting, and its loudness,
+  # and a setting alone is one byte, not one and a second.
+  private def psg_bytes(run) = run.sound_clock.sound_writes.filter_map { |chip, _register, value, _clock| value if chip == :psg }
+
+  private def written_for(entry)
+    Chip.for_entry(entry).flat_map do |write|
+      command, first, second = Genesis::Runtime::Sound.command_for(write)
+      case command
+      when Genesis::Runtime::Sound::WRITE_PSG then second == Genesis::Runtime::Sound::ONE_BYTE ? [first] : [first, second]
+      when Genesis::Runtime::Sound::SET_LOUD then [0x90 | ((first >> 8) << 5) | Chip::ATTENUATION.fetch(first & 0xFF)]
+      else []
+      end
+    end
+  end
+
+  def test_a_noise_sends_the_psg_the_bytes_the_68000_player_would_send
+    run = checked_run(program_of(plain_score, noise_at: BEEP_AT))
+    entry = run.z80_log.entries.find { |logged| logged.first == :noise }
+    bytes = psg_bytes(run)
+    sent = written_for(entry)
+    at = (0..(bytes.size - sent.size)).find { |from| bytes.slice(from, sent.size) == sent }
+
+    refute_nil at, "the PSG was sent #{sent.inspect} in a row"
+  end
+
+  def test_a_beep_sends_the_psg_the_bytes_the_68000_player_would_send
+    run = checked_run(program_of(plain_score, beep_at: BEEP_AT))
+    entry = run.z80_log.entries.find { |logged| logged.first == :beep }
+    bytes = psg_bytes(run)
+    sent = written_for(entry)
+
+    refute_nil (0..(bytes.size - sent.size)).find { |from| bytes.slice(from, sent.size) == sent }, "the PSG was sent #{sent.inspect} in a row"
+  end
+
+  # A beep takes the voice a wobbling note holds: the note's wobble stops, as the interpreter's
+  # does (Reference::Player#game_sound_on).
+  def test_a_beep_stops_the_wobble_of_the_note_on_its_voice
+    score = long_note_score(vibrato: { depth: :wide, speed: :fast, after: 1 })
+    z80 = assert_logs_alike(score, beep_at: BEEP_AT)
+    unbeeped = z80_log(program_of(score))
+    beep = z80.index { |entry| entry.first == :beep }
+
+    assert_operator entries_of(unbeeped, :wobble, 2).size, :>, entries_of(z80, :wobble, 2).size
+    assert_empty entries_of(z80.drop(beep), :wobble, 2)
+    checked_run(program_of(score, beep_at: BEEP_AT))
+  end
+
+  def test_a_beep_stops_the_tone_shapes_of_the_note_on_its_voice
+    score = long_note_score(duty: %i[half quarter eighth half])
+    z80 = assert_logs_alike(score, beep_at: BEEP_AT)
+    unbeeped = z80_log(program_of(score))
+    beep = z80.index { |entry| entry.first == :beep }
+
+    assert_operator entries_of(unbeeped, :duty, 2).size, :>, entries_of(z80, :duty, 2).size
+    assert_empty entries_of(z80.drop(beep), :duty, 2)
+    checked_run(program_of(score, beep_at: BEEP_AT))
+  end
+
+  # A `noise` has no channel to take from a song's note: it stops none of the second voice's.
+  def test_a_noise_leaves_the_wobble_on_the_second_voice
+    score = long_note_score(vibrato: { depth: :wide, speed: :fast, after: 1 })
+    z80 = assert_logs_alike(score, noise_at: BEEP_AT)
+    noise = z80.index { |entry| entry.first == :noise }
+
+    refute_empty entries_of(z80.drop(noise), :wobble, 2)
+  end
+
+  def test_the_checked_run_passes_a_beep_over_a_note_that_falls
+    score = score_with(Score::Part.new(notes: [note(1, :A4, 30, volume: 15, fall: { steps: 4, every: 2, after: 3 })]))
+
+    checked_run(program_of(score, beep_at: BEEP_AT, beep_decay: :none))
+  end
+
+  def test_the_checked_run_passes_a_beep_over_a_note_that_fades
+    score = score_with(Score::Part.new(notes: [note(1, :A4, 30, volume: 15)], decay: :slow))
+
+    checked_run(program_of(score, beep_at: BEEP_AT, beep_decay: :none))
+  end
+
+  # A note the song strikes on the beep's voice takes it back: the beep's fade is over.
+  def test_a_song_note_after_a_fading_beep_takes_the_voice_back
+    score = score_with(Score::Part.new(notes: [note(1, :C4, 4, volume: 9), note(20, :E4, 10, volume: 12)]))
+
+    checked_run(program_of(score, beep_at: BEEP_AT, beep_decay: :slow))
+  end
+
+  def test_a_noise_over_a_drum_part_is_taken_back_by_the_next_hit
+    score = Score.new(tempo: 60, ticks_per_beat: 24, length: 40, plays_once: true,
+                      parts: [Score::Part.new(notes: ruler(40)),
+                              Score::Part.new(plays: :noise, decay: :none, notes: [note(2, :A5, 2, volume: 6), note(24, :A5, 2, volume: 9)])])
+
+    checked_run(program_of(score, noise_at: 10))
+  end
+
+  # In a game that sets the music volume the sound's requests are numbered one later.
+  def test_a_beep_in_a_game_that_sets_the_music_volume_logs_what_the_interpreter_logs
+    z80 = assert_logs_alike(plain_score, beep_at: BEEP_AT, level_at: 4)
+
+    assert_equal 1, z80.count { |entry| entry.first == :beep }
+    assert_includes z80.map(&:first), :loudness
+    checked_run(program_of(plain_score, beep_at: BEEP_AT, level_at: 4))
+  end
+
+  def test_a_beep_in_a_game_that_sets_the_music_volume_stops_the_swell_of_its_voice
+    score = long_note_score(swell: :fast)
+    z80 = assert_logs_alike(score, beep_at: BEEP_AT, level_at: 4)
+    unbeeped = z80_log(program_of(score, level_at: 4))
+
+    assert_operator unbeeped.count { |entry| entry.first == :loudness && entry[1] == 2 }, :>, z80.count { |entry| entry.first == :loudness && entry[1] == 2 }
+    checked_run(program_of(score, beep_at: BEEP_AT, level_at: 4))
+  end
+
+  def test_the_requests_are_numbered_as_the_ring_names_them
+    names = Genesis::Runtime::Wakes::Z80_OWN_SOUND_ROUTINES
+    player = Genesis::Runtime::ClockPlayer
+
+    assert_equal "rt_psg_write", names.fetch(player::OWN_PSG_WRITE)
+    assert_equal "rt_fm_write", names.fetch(player::OWN_FM_WRITE)
+    assert_equal "rt_sound_loud", names.fetch(player::OWN_LOUD)
+    assert_equal "rt_sound_level", names.fetch(player::OWN_LEVEL)
+    assert_equal "rt_sound_silence", names.fetch(player::OWN_SILENCE)
+    assert_equal "rt_sound_log", names.fetch(player::OWN_LOG)
+    assert_equal "rt_music_stop_wobble", names.fetch(player::OWN_STOP_WOBBLE)
+    assert_equal "rt_music_stop_shapes", names.fetch(player::OWN_STOP_SHAPES)
+    assert_equal "rt_music_stop_swell", names.fetch(player::OWN_STOP_SWELL)
+  end
+
+  def test_a_game_that_plays_the_wave_is_refused_in_plain_words
+    game = VBlank.game("Z80 WAVE", consoles: %i[genesis]) do
+      enable_sound
+      sound_driver interrupts_per_second: WAKES
+      tunes = songs :music, [Score.new(tempo: 60, ticks_per_beat: 24, length: 8, plays_once: true, parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: :C4, length: 4)])])]
+      game_loop do
+        tunes.play 0
+        wave :sine, :C4
+        wait_vblank
+      end
+    end
+    error = assert_raises(Genesis::Lowering::NotMadeYet) { z80_log(game.program(console: :genesis)) }
+
+    assert_includes error.message, "wave"
+  end
+end

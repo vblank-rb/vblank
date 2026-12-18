@@ -29,7 +29,8 @@ class TestGenesisZ80RamMap < Minitest::Test
       sound_log: (Driver::SOUND_LOG...(Driver::SOUND_LOG + (2 * Driver::SOUND_LOG_ENTRIES))),
       mailbox: (Driver::MAILBOX...(Driver::MAILBOX + 0x20)),
       player: (Player::PLAYER...Player::PARTS),
-      parts: (Player::PARTS...(Player::PARTS + (Genesis::Z80SongTable::MOST_PARTS * Player::PART_BYTES)))
+      parts: (Player::PARTS...(Player::PARTS + (Genesis::Z80SongTable::MOST_PARTS * Player::PART_BYTES))),
+      top_state: (Player::TOP_STATE...(Player::OWN_MODE + 1))
     }
   end
 
@@ -41,13 +42,21 @@ class TestGenesisZ80RamMap < Minitest::Test
     list.each { |name, range| assert_operator range.end, :<=, Z80_RAM_BYTES, "#{name} is past the end of the Z80's memory" }
   end
 
+  # The few bytes that follow the parts' records sit where the last part's ends.
+  def test_the_top_state_follows_the_parts
+    assert_equal Player::PARTS + (Genesis::Z80SongTable::MOST_PARTS * Player::PART_BYTES), Player::TOP_STATE
+  end
+
+  # The block was cut from 512 bytes to 320 so that the program, which the music volume and the
+  # game's own sounds each add to, can have the 192 bytes: its swells' and own sound's bytes sit
+  # at the top of the memory instead (TOP_STATE).
   def test_the_voice_records_have_room_for_the_kinds_still_to_come
     used = [Player::FALLS + (4 * Player::FALL_BYTES), Player::FADES + (4 * Player::FADE_BYTES),
             Player::SHAPES + (Player::SHAPE_VOICES * Player::SHAPE_BYTES), Player::SLIDE + Player::SLIDE_BYTES,
             Player::WOBBLES + (Player::WOBBLE_VOICES * Player::WOBBLE_BYTES), Player::HELD + 1,
-            Player::SCALED + 16, Player::SWELLS + (Player::SWELL_VOICES * Player::SWELL_BYTES), Player::SWELL_DONE + 1].max
+            Player::SCALED + 16, Player::SWELLS + (Player::SWELL_VOICES * Player::SWELL_BYTES)].max
 
-    assert_operator Player::VOICE_STATE_END - used, :>=, 128, "room left in the block for loops"
+    assert_operator Player::VOICE_STATE_END - used, :>=, 64, "room left in the block for the kinds still to come"
   end
 
   def test_the_program_ends_below_the_voice_records_with_room_to_grow

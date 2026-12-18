@@ -332,12 +332,31 @@ module VBlank
               Thread.current.thread_variable_set(:genesis_clock_driver_silent, before[1])
             end
 
+            # Whether the Z80's player takes the game's own sounds (`beep`, `noise`, `stop_wave`) as
+            # requests (ClockPlayer :player_own_command): only for a game that makes one, so that
+            # every other game's player is the same bytes it was. Set by #with_own_sounds around
+            # the program.
+            def takes_own_sounds? = plays_songs? && Thread.current.thread_variable_get(:genesis_clock_driver_own) == true
+
+            # Runs the block with the Z80's player made as +takes+ says (#takes_own_sounds?).
+            def with_own_sounds(takes)
+              before = Thread.current.thread_variable_get(:genesis_clock_driver_own)
+              Thread.current.thread_variable_set(:genesis_clock_driver_own, takes)
+              yield
+            ensure
+              Thread.current.thread_variable_set(:genesis_clock_driver_own, before)
+            end
+
             # Runs the block built like the cartridge whose labels are +code+ (Places#code): with
             # the reader and the log it has, so a program made in it has the cartridge's own
             # addresses.
             def built_like(code)
               with_clock_driver_built(rom_reader: code.key?("rt_clock_driver_reader"), z80_log: code.key?("rt_clock_driver_logs"),
-                                      plays_songs: code.key?("rt_clock_driver_plays")) { with_music_volume(code.key?("rt_clock_driver_levels"), silent_stops: code.key?("rt_clock_driver_silent")) { yield } }
+                                      plays_songs: code.key?("rt_clock_driver_plays")) do
+                with_own_sounds(code.key?("rt_clock_driver_own")) do
+                  with_music_volume(code.key?("rt_clock_driver_levels"), silent_stops: code.key?("rt_clock_driver_silent")) { yield }
+                end
+              end
             end
 
             # The delay the Z80 counts to the timer's start in the build in progress.
@@ -782,12 +801,13 @@ module VBlank
             # rt_clock_driver_start, as the game starts: the program copied into the Z80's memory
             # and started, its mailbox clear, the bus held all the while (Runtime::Boot holds it
             # from power-on) and released at the end.
-            def emit_start(asm, plan, level: false)
+            def emit_start(asm, plan, level: false, own_sounds: false)
               h = Console::GenesisHardware
-              code = with_music_volume(level, silent_stops: plan.silent_stops_ticks) { program(plan) }
+              code = with_own_sounds(own_sounds) { with_music_volume(level, silent_stops: plan.silent_stops_ticks) { program(plan) } }
               raise ArgumentError, "the Z80's program is #{code.length} bytes, which runs into the ring of requests at #{RING}" if code.length > RING
               asm.label("rt_clock_driver_start")
               asm.label("rt_clock_driver_plays") if plays_songs?
+              asm.label("rt_clock_driver_own") if plays_songs? && own_sounds
               asm.label("rt_clock_driver_levels") if plays_songs? && level
               asm.label("rt_clock_driver_silent") if plays_songs? && level && plan.silent_stops_ticks
               asm.lea(asm.abs_l("rt_clock_driver_program"), asm.a(0))
@@ -989,7 +1009,7 @@ module VBlank
               # rt_clock_driver_told: the Z80 told the number of the request that logs (a byte of
               # ones where the game has none).
               asm.label("rt_clock_driver_told")
-              asm.move(:b, asm.imm(routines.index("rt_sound_log") || 0xFF), asm.abs_l(Recordings::Z80_MEMORY + LOG_REQUEST))
+              asm.move(:b, asm.imm(routines.index(Wakes.own_sound_label("rt_sound_log")) || 0xFF), asm.abs_l(Recordings::Z80_MEMORY + LOG_REQUEST))
               asm.rts
             end
 
