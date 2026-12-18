@@ -758,6 +758,7 @@ module VBlank
         return drawn_walk(node, receiver, node.name, block) if receiver.is_a?(DrawnArray)
         return reorder_with_block(node, receiver, node.name, block) if arguments.empty? && keywords.empty? && reorder_with_block?(receiver, node.name)
         return flat_map_of_room(node, receiver, block) if receiver.is_a?(ArrayRoom) && node.name == :flat_map && arguments.empty?
+        return map_of_room(node, receiver, block) if map_of_room?(receiver, node.name, arguments)
 
         if receiver.is_a?(ArrayRoom)
           refuse_array_call!(node, node.name, receiver) unless COUNTED.fetch(Array).include?(node.name) && arguments.empty?

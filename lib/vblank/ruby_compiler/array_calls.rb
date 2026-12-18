@@ -1539,6 +1539,27 @@ module VBlank
         end
       end
 
+      # Is +name+ a `map` on +room+, an Array of numbers a pack's routine works out, none given?
+      # The routine runs once, so the loop that fills the new Array costs the game nothing as it
+      # plays; per-frame code is refused it (`refuse_array_call!`).
+      def map_of_room?(room, name, arguments)
+        name == :map && arguments.empty? && room.is_a?(ArrayRoom) && !room.is_a?(ObjectArrayRoom) &&
+          @builder.walking_unpacking_routine?
+      end
+
+      # `room.map { |item| ... }` at +node+: a new Array of what the block gave for each item, made
+      # as `Array.new(count) { ... }` makes one, a loop over the items filling it.
+      def map_of_room(node, room, block)
+        jump = block.body && leaving_jump(block.body)
+        refuse_not_built!(jump, "`#{jump.slice.split.first}` out of the block of `map`") if jump
+        made = room_as_played(array_record(node, nil, ArraySettings::NONE), [])
+        return taken(made) if room.empty_for_good?
+
+        rounds = Loops::Rounds.new(count: room.size, values: ->(at) { [room.read(at)] })
+        fill_by_rounds(node, block, rounds, made)
+        taken(made)
+      end
+
       # --- the walks that answer one value ---
 
       # Is +name+ on +receiver+, given +arguments+ and +keywords+, and a block where +block+, one of the walks ArrayWalks

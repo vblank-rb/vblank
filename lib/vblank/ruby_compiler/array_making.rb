@@ -213,6 +213,8 @@ module VBlank
         return if distinct && item.instance_of?(Array) && item.none? { |part| played?(part) }
         # A sprite, background or other handle made once for each place is likewise one object each.
         return if distinct && Kinds.read_only_handle?(item)
+        # A slot of the pack a routine is handed is one object, which the routine writes through.
+        return if distinct && UnpackingHandles.handle?(item)
         return if item.nil? || (Kinds.of(item) && !choice_of(item)) || (or_nil?(item) && Kinds::Variable::KIND_WORDS.key?(item.kind) && !choice_of(item))
 
         refuse_not_built!(node, "#{making} of #{Kinds::Variable.class_words(item)}")
