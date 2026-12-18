@@ -84,6 +84,7 @@ require_relative "ruby_compiler/array_reorders"   # delete_at, delete_if, sort! 
 require_relative "ruby_compiler/drawn_arrays"     # An Array of Structs drawn as sprites, kept as a pool
 require_relative "ruby_compiler/default_blocks"   # Default blocks of a Hash the console can stand in for
 require_relative "ruby_compiler/known_hashes"     # What per-frame code asks of a Hash setup made
+require_relative "ruby_compiler/picked_lists"      # A list picked from several by a number the game works out
 require_relative "ruby_compiler/patterns"         # `case value in pattern`
 require_relative "ruby_compiler/array_making"     # The lines of per-frame code that make an Array
 require_relative "ruby_compiler/played_text"       # A String the game works out, kept as character codes

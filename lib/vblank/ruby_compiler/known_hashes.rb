@@ -836,6 +836,7 @@ module VBlank
         return read_changed_at_worked_out_key(node, hash, key, missing) if hash_changed?(hash)
 
         slots = key_slots(hash, Kinds.of(key))
+        return picked_hash_lists(node, slots, key) if missing.empty? && lists_only?(slots.items)
         return Walk::NOT_ANSWERED unless slots.items.none? { |item| played?(item) } && (data_items?(slots.items, missing) || table_items?([*slots.items, *missing]))
 
         return found_in_search(node, slots, key, missing.first) if searched_in_table?(slots, key) && missing.compact.one? && slots.items.none?(&:nil?)
@@ -850,6 +851,11 @@ module VBlank
         stop_where(at >= count) { message }
         # An Array of objects is read by `[]` once the key is known to be there, which it has no `fetch` of.
         counted_below(at, count) { known_array_call(node, slots.items, data_items?(slots.items, missing) ? :[] : :fetch, [at], {}) }
+      end
+
+      # The list at +key+, a key the game works out, of a Hash whose items at those keys are lists.
+      def picked_hash_lists(node, slots, key)
+        pick_list(node, slots.items, key_slot(node, slots, key), "#{place(node)}: key not found (KeyError)")
       end
 
       # Are +items+ objects of one `Data` class, which no line changes, with nothing to give where the key is none? The

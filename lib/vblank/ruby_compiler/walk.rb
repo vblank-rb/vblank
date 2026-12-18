@@ -42,6 +42,7 @@ module VBlank
       include ArrayMaking
       include PlayedTexts
       include KnownHashes
+      include PickedLists
       include Patterns
       include NilCalls
       include NilOperators
@@ -1739,6 +1740,7 @@ module VBlank
       end
 
       private def apply_to_values(node, receiver, name, arguments, keywords)
+        return picked_lists_call(node, receiver, name, arguments) if receiver.is_a?(PickedLists::Picked) && keywords.empty?
         return played_letter_call(node, receiver, name, arguments) if receiver.is_a?(PlayedLetter)
         return enumerated_part_call(node, receiver, name, arguments, keywords) if enumerable_of_part?(receiver, name)
         return letter_at_played_place(node, receiver, arguments.first) if letter_at_played_place?(receiver, name, arguments, keywords)

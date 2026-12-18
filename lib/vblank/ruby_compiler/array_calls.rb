@@ -587,8 +587,15 @@ module VBlank
         return read_record(node, array, at, name) if record_array?(array) && !changing_array_room(array, node)
         return read_object_item(node, objects_kept(node, array), at, name) if objects?(array)
         return read_handle_item(node, array, at, name) if handles?(array) && !changing_array_room(array, node)
+        return picked_array_list(node, array, at, name) if name == :[] && lists_only?(array) && at.is_a?(DSL::Value)
 
         read_array_item(node, array_to_read(node, array), at, name)
+      end
+
+      # The list of +array+, an Array of lists, at +at+, a place the game works out.
+      def picked_array_list(node, array, at, name)
+        refuse_place_kind!(node, at)
+        pick_list(node, array, at, "#{place(node)}: undefined method '#{name}' for nil (NoMethodError)")
       end
 
       # nil, which is the item wherever +at+, a place the game works out, is.
