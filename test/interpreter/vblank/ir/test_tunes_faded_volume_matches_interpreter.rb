@@ -66,4 +66,34 @@ class TestTunesFadedVolumeMatchesInterpreter < Minitest::Test
       assert_equal reach.call(step) - reach.call(1), frame_of_hold(step) - first, "step #{step}"
     end
   end
+
+  private def program_of_decaying(plays)
+    VBlank.game("DECAY LOG", consoles: [game_console]) do
+      screen :bitmap
+      clear_screen :black
+      enable_sound
+      song(:tune) do
+        tempo 150
+        voice(:fading, **plays) { |v| v.decay :fast; v.note :C4, :whole }
+      end
+      play_song :tune
+      game_loop { wait_vblank }
+    end.program(console: game_console)
+  end
+
+  # The interpreter keeps no count of a fade down: a decaying note is logged once, with the step
+  # for the console's own voice to count, and nothing after it says how loud the note is on a later
+  # frame. So the Z80's fade down (faded_volume) is held to the swell's count above, and no
+  # interpreter output checks it. This test fails the day the interpreter logs a fade's loudness
+  # frame by frame, which is the day faded_volume can be held to that instead.
+  def test_the_interpreter_logs_a_decaying_note_once_and_no_loudness_after
+    [{}, { plays: :noise }].each do |plays|
+      program = program_of_decaying(plays)
+      short = game_player.run(program, frames: 2).audio
+      long = game_player.run(program, frames: 30).audio
+
+      assert_equal short, long, "voice #{plays.inspect}: a fade logs no later entry"
+      assert_empty long.select { |entry| entry.first == :loudness }
+    end
+  end
 end
