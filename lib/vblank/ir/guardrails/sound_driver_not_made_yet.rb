@@ -148,10 +148,10 @@ module VBlank
 
           def not_played_message(what, console, program)
             reasons = Backends::SNES::SoundProgramRefusal.reasons_for(program, chip: false)
-            "This game is built for the #{console.title}. Its sound driver has #{what}. The #{console.title} makes " \
-              "that in its sound program, but the sound program cannot play this game. Reasons:\n" \
+            "This game is built for the #{console.title}. Its sound driver has #{what}. The sound program of the " \
+              "#{console.title} can play that habit, but it cannot play this game. These reasons keep the game off it:\n" \
               "#{reasons.map { |reason| "- #{reason}" }.join("\n")}\n" \
-              "To fix this, change the game so the sound program can play it."
+              "To fix this, change the game so that the sound program can play it."
           end
         end
       end
