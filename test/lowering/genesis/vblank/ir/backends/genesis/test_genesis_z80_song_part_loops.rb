@@ -78,16 +78,10 @@ class TestGenesisZ80SongPartLoops < Minitest::Test
     assert_operator z80.count { |entry| entry.first == :instrument }, :>=, 4
   end
 
-# The FM part and the others are played by the checked run apart: a wake that loads an FM
-# instrument and strikes three more parts is so long that it can still be writing its chips at the
-# wait a pass ends on, where the checked run reads them (the log it made first is already there).
   def test_the_checked_run_holds_parts_that_loop_on_their_own_to_the_interpreter
-    [looping_parts.drop(1), looping_parts.first(1)].each do |parts|
-      score = Score.new(tempo: 60, ticks_per_beat: 24, parts: parts)
-      run = Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(score), frames: 400) }
+    run = Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(part_loop_score), frames: 400) }
 
-      assert_operator run.audio.size, :>=, 200
-    end
+    assert_operator run.audio.size, :>=, 200
   end
 
   # The check can fail: a part that comes round a tick later, or to a point a tick on, logs other

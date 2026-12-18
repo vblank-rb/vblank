@@ -323,8 +323,10 @@ class TestGenesisZ80SongPlayer < Minitest::Test
   # The chip's busy flag is waited on for each of those writes, so the figure moves a few dozen
   # T-states with where the program's length puts the Z80 against the chip's busy time (31,543
   # before
-  # the slide tags, 31,597 with them).
-  OUR_LONGEST_LOADING_TICK_TSTATES = 31_597
+  # the slide tags, 31,597 with them). Reading each note's stream after every part has written
+  # (ClockPlayer#emit_part_finish) adds a second turn through the parts and a copy of each note's
+  # place, which moved it to 33,019: the price of the chip writes of the later parts coming sooner.
+  OUR_LONGEST_LOADING_TICK_TSTATES = 33_019
 
   # The T-states of each wake of the FM song, with whether it loaded an instrument (eight or more
   # of the chip's operator registers written inside it, as Z80WakeOrder::INSTRUMENT_LOAD_WRITES).

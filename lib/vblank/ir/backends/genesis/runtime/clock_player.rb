@@ -69,7 +69,7 @@ module VBlank
             STRETCHES = PLAYER + 0x24 # The song's tempo stretches, STRETCH_BYTES each, at most MOST_STRETCHES
             MOST_STRETCHES = 8
             FM_VOICES = PLAYER + 0x47 # The FM voices the song's parts play, a bit each
-            INSTRUMENT_LOADED = PLAYER + 0x48 # One when the note being played loaded its part's instrument
+            PENDING_PARTS = PLAYER + 0x48 # One when a part's note has its chip writes made and its stream and log still to read
             FM_SLOT = PLAYER + 0x49 # The FM voice's place among the three of its half of the chip (0 to 2)
             FM_KEY = PLAYER + 0x4A # What register $28 takes for the FM voice
             PARTS = 0x1F70 # A record for each part
@@ -192,6 +192,11 @@ module VBlank
             # and 19, DEC HL 6, two stores 19 and 19, LD A,H and OR L 4 and 4, RET NZ 11).
             PART_WAITING_TSTATES = (13 + 4 + 10 + 4 + 13 + 17) + (20 + 5 + 19 + 19 + 6 + 19 + 19 + 4 + 4 + 11) + (10 + 15 + 10)
             RATTLE_BIT = 6
+            # An FM part's note that loaded its instrument sets this bit of its PART_INFO until the
+            # log has said so; it shares the rattle's bit, which only a noise part has.
+            LOADED_BIT = 6
+            # A part whose note's chip writes are made and the rest of whose event is still to read.
+            PENDING_BIT = 3
 
             # How far down a volume (0 to 15) takes an FM operator's level, in the chip's steps
             # (ChipWrites.fm_volume_down), worked out when the driver is built.
@@ -217,6 +222,7 @@ module VBlank
               emit_count(z)
               emit_frame(z)
               emit_part_step(z)
+              emit_part_finish(z)
               emit_effects(z)
               emit_table_reading(z)
               z.label :attenuation
@@ -630,6 +636,28 @@ module VBlank
               z.add_index :ix, :de
               z.jump :song_frame_part
               z.label :song_frame_parts_done
+              # The notes' stream bytes and log entries are read once every part's chip writes are
+              # made (#emit_part_finish), so no voice waits for another part's bookkeeping.
+              z.load :a, [PENDING_PARTS]
+              z.or_a :a
+              z.jump :z, :song_frame_finished
+              z.load :ix, PARTS
+              z.load :a, [PART_COUNT]
+              z.load [LOOP_COUNT], :a
+              z.label :song_frame_part_finish
+              z.load :a, [LOOP_COUNT]
+              z.or_a :a
+              z.jump :z, :song_frame_parts_finished
+              z.dec :a
+              z.load [LOOP_COUNT], :a
+              z.call :part_finishing
+              z.load :de, PART_BYTES
+              z.add_index :ix, :de
+              z.jump :song_frame_part_finish
+              z.label :song_frame_parts_finished
+              z.xor_a :a
+              z.load [PENDING_PARTS], :a
+              z.label :song_frame_finished
               z.load :a, [FALLING]
               z.or_a :a
               z.call :nz, :falls_step
@@ -911,7 +939,37 @@ module VBlank
               z.xor_a :a
               z.load [PITCH], :a
               z.load [PITCH + 1], :a
+              # The note's chip writes are made as soon as its pitch is known, and the rest of the
+              # event (the entries' numbers, the wait, the log) is left for :part_finishing, after
+              # every part has written: a part's reads of the cartridge and its log entries come
+              # before the next part's first write otherwise.
               z.label :event_entries
+              z.load [:ix, PART_PLACE], :l
+              z.load [:ix, PART_PLACE + 1], :h
+              z.load [:ix, PART_BANK], :c
+              z.load [:ix, PART_BANK + 1], :b
+              z.call :effects_written
+              z.set PENDING_BIT, [:ix, PART_INFO]
+              z.load :a, 1
+              z.load [PENDING_PARTS], :a
+              z.ret
+              z.label :event_saved
+              z.ret
+            end
+
+            # :part_finishing, for the part IX points to if its note's chip writes were made
+            # (PENDING_BIT): the entries' numbers and the wait read from where the stream was left,
+            # the log written, and then any events that follow at once.
+            def emit_part_finish(z)
+              z.label :part_finishing
+              z.bit PENDING_BIT, [:ix, PART_INFO]
+              z.ret :z
+              z.res PENDING_BIT, [:ix, PART_INFO]
+              z.load :l, [:ix, PART_PLACE]
+              z.load :h, [:ix, PART_PLACE + 1]
+              z.load :c, [:ix, PART_BANK]
+              z.load :b, [:ix, PART_BANK + 1]
+              z.call :bank_shown
               [NOTE_ENTRY, VOICE_ENTRY].each do |place|
                 2.times do |byte|
                   z.call :fetch
@@ -932,30 +990,26 @@ module VBlank
               z.load [:ix, PART_PLACE + 1], :h
               z.load [:ix, PART_BANK], :c
               z.load [:ix, PART_BANK + 1], :b
-              z.call :part_effects
+              z.call :part_logged
               z.load :a, [:ix, PART_WAIT]
               z.or_a [:ix, PART_WAIT + 1]
               z.ret :nz
-              z.jump :part_reload
-              z.label :event_saved
-              z.ret
+              z.call :part_reload
+              z.jump :part_finishing
             end
 
-            # :part_effects: the note's writes made to the PSG (the writes
-            # Genesis::ChipWrites.song_note and .noise mean, for a note with no fall or fade) and
-            # then its entries logged. come first: a note is heard from its write, and the log is
-            # the Z80's own bookkeeping.
+            # :effects_written makes a note's writes to the chip (the writes Genesis::ChipWrites.song_note
+            # and .noise mean, for a note with no fall or fade), and :part_logged logs its entries
+            # afterwards: a note is heard from its write, and the log is the Z80's own bookkeeping.
             def emit_effects(z)
-              z.label :part_effects
-              z.call :effects_written
+              z.label :part_logged
               z.load :de, [NOTE_ENTRY]
               z.call :log_entry
               # An FM note that loaded its instrument logs that between the note and its voice
               # (Reference::Player#play_song_frame).
               z.bit FM_BIT, [:ix, PART_INFO]
               z.jump :z, :effects_voice_entry
-              z.load :a, [INSTRUMENT_LOADED]
-              z.or_a :a
+              z.bit LOADED_BIT, [:ix, PART_INFO]
               z.jump :z, :effects_voice_entry
               z.load :e, [:ix, PART_PATCH_ENTRY]
               z.load :d, [:ix, PART_PATCH_ENTRY + 1]
@@ -1540,8 +1594,7 @@ module VBlank
               z.load [FM_KEY], :a
               z.load :iy, ClockDriver::YM_ADDRESS + 2 # the second half of the chip has ports of its own
               z.label :effects_fm_chosen
-              z.xor_a :a
-              z.load [INSTRUMENT_LOADED], :a
+              z.res LOADED_BIT, [:ix, PART_INFO]
               # A rest, or a note too quiet to hear, only lets the voice go.
               z.load :a, [PITCH]
               z.load :b, :a
@@ -1567,8 +1620,7 @@ module VBlank
               z.load :a, [:ix, PART_PATCH]
               z.cp_a [:ix, PART_LOADED]
               z.jump :z, :fm_note_writes
-              z.load :a, 1
-              z.load [INSTRUMENT_LOADED], :a
+              z.set LOADED_BIT, [:ix, PART_INFO]
               z.load :a, [:ix, PART_PATCH]
               z.load [:ix, PART_LOADED], :a
               z.call :fm_instrument
