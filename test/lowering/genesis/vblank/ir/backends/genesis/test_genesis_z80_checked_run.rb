@@ -41,43 +41,45 @@ class TestGenesisZ80CheckedRun < Minitest::Test
       run_with_log_changed { |log| log.with(overflows: log.overflows.map { |clock| clock + Genesis::TimerBSchedule::TICK_CYCLES }) }
     end
 
-    assert_match(/not within .* ticks from the write that loaded it/, failure.message)
+    assert_match(/the timer ran out for wake 1 .*after its moment/, failure.message)
   end
 
-  # A start a whole tick late: the Z80 starts a tick after its count says, so the write, every
-  # overflow and every wake come a tick later together. Only the write against the 68000's go-ahead
-  # shows it.
+  # The write that starts the timer logged a tick after the go-ahead's instruction lengths say:
+  # only the write against the 68000's go-ahead shows it.
   def test_a_start_a_tick_late_is_named_by_the_checked_run
     tick = Genesis::TimerBSchedule::TICK_CYCLES
     failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
       run_with_log_changed do |log|
-        log.with(overflows: log.overflows.map { |clock| clock + tick },
-                 arrivals: log.arrivals.map { |arrival| arrival.with(cycle: arrival.cycle + tick) })
+        log.with(arrivals: log.arrivals.map { |arrival| arrival.kind == :timer_loaded ? arrival.with(cycle: arrival.cycle + tick) : arrival })
       end
     end
 
     assert_match(/loaded the timer at clock \d+, which is \d+ from the earliest/, failure.message)
   end
 
-  # A first load one count higher: the write, the wakes and the overflows are all a tick later after
-  # it, and the count is the one thing that says it is not what the Z80's own time gives.
+  # A first load one count higher than the Z80's own time gives.
   def test_a_first_count_one_higher_is_named_by_the_checked_run
-    tick = Genesis::TimerBSchedule::TICK_CYCLES
     failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
-      run_with_log_changed do |log|
-        log.with(overflows: log.overflows.map { |clock| clock + tick },
-                 arrivals: log.arrivals.map { |arrival| arrival.kind == :timer_loaded ? arrival : arrival.with(cycle: arrival.cycle + tick) },
-                 start: log.start.with(first_ticks: log.start.first_ticks + 1))
-      end
+      run_with_log_changed { |log| log.with(start: log.start.with(first_ticks: log.start.first_ticks + 1)) }
     end
 
     assert_match(/loaded the timer for \d+ ticks, where the time it counted/, failure.message)
   end
 
+  # The remainder the Z80 kept for the first overflow, two cycles off what its count gives (the
+  # check allows one, for the moments the Z80 counts in whole cycles).
+  def test_a_first_remainder_two_cycles_off_is_named_by_the_checked_run
+    failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      run_with_log_changed { |log| log.with(start: log.start.with(first_remainder: log.start.first_remainder + 2)) }
+    end
+
+    assert_match(/the Z80 kept \d+ cycles as the first overflow's fall past the first wake's moment/, failure.message)
+  end
+
   def test_a_later_overflow_a_chip_sample_off_the_plans_rate_is_named_by_the_checked_run
     sample = Runtime::ClockDriver::CHIP_SAMPLE_CYCLES
     failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
-      run_with_log_changed { |log| log.with(overflows: log.overflows.each_with_index.map { |clock, at| at == 4 ? clock + sample : clock }) }
+      run_with_log_changed { |log| log.with(overflows: log.overflows.each_with_index.map { |clock, at| at == 4 ? clock - sample : clock }) }
     end
 
     assert_match(/wake 5 .*plan's rate counted from the first overflow puts it at clock/, failure.message)

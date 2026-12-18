@@ -73,7 +73,9 @@ module VBlank
           # nil for any other. +arrivals+ are Z80WakeOrder::Arrival, +overflows+ the console's clock
           # at each overflow of Timer B, +records_missed+ how many the emulator had no room for.
           # +start+ is what the Z80 kept of its start, for Z80Start (Z80Start::Facts without the
-          # clocks of the 68000): the counter's byte, the ticks of its loop and the ticks it loaded.
+          # clocks of the 68000): the counter's byte, the ticks of its loop, the ticks it loaded,
+          # the cycles its looks at the timer's flag added up to and the cycles it kept for the
+          # first overflow's fall past the wake's moment.
           Z80Log = Data.define(:arrivals, :overflows, :records_missed, :start) do
             def initialize(arrivals:, overflows:, records_missed:, start: nil) = super
 
@@ -87,14 +89,16 @@ module VBlank
             end
           end
 
-          Z80Start = Data.define(:counter_byte, :loop_ticks, :first_ticks)
+          Z80Start = Data.define(:counter_byte, :loop_ticks, :first_ticks, :waited, :first_remainder)
 
           # The Z80's log so far (Z80Log), or nil where the game has no Z80 clock.
           def z80_log
             return unless @z80_driver
 
             start = @z80_start
-            Z80Log.new(arrivals: @z80_arrivals, overflows: @timer_overflows, records_missed: @z80_records_missed, start: start)
+            # The first run-out is the throw-away tick that lines the Z80 up with the chip (see
+            # ClockDriver): no wake is its.
+            Z80Log.new(arrivals: @z80_arrivals, overflows: @timer_overflows.drop(1), records_missed: @z80_records_missed, start: start)
           end
 
           # Every entry the cartridge logged, in the interpreter's words, each with the console's
@@ -256,10 +260,13 @@ module VBlank
           # (Z80Log#start).
           def keep_z80_start
             mailbox = ->(place) { @core.z80_ram_read8(place) }
+            two_bytes = ->(place) { mailbox.(place) | (mailbox.(place + 1) << 8) }
             frame_ticks = Runtime::ClockDriver.frame_and_start_delay.divmod(TimerBSchedule::TICK_CYCLES).first
             @z80_start = Z80Start.new(counter_byte: mailbox.(Runtime::ClockDriver::LINES),
                                       loop_ticks: mailbox.(Runtime::ClockDriver::ELAPSED) - frame_ticks,
-                                      first_ticks: mailbox.(Runtime::ClockDriver::FIRST_TICKS))
+                                      first_ticks: mailbox.(Runtime::ClockDriver::FIRST_TICKS),
+                                      waited: two_bytes.(Runtime::ClockDriver::FIRST_WAITED),
+                                      first_remainder: two_bytes.(Runtime::ClockDriver::FIRST_REMAINDER))
           end
 
           # How many entries the sound log held as pass +pass+'s wait ended.

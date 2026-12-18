@@ -8,61 +8,45 @@ module VBlank
         # timer, held to the timer's own overflows as the emulator logged them
         # (Core#take_timer_overflows) and to the order the two processors reached their routines in.
         # The wakes of the plan (TimerBSchedule) say when each is due; the log says when the chip's
-        # second timer ran out for it, and each wake is held to its own logged overflow, not to a
-        # computed period. Each overflow is held to its wake's moment: not before it, and less
-        # than a
-        # tick after it, with the allowance of +first_early_by+ and +first_late_by+ on the first
-        # (see
-        # #initialize) and none on any other.
+        # second timer ran out for it, and each wake is held to its own logged overflow.
         #
         # ### The rules
         #
-        # * The first overflow is not more than +first_early_by+ before wake 1's moment (the timer's
-        #   prescaler runs through a load, so the first period can be that short) and less than a
-        #   tick and +first_late_by+ after it.
-        # * Every later overflow is exactly where the plan's rate puts it counted from the first:
-        # the
-        #   wake's moment less wake 1's, with +first_early_by+ more, taken up to the next whole tick
-        #   after the first overflow. Every tick of the chip's timer is the same length after the
-        #   first, and the chip logs on its samples, so there is nothing to allow.
+        # * Every overflow comes at or after its wake's moment, and less than a tick and +late_by+
+        #   after it (+late_by+ is what the start of the clock can be late by: the chip's sample,
+        #   the Z80's look at the timer and the handoffs between the processors, counted in
+        #   Runtime::ClockDriver::START_LATE_CYCLES). None is allowed to come early, the first
+        #   included.
+        # * Every overflow after the first is where the plan's rate puts it counted from the first:
+        #   the wake's moment less wake 1's, with the cycles the first overflow fell past its own
+        #   moment (+first_remainder+) taken off, up to the next whole tick after the first
+        #   overflow. Every tick of the chip's timer is the same length, and the chip logs on its
+        #   samples, so there is nothing to allow.
         # * Wake n is entered after its own overflow and before the overflow of wake n + 1, or it is
-        # entered
-        #   by blank work (the Z80's work for a blank, where it plays what the blank left due),
-        # after the
-        #   blank's arrival and still before the overflow of wake n + 1.
+        #   entered by blank work (the Z80's work for a blank, where it plays what the blank left
+        #   due), after the blank's arrival and still before the overflow of wake n + 1.
         # * Blank work begins after the blank's arrival and after every wake whose moment is before
-        # the
-        #   blank has returned (or the blank work enters it), and before any other wake is entered.
+        #   the blank has returned (or the blank work enters it), and before any other wake is
+        #   entered.
         # * Each batch of requests the 68000 puts in the Z80's ring is taken inside the first wake
         #   entered after it was put there (a batch is a pass's requests; a wake takes every batch
         #   put there before it was entered, oldest first).
         # * Every write that starts or lets go of a note, or sets the loudness of a PSG voice, is
-        # made
-        #   inside a wake or inside blank work (#key_write_difference).
+        #   made inside a wake or inside blank work (#key_write_difference).
         #
         # Each finding is a sentence naming the wake or the write and the two clocks it is held
         # between.
         class Z80WakeOrder
           # A point the Z80 reached: its +kind+ (:wake entered, :wake_returns, :blank_work,
-          # :blank_work_returns, :batch_taken)
-          # and the console's clock there.
+          # :blank_work_returns, :batch_taken) and the console's clock there.
           Arrival = Data.define(:kind, :cycle)
 
-          # The write that loaded the timer for the first wake, as the log has it: the clock it
-          # began
-          # and ended at (the memory write of the Z80's store is its last three T-states) and the
-          # ticks
-          # it was loaded for.
-          TimerLoad = Data.define(:write_begins, :write_ends, :ticks)
-
           # One blank of the 68000: the +moment+ it is due at on the plan's clock, and the clock the
-          # 68000
-          # +arrival+ at it was made at.
+          # 68000 +arrival+ at it was made at.
           Blank = Data.define(:moment, :arrival)
 
           # The register of the FM chip that starts and lets go notes, and the bits of a byte to the
-          # PSG
-          # that make it a latch of a voice's loudness.
+          # PSG that make it a latch of a voice's loudness.
           FM_KEY_REGISTER = 0x28
           PSG_VOLUME_LATCH = 0x90
 
@@ -70,32 +54,19 @@ module VBlank
           # The core runs the chip in whole samples (1008 cycles), so a flag can be read a little
           # before the clock the overflow is logged at; the default is none.
           #
-          # +first_early_by+ and +first_late_by+ bound the first overflow alone; both default to
-          # none. The chip's Timer B counts the wraps of a divide-by-16 prescaler (the chip's sample
-          # divided by 16) that keeps running through a load (Nuked-OPN2, the die-traced model:
-          # OPN2_DoTimerB's timer_b_subcnt is only ever cleared by its own wrap), so the first
-          # period
-          # after a load is up to fifteen samples short, and the chip locks the load on a sample of
-          # its own (timer_b_load_lock), so the first overflow is up to a sample after the count
-          # puts
-          # it. +first_early_by+ is the first and +first_late_by+ the second and whatever else the
-          # caller can count that the start of the timer is late by.
+          # +late_by+ is how far past a tick after its moment an overflow can come (see the rules);
+          # the default is none. +first_remainder+ is the cycles the first overflow falls past wake
+          # 1's moment as the Z80 counted it, where the log has it: the later overflows are then
+          # held to the plan's rate from it, and where it is nil they are not.
           # +batches+ are the clocks the 68000 finished putting each batch of requests in the Z80's
           # ring at, oldest first.
-          # +timer_load+ (a TimerLoad) is the write that loaded the timer for wake 1, where the log
-          # has
-          # it: the first overflow is then held to the write, at the ticks it was loaded for, less
-          # +first_early_by+ and plus +landing_by+ (the chip's sample, which the first overflow
-          # lands on).
           # +moments+ are the clock each wake is due at, wake 1 first. +overflows+ are the clocks
-          # the
-          # timer ran out at, in the order they came, one for each wake (wake n is overflow n).
-          # +arrivals+
-          # are the Z80's (Arrival) and +blanks+ the 68000's (Blank), oldest first. +records_missed+
-          # is how
-          # many records the emulator had no room to keep: the order cannot be read then.
+          # the timer ran out at, in the order they came, one for each wake (wake n is overflow n).
+          # +arrivals+ are the Z80's (Arrival) and +blanks+ the 68000's (Blank), oldest first.
+          # +records_missed+ is how many records the emulator had no room to keep: the order cannot
+          # be read then.
           def initialize(moments:, overflows:, arrivals:, blanks:, tick_cycles: TimerBSchedule::TICK_CYCLES,
-                         records_missed: 0, entered_early_by: 0, first_early_by: 0, first_late_by: 0, batches: [], timer_load: nil, landing_by: 0)
+                         records_missed: 0, entered_early_by: 0, late_by: 0, first_remainder: nil, batches: [])
             @moments = moments
             @overflows = overflows
             @arrivals = arrivals
@@ -103,10 +74,8 @@ module VBlank
             @tick = tick_cycles
             @records_missed = records_missed
             @entered_early_by = entered_early_by
-            @first_early_by = first_early_by
-            @first_late_by = first_late_by
-            @timer_load = timer_load
-            @landing_by = landing_by
+            @late_by = late_by
+            @first_remainder = first_remainder
             @batches = batches
             @batches_taken = arrivals.select { |arrival| arrival.kind == :batch_taken }.map(&:cycle)
             @entries = arrivals.select { |arrival| arrival.kind == :wake }.map(&:cycle)
@@ -124,18 +93,9 @@ module VBlank
             kept = [log.overflows.size - 1, wake_moments.size].min
             blank_work = log.arrivals.any? { |arrival| arrival.kind == :blank_work }
             new(moments: wake_moments.first(kept), overflows: log.overflows.first(kept), arrivals: log.arrivals,
-                timer_load: timer_load_of(log), landing_by: Runtime::ClockDriver::CHIP_SAMPLE_CYCLES,
                 blanks: blank_work ? blanks : [], records_missed: log.records_missed, batches: batches,
-                entered_early_by: Runtime::ClockDriver::CHIP_SAMPLE_CYCLES,
-                first_early_by: Runtime::ClockDriver::FIRST_EARLY_CYCLES, first_late_by: Runtime::ClockDriver::START_LATE_CYCLES)
-          end
-
-          def self.timer_load_of(log)
-            ends = log.timer_loaded_at or return nil
-            return nil unless log.start
-
-            memory_write = Runtime::ClockDriver::Z80_MEMORY_WRITE_TSTATES * Runtime::ClockDriver::CYCLES_A_TSTATE
-            TimerLoad.new(write_begins: ends - memory_write, write_ends: ends, ticks: log.start.first_ticks)
+                entered_early_by: Runtime::ClockDriver::CHIP_SAMPLE_CYCLES, late_by: Runtime::ClockDriver::START_LATE_CYCLES,
+                first_remainder: log.start&.first_remainder)
           end
 
           # A sentence about the first rule a wake or a blank's work breaks, or nil.
@@ -185,36 +145,38 @@ module VBlank
           def overflow_difference
             first = @overflows.first or return nil
             start = @moments.first or return nil
-            if first < start - @first_early_by
-              return "the timer ran out for #{wake_name(0)} at clock #{first.round}, #{(start - first).round} before its moment, " \
-                     "which is more than the #{@first_early_by} the prescaler can make it early by"
-            end
-            if first >= start + @tick + @first_late_by
-              return "the timer ran out for #{wake_name(0)} at clock #{first.round}, #{(first - start).round} after its moment, " \
-                     "which is a whole tick (#{@tick}) and #{@first_late_by} or more"
-            end
 
-            if @timer_load
-              nominal = @timer_load.ticks * @tick
-              earliest = @timer_load.write_begins + nominal - @first_early_by
-              latest = @timer_load.write_ends + nominal + @landing_by
-              unless first.between?(earliest, latest)
-                return "the timer ran out for #{wake_name(0)} at clock #{first.round}, which is not within #{@first_early_by} before " \
-                       "and #{@landing_by} after #{@timer_load.ticks} ticks from the write that loaded it (clocks " \
-                       "#{@timer_load.write_begins.round} to #{@timer_load.write_ends.round})"
-              end
-            end
-
-            @overflows.each_with_index.drop(1).each do |overflow, index|
+            @overflows.each_with_index do |overflow, index|
               due = @moments[index] or break
-              ticks = ((Rational(due - start) + @first_early_by) / @tick).ceil
-              expected = first + (ticks * @tick)
-              next if overflow == expected
+              if overflow < due
+                return "the timer ran out for #{wake_name(index)} at clock #{overflow.round}, #{(due - overflow).round} before its moment"
+              end
+              if overflow >= due + @tick + @late_by
+                return "the timer ran out for #{wake_name(index)} at clock #{overflow.round}, #{(overflow - due).round} after its moment, " \
+                       "which is a whole tick (#{@tick}) and #{@late_by} or more"
+              end
+              next if index.zero? || @first_remainder.nil?
+
+              expected = expected_overflows(Rational(due - start), first)
+              next if expected.include?(overflow)
 
               return "the timer ran out for #{wake_name(index)} at clock #{overflow.round}, but the plan's rate counted from the first " \
-                     "overflow puts it at clock #{expected.round} (#{(overflow - expected).round} off)"
+                     "overflow puts it at clock #{expected.first.round} (#{(overflow - expected.first).round} off)"
             end
             nil
+          end
+
+          # Where the plan's rate puts an overflow whose wake is +gap+ cycles after wake 1's, as the
+          # clocks the overflow can be at: the ticks that reach the wake from the first overflow's
+          # place, taken up to a whole tick. The Z80 counts in whole cycles and the interpreter's
+          # moments can have a part of a cycle, so a wake that falls within a cycle of the end of
+          # a tick can be counted into the tick after.
+          def expected_overflows(gap, first)
+            ticks = (gap - @first_remainder) / @tick
+            whole = ticks.ceil
+            counts = [whole]
+            counts << whole + 1 if ((whole - ticks) * @tick) < 1
+            counts.map { |count| first + (count * @tick) }
           end
 
           # The first batch that was not taken inside the first wake entered after it was put in the

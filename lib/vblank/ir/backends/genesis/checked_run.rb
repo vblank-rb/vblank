@@ -105,7 +105,8 @@ module VBlank
 
             Z80Start.new(Z80Start::Facts.new(line_seen: line_seen, write_end: write_end, blank_arrival: blank_arrival,
                                              first_moment: first_moment, counter_byte: log.start.counter_byte,
-                                             loop_ticks: log.start.loop_ticks, first_ticks: log.start.first_ticks)).difference
+                                             loop_ticks: log.start.loop_ticks, first_ticks: log.start.first_ticks,
+                                             waited: log.start.waited, first_remainder: log.start.first_remainder)).difference
           end
 
           # The interpreter's moment of wake +number+: the one it recorded where the game changes

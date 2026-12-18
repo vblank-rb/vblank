@@ -51,7 +51,7 @@ class TestGenesisZ80ClockWakes < Minitest::Test
     builder.program
   end
 
-  Played = Data.define(:order, :wakes, :dropped, :blanks_read, :start_delay, :lines, :loop_ticks, :blank_one, :line_seen_at, :start)
+  Played = Data.define(:order, :wakes, :dropped, :blanks_read, :start_delay, :lines, :loop_ticks, :blank_one, :line_seen_at, :start, :late)
 
   private def played(begin_pad_nops: 0, wakes_a_second: SoundMomentsGame::WAKES, frames: FRAMES,
                      start_delay_cycles: Runtime::ClockDriver::START_DELAY_CYCLES)
@@ -92,7 +92,8 @@ class TestGenesisZ80ClockWakes < Minitest::Test
         arrivals = z80.reject { |address, _| address == driver.address_of(:timer_started) }.map do |address, cycle|
           Genesis::Z80WakeOrder::Arrival.new(address == entry ? :wake : :wake_returns, cycle)
         end
-        overflows = log.select { |timer, _| timer == :b }.map(&:last)
+        # The first run-out is the one tick the Z80 starts and throws away to line up with the chip.
+        overflows = log.select { |timer, _| timer == :b }.map(&:last).drop(1)
         blank_one = clock.counted_arrivals.first.cycle
         origin = blank_one - FRAME_CYCLES
         moments = (1..overflows.size).map { |number| origin + timeline.timer_wake(number) }
@@ -101,22 +102,19 @@ class TestGenesisZ80ClockWakes < Minitest::Test
         loop_ticks = core.z80_ram_read8(Runtime::ClockDriver::ELAPSED) -
                      Runtime::ClockDriver.frame_and_start_delay.divmod(Genesis::TimerBSchedule::TICK_CYCLES).first
         write_ends = started.last - AFTER_START_WRITE_CYCLES
-        timer_load = Genesis::Z80WakeOrder::TimerLoad.new(
-          write_begins: write_ends - (Runtime::ClockDriver::Z80_MEMORY_WRITE_TSTATES * Runtime::ClockDriver::CYCLES_A_TSTATE),
-          write_ends: write_ends, ticks: first_ticks
-        )
+        two_bytes = ->(place) { core.z80_ram_read8(place) | (core.z80_ram_read8(place + 1) << 8) }
+        first_remainder = two_bytes.(Runtime::ClockDriver::FIRST_REMAINDER)
         order = Genesis::Z80WakeOrder.new(moments: moments.first(kept), overflows: overflows.first(kept), arrivals: arrivals,
                                           blanks: [], records_missed: z80_dropped + overflow_dropped,
-                                          entered_early_by: SAMPLE_CYCLES,
-                                          first_early_by: Runtime::ClockDriver::FIRST_EARLY_CYCLES,
-                                          first_late_by: Runtime::ClockDriver::START_LATE_CYCLES,
-                                          landing_by: SAMPLE_CYCLES, timer_load: timer_load)
+                                          entered_early_by: SAMPLE_CYCLES, late_by: Runtime::ClockDriver::START_LATE_CYCLES,
+                                          first_remainder: first_remainder)
         start = Genesis::Z80Start.new(Genesis::Z80Start::Facts.new(
                                         line_seen: line_seen_at, write_end: write_ends, blank_arrival: blank_one, first_moment: moments.first,
                                         counter_byte: core.z80_ram_read8(Runtime::ClockDriver::LINES),
-                                        loop_ticks: loop_ticks, first_ticks: first_ticks
+                                        loop_ticks: loop_ticks, first_ticks: first_ticks,
+                                        waited: two_bytes.(Runtime::ClockDriver::FIRST_WAITED), first_remainder: first_remainder
                                       ))
-        Played.new(start: start.difference, order: order, wakes: arrivals.count { |arrival| arrival.kind == :wake }, dropped: z80_dropped + overflow_dropped, blanks_read: blanks_read,
+        Played.new(start: start.difference, order: order, late: overflows.first(kept).zip(moments).map { |overflow, moment| overflow - moment }, wakes: arrivals.count { |arrival| arrival.kind == :wake }, dropped: z80_dropped + overflow_dropped, blanks_read: blanks_read,
                    start_delay: started.last - line_seen_at - AFTER_START_WRITE_CYCLES,
                    lines: core.z80_ram_read8(Runtime::ClockDriver::LINES) - Runtime::Wakes::BLANK_COUNTER,
                    blank_one: blank_one, line_seen_at: line_seen_at,
@@ -178,13 +176,43 @@ class TestGenesisZ80ClockWakes < Minitest::Test
     assert_operator Runtime::ClockDriver::START_WINDOW_CYCLES, :<, SAMPLE_CYCLES
   end
 
-  # The wakes after the first are the plan's rate from the first overflow, whatever the delay the
-  # Z80 counted to the timer's start: a count a chip sample out moves the first overflow and the
-  # rest with it, and the order check holds the first to its window.
-  def test_a_delay_counted_a_sample_too_long_keeps_the_rate_of_the_wakes
-    run = played(frames: 120, start_delay_cycles: Runtime::ClockDriver::START_DELAY_CYCLES + SAMPLE_CYCLES)
+  # A delay the Z80 counts to the timer's start is held to the instruction lengths the checker
+  # counts from: a chip sample too long or too short is a start the count names (the cycles the
+  # first overflow falls past the wake, or the ticks, are not those of the time counted), though
+  # every overflow still comes inside the window the start's lateness allows.
+  def test_a_delay_counted_a_chip_sample_out_is_named_by_the_start_check
+    [SAMPLE_CYCLES, -SAMPLE_CYCLES].each do |off|
+      run = played(frames: 120, start_delay_cycles: Runtime::ClockDriver::START_DELAY_CYCLES + off)
 
-    assert_nil run.order.difference
+      assert_match(/the Z80 (kept \d+ cycles|loaded the timer for \d+ ticks)/, run.start, "delay #{off}")
+    end
+  end
+
+  # A delay a whole tick out puts the first overflow, and every one after it, a tick early or a
+  # tick late: the order check names the wake, whichever way.
+  def test_a_delay_counted_a_whole_tick_out_is_named_by_the_order_check
+    tick = Genesis::TimerBSchedule::TICK_CYCLES
+    early = played(frames: 120, start_delay_cycles: Runtime::ClockDriver::START_DELAY_CYCLES + tick)
+    late = played(frames: 120, start_delay_cycles: Runtime::ClockDriver::START_DELAY_CYCLES - tick)
+
+    assert_match(/the timer ran out for wake \d+ .*before its moment/, early.order.difference)
+    assert_match(/the timer ran out for wake \d+ .*after its moment/, late.order.difference)
+  end
+
+  # Each overflow comes at or after its wake's moment and less than a tick and START_LATE_CYCLES
+  # after it, measured on each wake of a run on several rates, the first included. The overflows
+  # past the first used to come one to two ticks late, as the Z80 counted the first to have come
+  # fifteen chip samples early.
+  def test_every_overflow_comes_between_its_moment_and_a_tick_and_the_start_lateness_after_it
+    tick = Genesis::TimerBSchedule::TICK_CYCLES
+    [[0, SoundMomentsGame::WAKES], [300, SoundMomentsGame::WAKES], [32 * NOPS_A_LINE, 20]].each do |pad, rate|
+      run = played(frames: 120, begin_pad_nops: pad, wakes_a_second: rate)
+
+      assert_operator run.late.size, :>=, 15
+      assert_operator run.late.min, :>=, 0, "pad #{pad}: an overflow came before its wake's moment"
+      assert_operator run.late.max, :<, tick + Runtime::ClockDriver::START_LATE_CYCLES, "pad #{pad}: an overflow came #{run.late.max.round} after its wake's moment"
+      assert_operator run.late.max, :>, tick, "pad #{pad}: the overflows spread over the whole tick, so a wake a tick late would show"
+    end
   end
 
   private def counted_delay(run)

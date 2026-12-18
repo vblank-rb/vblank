@@ -15,6 +15,7 @@ class TestGenesisZ80Start < Minitest::Test
   LOOP_TICKS = 5
   BLANK_ARRIVAL = 1_000_000
   LINE_SEEN = 2_000_000
+  WAITED = 7 * Driver::POLL_TURN_CYCLES # seven turns of the Z80's look at the flag
 
   # The earliest the write can end after the go-ahead, and the first wake three ticks and a bit
   # after the time the Z80 counts.
@@ -24,11 +25,14 @@ class TestGenesisZ80Start < Minitest::Test
       ((Driver::START_TSTATES + (lines * Driver::LOOP_TSTATES) + (LOOP_TICKS * Driver::TICK_TURN_EXTRA_TSTATES)) * Driver::CYCLES_A_TSTATE)
   end
 
-  private def facts(write_end: least + 100, first_ticks: 4, **changes)
-    counted = Driver.counted_write_clock(BLANK_ARRIVAL, COUNTER_BYTE, LOOP_TICKS)
+  # The first wake is three ticks and a bit after the time the Z80 counts the throw-away tick to
+  # have run out, so it loads four, and the first overflow falls a tick less that bit past it.
+  private def facts(write_end: least + 100, first_ticks: 4, first_remainder: TICK - 1234, **changes)
+    counted = Driver.counted_timer_clock(BLANK_ARRIVAL, COUNTER_BYTE, LOOP_TICKS, WAITED)
     Genesis::Z80Start::Facts.new(line_seen: LINE_SEEN, write_end: write_end, blank_arrival: BLANK_ARRIVAL,
                                  first_moment: counted + (3 * TICK) + 1234, counter_byte: COUNTER_BYTE,
-                                 loop_ticks: LOOP_TICKS, first_ticks: first_ticks, **changes)
+                                 loop_ticks: LOOP_TICKS, first_ticks: first_ticks, waited: WAITED,
+                                 first_remainder: first_remainder, **changes)
   end
 
   private def difference(**changes) = Genesis::Z80Start.new(facts(**changes)).difference
@@ -55,5 +59,22 @@ class TestGenesisZ80Start < Minitest::Test
   def test_a_count_a_tick_higher_or_lower_is_named
     assert_match(/loaded the timer for 5 ticks, where the time it counted .* give 4/, difference(first_ticks: 5))
     assert_match(/loaded the timer for 3 ticks, where .* give 4/, difference(first_ticks: 3))
+  end
+
+  # The cycles the first overflow falls past the wake are the ones the time the Z80 counted gives,
+  # to within a cycle: its moments are whole cycles and the interpreter's can have a part of one.
+  def test_a_remainder_more_than_a_cycle_off_is_named
+    assert_nil difference(first_remainder: TICK - 1234 + 1)
+    assert_nil difference(first_remainder: TICK - 1234 - 1)
+    assert_match(/kept #{TICK - 1232} cycles .* gives #{TICK - 1234}/o, difference(first_remainder: TICK - 1232))
+    assert_match(/kept #{TICK - 1236} cycles/o, difference(first_remainder: TICK - 1236))
+  end
+
+  # The looks at the flag add to the time the first count is taken from, so a Z80 that waited
+  # longer for the throw-away tick counts a later first wake.
+  def test_the_time_waited_for_the_throw_away_tick_moves_the_counted_clock
+    base = Driver.counted_timer_clock(BLANK_ARRIVAL, COUNTER_BYTE, LOOP_TICKS, 0)
+
+    assert_equal base + 5000, Driver.counted_timer_clock(BLANK_ARRIVAL, COUNTER_BYTE, LOOP_TICKS, 5000)
   end
 end

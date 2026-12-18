@@ -68,76 +68,82 @@ class TestGenesisZ80WakeOrder < Minitest::Test
     assert_match(/timer ran out for wake 1 .*at clock 99000, 1000 before its moment/, found)
   end
 
-  # The first overflow alone is held to its moment, and the prescaler lets it be early by
-  # +first_early_by+; the chip's own lateness and the start's go in +first_late_by+.
-  def test_the_first_overflow_is_held_to_its_early_and_late_allowances
-    with = lambda do |first, **settings|
-      order(overflows: [first, first + (7 * TICK), first + (14 * TICK)], arrivals: first_arrivals(first), **settings).difference
+  # Every overflow is held to its own wake's moment: not before it, even by a cycle, and less than
+  # a tick and +late_by+ after it, the first as much as any other.
+  def test_every_overflow_is_held_to_its_moment_and_a_tick_and_the_late_allowance_after_it
+    first_arrivals = ->(overflows) { [*wake(overflows[0] + 300), *wake(overflows[1] + 300), *blank_work(260_300), *wake(overflows[2] + 300)] }
+    check = lambda do |at, to, **settings|
+      overflows = [105_000, 105_000 + (7 * TICK), 105_000 + (13 * TICK)]
+      overflows[at] = to
+      order(overflows: overflows, arrivals: first_arrivals.(overflows), **settings).difference
     end
+    late = { late_by: 500, first_remainder: nil }
 
-    assert_nil with.(99_000, first_early_by: 1000)
-    assert_match(/wake 1 .*at clock 98999, 1001 before its moment, which is more than the 1000/, with.(98_999, first_early_by: 1000))
-    assert_nil with.(100_000 + TICK + 499, first_early_by: 1000, first_late_by: 500)
-    assert_match(/wake 1 .*#{TICK + 500} after its moment, which is a whole tick \(#{TICK}\) and 500 or more/o, with.(100_000 + TICK + 500, first_early_by: 1000, first_late_by: 500))
+    assert_nil check.(0, 100_000, **late)
+    assert_match(/wake 1 .*at clock 99999, 1 before its moment/, check.(0, 99_999, **late))
+    assert_nil check.(0, 100_000 + TICK + 499, **late)
+    assert_match(/wake 1 .*#{TICK + 500} after its moment, which is a whole tick \(#{TICK}\) and 500 or more/o, check.(0, 100_000 + TICK + 500, **late))
+    assert_match(/wake 2 .*at clock 204831, 1 before its moment/, check.(1, 204_831, **late))
+    assert_match(/wake 3 .*#{TICK + 500} after its moment/o, check.(2, 309_664 + TICK + 500, **late))
   end
 
   private def first_arrivals(first, second: 7, third: 14)
     [*wake(first + 300), *wake(first + (second * TICK) + 300), *blank_work(260_300), *wake(first + (third * TICK) + 300)]
   end
 
-  # Every overflow after the first is exactly the plan's rate counted from it, the first taken to be
-  # as early as the prescaler can make it: a sample off either way, and a count a tick too long or
-  # too
-  # short, are each named, wherever the wake falls in its tick.
+  # Every overflow after the first is exactly the plan's rate counted from it, taking the first to
+  # have fallen +first_remainder+ past its moment: a sample off either way, and a count a tick too
+  # long or too short, are each named, wherever the wake falls in its tick.
   def test_a_later_overflow_off_the_plans_rate_is_named
     rate = ->(seconds, thirds) { [105_000, 105_000 + seconds * TICK, 105_000 + thirds * TICK] }
     check = lambda do |overflows|
-      order(overflows: overflows, arrivals: first_arrivals(105_000, third: 13), first_early_by: 0).difference
+      order(overflows: overflows, arrivals: first_arrivals(105_000, third: 13), first_remainder: 5000, late_by: TICK).difference
     end
 
     assert_nil check.(rate.(7, 13))
-    [-1008, 1008, TICK, -TICK].each do |off|
+    # A tick short is before the wake's moment, which is named first.
+    assert_match(/wake 2 .*before its moment/, check.([105_000, 105_000 + (6 * TICK), 105_000 + (13 * TICK)]))
+    [-1008, 1008, TICK].each do |off|
       assert_match(/wake 2 .*puts it at clock #{105_000 + (7 * TICK)} \(#{off} off\)/, check.([105_000, 105_000 + (7 * TICK) + off, 105_000 + (13 * TICK)]), "wake 2 #{off} off")
       assert_match(/wake 3 .*\(#{off} off\)/, check.([105_000, 105_000 + (7 * TICK), 105_000 + (13 * TICK) + off]), "wake 3 #{off} off")
     end
   end
 
-  # Where the write that loaded the timer is logged, the first overflow is held to it: at the ticks
-  # it was loaded for from the write, 15 chip samples early at the most (the prescaler) and a sample
-  # late at the most (the landing), so a count one higher or a tick of lateness is named.
-  def test_the_first_overflow_is_held_to_the_logged_load_and_its_count
-    sample = 1008
-    load = Order::TimerLoad.new(write_begins: 10_000 - 45, write_ends: 10_000, ticks: 6)
-    nominal = 10_000 + (6 * TICK)
-    check = lambda do |first, ticks: 6|
-      overflows = [first, first + (8 * TICK), first + (14 * TICK)]
-      order(overflows: overflows, arrivals: first_arrivals(first, second: 8), first_early_by: 15 * sample, landing_by: sample,
-            moments: [first, first + 104_832, first + 209_664],
-            timer_load: Order::TimerLoad.new(write_begins: load.write_begins, write_ends: load.write_ends, ticks: ticks)).difference
+  # The remainder says which tick the second wake is counted into: with the first overflow 6000
+  # past its moment, the second wake (104832 after the first) falls in the sixth tick; with 1000
+  # past, in the seventh.
+  def test_the_first_remainder_decides_the_tick_a_later_wake_is_counted_into
+    moments = [100_000, 100_000 + (6 * TICK) + 2000]
+    check = lambda do |remainder, ticks|
+      order(moments: moments, overflows: [100_000 + remainder, 100_000 + remainder + (ticks * TICK)],
+            arrivals: [*wake(100_000 + remainder + 300), *wake(100_000 + remainder + (ticks * TICK) + 300)], blanks: [],
+            first_remainder: remainder, late_by: TICK).difference
     end
 
-    assert_nil check.(nominal - (15 * sample) - 45)
-    assert_nil check.(nominal + sample)
-    assert_match(/not within 15120 before and 1008 after 6 ticks/, check.(nominal - (16 * sample)))
-    assert_match(/not within/, check.(nominal + sample + 1))
-    assert_match(/not within .* 7 ticks/, check.(nominal, ticks: 7))
+    assert_nil check.(6000, 6)
+    assert_nil check.(1000, 7)
+    assert_match(/wake 2 .*\(#{TICK} off\)/o, check.(6000, 7))
+    assert_match(/wake 2 .*before its moment/, check.(1000, 6))
   end
 
-  # What the clock driver holds the first overflow to (Runtime::ClockDriver): 15 chip samples early
-  # is the prescaler's most, and 16 is one sample too many; and, counted from the first, a count a
-  # sample off or a tick long on a later wake is named however early in its tick the wake falls.
-  def test_the_clock_drivers_bounds_name_a_first_overflow_16_samples_early_and_a_later_wake_a_sample_off
+  # What the clock driver holds every overflow to (Runtime::ClockDriver): a tick and its start's
+  # lateness after the moment and not a cycle before it, and a later wake a chip sample off the rate
+  # from the first is named however early in its tick the wake falls.
+  def test_the_clock_drivers_bounds_name_an_early_overflow_a_late_one_and_a_later_wake_a_sample_off
     driver = Genesis::Runtime::ClockDriver
     sample = driver::CHIP_SAMPLE_CYCLES
-    settings = { first_early_by: driver::FIRST_EARLY_CYCLES, first_late_by: driver::START_LATE_CYCLES }
-    overflows = ->(first) { [first, first + (8 * TICK), first + (14 * TICK)] }
-    check = ->(first, arrivals_first = first) { order(overflows: overflows.(first), arrivals: first_arrivals(arrivals_first, second: 8, third: 14), **settings).difference }
+    settings = { late_by: driver::START_LATE_CYCLES, first_remainder: 5000 }
+    overflows = ->(first) { [first, first + (7 * TICK), first + (13 * TICK)] }
+    check = ->(first, arrivals_first = first) { order(overflows: overflows.(first), arrivals: first_arrivals(arrivals_first, second: 7, third: 13), **settings).difference }
 
-    assert_nil check.(100_000 - (15 * sample))
-    assert_match(/wake 1 .*before its moment/, check.(100_000 - (16 * sample)))
-    late = overflows.(100_000)
-    late[1] += sample
-    assert_match(/wake 2 .*#{sample} off/, order(overflows: late, arrivals: first_arrivals(100_000, second: 8, third: 14), **settings).difference)
+    assert_nil check.(100_000)
+    assert_match(/wake 1 .*before its moment/, check.(99_999))
+    alone = ->(first) { order(moments: [100_000], overflows: [first], arrivals: wake(first + 300), blanks: [], **settings).difference }
+    assert_nil alone.(100_000 + TICK + driver::START_LATE_CYCLES - 1)
+    assert_match(/wake 1 .*after its moment/, alone.(100_000 + TICK + driver::START_LATE_CYCLES))
+    off = overflows.(100_000)
+    off[1] += sample
+    assert_match(/wake 2 .*#{sample} off/, order(overflows: off, arrivals: first_arrivals(100_000, second: 7, third: 13), **settings).difference)
   end
 
   # A batch of requests the 68000 put in the ring at clock 150_000 is taken in the first wake the

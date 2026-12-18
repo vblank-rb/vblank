@@ -19,23 +19,23 @@ class TestGenesisZ80LogOrder < Minitest::Test
   MOMENTS = [100_000, 100_000 + (13 * TICK / 2), 100_000 + (13 * TICK), 100_000 + (39 * TICK / 2)].freeze
 
   # Where the timer runs out for each wake when the first is 300 after its moment: the plan's rate
-  # from
-  # it, the first taken to be as early as the prescaler can make it (Driver::FIRST_EARLY_CYCLES).
-  # The
-  # run ends with the overflow of a fifth wake, which the run cut off.
+  # from it, counting the first to have fallen +remainder+ cycles past its moment. The run ends
+  # with the overflow of a fifth wake, which the run cut off.
   private def overflows_for(moments, first: moments.first + 300)
-    moments.map { |moment| first + ((((moment - moments.first) + Driver::FIRST_EARLY_CYCLES) / TICK.to_r).ceil * TICK) }
+    remainder = first - moments.first
+    moments.map { |moment| first + ((((moment - moments.first) - remainder) / TICK.to_r).ceil * TICK) }
            .tap { |overflows| overflows[0] = first }
            .then { |overflows| overflows + [overflows.last + (7 * TICK)] }
   end
 
-  private def log_of(overflows: overflows_for(MOMENTS), skipping: [], extra: [], missed: 0)
+  private def log_of(overflows: overflows_for(MOMENTS), skipping: [], extra: [], missed: 0, remainder: overflows.first - MOMENTS.first)
     arrivals = overflows.each_with_index.flat_map do |overflow, at|
       next [] if skipping.include?(at)
 
       [Arrival.new(:wake, overflow + 50), Arrival.new(:wake_returns, overflow + 450)]
     end
-    Log.new(arrivals: (arrivals + extra).sort_by(&:cycle), overflows: overflows, records_missed: missed)
+    start = Genesis::HeadlessRun::Z80Start.new(counter_byte: 0, loop_ticks: 0, first_ticks: 0, waited: 0, first_remainder: remainder)
+    Log.new(arrivals: (arrivals + extra).sort_by(&:cycle), overflows: overflows, records_missed: missed, start: start)
   end
 
   private def difference(log, moments: MOMENTS, blanks: [])
@@ -46,14 +46,13 @@ class TestGenesisZ80LogOrder < Minitest::Test
     assert_nil difference(log_of)
   end
 
-  # Only the first overflow is held to its moment, and the prescaler lets it be 15 samples early: 15
-  # early is allowed and one cycle more is named (the rest are held to the rate from the first).
-  def test_the_first_overflow_fifteen_samples_early_is_allowed_and_a_cycle_more_is_named
+  # The first overflow is held to its moment like any other: at it is allowed and a cycle before is
+  # named.
+  def test_the_first_overflow_a_cycle_before_its_moment_is_named
     shifted = ->(by) { MOMENTS.map { |moment| moment + by } }
 
-    assert_nil difference(log_of, moments: shifted.(Driver::FIRST_EARLY_CYCLES + 300))
-    assert_match(/the timer ran out for wake 1 .*before its moment/, difference(log_of, moments: shifted.(Driver::FIRST_EARLY_CYCLES + 301)))
-    assert_equal 15 * SAMPLE, Driver::FIRST_EARLY_CYCLES
+    assert_nil difference(log_of, moments: shifted.(300))
+    assert_match(/the timer ran out for wake 1 .*1 before its moment/, difference(log_of, moments: shifted.(301)))
   end
 
   def test_the_first_overflow_a_tick_and_the_start_late_allowance_after_its_moment_is_named
@@ -65,20 +64,30 @@ class TestGenesisZ80LogOrder < Minitest::Test
     assert_match(/the timer ran out for wake 1 .*after its moment/, difference(log_of(overflows: too_late)))
   end
 
+  # The allowance is the spread of the 68000's arrival at the blank, not all of it: the 788 cycles
+  # the chip takes to raise the interrupt and the exception's 44 cycles come every time, and are
+  # counted.
+  def test_the_start_late_allowance_leaves_out_the_arrivals_fixed_part
+    wide = MOMENTS.first + TICK + Driver::START_LATE_CYCLES + Driver::ARRIVAL_FIXED_CYCLES - 1
+
+    assert_match(/the timer ran out for wake 1 .*after its moment/, difference(log_of(overflows: overflows_for(MOMENTS, first: wide))))
+    assert_equal Driver::ARRIVAL_FIXED_CYCLES + Driver::ARRIVAL_SPREAD_CYCLES, Driver::ARRIVAL_AFTER_EDGE_MOST_CYCLES
+  end
+
+  # Every overflow, not the first alone: one a tick late with the rest in step names the wake.
+  def test_a_later_overflow_a_whole_tick_late_is_named_by_its_own_moment
+    overflows = overflows_for(MOMENTS).each_with_index.map { |overflow, at| at.zero? ? overflow : overflow + TICK }
+    found = difference(log_of(overflows: overflows, remainder: 300))
+
+    assert_match(/the timer ran out for wake 2 .*after its moment/, found)
+  end
+
   def test_a_later_overflow_a_sample_off_the_rate_is_named
     overflows = overflows_for(MOMENTS)
-    overflows[2] -= SAMPLE
+    overflows[2] += SAMPLE
     found = difference(log_of(overflows: overflows))
 
     assert_match(/the timer ran out for wake 3 .*puts it at clock #{overflows_for(MOMENTS)[2]}/, found)
-  end
-
-  def test_a_count_a_tick_too_long_is_named
-    overflows = overflows_for(MOMENTS)
-    overflows[1] += TICK
-    found = difference(log_of(overflows: overflows))
-
-    assert_match(/the timer ran out for wake 2 .*#{TICK} off/o, found)
   end
 
   def test_a_run_cut_short_before_a_wake_is_entered_is_named
