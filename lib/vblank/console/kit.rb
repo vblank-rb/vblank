@@ -456,15 +456,15 @@ module VBlank
       def answers = SNESAnswers
 
       # One wake of its sound program must end inside the frame's budget
-      # (IR::Backends::SNES::EffectWakeCost). A game whose effects fit as they are, or whose driver
-      # starts effects on a tick, is left as it is.
+      # (IR::Backends::SNES::EffectWakeCost). A game whose effects fit as they are is left as it is;
+      # one that keys them on a tick is capped too: effects asked in one pass key in one tick.
       def effects_at_once_that_fit(program)
         return if IR::Tunes.effects_at_once(program)
         return if program.walk.none? { |node| node.kind == :song }
 
         cost = IR::Backends::SNES::EffectWakeCost
         timer = IR::Backends::SNES::Runtime::SoundProgram.timer_clock(program)
-        return if timer.nil? || timer.starts_on_tick || cost.passed_over?
+        return if timer.nil? || cost.passed_over?
         return if cost.from_program(program, timer: timer).fits?
 
         cost.most_at_once_that_fits(program, timer: timer)
