@@ -171,8 +171,7 @@ module VBlank
                 "sound effects" => @music.effects?,
                 "a sound of the game's own (`beep`, `noise`, `wave`)" => @program.walk.any? { |node| %i[beep noise wave stop_wave].include?(node.kind) },
                 "a song asked for with `this_frame: true`" => @program.walk.any? { |node| %i[play_song play_from_list].include?(node.kind) && node.this_frame },
-                "a song that starts the sound effects' count" => !IR::Tunes.effect_count_at_song_start(@program).nil?,
-                "music that stops the ticks when it is silent" => IR::Tunes.silent_music_stops_ticks?(@program)
+                "a song that starts the sound effects' count" => !IR::Tunes.effect_count_at_song_start(@program).nil?
               }.find { |_, found| found }&.first
               return unless asked
 

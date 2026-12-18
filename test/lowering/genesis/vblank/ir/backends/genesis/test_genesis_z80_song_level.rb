@@ -71,11 +71,11 @@ class TestGenesisZ80SongLevel < Minitest::Test
   # The game plays the first song on its third pass and sets the music volume as +levels+ says: a
   # percentage for each pass number, or a block of the pass number for a volume that moves every
   # pass. +hold_at+ and +release_at+ hold the music.
-  private def program_of(score, levels: { 10 => 50, 24 => 100 }, hold_at: nil, release_at: nil, &moving)
+  private def program_of(score, levels: { 10 => 50, 24 => 100 }, hold_at: nil, release_at: nil, silent_stops: false, &moving)
     mover = moving
     game = VBlank.game("Z80 LEVEL", consoles: %i[genesis]) do
       enable_sound
-      sound_driver interrupts_per_second: WAKES
+      sound_driver interrupts_per_second: WAKES, silent_music_stops_ticks: silent_stops
       tunes = songs :music, [score]
       count = 0
       game_loop do
@@ -300,6 +300,29 @@ class TestGenesisZ80SongLevel < Minitest::Test
     [{ 0 => 100 }, { 0 => 50 }, { 0 => 100, 10 => 25 }].each do |levels|
       Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(score, levels: levels), frames: FRAMES) }
     end
+  end
+
+  # `silent_music_stops_ticks: true`: while the game's music volume is nought the song's count
+  # stands still, so the tune stops where it is and carries on when the volume comes back
+  # (Reference::Player#step_tempo_counts).
+  def test_a_silent_music_that_stops_the_ticks_logs_what_the_interpreter_logs
+    z80 = assert_logs_alike(square_score, levels: { 8 => 0, 30 => 100 }, silent_stops: true)
+    running = z80_log(program_of(square_score, levels: { 8 => 0, 30 => 100 }))
+
+    refute_equal running, z80
+  end
+
+  def test_the_checked_run_passes_a_silent_music_that_stops_the_ticks
+    Driver.with_clock_driver_built(plays_songs: true) do
+      Genesis::CheckedRun.new.run(program_of(fm_score, levels: { 8 => 0, 30 => 100 }, silent_stops: true), frames: FRAMES)
+    end
+  end
+
+  # A game that does not ask for it keeps counting at nought.
+  def test_a_music_that_does_not_stop_the_ticks_keeps_counting_at_nought
+    program = program_of(square_score, levels: { 8 => 0, 30 => 100 })
+
+    assert_equal interpreter_log(program).first(20), z80_log(program).first(20)
   end
 
   def test_a_game_with_a_swelling_note_under_the_music_volume_is_still_refused

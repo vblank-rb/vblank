@@ -674,6 +674,14 @@ module VBlank
               z.load :a, [PLAYING]
               z.or_a :a
               z.ret :z
+              if ClockDriver.silent_stops_ticks?
+                # The count stands still while the game's music volume is nought
+                # (Reference::Player#step_tempo_counts): the level the game last named, not the one
+                # the voices hold.
+                z.load :a, [LEVEL_WANTED]
+                z.or_a :a
+                z.ret :z
+              end
               z.call :song_step
               z.load :hl, [COUNT]
               z.add_hl :de
