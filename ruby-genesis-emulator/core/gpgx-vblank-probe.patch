@@ -1,6 +1,6 @@
 --- a/core/m68k/m68kcpu.c
 +++ b/core/m68k/m68kcpu.c
-@@ -19,6 +19,94 @@
+@@ -19,6 +19,94 @@ extern int vdp_68k_irq_ack(int int_level);
  #include "m68kcpu.h"
  #include "m68kops.h"
  
@@ -95,7 +95,7 @@
  /* ======================================================================== */
  /* ================================= DATA ================================= */
  /* ======================================================================== */
-@@ -268,7 +356,9 @@
+@@ -268,7 +356,9 @@ void m68k_run(unsigned int cycles)
    /* Make sure we're not stopped */
    if (CPU_STOPPED)
    {
@@ -105,7 +105,7 @@
      return;
    }
  
-@@ -297,6 +387,10 @@
+@@ -297,6 +387,10 @@ void m68k_run(unsigned int cycles)
  #endif
  
      /* Decode next instruction */
@@ -116,7 +116,7 @@
      REG_IR = m68ki_read_imm_16();
  
      /* 68K bus access refresh delay (Mega Drive / Genesis specific) */
-@@ -309,6 +403,7 @@
+@@ -309,6 +403,7 @@ void m68k_run(unsigned int cycles)
      /* Execute instruction */
      m68ki_instruction_jump_table[REG_IR]();
      USE_CYCLES(CYC_INSTRUCTION[REG_IR]);
@@ -126,14 +126,13 @@
      m68ki_exception_if_trace(); /* auto-disable (see m68kcpu.h) */
 --- a/core/sound/psg.c
 +++ b/core/sound/psg.c
-@@ -223,9 +223,13 @@
- 
+@@ -224,8 +224,12 @@ int psg_context_load(uint8 *state)
    return bufferptr;
  }
-+
+ 
 +int *probe_psg_registers(void) { return psg.regs; } /* THE PROBE PATCH: the chip's eight registers */
 +extern void probe_sound_write(unsigned int chip, unsigned int reg, unsigned int value, unsigned int cycles); /* THE PROBE PATCH: see ym2612.c */
- 
++
  void psg_write(unsigned int clocks, unsigned int data)
  {
 +  probe_sound_write(0, 0, data & 0xff, clocks);
@@ -142,11 +141,18 @@
    /* PSG chip synchronization */
 --- a/core/sound/sound.c
 +++ b/core/sound/sound.c
-@@ -81,6 +81,16 @@
- static int opll_cycles;
+@@ -59,6 +59,7 @@ static int *fm_ptr;
+ static int fm_cycles_ratio;
+ static int fm_cycles_start;
+ static int fm_cycles_count;
++static int fm_carry_cycles; /* THE PROBE PATCH: the time of the samples sound_update kept for the next frame */
+ static int fm_cycles_busy;
+ 
+ /* YM chip function pointers */
+@@ -82,6 +83,16 @@ static int opll_cycles;
  static int opll_status;
  #endif
-+
+ 
 +/* THE PROBE PATCH: where the batch the FM chip is about to run starts, and how long a sample is, for the log of
 +   timer overflows (ym2612.c). probe_fm_flush is the length of the frame while the frame's last samples are run:
 +   the CPUs' counts have been taken back by a frame by then, and this count has not.
@@ -156,10 +162,11 @@
 +int probe_fm_batch_start = 0;
 +int probe_fm_ratio = 0;
 +int probe_fm_flush = 0;
- 
++
  /* Run FM chip until required M-cycles */
  INLINE void fm_update(int cycles)
-@@ -89,6 +99,8 @@
+ {
+@@ -89,6 +100,8 @@ INLINE void fm_update(int cycles)
    {
      /* number of samples to run */
      int samples = (cycles - fm_cycles_count + fm_cycles_ratio - 1) / fm_cycles_ratio;
@@ -168,7 +175,7 @@
  
      /* run FM chip to sample buffer */
      YM_Update(fm_ptr, samples);
-@@ -127,6 +139,7 @@
+@@ -127,6 +140,7 @@ static void YM2612_Write(unsigned int cycles, unsigned int a, unsigned int v)
    }
  
    /* write FM register */
@@ -176,7 +183,7 @@
    YM2612Write(a, v);
  }
  
-@@ -451,9 +464,12 @@
+@@ -451,9 +465,12 @@ int sound_update(unsigned int cycles)
    if (YM_Update)
    {
      int prev_l, prev_r, preamp, time, l, r, *ptr;
@@ -189,7 +196,7 @@
  
      /* FM output pre-amplification */
      preamp = config.fm_preamp;
-@@ -509,8 +525,22 @@
+@@ -509,8 +526,22 @@ int sound_update(unsigned int cycles)
        time += (((cycles - time + fm_cycles_ratio - 1) / fm_cycles_ratio) + 1) * fm_cycles_ratio;
      }
  
@@ -212,17 +219,41 @@
  
      /* save last FM output for next frame */
      fm_last[0] = prev_l;
-@@ -518,6 +548,7 @@
+@@ -518,6 +549,8 @@ int sound_update(unsigned int cycles)
  
      /* adjust FM cycle counters for next frame */
      fm_cycles_count = fm_cycles_start = time - cycles;
-+    fm_cycles_count += (ahead / 2) * fm_cycles_ratio; /* THE PROBE PATCH */
++    fm_carry_cycles = (ahead / 2) * fm_cycles_ratio; /* THE PROBE PATCH */
++    fm_cycles_count += fm_carry_cycles; /* THE PROBE PATCH */
      if (fm_cycles_busy > cycles)
      {
        fm_cycles_busy -= cycles;
+@@ -579,7 +612,12 @@ int sound_context_save(uint8 *state)
+ 
+   bufferptr += psg_context_save(&state[bufferptr]);
+ 
+-  save_param(&fm_cycles_start,sizeof(fm_cycles_start));
++  /* THE PROBE PATCH: a saved state holds the clock the chip has run to, those kept samples counted, since their
++     audio is not saved and a state loaded later must not run them again */
++  {
++    int run_to = fm_cycles_start + fm_carry_cycles;
++    save_param(&run_to,sizeof(run_to));
++  }
+ 
+   return bufferptr;
+ }
+@@ -632,6 +670,8 @@ int sound_context_load(uint8 *state)
+ 
+   load_param(&fm_cycles_start,sizeof(fm_cycles_start));
+   fm_cycles_count = fm_cycles_start;
++  fm_carry_cycles = 0; /* THE PROBE PATCH: the samples kept for the next frame belong to the run before the load */
++  fm_ptr = fm_buffer;
+ 
+   return bufferptr;
+ }
 --- a/core/sound/ym2612.c
 +++ b/core/sound/ym2612.c
-@@ -779,13 +779,65 @@
+@@ -779,13 +779,65 @@ INLINE void CSMKeyControll(FM_CH *CH)
    ym2612.OPN.SL3.key_csm = 1;
  }
  
@@ -246,7 +277,7 @@
 +unsigned char *probe_timer_overflows_bytes = NULL;
 +
 +static void probe_timer_overflow(unsigned int timer, int samples_into_batch)
- {
++{
 +  unsigned int byte;
 +  unsigned char *entry;
 +  unsigned long long clock;
@@ -279,7 +310,7 @@
 +}
 +
 +INLINE void INTERNAL_TIMER_A(int probe_sample)
-+{
+ {
    if (ym2612.OPN.ST.mode & 0x01)
    {
      ym2612.OPN.ST.TAC--;
@@ -289,7 +320,7 @@
        /* set status (if enabled) */
        if (ym2612.OPN.ST.mode & 0x04)
          ym2612.OPN.ST.status |= 0x01;
-@@ -804,6 +856,7 @@
+@@ -804,6 +856,7 @@ INLINE void INTERNAL_TIMER_B(int step)
  {
    if (ym2612.OPN.ST.mode & 0x02)
    {
@@ -297,7 +328,7 @@
      ym2612.OPN.ST.TBC-=step;
      if (ym2612.OPN.ST.TBC <= 0)
      {
-@@ -814,6 +867,8 @@
+@@ -814,6 +867,8 @@ INLINE void INTERNAL_TIMER_B(int step)
        /* reload the counter */
        do
        {
@@ -306,7 +337,7 @@
          ym2612.OPN.ST.TBC += ym2612.OPN.ST.TBL;
        }
        while (ym2612.OPN.ST.TBC <= 0);
-@@ -1954,10 +2009,69 @@
+@@ -1954,10 +2009,69 @@ void YM2612ResetChip(void)
  /* n = number  */
  /* a = address */
  /* v = value   */
@@ -376,7 +407,7 @@
    switch( a )
    {
      case 0:  /* address port 0 */
-@@ -2149,7 +2263,7 @@
+@@ -2149,7 +2263,7 @@ void YM2612Update(int *buffer, int length)
      ym2612.OPN.SL3.key_csm <<= 1;
  
      /* timer A control */
@@ -387,7 +418,7 @@
      if (ym2612.OPN.SL3.key_csm & 2)
 --- a/core/system.c
 +++ b/core/system.c
-@@ -691,7 +691,8 @@
+@@ -691,7 +691,8 @@ void system_frame_gen(int do_skip)
    /* adjust timings for next frame */
    input_end_frame(mcycles_vdp);
    m68k.refresh_cycles -= mcycles_vdp;
@@ -399,7 +430,7 @@
  }
 --- a/core/z80/z80.c
 +++ b/core/z80/z80.c
-@@ -3417,6 +3417,53 @@
+@@ -3417,6 +3417,53 @@ void z80_reset(void)
  /****************************************************************************
   * Run until given cycle count 
   ****************************************************************************/
@@ -453,7 +484,7 @@
  void z80_run(unsigned int cycles)
  {
    while( Z80.cycles < cycles )
-@@ -3429,6 +3476,7 @@
+@@ -3429,6 +3476,7 @@ void z80_run(unsigned int cycles)
      }
  
      Z80.after_ei = FALSE;
@@ -463,11 +494,10 @@
    }
 --- a/libretro/libretro.c
 +++ b/libretro/libretro.c
-@@ -3742,11 +3742,76 @@
- }
+@@ -3743,10 +3743,75 @@ void retro_unload_game(void)
  
  unsigned retro_get_region(void) { return vdp_pal ? RETRO_REGION_PAL : RETRO_REGION_NTSC; }
-+
+ 
 +/* THE PROBE PATCH: the console's own memories, which libretro has no names for. Video RAM, colour
 +   RAM, vertical scroll RAM, the VDP's registers, and the 68000's registers (data registers, then
 +   address registers, then the program counter and the status register, 32 bits each). */
@@ -502,7 +532,7 @@
 +extern unsigned char *probe_z80_watched_bitmap(void);
 +extern unsigned char *probe_z80_arrival_bytes;
 +extern unsigned int probe_z80_arrivals_take(void);
- 
++
 +static unsigned int probe_m68k_regs[18];
 +
 +static void probe_read_m68k_regs(void)
@@ -540,7 +570,7 @@
        case RETRO_MEMORY_SAVE_RAM:
           return sram.on ? sram.sram : NULL;
        case RETRO_MEMORY_SYSTEM_RAM:
-@@ -3762,6 +3827,22 @@
+@@ -3762,6 +3827,22 @@ size_t retro_get_memory_size(unsigned id)
  
     switch (id)
     {

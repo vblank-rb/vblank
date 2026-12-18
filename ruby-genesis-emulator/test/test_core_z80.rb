@@ -18,6 +18,7 @@ class TestCoreZ80 < Minitest::Test
   # it), and the core counts seven to a cycle of that clock, so 144 * 7 (Sega's Mega Drive hardware manual,
   # "Sound": the FM chip's sampling period; plutiedev's YM2612 page for the timers).
   SAMPLE_CLOCK = 144 * 7
+  FRAME_CLOCK = 262 * 3420
 
   # Timer B counts once every 16 samples (plutiedev, "YM2612 timers": Timer B ticks every 16 samples, Timer A once
   # every sample) and runs out after 256 - N ticks for the number N written to register $26. Timer A runs out
@@ -149,6 +150,34 @@ class TestCoreZ80 < Minitest::Test
       play_timer_b_program(self.class.timer_b_program(ticks))
       gaps = @overflows.map(&:last).each_cons(2).map { |before, after| after - before }
       assert_equal [ticks * TIMER_B_TICK_CLOCK], gaps.uniq, "Timer B set to #{ticks} ticks"
+    end
+  end
+
+  # A state saved just past a frame end, where the core kept the sample the Z80's read ran past the frame
+  # for the next frame, holds the chip's clock with that sample counted as run. Loaded again, the run plays
+  # on as the one it was saved from did: no sample is run twice, nor dropped, so each timer's overflows come
+  # at the same clocks. (A state of the first frame end of each count, where the core does it.)
+  def test_a_state_loaded_after_a_frame_end_plays_on_as_the_run_it_was_saved_from
+    [2, 4, 5, 6].product([1, 2, 3]).each do |ticks, saved_after|
+      @core&.destroy
+      @core = core_playing(self.class.timer_b_program(ticks))
+      @core.z80_ram_write8(STOP_AFTER_AT, 255) # the most the Z80's count holds: enough for the frames below
+      saved_after.times { @core.run_frame }
+      state = @core.serialize
+      @core.take_timer_overflows
+      5.times { @core.run_frame }
+      _, played_on = @core.take_timer_overflows
+      assert @core.unserialize(state)
+      @core.take_timer_overflows
+      5.times { @core.run_frame }
+      _, played_again = @core.take_timer_overflows
+
+      # The log's clock goes on counting frames across a load, so each run-out is held to its place in its frame.
+      in_frame = ->(log) { log.map { |timer, clock| [timer, clock % FRAME_CLOCK] } }
+
+      assert_operator played_on.size, :>, 3, "Timer B set to #{ticks} ticks, saved after frame #{saved_after}"
+      assert_equal in_frame.(played_on), in_frame.(played_again),
+                   "Timer B set to #{ticks} ticks, saved after frame #{saved_after}"
     end
   end
 
