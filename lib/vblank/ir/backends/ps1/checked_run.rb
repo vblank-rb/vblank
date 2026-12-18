@@ -75,7 +75,7 @@ module VBlank
             timeline = @interpreter_timeline or return nil
             ran_to = [order.last_blank - 1, frames_through_last_pass].min * @interpreter_frame
             wakes = (1..timeline.wakes_before(ran_to)).to_h { |number| [number, wake_at(timeline.timer_wake(number), nought)] }
-            order.wake_order_difference(wakes) || wake_moments_on_the_console_clock_difference(clock, nought, wakes) ||
+            order.wake_order_difference(wakes) || console_clock_wake_difference(clock, nought, wakes) ||
               wake_entries_difference(order, wakes.keys) || wake_key_writes_difference(clock, order, wakes.keys)
           end
 
@@ -95,7 +95,7 @@ module VBlank
           # The wakes held to the console's own lines (LineClock), the blanks left to the wait held
           # to the runtime's rule, and every write that starts or lets go a voice held to a wake or
           # a sound played where it was reached (WakeMoments).
-          def wake_moments_on_the_console_clock_difference(clock, nought_blank, wakes)
+          def console_clock_wake_difference(clock, nought_blank, wakes)
             started = clock.arrivals.find { |arrival| arrival.kind == :clock_starts }
             moments = WakeMoments.new(clock.arrivals, LineClock.new(clock.raises, started.cycle), clock.raises, nought_blank)
             moments.deferral_difference || moments.timing_difference(wakes) || moments.key_write_difference(clock.spu_writes)

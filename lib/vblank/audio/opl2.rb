@@ -409,7 +409,7 @@ module VBlank
             return
           end
 
-          shift = high < ATTACK_EACH_SAMPLE_HIGH ? step_shift_below_the_top(high, low, place) : step_shift_at_the_top(high, low, place)
+          shift = high < ATTACK_EACH_SAMPLE_HIGH ? attack_shift_for_slow_rates(high, low, place) : attack_shift_for_fast_rates(high, low, place)
           return if shift.zero?
 
           loss = (@loss >> ENVELOPE_BITS) - ((((@loss >> ENVELOPE_BITS) + 1) << shift) + 15 >> 4)
@@ -423,7 +423,7 @@ module VBlank
 
         # The shift of a step for a rate below the top four: only every other sample counts, and
         # then only the sample whose timer has the trailing zeros the rate asks for.
-        def step_shift_below_the_top(high, low, place)
+        def attack_shift_for_slow_rates(high, low, place)
           return 0 if place.even?
 
           @chip_timer += 1
@@ -437,7 +437,7 @@ module VBlank
           end
         end
 
-        def step_shift_at_the_top(high, low, place)
+        def attack_shift_for_fast_rates(high, low, place)
           shift = (high & 3) + ATTACK_STEP_SHIFTS[low][place & 3]
           shift = 3 if shift > 3
           shift.zero? ? place & 1 : shift

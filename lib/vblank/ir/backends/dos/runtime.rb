@@ -787,7 +787,7 @@ module VBlank
           # all take this one number.
           def emit_frames_this_pass(asm, at, memory)
             if memory.reserved?(Music::NEXT_WAKE)
-              emit_frames_gone_by_the_counter(asm, at, memory)
+              emit_frames_since_retrace_from_counter(asm, at, memory)
             else
               asm.mov(:ecx, at.call(Frame::TIMER_TICKS))
               asm.sub(:ecx, at.call(Frame::TICKS_MARK))
@@ -815,7 +815,7 @@ module VBlank
           # locked to the retrace, so the count of them says a frame has gone by for a part of a
           # tick before it has: it is the clocks since, read from the counter
           # (Music.emit_counter_now), that are divided by a frame's. Changes only ECX.
-          def emit_frames_gone_by_the_counter(asm, at, memory)
+          def emit_frames_since_retrace_from_counter(asm, at, memory)
             period = timer_count(memory.screen)
             asm.pushf
             asm.cli
