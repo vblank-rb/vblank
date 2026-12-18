@@ -6,8 +6,10 @@ require "no_frames_games"
 require "ps1_pass_work"
 
 # What only the PlayStation's own program can show, played in Beetle PSX and held to the interpreter
-# pass for pass (PS1::CheckedRun). What a game does with its numbers, lists, scenes and routines is in
-# test/all, where this run plays it too; here are the pad's wiring, the runtime's own fault words, the
+# pass for pass (PS1::CheckedRun). What a game does with its numbers, lists, scenes and routines is
+# in
+# test/all, where this run plays it too; here are the pad's wiring, the runtime's own fault words,
+# the
 # parts of the lowering a checked run cannot see through the interpreter, and the build's refusals.
 class TestPS1CheckedRun < Minitest::Test
   PS1 = VBlank::IR::Backends::PS1
@@ -27,21 +29,37 @@ class TestPS1CheckedRun < Minitest::Test
     assert_match(/index 3 is out of range for list :body \(valid indexes are 0\.\.0\)/, error.message)
   end
 
-  # `&` and `|` work out both sides (TestDSLExpression): played through a checked run, the interpreter
-  # stops first and hides whether the program did too, so the program is played alone here.
+  # `&` and `|` work out both sides (TestDSLExpression): played through a checked run, the
+  # interpreter
+  # stops first and hides whether the program did too, so the program is played alone here. The
+  # first
+  # side must not be settled by what the build can prove (a count that starts at 0 is never over 100
+  # if
+  # nothing adds to it), or the whole test is dropped as dead code: it is a count of passes, as in
+  # test_dsl_expression.rb.
   def test_the_program_works_out_both_sides_of_and_and_or
     games = [
       proc do
         items = list :items, capacity: 4
         items.push 7
+        pass = 0
         hits = 0
-        game_loop { hits += 1 if (hits > 100) & (items[3] > 0) }
+        game_loop do
+          pass += 1
+          hits += 1 if (pass > 100) & (items[3] > 0)
+          halt if hits > 3
+        end
       end,
       proc do
         items = list :items, capacity: 4
         items.push 7
+        pass = 0
         hits = 0
-        game_loop { hits += 1 if (hits < 100) | (items[3] > 0) }
+        game_loop do
+          pass += 1
+          hits += 1 if (pass < 100) | (items[3] > 0)
+          halt if hits > 3
+        end
       end
     ]
     games.each do |game|
@@ -51,8 +69,10 @@ class TestPS1CheckedRun < Minitest::Test
     end
   end
 
-  # Each of the fourteen buttons a game names on the pad held alone for one frame, a frame apart: each is
-  # counted once under its own name, so one wired to another's bit shows as a count in the wrong place.
+  # Each of the fourteen buttons a game names on the pad held alone for one frame, a frame apart:
+  # each is
+  # counted once under its own name, so one wired to another's bit shows as a count in the wrong
+  # place.
   BUTTONS = %i[a b x y l r l2 r2 select start right left up down].freeze
 
   def test_every_button_reaches_the_game_under_its_own_name
@@ -69,9 +89,12 @@ class TestPS1CheckedRun < Minitest::Test
     assert_equal [1] * BUTTONS.size, BUTTONS.map { |button| run[:"#{button}_count"] }
   end
 
-  # A pass too heavy for one frame spans several, and what keeps real time — `once_a_frame` — moves on
-  # by every frame the pass took, on the interpreter too (it is told how many each pass took). The work
-  # is PS1PassWork's loop, as many turns as end a pass well into its second frame, measured as the test
+  # A pass too heavy for one frame spans several, and what keeps real time — `once_a_frame` — moves
+  # on
+  # by every frame the pass took, on the interpreter too (it is told how many each pass took). The
+  # work
+  # is PS1PassWork's loop, as many turns as end a pass well into its second frame, measured as the
+  # test
   # runs, since the lowering makes a turn quicker now and then.
   HEAVY_PASS_LINES = 60..200
 
@@ -93,7 +116,8 @@ class TestPS1CheckedRun < Minitest::Test
     assert_operator run[:frames], :>=, 2 * (run[:passes] - 1), "every pass spanned two frames or more"
   end
 
-  # A byte read out of a block of data the program declares, built as IR since no verb says it alone.
+  # A byte read out of a block of data the program declares, built as IR since no verb says it
+  # alone.
   def test_a_byte_of_declared_data_is_read_as_the_interpreter_reads_it
     build = VBlank::IR::Build
     game = build.program(
@@ -117,9 +141,12 @@ class TestPS1CheckedRun < Minitest::Test
     assert_match(/can call itself again/, error.message)
   end
 
-  # A cell is changed only inside the row it is in (Reference#change_cell reads the row's own length),
-  # and the program keeps one size for a background's map. Every map the builder makes is a rectangle,
-  # so a map whose rows differ in length was built by hand, and is refused rather than changed past a
+  # A cell is changed only inside the row it is in (Reference#change_cell reads the row's own
+  # length),
+  # and the program keeps one size for a background's map. Every map the builder makes is a
+  # rectangle,
+  # so a map whose rows differ in length was built by hand, and is refused rather than changed past
+  # a
   # short row's end.
   def test_a_map_whose_rows_differ_in_length_is_refused
     program = program_of do
