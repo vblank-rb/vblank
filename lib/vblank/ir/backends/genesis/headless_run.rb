@@ -73,8 +73,11 @@ module VBlank
           # clocks of the 68000): the counter's byte, the ticks of its loop, the ticks it loaded,
           # the cycles its looks at the timer's flag added up to and the cycles it kept for the
           # first overflow's fall past the wake's moment.
-          Z80Log = Data.define(:arrivals, :overflows, :records_missed, :start, :batches) do
-            def initialize(arrivals:, overflows:, records_missed:, start: nil, batches: []) = super
+          # +entries+ are the entries of the sound log the Z80 made itself, in the interpreter's
+          # words (a game built with Runtime::ClockDriver's log), each beside the arrival
+          # (:log_entry) that says when.
+          Z80Log = Data.define(:arrivals, :overflows, :records_missed, :start, :batches, :entries) do
+            def initialize(arrivals:, overflows:, records_missed:, start: nil, batches: [], entries: []) = super
 
             def wakes = arrivals.count { |arrival| arrival.kind == :wake }
 
@@ -101,7 +104,7 @@ module VBlank
             # The first run-out is the throw-away tick that lines the Z80 up with the chip (see
             # ClockDriver): no wake is its.
             Z80Log.new(arrivals: @z80_arrivals, overflows: @timer_overflows.drop(1), records_missed: @z80_records_missed, start: start,
-                       batches: z80_batches)
+                       batches: z80_batches, entries: in_interpreter_words(@z80_entries))
           end
 
           # The batches the 68000 put in the ring, oldest first. The ring says which blank each is
@@ -254,10 +257,11 @@ module VBlank
           def start_z80_log
             return unless @rom.built.code.key?("rt_clock_driver_line_seen")
 
-            @z80_driver = Runtime::ClockDriver.program(Runtime::Wakes.plan_of(@rom.built.source_program))
+            @z80_driver = Runtime::ClockDriver.built_like(@rom.built.code) { Runtime::ClockDriver.program(Runtime::Wakes.plan_of(@rom.built.source_program)) }
             @z80_kinds = { @z80_driver.address_of(:wake_entry) => :wake, @z80_driver.address_of(:wake_return) => :wake_returns,
                            @z80_driver.address_of(:batch_taken) => :batch_taken,
                            @z80_driver.address_of(:timer_started) => :timer_loaded }
+            @z80_kinds[@z80_driver.address_of(:log_made)] = :log_entry if @rom.built.code.key?("rt_clock_driver_logs")
             @core.watch_z80_arrivals(@z80_kinds.keys)
             @core.take_timer_overflows # starts the log
           end
@@ -274,6 +278,26 @@ module VBlank
             @timer_overflows.concat(overflows.select { |timer, _| timer == :b }.map(&:last))
             keep_z80_start
             keep_batch_tags
+            keep_z80_entries
+          end
+
+          # The entries the Z80 has made in its own sound log since the last frame, read from its
+          # ring as the interpreter's entries. The ring holds
+          # Runtime::ClockDriver::SOUND_LOG_ENTRIES, so a frame that makes more cannot be read.
+          def keep_z80_entries
+            return unless @rom.built.code.key?("rt_clock_driver_logs")
+
+            driver = Runtime::ClockDriver
+            made = @core.z80_ram_read8(driver::SOUND_LOGGED) | (@core.z80_ram_read8(driver::SOUND_LOGGED + 1) << 8)
+            if made - @z80_entries.size > driver::SOUND_LOG_ENTRIES
+              raise CannotAnswer, "the Z80 logged more than #{driver::SOUND_LOG_ENTRIES} sounds in one frame, more than its sound log holds"
+            end
+
+            (@z80_entries.size...made).each do |count|
+              at = driver::SOUND_LOG + ((count % driver::SOUND_LOG_ENTRIES) * 2)
+              number = @core.z80_ram_read8(at) | (@core.z80_ram_read8(at + 1) << 8)
+              @z80_entries << @places.sound_entries.fetch(number & ~Runtime::Wakes::DIRECT_BIT)
+            end
           end
 
           # The tag of each batch the 68000 has put in the Z80's ring since the last frame, read
@@ -372,6 +396,7 @@ module VBlank
             @z80_driver = nil
             @z80_arrivals = []
             @z80_batch_tags = []
+            @z80_entries = []
             @z80_ring_read = 0
             @timer_overflows = []
             @z80_records_missed = 0

@@ -96,7 +96,24 @@ module VBlank
               Z80WakeOrder::Batch.new(tag: batch.tag, moment: on_clock.(timeline.blank(batch.tag)), put_in: batch.put_in)
             end
             Z80WakeOrder.for_log(log, wake_moments: wakes, blanks: blanks, batches: batches).difference ||
-              z80_start_difference(log, blank_cycles.first, wakes.first)
+              z80_start_difference(log, blank_cycles.first, wakes.first) || z80_entries_difference(log)
+          end
+
+          # The entries the Z80 made in its sound log held to the 68000's log: each is one the
+          # 68000's made too, in the same order (the Z80 logs the entries its batches ask for, which
+          # the 68000 still logs as it plays them).
+          def z80_entries_difference(log)
+            made = audio_played
+            at = 0
+            log.entries.each_with_index do |entry, number|
+              at += 1 until at >= made.size || made[at] == entry
+              if at >= made.size
+                return "entry #{number + 1} of the Z80's sound log (#{entry.inspect}) is not in the 68000's log after the entry before it"
+              end
+
+              at += 1
+            end
+            nil
           end
 
           # The start of the timer held to the 68000's go-ahead and the interpreter's first wake

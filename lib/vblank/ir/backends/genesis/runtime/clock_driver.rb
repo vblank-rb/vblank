@@ -107,6 +107,16 @@ module VBlank
             PROBE_REPLY = READER + 0x20
             BANK_REGISTER = 0x6000
 
+            # The Z80's own sound log (#emit_sound_log): the entries of the sound log it makes, as
+            # the number the build gave each (the 68000's log holds the same numbers), a word each,
+            # in a ring of SOUND_LOG_ENTRIES whose count (SOUND_LOGGED, two bytes, low first) goes
+            # on from the start. The request the Z80 logs for is told its number (LOG_REQUEST) as
+            # the game starts.
+            SOUND_LOGGED = READER + 4
+            LOG_REQUEST = READER + 6
+            SOUND_LOG = 0x1E80
+            SOUND_LOG_ENTRIES = 64
+
             YM_ADDRESS = 0x4000
             YM_DATA = 0x4001
             TIMER_B_COUNT = 0x26
@@ -250,13 +260,16 @@ module VBlank
             # (START_DELAY_CYCLES), changed to show the order check names a start that is out.
             # +rom_reader+ makes the Z80 able to read the cartridge (#emit_rom_reader) and the 68000 read the
             # controllers with the Z80 kept off it, as a game with recordings does.
-            def with_clock_driver_built(begin_pad_nops: 0, start_delay_cycles: START_DELAY_CYCLES, rom_reader: false)
-              keys = %i[genesis_clock_driver_built genesis_clock_driver_pad genesis_clock_driver_delay genesis_clock_driver_reader]
+            # +z80_log+ makes the Z80 log the sound entries a pass asks for (#emit_sound_log).
+            def with_clock_driver_built(begin_pad_nops: 0, start_delay_cycles: START_DELAY_CYCLES, rom_reader: false, z80_log: false)
+              keys = %i[genesis_clock_driver_built genesis_clock_driver_pad genesis_clock_driver_delay genesis_clock_driver_reader
+                        genesis_clock_driver_logs]
               before = keys.map { |key| Thread.current.thread_variable_get(key) }
               Thread.current.thread_variable_set(:genesis_clock_driver_built, true)
               Thread.current.thread_variable_set(:genesis_clock_driver_pad, begin_pad_nops)
               Thread.current.thread_variable_set(:genesis_clock_driver_delay, start_delay_cycles)
               Thread.current.thread_variable_set(:genesis_clock_driver_reader, rom_reader)
+              Thread.current.thread_variable_set(:genesis_clock_driver_logs, z80_log)
               yield
             ensure
               keys.zip(before) { |key, value| Thread.current.thread_variable_set(key, value) }
@@ -265,6 +278,17 @@ module VBlank
             # Whether the build in progress gives the Z80 the cartridge reader
             # (#with_clock_driver_built).
             def reads_rom? = Thread.current.thread_variable_get(:genesis_clock_driver_reader) == true
+
+            # Whether the build in progress has the Z80 log sound entries
+            # (#with_clock_driver_built).
+            def logs_sound? = Thread.current.thread_variable_get(:genesis_clock_driver_logs) == true
+
+            # Runs the block built like the cartridge whose labels are +code+ (Places#code): with
+            # the reader and the log it has, so a program made in it has the cartridge's own
+            # addresses.
+            def built_like(code)
+              with_clock_driver_built(rom_reader: code.key?("rt_clock_driver_reader"), z80_log: code.key?("rt_clock_driver_logs")) { yield }
+            end
 
             # The delay the Z80 counts to the timer's start in the build in progress.
             def start_delay_cycles = Thread.current.thread_variable_get(:genesis_clock_driver_delay) || START_DELAY_CYCLES
@@ -298,6 +322,7 @@ module VBlank
                 emit_step(z)
                 emit_chip_write(z)
                 emit_rom_reader(z) if reads_rom?
+                emit_sound_log(z) if logs_sound?
               end.assembled
             end
 
@@ -590,6 +615,11 @@ module VBlank
               z.load :a, :b
               z.or_a :a
               z.jump :z, :take_skipped
+              if logs_sound?
+                z.load :a, [LOG_REQUEST]
+                z.cp_a [:hl]
+                z.call :z, :take_log_command
+              end
               z.load :a, :l
               z.add_a COMMAND_BYTES
               z.load :l, :a
@@ -679,6 +709,7 @@ module VBlank
               asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + WRITING))
               [BLANKS, HEAD, TAIL, TAKEN, PUBLISHED, LOST, FRACTION, FRACTION + 1, FIRST_TICKS].each { |place| asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + place)) }
               emit_reader_cleared(asm) if reads_rom?
+              emit_log_cleared(asm) if logs_sound?
               asm.clr(:w, asm.abs_l(h::Z80_RESET))
               8.times { asm.nop }
               asm.move(:w, asm.imm(h::Z80_REQUEST), asm.abs_l(h::Z80_RESET))
@@ -690,8 +721,53 @@ module VBlank
               asm.data_bytes(0) if code.length.odd?
             end
 
+            # The Z80's log empty, and its request told as the game starts (#emit_publish).
+            def emit_log_cleared(asm)
+              asm.label("rt_clock_driver_logs")
+              2.times { |byte| asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + SOUND_LOGGED + byte)) }
+              asm.jsr(asm.abs_l("rt_clock_driver_told"))
+            end
+
+            # The batch's command for the sound log, taken up by the Z80 as it takes the batch: its
+            # entry (the low word of the command's first number) put in the Z80's own log
+            # (:log_entry), which keeps HL and BC. :log_made is where the entry is counted: the
+            # emulator reads when the Z80 gets there (a label costs no bytes).
+            def emit_sound_log(z)
+              z.label :take_log_command
+              z.push :hl
+              z.push :bc
+              z.load :a, :l
+              z.add_a 3
+              z.load :l, :a
+              z.load :d, [:hl]
+              z.inc :l
+              z.load :e, [:hl]
+              z.call :log_entry
+              z.pop :bc
+              z.pop :hl
+              z.ret
+              z.label :log_entry
+              z.load :hl, [SOUND_LOGGED]
+              z.load :a, :l
+              z.and_a SOUND_LOG_ENTRIES - 1
+              z.add_a :a
+              z.load :c, :a
+              z.load :b, 0
+              z.load :hl, SOUND_LOG
+              z.add_hl :bc
+              z.load [:hl], :e
+              z.inc :hl
+              z.load [:hl], :d
+              z.label :log_made
+              z.load :hl, [SOUND_LOGGED]
+              z.inc :hl
+              z.load [SOUND_LOGGED], :hl
+              z.ret
+            end
+
             # The reader's flags and its probe clear, and no bank shown, as the game starts.
             def emit_reader_cleared(asm)
+              asm.label("rt_clock_driver_reader")
               [ROM_BLOCK, ROM_UNSAFE, PROBE_COUNT].each { |place| asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + place)) }
               2.times { |byte| asm.move(:b, asm.imm(ROM_NO_BANK >> 8), asm.abs_l(Recordings::Z80_MEMORY + ROM_BANK_SHOWN + byte)) }
             end
@@ -790,6 +866,13 @@ module VBlank
               emit_publish_routine(asm, at, "rt_clock_driver_publish_early", early: true)
               asm.label("rt_clock_driver_requests")
               asm.data_longs(routines)
+              return unless logs_sound?
+
+              # rt_clock_driver_told: the Z80 told the number of the request that logs (a byte of
+              # ones where the game has none).
+              asm.label("rt_clock_driver_told")
+              asm.move(:b, asm.imm(routines.index("rt_sound_log") || 0xFF), asm.abs_l(Recordings::Z80_MEMORY + LOG_REQUEST))
+              asm.rts
             end
 
             def emit_publish_routine(asm, at, name, early:)

@@ -34,12 +34,13 @@ module VBlank
         #   was entered is named as put in too late.
         # * Every write that starts or lets go of a note, or sets the loudness of a PSG voice, is
         #   made inside a wake or inside blank work (#key_write_difference).
+        # * Every entry the Z80 makes in the sound log is made inside a wake or inside blank work.
         #
         # Each finding is a sentence naming the wake or the write and the two clocks it is held
         # between.
         class Z80WakeOrder
           # A point the Z80 reached: its +kind+ (:wake entered, :wake_returns, :blank_work,
-          # :blank_work_returns, :batch_taken) and the console's clock there.
+          # :blank_work_returns, :batch_taken, :log_entry) and the console's clock there.
           Arrival = Data.define(:kind, :cycle)
 
           # One blank of the 68000: the +moment+ it is due at on the plan's clock, and the clock the
@@ -87,6 +88,7 @@ module VBlank
             @entries = arrivals.select { |arrival| arrival.kind == :wake }.map(&:cycle)
             @wake_spans = spans_of(:wake, :wake_returns)
             @blank_work = spans_of(:blank_work, :blank_work_returns)
+            @log_entries = arrivals.select { |arrival| arrival.kind == :log_entry }.map(&:cycle)
           end
 
           # The order of a run's Z80 as the emulator logged it (HeadlessRun::Z80Log: +arrivals+,
@@ -108,7 +110,7 @@ module VBlank
           def difference
             return "the emulator dropped #{@records_missed} records of the run, which is too many to read its order" if @records_missed.positive?
 
-            overflow_difference || entry_difference || blank_work_difference || batch_difference
+            overflow_difference || entry_difference || blank_work_difference || batch_difference || log_entry_difference
           end
 
           # A sentence about the first write that starts or lets go of a note, or sets a PSG voice's
@@ -203,7 +205,19 @@ module VBlank
             nil
           end
 
-          def inside_blank_work?(cycle) = @blank_work.any? { |from, to| cycle.between?(from, to) }
+          # The first entry of the sound log made outside every wake and every blank work, or nil.
+          def log_entry_difference
+            spans = @wake_spans + @blank_work
+            @log_entries.each_with_index do |clock, at|
+              next if spans.any? { |from, to| clock.between?(from, to) }
+
+              return "entry #{at + 1} of the Z80's sound log was made at clock #{clock.round}, outside every wake and every blank work of the sound program"
+            end
+            nil
+          end
+
+          def inside_blank_work?(cycle)
+ = @blank_work.any? { |from, to| cycle.between?(from, to) }
 
           # The [begin, end] clocks of the blank work for blank number +at+ (from 0): the first work
           # that begins after that blank's arrival and before the next blank's, or nil.
