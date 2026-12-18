@@ -46,6 +46,21 @@ class TestGenesisZ80SongPlayer < Minitest::Test
     game.program(console: :genesis)
   end
 
+  # The game: it asks for the first song on every pass, as a game that names its song each frame
+  # does.
+  private def program_asking_every_pass(*scores)
+    game = VBlank.game("Z80 SONGS", consoles: %i[genesis]) do
+      enable_sound
+      sound_driver interrupts_per_second: WAKES
+      tunes = songs :music, scores
+      game_loop do
+        tunes.play 0
+        wait_vblank
+      end
+    end
+    game.program(console: :genesis)
+  end
+
   # What the Z80 logged playing +program+ for +frames+ frames, and what the interpreter did.
   private def played(program, frames)
     run = Driver.with_clock_driver_built(plays_songs: true) { Genesis::HeadlessRun.new.run(program, frames: frames) }
@@ -116,6 +131,16 @@ class TestGenesisZ80SongPlayer < Minitest::Test
 
   def test_the_z80_logs_a_song_of_squares_and_noise_as_the_interpreter_does
     assert_logs_what_the_interpreter_logs(program_of(squares_and_noise), 90, least: 20)
+  end
+
+  # A request that runs over the end of the Z80's ring, which wraps within its page, started the
+  # song over when the command was read on past the page.
+  def test_a_song_asked_for_every_pass_is_never_started_over
+    program = program_asking_every_pass(squares_and_noise)
+    z80, = played(program, 120)
+
+    assert_equal 0, z80.count { |entry| entry.first == :stop_music }
+    assert_logs_what_the_interpreter_logs(program, 120, least: 150)
   end
 
   def test_the_z80_logs_a_song_that_plays_once_and_its_end
