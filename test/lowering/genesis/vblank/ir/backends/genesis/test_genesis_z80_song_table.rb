@@ -128,7 +128,8 @@ class TestGenesisZ80SongTable < Minitest::Test
         at += 2
       when Table::SET_PATCH
         held[:patch] = bytes[at + 1]
-        at += 2
+        held[:patch_entry] = u16(bytes, at + 2)
+        at += 4
       when Table::NOTE
         entries = read_entries(bytes, at + 3, channel)
         wait, after = read_wait(bytes, at + 3 + (2 * entries.size))

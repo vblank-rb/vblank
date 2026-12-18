@@ -12,6 +12,7 @@ class TestGenesisZ80SongPlayer < Minitest::Test
   Driver = Runtime::ClockDriver
   Score = VBlank::Audio::Score
   Chip = Genesis::ChipWrites
+  FMInstrument = VBlank::Audio::FMInstrument
 
   WAKES = 50
 
@@ -23,6 +24,23 @@ class TestGenesisZ80SongPlayer < Minitest::Test
               parts: [Score::Part.new(notes: [note(0, :C4, 2), note(4, :E4, 1, volume: 7)]),
                       Score::Part.new(notes: [note(1, :G4, 3), note(5, :G4, 1, volume: 7), note(6, :A4, 1)]),
                       Score::Part.new(plays: :noise, decay: :none, notes: [note(1, :A5), note(3, :A5, 1, volume: 9)])])
+  end
+
+  private def bell = FMInstrument.new(algorithm: 4, feedback: 3, operators: [{ multiple: 1, attack: 31, decay: 8, sustain_level: 6, release: 7 },
+                                                                            { multiple: 14, total_level: 30, attack: 31, decay: 12 },
+                                                                            { multiple: 1, attack: 31, decay: 6, release: 7 },
+                                                                            { multiple: 2, total_level: 25, attack: 31, decay: 10, detune: 3 }])
+
+  private def organ = FMInstrument.new(algorithm: 7, lfo_speed: 3, operators: [{ multiple: 1 }, { multiple: 2, total_level: 10 },
+                                                                               { multiple: 4, total_level: 20 }, { multiple: 8, total_level: 30 }])
+
+  # Two FM parts (one naming another instrument for a note, and a note too quiet to hear) and a
+  # square part, over a loop that comes round to the middle of a note's rest.
+  private def fm_and_square
+    Score.new(tempo: 60, ticks_per_beat: 24, length: 12, loop_from: 4,
+              parts: [Score::Part.new(plays: bell, notes: [note(0, :C4, 3), note(4, :E4, 2, instrument: organ), note(8, :G4, 3, volume: 8)]),
+                      Score::Part.new(plays: organ, notes: [note(0, :C3, 6, volume: 8), note(6, :G3, 3, volume: 0), note(9, :A3, 3)]),
+                      Score::Part.new(notes: [note(2, :G4, 3), note(7, :A4, 1)])])
   end
 
   private def plays_once
@@ -77,6 +95,25 @@ class TestGenesisZ80SongPlayer < Minitest::Test
     at = [z80.size, interpreter.size].min.times.find { |number| z80[number] != interpreter[number] }
 
     assert_nil at, -> { "the Z80's entry #{at} is #{z80[at].inspect}, the interpreter's is #{interpreter[at].inspect}" }
+  end
+
+  # --- FM parts ---
+
+  def test_the_z80_logs_fm_parts_as_the_interpreter_does
+    assert_logs_what_the_interpreter_logs(program_of(fm_and_square), 120, least: 40)
+  end
+
+  def test_the_z80_logs_the_instrument_again_as_the_song_comes_round
+    z80, = played(program_of(fm_and_square), 120)
+    loaded = z80.select { |entry| entry.first == :instrument }
+
+    assert_operator loaded.size, :>, 6, "each voice loads its instrument at the start and again each time round"
+  end
+
+  def test_the_checked_run_holds_fm_parts_to_the_interpreter
+    run = Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(fm_and_square), frames: 120) }
+
+    assert_operator run.audio.size, :>=, 40
   end
 
   # --- The checked run: the cartridge against the interpreter ---
@@ -279,5 +316,34 @@ class TestGenesisZ80SongPlayer < Minitest::Test
 
     assert_operator idle[idle.size / 2], :<, played.first
     assert_operator Runtime::ClockPlayer::PART_WAITING_TSTATES, :<, 300
+  end
+  # The longest tick of the FM song that loads instruments, measured on this build: a wake that
+  # loads two (each is 28 writes to the chip, which the Z80 makes at about 200 T-states apiece, as
+  # the retail driver's measured ticks leave no room for much less) and starts their notes.
+  OUR_LONGEST_LOADING_TICK_TSTATES = 31_418
+
+  # The T-states of each wake of the FM song, with whether it loaded an instrument (eight or more
+  # of the chip's operator registers written inside it, as Z80WakeOrder::INSTRUMENT_LOAD_WRITES).
+  private def fm_ticks
+    run = Driver.with_clock_driver_built(plays_songs: true) { Genesis::HeadlessRun.new.run(program_of(fm_and_square), frames: 120) }
+    arrivals = run.z80_log.arrivals
+    writes = run.sound_clock.sound_writes
+    arrivals.each_index.filter_map do |at|
+      next unless arrivals[at].kind == :wake
+
+      ended = arrivals.drop(at + 1).find { |arrival| arrival.kind == :wake_returns } or next
+      loads = writes.count { |chip, register, _, clock| chip == :fm && Genesis::Z80WakeOrder::FM_OPERATOR_REGISTERS.cover?(register & 0xFF) && clock.between?(arrivals[at].cycle, ended.cycle) }
+      [(ended.cycle - arrivals[at].cycle) / Driver::CYCLES_A_TSTATE, loads >= Genesis::Z80WakeOrder::INSTRUMENT_LOAD_WRITES]
+    end
+  end
+
+  # A tick that loads no instrument is held to the retail driver's 95th percentile as the PSG song's
+  # are; a tick that loads one is as long as its writes make it, pinned at today's.
+  def test_the_fm_songs_ticks_with_no_instrument_load_cost_no_more_than_the_retail_drivers_95th_percentile
+    ticks = fm_ticks
+
+    assert_operator ticks.count(&:last), :>=, 6, "the song loads its instruments as it starts and each time round"
+    assert_operator ticks.reject(&:last).map(&:first).max, :<=, Driver::COMPILE_TICK_P95_TSTATES
+    assert_operator ticks.select(&:last).map(&:first).max, :<=, OUR_LONGEST_LOADING_TICK_TSTATES
   end
 end

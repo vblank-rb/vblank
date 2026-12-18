@@ -9,13 +9,22 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
   Genesis = VBlank::IR::Backends::Genesis
   Driver = Genesis::Runtime::ClockDriver
   Score = VBlank::Audio::Score
+  FMInstrument = VBlank::Audio::FMInstrument
 
   # The latest any such write of the song below was made after its overflow, measured in Genesis
   # Plus GX on this build (the song's 127 key writes over 120 frames): the player's own cost, held
   # so a change that makes a write later than it is today fails, even while it is under what the
   # retail driver takes. A write made before the timer's reload and the log entries is what keeps
   # it this low: the song's writes are the first thing a wake does after taking its requests.
-  OUR_LATEST_PSG_VOLUME_CYCLES = 114_894
+  # The part player that also plays FM parts takes a few instructions more over a note's tests
+  # than the one of squares alone did (114,894).
+  OUR_LATEST_PSG_VOLUME_CYCLES = 119_031
+
+  # The latest each kind of write of the FM song below was made after its overflow, in a wake that
+  # loaded an instrument and in one that did not (see Z80WakeOrder for what the retail driver
+  # takes). A voice's instrument is loaded again each time the song comes round, so the song has
+  # both kinds.
+  OUR_LATEST_FM = { [:fm_key_on, false] => 98_301, [:fm_key_on, true] => 395_529, [:psg_volume, false] => 42_879, [:psg_volume, true] => 442_239 }.freeze
 
   private def note(at, key, length = 1, **options) = Score::Note.new(at: at, key: key, length: length, **options)
 
@@ -26,9 +35,20 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
                       Score::Part.new(plays: :noise, decay: :none, notes: [note(1, :A5), note(3, :A5, 1, volume: 9)])])
   end
 
+  private def fm_song
+    bell = FMInstrument.new(algorithm: 4, feedback: 3, operators: [{ multiple: 1, attack: 31, decay: 8, sustain_level: 6, release: 7 },
+                                                                   { multiple: 14, total_level: 30, attack: 31, decay: 12 },
+                                                                   { multiple: 1, attack: 31, decay: 6, release: 7 },
+                                                                   { multiple: 2, total_level: 25, attack: 31, decay: 10, detune: 3 }])
+    organ = FMInstrument.new(algorithm: 7, lfo_speed: 3, operators: [{ multiple: 1 }, { multiple: 2, total_level: 10 }, { multiple: 4, total_level: 20 }, { multiple: 8, total_level: 30 }])
+    Score.new(tempo: 60, ticks_per_beat: 24, length: 12, loop_from: 4,
+              parts: [Score::Part.new(plays: bell, notes: [note(0, :C4, 3), note(4, :E4, 2, instrument: organ), note(8, :G4, 3, volume: 8)]),
+                      Score::Part.new(plays: organ, notes: [note(0, :C3, 6, volume: 8), note(6, :G3, 3, volume: 0), note(9, :A3, 3)]),
+                      Score::Part.new(notes: [note(2, :G4, 3), note(7, :A4, 1)])])
+  end
+
   # The key writes of the song played for 120 frames, as Z80WakeOrder::KeyWrite.
-  private def key_writes
-    score = three_part_song
+  private def key_writes(score = three_part_song)
     game = VBlank.game("Z80 LATE", consoles: %i[genesis]) do
       enable_sound
       sound_driver interrupts_per_second: 50
@@ -51,11 +71,18 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
 
     assert_operator writes.size, :>=, 100
     assert_equal [:psg_volume], writes.map(&:kind).uniq
+    refute writes.any?(&:after_load)
     assert_operator writes.map(&:late_by).max, :<=, OUR_LATEST_PSG_VOLUME_CYCLES
   end
 
   # No slack: the latest write is at the bound, so a bound one cycle lower would refuse it.
   def test_the_bound_is_the_latest_write_with_no_slack
     assert_equal OUR_LATEST_PSG_VOLUME_CYCLES, key_writes.map(&:late_by).max
+  end
+  def test_an_fm_songs_key_writes_are_no_later_after_their_overflow_than_today
+    latest = key_writes(fm_song).group_by { |write| [write.kind, write.after_load] }.transform_values { |writes| writes.map(&:late_by).max }
+
+    assert_equal OUR_LATEST_FM.keys.sort_by(&:to_s), latest.keys.sort_by(&:to_s)
+    OUR_LATEST_FM.each { |kind, most| assert_operator latest.fetch(kind), :<=, most, "#{kind.inspect} writes" }
   end
 end

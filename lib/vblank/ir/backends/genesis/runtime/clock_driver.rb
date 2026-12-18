@@ -341,7 +341,9 @@ module VBlank
               first = schedule.first_wake.ceil
               Z80.new.tap do |z|
                 z.di
-                z.load :sp, 0x1FF0
+                # The player's parts and variables take the top of the Z80's memory, so a build that
+                # plays songs keeps its stack below them (ClockPlayer::STACK_TOP).
+                z.load :sp, plays_songs? ? ClockPlayer::STACK_TOP : 0x1FF0
                 ClockPlayer.emit_cleared(z) if plays_songs?
                 emit_moment_start(z, first)
                 emit_wait_for_start(z)
@@ -351,6 +353,7 @@ module VBlank
                 emit_advance_moment(z, whole, fraction)
                 emit_step(z)
                 emit_chip_write(z)
+                emit_chip_write_second(z) if plays_songs?
                 emit_rom_reader(z) if reads_rom?
                 emit_sound_log(z) if logs_sound?
                 ClockPlayer.emit(z) if plays_songs?
@@ -727,12 +730,38 @@ module VBlank
               z.ret
             end
 
+            # :chip_write_second: the same for the chip's second part (registers of voices 4 to 6),
+            # whose address and data ports are the next two (Sega's Genesis hardware manual, the
+            # sound section).
+            def emit_chip_write_second(z)
+              z.label :chip_write_second
+              z.load :d, :a
+              z.load :a, 1
+              z.load [WRITING], :a
+              z.label :busy_before_second_address
+              z.load :a, [YM_ADDRESS]
+              z.and_a BUSY
+              z.jump :nz, :busy_before_second_address
+              z.load :a, :d
+              z.load [YM_ADDRESS + 2], :a
+              z.label :busy_before_second_data
+              z.load :a, [YM_ADDRESS]
+              z.and_a BUSY
+              z.jump :nz, :busy_before_second_data
+              z.load :a, :c
+              z.load [YM_DATA + 2], :a
+              z.load :a, 0
+              z.load [WRITING], :a
+              z.ret
+            end
+
             # rt_clock_driver_start, as the game starts: the program copied into the Z80's memory
             # and started, its mailbox clear, the bus held all the while (Runtime::Boot holds it
             # from power-on) and released at the end.
             def emit_start(asm, plan)
               h = Console::GenesisHardware
               code = program(plan)
+              raise ArgumentError, "the Z80's program is #{code.length} bytes, which runs into the ring of requests at #{RING}" if code.length > RING
               asm.label("rt_clock_driver_start")
               asm.label("rt_clock_driver_plays") if plays_songs?
               asm.lea(asm.abs_l("rt_clock_driver_program"), asm.a(0))

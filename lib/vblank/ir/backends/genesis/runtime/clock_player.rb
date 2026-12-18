@@ -10,7 +10,9 @@ module VBlank
           # driver, after the requests are taken, it does what Reference::Player#timer_wake does for
           # a song: the song asked for starts (the old one silenced), the song's tempo count adds
           # its step, and on a tick every part walks one tick of its stream (Genesis::Z80SongTable).
-          # The PSG's square and noise voices are written by the Z80 itself, and each entry the
+          # The PSG's square and noise voices and the FM chip's voices are written by the Z80
+          # itself (an FM part's instrument loaded into its voice the first time it sounds and
+          # again after the song comes round, then its notes keyed), and each entry the
           # interpreter would log is put in the Z80's own sound log. The 68000's player does nothing
           # in such a game (Wakes#emit_wake, Music#emit_game_side).
           #
@@ -19,8 +21,9 @@ module VBlank
           # Its memory has 8 KB, and the player's share is the page from PLAYER to PARTS and a
           # record of PART_BYTES for each part, reached through IX: the ticks until its next event
           # (the wait), where the next byte of its stream is (a place in the window and its bank),
-          # its voice and its volume. The wait counts down one a tick and the event is due when it
-          # reaches nought, so a stream's first wait is kept one more than the stream says.
+          # its voice and its volume, and an FM part's instrument (the one its stream has set and
+          # the one its voice has loaded). The wait counts down one a tick and the event is due when
+          # it reaches nought, so a stream's first wait is kept one more than the stream says.
           #
           # ### What it costs
           #
@@ -59,14 +62,28 @@ module VBlank
             TICKING = PLAYER + 0x46 # One while a tick is part way through, when the log and the chip's registers can differ
             STRETCHES = PLAYER + 0x24 # The song's tempo stretches, STRETCH_BYTES each, at most MOST_STRETCHES
             MOST_STRETCHES = 8
+            FM_VOICES = PLAYER + 0x47 # The FM voices the song's parts play, a bit each
+            INSTRUMENT_LOADED = PLAYER + 0x48 # One when the note being played loaded its part's instrument
+            FM_SLOT = PLAYER + 0x49 # The FM voice's place among the three of its half of the chip (0 to 2)
+            FM_KEY = PLAYER + 0x4A # What register $28 takes for the FM voice
             PARTS = 0x1F70 # A record for each part
-            PART_BYTES = 8
+            PART_BYTES = 12
             PART_WAIT = 0
             PART_PLACE = 2
             PART_BANK = 4
             PART_INFO = 6 # The PSG voice (bits 0 and 1), a hit's rattle (bit 6), the noise voice (bit 7), done (bit 5)
             PART_VOLUME = 7
             DONE_BIT = 5
+            FM_BIT = 4 # An FM part: its voice (0 to 5) is the bits below
+            PART_PATCH = 8 # The instrument the stream has set, or NO_PATCH
+            PART_LOADED = 9 # The instrument the voice has loaded, or NO_PATCH
+            PART_PATCH_ENTRY = 10 # The number of the sound log entry the loading of PART_PATCH makes, two bytes
+
+            # The copy of the instrument a note or a load is written from, below the stack: the
+            # Z80's memory above the reader's probe reply (ClockDriver::PROBE_REPLY, up to 255
+            # bytes) and below the sound log. The stack grows down from STACK_TOP.
+            PATCH_BUFFER = 0x1E20
+            STACK_TOP = 0x1E80
 
             # What a part that is waiting costs the Z80 in a tick, in T-states: the loop's turn (LD
             # A,(nn) 13, OR A 4, JP Z 10, DEC A 4, LD (nn),A 13, CALL 17; then LD DE 10, ADD IX,DE
@@ -74,6 +91,10 @@ module VBlank
             # and 19, DEC HL 6, two stores 19 and 19, LD A,H and OR L 4 and 4, RET NZ 11).
             PART_WAITING_TSTATES = (13 + 4 + 10 + 4 + 13 + 17) + (20 + 5 + 19 + 19 + 6 + 19 + 19 + 4 + 4 + 11) + (10 + 15 + 10)
             RATTLE_BIT = 6
+
+            # How far down a volume (0 to 15) takes an FM operator's level, in the chip's steps
+            # (ChipWrites.fm_volume_down), worked out when the driver is built.
+            FM_VOLUME_DOWN = (0..15).map { |volume| volume.zero? ? ChipWrites::QUIETEST : ChipWrites.fm_volume_down(volume) }.freeze
             NOISE_BIT = 7
 
             PSG = 0x7F11
@@ -101,13 +122,17 @@ module VBlank
               z.data_bytes(ChipWrites::ATTENUATION)
               z.label :voice_bits
               z.data_bytes(1, 2, 4, 8)
+              z.label :fm_voice_bits
+              z.data_bytes(1, 2, 4, 8, 16, 32)
+              z.label :fm_volume_down
+              z.data_bytes(FM_VOLUME_DOWN)
             end
 
             # The player's memory cleared, as the program starts.
             def emit_cleared(z)
               z.load :hl, PLAYER
               z.load :de, PLAYER + 1
-              z.load :bc, TICKING + 1 - PLAYER - 1
+              z.load :bc, FM_KEY + 1 - PLAYER - 1
               z.load [:hl], 0
               z.ldir
             end
@@ -246,6 +271,16 @@ module VBlank
                 z.load [PSG], :a
                 z.label :"silence_skip_#{voice}"
               end
+              # Each FM voice the song played keyed off, the lowest first (ChipWrites.tune_stopped).
+              6.times do |voice|
+                z.load :a, [FM_VOICES]
+                z.bit voice, :a
+                z.jump :z, :"silence_fm_skip_#{voice}"
+                z.load :c, voice < 3 ? voice : voice + 1
+                z.load :a, ChipWrites::KEY
+                z.call :chip_write
+                z.label :"silence_fm_skip_#{voice}"
+              end
               z.ret
             end
 
@@ -299,14 +334,26 @@ module VBlank
               z.call :fetch
               z.load [:ix, PART_VOLUME], :a
               z.call :fetch # the patch, an FM part's
+              z.load [:ix, PART_PATCH], :a
+              z.load [:ix, PART_LOADED], 0xFF
               z.call :fetch
               z.load :e, :a # the flags
               z.call :fetch
               z.load [:ix, PART_PLACE], :a
               z.call :fetch
               z.load [:ix, PART_PLACE + 1], :a
-              z.call :fetch # two spare bytes
+              z.call :fetch # the number of the entry the first patch's load makes
+              z.load [:ix, PART_PATCH_ENTRY], :a
               z.call :fetch
+              z.load [:ix, PART_PATCH_ENTRY + 1], :a
+              z.load :a, :d
+              z.cp_a IR::Tunes::FM_CHANNEL
+              z.jump :c, :load_part_not_fm
+              z.sub_a IR::Tunes::FM_CHANNEL
+              z.or_a 1 << FM_BIT
+              z.load [:ix, PART_INFO], :a
+              z.jump :load_part_info_done
+              z.label :load_part_not_fm
               z.load :a, :d
               z.cp_a ChipWrites::NOISE_VOICE + 1 # the noise part's channel
               z.jump :z, :load_noise_part
@@ -356,6 +403,7 @@ module VBlank
               z.load [LOOP_COUNT], :a
               z.xor_a :a
               z.load [VOICES], :a
+              z.load [FM_VOICES], :a
               z.label :load_stream
               z.load :a, [LOOP_COUNT]
               z.or_a :a
@@ -363,6 +411,8 @@ module VBlank
               z.dec :a
               z.load [LOOP_COUNT], :a
               z.load :a, [:ix, PART_INFO]
+              z.bit FM_BIT, :a
+              z.jump :nz, :load_stream_fm_voice
               z.and_a 3
               z.load :e, :a
               z.load :d, 0
@@ -371,6 +421,17 @@ module VBlank
               z.load :a, [VOICES]
               z.or_a [:hl]
               z.load [VOICES], :a
+              z.jump :load_stream_voice_kept
+              z.label :load_stream_fm_voice
+              z.and_a 7
+              z.load :e, :a
+              z.load :d, 0
+              z.load :hl, :fm_voice_bits
+              z.add_hl :de
+              z.load :a, [FM_VOICES]
+              z.or_a [:hl]
+              z.load [FM_VOICES], :a
+              z.label :load_stream_voice_kept
               z.load :e, [:ix, PART_PLACE]
               z.load :d, [:ix, PART_PLACE + 1]
               z.call :table_open
@@ -469,7 +530,20 @@ module VBlank
               z.label :song_comes_round
               z.load :hl, [LOOP_TO]
               z.load [FRAME], :hl
-              z.ret
+              # Every voice forgets the instrument it loaded (Reference::Player#advance_song_frame).
+              z.load :ix, PARTS
+              z.load :a, [PART_COUNT]
+              z.load [LOOP_COUNT], :a
+              z.label :forget_instrument
+              z.load :a, [LOOP_COUNT]
+              z.or_a :a
+              z.ret :z
+              z.dec :a
+              z.load [LOOP_COUNT], :a
+              z.load [:ix, PART_LOADED], 0xFF
+              z.load :de, PART_BYTES
+              z.add_index :ix, :de
+              z.jump :forget_instrument
             end
 
             # :part_step, for the part IX points to: its wait counted down, and each event due read
@@ -500,6 +574,8 @@ module VBlank
               z.jump :z, :event_note
               z.cp_a Z80SongTable::SET_VOLUME
               z.jump :z, :event_volume
+              z.cp_a Z80SongTable::SET_PATCH
+              z.jump :z, :event_patch
               z.cp_a Z80SongTable::LOOP
               z.jump :z, :event_loop
               z.set DONE_BIT, [:ix, PART_INFO]
@@ -507,6 +583,14 @@ module VBlank
               z.label :event_volume
               z.call :fetch
               z.load [:ix, PART_VOLUME], :a
+              z.jump :event_next
+              z.label :event_patch
+              z.call :fetch
+              z.load [:ix, PART_PATCH], :a
+              z.call :fetch
+              z.load [:ix, PART_PATCH_ENTRY], :a
+              z.call :fetch
+              z.load [:ix, PART_PATCH_ENTRY + 1], :a
               z.jump :event_next
               z.label :event_loop
               z.call :fetch
@@ -555,21 +639,35 @@ module VBlank
               z.ret
             end
 
-            # :part_effects: the note's writes made to the PSG (the writes Genesis::ChipWrites.song_note
-            # and .noise mean, for a note with no fall or fade) and then its entries logged.
-            # come first: a note is heard from its write, and the log is the Z80's own bookkeeping.
+            # :part_effects: the note's writes made to the PSG (the writes
+            # Genesis::ChipWrites.song_note and .noise mean, for a note with no fall or fade) and
+            # then its entries logged. come first: a note is heard from its write, and the log is
+            # the Z80's own bookkeeping.
             def emit_effects(z)
               z.label :part_effects
               z.call :effects_written
-              [NOTE_ENTRY, VOICE_ENTRY].each do |place|
-                z.load :de, [place]
-                z.call :log_entry
-              end
+              z.load :de, [NOTE_ENTRY]
+              z.call :log_entry
+              # An FM note that loaded its instrument logs that between the note and its voice
+              # (Reference::Player#play_song_frame).
+              z.bit FM_BIT, [:ix, PART_INFO]
+              z.jump :z, :effects_voice_entry
+              z.load :a, [INSTRUMENT_LOADED]
+              z.or_a :a
+              z.jump :z, :effects_voice_entry
+              z.load :e, [:ix, PART_PATCH_ENTRY]
+              z.load :d, [:ix, PART_PATCH_ENTRY + 1]
+              z.call :log_entry
+              z.label :effects_voice_entry
+              z.load :de, [VOICE_ENTRY]
+              z.call :log_entry
               z.bit NOISE_BIT, [:ix, PART_INFO]
               z.ret :z
               z.load :de, [HIT_ENTRY]
               z.jump :log_entry
               z.label :effects_written
+              z.bit FM_BIT, [:ix, PART_INFO]
+              z.jump :nz, :effects_fm
               z.load :a, [:ix, PART_INFO]
               z.and_a 3
               3.times { z.rrca }
@@ -624,6 +722,255 @@ module VBlank
               z.load :hl, :attenuation
               z.add_hl :bc
               z.load :a, [:hl]
+              z.ret
+              emit_fm_effects(z)
+            end
+
+            # The writes of an FM note and of the loading of its instrument, for the part IX points
+            # to (Genesis::ChipWrites.fm_note and .fm_instrument): the registers are the voice's
+            # own, the first operator's at $30, $40 and so on, plus the operator's place
+            # (OPERATOR_PLACES) and the voice's place among the three of its half of the chip
+            # (FM_SLOT), and the second half of the chip is written through its own pair of ports
+            # (:chip_write_second).
+            def emit_fm_effects(z)
+              emit_fm_voice(z)
+              emit_fm_note(z)
+              emit_fm_instrument(z)
+              emit_fm_patch_copy(z)
+              emit_fm_writes(z)
+            end
+
+            # :effects_fm: FM_SLOT and FM_KEY worked out from the part's voice, then a note's
+            # writes.
+            def emit_fm_voice(z)
+              z.label :effects_fm
+              z.load :a, [:ix, PART_INFO]
+              z.and_a 7
+              z.load :b, :a
+              z.cp_a 3
+              z.jump :nc, :effects_fm_second_half
+              z.load [FM_SLOT], :a
+              z.load :a, :b
+              z.load [FM_KEY], :a
+              z.load :iy, ClockDriver::YM_ADDRESS
+              z.jump :effects_fm_chosen
+              z.label :effects_fm_second_half
+              z.sub_a 3
+              z.load [FM_SLOT], :a
+              z.load :a, :b
+              z.inc :a # the chip counts its voices 0 to 2 and then 4 to 6
+              z.load [FM_KEY], :a
+              z.load :iy, ClockDriver::YM_ADDRESS + 2 # the second half of the chip has ports of its own
+              z.label :effects_fm_chosen
+              z.xor_a :a
+              z.load [INSTRUMENT_LOADED], :a
+              # A rest, or a note too quiet to hear, only lets the voice go.
+              z.load :a, [PITCH]
+              z.load :b, :a
+              z.load :a, [PITCH + 1]
+              z.or_a :b
+              z.jump :z, :fm_key_off
+              z.load :a, [:ix, PART_VOLUME]
+              z.or_a :a
+              z.jump :nz, :fm_sounding
+              z.label :fm_key_off
+              z.load :a, [FM_KEY]
+              z.load :c, :a
+              z.load :a, ChipWrites::KEY
+              z.jump :chip_write
+            end
+
+            # :fm_sounding: the instrument loaded if the voice does not hold it, then the voice
+            # keyed off, its carriers set for the volume, both speakers, its pitch and the key on.
+            def emit_fm_note(z)
+              z.label :fm_sounding
+              z.load :a, [:ix, PART_PATCH]
+              z.call :fm_patch_copy
+              z.load :a, [:ix, PART_PATCH]
+              z.cp_a [:ix, PART_LOADED]
+              z.jump :z, :fm_note_writes
+              z.load :a, 1
+              z.load [INSTRUMENT_LOADED], :a
+              z.load :a, [:ix, PART_PATCH]
+              z.load [:ix, PART_LOADED], :a
+              z.call :fm_instrument
+              z.label :fm_note_writes
+              z.call :fm_key_off
+              # E the volume's step down, each heard operator's level its own and that.
+              z.load :a, [:ix, PART_VOLUME]
+              z.cp_a 16
+              z.jump :c, :fm_volume_in_range
+              z.load :a, 15
+              z.label :fm_volume_in_range
+              z.load :e, :a
+              z.load :d, 0
+              z.load :hl, :fm_volume_down
+              z.add_hl :de
+              z.load :e, [:hl]
+              4.times do |operator|
+                z.load :a, [PATCH_BUFFER + 1]
+                z.bit operator, :a
+                z.jump :z, :"fm_level_skip_#{operator}"
+                z.load :a, [PATCH_BUFFER + 3 + (7 * operator) + 1]
+                z.add_a :e
+                z.cp_a ChipWrites::QUIETEST + 1
+                z.jump :c, :"fm_level_in_range_#{operator}"
+                z.load :a, ChipWrites::QUIETEST
+                z.label :"fm_level_in_range_#{operator}"
+                z.load :c, :a
+                z.load :a, ChipWrites::OPERATOR_LEVEL + ChipWrites::OPERATOR_PLACES[operator]
+                z.call :fm_write_slot
+                z.label :"fm_level_skip_#{operator}"
+              end
+              z.load :a, [PATCH_BUFFER + Z80SongTable::PATCH_SPEAKERS_AT]
+              z.load :c, :a
+              z.load :a, ChipWrites::SPEAKERS
+              z.call :fm_write_slot
+              z.load :a, [PITCH]
+              z.load :c, :a
+              z.load :a, ChipWrites::FREQUENCY_HIGH
+              z.call :fm_write_slot
+              z.load :a, [PITCH + 1]
+              z.load :c, :a
+              z.load :a, ChipWrites::FREQUENCY_LOW
+              z.call :fm_write_slot
+              z.load :a, [FM_KEY]
+              z.or_a ChipWrites::KEY_ON
+              z.load :c, :a
+              z.load :a, ChipWrites::KEY
+              z.jump :chip_write
+            end
+
+            # :fm_instrument, from the copy in PATCH_BUFFER: the voice keyed off, each operator's
+            # settings and envelope (its level only where it is not heard, which a note sets), the
+            # slow wave's speed if the instrument has one, and the algorithm and feedback. The
+            # writes are made in the one stretch (WRITING held through it) with each one's
+            # instructions in line, a call for each costing about as much again as the write.
+            def emit_fm_instrument(z)
+              z.label :fm_instrument
+              z.call :fm_key_off
+              z.load :a, [FM_SLOT]
+              z.load :d, :a
+              z.load :a, 1
+              z.load [ClockDriver::WRITING], :a
+              z.load :hl, PATCH_BUFFER + 3
+              waits = 0
+              write = lambda do |register|
+                z.load :a, :d
+                z.add_a register
+                z.load :b, :a
+                2.times do |port|
+                  z.label :"fm_instrument_wait_#{waits}"
+                  z.load :a, [ClockDriver::YM_ADDRESS]
+                  z.and_a ClockDriver::BUSY
+                  z.jump :nz, :"fm_instrument_wait_#{waits}"
+                  waits += 1
+                  if port.zero?
+                    z.load [:iy, 0], :b
+                  else
+                    z.load :a, [:hl]
+                    z.inc :hl
+                    z.load [:iy, 1], :a
+                  end
+                end
+              end
+              4.times do |operator|
+                place = ChipWrites::OPERATOR_PLACES[operator]
+                write.call(ChipWrites::OPERATOR_SETTINGS + place)
+                # An operator that is heard has its level from the note: its byte is passed over.
+                z.load :a, [PATCH_BUFFER + 1]
+                z.bit operator, :a
+                z.jump :nz, :"fm_instrument_heard_#{operator}"
+                write.call(ChipWrites::OPERATOR_LEVEL + place)
+                z.jump :"fm_instrument_levelled_#{operator}"
+                z.label :"fm_instrument_heard_#{operator}"
+                z.inc :hl
+                z.label :"fm_instrument_levelled_#{operator}"
+                [ChipWrites::OPERATOR_ATTACK, ChipWrites::OPERATOR_DECAY, ChipWrites::OPERATOR_SUSTAIN,
+                 ChipWrites::OPERATOR_RELEASE, ChipWrites::OPERATOR_SHAPE].each { |base| write.call(base + place) }
+              end
+              z.xor_a :a
+              z.load [ClockDriver::WRITING], :a
+              z.load :a, [PATCH_BUFFER + 2]
+              z.cp_a Z80SongTable::NO_LFO
+              z.jump :z, :fm_instrument_no_lfo
+              z.or_a ChipWrites::LFO_ON
+              z.load :c, :a
+              z.load :a, ChipWrites::LFO
+              z.call :chip_write
+              z.label :fm_instrument_no_lfo
+              z.load :a, [PATCH_BUFFER]
+              z.load :c, :a
+              z.load :a, ChipWrites::ALGORITHM
+              z.jump :fm_write_slot
+            end
+            # :fm_patch_copy, A the patch's number: its PATCH_BYTES copied from the table to
+            # PATCH_BUFFER.
+            def emit_fm_patch_copy(z)
+              z.label :fm_patch_copy
+              z.load :l, :a
+              z.load :h, 0
+              5.times { z.add_hl :hl } # PATCH_BYTES is 32
+              z.push :hl
+              z.load :de, Z80SongTable::PATCHES_PLACE_AT
+              z.call :table_open
+              z.call :fetch
+              z.load :e, :a
+              z.call :fetch
+              z.load :d, :a
+              z.pop :hl
+              z.add_hl :de
+              z.ex_de_hl
+              z.call :table_open
+              z.load :de, PATCH_BUFFER
+              # A patch that is all in the window is copied in one block; one that runs on into the
+              # next bank, as the table can, is read a byte at a time.
+              z.load :a, :h
+              z.cp_a 0xFF # the last page of the window is the slow way, which is surely whole
+              z.jump :z, :fm_patch_copy_byte
+              z.push :bc
+              z.load :bc, Z80SongTable::PATCH_BYTES
+              z.ldir
+              z.pop :bc
+              z.ret
+              z.label :fm_patch_copy_byte
+              z.call :fetch
+              z.load [:de], :a
+              z.inc :e
+              z.load :a, :e
+              z.cp_a (PATCH_BUFFER + Z80SongTable::PATCH_BYTES) & 0xFF
+              z.jump :nz, :fm_patch_copy_byte
+              z.ret
+            end
+
+            # :fm_write_slot, A a register of the voice's first slot (its base and operator's place)
+            # and C the value: written to the voice's own register through the ports IY points to
+            # (the voice's half of the chip), with the chip's busy flag looked at before each write
+            # (:chip_write's way, which :chip_write_second shares). :fm_put writes the byte HL
+            # points to, and moves HL on.
+            def emit_fm_writes(z)
+              z.label :fm_put
+              z.load :c, [:hl]
+              z.inc :hl
+              z.label :fm_write_slot
+              z.load :b, :a
+              z.load :a, [FM_SLOT]
+              z.add_a :b
+              z.load :d, :a
+              z.load :a, 1
+              z.load [ClockDriver::WRITING], :a
+              z.label :fm_busy_before_address
+              z.load :a, [ClockDriver::YM_ADDRESS]
+              z.and_a ClockDriver::BUSY
+              z.jump :nz, :fm_busy_before_address
+              z.load [:iy, 0], :d
+              z.label :fm_busy_before_data
+              z.load :a, [ClockDriver::YM_ADDRESS]
+              z.and_a ClockDriver::BUSY
+              z.jump :nz, :fm_busy_before_data
+              z.load [:iy, 1], :c
+              z.xor_a :a
+              z.load [ClockDriver::WRITING], :a
               z.ret
             end
 

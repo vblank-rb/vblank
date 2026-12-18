@@ -40,7 +40,8 @@ module VBlank
         #                  IR::Tunes.song_wake_steps)
         #   a part         its channel (as the interpreter numbers a voice), its volume, its first FM
         #                  patch (NO_PATCH for another voice), flags (METALLIC for a noise part), the
-        #                  place of its stream (u16), and a u16 kept for what a part will add
+        #                  place of its stream (u16), and the number of the sound log entry that
+        #                  loading its first patch makes (u16)
         #   a stream       the ticks before the first event, then events, ended by LOOP or END
         #   an event       its commands, the tag NOTE (and the voice's two chip bytes) or REST, the numbers
         #                  the sound log keeps the entries it makes as (two words, or three on a noise part),
@@ -50,8 +51,9 @@ module VBlank
         #
         # A note's two chip bytes are the PSG's 10-bit length of wave, low byte first, for a square
         # or the noise voice, and for an FM voice the values for registers $A4 and $A0 (octave and
-        # top bits, then the low byte). SET_VOLUME and SET_PATCH come before the note they are for
-        # and stay in force until changed. The wait after a song's last event runs to the end of the
+        # top bits, then the low byte). SET_VOLUME and SET_PATCH (the patch's number, then the
+        # number of the sound log entry its load makes, u16) come before the note they are for and
+        # stay in force until changed. The wait after a song's last event runs to the end of the
         # song and on to the first event after the tick it comes round to, so a loop is a LOOP back
         # to an event with no time of its own: the part's later passes are the tail of its first
         # pass where they are the same events (IR::Tunes.loop_passes), and a stream of their own
@@ -109,9 +111,11 @@ module VBlank
 
           # An FM patch: the algorithm and feedback as register $B0 holds them, the operators that
           # are heard (a bit for each, the first operator's the lowest), the LFO speed (NO_LFO for
-          # none), and each operator's seven registers in the order $30, $40, $50, $60, $70, $80,
-          # $90, the operators first to fourth.
-          PATCH_BYTES = 31
+          # none), each operator's seven registers in the order $30, $40, $50, $60, $70, $80,
+          # $90, the operators first to fourth, and last what register $B4 (the speakers and the
+          # depths of the LFO) holds for a note on both speakers.
+          PATCH_BYTES = 32
+          PATCH_SPEAKERS_AT = 31
           NO_LFO = 0xFF
 
           # The tags of a stream's commands.
@@ -137,9 +141,9 @@ module VBlank
 
           # The table's bytes, as numbers.
           #
-          # +number_of+ gives the number the sound log keeps an entry as, for the entries a note makes
-          # (Lowering::Sound#sound_entry_number): the numbers are written in the table, so the Z80
-          # logs what the interpreter does. It is read once, on the first call.
+          # +number_of+ gives the number the sound log keeps an entry as, for the entries a note
+          # makes (Lowering::Sound#sound_entry_number): the numbers are written in the table, so the
+          # Z80 logs what the interpreter does. It is read once, on the first call.
           def data(&number_of) = @data ||= build_data(number_of)
 
           # The section the table is kept in, labelled "z80_music_data".
@@ -231,13 +235,17 @@ module VBlank
             stretches = IR::Tunes.song_wake_steps(song, @wakes_a_second)
             stop = @number_of.call(Music.stop_entry(song.name))
             head = [*words_le([total, from]), IR::Tunes.plays_once?(song) ? SONG_PLAYS_ONCE : 0, channels.size, stretches.size, 0, *words_le([stop])]
-            channels.each { |part, channel| head.concat([channel, part.volume, part_start_patch(part), part_flags(part), 0, 0, 0, 0]) }
+            channels.each { |part, channel| head.concat([channel, part.volume, part_start_patch(part), part_flags(part), 0, 0, *words_le([part_start_entry(channel, part)])]) }
             stretches.each { |at, step| head.concat(words_le([at, step])) }
             Record.new(head: head, streams: streams)
           end
 
           def part_flags(part) = IR::Tunes.part_kind(part) == :noise && IR::Tunes.said_metallic(part, []) ? PART_METALLIC : 0
           def part_start_patch(part) = part.fm ? @patches.index(part.fm) : NO_PATCH
+
+          # The number of the sound log entry that loading +part+'s first patch makes, nought for a
+          # part with none.
+          def part_start_entry(channel, part) = part.fm ? @number_of.call([:instrument, channel, part.fm]) : 0
 
           # A part's stream: the wait before its first event, its first pass's events, and then
           # where it goes next.
@@ -287,7 +295,7 @@ module VBlank
               (out.concat([SET_VOLUME, volume]); held.volume = volume) if force || held.volume != volume
               if kind == :fm
                 patch = @patches.index(event[2] || part.fm)
-                (out.concat([SET_PATCH, patch]); held.patch = patch) if force || held.patch != patch
+                (out.concat([SET_PATCH, patch, *words_le([@number_of.call([:instrument, channel, event[2] || part.fm])])]); held.patch = patch) if force || held.patch != patch
               end
               out << NOTE
               out.concat(pitch_bytes(kind, frequency))
@@ -340,7 +348,7 @@ module VBlank
                (operator.amplitude_modulation ? 0x80 : 0) | operator.decay, operator.sustain_rate,
                (operator.sustain_level << 4) | operator.release, operator.ssg_eg]
             end
-            [(instrument.feedback << 3) | instrument.algorithm, heard, instrument.lfo_speed || NO_LFO, *operators]
+            [(instrument.feedback << 3) | instrument.algorithm, heard, instrument.lfo_speed || NO_LFO, *operators, ChipWrites.fm_speakers(instrument)]
           end
 
           def fm_instruments
@@ -368,7 +376,6 @@ module VBlank
             raise_not_made_yet(song, "a song with more than #{MOST_PARTS} parts", "Remove the extra parts.") if song.voices.size > MOST_PARTS
             song.voices.each do |part|
               kind = IR::Tunes.part_kind(part)
-              raise_not_made_yet(song, "an FM part", "Use square or noise parts.") if kind == :fm && Runtime::ClockDriver.plays_songs?
               raise_not_made_yet(song, "a #{kind} part", "Use square, noise or FM parts.") unless %i[square noise fm].include?(kind)
               raise_not_made_yet(song, "a noise part whose hits fade", "Give the part `decay: :none`.") if kind == :noise && part.decay != :none
               said = said_by(part)
