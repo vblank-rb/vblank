@@ -614,6 +614,38 @@ module VBlank
             held.except(*slide_registers(entries))
           end
 
+          # A PSG voice that is falling (its last loudness write was a fall's, Audio::NoteFall): the
+          # position in the log of the entry that struck it (+entry+), the +fall+ it named and the
+          # attenuation it was struck at (+start+).
+          FallingVoice = Data.define(:entry, :fall, :start)
+
+          # The PSG voices still falling after the sound log +entries+, by voice: those a later
+          # loudness write or silence has not taken over. #after leaves their loudness out, since
+          # where a fall has got to depends on the time since its note, and a run that knows the
+          # time asks the fall (Audio::NoteFall#attenuation_at).
+          def falling_after(entries, voicing = NO_VOICING)
+            struck = {}
+            falling = {}
+            fall = nil # the last [:voice ...] entry's fall, which a noise hit after it takes
+            each_entry_writes(entries, voicing).with_index do |(entry, writes), position|
+              fall = entry[FALL_OF_VOICE_ENTRY] if entry.first == :voice
+              writes.each do |write|
+                voice = write[1]
+                case write.first
+                when :loud
+                  struck[voice] = ATTENUATION.fetch(write[2])
+                  falling.delete(voice)
+                when :attenuate
+                  struck[voice] = write[3]
+                  falling.delete(voice)
+                when :fall then falling[voice] = FallingVoice.new(entry: position, fall: fall, start: struck.fetch(voice))
+                when :silence then [0, 1, NOISE_VOICE].each { |each| falling.delete(each) if voice[each] == 1 }
+                end
+              end
+            end
+            falling
+          end
+
           def hold_write(held, moving, write)
             case write.first
             when :tone then held[[:psg, psg_tone_register(write[1])]] = write[2]

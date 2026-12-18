@@ -176,6 +176,49 @@ class TestGenesisZ80SongFalls < Minitest::Test
     assert_operator ticks.max, :<=, Driver::COMPILE_TICK_P95_TSTATES
   end
 
+  # The checked run played over the falling song, with the chips' registers it reads at the games'
+  # waits changed by +change+ (given each read's [entries, [psg registers, fm registers]]).
+  private def checked_run_with_chip_reads_changed(&change)
+    run = Class.new(Genesis::CheckedRun) { define_method(:chip_reads) { super().map(&change) } }
+    Driver.with_clock_driver_built(plays_songs: true) { run.new.run(program_of(falling_and_ruler(fall: FALL)), frames: 90) }
+  end
+
+  # The checked run holds a falling voice's attenuation, at each wait, to the interpreter's
+  # NoteFall#attenuation_at (the fall counted in the wakes since the note's own). A drop the chip
+  # holds one step off the fall's is named.
+  def test_a_drop_one_step_wrong_is_named_by_the_checked_run
+    changed = false
+    failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      checked_run_with_chip_reads_changed do |logged, (psg, fm)|
+        next [logged, [psg, fm]] if changed || !psg[1].between?(1, 14)
+
+        changed = true
+        [logged, [psg.dup.tap { |registers| registers[1] += 1 }, fm]]
+      end
+    end
+
+    assert changed, "a read found the voice mid-fall"
+    assert_match(/falling voice 0 .*holds attenuation/, failure.message)
+  end
+
+  # A drop a tick late: the chip is read a tick before the fall says, so the voice holds the drop
+  # before it.
+  def test_a_drop_a_tick_late_is_named_by_the_checked_run
+    run = Class.new(Genesis::CheckedRun) { define_method(:song_ticks_at_chip_reads) { super().map { |ticks| ticks && ticks + 1 } } }
+    failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      Driver.with_clock_driver_built(plays_songs: true) { run.new.run(program_of(falling_and_ruler(fall: FALL)), frames: 90) }
+    end
+
+    assert_match(/falling voice 0 .*holds attenuation/, failure.message)
+  end
+
+  def test_the_checked_run_passes_a_falling_song_and_compares_its_falling_voice
+    run = Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(falling_and_ruler(fall: FALL)), frames: 90) }
+
+    assert_equal run.chip_reads.size, run.song_ticks_at_chip_reads.size
+    assert(run.chip_reads.any? { |_, (psg, _)| psg[1].between?(1, 14) }, "a read found the voice mid-fall")
+  end
+
   def test_a_fall_that_drops_at_once_is_refused_in_plain_words
     error = assert_raises(VBlank::IR::Backends::Genesis::Lowering::NotMadeYet) do
       Driver.with_clock_driver_built(plays_songs: true) { Genesis::HeadlessRun.new.run(program_of(falling_and_ruler(fall: { steps: 4, every: 2, after: 0 })), frames: 10) }

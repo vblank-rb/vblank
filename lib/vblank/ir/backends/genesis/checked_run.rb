@@ -182,6 +182,26 @@ module VBlank
             @interpreter_wake_moments.empty? ? timeline.timer_wake(number) : @interpreter_wake_moments.fetch(number - 1)
           end
 
+          # A sentence for each voice still falling (ChipWrites.falling_after) whose loudness
+          # register is not what its fall says by now. The fall is counted in the song ticks the
+          # Z80 had walked (+song_ticks+) since the tick that struck it: a song laid out a tick a
+          # frame drops a tick at a time. +psg+ are the PSG's registers. Nothing is held for a game
+          # the 68000 plays, whose drops are not counted in ticks.
+          def falling_difference(entries, voicing, psg, song_ticks)
+            return [] unless song_ticks
+
+            struck_in = z80_song_ticks_at_entries
+            ChipWrites.falling_after(entries, voicing).filter_map do |voice, falling|
+              since = song_ticks - struck_in.fetch(falling.entry)
+              expected = falling.fall.attenuation_at(falling.start, since)
+              got = psg.fetch(ChipWrites.psg_volume_register(voice))
+              next if got == expected
+
+              format("falling voice %<voice>d holds attenuation %<got>d, %<since>d ticks after its note the fall says %<expected>d",
+                     voice: voice, got: got, since: since, expected: expected)
+            end
+          end
+
           def chip_difference
             voicing = rom.built.sound_voicing
             # Only as far as the interpreter's log goes: past it, nothing held the cartridge's
@@ -195,6 +215,7 @@ module VBlank
                 got = chip == :psg ? psg.fetch(register) : fm.getbyte(register)
                 format("%<chip>s register $%<register>02X holds $%<got>02X, the log says $%<value>02X", chip: chip, register: register, got: got, value: value) if got != value
               end
+              wrong += falling_difference(logged_entries.take(logged), voicing, psg, song_ticks_at_chip_reads.fetch(i))
               return "the wait at the end of pass #{i + 1}: the sound chips: #{wrong.join(', ')}" unless wrong.empty?
             end
             nil
