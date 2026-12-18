@@ -4,15 +4,15 @@ module VBlank
   module IR
     module Backends
       class Genesis
-        # A Genesis cartridge played in the emulator with nobody watching, driven and read back through
-        # the calls a test makes on Backends::Reference (CartridgeHeadlessRun says how a pass is read).
-        # What is the Genesis's own: its work RAM read by address, high byte first, and a run of no
-        # frames ending before the screen is on.
+        # A Genesis cartridge played in the emulator with nobody watching, driven and read back
+        # through the calls a test makes on Backends::Reference (CartridgeHeadlessRun says how a
+        # pass is read). What is the Genesis's own: its work RAM read by address, high byte first,
+        # and a run of no frames ending before the screen is on.
         #
-        # The emulator's frame starts at the vertical blank, where the cartridge copies a pass's changes
-        # to the console, and goes on through the lines of the picture, which are drawn after the copy. So
-        # a pass's picture is on the frame that shows it, as it is on the Super Nintendo's emulator, and the
-        # base run reads it there.
+        # The emulator's frame starts at the vertical blank, where the cartridge copies a pass's
+        # changes to the console, and goes on through the lines of the picture, which are drawn
+        # after the copy. So a pass's picture is on the frame that shows it, as it is on the Super
+        # Nintendo's emulator, and the base run reads it there.
         class HeadlessRun < CartridgeHeadlessRun
           # The buttons a Genesis pad has, as the emulator names them: the same names as a game's.
           PAD_BUTTONS = Console::GENESIS.buttons
@@ -20,17 +20,19 @@ module VBlank
           # A Genesis cartridge has no rumble motor, so it never runs (Reference#motor_on?).
           def motor_on? = false
 
-          # The sound log up to the moment the run ended, or the one at the frame boundary a watching block is
-          # asked at, in the interpreter's words (the build's sound_entries, by the number the cartridge's own
-          # log keeps: Runtime::Sound, read as Music.interpreter_entry). It is the test's to clear as it
-          # watches, as the interpreter's is: what comes after is added to what the test left.
+          # The sound log up to the moment the run ended, or the one at the frame boundary a
+          # watching block is asked at, in the interpreter's words (the build's sound_entries, by
+          # the number the cartridge's own log keeps: Runtime::Sound, read as
+          # Music.interpreter_entry). It is the test's to clear as it watches, as the interpreter's
+          # is: what comes after is added to what the test left.
           def audio
             @audio.concat(in_interpreter_words(@logged_entries[@audio_handed...@sounds])) if @sounds > @audio_handed
             @audio_handed = [@audio_handed, @sounds].max
             @audio
           end
 
-          # The sound log up to the moment the run ended, every entry, whatever a test did to #audio.
+          # The sound log up to the moment the run ended, every entry, whatever a test did to
+          # #audio.
           def audio_played = in_interpreter_words(@logged_entries.take(@sounds))
 
           # Every entry the cartridge logged, as it logged them: a stop names the tune it stopped
@@ -50,17 +52,33 @@ module VBlank
           # Empty for a game that makes no sound.
           attr_reader :chip_reads
 
-          # What was heard: the loudest sample in each screen frame from power-on, left or right, as a number
-          # from 0 to 32768. A frame is the finest it sees.
+          # What was heard: the loudest sample in each screen frame from power-on, left or right, as
+          # a number from 0 to 32768. A frame is the finest it sees.
           attr_reader :loudest_each_frame
 
-          # Every sample the console made in a run that asked for them (+keep_sound+), left and right in turn.
+          # Every sample the console made in a run that asked for them (+keep_sound+), left and
+          # right in turn.
           attr_reader :sound_made
 
           # Where the 68000 reached the routines that say when the game's sound was made, each with
           # the console's clock (SoundClock), for a game on its sound driver's timer; nil for any
           # other.
           attr_reader :sound_clock
+
+          # Where the Z80 entered each wake and each overflow of the FM chip's second timer, as the
+          # emulator logged them, for a game built with the Z80 clock driver (Runtime::ClockDriver);
+          # nil for any other. +arrivals+ are Z80WakeOrder::Arrival, +overflows+ the console's clock
+          # at each overflow of Timer B, +records_missed+ how many the emulator had no room for.
+          Z80Log = Data.define(:arrivals, :overflows, :records_missed) do
+            def wakes = arrivals.count { |arrival| arrival.kind == :wake }
+          end
+
+          # The Z80's log so far (Z80Log), or nil where the game has no Z80 clock.
+          def z80_log
+            return unless @z80_driver
+
+            Z80Log.new(arrivals: @z80_arrivals, overflows: @timer_overflows, records_missed: @z80_records_missed)
+          end
 
           # Every entry the cartridge logged, in the interpreter's words, each with the console's
           # clock as it was logged (SoundClock#entry_cycles): [entry, clock]. Empty where
@@ -72,14 +90,16 @@ module VBlank
             entries.zip(@sound_clock.entry_cycles).reject { |_, clock| clock.nil? }
           end
 
-          # The recording sounding as the run ended (Reference#active_samples): the cartridge's own count
-          # (Runtime::Recordings), at most the one a Genesis plays.
+          # The recording sounding as the run ended (Reference#active_samples): the cartridge's own
+          # count (Runtime::Recordings), at most the one a Genesis plays.
           def active_samples = @sounding || []
 
-          # A Genesis plays a recording all or nothing, so one sounding is at full (Reference#level_of).
+          # A Genesis plays a recording all or nothing, so one sounding is at full
+          # (Reference#level_of).
           def level_of(name) = active_samples.include?(name) ? Audio::Envelope::FULL : nil
 
-          # Whose the recording sounding was as the run ended (Reference#sound_owners): :game for the game's own,
+          # Whose the recording sounding was as the run ended (Reference#sound_owners): :game for
+          # the game's own,
           # [:song, part] for a song's recorded part, [effect, part] for a sound effect's.
           def sound_owners
             return [] unless playing_recordings? && !half(place_of_recording + Runtime::Recordings::HELD).zero?
@@ -91,8 +111,8 @@ module VBlank
             end
           end
 
-          # The plays and notes that found the place busy, and whether a song's held it at one of those moments
-          # (Reference#sound_drops), as the cartridge counted them.
+          # The plays and notes that found the place busy, and whether a song's held it at one of
+          # those moments (Reference#sound_drops), as the cartridge counted them.
           def sound_drops
             return Diagnostics::SoundDrops::Reading.new(dropped: 0, music_held: 0, voices: 1) unless @drops
 
@@ -113,23 +133,26 @@ module VBlank
 
           def kit = Console.for(:genesis)
 
-          # The Genesis's player keeps the interpreter's fields (CartridgeHeadlessRun#song_taken_up).
+          # The Genesis's player keeps the interpreter's fields
+          # (CartridgeHeadlessRun#song_taken_up).
           def next_song_number = song_taken_up(Runtime::Music)
 
           def big_endian? = true
 
-          # A game that reads the third, fourth or fifth player is played with a Team Player in the second
-          # port, as a person playing it with five would have.
+          # A game that reads the third, fourth or fifth player is played with a Team Player in the
+          # second port, as a person playing it with five would have.
           def power_on
             start_sound_clock
+            start_z80_log
             program = @rom.built.source_program
             @core.plug_in_team_player(six_buttons: Runtime::Frame.reads_six_buttons?(program)) if Runtime::Frame.reads_team_player?(program)
             set_buttons(@held)
           end
 
-          # The buttons a game names, on the pads': the same names, the second player's on the second
-          # pad, and through a Team Player the third's, fourth's and fifth's on its next plugs. A button a Genesis
-          # pad lacks is one no cartridge for it can read, so it is not pressed.
+          # The buttons a game names, on the pads': the same names, the second player's on the
+          # second pad, and through a Team Player the third's, fourth's and fifth's on its next
+          # plugs. A button a Genesis pad lacks is one no cartridge for it can read, so it is not
+          # pressed.
           def set_buttons(buttons)
             Buttons.by_controller(Buttons.held_names(buttons).map(&:to_sym), controllers: Console::GENESIS.controllers)
                    .each_with_index { |held, port| @core.set_buttons(held & PAD_BUTTONS, port: port) }
@@ -140,20 +163,21 @@ module VBlank
           # first pass is shown.
           def ends_before_first_picture?(frames) = frames.zero?
 
-          # The screen switched off is the video chip's own: its screen bit clear. It then shows only
-          # the backdrop colour, which a game can set before its screen comes on, so the picture alone
-          # cannot tell.
+          # The screen switched off is the video chip's own: its screen bit clear. It then shows
+          # only the backdrop colour, which a game can set before its screen comes on, so the
+          # picture alone cannot tell.
           def screen_forced_off?
             hardware = Console::GenesisHardware
             (@core.vdp_registers[hardware::REG_MODE2] & hardware::MODE2_SCREEN_ON_BIT).zero?
           end
 
-          # A pass's moment waits for the count of its sounds (#sounds_counted?), but for the moment the run
-          # ends on.
+          # A pass's moment waits for the count of its sounds (#sounds_counted?), but for the moment
+          # the run ends on.
           def moment_ready?(pass, frames) = pass > frames || sounds_counted?(pass)
 
-          # How many entries the cartridge's sound log holds now, those read into the log in the interpreter's
-          # words, and the chips' registers kept beside the count (#chip_reads); 0 for a game that makes no sound.
+          # How many entries the cartridge's sound log holds now, those read into the log in the
+          # interpreter's words, and the chips' registers kept beside the count (#chip_reads); 0 for
+          # a game that makes no sound.
           def read_sounds
             return 0 unless sound?
 
@@ -184,11 +208,35 @@ module VBlank
             @core.take_sound_writes # starts the log
           end
 
+          # Starts the emulator logging where the Z80 enters its wakes and when the timer runs out,
+          # in a game built with the Z80 clock driver.
+          def start_z80_log
+            return unless @rom.built.code.key?("rt_clock_driver_line_seen")
+
+            @z80_driver = Runtime::ClockDriver.program(Runtime::Wakes.plan_of(@rom.built.source_program))
+            @z80_kinds = { @z80_driver.address_of(:wake_entry) => :wake, @z80_driver.address_of(:wake_return) => :wake_returns,
+                           @z80_driver.address_of(:batch_taken) => :batch_taken }
+            @core.watch_z80_arrivals(@z80_kinds.keys)
+            @core.take_timer_overflows # starts the log
+          end
+
+          # What the emulator logged of the Z80 and the timer since the last frame, added to the
+          # log.
+          def read_z80_log
+            return unless @z80_driver
+
+            dropped, arrivals = @core.take_z80_arrivals
+            overflows_dropped, overflows = @core.take_timer_overflows
+            @z80_records_missed += dropped + overflows_dropped
+            @z80_arrivals.concat(arrivals.map { |address, cycle| Z80WakeOrder::Arrival.new(@z80_kinds.fetch(address), cycle) })
+            @timer_overflows.concat(overflows.select { |timer, _| timer == :b }.map(&:last))
+          end
+
           # How many entries the sound log held as pass +pass+'s wait ended.
           def logged_by_pass(pass) = half(logged_slot(pass) + 2)
 
-          # Whether the cartridge has kept that count for +pass+ yet: its slot carries the pass's number. True
-          # for a game that makes no sound.
+          # Whether the cartridge has kept that count for +pass+ yet: its slot carries the pass's
+          # number. True for a game that makes no sound.
           def sounds_counted?(pass) = !sound? || half(logged_slot(pass)) == (pass & 0xFFFF)
 
           def logged_slot(pass)
@@ -230,9 +278,9 @@ module VBlank
 
           def place_of_recording = runtime_place(Runtime::Recordings::PLACE)
 
-          # The recording the place held at the moment of +frame+, as a list: as the pass's wait ended
-          # (Runtime::Recordings::KEPT_BY_PASS), the interpreter's mix at that frame boundary, or as it is now
-          # for the moment the run ended. None for a game that plays none.
+          # The recording the place held at the moment of +frame+, as a list: as the pass's wait
+          # ended (Runtime::Recordings::KEPT_BY_PASS), the interpreter's mix at that frame boundary,
+          # or as it is now for the moment the run ended. None for a game that plays none.
           def recordings_at(frame)
             return [] unless playing_recordings?
 
@@ -244,14 +292,18 @@ module VBlank
             number.zero? ? [] : [@places.recording_names.fetch(number - 1)]
           end
 
-          # The buttons are the ones held from power-on for the first emulated frame, which is where the
-          # cartridge reads them (Runtime::Boot), and from the second on each frame's own, decided before
-          # the frame is played. The frames the runtime counts (Frame::FRAMES) start as the screen comes
-          # on, a few emulated frames in, with the frame whose interrupt switches it on as the first: every
-          # frame before it is the first's, and the interrupts of those read the buttons the script gave
-          # for it.
+          # The buttons are the ones held from power-on for the first emulated frame, which is where
+          # the cartridge reads them (Runtime::Boot), and from the second on each frame's own,
+          # decided before the frame is played. The frames the runtime counts (Frame::FRAMES) start
+          # as the screen comes on, a few emulated frames in, with the frame whose interrupt
+          # switches it on as the first: every frame before it is the first's, and the interrupts of
+          # those read the buttons the script gave for it.
           def start_run(_program)
             @sound_clock = nil
+            @z80_driver = nil
+            @z80_arrivals = []
+            @timer_overflows = []
+            @z80_records_missed = 0
             @setting_up = nil
             @frames_played = 0
             @deciding = true
@@ -269,17 +321,18 @@ module VBlank
 
           def next_screen_frame = screen_on? ? super : 1
 
-          # The count is written as the screen comes on for the first pass, which may be after the game was
-          # found waiting at that pass's end, so it is read again at every moment.
+          # The count is written as the screen comes on for the first pass, which may be after the
+          # game was found waiting at that pass's end, so it is read again at every moment.
           def read_setting_up
             @setting_up = half(runtime_place(Runtime::Frame::SETTING_UP)) if @places.runtime.key?(Runtime::Frame::SETTING_UP)
           end
 
-          # The moment of +frame+ — a pass's number, or :end for the moment the run ended on. +sounds+ is how
-          # many entries the sound log held as the game was found waiting (#read_sounds). A pass's sounds
-          # include its frame boundary's music, which the cartridge plays where the wait ends, after the game
-          # was found waiting, so a pass's moment takes the count the cartridge kept as that wait ended
-          # (Runtime::Sound::LOGGED_BY_PASS). The moment the run ended on has no boundary after it.
+          # The moment of +frame+ — a pass's number, or :end for the moment the run ended on.
+          # +sounds+ is how many entries the sound log held as the game was found waiting
+          # (#read_sounds). A pass's sounds include its frame boundary's music, which the cartridge
+          # plays where the wait ends, after the game was found waiting, so a pass's moment takes
+          # the count the cartridge kept as that wait ended (Runtime::Sound::LOGGED_BY_PASS). The
+          # moment the run ended on has no boundary after it.
           def record_moment(frame, variables, lists, picture, sounds)
             read_setting_up
             @vars = variables
@@ -334,8 +387,8 @@ module VBlank
           # Whether the game's sound is on its driver's timer (Runtime::Wakes).
           def on_timer? = @places.runtime.key?(Runtime::Wakes::QUEUE)
 
-          # The game halted: its last picture is shown by the blank that marks it, and the moment is the end
-          # of the run.
+          # The game halted: its last picture is shown by the blank that marks it, and the moment is
+          # the end of the run.
           def finish_after_halt
             (1..passes).last(Runtime::Frame::STEPS_KEPT).each { |pass| note_frames_took(pass) unless @frames_took.key?(pass) }
             frames = 0
@@ -354,6 +407,7 @@ module VBlank
             decide_buttons unless @frames_played == 1
             @core.run_frame
             @sound_clock&.read(*@core.take_arrivals)
+            read_z80_log
             @sound_clock&.read_sound_writes(*@core.take_sound_writes(timed: true))
             sound = @core.take_audio
             @loudest_each_frame << (sound.map(&:abs).max || 0)
@@ -387,9 +441,9 @@ module VBlank
             red | (green << 5) | (blue << 10)
           end)
 
-          # Each pixel the emulator draws (a 16-bit number) as that 15-bit colour, in one lookup, so a picture is
-          # read into one list (RubyGenesisEmulator::Core#colors_as). Made when first asked, as the emulator
-          # is loaded then, and once per Ractor, which each keeps its own.
+          # Each pixel the emulator draws (a 16-bit number) as that 15-bit colour, in one lookup, so
+          # a picture is read into one list (RubyGenesisEmulator::Core#colors_as). Made when first
+          # asked, as the emulator is loaded then, and once per Ractor, which each keeps its own.
           def pixel_to_color
             Ractor.store_if_absent(:genesis_pixel_to_color) do
               RubyGenesisEmulator::Core::PIXEL_COLORS.map { |color| COLORS.fetch(color) }.freeze
@@ -404,14 +458,14 @@ module VBlank
             [half(at), half(at + 2)].map { |word| word >= 0x8000 ? word - 0x10000 : word }
           end
 
-          # The sprites the game placed in its last pass, back to front, as the interpreter gives them
-          # (Reference#sprites): the runtime keeps a row for each (Runtime::Tiles::DRAWN) — whose, which
-          # picture, where — and SpriteNames turns the numbers back into names (Places#drawn_sprite_rows,
-          # which the one reader reads too).
+          # The sprites the game placed in its last pass, back to front, as the interpreter gives
+          # them (Reference#sprites): the runtime keeps a row for each (Runtime::Tiles::DRAWN) —
+          # whose, which picture, where — and SpriteNames turns the numbers back into names
+          # (Places#drawn_sprite_rows, which the one reader reads too).
           def read_sprites = @places.drawn_sprite_rows(@drawn_sprites) { |address| half(address) }
 
-          # A pool's list read back where its layout placed its slots (Lowering#place_pools), any other
-          # list a slot after another.
+          # A pool's list read back where its layout placed its slots (Lowering#place_pools), any
+          # other list a slot after another.
           def slot_place_of(name, width) = @places.slot_places.fetch(name) { super }
 
           # The Genesis's work RAM, read and written by address.
@@ -423,8 +477,8 @@ module VBlank
           def state = half(runtime_place(Runtime::Frame::STATE))
           def waiting? = half(runtime_place(Runtime::Frame::WAITING)) == 1
 
-          # FAULT: what went wrong (a word), the list's place (a long), and two numbers that show how
-          # (a long each).
+          # FAULT: what went wrong (a word), the list's place (a long), and two numbers that show
+          # how (a long each).
           def read_fault
             at = runtime_place(Runtime::Frame::FAULT)
             [half(at), read32(at + Runtime::Frame::FAULT_LIST), word(at + Runtime::Frame::FAULT_FIRST),

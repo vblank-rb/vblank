@@ -95,7 +95,7 @@ class TestGenesisZ80ClockWakes < Minitest::Test
         kept = overflows.size - 1
         order = Genesis::Z80WakeOrder.new(moments: moments.first(kept), overflows: overflows.first(kept), arrivals: arrivals,
                                           blanks: [], records_missed: z80_dropped + overflow_dropped,
-                                          entered_early_by: SAMPLE_CYCLES, late_by_up_to: SAMPLE_CYCLES + Runtime::ClockDriver::START_WAIT_CYCLES_MOST)
+                                          entered_early_by: SAMPLE_CYCLES, late_by_up_to: Runtime::ClockDriver::LATE_BY_UP_TO)
         Played.new(order: order, wakes: arrivals.count { |arrival| arrival.kind == :wake }, dropped: z80_dropped + overflow_dropped, blanks_read: blanks_read,
                    start_delay: started.last - line_seen_at - AFTER_START_WRITE_CYCLES,
                    lines: core.z80_ram_read8(Runtime::ClockDriver::LINES) - Runtime::Wakes::BLANK_COUNTER)

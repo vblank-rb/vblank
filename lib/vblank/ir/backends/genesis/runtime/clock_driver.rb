@@ -104,6 +104,18 @@ module VBlank
             # the wait on its busy flag (30 T-states). A chip's write is busy for 32 of its own
             # clocks, less than one turn of the wait's loop and its next write.
             START_WAIT_CYCLES_MOST = (27 + (2 * 30)) * CYCLES_A_TSTATE
+
+            # The chip's sample, 144 cycles of its clock, which is a seventh of the master's (Sega's
+            # Genesis hardware manual, the sound section). The core runs the chip in whole samples,
+            # so the Z80 can read a timer's flag up to a sample before the clock the overflow is
+            # logged at.
+            CHIP_SAMPLE_CYCLES = 144 * 7
+
+            # How far past a whole tick after its wake's moment an overflow of the timer may come:
+            # the chip starts a timer on a sample of its own, which the Z80's write is not lined up
+            # with, and the waits on the path to the start add (START_WAIT_CYCLES_MOST).
+            # Z80WakeOrder holds a count a tick too long to be still later than this.
+            LATE_BY_UP_TO = CHIP_SAMPLE_CYCLES + START_WAIT_CYCLES_MOST
             LINES_A_FRAME = 262
 
             module_function
