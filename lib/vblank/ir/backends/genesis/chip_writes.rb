@@ -353,7 +353,7 @@ module VBlank
           # note is and how it goes on.
           def swell_strike(entry, _voicing, _song)
             _, channel, volume, swelling = entry
-            [[:loud, CHANNEL_VOICES.fetch(channel), volume, swelling ? swelling.step : 0]]
+            [[:loud, CHANNEL_VOICES.fetch(channel), volume, swelling ? swelling.step : 0, :per_wake]]
           end
 
           # A note from one speaker: only an FM voice has speakers. +side+ is :left or :right.
@@ -751,7 +751,7 @@ module VBlank
           # (+entry+), the +volume+ it was struck at and the +step+ it counts by, below nought where
           # it fades and
           # above where it climbs (#signed_step).
-          FadingVoice = Data.define(:entry, :volume, :step) do
+          FadingVoice = Data.define(:entry, :volume, :step, :per_wake) do
             # The volume the voice has +ticks+ song ticks after its note, by the interpreter's own
             # count: the swell it holds under the music volume (IR::Tunes::Swell) for a note that
             # climbs, and the same
@@ -766,6 +766,12 @@ module VBlank
               ticks.times { swell = swell.stepped }
               swell.volume
             end
+
+            # The volume of a swell the music volume holds (+per_wake+), +wakes+ wakes after the
+            # wake
+            # that struck it: counted every wake, the strike's own included
+            # (Reference::Player#step_swells).
+            def volume_after_wakes(wakes) = volume_after(wakes + 1)
           end
 
           # The PSG voices still fading after the sound log +entries+, by voice: those a later
@@ -780,11 +786,11 @@ module VBlank
                 case write.first
                 when :loud
                   fading.delete(voice)
-                  fading[voice] = FadingVoice.new(entry: position, volume: write[2], step: write[3]) unless write[3].zero?
+                  fading[voice] = FadingVoice.new(entry: position, volume: write[2], step: write[3], per_wake: write[4] == :per_wake) unless write[3].zero?
                 when :attenuate, :fall then fading.delete(voice)
                 # The music volume sets a note that fades to its volume at the level, and it fades
                 # from there.
-                when :level then fading[voice] = fading[voice].with(volume: write[2]) if fading.key?(voice)
+                when :level then fading[voice] = fading[voice].with(volume: write[2], per_wake: fading[voice].step.positive?) if fading.key?(voice)
                 when :silence then [0, 1, NOISE_VOICE].each { |each| fading.delete(each) if voice[each] == 1 }
                 end
               end

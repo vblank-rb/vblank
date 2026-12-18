@@ -112,6 +112,32 @@ module VBlank
             # (volume * LEVEL) >> 4 for each volume 0 to 15, rebuilt when the level changes.
             SCALED = VOICE_STATE + 0xC0
             LEVEL_CHANNELS = Z80SongTable::LEVEL_CHANNELS
+            # What a square voice whose note swells in keeps under the music volume, SWELL_BYTES for
+            # each of the three square voices (IR::Tunes::Swell): the step it climbs by (FADE_UP
+            # set;
+            # nought where the voice has no swell), its volume, the 256ths of a 64th counted toward
+            # the
+            # next step (two bytes), whether it is climbing, the number of the first of its sixteen
+            # sound log entries (two bytes), and the entry a hold or a new strike of it has to log.
+            # The chip is written when the wake's notes have written theirs, and the entry is logged
+            # after the notes' entries, as the interpreter orders them. SWELL_CEILING is the
+            # loudest the level allows
+            # (IR::Tunes.ceiling), SWELL_VOICE the voice a pass has reached and SWELL_ANY whether it
+            # found one that swells.
+            SWELLS = VOICE_STATE + 0xD0
+            SWELL_BYTES = 16
+            SWELL_VOICES = 3
+            SWELL_STEP = 0
+            SWELL_VOLUME = 1
+            SWELL_COUNT = 2
+            SWELL_RISING = 4
+            SWELL_ENTRY = 5
+            SWELL_PENDING = 8 # one where the voice has an entry to log (SWELL_PENDING + 1, two bytes)
+            SWELL_CEILING = VOICE_STATE + 0x6F
+            SWELL_VOICE = VOICE_STATE + 0x100
+            SWELL_ANY = VOICE_STATE + 0x101
+            SWELL_DONE = VOICE_STATE + 0x102 # one once this wake's swells are counted (:swells_step), before the notes' entries
+            SWELLING_BIT = 3 # in STEPPING: a voice swells under the music volume
             # What a square or noise voice that falls keeps, FALL_BYTES for each of the four PSG
             # voices (the block VOICE_STATE): the steps it drops, the
             # ticks between drops, the ticks to the next drop (nought where the voice is not
@@ -293,6 +319,7 @@ module VBlank
               if level?
                 z.load [SOUNDING_COUNT], :a
                 z.load [CHANGING], :a
+                SWELL_VOICES.times { |voice| z.load [SWELLS + (voice * SWELL_BYTES) + SWELL_STEP], :a }
                 6.times { |voice| z.load [FM_LEVELS + (voice * FM_LEVEL_BYTES)], :a }
                 z.load :a, IR::Tunes::FULL_LEVEL
                 z.load [LEVEL], :a
@@ -384,6 +411,10 @@ module VBlank
               z.label :song_tick
               z.load :a, 1
               z.load [TICKING], :a
+              if level?
+                z.xor_a :a
+                z.load [SWELL_DONE], :a
+              end
               z.call :rom_open
               z.call :song_switch
               z.call :song_count
@@ -742,6 +773,7 @@ module VBlank
               z.add_index :ix, :de
               z.jump :song_frame_part
               z.label :song_frame_parts_done
+              z.call :swells_step_in_tick if level?
               # The notes' stream bytes and log entries are read once every part's chip writes are
               # made (#emit_part_finish), so no voice waits for another part's bookkeeping.
               z.load :a, [PENDING_PARTS]
@@ -962,6 +994,13 @@ module VBlank
               # has it.
               z.label :event_note_fades
               z.call :fetch
+              if level?
+                z.bit FADE_UP_BIT, :a
+                z.jump :nz, :event_note_swells
+                z.push :af
+                z.call :swell_record_stopped
+                z.pop :af
+              end
               z.push :af
               z.load :a, [FADING]
               z.or_a :a
@@ -1001,6 +1040,7 @@ module VBlank
               z.load [:de], :a
               z.load :a, 1
               z.load [FADING], :a
+              z.label :event_fade_tail
               # A note that swells in from nothing is heard from its first step, so its voice is
               # written (a volume of nought is a rest to the writes): it is struck at the
               # attenuation of silence, named as
@@ -1010,6 +1050,7 @@ module VBlank
               z.jump :nz, :event_note_pitch
               z.load [:ix, PART_VOLUME], NAMED_ATTENUATION + ChipWrites::SILENT
               z.jump :event_note_pitch
+              emit_note_swells(z) if level?
               # CLEAR_FADE: the voice's last note faded or swelled and this one does not, or is a
               # rest, so
               # its record stops stepping.
@@ -1023,6 +1064,7 @@ module VBlank
               z.load :hl, FADES + FADE_STEP
               z.add_hl :de
               z.load [:hl], 0
+              z.call :swell_record_stopped if level?
               z.pop :hl
               z.jump :event_next
               # SET_SHAPES: the shapes, then the number of the entry for shape 0, are kept in the
@@ -1457,6 +1499,12 @@ module VBlank
               z.label :shapes_cleared # and the slide: STEPPING is nought
               z.xor_a :a
               z.load [STEPPING], :a
+              if level?
+                SWELL_VOICES.times do |voice|
+                  z.load [SWELLS + (voice * SWELL_BYTES) + SWELL_STEP], :a
+                  z.load [SWELLS + (voice * SWELL_BYTES) + SWELL_PENDING], :a
+                end
+              end
               SHAPE_VOICES.times { |voice| z.load [SHAPES + (voice * SHAPE_BYTES) + SHAPE_FLAGS], :a }
               WOBBLE_VOICES.times { |voice| z.load [WOBBLES + (voice * WOBBLE_BYTES) + WOBBLE_ACTIVE], :a } # the swing stays for a vibrato that carries
               z.ret
@@ -1543,6 +1591,11 @@ module VBlank
               # The wobbles first, then the shapes, the order the interpreter logs them in
               # (Reference::Player#finish_frame).
               z.label :voices_step
+              if level?
+                z.load :a, [STEPPING]
+                z.bit SWELLING_BIT, :a
+                z.call :nz, :swells_wake
+              end
               z.load :a, [HELD]
               z.or_a :a
               z.jump :nz, :voices_slide
@@ -2171,6 +2224,7 @@ module VBlank
               z.pop :bc
               z.ret
               emit_sounding(z)
+              emit_swells(z)
               emit_level_apply(z)
               emit_level_note(z)
             end
@@ -2380,6 +2434,264 @@ module VBlank
               z.inc :a
               z.load [LEVEL_INDEX], :a
               z.jump :"level_#{name}_next"
+            end
+
+            # :swells_step, once a wake before the wobbles and the shapes, held or not
+            # (Reference::Player#step_swells): each voice that swells is held to the level as
+            # IR::Tunes::Swell#held_under says, which writes the voice and logs the entry, then
+            # counted on a wake as Swell#stepped does, which writes the voice where it climbed.
+            def emit_swells(z)
+              z.label :swells_step
+              z.push :ix
+              z.xor_a :a
+              z.load [SWELL_ANY], :a
+              z.load [SWELL_VOICE], :a
+              z.load :a, [SCALED + 15]
+              z.load [SWELL_CEILING], :a
+              z.load :ix, SWELLS
+              z.label :swells_voice
+              z.load :a, [:ix, SWELL_STEP]
+              z.or_a :a
+              z.jump :z, :swells_next
+              z.load :a, 1
+              z.load [SWELL_ANY], :a
+              z.load :a, [SWELL_CEILING]
+              z.load :d, :a
+              z.load :a, [:ix, SWELL_VOLUME]
+              z.load :e, :a
+              z.load :a, [:ix, SWELL_RISING]
+              z.or_a :a
+              z.jump :z, :swells_still
+              # Climbing: held where it has reached the ceiling, unless that is the loudest.
+              z.load :a, :e
+              z.cp_a :d
+              z.jump :c, :swells_count
+              z.load :a, :d
+              z.cp_a IR::Tunes::LOUDEST
+              z.jump :nc, :swells_count
+              z.load [:ix, SWELL_VOLUME], :d
+              z.load [:ix, SWELL_RISING], 0
+              z.load [:ix, SWELL_COUNT], 0
+              z.load [:ix, SWELL_COUNT + 1], 0
+              z.jump :swells_hold
+              # Held: above the ceiling it comes down to it; below, it climbs again from nought.
+              z.label :swells_still
+              z.load :a, :d
+              z.cp_a :e
+              z.jump :z, :swells_count
+              z.jump :nc, :swells_climbs_again
+              z.load [:ix, SWELL_VOLUME], :d
+              z.label :swells_hold
+              z.call :swells_write
+              z.load :a, [SWELL_CEILING]
+              z.load :b, :a
+              z.load :a, [SWELL_VOICE]
+              z.load :c, :a
+              z.load :a, :b
+              z.call :level_entry
+              z.call :swells_keep_entry
+              z.jump :swells_count
+              z.label :swells_climbs_again
+              z.load [:ix, SWELL_COUNT], 0
+              z.load [:ix, SWELL_COUNT + 1], 0
+              z.load [:ix, SWELL_RISING], 1
+              z.call :swells_write
+              z.load :l, [:ix, SWELL_ENTRY]
+              z.load :h, [:ix, SWELL_ENTRY + 1]
+              z.load :a, [:ix, SWELL_VOLUME]
+              z.load :e, :a
+              z.load :d, 0
+              z.add_hl :de
+              z.ex_de_hl
+              z.call :swells_keep_entry
+              # Counted on: a step of loudness each time the count holds the step's 256ths of a
+              # 64th.
+              z.label :swells_count
+              z.load :a, [:ix, SWELL_RISING]
+              z.or_a :a
+              z.jump :z, :swells_next
+              z.load :a, [:ix, SWELL_VOLUME]
+              z.cp_a IR::Tunes::LOUDEST
+              z.jump :nc, :swells_next
+              z.load :a, [:ix, SWELL_COUNT]
+              z.add_a IR::Tunes::COUNTED_A_FRAME & 0xFF
+              z.load [:ix, SWELL_COUNT], :a
+              z.load :a, [:ix, SWELL_COUNT + 1]
+              z.adc_a IR::Tunes::COUNTED_A_FRAME >> 8
+              z.load [:ix, SWELL_COUNT + 1], :a
+              z.load :a, [:ix, SWELL_STEP]
+              z.and_a 7
+              z.load :e, :a
+              z.load :h, 0 # 1 once the voice has climbed
+              z.label :swells_take
+              z.load :a, [:ix, SWELL_VOLUME]
+              z.cp_a IR::Tunes::LOUDEST
+              z.jump :z, :swells_taken
+              z.load :a, [:ix, SWELL_COUNT + 1]
+              z.cp_a :e
+              z.jump :c, :swells_taken
+              z.sub_a :e
+              z.load [:ix, SWELL_COUNT + 1], :a
+              z.load :a, [:ix, SWELL_VOLUME]
+              z.inc :a
+              z.load [:ix, SWELL_VOLUME], :a
+              z.load :h, 1
+              z.jump :swells_take
+              z.label :swells_taken
+              z.load :a, :h
+              z.or_a :a
+              z.call :nz, :swells_write
+              z.label :swells_next
+              z.load :de, SWELL_BYTES
+              z.add_index :ix, :de
+              z.load :a, [SWELL_VOICE]
+              z.inc :a
+              z.load [SWELL_VOICE], :a
+              z.cp_a SWELL_VOICES
+              z.jump :nz, :swells_voice
+              z.pop :ix
+              z.load :a, [SWELL_ANY]
+              z.or_a :a
+              z.ret :nz
+              z.load :a, [STEPPING]
+              z.and_a ~(1 << SWELLING_BIT) & 0xFF
+              z.load [STEPPING], :a
+              z.ret
+              # :swells_keep_entry: the entry in DE kept for :swells_logged.
+              z.label :swells_keep_entry
+              z.load [:ix, SWELL_PENDING + 1], :e
+              z.load [:ix, SWELL_PENDING + 2], :d
+              z.load [:ix, SWELL_PENDING], 1
+              z.ret
+              # :swells_logged, once the wake's notes have logged: each voice's kept entry logged,
+              # in
+              # the voices' order.
+              z.label :swells_logged
+              z.push :ix
+              z.xor_a :a
+              z.load [SWELL_VOICE], :a
+              z.load :ix, SWELLS
+              z.label :swells_logged_voice
+              z.load :a, [:ix, SWELL_PENDING]
+              z.or_a :a
+              z.jump :z, :swells_logged_next
+              z.load [:ix, SWELL_PENDING], 0
+              z.load :e, [:ix, SWELL_PENDING + 1]
+              z.load :d, [:ix, SWELL_PENDING + 2]
+              z.call :log_entry
+              z.label :swells_logged_next
+              z.load :de, SWELL_BYTES
+              z.add_index :ix, :de
+              z.load :a, [SWELL_VOICE]
+              z.inc :a
+              z.load [SWELL_VOICE], :a
+              z.cp_a SWELL_VOICES
+              z.jump :nz, :swells_logged_voice
+              z.pop :ix
+              z.ret
+              # :swells_wake, in a wake's step after the song: the swells counted where the song's
+              # tick has not (a held tune or a wake that is no tick), then their entries logged.
+              z.label :swells_wake
+              z.load :a, [SWELL_DONE]
+              z.or_a :a
+              z.call :z, :swells_step
+              z.xor_a :a
+              z.load [SWELL_DONE], :a
+              z.jump :swells_logged
+              # :swells_step_in_tick, after the notes of a tick have written their chips and before
+              # they log: the swells counted.
+              z.label :swells_step_in_tick
+              z.load :a, [STEPPING]
+              z.bit SWELLING_BIT, :a
+              z.ret :z
+              z.call :swells_step
+              z.load :a, 1
+              z.load [SWELL_DONE], :a
+              z.ret
+              # :swells_write: the voice IX points to written at its volume.
+              z.label :swells_write
+              z.load :a, [:ix, SWELL_VOLUME]
+              z.load :e, :a
+              z.load :d, 0
+              z.load :hl, :attenuation
+              z.add_hl :de
+              z.load :a, [:hl]
+              z.or_a 0x90
+              z.load :d, :a
+              z.load :a, [SWELL_VOICE]
+              3.times { z.rrca }
+              z.or_a :d
+              z.load [PSG], :a
+              z.ret
+            end
+
+            # A note that swells in under the music volume (NOTE_FADES with FADE_UP set, A the step
+            # and HL the stream): the voice's record takes the step, the volume at the level, a
+            # count
+            # of nought, the climbing flag and the first sound log entry, which the stream gives.
+            # The voice's fade record stops. The note is struck at the volume at the level; the
+            # climbing is counted a wake at a time (:swells_step).
+            def emit_note_swells(z)
+              z.label :event_note_swells
+              z.push :af
+              z.call :swell_record_of_part
+              z.pop :af
+              z.load [:de], :a
+              z.inc :de
+              z.load :a, [:ix, PART_VOLUME]
+              z.load [WRITTEN], :a
+              z.call :scale_a
+              z.load [:de], :a
+              z.inc :de
+              z.xor_a :a
+              z.load [:de], :a
+              z.inc :de
+              z.load [:de], :a
+              z.inc :de
+              z.load :a, 1
+              z.load [:de], :a
+              z.inc :de
+              z.call :fetch
+              z.load [:de], :a
+              z.inc :de
+              z.call :fetch
+              z.load [:de], :a
+              z.load :a, [STEPPING]
+              z.or_a 1 << SWELLING_BIT
+              z.load [STEPPING], :a
+              # The fade record of the voice stops: the swell is counted here.
+              z.push :hl
+              z.load :a, [:ix, PART_INFO]
+              z.and_a 3
+              2.times { z.rlca }
+              z.load :e, :a
+              z.load :d, 0
+              z.load :hl, FADES + FADE_STEP
+              z.add_hl :de
+              z.load [:hl], 0
+              z.pop :hl
+              z.jump :event_fade_tail
+              # :swell_record_of_part: DE the record of the part IX points to. :swell_record_stopped
+              # stops it (A and DE spoiled).
+              z.label :swell_record_of_part
+              z.load :a, [:ix, PART_INFO]
+              z.and_a 3
+              4.times { z.rlca }
+              z.load :e, :a
+              z.load :d, 0
+              z.push :hl
+              z.load :hl, SWELLS
+              z.add_hl :de
+              z.ex_de_hl
+              z.pop :hl
+              z.ret
+              z.label :swell_record_stopped
+              z.push :de
+              z.call :swell_record_of_part
+              z.xor_a :a
+              z.load [:de], :a
+              z.pop :de
+              z.ret
             end
 
             # What a note struck leaves for the level: :level_note_kept, after the note's chip

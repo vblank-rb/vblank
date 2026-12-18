@@ -325,13 +325,59 @@ class TestGenesisZ80SongLevel < Minitest::Test
     assert_equal interpreter_log(program).first(20), z80_log(program).first(20)
   end
 
-  def test_a_game_with_a_swelling_note_under_the_music_volume_is_still_refused
+  # A note that swells in under the music volume (IR::Tunes::Swell): struck at the volume at the
+  # level, counted a wake at a time, held at the loudest the level allows and swelling on again
+  # where
+  # the level rises (Reference::Player#step_swells). The log names each hold and each strike.
+  private def swell_score
+    Score.new(tempo: 60, ticks_per_beat: 24, length: 40, plays_once: true,
+              parts: [Score::Part.new(swell: :fast, notes: [note(0, :C4, 14, volume: 3), note(16, :E4, 10, volume: 0), note(28, :G4, 10, volume: 15)]),
+                      Score::Part.new(notes: [note(0, :C4, 40, volume: 12)])])
+  end
+
+  def test_a_swelling_note_under_the_music_volume_logs_what_the_interpreter_logs
+    [{ 0 => 50 }, { 0 => 100 }, { 6 => 50, 14 => 100, 30 => 25 }, { 4 => 0, 12 => 100 }].each do |levels|
+      z80 = assert_logs_alike(swell_score, levels: levels, at_least: 10)
+
+      assert_operator loudnesses(z80).size, :>=, 3
+    end
+  end
+
+  def test_the_checked_run_holds_a_swelling_note_under_the_music_volume_to_the_interpreter
+    [{ 0 => 50 }, { 6 => 50, 14 => 100, 30 => 25 }].each do |levels|
+      Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(swell_score, levels: levels), frames: FRAMES) }
+    end
+  end
+
+  # A swell climbing a wake late (a tick's wake, not each wake's) is a different count.
+  def test_a_swell_on_the_wrong_wake_is_named_by_the_checked_run
+    register = Chip.psg_volume_register(0)
+    changed = false
+    failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      run = Class.new(Genesis::CheckedRun) do
+        define_method(:chip_reads) do
+          super().map do |logged, (psg, fm)|
+            next [logged, [psg, fm]] if changed || psg[register] == Chip::SILENT || psg[register] == 0
+
+            changed = true
+            [logged, [psg.dup.tap { |registers| registers[register] = (registers[register] + 2) & 0x0F }, fm]]
+          end
+        end
+      end
+      Driver.with_clock_driver_built(plays_songs: true) { run.new.run(program_of(swell_score, levels: { 0 => 100 }), frames: FRAMES) }
+    end
+
+    assert changed
+    assert_match(/voice/, failure.message)
+  end
+
+  def test_a_note_that_swells_and_slides_under_the_music_volume_is_still_refused
     score = Score.new(tempo: 60, ticks_per_beat: 24, length: 8, plays_once: true,
-                      parts: [Score::Part.new(swell: :fast, notes: [note(0, :C4, 4, volume: 5)])])
+                      parts: [Score::Part.new(swell: :fast, slide_down: :fast, notes: [note(0, :C4, 4, volume: 5)])])
     error = assert_raises(Genesis::Lowering::NotMadeYet) do
       Driver.with_clock_driver_built(plays_songs: true) { Genesis::HeadlessRun.new.run(program_of(score), frames: 10) }
     end
 
-    assert_match(/swell/, error.message)
+    assert_match(/swells and slides/, error.message)
   end
 end

@@ -222,18 +222,24 @@ module VBlank
           # loudness register is not what the interpreter's count says by now
           # (FadingVoice#volume_after), counted in the song ticks the
           # Z80 had walked since the tick that struck it (as #falling_difference counts a fall).
-          def fading_difference(entries, voicing, psg, song_ticks)
+          def fading_difference(entries, voicing, psg, song_ticks, wakes)
             return [] unless song_ticks
 
             struck_in = z80_song_ticks_at_entries
+            woken_in = z80_wakes_started_at_entries
             ChipWrites.fading_after(entries, voicing).filter_map do |voice, fading|
-              since = song_ticks - struck_in.fetch(fading.entry)
-              expected = ChipWrites::ATTENUATION.fetch(fading.volume_after(since))
+              next if fading.per_wake && wakes.nil?
+
+              # A swell the music volume holds is counted a wake at a time, the other fades a song
+              # tick.
+              since = fading.per_wake ? wakes - woken_in.fetch(fading.entry) : song_ticks - struck_in.fetch(fading.entry)
+              volume = fading.per_wake ? fading.volume_after_wakes(since) : fading.volume_after(since)
+              expected = ChipWrites::ATTENUATION.fetch(volume)
               got = psg.fetch(ChipWrites.psg_volume_register(voice))
               next if got == expected
 
-              format("fading voice %<voice>d holds attenuation %<got>d, %<since>d ticks after its note the fade says %<expected>d",
-                     voice: voice, got: got, since: since, expected: expected)
+              format("fading voice %<voice>d holds attenuation %<got>d, %<since>d %<unit>s after its note the fade says %<expected>d",
+                     voice: voice, got: got, since: since, expected: expected, unit: fading.per_wake ? "wakes" : "ticks")
             end
           end
 
@@ -281,7 +287,7 @@ module VBlank
                 format("%<chip>s register $%<register>02X holds $%<got>02X, the log says $%<value>02X", chip: chip, register: register, got: got, value: value) if got != value
               end
               wrong += falling_difference(logged_entries.take(logged), voicing, psg, song_ticks_at_chip_reads.fetch(i))
-              wrong += fading_difference(logged_entries.take(logged), voicing, psg, song_ticks_at_chip_reads.fetch(i))
+              wrong += fading_difference(logged_entries.take(logged), voicing, psg, song_ticks_at_chip_reads.fetch(i), wakes_at_chip_reads.fetch(i))
               wrong += sliding_difference(logged_entries.take(logged), voicing, psg, wakes_at_chip_reads.fetch(i))
               return "the wait at the end of pass #{i + 1}: the sound chips: #{wrong.join(', ')}" unless wrong.empty?
             end

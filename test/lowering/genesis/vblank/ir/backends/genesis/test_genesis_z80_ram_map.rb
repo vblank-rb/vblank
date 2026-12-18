@@ -45,7 +45,7 @@ class TestGenesisZ80RamMap < Minitest::Test
     used = [Player::FALLS + (4 * Player::FALL_BYTES), Player::FADES + (4 * Player::FADE_BYTES),
             Player::SHAPES + (Player::SHAPE_VOICES * Player::SHAPE_BYTES), Player::SLIDE + Player::SLIDE_BYTES,
             Player::WOBBLES + (Player::WOBBLE_VOICES * Player::WOBBLE_BYTES), Player::HELD + 1,
-            Player::SCALED + 16].max
+            Player::SCALED + 16, Player::SWELLS + (Player::SWELL_VOICES * Player::SWELL_BYTES), Player::SWELL_DONE + 1].max
 
     assert_operator Player::VOICE_STATE_END - used, :>=, 128, "room left in the block for loops"
   end

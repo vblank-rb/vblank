@@ -96,8 +96,10 @@ module VBlank
         # slide records, a word for each volume of each channel naming the sound log's [:loudness,
         # channel, volume] entry (LEVELS_PLACE_AT), and a note that changes by itself (a fall, a
         # fade, a slide: IR::Tunes.changes_by_itself?) is preceded by SET_CHANGES, which keeps a new
-        # music volume off its voice until the part's next note. A note that swells in is refused in
-        # such a game.
+        # music volume off its voice until the part's next note. A note that swells in is then
+        # NOTE_FADES with the number of the first of the sixteen sound log entries it logs when it
+        # strikes again (#swell_entries_first), one for each volume, and the player counts it a wake
+        # at a time as the interpreter does (Reference::Player#step_swells).
         #
         # What a part's notes may say beyond that (a swell on the noise voice, a
         # recording, a sound effect's priority) is refused in plain words until a slice makes it.
@@ -236,6 +238,7 @@ module VBlank
             @number_of = number_of || ->(_entry) { 0 }
             @slide_records = []
             @slide_fixups = []
+            @swell_entries = {}
             @songs.each { |song| refuse_not_made_yet!(song) unless @effect_names.include?(song.name) }
             @patches = fm_instruments.uniq
             records = @songs.map { |song| song_record(song) unless @effect_names.include?(song.name) }
@@ -430,7 +433,7 @@ module VBlank
                 patch = @patches.index(event[2] || part.fm)
                 (out.concat([SET_PATCH, patch, *words_le([@number_of.call([:instrument, channel, event[2] || part.fm])])]); held.patch = patch) if force || held.patch != patch
               end
-              append_note_tag(out, part, kind, event, volume, fade)
+              append_note_tag(out, channel, part, kind, event, volume, fade)
               out.concat(pitch_bytes(kind, frequency))
             else
               out << CLEAR_FALL if held.falling || (force && held.may_fall)
@@ -530,7 +533,7 @@ module VBlank
             return unless falls.nil? && said_fade_stepping(part, kind, event)
 
             fade = IR::Tunes.said_fade(part, event)
-            fade if fade.swells? ? volume < IR::Tunes::LOUDEST : volume.positive?
+            fade if fade.swells? ? (volume < IR::Tunes::LOUDEST || follows_level?) : volume.positive?
           end
 
           def said_fade_stepping(part, kind, event)
@@ -541,8 +544,9 @@ module VBlank
           # NOTE, or the tag of a note that falls or names the attenuation it starts at, with what
           # the Z80 sets the voice from. A note too quiet to be heard is a plain NOTE, as the chip
           # writes it (ChipWrites.song_note).
-          def append_note_tag(out, part, kind, event, volume, fade)
+          def append_note_tag(out, channel, part, kind, event, volume, fade)
             fall = IR::Tunes.said_fall(event)
+            return out.concat([NOTE_FADES, fade.step | FADE_UP, *words_le([swell_entries_first(channel, fade.step)])]) if fade&.swells? && follows_level?
             return out.concat([NOTE_FADES, fade.step | (fade.swells? ? FADE_UP : 0)]) if fade
             return out << NOTE unless fall && volume.positive?
 
@@ -551,6 +555,21 @@ module VBlank
             return out.concat([NOTE_ATTENUATED, start]) unless fall.steps.positive?
 
             out.concat([NOTE_FALLS, fall.steps, *fall_ticks(fall), start])
+          end
+
+          # The number of the first of the sixteen entries [:loudness, channel, volume, swelling at
+          # +step+],
+          # one for each volume 0 to 15 in order, which a swelling note under the music volume logs
+          # when it is struck again (Reference::Player#step_swells). The entries are numbered one
+          # after
+          # another where this is the first time they are asked for, which the player relies on.
+          def swell_entries_first(channel, step)
+            @swell_entries[[channel, step]] ||= begin
+              numbers = (0...LEVEL_VOLUMES).map { |volume| @number_of.call([:loudness, channel, volume, Audio::NoteFade.swelling(step)]) }
+              raise ArgumentError, "the entries of a swelling note are not numbered one after another" unless numbers.uniq.size == 1 || numbers.each_cons(2).all? { |one, other| other == one + 1 }
+
+              numbers.first
+            end
           end
 
           # A fall's +every+ and +after+ as whole ticks (a song of a clock-driven game is laid out a
@@ -646,8 +665,10 @@ module VBlank
               raise_not_made_yet(song, "a part that sets its #{said.to_s.tr('_', ' ')}", "Leave it out of the part.") if said
               own = part.events.find { |event| event_sets_more?(event, kind) }
               raise_not_made_yet(song, "a note that sets more than its pitch, volume and instrument", "Leave the extra settings out of the notes.") if own
-              swells = follows_level? && part.events.any? { |event| IR::Tunes.said_fade(part, event)&.swells_by_itself? }
-              raise_not_made_yet(song, "a note that swells in a game that sets `music_volume`", "Leave the swell out, or the music volume.") if swells
+              slides_and_swells = follows_level? && part.events.any? do |event|
+                IR::Tunes.said_fade(part, event)&.swells_by_itself? && Audio::PitchSlide.moves?(IR::Tunes.said_slide(part, event))
+              end
+              raise_not_made_yet(song, "a note that swells and slides in a game that sets `music_volume`", "Leave the swell or the slide out.") if slides_and_swells
             end
           end
 
