@@ -668,17 +668,20 @@ module VBlank
             )
           end
 
-          # Give a game whose sound driver names a timer its clock: two hardware timers nothing else
-          # has (DriverTimer: one raises the wakes, one counts the time the frames are told from),
-          # asked for once the game's own timers and the mixer's have theirs, or where fewer than
-          # two are left, the display's line match (DriverLineClock). +mixes+ answers
-          # whether the mix of recordings uses the line match too.
-          def prepare_driver_clock(timers:, mixes:)
+          # Give a game whose sound driver names a timer its clock: a hardware timer nothing else
+          # has (DriverTimer, which raises the wakes), asked for once the game's own timers and the
+          # mixer's have theirs. A game with a handler of its own on a timer (+timer_handlers+)
+          # takes a second, which counts the time the frames are told from after that handler
+          # held interrupts off. Where too few are left, the clock is the display's line match
+          # (DriverLineClock). +mixes+ answers whether the mix of recordings shares the line match.
+          def prepare_driver_clock(timers:, mixes:, timer_handlers:)
             return unless @driver_facts && needs_sound_player?
 
             parts = { program: @driver_program, emitter: @emitter, primitives: @primitives, placement: @placement }
-            if timers.spare_count >= 2
-              @driver = DriverTimer.new(timer: timers.claim_spare, frame_timer: timers.claim_spare, **parts)
+            timers_needed = timer_handlers ? 2 : 1
+            if timers.spare_count >= timers_needed
+              timer = timers.claim_spare
+              @driver = DriverTimer.new(timer: timer, frame_timer: (timers.claim_spare if timer_handlers), **parts)
             else
               @driver = DriverLineClock.new(mixes: mixes, **parts)
             end

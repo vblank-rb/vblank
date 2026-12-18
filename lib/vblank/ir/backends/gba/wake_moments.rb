@@ -191,6 +191,7 @@ module VBlank
               return span_answered(raised.cycle) if raised
 
               return span_from(line_start) if in_clock_part?(line_start)
+              return span_answered(line_start) if held_off_by_another_handler_at?(line_start)
 
               "#{name_of(wake)}: the line match raised no interrupt at the first line that starts at or after it (clock #{line_start}), and the routine was not in its clock's part to ask again"
             else
@@ -294,21 +295,58 @@ module VBlank
           # The routine finds its next wake by its moment and not by those raises, and starts the
           # timer again where the moment has not come.
           def timer_reload_unchangeable_at?(clock)
-            entered = @arrivals.reverse_each.find { |arrival| arrival.kind == :enters && arrival.cycle < clock } or return false
-            since = @arrivals.select { |arrival| arrival.cycle > entered.cycle && arrival.cycle < clock }
-            return false if since.any? { |arrival| arrival.kind == :leaves }
+            since = arrivals_since_entry(clock) or return false
 
             since.any? { |arrival| %i[asks looks_end].include?(arrival.kind) }
           end
+
+          # Whether, at +clock+, another routine of the program was holding interrupts off: an
+          # interrupt routine entered and not yet left that had finished the part that answers the
+          # clock's interrupt. The line match's interrupt raised while it ran waits, flagged, until
+          # the routine returns (GBATEK, "GBA Interrupt Control": an interrupt is taken once the
+          # one running has returned), and the first part of the routine after that plays every
+          # wake whose moment has come, one after the other, so a wake whose line came in the
+          # hold is entered there and no interrupt of its own is raised for it.
+          def held_off_by_another_handler_at?(clock)
+            since = arrivals_since_entry(clock) or return false
+
+            since.any? { |arrival| arrival.kind == :looks_end }
+          end
+
+          # The places reached since the interrupt routine entered last before +clock+, or nil
+          # where it had been left (or none was entered).
+          def arrivals_since_entry(clock)
+            entered = @arrivals.reverse_each.find { |arrival| arrival.kind == :enters && arrival.cycle < clock } or return nil
+            since = @arrivals.select { |arrival| arrival.cycle > entered.cycle && arrival.cycle < clock }
+            since.none? { |arrival| arrival.kind == :leaves } ? since : nil
+          end
+
+          # Whether the raise numbered +at+ is an overflow of the reload that was in force when its
+          # period began: the last reload written before the raise that began it (SoundClock
+          # watches the reload register), which no wake could change at that raise (see
+          # #timer_reload_unchangeable_at?). The raise after a hold that held interrupts off past
+          # a raise is such an overflow, and it comes after the routine's parts that the hold
+          # allowed for are over, so judging it by the arrivals at its own clock would leave it
+          # unexplained. The first raise began its period where the timer was enabled, which is
+          # no state of the routine's.
+          def period_began_unchangeable?(at)
+            return false if at.zero?
+
+            began = @raises[at - 1].cycle
+            written = @clock.writes.any? { |write| write.address == timer_reload_address && write.cycle < began }
+            written && timer_reload_unchangeable_at?(began)
+          end
+
+          def timer_reload_address = Console::Hardware::REG_TM0CNT_L + (4 * @clock.clock_raise_kind.to_s[-1].to_i)
 
           # An interrupt of a timer at a time no wake's step holds is a timer running at a rate of
           # its own.
           def stray_raise_difference
             return nil if @clock.clock_raise_kind == :vcount
 
-            @raises.each do |raised|
+            @raises.each_with_index do |raised, at|
               next if raised.cycle < due_wakes.first&.moment.to_i || raised.cycle > horizon
-              next if timer_reload_unchangeable_at?(raised.cycle)
+              next if timer_reload_unchangeable_at?(raised.cycle) || period_began_unchangeable?(at)
 
               held = due_wakes.any? { |wake| counted_on(raised) >= wake.moment && counted_on(raised) < latest_raise(wake) }
               return "the timer raised an interrupt at #{where(raised.cycle)} (clock #{raised.cycle}) that is within a count of no wake's moment" unless held

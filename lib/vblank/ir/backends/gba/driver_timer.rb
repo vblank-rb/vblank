@@ -7,7 +7,9 @@ module VBlank
         # The clock of a game whose sound driver names a timer (`sound_driver
         # interrupts_per_second:`): a hardware timer whose interrupt is one wake of the sound
         # program, as the interpreter's program wakes (Reference::Player#timer_wake). Where the game
-        # holds every hardware timer, the clock is DriverLineClock instead.
+        # holds every hardware timer, the clock is DriverLineClock instead, and so it is where the
+        # game has a handler of its own on a timer and only one timer is left: that game needs a
+        # second timer to count frames.
         #
         # ### When a wake comes
         #
@@ -113,7 +115,8 @@ module VBlank
           attr_reader :line_units, :lines_a_frame
 
           # +timer+ is the hardware timer the clock has, 0 to 3, and +frame_timer+ another that only
-          # counts (see #emit_recount_blanks_routine).
+          # counts (see #emit_recount_blanks_routine), or nil in a game with no handler on a timer
+          # of its own to recount after.
           def initialize(program:, emitter:, primitives:, placement:, timer:, frame_timer:)
             @emitter = emitter
             @primitives = primitives
@@ -240,7 +243,7 @@ module VBlank
             emit_move_on_routine
             emit_wake_due_routine
             emit_restart_routine
-            emit_recount_blanks_routine
+            emit_recount_blanks_routine if @frame_timer
           end
 
           private
@@ -655,12 +658,14 @@ module VBlank
             store_number(WAKE_FRAME, @first_frame)
             store_number(INTO, @first_into)
             store_number(SLACK, @first_slack)
-            e.emit(ASM.load_immediate(TMP, frame_timer_register))
-            e.emit(ASM.load_immediate(ACC, 0))
-            e.emit(ASM.store_halfword(ACC, TMP))
-            e.emit(ASM.load_immediate(TMP, frame_timer_register + 2))
-            e.emit(ASM.load_immediate(ACC, PRESCALER_1024 | ENABLED))
-            e.emit(ASM.store_halfword(ACC, TMP))
+            if @frame_timer
+              e.emit(ASM.load_immediate(TMP, frame_timer_register))
+              e.emit(ASM.load_immediate(ACC, 0))
+              e.emit(ASM.store_halfword(ACC, TMP))
+              e.emit(ASM.load_immediate(TMP, frame_timer_register + 2))
+              e.emit(ASM.load_immediate(ACC, PRESCALER_1024 | ENABLED))
+              e.emit(ASM.store_halfword(ACC, TMP))
+            end
             e.emit(ASM.load_immediate(TMP, registers))
             e.emit(ASM.load_immediate(ACC, 0x10000 - @first_period))
             e.emit(ASM.store_halfword(ACC, TMP))

@@ -1034,7 +1034,7 @@ module VBlank
           register_timers(program) # assign each named timer its hardware timer index(es)
           # ...and a spare one for the sound effects' strikes, in a game whose effects are on a timer
           @audio.prepare_effect_strikes(timers: @timers, line_free: -> { !mixes_at_first_line? })
-          @audio.prepare_driver_clock(timers: @timers, mixes: -> { mixes_at_first_line? })
+          @audio.prepare_driver_clock(timers: @timers, mixes: -> { mixes_at_first_line? }, timer_handlers: irq_timers.any?)
           @boundary_calls.prepare(program) # Which handlers wait, and what bends and ticks save
           prepare_pixel_masks(program) # solid-pixel tables for any per-pixel collision test
           # `screen :rotozoom` is tile hardware too — a different pair of layers (BG2/BG3,

@@ -229,6 +229,76 @@ class TestGBAWakeMoments < Minitest::Test
     assert_hold_in_order(rate: 470, hold: 7000, hold_rate: 17)
   end
 
+  # Found by a sweep of correct cartridges: the raise after a hold is an overflow of the reload
+  # left from before the hold, which lasts one raise past the arrivals of the hold's part.
+  def test_a_driver_at_451_wakes_held_off_for_4000_turns_eight_times_a_second_is_in_order
+    assert_hold_in_order(rate: 451, hold: 4000, hold_rate: 8)
+  end
+
+  def test_a_driver_at_451_wakes_held_off_for_4000_turns_nineteen_times_a_second_is_in_order
+    assert_hold_in_order(rate: 451, hold: 4000, hold_rate: 19)
+  end
+
+  def test_a_driver_at_451_wakes_held_off_for_4000_turns_twenty_three_times_a_second_is_in_order
+    assert_hold_in_order(rate: 451, hold: 4000, hold_rate: 23)
+  end
+
+  def test_a_driver_at_289_wakes_held_off_for_10000_turns_twenty_three_times_a_second_is_in_order
+    assert_hold_in_order(rate: 289, hold: 10_000, hold_rate: 23)
+  end
+
+  def test_a_driver_at_401_wakes_held_off_for_10000_turns_nineteen_times_a_second_is_in_order
+    assert_hold_in_order(rate: 401, hold: 10_000, hold_rate: 19)
+  end
+
+  def test_a_driver_at_350_wakes_held_off_for_18000_turns_twenty_three_times_a_second_is_in_order
+    assert_hold_in_order(rate: 350, hold: 18_000, hold_rate: 23)
+  end
+
+  def test_a_driver_at_211_wakes_held_off_for_27000_turns_eight_times_a_second_is_in_order
+    assert_hold_in_order(rate: 211, hold: 27_000, hold_rate: 8)
+  end
+
+  def test_a_driver_at_250_wakes_held_off_for_27000_turns_eight_times_a_second_is_in_order
+    assert_hold_in_order(rate: 250, hold: 27_000, hold_rate: 8)
+  end
+
+  def test_a_driver_at_317_wakes_held_off_for_27000_turns_eight_times_a_second_is_in_order
+    assert_hold_in_order(rate: 317, hold: 27_000, hold_rate: 8)
+  end
+
+  def test_a_driver_at_350_wakes_held_off_for_27000_turns_eight_times_a_second_is_in_order
+    assert_hold_in_order(rate: 350, hold: 27_000, hold_rate: 8)
+  end
+
+  # The driver's clock needs a timer, and a second to count frames where a handler of the game's
+  # holds interrupts off. With one timer spare and a held handler it takes the line match.
+  private def assert_in_order_with_timers(timers:, hold:, hold_rate:)
+    moments, = moments_of(game(rate: 300, timers: timers, hold: hold, hold_rate: hold_rate, holds: 60))
+
+    assert_predicate moments, :started?, "the driver's clock started"
+    assert_nil moments.timing_difference
+    moments
+  end
+
+  def test_a_game_with_one_spare_timer_and_a_held_handler_is_in_order
+    assert_in_order_with_timers(timers: 2, hold: 4000, hold_rate: 8)
+  end
+
+  # With no handler of the game's on a timer there are no blanks to recount, so one spare timer is
+  # enough for the clock and the second is never taken.
+  def test_a_game_with_one_spare_timer_and_no_timer_handler_keeps_a_timer_clock_and_is_in_order
+    built = game(timers: 3)
+    clock = GBA::SoundClock.play(built, frames: 4)
+
+    assert_equal :timer3, clock.clock_raise_kind
+    assert_in_order(built)
+  end
+
+  def test_a_game_with_no_spare_timer_and_a_held_handler_is_in_order
+    assert_in_order_with_timers(timers: 3, hold: 4000, hold_rate: 8)
+  end
+
   # The turns of the busy loop that make a pass of two and a half frames, so it ends in the middle
   # of its third frame wherever it starts: a pass's frames are measured on the emulator as the test
   # runs, from the turns of a first guess, and the turns scaled to what they took.
@@ -357,11 +427,11 @@ class TestGBAWakeMoments < Minitest::Test
   # is a period on.
   private def first_wake_at = (FRAME + Rational(Console.cycles_a_second, 420)).ceil
 
-  private def moments_over(arrivals, raises)
+  private def moments_over(arrivals, raises, writes = [])
     timeline = VBlank::IR::SoundTimeline.new(console: Console, wakes_a_second: 420)
     started = [arrival(:enters, FRAME + 34), arrival(:clock_started, FRAME + 60), arrival(:leaves, FRAME + 100)]
     blank = GBA::SoundClock::Raised.new(kind: :vblank, cycle: FRAME)
-    clock = Clock.new(started + arrivals, [blank] + raises, [], :timer0)
+    clock = Clock.new(started + arrivals, [blank] + raises, writes, :timer0)
     GBA::WakeMoments.new(clock, timeline, [], Console)
   end
 
@@ -409,6 +479,60 @@ class TestGBAWakeMoments < Minitest::Test
     assert_match(/within a count of no wake's moment/, a_drifting_raise_after_wake_1(holding: false).timing_difference.to_s)
   end
 
+  # The overflow after a hold is of the reload that was in force when its period began, in the
+  # hold; the same overflow after a period that began where a wake could still write the reload
+  # is a timer at a rate of its own.
+  private def an_overflow_after_the_hold(period_began:)
+    at = first_wake_at
+    reload = chip_write(at - 100, address: VBlank::Console::Hardware::REG_TM0CNT_L, value: 0xFFDC)
+    hold = a_part_with_no_wake(at + 2000).first(3) + [arrival(:leaves, at + 10_000)]
+    later = [arrival(:enters, at + 25_000), arrival(:leaves, at + 25_100)] # the run goes on past the raises
+    moments_over(a_wake_part(at + 30) + hold + later, [raised(at + 4), raised(period_began == :in_hold ? at + 2500 : at + 10_500), raised(at + 20_000)], [reload])
+  end
+
+  def test_the_overflow_after_a_hold_of_a_reload_left_from_before_it_is_not_held_to_a_moment
+    assert_nil an_overflow_after_the_hold(period_began: :in_hold).timing_difference
+  end
+
+  def test_the_overflow_after_a_period_that_began_where_a_wake_could_write_the_reload_is_refused
+    assert_match(/within a count of no wake's moment/, an_overflow_after_the_hold(period_began: :after_hold).timing_difference.to_s)
+  end
+
+  # On the line match, the first line at or after the wake's moment raises no interrupt of its own
+  # where another handler is holding interrupts off through it: the routine plays the wake in the
+  # first part after the hold (GBATEK, "GBA Interrupt Control"). The same missing raise where no
+  # handler was running is a clock that raised nothing, and a wake left to a later part than that
+  # first one is late.
+  private def line_match_moments(arrivals)
+    timeline = VBlank::IR::SoundTimeline.new(console: Console, wakes_a_second: 420)
+    started = [arrival(:enters, FRAME + 34), arrival(:clock_started, FRAME + 60), arrival(:leaves, FRAME + 100)]
+    blank = GBA::SoundClock::Raised.new(kind: :vblank, cycle: FRAME)
+    clock = Clock.new(started + arrivals, [blank], [], :vcount)
+    GBA::WakeMoments.new(clock, timeline, [], Console)
+  end
+
+  def test_a_wake_whose_line_came_while_another_handler_held_interrupts_off_is_played_in_the_first_part_after
+    at = first_wake_at
+    hold = a_part_with_no_wake(at - 3000).first(3) + [arrival(:leaves, at + 30_000)]
+
+    assert_nil line_match_moments(hold + a_wake_part(at + 30_030)).timing_difference
+  end
+
+  def test_a_wake_whose_line_came_after_the_handler_returned_with_no_raise_is_refused
+    at = first_wake_at
+    hold = a_part_with_no_wake(at - 3000).first(3) + [arrival(:leaves, at - 1000)]
+
+    assert_match(/the line match raised no interrupt/, line_match_moments(hold + a_wake_part(at + 30_030)).timing_difference.to_s)
+  end
+
+  def test_a_wake_left_to_a_later_part_than_the_first_after_the_hold_on_the_line_match_is_refused
+    at = first_wake_at
+    hold = a_part_with_no_wake(at - 3000).first(3) + [arrival(:leaves, at + 30_000)]
+    later = a_part_with_no_wake(at + 30_030) + a_wake_part(at + 38_000)
+
+    assert_match(/wake 1 .*after the part of the interrupt routine that answered its interrupt finished/, line_match_moments(hold + later).timing_difference.to_s)
+  end
+
   # The raise that came in a hold could serve the wake: it is entered in the part that follows the
   # raise, or the check says it was not.
   def test_a_wake_played_in_the_first_part_after_the_raise_that_came_in_a_hold_is_in_order
@@ -427,17 +551,21 @@ class TestGBAWakeMoments < Minitest::Test
 
     assert_match(/wake 1 .*after the part of the interrupt routine that answered its interrupt finished/, moments.timing_difference.to_s)
   end
+
   # A restart of the timer holds every other interrupt off for as long as it takes, and a bent
   # background's line interrupt waits behind it, so a row would be drawn late by that long. Measured
   # from the last wake of a part to the end of the part, on a driver held off by a neighbour's
   # handler: a restart that waited three lines ahead and counted a count at a time held it for
-  # about three lines at the most and over two and a half on average; now under two on average.
-  def test_a_restart_of_the_timer_holds_interrupts_off_for_under_three_lines
-    clock = GBA::SoundClock.play(game(rate: 420, hold: 5000), frames: FRAMES)
-    arrivals = clock.arrivals.sort_by(&:cycle)
+  # about three lines at the most and over two and a half on average.
+  #
+  # The bounds are set per game from what the cartridge measures, and a restart that starts its
+  # timer a line further on (DriverTimer::RESTART_LINES_AHEAD of 2) averages about one and
+  # nine-tenths lines in each of these but the first, so the means below tell it from the right one.
+  private def assert_restart_holds(rate:, hold:, hold_rate:, mean_under:, max_under:)
+    clock = GBA::SoundClock.play(game(rate: rate, hold: hold, hold_rate: hold_rate), frames: FRAMES)
     held = []
     returned = nil
-    arrivals.each do |arrival|
+    clock.arrivals.sort_by(&:cycle).each do |arrival|
       returned = arrival.cycle if arrival.kind == :wake_returns
       next unless arrival.kind == :looks_end && returned
 
@@ -447,7 +575,27 @@ class TestGBAWakeMoments < Minitest::Test
     restarts = held.select { |cycles| cycles > 300 } # a part that only finishes takes under 100
 
     assert_operator restarts.size, :>, 5, "the game restarts the timer"
-    assert_operator restarts.max, :<, 3 * Console.cycles_a_line
-    assert_operator restarts.sum.fdiv(restarts.size), :<, 2 * Console.cycles_a_line
+    assert_operator restarts.max, :<, max_under * Console.cycles_a_line
+    assert_operator restarts.sum.fdiv(restarts.size), :<, mean_under * Console.cycles_a_line
+  end
+
+  # Measured: mean 1.73 and longest 2.60 lines.
+  def test_a_restart_of_the_timer_at_420_wakes_held_for_5000_turns_holds_interrupts_off_for_under_two_lines_on_average
+    assert_restart_holds(rate: 420, hold: 5000, hold_rate: 7, mean_under: 1.95, max_under: 2.7)
+  end
+
+  # Measured: mean 1.06 and longest 2.36 lines.
+  def test_a_restart_of_the_timer_at_420_wakes_held_for_9000_turns_holds_interrupts_off_for_about_one_line_on_average
+    assert_restart_holds(rate: 420, hold: 9000, hold_rate: 11, mean_under: 1.4, max_under: 2.5)
+  end
+
+  # Measured: mean 1.34 and longest 2.49 lines.
+  def test_a_restart_of_the_timer_at_200_wakes_held_for_14000_turns_holds_interrupts_off_for_under_one_and_a_half_lines_on_average
+    assert_restart_holds(rate: 200, hold: 14_000, hold_rate: 9, mean_under: 1.6, max_under: 2.6)
+  end
+
+  # Measured: mean 1.30 and longest 2.77 lines.
+  def test_a_restart_of_the_timer_at_120_wakes_held_for_20000_turns_holds_interrupts_off_for_under_one_and_a_half_lines_on_average
+    assert_restart_holds(rate: 120, hold: 20_000, hold_rate: 7, mean_under: 1.6, max_under: 2.9)
   end
 end
