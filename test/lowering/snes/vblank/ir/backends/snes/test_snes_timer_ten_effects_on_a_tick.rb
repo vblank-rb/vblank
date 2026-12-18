@@ -14,9 +14,13 @@ class TestSNESTimerTenEffectsOnATick < Minitest::Test
 
   WAKES = Rational(8000, 96)
 
-  private def song
+  private def song(joined: false, lanes: 1)
+    chords = [%i[C4 E4 G4 C5], %i[E4 G4 C5 E5], %i[G3 B3 D4 G4], %i[C3 C3 G3 G3]].first(lanes)
     Score.new(tempo: 120, ticks_per_beat: 24, length: 96, plays_once: false, priority: 5,
-              parts: [Score::Part.new(plays: :pluck, notes: %i[C4 E4 G4 C5].each_with_index.map { |key, i| Score::Note.new(at: i * 24, key: key, length: 20) })])
+              parts: chords.map do |keys|
+                notes = keys.each_with_index.map { |key, i| Score::Note.new(at: i * 24, key: key, length: joined ? 24 : 20) }
+                Score::Part.new(plays: :pluck, notes: notes)
+              end)
   end
 
   private def effect_named(number)
@@ -26,15 +30,16 @@ class TestSNESTimerTenEffectsOnATick < Minitest::Test
                                                              Score::Note.new(at: 6, key: keys[(number + 3) % 10], length: 4)])])
   end
 
-  private def game(**habits)
-    tune = song
-    effects = (0...10).to_h { |number| [:"e#{number}", effect_named(number)] }
+  private def game(chip: false, count: 10, joined: false, lanes: 1, **habits)
+    tune = song(joined: joined, lanes: lanes)
+    effects = (0...count).to_h { |number| [:"e#{number}", effect_named(number)] }
     VBlank.game("TEN EFFECTS", consoles: %i[snes]) do
       screen :bitmap
       enable_sound
       sound_driver(interrupts_per_second: WAKES, **habits)
-      instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4
-      instrument :click, pcm: [70, -70] * 200, rate: 8000, note: :C4
+      shape = chip ? VBlank::Audio::SNESEnvelope.new(adsr1: 0xCF, adsr2: 0xAD, gain: 0xB4) : nil
+      instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4, envelope: shape
+      instrument :click, pcm: [70, -70] * 200, rate: 8000, note: :C4, envelope: shape
       fx = sound_effects :sfx, effects
       music = songs :music, [tune]
       count = var(:count, 0)
@@ -59,6 +64,16 @@ class TestSNESTimerTenEffectsOnATick < Minitest::Test
 
   def test_the_cartridge_agrees_with_the_interpreter_with_ten_effects_asked_together
     run = SNES::CheckedRun.new.run(game(**habits), frames: 700)
+
+    assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 4
+  end
+
+  # Four recorded lanes with the chip's own envelope bytes, a chord changing as the last one ends.
+  # The run is played over the wake bound so that the registers are read.
+  def test_chip_envelope_notes_agree_with_the_interpreter
+    run = SNES::EffectWakeCost.passing_over do
+      SNES::CheckedRun.new.run(game(chip: true, count: 2, joined: true, lanes: 4, **habits), frames: 700)
+    end
 
     assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 4
   end
