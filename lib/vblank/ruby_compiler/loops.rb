@@ -882,8 +882,9 @@ module VBlank
       # Arrays the blocks gave and `to_h` makes a Hash of the pairs.
       def map_walk(node, receiver, block)
         jump = block.body && leaving_jump(block.body)
-        refuse_not_built!(jump, "`#{jump.slice.split.first}` out of the block of `#{node.name}`") if jump
+        refuse_not_built!(jump, "`#{jump.slice.split.first}` out of the block of `#{node.name}`") if jump && !jump.is_a?(Prism::NextNode)
         return group_walk(node, receiver, block) if node.name == :group_by
+        return map_walk_leaving_by_next(node, receiver, block) if jump
 
         count = receiver.size
         if node.name == :map && count > MOST_ROUNDS_WRITTEN_OUT
@@ -902,6 +903,29 @@ module VBlank
         # cost the console nothing however many there are. The Array `map` gives is read in play.
         too_long = count > MOST_ROUNDS_WRITTEN_OUT && @builder.recorded_since?(mark)
         refuse_not_built!(node, "`#{node.name}` of more than #{MOST_ROUNDS_WRITTEN_OUT} items") if too_long
+        case node.name
+        when :flat_map then make_array(node, joined_items(node, items))
+        when :to_h then hash_of_pairs(node, items)
+        else make_array(node, items)
+        end
+      end
+
+      # #map_walk of a block that gives its answer with `next` (`next 0 if item.nil?`): each item's block
+      # is run as an own block, which `next` leaves with its value, as Ruby's block does. Only
+      # for as many items as are written out.
+      def map_walk_leaving_by_next(node, receiver, block)
+        count = receiver.size
+        refuse_not_built!(node, "`#{node.name}` of more than #{MOST_ROUNDS_WRITTEN_OUT} items") if count > MOST_ROUNDS_WRITTEN_OUT
+        mark = @builder.statement_mark
+        items = Array.new(count) do |at|
+          given = receiver.instance_of?(Range) ? receiver.begin + at : walked_item(node, receiver, at)
+          item = run_block(node, own_block_at(block, node.name), [given])
+          refuse_array_item!(node, item, distinct: true, making: "`#{node.name}`") if node.name == :map
+          taken(item)
+        end
+        if @builder.recorded_since?(mark)
+          refuse_not_built!(node, "`#{node.name}` given a block that uses something the game works out,")
+        end
         case node.name
         when :flat_map then make_array(node, joined_items(node, items))
         when :to_h then hash_of_pairs(node, items)
