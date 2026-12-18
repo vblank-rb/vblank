@@ -252,6 +252,23 @@ class TestGenesisZ80OwnSounds < Minitest::Test
     checked_run(program_of(score, beep_at: BEEP_AT, level_at: 4))
   end
 
+  # The wake that takes a beep, a noise and a stopped wave in one batch, with a beep fading each
+  # wake after it, costs the Z80 no more than the tick of the sound driver Compile wrote for a game
+  # on this console (Driver::COMPILE_TICK_P95_TSTATES, whose comment says where that was measured),
+  # as test_genesis_z80_tick_cost.rb holds a song's ticks.
+  def test_the_wake_that_takes_three_sounds_costs_no_more_than_compiles_95th_percentile_tick
+    log = checked_run(program_of(plain_score, beep_at: BEEP_AT, beep_decay: :slow, noise_at: BEEP_AT, stop_wave_at: BEEP_AT)).z80_log
+    spans = log.arrivals.each_index.filter_map do |at|
+      next unless log.arrivals[at].kind == :wake
+
+      ended = log.arrivals.drop(at + 1).find { |arrival| arrival.kind == :wake_returns }
+      (ended.cycle - log.arrivals[at].cycle) / Driver::CYCLES_A_TSTATE if ended
+    end
+
+    assert_operator spans.size, :>=, 40, "a tick for each wake"
+    assert_operator spans.max, :<=, Driver::COMPILE_TICK_P95_TSTATES
+  end
+
   def test_the_requests_are_numbered_as_the_ring_names_them
     names = Genesis::Runtime::Wakes::Z80_OWN_SOUND_ROUTINES
     player = Genesis::Runtime::ClockPlayer
