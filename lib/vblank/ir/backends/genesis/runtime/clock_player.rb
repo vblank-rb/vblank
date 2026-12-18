@@ -129,6 +129,32 @@ module VBlank
             STEPPING = PLAYER + 0x4D
             SHAPING_BIT = 0
             SLIDING_BIT = 1
+            WOBBLING_BIT = 2 # a voice wobbles its pitch (the next block)
+            # What a square voice that wobbles its pitch keeps (Audio::Vibrato, stepped as
+            # IR::Tunes::Wobble does), WOBBLE_BYTES for each of the two square voices. No voice of
+            # the chip wobbles by itself, so each wake the player counts the wait, then the swing's
+            # hold, and where a swing turns writes the voice the tone the table gives for the note
+            # moved up or down (Z80SongTable, ChipWrites.wobble) and logs the entry for that step.
+            # The first WOBBLE_STREAMED bytes after ACTIVE are copied from the stream as they come;
+            # WOBBLE_LEFT and WOBBLE_RISING are the swing, which stays in the record between
+            # notes so that a vibrato that carries takes it up.
+            WOBBLES = VOICE_STATE + 0x40
+            WOBBLE_BYTES = 16
+            WOBBLE_VOICES = 2
+            WOBBLE_ACTIVE = 0
+            WOBBLE_WAIT = 1
+            WOBBLE_SPEED = 2
+            WOBBLE_FLAGS = 3 # bit 0: the vibrato carries; bit 1: the swing's low end is the note's own pitch
+            WOBBLE_UP = 4 # the tone at the top of the swing, two bytes
+            WOBBLE_DOWN = 6
+            WOBBLE_UP_ENTRY = 8 # the sound log's numbers for the two steps, two bytes each
+            WOBBLE_DOWN_ENTRY = 10
+            WOBBLE_LEFT = 12
+            WOBBLE_RISING = 13
+            WOBBLE_STATE = 14 # nought at the note's own pitch, 1 at the top of the swing, 2 at its low end
+            WOBBLE_STREAMED = 11 # bytes copied from the stream, from WOBBLE_WAIT on
+            WOBBLE_CARRIES_BIT = 0
+            WOBBLE_LOW_IS_NOTE_BIT = 1
             # The first square voice's slide (Audio::PitchSlide), which the Advance's own circuit
             # does
             # and the PSG has none of: the record of the note's tone words that the table holds
@@ -208,6 +234,12 @@ module VBlank
               z.load :hl, PLAYER
               z.load :de, PLAYER + 1
               z.load :bc, STEPPING + 1 - PLAYER - 1
+              z.load [:hl], 0
+              z.ldir
+              # A swing that has not begun is nought, which is what a note with none carries from.
+              z.load :hl, WOBBLES
+              z.load :de, WOBBLES + 1
+              z.load :bc, (WOBBLE_VOICES * WOBBLE_BYTES) - 1
               z.load [:hl], 0
               z.ldir
             end
@@ -686,6 +718,10 @@ module VBlank
               z.jump :z, :event_set_slide
               z.cp_a Z80SongTable::CLEAR_SLIDE
               z.jump :z, :event_clear_slide
+              z.cp_a Z80SongTable::SET_WOBBLE
+              z.jump :z, :event_set_wobble
+              z.cp_a Z80SongTable::CLEAR_WOBBLE
+              z.jump :z, :event_clear_wobble
               z.set DONE_BIT, [:ix, PART_INFO]
               z.jump :event_saved
               z.label :event_volume
@@ -855,6 +891,7 @@ module VBlank
               z.and_a ~(1 << SLIDING_BIT) & 0xFF
               z.load [STEPPING], :a
               z.jump :event_next
+              emit_wobble_events(z)
               z.label :event_note
               z.label :event_note_pitch
               z.call :fetch
@@ -1019,6 +1056,7 @@ module VBlank
               emit_fades(z)
               emit_shapes(z)
               emit_slides(z)
+              emit_wobbles(z)
               emit_fm_effects(z)
             end
 
@@ -1191,6 +1229,7 @@ module VBlank
               z.xor_a :a
               z.load [STEPPING], :a
               SHAPE_VOICES.times { |voice| z.load [SHAPES + (voice * SHAPE_BYTES) + SHAPE_FLAGS], :a }
+              WOBBLE_VOICES.times { |voice| z.load [WOBBLES + (voice * WOBBLE_BYTES) + WOBBLE_ACTIVE], :a } # the swing stays for a vibrato that carries
               z.ret
               z.label :shape_record
               z.load :a, [:ix, PART_INFO]
@@ -1272,7 +1311,12 @@ module VBlank
             # wake reads the first word, as the table counts it (ChipWrites.slide_words).
             def emit_slides(z)
               # :voices_step, what the wake steps after the song, as STEPPING says.
+              # The wobbles first, then the shapes, the order the interpreter logs them in
+              # (Reference::Player#finish_frame).
               z.label :voices_step
+              z.bit WOBBLING_BIT, :a
+              z.call :nz, :wobbles_step
+              z.load :a, [STEPPING]
               z.bit SHAPING_BIT, :a
               z.call :nz, :shapes_step
               z.load :a, [STEPPING]
@@ -1311,6 +1355,145 @@ module VBlank
               z.load :d, SLIDING_VOICE << 5
               emit_tone(z, 0x80)
               z.ret
+            end
+
+            # SET_WOBBLE and CLEAR_WOBBLE, for the square voice the part IX points to plays.
+            # :wobble_record gives its record in HL (A and DE spoiled, BC kept). SET_WOBBLE copies
+            # the note's wobble from the stream (WOBBLE_STREAMED bytes), starts the record's wait,
+            # and keeps the swing (WOBBLE_LEFT, WOBBLE_RISING) only where the vibrato carries.
+            # CLEAR_WOBBLE stops the voice and leaves the swing where it is.
+            def emit_wobble_events(z)
+              z.label :wobble_record
+              z.load :a, [:ix, PART_INFO]
+              z.and_a 3
+              4.times { z.rlca }
+              z.load :e, :a
+              z.load :d, 0
+              z.load :hl, WOBBLES
+              z.add_hl :de
+              z.ret
+              z.label :event_set_wobble
+              z.push :hl
+              z.call :wobble_record
+              z.ex_de_hl
+              z.pop :hl
+              z.load :a, 1
+              z.load [:de], :a
+              z.inc :de
+              WOBBLE_STREAMED.times do |byte|
+                z.call :fetch
+                z.push :af if byte == WOBBLE_FLAGS - WOBBLE_WAIT
+                z.load [:de], :a
+                z.inc :de unless byte == WOBBLE_STREAMED - 1
+              end
+              z.pop :af
+              z.bit WOBBLE_CARRIES_BIT, :a
+              3.times { z.inc :de }
+              z.load :a, 0
+              z.load [:de], :a # WOBBLE_STATE
+              z.jump :nz, :wobble_carried
+              z.dec :de
+              z.load [:de], :a # WOBBLE_RISING
+              z.dec :de
+              z.load [:de], :a # WOBBLE_LEFT
+              z.label :wobble_carried
+              z.load :a, [STEPPING]
+              z.or_a 1 << WOBBLING_BIT
+              z.load [STEPPING], :a
+              z.jump :event_next
+              z.label :event_clear_wobble
+              z.push :hl
+              z.call :wobble_record
+              z.load [:hl], 0
+              z.pop :hl
+              z.jump :event_next
+            end
+
+            # :wobbles_step, once a wake after the song's tick while a voice wobbles. For each
+            # voice that does: the wait counted down; then, where the swing has run out, it turns
+            # (the other side of the note's pitch, above first), holds for the vibrato's speed,
+            # and where that moves the voice's pitch writes its tone and logs the step's entry
+            # (IR::Tunes::Wobble#stepped; the swing's low end is the note's own pitch for a depth
+            # of one, where a turn to it moves nothing). WOBBLING_BIT stays set while a voice
+            # wobbles.
+            def emit_wobbles(z)
+              z.label :wobbles_step
+              z.load :c, 0 # the voices that wobble
+              WOBBLE_VOICES.times { |voice| emit_wobble_voice(z, voice) }
+              z.load :a, [STEPPING]
+              z.and_a ~(1 << WOBBLING_BIT) & 0xFF
+              z.load :e, :a
+              z.load :a, :c
+              z.or_a :a
+              z.load :a, :e
+              z.jump :z, :wobbles_stopped
+              z.or_a 1 << WOBBLING_BIT
+              z.label :wobbles_stopped
+              z.load [STEPPING], :a
+              z.ret
+            end
+
+            def emit_wobble_voice(z, voice)
+              record = WOBBLES + (voice * WOBBLE_BYTES)
+              at = ->(field) { [record + field] }
+              name = ->(what) { :"wobble_#{what}_#{voice}" }
+              z.load :a, at.call(WOBBLE_ACTIVE)
+              z.or_a :a
+              z.jump :z, name.call(:done)
+              z.inc :c
+              z.load :a, at.call(WOBBLE_WAIT)
+              z.or_a :a
+              z.jump :z, name.call(:started)
+              z.dec :a
+              z.load at.call(WOBBLE_WAIT), :a
+              z.jump name.call(:done)
+              z.label name.call(:started)
+              z.load :a, at.call(WOBBLE_LEFT)
+              z.or_a :a
+              z.jump :nz, name.call(:hold)
+              z.load :a, at.call(WOBBLE_SPEED)
+              z.load at.call(WOBBLE_LEFT), :a
+              z.load :a, at.call(WOBBLE_RISING)
+              z.xor_a 1
+              z.load at.call(WOBBLE_RISING), :a
+              z.jump :z, name.call(:down)
+              z.load :a, 1
+              z.load at.call(WOBBLE_STATE), :a
+              z.load :hl, at.call(WOBBLE_UP)
+              z.load [PITCH], :hl
+              z.load :hl, at.call(WOBBLE_UP_ENTRY)
+              z.jump name.call(:write)
+              z.label name.call(:down)
+              z.load :a, at.call(WOBBLE_STATE)
+              z.or_a :a
+              z.jump :nz, name.call(:lowered)
+              z.load :a, at.call(WOBBLE_FLAGS)
+              z.bit WOBBLE_LOW_IS_NOTE_BIT, :a
+              z.jump :nz, name.call(:unmoved)
+              z.label name.call(:lowered)
+              z.load :a, 2
+              z.load at.call(WOBBLE_STATE), :a
+              z.load :hl, at.call(WOBBLE_DOWN)
+              z.load [PITCH], :hl
+              z.load :hl, at.call(WOBBLE_DOWN_ENTRY)
+              z.label name.call(:write)
+              z.ex_de_hl
+              z.push :bc
+              z.call :log_entry
+              z.pop :bc
+              z.push :bc
+              z.load :d, voice << 5
+              emit_tone(z, 0x80)
+              z.pop :bc
+              z.jump name.call(:hold)
+              z.label name.call(:unmoved)
+              z.load :a, 2
+              z.load at.call(WOBBLE_STATE), :a
+              z.label name.call(:hold)
+              z.load :a, at.call(WOBBLE_LEFT)
+              z.dec :a
+              z.load at.call(WOBBLE_LEFT), :a
+              z.label name.call(:done)
             end
 
             # The writes of an FM note and of the loading of its instrument, for the part IX points

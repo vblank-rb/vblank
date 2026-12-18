@@ -80,7 +80,14 @@ module VBlank
         # is
         # preceded by CLEAR_SLIDE.
         #
-        # What a part's notes may say beyond that (a vibrato, a swell on the noise voice, a
+        # A square note that wobbles its pitch (Audio::Vibrato) is preceded by SET_WOBBLE: the
+        # frames it waits, the frames each swing holds, whether it carries and whether the swing's
+        # low end is the note's own pitch, the length of wave at each end of the swing
+        # (ChipWrites.wobble) and the numbers of the sound log's entries for the two steps. The Z80
+        # steps it once a wake as the interpreter does and logs each move. The note after it that
+        # does not wobble, or a rest, is preceded by CLEAR_WOBBLE.
+        #
+        # What a part's notes may say beyond that (a swell on the noise voice, a
         # recording, a sound effect's priority) is refused in plain words until a slice makes it.
         # Tags from
         # FIRST_SPARE_TAG up are kept for them.
@@ -151,6 +158,8 @@ module VBlank
           CLEAR_SHAPES = 0x17 # the voice's last note stepped its shapes and this one does not, or is a rest
           SET_SLIDE = 0x18 # the next note slides: the place of its record of tone words in the table (u16)
           CLEAR_SLIDE = 0x19 # the voice's last note slid and this one does not, or is a rest
+          SET_WOBBLE = 0x1A # the next note wobbles its pitch: its wait, speed, flags, the two tones of its swing (u16 each) and the log entries for the two steps (u16 each)
+          CLEAR_WOBBLE = 0x1B # the voice's last note wobbled and this one does not, or is a rest
           FADE_UP = 0x80
           SET_VOLUME = 0x10
           SET_PATCH = 0x11
@@ -198,7 +207,7 @@ module VBlank
 
           # What a part's notes carry while the stream is read: the volume and the patch the next
           # note is struck with.
-          Held = Struct.new(:volume, :patch, :falling, :may_fall, :fading, :may_fade, :shaping, :may_shape, :sliding, :may_slide, :slides)
+          Held = Struct.new(:volume, :patch, :falling, :may_fall, :fading, :may_fade, :shaping, :may_shape, :sliding, :may_slide, :slides, :wobbling, :may_wobble)
           # +slides+ are each [where a SET_SLIDE's operand is, the number of its record].
           Stream = Data.define(:body, :loops, :slides)
 
@@ -313,7 +322,8 @@ module VBlank
             held = Held.new(part.volume, (@patches.index(part.fm) if part.fm), false, part.events.any? { |event| IR::Tunes.said_fall(event) }, false,
                             part.events.any? { |event| said_fade_stepping(part, kind, event) },
                             false, !part.duties.nil? || part.events.any? { |event| event[Audio::Music::Part::DUTY_SLOT] },
-                            false, kind == :square && part.events.any? { |event| Audio::PitchSlide.moves?(IR::Tunes.said_slide(part, event)) }, [])
+                            false, kind == :square && part.events.any? { |event| Audio::PitchSlide.moves?(IR::Tunes.said_slide(part, event)) }, [],
+                            false, kind == :square && part.events.any? { |event| Audio::Vibrato.moves?(IR::Tunes.said_vibrato(part, event)) })
             out = []
             loops = []
             append_wait(out, first.first.first)
@@ -354,6 +364,7 @@ module VBlank
               out << CLEAR_FALL if (held.falling || (force && held.may_fall)) && !falls&.steps&.positive?
               append_shapes(out, channel, IR::Tunes.said_duty(part, event), held, force: force)
               append_slide(out, channel, part, kind, event, volume, held, force: force)
+              append_wobble(out, channel, part, kind, event, held, force: force)
               fade = said_fade_heard(part, kind, event, volume, falls)
               out << CLEAR_FADE if (held.fading || (force && held.may_fade)) && !fade
               held.fading = !fade.nil?
@@ -371,6 +382,8 @@ module VBlank
               out << CLEAR_FADE if held.fading || (force && held.may_fade)
               out << CLEAR_SHAPES if held.shaping || (force && held.may_shape)
               out << CLEAR_SLIDE if held.sliding || (force && held.may_slide)
+              out << CLEAR_WOBBLE if held.wobbling || (force && held.may_wobble)
+              held.wobbling = false
               held.shaping = false
               held.sliding = false
               held.falling = false
@@ -396,6 +409,25 @@ module VBlank
             elsif held.sliding || (force && held.may_slide)
               out << CLEAR_SLIDE
               held.sliding = false
+            end
+          end
+
+          # SET_WOBBLE before a heard note on a square voice that wobbles (Audio::Vibrato), with the
+          # wait, the speed, whether it carries and whether its low end is the note's own pitch (a
+          # depth of one), the tone at each end of the swing (ChipWrites.wobble) and the numbers of
+          # the sound log's entries for the two steps. CLEAR_WOBBLE where the note after a wobbling
+          # one, or the first after a loop, does not.
+          def append_wobble(out, channel, part, kind, event, held, force:)
+            vibrato = IR::Tunes.said_vibrato(part, event)
+            if kind == :square && ChipWrites::SQUARE_VOICES.key?(channel) && Audio::Vibrato.moves?(vibrato)
+              tones = [vibrato.above, -vibrato.below].map { |steps| ChipWrites.wobble(channel, event[1], steps).first.last }
+              entries = [vibrato.above, -vibrato.below].map { |steps| @number_of.call([:wobble, channel, steps]) }
+              flags = (vibrato.carries ? 1 : 0) | (vibrato.below.zero? ? 2 : 0)
+              out.concat([SET_WOBBLE, vibrato.after, vibrato.speed, flags, *words_le(tones), *words_le(entries)])
+              held.wobbling = true
+            elsif held.wobbling || (force && held.may_wobble)
+              out << CLEAR_WOBBLE
+              held.wobbling = false
             end
           end
 
@@ -491,7 +523,7 @@ module VBlank
             entries = [[:note, song.name, frequency],
                        IR::Tunes.voice_entry(channel, song.name, frequency, event[3] || part.volume, fade: IR::Tunes.said_fade(part, event), fall: IR::Tunes.said_fall(event),
                                                                                                     slide: IR::Tunes.said_slide(part, event), duty: (IR::Tunes.said_duty(part, event) if frequency.positive?),
-                                                                                                    side: IR::Tunes.note_side(part, event))]
+                                                                                                    side: IR::Tunes.note_side(part, event), vibrato: (IR::Tunes.said_vibrato(part, event) if frequency.positive?))]
             if kind == :noise
               entries << (frequency.zero? ? [:noise, nil] : [:noise, { pitch: frequency, decay: part.decay, volume: part.volume,
                                                                        metallic: IR::Tunes.said_metallic(part, event) }])
@@ -538,7 +570,7 @@ module VBlank
 
           # The part of a song's notes the table does not carry yet, in plain words.
           def said_by(part)
-            { fade: (part.fade unless IR::Tunes.part_kind(part) == :square), slide: (part.slide unless IR::Tunes.part_kind(part) == :square), vibrato: part.vibrato, pan: part.pan, chip_envelope: part.chip_envelope,
+            { fade: (part.fade unless IR::Tunes.part_kind(part) == :square), slide: (part.slide unless IR::Tunes.part_kind(part) == :square), vibrato: (part.vibrato unless IR::Tunes.part_kind(part) == :square), pan: part.pan, chip_envelope: part.chip_envelope,
               envelope: part.envelope, own_loop: part.own_loop, places: part.places, from_file: part.from_file,
               wave_from_file: part.wave_from_file }.find { |_, value| !value.nil? }&.first
           end
@@ -564,7 +596,7 @@ module VBlank
           # Whether +event+ names anything past its frame, pitch, volume and (on an FM part)
           # instrument.
           def event_sets_more?(event, kind)
-            event.each_with_index.any? { |slot, at| !slot.nil? && ((at > 3 && at != Audio::Music::Part::FALL_SLOT && at != Audio::Music::Part::DUTY_SLOT && !(at == Audio::Music::Part::FADE_SLOT && kind == :square) && !(at == Audio::Music::Part::SLIDE_SLOT && kind == :square)) || (at == 2 && kind != :fm)) }
+            event.each_with_index.any? { |slot, at| !slot.nil? && ((at > 3 && at != Audio::Music::Part::FALL_SLOT && at != Audio::Music::Part::DUTY_SLOT && !(at == Audio::Music::Part::FADE_SLOT && kind == :square) && !(at == Audio::Music::Part::SLIDE_SLOT && kind == :square) && !(at == Audio::Music::Part::VIBRATO_SLOT && kind == :square)) || (at == 2 && kind != :fm)) }
           end
 
           def raise_not_made_yet(song, what, fix)

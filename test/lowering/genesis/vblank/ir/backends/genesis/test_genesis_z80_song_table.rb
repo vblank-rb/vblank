@@ -292,8 +292,8 @@ class TestGenesisZ80SongTable < Minitest::Test
   end
 
   def test_a_note_setting_more_than_the_table_carries_is_refused_in_plain_words
-    wobbling = Score.new(tempo: 60, ticks_per_beat: 24, length: 8, parts: [Score::Part.new(notes: [note(0, :C4, 4, vibrato: { depth: :medium })])])
-    error = assert_raises(Genesis::Lowering::NotMadeYet) { Table.new(program_of(wobbling)).data }
+    panning = Score.new(tempo: 60, ticks_per_beat: 24, length: 8, parts: [Score::Part.new(notes: [note(0, :C4, 4, pan: :left)])])
+    error = assert_raises(Genesis::Lowering::NotMadeYet) { Table.new(program_of(panning)).data }
 
     assert_match(/song player/, error.message)
   end

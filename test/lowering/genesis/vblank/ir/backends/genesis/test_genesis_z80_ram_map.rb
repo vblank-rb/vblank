@@ -43,9 +43,10 @@ class TestGenesisZ80RamMap < Minitest::Test
 
   def test_the_voice_records_have_room_for_the_kinds_still_to_come
     used = [Player::FALLS + (4 * Player::FALL_BYTES), Player::FADES + (4 * Player::FADE_BYTES),
-            Player::SHAPES + (Player::SHAPE_VOICES * Player::SHAPE_BYTES), Player::SLIDE + Player::SLIDE_BYTES].max
+            Player::SHAPES + (Player::SHAPE_VOICES * Player::SHAPE_BYTES), Player::SLIDE + Player::SLIDE_BYTES,
+            Player::WOBBLES + (Player::WOBBLE_VOICES * Player::WOBBLE_BYTES)].max
 
-    assert_operator Player::VOICE_STATE_END - used, :>=, 128, "room left in the block for wobbles and loops"
+    assert_operator Player::VOICE_STATE_END - used, :>=, 128, "room left in the block for loops"
   end
 
   def test_the_program_ends_below_the_voice_records_with_room_to_grow
