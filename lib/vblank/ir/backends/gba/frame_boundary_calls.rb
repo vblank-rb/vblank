@@ -48,9 +48,9 @@ module VBlank
           # around running them; what is saved around the bends; and what each handler run from the
           # interrupt saves, by timer. +last_pass_reads+ are the game's variables a handler that waits
           # reads as the last pass left them, which the game wakes to new values in (#emit_waiting_handlers).
-          Plan = Data.define(:waiting, :for_waiting, :last_pass_reads, :for_bends, :for_handler) do
+          Plan = Data.define(:waiting, :for_waiting, :last_pass_reads, :for_bends, :for_handler, :bend_shares_with_handlers) do
             def self.none = new(waiting: {}, for_waiting: SavedState.none, last_pass_reads: [], for_bends: SavedState.none,
-                                for_handler: {})
+                                for_handler: {}, bend_shares_with_handlers: false)
           end
 
           # +program+'s Plan.
@@ -78,15 +78,27 @@ module VBlank
 
             # An interrupt can come anywhere, so a routine its handler calls is saved whenever anything
             # else can be part way through it: the game, a bend, or a handler run as the game wakes.
-            # Not another interrupt's: the console runs one at a time.
+            # Not another handler's: no handler starts inside another. A bend's block that can start
+            # inside a handler is kept out instead (bend_shares_with_handlers, below).
             elsewhere = Reach.routines(program, also: bends + waiting.values)
             for_handler = handlers.reject { |timer, _| waiting.key?(timer) }.to_h do |timer, handler|
               shared = Reach.routines_called_from(program, [handler]) & elsewhere
               [timer, SavedState.new(vars: state_vars_in(bodies.call(shared), unread), registers: false)]
             end
+            # A bend worked out a line at a time, in a program that never waits, runs its block from
+            # the line interrupt, which a timer's handler that lets the screen in
+            # (GBA#emit_nested_timer_handler)
+            # can be stopped by. The block then calls a routine the handler is part way through, and
+            # nothing saves that routine's loop counts for the handler.
+            bend_shares_with_handlers =
+              BendForm.rows_per_scanline?(program) &&
+              Reach.routines_called_from(program, bends).intersect?(
+                Reach.routines_called_from(program, handlers.reject { |timer, _| waiting.key?(timer) }.values)
+              )
             reads = [IR::Frames::STEP] + (GBA.reads_button_edges?(program) ? [KEYS_PRESSED] : [])
             Plan.new(waiting: waiting, for_waiting: for_waiting, last_pass_reads: waiting.empty? ? [] : reads,
-                     for_bends: for_bends, for_handler: for_handler)
+                     for_bends: for_bends, for_handler: for_handler,
+                     bend_shares_with_handlers: bend_shares_with_handlers)
           end
 
           # The game's variables the loops and `case`s under +roots+ keep a call's state in, by the
@@ -152,6 +164,10 @@ module VBlank
               @primitives.with_fill_word_saved(&)
             end
           end
+
+          # Whether a bend's block, run from the line interrupt, calls a routine a handler run from
+          # the interrupt calls too, so that interrupt must wait for the handler to return.
+          def bend_shares_with_handlers? = @plan.bend_shares_with_handlers
 
           # Whether any timer's handler waits.
           def handlers_wait? = @plan.waiting.any?

@@ -1782,8 +1782,12 @@ module VBlank
         end
 
         # The REG_IE bits that stay on while a timer's handler runs (#emit_nested_timer_handler).
+        # The line interrupt of a bend worked out a line at a time stays off where the bend's block
+        # calls a routine the handler calls, which would write over the handler's loop counts
+        # (FrameBoundaryCalls#bend_shares_with_handlers?).
         def interrupts_let_in_by_timer_handler
-          allowed = IRQ_VBLANK | IRQ_HBLANK | IRQ_VCOUNT
+          allowed = IRQ_VBLANK | IRQ_VCOUNT
+          allowed |= IRQ_HBLANK unless @boundary_calls.bend_shares_with_handlers?
           allowed |= @audio.driver.interrupt_bit if @audio.driver_on_timer?
           allowed |= @audio.strikes.interrupt_bit if @audio.striking?
           allowed
