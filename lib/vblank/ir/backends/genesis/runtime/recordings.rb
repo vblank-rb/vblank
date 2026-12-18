@@ -121,6 +121,7 @@ module VBlank
             PLAYING_MODE = 15 # MODE_COPIED, MODE_DIRECT or MODE_IDLE
             PLAYING_BACK = 16 # How far back the recording goes round, two bytes: END_AT less LOOP_AT
             PLAYING_LOOPED = 18 # One once the copy has gone round at least once, nought before
+            PLAYING_FIRST_ROUND = 19 # One from a play's start until the second timer first comes round
             # How the play under way is read: copied ahead into FIFO, read from the cartridge sample by
             # sample (a play of DIRECT_STEP whole samples a step or more), or none.
             MODE_COPIED = 0
@@ -991,6 +992,8 @@ module VBlank
               z.sbc_hl :de
               z.load [playing_at(PLAYING_BACK)], :hl
               emit_step_written(z)
+              z.load :a, 1
+              z.load [playing_at(PLAYING_FIRST_ROUND)], :a
               z.xor_a :a # nothing owed, and not gone round
               z.load [playing_at(PLAYING_OWED)], :a
               z.load [playing_at(PLAYING_LOOPED)], :a
@@ -1335,6 +1338,7 @@ module VBlank
               emit_timers_written(z, BOTH_TICKS_SEEN, :both_ticks_seen)
               emit_sample_to_dac(z)
               emit_reader_moved(z)
+              emit_first_round_not_counted(z)
               z.xor_a :a
               z.sub_a :b
               z.load :b, 0
@@ -1377,6 +1381,23 @@ module VBlank
               z.label(:owed_kept)
               z.pop :af
               z.ret
+            end
+
+            # The second timer's first round of a play is not counted for ticks a stop covered. Its
+            # prescaler (the divide by sixteen in front of its counter) runs all the time and is not
+            # restarted by the write that starts the timer (the YM2612 as Nuked-OPN2 models it from
+            # the die), so the first round comes up to fifteen samples short of 256, by where the
+            # prescaler was when the timer started. Every round after is exact. The count of samples
+            # is begun again here, so the rounds after start from it.
+            def emit_first_round_not_counted(z)
+              z.load :a, [playing_at(PLAYING_FIRST_ROUND)]
+              z.or_a :a
+              z.jump :z, :second_timer_exact
+              z.xor_a :a
+              z.load [playing_at(PLAYING_FIRST_ROUND)], :a
+              z.load :b, 0
+              z.ret
+              z.label(:second_timer_exact)
             end
 
             # A written into :owed_looked_for.
