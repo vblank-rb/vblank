@@ -362,6 +362,9 @@ module VBlank
                 emit_display_on_first(asm, memory)
                 asm.call("rt_sleep_until_vblank")
                 emit_add_dark_frames(asm, memory, count_at) if dark?(memory)
+                # A wake on the frame's pace at the first blank belongs to the pass that blank ends,
+                # which has no copies of its own to wait for.
+                asm.call("rt_timer_run_held_for_blank") if DriverTimer.changes_clock?(memory)
                 asm.di
                 asm.jump_relative("rt_wait_vblank_buttons")
                 asm.label("rt_wait_vblank_sleep")
@@ -527,6 +530,9 @@ module VBlank
               if DriverTimer.blank?(memory)
                 asm.jump_relative("rt_wait_vblank_settle")
               else
+                # A wake on the frame's pace at the first blank belongs to the pass that blank ends,
+                # which has no copies of its own to wait for.
+                asm.call("rt_timer_run_held_for_blank") if DriverTimer.changes_clock?(memory)
                 asm.di
                 asm.jump_relative("rt_wait_vblank_buttons")
               end

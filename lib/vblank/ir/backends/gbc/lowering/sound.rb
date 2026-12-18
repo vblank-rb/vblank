@@ -12,7 +12,7 @@ module VBlank
           module Sound
             STATEMENT_KINDS = %i[
               enable_sound beep noise wave stop_wave play_song stop_music hold_music play_from_list
-              play_sound_effect play_sample stop_sample rumble
+              play_sound_effect play_sample stop_sample rumble sound_clock
             ].freeze
 
             def emit_sound_statement(node)
@@ -30,6 +30,7 @@ module VBlank
               when :play_sample then emit_play_sample(node)
               when :stop_sample then emit_stop_sample(node)
               when :rumble then emit_rumble(node)
+              when :sound_clock then emit_sound_clock(node)
               else raise LoweringError, "no writer here for #{node.kind.inspect}"
               end
             end
@@ -194,6 +195,13 @@ module VBlank
             end
 
             def emit_stop_music(_node) = @asm.call("rt_music_stop")
+
+            # The sound driver's clock changes: a request on the list, heard by the wake that
+            # follows (Runtime::DriverTimer, "A game that changes its clock").
+            def emit_sound_clock(node)
+              @asm.load(:c, Runtime::DriverTimer.clock_name_of(@program, node))
+              @asm.call("rt_timer_clock_send")
+            end
             def emit_hold_music(node) = @asm.call(node.held ? "rt_music_hold_tune" : "rt_music_release_tune")
 
             # The main volume the game named is the level of both speakers in NR50, the nearest of

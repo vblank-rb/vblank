@@ -150,7 +150,7 @@ and a test fails when the two differ. The Advance's answers are in
 - `fade_music_in` — works: the same as on the Advance.
 - `fade_music_out` — works: the same as on the Advance.
 - `sound_driver` — works: `effects_start: :on_next_tick`, `silent_music_stops_ticks: true`, `effects_at_once:` and a request's `sent_after_rows:` work. A timer in a game with recorded sound and `scroll_each_row` is refused: this build does not make that yet. A loop of a written count that asks for more than 128 sound effects in one pass is refused: the timer keeps 128 until it wakes.
-- `sound_driver_clock` — works: a game that changes its sound driver's clock is refused: this build does not make it yet.
+- `sound_driver_clock` — works: the clock changes between the frame's pace and the timer. A game that also plays recorded sound (`play_sample`) is refused: the recording's samples have the one timer, and this build does not make that yet.
 - `songs` — works: a part played on a recording is refused, as `song` says, so a recorded note with `glides: true` is refused too. A note on the noise voice can have its own `metallic:`, and a note on the wave voice can have its own `wave:`. The note sets them when it starts.
 - `sound_effects` — works: see `song` for recordings, so `cuts_own_notes: true` and `note_fade_out:` change nothing. A game can have as many effects as the cartridge's banks hold. If the effects do not fit in the part of the cartridge always in view, the build keeps them in the banks.
 - `sample` — works: it plays one recording at a time, on the wave voice. Each sample turns the voice full on or off, so the sound is rough, as a Color game's voice clips are. A play while a recording sounds is not heard. A recording can loop and play at another note (`pitch:`). The wave voice has no three quarters, so a recording at three quarters of its volume plays at full. A recording with a shape (`envelope:`) is refused. The wave voice is the recording's while it plays: a `wave` or `stop_wave` said then takes effect as the recording ends, a wave the game was sounding comes back then, and so does a wave note a song is holding. A sound effect's wave part is not heard while a recording plays, and its next note after the recording sounds.
@@ -160,7 +160,6 @@ and a test fails when the two differ. The Advance's answers are in
 
 ## Not made yet
 
-An answer above is what the Color does with a verb. The build for it is still growing, and
-a game that reaches one of these steps is refused, naming the step, until it is made:
-
-- a sound driver clock that changes: `sound_clock`
+The build for the Color makes every kind of step that the answers above do not refuse. Some
+uses of a step are not made yet, such as a background of tiles smaller than 8×8.
+A game that reaches one is refused with words that name it.

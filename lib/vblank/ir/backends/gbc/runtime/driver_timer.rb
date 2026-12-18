@@ -54,7 +54,7 @@ module VBlank
             Plan = Data.define(:clock, :song_steps, :effect_step, :on_song_tempo, :count_at_song_start,
                                :starts_on_tick, :silent_stops_ticks, :effects_at_once,
                                :keeps_last_request, :rows, :request_room,
-                               :uses_line_interrupt, :blank)
+                               :uses_line_interrupt, :blank, :switching, :delays)
 
             # The plan of a program whose driver names a timer, or nil.
             def self.plan_of(program, songs)
@@ -63,7 +63,9 @@ module VBlank
               refuse_loops_past_request_room!(program)
               timeline = IR::SoundTimeline.of(program)
               wakes = timeline.wakes_a_second
-              Plan.new(clock: timeline.wake_clock,
+              delay_cycles = clock_delays_of(program).map { |delay| timeline.switched_delay_cycles(delay) }
+              clock = timeline.wake_clock(delays: delay_cycles)
+              Plan.new(clock: clock,
                        song_steps: songs.map { |song| IR::Tunes.song_wake_steps(song, wakes) },
                        effect_step: IR::Tunes.effect_tempo_step(program) || IR::Tunes::CLOCK_MODULUS,
                        on_song_tempo: IR::Tunes.effects_on_tune_tempo?(program),
@@ -73,7 +75,22 @@ module VBlank
                        effects_at_once: IR::Tunes.effects_at_once(program),
                        keeps_last_request: IR::Tunes.keeps_last_request?(program),
                        rows: rows_of(program), request_room: request_room_for(program, timeline),
-                       uses_line_interrupt: line_interrupt_used_by?(program), blank: false)
+                       uses_line_interrupt: line_interrupt_used_by?(program), blank: false,
+                       switching: timeline.switching?,
+                       delays: delay_cycles.map { |cycles| (cycles * clock.unit).to_i })
+            end
+
+            # The delays a game's changes to the timer name (`first_wake_after:`, nil for one wake's
+            # length), each once, in the order first named. A change to the timer asks for its delay
+            # by place in this list, counted from 1 (CLOCK's request names 0 for the frame's pace).
+            def self.clock_delays_of(program)
+              program.walk.select { |node| node.kind == :sound_clock && node.to_timer }.map(&:first_wake_after).uniq
+            end
+
+            # What a `sound_driver_clock` request names: 0 for the frame's pace, and for the timer
+            # its delay's place in clock_delays_of, counted from 1.
+            def self.clock_name_of(program, node)
+              node.to_timer ? 1 + clock_delays_of(program).index(node.first_wake_after) : 0
             end
 
             # The plan of a game with songs and no driver timer: the blank's wake is played from
@@ -84,7 +101,7 @@ module VBlank
               Plan.new(clock: nil, song_steps: [], effect_step: nil, on_song_tempo: false, count_at_song_start: nil,
                        starts_on_tick: false, silent_stops_ticks: false, effects_at_once: false, keeps_last_request: false,
                        rows: [], request_room: ((sites + 1) * 2).clamp(LEAST_REQUESTS, MOST_REQUESTS),
-                       uses_line_interrupt: false, blank: true)
+                       uses_line_interrupt: false, blank: true, switching: false, delays: [])
             end
 
             # Whether the game bends a background's rows or has a status bar cover its sprites,
@@ -95,7 +112,7 @@ module VBlank
 
             # The kinds of statement that put a request on the list.
             REQUEST_KINDS = %i[play_sound_effect play_from_list play_song stop_music hold_music
-                               release_music].freeze
+                               release_music sound_clock].freeze
 
             # How many requests the list has room for. A wake empties it, and between two wakes a
             # game can end as many passes as there are frames in a wake and one more, each sending
@@ -204,6 +221,21 @@ module VBlank
             ASKED = "rt timer asked" # How many the list holds
             PUBLISHED = "rt timer published" # ...and how many of those have their frame
 
+            # A game that changes its sound driver's clock keeps, besides, where its wakes are
+            # on the frame's pace or the timer, which the player and the alarm each follow
+            # (#emit_clock_changes).
+            CLOCK_MODE = "rt timer clock mode" # What the wakes played follow: 0 the frame's pace, 1 the timer
+            CLOCK_SKIP = "rt timer clock skip" # 1 where a change has set the next wake's place already
+            ALARM_MODE = "rt timer alarm mode" # What the alarm follows: the same, for the wake it sets next
+            ALARM_FRAME = "rt timer alarm frame" # 16 bits: the frame the alarm's wake is in
+            ALARM_INTO = "rt timer alarm into" # 32 bits: how far past that frame's blank, in units
+            CLOCK_DELAY = "rt timer clock delay" # 32 bits: the first wake's distance after a change, in units
+            CLOCK_FRAME = "rt timer clock frame" # 16 bits: the frame a change was sent for
+            CLOCK_ORIGIN = "rt timer clock origin" # ...and the one the alarm keeps of the last it heard
+            CLOCK_NAME = "rt timer clock name" # What the change names (see clock_name_of)
+            CLOCK_CHANGE = "rt timer clock change" # What the alarm heard for its wake: 0 none, 1 the timer, 2 the frame's pace
+            CLOCK_TARGET = "rt timer clock target" # 32 bits: the distance the alarm waits for its next wake, in units
+
             LEAST_REQUESTS = 16
             MOST_REQUESTS = 128
             REQUEST_BYTES = 8 # Must be 8: a request's place is found by doubling three times
@@ -216,6 +248,8 @@ module VBlank
             EFFECT = 3
             HOLD = 4
             VOLUME = 5
+            CLOCK = 6 # The sound driver's clock changes (`sound_driver_clock`)
+            CLOCK_SEEN = 7 # ...one the alarm has heard already: the wake plays it all the same
 
             module_function
 
@@ -228,8 +262,13 @@ module VBlank
                 SONG_COUNT => 2, SONG_SHARE => 2, EFFECT_COUNT => 2, EFFECT_SHARE => 2,
                 SONG_TICK => 1, EFFECT_TICK => 1, WALKED => 2, STARTED => 1, LEVEL => 1, LEVEL_SENT => 1,
                 NAMED_SENT => 1, ROW => 1, ASKED => 1, PUBLISHED => 1,
-                LIST => plan.request_room * REQUEST_BYTES }.each { |name, bytes| memory.reserve(name, bytes) }
+                LIST => plan.request_room * REQUEST_BYTES }.merge(plan.switching ? CLOCK_MEMORY : {})
+                                                           .each { |name, bytes| memory.reserve(name, bytes) }
             end
+
+            CLOCK_MEMORY = { CLOCK_MODE => 1, CLOCK_SKIP => 1, ALARM_MODE => 1, ALARM_FRAME => 2, ALARM_INTO => 4,
+                             CLOCK_DELAY => 4, CLOCK_FRAME => 2, CLOCK_ORIGIN => 2, CLOCK_NAME => 1,
+                             CLOCK_CHANGE => 1, CLOCK_TARGET => 4 }.freeze
 
             # The part of the timer's memory the blank's wake needs: the request list and what it
             # keeps, with no timer.
@@ -239,6 +278,9 @@ module VBlank
             end
 
             def any?(memory) = memory.reserved?(ON)
+
+            # Whether the game changes its sound driver's clock (Plan#switching).
+            def changes_clock?(memory) = memory.reserved?(CLOCK_MODE)
 
             # Whether the blank plays the wake from the request list (Plan#blank).
             def blank?(memory) = memory.reserved?(BLANK_CLOCK)
@@ -262,6 +304,7 @@ module VBlank
               emit_counts(asm, memory, plan)
               emit_requests(asm, memory, plan, level)
               emit_may_start(asm, memory, plan)
+              emit_clock_changes(asm, memory, plan) if plan.switching
             end
 
             # rt_blank_wake: the wake of a blank, A = how many blanks are owed counting this one (1
@@ -355,7 +398,9 @@ module VBlank
               h = Console::GBCHardware
               clock = plan.clock
               count = DOTS_A_COUNT * clock.unit
-              from_blank = [clock.first - clock.frame, 0].max
+              # A game that changes its clock starts on the frame's pace: its first wake is at the
+              # first blank.
+              from_blank = plan.switching ? 0 : [clock.first - clock.frame, 0].max
               counts = [(from_blank + count - 1) / count, 1].max
               asm.label("rt_timer_start_unless_on")
               asm.load(:a, [memory[ON]])
@@ -366,6 +411,10 @@ module VBlank
               emit_store16(asm, memory[FRAME], 1 + (from_blank / clock.frame))
               emit_store32(asm, memory[INTO_FRAME], from_blank % clock.frame)
               emit_store32(asm, memory[SLACK], (counts * count) - from_blank)
+              if plan.switching
+                emit_store16(asm, memory[ALARM_FRAME], 1)
+                emit_store32(asm, memory[ALARM_INTO], 0)
+              end
               emit_store16(asm, memory[LEFT], counts)
               asm.load(:a, IR::Tunes::FULL_LEVEL)
               asm.load([memory[LEVEL]], :a)
@@ -484,19 +533,38 @@ module VBlank
               asm.label("rt_timer_run_held_for_blank")
               asm.di
               emit_wakes_played(asm, plan, "rt_timer_run_held") do |again, done|
-                emit_held_turn(asm, memory, again, done)
+                emit_held_turn(asm, memory, plan, again, done)
               end
               asm.load(:a, 1)
               asm.load([memory[COPIES_DONE]], :a)
               asm.ret
             end
 
-            # One turn of the loop that plays the wakes held for the blank's copies.
-            def emit_held_turn(asm, memory, again, done)
-              asm.load(:hl, memory[HELD_FOR_BLANK])
-              asm.load(:a, [:hl])
-              asm.and_a(:a)
-              asm.jump_relative(:z, done)
+            # A jump to +target+ where the wake at the place FRAME, INTO_FRAME is at or after the
+            # blank END_FRAME, the one that ends the pass. In a game that changes its clock, a wake
+            # on the frame's pace is exactly at a blank (INTO_FRAME is nought), and belongs to the
+            # pass that blank ends: it waits only when it is past that blank. +name+ makes the
+            # labels.
+            def emit_jump_if_after_end_blank(asm, memory, plan, target, name)
+              if plan.switching
+                asm.load(:hl, memory[INTO_FRAME])
+                asm.load(:a, [:hli])
+                asm.or_a([:hl])
+                asm.inc(:hl)
+                asm.or_a([:hl])
+                asm.inc(:hl)
+                asm.or_a([:hl])
+                asm.jump_relative(:nz, "#{name}_end_timer")
+                asm.load(:a, [memory[END_FRAME]])
+                asm.load(:hl, memory[FRAME])
+                asm.sub_a([:hl])
+                asm.inc(:hl)
+                asm.load(:a, [memory[END_FRAME] + 1])
+                asm.sbc_a([:hl])
+                asm.jump(:c, target)
+                asm.jump_relative("#{name}_end_checked")
+                asm.label("#{name}_end_timer")
+              end
               asm.load(:hl, memory[END_FRAME])
               asm.load(:a, [memory[FRAME]])
               asm.sub_a([:hl])
@@ -504,7 +572,17 @@ module VBlank
               asm.load(:a, [memory[FRAME] + 1])
               asm.sbc_a([:hl])
               asm.bit(7, :a)
-              asm.jump_relative(:z, "rt_timer_held_are_next_pass")
+              plan.switching ? asm.jump(:z, target) : asm.jump_relative(:z, target)
+              asm.label("#{name}_end_checked") if plan.switching
+            end
+
+            # One turn of the loop that plays the wakes held for the blank's copies.
+            def emit_held_turn(asm, memory, plan, again, done)
+              asm.load(:hl, memory[HELD_FOR_BLANK])
+              asm.load(:a, [:hl])
+              asm.and_a(:a)
+              asm.jump_relative(:z, done)
+              emit_jump_if_after_end_blank(asm, memory, plan, "rt_timer_held_are_next_pass", "rt_timer_held")
               asm.load(:hl, memory[HELD_FOR_BLANK])
               asm.dec([:hl])
               again.call
@@ -561,6 +639,8 @@ module VBlank
             # The timer's interrupt past its saved registers: the timer set again, and the wake
             # played where one is due now.
             def emit_alarm_answered(asm, memory, plan)
+              return emit_alarm_answered_changing(asm, memory, plan) if plan.switching
+
               clock = plan.clock
               count = DOTS_A_COUNT * clock.unit
               whole, part = clock.wake.divmod(count)
@@ -588,6 +668,351 @@ module VBlank
               emit_wake_decided(asm, memory, plan, "rt_timer_alarm")
             end
 
+            # ### A game that changes its clock
+            #
+            # The game starts on the frame's pace, with a wake at each blank, and a change
+            # (`sound_driver_clock`) is a request on the list as a sound effect's is, heard by the
+            # first wake at or after the blank that ends its pass. The timer keeps running
+            # throughout: on the frame's pace it is set for the next blank, and on the timer for the
+            # next wake of its period, so the wake machinery above is the same for both.
+            #
+            # Two places are kept for the wakes: the place of the wake the alarm sets the timer for
+            # (ALARM_FRAME, ALARM_INTO, which runs ahead) and the place of the wake being played
+            # (FRAME, INTO_FRAME). Each moves on by the period of the clock the wakes follow
+            # (ALARM_MODE, CLOCK_MODE), except past a change, where the next wake is a delay after
+            # the blank that stamped the change, or at the next blank. The alarm hears a change by
+            # looking in the list as it sets the timer for the wake that hears it, and marks it
+            # heard (CLOCK_SEEN) so that the wakes after do not hear it again; the wake that plays
+            # it sets its own place, and CLOCK_SKIP has the move on that follows leave it.
+            #
+            # The wait to the next wake after a change is a distance that is not one of the clock's
+            # periods, so the counts to it are worked out by taking the timer's counts off it one at
+            # a time (rt_timer_distance_counts). That costs a few hundred counts' worth of loop,
+            # once for each change and never for a wake on a steady clock, whose counts are whole
+            # numbers worked out when the game is built.
+            def emit_clock_changes(asm, memory, plan)
+              raise GBC::LoweringError, "a game that changes its sound driver's clock cannot play a recording on the Color yet" if LineWakes.any?(memory)
+
+              emit_clock_send(asm)
+              emit_clock_delay(asm, memory, plan)
+              emit_clock_apply(asm, memory, plan)
+              emit_alarm_place_normalize(asm, memory, plan)
+              emit_clock_changes_heard(asm, memory)
+              emit_clock_change_counts(asm, memory, plan)
+              emit_distance_counts(asm, memory, plan)
+            end
+
+            # rt_timer_clock_send: C = what a change names; it goes on the list as a request.
+            def emit_clock_send(asm)
+              asm.label("rt_timer_clock_send")
+              asm.load(:b, CLOCK)
+              asm.di
+              asm.call("rt_timer_send")
+              asm.reti
+            end
+
+            # rt_timer_clock_delay: A = what a change to the timer names; CLOCK_DELAY is set to the
+            # wait it has before its first wake.
+            def emit_clock_delay(asm, memory, plan)
+              asm.label("rt_timer_clock_delay")
+              plan.delays.each_with_index do |units, place|
+                asm.cp_a(place + 1)
+                asm.jump_relative(:nz, "rt_timer_clock_delay_#{place}")
+                emit_store32(asm, memory[CLOCK_DELAY], units)
+                asm.ret
+                asm.label("rt_timer_clock_delay_#{place}")
+              end
+              asm.ret
+            end
+
+            # rt_timer_clock_apply: a change heard by the wake being played, with E = what it names
+            # and HL at that. The place of the wake after this one is set here, not by
+            # rt_timer_next, which leaves it for this once.
+            def emit_clock_apply(asm, memory, plan)
+              asm.label("rt_timer_clock_apply")
+              asm.inc(:hl)
+              asm.load(:a, [:hli])
+              asm.load(:c, :a)
+              asm.load(:a, [:hl])
+              asm.load(:b, :a)
+              asm.load(:a, :e)
+              asm.and_a(:a)
+              asm.jump_relative(:z, "rt_timer_clock_apply_frames")
+              asm.call("rt_timer_clock_delay")
+              asm.load(:a, :c)
+              asm.load([memory[FRAME]], :a)
+              asm.load(:a, :b)
+              asm.load([memory[FRAME] + 1], :a)
+              emit_copy32(asm, memory[CLOCK_DELAY], memory[INTO_FRAME])
+              asm.load(:a, 1)
+              asm.load([memory[CLOCK_MODE]], :a)
+              asm.load([memory[CLOCK_SKIP]], :a)
+              asm.jump("rt_timer_next_frame")
+              asm.label("rt_timer_clock_apply_frames")
+              asm.load([memory[CLOCK_MODE]], :a) # A is 0 here
+              emit_store32(asm, memory[INTO_FRAME], 0)
+              asm.load(:a, 1)
+              asm.load([memory[CLOCK_SKIP]], :a)
+              asm.load(:hl, memory[FRAME])
+              asm.inc([:hl])
+              asm.ret(:nz)
+              asm.inc(:hl)
+              asm.inc([:hl])
+              asm.ret
+            end
+
+            # rt_timer_alarm_place_normalize: the alarm's place, its frame brought up to the one
+            # its distance past a blank is in.
+            def emit_alarm_place_normalize(asm, memory, plan)
+              asm.label("rt_timer_alarm_place_normalize")
+              emit_compare32(asm, memory[ALARM_INTO], plan.clock.frame)
+              asm.ret(:c)
+              emit_sub32(asm, memory[ALARM_INTO], plan.clock.frame)
+              asm.load(:hl, memory[ALARM_FRAME])
+              asm.inc([:hl])
+              asm.jump_relative(:nz, "rt_timer_alarm_place_normalize")
+              asm.inc(:hl)
+              asm.inc([:hl])
+              asm.jump("rt_timer_alarm_place_normalize")
+            end
+
+            # rt_timer_clock_changes_heard: CLOCK_CHANGE is set to what the wake the alarm is for
+            # hears of changes of the clock: the last of them, 0 for none. Each is marked heard.
+            def emit_clock_changes_heard(asm, memory)
+              list = memory[LIST]
+              asm.label("rt_timer_clock_changes_heard")
+              asm.xor_a(:a)
+              asm.load([memory[CLOCK_CHANGE]], :a)
+              asm.label("rt_timer_clock_changes_again")
+              asm.call("rt_timer_clock_peek")
+              asm.and_a(:a)
+              asm.ret(:z)
+              asm.load(:a, [memory[CLOCK_NAME]])
+              asm.and_a(:a)
+              asm.jump_relative(:z, "rt_timer_clock_heard_frames")
+              asm.call("rt_timer_clock_delay")
+              asm.load(:a, [memory[CLOCK_FRAME]])
+              asm.load([memory[CLOCK_ORIGIN]], :a)
+              asm.load(:a, [memory[CLOCK_FRAME] + 1])
+              asm.load([memory[CLOCK_ORIGIN] + 1], :a)
+              asm.load(:a, 1)
+              asm.load([memory[CLOCK_CHANGE]], :a)
+              asm.jump_relative("rt_timer_clock_changes_again")
+              asm.label("rt_timer_clock_heard_frames")
+              asm.load(:a, 2)
+              asm.load([memory[CLOCK_CHANGE]], :a)
+              asm.jump_relative("rt_timer_clock_changes_again")
+
+              # rt_timer_clock_peek: the first change on the list not heard yet whose frame has come
+              # for the alarm's wake, marked heard, its frame and name kept; A is 1 where there was
+              # one and 0 where there was not.
+              asm.label("rt_timer_clock_peek")
+              asm.load(:a, [memory[PUBLISHED]])
+              asm.load(:b, :a)
+              asm.load(:c, 0)
+              asm.label("rt_timer_clock_peek_each")
+              asm.load(:a, :c)
+              asm.cp_a(:b)
+              asm.jump(:z, "rt_timer_clock_peek_none")
+              emit_request_address(asm, list)
+              asm.load(:a, [:hli])
+              asm.cp_a(CLOCK)
+              asm.jump_relative(:nz, "rt_timer_clock_peek_next")
+              asm.load(:a, [:hli])
+              asm.load(:e, :a)
+              asm.load(:a, [:hli])
+              asm.load([memory[CLOCK_FRAME]], :a)
+              asm.load(:a, [:hl])
+              asm.load([memory[CLOCK_FRAME] + 1], :a)
+              # Due while the alarm's frame, less the change's, is not below nought.
+              asm.load(:a, [memory[ALARM_FRAME]])
+              asm.load(:hl, memory[CLOCK_FRAME])
+              asm.sub_a([:hl])
+              asm.inc(:hl)
+              asm.load(:a, [memory[ALARM_FRAME] + 1])
+              asm.sbc_a([:hl])
+              asm.jump_relative(:c, "rt_timer_clock_peek_next")
+              asm.load(:a, :e)
+              asm.load([memory[CLOCK_NAME]], :a)
+              asm.load(:a, :c)
+              emit_request_address(asm, list)
+              asm.load([:hl], CLOCK_SEEN)
+              asm.load(:a, 1)
+              asm.ret
+              asm.label("rt_timer_clock_peek_next")
+              asm.inc(:c)
+              asm.jump("rt_timer_clock_peek_each")
+              asm.label("rt_timer_clock_peek_none")
+              asm.xor_a(:a)
+              asm.ret
+            end
+
+            # rt_timer_clock_change_place: the alarm's place for the wake after one that heard a
+            # change, and in CLOCK_TARGET how far past this one it is. A change to the timer makes
+            # the next wake its delay after the blank the change was sent for (CLOCK_ORIGIN); a
+            # change to the frame's pace, the next blank.
+            def emit_clock_change_counts(asm, memory, plan)
+              asm.label("rt_timer_clock_change_place")
+              asm.load(:a, [memory[CLOCK_CHANGE]])
+              asm.cp_a(2)
+              asm.jump(:z, "rt_timer_clock_to_frames")
+              asm.load(:a, 1)
+              asm.load([memory[ALARM_MODE]], :a)
+              emit_copy32(asm, memory[CLOCK_DELAY], memory[CLOCK_TARGET])
+              emit_sub32_memory(asm, memory[CLOCK_TARGET], memory[ALARM_INTO])
+              asm.jump_relative(:nc, "rt_timer_clock_to_timer_from")
+              emit_store32(asm, memory[CLOCK_TARGET], 0)
+              asm.label("rt_timer_clock_to_timer_from")
+              asm.load(:a, [memory[CLOCK_ORIGIN]])
+              asm.load([memory[ALARM_FRAME]], :a)
+              asm.load(:a, [memory[CLOCK_ORIGIN] + 1])
+              asm.load([memory[ALARM_FRAME] + 1], :a)
+              emit_copy32(asm, memory[CLOCK_DELAY], memory[ALARM_INTO])
+              asm.jump("rt_timer_alarm_place_normalize")
+              asm.label("rt_timer_clock_to_frames")
+              asm.xor_a(:a)
+              asm.load([memory[ALARM_MODE]], :a)
+              emit_store32(asm, memory[CLOCK_TARGET], plan.clock.frame)
+              emit_sub32_memory(asm, memory[CLOCK_TARGET], memory[ALARM_INTO])
+              emit_store32(asm, memory[ALARM_INTO], 0)
+              asm.load(:hl, memory[ALARM_FRAME])
+              asm.inc([:hl])
+              asm.ret(:nz)
+              asm.inc(:hl)
+              asm.inc([:hl])
+              asm.ret
+            end
+
+            # rt_timer_distance_counts: LEFT and SLACK for a wake CLOCK_TARGET units on, from the
+            # count the last wake's count landed on: the fewest counts that reach it, and how far
+            # past it they land. Taken sixteen counts at a time while that stays short of it, then
+            # one.
+            def emit_distance_counts(asm, memory, plan)
+              count = DOTS_A_COUNT * plan.clock.unit
+              left = memory[LEFT]
+              slack = memory[SLACK]
+              target = memory[CLOCK_TARGET]
+              asm.label("rt_timer_distance_counts")
+              emit_store16(asm, left, 0)
+              asm.label("rt_timer_distance_coarse")
+              emit_add32(asm, slack, count * 16)
+              emit_compare32_memory(asm, slack, target)
+              asm.jump_relative(:nc, "rt_timer_distance_coarse_over")
+              asm.load(:hl, left)
+              asm.load(:a, [:hl])
+              asm.add_a(16)
+              asm.load([:hli], :a)
+              asm.load(:a, [:hl])
+              asm.adc_a(0)
+              asm.load([:hl], :a)
+              asm.jump("rt_timer_distance_coarse")
+              asm.label("rt_timer_distance_coarse_over")
+              emit_sub32(asm, slack, count * 16)
+              asm.label("rt_timer_distance_fine")
+              emit_add32(asm, slack, count)
+              asm.load(:hl, left)
+              asm.inc([:hl])
+              asm.jump_relative(:nz, "rt_timer_distance_counted")
+              asm.inc(:hl)
+              asm.inc([:hl])
+              asm.label("rt_timer_distance_counted")
+              emit_compare32_memory(asm, slack, target)
+              asm.jump_relative(:c, "rt_timer_distance_fine")
+              emit_sub32_memory(asm, slack, target)
+              asm.ret
+            end
+
+            # The alarm of a game that changes its clock: as emit_alarm_answered, the wake's counts
+            # being those of the clock the alarm follows (ALARM_MODE) or, past a change, the
+            # distance to its first wake.
+            def emit_alarm_answered_changing(asm, memory, plan)
+              clock = plan.clock
+              left = memory[LEFT]
+              asm.load(:a, [left])
+              asm.load(:hl, left + 1)
+              asm.or_a([:hl])
+              asm.jump_relative(:z, "rt_timer_alarm_wake")
+              emit_arm_held(asm, plan, "rt_timer_alarm_piece")
+              asm.jump("rt_timer_alarm_done")
+              asm.label("rt_timer_alarm_wake")
+              asm.call("rt_timer_clock_changes_heard")
+              asm.load(:a, [memory[CLOCK_CHANGE]])
+              asm.and_a(:a)
+              asm.jump_relative(:z, "rt_timer_alarm_steady")
+              asm.call("rt_timer_clock_change_place")
+              asm.jump("rt_timer_alarm_decide")
+              asm.label("rt_timer_alarm_steady")
+              asm.load(:a, [memory[ALARM_MODE]])
+              asm.and_a(:a)
+              asm.jump(:nz, "rt_timer_alarm_steady_timer")
+              emit_alarm_period(asm, memory, clock, clock.frame, "frame")
+              asm.jump("rt_timer_alarm_counted")
+              asm.label("rt_timer_alarm_steady_timer")
+              emit_alarm_period(asm, memory, clock, clock.wake, "wake")
+              asm.label("rt_timer_alarm_counted")
+              emit_arm_held(asm, plan, "rt_timer_alarm_next_set")
+              asm.label("rt_timer_alarm_decide")
+              emit_wake_decided(asm, memory, plan, "rt_timer_alarm")
+              # A change's wait is worked out and set after the wake is decided or played: counting
+              # it takes more than the wake's moment can spare, and the first wake after it is
+              # a delay away. The timer counts on from the overflow before, so the time the wake
+              # took is taken off the wait (rt_timer_arm).
+              asm.load(:a, [memory[CLOCK_CHANGE]])
+              asm.and_a(:a)
+              asm.jump_relative(:z, "rt_timer_alarm_rearmed")
+              asm.xor_a(:a)
+              asm.load([memory[CLOCK_CHANGE]], :a)
+              asm.call("rt_timer_distance_counts")
+              emit_arm_held(asm, plan, "rt_timer_alarm_rearm_set")
+              asm.label("rt_timer_alarm_rearmed")
+            end
+
+            # The counts to the wake +period+ units after the alarm's own, and the alarm's place
+            # moved on by it: the whole counts in the period, and one more where the rest of it runs
+            # past what the last count left over.
+            def emit_alarm_period(asm, memory, clock, period, which)
+              count = DOTS_A_COUNT * clock.unit
+              whole, part = period.divmod(count)
+              emit_compare32(asm, memory[SLACK], part)
+              asm.jump_relative(:nc, "rt_timer_alarm_#{which}_within")
+              emit_add32(asm, memory[SLACK], count - part)
+              emit_store16(asm, memory[LEFT], whole + 1)
+              asm.jump_relative("rt_timer_alarm_#{which}_counted")
+              asm.label("rt_timer_alarm_#{which}_within")
+              emit_sub32(asm, memory[SLACK], part)
+              emit_store16(asm, memory[LEFT], whole)
+              asm.label("rt_timer_alarm_#{which}_counted")
+              emit_add32(asm, memory[ALARM_INTO], period)
+              asm.call("rt_timer_alarm_place_normalize")
+            end
+
+            # Copies of 32-bit numbers in memory, low byte first.
+            def emit_copy32(asm, from, to)
+              4.times do |byte|
+                asm.load(:a, [from + byte])
+                asm.load([to + byte], :a)
+              end
+            end
+
+            # +from+ taken off +into+, both 32 bits in memory; carry where it went below nought.
+            def emit_sub32_memory(asm, into, from)
+              4.times do |byte|
+                asm.load(:a, [into + byte])
+                asm.load(:hl, from + byte)
+                byte.zero? ? asm.sub_a([:hl]) : asm.sbc_a([:hl])
+                asm.load([into + byte], :a) # a load leaves the carry
+              end
+            end
+
+            # Carry set when the 32 bits at +low+ are below the 32 bits at +high+. Uses A and HL.
+            def emit_compare32_memory(asm, low, high)
+              4.times do |byte|
+                asm.load(:a, [low + byte])
+                asm.load(:hl, high + byte)
+                byte.zero? ? asm.sub_a([:hl]) : asm.sbc_a([:hl])
+              end
+            end
+
             # A wake that has come due, its alarm set for the next: played now, or counted with the
             # wakes that wait for the next pass or for the blank's copies. +name+ makes the labels.
             def emit_wake_decided(asm, memory, plan, name)
@@ -603,14 +1028,7 @@ module VBlank
               asm.and_a(:a)
               asm.jump_relative(:z, "#{name}_plays")
               # The game is at the end of its pass: a wake at or after the blank that ends it waits.
-              asm.load(:hl, memory[END_FRAME])
-              asm.load(:a, [memory[FRAME]])
-              asm.sub_a([:hl])
-              asm.inc(:hl)
-              asm.load(:a, [memory[FRAME] + 1])
-              asm.sbc_a([:hl])
-              asm.bit(7, :a)
-              asm.jump_relative(:z, "#{name}_waits")
+              emit_jump_if_after_end_blank(asm, memory, plan, "#{name}_waits", name)
               # ...and one before it can have to wait for that blank's copies, which it would
               # otherwise hold back past the blank, and then plays after them
               # (rt_timer_run_held_for_blank). It waits behind any that wait already; from the
@@ -681,6 +1099,21 @@ module VBlank
               # rt_timer_next: the place of the wake after this one, a wake on, and the frame it is
               # in.
               asm.label("rt_timer_next")
+              if plan.switching
+                asm.load(:a, [memory[CLOCK_SKIP]])
+                asm.and_a(:a)
+                asm.jump_relative(:z, "rt_timer_next_advance")
+                asm.xor_a(:a)
+                asm.load([memory[CLOCK_SKIP]], :a) # a change has set this place already
+                asm.ret
+                asm.label("rt_timer_next_advance")
+                asm.load(:a, [memory[CLOCK_MODE]])
+                asm.and_a(:a)
+                asm.jump_relative(:nz, "rt_timer_next_wake")
+                emit_add32(asm, memory[INTO_FRAME], clock.frame)
+                asm.jump_relative("rt_timer_next_frame")
+                asm.label("rt_timer_next_wake")
+              end
               emit_add32(asm, memory[INTO_FRAME], clock.wake)
               asm.label("rt_timer_next_frame")
               emit_compare32(asm, memory[INTO_FRAME], clock.frame)
@@ -1189,10 +1622,12 @@ module VBlank
                 asm.jump("rt_timer_remove")
               end
 
-              # rt_timer_act_one: A = a request's kind, E = what it names.
+              # rt_timer_act_one: A = a request's kind, E = what it names, HL at its name.
               asm.label("rt_timer_act_one")
-              { SONG => "rt_music_play_apply", STOP => "rt_music_stop_apply", EFFECT => "rt_sfx_ask_apply",
-                HOLD => "rt_music_hold_apply", VOLUME => "rt_timer_volume_apply" }.each do |kind, routine|
+              requests_acted = { SONG => "rt_music_play_apply", STOP => "rt_music_stop_apply", EFFECT => "rt_sfx_ask_apply",
+                                 HOLD => "rt_music_hold_apply", VOLUME => "rt_timer_volume_apply" }
+              requests_acted.merge!(CLOCK => "rt_timer_clock_apply", CLOCK_SEEN => "rt_timer_clock_apply") if plan.switching
+              requests_acted.each do |kind, routine|
                 asm.cp_a(kind)
                 asm.jump(:z, routine)
               end

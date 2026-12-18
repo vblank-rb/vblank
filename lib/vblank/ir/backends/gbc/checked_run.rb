@@ -114,8 +114,8 @@ module VBlank
             spacing = Rational(blanks.last - blanks.first, blanks.size - 1)
             # A wake the interpreter's run did not reach has no log to be held to.
             ran_to = [frames_at(blanks.last, blanks) - 1, frames_through_last_pass].min * @interpreter_frame
-            cycles = (1..timeline.wakes_before(ran_to)).map do |number|
-              blanks.first + ((Rational(timeline.timer_wake(number), @interpreter_frame) - 1) * spacing)
+            cycles = interpreter_wake_moments(timeline, ran_to).map do |moment|
+              blanks.first + ((Rational(moment, @interpreter_frame) - 1) * spacing)
             end
             order = TimerWakeOrder.new(sound_arrivals, sound_raises, line_cycles: spacing / Console::GBCHardware::LINES,
                                                                       lines_held_before_blank: LINES_HELD_BEFORE_BLANK,
@@ -123,6 +123,16 @@ module VBlank
                                                                       by_raises: !sound_timer_has_recording?,
                                                                       records_missed: sound_records_missed)
             order.difference(cycles) || wake_entries_difference(order, cycles.size)
+          end
+
+          # The moment of each wake the interpreter ran before +ran_to+, in order. A game that
+          # changes its sound driver's clock has them recorded as they ran
+          # (Reference#sound_wake_moments), the frame pace's and the timer's by turns; any other
+          # timer's follow from its numbers.
+          def interpreter_wake_moments(timeline, ran_to)
+            return @interpreter_wake_moments.take_while { |moment| moment < ran_to } if timeline.switching?
+
+            (1..timeline.wakes_before(ran_to)).map { |number| timeline.timer_wake(number) }
           end
 
           # The first wake that made other entries than the interpreter's wake of its number, in
@@ -136,7 +146,7 @@ module VBlank
               from = sound_arrivals.fetch(span.begin).cycle
               to = span.end < sound_arrivals.size ? sound_arrivals.fetch(span.end).cycle : Float::INFINITY
               logged = made.select { |_entry, cycle| cycle >= from && cycle < to }.map(&:first).reject { |entry| entry.first == :sample }
-              want = @interpreter_timed_sounds.select { |timed| timed.wake&.timer? && timed.wake.number == number }.map(&:entry).reject { |entry| entry.first == :sample }
+              want = @interpreter_timed_sounds.select { |timed| timed.wake&.counted? && timed.wake.number == number }.map(&:entry).reject { |entry| entry.first == :sample }
               next if want == logged
 
               return "wake #{number} of the interpreter logged #{want.inspect}, and the cartridge's wake #{number} logged #{logged.inspect}"

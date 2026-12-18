@@ -82,6 +82,18 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
     assert_match(/recorded sound.*rows scrolled apart/, messages(bent).join("\n"))
   end
 
+  # The Color changes its driver's clock between the frame's pace and the timer. A recording's
+  # samples have the one timer, so a game that does both is refused in plain words.
+  def test_gbc_makes_a_clock_change_but_not_beside_recorded_sound
+    changing = game(:gbc).tap { |made| made.children << sound_clock(true) }
+
+    assert_empty Check.new.detect(changing)
+
+    recorded = changing.tap { |made| made.children << play_sample(:shout) }
+
+    assert_match(/clock that changes.*recorded sound/, messages(recorded).join("\n"))
+  end
+
   # The Super Nintendo's cartridge plays every habit in a game its sound program plays; a game of
   # those habits that nothing asks for (so the program does not play it) is refused as on any
   # console.

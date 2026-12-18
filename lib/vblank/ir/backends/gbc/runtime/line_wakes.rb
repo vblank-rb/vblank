@@ -430,7 +430,7 @@ module VBlank
               asm.load(:a, 1)
               asm.load([busy], :a)
               emit_wakes_played(asm, memory, plan, "rt_timer_run_held") do |again, done|
-                timer.emit_held_turn(asm, memory, again, done)
+                timer.emit_held_turn(asm, memory, plan, again, done)
               end
               asm.load(:a, 1)
               asm.load([memory[timer::COPIES_DONE]], :a)

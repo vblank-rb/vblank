@@ -17,7 +17,8 @@ module VBlank
         # here, rather than playing the effects on other beats than the interpreter does.
         #
         # A game that changes its driver's clock as it plays (`sound_driver_clock`) is a habit too.
-        # The interpreter plays it, and no console's cartridge makes it yet.
+        # The interpreter plays it, and so does the Game Boy Color's cartridge, except beside
+        # recorded sound, whose samples have the one timer. No other console's makes it yet.
         #
         # The interpreter's sound program runs them on the one clock of exact moments
         # (IR::SoundTimeline, Reference::SoundProgram), and so do the C, JavaScript and Ruby
@@ -42,6 +43,7 @@ module VBlank
           ROWS = "a request with `sent_after_rows:`"
           ROW_PAST_THE_FRAME = "a request with `sent_after_rows:` at a row past the frame's last line"
           CLOCK_CHANGES = "a sound driver clock that changes (`sound_driver_clock`)"
+          CLOCK_WITH_RECORDING = "a sound driver clock that changes (`sound_driver_clock`) and recorded sound (`play_sample`) together"
           THIS_FRAME = "a timer and a request with `this_frame: true`"
           TIMER_WITH_RECORDED_ROWS = "a timer, recorded sound (`play_sample`) and rows scrolled apart (`scroll_each_row`)"
 
@@ -50,7 +52,7 @@ module VBlank
                    genesis: [TIMER].freeze,
                    gba: [TIMER, EFFECTS_ON_NEXT_TICK, SILENT_MUSIC_STOPS_TICKS, ROWS].freeze,
                    gbc: [TIMER, EFFECTS_ON_NEXT_TICK, SILENT_MUSIC_STOPS_TICKS, EFFECTS_AT_ONCE,
-                         ROWS].freeze,
+                         ROWS, CLOCK_CHANGES].freeze,
                    ps1: [TIMER, EFFECTS_ON_NEXT_TICK, SILENT_MUSIC_STOPS_TICKS, EFFECTS_AT_ONCE,
                          ROWS].freeze }.freeze
 
@@ -129,6 +131,8 @@ module VBlank
                 node.sent_after_rows * console.cycles_a_line >= console.cycles_a_frame
             end
             found[ROW_PAST_THE_FRAME] = past if past
+            clock = nodes.find { |node| node.kind == :sound_clock }
+            found[CLOCK_WITH_RECORDING] = clock if clock && nodes.any? { |node| node.kind == :play_sample }
           end
 
           def message(what, console)

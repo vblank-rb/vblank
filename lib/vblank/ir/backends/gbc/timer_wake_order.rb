@@ -202,7 +202,7 @@ module VBlank
             position = @arrivals.index(held)
             began = (0...position).reverse_each.find { |at| @arrivals[at].kind == :wait_begins } or return false
             blank = (began...position).find { |at| @arrivals[at].kind == :blank } or return false
-            @arrivals[blank].cycle <= due
+            @arrivals[blank].cycle < due
           end
 
           # Whether a hold is as the runtime's rule has it: within the lines before the blank, in
