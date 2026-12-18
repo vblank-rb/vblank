@@ -66,6 +66,25 @@ module VBlank
             [found.plain, found.by_row]
           end
 
+          # The first difference the moments show (RunComparison), in words, with the cause put
+          # first where the sound log differs and the cartridge sent a blank's requests late: the
+          # 65816 wrote the last of them after the interrupt that sends them was done
+          # (SoundStamps#words_sent_within_blank_work?), which no tick of the sound unit excuses,
+          # and the sound unit then heard them in a later wake than the interpreter's.
+          def moments_difference(interpreted) = with_late_send_cause(super)
+
+          def with_late_send_cause(sounds)
+            return sounds if sounds.nil? || stamps.nil? || !sounds.include?("sound log")
+
+            late = (1..stamps.blanks_seen).find do |blank|
+              stamps.words_span(blank) && !stamps.words_sent_within_blank_work?(blank)
+            end
+            return sounds unless late
+
+            "the console wrote the sound requests of blank #{late} too late, after its interrupt was done, " \
+              "so the sound unit heard them in a later wake (#{sounds})"
+          end
+
           # What in +logged+ (a log's entries, each read by the block as the entry) starts something a request asks for: a
           # sound effect, and the first note of a song, which is a note not following a note of the same name. Each
           # with what came with it, in order.

@@ -132,6 +132,9 @@ module VBlank
           # How many timer ticks the sound unit has found, which is how many wakes it has started.
           def ticks_seen = @ticks.size
 
+          # How many blanks have written their counter, which is how many blank numbers there are.
+          def blanks_seen = @marks.size
+
           # The moment of wake +number+ (counted from 1), when its tick was found, or nil if not yet.
           def tick_moment(number)
             at = @ticks[number - 1] or return nil

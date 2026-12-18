@@ -48,6 +48,82 @@ class TestSNESOwedSends < Minitest::Test
   end
   SNES::Runtime::SoundProgram.singleton_class.prepend(NearestWrong::OwedSendPastTheEnd)
 
+  # The same wrong build with a busy loop of Thread.current[:snes_wrong_turns] turns put in front of
+  # the owed send, so the marks a blank left owed go out late by as many turns, not a few
+  # instructions. Where the mode is :owed_send_late_always the loop runs at the end of every hold,
+  # owed marks or none: the calibrating game's, whose passes then tell how long a turn is.
+  module OwedSendLate
+    def emit_free(asm, memory, named = "rt_spc_free")
+      mode = Thread.current[:snes_wrong]
+      return super unless %i[owed_send_late owed_send_late_always].include?(mode)
+
+      asm.label("#{named}_owed")
+      asm.stz(asm.abs(memory[SNES::Runtime::SoundProgram::BUSY]))
+      asm.label("#{named}_done")
+      if mode == :owed_send_late
+        asm.lda(asm.abs(memory[SNES::Runtime::SoundProgram::OWED]))
+        asm.beq("#{named}_not_delayed")
+      end
+      asm.ldx(Thread.current[:snes_wrong_turns])
+      asm.label("#{named}_delay")
+      asm.dex
+      asm.bne("#{named}_delay")
+      asm.label("#{named}_not_delayed")
+      super(asm, memory, "#{named}_late")
+    end
+  end
+  SNES::Runtime::SoundProgram.singleton_class.prepend(OwedSendLate)
+
+  # The turns of the busy loop that fill one frame, read off the emulator as the test runs: a
+  # game whose every pass sends a command, with the loop at the end of its hold, takes
+  # as many frames a pass as the loop's turns fill. A pass of +turns+ that takes +frames+ whole
+  # frames holds more than frames - 1 frames' worth of turns and no more than +frames+.
+  FIRST_CALIBRATING_TURNS = 1_024
+  MOST_TURNS = 65_535 # what the loop's 16-bit counter holds
+  LEAST_CALIBRATING_FRAMES = 10
+  CALIBRATING_FRAMES = 300
+
+  private def turns_a_frame
+    turns = FIRST_CALIBRATING_TURNS
+    8.times do
+      frames = frames_a_pass(turns)
+      return turns / (frames - 0.5) if frames >= LEAST_CALIBRATING_FRAMES
+
+      turns = [frames <= 1 ? turns * 8 : turns * (LEAST_CALIBRATING_FRAMES + 2) / (frames - 1), MOST_TURNS].min
+    end
+    flunk "no number of turns made a pass of #{LEAST_CALIBRATING_FRAMES} frames"
+  end
+
+  private def frames_a_pass(turns)
+    Thread.current[:snes_wrong] = :owed_send_late_always
+    Thread.current[:snes_wrong_turns] = turns
+    lead_in = VBlank.playthrough("calibrate") { wait frames: CALIBRATING_FRAMES }
+    started = VBlank::Playthroughs::Playthrough.power_on_and_lead_in(calibrating_cartridge, lead_in: lead_in)
+    (CALIBRATING_FRAMES.to_f / [started.game.var(:count), 1].max).round
+  ensure
+    Thread.current[:snes_wrong] = nil
+    Thread.current[:snes_wrong_turns] = nil
+  end
+
+  # A game that sends a command every pass and counts its passes.
+  private def calibrating_cartridge
+    effects = { low: Score.new(tempo: 150, ticks_per_beat: 24, length: 4, plays_once: true,
+                               parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: :C4)])]) }
+    last_row = LAST_ROW
+    VBlank.build("CALIBRATE", console: :snes, out: StringIO.new, err: StringIO.new) do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: WAKES
+      list = sound_effects :sfx, effects
+      count = var(:count, 0)
+      game_loop do
+        list.play :low, sent_after_rows: last_row
+        count = count + 1
+        wait_vblank
+      end
+    end
+  end
+
   # A chime asked for in the same pass as an effect sent at the last row of the frame, so the
   # blank has the chime's turn to send while the timed interrupt holds the mailboxes.
   private def program
@@ -81,14 +157,28 @@ class TestSNESOwedSends < Minitest::Test
   end
 
   # The run's stamps, and the numbers of the blanks that sent turns.
-  private def played(wrong: nil)
+  private def played(wrong: nil, turns: nil)
     Thread.current[:snes_wrong] = wrong
+    Thread.current[:snes_wrong_turns] = turns
     run = Played.new
     run.run(program, frames: FRAMES)
     stamps = run.stamps_of_the_run
     [stamps, (1..FRAMES).select { |blank| stamps.words_span(blank) }]
   ensure
     Thread.current[:snes_wrong] = nil
+    Thread.current[:snes_wrong_turns] = nil
+  end
+
+  # Half a frame late, the owed marks reach the sound unit a wake late and an effect starts a wake
+  # late: the sound logs differ, and the checked run says the write was late, as the cause.
+  def test_an_owed_send_half_a_frame_late_fails_the_checked_run_naming_the_late_write
+    turns = (turns_a_frame / 2).round
+    failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      played(wrong: :owed_send_late, turns: turns)
+    end
+
+    assert_match(/wrote the sound requests .* too late/, failure.message)
+    assert_match(/sound log/, failure.message)
   end
 
   def test_a_blank_that_lands_in_a_held_section_sends_its_turns_at_the_owed_send
