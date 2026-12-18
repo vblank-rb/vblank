@@ -43,7 +43,8 @@ module VBlank
           ROWS = "a request with `sent_after_rows:`"
           ROW_PAST_THE_FRAME = "a request with `sent_after_rows:` at a row past the frame's last line"
           CLOCK_CHANGES = "a sound driver clock that changes (`sound_driver_clock`)"
-          CLOCK_WITH_RECORDING = "a sound driver clock that changes (`sound_driver_clock`) and recorded sound (`play_sample`) together"
+          CLOCK_WITH_RECORDING = "a clock that changes (`sound_driver_clock`) and recorded sound (`play_sample`) " \
+                                 "at the same time"
           THIS_FRAME = "a timer and a request with `this_frame: true`"
           TIMER_WITH_RECORDED_ROWS = "a timer, recorded sound (`play_sample`) and rows scrolled apart (`scroll_each_row`)"
 
