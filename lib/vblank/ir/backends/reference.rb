@@ -200,6 +200,10 @@ module VBlank
         # to sample by sample. The game's own sound in a pass not yet over is not in it yet.
         def timed_audio = @sound ? @sound.timed : []
 
+        # The moment of each wake of the sound program that ran, by its number from 1, for a game
+        # that changes its sound driver's clock (SoundProgram#wake_moments); empty for any other.
+        def sound_wake_moments = @sound ? @sound.wake_moments : []
+
         # Before a run: stamp the plain sound requests of the passes ending at these blanks (frame
         # => moment) at the moment given and not at the blank, and the requests sent at a row (row
         # stamp => moment) at the moment given (SoundProgram#move_stamps).

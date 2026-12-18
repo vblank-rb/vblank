@@ -14,12 +14,17 @@ module VBlank
         end
 
         # A wake of the sound program: on the blank clock, blank +number+; on the timer clock, the
-        # timer's wake +number+, counted from 1.
+        # timer's wake +number+, counted from 1; and in a game that changes its clock, the wakes at
+        # the blanks are the frame pace's, counted with the timer's (#counted?).
         Wake = Data.define(:clock, :number) do
           def self.blank(number) = new(clock: :blank, number: number)
           def self.timer(number) = new(clock: :timer, number: number)
+          def self.frame_pace(number) = new(clock: :frame_pace, number: number)
 
           def timer? = clock == :timer
+
+          # Whether this wake was counted in the one numbering of a game that changes its clock.
+          def counted? = clock == :timer || clock == :frame_pace
         end
 
         # What the game sent the sound program: its kind, the order the game sent it in, and what it
@@ -129,7 +134,14 @@ module VBlank
             @timer_origin = nil     # where the last change to the timer was stamped
             @timer_delay = nil      # ...and the seconds to its first wake, nil for one wake's length
             @timer_wakes_since = 0  # ...and how many of the timer's wakes have run since
+            @wake_moments = []      # the moment of each wake that ran, in order, of a game that changes its clock
           end
+
+          # The moment of each wake that ran, by its number from 1, in a game that changes its sound
+          # driver's clock: the wakes come on the frame's pace and on the timer by turns, so no
+          # formula over the whole run gives them (IR::SoundTimeline#switched_wake gives a timer
+          # wake's, from the change before it).
+          attr_reader :wake_moments
 
           # Stamp the plain requests of the passes ending at these blanks (frame => moment) at the
           # moment given, in place of the blank. For a checker that holds a console to the
@@ -299,6 +311,7 @@ module VBlank
             while @clock == :timer && (moment = @timeline.switched_wake(@timer_origin, @timer_delay, @timer_wakes_since)) < limit
               stamp = Stamp.new(moment: moment, rank: TIMER_WAKE_RANK)
               @woken += 1
+              @wake_moments << moment
               serial = @switch_serial
               wake_with_timer_counting(stamp, Wake.timer(@woken))
               @timer_wakes_since += 1 if serial == @switch_serial
@@ -312,9 +325,8 @@ module VBlank
 
             @woken += 1
             stamp = Stamp.new(moment: @timeline.blank(frame), rank: BLANK_WAKE_RANK)
-            pick_up_before(stamp)
-            @player.timer_wake(level: @level)
-            @effect_tick_wakes << @woken if @player.effects_ticked?
+            @wake_moments << stamp.moment
+            wake_with_timer_counting(stamp, Wake.frame_pace(@woken))
           end
 
           # One wake of the timer's, run at +stamp+ with the game that changes its clock: what

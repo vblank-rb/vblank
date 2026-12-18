@@ -164,6 +164,7 @@ module VBlank
           @interpreter_sounds = interpreter.audio.dup
           @interpreter_timed_sounds = interpreter.timed_audio
           @interpreter_timeline = interpreter.sound_timeline
+          @interpreter_wake_moments = interpreter.sound_wake_moments
           @interpreter_frame = @interpreter_timeline&.blank(1)
           @interpreter_places = interpreter.sound_places
           interpreted << moment_of(interpreter, :end, width, height)

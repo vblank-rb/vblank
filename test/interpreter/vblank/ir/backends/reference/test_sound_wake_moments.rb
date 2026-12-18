@@ -1,0 +1,42 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "sound_moments_game"
+
+# The interpreter records the moment of each wake of a game that changes its sound driver's clock,
+# in the order they ran: the wakes come at the blanks, then a delay and a period apart on the
+# timer, then at the blanks again, so no formula over the whole run gives them.
+class TestSoundWakeMoments < Minitest::Test
+  RATE = Rational(4096, 68)
+  DELAY = Rational(195, 4096)
+  TO_TIMER_PASS = 10
+  TO_FRAMES_PASS = 40
+  FRAMES = 70
+
+  private def played(clock_on)
+    program = SoundMomentsGame.program(console: :gbc, driver: { interrupts_per_second: RATE }, song_on: { 0 => nil },
+                                       clock_on: clock_on)
+    [Reference.new.run(program, frames: FRAMES), VBlank::IR::SoundTimeline.of(program)]
+  end
+
+  def test_the_wakes_follow_the_frame_pace_then_the_timer_then_the_frame_pace
+    player, timeline = played(TO_TIMER_PASS => [:timer, { first_wake_after: DELAY }], TO_FRAMES_PASS => [:frames, {}])
+    moments = player.sound_wake_moments
+    frame = timeline.blank(1)
+    switched = moments.index { |moment| moment % frame != 0 }
+    back = moments.rindex { |moment| moment % frame != 0 }
+
+    assert_equal (1..switched).map { |blank| blank * frame }, moments.first(switched), "a wake at each blank before the change"
+    assert_equal timeline.blank(TO_TIMER_PASS + 2) + (DELAY * VBlank::Console.described(:gbc).cycles_a_second), moments[switched],
+                 "the first wake on the timer is the delay after the blank that stamped the change"
+    assert_equal timeline.wake_period, moments[switched + 1] - moments[switched], "then a period apart"
+    assert_operator moments.last, :>, moments[back], "wakes come again after the change back"
+    assert_equal 0, moments.last % frame, "and they are at the blanks"
+  end
+
+  def test_a_game_that_never_changes_its_clock_records_none
+    player, = played({})
+
+    assert_empty player.sound_wake_moments
+  end
+end

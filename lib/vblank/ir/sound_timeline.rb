@@ -78,7 +78,7 @@ module VBlank
       # stamped at +origin+: the first wake +delay+ seconds on (nil for one wake's length), then a
       # period apart.
       def switched_wake(origin, delay, number)
-        first = origin + (delay ? Rational(delay) * @console.cycles_a_second : wake_period)
+        first = origin + switched_delay_cycles(delay)
         first + (number * wake_period)
       end
 
@@ -131,11 +131,17 @@ module VBlank
         Rational(moment) * hz / @console.cycles_a_second
       end
 
-      # The timer clock in whole numbers (WakeClock), for a runtime that counts it.
-      def wake_clock
+      # How long a change to the timer waits for its first wake, in master clock cycles: +delay+
+      # seconds as the game names them, or nil for one wake's length.
+      def switched_delay_cycles(delay) = delay ? Rational(delay) * @console.cycles_a_second : wake_period
+
+      # The timer clock in whole numbers (WakeClock), for a runtime that counts it. A game that
+      # changes its clock gives the +delays+ it names (switched_delay_cycles) so that each is a
+      # whole number of the unit too.
+      def wake_clock(delays: [])
         period = wake_period
         first = Rational(first_wake)
-        unit = period.denominator.lcm(first.denominator)
+        unit = ([period, first] + delays).map(&:denominator).reduce(:lcm)
         WakeClock.new(unit: unit, wake: (period * unit).to_i, frame: @console.cycles_a_frame * unit,
                       line: @console.cycles_a_line && (@console.cycles_a_line * unit), first: (first * unit).to_i)
       end
