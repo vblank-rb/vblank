@@ -121,7 +121,7 @@ module VBlank
             Wakes.emit(asm, memory, wakes, effects: effects, level_from: level_from, samples: !plays.nil?,
                                            falls: memory.reserved?(Sound::FALL_STEPS)) if wakes && music
             Recordings.emit(asm, memory) if plays
-            ClockDriver.emit_start(asm, wakes) if clock_driver
+            ClockDriver.emit_start(asm, wakes, level: !level_from.nil?) if clock_driver
             ClockDriver.emit_begin(asm) if clock_driver
             ClockDriver.emit_blanks_start(asm) if clock_driver
             emit_start(asm, samples: !plays.nil?, counting_at: (memory.displacement(Frame::COUNTING) if count_at), wakes: !wakes.nil? && !music.nil?,

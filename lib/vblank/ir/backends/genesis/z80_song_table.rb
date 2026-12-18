@@ -92,6 +92,13 @@ module VBlank
         # steps it once a wake as the interpreter does and logs each move. The note after it that
         # does not wobble, or a rest, is preceded by CLEAR_WOBBLE.
         #
+        # In a game that sets the music volume (`music_volume`) the table also holds, after the
+        # slide records, a word for each volume of each channel naming the sound log's [:loudness,
+        # channel, volume] entry (LEVELS_PLACE_AT), and a note that changes by itself (a fall, a
+        # fade, a slide: IR::Tunes.changes_by_itself?) is preceded by SET_CHANGES, which keeps a new
+        # music volume off its voice until the part's next note. A note that swells in is refused in
+        # such a game.
+        #
         # What a part's notes may say beyond that (a swell on the noise voice, a
         # recording, a sound effect's priority) is refused in plain words until a slice makes it.
         # Tags from
@@ -119,7 +126,10 @@ module VBlank
           LISTS_PLACE_AT = 6
           PATCHES_PLACE_AT = 8
           EFFECTS_PLACE_AT = 10
-          Z80_HEAD_BYTES = 12
+          LEVELS_PLACE_AT = 12 # The place of the levels' log entries (#append_level_entries), 0 for a game that sets no music volume
+          Z80_HEAD_BYTES = 14
+          LEVEL_VOLUMES = IR::Tunes::LOUDEST + 1 # The volumes a voice can sound at, 0 to 15
+          LEVEL_CHANNELS = 10 # The channels the song player has parts on: 1 to 4 on the PSG, 5 to 10 on the FM chip
 
           # Where each number of a song's record is, in bytes, and how long each part's and each
           # tempo stretch's is.
@@ -166,6 +176,7 @@ module VBlank
           CLEAR_SLIDE = 0x19 # the voice's last note slid and this one does not, or is a rest
           SET_WOBBLE = 0x1A # the next note wobbles its pitch: its wait, speed, flags, the two tones of its swing (u16 each) and the log entries for the two steps (u16 each)
           CLEAR_WOBBLE = 0x1B # the voice's last note wobbled and this one does not, or is a rest
+          SET_CHANGES = 0x1C # the next event's note changes by itself (IR::Tunes.changes_by_itself?), so a new music volume leaves it alone; only in a game that sets the music volume
           FADE_UP = 0x80
           SET_VOLUME = 0x10
           SET_PATCH = 0x11
@@ -237,15 +248,33 @@ module VBlank
             records_at = patches_at + (@patches.size * PATCH_BYTES)
             places, laid = lay_out_records(records, records_at)
             table = [FORMAT, @songs.size, @lists.size, @patches.empty? ? 0 : 1]
-            table.concat(words_le([songs_at, lists_at, patches_at, 0]))
+            table.concat(words_le([songs_at, lists_at, patches_at, 0, 0]))
             table.concat(words_le(places.map { |place| place || 0 }))
             table.concat(words_le(list_places))
             table.concat(bodies.flatten)
             table.concat(@patches.flat_map { |patch| patch_bytes(patch) })
             table.concat(laid)
             append_slide_records(table)
+            append_level_entries(table)
             refuse_table_too_long!(table)
             table
+          end
+
+          # A game that sets the music volume has the sound log's number for each [:loudness,
+          # channel, volume] entry the player logs when a level reaches a voice or a note is struck
+          # at it: a word for each volume (0 to 15) of each channel (1 to 10) in the order channel
+          # then volume, the channels no part plays on left 0. The Z80 finds a number by that place
+          # (Runtime::ClockPlayer :level_entry), as the entries are numbered in the order the build
+          # meets them and so are not one after the other.
+          def append_level_entries(table)
+            return unless follows_level?
+
+            played = @songs.reject { |song| @effect_names.include?(song.name) }.flat_map { |song| channels_of(song).map(&:last) }.uniq
+            words = (1..LEVEL_CHANNELS).flat_map do |channel|
+              (0...LEVEL_VOLUMES).map { |volume| played.include?(channel) ? @number_of.call([:loudness, channel, volume]) : 0 }
+            end
+            table[LEVELS_PLACE_AT, 2] = words_le([table.size])
+            table.concat(words_le(words))
           end
 
           # The slides' records after the songs, and the places they are at written where each
@@ -383,6 +412,7 @@ module VBlank
           # or REST, then the wait.
           def append_event(out, song, channel, part, kind, event, wait, held, force:)
             frequency = event[1]
+            out << SET_CHANGES if follows_level? && IR::Tunes.changes_by_itself?(part, event)
             if frequency.positive?
               volume = event[3] || part.volume
               falls = said_fall_heard(event, volume)
@@ -616,6 +646,8 @@ module VBlank
               raise_not_made_yet(song, "a part that sets its #{said.to_s.tr('_', ' ')}", "Leave it out of the part.") if said
               own = part.events.find { |event| event_sets_more?(event, kind) }
               raise_not_made_yet(song, "a note that sets more than its pitch, volume and instrument", "Leave the extra settings out of the notes.") if own
+              swells = follows_level? && part.events.any? { |event| IR::Tunes.said_fade(part, event)&.swells_by_itself? }
+              raise_not_made_yet(song, "a note that swells in a game that sets `music_volume`", "Leave the swell out, or the music volume.") if swells
             end
           end
 

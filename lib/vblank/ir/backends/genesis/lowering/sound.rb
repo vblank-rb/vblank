@@ -169,7 +169,6 @@ module VBlank
               Genesis::Z80SongTable.new(@program).data
               asked = {
                 "sound effects" => @music.effects?,
-                "`music_volume`" => @music.follows_level?,
                 "a sound of the game's own (`beep`, `noise`, `wave`)" => @program.walk.any? { |node| %i[beep noise wave stop_wave].include?(node.kind) },
                 "a song asked for with `this_frame: true`" => @program.walk.any? { |node| %i[play_song play_from_list].include?(node.kind) && node.this_frame },
                 "a song that starts the sound effects' count" => !IR::Tunes.effect_count_at_song_start(@program).nil?,

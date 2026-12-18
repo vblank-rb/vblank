@@ -70,6 +70,7 @@ module VBlank
             APPLYING = "rt wakes applying" # The request being applied
             QUEUE = "rt wakes queue"
             LEVEL = "rt wakes level" # The music volume as the last pass's end published it (a long)
+            PUBLISHED_LEVEL = "rt wakes level published" # The music volume last put in the Z80's ring (a long), where the Z80 plays the songs
 
             # A request in the queue: the routine that applies it, then what it is handed in D0 and
             # in D1.
@@ -116,6 +117,11 @@ module VBlank
             MUSIC_ROUTINES = %w[rt_music_play rt_music_stop rt_music_play_from_list].freeze
             HOLD_ROUTINES = %w[rt_music_hold_tune rt_music_release_tune].freeze
             EFFECT_ROUTINES = %w[rt_sfx_play].freeze
+            # Where the Z80 plays the songs, a game that sets the music volume sends it as a request
+            # of its own at the end of each pass that changed it (ClockPlayer::LEVEL_REQUEST),
+            # numbered after the hold and the release. The 68000 has nothing to do for it: the label
+            # is a number in the ring.
+            LEVEL_ROUTINE = "rt_wakes_level"
             APPLIED = "_applied"
 
             # The game's own sound (`beep`, `noise`, `wave`, `stop_wave`) is made as its pass ends,
@@ -164,6 +170,7 @@ module VBlank
               [NEXT_LINE, STARTED, ENDING, PENDING, APPLY, DIRECT, STOP_FROM].each { |name| memory.reserve(name, 2) }
               memory.reserve(QUEUE, MOST_REQUESTS * ENTRY_BYTES)
               memory.reserve(LEVEL, 4) if level
+              memory.reserve(PUBLISHED_LEVEL, 4) if level
               return unless effects.positive?
 
               memory.reserve(Music::EFFECT_TICKED, 2)
@@ -202,15 +209,20 @@ module VBlank
               asm.label("rt_wakes_start")
               asm.move(:w, asm.imm(NEVER), at.call(NEXT_LINE))
               asm.move(:l, asm.imm(IR::Tunes::FULL_LEVEL), at.call(LEVEL)) if level
+              asm.move(:l, asm.imm(IR::Tunes::FULL_LEVEL), at.call(PUBLISHED_LEVEL)) if level && ClockDriver.plays_songs?
               asm.rts
             end
 
             # The routines a game's request can name, in the order of their numbers in the Z80's
             # ring (ClockDriver): the label each request is applied by, as the queue holds it.
             def request_routines(memory, effects:)
-              stubbed = MUSIC_ROUTINES + (hold_routines?(memory) ? HOLD_ROUTINES : []) + (effects ? EFFECT_ROUTINES : [])
+              stubbed = MUSIC_ROUTINES + (hold_routines?(memory) ? HOLD_ROUTINES : []) + (level_routines?(memory) ? [LEVEL_ROUTINE] : []) + (effects ? EFFECT_ROUTINES : [])
               stubbed.map { |name| "#{name}#{APPLIED}" } + own_sound_routines(memory)
             end
+
+            # Whether the music volume has a request in the ring: the Z80 plays the songs and the
+            # game sets the volume.
+            def level_routines?(memory) = ClockDriver.plays_songs? && memory.reserved?(LEVEL)
 
             # Whether the hold and release requests have numbers in the ring. Where the Z80 plays
             # the songs they always do, a game that holds or not, so that its player (ClockPlayer::HOLD_REQUEST,
@@ -266,6 +278,21 @@ module VBlank
               clock_driver ? asm.bra("rt_wakes_ask") : asm.jmp(asm.ind(0))
             end
 
+            # Where the Z80 plays the songs, the music volume the pass left, put in the queue as a
+            # request when it is not the one last sent, so the Z80 takes it at the wake the
+            # interpreter picks the :level request up at (Reference::SoundProgram#pick_up). D0 is
+            # the volume.
+            def emit_level_request(asm, at, level_from)
+              asm.move(:l, asm.abs_l(level_from), asm.d(0))
+              asm.cmp(:l, at.call(PUBLISHED_LEVEL), asm.d(0))
+              asm.branch(:eq, "rt_wakes_level_sent")
+              asm.move(:l, asm.d(0), at.call(PUBLISHED_LEVEL))
+              asm.lea(asm.abs_l("#{LEVEL_ROUTINE}#{APPLIED}"), asm.a(0))
+              asm.moveq(0, asm.d(1))
+              asm.jsr(asm.abs_l("rt_wakes_ask"))
+              asm.label("rt_wakes_level_sent")
+            end
+
             # rt_wakes_apply, as a pass ends, with the interrupts held off: every request of the
             # pass applied in the order asked, and the music volume copied.
             #
@@ -273,11 +300,16 @@ module VBlank
             # requests with it (#emit_stopping).
             def emit_apply(asm, at, level_from, clock_driver: false)
               asm.label("rt_wakes_apply")
+              emit_level_request(asm, at, level_from) if clock_driver && level_from && ClockDriver.plays_songs?
               asm.jsr(asm.abs_l("rt_clock_driver_publish")) if clock_driver
               asm.jsr(asm.abs_l("rt_wakes_drain"))
               asm.move(:l, asm.abs_l(level_from), at.call(LEVEL)) if level_from
               asm.clr(:w, at.call(APPLY))
               asm.rts
+              if clock_driver && level_from && ClockDriver.plays_songs?
+                asm.label("#{LEVEL_ROUTINE}#{APPLIED}")
+                asm.rts
+              end
 
               asm.label("rt_wakes_drain")
               asm.clr(:w, at.call(APPLYING))

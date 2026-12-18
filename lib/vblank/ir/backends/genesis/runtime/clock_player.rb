@@ -79,6 +79,39 @@ module VBlank
             # interpreter's do (Reference::Player#hold, #play_song_frame, #held_still?) and the
             # 68000 player's (Runtime::Music#emit_tune_hold). A tune that starts is not held.
             HELD = VOICE_STATE + 0x60
+            # The music volume, in a game that sets it (ClockDriver.follows_level?), is a level of 0
+            # to 16 (IR::Tunes::FULL_LEVEL). LEVEL is the one the voices were last held at,
+            # LEVEL_WANTED the one the game's last request named: a wake that finds them apart
+            # applies it (:level_apply), as the interpreter's player does
+            # (Reference::Player#apply_music_volume).
+            LEVEL = VOICE_STATE + 0x68
+            LEVEL_WANTED = VOICE_STATE + 0x69
+            # Which voices hold a note a new level reaches, in the order they first held one (the
+            # interpreter's hash of sounding voices): how many, then their channel numbers less one
+            # (SOUNDING_ORDER), and for each channel the volume its note was written at, nought for
+            # a rest (SOUNDING_VOLUME). A voice whose note changes by itself is left out until its
+            # next steady note (IR::Tunes.changes_by_itself?).
+            SOUNDING_COUNT = VOICE_STATE + 0x6A
+            # The volume a note that falls was written at, which its record of the fall replaces in
+            # PART_VOLUME.
+            WRITTEN = VOICE_STATE + 0x6B
+            # One where the next event's note changes by itself (SET_CHANGES).
+            CHANGING = VOICE_STATE + 0x6C
+            LEVEL_INDEX = VOICE_STATE + 0x6D # The place in SOUNDING_ORDER a pass over the voices has reached
+            LEVEL_SCALED = VOICE_STATE + 0x6E # The volume a pass over the voices is holding them at
+            SOUNDING_ORDER = VOICE_STATE + 0x70
+            SOUNDING_VOLUME = VOICE_STATE + 0x80
+            # The volume a channel's last note was logged at, after the level (a [:loudness ...]
+            # entry's).
+            LOUDNESS = VOICE_STATE + 0x90
+            # What each FM voice's last sounding note holds, FM_LEVEL_BYTES a voice: which operators
+            # are heard (the patch's carriers), then each operator's level. A new level sets the
+            # carriers again from these.
+            FM_LEVELS = VOICE_STATE + 0xA0
+            FM_LEVEL_BYTES = 5
+            # (volume * LEVEL) >> 4 for each volume 0 to 15, rebuilt when the level changes.
+            SCALED = VOICE_STATE + 0xC0
+            LEVEL_CHANNELS = Z80SongTable::LEVEL_CHANNELS
             # What a square or noise voice that falls keeps, FALL_BYTES for each of the four PSG
             # voices (the block VOICE_STATE): the steps it drops, the
             # ticks between drops, the ticks to the next drop (nought where the voice is not
@@ -217,6 +250,7 @@ module VBlank
             PLAY_FROM_LIST_REQUEST = 2
             HOLD_REQUEST = 3 # hold_music: the tune stays where it is
             RELEASE_REQUEST = 4 # release_music: it carries on
+            LEVEL_REQUEST = 5 # the music volume, in a game that sets it (Wakes::LEVEL_ROUTINE)
 
             module_function
 
@@ -241,7 +275,11 @@ module VBlank
               z.data_bytes(1, 2, 4, 8, 16, 32)
               z.label :fm_volume_down
               z.data_bytes(FM_VOLUME_DOWN)
+              emit_level(z) if level?
             end
+
+            # Whether this player keeps the music volume (ClockDriver.follows_level?).
+            def level? = ClockDriver.follows_level?
 
             # The player's memory cleared, as the program starts.
             def emit_cleared(z)
@@ -252,6 +290,15 @@ module VBlank
               z.ldir
               z.xor_a :a
               z.load [HELD], :a
+              if level?
+                z.load [SOUNDING_COUNT], :a
+                z.load [CHANGING], :a
+                6.times { |voice| z.load [FM_LEVELS + (voice * FM_LEVEL_BYTES)], :a }
+                z.load :a, IR::Tunes::FULL_LEVEL
+                z.load [LEVEL], :a
+                z.load [LEVEL_WANTED], :a
+                z.call :level_table
+              end
               # A swing that has not begun is nought, which is what a note with none carries from.
               z.load :hl, WOBBLES
               z.load :de, WOBBLES + 1
@@ -306,10 +353,20 @@ module VBlank
               z.dec :a
               z.jump :z, :player_hold
               z.dec :a
-              z.jump :nz, :player_command_done
+              z.jump :nz, level? ? :player_command_level : :player_command_done
               z.xor_a :a
               z.load [HELD], :a
               z.jump :player_command_done
+              if level?
+                # The music volume: the low byte of the first number, kept for the wake to apply.
+                z.label :player_command_level
+                z.dec :a
+                z.jump :nz, :player_command_done
+                4.times { z.inc :l }
+                z.load :a, [:hl]
+                z.load [LEVEL_WANTED], :a
+                z.jump :player_command_done
+              end
               z.label :player_hold
               z.load :a, 1
               z.load [HELD], :a
@@ -330,6 +387,16 @@ module VBlank
               z.call :rom_open
               z.call :song_switch
               z.call :song_count
+              if level?
+                # The level the game last named, held by every voice before any note of this wake
+                # (Reference::Player#timer_wake: a tick's play_song_frame and a wake with none both
+                # do it).
+                z.load :a, [LEVEL_WANTED]
+                z.load :b, :a
+                z.load :a, [LEVEL]
+                z.cp_a :b
+                z.call :nz, :level_apply
+              end
               z.load :a, [TICK]
               z.or_a :a
               z.jump :z, :song_tick_done
@@ -425,6 +492,11 @@ module VBlank
                 z.load :a, ChipWrites::KEY
                 z.call :chip_write
                 z.label :"silence_fm_skip_#{voice}"
+              end
+              if level?
+                z.xor_a :a
+                z.load [SOUNDING_COUNT], :a
+                6.times { |voice| z.load [FM_LEVELS + (voice * FM_LEVEL_BYTES)], :a }
               end
               z.jump :shapes_cleared
             end
@@ -790,8 +862,18 @@ module VBlank
               z.jump :z, :event_set_wobble
               z.cp_a Z80SongTable::CLEAR_WOBBLE
               z.jump :z, :event_clear_wobble
+              if level?
+                z.cp_a Z80SongTable::SET_CHANGES
+                z.jump :z, :event_changes
+              end
               z.set DONE_BIT, [:ix, PART_INFO]
               z.jump :event_saved
+              if level?
+                z.label :event_changes
+                z.load :a, 1
+                z.load [CHANGING], :a
+                z.jump :event_next
+              end
               z.label :event_volume
               z.call :fetch
               z.load [:ix, PART_VOLUME], :a
@@ -815,6 +897,10 @@ module VBlank
               z.call :table_open
               z.jump :event_next
               z.label :event_note_falls
+              if level?
+                z.load :a, [:ix, PART_VOLUME]
+                z.load [WRITTEN], :a
+              end
               # A song's first falling note finds the voices' counts as the song before left them:
               # they are cleared first.
               z.load :a, [FALLING]
@@ -839,6 +925,10 @@ module VBlank
               z.load [FALLING], :a
               z.jump :event_note_pitch
               z.label :event_note_attenuated
+              if level?
+                z.load :a, [:ix, PART_VOLUME]
+                z.load [WRITTEN], :a
+              end
               z.push :hl
               z.call :fall_record
               z.ex_de_hl
@@ -877,7 +967,20 @@ module VBlank
               z.load [:de], :a
               z.inc :de
               z.load :a, [:ix, PART_VOLUME]
-              z.load [:de], :a
+              if level?
+                # The fade starts from the volume at the level; one that starts from nothing does
+                # not fade.
+                z.call :scale_a
+                z.load [:de], :a
+                z.or_a :a
+                z.jump :nz, :event_fade_audible
+                z.dec :de
+                z.load [:de], :a
+                z.inc :de
+                z.label :event_fade_audible
+              else
+                z.load [:de], :a
+              end
               z.inc :de
               z.xor_a :a
               z.load [:de], :a
@@ -984,6 +1087,7 @@ module VBlank
               z.load [:ix, PART_BANK], :c
               z.load [:ix, PART_BANK + 1], :b
               z.call :effects_written
+              z.call :level_note_kept if level?
               z.set PENDING_BIT, [:ix, PART_INFO]
               z.load :a, 1
               z.load [PENDING_PARTS], :a
@@ -1052,6 +1156,7 @@ module VBlank
               z.label :effects_voice_entry
               z.load :de, [VOICE_ENTRY]
               z.call :log_entry
+              z.call :log_level_note if level?
               z.bit NOISE_BIT, [:ix, PART_INFO]
               z.ret :z
               z.load :de, [HIT_ENTRY]
@@ -1117,6 +1222,11 @@ module VBlank
               z.jump :nc, :fade_stops
               z.or_a :a
               z.jump :z, :fade_stops
+              if level?
+                z.call :scale_a
+                z.or_a :a
+                z.jump :z, :fade_stops
+              end
               z.load :c, :a
               z.load [:hl], :b
               z.inc :hl
@@ -1143,7 +1253,16 @@ module VBlank
               z.ret
               # A = the chip's attenuation for the part's volume.
               z.label :attenuation_of_volume
-              z.load :c, [:ix, PART_VOLUME]
+              if level?
+                # A volume under the music volume; a fall's named attenuation (16 and up) is not
+                # one.
+                z.load :a, [:ix, PART_VOLUME]
+                z.cp_a NAMED_ATTENUATION
+                z.call :c, :scale_a
+                z.load :c, :a
+              else
+                z.load :c, [:ix, PART_VOLUME]
+              end
               z.load :b, 0
               z.load :hl, :attenuation
               z.add_hl :bc
@@ -1668,6 +1787,7 @@ module VBlank
               z.call :fm_key_off
               # E the volume's step down, each heard operator's level its own and that.
               z.load :a, [:ix, PART_VOLUME]
+              z.call :scale_a if level?
               z.cp_a 16
               z.jump :c, :fm_volume_in_range
               z.load :a, 15
@@ -1968,6 +2088,389 @@ module VBlank
               z.call :rom_close
               z.pop :af
               z.ret
+            end
+
+            # ### The music volume
+            #
+            # Only in a game that sets it (ClockDriver.follows_level?). The level is applied at the
+            # start of a wake, before any note of it (:level_apply), and a note struck is sounded at
+            # it.
+            #
+            # :level_table builds SCALED, the volume of each written volume at the level, so that a
+            # volume at the level is one read.
+            # :scale_a gives A at the level, keeping every other register.
+            def emit_level(z)
+              z.label :level_table
+              z.load :hl, SCALED
+              z.load :b, 16
+              z.load :c, 0
+              z.load :a, [LEVEL]
+              z.load :d, :a
+              z.label :level_table_next
+              z.load :a, :c
+              4.times { z.rrca }
+              z.and_a 0x0F
+              z.load [:hl], :a
+              z.inc :hl
+              z.load :a, :c
+              z.add_a :d
+              z.load :c, :a
+              z.decrement_jump_not_zero :level_table_next
+              z.ret
+              z.label :scale_a
+              z.push :hl
+              z.push :de
+              z.load :e, :a
+              z.load :d, 0
+              z.load :hl, SCALED
+              z.add_hl :de
+              z.load :a, [:hl]
+              z.pop :de
+              z.pop :hl
+              z.ret
+              emit_sounding(z)
+              emit_level_apply(z)
+              emit_level_note(z)
+            end
+
+            # The voices holding a note, in the order each first held one. :sounding_find: C the
+            # channel number less one; HL the place in SOUNDING_ORDER where it is, or the end of the
+            # list, with the carry set when it is not in it. Spoils A and B.
+            def emit_sounding(z)
+              z.label :sounding_find
+              z.load :hl, SOUNDING_ORDER
+              z.load :a, [SOUNDING_COUNT]
+              z.load :b, :a
+              z.or_a :a
+              z.jump_relative :z, :sounding_absent
+              z.label :sounding_next
+              z.load :a, [:hl]
+              z.cp_a :c
+              z.ret :z
+              z.inc :hl
+              z.decrement_jump_not_zero :sounding_next
+              z.label :sounding_absent
+              z.scf
+              z.ret
+              # :sounding_insert puts C at the end where it is not in the list.
+              z.label :sounding_insert
+              z.call :sounding_find
+              z.ret :nc
+              z.load [:hl], :c
+              z.load :a, [SOUNDING_COUNT]
+              z.inc :a
+              z.load [SOUNDING_COUNT], :a
+              z.ret
+              # :sounding_delete takes C out of the list, the voices after it moving up.
+              z.label :sounding_delete
+              z.call :sounding_find
+              z.ret :c
+              z.load :a, [SOUNDING_COUNT]
+              z.dec :a
+              z.load [SOUNDING_COUNT], :a
+              z.push :hl
+              z.load :de, SOUNDING_ORDER
+              z.or_a :a
+              z.sbc_hl :de
+              z.load :b, :l
+              z.load :a, [SOUNDING_COUNT]
+              z.sub_a :b
+              z.pop :hl
+              z.ret :z
+              z.load :c, :a
+              z.load :b, 0
+              z.load :d, :h
+              z.load :e, :l
+              z.inc :hl
+              z.ldir
+              z.ret
+            end
+
+            # :level_apply, B the level the game named (the level of the wake): the voices holding a
+            # note each take it, as Reference::Player#apply_music_volume does, in the order they
+            # first held one: the PSG voices' loudness written first, then the FM voices' carriers
+            # (the writes before any log, as the notes' are), then each voice's [:loudness ...]
+            # entry logged.
+            def emit_level_apply(z)
+              z.label :level_apply
+              z.load :a, :b
+              z.load [LEVEL], :a
+              z.call :level_table
+              z.push :ix
+              z.call :level_psg_pass
+              z.call :level_fm_pass
+              z.call :level_log_pass
+              z.pop :ix
+              z.ret
+              emit_level_pass(z, :psg) do
+                # C the voice (0 to 3 on the PSG), D its volume at the level
+                z.load :a, :c
+                z.cp_a 3
+                z.jump :nc, :level_psg_skip
+                z.load :e, :d
+                z.load :d, 0
+                z.load :hl, :attenuation
+                z.add_hl :de
+                z.load :a, [:hl]
+                z.or_a 0x90
+                z.load :d, :a
+                z.load :a, :c
+                3.times { z.rrca }
+                z.or_a :d
+                z.load [PSG], :a
+              end
+              emit_level_pass(z, :fm) do
+                z.load :a, :c
+                z.cp_a 4
+                z.jump :c, :level_fm_skip
+                z.load :a, :d
+                z.load [LEVEL_SCALED], :a
+                z.load :a, :c
+                z.sub_a 4
+                z.load :b, :a
+                z.add_a :a
+                z.add_a :a
+                z.add_a :b
+                z.load :e, :a
+                z.load :d, 0
+                z.load :ix, FM_LEVELS
+                z.add_index :ix, :de
+                z.load :a, :b
+                z.call :level_fm_voice
+                z.load :a, [LEVEL_SCALED]
+                z.load :e, :a
+                z.load :d, 0
+                z.load :hl, :fm_volume_down
+                z.add_hl :de
+                z.load :e, [:hl]
+                4.times do |operator|
+                  z.bit operator, [:ix, 0]
+                  z.jump :z, :"level_fm_operator_#{operator}"
+                  z.load :a, [:ix, 1 + operator]
+                  z.add_a :e
+                  z.cp_a ChipWrites::QUIETEST + 1
+                  z.jump :c, :"level_fm_in_range_#{operator}"
+                  z.load :a, ChipWrites::QUIETEST
+                  z.label :"level_fm_in_range_#{operator}"
+                  z.load :c, :a
+                  z.load :a, ChipWrites::OPERATOR_LEVEL + ChipWrites::OPERATOR_PLACES[operator]
+                  z.call :fm_write_slot
+                  z.label :"level_fm_operator_#{operator}"
+                end
+              end
+              emit_level_pass(z, :log) do
+                z.load :a, :d
+                z.call :level_entry
+                z.call :log_entry
+              end
+              # :level_fm_voice, A the FM voice (0 to 5): FM_SLOT and the chip's ports for it, as
+              # :effects_fm chooses them.
+              z.label :level_fm_voice
+              z.cp_a 3
+              z.jump :nc, :level_fm_second_half
+              z.load [FM_SLOT], :a
+              z.load :iy, ClockDriver::YM_ADDRESS
+              z.ret
+              z.label :level_fm_second_half
+              z.sub_a 3
+              z.load [FM_SLOT], :a
+              z.load :iy, ClockDriver::YM_ADDRESS + 2
+              z.ret
+              # :level_entry, C the channel less one and A its volume: DE the sound log's number of
+              # that [:loudness ...] entry, read from the table (Z80SongTable#append_level_entries).
+              z.label :level_entry
+              z.load :l, :c
+              z.load :h, 0
+              4.times { z.add_hl :hl }
+              z.load :e, :a
+              z.load :d, 0
+              z.add_hl :de
+              z.add_hl :hl
+              z.push :hl
+              z.load :de, Z80SongTable::LEVELS_PLACE_AT
+              z.call :table_open
+              z.call :fetch
+              z.load :e, :a
+              z.call :fetch
+              z.load :d, :a
+              z.pop :hl
+              z.add_hl :de
+              z.ex_de_hl
+              z.call :table_open
+              z.call :fetch
+              z.load :e, :a
+              z.call :fetch
+              z.load :d, :a
+              z.ret
+            end
+
+            # One pass over SOUNDING_ORDER: for each voice whose note is not a rest, C the voice
+            # (the channel less one) and D its volume at the level, the block run;
+            # :level_<name>_skip is where it ends.
+            def emit_level_pass(z, name)
+              z.label :"level_#{name}_pass"
+              z.xor_a :a
+              z.load [LEVEL_INDEX], :a
+              z.label :"level_#{name}_next"
+              z.load :a, [LEVEL_INDEX]
+              z.load :hl, SOUNDING_COUNT
+              z.cp_a [:hl]
+              z.ret :nc
+              z.load :e, :a
+              z.load :d, 0
+              z.load :hl, SOUNDING_ORDER
+              z.add_hl :de
+              z.load :c, [:hl]
+              z.load :b, 0
+              z.load :hl, SOUNDING_VOLUME
+              z.add_hl :bc
+              z.load :a, [:hl]
+              z.or_a :a
+              z.jump :z, :"level_#{name}_skip"
+              z.load :e, :a
+              z.load :d, 0
+              z.load :hl, SCALED
+              z.add_hl :de
+              z.load :d, [:hl]
+              yield
+              z.label :"level_#{name}_skip"
+              z.load :a, [LEVEL_INDEX]
+              z.inc :a
+              z.load [LEVEL_INDEX], :a
+              z.jump :"level_#{name}_next"
+            end
+
+            # What a note struck leaves for the level: :level_note_kept, after the note's chip
+            # writes, for the part IX points to (Reference::Player#play_song_frame under a level),
+            # and :log_level_note, which logs its [:loudness ...] entry.
+            def emit_level_note(z)
+              # :channel_index: C the part's channel less one (0 to 3 on the PSG, 4 to 9 on the FM
+              # chip).
+              z.label :channel_index
+              z.load :a, [:ix, PART_INFO]
+              z.bit FM_BIT, :a
+              z.jump :z, :channel_index_psg
+              z.and_a 7
+              z.add_a 4
+              z.load :c, :a
+              z.ret
+              z.label :channel_index_psg
+              z.and_a 3
+              z.load :c, :a
+              z.ret
+              z.label :level_note_kept
+              z.call :channel_index
+              # B the volume the note was written at: nought for a rest, a fall's own before its
+              # attenuation took the place.
+              z.load :a, [PITCH]
+              z.load :b, :a
+              z.load :a, [PITCH + 1]
+              z.or_a :b
+              z.load :b, 0
+              z.jump :z, :level_note_volume
+              z.load :a, [:ix, PART_VOLUME]
+              z.cp_a NAMED_ATTENUATION
+              z.jump :c, :level_note_plain
+              z.load :a, [WRITTEN]
+              z.label :level_note_plain
+              z.load :b, :a
+              z.label :level_note_volume
+              z.load :e, :b
+              z.load :d, 0
+              z.load :hl, SCALED
+              z.add_hl :de
+              z.load :a, [:hl]
+              z.load :e, :c
+              z.load :hl, LOUDNESS
+              z.add_hl :de
+              z.load [:hl], :a
+              z.load :a, [CHANGING]
+              z.load :d, :a
+              z.xor_a :a
+              z.load [CHANGING], :a
+              z.bit NOISE_BIT, [:ix, PART_INFO]
+              z.ret :nz
+              z.load :a, :d
+              z.or_a :a
+              z.jump :nz, :level_note_changes
+              z.push :bc
+              z.call :sounding_insert
+              z.pop :bc
+              z.load :e, :c
+              z.load :d, 0
+              z.load :hl, SOUNDING_VOLUME
+              z.add_hl :de
+              z.load [:hl], :b
+              z.bit FM_BIT, [:ix, PART_INFO]
+              z.ret :z
+              z.load :a, :b
+              z.or_a :a
+              z.jump :z, :level_fm_quiet
+              # An FM voice's note that sounds: the operators heard and their levels, from the patch
+              # the note was struck with.
+              z.label :level_fm_capture
+              z.call :level_fm_record
+              z.ex_de_hl
+              z.load :a, [PATCH_BUFFER + 1]
+              z.load [:de], :a
+              z.inc :de
+              4.times do |operator|
+                z.load :a, [PATCH_BUFFER + 3 + (7 * operator) + 1]
+                z.load [:de], :a
+                z.inc :de unless operator == 3
+              end
+              z.ret
+              # :level_fm_record: C the channel (4 and up): HL the voice's record in FM_LEVELS.
+              z.label :level_fm_record
+              z.load :a, :c
+              z.sub_a 4
+              z.load :e, :a
+              z.add_a :a
+              z.add_a :a
+              z.add_a :e
+              z.load :e, :a
+              z.load :d, 0
+              z.load :hl, FM_LEVELS
+              z.add_hl :de
+              z.ret
+              # A rest or a note too quiet to hear on an FM voice: the level of volume nought takes
+              # every carrier to its quietest (ChipWrites.fm_carrier_levels), of the instrument the
+              # voice holds, or the part's where it has held none yet.
+              z.label :level_fm_quiet
+              z.call :level_fm_record
+              z.load :a, [:hl]
+              z.or_a :a
+              z.jump :nz, :level_fm_quiet_held
+              z.load :a, [:ix, PART_PATCH]
+              z.call :fm_patch_copy
+              z.call :channel_index
+              z.call :level_fm_capture
+              z.label :level_fm_quiet_held
+              z.call :channel_index
+              z.call :level_fm_record
+              z.load :a, :c
+              z.sub_a 4
+              z.call :level_fm_voice
+              4.times do |operator|
+                z.bit operator, [:hl]
+                z.jump :z, :"level_fm_quiet_#{operator}"
+                z.load :c, ChipWrites::QUIETEST
+                z.load :a, ChipWrites::OPERATOR_LEVEL + ChipWrites::OPERATOR_PLACES[operator]
+                z.call :fm_write_slot
+                z.label :"level_fm_quiet_#{operator}"
+              end
+              z.ret
+              z.label :level_note_changes
+              z.jump :sounding_delete
+              z.label :log_level_note
+              z.call :channel_index
+              z.load :e, :c
+              z.load :d, 0
+              z.load :hl, LOUDNESS
+              z.add_hl :de
+              z.load :a, [:hl]
+              z.call :level_entry
+              z.jump :log_entry
             end
 
             LIST_ASKED = PLAYER + 0x44 # The place and list :list_song was asked for, two bytes

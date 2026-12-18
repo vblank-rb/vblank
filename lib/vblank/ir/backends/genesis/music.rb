@@ -209,6 +209,9 @@ module VBlank
           # A note that falls is counted by the runtime from the volume it was struck at, and a music volume that
           # changes while it falls would have to move the count with it.
           def refuse_falling_note_under_music_volume!(song)
+            # Where the Z80 plays the songs a fall is the Z80's to count, and it leaves a falling
+            # note alone as the level moves (Runtime::ClockPlayer, SET_CHANGES).
+            return if Runtime::ClockDriver.plays_songs?
             return unless follows_level? && song.voices.any? { |part| part.events.any? { |event| IR::Tunes.said_fall(event) } }
 
             raise not_made_yet_error.new("The song #{song.name.inspect} has a note with `fall:`, and the game sets its music volume. The Genesis " \

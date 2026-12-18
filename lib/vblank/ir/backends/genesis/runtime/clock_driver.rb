@@ -311,12 +311,26 @@ module VBlank
             # and ClockPlayer), the 68000's player doing nothing.
             def plays_songs? = Thread.current.thread_variable_get(:genesis_clock_driver_plays) == true
 
+            # Whether the Z80's player keeps the game's music volume (ClockPlayer, the :level
+            # request): only for a game that sets it, so that every other game's player is the same
+            # bytes it was and costs what it did. Set by #with_music_volume around the program.
+            def follows_level? = Thread.current.thread_variable_get(:genesis_clock_driver_level) == true
+
+            # Runs the block with the Z80's player made as +follows+ says (#follows_level?).
+            def with_music_volume(follows)
+              before = Thread.current.thread_variable_get(:genesis_clock_driver_level)
+              Thread.current.thread_variable_set(:genesis_clock_driver_level, plays_songs? && follows)
+              yield
+            ensure
+              Thread.current.thread_variable_set(:genesis_clock_driver_level, before)
+            end
+
             # Runs the block built like the cartridge whose labels are +code+ (Places#code): with
             # the reader and the log it has, so a program made in it has the cartridge's own
             # addresses.
             def built_like(code)
               with_clock_driver_built(rom_reader: code.key?("rt_clock_driver_reader"), z80_log: code.key?("rt_clock_driver_logs"),
-                                      plays_songs: code.key?("rt_clock_driver_plays")) { yield }
+                                      plays_songs: code.key?("rt_clock_driver_plays")) { with_music_volume(code.key?("rt_clock_driver_levels")) { yield } }
             end
 
             # The delay the Z80 counts to the timer's start in the build in progress.
@@ -761,12 +775,13 @@ module VBlank
             # rt_clock_driver_start, as the game starts: the program copied into the Z80's memory
             # and started, its mailbox clear, the bus held all the while (Runtime::Boot holds it
             # from power-on) and released at the end.
-            def emit_start(asm, plan)
+            def emit_start(asm, plan, level: false)
               h = Console::GenesisHardware
-              code = program(plan)
+              code = with_music_volume(level) { program(plan) }
               raise ArgumentError, "the Z80's program is #{code.length} bytes, which runs into the ring of requests at #{RING}" if code.length > RING
               asm.label("rt_clock_driver_start")
               asm.label("rt_clock_driver_plays") if plays_songs?
+              asm.label("rt_clock_driver_levels") if plays_songs? && level
               asm.lea(asm.abs_l("rt_clock_driver_program"), asm.a(0))
               asm.lea(asm.abs_l(Recordings::Z80_MEMORY), asm.a(1))
               asm.move(:w, asm.imm(code.length - 1), asm.d(0))
