@@ -43,10 +43,11 @@ class TestCoreZ80 < Minitest::Test
 
   # The Z80's program, by hand (Zilog Z80 manual for the opcodes; the FM chip's ports are at $4000 to $4003
   # as the Z80 sees them, the first part's address port at $4000 and its data port at $4001):
-  Z80_TIMER_B_PROGRAM = [
+  def self.timer_b_program(ticks)
+    [
     0x3E, 0x26,             # 0000 LD A,$26         Timer B's register
     0x32, 0x00, 0x40,       # 0002 LD ($4000),A     the chip's address port
-    0x3E, 256 - TIMER_B_TICKS, # 0005 LD A,N        ticks before it runs out, counted up from N to 256
+    0x3E, 256 - ticks,      # 0005 LD A,N        ticks before it runs out, counted up from N to 256
     0x32, 0x01, 0x40,       # 0007 LD ($4001),A     the chip's data port
     0x3E, 0x27,             # 000A LD A,$27         the timer control register
     0x32, 0x00, 0x40,       # 000C LD ($4000),A
@@ -71,7 +72,10 @@ class TestCoreZ80 < Minitest::Test
     0xAF,                   # 0039 XOR A            stop both timers, so nothing runs out after the last flag
     0x32, 0x01, 0x40,       # 003A LD ($4001),A
     0x18, 0xFE              # 003D JR $             wait for ever
-  ].freeze
+    ].freeze
+  end
+
+  Z80_TIMER_B_PROGRAM = timer_b_program(TIMER_B_TICKS)
 
   # The Z80's program for Timer A, set to run out after +ticks+ samples (a number from 1 to 1023, N = 1024 - ticks).
   def self.timer_a_program(ticks)
@@ -111,8 +115,8 @@ class TestCoreZ80 < Minitest::Test
     RubyGenesisEmulator::Core.new(HandMadeCartridge.write(@dir, code))
   end
 
-  def play_timer_b_program
-    @core = core_playing(Z80_TIMER_B_PROGRAM)
+  def play_timer_b_program(program = Z80_TIMER_B_PROGRAM)
+    @core = core_playing(program)
     @core.take_timer_overflows # starts the log
     @core.watch_z80_arrivals([FLAG_NOTED_AT])
     @core.z80_ram_write8(STOP_AFTER_AT, FLAGS_NOTED)
@@ -134,6 +138,18 @@ class TestCoreZ80 < Minitest::Test
     play_timer_b_program
     gaps = @overflows.map(&:last).each_cons(2).map { |before, after| after - before }
     assert_equal [TIMER_B_TICKS * TIMER_B_TICK_CLOCK], gaps.uniq
+  end
+
+  # A real chip runs once per sample whatever the processors do at a frame's end, so a timer's period is the same
+  # every time. Timer B at 2, 4, 5 and 6 ticks is polled by this program just past a frame end, where the core
+  # ran the chip a sample past the frame and then ran that sample again in the next frame.
+  def test_timer_b_period_is_the_same_across_every_frame_end
+    [2, 4, 5, 6].each do |ticks|
+      @core&.destroy
+      play_timer_b_program(self.class.timer_b_program(ticks))
+      gaps = @overflows.map(&:last).each_cons(2).map { |before, after| after - before }
+      assert_equal [ticks * TIMER_B_TICK_CLOCK], gaps.uniq, "Timer B set to #{ticks} ticks"
+    end
   end
 
   # The chip is run up to the sample the Z80 reads its status in, a sample being whole to it: a read part-way

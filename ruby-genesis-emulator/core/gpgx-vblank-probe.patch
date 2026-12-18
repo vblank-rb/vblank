@@ -142,23 +142,23 @@
    /* PSG chip synchronization */
 --- a/core/sound/sound.c
 +++ b/core/sound/sound.c
-@@ -82,6 +82,16 @@
+@@ -81,6 +81,16 @@
+ static int opll_cycles;
  static int opll_status;
  #endif
- 
++
 +/* THE PROBE PATCH: where the batch the FM chip is about to run starts, and how long a sample is, for the log of
 +   timer overflows (ym2612.c). probe_fm_flush is the length of the frame while the frame's last samples are run:
 +   the CPUs' counts have been taken back by a frame by then, and this count has not.
-+   A read by the Z80 just past the end of a frame runs the chip a sample past it, and the core then counts
-+   that sample again in the next frame, so a timer can run out a sample sooner than its period once, across a
-+   frame's end. The log keeps the time the core ran the chip to, which is when its flag showed. */
++   A read by the Z80 just past the end of a frame runs the chip a sample past it; sound_update keeps that sample
++   for the next frame, so a timer's period is the same across a frame's end. The log keeps the time the core
++   ran the chip to, which is when its flag showed. */
 +int probe_fm_batch_start = 0;
 +int probe_fm_ratio = 0;
 +int probe_fm_flush = 0;
-+
+ 
  /* Run FM chip until required M-cycles */
  INLINE void fm_update(int cycles)
- {
 @@ -89,6 +99,8 @@
    {
      /* number of samples to run */
@@ -176,8 +176,11 @@
    YM2612Write(a, v);
  }
  
-@@ -453,7 +466,9 @@
+@@ -451,9 +464,12 @@
+   if (YM_Update)
+   {
      int prev_l, prev_r, preamp, time, l, r, *ptr;
++    int ahead = 0; /* THE PROBE PATCH */
  
      /* Run FM chip until end of frame */
 +    probe_fm_flush = cycles; /* THE PROBE PATCH */
@@ -186,6 +189,37 @@
  
      /* FM output pre-amplification */
      preamp = config.fm_preamp;
+@@ -509,8 +525,22 @@
+       time += (((cycles - time + fm_cycles_ratio - 1) / fm_cycles_ratio) + 1) * fm_cycles_ratio;
+     }
+ 
++    /* THE PROBE PATCH: a read of the chip by the Z80 just past the end of the frame ran it a sample (or more)
++       past the frame. Those samples are the next frame's first: they stay at the start of the buffer, and the
++       chip's clock counts them as already run, so the chip makes one sample for each sample of time, as the
++       real one does. Once they were dropped here and run again in the next frame. */
++    if (!audio_hard_disable)
++    {
++      ahead = (int)(fm_ptr - ptr);
++    }
++
+     /* reset FM buffer pointer */
+     fm_ptr = fm_buffer;
++    if (ahead > 0)
++    {
++      memmove(fm_buffer, ptr, ahead * sizeof(int));
++      fm_ptr = fm_buffer + ahead;
++    }
+ 
+     /* save last FM output for next frame */
+     fm_last[0] = prev_l;
+@@ -518,6 +548,7 @@
+ 
+     /* adjust FM cycle counters for next frame */
+     fm_cycles_count = fm_cycles_start = time - cycles;
++    fm_cycles_count += (ahead / 2) * fm_cycles_ratio; /* THE PROBE PATCH */
+     if (fm_cycles_busy > cycles)
+     {
+       fm_cycles_busy -= cycles;
 --- a/core/sound/ym2612.c
 +++ b/core/sound/ym2612.c
 @@ -779,13 +779,65 @@
