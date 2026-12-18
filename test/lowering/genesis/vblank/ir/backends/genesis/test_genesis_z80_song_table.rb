@@ -278,6 +278,18 @@ class TestGenesisZ80SongTable < Minitest::Test
     end
   end
 
+  # The last byte of a patch is what register $B4 takes for a note on both speakers, with the
+  # instrument's depths of the chip's slow wave.
+  def test_a_patch_holds_what_the_speakers_register_takes
+    waving = FMInstrument.new(algorithm: 7, lfo_speed: 3, amplitude_depth: 2, pitch_depth: 5,
+                              operators: [{ multiple: 1, amplitude_modulation: true }, { multiple: 2 }, { multiple: 4 }, { multiple: 8 }])
+    score = Score.new(tempo: 60, ticks_per_beat: 24, length: 4, parts: [Score::Part.new(plays: bell, notes: [note(0, :C4, 2)]), Score::Part.new(plays: waving, notes: [note(0, :C3, 2)])])
+    table = Table.new(program_of(score))
+    patches = table.data[u16(table.data, Table::PATCHES_PLACE_AT), 2 * Table::PATCH_BYTES]
+
+    assert_equal [0xC0, 0xC0 | (2 << 4) | 5], [patches[Table::PATCH_SPEAKERS_AT], patches[Table::PATCH_BYTES + Table::PATCH_SPEAKERS_AT]]
+  end
+
   def test_a_note_setting_more_than_the_table_carries_is_refused_in_plain_words
     falling = Score.new(tempo: 60, ticks_per_beat: 24, length: 8, parts: [Score::Part.new(notes: [note(0, :C4, 4, fall: { steps: 2, every: 4, after: 4 })])])
     error = assert_raises(Genesis::Lowering::NotMadeYet) { Table.new(program_of(falling)).data }

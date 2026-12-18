@@ -112,13 +112,27 @@ module VBlank
               z80_start_difference(log, blank_cycles.first, wakes.first) || z80_entries_difference(log)
           end
 
+          # A sentence where +wakes+ (the number of the wake each entry past the interpreter's last
+          # pass was made in) name more than one wake, or nil.
+          def self.entries_past_last_pass_difference(wakes)
+            return if wakes.uniq.size <= 1
+
+            "the Z80 made entries of #{wakes.uniq.size} wakes past the interpreter's last pass, where only one wake can have begun"
+          end
+
           # The entries the Z80 made in its sound log held to the 68000's log: each is one the
           # 68000's made too, in the same order (the Z80 logs the entries its batches ask for, which
           # the 68000 still logs as it plays them).
           def z80_entries_difference(log)
             made = audio_played
             at = 0
-            # Past the interpreter's last pass the Z80 may have begun a wake that no check holds.
+            # A loosening, for one state: the Z80 entered a wake after the interpreter's last pass
+            # ended (the run stops where pass N + 1 begins and the interpreter played N), so that
+            # wake's entries are past what the interpreter has. Entries of two or more wakes past it
+            # are a fault.
+            extra = self.class.entries_past_last_pass_difference(wakes_of_last_entries(log, log.entries.size - made.size))
+            return extra if extra
+
             log.entries.first(made.size).each_with_index do |entry, number|
               at += 1 until at >= made.size || made[at] == entry
               if at >= made.size
@@ -128,6 +142,25 @@ module VBlank
               at += 1
             end
             nil
+          end
+
+          # The number of the Z80 wake each of the last +count+ entries was made in (a different
+          # number for each stretch outside a wake, such as a batch's).
+          def wakes_of_last_entries(log, count)
+            return [] unless count.positive?
+
+            wake = 0
+            outside = 0
+            owners = []
+            inside = false
+            log.arrivals.each do |arrival|
+              case arrival.kind
+              when :wake then (wake += 1) && (inside = true)
+              when :wake_returns then inside = false
+              when :log_entry then owners << (inside ? wake : (outside -= 1))
+              end
+            end
+            owners.last(count)
           end
 
           # The start of the timer held to the 68000's go-ahead and the interpreter's first wake

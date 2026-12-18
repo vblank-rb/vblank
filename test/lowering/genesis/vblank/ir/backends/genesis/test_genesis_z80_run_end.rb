@@ -41,4 +41,12 @@ class TestGenesisZ80RunEnd < Minitest::Test
       assert_operator run.audio.size, :>=, 30, "#{frames} frames"
     end
   end
+  # The entries past the interpreter's last pass may be those of one wake the Z80 entered after
+  # the pass ended; the entries of a second wake are named.
+  def test_entries_of_one_wake_past_the_last_pass_are_allowed_and_of_two_are_named
+    assert_nil Genesis::CheckedRun.entries_past_last_pass_difference([])
+    assert_nil Genesis::CheckedRun.entries_past_last_pass_difference([50, 50, 50, 50])
+    assert_match(/2 wakes past the interpreter's last pass/, Genesis::CheckedRun.entries_past_last_pass_difference([50, 50, 51, 51]))
+    assert_match(/2 wakes/, Genesis::CheckedRun.entries_past_last_pass_difference([-1, 50]))
+  end
 end
