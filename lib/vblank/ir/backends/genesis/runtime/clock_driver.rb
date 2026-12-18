@@ -540,12 +540,14 @@ module VBlank
               z.label :wake_entry
               z.nop
               z.call :take_batches
+              # The song's chip writes come before the timer's own bookkeeping: that waits for the
+              # next overflow, a whole tick away, while a note is heard from when its write is made.
+              z.call :song_tick if plays_songs?
               z.call :advance_moment
               z.load :a, TIMER_CONTROL
               z.load :c, TIMER_B_RUNNING
               z.call :chip_write
               z.call :next_count
-              z.call :song_tick if plays_songs?
               z.label :wake_return
               z.call :serve_probe if reads_rom?
               z.jump :poll

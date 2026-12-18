@@ -555,19 +555,21 @@ module VBlank
               z.ret
             end
 
-            # :part_effects: the note's entries logged, and its writes made to the PSG (the writes
-            # Genesis::ChipWrites.song_note and .noise mean, for a note with no fall or fade).
+            # :part_effects: the note's writes made to the PSG (the writes Genesis::ChipWrites.song_note
+            # and .noise mean, for a note with no fall or fade) and then its entries logged.
+            # come first: a note is heard from its write, and the log is the Z80's own bookkeeping.
             def emit_effects(z)
               z.label :part_effects
+              z.call :effects_written
               [NOTE_ENTRY, VOICE_ENTRY].each do |place|
                 z.load :de, [place]
                 z.call :log_entry
               end
               z.bit NOISE_BIT, [:ix, PART_INFO]
-              z.jump :z, :effects_square
+              z.ret :z
               z.load :de, [HIT_ENTRY]
-              z.call :log_entry
-              z.label :effects_square
+              z.jump :log_entry
+              z.label :effects_written
               z.load :a, [:ix, PART_INFO]
               z.and_a 3
               3.times { z.rrca }

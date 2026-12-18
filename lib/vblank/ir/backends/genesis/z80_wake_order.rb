@@ -113,6 +113,28 @@ module VBlank
             overflow_difference || entry_difference || blank_work_difference || batch_difference || log_entry_difference
           end
 
+          # A write that starts or lets go of a note or sets a PSG voice's loudness: +kind+ is
+          # :psg_volume or :fm_key, +clock+ when it was made and +late_by+ the cycles after the
+          # latest overflow at or before it.
+          KeyWrite = Data.define(:kind, :clock, :late_by)
+
+          # Each such write (KeyWrite) made at or after the first overflow and at or after +starts+,
+          # in the order made, with how long after its wake's overflow it was. +writes+ are as for
+          # #key_write_difference.
+          def key_write_lateness(writes, starts: 0)
+            writes.filter_map do |chip, register, value, clock|
+              kind = if chip == :fm
+                       :fm_key if register == FM_KEY_REGISTER
+                     elsif (value & PSG_VOLUME_LATCH) == PSG_VOLUME_LATCH
+                       :psg_volume
+                     end
+              next unless kind && clock >= starts
+
+              overflow = @overflows.reverse_each.find { |at| at <= clock } or next
+              KeyWrite.new(kind: kind, clock: clock, late_by: clock - overflow)
+            end
+          end
+
           # A sentence about the first write that starts or lets go of a note, or sets a PSG voice's
           # loudness, outside every wake and every blank work, or nil. +writes+ are [chip, register,
           # value, clock] (Core#take_sound_writes(timed: true)). Writes before +starts+ are not the
