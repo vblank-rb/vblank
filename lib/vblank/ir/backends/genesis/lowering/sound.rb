@@ -155,7 +155,7 @@ module VBlank
               @sound_entry_numbers = {}
               @defined_sounds = @program.walk.select { |node| node.kind == :define_sound }.to_h { |node| [node.name, node.effect] }
               @music = Genesis::Music.new(@program, song_notes: @song_notes)
-              refuse_what_the_z80_player_does_not_make! if Runtime::ClockDriver.plays_songs?
+              refuse_unmade_z80_song_parts! if Runtime::ClockDriver.plays_songs?
               @samples = @program.walk.select { |node| node.kind == :sample }.to_h { |node| [node.name, node] }
               @plays = [] # each play's row of "recording_plays"
               # A game with a recorded note off the middle names each play's side (Runtime::Recordings::SIDES).
@@ -165,7 +165,7 @@ module VBlank
             # What the Z80 song player (Runtime::ClockPlayer) does not make yet, in plain words. The
             # songs' own table refuses what its notes ask (Z80SongTable). This refuses what the
             # game asks around them.
-            def refuse_what_the_z80_player_does_not_make!
+            def refuse_unmade_z80_song_parts!
               Genesis::Z80SongTable.new(@program).data
               asked = {
                 "sound effects" => @music.effects?,
