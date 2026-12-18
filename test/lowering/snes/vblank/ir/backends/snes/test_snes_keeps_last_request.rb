@@ -93,8 +93,9 @@ class TestSNESKeepsLastRequest < Minitest::Test
 
   # A stop followed by a song before a wake is only the song: the stop never silences the one playing.
   def test_a_stop_before_a_song_in_one_wake_is_never_heard
-    tunes = [Score.new(tempo: 120, ticks_per_beat: 24, length: 96, parts: [Score::Part.new(notes: %i[C4 E4 G4].each_with_index.map { |key, i| Score::Note.new(at: i * 24, key: key, length: 20) })]),
-             Score.new(tempo: 150, ticks_per_beat: 24, length: 96, parts: [Score::Part.new(notes: %i[A4 C5].each_with_index.map { |key, i| Score::Note.new(at: i * 36, key: key, length: 30) })])]
+    # Each song ticks no faster than the driver wakes (SLOW), which the builder asks.
+    tunes = [Score.new(tempo: 80, ticks_per_beat: 24, length: 96, parts: [Score::Part.new(notes: %i[C4 E4 G4].each_with_index.map { |key, i| Score::Note.new(at: i * 24, key: key, length: 20) })]),
+             Score.new(tempo: 80, ticks_per_beat: 24, length: 96, parts: [Score::Part.new(notes: %i[A4 C5].each_with_index.map { |key, i| Score::Note.new(at: i * 36, key: key, length: 30) })])]
     program = VBlank.game("KEEPS SONG", consoles: %i[snes]) do
       screen :bitmap
       enable_sound
