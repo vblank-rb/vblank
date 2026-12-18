@@ -186,7 +186,21 @@ module VBlank
             return UNBOUNDED_INTERRUPT_BYTES if depth == Float::INFINITY
 
             saved = boundary_plan(program).for_handler.values.map(&:bytes).max || 0
-            (depth * STACK_BYTES_PER_CALL) + saved
+            nested = nests_timer_handlers?(program) ? NESTED_INTERRUPT_BYTES : 0
+            (depth * STACK_BYTES_PER_CALL) + saved + nested
+          end
+
+          # A timer's handler lets the screen's interrupt and the sound driver's in while it runs
+          # (GBA#emit_nested_timer_handler), where the game has a sound driver on interrupts. The
+          # interrupt that comes in saves the console's 24 bytes and the dispatcher's 36 on the
+          # interrupt stack again, and the handler keeps the status it was in and the interrupts
+          # it had on (8 bytes) there while it runs.
+          NESTED_INTERRUPT_BYTES = CONSOLE_HANDLER_SAVES_BYTES + DISPATCHER_SAVES_BYTES + 8
+
+          def self.nests_timer_handlers?(program)
+            return false unless Tunes.effect_interrupt_rate(program)
+
+            interrupt_bodies(program).any? { |node| node.kind == :on_timer }
           end
 
           def self.boundary_plan(program) = FrameBoundaryCalls.plan(program)

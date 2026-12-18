@@ -1034,7 +1034,7 @@ module VBlank
           register_timers(program) # assign each named timer its hardware timer index(es)
           # ...and a spare one for the sound effects' strikes, in a game whose effects are on a timer
           @audio.prepare_effect_strikes(timers: @timers, line_free: -> { !mixes_at_first_line? })
-          @audio.prepare_driver_clock(timers: @timers, mixes: -> { mixes_at_first_line? }, timer_handlers: irq_timers.any?)
+          @audio.prepare_driver_clock(timers: @timers, mixes: -> { mixes_at_first_line? })
           @boundary_calls.prepare(program) # Which handlers wait, and what bends and ticks save
           prepare_pixel_masks(program) # solid-pixel tables for any per-pixel collision test
           # `screen :rotozoom` is tile hardware too — a different pair of layers (BG2/BG3,
@@ -1290,6 +1290,7 @@ module VBlank
         # What is held back at the top of the quick memory for +program+, settled before anything
         # has a place there: the stack, and the divide routines this program needs.
         def plan_top_of_quick_memory(program)
+          @nests_timer_handlers = TopOfQuickMemory.nests_timer_handlers?(program)
           @top = TopOfQuickMemory.for(program, stack_room: @stack_room, divides: needs_divide_routine?(program),
                                                divides_fractions: needs_divide_fix_routine?(program),
                                                fills_faces: Faces.fills_faces?(program),
@@ -1659,7 +1660,8 @@ module VBlank
           # the game's (EffectStrikes).
           emit_irq_source(@audio.strikes.interrupt_bit) { @audio.strikes.emit_alarm_answered } if @audio.striking?
           irq_timers.each do |name, timer|
-            emit_irq_source(timer_irq_bit(timer.rate)) do
+            nests_this = @nests_timer_handlers && !@boundary_calls.answered_at_wait?(name)
+            emit_irq_source(timer_irq_bit(timer.rate), enabled_only: nests_this) do
               # Where this handler's first instruction sits, kept so a profile can count how
               # many ticks really arrived. A handler's body is emitted inline here rather than
               # as a routine of its own, so there is no name in the profile to count — but its
@@ -1676,12 +1678,16 @@ module VBlank
               # (see FrameBoundaryCalls).
               next @boundary_calls.emit_tick_seen(name) if @boundary_calls.answered_at_wait?(name)
 
-              @boundary_calls.with_handler_state_saved(name) do
-                timer.handler.children.each { |child| @lowering.statement(child) }
+              body = lambda do
+                @boundary_calls.with_handler_state_saved(name) do
+                  timer.handler.children.each { |child| @lowering.statement(child) }
+                end
               end
-              # Interrupts were held off while it ran, and the blanks it held off are counted from
-              # the clock now.
-              @audio.emit_driver_recount_blanks if @audio.driver_on_timer?
+              if nests_this
+                emit_nested_timer_handler(&body)
+              else
+                body.call
+              end
             end
           end
           @emit.mark(:leaves)
@@ -1738,13 +1744,62 @@ module VBlank
         # table is written, so a game with none mixes at the first line as before.
         def mix_waits_for_gap? = mixes_at_first_line? && @has_objects
 
+        SYSTEM_MODE_INTERRUPTS_ON = 0x1F      # CPSR control byte: system mode, IRQ and FIQ enabled
+        IRQ_MODE_INTERRUPTS_OFF = 0x92        # CPSR control byte: IRQ mode, IRQ disabled
+
+        # A timer's handler written so that the screen's interrupt and the sound driver's can
+        # still be answered while it runs, however long it is (GBATEK, "GBA Interrupt Control":
+        # a handler that takes long enough to matter lets the others in). Without it a handler
+        # that runs for more than a frame has two blanks raise one flag, and a wake of the
+        # sound driver waits for it.
+        #
+        # The processor holds IRQ off while it is in IRQ mode, so the handler goes to system
+        # mode, which has no such hold, for its body. It first keeps what an interrupt that
+        # comes in would overwrite, SPSR (the status of the code that was interrupted), and the
+        # interrupts that are switched on, REG_IE, narrowed to the screen's, the line match, and
+        # the driver's and strikes' timers: so no other timer's handler, and not this one,
+        # can start inside it. The body then runs on the game's own stack, with LR of system
+        # mode kept, as ordinary code that an interrupt may stop. The way back undoes each step
+        # in the opposite order (GBATEK, "BIOS Interrupt handling").
+        def emit_nested_timer_handler
+          allowed = IRQ_VBLANK | IRQ_HBLANK | IRQ_VCOUNT
+          allowed |= @audio.driver.interrupt_bit if @audio.driver_on_timer?
+          allowed |= @audio.strikes.interrupt_bit if @audio.striking?
+          @emit.emit(ASM.load_immediate(TMP, REG_IE))
+          @emit.emit(ASM.load_halfword(2, TMP))
+          @emit.emit(ASM.mrs_spsr(3))
+          @emit.emit(ASM.push(2, 3))
+          @emit.emit(ASM.load_immediate(ACC, allowed))
+          @emit.emit(ASM.and_reg(ACC, ACC, 2))
+          @emit.emit(ASM.store_halfword(ACC, TMP))
+          @emit.emit(ASM.msr_cpsr_control(SYSTEM_MODE_INTERRUPTS_ON))
+          @emit.emit(ASM.push(14))
+          yield
+          @emit.emit(ASM.pop(14))
+          @emit.emit(ASM.msr_cpsr_control(IRQ_MODE_INTERRUPTS_OFF))
+          @emit.emit(ASM.pop(2, 3))
+          @emit.emit(ASM.msr_spsr_flags_control(3))
+          @emit.emit(ASM.load_immediate(TMP, REG_IE))
+          @emit.emit(ASM.store_halfword(2, TMP))
+        end
+
         # Service one source: if its +bit+ is pending in REG_IF, run its handler (the block,
         # if any) and acknowledge it. REG_IF is loaded fresh here because a previous
         # source's body may have clobbered the scratch registers.
-        def emit_irq_source(bit, bios_ack: false)
+        def emit_irq_source(bit, bios_ack: false, enabled_only: false)
           skip = @emit.gensym
-          @emit.emit(ASM.load_immediate(TMP, REG_IF))
-          @emit.emit(ASM.load_halfword(ACC, TMP))     # r0 = pending interrupt flags
+          if enabled_only
+            # Only a flag whose interrupt is switched on in REG_IE counts: a timer's handler that
+            # is running has switched its own off (#emit_nested_timer_handler), and a flag that
+            # was raised meanwhile must not run it again inside itself.
+            @emit.emit(ASM.load_immediate(TMP, REG_IE))
+            @emit.emit(ASM.load_halfword(ACC, TMP))
+            @emit.emit(ASM.load_halfword_offset(2, TMP, 2)) # REG_IF is the halfword after REG_IE
+            @emit.emit(ASM.and_reg(ACC, ACC, 2))
+          else
+            @emit.emit(ASM.load_immediate(TMP, REG_IF))
+            @emit.emit(ASM.load_halfword(ACC, TMP))     # r0 = pending interrupt flags
+          end
           @emit.emit(ASM.tst_imm(ACC, bit))
           @emit.emit_branch(:bcond, skip, cond: :eq)  # this source's bit is clear -> it didn't fire
           yield if block_given?

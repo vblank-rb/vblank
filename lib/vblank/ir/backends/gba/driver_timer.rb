@@ -7,9 +7,7 @@ module VBlank
         # The clock of a game whose sound driver names a timer (`sound_driver
         # interrupts_per_second:`): a hardware timer whose interrupt is one wake of the sound
         # program, as the interpreter's program wakes (Reference::Player#timer_wake). Where the game
-        # holds every hardware timer, the clock is DriverLineClock instead, and so it is where the
-        # game has a handler of its own on a timer and only one timer is left: that game needs a
-        # second timer to count frames.
+        # holds every hardware timer, the clock is DriverLineClock instead.
         #
         # ### When a wake comes
         #
@@ -34,10 +32,10 @@ module VBlank
         #
         # ### When interrupts are held off for more than a frame
         #
-        # Two blanks that come while another handler holds interrupts off raise one flag, and
-        # the blank counted for it is one short. The frame timer counts the time (see
-        # RECOUNT_BLANKS), and the routine counts the blanks again after each handler of the
-        # game's that holds interrupts off.
+        # Two blanks that come while a handler holds interrupts off raise one flag, and the blank
+        # counted for it is one short. So a handler of the game's on a timer lets the screen's
+        # interrupt and the clock's in while it runs (GBA#emit_nested_timer_handler), as the
+        # console's own games do, and no blank is lost.
         #
         # ### When the clock starts
         #
@@ -70,10 +68,6 @@ module VBlank
 
           VARIABLES = [ON, PASS_PUBLISHED, VBLANKS, START_FRAME, WAKE_FRAME, INTO, SLACK, SONG_COUNT, SONG_SHARE,
                        EFFECT_COUNT, EFFECT_SHARE, SONG_TICK, EFFECT_TICK, WALKED, LOOK].freeze
-
-          # The frame timer counts cycles in whole counts and wraps here (its 16 bits of counts).
-          FRAME_TIMER_CYCLES = 0x10000 * 1024
-          RECOUNT_BLANKS = :__driver_timer_recount_blanks
 
           # The places a checked run watches the processor reach (Emit#mark), by what each is. They
           # take no bytes. The wake clock starts at the blank that reaches CLOCK_STARTED; a LOOKS
@@ -114,15 +108,12 @@ module VBlank
 
           attr_reader :line_units, :lines_a_frame
 
-          # +timer+ is the hardware timer the clock has, 0 to 3, and +frame_timer+ another that only
-          # counts (see #emit_recount_blanks_routine), or nil in a game with no handler on a timer
-          # of its own to recount after.
-          def initialize(program:, emitter:, primitives:, placement:, timer:, frame_timer:)
+          # +timer+ is the hardware timer the clock has, 0 to 3.
+          def initialize(program:, emitter:, primitives:, placement:, timer:)
             @emitter = emitter
             @primitives = primitives
             @placement = placement
             @timer = timer
-            @frame_timer = frame_timer
             work_out_clock(program)
           end
 
@@ -203,7 +194,7 @@ module VBlank
             e.mark(:looks_end)
           end
 
-          # A blank has come: VBLANKS says which frame it is, told from the frame timer.
+          # A blank has come: VBLANKS says which frame it is.
           def emit_blank_counted
             e = @emitter
             off = e.gensym
@@ -234,16 +225,12 @@ module VBlank
 
           def emit_move_on = @placement.emit_call_cold_routine(MOVE_ON)
 
-          # After a handler that held interrupts off: the blanks it held off counted.
-          def emit_recount_blanks = @placement.emit_call_cold_routine(RECOUNT_BLANKS)
-
           def emit_routines
             emit_start_routine
             emit_next_period_routine
             emit_move_on_routine
             emit_wake_due_routine
             emit_restart_routine
-            emit_recount_blanks_routine if @frame_timer
           end
 
           private
@@ -317,73 +304,6 @@ module VBlank
             @primitives.load_var(ACC, INTO)
             e.emit(ASM.cmp_reg(ACC, 3))
             e.emit_branch(:bcond, no, cond: :gt)
-          end
-
-          # RECOUNT_BLANKS: VBLANKS made the number of blanks the display has had, less a blank
-          # that is waiting to be counted.
-          #
-          # ### Why a timer counts the frames
-          #
-          # A blank counted by its interrupt is lost when interrupts are held off for more than a
-          # frame: two blanks raise one flag. So the frame timer, counting once every
-          # CYCLES_A_COUNT cycles from the clock's start, says how long it has been. The time of
-          # the latest blank is the count less the lines drawn since it. VBLANKS blanks should
-          # have come by that time, so the whole frames in what is left are the blanks it has
-          # not counted: those lost, and one waiting. They are rounded to the nearest (the
-          # reads are a few cycles from exact and a frame is hundreds of thousands), and the
-          # timer wraps every FRAME_TIMER_CYCLES, far longer than any hold that is not a hang.
-          # The blank waiting is counted when its interrupt is answered, so VBLANKS is left
-          # without it.
-          #
-          # It is asked at the end of each handler of the game's that holds interrupts off, so
-          # the blanks the handler lost are counted before anything reads them, and nowhere
-          # else: a game with no such handler pays nothing for it. Does nothing before the
-          # clock starts. Uses r0 to r3 and r12; r4 is kept.
-          def emit_recount_blanks_routine
-            e = @emitter
-            top, out, started = Array.new(3) { e.gensym }
-            e.place_label(RECOUNT_BLANKS)
-            e.emit(ASM.push(4, LR))
-            @primitives.load_var(ACC, ON)
-            e.emit(ASM.cmp_imm(ACC, 0))
-            e.emit_branch(:bcond, started, cond: :ne)
-            e.emit(ASM.pop(4, PC))
-            e.place_label(started)
-            e.emit(ASM.load_immediate(TMP, frame_timer_register))
-            e.emit(ASM.load_halfword(ACC, TMP))
-            e.emit(ASM.lsl_imm(3, ACC, 10)) # r3 = the cycles the timer has counted
-            emit_read_line(2)
-            e.emit(ASM.subs_imm(2, 2, BLANK_LINE))
-            e.emit(ASM.add_imm_cond(:lt, 2, 2, lines_a_frame)) # r2 = the line since the blank
-            e.emit(ASM.load_immediate(TMP, @line_cycles))
-            e.emit(ASM.mul(ACC, 2, TMP))
-            e.emit(ASM.sub_reg(3, 3, ACC)) # r3 = the time of the latest blank
-            @primitives.load_var(ACC, VBLANKS)
-            e.emit(ASM.sub_imm(ACC, ACC, 1))
-            e.emit(ASM.load_immediate(TMP, @frame_cycles))
-            e.emit(ASM.mul(4, ACC, TMP)) # r4 = the time VBLANKS blanks should have come by, and no later
-            e.emit(ASM.sub_reg(3, 3, 4))
-            e.emit(ASM.load_immediate(4, @frame_cycles / 2))
-            e.emit(ASM.add_reg(3, 3, 4))
-            e.emit(ASM.load_immediate(4, FRAME_TIMER_CYCLES - 1))
-            e.emit(ASM.and_reg(3, 3, 4)) # r3 = the cycles it is past that, and half a frame
-            e.emit(ASM.load_immediate(4, 0)) # r4 = the whole frames in it
-            e.place_label(top)
-            e.emit(ASM.cmp_reg(3, TMP))
-            e.emit_branch(:bcond, out, cond: :lt)
-            e.emit(ASM.sub_reg(3, 3, TMP))
-            e.emit(ASM.add_imm(4, 4, 1))
-            e.emit_branch(:b, top)
-            e.place_label(out)
-            @primitives.load_var(3, VBLANKS)
-            e.emit(ASM.add_reg(3, 3, 4)) # r3 = the frame that is in
-            e.emit(ASM.load_immediate(TMP, REG_IF))
-            e.emit(ASM.load_halfword(ACC, TMP))
-            e.emit(ASM.tst_imm(ACC, IRQ_VBLANK))
-            e.emit(ASM.sub_imm_cond(:ne, ACC, 3, 1))
-            e.emit(ASM.mov_reg_cond(:eq, ACC, 3))
-            @primitives.store_var(ACC, VBLANKS)
-            e.emit(ASM.pop(4, PC))
           end
 
           # WAKE_DUE: r0 = 1 where the next wake's moment is at or before the start of the line
@@ -642,8 +562,6 @@ module VBlank
 
           def registers = REG_TM0CNT_L + (4 * @timer)
 
-          def frame_timer_register = REG_TM0CNT_L + (4 * @frame_timer)
-
           def store_number(name, number)
             @emitter.emit(ASM.load_immediate(ACC, number))
             @primitives.store_var(ACC, name)
@@ -658,14 +576,6 @@ module VBlank
             store_number(WAKE_FRAME, @first_frame)
             store_number(INTO, @first_into)
             store_number(SLACK, @first_slack)
-            if @frame_timer
-              e.emit(ASM.load_immediate(TMP, frame_timer_register))
-              e.emit(ASM.load_immediate(ACC, 0))
-              e.emit(ASM.store_halfword(ACC, TMP))
-              e.emit(ASM.load_immediate(TMP, frame_timer_register + 2))
-              e.emit(ASM.load_immediate(ACC, PRESCALER_1024 | ENABLED))
-              e.emit(ASM.store_halfword(ACC, TMP))
-            end
             e.emit(ASM.load_immediate(TMP, registers))
             e.emit(ASM.load_immediate(ACC, 0x10000 - @first_period))
             e.emit(ASM.store_halfword(ACC, TMP))

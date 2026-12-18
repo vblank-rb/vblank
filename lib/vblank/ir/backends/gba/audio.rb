@@ -670,18 +670,16 @@ module VBlank
 
           # Give a game whose sound driver names a timer its clock: a hardware timer nothing else
           # has (DriverTimer, which raises the wakes), asked for once the game's own timers and the
-          # mixer's have theirs. A game with a handler of its own on a timer (+timer_handlers+)
-          # takes a second, which counts the time the frames are told from after that handler
-          # held interrupts off. Where too few are left, the clock is the display's line match
-          # (DriverLineClock). +mixes+ answers whether the mix of recordings shares the line match.
-          def prepare_driver_clock(timers:, mixes:, timer_handlers:)
+          # mixer's have theirs. A handler of the game's on a timer lets the screen's interrupt
+          # and the clock's in while it runs (GBA#emit_nested_timer_handler), so it needs no
+          # timer of its own to count frames. Where none is left, the clock is the display's line
+          # match (DriverLineClock). +mixes+ answers whether the mix of recordings shares it.
+          def prepare_driver_clock(timers:, mixes:)
             return unless @driver_facts && needs_sound_player?
 
             parts = { program: @driver_program, emitter: @emitter, primitives: @primitives, placement: @placement }
-            timers_needed = timer_handlers ? 2 : 1
-            if timers.spare_count >= timers_needed
-              timer = timers.claim_spare
-              @driver = DriverTimer.new(timer: timer, frame_timer: (timers.claim_spare if timer_handlers), **parts)
+            if timers.spare_count >= 1
+              @driver = DriverTimer.new(timer: timers.claim_spare, **parts)
             else
               @driver = DriverLineClock.new(mixes: mixes, **parts)
             end
@@ -694,7 +692,6 @@ module VBlank
           def driver_on_timer? = !@driver.nil? && !driver_on_line_match?
 
           def emit_driver_timer_interrupt = @driver.emit_interrupt(wake: -> { emit_driver_wake })
-          def emit_driver_recount_blanks = @driver.emit_recount_blanks
 
           def emit_driver_line_match(mix:, waits_for_gap:)
             @driver.emit_interrupt(wake: -> { emit_driver_wake }, mix: mix, waits_for_gap: waits_for_gap)

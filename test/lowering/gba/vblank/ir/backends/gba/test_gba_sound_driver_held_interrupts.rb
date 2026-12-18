@@ -2,10 +2,11 @@
 
 require "test_helper"
 
-# An interrupt holds the others off until it returns. A game whose own timer handler takes longer
-# than a wake of its sound driver's timer therefore has wakes come due while none can be answered,
-# and every one of them must still be played: a wake lost would put each wake after it a period
-# late for the rest of the game.
+# An interrupt holds the others off until it returns, unless it lets them in
+# (GBA#emit_nested_timer_handler).
+# A game whose own timer handler takes longer than a wake of its sound driver's timer has wakes
+# come due while it runs, and every one of them must still be played: a wake lost would put each
+# wake after it a period late for the rest of the game.
 class TestGBASoundDriverHeldInterrupts < Minitest::Test
   Score = VBlank::Audio::Score
   Part = Score::Part
@@ -99,21 +100,23 @@ class TestGBASoundDriverHeldInterrupts < Minitest::Test
     end
   end
 
-  # The longest the processor spent with interrupts masked (bit 7 of its status register) over
-  # the frames the first holds come in.
-  private def longest_hold(built)
+  # The longest the game's timer handler ran over the frames the first runs come in. While it
+  # runs it has switched its own interrupt off in REG_IE and the screen's and the driver's stay
+  # on (GBA#emit_nested_timer_handler), so it is the time REG_IE differs from what it was.
+  private def longest_handler_run(built)
     with_cartridge(built) do |path|
       core = RubyGBAEmulator::Core.new(path)
       20.times { core.run_frame }
+      switched_on = core.bus_read16(VBlank::Console::Hardware::REG_IE)
       longest = 0
       since = nil
       stop = core.global_time + (30 * FRAME)
       while core.global_time < stop
         core.step
-        masked = core.registers[:cpsr].anybits?(0x80) && !core.cpu_halted?
+        running = core.bus_read16(VBlank::Console::Hardware::REG_IE) != switched_on
         now = core.global_time
-        since ||= now if masked
-        next if masked || since.nil?
+        since ||= now if running
+        next if running || since.nil?
 
         longest = [longest, now - since].max
         since = nil
@@ -129,9 +132,8 @@ class TestGBASoundDriverHeldInterrupts < Minitest::Test
   # that game, so a clock left whole frames behind cannot pass.
   private def assert_no_wake_lost(timers:)
     held = game(timers: timers, turns: HOLD_TURNS)
-    hold = longest_hold(held)
-    assert_operator hold, :>, 2 * PERIOD, "the handler holds interrupts off for over two wake periods"
-    assert_operator hold, :<, FRAME, "and for less than a frame, so no blank goes uncounted"
+    run = longest_handler_run(held)
+    assert_operator run, :>, 2 * PERIOD, "the handler runs for over two wake periods"
 
     assert_on_its_wakes(held, offset: frames_apart(game(timers: timers, turns: 1)))
   end

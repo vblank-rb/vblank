@@ -616,6 +616,27 @@ module VBlank
             [0xE0C000B0 | (rn << 16) | (src << 12) | ((offset & 0xF0) << 4) | (offset & 0x0F)].pack("V")
           end
 
+          # --- Processor mode (nested interrupts) ---
+
+          # MRS rd, SPSR — read the status the interrupted code had, kept by the interrupt mode.
+          def mrs_spsr(rd)
+            [0xE14F0000 | (rd << 12)].pack("V")
+          end
+
+          # MSR CPSR_c, #imm8 — set the control byte of the status register: the mode and the
+          # bit that holds interrupts off. Switching to system mode with that bit clear lets
+          # interrupts in again (GBATEK, "ARM CPU Flags & Condition Field", "Control bits").
+          def msr_cpsr_control(imm8)
+            raise ArgumentError, "control byte #{imm8} is outside 0..255" unless (0..255).cover?(imm8)
+
+            [0xE321F000 | imm8].pack("V")
+          end
+
+          # MSR SPSR_fc, rm — put back the flags and the control byte the interrupted code had.
+          def msr_spsr_flags_control(rm)
+            [0xE169F000 | rm].pack("V")
+          end
+
           # --- Stack operations (PUSH/POP via STM/LDM) ---
 
           # PUSH registers onto stack (STMFD sp!, {regs})
