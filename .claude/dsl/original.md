@@ -469,7 +469,7 @@ from that copy. The game's code says each piece's shape and size; it never depen
   one side of an `if` there) and moved on in a `block.repeat` below it is a variable too, set again
   each round: `back = made - block.byte(at)`, then `back += 1` in the repeat that copies. No
   `game_variables` line is needed or taken: a format is a module with no object to keep instance
-  variables in. `block.variable(:name)` still works for a variable that formats share by its name; it is changed with `write_value(n)`, `write_increase(n)` and `write_decrease(n)`, which only a format routine may call.
+  variables in. `block.variable(:name)` still works for a variable that formats share by its name; it is changed with `write_value(n)`, `write_increase(n)` and `write_decrease(n)`, which only a format routine may call. The older `store!`, `increase!` and `decrease!` are refused, naming these.
 
   ```ruby
   def self.routine(block)

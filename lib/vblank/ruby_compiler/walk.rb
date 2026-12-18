@@ -1885,7 +1885,19 @@ module VBlank
 
         return enumerator_next(node, receiver) if enumerator_asked_next?(receiver, name, arguments)
         refuse_array_verb!(node, name) if receiver.is_a?(Array) || receiver.is_a?(ArrayRoom)
+        refuse_old_variable_method!(node, name) if OLD_VARIABLE_METHODS.include?(name) && (receiver.is_a?(Numeric) || receiver.is_a?(DSL::Value))
         refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(receiver)}")
+      end
+
+      # What a counter of a routine was changed with before it was a plain number.
+      OLD_VARIABLE_METHODS = %i[store! increase! decrease!].freeze
+
+      # A counter of a routine (`block.variable`) or a game number has no `store!`, `increase!` or
+      # `decrease!`: that is on purpose, and the words say what to write instead.
+      def refuse_old_variable_method!(node, name)
+        raise Refused.at(place(node), "`#{name}` on a number",
+                         why: "On the compiler, a counter is a plain Ruby number. A plain number has no `store!`, `increase!` or `decrease!`.",
+                         fix: "To fix this, use a local (`at = block.from`, then `at += 1`). Or change a `block.variable` with `write_value`, `write_increase` and `write_decrease`.")
       end
 
       # Is this a write to a key of a Hash of VBlank's own that holds a variable of the game there
