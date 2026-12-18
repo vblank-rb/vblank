@@ -357,6 +357,8 @@ module VBlank
             # rt_music_play_from_list(which, list): the song at place +which+ of song list +list+, from the
             # next frame; a place outside the list leaves the music as it is. ..._now the same, and here.
             def emit_game_side(asm, at, memory)
+              return emit_game_side_on_the_z80(asm, memory) if ClockDriver.plays_songs?
+
               asm.label(Wakes.applied_label(memory, "rt_music_play"))
               asm.move(:w, asm.d(0), at.call(NAMED))
               asm.rts
@@ -410,6 +412,17 @@ module VBlank
               asm.label("rt_music_name_from_list_outside")
               asm.moveq(0, asm.d(0))
               asm.rts
+            end
+
+            # Where the Z80 plays the songs (ClockPlayer), the requests the game queues reach it in
+            # its ring and what the 68000 would do with them is nothing. The labels stay: a request
+            # is named by its routine's place in the list the ring is published with
+            # (Wakes.request_routines).
+            def emit_game_side_on_the_z80(asm, memory)
+              %w[rt_music_play rt_music_stop rt_music_play_from_list].each do |name|
+                asm.label(Wakes.applied_label(memory, name))
+                asm.rts
+              end
             end
 
             # rt_music_frame: one frame of the player: with sound effects, Reference::Player#advance's order:

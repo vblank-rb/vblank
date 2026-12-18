@@ -1,0 +1,746 @@
+# frozen_string_literal: true
+
+module VBlank
+  module IR
+    module Backends
+      class Genesis
+        module Runtime
+          # The song player on the Z80 (test build only:
+          # ClockDriver.with_clock_driver_built(plays_songs: true)). At each wake of the clock
+          # driver, after the requests are taken, it does what Reference::Player#timer_wake does for
+          # a song: the song asked for starts (the old one silenced), the song's tempo count adds
+          # its step, and on a tick every part walks one tick of its stream (Genesis::Z80SongTable).
+          # The PSG's square and noise voices are written by the Z80 itself, and each entry the
+          # interpreter would log is put in the Z80's own sound log. The 68000's player does nothing
+          # in such a game (Wakes#emit_wake, Music#emit_game_side).
+          #
+          # ### What the Z80 keeps
+          #
+          # Its memory has 8 KB, and the player's share is the page from PLAYER to PARTS and a
+          # record of PART_BYTES for each part, reached through IX: the ticks until its next event
+          # (the wait), where the next byte of its stream is (a place in the window and its bank),
+          # its voice and its volume. The wait counts down one a tick and the event is due when it
+          # reaches nought, so a stream's first wait is kept one more than the stream says.
+          #
+          # ### What it costs
+          #
+          # Counted from the instruction lengths in Zilog's Z80 manual (UM0080), as Z80SongTable's
+          # comment lists them, with IX's: LD r,(IX+d) and LD (IX+d),r 19, BIT b,(IX+d) 20,
+          # ADD IX,rr 15, LD IX,nn 14. A part that is waiting costs PART_WAITING_TSTATES. The
+          # cost of a part with an event due is PART_DUE_TSTATES at the most, counted by
+          # #emit_part_step's instructions: the test of the tick's cost holds both to the emulator's
+          # own clock (test_genesis_z80_song_player.rb).
+          module ClockPlayer
+            PLAYER = 0x1F20
+            WANTED = PLAYER # The song the game asked for, from 1, or nought
+            PLAYING = PLAYER + 1 # The song the player is on, or nought
+            STOPS = PLAYER + 2 # Stops the game asked for, a byte that comes round
+            STOPS_SEEN = PLAYER + 3 # ...and those the player has acted on
+            ENDED = PLAYER + 4 # A song that played once and reached its end, or nought
+            TICK = PLAYER + 5 # One when this wake is a tick of the song's count
+            COUNT = PLAYER + 6 # The song's tempo count, in 65536ths of a tick, two bytes
+            FRAME = PLAYER + 0x0A # How far into the song, in ticks, two bytes
+            LENGTH = PLAYER + 0x0C # The song's length in ticks, two bytes
+            LOOP_TO = PLAYER + 0x0E # The tick it comes round to, two bytes
+            WALKED = PLAYER + 0x10 # The tick the song walked last, two bytes
+            PART_COUNT = PLAYER + 0x14
+            STRETCH_COUNT = PLAYER + 0x15
+            PLAYS_ONCE = PLAYER + 0x16
+            STOP_ENTRY = PLAYER + 0x17 # The sound log's number for the song's stop, two bytes
+            VOICES = PLAYER + 0x19 # The PSG voices the song's parts play, a bit each
+            PITCH = PLAYER + 0x1A # The event being played: its pitch, two bytes
+            NOTE_ENTRY = PLAYER + 0x1C # ...and the numbers of the sound log entries it makes, two bytes each
+            VOICE_ENTRY = PLAYER + 0x1E
+            HIT_ENTRY = PLAYER + 0x20
+            LOOP_COUNT = PLAYER + 0x22 # A counter for a loop where the registers are all in use
+            STRETCHES = PLAYER + 0x24 # The song's tempo stretches, STRETCH_BYTES each, at most MOST_STRETCHES
+            MOST_STRETCHES = 8
+            PARTS = 0x1F70 # A record for each part
+            PART_BYTES = 8
+            PART_WAIT = 0
+            PART_PLACE = 2
+            PART_BANK = 4
+            PART_INFO = 6 # The PSG voice (bits 0 and 1), a hit's rattle (bit 6), the noise voice (bit 7), done (bit 5)
+            PART_VOLUME = 7
+            DONE_BIT = 5
+            RATTLE_BIT = 6
+            NOISE_BIT = 7
+
+            PSG = 0x7F11
+            # The requests a game's calls name, as their numbers in the 68000's ring
+            # (Wakes.request_routines).
+            PLAY_REQUEST = 0
+            STOP_REQUEST = 1
+            PLAY_FROM_LIST_REQUEST = 2
+
+            module_function
+
+            # The player's routines and data, written after the driver's. +z+ is the Z80 being
+            # assembled.
+            def emit(z)
+              emit_commands(z)
+              emit_song_tick(z)
+              emit_switch(z)
+              emit_load(z)
+              emit_count(z)
+              emit_frame(z)
+              emit_part_step(z)
+              emit_effects(z)
+              emit_table_reading(z)
+              z.label :attenuation
+              z.data_bytes(ChipWrites::ATTENUATION)
+              z.label :voice_bits
+              z.data_bytes(1, 2, 4, 8)
+            end
+
+            # The player's memory cleared, as the program starts.
+            def emit_cleared(z)
+              z.load :hl, PLAYER
+              z.load :de, PLAYER + 1
+              z.load :bc, LIST_ASKED + 2 - PLAYER - 1
+              z.load [:hl], 0
+              z.ldir
+            end
+
+            # :take_player_command, for the command whose request byte HL points to (a batch's
+            # command is the request, then the two numbers the game handed it, a long each, high
+            # byte first). Keeps HL and BC.
+            def emit_commands(z)
+              z.label :take_player_command
+              z.push :hl
+              z.push :bc
+              z.load :a, [:hl]
+              z.or_a :a
+              z.jump :z, :player_play
+              z.dec :a
+              z.jump :z, :player_stop
+              z.dec :a
+              z.jump :nz, :player_command_done
+              # From a list: a place that is not a byte is outside the list.
+              z.inc :hl
+              z.load :a, [:hl]
+              z.inc :hl
+              z.or_a [:hl]
+              z.inc :hl
+              z.or_a [:hl]
+              z.jump :nz, :player_command_done
+              z.inc :hl
+              z.load :e, [:hl]
+              4.times { z.inc :hl }
+              z.load :d, [:hl]
+              z.call :list_song
+              z.or_a :a
+              z.jump :z, :player_command_done
+              z.load [WANTED], :a
+              z.jump :player_command_done
+              z.label :player_play
+              4.times { z.inc :hl }
+              z.load :a, [:hl]
+              z.load [WANTED], :a
+              z.jump :player_command_done
+              z.label :player_stop
+              z.xor_a :a
+              z.load [WANTED], :a
+              z.load :a, [STOPS]
+              z.inc :a
+              z.load [STOPS], :a
+              z.label :player_command_done
+              z.pop :bc
+              z.pop :hl
+              z.ret
+            end
+
+            # :song_tick, once a wake (Reference::Player#timer_wake): the song picked up starts, the
+            # count adds its step, and on a tick the song walks.
+            def emit_song_tick(z)
+              z.label :song_tick
+              z.call :rom_open
+              z.call :song_switch
+              z.call :song_count
+              z.load :a, [TICK]
+              z.or_a :a
+              z.jump :z, :song_tick_done
+              z.load :a, [PLAYING]
+              z.or_a :a
+              z.call :nz, :song_frame
+              z.label :song_tick_done
+              z.jump :rom_close
+            end
+
+            # :song_switch (Reference::Player#switch_to_wanted_song): the song asked for taken up.
+            def emit_switch(z)
+              z.label :song_switch
+              z.load :a, [ENDED]
+              z.or_a :a
+              z.jump :z, :switch_check
+              z.load :b, :a
+              z.load :a, [WANTED]
+              z.cp_a :b
+              z.jump :nz, :switch_ended_forgotten
+              z.load :a, [STOPS]
+              z.load :b, :a
+              z.load :a, [STOPS_SEEN]
+              z.cp_a :b
+              z.jump :nz, :switch_ended_forgotten
+              z.load :a, [PLAYING]
+              z.or_a :a
+              z.call :nz, :silence_song
+              z.xor_a :a
+              z.load [PLAYING], :a
+              z.ret
+              z.label :switch_ended_forgotten
+              z.xor_a :a
+              z.load [ENDED], :a
+              z.label :switch_check
+              z.load :a, [WANTED]
+              z.load :b, :a
+              z.load :a, [PLAYING]
+              z.cp_a :b
+              z.jump :nz, :switch_do
+              z.load :a, [STOPS]
+              z.load :b, :a
+              z.load :a, [STOPS_SEEN]
+              z.cp_a :b
+              z.jump :nz, :switch_do
+              z.ret
+              z.label :switch_do
+              z.load :a, [STOPS]
+              z.load [STOPS_SEEN], :a
+              z.load :a, [PLAYING]
+              z.or_a :a
+              z.call :nz, :silence_song
+              z.load :a, [WANTED]
+              z.load [PLAYING], :a
+              z.load :hl, 0
+              z.load [FRAME], :hl
+              z.load [WALKED], :hl
+              z.or_a :a
+              z.ret :z
+              z.jump :song_load
+            end
+
+            # :silence_song: the song's stop logged, and each PSG voice its parts played stopped.
+            def emit_silence(z)
+              z.label :silence_song
+              z.load :de, [STOP_ENTRY]
+              z.call :log_entry
+              4.times do |voice|
+                z.load :a, [VOICES]
+                z.bit voice, :a
+                z.jump :z, :"silence_skip_#{voice}"
+                z.load :a, 0x9F | (voice << 5)
+                z.load [PSG], :a
+                z.label :"silence_skip_#{voice}"
+              end
+              z.ret
+            end
+
+            # :song_load, for song number A: its record read, each part's state set up at its
+            # stream's start.
+            def emit_load(z)
+              emit_silence(z)
+              z.label :song_load
+              z.load :l, :a
+              z.load :h, 0
+              z.add_hl :hl
+              z.load :de, Z80SongTable::Z80_HEAD_BYTES - 2 # the place of song number 1 is the first word
+              z.add_hl :de
+              z.ex_de_hl
+              z.call :table_open
+              z.call :fetch
+              z.load :e, :a
+              z.call :fetch
+              z.load :d, :a
+              z.call :table_open
+              [[LENGTH, 2], [LOOP_TO, 2], [PLAYS_ONCE, 1], [PART_COUNT, 1], [STRETCH_COUNT, 1]].each do |place, bytes|
+                bytes.times do |byte|
+                  z.call :fetch
+                  z.load [place + byte], :a
+                end
+              end
+              z.call :fetch # the spare byte
+              2.times do |byte|
+                z.call :fetch
+                z.load [STOP_ENTRY + byte], :a
+              end
+              emit_load_parts(z)
+              emit_load_stretches(z)
+              emit_load_streams(z)
+            end
+
+            # Each part's head read: its voice and volume, and its stream's place kept where its
+            # place will go.
+            def emit_load_parts(z)
+              z.load :ix, PARTS
+              z.load :a, [PART_COUNT]
+              z.load [LOOP_COUNT], :a
+              z.label :load_part
+              z.load :a, [LOOP_COUNT]
+              z.or_a :a
+              z.jump :z, :load_parts_done
+              z.dec :a
+              z.load [LOOP_COUNT], :a
+              z.call :fetch
+              z.load :d, :a # the channel
+              z.call :fetch
+              z.load [:ix, PART_VOLUME], :a
+              z.call :fetch # the patch, an FM part's
+              z.call :fetch
+              z.load :e, :a # the flags
+              z.call :fetch
+              z.load [:ix, PART_PLACE], :a
+              z.call :fetch
+              z.load [:ix, PART_PLACE + 1], :a
+              z.call :fetch # two spare bytes
+              z.call :fetch
+              z.load :a, :d
+              z.cp_a ChipWrites::NOISE_VOICE + 1 # the noise part's channel
+              z.jump :z, :load_noise_part
+              z.dec :a
+              z.load [:ix, PART_INFO], :a
+              z.jump :load_part_info_done
+              z.label :load_noise_part
+              z.load :a, (1 << NOISE_BIT) | ChipWrites::NOISE_VOICE
+              z.bit 0, :e
+              z.jump :z, :load_part_not_rattling
+              z.or_a 1 << RATTLE_BIT
+              z.label :load_part_not_rattling
+              z.load [:ix, PART_INFO], :a
+              z.label :load_part_info_done
+              z.push :de
+              z.load :de, PART_BYTES
+              z.add_index :ix, :de
+              z.pop :de
+              z.jump :load_part
+              z.label :load_parts_done
+            end
+
+            def emit_load_stretches(z)
+              z.load :a, [STRETCH_COUNT]
+              z.load [LOOP_COUNT], :a
+              z.load :de, STRETCHES
+              z.label :load_stretch
+              z.load :a, [LOOP_COUNT]
+              z.or_a :a
+              z.jump :z, :load_stretches_done
+              z.dec :a
+              z.load [LOOP_COUNT], :a
+              4.times do
+                z.call :fetch
+                z.load [:de], :a
+                z.inc :de
+              end
+              z.jump :load_stretch
+              z.label :load_stretches_done
+            end
+
+            # Each part's stream opened at its first byte: the first wait read, kept one more (the
+            # wait is counted down before it is looked at), and the voices of the song worked out.
+            def emit_load_streams(z)
+              z.load :ix, PARTS
+              z.load :a, [PART_COUNT]
+              z.load [LOOP_COUNT], :a
+              z.xor_a :a
+              z.load [VOICES], :a
+              z.label :load_stream
+              z.load :a, [LOOP_COUNT]
+              z.or_a :a
+              z.ret :z
+              z.dec :a
+              z.load [LOOP_COUNT], :a
+              z.load :a, [:ix, PART_INFO]
+              z.and_a 3
+              z.load :e, :a
+              z.load :d, 0
+              z.load :hl, :voice_bits
+              z.add_hl :de
+              z.load :a, [VOICES]
+              z.or_a [:hl]
+              z.load [VOICES], :a
+              z.load :e, [:ix, PART_PLACE]
+              z.load :d, [:ix, PART_PLACE + 1]
+              z.call :table_open
+              z.call :fetch_wait
+              z.inc :de
+              z.load [:ix, PART_WAIT], :e
+              z.load [:ix, PART_WAIT + 1], :d
+              z.load [:ix, PART_PLACE], :l
+              z.load [:ix, PART_PLACE + 1], :h
+              z.load [:ix, PART_BANK], :c
+              z.load [:ix, PART_BANK + 1], :b
+              z.load :de, PART_BYTES
+              z.add_index :ix, :de
+              z.jump :load_stream
+            end
+
+            # :song_count: the tempo count moved on a wake (Reference::Player::TempoCount#stepped):
+            # the step of the stretch the song is in added, and a carry out of 65536ths is a tick.
+            def emit_count(z)
+              z.label :song_count
+              z.xor_a :a
+              z.load [TICK], :a
+              z.load :a, [PLAYING]
+              z.or_a :a
+              z.ret :z
+              z.call :song_step
+              z.load :hl, [COUNT]
+              z.add_hl :de
+              z.load [COUNT], :hl
+              z.ret :nc
+              z.load :a, 1
+              z.load [TICK], :a
+              z.ret
+              # :song_step, DE the step of the last stretch that started at or before the tick
+              # walked last, or of the first (Reference::Player#song_step).
+              z.label :song_step
+              z.load :ix, STRETCHES
+              z.load :a, [STRETCH_COUNT]
+              z.load :b, :a
+              z.load :e, [:ix, 2]
+              z.load :d, [:ix, 3]
+              z.label :song_step_next
+              z.load :hl, [WALKED]
+              z.push :de
+              z.load :e, [:ix, 0]
+              z.load :d, [:ix, 1]
+              z.or_a :a
+              z.sbc_hl :de
+              z.pop :de
+              z.jump :c, :song_step_later
+              z.load :e, [:ix, 2]
+              z.load :d, [:ix, 3]
+              z.label :song_step_later
+              z.push :de
+              z.load :de, 4
+              z.add_index :ix, :de
+              z.pop :de
+              z.decrement_jump_not_zero :song_step_next
+              z.ret
+            end
+
+            # :song_frame, one tick of the song (Reference::Player#play_song_frame and
+            # #advance_song_frame): each part walked, the frame moved on, and at the song's end back to
+            # where it comes round to or, for a song that plays once, ended.
+            def emit_frame(z)
+              z.label :song_frame
+              z.load :hl, [FRAME]
+              z.load [WALKED], :hl
+              z.load :ix, PARTS
+              z.load :a, [PART_COUNT]
+              z.load [LOOP_COUNT], :a
+              z.label :song_frame_part
+              z.load :a, [LOOP_COUNT]
+              z.or_a :a
+              z.jump :z, :song_frame_parts_done
+              z.dec :a
+              z.load [LOOP_COUNT], :a
+              z.call :part_step
+              z.load :de, PART_BYTES
+              z.add_index :ix, :de
+              z.jump :song_frame_part
+              z.label :song_frame_parts_done
+              z.load :hl, [FRAME]
+              z.inc :hl
+              z.load [FRAME], :hl
+              z.load :de, [LENGTH]
+              z.or_a :a
+              z.sbc_hl :de
+              z.ret :c
+              z.load :a, [PLAYS_ONCE]
+              z.or_a :a
+              z.jump :z, :song_comes_round
+              z.load :a, [PLAYING]
+              z.load [ENDED], :a
+              z.ret
+              z.label :song_comes_round
+              z.load :hl, [LOOP_TO]
+              z.load [FRAME], :hl
+              z.ret
+            end
+
+            # :part_step, for the part IX points to: its wait counted down, and each event due read
+            # and played (:event_next).
+            def emit_part_step(z)
+              z.label :part_step
+              z.bit DONE_BIT, [:ix, PART_INFO]
+              z.ret :nz
+              z.load :l, [:ix, PART_WAIT]
+              z.load :h, [:ix, PART_WAIT + 1]
+              z.dec :hl
+              z.load [:ix, PART_WAIT], :l
+              z.load [:ix, PART_WAIT + 1], :h
+              z.load :a, :h
+              z.or_a :l
+              z.ret :nz
+              z.label :part_reload
+              z.load :l, [:ix, PART_PLACE]
+              z.load :h, [:ix, PART_PLACE + 1]
+              z.load :c, [:ix, PART_BANK]
+              z.load :b, [:ix, PART_BANK + 1]
+              z.call :bank_shown
+              z.label :event_next
+              z.call :fetch
+              z.or_a :a
+              z.jump :z, :event_rest
+              z.cp_a Z80SongTable::NOTE
+              z.jump :z, :event_note
+              z.cp_a Z80SongTable::SET_VOLUME
+              z.jump :z, :event_volume
+              z.cp_a Z80SongTable::LOOP
+              z.jump :z, :event_loop
+              z.set DONE_BIT, [:ix, PART_INFO]
+              z.jump :event_saved
+              z.label :event_volume
+              z.call :fetch
+              z.load [:ix, PART_VOLUME], :a
+              z.jump :event_next
+              z.label :event_loop
+              z.call :fetch
+              z.load :e, :a
+              z.call :fetch
+              z.load :d, :a
+              z.call :table_open
+              z.jump :event_next
+              z.label :event_note
+              z.call :fetch
+              z.load [PITCH], :a
+              z.call :fetch
+              z.load [PITCH + 1], :a
+              z.jump :event_entries
+              z.label :event_rest
+              z.xor_a :a
+              z.load [PITCH], :a
+              z.load [PITCH + 1], :a
+              z.label :event_entries
+              [NOTE_ENTRY, VOICE_ENTRY].each do |place|
+                2.times do |byte|
+                  z.call :fetch
+                  z.load [place + byte], :a
+                end
+              end
+              z.bit NOISE_BIT, [:ix, PART_INFO]
+              z.jump :z, :event_waits
+              2.times do |byte|
+                z.call :fetch
+                z.load [HIT_ENTRY + byte], :a
+              end
+              z.label :event_waits
+              z.call :fetch_wait
+              z.load [:ix, PART_WAIT], :e
+              z.load [:ix, PART_WAIT + 1], :d
+              z.load [:ix, PART_PLACE], :l
+              z.load [:ix, PART_PLACE + 1], :h
+              z.load [:ix, PART_BANK], :c
+              z.load [:ix, PART_BANK + 1], :b
+              z.call :part_effects
+              z.load :a, [:ix, PART_WAIT]
+              z.or_a [:ix, PART_WAIT + 1]
+              z.ret :nz
+              z.jump :part_reload
+              z.label :event_saved
+              z.ret
+            end
+
+            # :part_effects: the note's entries logged, and its writes made to the PSG (the writes
+            # Genesis::ChipWrites.song_note and .noise mean, for a note with no fall or fade).
+            def emit_effects(z)
+              z.label :part_effects
+              [NOTE_ENTRY, VOICE_ENTRY].each do |place|
+                z.load :de, [place]
+                z.call :log_entry
+              end
+              z.bit NOISE_BIT, [:ix, PART_INFO]
+              z.jump :z, :effects_square
+              z.load :de, [HIT_ENTRY]
+              z.call :log_entry
+              z.label :effects_square
+              z.load :a, [:ix, PART_INFO]
+              z.and_a 3
+              3.times { z.rrca }
+              z.load :d, :a # the voice's number in the bits a register's first byte holds it
+              z.bit NOISE_BIT, [:ix, PART_INFO]
+              z.jump :nz, :effects_noise
+              z.load :a, [PITCH]
+              z.load :b, :a
+              z.load :a, [PITCH + 1]
+              z.or_a :b
+              z.jump :z, :effects_silence
+              z.load :a, [:ix, PART_VOLUME]
+              z.or_a :a
+              z.jump :z, :effects_silence
+              emit_tone(z, 0x80)
+              z.call :attenuation_of_volume
+              z.or_a 0x90
+              z.or_a :d
+              z.load [PSG], :a
+              z.ret
+              z.label :effects_silence
+              z.load :a, 0x9F
+              z.or_a :d
+              z.load [PSG], :a
+              z.ret
+              z.label :effects_noise
+              z.load :a, [PITCH]
+              z.load :b, :a
+              z.load :a, [PITCH + 1]
+              z.or_a :b
+              z.jump :z, :effects_noise_rest
+              # The third voice's length of wave steps the noise (ChipWrites::NOISE_CLOCK_VOICE).
+              emit_tone(z, 0x80 | (ChipWrites::NOISE_CLOCK_VOICE << 5))
+              z.load :a, 0xE0 | ChipWrites::NOISE_CLOCKED_BY_TONE | ChipWrites::HISS
+              z.bit RATTLE_BIT, [:ix, PART_INFO]
+              z.jump :z, :effects_noise_setting
+              z.load :a, 0xE0 | ChipWrites::NOISE_CLOCKED_BY_TONE
+              z.label :effects_noise_setting
+              z.load [PSG], :a
+              z.call :attenuation_of_volume
+              z.or_a 0x90 | (ChipWrites::NOISE_VOICE << 5)
+              z.load [PSG], :a
+              z.ret
+              z.label :effects_noise_rest
+              z.load :a, 0x9F | (ChipWrites::NOISE_VOICE << 5)
+              z.load [PSG], :a
+              z.ret
+              # A = the chip's attenuation for the part's volume.
+              z.label :attenuation_of_volume
+              z.load :c, [:ix, PART_VOLUME]
+              z.load :b, 0
+              z.load :hl, :attenuation
+              z.add_hl :bc
+              z.load :a, [:hl]
+              z.ret
+            end
+
+            # A PSG voice's two bytes for the length of wave in PITCH: the first byte +first+ (the
+            # voice's bits for the voice D names, or the noise clock's voice) with the length's low
+            # four bits, then the length's top six bits.
+            def emit_tone(z, first)
+              z.load :a, [PITCH]
+              z.and_a 0x0F
+              z.or_a first
+              z.or_a :d if first == 0x80
+              z.load [PSG], :a
+              z.load :a, [PITCH]
+              4.times { z.rrca }
+              z.and_a 0x0F
+              z.load :b, :a
+              z.load :a, [PITCH + 1]
+              4.times { z.rlca }
+              z.and_a 0x30
+              z.or_a :b
+              z.load [PSG], :a
+            end
+
+            # Reading the table through the window: :table_at gives the window place in HL and the
+            # bank in BC of the byte +offset+ DE into the table (the table's own place and bank are
+            # the 68000's to tell, ClockDriver#emit_table_told), :table_open that and the bank shown
+            # (:bank_shown, which keeps HL, as the reader's :rom_show_bank does not), :fetch the
+            # byte at HL as A and on one (into the next bank at the end of the window), :fetch_wait
+            # a wait (one byte, or two with the top bit set) as DE, and :list_song the song at place
+            # E of list D as A (nought where outside the list). Each cartridge read is under
+            # :rom_open.
+            def emit_table_reading(z)
+              z.label :table_at
+              z.load :hl, [ClockDriver::TABLE_PLACE]
+              z.res 7, :h
+              z.add_hl :de
+              z.load :a, 0
+              z.rla
+              z.add_a :a
+              z.bit 7, :h
+              z.jump :z, :table_at_in_window
+              z.inc :a
+              z.label :table_at_in_window
+              z.set 7, :h
+              z.load :bc, [ClockDriver::TABLE_BANK]
+              z.add_a :c
+              z.load :c, :a
+              z.ret :nc
+              z.inc :b
+              z.ret
+              z.label :table_open
+              z.call :table_at
+              z.label :bank_shown
+              z.push :hl
+              z.call :rom_show_bank
+              z.pop :hl
+              z.ret
+              z.label :fetch
+              z.load :a, [:hl]
+              z.inc :hl
+              z.bit 7, :h
+              z.ret :nz
+              z.push :af
+              z.inc :bc
+              z.call :rom_show_bank
+              z.load :hl, 0x8000
+              z.pop :af
+              z.ret
+              z.label :fetch_wait
+              z.call :fetch
+              z.cp_a 0x80
+              z.jump :nc, :fetch_wait_two
+              z.load :e, :a
+              z.load :d, 0
+              z.ret
+              z.label :fetch_wait_two
+              z.and_a 0x7F
+              z.load :d, :a
+              z.call :fetch
+              z.load :e, :a
+              z.ret
+              z.label :list_song
+              z.load [LIST_ASKED], :de
+              z.call :rom_open
+              z.load :de, Z80SongTable::LISTS_PLACE_AT
+              z.call :table_open
+              z.call :fetch
+              z.load :e, :a
+              z.call :fetch
+              z.load :d, :a
+              z.load :h, :d
+              z.load :l, :e
+              z.load :a, [LIST_ASKED + 1]
+              z.add_a :a
+              z.load :e, :a
+              z.load :d, 0
+              z.add_hl :de
+              z.ex_de_hl
+              z.call :table_open
+              z.call :fetch
+              z.load :e, :a
+              z.call :fetch
+              z.load :d, :a
+              z.call :table_open
+              z.call :fetch
+              z.load :d, :a # how many songs the list has
+              z.load :a, [LIST_ASKED]
+              z.cp_a :d
+              z.jump :nc, :list_song_outside
+              z.label :list_song_skip
+              z.load :a, [LIST_ASKED]
+              z.or_a :a
+              z.jump :z, :list_song_take
+              z.dec :a
+              z.load [LIST_ASKED], :a
+              z.call :fetch
+              z.jump :list_song_skip
+              z.label :list_song_take
+              z.call :fetch
+              z.jump :list_song_closed
+              z.label :list_song_outside
+              z.xor_a :a
+              z.label :list_song_closed
+              z.push :af
+              z.call :rom_close
+              z.pop :af
+              z.ret
+            end
+
+            LIST_ASKED = PLAYER + 0x44 # The place and list :list_song was asked for, two bytes
+          end
+        end
+      end
+    end
+  end
+end

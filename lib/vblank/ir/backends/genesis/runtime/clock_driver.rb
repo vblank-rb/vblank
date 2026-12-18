@@ -281,15 +281,19 @@ module VBlank
             # +rom_reader+ makes the Z80 able to read the cartridge (#emit_rom_reader) and the 68000 read the
             # controllers with the Z80 kept off it, as a game with recordings does.
             # +z80_log+ makes the Z80 log the sound entries a pass asks for (#emit_sound_log).
-            def with_clock_driver_built(begin_pad_nops: 0, start_delay_cycles: START_DELAY_CYCLES, rom_reader: false, z80_log: false)
+            def with_clock_driver_built(begin_pad_nops: 0, start_delay_cycles: START_DELAY_CYCLES, rom_reader: false, z80_log: false,
+                                        plays_songs: false)
               keys = %i[genesis_clock_driver_built genesis_clock_driver_pad genesis_clock_driver_delay genesis_clock_driver_reader
-                        genesis_clock_driver_logs]
+                        genesis_clock_driver_logs genesis_clock_driver_plays]
+              rom_reader ||= plays_songs
+              z80_log ||= plays_songs
               before = keys.map { |key| Thread.current.thread_variable_get(key) }
               Thread.current.thread_variable_set(:genesis_clock_driver_built, true)
               Thread.current.thread_variable_set(:genesis_clock_driver_pad, begin_pad_nops)
               Thread.current.thread_variable_set(:genesis_clock_driver_delay, start_delay_cycles)
               Thread.current.thread_variable_set(:genesis_clock_driver_reader, rom_reader)
               Thread.current.thread_variable_set(:genesis_clock_driver_logs, z80_log)
+              Thread.current.thread_variable_set(:genesis_clock_driver_plays, plays_songs)
               yield
             ensure
               keys.zip(before) { |key, value| Thread.current.thread_variable_set(key, value) }
@@ -303,11 +307,16 @@ module VBlank
             # (#with_clock_driver_built).
             def logs_sound? = Thread.current.thread_variable_get(:genesis_clock_driver_logs) == true
 
+            # Whether the build in progress has the Z80 play the songs (#with_clock_driver_built
+            # and ClockPlayer), the 68000's player doing nothing.
+            def plays_songs? = Thread.current.thread_variable_get(:genesis_clock_driver_plays) == true
+
             # Runs the block built like the cartridge whose labels are +code+ (Places#code): with
             # the reader and the log it has, so a program made in it has the cartridge's own
             # addresses.
             def built_like(code)
-              with_clock_driver_built(rom_reader: code.key?("rt_clock_driver_reader"), z80_log: code.key?("rt_clock_driver_logs")) { yield }
+              with_clock_driver_built(rom_reader: code.key?("rt_clock_driver_reader"), z80_log: code.key?("rt_clock_driver_logs"),
+                                      plays_songs: code.key?("rt_clock_driver_plays")) { yield }
             end
 
             # The delay the Z80 counts to the timer's start in the build in progress.
@@ -333,6 +342,7 @@ module VBlank
               Z80.new.tap do |z|
                 z.di
                 z.load :sp, 0x1FF0
+                ClockPlayer.emit_cleared(z) if plays_songs?
                 emit_moment_start(z, first)
                 emit_wait_for_start(z)
                 emit_first_count(z, first)
@@ -343,6 +353,7 @@ module VBlank
                 emit_chip_write(z)
                 emit_rom_reader(z) if reads_rom?
                 emit_sound_log(z) if logs_sound?
+                ClockPlayer.emit(z) if plays_songs?
               end.assembled
             end
 
@@ -534,6 +545,7 @@ module VBlank
               z.load :c, TIMER_B_RUNNING
               z.call :chip_write
               z.call :next_count
+              z.call :song_tick if plays_songs?
               z.label :wake_return
               z.call :serve_probe if reads_rom?
               z.jump :poll
@@ -635,6 +647,7 @@ module VBlank
               z.load :a, :b
               z.or_a :a
               z.jump :z, :take_skipped
+              z.call :take_player_command if plays_songs?
               if logs_sound?
                 z.load :a, [LOG_REQUEST]
                 z.cp_a [:hl]
@@ -719,6 +732,7 @@ module VBlank
               h = Console::GenesisHardware
               code = program(plan)
               asm.label("rt_clock_driver_start")
+              asm.label("rt_clock_driver_plays") if plays_songs?
               asm.lea(asm.abs_l("rt_clock_driver_program"), asm.a(0))
               asm.lea(asm.abs_l(Recordings::Z80_MEMORY), asm.a(1))
               asm.move(:w, asm.imm(code.length - 1), asm.d(0))

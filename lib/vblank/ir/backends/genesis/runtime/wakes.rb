@@ -559,6 +559,11 @@ module VBlank
             # voices step.
             def emit_wake(asm, at, memory, plan, effects:, level:)
               asm.label("rt_music_wake")
+              # Where the Z80 plays the songs (ClockPlayer), the 68000's wake does nothing.
+              if ClockDriver.plays_songs?
+                asm.label("rt_music_wake_done")
+                return asm.rts
+              end
               asm.jsr(asm.abs_l("rt_music_switch"))
               asm.tst(:w, asm.d(0))
               asm.branch(:eq, "rt_wake_kept")

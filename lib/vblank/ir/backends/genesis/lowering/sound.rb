@@ -155,10 +155,31 @@ module VBlank
               @sound_entry_numbers = {}
               @defined_sounds = @program.walk.select { |node| node.kind == :define_sound }.to_h { |node| [node.name, node.effect] }
               @music = Genesis::Music.new(@program, song_notes: @song_notes)
+              refuse_what_the_z80_player_does_not_make! if Runtime::ClockDriver.plays_songs?
               @samples = @program.walk.select { |node| node.kind == :sample }.to_h { |node| [node.name, node] }
               @plays = [] # each play's row of "recording_plays"
               # A game with a recorded note off the middle names each play's side (Runtime::Recordings::SIDES).
               @sides = IR::Tunes.recorded_pans?(@program)
+            end
+
+            # What the Z80 song player (Runtime::ClockPlayer) does not make yet, in plain words. The
+            # songs' own table refuses what its notes ask (Z80SongTable). This refuses what the
+            # game asks around them.
+            def refuse_what_the_z80_player_does_not_make!
+              Genesis::Z80SongTable.new(@program).data
+              asked = {
+                "sound effects" => @music.effects?,
+                "`hold_music`" => Lowering::Sound.holds_music?(@program),
+                "`music_volume`" => @music.follows_level?,
+                "a sound of the game's own (`beep`, `noise`, `wave`)" => @program.walk.any? { |node| %i[beep noise wave stop_wave].include?(node.kind) },
+                "a song asked for with `this_frame: true`" => @program.walk.any? { |node| %i[play_song play_from_list].include?(node.kind) && node.this_frame },
+                "a song that starts the sound effects' count" => !IR::Tunes.effect_count_at_song_start(@program).nil?,
+                "music that stops the ticks when it is silent" => IR::Tunes.silent_music_stops_ticks?(@program)
+              }.find { |_, found| found }&.first
+              return unless asked
+
+              raise NotMadeYet.new("This game uses #{asked}. The Genesis song player on the sound processor does not make that yet. " \
+                                   "To fix this, take it out of the game.", part: asked)
             end
 
             # The row of a play of +name+ at +frequency+, going +back+ at its end and logging +logged+ as it comes

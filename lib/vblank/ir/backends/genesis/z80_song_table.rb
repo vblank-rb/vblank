@@ -271,7 +271,7 @@ module VBlank
           def part_stream(song, channel, part, pass, total, from)
             first = pass.first
             again = pass.again
-            return Stream.new(body: [END_OF_STREAM], loops: []) if first.empty?
+            return Stream.new(body: [0, END_OF_STREAM], loops: []) if first.empty?
 
             kind = IR::Tunes.part_kind(part)
             held = Held.new(part.volume, (@patches.index(part.fm) if part.fm))
@@ -389,9 +389,13 @@ module VBlank
             raise_not_made_yet(song, "a game whose sound driver names no timer", "Name a timer with `sound_driver`.") unless @wakes_a_second
             raise_not_made_yet(song, "a song that keeps the fraction of a frame its loop has", "Leave out `exact_loop:`.") if IR::Tunes.exact_loop(song) || IR::Tunes.part_exact_loops?(song)
             raise_not_made_yet(song, "a song whose parts loop on their own", "Give the parts the song's own loop.") if IR::Tunes.part_loops?(song)
+            if song.laid_in_ticks && song.tick_rates.size > Runtime::ClockPlayer::MOST_STRETCHES
+              raise_not_made_yet(song, "a song with more than #{Runtime::ClockPlayer::MOST_STRETCHES} tempo changes", "Give the song fewer tempo changes.")
+            end
             raise_not_made_yet(song, "a song with more than #{MOST_PARTS} parts", "Remove the extra parts.") if song.voices.size > MOST_PARTS
             song.voices.each do |part|
               kind = IR::Tunes.part_kind(part)
+              raise_not_made_yet(song, "an FM part", "Use square or noise parts.") if kind == :fm && Runtime::ClockDriver.plays_songs?
               raise_not_made_yet(song, "a #{kind} part", "Use square, noise or FM parts.") unless %i[square noise fm].include?(kind)
               raise_not_made_yet(song, "a noise part whose hits fade", "Give the part `decay: :none`.") if kind == :noise && part.decay != :none
               said = said_by(part)
