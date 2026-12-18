@@ -40,6 +40,7 @@ module VBlank
             LINES = MAILBOX + 1 # Lines since blank 1, two bytes, low first
             ELAPSED = MAILBOX + 0x10 # Whole ticks that the lines since blank 0 make
             WRITING = MAILBOX + 0x14 # One while the Z80 is part way through a write of the chip
+            BLANKS = MAILBOX + 0x16 # Vertical interrupts the 68000 has taken since the clock started, a byte that comes round
             REMAINDER = MAILBOX + 0x12 # Cycles the next run-out falls past its wake, two bytes
 
             YM_ADDRESS = 0x4000
@@ -250,6 +251,7 @@ module VBlank
               asm.dbra(asm.d(0), "rt_clock_driver_copy")
               asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + STARTED))
               asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + WRITING))
+              asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + BLANKS))
               asm.clr(:w, asm.abs_l(h::Z80_RESET))
               8.times { asm.nop }
               asm.move(:w, asm.imm(h::Z80_REQUEST), asm.abs_l(h::Z80_RESET))
@@ -258,6 +260,19 @@ module VBlank
               asm.label("rt_clock_driver_program")
               asm.data_bytes(code.code)
               asm.data_bytes(0) if code.length.odd?
+            end
+
+            # The Z80 told of a blank, first thing in the vertical interrupt once the wakes' clock
+            # runs (STARTED): its count of blanks goes up by one, written with the bus held for the
+            # few cycles the byte takes. No register is used. The Z80 keeps the clock by what the
+            # chip's timer says, so this count is what it tells the picture's frames by.
+            def emit_blank_counted(asm, at)
+              asm.tst(:w, at.call(Wakes::STARTED))
+              asm.branch(:eq, "rt_blank_counted_skip")
+              Recordings.emit_bus_requested(asm)
+              asm.addq(:b, 1, asm.abs_l(Recordings::Z80_MEMORY + BLANKS))
+              Recordings.emit_bus_released(asm)
+              asm.label("rt_blank_counted_skip")
             end
 
             # rt_clock_driver_begin, where the wakes' clock starts (Wakes#emit_begin): the lines the
@@ -281,6 +296,7 @@ module VBlank
               asm.move(:b, asm.d(1), mail.call(LINES))
               asm.lsr(:w, 8, asm.d(1))
               asm.move(:b, asm.d(1), mail.call(LINES + 1))
+              asm.move(:b, asm.imm(1), mail.call(BLANKS)) # the blank that ended the first pass is the first
               asm.move(:b, asm.imm(1), mail.call(STARTED))
               Recordings.emit_bus_released(asm)
               asm.rts

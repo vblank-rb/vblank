@@ -274,7 +274,8 @@ module VBlank
             # count, and nil for any other. +six_buttons+ for a game that reads X or Y (#emit_pad_now).
             def emit(asm, memory, sound: false, samples: false, count_at: nil, six_buttons: false)
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
-              emit_interrupt(asm, at, samples, counting: !count_at.nil?, wakes: Wakes.queued?(memory))
+              emit_interrupt(asm, at, samples, counting: !count_at.nil?, wakes: Wakes.queued?(memory),
+                                         clock_driver: ClockDriver.wanted? && !samples && Wakes.queued?(memory))
               emit_wait(asm, at, sound, memory.reserved?(LAST_PASS), wakes: Wakes.queued?(memory))
               emit_show_pass(asm, at, count_at && asm.disp(5, Memory.displacement(count_at)), wakes: Wakes.queued?(memory))
               emit_buttons(asm, memory, at, six_buttons)
@@ -292,13 +293,15 @@ module VBlank
             # before its program is in, and work RAM past the counting block is still being cleared.
             #
             # +wakes+ for a game whose sound is on its driver's timer: the blank's work on the sound
-            # program (Wakes#emit_boundary).
-            def emit_interrupt(asm, at, samples, counting: false, wakes: false)
+            # program (Wakes#emit_boundary). +clock_driver+ for one whose Z80 keeps the clock: the
+            # Z80 is told of the blank first thing (ClockDriver.emit_blank_counted).
+            def emit_interrupt(asm, at, samples, counting: false, wakes: false, clock_driver: false)
               asm.label("rt_vblank_interrupt")
               if counting
                 asm.tst(:w, at.call(COUNTING))
                 asm.branch(:ne, "rt_vblank_interrupt_counting")
               end
+              ClockDriver.emit_blank_counted(asm, at) if clock_driver
               asm.movem_push(:l, :d0, :d1, :d2, :d3)
               asm.jsr(asm.abs_l(samples ? "rt_z80_kept_off_for_pad" : "rt_pad_read"))
               asm.addq(:l, 1, at.call(FRAMES))

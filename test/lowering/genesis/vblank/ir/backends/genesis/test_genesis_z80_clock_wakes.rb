@@ -43,7 +43,7 @@ class TestGenesisZ80ClockWakes < Minitest::Test
     builder.program
   end
 
-  Played = Data.define(:order, :wakes, :dropped)
+  Played = Data.define(:order, :wakes, :dropped, :blanks_read)
 
   private def played
     program = program_of(game)
@@ -64,8 +64,14 @@ class TestGenesisZ80ClockWakes < Minitest::Test
         returns = driver.address_of(:wake_return)
         core.watch_z80_arrivals([entry, returns])
         core.take_timer_overflows
-        FRAMES.times { core.run_frame }
-        clock.read(*core.take_arrivals)
+        # Each frame's end: the blanks the 68000 has taken since the wakes' clock started, and the
+        # count the Z80 holds in its own memory (a byte, so it comes round).
+        blanks_read = []
+        FRAMES.times do
+          core.run_frame
+          clock.read(*core.take_arrivals)
+          blanks_read << [clock.blank_cycles.size & 0xFF, core.z80_ram_read8(Runtime::ClockDriver::BLANKS)] unless clock.counted_arrivals.empty?
+        end
         z80_dropped, z80 = core.take_z80_arrivals
         overflow_dropped, log = core.take_timer_overflows
         arrivals = z80.map do |address, cycle|
@@ -79,11 +85,20 @@ class TestGenesisZ80ClockWakes < Minitest::Test
         order = Genesis::Z80WakeOrder.new(moments: moments.first(kept), overflows: overflows.first(kept), arrivals: arrivals,
                                           blanks: [], records_missed: z80_dropped + overflow_dropped,
                                           entered_early_by: SAMPLE_CYCLES)
-        Played.new(order: order, wakes: arrivals.count { |arrival| arrival.kind == :wake }, dropped: z80_dropped + overflow_dropped)
+        Played.new(order: order, wakes: arrivals.count { |arrival| arrival.kind == :wake }, dropped: z80_dropped + overflow_dropped, blanks_read: blanks_read)
       ensure
         core.destroy
       end
     end
+  end
+
+  # The 68000 bumps a byte of the Z80's memory first thing in each vertical interrupt, the Z80's
+  # count of blanks.
+  def test_the_z80_holds_the_count_of_blanks_the_68000_took
+    run = played
+
+    assert_operator run.blanks_read.size, :>, FRAMES - 10
+    assert_equal run.blanks_read.map(&:first), run.blanks_read.map(&:last)
   end
 
   def test_the_z80_enters_each_wake_after_its_overflow_and_before_the_next
