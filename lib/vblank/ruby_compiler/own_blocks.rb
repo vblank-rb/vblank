@@ -78,7 +78,7 @@ module VBlank
 
       # Walks +block+ (an OwnBlock), a block of the code this walk is of, run by a method's code (the walk +from+, at
       # +node+), given +arguments+, and gives its answer.
-      def walk_own_block(block, from, arguments, node, wanted:)
+      def walk_own_block(block, from, arguments, node, wanted:, keywords: {})
         return collect_yielded(block, from, arguments, node) if block.items
 
         arguments = counted_arguments(block, from, arguments, node)
@@ -90,7 +90,7 @@ module VBlank
         walk.called_from(node, from.file_of_this_walk)
         made_in = block.scopes.size
         walk.enter_own_block(@scopes.first(made_in), @scope_starts.first(made_in), @scope_depths.first(made_in), @own_block, @played_depth, block)
-        @builder.in_call_at(node.location.start_offset) { walk.call_own_block(arguments, node, wanted: wanted) }
+        @builder.in_call_at(node.location.start_offset) { walk.call_own_block(arguments, node, wanted: wanted, keywords: keywords) }
       end
 
       # Adds the value a yield to +block+ (see OwnBlock#items) hands over to its items. Nothing the
@@ -128,14 +128,15 @@ module VBlank
         @running = running
       end
 
-      def call_own_block(arguments, node, wanted:)
+      def call_own_block(arguments, node, wanted:, keywords: {})
         @next_answers = true
         lambda = @running.kind == :lambda
+        refuse_not_built!(node, "Keywords given to a block or proc made as the game plays,") unless lambda || keywords.empty?
         walk_body_for_answer(node, wanted, returns: lambda) do
           next own_block_locals(arguments, node) unless lambda
 
           written = @found.node.parameters
-          method_locals(written&.parameters, arguments, node)
+          method_locals(written&.parameters, arguments, node, keywords)
         end
       end
 
@@ -472,16 +473,16 @@ module VBlank
       end
 
       # Runs +block+ at +node+, given +arguments+, and gives its answer.
-      def run_block(node, block, arguments)
+      def run_block(node, block, arguments, keywords = {})
         # A block the compiler hands a walked library method (DrawnArrays#walk_pool_each) is run as
         # it stands.
         return block.call(*arguments) if block.is_a?(WalkedBlock)
-        return walk_proc(node, block, arguments, {}) if block.is_a?(Proc)
+        return walk_proc(node, block, arguments, keywords) if block.is_a?(Proc)
 
         # A thing of an Array drawn as sprites is handed on as a walk of the Array hands it: its slot.
         refuse_not_built!(node, "A value of this kind given to a block") unless arguments.all? { |given| plain_given?(given) || pool_thing?(given) || made?(given) }
         kept = @builder.kept_error_count
-        answer = block.walk.walk_own_block(block, self, arguments, node, wanted: !unused?(node))
+        answer = block.walk.walk_own_block(block, self, arguments, node, wanted: !unused?(node), keywords: keywords)
         # VBlank's own code stops at the first error in the block it runs: what follows is a result
         # of that error.
         raise @builder.kept_error_after(kept) if library_walk? && @builder.kept_error_count > kept
@@ -491,10 +492,10 @@ module VBlank
 
       # +name+ asked of +block+, a method's `&block` parameter, at +node+.
       def block_parameter_call(node, block, name, arguments, keywords)
-        refuse_not_built!(node, "Keywords given to `#{name}`") unless keywords.empty?
+        refuse_not_built!(node, "Keywords given to `#{name}`") unless keywords.empty? || (ASKED_OF_BLOCK.include?(name) && block.kind == :lambda)
         case name
         when :nil?, :! then false
-        when *ASKED_OF_BLOCK then run_block(node, block, arguments)
+        when *ASKED_OF_BLOCK then run_block(node, block, arguments, keywords)
         else refuse_not_built!(node, "`#{name}` on a method's block")
         end
       end
