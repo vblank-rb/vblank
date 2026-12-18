@@ -285,8 +285,11 @@ class TestGenesisZ80SongTable < Minitest::Test
       begin
         10.times { core.run_frame }
         wanted = 40
-        bank = address >> 15
-        place = 0x8000 | (address & 0x7FFF)
+        # Where the 68000 told the Z80 the table is, as the game started, is where its address says.
+        bank = core.z80_ram_read8(Driver::TABLE_BANK) | (core.z80_ram_read8(Driver::TABLE_BANK + 1) << 8)
+        place = core.z80_ram_read8(Driver::TABLE_PLACE) | (core.z80_ram_read8(Driver::TABLE_PLACE + 1) << 8)
+
+        assert_equal [address >> 15, 0x8000 | (address & 0x7FFF)], [bank, place]
         [[Driver::PROBE_BANK, bank & 0xFF], [Driver::PROBE_BANK + 1, bank >> 8], [Driver::PROBE_PLACE, place & 0xFF],
          [Driver::PROBE_PLACE + 1, place >> 8], [Driver::PROBE_COUNT, wanted]].each { |at, value| core.z80_ram_write8(at, value) }
         2.times { core.run_frame }
