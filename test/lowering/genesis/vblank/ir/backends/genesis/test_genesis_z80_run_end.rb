@@ -49,4 +49,22 @@ class TestGenesisZ80RunEnd < Minitest::Test
     assert_match(/2 wakes past the interpreter's last pass/, Genesis::CheckedRun.entries_past_last_pass_difference([50, 50, 51, 51]))
     assert_match(/2 wakes/, Genesis::CheckedRun.entries_past_last_pass_difference([-1, 50]))
   end
+
+  # The run stops in the frame after the last blank it counted, so where wakes come closer than that
+  # more than one can have begun; one more than the plan has moments for is named.
+  def test_entries_of_as_many_wakes_as_the_plan_has_moments_for_are_allowed_and_one_more_is_named
+    assert_nil Genesis::CheckedRun.entries_past_last_pass_difference([50, 50, 51, 51], most: 2)
+    assert_match(/3 wakes past the interpreter's last pass/, Genesis::CheckedRun.entries_past_last_pass_difference([50, 51, 52], most: 2))
+  end
+
+  # Wakes 1.2 frames apart with a note nearly every wake: a run of 400 frames ends with the Z80 two
+  # wakes past the interpreter's last pass.
+  def test_the_checked_run_ends_a_run_with_two_wakes_past_its_last_pass
+    score = Score.new(tempo: 90, ticks_per_beat: 24, length: 7, loop_from: 2,
+                      parts: [Score::Part.new(notes: [note(0, :C4, 2), note(3, :E4, 1, volume: 8), note(5, :G4, 2)]),
+                              Score::Part.new(plays: :noise, decay: :none, notes: [note(1, :A5), note(4, :A5, 1, volume: 9)])])
+    run = Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(score), frames: 400) }
+
+    assert_operator run.audio.size, :>=, 100
+  end
 end

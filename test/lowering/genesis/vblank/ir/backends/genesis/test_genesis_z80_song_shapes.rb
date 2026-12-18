@@ -96,9 +96,9 @@ class TestGenesisZ80SongShapes < Minitest::Test
 
   private def checked_run_with_z80_entries_changed(&change)
     run = Class.new(Genesis::CheckedRun) do
-      define_method(:z80_entries_difference) do |log|
+      define_method(:z80_entries_difference) do |log, **allowed|
         entries = change.call(log.entries)
-        super(log.with(entries: entries))
+        super(log.with(entries: entries), **allowed)
       end
     end
     Driver.with_clock_driver_built(plays_songs: true) { run.new.run(program_of(score_of(%i[half quarter])), frames: 60) }

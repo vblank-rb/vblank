@@ -109,28 +109,44 @@ module VBlank
             order = Z80WakeOrder.for_log(log, wake_moments: wakes, blanks: blanks, batches: batches)
             order.difference || (z80_plays? && order.key_write_difference(sound_clock.sound_writes, starts: log.arrivals.first&.cycle.to_i)) ||
               (z80_plays? && order.key_write_lateness_difference(sound_clock.sound_writes, starts: log.arrivals.first&.cycle.to_i)) ||
-              z80_start_difference(log, blank_cycles.first, wakes.first) || z80_entries_difference(log)
+              z80_start_difference(log, blank_cycles.first, wakes.first) ||
+              z80_entries_difference(log, most_wakes_past_last_pass: wakes_after_last_pass(wakes, blanks))
+          end
+
+          # How many wakes the Z80 can have entered after the blank that ends the interpreter's last
+          # pass: those whose moment (on the console's clock) is from that blank to the end of the
+          # frame after the last blank the run counted, where the run stops. At least one: a wake
+          # entered after the pass ended.
+          def wakes_after_last_pass(wakes, blanks)
+            return 1 if blanks.size < 3
+
+            from = blanks.fetch(-2).moment
+            to = blanks.last.moment + (blanks.last.moment - from)
+            [wakes.count { |moment| moment >= from && moment < to }, 1].max
           end
 
           # A sentence where +wakes+ (the number of the wake each entry past the interpreter's last
-          # pass was made in) name more than one wake, or nil.
-          def self.entries_past_last_pass_difference(wakes)
-            return if wakes.uniq.size <= 1
+          # pass was made in) name more than +most+ wakes, or nil.
+          def self.entries_past_last_pass_difference(wakes, most: 1)
+            return if wakes.uniq.size <= most
 
-            "the Z80 made entries of #{wakes.uniq.size} wakes past the interpreter's last pass, where only one wake can have begun"
+            "the Z80 made entries of #{wakes.uniq.size} wakes past the interpreter's last pass, where only #{most} could have begun"
           end
 
           # The entries the Z80 made in its sound log held to the 68000's log: each is one the
           # 68000's made too, in the same order (the Z80 logs the entries its batches ask for, which
           # the 68000 still logs as it plays them).
-          def z80_entries_difference(log)
+          def z80_entries_difference(log, most_wakes_past_last_pass: 1)
             made = audio_played
             at = 0
             # A loosening, for one state: the Z80 entered a wake after the interpreter's last pass
             # ended (the run stops where pass N + 1 begins and the interpreter played N), so that
-            # wake's entries are past what the interpreter has. Entries of two or more wakes past it
-            # are a fault.
-            extra = self.class.entries_past_last_pass_difference(wakes_of_last_entries(log, log.entries.size - made.size))
+            # wake's entries are past what the interpreter has. The run stops in the frame after the
+            # last blank it counted, so more than one wake can begin in that time when wakes are
+            # closer than that (#wakes_after_last_pass); entries of more wakes than the plan has
+            # moments in it are a fault.
+            extra = self.class.entries_past_last_pass_difference(wakes_of_last_entries(log, log.entries.size - made.size),
+                                                                 most: most_wakes_past_last_pass)
             return extra if extra
 
             log.entries.first(made.size).each_with_index do |entry, number|
@@ -252,8 +268,10 @@ module VBlank
           def chip_difference
             voicing = rom.built.sound_voicing
             # Only as far as the interpreter's log goes: past it, nothing held the cartridge's
-            # entries.
-            logged_entries = audio_as_logged.take(@interpreter_sounds.size + wake_entries_dropped)
+            # entries. The Z80's own are kept to the end: a wake it entered after the interpreter's
+            # last pass (#z80_entries_difference allows those) has written the chips, so a read
+            # after it is held to those entries too.
+            logged_entries = z80_log ? audio_as_logged : audio_as_logged.take(@interpreter_sounds.size + wake_entries_dropped)
             stop = ChipWrites.misnamed_stop(logged_entries, voicing)
             return "entry #{stop + 1} of the sound log: the cartridge stopped #{logged_entries[stop][1].inspect}, not the tune playing" if stop
 
