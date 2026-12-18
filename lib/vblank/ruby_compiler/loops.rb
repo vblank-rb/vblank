@@ -641,10 +641,10 @@ module VBlank
         iterate(node, node.receiver ? taken(receiver_value(node, node.name)) : @self)
       end
 
-      # Is +node+ `tap` given a block, on an object the game made or a number?
+      # Is +node+ `tap` given a block, on an object the game made, a number, a name or a text?
       def tap_of_object?(node, receiver)
-        node.name == :tap && (receiver.is_a?(Kinds::Made) || receiver.is_a?(Numeric) || receiver.is_a?(DSL::Value)) &&
-          core_method?(receiver, :tap, Kernel)
+        node.name == :tap && (receiver.is_a?(Kinds::Made) || receiver.is_a?(Numeric) || receiver.is_a?(DSL::Value) ||
+          receiver.is_a?(Symbol) || receiver.is_a?(String)) && core_method?(receiver, :tap, Kernel)
       end
 
       # Is +node+ `then` (or `yield_self`) given a block, on a number, a text, an Array or an object
