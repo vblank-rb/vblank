@@ -250,7 +250,17 @@ module VBlank
           end
         return make_object(node, kind, fields) if fields
 
+        arguments, keywords = data_keywords(node, kind, arguments, keywords) if kind <= Data
         make_by_initialize(node, kind, initializer, arguments, keywords)
+      end
+
+      # Data's `new` hands its own `initialize` a keyword for each argument it was given by place.
+      def data_keywords(node, kind, arguments, keywords)
+        return [arguments, keywords] if arguments.empty?
+
+        refuse_not_built!(node, "`#{kind}.new` given places and keywords") unless keywords.empty?
+        refuse_not_built!(node, "`#{kind}.new` given more than its #{kind.members.size} members") if arguments.size > kind.members.size
+        [[], kind.members.first(arguments.size).zip(arguments).to_h]
       end
 
       # A new object of +kind+ holding +fields+, made by the call at +node+ and held by this walk:
@@ -309,7 +319,7 @@ module VBlank
       end
 
       def data_fields(node, kind, initializer, arguments, keywords)
-        refuse_not_built!(node, "`new` of #{kind}, which has an `initialize` of its own,") unless initializer.owner.equal?(Data)
+        return nil unless initializer.owner.equal?(Data)
 
         members = kind.members
         if keywords.empty?
@@ -396,10 +406,12 @@ module VBlank
         kind = made_kind(receiver)
         refuse_made_items!(node, arguments, keywords)
         refuse_not_built!(node, "`with` given `#{node.arguments.slice}`") unless arguments.empty? && (keywords.keys - kind.members).empty?
-        refuse_not_built!(node, "`with` on #{kind}, which has an `initialize` of its own,") unless InitializeWatch.written_initialize(kind).owner.equal?(Data)
         return receiver if keywords.empty?
 
-        make_object(node, kind, read_fields(node, receiver).merge(keywords))
+        initializer = InitializeWatch.written_initialize(kind)
+        return make_object(node, kind, read_fields(node, receiver).merge(keywords)) if initializer.owner.equal?(Data)
+
+        make_by_initialize(node, kind, initializer, [], read_fields(node, receiver).merge(keywords))
       end
 
       def made_kind(receiver) = made?(receiver) ? receiver.kind : receiver.class

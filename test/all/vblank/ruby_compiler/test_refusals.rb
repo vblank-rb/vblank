@@ -124,9 +124,6 @@ class RefusedMadeInitPt < Struct.new(:x); def initialize(a) = super(a + 1); end
 # A value for the programs about objects made as the game plays.
 RefusedMadeDt = Data.define(:x, :y)
 
-# A value for the programs about objects made as the game plays.
-class RefusedMadeInitDt < Data.define(:x); def initialize(x:) = super(x: x + 1); end
-
 # A part for the programs about one of several objects.
 class RefusedChosenA
   def initialize(n) = @n = n
@@ -424,7 +421,6 @@ class TestRefusals < Minitest::Test
   end
 
   def test_objects_made_and_their_methods
-    refused("Data init own", /`new` of RefusedMadeInitDt, which has an `initialize` of its own,/, on: :compiled) { m = 0; game_loop { m += 1; d = RefusedMadeInitDt.new(m); m += d.x } }
     refused("Data few", /`RefusedMadeDt\.new` given 1 of its 2 members/, on: :compiled) { m = 0; game_loop { m += 1; d = RefusedMadeDt.new(m); m += d.x } }
     refused("Data kw other", /`RefusedMadeDt\.new` given other keywords than its members/, on: :compiled) { m = 0; game_loop { m += 1; d = RefusedMadeDt.new(x: m, z: 1); m += d.x } }
     refused("Struct init own", /`new` of RefusedMadeInitPt, which has an `initialize` of its own,/, on: :compiled) { m = 0; game_loop { m += 1; d = RefusedMadeInitPt.new(m); m += d.x } }
@@ -438,7 +434,6 @@ class TestRefusals < Minitest::Test
     refused("dup in init", /`dup` of an object still being made/, on: :compiled) { m = 0; game_loop { m += 1; d = RefusedMadeSelfCopy.new(m); m += d.n } }
     refused("dup given", /`clone` given `freeze: true`/, on: :compiled) { m = 0; game_loop { m += 1; d = RefusedMadeP.new(m); e = d.clone(freeze: true); m += e.n } }
     refused("with 1", /`with` given `3`/, on: :compiled) { m = 0; game_loop { m += 1; d = RefusedMadeDt.new(m, 2); e = d.with(3); m += e.x } }
-    refused("with own init", /`with` on RefusedMadeInitDt, which has an `initialize` of its own,/, on: :compiled) { m = 0; k = RefusedMadeInitDt.new(x: 1); game_loop { m += 1; e = k.with(x: m); m += e.x } }
     refused("5.with", /`with` on Integer/, on: :compiled) { m = 0; game_loop { m += 1; e = 5.with(x: 1); m += 1 } }
     agrees("made class", reads: %i[m], passes: 3) { m = 0; game_loop { m += 1; d = RefusedMadeP.new(m); m += 1 if d.class == RefusedMadeP } }
     refused("made frozen", /`frozen\?` on a RefusedMadeP made as the game plays/, on: :compiled) { m = 0; game_loop { m += 1; d = RefusedMadeP.new(m); m += 1 if d.frozen? } }

@@ -185,10 +185,32 @@ module VBlank
         refuse_not_built!(node, "`super` outside a method") unless definition.is_a?(Prism::DefNode)
         refuse_not_built!(node, "`super` given a block") if node.block
         parent = method_above(definition) or refuse_not_built!(node, "`super` with no method above it")
+        arguments, keywords = node.is_a?(Prism::ForwardingSuperNode) ? own_arguments(node, definition) : arguments(node)
+        return data_super(node, parent, arguments, keywords) if data_method?(parent) && data_self?
         refuse_not_built!(node, "`super` reaching Ruby's own `#{parent.name}`") unless game_source?(parent)
 
-        arguments, keywords = node.is_a?(Prism::ForwardingSuperNode) ? own_arguments(node, definition) : arguments(node)
         walk_method(node, @self, parent, arguments, keywords)
+      end
+
+      # Is the object being walked one the game makes, or one setup made, that `super` may copy?
+      def data_self? = made?(@self) || Kinds::MadeVariable.keepable?(@self)
+
+      # Is +method+ Data's own `initialize` or `with`?
+      def data_method?(method) = method.owner.equal?(Data) && %i[initialize with].include?(method.name)
+
+      # `super` of an `initialize` or a `with` of a Data class of the game's, reaching Ruby's own:
+      # the first sets each member from its keywords, as Data's `initialize` does, and the second
+      # makes the copy `with` makes, whose `initialize` is the class's own.
+      def data_super(node, parent, arguments, keywords)
+        return copy_data_with(node, @self, arguments, keywords) if parent.name == :with
+
+        refuse_not_built!(node, "`super` into Data's `initialize` of an object that is not being made") unless made?(@self) && @self.building?
+        members = @self.kind.members
+        unless arguments.empty? && keywords.keys.sort == members.sort
+          refuse_not_built!(node, "`super` into Data's `initialize` given other than a keyword for each member")
+        end
+        members.each { |member| @self.fields[member] = keywords.fetch(member) }
+        nil
       end
 
       # The method `super` reaches from +definition+, a method of the receiver's: the one above it in the ancestors.
