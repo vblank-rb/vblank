@@ -110,6 +110,9 @@ module VBlank
 
         return class_sameness?(receiver, name, arguments) if receiver.instance_of?(Class) || receiver.instance_of?(Module)
 
+        # The bit of a number, `number[bit]`; a length or a Range given is left to the walk.
+        return arguments.one? && arguments.first.is_a?(Integer) if receiver.is_a?(Integer) && name == :[]
+
         kept = PURE[receiver.class] || LIBRARY_READERS[receiver.class] or return false
 
         name == :! || kept.include?(name)

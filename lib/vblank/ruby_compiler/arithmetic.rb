@@ -76,6 +76,7 @@ module VBlank
         when :divmod then raise Refused.not_built_yet(place, "`#{name}` on a number the game works out")
         when :<=> then arguments.size == 1 ? order(builder, receiver, arguments.first) : NONE
         when :clamp then clamp_call(builder, receiver, arguments, place, in_library)
+        when :[] then whole?(receiver, arguments) && !receiver.is_a?(Integer) ? bit_of(receiver, arguments.first) : NONE
         when :anybits?, :allbits?, :nobits?
           whole?(receiver, arguments) && receiver.is_a?(DSL::Value) ? bits_test(receiver, name, arguments.first) : NONE
         else NONE
@@ -258,6 +259,16 @@ module VBlank
       def range_ends(builder, low, high, exclusive, place)
         builder.stop_here!("#{place}: cannot clamp with an exclusive range (ArgumentError)") if exclusive && !high.nil?
         [low, high]
+      end
+
+      # `number[bit]`: 1 where bit +bit+ of +number+ is set, else 0, as a shift and a mask. A bit
+      # written out below 0 is 0, as Ruby answers, and one past the top is the sign bit, which Ruby
+      # fills a number with on the left.
+      def bit_of(number, bit)
+        return 0 if bit.is_a?(Integer) && bit.negative?
+
+        bit = bit.clamp(..31) if bit.is_a?(Integer)
+        (number >> bit) & 1
       end
 
       # A test of +mask+'s bits in +number+, one mask and one compare: `anybits?` any of them set,
