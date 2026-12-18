@@ -87,6 +87,17 @@ module VBlank
               program.walk.select { |node| node.kind == :sound_clock && node.to_timer }.map(&:first_wake_after).uniq
             end
 
+            # The longest wait for the first wake after a change of the clock that the runtime can
+            # count, in seconds: the counts of a wait are 16 bits (MOST_WAIT_COUNTS), and the wait
+            # in units, with the frame beside it, is 32 bits.
+            def self.longest_delay_seconds(program)
+              timeline = IR::SoundTimeline.of(program)
+              delays = clock_delays_of(program).map { |delay| timeline.switched_delay_cycles(delay) }
+              clock = timeline.wake_clock(delays: delays)
+              units = [MOST_WAIT_COUNTS * DOTS_A_COUNT * clock.unit, 0xFFFF_FFFF - clock.frame].min
+              Rational(units, clock.unit) / program.described_console.cycles_a_second
+            end
+
             # What a `sound_driver_clock` request names: 0 for the frame's pace, and for the timer
             # its delay's place in clock_delays_of, counted from 1.
             def self.clock_name_of(program, node)
@@ -180,6 +191,12 @@ module VBlank
 
             # Dots of the screen's clock to a count of the timer, at double speed.
             DOTS_A_COUNT = 512
+            # The bits of the count a wait is made of (LEFT is 16 bits, and holds one more than the
+            # counts a wait takes at most).
+            COUNT_BITS = 16
+            # The most counts a wait for the first wake after a change of the clock can have: LEFT
+            # holds one more than the whole counts in it.
+            MOST_WAIT_COUNTS = 65_534
             # The most counts the timer is set for at once: a wait longer than this is taken in
             # pieces.
             MOST_COUNTS = 200
@@ -872,6 +889,7 @@ module VBlank
               asm.load(:a, [memory[CLOCK_ORIGIN] + 1])
               asm.load([memory[ALARM_FRAME] + 1], :a)
               emit_copy32(asm, memory[CLOCK_DELAY], memory[ALARM_INTO])
+              emit_take_whole_frames(asm, memory, plan)
               asm.jump("rt_timer_alarm_place_normalize")
               asm.label("rt_timer_clock_to_frames")
               asm.xor_a(:a)
@@ -885,6 +903,33 @@ module VBlank
               asm.inc(:hl)
               asm.inc([:hl])
               asm.ret
+            end
+
+            # The alarm's place, its distance past a blank brought below a frame a bit at a time,
+            # from the highest bit of the count of frames down (the way emit_distance_counts takes a
+            # distance in counts): a delay of seconds is sixteen steps, where taking a frame off at
+            # a time (rt_timer_alarm_place_normalize) would hold the interrupts off for as long as
+            # the delay.
+            def emit_take_whole_frames(asm, memory, plan)
+              frame = plan.clock.frame
+              into = memory[ALARM_INTO]
+              (COUNT_BITS - 1).downto(0) do |bit|
+                step = frame << bit
+                next if step > 0xFFFF_FFFF
+
+                skip = "rt_timer_whole_frames_#{bit}"
+                emit_compare32(asm, into, step)
+                asm.jump_relative(:c, skip)
+                emit_sub32(asm, into, step)
+                asm.load(:hl, memory[ALARM_FRAME])
+                asm.load(:a, [:hl])
+                asm.add_a((1 << bit) & 0xFF)
+                asm.load([:hli], :a)
+                asm.load(:a, [:hl])
+                asm.adc_a((1 << bit) >> 8)
+                asm.load([:hl], :a)
+                asm.label(skip)
+              end
             end
 
             # CLOCK_TARGET is the new place's distance from the alarm's: the change's delay past the
@@ -920,40 +965,56 @@ module VBlank
             end
 
             # rt_timer_distance_counts: LEFT and SLACK for a wake CLOCK_TARGET units on, from the
-            # count the last wake's count landed on: the fewest counts that reach it, and how far
-            # past it they land. Taken sixteen counts at a time while that stays short of it, then
-            # one.
+            # count the last wake's count landed on (SLACK, how far past that wake it came): the
+            # fewest counts that reach it, at least one, and how far past it they land.
+            #
+            # ### Dividing by the length of a count
+            #
+            # What the last count left over (SLACK) is part of the distance already, so the counts
+            # needed are those for what is left of it, less one unit because a count that lands on
+            # the wake is enough. They are found a bit at a time, from the highest bit of LEFT down:
+            # the distance takes off the length of a count shifted up by that bit where it holds
+            # one, and the bit is set. That is sixteen steps whatever the distance is, where adding
+            # a count at a time would hold the interrupts off for as long as the wait. What is left
+            # of the distance, less than a count, is how far short of a whole count the last count
+            # falls.
             def emit_distance_counts(asm, memory, plan)
               count = DOTS_A_COUNT * plan.clock.unit
               left = memory[LEFT]
               slack = memory[SLACK]
               target = memory[CLOCK_TARGET]
               asm.label("rt_timer_distance_counts")
-              emit_store16(asm, left, 0)
-              asm.label("rt_timer_distance_coarse")
-              emit_add32(asm, slack, count * 16)
+              emit_store16(asm, left, 1)
               emit_compare32_memory(asm, slack, target)
-              asm.jump_relative(:nc, "rt_timer_distance_coarse_over")
-              asm.load(:hl, left)
-              asm.load(:a, [:hl])
-              asm.add_a(16)
-              asm.load([:hli], :a)
-              asm.load(:a, [:hl])
-              asm.adc_a(0)
-              asm.load([:hl], :a)
-              asm.jump("rt_timer_distance_coarse")
-              asm.label("rt_timer_distance_coarse_over")
-              emit_sub32(asm, slack, count * 16)
-              asm.label("rt_timer_distance_fine")
+              asm.jump_relative(:c, "rt_timer_distance_beyond")
+              # The last count went past the wake already: one more count, landing the rest of the
+              # way.
               emit_add32(asm, slack, count)
+              emit_sub32_memory(asm, slack, target)
+              asm.ret
+              asm.label("rt_timer_distance_beyond")
+              emit_sub32_memory(asm, target, slack)
+              emit_sub32(asm, target, 1)
+              emit_store16(asm, left, 0)
+              (COUNT_BITS - 1).downto(0) do |bit|
+                step = count << bit
+                next if step > 0xFFFF_FFFF
+
+                skip = "rt_timer_distance_bit_#{bit}"
+                emit_compare32(asm, target, step)
+                asm.jump_relative(:c, skip)
+                emit_sub32(asm, target, step)
+                asm.load(:hl, left + (bit / 8))
+                asm.set(bit % 8, [:hl])
+                asm.label(skip)
+              end
               asm.load(:hl, left)
               asm.inc([:hl])
               asm.jump_relative(:nz, "rt_timer_distance_counted")
               asm.inc(:hl)
               asm.inc([:hl])
               asm.label("rt_timer_distance_counted")
-              emit_compare32_memory(asm, slack, target)
-              asm.jump_relative(:c, "rt_timer_distance_fine")
+              emit_store32(asm, slack, count - 1)
               emit_sub32_memory(asm, slack, target)
               asm.ret
             end

@@ -72,4 +72,17 @@ class TestGBCSoundDriverClock < Minitest::Test
       assert_operator run.sound_entries_made.size, :>, 10, "pass #{pass}"
     end
   end
+  # A first wake a second or more after the change: the counting of the wait must leave the blank's
+  # interrupt in time, and the wait must not wrap the counter.
+  def test_a_change_to_the_timer_with_a_first_wake_a_second_later_plays_as_the_interpreter_does
+    run = GBC::CheckedRun.new.run(program(10 => [:timer, { first_wake_after: 1 }]), frames: 130)
+
+    assert_operator run.sound_entries_made.size, :>, 20
+  end
+
+  def test_a_change_to_the_timer_with_a_first_wake_three_seconds_later_plays_as_the_interpreter_does
+    run = GBC::CheckedRun.new.run(program(10 => [:timer, { first_wake_after: 3 }]), frames: 260)
+
+    assert_operator run.sound_entries_made.size, :>, 20
+  end
 end
