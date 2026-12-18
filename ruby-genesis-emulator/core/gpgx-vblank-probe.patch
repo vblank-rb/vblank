@@ -142,7 +142,33 @@
    /* PSG chip synchronization */
 --- a/core/sound/sound.c
 +++ b/core/sound/sound.c
-@@ -127,6 +127,7 @@
+@@ -82,6 +82,16 @@
+ static int opll_status;
+ #endif
+ 
++/* THE PROBE PATCH: where the batch the FM chip is about to run starts, and how long a sample is, for the log of
++   timer overflows (ym2612.c). probe_fm_flush is the length of the frame while the frame's last samples are run:
++   the CPUs' counts have been taken back by a frame by then, and this count has not.
++   A read by the Z80 just past the end of a frame runs the chip a sample past it, and the core then counts
++   that sample again in the next frame, so a timer can run out a sample sooner than its period once, across a
++   frame's end. The log keeps the time the core ran the chip to, which is when its flag showed. */
++int probe_fm_batch_start = 0;
++int probe_fm_ratio = 0;
++int probe_fm_flush = 0;
++
+ /* Run FM chip until required M-cycles */
+ INLINE void fm_update(int cycles)
+ {
+@@ -89,6 +99,8 @@
+   {
+     /* number of samples to run */
+     int samples = (cycles - fm_cycles_count + fm_cycles_ratio - 1) / fm_cycles_ratio;
++    probe_fm_batch_start = fm_cycles_count; /* THE PROBE PATCH */
++    probe_fm_ratio = fm_cycles_ratio;
+ 
+     /* run FM chip to sample buffer */
+     YM_Update(fm_ptr, samples);
+@@ -127,6 +139,7 @@
    }
  
    /* write FM register */
@@ -150,9 +176,103 @@
    YM2612Write(a, v);
  }
  
+@@ -453,7 +466,9 @@
+     int prev_l, prev_r, preamp, time, l, r, *ptr;
+ 
+     /* Run FM chip until end of frame */
++    probe_fm_flush = cycles; /* THE PROBE PATCH */
+     fm_update(cycles);
++    probe_fm_flush = 0; /* THE PROBE PATCH */
+ 
+     /* FM output pre-amplification */
+     preamp = config.fm_preamp;
 --- a/core/sound/ym2612.c
 +++ b/core/sound/ym2612.c
-@@ -1954,9 +1954,68 @@
+@@ -779,13 +779,65 @@
+   ym2612.OPN.SL3.key_csm = 1;
+ }
+ 
+-INLINE void INTERNAL_TIMER_A(void)
++/* THE PROBE PATCH: a log of each time a timer's counter runs out, whether or not its flag is enabled to show
++   it. The chip counts in samples (one every 144 cycles of the 68000, which is 1008 of the core's count of
++   seven to a cycle), so an overflow is stamped with the end of the sample that ran the counter out:
++   the batch's start plus that many samples, on the clock the 68000's arrivals use. Timer B counts once in 16
++   samples and Timer A once in each. Nothing is logged until the log is first taken, so a run that never
++   watches pays nothing. An entry is twelve bytes: the timer (0 for A, 1 for B) as a little-endian 32-bit
++   number, then the clock as a little-endian 64-bit number. Past a million entries, overflows are counted and
++   not kept. */
++#include <stdlib.h>
++#include <string.h>
++#define PROBE_TIMER_ENTRIES (1 << 20)
++extern unsigned long long probe_clock_base;
++extern int probe_fm_batch_start, probe_fm_ratio, probe_fm_flush;
++static unsigned char *probe_timer_log = NULL;
++static unsigned int probe_timer_count = 0;
++static unsigned int probe_timer_dropped = 0;
++unsigned char *probe_timer_overflows_bytes = NULL;
++
++static void probe_timer_overflow(unsigned int timer, int samples_into_batch)
+ {
++  unsigned int byte;
++  unsigned char *entry;
++  unsigned long long clock;
++  if (!probe_timer_log) return;
++  if (probe_timer_count >= PROBE_TIMER_ENTRIES) { probe_timer_dropped++; return; }
++  clock = probe_clock_base + (long long)probe_fm_batch_start + (long long)samples_into_batch * probe_fm_ratio - probe_fm_flush;
++  entry = probe_timer_log + (size_t)probe_timer_count * 12;
++  for (byte = 0; byte < 4; byte++) entry[byte] = timer >> (byte * 8);
++  for (byte = 0; byte < 8; byte++) entry[4 + byte] = clock >> (byte * 8);
++  probe_timer_count++;
++}
++
++/* What overflowed since this was last asked: a 4-byte little-endian count of the overflows dropped, then the
++   entries. The first ask starts the log and answers nothing. */
++unsigned int probe_timer_overflows_take(void)
++{
++  unsigned int n, size;
++  if (!probe_timer_log)
++  {
++    probe_timer_log = malloc((size_t)PROBE_TIMER_ENTRIES * 12);
++    return 0;
++  }
++  size = 4 + probe_timer_count * 12;
++  probe_timer_overflows_bytes = realloc(probe_timer_overflows_bytes, size);
++  for (n = 0; n < 4; n++) probe_timer_overflows_bytes[n] = probe_timer_dropped >> (n * 8);
++  if (probe_timer_count) memcpy(probe_timer_overflows_bytes + 4, probe_timer_log, (size_t)probe_timer_count * 12);
++  probe_timer_count = 0;
++  probe_timer_dropped = 0;
++  return size;
++}
++
++INLINE void INTERNAL_TIMER_A(int probe_sample)
++{
+   if (ym2612.OPN.ST.mode & 0x01)
+   {
+     ym2612.OPN.ST.TAC--;
+     if (ym2612.OPN.ST.TAC <= 0)
+     {
++      probe_timer_overflow(0, probe_sample + 1); /* THE PROBE PATCH */
+       /* set status (if enabled) */
+       if (ym2612.OPN.ST.mode & 0x04)
+         ym2612.OPN.ST.status |= 0x01;
+@@ -804,6 +856,7 @@
+ {
+   if (ym2612.OPN.ST.mode & 0x02)
+   {
++    int probe_sample = ym2612.OPN.ST.TBC; /* THE PROBE PATCH: the sample the counter first runs out on */
+     ym2612.OPN.ST.TBC-=step;
+     if (ym2612.OPN.ST.TBC <= 0)
+     {
+@@ -814,6 +867,8 @@
+       /* reload the counter */
+       do
+       {
++        probe_timer_overflow(1, probe_sample); /* THE PROBE PATCH */
++        probe_sample += ym2612.OPN.ST.TBL;
+         ym2612.OPN.ST.TBC += ym2612.OPN.ST.TBL;
+       }
+       while (ym2612.OPN.ST.TBC <= 0);
+@@ -1954,10 +2009,69 @@
  /* n = number  */
  /* a = address */
  /* v = value   */
@@ -213,14 +333,24 @@
  void YM2612Write(unsigned int a, unsigned int v)
  {
    v &= 0xff;  /* adjust to 8 bit bus */
-+
+ 
 +  if (a & 1) probe_fm_registers[ym2612.OPN.ST.address & 0x1ff] = v;
 +  /* the DAC's sample (0x2A) and the timers (0x24 to 0x27) start no note, and a recording writes them every sample */
 +  if ((a & 1) && ym2612.OPN.ST.address != 0x2a && (ym2612.OPN.ST.address < 0x24 || ym2612.OPN.ST.address > 0x27))
 +    probe_sound_write(1, ym2612.OPN.ST.address & 0x1ff, v, probe_write_cycles);
- 
++
    switch( a )
    {
+     case 0:  /* address port 0 */
+@@ -2149,7 +2263,7 @@
+     ym2612.OPN.SL3.key_csm <<= 1;
+ 
+     /* timer A control */
+-    INTERNAL_TIMER_A();
++    INTERNAL_TIMER_A(i);
+ 
+     /* CSM Mode Key ON still disabled */
+     if (ym2612.OPN.SL3.key_csm & 2)
 --- a/core/system.c
 +++ b/core/system.c
 @@ -691,7 +691,8 @@
@@ -233,9 +363,73 @@
    Z80.cycles -= mcycles_vdp;
    dma_endCycles = 0;
  }
+--- a/core/z80/z80.c
++++ b/core/z80/z80.c
+@@ -3417,6 +3417,53 @@
+ /****************************************************************************
+  * Run until given cycle count 
+  ****************************************************************************/
++/* THE PROBE PATCH: where the Z80 has been, on the clock the 68000's arrivals use (the core's own count, seven to a
++   cycle of the 68000, kept running across frames: the Z80's count is taken back by a frame at the frame's end
++   as the 68000's is). A bitmap of watched addresses, one bit each over the Z80's 64K, is filled in by the
++   frontend (the memory 0x800E); where the Z80 is about to run an instruction whose bit is set, its address and
++   the clock are kept. Nothing is checked until the bitmap is first asked for. probe_z80_arrivals_take hands
++   over what was kept since it last was: a 4-byte little-endian count of arrivals dropped (past a million),
++   then each as a 32-bit address and a 64-bit clock, little-endian. */
++#include <stdlib.h>
++#include <string.h>
++extern unsigned long long probe_clock_base;
++#define PROBE_Z80_ARRIVALS_MAX (1 << 20)
++unsigned char *probe_z80_watched = NULL;
++static unsigned char *probe_z80_arrival_log = NULL;
++static unsigned int probe_z80_arrival_count = 0;
++static unsigned int probe_z80_arrival_dropped = 0;
++unsigned char *probe_z80_arrival_bytes = NULL;
++
++unsigned char *probe_z80_watched_bitmap(void)
++{
++  if (!probe_z80_watched) probe_z80_watched = calloc(1 << 13, 1);
++  return probe_z80_watched;
++}
++
++static void probe_z80_arrival(unsigned int address)
++{
++  unsigned int byte;
++  unsigned char *entry;
++  unsigned long long clock = probe_clock_base + Z80.cycles;
++  if (!probe_z80_arrival_log) probe_z80_arrival_log = malloc((size_t)PROBE_Z80_ARRIVALS_MAX * 12);
++  if (probe_z80_arrival_count >= PROBE_Z80_ARRIVALS_MAX) { probe_z80_arrival_dropped++; return; }
++  entry = probe_z80_arrival_log + (size_t)probe_z80_arrival_count * 12;
++  for (byte = 0; byte < 4; byte++) entry[byte] = address >> (byte * 8);
++  for (byte = 0; byte < 8; byte++) entry[4 + byte] = clock >> (byte * 8);
++  probe_z80_arrival_count++;
++}
++
++unsigned int probe_z80_arrivals_take(void)
++{
++  unsigned int n, size = 4 + probe_z80_arrival_count * 12;
++  probe_z80_arrival_bytes = realloc(probe_z80_arrival_bytes, size);
++  for (n = 0; n < 4; n++) probe_z80_arrival_bytes[n] = probe_z80_arrival_dropped >> (n * 8);
++  if (probe_z80_arrival_count) memcpy(probe_z80_arrival_bytes + 4, probe_z80_arrival_log, (size_t)probe_z80_arrival_count * 12);
++  probe_z80_arrival_count = 0;
++  probe_z80_arrival_dropped = 0;
++  return size;
++}
++
+ void z80_run(unsigned int cycles)
+ {
+   while( Z80.cycles < cycles )
+@@ -3429,6 +3476,7 @@
+     }
+ 
+     Z80.after_ei = FALSE;
++    if (probe_z80_watched && (probe_z80_watched[PC >> 3] & (1 << (PC & 7)))) probe_z80_arrival(PC); /* THE PROBE PATCH */
+     R++;
+     EXEC_INLINE(op,ROP());
+   }
 --- a/libretro/libretro.c
 +++ b/libretro/libretro.c
-@@ -3742,11 +3742,63 @@
+@@ -3742,11 +3742,76 @@
  }
  
  unsigned retro_get_region(void) { return vdp_pal ? RETRO_REGION_PAL : RETRO_REGION_NTSC; }
@@ -255,6 +449,10 @@
 +#define PROBE_SOUND_WRITES 0x800A
 +#define PROBE_WATCH     0x800B
 +#define PROBE_ARRIVALS  0x800C
++#define PROBE_TIMER_OVERFLOWS 0x800D
++#define PROBE_Z80_WATCH 0x800E
++#define PROBE_Z80_ARRIVALS 0x800F
++#define PROBE_Z80_RAM   0x8010
 +
 +extern int *probe_psg_registers(void);
 +extern unsigned char probe_fm_registers[0x200];
@@ -265,7 +463,12 @@
 +extern unsigned char *probe_watched_bitmap(void);
 +extern unsigned char *probe_arrival_bytes;
 +extern unsigned int probe_arrivals_take(void);
-+
++extern unsigned char *probe_timer_overflows_bytes;
++extern unsigned int probe_timer_overflows_take(void);
++extern unsigned char *probe_z80_watched_bitmap(void);
++extern unsigned char *probe_z80_arrival_bytes;
++extern unsigned int probe_z80_arrivals_take(void);
+ 
 +static unsigned int probe_m68k_regs[18];
 +
 +static void probe_read_m68k_regs(void)
@@ -279,7 +482,7 @@
 +   probe_m68k_regs[16] = m68k_get_reg(M68K_REG_PC);
 +   probe_m68k_regs[17] = m68k_get_reg(M68K_REG_SR);
 +}
- 
++
  void *retro_get_memory_data(unsigned id)
  {
     switch (id)
@@ -296,10 +499,14 @@
 +      case PROBE_SOUND_WRITES: return probe_sound_writes_bytes;
 +      case PROBE_WATCH:     return probe_watched_bitmap();
 +      case PROBE_ARRIVALS:  return probe_arrival_bytes;
++      case PROBE_TIMER_OVERFLOWS: return probe_timer_overflows_bytes;
++      case PROBE_Z80_WATCH: return probe_z80_watched_bitmap();
++      case PROBE_Z80_ARRIVALS: return probe_z80_arrival_bytes;
++      case PROBE_Z80_RAM:   return zram;
        case RETRO_MEMORY_SAVE_RAM:
           return sram.on ? sram.sram : NULL;
        case RETRO_MEMORY_SYSTEM_RAM:
-@@ -3762,6 +3814,18 @@
+@@ -3762,6 +3827,22 @@
  
     switch (id)
     {
@@ -315,6 +522,10 @@
 +      case PROBE_SOUND_WRITES: return probe_sound_writes_take();
 +      case PROBE_WATCH:     return 1 << 21;
 +      case PROBE_ARRIVALS:  return probe_arrivals_take();
++      case PROBE_TIMER_OVERFLOWS: return probe_timer_overflows_take();
++      case PROBE_Z80_WATCH: return 1 << 13;
++      case PROBE_Z80_ARRIVALS: return probe_z80_arrivals_take();
++      case PROBE_Z80_RAM:   return 0x2000;
        case RETRO_MEMORY_SAVE_RAM:
        {
           /* return 0 if SRAM is disabled */

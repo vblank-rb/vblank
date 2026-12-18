@@ -52,6 +52,12 @@ module RubyGenesisEmulator
     SOUND_WRITES = 0x800A
     WATCHED_ADDRESSES = 0x800B
     ARRIVALS = 0x800C
+    TIMER_OVERFLOWS = 0x800D
+    WATCHED_Z80_ADDRESSES = 0x800E
+    Z80_ARRIVALS = 0x800F
+    Z80_RAM = 0x8010
+    # How many bytes the Z80's RAM is: 8K, at $0000 to $1FFF as the Z80 sees it and $A00000 as the 68000 does.
+    Z80_RAM_BYTES = 0x2000
 
     # How much each of the PSG's sixteen loudness steps is in the core's numbers, the last being silence,
     # and the bits of its noise setting.
@@ -304,6 +310,54 @@ module RubyGenesisEmulator
       arrivals = bytes.byteslice(4..).unpack("L<Q<" * ((bytes.bytesize - 4) / 12)).each_slice(2).to_a
       [bytes.unpack1("L<"), arrivals]
     end
+
+    # Starts keeping each time the Z80 is about to run the instruction at one of +addresses+ (a number from 0 to
+    # $FFFF, as the Z80 sees its own memory), for #take_z80_arrivals. Like #watch_arrivals, addresses add up over
+    # calls and nothing is checked until this is first called.
+    def watch_z80_arrivals(addresses)
+      addresses.each do |address|
+        at = (address & 0xFFFF) >> 3
+        bits = @frontend.memory_read(WATCHED_Z80_ADDRESSES, at, 1).getbyte(0)
+        @frontend.memory_write(WATCHED_Z80_ADDRESSES, at, [bits | (1 << (address & 7))].pack("C"))
+      end
+      take_z80_arrivals
+      self
+    end
+
+    # Each arrival of the Z80 at a watched address since this was last asked, oldest first: [dropped, arrivals],
+    # the same as #take_arrivals gives for the 68000, with the address as the Z80 sees it and the clock the same
+    # clock (the Z80's count is taken back by a frame at its end as the 68000's is). A record that fills keeps
+    # a million and counts the rest in +dropped+, so a caller that reads a nonzero count knows the list is short.
+    def take_z80_arrivals
+      bytes = memory(Z80_ARRIVALS)
+      return [0, []] if bytes.empty?
+
+      arrivals = bytes.byteslice(4..).unpack("L<Q<" * ((bytes.bytesize - 4) / 12)).each_slice(2).to_a
+      [bytes.unpack1("L<"), arrivals]
+    end
+
+    # Each time one of the FM chip's two timers ran out since this was last asked, oldest first: [dropped,
+    # overflows], where an overflow is [timer, clock], the timer :a or :b and the clock the console's count (as
+    # #take_arrivals says) at the end of the sample the counter ran out in: the chip counts in samples, one
+    # every 1008 of the core's counts, Timer B once in 16 and Timer A once in each. An overflow is logged whether
+    # or not the timer's flag is enabled to show it. A record that fills keeps a million and counts the rest in
+    # +dropped+. The first ask starts the log and answers nothing.
+    def take_timer_overflows
+      bytes = memory(TIMER_OVERFLOWS)
+      return [0, []] if bytes.empty?
+
+      overflows = bytes.byteslice(4..).unpack("L<Q<" * ((bytes.bytesize - 4) / 12)).each_slice(2).map do |timer, clock|
+        [timer.zero? ? :a : :b, clock]
+      end
+      [bytes.unpack1("L<"), overflows]
+    end
+
+    # The Z80's RAM, all 8K of it, as the Z80 sees it from $0000: the program it runs, its stack and what the
+    # 68000 hands it. Read while the Z80 runs, it is as the Z80 last left it.
+    def z80_ram = memory(Z80_RAM)
+
+    def z80_ram_read8(address) = @frontend.memory_read(Z80_RAM, address, 1).getbyte(0)
+    def z80_ram_write8(address, value) = @frontend.memory_write(Z80_RAM, address, [value & 0xFF].pack("C"))
 
     # The 68000's registers by name (REGISTER_NAMES): the data registers, the address registers,
     # the program counter and the status register.
