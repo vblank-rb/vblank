@@ -208,9 +208,14 @@ module VBlank
             # The routines a game's request can name, in the order of their numbers in the Z80's
             # ring (ClockDriver): the label each request is applied by, as the queue holds it.
             def request_routines(memory, effects:)
-              stubbed = MUSIC_ROUTINES + (Music.holds?(memory) ? HOLD_ROUTINES : []) + (effects ? EFFECT_ROUTINES : [])
+              stubbed = MUSIC_ROUTINES + (hold_routines?(memory) ? HOLD_ROUTINES : []) + (effects ? EFFECT_ROUTINES : [])
               stubbed.map { |name| "#{name}#{APPLIED}" } + own_sound_routines(memory)
             end
+
+            # Whether the hold and release requests have numbers in the ring. Where the Z80 plays
+            # the songs they always do, a game that holds or not, so that its player (ClockPlayer::HOLD_REQUEST,
+            # RELEASE_REQUEST) reads the same numbers in every game.
+            def hold_routines?(memory) = Music.holds?(memory) || ClockDriver.plays_songs?
 
             def own_sound_routines(memory)
               own = OWN_SOUND_ROUTINES.dup
@@ -223,7 +228,7 @@ module VBlank
             # The game's name for each routine it asks through: it puts the request in the queue.
             # A0 is the routine that applies it; D0 and D1 are what the game handed.
             def emit_stubs(asm, at, memory, effects:, clock_driver: false)
-              names = MUSIC_ROUTINES + (Music.holds?(memory) ? HOLD_ROUTINES : []) + (effects ? EFFECT_ROUTINES : [])
+              names = MUSIC_ROUTINES + (hold_routines?(memory) ? HOLD_ROUTINES : []) + (effects ? EFFECT_ROUTINES : [])
               names.each do |name|
                 asm.label(name)
                 asm.lea(asm.abs_l("#{name}#{APPLIED}"), asm.a(0))

@@ -73,6 +73,12 @@ module VBlank
             FM_SLOT = PLAYER + 0x49 # The FM voice's place among the three of its half of the chip (0 to 2)
             FM_KEY = PLAYER + 0x4A # What register $28 takes for the FM voice
             PARTS = 0x1F70 # A record for each part
+            # Nought, or one while the game holds the tune (hold_music). A held tune walks none of
+            # its parts and its frame stays where it is, the wobbles and the tone shapes of its
+            # voices stop, and the tempo count, the slides, the falls and the fades go on, as the
+            # interpreter's do (Reference::Player#hold, #play_song_frame, #held_still?) and the
+            # 68000 player's (Runtime::Music#emit_tune_hold). A tune that starts is not held.
+            HELD = VOICE_STATE + 0x60
             # What a square or noise voice that falls keeps, FALL_BYTES for each of the four PSG
             # voices (the block VOICE_STATE): the steps it drops, the
             # ticks between drops, the ticks to the next drop (nought where the voice is not
@@ -209,6 +215,8 @@ module VBlank
             PLAY_REQUEST = 0
             STOP_REQUEST = 1
             PLAY_FROM_LIST_REQUEST = 2
+            HOLD_REQUEST = 3 # hold_music: the tune stays where it is
+            RELEASE_REQUEST = 4 # release_music: it carries on
 
             module_function
 
@@ -242,6 +250,8 @@ module VBlank
               z.load :bc, STEPPING + 1 - PLAYER - 1
               z.load [:hl], 0
               z.ldir
+              z.xor_a :a
+              z.load [HELD], :a
               # A swing that has not begun is nought, which is what a note with none carries from.
               z.load :hl, WOBBLES
               z.load :de, WOBBLES + 1
@@ -263,7 +273,7 @@ module VBlank
               z.dec :a
               z.jump :z, :player_stop
               z.dec :a
-              z.jump :nz, :player_command_done
+              z.jump :nz, :player_command_other
               # From a list: a place that is not a byte is outside the list.
               z.inc :l
               z.load :a, [:hl]
@@ -292,6 +302,17 @@ module VBlank
               z.load :a, [STOPS]
               z.inc :a
               z.load [STOPS], :a
+              z.label :player_command_other
+              z.dec :a
+              z.jump :z, :player_hold
+              z.dec :a
+              z.jump :nz, :player_command_done
+              z.xor_a :a
+              z.load [HELD], :a
+              z.jump :player_command_done
+              z.label :player_hold
+              z.load :a, 1
+              z.load [HELD], :a
               z.label :player_command_done
               z.pop :bc
               z.pop :hl
@@ -362,6 +383,8 @@ module VBlank
               z.jump :nz, :switch_do
               z.ret
               z.label :switch_do
+              z.xor_a :a
+              z.load [HELD], :a
               z.load :a, [STOPS]
               z.load [STOPS_SEEN], :a
               z.load :a, [PLAYING]
@@ -620,6 +643,9 @@ module VBlank
             # to where it comes round to or, for a song that plays once, ended.
             def emit_frame(z)
               z.label :song_frame
+              z.load :a, [HELD]
+              z.or_a :a
+              z.jump :nz, :song_frame_held
               z.load :hl, [FRAME]
               z.load [WALKED], :hl
               z.load :ix, PARTS
@@ -699,6 +725,15 @@ module VBlank
               z.load :de, PART_BYTES
               z.add_index :ix, :de
               z.jump :forget_instrument
+              # A held tune walks no part and moves no frame; its notes' falls and fades go on.
+              z.label :song_frame_held
+              z.load :a, [FALLING]
+              z.or_a :a
+              z.call :nz, :falls_step
+              z.load :a, [FADING]
+              z.or_a :a
+              z.jump :nz, :fades_step
+              z.ret
             end
 
             # :part_step, for the part IX points to: its wait counted down, and each event due read
@@ -1376,11 +1411,16 @@ module VBlank
               # The wobbles first, then the shapes, the order the interpreter logs them in
               # (Reference::Player#finish_frame).
               z.label :voices_step
+              z.load :a, [HELD]
+              z.or_a :a
+              z.jump :nz, :voices_slide
+              z.load :a, [STEPPING]
               z.bit WOBBLING_BIT, :a
               z.call :nz, :wobbles_step
               z.load :a, [STEPPING]
               z.bit SHAPING_BIT, :a
               z.call :nz, :shapes_step
+              z.label :voices_slide
               z.load :a, [STEPPING]
               z.bit SLIDING_BIT, :a
               z.ret :z

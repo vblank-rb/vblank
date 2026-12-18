@@ -423,6 +423,12 @@ module VBlank
                 asm.label(Wakes.applied_label(memory, name))
                 asm.rts
               end
+              return if holds?(memory)
+
+              Wakes::HOLD_ROUTINES.each do |name|
+                asm.label(Wakes.applied_label(memory, name))
+                asm.rts
+              end
             end
 
             # rt_music_frame: one frame of the player: with sound effects, Reference::Player#advance's order:

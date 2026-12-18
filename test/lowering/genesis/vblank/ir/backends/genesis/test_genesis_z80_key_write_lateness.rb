@@ -40,8 +40,9 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
   # A note's chip writes are made as soon as its pitch is read, and its entries' numbers, its wait
   # and its log entries are left until every part has written (ClockPlayer#emit_part_finish), so a
   # part's reads of the cartridge and its log no longer come between the writes of two parts. That
-  # moved it down to 83,241, well under the same bound.
-  OUR_LATEST_PSG_VOLUME_CYCLES = 83_241
+  # moved it down to 83,241, well under the same bound. The held-tune test at the top of :song_frame
+  # and :voices_step, and the hold requests in the ring, moved it to 84,828, still under it.
+  OUR_LATEST_PSG_VOLUME_CYCLES = 84_828
 
   # The latest each kind of write of the FM song below was made after its overflow, in a wake that
   # loaded an instrument and in one that did not (see Z80WakeOrder for what the retail driver
