@@ -949,6 +949,38 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
   end
 
+  # What a lane that plays nothing costs a wake, timed in bsnes in a song of four lanes that play
+  # once and then wait (lanes_walking_game): its wait counted off in the lanes' frame, its entry
+  # passed over in the walk, and its look at the wake's end, each against its term and, in the last,
+  # with one lane for the part that does not grow with the lanes.
+  def test_a_lane_that_plays_nothing_comes_within_its_terms
+    cost = SNES::EffectWakeCost
+    four = lane_wakes(lanes_walking_game(4), frames: 400)
+    waits = lane_spans(four, :lane_walking, :lane_walking).select { |spent| spent < cost::LANE_NOTE }.max # a lane that plays costs more
+    assert_term waits, cost::LANE_WAIT, "a lane's wait counted off"
+    entries = lane_log_entries(four).select { |spent| spent < 100 } # a lane that logs its note costs about twice that
+    assert_term entries.max, cost::LANE_ENTRY_NONE, "an entry in the walk passed over"
+    looked = [1, 4].map { |lanes| dearest_span(lane_wakes(lanes_walking_game(lanes), frames: 200), :lanes_preparing, :wake_ended) }
+    assert_term (looked.last - looked.first) / 3.0, cost::PREPARE_IDLE, "a lane not due looked at"
+  end
+
+  # A song whose lanes play on frames of their own, a note and then one rest to the next lane's note
+  # beside it: the sums are never below bsnes (the lanes' frame, the key-on and the wake's end), and
+  # no wake the bound takes but the song's first (as it begins, and as it comes round) has all the
+  # lanes playing, as none does.
+  def test_lanes_playing_on_frames_of_their_own_are_summed_by_the_wake_and_never_below_bsnes
+    cost = SNES::EffectWakeCost
+    [3, 5].each do |lanes|
+      together = lanes_walking_game(lanes)
+      apart = staggered_lanes_game(lanes)
+      assert_sums_hold(apart, 300, "#{lanes} lanes, one a frame")
+      wakes = cost.from_program(apart.program(console: :snes)).lane_wake_sums.map(&:lane_wake)
+      assert_operator wakes.count { |wake| wake.plays == lanes }, :<=, 2, "#{lanes} lanes, the wakes with every lane playing: the first, and the first again as the song comes round"
+      assert_operator wakes.count { |wake| wake.plays == 2 }, :>=, 1, "#{lanes} lanes, a wake of two"
+      assert_equal lanes, cost.from_program(together.program(console: :snes)).lane_wake_sums.map { |sums| sums.lane_wake.plays }.max, "#{lanes} lanes all on one frame"
+    end
+  end
+
   # A song of as many shaped recorded parts as a console's own song has, four to six, each a note every
   # other frame with every place holding one falling away, switched to and from another: the bound
   # admits it, and every note is keyed within the budget; seven with two squares are refused.
@@ -1882,6 +1914,30 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
   end
 
+  # A song of 3 or 5 recorded lanes, each playing a note on every +lanes+th frame and resting
+  # between, the lane after the one before: one lane plays a frame and the next is read ahead.
+  def staggered_lanes_game(lanes)
+    VBlank.game("STAGGERED LANES", consoles: %i[gba snes]) do
+      enable_sound
+      instrument :short, pcm: [40, -40] * 200, rate: 8000, note: :C4
+      song :walk do
+        tempo 900 # a sixteenth a frame
+        lanes.times do |lane|
+          voice(:"lane#{lane}", plays: :short) do
+            rest(%i[sixteenth eighth dotted_eighth quarter].fetch(lane - 1)) if lane.positive? # lane sixteenths, in one rest
+            12.times do
+              note :C4, :sixteenth
+              rest(lanes == 3 ? :eighth : :quarter) # lanes - 1 sixteenths, one rest
+            end
+          end
+        end
+      end
+      game_loop do
+        play_song :walk
+      end
+    end
+  end
+
   # A game of +effects+ (a Score each, by name), each asked on the passes +asked+ gives it, the first
   # of every so many, and a song of a lane resting every other quarter at the lowest rank. Their
   # recording is shaped by +envelope+ where given.
@@ -2350,7 +2406,10 @@ class TestSNESSoundProgramCost < Minitest::Test
     assert_term finished.last, cost::LANES_FINISH + (4 * (cost::LANE_FINISH_NOTE + cost::LANE_FINISH_NOTE_POINTER)), "four lanes finished, rows by pointer"
     assert_term ready.last - ready.first, 4 * cost::PREPARE_LANE_POINTER, "four lanes' rows made ready through a pointer"
     sums = [tabled, pointed].map { |game| cost.from_program(game.program(console: :snes)) }
-    assert_operator sums.last.wake - sums.first.wake, :>=, 4 * (cost::PREPARE_LANE_POINTER + cost::LANE_FINISH_NOTE_POINTER), "the sums"
+    # The four lanes play on one frame and are read ahead on the one before, so no wake has both:
+    # the dearest wake is the one where they play, which takes the pointer's finish and not its
+    # read-ahead.
+    assert_operator sums.last.wake - sums.first.wake, :>=, 4 * cost::LANE_FINISH_NOTE_POINTER, "the sums"
   end
 
   # +game+'s key-on's sum and wake's sum are never sooner than bsnes keys its latest note and ends its

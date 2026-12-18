@@ -203,6 +203,7 @@ module VBlank
           LANE_BELOW_TAKEN = 7       # ...and the lowest of them taken
           LANE_CHIP = 17             # ...and in a game where the chip shapes a note itself, its three bytes written
           LANE_VOICELESS = 4         # ...and in a game with a place no voice plays, whether its place is one
+          LANE_WAIT = 51             # ...each of the song's lanes with no note due, its wait counted off (a lane that plays pays LANE_NOTE)
           LANE_CUTS = 6              # ...and where the effects' parts cut their own notes (Audio::Score's +cuts_own_notes+), whose it is looked at
           LANE_PAN = 5               # ...and in a game whose recorded notes pan, its two sides' volumes written apart
           LANES_FINISH = 47          # The frame's notes' places set after the key-ons, begun and ended
@@ -235,6 +236,8 @@ module VBlank
           PREPARE_SILENT = 8         # ...and in a game with a note heard as a rest, one told apart, read past where a volume is
           LANE_VOICE_PART = 808      # Each voice part of such a song, from its entry in the walk order to the next, as SONG_PART at its dearest
           LANE_ENTRY = 197           # ...and each lane's, its frame's log entry logged
+          LANE_ENTRY_NONE = 54       # ...or, for a lane that played nothing, its entry in the walk order found and passed over
+          PREPARE_IDLE = 32          # ...at the wake's end, a lane not due at the next wake looked at and passed over (PREPARE_LANE is for a lane due)
           RELEASE_PLACES = 47        # A song switched to: the places let go of, begun and ended
           RELEASE_PLACE = 28         # ...each place, held, let go of and keyed off
           RELEASE_PLACE_SHAPED = 8   # ...and where a note has a shape, its phase looked at
@@ -309,6 +312,21 @@ module VBlank
           LANE_RELEVEL_ENTRY = 237   # ...each lane's loudness logged
           LANE_EVENT_WALKED_LEVEL = 6 # Each recorded event of an effect's logged in the walk, told apart from a song's lane's
 
+          # ### A wake of a song with recorded lanes
+          #
+          # The songs are fixed data, so the lanes' terms are not each charged at their dearest in
+          # one wake. A wake plays one frame of one song (Runtime::SoundProgram, "Recorded parts"):
+          # the lanes with a note on that frame play (+plays+), the lanes whose next note falls on
+          # the next frame are read ahead (+due+), and the wake switches to the song only where the
+          # frame is its first (+switching+), as a game can ask for a song at any wake. Every other
+          # lane has its wait counted off. +song+ is the one played. The sum is the dearest of these
+          # wakes over the game's songs (#lane_wakes_of).
+          LaneWake = Data.define(:song, :plays, :due, :switching)
+
+          # What a sum is worked out with where the songs' frames are not looked at: every lane
+          # plays, is read ahead and the wake switches, each lane's term at its dearest.
+          EVERY_LANE = :every_lane
+
           # The bound passed over (::passing_over); fiber-local (Thread.current[]), as tests run side by side
           PASSED_OVER = :vblank_snes_effect_bound_passed_over
 
@@ -374,9 +392,12 @@ module VBlank
           # A wake then works at most that many of them, so the sum takes the ones that cost the most (#dearest_free_numbers) and
           # leaves the others in the few instructions an effect not running costs. The asks, the words and the places stay the game's whole.
           def initialize(songs, lists, levels: false, enveloped: false, shaped: false, walked: nil, chip: false,
-                         recording_voices: DSPWrites::RECORDING_VOICES.size, keeps_last: false, timer: nil, rows: 0, at_once: nil, running: nil)
+                         recording_voices: DSPWrites::RECORDING_VOICES.size, keeps_last: false, timer: nil, rows: 0, at_once: nil, running: nil, lane_wake: nil)
+            given_running = running
+            @lane_wake = lane_wake.is_a?(LaneWake) ? lane_wake : nil
+            @lane_wake_sums = []
             options = { levels: levels, enveloped: enveloped, shaped: shaped, walked: walked, chip: chip, recording_voices: recording_voices,
-                        keeps_last: keeps_last, timer: timer, rows: rows }
+                        keeps_last: keeps_last, timer: timer, rows: rows, lane_wake: @lane_wake || EVERY_LANE }
             @tick_cycles = timer && (timer.target * CYCLES_A_COUNT)
             @enveloped = enveloped
             @shaped = shaped
@@ -458,7 +479,7 @@ module VBlank
             @every_lane = every_lane
             @contended = every_lane > @places
             @voiceless = @places > recording_voices
-            @key_on_parts[2] += lane_switch_cycles if @lanes.positive?
+            @key_on_parts[2] += lane_switch_cycles if @lanes.positive? && lane_switching?
             @key_on_parts << lanes_frame_cycles(lane_effects) if @places.positive?
             voices_keyed = @key_on_parts.sum
             heard = voices + resting(kept_pairs.map(&:last)).size # every note heard, a song's or an effect's
@@ -477,7 +498,7 @@ module VBlank
             read_ahead += places_ahead_cycles if @places.positive?
             read_ahead += blank_work_cycles if @tick_cycles && @places.positive?
             stepped += STEP_PLACES + (@places * (STEP_PLACE + (@chip ? STEP_PLACE_CHIP : 0) + (@pans ? STEP_PLACE_PAN : 0))) if shaped && !@tick_cycles
-            @wake_parts = [voices_keyed - free_decides.values.sum, song_parts ? SWITCH_LOGGED : 0, walk, stepped, read_ahead]
+            @wake_parts = [voices_keyed - free_decides.values.sum, song_parts && lane_switching? ? SWITCH_LOGGED : 0, walk, stepped, read_ahead]
             # Where the dearest set was picked, the wake is at least what none running costs and the +at_once+ largest additions of one
             # effect running add to it, so an effect that costs more beside others than alone still cannot take it over the sum.
             unless single_wakes.empty?
@@ -485,7 +506,54 @@ module VBlank
               added = single_wakes.values.map { |one| [one - none, 0].max }.max(at_once).sum
               @wake_parts[2] += [none + added - wake, 0].max
             end
+            dearest_lane_wake(songs, lists, tunes, options, at_once, given_running) if lane_wake.nil? && @lanes.positive?
           end
+
+          # Where +tunes+ have recorded lanes, the wake's sums are those of the dearest wake the
+          # songs have (### A wake of a song with recorded lanes). +options+ and +at_once+ are what
+          # this sum was made with.
+          def dearest_lane_wake(songs, lists, tunes, options, at_once, running)
+            wakes = lane_wakes_of(tunes).map { |lane_wake| self.class.new(songs, lists, **options.merge(lane_wake: lane_wake), at_once: at_once, running: running) }
+            return if wakes.empty?
+
+            @lane_wake_sums = wakes
+            @wake_parts = wakes.max_by(&:wake).wake_parts
+            @key_on_parts = wakes.max_by(&:key_on).key_on_parts
+          end
+
+          # Each different wake the songs of +tunes+ with recorded lanes can have, a LaneWake each:
+          # every frame where a lane plays or is read ahead, and each song's first frame as a switch
+          # to it. A wake with nothing to play or read ahead costs no more than any of them. A song
+          # that comes round has its first frame follow its last.
+          def lane_wakes_of(tunes)
+            tunes.flat_map do |song|
+              lanes = song.voices.select { |part| IR::Tunes.part_kind(part) == :recorded }
+              next [] if lanes.empty?
+
+              total = song.total_frames
+              frames = lanes.map { |part| part.events.map(&:first).select { |frame| frame < total }.to_set }
+              played = ->(frame) { frames.count { |at| at.include?(frame) } }
+              ahead = ->(frame) { IR::Tunes.plays_once?(song) && frame + 1 >= total ? 0 : played.call((frame + 1) % total) }
+              around = frames.reduce(:|).flat_map { |frame| [frame, frame - 1] }.select { |frame| frame >= 0 && frame < total }.uniq
+              wakes = around.map { |frame| LaneWake.new(song: song, plays: played.call(frame), due: ahead.call(frame), switching: false) }
+              wakes << LaneWake.new(song: song, plays: played.call(0), due: ahead.call(0), switching: true)
+              wakes.uniq { |wake| [wake.plays, wake.due, wake.switching] }
+            end
+          end
+
+          # The sums of each different wake the songs' lanes have (#lane_wakes_of), each an
+          # EffectWakeCost of its own whose #lane_wake says which wake it is: empty where no song
+          # has recorded lanes. This sum is the dearest of them.
+          attr_reader :lane_wake_sums, :lane_wake
+
+          # Whether this wake switches to a song: every wake does where no frame is looked at
+          # (EVERY_LANE).
+          def lane_switching? = @lane_wake.nil? || @lane_wake.switching
+
+          # The lanes that play, and those read ahead, this wake; every other lane has its wait
+          # counted off.
+          def lanes_playing = @lane_wake ? @lane_wake.plays : @lanes
+          def lanes_due = @lane_wake ? @lane_wake.due : @lanes
 
           # What a switch to a song adds in a game whose songs have recorded parts (### Recorded parts):
           # every place let go of, and as many lanes copied in as the most a song has.
@@ -516,9 +584,10 @@ module VBlank
           # The song's frame in the walk of a game whose songs have recorded parts (### Recorded parts),
           # of the dearest of +tunes+: each voice part at +song_part+ and each lane's entry.
           def song_walk_cycles(tunes, song_part)
-            parts = tunes.map do |song|
+            parts = (@lane_wake ? [@lane_wake.song] : tunes).map do |song|
               lanes = IR::Tunes.recorded_parts(song)
-              ((song.voices.size - lanes) * song_part) + (lanes * (LANE_ENTRY + (@lane_levels ? LANE_ENTRY_LEVEL + LANE_RELEVEL_ENTRY : 0)))
+              entry = LANE_ENTRY + (@lane_levels ? LANE_ENTRY_LEVEL : 0)
+              ((song.voices.size - lanes) * song_part) + (lanes_playing * entry) + ((@lanes - lanes_playing) * LANE_ENTRY_NONE) + (@lane_levels ? lanes * LANE_RELEVEL_ENTRY : 0)
             end
             SONG + parts.max + (@lane_levels ? RELEVEL_ENTRIES : 0)
           end
@@ -526,9 +595,9 @@ module VBlank
           # The lanes' frame to its key-ons, the song's lanes each playing a note and the effects' turns,
           # +lane_effects+ the [EffectPlan::Effect, its song] pairs with a recorded part.
           def lanes_frame_cycles(lane_effects)
-            notes = @lanes + lane_effects.sum { |_, song| IR::Tunes.recorded_parts(song) }
+            notes = lanes_playing + lane_effects.sum { |_, song| IR::Tunes.recorded_parts(song) }
             relevel = @lane_levels ? RELEVEL_LANES + (@lanes * relevel_lane_cycles) : 0
-            LANES_FRAME + relevel + (@lanes * lane_note_cycles) + effect_lanes_cycles(lane_effects) + ([lanes_finding_full, notes].min * LANE_FULL)
+            LANES_FRAME + relevel + (lanes_playing * lane_note_cycles) + ((@lanes - lanes_playing) * LANE_WAIT) + effect_lanes_cycles(lane_effects) + ([lanes_finding_full, notes].min * LANE_FULL)
           end
 
           # How many notes of one wake can find no place free and none quieter than full. A lane holds one
@@ -555,12 +624,12 @@ module VBlank
           # What follows the lanes' key-ons at once: each note's place set and its log entry kept, the song's
           # and the most each effect of +lane_effects+ plays, and at a switch the rest of each lane.
           def lanes_finish_cycles(lane_effects)
-            notes = @lanes + lane_effects.sum { |_, song| steps_of(song).map { |step| step.events.count(&:nil?) }.max }
+            notes = lanes_playing + lane_effects.sum { |_, song| steps_of(song).map { |step| step.events.count(&:nil?) }.max }
             note = LANE_FINISH_NOTE + (@effects_recorded ? LANE_FINISH_SHARED : 0) + (@enveloped ? LANE_FINISH_ENVELOPE : 0) + (@glides ? LANE_FINISH_GLIDES : 0) +
                    (@pointer_rows ? LANE_FINISH_NOTE_POINTER + (@enveloped ? LANE_FINISH_ENVELOPE_POINTER : 0) : 0) +
                    (@pans && (@shaped || @lane_levels) ? LANE_FINISH_PAN : 0) + (@silent ? LANE_FINISH_SILENT : 0) +
                    (@walked ? (walked_bytes + Runtime::SoundProgram::ADVANCE_BYTES) * LANE_FINISH_WALKED : 0) + (@lane_levels ? lane_finish_level_cycles : 0)
-            (@lane_levels && @lanes.positive? ? relevel_places_cycles : 0) + LANES_FINISH + (notes * note) + (@lanes.positive? ? OPEN_LANES_REST + (@lanes * (OPEN_LANE_REST + (@pans ? OPEN_LANE_REST_PAN : 0))) : 0)
+            (@lane_levels && @lanes.positive? ? relevel_places_cycles : 0) + LANES_FINISH + (notes * note) + (@lanes.positive? && lane_switching? ? OPEN_LANES_REST + (@lanes * (OPEN_LANE_REST + (@pans ? OPEN_LANE_REST_PAN : 0))) : 0)
           end
 
           # What a lane that played adds after the key-ons where the song's lanes play at the music volume.
@@ -577,7 +646,7 @@ module VBlank
                     (@chip ? PREPARE_CHIP : 0) + (@glides ? PREPARE_GLIDES : 0) +
                     (@pans ? PREPARE_PAN : 0) + (@glides && @pans ? PREPARE_GLIDES_PAN : 0) + (@silent ? PREPARE_SILENT : 0) +
                     (@lane_levels ? PREPARE_LEVEL + (@shaped ? PREPARE_LEVEL_SHAPED : 0) : 0)
-            KEEP_RECORDINGS + (@tick_cycles ? 0 : LANES_COUNT) + (@places * (kept + counted)) + (@lanes.positive? ? PREPARE_LANES + (@lanes * ready) : 0)
+            KEEP_RECORDINGS + (@tick_cycles ? 0 : LANES_COUNT) + (@places * (kept + counted)) + (@lanes.positive? ? PREPARE_LANES + (lanes_due * ready) + ((@lanes - lanes_due) * PREPARE_IDLE) : 0)
           end
 
           # What a place's frames cost counted off, and what keeping it for a reader costs.
