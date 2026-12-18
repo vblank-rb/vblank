@@ -54,7 +54,7 @@ class TestGenesisZ80ClockWakes < Minitest::Test
   Played = Data.define(:order, :wakes, :dropped, :blanks_read, :start_delay, :lines, :loop_ticks, :blank_one, :line_seen_at)
 
   private def played(begin_pad_nops: 0, wakes_a_second: SoundMomentsGame::WAKES, frames: FRAMES,
-                     start_delay_cycles: Runtime::ClockDriver::START_DELAY_CYCLES, late_by_up_to: Runtime::ClockDriver::LATE_BY_UP_TO)
+                     start_delay_cycles: Runtime::ClockDriver::START_DELAY_CYCLES)
     game = game(wakes_a_second)
     program = program_of(game)
     plan = Runtime::Wakes.plan_of(program)
@@ -99,7 +99,9 @@ class TestGenesisZ80ClockWakes < Minitest::Test
         kept = overflows.size - 1
         order = Genesis::Z80WakeOrder.new(moments: moments.first(kept), overflows: overflows.first(kept), arrivals: arrivals,
                                           blanks: [], records_missed: z80_dropped + overflow_dropped,
-                                          entered_early_by: SAMPLE_CYCLES, late_by_up_to: late_by_up_to)
+                                          entered_early_by: SAMPLE_CYCLES,
+                                          first_early_by: Runtime::ClockDriver::FIRST_EARLY_CYCLES,
+                                          first_late_by: Runtime::ClockDriver::START_LATE_CYCLES)
         Played.new(order: order, wakes: arrivals.count { |arrival| arrival.kind == :wake }, dropped: z80_dropped + overflow_dropped, blanks_read: blanks_read,
                    start_delay: started.last - line_seen_at - AFTER_START_WRITE_CYCLES,
                    lines: core.z80_ram_read8(Runtime::ClockDriver::LINES) - Runtime::Wakes::BLANK_COUNTER,
@@ -121,40 +123,35 @@ class TestGenesisZ80ClockWakes < Minitest::Test
     assert_equal run.blanks_read.map(&:first), run.blanks_read.map(&:last)
   end
 
-  # The delay the program counts from the go-ahead to the timer's start (START_DELAY_CYCLES), and
-  # the time it takes for every turn of the loop that counts the lines gone by, are no more than the
-  # time it took, and the time it took is less than the Z80's look at the go-ahead more
-  # (GO_AHEAD_LOOK_CYCLES), wherever in the blank the 68000 starts the clock.
-  def test_the_timer_starts_no_sooner_than_the_counted_delay_and_less_than_a_look_after
+  # From the first store of the 68000's go-ahead to the end of the Z80's write of the timer's start:
+  # no sooner than the instructions' lengths say (Runtime::ClockDriver's START_TSTATES for the Z80,
+  # M68K_STORE_CYCLES for the stores, and the loop's turn for each line gone by), and less than the
+  # bus's release, the Z80's restart and the look of its wait later (START_WINDOW_CYCLES), wherever
+  # in the blank the 68000 starts the clock. The window is narrower than a chip sample, so a start a
+  # sample off the count is outside it on one side or the other.
+  def test_the_timer_starts_inside_the_window_the_instruction_lengths_give
     [0, 1, 2, 5, 131, 1200, 1800, 2400, 3000, 3900].each do |pad|
       run = played(begin_pad_nops: pad, frames: 20)
       late = run.start_delay - counted_delay(run)
 
-      assert_operator late, :>=, 0, "pad #{pad}: the timer started #{-late} cycles before the count says"
-      assert_operator late, :<, Runtime::ClockDriver::GO_AHEAD_LOOK_CYCLES, "pad #{pad}: the timer started #{late} cycles after the count says"
+      assert_operator late, :>=, 0, "pad #{pad}: the timer started #{-late} cycles before the lengths say"
+      assert_operator late, :<, Runtime::ClockDriver::START_WINDOW_CYCLES, "pad #{pad}: the timer started #{late} cycles after the lengths say"
     end
+    assert_operator Runtime::ClockDriver::START_WINDOW_CYCLES, :<, SAMPLE_CYCLES
   end
 
-  # The nearest wrong counts, a chip sample either way. One a sample too long puts the first
-  # overflow
-  # before its wake's moment, which the order check names (Z80WakeOrder). One a sample too short
-  # puts the start a sample late, which the order check can pass where the wake is not near the end
-  # of its tick (the chip's own sample and the Z80's look at the go-ahead are allowed), so it is
-  # held
-  # by the window the start is held to above: a sample late is no longer inside it.
-  def test_a_delay_counted_a_sample_too_long_or_too_short_is_caught
-    delay = Runtime::ClockDriver::START_DELAY_CYCLES
-    too_long = played(frames: 120, start_delay_cycles: delay + SAMPLE_CYCLES)
-    too_short = played(frames: 120, start_delay_cycles: delay - SAMPLE_CYCLES)
-    start_late = ->(run, counted) { run.start_delay - (counted_delay(run) - Runtime::ClockDriver::START_DELAY_CYCLES + counted) }
+  # The wakes after the first are the plan's rate from the first overflow, whatever the delay the
+  # Z80 counted to the timer's start: a count a chip sample out moves the first overflow and the
+  # rest with it, and the order check holds the first to its window.
+  def test_a_delay_counted_a_sample_too_long_keeps_the_rate_of_the_wakes
+    run = played(frames: 120, start_delay_cycles: Runtime::ClockDriver::START_DELAY_CYCLES + SAMPLE_CYCLES)
 
-    assert_nil played(frames: 120).order.difference
-    assert_match(/before its moment/, too_long.order.difference)
-    assert_operator start_late.call(too_short, delay - SAMPLE_CYCLES), :>=, Runtime::ClockDriver::GO_AHEAD_LOOK_CYCLES
+    assert_nil run.order.difference
   end
 
   private def counted_delay(run)
-    Runtime::ClockDriver::START_DELAY_CYCLES +
+    (Runtime::ClockDriver::M68K_STORE_CYCLES * 7) +
+      (Runtime::ClockDriver::START_TSTATES * Runtime::ClockDriver::CYCLES_A_TSTATE) +
       (counted_lines(run.lines) * Runtime::ClockDriver::LOOP_TSTATES * Runtime::ClockDriver::CYCLES_A_TSTATE) +
       (run.loop_ticks * Runtime::ClockDriver::TICK_TURN_EXTRA_TSTATES * Runtime::ClockDriver::CYCLES_A_TSTATE)
   end

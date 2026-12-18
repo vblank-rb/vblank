@@ -34,8 +34,8 @@ module VBlank
           # go-ahead to the timer's write takes a time that does not depend on the numbers (no jump
           # on the way changes how long it takes, or the loop credits what the path took), and the
           # constants below say how far the real start can be from the count: never sooner, and by
-          # no more than the chip's sample and the two looks of a handoff between processors
-          # (LATE_BY_UP_TO).
+          # no more than the chip's sample and the looks of a handoff between processors
+          # (START_LATE_CYCLES).
           #
           # What it does not hold: Genesis Plus GX ran a timer a sample short where a frame ended
           # until the core's patch kept that sample
@@ -90,55 +90,81 @@ module VBlank
             LOOP_TSTATES = 123
             TICK_TURN_EXTRA_TSTATES = 1
 
-            # What the Z80 takes from seeing the 68000's go-ahead to writing the timer's start, in
-            # T-states, counted as time already elapsed so the first run-out is not late by it. It
-            # is the path with no waits (the loop above and the lines are counted apart): the work
-            # before the loop, its last look, the step, the count's writing and two writes of the
-            # chip. The Zilog manual's lengths for those add up to 559 and the Z80 in the emulator
-            # takes 88 more (measured with the 68000's start put at different places in the blank,
-            # and the sum of every turn of the loop counted, in test_genesis_z80_clock_wakes.rb),
-            # which is the figure that keeps the count from being later than the start.
-            START_TSTATES = 647
-            # And the 68000's own time from the line counter seen to change to the go-ahead stored:
-            # two stores (MOVE.B D0 to an absolute long address 16 cycles; MOVE.B immediate to one
-            # 20, Motorola's M68000 manual, the instruction timings), in cycles of the 68000, which
-            # are seven of the console's count each.
-            START_CYCLES_68000 = 16 + 20
-            START_DELAY_CYCLES = (START_TSTATES * CYCLES_A_TSTATE) + (START_CYCLES_68000 * 7)
+            # What the Z80 takes from the end of the instruction that reads the go-ahead to the end
+            # of
+            # the one that writes the timer's start, in T-states, on the path with no waits (the
+            # loop
+            # over the lines is counted apart, a turn at a time, above). Each piece is a stretch of
+            # instructions at the lengths in the Zilog Z80 CPU User Manual, and no access of it is
+            # slowed: the Z80 reads and writes its own memory and the FM chip at full speed (only
+            # its
+            # reads of the 68000's bus take wait states, and the program has none).
+            Z80_AFTER_GO_AHEAD = 4 + 10 # OR A; JP Z, not taken
+            Z80_LINES_MAP = 72 # #emit_lines_since_blank
+            Z80_LOOP_SETUP = 10 + 7 + 13 # LD HL,nn; LD A,n; LD (nn),A
+            Z80_LOOP_LAST_LOOK = 4 + 4 + 10 # LD A,B; OR C; JP Z, taken
+            Z80_TO_STEP = 13 + 4 + 7 + 4 + 4 + 10 + 17 # LD A,(nn); LD C,A; LD A,n; SUB C; LD B,A; LD DE,nn; CALL
+            Z80_STEP = (4 + 15 + 4 + 4 + 7 + 4 + 7 + 11 + 4 + 4 + 4 + 16 + 10) + 17 # #emit_step, then CALL count_written
+            Z80_COUNT_WRITING = 7 + 4 + 4 + 7 + 10 # LD A,n; SUB B; LD C,A; LD A,n; JP
+            Z80_CHIP_WRITE_LEAD = 4 + 7 + 13 # LD D,A; LD A,n; LD (nn),A
+            Z80_CHIP_WRITE_ADDRESS = 13 + 7 + 10 + 4 + 13 # the busy look (LD A,(nn); AND n; JP NZ) then LD A,D; LD (nn),A
+            Z80_CHIP_WRITE_DATA = 13 + 7 + 10 + 4 + 13 # the busy look, then LD A,C; LD (nn),A
+            Z80_CHIP_WRITE_RETURN = 7 + 13 + 10 # LD A,n; LD (nn),A; RET
+            Z80_SECOND_WRITE_LOADS = 7 + 7 + 17 # LD A,n; LD C,n; CALL chip_write
+            START_TSTATES = Z80_AFTER_GO_AHEAD + Z80_LINES_MAP + Z80_LOOP_SETUP + Z80_LOOP_LAST_LOOK + Z80_TO_STEP + Z80_STEP +
+                            Z80_COUNT_WRITING +
+                            Z80_CHIP_WRITE_LEAD + Z80_CHIP_WRITE_ADDRESS + Z80_CHIP_WRITE_DATA + Z80_CHIP_WRITE_RETURN +
+                            Z80_SECOND_WRITE_LOADS +
+                            Z80_CHIP_WRITE_LEAD + Z80_CHIP_WRITE_ADDRESS + Z80_CHIP_WRITE_DATA
 
-            # How far the 68000's entry to the vertical interrupt (the blank the plan's moments are
-            # counted from) is after the video chip's counter reaches $E0, in cycles: the chip
-            # raises
-            # the interrupt a little way into the line and the 68000 takes it when the instruction
-            # it is in is done. This is the least, and the Z80 counts from the interrupt: it takes
-            # that much off the time it counts since the blank. ARRIVAL_SPREAD_CYCLES is how much
-            # later than that it can be (the 68000's look at the counter's change, a turn of its
-            # three-instruction wait, 210 of them, and the rest the interrupt's entry). Both are
-            # the smallest and the largest of the starts measured at fourteen places in the blank,
-            # in test_genesis_z80_clock_wakes.rb.
-            ARRIVAL_AFTER_EDGE_CYCLES = 496
-            ARRIVAL_SPREAD_CYCLES = 350
+            # The 68000's own time, in cycles of the 68000 (seven of the console's count each), from
+            # the video chip's counter read as changed to the go-ahead stored, at the lengths in
+            # Motorola's M68000 Family Programmer's Reference Manual (instruction execution times):
+            # CMP.B D0,D1 4; BEQ not taken 8; CMP.B #n,D0 8; BCS taken 10, then MOVE.B D0 to an
+            # absolute long address 16 and MOVE.B #n to one 20, each a cycle more for the access
+            # to the Z80's bus (Genesis Plus GX's mem68k.c, z80_write_byte, from hardware). The
+            # first four are the shortest way past the check of the counter (#emit_begin).
+            M68K_DETECT_CYCLES = 4 + 8 + 8 + 10
+            M68K_STORE_CYCLES = (16 + 1) + (20 + 1)
+            START_DELAY_CYCLES = (START_TSTATES * CYCLES_A_TSTATE) + ((M68K_DETECT_CYCLES + M68K_STORE_CYCLES) * 7)
 
-            # How long after the 68000 stores the go-ahead the Z80 can see it, at the most: the Z80
-            # looks at the byte once a turn of its wait (LD A,(nn) 13; OR A 4; JP Z 10), and the
-            # 68000's store falls anywhere in a turn. The start is no sooner than counted and less
-            # than this much later.
-            GO_AHEAD_LOOK_CYCLES = (13 + 4 + 10) * CYCLES_A_TSTATE
+            # How long after the video chip's counter reaches $E0 the 68000 is in the vertical
+            # interrupt's routine, at the most: the chip raises the interrupt 788 cycles into the
+            # line (VINT_H40_MCYCLE in Genesis Plus GX's vdp_ctrl.c, "delay between VBLANK flag &
+            # Vertical Interrupt", set from hardware tests), the 68000 takes it when the instruction
+            # it is in is done, the longest being DIVS (xxx).L at 158 + 12 cycles, and the exception
+            # itself takes 44 (the M68000 manual, exception processing times). The plan's moments
+            # are counted from the routine, so the Z80 takes this off the time it counts from the
+            # counter: the time it counts from the routine can only be more.
+            ARRIVAL_AFTER_EDGE_MOST_CYCLES = 788 + ((158 + 12 + 44) * 7)
 
             # The chip's sample, 144 cycles of its clock, which is a seventh of the master's (Sega's
-            # Genesis hardware manual, the sound section). The chip starts a timer on a sample of
-            # its own and the core runs it in whole samples, so an overflow comes up to a sample
-            # after the
-            # count puts it, and the Z80 can read a timer's flag up to a sample before the clock the
-            # overflow is logged at.
+            # Genesis hardware manual, the sound section). The chip locks a timer's load on a sample
+            # of its own, so a first overflow is up to a sample after the count puts it, and the
+            # core logs the end of the sample.
             CHIP_SAMPLE_CYCLES = 144 * 7
 
-            # How far past a whole tick after its wake's moment an overflow of the timer may come: a
-            # sample of the chip (CHIP_SAMPLE_CYCLES), the Z80's look at the go-ahead
-            # (GO_AHEAD_LOOK_CYCLES) and how much later than the least the 68000 can enter the
-            # interrupt (ARRIVAL_SPREAD_CYCLES). The start carries no other wait.
-            # Z80WakeOrder holds a count a tick too long to be still later than this.
-            LATE_BY_UP_TO = CHIP_SAMPLE_CYCLES + GO_AHEAD_LOOK_CYCLES + ARRIVAL_SPREAD_CYCLES
+            # Timer B's first period after a load is up to fifteen samples short, by the phase of
+            # the divide-by-16 prescaler that runs through every load (Nuked-OPN2, OPN2_DoTimerB).
+            # Z80WakeOrder holds the first overflow to it and every later overflow to the plan's
+            # rate counted from it, so the Z80 counts the wakes after the first as if it were this
+            # much early.
+            FIRST_EARLY_CYCLES = 15 * CHIP_SAMPLE_CYCLES
+
+            # How far after its wake's moment, past a tick, the first overflow can be: a sample
+            # (CHIP_SAMPLE_CYCLES), the 68000's wait for the counter to change (a turn of its loop,
+            # MOVE.B (xxx).L,D0 16; CMP.B 4; BEQ taken 10) and the longer way past the check of
+            # the counter (CMP.B #n 8; BCC taken 10), the interrupt's entry
+            # (ARRIVAL_AFTER_EDGE_MOST_CYCLES),
+            # then the bus's release (MOVE.W #n to an absolute long address, 20), the Z80's
+            # restart on the next 15 of the master's cycles (14 at the most) and the look of its
+            # wait for the go-ahead (a turn of LD A,(nn) 13; OR A 4; JP Z 10).
+            START_LATE_CYCLES = CHIP_SAMPLE_CYCLES + ((16 + 4 + 10) * 7) + ((8 + 10) * 7) + ARRIVAL_AFTER_EDGE_MOST_CYCLES +
+                                (20 * 7) + 14 + ((13 + 4 + 10) * CYCLES_A_TSTATE)
+            # The same stretch from the go-ahead stored to the timer's write, the window the start
+            # is held to: its least is the stores and the path above, its most that much and the
+            # release, the restart and the look.
+            START_WINDOW_CYCLES = (20 * 7) + 14 + ((13 + 4 + 10) * CYCLES_A_TSTATE)
             LINES_A_FRAME = 262
             # The blank's lines the counter runs through before it jumps back (from $E0 to $EA), and
             # the lines the jump leaves out (from $EA to $E5, one more than it skips).
@@ -148,7 +174,8 @@ module VBlank
             module_function
 
             # Whether the build in progress makes the clock driver. No game's build does: only
-            # #with_clock_driver_built, which a test of the driver wraps its build in, turns it on. It is
+            # #with_clock_driver_built, which a test of the driver wraps its build in, turns it on.
+            # It is
             # not a
             # setting of the DSL. Held per Ractor, so one build's choice never reaches another's.
             def wanted? = Ractor.current[:genesis_clock_driver_built] == true
@@ -257,14 +284,21 @@ module VBlank
               # Where the timer has been started and the write is over: the emulator reads when the
               # Z80 gets here (a label costs no bytes).
               z.label :timer_started
-              # The count for the run-out after, written ahead.
-              z.call :next_count
+              # The count for the run-out after, written ahead. From here the wakes are counted
+              # from the
+              # first overflow as the plan's rate says, taking that overflow to be as early as the
+              # chip's prescaler can make it (FIRST_EARLY_CYCLES), so none is early whatever the
+              # phase it had: the remainder is that far short of nought, which is a tick less that
+              # much and a tick more in the count (#emit_poll's second copy of the count).
+              z.load :hl, TimerBSchedule::TICK_CYCLES - FIRST_EARLY_CYCLES
+              z.load [REMAINDER], :hl
+              z.call :next_count_first
             end
 
             # A frame and the time the Z80 is counted to take to the timer's start, less the 68000's
             # entry to the interrupt after the counter's edge: how far on the clock is, when the
             # lines gone by since the blank are added, from the blank before.
-            def frame_and_start_delay = (LINES_A_FRAME * CYCLES_A_LINE) + start_delay_cycles - ARRIVAL_AFTER_EDGE_CYCLES
+            def frame_and_start_delay = (LINES_A_FRAME * CYCLES_A_LINE) + start_delay_cycles - ARRIVAL_AFTER_EDGE_MOST_CYCLES
 
             # The counter of the video chip as the 68000 left it (LINES), as the lines gone by since
             # the blank began, in BC, with no jump on the way so the Z80's time over it does not
@@ -312,16 +346,22 @@ module VBlank
               z.call :next_count
               z.label :wake_return
               z.jump :poll
-              # The count for the run-out after the next, by the period's own ticks and cycles.
-              z.label :next_count
+              # The count for the run-out after the next, by the period's own ticks and cycles; the
+              # one for the second wake has a tick more (#emit_first_count).
+              emit_next_count(z, :next_count, ticks, over, fraction)
+              emit_next_count(z, :next_count_first, ticks + 1, over, fraction)
+            end
+
+            def emit_next_count(z, label, ticks, over, fraction)
+              z.label label
               z.load :hl, [FRACTION]
               z.load :de, fraction
               z.add_hl :de
               z.load [FRACTION], :hl
               z.load :de, over
-              z.jump :nc, :fraction_kept
+              z.jump :nc, :"#{label}_fraction_kept"
               z.inc :de
-              z.label :fraction_kept
+              z.label :"#{label}_fraction_kept"
               z.load :b, ticks
               z.load :hl, [REMAINDER]
               z.call :step

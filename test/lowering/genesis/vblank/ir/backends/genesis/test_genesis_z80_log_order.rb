@@ -10,16 +10,26 @@ class TestGenesisZ80LogOrder < Minitest::Test
   Order = Genesis::Z80WakeOrder
   Arrival = Order::Arrival
   Log = Genesis::HeadlessRun::Z80Log
+  Driver = Genesis::Runtime::ClockDriver
 
   TICK = Genesis::TimerBSchedule::TICK_CYCLES
-  SAMPLE = Genesis::Runtime::ClockDriver::CHIP_SAMPLE_CYCLES
+  SAMPLE = Driver::CHIP_SAMPLE_CYCLES
 
-  # Four wakes about two ticks apart; each overflow 300 after its moment, each wake entered 50 after
-  # its overflow and left 400 later. The run ends with the overflow of a fifth, which the run cut
-  # off.
-  MOMENTS = [100_000, 132_000, 164_000, 196_000].freeze
+  # Four wakes six and a half ticks apart.
+  MOMENTS = [100_000, 100_000 + (13 * TICK / 2), 100_000 + (13 * TICK), 100_000 + (39 * TICK / 2)].freeze
 
-  private def log_of(overflows: MOMENTS.map { |moment| moment + 300 } + [228_300], skipping: [], extra: [], missed: 0)
+  # Where the timer runs out for each wake when the first is 300 after its moment: the plan's rate
+  # from
+  # it, the first taken to be as early as the prescaler can make it (Driver::FIRST_EARLY_CYCLES).
+  # The
+  # run ends with the overflow of a fifth wake, which the run cut off.
+  private def overflows_for(moments, first: moments.first + 300)
+    moments.map { |moment| first + ((((moment - moments.first) + Driver::FIRST_EARLY_CYCLES) / TICK.to_r).ceil * TICK) }
+           .tap { |overflows| overflows[0] = first }
+           .then { |overflows| overflows + [overflows.last + (7 * TICK)] }
+  end
+
+  private def log_of(overflows: overflows_for(MOMENTS), skipping: [], extra: [], missed: 0)
     arrivals = overflows.each_with_index.flat_map do |overflow, at|
       next [] if skipping.include?(at)
 
@@ -36,19 +46,39 @@ class TestGenesisZ80LogOrder < Minitest::Test
     assert_nil difference(log_of)
   end
 
-  # Every moment a chip sample later than the interpreter's: the overflows are before them.
-  def test_every_moment_a_sample_late_is_named
-    found = difference(log_of(overflows: MOMENTS.map { |moment| moment - SAMPLE + 300 } + [228_300 - SAMPLE]))
+  # Only the first overflow is held to its moment, and the prescaler lets it be 15 samples early: 15
+  # early is allowed and one cycle more is named (the rest are held to the rate from the first).
+  def test_the_first_overflow_fifteen_samples_early_is_allowed_and_a_cycle_more_is_named
+    shifted = ->(by) { MOMENTS.map { |moment| moment + by } }
 
-    assert_match(/the timer ran out for wake 1 .*before its moment/, found)
+    assert_nil difference(log_of, moments: shifted.(Driver::FIRST_EARLY_CYCLES + 300))
+    assert_match(/the timer ran out for wake 1 .*before its moment/, difference(log_of, moments: shifted.(Driver::FIRST_EARLY_CYCLES + 301)))
+    assert_equal 15 * SAMPLE, Driver::FIRST_EARLY_CYCLES
   end
 
-  # Each overflow a tick and the allowance after its moment: a count a tick too long.
-  def test_every_overflow_a_whole_tick_and_a_sample_after_its_moment_is_named
-    late = Genesis::Runtime::ClockDriver::LATE_BY_UP_TO + TICK
-    found = difference(log_of(overflows: MOMENTS.map { |moment| moment + late } + [228_300 + late]))
+  def test_the_first_overflow_a_tick_and_the_start_late_allowance_after_its_moment_is_named
+    allowed = MOMENTS.first + TICK + Driver::START_LATE_CYCLES
+    late = overflows_for(MOMENTS, first: allowed - 1)
+    too_late = overflows_for(MOMENTS, first: allowed)
 
-    assert_match(/a whole tick \(16128\) or more/, found)
+    assert_nil difference(log_of(overflows: late))
+    assert_match(/the timer ran out for wake 1 .*after its moment/, difference(log_of(overflows: too_late)))
+  end
+
+  def test_a_later_overflow_a_sample_off_the_rate_is_named
+    overflows = overflows_for(MOMENTS)
+    overflows[2] -= SAMPLE
+    found = difference(log_of(overflows: overflows))
+
+    assert_match(/the timer ran out for wake 3 .*puts it at clock #{overflows_for(MOMENTS)[2]}/, found)
+  end
+
+  def test_a_count_a_tick_too_long_is_named
+    overflows = overflows_for(MOMENTS)
+    overflows[1] += TICK
+    found = difference(log_of(overflows: overflows))
+
+    assert_match(/the timer ran out for wake 2 .*#{TICK} off/o, found)
   end
 
   def test_a_run_cut_short_before_a_wake_is_entered_is_named

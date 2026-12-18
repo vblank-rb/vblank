@@ -29,7 +29,7 @@ class TestGenesisZ80CheckedRun < Minitest::Test
   end
 
   # A checked run whose Z80 log is changed on the way to the check, to show the check reads it:
-  # every overflow a tick late (the count a tick too long) and the last wakes' entries gone (a run
+  # every overflow a tick late (the wakes entered before it) and the last wakes' entries gone (a run
   # cut short).
   private def run_with_log_changed(&change)
     run = Class.new(Genesis::CheckedRun) { define_method(:z80_log) { super()&.then(&change) } }
@@ -41,7 +41,16 @@ class TestGenesisZ80CheckedRun < Minitest::Test
       run_with_log_changed { |log| log.with(overflows: log.overflows.map { |clock| clock + Genesis::TimerBSchedule::TICK_CYCLES }) }
     end
 
-    assert_match(/a whole tick/, failure.message)
+    assert_match(/before the timer ran out for it/, failure.message)
+  end
+
+  def test_a_later_overflow_a_chip_sample_off_the_plans_rate_is_named_by_the_checked_run
+    sample = Runtime::ClockDriver::CHIP_SAMPLE_CYCLES
+    failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      run_with_log_changed { |log| log.with(overflows: log.overflows.each_with_index.map { |clock, at| at == 4 ? clock + sample : clock }) }
+    end
+
+    assert_match(/wake 5 .*plan's rate counted from the first overflow puts it at clock/, failure.message)
   end
 
   def test_a_run_cut_short_of_its_last_wakes_is_named_by_the_checked_run

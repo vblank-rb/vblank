@@ -11,15 +11,24 @@ module VBlank
         # second timer ran out for it, and each wake is held to its own logged overflow, not to a
         # computed period. Each overflow is held to its wake's moment: not before it, and less
         # than a
-        # tick after it, with the one allowance of +late_by_up_to+ (see #initialize) for what the
-        # hardware and the handoff to the Z80 cannot put exactly.
+        # tick after it, with the allowance of +first_early_by+ and +first_late_by+ on the first
+        # (see
+        # #initialize) and none on any other.
         #
         # ### The rules
         #
-        # * Wake n's overflow is not before its moment and less than one tick of the timer after it.
+        # * The first overflow is not more than +first_early_by+ before wake 1's moment (the timer's
+        #   prescaler runs through a load, so the first period can be that short) and less than a
+        #   tick and +first_late_by+ after it.
+        # * Every later overflow is exactly where the plan's rate puts it counted from the first:
+        # the
+        #   wake's moment less wake 1's, with +first_early_by+ more, taken up to the next whole tick
+        #   after the first overflow. Every tick of the chip's timer is the same length after the
+        #   first, and the chip logs on its samples, so there is nothing to allow.
         # * Wake n is entered after its own overflow and before the overflow of wake n + 1, or it is
         # entered
-        #   by blank work (the Z80's work for a blank, where it plays what the blank left due), after the
+        #   by blank work (the Z80's work for a blank, where it plays what the blank left due),
+        # after the
         #   blank's arrival and still before the overflow of wake n + 1.
         # * Blank work begins after the blank's arrival and after every wake whose moment is before
         # the
@@ -54,19 +63,16 @@ module VBlank
           # The core runs the chip in whole samples (1008 cycles), so a flag can be read a little
           # before the clock the overflow is logged at; the default is none.
           #
-          # +late_by_up_to+ is how many cycles past a whole tick after its moment an overflow may
-          # be; the default is none. The chip locks a timer's load on a sample of its own
-          # (Nuked-OPN2,
-          # the die-traced model: OPN2_DoTimerB sets timer_b_load_lock at cycle 2 of a sample), and
-          # the Z80's write is not lined up with that, so the first overflow is up to a sample after
-          # the count puts it. Where the real chip differs, it differs the other way: its
-          # divide-by-16
-          # prescaler (timer_b_subcnt, never cleared by a load) keeps running across a load, so the
-          # first period after a load can be up to fifteen samples SHORT, which Genesis Plus GX does
-          # not model (it counts a fresh period of whole samples from the write), so a run on this
-          # core never shows it. The caller adds to a sample what its own handoffs cost (the
-          # clock driver's LATE_BY_UP_TO names each); a count a tick too long is later than that
-          # and is still named.
+          # +first_early_by+ and +first_late_by+ bound the first overflow alone; both default to
+          # none. The chip's Timer B counts the wraps of a divide-by-16 prescaler (the chip's sample
+          # divided by 16) that keeps running through a load (Nuked-OPN2, the die-traced model:
+          # OPN2_DoTimerB's timer_b_subcnt is only ever cleared by its own wrap), so the first
+          # period
+          # after a load is up to fifteen samples short, and the chip locks the load on a sample of
+          # its own (timer_b_load_lock), so the first overflow is up to a sample after the count
+          # puts
+          # it. +first_early_by+ is the first and +first_late_by+ the second and whatever else the
+          # caller can count that the start of the timer is late by.
           # +batches+ are the clocks the 68000 finished putting each batch of requests in the Z80's
           # ring at, oldest first.
           # +moments+ are the clock each wake is due at, wake 1 first. +overflows+ are the clocks
@@ -77,7 +83,7 @@ module VBlank
           # is how
           # many records the emulator had no room to keep: the order cannot be read then.
           def initialize(moments:, overflows:, arrivals:, blanks:, tick_cycles: TimerBSchedule::TICK_CYCLES,
-                         records_missed: 0, entered_early_by: 0, late_by_up_to: 0, batches: [])
+                         records_missed: 0, entered_early_by: 0, first_early_by: 0, first_late_by: 0, batches: [])
             @moments = moments
             @overflows = overflows
             @arrivals = arrivals
@@ -85,7 +91,8 @@ module VBlank
             @tick = tick_cycles
             @records_missed = records_missed
             @entered_early_by = entered_early_by
-            @late_by_up_to = late_by_up_to
+            @first_early_by = first_early_by
+            @first_late_by = first_late_by
             @batches = batches
             @batches_taken = arrivals.select { |arrival| arrival.kind == :batch_taken }.map(&:cycle)
             @entries = arrivals.select { |arrival| arrival.kind == :wake }.map(&:cycle)
@@ -104,7 +111,8 @@ module VBlank
             blank_work = log.arrivals.any? { |arrival| arrival.kind == :blank_work }
             new(moments: wake_moments.first(kept), overflows: log.overflows.first(kept), arrivals: log.arrivals,
                 blanks: blank_work ? blanks : [], records_missed: log.records_missed, batches: batches,
-                entered_early_by: Runtime::ClockDriver::CHIP_SAMPLE_CYCLES, late_by_up_to: Runtime::ClockDriver::LATE_BY_UP_TO)
+                entered_early_by: Runtime::ClockDriver::CHIP_SAMPLE_CYCLES,
+                first_early_by: Runtime::ClockDriver::FIRST_EARLY_CYCLES, first_late_by: Runtime::ClockDriver::START_LATE_CYCLES)
           end
 
           # A sentence about the first rule a wake or a blank's work breaks, or nil.
@@ -152,14 +160,25 @@ module VBlank
           def wake_name(index) = "wake #{index + 1} (due at clock #{@moments[index].round})"
 
           def overflow_difference
-            @overflows.each_with_index do |overflow, index|
-              due = @moments[index] or break
-              return "the timer ran out for #{wake_name(index)} at clock #{overflow.round}, #{(due - overflow).round} before its moment" if overflow < due
+            first = @overflows.first or return nil
+            start = @moments.first or return nil
+            if first < start - @first_early_by
+              return "the timer ran out for #{wake_name(0)} at clock #{first.round}, #{(start - first).round} before its moment, " \
+                     "which is more than the #{@first_early_by} the prescaler can make it early by"
+            end
+            if first >= start + @tick + @first_late_by
+              return "the timer ran out for #{wake_name(0)} at clock #{first.round}, #{(first - start).round} after its moment, " \
+                     "which is a whole tick (#{@tick}) and #{@first_late_by} or more"
+            end
 
-              if overflow >= due + @tick + @late_by_up_to
-                return "the timer ran out for #{wake_name(index)} at clock #{overflow.round}, #{(overflow - due).round} after its moment, " \
-                       "which is a whole tick (#{@tick}) or more"
-              end
+            @overflows.each_with_index.drop(1).each do |overflow, index|
+              due = @moments[index] or break
+              ticks = ((Rational(due - start) + @first_early_by) / @tick).ceil
+              expected = first + (ticks * @tick)
+              next if overflow == expected
+
+              return "the timer ran out for #{wake_name(index)} at clock #{overflow.round}, but the plan's rate counted from the first " \
+                     "overflow puts it at clock #{expected.round} (#{(overflow - expected).round} off)"
             end
             nil
           end
