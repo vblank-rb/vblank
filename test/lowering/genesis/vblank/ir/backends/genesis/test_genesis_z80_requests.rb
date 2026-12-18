@@ -37,10 +37,9 @@ class TestGenesisZ80Requests < Minitest::Test
     end
   end
 
-  Played = Data.define(:ring, :names, :mailbox, :published_at, :taken_at, :wake_spans)
+  Played = Data.define(:ring, :names, :mailbox, :published_at, :taken_at, :wake_spans, :arrivals)
 
-  private def played
-    game = self.game
+  private def played(game = self.game, frames: FRAMES)
     rom = Driver.with_clock_driver_built do
       VBlank.build("Z80REQ", console: :genesis, out: StringIO.new, err: StringIO.new, &game)
     end
@@ -59,15 +58,17 @@ class TestGenesisZ80Requests < Minitest::Test
         wake_at = driver.address_of(:wake_entry)
         returns_at = driver.address_of(:wake_return)
         taken_at = driver.address_of(:batch_taken)
+        kinds = { wake_at => :wake, returns_at => :wake_returns, taken_at => :batch_taken }
         core.watch_z80_arrivals([wake_at, returns_at, taken_at])
-        FRAMES.times { core.run_frame }
+        frames.times { core.run_frame }
         dropped, z80 = core.take_z80_arrivals
         assert_equal 0, dropped
         published = core.take_arrivals.last.select { |address, _| address == rom.built.code.fetch("rt_clock_driver_published") }.map(&:last)
         ring = (0...Driver::RING + 256 - Driver::RING).map { |at| core.z80_ram_read8(Driver::RING + at) }
         mailbox = %i[BLANKS HEAD TAIL TAKEN PUBLISHED LOST].to_h { |name| [name, core.z80_ram_read8(Driver.const_get(name))] }
         Played.new(ring: ring, names: request_names(rom), mailbox: mailbox, published_at: published,
-                   taken_at: z80.select { |address, _| address == taken_at }.map(&:last), wake_spans: wake_spans(z80, wake_at, returns_at))
+                   taken_at: z80.select { |address, _| address == taken_at }.map(&:last), wake_spans: wake_spans(z80, wake_at, returns_at),
+                   arrivals: z80.map { |address, clock| Genesis::Z80WakeOrder::Arrival.new(kinds.fetch(address), clock) })
       ensure
         core.destroy
       end
@@ -109,6 +110,45 @@ class TestGenesisZ80Requests < Minitest::Test
     end
   end
 
+  # A pass that asks more than the queue holds applies it part way through (heard early, as the game
+  # plays on), and a game that stops applies what its last pass asked as it stops: both go to the
+  # ring too, tagged with the blank that ends the pass.
+  private def asking_game(asks:, stop: false)
+    chime = SoundMomentsGame.chime
+    proc do
+      enable_sound
+      sound_driver interrupts_per_second: SoundMomentsGame::WAKES
+      effects = sound_effects :sfx, { chime: chime }
+      count = var(:count, 0)
+      game_loop do
+        if count == 2
+          asks.times { effects.play :chime }
+          halt if stop
+        end
+        count = count + 1
+        wait_vblank
+      end
+    end
+  end
+
+  def test_a_game_that_stops_publishes_the_requests_of_its_last_pass
+    run = played(asking_game(asks: 3, stop: true), frames: 12)
+    tags_and_commands = batches_of(run, run.mailbox.fetch(:PUBLISHED)).map { |tag, commands| [tag, commands.map(&:first)] }
+
+    assert_equal 0, run.mailbox.fetch(:LOST)
+    assert_includes tags_and_commands.map(&:last), ["rt_sfx_play_applied"] * 3
+  end
+
+  # More requests than the ring takes at once cannot be published whole; they are counted, not
+  # dropped without a word, and the request the queue held after them is published at the pass's
+  # end.
+  def test_a_pass_that_fills_the_queue_publishes_part_way_through_and_at_its_end
+    run = played(asking_game(asks: Runtime::Wakes::MOST_REQUESTS + 1), frames: 12)
+
+    assert_equal 1, run.mailbox.fetch(:LOST), "the full queue is too much for the ring, and is counted"
+    assert_equal [1, 1], [run.mailbox.fetch(:PUBLISHED) - 1, batches_of(run, run.mailbox.fetch(:PUBLISHED)).last.last.size]
+  end
+
   # Three batches: the setup pass's own sound log entry (at blank 1, where the first pass ends), the
   # song asked for in pass 2 and the chime in pass 5.
   def test_each_passs_requests_are_a_batch_in_the_ring_tagged_with_the_blank_that_ends_the_pass
@@ -121,14 +161,14 @@ class TestGenesisZ80Requests < Minitest::Test
     assert_equal [CHIME_PASS + 2, ["rt_sfx_play_applied"]], chime
   end
 
+  # The rule is the checker's (Z80WakeOrder): each batch is taken inside the first wake the Z80
+  # enters
+  # after the batch is put in the ring.
   def test_the_z80_takes_a_batch_in_the_first_wake_it_enters_after_the_batch_is_put_in
     run = played
 
     assert_equal 3, run.taken_at.size
-    run.published_at.zip(run.taken_at).each_with_index do |(published, taken), index|
-      first_wake = run.wake_spans.find { |entered, _| entered > published }
-      assert_operator first_wake.first, :<, taken, "batch #{index + 1} was taken before its wake was entered"
-      assert_operator taken, :<, (first_wake.last || Float::INFINITY), "batch #{index + 1} was taken after the first wake after it returned"
-    end
+    order = Genesis::Z80WakeOrder.new(moments: [], overflows: [], arrivals: run.arrivals, blanks: [], batches: run.published_at)
+    assert_nil order.difference
   end
 end

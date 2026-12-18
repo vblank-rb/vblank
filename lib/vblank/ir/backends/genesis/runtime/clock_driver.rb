@@ -459,11 +459,24 @@ module VBlank
             # can name (Wakes.request_routines), a request's number being its place in that list
             # (the table rt_clock_driver_requests). Uses D2 to D6 and A0 to A4; the bus is held
             # until the end.
+            #
+            # rt_clock_driver_publish_early is the same for the queue applied part way through a
+            # pass (it was full) or as the game stops: the blank that ends the pass is the next one,
+            # so its tag is one more, and every register it uses is kept.
             def emit_publish(asm, at, routines)
+              emit_publish_routine(asm, at, "rt_clock_driver_publish", early: false)
+              emit_publish_routine(asm, at, "rt_clock_driver_publish_early", early: true)
+              asm.label("rt_clock_driver_requests")
+              asm.data_longs(routines)
+            end
+
+            def emit_publish_routine(asm, at, name, early:)
               mail = ->(place) { asm.abs_l(Recordings::Z80_MEMORY + place) }
-              asm.label("rt_clock_driver_publish")
+              kept = %i[d2 d3 d4 d5 d6 a0 a1 a2 a3 a4]
+              asm.label(name)
+              asm.movem_push(:l, *kept) if early
               asm.tst(:w, at.call(Wakes::QUEUED))
-              asm.branch(:eq, "rt_clock_driver_publish_none")
+              asm.branch(:eq, "#{name}_none")
               Recordings.emit_bus_requested(asm)
               asm.lea(asm.abs_l(Recordings::Z80_MEMORY + RING), asm.a(1))
               asm.moveq(0, asm.d(2))
@@ -480,10 +493,11 @@ module VBlank
               asm.addq(:w, 2, asm.d(5))
               asm.add(:w, asm.d(4), asm.d(5))
               asm.cmp(:w, asm.imm(0x100), asm.d(5))
-              asm.branch(:cc, "rt_clock_driver_publish_full")
+              asm.branch(:cc, "#{name}_full")
               asm.moveq(0, asm.d(4))
               asm.move(:b, mail.call(BLANKS), asm.d(4))
               asm.sub(:w, at.call(Wakes::PENDING), asm.d(4))
+              asm.addq(:b, 1, asm.d(4)) if early
               asm.move(:b, asm.d(4), asm.idx(1, 0, 2, :w))
               asm.addq(:b, 1, asm.d(2))
               asm.move(:b, at.call(Wakes::QUEUED, 1), asm.idx(1, 0, 2, :w))
@@ -491,16 +505,16 @@ module VBlank
               asm.lea(at.call(Wakes::QUEUE), asm.a(0))
               asm.move(:w, at.call(Wakes::QUEUED), asm.d(5))
               asm.subq(:w, 1, asm.d(5))
-              asm.label("rt_clock_driver_publish_command")
+              asm.label("#{name}_command")
               asm.move(:l, asm.post(0), asm.d(6))
               asm.lea(asm.abs_l("rt_clock_driver_requests"), asm.a(2))
               asm.moveq(0, asm.d(4))
-              asm.label("rt_clock_driver_publish_find")
+              asm.label("#{name}_find")
               asm.cmp(:l, asm.post(2), asm.d(6))
-              asm.branch(:eq, "rt_clock_driver_publish_found")
+              asm.branch(:eq, "#{name}_found")
               asm.addq(:b, 1, asm.d(4))
-              asm.bra("rt_clock_driver_publish_find")
-              asm.label("rt_clock_driver_publish_found")
+              asm.bra("#{name}_find")
+              asm.label("#{name}_found")
               asm.move(:b, asm.d(4), asm.idx(1, 0, 2, :w))
               asm.addq(:b, 1, asm.d(2))
               2.times do
@@ -511,21 +525,20 @@ module VBlank
                   asm.addq(:b, 1, asm.d(2))
                 end
               end
-              asm.dbra(asm.d(5), "rt_clock_driver_publish_command")
+              asm.dbra(asm.d(5), "#{name}_command")
               # Where the batch is whole: the emulator reads when the 68000 gets here (a label costs
               # no bytes).
-              asm.label("rt_clock_driver_published")
+              asm.label(early ? "rt_clock_driver_published_early" : "rt_clock_driver_published")
               asm.move(:b, asm.d(2), mail.call(HEAD))
               asm.addq(:b, 1, mail.call(PUBLISHED))
-              asm.bra("rt_clock_driver_publish_done")
-              asm.label("rt_clock_driver_publish_full")
+              asm.bra("#{name}_done")
+              asm.label("#{name}_full")
               asm.addq(:b, 1, mail.call(LOST))
-              asm.label("rt_clock_driver_publish_done")
+              asm.label("#{name}_done")
               Recordings.emit_bus_released(asm)
-              asm.label("rt_clock_driver_publish_none")
+              asm.label("#{name}_none")
+              asm.movem_pop(:l, *kept) if early
               asm.rts
-              asm.label("rt_clock_driver_requests")
-              asm.data_longs(routines)
             end
 
             # The Z80 told of a blank, first thing in the vertical interrupt once the wakes' clock

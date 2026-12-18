@@ -182,7 +182,7 @@ module VBlank
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
               level = memory.reserved?(LEVEL)
               emit_start(asm, at, plan, level: level)
-              emit_stubs(asm, at, memory, effects: effects.positive?)
+              emit_stubs(asm, at, memory, effects: effects.positive?, clock_driver: clock_driver)
               emit_apply(asm, at, level_from, clock_driver: clock_driver)
               ClockDriver.emit_publish(asm, at, request_routines(memory, effects: effects.positive?)) if clock_driver
               emit_boundary(asm, at, plan, samples: samples, falls: falls)
@@ -190,7 +190,7 @@ module VBlank
               emit_line(asm, at, plan)
               emit_set_line(asm, at, plan)
               emit_begin(asm, at, plan, clock_driver: clock_driver)
-              emit_stopping(asm, at)
+              emit_stopping(asm, at, clock_driver: clock_driver)
               emit_song_step(asm, at, plan)
               emit_wake(asm, at, memory, plan, effects: effects, level: level)
             end
@@ -222,7 +222,7 @@ module VBlank
 
             # The game's name for each routine it asks through: it puts the request in the queue.
             # A0 is the routine that applies it; D0 and D1 are what the game handed.
-            def emit_stubs(asm, at, memory, effects:)
+            def emit_stubs(asm, at, memory, effects:, clock_driver: false)
               names = MUSIC_ROUTINES + (Music.holds?(memory) ? HOLD_ROUTINES : []) + (effects ? EFFECT_ROUTINES : [])
               names.each do |name|
                 asm.label(name)
@@ -252,10 +252,13 @@ module VBlank
               asm.movem_push(:l, :d0, :d1, :a0)
               asm.move_from_sr(asm.pre(M68000::SP))
               asm.ori_to_sr(Frame::INTERRUPTS_OFF_BITS)
+              asm.jsr(asm.abs_l("rt_clock_driver_publish_early")) if clock_driver
               asm.jsr(asm.abs_l("rt_wakes_drain"))
               asm.move_to_sr(asm.post(M68000::SP))
               asm.movem_pop(:l, :d0, :d1, :a0)
-              asm.jmp(asm.ind(0))
+              # With the Z80's ring the request is queued again, in the room the drain made, so it
+              # is published at the pass's end like the rest; without it the request is made here.
+              clock_driver ? asm.bra("rt_wakes_ask") : asm.jmp(asm.ind(0))
             end
 
             # rt_wakes_apply, as a pass ends, with the interrupts held off: every request of the
@@ -495,7 +498,7 @@ module VBlank
             # (Reference::SoundProgram#finish_run), the interrupts held off, and the line interrupt
             # is switched off. STOP_FROM keeps how many entries the sound log held before: those
             # since the last blank are wakes of a pass the interpreter does not play wakes for.
-            def emit_stopping(asm, at)
+            def emit_stopping(asm, at, clock_driver: false)
               asm.label("rt_wakes_stopping")
               asm.movem_push(:l, :d0, :d1, :d2, :a0, :a1)
               asm.move_from_sr(asm.pre(M68000::SP))
@@ -503,6 +506,7 @@ module VBlank
               asm.move(:w, at.call(Sound::LOGGED), at.call(STOP_FROM))
               asm.clr(:w, at.call(STARTED))
               asm.move(:w, asm.imm(NEVER), at.call(NEXT_LINE))
+              asm.jsr(asm.abs_l("rt_clock_driver_publish_early")) if clock_driver
               asm.jsr(asm.abs_l("rt_wakes_drain"))
               asm.move(:w, asm.imm(mode1_word(false)), asm.abs_l(Console::GenesisHardware::VDP_CONTROL))
               asm.move_to_sr(asm.post(M68000::SP))
