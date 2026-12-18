@@ -807,7 +807,7 @@ index fffe0ae..50e19a9 100644
  uint32 vblankWatch[2] = {0xffffffff, 0xffffffff};
  uint8 vblankWatchHit = 0;
  
-+//VBLANK PROBE: where the 65816 arrived, without stopping. The harness writes up to four 24-bit addresses
++//VBLANK PROBE: where the 65816 arrived, without stopping. The harness writes up to sixteen 24-bit addresses
 +//into vblankArrivalWatch, and each time the 65816 is about to start an instruction at one of them an entry
 +//is kept (vblankArrivalsTake): sixteen bytes, the number of the address watched (0 to 3), three bytes unused,
 +//the S-DSP's clocks since power-on as a little-endian word of 32 bits, then the 65816's master clocks as one
@@ -816,7 +816,7 @@ index fffe0ae..50e19a9 100644
 +//clocks are those of this moment. The log is kept from the first time it is taken, and an entry is the count
 +//of those not kept (past a million in one take) as a word of 32 bits, then the entries.
 +extern uint32 vblankDspClocks;
-+uint32 vblankArrivalWatch[4] = {0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff};
++uint32 vblankArrivalWatch[16] = {0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff};
 +static const uint vblankArrivalEntries = 1 << 20;
 +static uint8* vblankArrivalLog = nullptr;
 +static uint vblankArrivalCount = 0;
@@ -840,7 +840,7 @@ index fffe0ae..50e19a9 100644
 +
 +auto CPU::vblankArrive() -> void {
 +  if(!vblankArrivalLog) return;
-+  for(uint watch : range(4)) {
++  for(uint watch : range(16)) {
 +    if(r.pc.d != vblankArrivalWatch[watch]) continue;
 +    synchronizeSMP();
 +    if(vblankArrivalCount >= vblankArrivalEntries) { vblankArrivalDropped++; return; }
@@ -877,8 +877,8 @@ index fffe0ae..50e19a9 100644
  namespace SuperFamicom { extern uint32_t vblankWatch[2]; extern uint8_t vblankWatchHit; }
  static uint8_t vblank_watch_bytes[9] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0};
 +// The addresses the 65816's arrivals are logged at (RETRO_MEMORY_VBLANK_ARRIVAL_WATCH, SuperFamicom::vblankArrivalWatch in sfc/cpu/cpu.cpp).
-+namespace SuperFamicom { extern uint32_t vblankArrivalWatch[4]; }
-+static uint8_t vblank_arrival_watch_bytes[16] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
++namespace SuperFamicom { extern uint32_t vblankArrivalWatch[16]; }
++static uint8_t vblank_arrival_watch_bytes[64] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
  
  static int run_ahead_frames = 0;
  
@@ -886,7 +886,7 @@ index fffe0ae..50e19a9 100644
  		SuperFamicom::vblankWatch[watch] = vblank_watch_bytes[watch * 4] | (vblank_watch_bytes[watch * 4 + 1] << 8)
  			| (vblank_watch_bytes[watch * 4 + 2] << 16) | ((uint32_t)vblank_watch_bytes[watch * 4 + 3] << 24);
  	SuperFamicom::vblankWatchHit = 0;
-+	for (unsigned watch = 0; watch < 4; watch++)
++	for (unsigned watch = 0; watch < 16; watch++)
 +		SuperFamicom::vblankArrivalWatch[watch] = vblank_arrival_watch_bytes[watch * 4] | (vblank_arrival_watch_bytes[watch * 4 + 1] << 8)
 +			| (vblank_arrival_watch_bytes[watch * 4 + 2] << 16) | ((uint32_t)vblank_arrival_watch_bytes[watch * 4 + 3] << 24);
  	bool is_fast_forwarding = false;
@@ -898,7 +898,7 @@ index fffe0ae..50e19a9 100644
  #define RETRO_MEMORY_VBLANK_WATCH 0x800D
 +// Where the 65816 arrived since this was last asked, without stopping (SuperFamicom::vblankArrivalsTake in sfc/cpu/cpu.cpp).
 +#define RETRO_MEMORY_VBLANK_ARRIVALS 0x800E
-+// Sixteen bytes, live and written by the harness: the four addresses the arrivals are logged at (4 bytes each,
++// Sixty-four bytes, live and written by the harness: the sixteen addresses the arrivals are logged at (4 bytes each,
 +// little-endian; 0xffffffff for none).
 +#define RETRO_MEMORY_VBLANK_ARRIVAL_WATCH 0x800F
  

@@ -317,27 +317,27 @@ module RubySNESEmulator
       [dropped, ticks]
     end
 
-    # Makes the core log each time the 65816 is about to start an instruction at one of +addresses+, four at
+    # Makes the core log each time the 65816 is about to start an instruction at one of +addresses+, sixteen at
     # most, each 24 bits as for #watch_at, without stopping (#take_arrivals). None logs nothing, which is how a
     # core starts. The log starts at the first #take_arrivals.
     def log_arrivals_at(*addresses)
-      raise ArgumentError, "at most four addresses can be logged" if addresses.size > 4
+      raise ArgumentError, "at most sixteen addresses can be logged" if addresses.size > 16
 
       refuse_core_without_arrivals!
-      @frontend.memory_write(ARRIVAL_WATCH, 0, (addresses + [0xFFFFFFFF] * (4 - addresses.size)).pack("V4"))
+      @frontend.memory_write(ARRIVAL_WATCH, 0, (addresses + [0xFFFFFFFF] * (16 - addresses.size)).pack("V16"))
       self
     end
 
     # A core built from the probe patch before it could log arrivals.
     private def refuse_core_without_arrivals!
-      return if @frontend.memory_size(ARRIVAL_WATCH) == 16
+      return if @frontend.memory_size(ARRIVAL_WATCH) == 64
 
       raise LoadError, "#{CoreLibrary.path} was built from an older probe patch, which cannot log arrivals. " \
                        "Build it again with `rake compile_core` in ruby-snes-emulator/."
     end
 
     # One time the 65816 was about to start an instruction at an address #log_arrivals_at names (#take_arrivals):
-    # +which+ is that address's place in the list, 0 to 3. +dsp_clocks+ and +master_clocks+ are as for a PortRead.
+    # +which+ is that address's place in the list, 0 to 15. +dsp_clocks+ and +master_clocks+ are as for a PortRead.
     # The sound unit is brought up to the 65816 before the entry is made, as a write to a port does it, so every
     # PortRead the sound unit made before the 65816 got there is in the log of port reads, and +master_clocks+ is
     # on the same axis as theirs.

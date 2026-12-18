@@ -144,11 +144,11 @@ class TestCore < Minitest::Test
     end
   end
 
-  def test_no_more_than_four_addresses_can_be_logged
+  def test_no_more_than_sixteen_addresses_can_be_logged
     Dir.mktmpdir do |dir|
       core = RubySNESEmulator::Core.new(HandMadeCartridge.write(dir, ASKS_ONCE))
 
-      assert_raises(ArgumentError) { core.log_arrivals_at(1, 2, 3, 4, 5) }
+      assert_raises(ArgumentError) { core.log_arrivals_at(*(1..17)) }
     ensure
       core&.destroy
     end
