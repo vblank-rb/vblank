@@ -96,6 +96,27 @@ module VBlank
             FADE_VOLUME = 1
             FADE_COUNT = 2
             FADING = PLAYER + 0x4C
+            # What a square voice that steps its tone shapes keeps, SHAPE_BYTES for each of the
+            # three square voices, in the last room of the Z80's memory (up to 0x2000, its end):
+            # the four shapes as the note was given them (two bits each, kept turned so the
+            # current frame's is the lowest and the frame before's the highest), the voice's
+            # flags, the number of the lowest sound log entry its shapes make and how far past it
+            # each shape's entry is (the songs' entries are numbered in the order the game meets
+            # them, so one shape's number is not the next's). The PSG has one square shape, so a
+            # shape is written to no register: all the Z80 does is log [:duty, voice, shape] each
+            # wake one differs from the wake before's (Reference::Player#step_shapes), which the
+            # checked run holds to the interpreter's log. SHAPING is the number of voices that
+            # step, nought where none does, so a wake with none costs a test.
+            SHAPES = 0x1FE8
+            SHAPE_BYTES = 8
+            SHAPE_OFFSETS = 4 # four bytes: what each shape's entry number is past the entry number in SHAPE_ENTRY
+            SHAPE_VOICES = 3 # the square voices; the noise voice has no shapes
+            SHAPE_BITS = 0
+            SHAPE_FLAGS = 1
+            SHAPE_ENTRY = 2
+            SHAPE_ACTIVE_BIT = 7
+            SHAPE_FRESH_BIT = 6 # struck this tick: frame 0, which logs nothing
+            SHAPING = PLAYER + 0x4D
             # The step byte of a square note that fades or swells (NOTE_FADES) has this
             # bit set where the note climbs.
             FADE_UP_BIT = 7
@@ -165,7 +186,7 @@ module VBlank
             def emit_cleared(z)
               z.load :hl, PLAYER
               z.load :de, PLAYER + 1
-              z.load :bc, FADING + 1 - PLAYER - 1
+              z.load :bc, SHAPING + 1 - PLAYER - 1
               z.load [:hl], 0
               z.ldir
             end
@@ -218,8 +239,10 @@ module VBlank
               z.ret
             end
 
-            # :song_tick, once a wake (Reference::Player#timer_wake): the song picked up starts, the
-            # count adds its step, and on a tick the song walks.
+            # :song_tick, once a wake (Reference::Player#timer_wake): the song picked up starts,
+            # the count adds its step, and on a tick the song walks. The tone shapes step on every
+            # wake, a tick or not, as the interpreter's end of a frame does
+            # (Reference::Player#finish_frame).
             def emit_song_tick(z)
               z.label :song_tick
               z.load :a, 1
@@ -234,6 +257,9 @@ module VBlank
               z.or_a :a
               z.call :nz, :song_frame
               z.label :song_tick_done
+              z.load :a, [SHAPING]
+              z.or_a :a
+              z.call :nz, :shapes_step
               z.xor_a :a
               z.load [TICKING], :a
               z.jump :rom_close
@@ -317,7 +343,7 @@ module VBlank
                 z.call :chip_write
                 z.label :"silence_fm_skip_#{voice}"
               end
-              z.ret
+              z.jump :shapes_cleared
             end
 
             # :song_load, for song number A: its record read, each part's state set up at its
@@ -630,6 +656,10 @@ module VBlank
               z.jump :z, :event_note_fades
               z.cp_a Z80SongTable::CLEAR_FADE
               z.jump :z, :event_clear_fade
+              z.cp_a Z80SongTable::SET_SHAPES
+              z.jump :z, :event_set_shapes
+              z.cp_a Z80SongTable::CLEAR_SHAPES
+              z.jump :z, :event_clear_shapes
               z.set DONE_BIT, [:ix, PART_INFO]
               z.jump :event_saved
               z.label :event_volume
@@ -743,6 +773,35 @@ module VBlank
               z.load :d, 0
               z.load :hl, FADES + FADE_STEP
               z.add_hl :de
+              z.load [:hl], 0
+              z.pop :hl
+              z.jump :event_next
+              # SET_SHAPES: the shapes, then the number of the entry for shape 0, are kept in the
+              # voice's record, struck fresh. The stream's place (HL) is kept while :shape_record
+              # finds the record.
+              z.label :event_set_shapes
+              z.push :hl
+              z.call :shape_record
+              z.ex_de_hl
+              z.pop :hl
+              z.call :fetch
+              z.load [:de], :a
+              z.inc :de
+              z.load :a, 1 << SHAPE_ACTIVE_BIT | 1 << SHAPE_FRESH_BIT
+              z.load [:de], :a
+              z.inc :de
+              (2 + 4).times do |byte|
+                z.call :fetch
+                z.load [:de], :a
+                z.inc :de unless byte == 5
+              end
+              z.load :a, 1
+              z.load [SHAPING], :a
+              z.jump :event_next
+              z.label :event_clear_shapes
+              z.push :hl
+              z.call :shape_record
+              z.inc :l
               z.load [:hl], 0
               z.pop :hl
               z.jump :event_next
@@ -908,6 +967,7 @@ module VBlank
               z.ret
               emit_falls(z)
               emit_fades(z)
+              emit_shapes(z)
               emit_fm_effects(z)
             end
 
@@ -1065,6 +1125,84 @@ module VBlank
               z.jump :nz, :fades_voice
               z.load :a, :d
               z.load [FADING], :a
+              z.ret
+            end
+
+            # The tone shapes of square voices. :shape_record finds the record of the part IX
+            # points to in HL. :shapes_step, once a wake after the song's tick, goes through the
+            # voices that step: a voice struck this wake only starts counting, and one a wake on
+            # logs the entry of its current shape where that is not the shape of the wake before
+            # (the lowest two bits against the highest two), then turns the shapes a place round.
+            # SHAPING is set to the voices still stepping. :shapes_cleared forgets what a song
+            # before left.
+            def emit_shapes(z)
+              z.label :shapes_cleared
+              z.xor_a :a
+              z.load [SHAPING], :a
+              SHAPE_VOICES.times { |voice| z.load [SHAPES + (voice * SHAPE_BYTES) + SHAPE_FLAGS], :a }
+              z.ret
+              z.label :shape_record
+              z.load :a, [:ix, PART_INFO]
+              z.and_a 3
+              3.times { z.rlca }
+              z.load :e, :a
+              z.load :d, 0
+              z.load :hl, SHAPES
+              z.add_hl :de
+              z.ret
+              z.label :shapes_step
+              z.load :ix, SHAPES
+              z.load :b, SHAPE_VOICES
+              z.load :d, 0 # the voices still stepping
+              z.label :shapes_voice
+              z.load :a, [:ix, SHAPE_FLAGS]
+              z.or_a :a
+              z.jump :z, :shapes_next
+              z.inc :d
+              z.bit SHAPE_FRESH_BIT, [:ix, SHAPE_FLAGS]
+              z.jump :nz, :shapes_fresh
+              z.load :a, [:ix, SHAPE_BITS]
+              z.and_a 3
+              z.load :e, :a
+              z.load :a, [:ix, SHAPE_BITS]
+              2.times { z.rlca }
+              z.and_a 3
+              z.cp_a :e
+              z.jump :z, :shapes_turn
+              z.push :bc
+              z.push :de
+              z.load :a, :e
+              z.add_a SHAPE_OFFSETS
+              z.load :e, :a
+              z.load :d, 0
+              z.push :ix
+              z.pop :hl
+              z.add_hl :de
+              z.load :a, [:hl]
+              z.load :e, :a
+              z.load :l, [:ix, SHAPE_ENTRY]
+              z.load :h, [:ix, SHAPE_ENTRY + 1]
+              z.add_hl :de
+              z.ex_de_hl
+              z.call :log_entry
+              z.pop :de
+              z.pop :bc
+              z.jump :shapes_turn
+              z.label :shapes_fresh
+              z.res SHAPE_FRESH_BIT, [:ix, SHAPE_FLAGS]
+              z.label :shapes_turn
+              z.load :a, [:ix, SHAPE_BITS]
+              2.times { z.rrca }
+              z.load [:ix, SHAPE_BITS], :a
+              z.label :shapes_next
+              z.push :de
+              z.load :de, SHAPE_BYTES
+              z.add_index :ix, :de
+              z.pop :de
+              z.dec :b
+              z.jump :nz, :shapes_voice
+              z.load :a, :d
+              z.load [SHAPING], :a
               z.ret
             end
 

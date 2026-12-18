@@ -22,7 +22,11 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
   # (NOTE_FADES, CLEAR_FADE) are tried before a stream's last tag, a compare and a jump each for the
   # events that reach it, which moved it 234 cycles more; still under the retail driver's steady
   # PSG loudness write (175,191).
-  OUR_LATEST_PSG_VOLUME_CYCLES = 119_049
+  # The wake's end-of-wake test of whether a voice steps tone shapes (SHAPING, a load, an OR and a
+  # call that is not taken) and the two tags for them (SET_SHAPES, CLEAR_SHAPES), tried before a
+  # stream's last tag, moved it 354 cycles more; still under the retail driver's steady PSG
+  # loudness write (175,191).
+  OUR_LATEST_PSG_VOLUME_CYCLES = 119_403
 
   # The latest each kind of write of the FM song below was made after its overflow, in a wake that
   # loaded an instrument and in one that did not (see Z80WakeOrder for what the retail driver

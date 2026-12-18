@@ -65,6 +65,10 @@ module VBlank
         # where it climbs) then the pitch; the note after it, or a rest, that does not is preceded
         # by CLEAR_FADE.
         #
+        # A square note that steps through tone shapes (Audio::Duty) is preceded by SET_SHAPES,
+        # and the note after it, or a rest, that does not by CLEAR_SHAPES. The PSG has one shape
+        # and writes none: the player only logs each change of shape, as the interpreter does.
+        #
         # What a part's notes may say beyond that (a slide, a vibrato, a swell on the noise voice, a
         # recording, a sound effect's priority) is refused in plain words until a slice makes it.
         # Tags from
@@ -132,6 +136,8 @@ module VBlank
           NOTE_ATTENUATED = 0x03 # a NOTE struck at a named attenuation and not falling: that attenuation
           NOTE_FADES = 0x04 # a NOTE that fades out or swells in: the step (FADE_UP set where it climbs), then the pitch
           CLEAR_FADE = 0x15 # the voice's last note faded or swelled and this one does not, or is a rest
+          SET_SHAPES = 0x16 # the next note steps through tone shapes: a byte of four shapes, the lowest sound log entry number they make (u16), and each shape's entry past it (4 bytes)
+          CLEAR_SHAPES = 0x17 # the voice's last note stepped its shapes and this one does not, or is a rest
           FADE_UP = 0x80
           SET_VOLUME = 0x10
           SET_PATCH = 0x11
@@ -179,7 +185,7 @@ module VBlank
 
           # What a part's notes carry while the stream is read: the volume and the patch the next
           # note is struck with.
-          Held = Struct.new(:volume, :patch, :falling, :may_fall, :fading, :may_fade)
+          Held = Struct.new(:volume, :patch, :falling, :may_fall, :fading, :may_fade, :shaping, :may_shape)
           Stream = Data.define(:body, :loops)
 
           # A song's head and the streams its parts read. A stream's +loops+ are each
@@ -276,7 +282,8 @@ module VBlank
 
             kind = IR::Tunes.part_kind(part)
             held = Held.new(part.volume, (@patches.index(part.fm) if part.fm), false, part.events.any? { |event| IR::Tunes.said_fall(event) }, false,
-                            part.events.any? { |event| said_fade_stepping(part, kind, event) })
+                            part.events.any? { |event| said_fade_stepping(part, kind, event) },
+                            false, !part.duties.nil? || part.events.any? { |event| event[Audio::Music::Part::DUTY_SLOT] })
             out = []
             loops = []
             append_wait(out, first.first.first)
@@ -315,6 +322,7 @@ module VBlank
               volume = event[3] || part.volume
               falls = said_fall_heard(event, volume)
               out << CLEAR_FALL if (held.falling || (force && held.may_fall)) && !falls&.steps&.positive?
+              append_shapes(out, channel, IR::Tunes.said_duty(part, event), held, force: force)
               fade = said_fade_heard(part, kind, event, volume, falls)
               out << CLEAR_FADE if (held.fading || (force && held.may_fade)) && !fade
               held.fading = !fade.nil?
@@ -330,12 +338,47 @@ module VBlank
             else
               out << CLEAR_FALL if held.falling || (force && held.may_fall)
               out << CLEAR_FADE if held.fading || (force && held.may_fade)
+              out << CLEAR_SHAPES if held.shaping || (force && held.may_shape)
+              held.shaping = false
               held.falling = false
               held.fading = false
               out << REST
             end
             out.concat(words_le(entry_numbers(song, channel, part, kind, event)))
             append_wait(out, wait)
+          end
+
+          # The tone shapes of a note that steps them (Audio::Duty): SET_SHAPES before it, with
+          # the four shapes as the chip's numbers (two bits each, the note's first frame lowest)
+          # and the sound log's entries for the shapes (#duty_entry_bytes). A note that does not,
+          # after one that did, clears the voice's.
+          def append_shapes(out, channel, duty, held, force:)
+            if duty&.steps?
+              shapes = duty.shapes.each_with_index.sum { |shape, frame| Audio::Duty::NUMBERS.fetch(shape) << (2 * frame) }
+              out.concat([SET_SHAPES, shapes, *duty_entry_bytes(channel, duty)])
+              held.shaping = true
+            elsif held.shaping || (force && held.may_shape)
+              out << CLEAR_SHAPES
+              held.shaping = false
+            end
+          end
+
+          # The numbers of the sound log entries [:duty, +channel+, shape] for the shapes of
+          # +duty+: the lowest, as two bytes, then how far past it each shape's is, a byte for
+          # each of the chip's four shapes (Audio::Duty::NUMBERS), nought for one the note does
+          # not use. The log numbers its entries in the order the game meets them, so they are not
+          # one after the other, and the Z80 keeps the one number and four small ones where it
+          # would need four.
+          def duty_entry_bytes(channel, duty)
+            used = duty.shapes.uniq
+            numbers = used.to_h { |shape| [shape, @number_of.call([:duty, channel, shape])] }
+            lowest = numbers.values.min
+            if numbers.values.max - lowest > 0xFF
+              raise Lowering::NotMadeYet.new("A song steps tone shapes on voice #{channel}, and the sound log's entries for them are more than 255 apart. " \
+                                             "The Genesis song player on the sound processor does not make that yet. To fix this, step fewer shapes.", part: "shapes far apart")
+            end
+
+            [*words_le([lowest]), *Audio::Duty::NUMBERS.keys.map { |shape| numbers.key?(shape) ? numbers.fetch(shape) - lowest : 0 }]
           end
 
           # The fall of +event+ where its note is heard (a note too quiet to hear is struck plainly,
@@ -396,7 +439,7 @@ module VBlank
             frequency = event[1]
             entries = [[:note, song.name, frequency],
                        IR::Tunes.voice_entry(channel, song.name, frequency, event[3] || part.volume, fade: IR::Tunes.said_fade(part, event), fall: IR::Tunes.said_fall(event),
-                                                                                                    slide: IR::Tunes.said_slide(part, event),
+                                                                                                    slide: IR::Tunes.said_slide(part, event), duty: (IR::Tunes.said_duty(part, event) if frequency.positive?),
                                                                                                     side: IR::Tunes.note_side(part, event))]
             if kind == :noise
               entries << (frequency.zero? ? [:noise, nil] : [:noise, { pitch: frequency, decay: part.decay, volume: part.volume,
@@ -444,7 +487,7 @@ module VBlank
 
           # The part of a song's notes the table does not carry yet, in plain words.
           def said_by(part)
-            { fade: (part.fade unless IR::Tunes.part_kind(part) == :square), slide: part.slide, vibrato: part.vibrato, pan: part.pan, duties: part.duties, chip_envelope: part.chip_envelope,
+            { fade: (part.fade unless IR::Tunes.part_kind(part) == :square), slide: part.slide, vibrato: part.vibrato, pan: part.pan, chip_envelope: part.chip_envelope,
               envelope: part.envelope, own_loop: part.own_loop, places: part.places, from_file: part.from_file,
               wave_from_file: part.wave_from_file }.find { |_, value| !value.nil? }&.first
           end
@@ -470,7 +513,7 @@ module VBlank
           # Whether +event+ names anything past its frame, pitch, volume and (on an FM part)
           # instrument.
           def event_sets_more?(event, kind)
-            event.each_with_index.any? { |slot, at| !slot.nil? && ((at > 3 && at != Audio::Music::Part::FALL_SLOT && !(at == Audio::Music::Part::FADE_SLOT && kind == :square)) || (at == 2 && kind != :fm)) }
+            event.each_with_index.any? { |slot, at| !slot.nil? && ((at > 3 && at != Audio::Music::Part::FALL_SLOT && at != Audio::Music::Part::DUTY_SLOT && !(at == Audio::Music::Part::FADE_SLOT && kind == :square)) || (at == 2 && kind != :fm)) }
           end
 
           def raise_not_made_yet(song, what, fix)
