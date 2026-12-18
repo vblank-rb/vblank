@@ -31,9 +31,12 @@ module VBlank
         # stops) goes before it in words of their own, once and not at every blank. A word is seen when the sound unit
         # reads its number from port 0.
         class SoundStamps
-          # One word to the sound unit: +command+ is what port 1 held, +written+ and +seen+ the sound unit's clocks
-          # at the write of its number and at the program's read of it (nil until it is read).
-          Word = Data.define(:command, :number, :written, :seen, :mark) do
+          # One word to the sound unit: +command+ is what port 1 held, +written+ and +seen+ the
+          # sound unit's clocks at the write of its number and at the program's read of it (nil
+          # until it is read). +written_master+ is the write in the 65816's master clocks, which an
+          # arrival of the 65816 at an address is in too, so the order of a write and an arrival
+          # is read off them with no scale between.
+          Word = Data.define(:command, :number, :written, :seen, :mark, :written_master) do
             # Whether this write of port 0 was a blank's, which is a write of port 0 alone.
             def mark? = mark
 
@@ -66,13 +69,24 @@ module VBlank
             @held = [] # the writes of a word begun and not finished
             @unseen = [] # the words written and not yet read, oldest first
             @key_ons = [] # every value written to the S-DSP's KON that keys a voice, oldest first
+            # The 65816's master clocks at the blank interrupt's start and at its done, oldest first
+            @arrivals = [[], []]
           end
 
-          # Starts the probe's three logs; what they answer now is nothing (Core#take_sound_writes).
-          def start(probe)
+          # Where an interrupt's own work begins and where it is done, as addresses (HeadlessRun
+          # reads them from the build): its first instruction, and the place after its last work,
+          # before the registers are put back.
+          Interrupt = Data.define(:start, :done)
+
+          # Starts the probe's logs; what they answer now is nothing (Core#take_sound_writes).
+          # +blank_interrupt+ is the blank's Interrupt, whose arrivals are logged
+          # (Core#log_arrivals_at).
+          def start(probe, blank_interrupt:)
             probe.take_sound_writes
             probe.take_port_reads
             probe.take_timer_ticks
+            probe.log_arrivals_at(blank_interrupt.start, blank_interrupt.done)
+            probe.take_arrivals
           end
 
           # Reads what the probe stamped since it was last asked into this record.
@@ -80,10 +94,12 @@ module VBlank
             dropped_writes, writes = probe.take_sound_writes
             dropped_reads, reads = probe.take_port_reads
             dropped_ticks, ticks = probe.take_timer_ticks
-            if (dropped_writes + dropped_reads + dropped_ticks).positive?
+            dropped_arrivals, arrivals = probe.take_arrivals
+            if (dropped_writes + dropped_reads + dropped_ticks + dropped_arrivals).positive?
               raise ArgumentError, "More than a million stamps of the sound unit came in one frame, so some are not listed."
             end
 
+            arrivals.each { |arrival| @arrivals.fetch(arrival.which) << arrival.master_clocks }
             writes.each { |write| write_stamped(write) if write.to == :port }
             writes.each { |write| @key_ons << write.value if key_on?(write) }
             reads.each { |read| read_stamped(read) if read.port.zero? }
@@ -147,13 +163,54 @@ module VBlank
           # a request written at or after +moment+, the row's own, which the timed interrupt sends at the line. Nil where
           # none was written then or the sound unit has not read it yet.
           def row_word_seen(moment)
-            word = @words.find { |held| held.row_request? && !held.mark? && moment_of(held.written) >= moment } or return nil
+            word = row_word_written(moment) or return nil
             seen = word.seen or return nil
 
             moment_of(seen)
           end
 
+          # Whether the 65816 wrote every turn blank +number+ inside the interrupt that wrote the
+          # blank's counter: the write of the last turn came before that interrupt was done. A turn
+          # written after that was sent by something other than the blank's interrupt, which the
+          # interpreter's stamp at the blank does not describe, so no tick can excuse the wake that
+          # missed it.
+          #
+          # It is the write that is held to the interrupt and not the sound unit's read: a sound
+          # unit that is in a wake when the blank writes reads the word when the wake ends, after
+          # the interrupt is done (fullsnes, "SNES APU Main CPU Communication Port": the 65816 only
+          # writes the ports, and the sound unit reads them when its program next looks), and that
+          # is the state the one wake of latitude is for. It is an order of moments in the 65816's
+          # own clock, never a count of clocks. False where there is no turn or the interrupt's
+          # arrivals were not logged.
+          def words_sent_within_blank_work?(number)
+            counter = @marks[number - 1] or return false
+            upto = @marks[number] ? @marks[number] - 1 : @words.size - 1
+            last = @words[(counter + 1)..upto].last or return false
+            run = blank_run_around(@words[counter].written_master) or return false
+
+            last.written_master < run.last
+          end
+
           private
+
+          # The first word of a request sent at a row written at or after +moment+
+          # (see #row_word_seen).
+          def row_word_written(moment)
+            @words.find do |held|
+              held.row_request? && !held.mark? && moment_of(held.written) >= moment
+            end
+          end
+
+          # The run of the blank's interrupt that was going on at master clock +moment+, as
+          # [arrived, done]: the last arrival at its start at or before the moment, and the first
+          # arrival at its done after that. Nil where there is none.
+          def blank_run_around(moment)
+            starts, dones = @arrivals
+            arrived = starts.reverse_each.find { |at| at <= moment } or return nil
+            done = dones.find { |at| at >= arrived } or return nil
+
+            [arrived, done]
+          end
 
           def key_on?(write)
             write.to == :dsp && write.address == DSPWrites::KEY_ON && write.value.positive?
@@ -174,7 +231,7 @@ module VBlank
             return unless blank || addresses == [2, 3, 1, 0] || (addresses == [2, 1, 0] && held[1].value == Runtime::SoundProgram::ROW_SONG)
 
             word = Word.new(command: blank ? Runtime::SoundProgram::FRAME_MARK : held[-2].value, number: write.value, written: write.dsp_clocks,
-                            seen: nil, mark: blank)
+                            seen: nil, mark: blank, written_master: write.master_clocks)
             mark_stamped(write) if word.mark?
             @words << word
             @unseen << @words.size - 1

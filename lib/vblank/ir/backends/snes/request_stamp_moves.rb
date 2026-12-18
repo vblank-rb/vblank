@@ -11,7 +11,12 @@ module VBlank
         # wake after; the cartridge takes it at the first tick the sound unit finds after it has read the words
         # (SoundStamps). Where the two wakes differ by one, the stamps say whether the cartridge was right to: a wake
         # earlier needs its tick to have come after the first word was read, a wake later needs the tick before the
-        # last word was read. A request the stamps do not bear out is left, to be reported as a difference.
+        # last word was read, and, for a plain request, the last word written before the 65816 had
+        # done the blank's interrupt (SoundStamps#words_sent_within_blank_work?): words written
+        # after that were sent by something other than the blank, which no tick explains. A row's
+        # word is sent by the pass or the timed interrupt, which no label bounds the same way, so
+        # its own read is the whole of its evidence. A request the stamps do not bear out is left,
+        # to be reported as a difference.
         #
         # ### The move is on the hearing
         #
@@ -120,7 +125,9 @@ module VBlank
           def words_bear_out?(frame, took, wake, from_start)
             span = @stamps.words_span(frame) or return false
 
-            bears_out?(took, wake, span.first, span.last, from_start)
+            bears_out?(took, wake, span.first, span.last, from_start) do
+              @stamps.words_sent_within_blank_work?(frame)
+            end
           end
 
           # The same for the word of the request sent at +row+, the moment of a row stamp.
@@ -130,10 +137,15 @@ module VBlank
             bears_out?(took, wake, seen, seen, from_start)
           end
 
+          # The block, where given, is asked only where the cartridge heard the request a wake
+          # late, and says the 65816 wrote the words before it had done the interrupt that sent
+          # them. Words written after that are a send that came late, and fail however the ticks
+          # fall.
           def bears_out?(took, wake, first, last, from_start)
             tick = @stamps.tick_moment([took, wake].min) or return false
             return tick > first if took < wake
             return false unless tick <= last
+            return false if block_given? && !yield
 
             return true unless from_start
 

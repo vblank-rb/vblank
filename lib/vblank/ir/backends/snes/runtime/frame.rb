@@ -295,7 +295,7 @@ module VBlank
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
 
               asm.label("rt_vblank_interrupt")
-              emit_interrupt_body(asm, memory) do
+              emit_interrupt_body(asm, memory, work_done: "rt_vblank_work_done") do
                 # The sound unit's mark goes first, at the moment the blank begins and before any work that
                 # takes a different time in each game (the controller read, a picture sent behind the game):
                 # the interpreter stamps a pass's requests at the blank, so a wake falling at the blank must
@@ -378,8 +378,10 @@ module VBlank
             # The interrupt that signals a frame has been drawn. Everything it touches is saved, and it
             # works on a direct page of its own. The frame is counted and the buttons read (the
             # block emits the reading), so a pass that spans several frames answers for each of them,
-            # as the interpreter's does.
-            def emit_interrupt_body(asm, memory)
+            # as the interpreter's does. +work_done+ names the place after the last of its work,
+            # before the registers are put back (a label costs no bytes), where a checked run logs
+            # the 65816's arrival (HeadlessRun, SoundStamps#words_sent_within_blank_work?).
+            def emit_interrupt_body(asm, memory, work_done: nil)
               h = Console::SNESHardware
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
               asm.rep(0x30)
@@ -403,6 +405,7 @@ module VBlank
               asm.label("rt_vblank_counted")
               asm.lda(1)
               asm.sta(at.call(VBLANK))
+              asm.label(work_done) if work_done
               asm.pld
               asm.plb
               asm.ply

@@ -12,10 +12,11 @@ class TestSNESRequestStampMoves < Minitest::Test
   Score = VBlank::Audio::Score
 
   Started = Data.define(:entry, :wake)
-  FakeStamps = Struct.new(:span, :ticks, :row_seen) do
+  FakeStamps = Struct.new(:span, :ticks, :row_seen, :within_work) do
     def words_span(_frame) = span
     def tick_moment(number) = ticks.call(number)
     def row_word_seen(_moment) = row_seen
+    def words_sent_within_blank_work?(_frame) = within_work
   end
 
   TICK_WAKES = 6
@@ -36,8 +37,8 @@ class TestSNESRequestStampMoves < Minitest::Test
   # The interpreter started EFFECT (or +entry+) on wake +start+, the first tick after its hearing, and the cartridge
   # started it on wake +took_start+.
   private def moves(span:, took_start:, starts_on_tick: true, heard: [hearing(@heard)], start: @heard + TICK_WAKES - 1,
-                    effect_ticks: ticks, rows: [], row_seen: nil, entry: EFFECT, others: [])
-    stamps = FakeStamps.new(span, ->(number) { @timeline.timer_wake(number) }, row_seen)
+                    effect_ticks: ticks, rows: [], row_seen: nil, entry: EFFECT, others: [], within_work: true)
+    stamps = FakeStamps.new(span, ->(number) { @timeline.timer_wake(number) }, row_seen, within_work)
     SNES::RequestStampMoves.new(timeline: @timeline, stamps: stamps, rows: rows, heard_effects: heard, effect_ticks: effect_ticks,
                                 starts_on_tick: starts_on_tick)
                            .moves([Started.new(entry: entry, wake: Reference::Wake.timer(start)),
@@ -53,6 +54,28 @@ class TestSNESRequestStampMoves < Minitest::Test
 
     assert_equal [@frame], found.plain.keys
     assert_equal @timeline.timer_wake(@heard) + 1, found.plain[@frame], "stamped just after the wake that did not hear it"
+  end
+
+  # The hearing one wake late is excused only where the 65816 wrote the words before the
+  # interrupt that sent them was done; written after it, the send came late and no tick
+  # explains it.
+  def test_a_request_written_after_the_blanks_work_was_done_is_not_moved_late
+    span = SNES::SoundStamps::Span.new(first: @timeline.timer_wake(@heard) + 1, last: @timeline.timer_wake(@heard) + 2)
+
+    assert_empty moves(span: span, took_start: @heard + (2 * TICK_WAKES) - 1, within_work: false).plain
+  end
+
+  def test_a_row_request_is_held_to_its_own_word_alone
+    row = @timeline.timer_wake(@heard) - 1
+    seen = @timeline.timer_wake(@heard) + 1
+
+    assert_equal [row], moves(span: nil, took_start: @heard + (2 * TICK_WAKES) - 1, rows: [row], row_seen: seen, within_work: false).by_row.keys
+  end
+
+  def test_a_request_written_after_the_blanks_work_may_still_be_heard_a_wake_early
+    span = SNES::SoundStamps::Span.new(first: @timeline.timer_wake(@heard - 1) - 2, last: @timeline.timer_wake(@heard - 1) - 1)
+
+    assert_equal [@frame], moves(span: span, took_start: @heard - 1, within_work: false).plain.keys
   end
 
   def test_a_request_heard_one_wake_early_moves_the_hearing_one_wake_back

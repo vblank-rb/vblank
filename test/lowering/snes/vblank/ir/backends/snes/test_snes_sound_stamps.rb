@@ -8,13 +8,23 @@ require "test_helper"
 class TestSNESSoundStamps < Minitest::Test
   SNES = VBlank::IR::Backends::SNES
 
-  Write = Struct.new(:to, :address, :value, :dsp_clocks)
-  Read = Struct.new(:port, :value, :dsp_clocks)
+  Write = Struct.new(:to, :address, :value, :dsp_clocks, :master_clocks)
+  Read = Struct.new(:port, :value, :dsp_clocks, :master_clocks)
   Tick = Struct.new(:dsp_clocks)
-  Probe = Struct.new(:writes, :reads, :ticks) do
+  Arrival = Struct.new(:which, :master_clocks)
+  Probe = Struct.new(:writes, :reads, :ticks, :arrivals) do
     def take_sound_writes = [0, writes]
     def take_port_reads = [0, reads]
     def take_timer_ticks = [0, ticks || []]
+    def take_arrivals = [0, arrivals || []]
+    def log_arrivals_at(*) = self
+  end
+
+  # Stamps that were told where the blank's interrupt is done (as HeadlessRun does) and then
+  # given the probe's logs.
+  private def stamps_of(probe)
+    interrupt = SNES::SoundStamps::Interrupt.new(start: 0x8000, done: 0x8100)
+    SNES::SoundStamps.new(console).tap { |stamps| stamps.start(probe, blank_interrupt: interrupt) }.take(probe)
   end
 
   private def console = VBlank::Console.described(:snes)
@@ -56,6 +66,48 @@ class TestSNESSoundStamps < Minitest::Test
     refute stamps.tick_before_counter_read?(1, 1), "no tick"
     unread = SNES::SoundStamps.new(console).take(Probe.new([Write.new(:port, 0, 1, 1000)], [], [Tick.new(1100)]))
     refute unread.tick_before_counter_read?(1, 1), "counter not read"
+  end
+
+  # A blank's interrupt writes its counter (port 0 alone) and then a turn (ports 2, 3, 1, then
+  # 0), the last write at master clock 140; the interrupt's work is done at +done+. The sound
+  # unit reads the turn when its program next looks, which is no part of the question: it can
+  # be long after the interrupt is done.
+  private def stamps_of_a_turn(done:, read: 9000, start: 90)
+    writes = [Write.new(:port, 0, 0x10, 1000, 100),
+              Write.new(:port, 2, 5, 1010, 110), Write.new(:port, 3, 0, 1010, 120),
+              Write.new(:port, 1, 7, 1012, 130), Write.new(:port, 0, 0x11, 1012, 140)]
+    reads = [Read.new(0, 0x10, 1005, 105), Read.new(0, 0x11, 1020, read)]
+    stamps_of(Probe.new(writes, reads, [], done && [Arrival.new(0, start), Arrival.new(1, done)]))
+  end
+
+  def test_a_turn_written_before_the_blanks_work_was_done_was_sent_within_it
+    assert stamps_of_a_turn(done: 500).words_sent_within_blank_work?(1)
+  end
+
+  def test_a_turn_the_sound_unit_read_after_the_blanks_work_was_done_was_still_sent_within_it
+    assert stamps_of_a_turn(done: 500, read: 501).words_sent_within_blank_work?(1)
+  end
+
+  def test_a_turn_written_after_the_blanks_work_was_done_was_not_sent_within_it
+    refute stamps_of_a_turn(done: 139).words_sent_within_blank_work?(1)
+  end
+
+  def test_a_turn_written_at_the_moment_the_blanks_work_was_done_was_not_sent_within_it
+    refute stamps_of_a_turn(done: 140).words_sent_within_blank_work?(1)
+  end
+
+  def test_a_turn_with_no_arrival_at_the_end_of_the_blanks_work_was_not_sent_within_it
+    refute stamps_of_a_turn(done: nil).words_sent_within_blank_work?(1)
+  end
+
+  def test_an_arrival_before_the_counter_was_written_is_another_blanks
+    refute stamps_of_a_turn(done: 600, start: 150).words_sent_within_blank_work?(1), "the interrupt began after the counter was written, so it is another blank's"
+  end
+
+  def test_a_blank_that_sent_no_turn_has_nothing_sent_within_its_work
+    counter_only = stamps_of(Probe.new([Write.new(:port, 0, 0x10, 1000, 100)], [], [], [Arrival.new(0, 90), Arrival.new(1, 500)]))
+
+    refute counter_only.words_sent_within_blank_work?(1)
   end
 
   def test_a_counter_not_read_or_not_written_has_no_moment

@@ -290,7 +290,8 @@ module VBlank
             return unless sound_program?
 
             @stamps = SoundStamps.new(@rom.built.source_program.described_console)
-            @stamps.start(@core)
+            @stamps.start(@core, blank_interrupt: SoundStamps::Interrupt.new(start: @places.code.fetch("rt_vblank_interrupt"),
+                                                                             done: @places.code.fetch("rt_vblank_work_done")))
           end
 
           # The buttons a game names, on the controller's: the same names, A, B, the shoulders L and R.
