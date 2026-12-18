@@ -18,8 +18,8 @@ module VBlank
           # source and in Sega's manual) and reloads by itself from register $26 each time it runs
           # out. A wake's moment is rarely a whole number of ticks after the one before, so the
           # count is changed from one run-out to the next (TimerBSchedule's rule: the fewest ticks
-          # that reach the wake's moment). The Z80 does that with whole numbers: the period is
-          # +a+ ticks and +b+ cycles over, and the cycles each run-out falls past its wake (the
+          # that reach the wake's moment). The Z80 does that with whole numbers: the period is +a+
+          # ticks and +b+ cycles over, and the cycles each run-out falls past its wake (the
           # remainder) is carried in a 16-bit count. The count for a run-out is written one run-out
           # ahead, since the chip reloads from register $26 at the moment it runs out.
           #
@@ -159,9 +159,9 @@ module VBlank
             # the video chip's counter read as changed to the go-ahead stored, at the lengths in
             # Motorola's M68000 Family Programmer's Reference Manual (instruction execution times):
             # CMP.B D0,D1 4; BEQ not taken 8; CMP.B #n,D0 8; BCS taken 10, then MOVE.B D0 to an
-            # absolute long address 16 and MOVE.B #n to one 20, each a cycle more for the access
-            # to the Z80's bus (Genesis Plus GX's mem68k.c, z80_write_byte, from hardware). The
-            # first four are the shortest way past the check of the counter (#emit_begin).
+            # absolute long address 16 and MOVE.B #n to one 20, each a cycle more for the access to
+            # the Z80's bus (Genesis Plus GX's mem68k.c, z80_write_byte, from hardware). The first
+            # four are the shortest way past the check of the counter (#emit_begin).
             M68K_DETECT_CYCLES = 4 + 8 + 8 + 10
             M68K_STORE_CYCLES = (16 + 1) + (20 + 1)
             START_DELAY_CYCLES = (START_TSTATES * CYCLES_A_TSTATE) + ((M68K_DETECT_CYCLES + M68K_STORE_CYCLES) * 7)
@@ -424,10 +424,9 @@ module VBlank
             # plutiedev's page about the video chip), so a counter past $EA is six lines short of
             # the lines gone by. A counter below $E0 is the next picture: the blank's thirty-eight
             # lines and the counter's own. A counter from $E5 to $EA never gets here: the 68000
-            # leaves it for the Z80 only past the second run (#emit_begin).
-            # The sums are all on A, so the answer is the counter less $E0 (a byte that comes round
-            # below $E0), plus six where it is outside the first run, with the carry out of that
-            # sum the high byte.
+            # leaves it for the Z80 only past the second run (#emit_begin). The sums are all on A,
+            # so the answer is the counter less $E0 (a byte that comes round below $E0), plus six
+            # where it is outside the first run, with the carry out of that sum the high byte.
             def emit_lines_since_blank(z)
               z.load :a, [LINES]
               z.sub_a Wakes::BLANK_COUNTER
@@ -444,8 +443,7 @@ module VBlank
             end
 
             # The poll: Timer B's flag is a wake. The tick is empty; the flag is cleared and the
-            # count
-            # after the next written.
+            # count after the next written.
             def emit_poll(z, period, fraction)
               ticks, over = period.divmod(TimerBSchedule::TICK_CYCLES)
               z.label :poll
@@ -578,11 +576,9 @@ module VBlank
             end
 
             # HL the cycles the last run-out fell past its wake, DE the cycles over a whole number
-            # of
-            # ticks that the wake is after the one before, B those ticks. Gives the ticks to the
-            # next
-            # run-out in B and the cycles it falls past its wake in HL (REMAINDER too): the wake's
-            # moment is that far before the run-out, in less than a tick.
+            # of ticks that the wake is after the one before, B those ticks. Gives the ticks to the
+            # next run-out in B and the cycles it falls past its wake in HL (REMAINDER too): the
+            # wake's moment is that far before the run-out, in less than a tick.
             def emit_step(z)
               z.label :step
               z.or_a :a
@@ -635,9 +631,8 @@ module VBlank
             end
 
             # rt_clock_driver_start, as the game starts: the program copied into the Z80's memory
-            # and
-            # started, its mailbox clear, the bus held all the while (Runtime::Boot holds it from
-            # power-on) and released at the end.
+            # and started, its mailbox clear, the bus held all the while (Runtime::Boot holds it
+            # from power-on) and released at the end.
             def emit_start(asm, plan)
               h = Console::GenesisHardware
               code = program(plan)
@@ -806,7 +801,7 @@ module VBlank
               asm.move(:b, asm.d(0), asm.d(1))
               asm.bra("rt_clock_driver_next_line")
               asm.label("rt_clock_driver_line_known")
-              # The two stores after the counter is seen to change (START_CYCLES_68000 counts them):
+              # The two stores after the counter is seen to change (M68K_STORE_CYCLES counts them):
               # the emulator reads when the 68000 gets here (a label costs no bytes).
               asm.label("rt_clock_driver_line_seen")
               asm.move(:b, asm.d(0), mail.call(LINES))

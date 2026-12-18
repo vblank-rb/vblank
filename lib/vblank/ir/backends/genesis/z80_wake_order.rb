@@ -113,10 +113,8 @@ module VBlank
 
           # A sentence about the first write that starts or lets go of a note, or sets a PSG voice's
           # loudness, outside every wake and every blank work, or nil. +writes+ are [chip, register,
-          # value,
-          # clock] (Core#take_sound_writes(timed: true)). Writes before +starts+ are not the
-          # program's:
-          # the chips are silenced before its first wake.
+          # value, clock] (Core#take_sound_writes(timed: true)). Writes before +starts+ are not the
+          # program's: the chips are silenced before its first wake.
           def key_write_difference(writes, starts: 0)
             spans = @wake_spans + @blank_work
             writes.each do |chip, register, value, clock|
@@ -135,8 +133,7 @@ module VBlank
           private
 
           # The [begin, end] clocks of each run that begins with +opening+ and ends at the next
-          # +closing+; a
-          # run the Z80 never left ends at the last arrival.
+          # +closing+; a run the Z80 never left ends at the last arrival.
           def spans_of(opening, closing)
             @arrivals.each_index.filter_map do |at|
               next unless @arrivals[at].kind == opening
@@ -175,8 +172,8 @@ module VBlank
           # Where the plan's rate puts an overflow whose wake is +gap+ cycles after wake 1's, as the
           # clocks the overflow can be at: the ticks that reach the wake from the first overflow's
           # place, taken up to a whole tick. The Z80 counts in whole cycles and the interpreter's
-          # moments can have a part of a cycle, so a wake that falls within a cycle of the end of
-          # a tick can be counted into the tick after.
+          # moments can have a part of a cycle, so a wake that falls within a cycle of the end of a
+          # tick can be counted into the tick after.
           def expected_overflows(gap, first)
             ticks = (gap - @first_remainder) / @tick
             whole = ticks.ceil
@@ -275,8 +272,8 @@ module VBlank
             nil
           end
 
-          # A blank with no work after its arrival: work that began before the arrival is named
-          # as such, where there is none at all the blank is named.
+          # A blank with no work after its arrival: work that began before the arrival is named as
+          # such, where there is none at all the blank is named.
           def no_work_sentence(name, blank, paired, at)
             floor = at.zero? ? -Float::INFINITY : @blanks[at - 1].arrival
             early = @blank_work.reverse.find { |start, to| !paired.include?([start, to]) && start < blank.arrival && start >= floor }

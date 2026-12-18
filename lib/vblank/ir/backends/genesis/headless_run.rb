@@ -47,12 +47,9 @@ module VBlank
           def wake_entries_dropped = @wake_entries_dropped || 0
 
           # What the chips held each time the game was found waiting at a pass's end, each with how
-          # many
-          # entries the sound log held then: [entries, [the PSG's registers, the FM chip's]],
-          # oldest first. A
-          # checked run holds them to the interpreter's sound log as far as those entries
-          # (ChipWrites.after).
-          # Empty for a game that makes no sound.
+          # many entries the sound log held then: [entries, [the PSG's registers, the FM chip's]],
+          # oldest first. A checked run holds them to the interpreter's sound log as far as those
+          # entries (ChipWrites.after). Empty for a game that makes no sound.
           attr_reader :chip_reads
 
           # What was heard: the loudest sample in each screen frame from power-on, left or right, as
@@ -164,8 +161,7 @@ module VBlank
           end
 
           # +keep_sound+ keeps every sample the console makes, for a test of what they are: a run
-          # plays a good
-          # deal of them, so only a test that asks for them pays for it.
+          # plays a good deal of them, so only a test that asks for them pays for it.
           def initialize(save: SaveImage.new, keep_sound: false)
             super(save: save)
             @keep_sound = keep_sound
@@ -333,10 +329,9 @@ module VBlank
             end
           end
 
-          # +entry+ as logged under +shift+ (a signed word): a voice entry's fall has its first
-          # drop that many 256ths of a
-          # frame later, as the music moves it on a later time round of a song that keeps the
-          # fraction of its loop.
+          # +entry+ as logged under +shift+ (a signed word): a voice entry's fall has its first drop
+          # that many 256ths of a frame later, as the music moves it on a later time round of a song
+          # that keeps the fraction of its loop.
           def with_fall_shifted(entry, shift)
             fall = entry.first == :voice ? entry[ChipWrites::FALL_OF_VOICE_ENTRY] : nil
             return entry unless fall.is_a?(Audio::NoteFall) && fall.steps.positive?
@@ -493,10 +488,9 @@ module VBlank
           def screen_on? = half(runtime_place(Runtime::Frame::DISPLAY_ON)) == 1
 
           # The emulator's picture, each pixel the 15-bit colour the console holds (the three bits
-          # of
-          # each channel it keeps, widened), and where the camera put the view, [x, y], as the pass
-          # left it. Most frames show the picture the last one did, and the core hands the same list
-          # back for those, so its colours are widened once.
+          # of each channel it keeps, widened), and where the camera put the view, [x, y], as the
+          # pass left it. Most frames show the picture the last one did, and the core hands the same
+          # list back for those, so its colours are widened once.
           def picture_now(camera)
             Picture.new(shown: @core.colors_as(pixel_to_color), width: @core.width, height: @core.height, camera_x: camera[0], camera_y: camera[1])
           end
