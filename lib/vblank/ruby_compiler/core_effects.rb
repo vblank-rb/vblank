@@ -118,11 +118,26 @@ module VBlank
         name == :! || kept.include?(name)
       end
 
-      # Is `==`, `!=` or `equal?` asked of +receiver+, a class or a module, given another, and left
-      # as Ruby has it: the same one? A class that answers it in its own way is walked.
+      # Is one of CLASS_QUESTIONS asked of +receiver+, a class or a module, given another, and left
+      # as Ruby has it? Or `respond_to?`, given a Symbol? A class that answers in its own way is
+      # walked.
       def class_sameness?(receiver, name, arguments)
-        %i[== != equal?].include?(name) && arguments.one? && arguments.first.is_a?(Module) &&
-          [BasicObject, Kernel, Module].include?(receiver.singleton_class.instance_method(name).owner)
+        return class_respond_to?(receiver, arguments) if name == :respond_to?
+
+        (CLASS_QUESTIONS.include?(name) && arguments.one? && arguments.first.is_a?(Module) &&
+          [BasicObject, Kernel, Module].include?(receiver.singleton_class.instance_method(name).owner))
+      end
+
+      # Whether a class or a module is the same as, below or above another: `kind < Spoken`, the
+      # answer fixed once the game is built, since a game does not change a class as it plays.
+      CLASS_QUESTIONS = %i[== != equal? < <= > >=].freeze
+
+      # `kind.respond_to?(:name)` of a class or a module, given one Symbol: whether it answers
+      # a method of that name, which a game does not change as it plays. A class that answers
+      # it in its own way is walked.
+      def class_respond_to?(receiver, arguments)
+        owner = receiver.singleton_class.instance_method(:respond_to?).owner
+        arguments.one? && arguments.first.is_a?(Symbol) && [Kernel, Object, BasicObject].include?(owner)
       end
 
       # Is +given+ a number or a name, one that is the same on every pass?
