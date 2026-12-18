@@ -1,0 +1,222 @@
+# frozen_string_literal: true
+
+module VBlank
+  module IR
+    module Backends
+      class Genesis
+        # Where a Genesis cartridge's sound program on the Z80 entered each wake of a sound driver's
+        # timer,
+        # held to the timer's own overflows as the emulator logged them (Core#take_timer_overflows)
+        # and to
+        # the order the two processors reached their routines in, never to a count of cycles the
+        # program is
+        # allowed to be late by. The wakes of the plan (TimerBSchedule) say when each is due; the
+        # log says
+        # when the chip's second timer ran out for it, and that is what each wake is held to, not a
+        # computed period: the core can make one period a sample short across the end of a frame.
+        #
+        # ### The rules
+        #
+        # * Wake n's overflow is not before its moment and less than one tick of the timer after it.
+        # * Wake n is entered after its own overflow and before the overflow of wake n + 1, or it is
+        # entered
+        #   by blank work (the Z80's work for a blank, where it plays what the blank left due), after the
+        #   blank's arrival and still before the overflow of wake n + 1.
+        # * Blank work begins after the blank's arrival and after every wake whose moment is before
+        # the
+        #   blank has returned (or the blank work enters it), and before any other wake is entered.
+        # * Every write that starts or lets go of a note, or sets the loudness of a PSG voice, is
+        # made
+        #   inside a wake or inside blank work (#key_write_difference).
+        #
+        # Each finding is a sentence naming the wake or the write and the two clocks it is held
+        # between.
+        class Z80WakeOrder
+          # A point the Z80 reached: its +kind+ (:wake entered, :wake_returns, :blank_work,
+          # :blank_work_returns)
+          # and the console's clock there.
+          Arrival = Data.define(:kind, :cycle)
+
+          # One blank of the 68000: the +moment+ it is due at on the plan's clock, and the clock the
+          # 68000
+          # +arrival+ at it was made at.
+          Blank = Data.define(:moment, :arrival)
+
+          # The register of the FM chip that starts and lets go notes, and the bits of a byte to the
+          # PSG
+          # that make it a latch of a voice's loudness.
+          FM_KEY_REGISTER = 0x28
+          PSG_VOLUME_LATCH = 0x90
+
+          # +moments+ are the clock each wake is due at, wake 1 first. +overflows+ are the clocks
+          # the
+          # timer ran out at, in the order they came, one for each wake (wake n is overflow n).
+          # +arrivals+
+          # are the Z80's (Arrival) and +blanks+ the 68000's (Blank), oldest first. +records_missed+
+          # is how
+          # many records the emulator had no room to keep: the order cannot be read then.
+          def initialize(moments:, overflows:, arrivals:, blanks:, tick_cycles: TimerBSchedule::TICK_CYCLES,
+                         records_missed: 0)
+            @moments = moments
+            @overflows = overflows
+            @arrivals = arrivals
+            @blanks = blanks
+            @tick = tick_cycles
+            @records_missed = records_missed
+            @entries = arrivals.select { |arrival| arrival.kind == :wake }.map(&:cycle)
+            @wake_spans = spans_of(:wake, :wake_returns)
+            @blank_work = spans_of(:blank_work, :blank_work_returns)
+          end
+
+          # A sentence about the first rule a wake or a blank's work breaks, or nil.
+          def difference
+            return "the emulator dropped #{@records_missed} records of the run, which is too many to read its order" if @records_missed.positive?
+
+            overflow_difference || entry_difference || blank_work_difference
+          end
+
+          # A sentence about the first write that starts or lets go of a note, or sets a PSG voice's
+          # loudness, outside every wake and every blank work, or nil. +writes+ are [chip, register,
+          # value,
+          # clock] (Core#take_sound_writes(timed: true)). Writes before +starts+ are not the
+          # program's:
+          # the chips are silenced before its first wake.
+          def key_write_difference(writes, starts: 0)
+            spans = @wake_spans + @blank_work
+            writes.each do |chip, register, value, clock|
+              next if clock < starts
+
+              keyed = chip == :fm ? register == FM_KEY_REGISTER : (value & PSG_VOLUME_LATCH) == PSG_VOLUME_LATCH
+              next unless keyed
+              next if spans.any? { |from, to| clock.between?(from, to) }
+
+              what = chip == :fm ? "a note of the FM chip was started or let go" : "a voice of the PSG had its loudness set"
+              return "#{what} at clock #{clock.round} (value $#{value.to_s(16).upcase}), outside every wake and every blank work of the sound program"
+            end
+            nil
+          end
+
+          private
+
+          # The [begin, end] clocks of each run that begins with +opening+ and ends at the next
+          # +closing+; a
+          # run the Z80 never left ends at the last arrival.
+          def spans_of(opening, closing)
+            @arrivals.each_index.filter_map do |at|
+              next unless @arrivals[at].kind == opening
+
+              ended = ((at + 1)...@arrivals.size).find { |later| @arrivals[later].kind == closing }
+              [@arrivals[at].cycle, (ended ? @arrivals[ended] : @arrivals.last).cycle]
+            end
+          end
+
+          def wake_name(index) = "wake #{index + 1} (due at clock #{@moments[index].round})"
+
+          def overflow_difference
+            @overflows.each_with_index do |overflow, index|
+              due = @moments[index] or break
+              return "the timer ran out for #{wake_name(index)} at clock #{overflow.round}, #{(due - overflow).round} before its moment" if overflow < due
+
+              if overflow >= due + @tick
+                return "the timer ran out for #{wake_name(index)} at clock #{overflow.round}, #{(overflow - due).round} after its moment, " \
+                       "which is a whole tick (#{@tick}) or more"
+              end
+            end
+            nil
+          end
+
+          def inside_blank_work?(cycle) = @blank_work.any? { |from, to| cycle.between?(from, to) }
+
+          # The blank work whose blank arrived at or before +cycle+, the latest of them.
+          def blank_work_of(cycle)
+            @blank_work.each_index.select { |at| @blanks[at] && @blanks[at].arrival <= @blank_work[at].first }
+                       .select { |at| @blank_work[at].first <= cycle }.last
+          end
+
+          def entry_difference
+            @moments.each_index do |index|
+              next_overflow = @overflows[index + 1]
+              entered = @entries[index]
+              unless entered
+                return "#{wake_name(index)} was never entered, though the timer ran out again at clock #{next_overflow.round}" if next_overflow
+
+                next
+              end
+              by_blank_work = inside_blank_work?(entered)
+              found = by_blank_work ? entered_by_blank_work_difference(index, entered) : entered_difference(index, entered)
+              return found if found
+              next unless next_overflow && entered >= next_overflow
+
+              return "#{wake_name(index)} was entered at clock #{entered.round}, #{(entered - next_overflow).round} after the timer ran out " \
+                     "again for wake #{index + 2} (clock #{next_overflow.round})"
+            end
+            nil
+          end
+
+          def entered_difference(index, entered)
+            own = @overflows[index] or return nil
+            return nil if entered >= own
+
+            "#{wake_name(index)} was entered at clock #{entered.round}, #{(own - entered).round} before the timer ran out for it (clock #{own.round})"
+          end
+
+          # Entered by blank work: after the blank's arrival, which the blank work's own span
+          # follows.
+          def entered_by_blank_work_difference(index, entered)
+            work = blank_work_of(entered) or return nil
+            blank = @blanks[work]
+            return nil if entered >= blank.arrival
+
+            "#{wake_name(index)} was entered by blank work at clock #{entered.round}, #{(blank.arrival - entered).round} before the blank's arrival (clock #{blank.arrival.round})"
+          end
+
+          def blank_work_difference
+            @blank_work.each_with_index do |(from, to), at|
+              blank = @blanks[at] or next
+              name = "blank #{at + 1} (due at clock #{blank.moment.round})"
+              if from < blank.arrival
+                return "the blank work for #{name} began at clock #{from.round}, #{(blank.arrival - from).round} before the blank's arrival (clock #{blank.arrival.round})"
+              end
+
+              found = wakes_before_difference(name, blank, from, to) || wakes_after_difference(name, blank, from)
+              return found if found
+            end
+            nil
+          end
+
+          # Every wake due before the blank has returned before the work begins, or is entered by
+          # the work.
+          def wakes_before_difference(name, blank, from, to)
+            @moments.each_index do |index|
+              next unless @moments[index] < blank.moment
+
+              entered = @entries[index]
+              span = @wake_spans[index]
+              if entered.nil? || entered > to
+                return "the blank work for #{name} began at clock #{from.round}, before #{wake_name(index)} was entered" if entered.nil? || entered > from
+              elsif entered < from && span && span.last > from
+                return "the blank work for #{name} began at clock #{from.round}, before #{wake_name(index)} had returned (clock #{span.last.round})"
+              end
+            end
+            nil
+          end
+
+          # No wake due at or after the blank is entered, outside blank work, before the work
+          # begins.
+          def wakes_after_difference(name, blank, from)
+            @moments.each_index do |index|
+              next unless @moments[index] >= blank.moment
+
+              entered = @entries[index] or next
+              next if inside_blank_work?(entered) || entered >= from
+              next if @blank_work.any? { |start, _| start > from && entered >= start } # a later blank's
+
+              return "#{wake_name(index)} was entered at clock #{entered.round}, #{(from - entered).round} before the blank work for #{name} began (clock #{from.round})"
+            end
+            nil
+          end
+        end
+      end
+    end
+  end
+end
