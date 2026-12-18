@@ -34,6 +34,7 @@ module M4AAnswers
   SPLIT_GROUP_AT = 0x0C0        # two voices a key split picks from
   SPLIT_TABLE_AT = 0x0E0        # 128 bytes
   KIT_AT = 0x160                # a drum kit's voices, 12 bytes a key, keys 0, 1, 36 and 38 written
+  FADING_SONG_AT = 0x570        # a long note on the noise voice, which falls to silence long before the track lets go
   TIES_SONG_AT = 0x580          # ties let go by EOT at a tempo that is not a tick a frame
   DRIFT_SONG_AT = 0x590        # a late part at a tempo whose count never comes back in a few times round
   APART_SONG_AT = 0x5A0         # a song whose tracks' loops do not divide each other
@@ -248,7 +249,13 @@ module M4AAnswers
     end
   end
 
+  # The group's voice 4, the noise voice whose envelope falls from the note's loudness at one
+  # step every two frames (decay 2, sustain 0), struck quietly for 24 ticks, a tick a frame: it
+  # is silent after the loudness times two frames, and the driver switches it off then.
+  FADING_TRACKS = [[[:voice, 4], [:vol, 60], [:note, 24, 40, 40], [:wait, 24], [:fine]]].freeze
+
   COPY = copy_with({ SONG_AT => TRACKS, ENDING_SONG_AT => ENDING_TRACKS, MIXED_SONG_AT => MIXED_TRACKS,
+                     FADING_SONG_AT => FADING_TRACKS,
                      ROUNDS_SONG_AT => ROUNDS_TRACKS, BENDING_SONG_AT => BENDING_TRACKS, LATE_SONG_AT => LATE_TRACKS,
                      DRIFT_SONG_AT => DRIFT_TRACKS, APART_SONG_AT => APART_TRACKS, TIES_SONG_AT => TIES_TRACKS }).freeze
 
@@ -260,7 +267,10 @@ module M4AAnswers
   # (0 for a tie) and the key that lets go of it; and for a voiced walk, the key its voice was struck
   # at before the track moved it, whether it is a recording and one at a fixed rate, the velocity and
   # the drum's own pan its sides are worked out from, and its newest gliding record.
-  Sounding = Struct.new(:record, :start, :gate, :key, :pitch_key, :recorded, :fixed, :velocity, :rhythm_pan, :glide)
+  # A voiced noise note whose envelope falls to silence is also given the frames that takes
+  # (envelope_frames, 0 for none): the driver switches the voice off then.
+  Sounding = Struct.new(:record, :start, :gate, :key, :pitch_key, :recorded, :fixed, :velocity, :rhythm_pan, :glide,
+                        :envelope_frames)
 
   # How many times round the song's loop the tempo's count is followed for, past the first, to find
   # where it comes back to what it was (Packing::M4A::MOST_LAPS).
@@ -648,8 +658,22 @@ module M4AAnswers
       @latest = nil
       return unless @sounding.length < 16
 
-      @latest = Sounding.new(record, @frame, gate, track.key, pitch_key, channel.zero?, fixed, track.velocity, rhythm_pan, nil)
+      @latest = Sounding.new(record, @frame, gate, track.key, pitch_key, channel.zero?, fixed, track.velocity, rhythm_pan, nil,
+                             (@voiced ? envelope_frames(voice, channel, record[4]) : 0))
       @sounding << @latest
+    end
+
+    # How many frames the driver's envelope for a note of +volume+ on the voice at +voice+ lasts
+    # before the noise voice is switched off: the volume times the decay, where the note falls to
+    # silence (the same test as cgb_voice_settings's fade). 0 for any other note.
+    def envelope_frames(voice, channel, volume)
+      attack = @copy[voice + 8] & 7
+      decay = @copy[voice + 9] & 7
+      sustain = @copy[voice + 10] & 15
+      return 0 unless channel == 4 && decay.positive? && sustain.zero?
+      return 0 if attack.positive? && volume == 15
+
+      volume * decay
     end
 
     # Each side's loudness, 0 to 255, for a note of +velocity+ and a drum's own pan +rhythm_pan+ on
@@ -716,7 +740,9 @@ module M4AAnswers
     end
 
     def let_go(note)
-      note.record[1] = [@frame - note.start, 1].max
+      since = @frame - note.start
+      since = [since, note.envelope_frames].min if note.envelope_frames.to_i.positive?
+      note.record[1] = [since, 1].max
       note.glide[1] = [@frame - note.glide[0], 1].max if note.glide
       @latest = nil if @latest.equal?(note)
       @sounding.delete(note)

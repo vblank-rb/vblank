@@ -741,8 +741,11 @@ module VBlank
           # ...and in a voiced walk, what changes a sounding recorded note (#emit_change_sounding): the
           # key its voice was struck at before the track moved it, 1 where it is a recording and 1
           # where that recording plays at a fixed rate, the note's velocity and a drum's own pan, and
-          # where its newest glide record is (-1 for none) and the frame that record starts.
-          VOICED_SOUNDING_LISTS = %i[pitch_key recorded fixed velocity rhythm_pan glide_record glide_start].freeze
+          # where its newest glide record is (-1 for none) and the frame that record starts, and
+          # how many frames its envelope lasts before the driver switches the voice off (0 for no
+          # end, see #emit_voice_envelope).
+          VOICED_SOUNDING_LISTS = %i[pitch_key recorded fixed velocity rhythm_pan glide_record glide_start
+                                     envelope_frames].freeze
 
           # One tick of every track, in order (MPlayMain), and the song's end once none plays on. A
           # track counts as playing on a tick it starts playing, so the song stops on the tick after
@@ -1204,6 +1207,7 @@ module VBlank
             fade.write_value(0)
             shade.write_value(0)
             hz.write_value(0)
+            var(:envelope_frames).write_value(0)
             emit_recorded_settings(t, shade, hz, names) if channel == KIND_RECORDING
             if channel == KIND_FIRST_SQUARE || channel == KIND_SECOND_SQUARE
               duty.write_value((@block.byte(voice + 4) & 3) * DUTY_EVERY_FRAME)
@@ -1413,6 +1417,11 @@ module VBlank
             elsif channel != KIND_WAVE && decay != 0 && sustain == 0
               fade.write_value(decay)
               names.write_value(names | PackNote::NAMES.fetch(:fade))
+              # The driver steps the note's own envelope once a frame, its loudness falling by
+              # one each time the decay's count comes round, and switches the noise voice off
+              # once it is silent: after the loudness times the decay in frames, whatever
+              # length the track gave the note.
+              var(:envelope_frames).write_value(volume * decay) if channel == KIND_NOISE
             else
               held = var(:voiced_held)
               held.write_value(((volume * sustain) + 15) >> 4)
@@ -1518,23 +1527,27 @@ module VBlank
               sounding_list(:key)[free] = track_list(:key)[t]
               sounding_list(:record)[free] = at
               sounding_list(:start)[free] = var(:frame)
+              sounding_list(:envelope_frames)[free] = var(:envelope_frames) if @voiced
               sounding_list(:sequence)[free] = var(:sequence)
               var(:sequence).write_increase(1)
             end
           end
 
           # Sounding note +s+ let go on this frame: its record given the frames since it started, one
-          # at least.
+          # at least, and no more than its envelope lasts (a noise note that falls to silence).
           def emit_release(s)
-            emit_record_length(sounding_list(:record)[s], sounding_list(:start)[s])
+            emit_record_length(sounding_list(:record)[s], sounding_list(:start)[s],
+                               @voiced ? sounding_list(:envelope_frames)[s] : 0)
             sounding_list(:used)[s] = 0
             emit_release_glide(s) if @voiced
           end
 
-          # The record at +record+, which started on frame +start+, given the frames since, one at least.
-          def emit_record_length(record, start)
+          # The record at +record+, which started on frame +start+, given the frames since, one at
+          # least, and no more than +most+ (the frames its envelope lasts, 0 for no end).
+          def emit_record_length(record, start, most = 0)
             length = var(:length)
             length.write_value(var(:frame) - start)
+            length.write_value(most) if most > 0 && length > most
             length.write_value(1) if length < 1
             @block.rewrite(record + 2, length)
             @block.rewrite(record + 3, length >> 8)

@@ -120,6 +120,21 @@ module PackingGBATests
     end
   end
 
+  # A noise note whose envelope falls to silence is switched off by the driver once it is silent,
+  # however long its track holds it: the loudness times the decay, in frames, not the 24 ticks
+  # the track gives it.
+  def test_a_noise_note_that_falls_to_silence_ends_when_its_envelope_does
+    song = M4AAnswers::FADING_SONG_AT
+    Dir.mktmpdir do |folder|
+      slots = m4a_slots(folder) { |copy, pack| copy.unpack_m4a_voiced_track at: song, into: pack[:voiced_0], track: 0 }
+
+      assert_equal M4AAnswers.voiced_track_bytes(song, 0, count: M4A_NOTES), slots.fetch(:voiced_0)
+      note = VBlank::Original::PackNote.list_in(slots.fetch(:voiced_0), voiced: true).first
+      assert_equal 2 * note.volume, note.length, "the loudness times the voice's decay of 2, in frames"
+      assert_operator note.length, :<, 24
+    end
+  end
+
   # A recording's note, voiced: where it sits between the speakers, a pitch between keys, and each
   # bend, VOL or PAN while it sounds a record that glides, as the driver moves a sounding note.
   def test_each_recorded_note_voiced_keeps_its_side_and_its_bends
