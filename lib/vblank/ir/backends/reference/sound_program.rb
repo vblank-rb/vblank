@@ -205,9 +205,13 @@ module VBlank
           # recording's play or stop, which a cartridge does at the call and never through the
           # request list.
           #
-          # A change of the driver's clock the pass sent is not taken up either: it is stamped with
-          # the pass's other requests at the blank that ends it, and the timer's first wake counts
-          # from there.
+          # A change of the driver's clock the pass sent is not taken up either. The timer is
+          # written by the wake that hears the change, and a wake hears only what a blank has
+          # stamped: the change is stamped with the pass's other requests at the blank that ends the
+          # pass, and the timer's first wake counts from that blank (#switch_clock). A cartridge
+          # that kept its requests on a list until the blank (the Color's) changes the timer at the
+          # same moment, so taking the change up at this call would play the wakes between the call
+          # and the blank on a clock the cartridge has not changed to yet.
           def play_here(frame, moved = @call_moves.shift, with_requests: true, &block)
             @own.concat(@log.take_untimed)
             moment = moved ? [@timeline.blank(moved), @timeline.blank(frame)].max : @timeline.blank(frame)
