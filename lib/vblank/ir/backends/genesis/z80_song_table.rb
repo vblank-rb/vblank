@@ -1,0 +1,391 @@
+# frozen_string_literal: true
+
+module VBlank
+  module IR
+    module Backends
+      class Genesis
+        # A game's songs as the Z80 reads them: byte streams, one for each part of a song, in the
+        # form the console's Z80-sequenced sound drivers keep a song in. Only a game built with the
+        # Z80 clock driver (Runtime::ClockDriver) has this table, and its 68000 player (Music) is
+        # unchanged beside it.
+        #
+        # ### Why a byte stream
+        #
+        # The Z80 has 8 KB of memory and reads the cartridge one byte at a time through a 32 KB
+        # window (ClockDriver#emit_rom_reader). The 68000's table (SongTable) is made of 16-bit
+        # words that name groups of chip writes, which suits a 68000 that reads a word in one
+        # instruction. A Z80 driver reads a byte in a few instructions and follows a pointer by
+        # loading two registers. So a song is kept as such drivers keep it (the SMPS pages of the
+        # Sonic Retro wiki describe the form): a stream of commands for each channel, a note a tag
+        # byte and its pitch, and the time until the next as a length counted in ticks. What a pitch
+        # means to a chip is worked out here, at build time, so the Z80 writes the bytes it reads
+        # and does no arithmetic on a pitch.
+        #
+        # ### The table
+        #
+        # Every number is little-endian, which is the Z80's order, and every place is a count of
+        # bytes from the table's start, in 16 bits, so the table is at most 64 KB (the 68000's holds
+        # the same). The Z80 adds a place to the table's own address, carrying into the bank
+        # register.
+        #
+        #   0   FORMAT, the number of songs, the number of song lists, flags
+        #   4   places (u16): the songs, the lists, the FM patches, the sound effects (0: none yet)
+        #   the songs      a place for each song, in the order declared, 0 for a sound effect
+        #   the lists      a place for each song list; each is a count and the songs' numbers (from 1)
+        #   the patches    PATCH_BYTES for each FM instrument
+        #   a song         its length in ticks (u16), the tick it comes round to (u16), flags, the number
+        #                  of parts, the number of tempo stretches, a spare byte; then PART_BYTES for each
+        #                  part; then 4 bytes for each stretch (the tick it starts at, and what the
+        #                  song's tempo count adds a wake in 65536ths of a tick, as the interpreter's
+        #                  IR::Tunes.song_wake_steps)
+        #   a part         its channel (as the interpreter numbers a voice), its volume, its first FM
+        #                  patch (NO_PATCH for another voice), flags (METALLIC for a noise part), the
+        #                  place of its stream (u16), and a u16 kept for what a part will add
+        #   a stream       the ticks before the first event, then events, ended by LOOP or END
+        #   an event       its commands, the tag NOTE (and the voice's two chip bytes) or REST, and the
+        #                  ticks until the next event; a wait of 0 to 127 is a byte, and one of 128 to
+        #                  32767 is two, high byte first with its top bit set
+        #
+        # A note's two chip bytes are the PSG's 10-bit length of wave, low byte first, for a square
+        # or the noise voice, and for an FM voice the values for registers $A4 and $A0 (octave and
+        # top bits, then the low byte). SET_VOLUME and SET_PATCH come before the note they are for
+        # and stay in force until changed. The wait after a song's last event runs to the end of the
+        # song and on to the first event after the tick it comes round to, so a loop is a LOOP back
+        # to an event with no time of its own: the part's later passes are the tail of its first
+        # pass where they are the same events (IR::Tunes.loop_passes), and a stream of their own
+        # where not. The event a LOOP names starts with SET_VOLUME and SET_PATCH, so it needs no
+        # state from the end.
+        #
+        # What a part's notes may say beyond that (a fall, a slide, a vibrato, a swell, a recording,
+        # a sound effect's priority) is refused in plain words until a slice makes it. Tags from
+        # FIRST_SPARE_TAG up are kept for them.
+        #
+        # ### What it costs the Z80 to step a part
+        #
+        # Counted from the instruction lengths in Zilog's Z80 manual (UM0080, T-states): LD A,(HL)
+        # 7, INC HL 6, BIT 7,H 8, JR NZ 12 taken and 7 not, LD r,(IX+d) and LD (IX+d),r 19, DEC HL
+        # 6, LD A,r and OR r 4, ADD IX,DE 15, DJNZ 13, CALL 17, RET 10, RET cc 11 taken and 5 not,
+        # LD HL,(nn) 16, LD (nn),A 13, LD (nn),BC 20, RRCA 4, SBC HL,BC 15, OR A 4. The player keeps
+        # each part's wait and place in a block of its own, reached through IX.
+        #
+        # A part that is waiting costs LD L,(IX+w), LD H,(IX+w+1), DEC HL, two stores, LD A,H, OR L
+        # and JR NZ, and the step to the next part: IDLE_PART_TSTATES. A part whose event is due
+        # reads its bytes with the cartridge already opened for the tick (rom_open): a read is LD
+        # A,(HL), INC HL and a check for the end of the window, BYTE_READ_TSTATES, and the part
+        # reads four bytes for a note, shows its bank (a compare when it shows it already, nine
+        # register writes when not), decodes the tag and keeps its place: DUE_NOTE_READ_TSTATES at
+        # the most. The chip writes the note then makes cost the same in any driver and are not in
+        # these numbers.
+        #
+        # The retail driver's tick measured 10728 T-states at the median and 15640 at the 95th
+        # percentile (ClockDriver::COMPILE_TICK_P95_TSTATES). A tick where all ten parts of a song
+        # are waiting costs IDLE_PART_TSTATES ten times, about a twelfth of that tick, and one where
+        # every part is due costs DUE_NOTE_READ_TSTATES ten times, about a third. The reading is a
+        # small part of a tick, so the format spends its bytes on the table's size and keeps the
+        # Z80's work short.
+        class Z80SongTable < SongTable
+          LoweringError = Genesis::LoweringError
+
+          FORMAT = 1
+          NO_PATCH = 0xFF
+
+          # Where each number of the table's head is.
+          FORMAT_AT = 0
+          SONG_COUNT_AT = 1
+          LIST_COUNT_AT = 2
+          FLAGS_AT = 3
+          SONGS_PLACE_AT = 4
+          LISTS_PLACE_AT = 6
+          PATCHES_PLACE_AT = 8
+          EFFECTS_PLACE_AT = 10
+          Z80_HEAD_BYTES = 12
+
+          # Where each number of a song's record is, in bytes, and how long each part's and each
+          # tempo stretch's is.
+          SONG_LENGTH_AT = 0
+          SONG_LOOP_TO_AT = 2
+          SONG_FLAGS_AT = 4
+          SONG_PARTS_AT = 5
+          SONG_STRETCHES_AT = 6
+          SONG_HEAD_BYTES = 8
+          SONG_PLAYS_ONCE = 1
+          PART_BYTES = 8
+          STRETCH_BYTES = 4
+
+          # Where each number of a part's record is.
+          PART_CHANNEL_AT = 0
+          PART_VOLUME_AT = 1
+          PART_PATCH_AT = 2
+          PART_FLAGS_AT = 3
+          PART_STREAM_AT = 4
+          PART_METALLIC = 1
+
+          # An FM patch: the algorithm and feedback as register $B0 holds them, the operators that
+          # are heard (a bit for each, the first operator's the lowest), the LFO speed (NO_LFO for
+          # none), and each operator's seven registers in the order $30, $40, $50, $60, $70, $80,
+          # $90, the operators first to fourth.
+          PATCH_BYTES = 31
+          NO_LFO = 0xFF
+
+          # The tags of a stream's commands.
+          REST = 0x00
+          NOTE = 0x01
+          SET_VOLUME = 0x10
+          SET_PATCH = 0x11
+          LOOP = 0x20
+          END_OF_STREAM = 0x21
+          FIRST_SPARE_TAG = 0x30
+
+          LONGEST_WAIT = 0x7FFF
+          LOOP_BYTES = 3
+
+          # What the Z80 spends stepping a part, counted as the class comment says.
+          IDLE_PART_TSTATES = 19 + 19 + 6 + 19 + 19 + 4 + 4 + 12 + 15 + 13
+          BYTE_READ_TSTATES = 7 + 6 + 8 + 12
+          BANK_SHOWN_TSTATES = 17 + 16 + 4 + 15 + 11
+          BANK_SHOW_TSTATES = BANK_SHOWN_TSTATES + 20 + 4 + (8 * (13 + 4)) + 4 + 13 + 10
+          DUE_NOTE_READ_TSTATES = BANK_SHOW_TSTATES + (4 * BYTE_READ_TSTATES) + 30 + (4 * 19)
+
+          # The most parts a song has: four on the square, wave and noise voices, six on the FM
+          # chip.
+          MOST_PARTS = 10
+
+          # What the Z80 spends reading a tick of a song with +parts+ parts, +due+ of them with a
+          # note to read.
+          def self.read_tstates(parts:, due:) = ((parts - due) * IDLE_PART_TSTATES) + (due * DUE_NOTE_READ_TSTATES)
+
+          def initialize(program)
+            super
+            @wakes_a_second = IR::Tunes.effect_interrupt_rate(program)
+          end
+
+          # The table's bytes, as numbers.
+          def data = @data ||= build_data
+
+          # The section the table is kept in, labelled "z80_music_data".
+          def section
+            asm = M68000.new("z80_music")
+            asm.label("z80_music_data")
+            asm.data_bytes(data)
+            asm.section
+          end
+
+          # The FM instruments the table has patches for, in the order of the patches.
+          def patch_instruments
+            data
+            @patches.dup
+          end
+
+          private
+
+          def not_made_yet_error = Lowering::NotMadeYet
+          def console_title = "Genesis"
+
+          # What a part's notes carry while the stream is read: the volume and the patch the next
+          # note is struck with.
+          Held = Struct.new(:volume, :patch)
+          Stream = Data.define(:body, :loops)
+
+          # A song's head and the streams its parts read. A stream's +loops+ are each
+          # [where a LOOP's operand is, where it goes].
+          Record = Data.define(:head, :streams)
+
+          def build_data
+            @songs.each { |song| refuse_not_made_yet!(song) unless @effect_names.include?(song.name) }
+            @patches = fm_instruments.uniq
+            records = @songs.map { |song| song_record(song) unless @effect_names.include?(song.name) }
+            songs_at = Z80_HEAD_BYTES
+            lists_at = songs_at + (2 * @songs.size)
+            bodies = @lists.map { |list| [list.songs.size, *list.songs.map { |name| number(name) }] }
+            cursor = lists_at + (2 * @lists.size)
+            list_places = bodies.map { |body| cursor.tap { cursor += body.size } }
+            patches_at = cursor
+            records_at = patches_at + (@patches.size * PATCH_BYTES)
+            places, laid = lay_out_records(records, records_at)
+            table = [FORMAT, @songs.size, @lists.size, @patches.empty? ? 0 : 1]
+            table.concat(words_le([songs_at, lists_at, patches_at, 0]))
+            table.concat(words_le(places.map { |place| place || 0 }))
+            table.concat(words_le(list_places))
+            table.concat(bodies.flatten)
+            table.concat(@patches.flat_map { |patch| patch_bytes(patch) })
+            table.concat(laid)
+            refuse_table_too_long!(table)
+            table
+          end
+
+          # Each song's place, and all the records' bytes, the first starting at +at+.
+          def lay_out_records(records, at)
+            cursor = at
+            places = []
+            out = []
+            records.each do |record|
+              places << (cursor if record)
+              next unless record
+
+              chunk = record_bytes(record, cursor)
+              out.concat(chunk)
+              cursor += chunk.size
+            end
+            [places, out]
+          end
+
+          # A record placed at +at+ in the table: its head, then each stream, with the streams'
+          # places and LOOP targets filled in.
+          def record_bytes(record, at)
+            cursor = at + record.head.size
+            starts = record.streams.map { |stream| cursor.tap { cursor += stream.body.size } }
+            head = record.head.dup
+            starts.each_with_index { |start, number| head[SONG_HEAD_BYTES + (number * PART_BYTES) + PART_STREAM_AT, 2] = words_le([start]) }
+            head + record.streams.each_with_index.flat_map do |stream, number|
+              stream.body.dup.tap { |bytes| stream.loops.each { |operand, target| bytes[operand, 2] = words_le([starts.fetch(number) + target]) } }
+            end
+          end
+
+          def song_record(song)
+            channels = channels_of(song)
+            total = song.total_frames
+            from = IR::Tunes.loop_frame(song)
+            passes = IR::Tunes.loop_passes(song)
+            streams = channels.each_with_index.map { |(part, _channel), number| part_stream(part, passes.fetch(number), total, from) }
+            stretches = IR::Tunes.song_wake_steps(song, @wakes_a_second)
+            head = [*words_le([total, from]), IR::Tunes.plays_once?(song) ? SONG_PLAYS_ONCE : 0, channels.size, stretches.size, 0]
+            channels.each { |part, channel| head.concat([channel, part.volume, part_start_patch(part), part_flags(part), 0, 0, 0, 0]) }
+            stretches.each { |at, step| head.concat(words_le([at, step])) }
+            Record.new(head: head, streams: streams)
+          end
+
+          def part_flags(part) = IR::Tunes.part_kind(part) == :noise && IR::Tunes.said_metallic(part, []) ? PART_METALLIC : 0
+          def part_start_patch(part) = part.fm ? @patches.index(part.fm) : NO_PATCH
+
+          # A part's stream: the wait before its first event, its first pass's events, and then
+          # where it goes next.
+          def part_stream(part, pass, total, from)
+            first = pass.first
+            again = pass.again
+            return Stream.new(body: [END_OF_STREAM], loops: []) if first.empty?
+
+            kind = IR::Tunes.part_kind(part)
+            held = Held.new(part.volume, (@patches.index(part.fm) if part.fm))
+            out = []
+            loops = []
+            append_wait(out, first.first.first)
+            shared_from = first.size - again.size if !again.empty? && first.last(again.size) == again
+            wait_after_last = ->(event) { total - event.first + (again.empty? ? 0 : again.first.first - from) }
+            event_at = first.each_with_index.map do |event, number|
+              out.size.tap do
+                following = first[number + 1]
+                append_event(out, part, kind, event, following ? following.first - event.first : wait_after_last.call(event), held, force: number == shared_from)
+              end
+            end
+            if again.empty?
+              out << END_OF_STREAM
+            elsif shared_from
+              loops << [out.size + 1, event_at.fetch(shared_from)]
+              out.concat([LOOP, 0, 0])
+            else
+              loops << [out.size + 1, out.size + LOOP_BYTES]
+              out.concat([LOOP, 0, 0])
+              again_at = out.size
+              again.each_with_index do |event, number|
+                following = again[number + 1]
+                append_event(out, part, kind, event, following ? following.first - event.first : wait_after_last.call(event), held, force: number.zero?)
+              end
+              loops << [out.size + 1, again_at]
+              out.concat([LOOP, 0, 0])
+            end
+            Stream.new(body: out, loops: loops)
+          end
+
+          # An event: the commands that change what it is struck with, then NOTE and its chip bytes
+          # or REST, then the wait.
+          def append_event(out, part, kind, event, wait, held, force:)
+            frequency = event[1]
+            if frequency.positive?
+              volume = event[3] || part.volume
+              (out.concat([SET_VOLUME, volume]); held.volume = volume) if force || held.volume != volume
+              if kind == :fm
+                patch = @patches.index(event[2] || part.fm)
+                (out.concat([SET_PATCH, patch]); held.patch = patch) if force || held.patch != patch
+              end
+              out << NOTE
+              out.concat(pitch_bytes(kind, frequency))
+            else
+              out << REST
+            end
+            append_wait(out, wait)
+          end
+
+          # The two bytes a voice is written to play +frequency+ Hz.
+          def pitch_bytes(kind, frequency)
+            case kind
+            when :square then words_le([ChipWrites.tone_length(frequency)])
+            when :noise then words_le([ChipWrites.noise_length(frequency)])
+            else
+              block, number = ChipWrites.fm_pitch(frequency)
+              [(block << 3) | (number >> 8), number & 0xFF]
+            end
+          end
+
+          def append_wait(out, ticks)
+            if ticks > LONGEST_WAIT
+              raise LoweringError, "A song part waits more than #{LONGEST_WAIT} ticks between two notes. The Genesis song player counts " \
+                                   "a wait in 15 bits. To fix this, put a note or a rest in the gap, or make the song shorter."
+            end
+            ticks < 0x80 ? out << ticks : out.concat([0x80 | (ticks >> 8), ticks & 0xFF])
+          end
+
+          def patch_bytes(instrument)
+            heard = instrument.carriers.sum { |number| 1 << (number - 1) }
+            operators = instrument.operators.flat_map do |operator|
+              [(operator.detune << 4) | operator.multiple, operator.total_level, (operator.rate_scaling << 6) | operator.attack,
+               (operator.amplitude_modulation ? 0x80 : 0) | operator.decay, operator.sustain_rate,
+               (operator.sustain_level << 4) | operator.release, operator.ssg_eg]
+            end
+            [(instrument.feedback << 3) | instrument.algorithm, heard, instrument.lfo_speed || NO_LFO, *operators]
+          end
+
+          def fm_instruments
+            @songs.reject { |song| @effect_names.include?(song.name) }.flat_map do |song|
+              song.voices.select { |part| IR::Tunes.part_kind(part) == :fm }.flat_map { |part| [part.fm, *part.events.filter_map { |event| event[2] }] }
+            end
+          end
+
+          def words_le(words) = words.flat_map { |word| [word & 0xFF, (word >> 8) & 0xFF] }
+
+          # The part of a song's notes the table does not carry yet, in plain words.
+          def said_by(part)
+            { fade: part.fade, slide: part.slide, vibrato: part.vibrato, pan: part.pan, duties: part.duties, chip_envelope: part.chip_envelope,
+              envelope: part.envelope, own_loop: part.own_loop, places: part.places, from_file: part.from_file,
+              wave_from_file: part.wave_from_file }.find { |_, value| !value.nil? }&.first
+          end
+
+          def refuse_not_made_yet!(song)
+            raise_not_made_yet(song, "a game whose sound driver names no timer", "Name a timer with `sound_driver`.") unless @wakes_a_second
+            raise_not_made_yet(song, "a song that keeps the fraction of a frame its loop has", "Leave out `exact_loop:`.") if IR::Tunes.exact_loop(song) || IR::Tunes.part_exact_loops?(song)
+            raise_not_made_yet(song, "a song whose parts loop on their own", "Give the parts the song's own loop.") if IR::Tunes.part_loops?(song)
+            raise_not_made_yet(song, "a song with more than #{MOST_PARTS} parts", "Remove the extra parts.") if song.voices.size > MOST_PARTS
+            song.voices.each do |part|
+              kind = IR::Tunes.part_kind(part)
+              raise_not_made_yet(song, "a #{kind} part", "Use square, noise or FM parts.") unless %i[square noise fm].include?(kind)
+              said = said_by(part)
+              raise_not_made_yet(song, "a part that sets its #{said.to_s.tr('_', ' ')}", "Leave it out of the part.") if said
+              own = part.events.find { |event| event_sets_more?(event, kind) }
+              raise_not_made_yet(song, "a note that sets more than its pitch, volume and instrument", "Leave the extra settings out of the notes.") if own
+            end
+          end
+
+          # Whether +event+ names anything past its frame, pitch, volume and (on an FM part)
+          # instrument.
+          def event_sets_more?(event, kind)
+            event.each_with_index.any? { |slot, at| !slot.nil? && (at > 3 || (at == 2 && kind != :fm)) }
+          end
+
+          def raise_not_made_yet(song, what, fix)
+            raise Lowering::NotMadeYet.new("The song #{song.name.inspect} has #{what}. The Genesis song player on the sound processor " \
+                                           "does not make that yet. To fix this, #{fix.sub(/\A./, &:downcase)}", part: what)
+          end
+        end
+      end
+    end
+  end
+end

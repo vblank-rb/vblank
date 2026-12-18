@@ -26,6 +26,7 @@ require_relative "genesis/art"
 require_relative "genesis/painted_art"
 require_relative "genesis/chip_writes"
 require_relative "genesis/music"
+require_relative "genesis/z80_song_table"
 require_relative "genesis/runtime"
 require_relative "genesis/lowering/picture"
 require_relative "genesis/lowering/paint"
@@ -267,7 +268,8 @@ module VBlank
                                              saves: SaveLayout.named_by?(program), list_moves: SaveListMoves.moved_in?(program),
                                              six_buttons: Runtime::Frame.reads_six_buttons?(program),
                                              packs_lists: lowering.packs_lists?, narrow_song_notes: (lowering.narrow_song_notes? if songs))
-          linked = Linker.new(runtime + game).link
+          z80_songs = Runtime::ClockDriver.wanted? && Runtime::ClockDriver.reads_rom? && songs ? [lowering.z80_song_section] : []
+          linked = Linker.new(runtime + game + z80_songs).link
           built = Places.new(variables: lowering.variables, lists: lowering.lists,
                              runtime: memory.places.select { |name, _| name.start_with?("rt ") },
                              source_program: program, code: linked.places, sprite_picture_names: picture == :tiled || over ? lowering.sprite_picture_names : {},
