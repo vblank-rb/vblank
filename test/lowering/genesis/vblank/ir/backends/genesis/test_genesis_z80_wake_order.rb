@@ -44,6 +44,13 @@ class TestGenesisZ80WakeOrder < Minitest::Test
     assert_match(/wake 1 .*entered at clock 104000, 1000 before the timer ran out for it \(clock 105000\)/, found)
   end
 
+  def test_a_wake_entered_a_little_before_its_overflow_is_allowed_where_the_chip_runs_in_samples
+    arrivals = [*wake(104_000), *wake(205_300), *blank_work(250_300), *wake(305_300)]
+
+    assert_nil order(arrivals: arrivals, entered_early_by: 1008).difference
+    assert_match(/wake 1 /, order(arrivals: arrivals, entered_early_by: 999).difference)
+  end
+
   def test_a_wake_entered_after_the_next_overflow_is_named
     found = order(arrivals: [*wake(105_300), *wake(206_000), *blank_work(250_300), *wake(305_300)]).difference
     overflows = [105_000, 205_000, 205_500, 305_000]

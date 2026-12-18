@@ -48,6 +48,10 @@ module VBlank
           FM_KEY_REGISTER = 0x28
           PSG_VOLUME_LATCH = 0x90
 
+          # +entered_early_by+ is how many cycles before its logged overflow a wake may be entered.
+          # The
+          # core runs the chip in whole samples (1008 cycles), so a flag can be read a little before
+          # the clock the overflow is logged at; the default is none.
           # +moments+ are the clock each wake is due at, wake 1 first. +overflows+ are the clocks
           # the
           # timer ran out at, in the order they came, one for each wake (wake n is overflow n).
@@ -56,13 +60,14 @@ module VBlank
           # is how
           # many records the emulator had no room to keep: the order cannot be read then.
           def initialize(moments:, overflows:, arrivals:, blanks:, tick_cycles: TimerBSchedule::TICK_CYCLES,
-                         records_missed: 0)
+                         records_missed: 0, entered_early_by: 0)
             @moments = moments
             @overflows = overflows
             @arrivals = arrivals
             @blanks = blanks
             @tick = tick_cycles
             @records_missed = records_missed
+            @entered_early_by = entered_early_by
             @entries = arrivals.select { |arrival| arrival.kind == :wake }.map(&:cycle)
             @wake_spans = spans_of(:wake, :wake_returns)
             @blank_work = spans_of(:blank_work, :blank_work_returns)
@@ -164,7 +169,7 @@ module VBlank
 
           def entered_difference(index, entered)
             own = @overflows[index] or return nil
-            return nil if entered >= own
+            return nil if entered + @entered_early_by >= own
 
             "#{wake_name(index)} was entered at clock #{entered.round}, #{(own - entered).round} before the timer ran out for it (clock #{own.round})"
           end
