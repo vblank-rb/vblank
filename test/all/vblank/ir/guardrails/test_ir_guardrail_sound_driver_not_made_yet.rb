@@ -101,7 +101,7 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
     near = game(:gbc).tap { |made| made.children << sound_clock(true, first_wake_after: 2) }
 
     assert_empty Check.new.detect(near)
-    assert_match(/waits 100 seconds for its first wake.*`first_wake_after:`.*at most 7\.99 seconds/m, messages(far).join("\n"))
+    assert_match(/waits 100 seconds for its first wake.*`first_wake_after:`.*can count is 7\.99 seconds/m, messages(far).join("\n"))
   end
 
   # The Super Nintendo's cartridge plays every habit in a game its sound program plays; a game of

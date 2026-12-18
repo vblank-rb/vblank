@@ -175,8 +175,8 @@ module VBlank
           def too_long_wait_message(what, console)
             "This game is built for the #{console.title}. A change of the sound driver's clock waits " \
               "#{seconds_in_words(what.seconds)} seconds for its first wake (`first_wake_after:`). The " \
-              "#{console.title} can wait at most #{seconds_in_words(what.longest, down: true)} seconds. " \
-              "To fix this, give `first_wake_after:` a shorter wait."
+              "longest wait that the #{console.title} can count is #{seconds_in_words(what.longest, down: true)} seconds. " \
+              "To fix this, set `first_wake_after:` to that time or less."
           end
 
           def seconds_in_words(seconds, down: false)
