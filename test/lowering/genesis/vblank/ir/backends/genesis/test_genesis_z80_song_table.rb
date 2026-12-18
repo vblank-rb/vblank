@@ -110,7 +110,8 @@ class TestGenesisZ80SongTable < Minitest::Test
     patch = bytes[at + Table::PART_PATCH_AT]
     flags = bytes[at + Table::PART_FLAGS_AT]
     first_wait, events_at = read_wait(bytes, u16(bytes, at + Table::PART_STREAM_AT))
-    held = { volume: volume, patch: (patch == 0xFF ? nil : patch) }
+    # A noise part's patch byte is the step its hits fade by, not an instrument.
+    held = { volume: volume, patch: (patch == 0xFF || channel < VBlank::IR::Tunes::FM_CHANNEL ? nil : patch) }
     first, ending, last_wait = read_events(bytes, events_at, first_wait, held, channel)
     again = read_again(bytes, first, ending, last_wait, held, length, loop_to, channel)
     ReadPart.new(channel: channel, volume: volume, patch: patch, metallic: flags == Table::PART_METALLIC, first: first.map { |event, _| event }, again: again)

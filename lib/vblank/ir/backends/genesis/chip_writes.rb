@@ -646,6 +646,34 @@ module VBlank
             falling
           end
 
+          # A PSG voice that fades by itself (its last loudness write was a [:loud ...] with a
+          # step below nought): the position in the log of the entry that struck it (+entry+), the
+          # +volume+ it was struck at and the +step+ it fades by (Audio::NoteFade).
+          FadingVoice = Data.define(:entry, :volume, :step)
+
+          # The PSG voices still fading after the sound log +entries+, by voice: those a later
+          # loudness write, a fall or a silence has not taken over. #after leaves their loudness
+          # out, since where a fade has got to depends on the time since its note, and a run that
+          # knows the time asks IR::Tunes.faded_volume. A voice that swells (a step above nought)
+          # is the chip's to count
+          # and is not here.
+          def fading_after(entries, voicing = NO_VOICING)
+            fading = {}
+            each_entry_writes(entries, voicing).with_index do |(_entry, writes), position|
+              writes.each do |write|
+                voice = write[1]
+                case write.first
+                when :loud
+                  fading.delete(voice)
+                  fading[voice] = FadingVoice.new(entry: position, volume: write[2], step: -write[3]) if write[3].negative?
+                when :attenuate, :fall, :level then fading.delete(voice)
+                when :silence then [0, 1, NOISE_VOICE].each { |each| fading.delete(each) if voice[each] == 1 }
+                end
+              end
+            end
+            fading
+          end
+
           def hold_write(held, moving, write)
             case write.first
             when :tone then held[[:psg, psg_tone_register(write[1])]] = write[2]

@@ -2,10 +2,11 @@
 
 require "test_helper"
 
-# How deep the song player's calls (Runtime::ClockPlayer) take the Z80's stack. The stack grows down
-# from ClockPlayer::STACK_TOP, and below the room it has sit the falling voices' records
-# (ClockPlayer::FALLS, four bytes for each of the four PSG voices), so a call deeper than the room
-# would overwrite a record with no error anywhere. The Z80's own interrupt does not push: the
+# How deep the song player's calls (Runtime::ClockPlayer) take the Z80's stack. The stack grows
+# down from ClockPlayer::STACK_TOP, and below the room it has sit the falling and fading voices'
+# records (ClockPlayer::FALLS and FADES, four bytes for each of the four PSG voices in each), so a
+# call deeper than the room would overwrite a record with no error anywhere. The Z80's own
+# interrupt does not push: the
 # driver polls the chip's timer from its main loop (Runtime::ClockDriver).
 #
 # The depth is measured, not counted: the stack's room is filled with bytes no push would write
@@ -24,8 +25,8 @@ class TestGenesisZ80StackDepth < Minitest::Test
 
   WAKES = 50
 
-  # The stack's room: from the end of the falling voices' records up to its top.
-  FALLS_END = Player::FALLS + (4 * Player::FALL_BYTES)
+  # The stack's room: from the end of the fading voices' records up to its top.
+  FALLS_END = Player::FADES + (4 * Player::FADE_BYTES)
   ROOM_BYTES = Player::STACK_TOP - FALLS_END
 
   # The bytes the stack is measured down from the top of: the main loop's own calls (the driver is

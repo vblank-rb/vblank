@@ -82,6 +82,20 @@ module VBlank
             FALL_ATTENUATION = 3
             NAMED_ATTENUATION = 16
             FALLING = PLAYER + 0x4B
+            # What a noise or square voice that fades keeps, FADE_BYTES for each of the four PSG
+            # voices, below the falls' records: the step it fades by (nought where the voice does
+            # not fade), its volume (1 to 15), and the 256ths of a 64th counted toward the next
+            # step, two bytes. The count is the 68000 player's (Runtime::Sound, rt_sound_fades), a
+            # frame adding IR::Tunes::COUNTED_A_FRAME: a step of volume leaves each time the count
+            # holds `step` times 256, so only its high byte is compared with the step. FADING is
+            # the number of voices that fade, nought where none does, so a tick with none costs a
+            # test.
+            FADES = 0x1E50
+            FADE_BYTES = 4
+            FADE_STEP = 0
+            FADE_VOLUME = 1
+            FADE_COUNT = 2
+            FADING = PLAYER + 0x4C
             PART_BYTES = 12
             PART_WAIT = 0
             PART_PLACE = 2
@@ -91,6 +105,7 @@ module VBlank
             DONE_BIT = 5
             FM_BIT = 4 # An FM part: its voice (0 to 5) is the bits below
             PART_PATCH = 8 # The instrument the stream has set, or NO_PATCH
+            PART_DECAY = PART_PATCH # ...and a noise part, which has none, keeps the step its hits fade by here
             PART_LOADED = 9 # The instrument the voice has loaded, or NO_PATCH
             PART_PATCH_ENTRY = 10 # The number of the sound log entry the loading of PART_PATCH makes, two bytes
 
@@ -147,7 +162,7 @@ module VBlank
             def emit_cleared(z)
               z.load :hl, PLAYER
               z.load :de, PLAYER + 1
-              z.load :bc, FALLING + 1 - PLAYER - 1
+              z.load :bc, FADING + 1 - PLAYER - 1
               z.load [:hl], 0
               z.ldir
             end
@@ -278,6 +293,7 @@ module VBlank
               z.label :silence_song
               z.xor_a :a
               z.load [FALLING], :a
+              z.load [FADING], :a
               z.load :de, [STOP_ENTRY]
               z.call :log_entry
               4.times do |voice|
@@ -534,6 +550,9 @@ module VBlank
               z.load :a, [FALLING]
               z.or_a :a
               z.call :nz, :falls_step
+              z.load :a, [FADING]
+              z.or_a :a
+              z.call :nz, :fades_step
               z.load :hl, [FRAME]
               z.inc :hl
               z.load [FRAME], :hl
@@ -777,10 +796,45 @@ module VBlank
               z.call :attenuation_of_volume
               z.or_a 0x90 | (ChipWrites::NOISE_VOICE << 5)
               z.load [PSG], :a
+              # A part whose hits fade starts the voice's fade at the hit's volume; a hit that
+              # names its attenuation (a fall's, 16 and up) or is silent does not fade, and stops
+              # one the last hit began.
+              z.load :a, [:ix, PART_DECAY]
+              z.or_a :a
+              z.ret :z
+              z.load :b, :a
+              z.load :a, [FADING]
+              z.or_a :a
+              z.call :z, :fades_cleared
+              z.load :hl, FADES + (ChipWrites::NOISE_VOICE * FADE_BYTES)
+              z.load :a, [:ix, PART_VOLUME]
+              z.cp_a NAMED_ATTENUATION
+              z.jump :nc, :fade_stops
+              z.or_a :a
+              z.jump :z, :fade_stops
+              z.load :c, :a
+              z.load [:hl], :b
+              z.inc :hl
+              z.load [:hl], :c
+              z.inc :hl
+              z.load [:hl], 0
+              z.inc :hl
+              z.load [:hl], 0
+              z.load :a, 1
+              z.load [FADING], :a
+              z.ret
+              z.label :fade_stops
+              z.load [:hl], 0
               z.ret
               z.label :effects_noise_rest
               z.load :a, 0x9F | (ChipWrites::NOISE_VOICE << 5)
               z.load [PSG], :a
+              # A rest ends the fade of the hit before it.
+              z.load :a, [:ix, PART_DECAY]
+              z.or_a :a
+              z.ret :z
+              z.load :hl, FADES + (ChipWrites::NOISE_VOICE * FADE_BYTES)
+              z.load [:hl], 0
               z.ret
               # A = the chip's attenuation for the part's volume.
               z.label :attenuation_of_volume
@@ -791,6 +845,7 @@ module VBlank
               z.load :a, [:hl]
               z.ret
               emit_falls(z)
+              emit_fades(z)
               emit_fm_effects(z)
             end
 
@@ -865,6 +920,79 @@ module VBlank
               z.decrement_jump_not_zero :falls_voice
               z.load :a, :d
               z.load [FALLING], :a
+              z.ret
+            end
+
+            # The fades of hits on the PSG's voices. :fades_step, once a tick after the parts:
+            # each voice that fades takes the whole steps its count holds (a step of 1 is a little
+            # over one a tick, so now and then it takes two), then the frame's COUNTED_A_FRAME
+            # (0x0112) is added, so the hit's own tick counts nothing and the first step comes a
+            # tick after it. A voice that moved is written, and one that reached silence stops
+            # fading. :fades_cleared forgets the steps a song before left.
+            def emit_fades(z)
+              z.label :fades_cleared
+              z.xor_a :a
+              4.times { |voice| z.load [FADES + (voice * FADE_BYTES) + FADE_STEP], :a }
+              z.ret
+              z.label :fades_step
+              z.load :ix, FADES
+              z.load :b, 4
+              z.load :c, 0x90
+              z.load :d, 0 # the voices still fading
+              z.label :fades_voice
+              z.load :e, [:ix, FADE_STEP]
+              z.load :a, :e
+              z.or_a :a
+              z.jump :z, :fades_next
+              z.inc :d
+              z.load :h, 0 # 1 once the voice has moved
+              z.label :fades_take
+              z.load :a, [:ix, FADE_COUNT + 1]
+              z.cp_a :e
+              z.jump :c, :fades_counted
+              z.sub_a :e
+              z.load [:ix, FADE_COUNT + 1], :a
+              z.load :h, 1
+              z.load :a, [:ix, FADE_VOLUME]
+              z.dec :a
+              z.load [:ix, FADE_VOLUME], :a
+              z.jump :nz, :fades_take
+              z.load [:ix, FADE_STEP], 0 # silent: it stays there
+              z.dec :d
+              z.jump :fades_write
+              z.label :fades_counted
+              z.load :a, [:ix, FADE_COUNT]
+              z.add_a IR::Tunes::COUNTED_A_FRAME & 0xFF
+              z.load [:ix, FADE_COUNT], :a
+              z.load :a, [:ix, FADE_COUNT + 1]
+              z.adc_a IR::Tunes::COUNTED_A_FRAME >> 8
+              z.load [:ix, FADE_COUNT + 1], :a
+              z.load :a, :h
+              z.or_a :a
+              z.jump :z, :fades_next
+              z.label :fades_write
+              z.push :de
+              z.load :a, [:ix, FADE_VOLUME]
+              z.load :e, :a
+              z.load :d, 0
+              z.load :hl, :attenuation
+              z.add_hl :de
+              z.load :a, [:hl]
+              z.pop :de
+              z.or_a :c
+              z.load [PSG], :a
+              z.label :fades_next
+              z.push :de
+              z.load :de, FADE_BYTES
+              z.add_index :ix, :de
+              z.pop :de
+              z.load :a, :c
+              z.add_a 0x20
+              z.load :c, :a
+              z.dec :b
+              z.jump :nz, :fades_voice
+              z.load :a, :d
+              z.load [FADING], :a
               z.ret
             end
 

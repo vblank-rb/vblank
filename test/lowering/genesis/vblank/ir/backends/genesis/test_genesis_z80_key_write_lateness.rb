@@ -17,8 +17,9 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
   # retail driver takes. A write made before the timer's reload and the log entries is what keeps
   # it this low: the song's writes are the first thing a wake does after taking its requests.
   # The part player that also plays FM parts takes a few instructions more over a note's tests
-  # than the one of squares alone did (114,894).
-  OUR_LATEST_PSG_VOLUME_CYCLES = 118_812
+  # than the one of squares alone did (114,894). The test of whether any voice fades, once a
+  # tick, moved it three cycles more (118,812).
+  OUR_LATEST_PSG_VOLUME_CYCLES = 118_815
 
   # The latest each kind of write of the FM song below was made after its overflow, in a wake that
   # loaded an instrument and in one that did not (see Z80WakeOrder for what the retail driver

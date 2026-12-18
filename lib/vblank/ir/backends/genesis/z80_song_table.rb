@@ -244,7 +244,15 @@ module VBlank
           end
 
           def part_flags(part) = IR::Tunes.part_kind(part) == :noise && IR::Tunes.said_metallic(part, []) ? PART_METALLIC : 0
-          def part_start_patch(part) = part.fm ? @patches.index(part.fm) : NO_PATCH
+          # The part's patch byte: an FM part's first instrument. A noise part has no instrument,
+          # so its byte is the step its hits fade by (Audio::Sound::FADE_STEP_SIXTY_FOURTHS, 0 for
+          # none), which the player keeps where an FM part keeps its patch
+          # (Runtime::ClockPlayer::PART_DECAY).
+          def part_start_patch(part)
+            return @patches.index(part.fm) if part.fm
+
+            IR::Tunes.part_kind(part) == :noise ? Audio::Sound::FADE_STEP_SIXTY_FOURTHS.fetch(part.decay) : NO_PATCH
+          end
 
           # The number of the sound log entry that loading +part+'s first patch makes, nought for a
           # part with none.
@@ -421,7 +429,6 @@ module VBlank
             song.voices.each do |part|
               kind = IR::Tunes.part_kind(part)
               raise_not_made_yet(song, "a #{kind} part", "Use square, noise or FM parts.") unless %i[square noise fm].include?(kind)
-              raise_not_made_yet(song, "a noise part whose hits fade", "Give the part `decay: :none`.") if kind == :noise && part.decay != :none
               said = said_by(part)
               raise_not_made_yet(song, "a part that sets its #{said.to_s.tr('_', ' ')}", "Leave it out of the part.") if said
               own = part.events.find { |event| event_sets_more?(event, kind) }

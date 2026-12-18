@@ -319,6 +319,17 @@ module VBlank
       # needs its own number here.
       COUNTED_A_FRAME = 274
 
+      # How loud a note struck at +volume+ that fades by itself (Audio::NoteFade) is +frames+ frames
+      # after the frame it was struck on: a step of loudness down every +step+ 64ths of a second,
+      # counted COUNTED_A_FRAME 256ths of a 64th a frame, the first step no sooner than a frame
+      # after the strike. A step of 0 holds. A console whose voice has no counting of its own
+      # (the Genesis's PSG) steps the loudness itself to this answer.
+      def faded_volume(volume, step, frames)
+        return volume if step.zero?
+
+        [volume - ((frames * COUNTED_A_FRAME) / (step * 256)), 0].max
+      end
+
       # The loudest a note can be at music volume +level+.
       def ceiling(level) = scaled_volume(LOUDEST, level)
 

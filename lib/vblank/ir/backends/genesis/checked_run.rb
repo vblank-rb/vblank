@@ -202,6 +202,24 @@ module VBlank
             end
           end
 
+          # A sentence for each voice still fading (ChipWrites.fading_after) whose loudness
+          # register is not what IR::Tunes.faded_volume says by now, counted in the song ticks the
+          # Z80 had walked since the tick that struck it (as #falling_difference counts a fall).
+          def fading_difference(entries, voicing, psg, song_ticks)
+            return [] unless song_ticks
+
+            struck_in = z80_song_ticks_at_entries
+            ChipWrites.fading_after(entries, voicing).filter_map do |voice, fading|
+              since = song_ticks - struck_in.fetch(fading.entry)
+              expected = ChipWrites::ATTENUATION.fetch(IR::Tunes.faded_volume(fading.volume, fading.step, since))
+              got = psg.fetch(ChipWrites.psg_volume_register(voice))
+              next if got == expected
+
+              format("fading voice %<voice>d holds attenuation %<got>d, %<since>d ticks after its note the fade says %<expected>d",
+                     voice: voice, got: got, since: since, expected: expected)
+            end
+          end
+
           def chip_difference
             voicing = rom.built.sound_voicing
             # Only as far as the interpreter's log goes: past it, nothing held the cartridge's
@@ -216,6 +234,7 @@ module VBlank
                 format("%<chip>s register $%<register>02X holds $%<got>02X, the log says $%<value>02X", chip: chip, register: register, got: got, value: value) if got != value
               end
               wrong += falling_difference(logged_entries.take(logged), voicing, psg, song_ticks_at_chip_reads.fetch(i))
+              wrong += fading_difference(logged_entries.take(logged), voicing, psg, song_ticks_at_chip_reads.fetch(i))
               return "the wait at the end of pass #{i + 1}: the sound chips: #{wrong.join(', ')}" unless wrong.empty?
             end
             nil
