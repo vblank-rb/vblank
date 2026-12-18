@@ -200,6 +200,24 @@ class TestGBCTimerWakeOrder < Minitest::Test
     assert_nil order_of(arrivals, [29_900, 60_000]).difference([29_800])
   end
 
+  # A wake due exactly on the blank that ends the pass is the next pass's where the timer's wakes
+  # follow the clock they were set on, and the pass's own where the frame's pace gives them
+  # (a game that changes its clock): a frame-pace wake sits at the blank it ends.
+  private def wake_on_the_blank_held_in_the_blank
+    [[:wait_begins, 29_000], [:blank, 30_800], [:wake_decided, 30_850], [:wake_held, 30_860], [:copies_done, 30_900],
+     [:wait_over, 31_000], [:waiting_run, 31_050], [:timer_wake, 31_100]]
+  end
+
+  def test_a_wake_due_exactly_on_the_blank_is_the_next_passs_on_a_timer_that_never_changes_clock
+    assert_nil order_of(wake_on_the_blank_held_in_the_blank, [30_800, 40_000]).difference([30_800])
+  end
+
+  def test_a_wake_due_exactly_on_the_blank_is_the_passs_own_where_the_clock_changes
+    order = order_of(wake_on_the_blank_held_in_the_blank, [30_800, 40_000], switching: true)
+
+    assert_match(/was played by something else than the routine that plays held wakes/, order.difference([30_800]))
+  end
+
   def test_a_wake_never_decided_with_two_raises_gone_by_is_refused
     arrivals = [[:wake_decided, 1_100], [:timer_wake, 1_150]]
 

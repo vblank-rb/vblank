@@ -49,9 +49,13 @@ module VBlank
           # its line instead (Runtime::LineWakes): not decided before the start of the first line at
           # or after its moment, and not a whole frame after it. +records_missed+ is how many
           # arrivals or raises the emulator had no room to keep: the order cannot be read then.
+          # +switching+ is true for a game that changes its sound driver's clock: its frame-pace wake
+          # sits at the blank that ends a pass and belongs to that pass, where a wake due exactly on
+          # that blank is the next pass's on a timer that never changes clock.
           def initialize(arrivals, raises, line_cycles:, lines_held_before_blank:, frame_start:, by_raises: true,
-                         records_missed: 0)
+                         records_missed: 0, switching: false)
             @records_missed = records_missed
+            @switching = switching
             @frame_start = frame_start
             @frame_cycles = line_cycles * Console::GBCHardware::LINES
             @by_raises = by_raises
@@ -202,7 +206,7 @@ module VBlank
             position = @arrivals.index(held)
             began = (0...position).reverse_each.find { |at| @arrivals[at].kind == :wait_begins } or return false
             blank = (began...position).find { |at| @arrivals[at].kind == :blank } or return false
-            @arrivals[blank].cycle < due
+            @switching ? @arrivals[blank].cycle < due : @arrivals[blank].cycle <= due
           end
 
           # Whether a hold is as the runtime's rule has it: within the lines before the blank, in
