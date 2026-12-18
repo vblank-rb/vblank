@@ -94,6 +94,16 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
     assert_match(/clock that changes.*recorded sound/, messages(recorded).join("\n"))
   end
 
+  # The Color's timer is set for at most 16 bits of counts, so a first wake after a change of the
+  # clock is held to a wait the cartridge can count: longer is refused, shorter is let through.
+  def test_gbc_refuses_a_first_wake_after_a_clock_change_that_is_longer_than_its_timer_counts
+    far = game(:gbc).tap { |made| made.children << sound_clock(true, first_wake_after: 100) }
+    near = game(:gbc).tap { |made| made.children << sound_clock(true, first_wake_after: 2) }
+
+    assert_empty Check.new.detect(near)
+    assert_match(/waits 100 seconds for its first wake.*`first_wake_after:`.*at most 7\.99 seconds/m, messages(far).join("\n"))
+  end
+
   # The Super Nintendo's cartridge plays every habit in a game its sound program plays; a game of
   # those habits that nothing asks for (so the program does not play it) is refused as on any
   # console.

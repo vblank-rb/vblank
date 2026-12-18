@@ -35,6 +35,10 @@ module VBlank
           NAME = :sound_driver_not_made_yet
           PLAIN_NAME = "a sound driver's habit that the console's build does not make yet"
 
+          # A change of the clock to the timer that waits longer for its first wake than the console
+          # can count, in seconds.
+          TooLongWait = Data.define(:seconds, :longest)
+
           TIMER = "a timer (`interrupts_per_second:`)"
           EFFECTS_ON_NEXT_TICK = "`effects_start: :on_next_tick`"
           KEEPS_LAST_REQUEST = "`keeps_last_request: true`"
@@ -134,12 +138,25 @@ module VBlank
             found[ROW_PAST_THE_FRAME] = past if past
             clock = nodes.find { |node| node.kind == :sound_clock }
             found[CLOCK_WITH_RECORDING] = clock if clock && nodes.any? { |node| node.kind == :play_sample }
+            found_too_long_wait(program, nodes, found)
+          end
+
+          # The first wake after a change to the timer (`first_wake_after:`) that the Color's timer
+          # cannot wait for: its counts are 16 bits.
+          def found_too_long_wait(program, nodes, found)
+            waits = nodes.select { |node| node.kind == :sound_clock && node.to_timer && node.first_wake_after }
+            return if waits.empty?
+
+            longest = Backends::GBC::Runtime::DriverTimer.longest_delay_seconds(program)
+            long = waits.find { |node| Rational(node.first_wake_after) > longest }
+            found[TooLongWait.new(seconds: Rational(long.first_wake_after), longest: longest)] = long if long
           end
 
           # The Super Nintendo makes each habit in a game its sound program plays, so a game it
           # refuses is refused for what keeps it off the sound program
           # (Backends::SNES::SoundProgramRefusal.reasons_for), and not for the habit.
           def message(what, console, program)
+            return too_long_wait_message(what, console) if what.is_a?(TooLongWait)
             return not_played_message(what, console, program) if console.name == SUPER_NINTENDO
 
             "This game is built for the #{console.title}. Its sound driver has #{what}, and the #{console.title}'s " \
@@ -153,6 +170,19 @@ module VBlank
               "#{console.title} can play that habit, but it cannot play this game. These reasons keep the game off it:\n" \
               "#{reasons.map { |reason| "- #{reason}" }.join("\n")}\n" \
               "To fix this, change the game so that the sound program can play it."
+          end
+
+          def too_long_wait_message(what, console)
+            "This game is built for the #{console.title}. A change of the sound driver's clock waits " \
+              "#{seconds_in_words(what.seconds)} seconds for its first wake (`first_wake_after:`). The " \
+              "#{console.title} can wait at most #{seconds_in_words(what.longest, down: true)} seconds. " \
+              "To fix this, give `first_wake_after:` a shorter wait."
+          end
+
+          def seconds_in_words(seconds, down: false)
+            hundredths = seconds * 100
+            whole = down ? hundredths.floor : hundredths.ceil
+            (whole / 100.0).to_s.delete_suffix(".0")
           end
         end
       end
