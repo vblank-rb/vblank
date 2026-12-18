@@ -179,10 +179,9 @@ module VBlank
 
             # Whether the build in progress makes the clock driver. No game's build does: only
             # #with_clock_driver_built, which a test of the driver wraps its build in, turns it on.
-            # It is
-            # not a
-            # setting of the DSL. Held per Ractor, so one build's choice never reaches another's.
-            def wanted? = Ractor.current[:genesis_clock_driver_built] == true
+            # It is not a setting of the DSL. Held per thread, since a test file's tests play in
+            # threads of one process and one build's choice must not reach another's.
+            def wanted? = Thread.current.thread_variable_get(:genesis_clock_driver_built) == true
 
             # Runs the block with the clock driver (and the 68000's guard of each FM write, which it
             # needs) made by the builds in it. +begin_pad_nops+ is for a test: that many NOPs of the
@@ -191,20 +190,20 @@ module VBlank
             # +start_delay_cycles+ is for a test too: the delay the Z80 counts to the timer's start
             # (START_DELAY_CYCLES), changed to show the order check names a start that is out.
             def with_clock_driver_built(begin_pad_nops: 0, start_delay_cycles: START_DELAY_CYCLES)
-              before = %i[genesis_clock_driver_built genesis_clock_driver_pad genesis_clock_driver_delay].map { |key| Ractor.current[key] }
-              Ractor.current[:genesis_clock_driver_built] = true
-              Ractor.current[:genesis_clock_driver_pad] = begin_pad_nops
-              Ractor.current[:genesis_clock_driver_delay] = start_delay_cycles
+              before = %i[genesis_clock_driver_built genesis_clock_driver_pad genesis_clock_driver_delay].map { |key| Thread.current.thread_variable_get(key) }
+              Thread.current.thread_variable_set(:genesis_clock_driver_built, true)
+              Thread.current.thread_variable_set(:genesis_clock_driver_pad, begin_pad_nops)
+              Thread.current.thread_variable_set(:genesis_clock_driver_delay, start_delay_cycles)
               yield
             ensure
-              %i[genesis_clock_driver_built genesis_clock_driver_pad genesis_clock_driver_delay].zip(before) { |key, value| Ractor.current[key] = value }
+              %i[genesis_clock_driver_built genesis_clock_driver_pad genesis_clock_driver_delay].zip(before) { |key, value| Thread.current.thread_variable_set(key, value) }
             end
 
             # The delay the Z80 counts to the timer's start in the build in progress.
-            def start_delay_cycles = Ractor.current[:genesis_clock_driver_delay] || START_DELAY_CYCLES
+            def start_delay_cycles = Thread.current.thread_variable_get(:genesis_clock_driver_delay) || START_DELAY_CYCLES
 
             # The NOPs a test asked to put before the clock starts (#with_clock_driver_built).
-            def begin_pad_nops = Ractor.current[:genesis_clock_driver_pad] || 0
+            def begin_pad_nops = Thread.current.thread_variable_get(:genesis_clock_driver_pad) || 0
 
             # The program for +plan+ (IR::Backends::SoundWakePlan), assembled.
             def program(plan)

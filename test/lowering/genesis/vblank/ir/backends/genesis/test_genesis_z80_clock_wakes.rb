@@ -127,6 +127,30 @@ class TestGenesisZ80ClockWakes < Minitest::Test
     end
   end
 
+  # A test file's tests play in threads of one process, so one build turning the clock driver on or
+  # off must not change what another build is making at the time.
+  def test_a_build_in_another_thread_leaves_this_threads_clock_driver_as_it_was
+    first_in = Queue.new
+    second_in = Queue.new
+    first_out = Queue.new
+    first = Thread.new do
+      Runtime::ClockDriver.with_clock_driver_built do
+        first_in << true
+        second_in.pop
+      end
+      first_out << true
+    end
+    first_in.pop
+    wanted = Runtime::ClockDriver.with_clock_driver_built do
+      second_in << true
+      first_out.pop
+      Runtime::ClockDriver.wanted?
+    end
+    first.join
+
+    assert wanted, "another thread's build switched the clock driver off for this one"
+  end
+
   # The 68000 bumps a byte of the Z80's memory first thing in each vertical interrupt, the Z80's
   # count of blanks.
   def test_the_z80_holds_the_count_of_blanks_the_68000_took
