@@ -116,6 +116,44 @@ class TestGenesisZ80SongPlayer < Minitest::Test
     assert_operator run.audio.size, :>=, 40
   end
 
+  # The game plays the song on its third pass, and stops the music on pass +stop_at+ when it is
+  # given one.
+  private def program_stopping_at(score, stop_at)
+    game = VBlank.game("Z80 STOPS", consoles: %i[genesis]) do
+      enable_sound
+      sound_driver interrupts_per_second: WAKES
+      tunes = songs :music, [score]
+      count = 0
+      game_loop do
+        tunes.play 0 if count == 2
+        stop_music if count == stop_at
+        count += 1
+        wait_vblank
+      end
+    end
+    game.program(console: :genesis)
+  end
+
+  # How many times each FM voice's key was written off in a run of the song.
+  private def key_offs_by_voice(program, frames)
+    run = Driver.with_clock_driver_built(plays_songs: true) { Genesis::HeadlessRun.new.run(program, frames: frames) }
+    run.sound_clock.sound_writes.each_with_object(Hash.new(0)) do |(chip, register, value, _clock), counts|
+      counts[value & 7] += 1 if chip == :fm && (register & 0xFF) == Chip::KEY && (value & 0xF0).zero?
+    end
+  end
+
+  # Stopping the music keys off each FM voice the song played, the lowest first: a voice left on
+  # would go on sounding with nothing to end it.
+  def test_stopping_the_music_keys_off_every_fm_voice_the_song_played
+    held = Score.new(tempo: 60, ticks_per_beat: 24, length: 48, plays_once: true,
+                     parts: [Score::Part.new(plays: bell, notes: [note(0, :C4, 40)]), Score::Part.new(plays: organ, notes: [note(0, :C3, 40)])])
+    played_on = key_offs_by_voice(program_stopping_at(held, nil), 40)
+    stopped = key_offs_by_voice(program_stopping_at(held, 30), 40)
+
+    # Each voice is keyed off as its note starts, before its instrument loads; the stop adds one.
+    [0, 1].each { |voice| assert_equal played_on[voice] + 1, stopped[voice], "FM voice #{voice} is keyed off by the stop" }
+  end
+
   # --- The checked run: the cartridge against the interpreter ---
 
   # Played by the checked run, the game's sound log, pass for pass, is the interpreter's (the Z80's

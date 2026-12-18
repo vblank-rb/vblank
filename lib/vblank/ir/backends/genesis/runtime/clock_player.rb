@@ -551,30 +551,50 @@ module VBlank
               z.load [FADING], :a
               z.load :de, [STOP_ENTRY]
               z.call :log_entry
-              4.times do |voice|
-                z.load :a, [VOICES]
-                z.bit voice, :a
-                z.jump :z, :"silence_skip_#{voice}"
-                z.load :a, 0x9F | (voice << 5)
-                z.load [PSG], :a
-                if own?
-                  # The chip's silence is a write of the game's own sound's voice too: it fades no
-                  # more.
-                  z.xor_a :a
-                  z.load [FADES + (voice * FADE_BYTES) + FADE_STEP], :a
-                end
-                z.label :"silence_skip_#{voice}"
+              # One turn of a loop for each PSG voice, C the voices' bits shifted down a turn at a
+              # time and B the voices left. The voice's number comes from B, its bits in the
+              # command byte at 32 a voice.
+              z.load :a, [VOICES]
+              z.load :c, :a
+              z.load :b, 4
+              if own?
+                z.load :hl, FADES + FADE_STEP
+                z.load :de, FADE_BYTES
               end
+              z.label :silence_voice
+              z.srl :c
+              z.jump :nc, :silence_skip
+              z.load :a, 4
+              z.sub_a :b
+              3.times { z.rrca }
+              z.or_a 0x9F
+              z.load [PSG], :a
+              # The chip's silence is a write of the game's own sound's voice too: it fades no
+              # more.
+              z.load [:hl], 0 if own?
+              z.label :silence_skip
+              z.add_hl :de if own?
+              z.decrement_jump_not_zero :silence_voice
               # Each FM voice the song played keyed off, the lowest first (ChipWrites.tune_stopped).
-              6.times do |voice|
-                z.load :a, [FM_VOICES]
-                z.bit voice, :a
-                z.jump :z, :"silence_fm_skip_#{voice}"
-                z.load :c, voice < 3 ? voice : voice + 1
-                z.load :a, ChipWrites::KEY
-                z.call :chip_write
-                z.label :"silence_fm_skip_#{voice}"
-              end
+              # E the voices' bits, shifted down, and H the voice; the chip's own numbers skip 3.
+              z.load :a, [FM_VOICES]
+              z.load :e, :a
+              z.load :h, 0
+              z.load :b, 6
+              z.label :silence_fm_voice
+              z.srl :e
+              z.jump :nc, :silence_fm_skip
+              z.load :a, :h
+              z.cp_a 3
+              z.jump :c, :silence_fm_key
+              z.inc :a
+              z.label :silence_fm_key
+              z.load :c, :a
+              z.load :a, ChipWrites::KEY
+              z.call :chip_write
+              z.label :silence_fm_skip
+              z.inc :h
+              z.decrement_jump_not_zero :silence_fm_voice
               if level?
                 z.xor_a :a
                 z.load [SOUNDING_COUNT], :a
@@ -1984,10 +2004,21 @@ module VBlank
             # (IR::Tunes::Wobble#stepped; the swing's low end is the note's own pitch for a depth
             # of one, where a turn to it moves nothing). WOBBLING_BIT stays set while a voice
             # wobbles.
+            # IX walks the voices' records, one turn of the loop for each, and B counts them down.
+            # A voice's number as the tone writes name it (its bits of the first byte) comes from B.
             def emit_wobbles(z)
               z.label :wobbles_step
+              z.push :ix
+              z.load :ix, WOBBLES
+              z.load :b, WOBBLE_VOICES
               z.load :c, 0 # the voices that wobble
-              WOBBLE_VOICES.times { |voice| emit_wobble_voice(z, voice) }
+              z.label :wobble_voice
+              emit_wobble_voice(z)
+              z.load :de, WOBBLE_BYTES
+              z.add_index :ix, :de
+              z.dec :b
+              z.jump :nz, :wobble_voice
+              z.pop :ix
               z.load :a, [STEPPING]
               z.and_a ~(1 << WOBBLING_BIT) & 0xFF
               z.load :e, :a
@@ -2001,67 +2032,71 @@ module VBlank
               z.ret
             end
 
-            def emit_wobble_voice(z, voice)
-              record = WOBBLES + (voice * WOBBLE_BYTES)
-              at = ->(field) { [record + field] }
-              name = ->(what) { :"wobble_#{what}_#{voice}" }
+            def emit_wobble_voice(z)
+              at = ->(field) { [:ix, field] }
               z.load :a, at.call(WOBBLE_ACTIVE)
               z.or_a :a
-              z.jump :z, name.call(:done)
+              z.jump :z, :wobble_done
               z.inc :c
               z.load :a, at.call(WOBBLE_WAIT)
               z.or_a :a
-              z.jump :z, name.call(:started)
+              z.jump :z, :wobble_started
               z.dec :a
               z.load at.call(WOBBLE_WAIT), :a
-              z.jump name.call(:done)
-              z.label name.call(:started)
+              z.jump :wobble_done
+              z.label :wobble_started
               z.load :a, at.call(WOBBLE_LEFT)
               z.or_a :a
-              z.jump :nz, name.call(:hold)
+              z.jump :nz, :wobble_hold
               z.load :a, at.call(WOBBLE_SPEED)
               z.load at.call(WOBBLE_LEFT), :a
               z.load :a, at.call(WOBBLE_RISING)
               z.xor_a 1
               z.load at.call(WOBBLE_RISING), :a
-              z.jump :z, name.call(:down)
+              z.jump :z, :wobble_down
               z.load :a, 1
               z.load at.call(WOBBLE_STATE), :a
-              z.load :hl, at.call(WOBBLE_UP)
+              z.load :l, at.call(WOBBLE_UP)
+              z.load :h, at.call(WOBBLE_UP + 1)
               z.load [PITCH], :hl
-              z.load :hl, at.call(WOBBLE_UP_ENTRY)
-              z.jump name.call(:write)
-              z.label name.call(:down)
+              z.load :e, at.call(WOBBLE_UP_ENTRY)
+              z.load :d, at.call(WOBBLE_UP_ENTRY + 1)
+              z.jump :wobble_write
+              z.label :wobble_down
               z.load :a, at.call(WOBBLE_STATE)
               z.or_a :a
-              z.jump :nz, name.call(:lowered)
+              z.jump :nz, :wobble_lowered
               z.load :a, at.call(WOBBLE_FLAGS)
               z.bit WOBBLE_LOW_IS_NOTE_BIT, :a
-              z.jump :nz, name.call(:unmoved)
-              z.label name.call(:lowered)
+              z.jump :nz, :wobble_unmoved
+              z.label :wobble_lowered
               z.load :a, 2
               z.load at.call(WOBBLE_STATE), :a
-              z.load :hl, at.call(WOBBLE_DOWN)
+              z.load :l, at.call(WOBBLE_DOWN)
+              z.load :h, at.call(WOBBLE_DOWN + 1)
               z.load [PITCH], :hl
-              z.load :hl, at.call(WOBBLE_DOWN_ENTRY)
-              z.label name.call(:write)
-              z.ex_de_hl
+              z.load :e, at.call(WOBBLE_DOWN_ENTRY)
+              z.load :d, at.call(WOBBLE_DOWN_ENTRY + 1)
+              z.label :wobble_write
               z.push :bc
               z.call :log_entry
               z.pop :bc
               z.push :bc
-              z.load :d, voice << 5
+              z.load :a, WOBBLE_VOICES
+              z.sub_a :b
+              3.times { z.rrca } # the voice number times 32
+              z.load :d, :a
               emit_tone(z, 0x80)
               z.pop :bc
-              z.jump name.call(:hold)
-              z.label name.call(:unmoved)
+              z.jump :wobble_hold
+              z.label :wobble_unmoved
               z.load :a, 2
               z.load at.call(WOBBLE_STATE), :a
-              z.label name.call(:hold)
+              z.label :wobble_hold
               z.load :a, at.call(WOBBLE_LEFT)
               z.dec :a
               z.load at.call(WOBBLE_LEFT), :a
-              z.label name.call(:done)
+              z.label :wobble_done
             end
 
             # The writes of an FM note and of the loading of its instrument, for the part IX points

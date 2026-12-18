@@ -59,6 +59,41 @@ class TestGenesisZ80RamMap < Minitest::Test
     assert_operator Player::VOICE_STATE_END - used, :>=, 64, "room left in the block for the kinds still to come"
   end
 
+  # The largest program the player makes: songs, the music volume that stops the count while silent,
+  # and the game's own sounds. What a sound effect with a name will add (its code and its records)
+  # is built into the room this leaves, so a change that takes it back fails here.
+  LARGEST_PROGRAM_MOST_BYTES = Player::VOICE_STATE - 220
+
+  private def largest_program
+    game = VBlank.game("Z80 LARGEST", consoles: %i[genesis]) do
+      enable_sound
+      sound_driver interrupts_per_second: 50
+      tune = VBlank::Audio::Score.new(tempo: 60, ticks_per_beat: 24, length: 4, plays_once: true,
+                                      parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :C4, length: 1)])])
+      tunes = songs :music, [tune]
+      count = 0
+      game_loop do
+        tunes.play 0 if count == 2
+        music_volume 50 if count == 3
+        beep 880, decay: :fast if count == 4
+        noise :explosion if count == 5
+        stop_wave if count == 6
+        count += 1
+        wait_vblank
+      end
+    end
+    plan = Runtime::Wakes.plan_of(game.program(console: :genesis))
+    Driver.with_clock_driver_built(plays_songs: true) do
+      Driver.with_own_sounds(true) { Driver.with_music_volume(true, silent_stops: true) { Driver.program(plan) } }
+    end
+  end
+
+  def test_the_largest_program_leaves_room_for_the_sound_effects_that_have_names
+    program = largest_program
+
+    assert_operator program.code.size, :<=, LARGEST_PROGRAM_MOST_BYTES, "the largest program is #{program.code.size} bytes, #{program.code.size - LARGEST_PROGRAM_MOST_BYTES} over"
+  end
+
   def test_the_program_ends_below_the_voice_records_with_room_to_grow
     program = Driver.with_clock_driver_built(plays_songs: true) do
       Driver.program(Runtime::Wakes.plan_of(SoundMomentsGame.program(console: :genesis, song_on: { 2 => nil }, chime_on: { 5 => nil })))

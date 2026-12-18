@@ -42,19 +42,26 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
   # part's reads of the cartridge and its log no longer come between the writes of two parts. That
   # moved it down to 83,241, well under the same bound. The held-tune test at the top of :song_frame
   # and :voices_step, and the hold requests in the ring, moved it to 84,828, still under it.
-  OUR_LATEST_PSG_VOLUME_CYCLES = 84_828
+  # The wobbles' and the silence's loops over their voices made the program shorter, which shifted
+  # the 68000's bus access against the Z80's reads (no step these writes pass through changed):
+  # re-recorded at 84,459, still under the same bound.
+  OUR_LATEST_PSG_VOLUME_CYCLES = 84_459
 
   # The latest each kind of write of the FM song below was made after its overflow, in a wake that
   # loaded an instrument and in one that did not (see Z80WakeOrder for what the retail driver
   # takes). A voice's instrument is loaded again each time the song comes round, so the song has
-  # both kinds.
-  OUR_LATEST_FM = { [:fm_key_on, false] => 98_952, [:fm_key_on, true] => 397_275, [:fm_total_level, false] => 78_648, [:fm_total_level, true] => 359_856,
+  # both kinds. The wobbles' and the silence's loops over their voices shortened the program and
+  # shifted the 68000's bus access against the Z80's reads, which re-recorded the total levels at
+  # 78,984 and 360,042, still far under the retail bound.
+  OUR_LATEST_FM = { [:fm_key_on, false] => 98_952, [:fm_key_on, true] => 397_275, [:fm_total_level, false] => 78_984, [:fm_total_level, true] => 360_042,
                     [:psg_volume, false] => 42_882, [:psg_volume, true] => 443_940 }.freeze
 
   # The latest an FM operator's total level was set after its overflow, by a level change reaching
   # the sounding voices of the FM song below, in a wake that loaded no instrument and in one that
   # did.
-  OUR_LATEST_LEVEL_TOTAL_LEVEL = { false => 100_866, true => 377_184 }.freeze
+  # The same loops shifted the bus access again: re-recorded at 101,334 and 377,187, still under
+  # the retail bound.
+  OUR_LATEST_LEVEL_TOTAL_LEVEL = { false => 101_334, true => 377_187 }.freeze
 
   private def note(at, key, length = 1, **options) = Score::Note.new(at: at, key: key, length: length, **options)
 

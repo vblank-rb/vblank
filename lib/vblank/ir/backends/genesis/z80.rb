@@ -103,6 +103,10 @@ module VBlank
           def length = @code.length
           def address_of(name) = @labels.fetch(name.to_sym)
 
+          # Every label and the byte it names, for tools/z80_routine_sizes.rb, which reports where
+          # the program's bytes go.
+          def label_addresses = @labels
+
           # Names the next byte. A name is the whole program's.
           def label(name)
             name = name.to_sym
