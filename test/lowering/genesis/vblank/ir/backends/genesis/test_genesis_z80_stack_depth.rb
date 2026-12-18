@@ -3,9 +3,9 @@
 require "test_helper"
 
 # How deep the song player's calls (Runtime::ClockPlayer) take the Z80's stack. The stack grows
-# down from ClockPlayer::STACK_TOP, and below the room it has sit the falling and fading voices'
-# records (ClockPlayer::FALLS and FADES, four bytes for each of the four PSG voices in each), so a
-# call deeper than the room would overwrite a record with no error anywhere. The Z80's own
+# down from ClockPlayer::STACK_TOP, and below the room it has sits the instrument copy
+# (ClockPlayer::PATCH_BUFFER), so a
+# call deeper than the room would overwrite it with no error anywhere. The Z80's own
 # interrupt does not push: the
 # driver polls the chip's timer from its main loop (Runtime::ClockDriver).
 #
@@ -25,8 +25,8 @@ class TestGenesisZ80StackDepth < Minitest::Test
 
   WAKES = 50
 
-  # The stack's room: from the end of the fading voices' records up to its top.
-  FALLS_END = Player::FADES + (4 * Player::FADE_BYTES)
+  # The stack's room: from the end of the instrument copy up to its top.
+  FALLS_END = Player::PATCH_BUFFER + Genesis::Z80SongTable::PATCH_BYTES
   ROOM_BYTES = Player::STACK_TOP - FALLS_END
 
   # The bytes the stack is measured down from the top of: the main loop's own calls (the driver is
@@ -37,7 +37,7 @@ class TestGenesisZ80StackDepth < Minitest::Test
   # of a tick of a song with squares, falling notes, noise and two FM voices loading instruments,
   # a swelling note and the plain one after it).
   # A change that deepens a call chain beyond it fails here, and a chain deeper than ROOM_BYTES
-  # would be in the falling voices' records.
+  # would be in the instrument copy.
   MOST_STACK_BYTES = 20
 
   # A headless run that fills the stack's room with a pattern while the Z80 is between wakes and

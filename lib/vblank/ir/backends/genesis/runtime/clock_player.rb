@@ -38,6 +38,12 @@ module VBlank
           # the retail driver's 95th percentile and the median to its median.
           module ClockPlayer
             PLAYER = 0x1F20
+            # The block of per-voice records, between the program and the driver's request ring.
+            # The Z80's memory is one 8 KB that program, data and stack share. The program grows up
+            # from nought and must stay below this block (checked as it is built), so the records
+            # sit where only a program grown past them could reach.
+            VOICE_STATE = 0x1A00
+            VOICE_STATE_END = 0x1C00
             WANTED = PLAYER # The song the game asked for, from 1, or nought
             PLAYING = PLAYER + 1 # The song the player is on, or nought
             STOPS = PLAYER + 2 # Stops the game asked for, a byte that comes round
@@ -68,13 +74,13 @@ module VBlank
             FM_KEY = PLAYER + 0x4A # What register $28 takes for the FM voice
             PARTS = 0x1F70 # A record for each part
             # What a square or noise voice that falls keeps, FALL_BYTES for each of the four PSG
-            # voices (spare room below the stack, which stays far above it): the steps it drops, the
+            # voices (the block VOICE_STATE): the steps it drops, the
             # ticks between drops, the ticks to the next drop (nought where the voice is not
             # falling) and the attenuation it holds. A note that names its attenuation sets its
             # part's volume to NAMED_ATTENUATION plus that attenuation, which :attenuation_of_volume
             # reads as it reads a volume. FALLING is nought where no voice falls, so a tick with
             # none costs a test and not a turn through the voices.
-            FALLS = 0x1E40
+            FALLS = VOICE_STATE
             FALL_BYTES = 4
             FALL_STEPS = 0
             FALL_EVERY = 1
@@ -90,14 +96,14 @@ module VBlank
             # holds `step` times 256, so only its high byte is compared with the step. FADING is
             # the number of voices that fade, nought where none does, so a tick with none costs a
             # test.
-            FADES = 0x1E50
+            FADES = VOICE_STATE + 0x10
             FADE_BYTES = 4
             FADE_STEP = 0
             FADE_VOLUME = 1
             FADE_COUNT = 2
             FADING = PLAYER + 0x4C
             # What a square voice that steps its tone shapes keeps, SHAPE_BYTES for each of the
-            # three square voices, in the last room of the Z80's memory (up to 0x2000, its end):
+            # three square voices, in the voice records' block (VOICE_STATE):
             # the four shapes as the note was given them (two bits each, kept turned so the
             # current frame's is the lowest and the frame before's the highest), the voice's
             # flags, the number of the lowest sound log entry its shapes make and how far past it
@@ -107,7 +113,7 @@ module VBlank
             # wake one differs from the wake before's (Reference::Player#step_shapes), which the
             # checked run holds to the interpreter's log. SHAPING is the number of voices that
             # step, nought where none does, so a wake with none costs a test.
-            SHAPES = 0x1FE8
+            SHAPES = VOICE_STATE + 0x20
             SHAPE_BYTES = 8
             SHAPE_OFFSETS = 4 # four bytes: what each shape's entry number is past the entry number in SHAPE_ENTRY
             SHAPE_VOICES = 3 # the square voices; the noise voice has no shapes

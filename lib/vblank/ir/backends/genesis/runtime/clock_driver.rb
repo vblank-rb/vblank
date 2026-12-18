@@ -357,6 +357,9 @@ module VBlank
                 emit_rom_reader(z) if reads_rom?
                 emit_sound_log(z) if logs_sound?
                 ClockPlayer.emit(z) if plays_songs?
+                # The program grows up from nought toward the player's records.
+                too_big = plays_songs? && z.code.size > ClockPlayer::VOICE_STATE
+                raise Z80::Error, "Z80 program is #{z.code.size} bytes, past #{ClockPlayer::VOICE_STATE}" if too_big
               end.assembled
             end
 
