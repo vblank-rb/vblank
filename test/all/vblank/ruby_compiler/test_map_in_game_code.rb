@@ -28,7 +28,10 @@ class TestMapInGameCode < Minitest::Test
   end
 
   REFUSED = {
-    "a leave from the block" => [/`next` out of the block of `map`/, proc { m = 0; game_loop { m += [1, 2].map { |x| next 3 if x == m; x }.sum } }],
+    # `next` out of the block of a map is built (test_next_out_of_a_map_block.rb); one that tests
+    # a number the game works out still stops, as any such block does.
+    "a next that tests what the game works out" => [/`map` given a block that uses something the game works out/, proc { m = 0; game_loop { m += [1, 2].map { |x| next 3 if x == m; x }.sum } }],
+    "a break from the block" => [/`break` out of the block of `map`/, proc { m = 0; game_loop { m += [1, 2].map { |x| break [3] if x == 2; x }.sum } }],
     "items that are Arrays holding a number the game changes" => [/`map` of an Array/, proc { m = 0; game_loop { m += [1, 2].map { |x| [x, m] }.size } }]
   }.freeze
 
