@@ -825,7 +825,7 @@ module VBlank
                 # mailboxes are held from the blank's interrupt across both, as around a command of
                 # the game's, and a mark it left owed goes as they end.
                 asm.tax
-                emit_busy(asm, memory)
+                emit_busy(asm, memory, "rt_spc_publish_free")
                 asm.stx(at.call(PUBLISHED))
                 if level_at
                   asm.lda(asm.abs(level_at))
@@ -1569,7 +1569,8 @@ module VBlank
             # inside: a blank coming while the mark goes out adds its own to OWED, and the loop sends
             # that too. Clearing OWED instead would lose a mark the interrupt added between the read
             # and the clear, and the sound unit would stay a frame behind from then on.
-            def emit_busy(asm, memory)
+            def emit_busy(asm, memory, named = "rt_spc_free")
+              asm.label("#{named}_busy")
               asm.inc(asm.abs(memory[BUSY]))
             end
 

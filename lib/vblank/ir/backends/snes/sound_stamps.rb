@@ -69,8 +69,9 @@ module VBlank
             @held = [] # the writes of a word begun and not finished
             @unseen = [] # the words written and not yet read, oldest first
             @key_ons = [] # every value written to the S-DSP's KON that keys a voice, oldest first
-            # The 65816's master clocks at the blank interrupt's start and done, then the row send's
-            @arrivals = Array.new(4) { [] }
+            # The 65816's master clocks at each place logged (#start), oldest first, by its name
+            @arrivals = Hash.new { |arrived, place| arrived[place] = [] }
+            @places = [] # the names of the places logged, in the order of Core#log_arrivals_at
           end
 
           # Where an interrupt's own work begins and where it is done, as addresses (HeadlessRun
@@ -78,16 +79,29 @@ module VBlank
           # before the registers are put back.
           Interrupt = Data.define(:start, :done)
 
+          # A place where the runtime holds the sound unit's mailboxes for one command at a time
+          # (Runtime::SoundProgram, "One command at a time"), as addresses: where the hold is set,
+          # where the owed marks are sent once it is let go (the first instruction of emit_free),
+          # and the place after the section's end.
+          Hold = Data.define(:set, :free, :done)
+
           # Starts the probe's logs; what they answer now is nothing (Core#take_sound_writes).
           # +blank_interrupt+ is the blank's Interrupt, and +row_send+, where a game sends requests
           # at screen rows, the place of the row send (rt_row_send, which the pass and the timed
           # interrupt both go through) as an Interrupt too: where it starts and where its word has
-          # been sent. Their arrivals are logged (Core#log_arrivals_at).
-          def start(probe, blank_interrupt:, row_send: nil)
+          # been sent. +holds+ are the Holds the build has. Their arrivals are logged
+          # (Core#log_arrivals_at).
+          def start(probe, blank_interrupt:, row_send: nil, holds: [])
             probe.take_sound_writes
             probe.take_port_reads
             probe.take_timer_ticks
-            probe.log_arrivals_at(*[blank_interrupt, row_send].compact.flat_map { |at| [at.start, at.done] })
+            places = { blank_start: blank_interrupt.start, blank_done: blank_interrupt.done }
+            places.merge!(row_start: row_send.start, row_done: row_send.done) if row_send
+            holds.each_with_index do |hold, at|
+              places.merge!([:hold_set, at] => hold.set, [:hold_free, at] => hold.free, [:hold_done, at] => hold.done)
+            end
+            @places = places.keys
+            probe.log_arrivals_at(*places.values)
             probe.take_arrivals
           end
 
@@ -101,7 +115,7 @@ module VBlank
               raise ArgumentError, "More than a million stamps of the sound unit came in one frame, so some are not listed."
             end
 
-            arrivals.each { |arrival| @arrivals.fetch(arrival.which) << arrival.master_clocks }
+            arrivals.each { |arrival| @arrivals[@places.fetch(arrival.which)] << arrival.master_clocks }
             writes.each { |write| write_stamped(write) if write.to == :port }
             writes.each { |write| @key_ons << write.value if key_on?(write) }
             reads.each { |read| read_stamped(read) if read.port.zero? }
@@ -171,11 +185,11 @@ module VBlank
             moment_of(seen)
           end
 
-          # Whether the 65816 wrote every turn blank +number+ inside the interrupt that wrote the
-          # blank's counter: the write of the last turn came before that interrupt was done. A turn
-          # written after that was sent by something other than the blank's interrupt, which the
-          # interpreter's stamp at the blank does not describe, so no tick can excuse the wake that
-          # missed it.
+          # Whether the 65816 sent every turn blank +number+ sent by the runtime's own paths: the
+          # write of the last turn came inside the interrupt that wrote the blank's counter, or at
+          # the owed send of a hold the interrupt came inside (#owed_send_after?). A turn sent any
+          # other way was sent by something the interpreter's stamp at the blank does not describe,
+          # so no tick can excuse the wake that missed it.
           #
           # It is the write that is held to the interrupt and not the sound unit's read: a sound
           # unit that is in a wake when the blank writes reads the word when the wake ends, after
@@ -185,12 +199,20 @@ module VBlank
           # own clock, never a count of clocks. False where there is no turn or the interrupt's
           # arrivals were not logged.
           def words_sent_within_blank_work?(number)
-            counter = @marks[number - 1] or return false
-            upto = @marks[number] ? @marks[number] - 1 : @words.size - 1
-            last = @words[(counter + 1)..upto].last or return false
-            run = run_around(0, @words[counter].written_master) or return false
+            run, last = blank_run_and_last_turn(number)
+            return false unless run
 
-            last.written_master < run.last
+            last.written_master < run.last || owed_send_after?(run, last.written_master)
+          end
+
+          # Whether blank +number+ left its turns to the owed send of a hold: the last one was
+          # written after the blank's interrupt was done, and at the owed send (#owed_send_after?).
+          # Asked by the tests that show the runtime takes this path.
+          def words_sent_by_owed_mark?(number)
+            run, last = blank_run_and_last_turn(number)
+            return false unless run
+
+            last.written_master >= run.last && owed_send_after?(run, last.written_master)
           end
 
           # Whether the 65816 wrote the word of a request sent at a row (#row_word_seen) inside the
@@ -200,7 +222,7 @@ module VBlank
           # False where there is no such word or the row send's arrivals were not logged.
           def row_word_sent_within_work?(moment)
             word = row_word_written(moment) or return false
-            run = run_around(2, word.written_master) or return false
+            run = run_around(:row, word.written_master) or return false
 
             word.written_master < run.last
           end
@@ -215,15 +237,59 @@ module VBlank
             end
           end
 
+          # The run of the interrupt that wrote blank +number+'s counter and the last turn the
+          # blank sent (not a row's word), as [run, word], or nil where there is none.
+          def blank_run_and_last_turn(number)
+            counter = @marks[number - 1] or return nil
+            upto = @marks[number] ? @marks[number] - 1 : @words.size - 1
+            last = @words[(counter + 1)..upto].reject { |word| written_in_row_send?(word) }.last or return nil
+            run = run_around(:blank, @words[counter].written_master) or return nil
+
+            [run, last]
+          end
+
+          # Whether +word+ was written inside the row send, so it is a row's request and not one of
+          # the blank's turns (both sit between two blanks' counters, and only the moment tells
+          # them apart).
+          def written_in_row_send?(word)
+            run = run_around(:row, word.written_master)
+            !run.nil? && word.written_master < run.last
+          end
+
           # The run that was going on at master clock +moment+, as [arrived, done], of the blank's
-          # interrupt (+first+ 0) or the row send (+first+ 2): the last arrival at its start at or
+          # interrupt (+kind+ :blank) or the row send (:row): the last arrival at its start at or
           # before the moment, and the first arrival at its done after that. Nil where none.
-          def run_around(first, moment)
-            starts, dones = @arrivals[first, 2]
-            arrived = starts.reverse_each.find { |at| at <= moment } or return nil
-            done = dones.find { |at| at >= arrived } or return nil
+          def run_around(kind, moment)
+            arrived = @arrivals[:"#{kind}_start"].reverse_each.find { |at| at <= moment } or return nil
+            done = @arrivals[:"#{kind}_done"].find { |at| at >= arrived } or return nil
 
             [arrived, done]
+          end
+
+          # Whether a write at master clock +written+, after the blank interrupt's +run+, is the
+          # owed send of a hold the interrupt came inside. The runtime holds the mailboxes while a
+          # command of the game's goes out (or a row's request, or the timed interrupt), a blank
+          # that finds them held leaves its mark owed, and the end of the section sends it at once
+          # (Runtime::SoundProgram#emit_free). So all three hold:
+          #
+          # * the interrupt arrived inside the hold: after its set, and before the first arrival
+          #   at its free;
+          # * the write comes inside that free's section, from its first arrival to the section's
+          #   end, so not later, and not from some other path;
+          # * no other blank arrived between the interrupt and the write.
+          #
+          # How long the command took is no part of it: a command too long is a question of what
+          # the lowering costs, and its end sends the owed mark whenever it comes.
+          def owed_send_after?(run, written)
+            return false if @arrivals[:blank_start].any? { |at| at > run.first && at <= written }
+
+            @places.grep(Array).select { |kind, _| kind == :hold_set }.any? do |_, at|
+              set = @arrivals[[:hold_set, at]].reverse_each.find { |moment| moment < run.first } or next false
+              free = @arrivals[[:hold_free, at]].find { |moment| moment >= set } or next false
+              done = @arrivals[[:hold_done, at]].find { |moment| moment >= free } or next false
+
+              free >= run.last && written >= free && written < done
+            end
           end
 
           def key_on?(write)

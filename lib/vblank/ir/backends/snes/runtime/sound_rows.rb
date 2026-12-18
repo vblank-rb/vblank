@@ -152,6 +152,7 @@ module VBlank
               asm.label("rt_row_request")
               asm.sei
               asm.pha
+              asm.label("rt_row_request_free_busy") # where a checked run logs the hold
               asm.inc(at.call(SoundProgram::BUSY))
               asm.jsr(asm.abs("rt_row_frame_checked"))
               asm.lda(asm.abs(memory[Frame::FRAMES]))
@@ -418,6 +419,7 @@ module VBlank
               asm.jsr(asm.abs("rt_row_later"))
               asm.jump("rt_row_interrupt_out")
               asm.label("rt_row_interrupt_free")
+              asm.label("rt_row_interrupt_sent_busy") # where a checked run logs the hold
               asm.inc(at.call(SoundProgram::BUSY))
               asm.jsr(asm.abs("rt_row_frame_checked"))
               asm.jsr(asm.abs("rt_row_settle"))

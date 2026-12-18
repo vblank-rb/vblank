@@ -110,6 +110,55 @@ class TestSNESSoundStamps < Minitest::Test
     refute counter_only.words_sent_within_blank_work?(1)
   end
 
+  # The blank's interrupt runs 90 to 150, its counter and turn written at 100 and 140 as above; a
+  # hold of the mailboxes is set at +set+, the owed marks are sent from +free+, and the section
+  # ends at +done+ (arrival places 2, 3 and 4). The turn is written at +written+, and +more+ are
+  # the other arrivals at the blank's start.
+  private def stamps_of_a_hold(set: 50, free: 160, done: 300, written: 200, more: [])
+    writes = [Write.new(:port, 0, 0x10, 1000, 100), Write.new(:port, 2, 5, 1010, 110), Write.new(:port, 3, 0, 1010, 120),
+              Write.new(:port, 1, 7, 1012, 130), Write.new(:port, 0, 0x11, 1012, written)]
+    arrivals = [Arrival.new(0, 90), Arrival.new(1, 150), Arrival.new(2, set), Arrival.new(3, free), Arrival.new(4, done)]
+    arrivals += more.map { |at| Arrival.new(0, at) }
+    probe = Probe.new(writes, [Read.new(0, 0x10, 1005, 105)], [], arrivals)
+    interrupt = SNES::SoundStamps::Interrupt.new(start: 0x8000, done: 0x8100)
+    hold = SNES::SoundStamps::Hold.new(set: 0x8200, free: 0x8300, done: 0x8400)
+    SNES::SoundStamps.new(console).tap { |stamps| stamps.start(probe, blank_interrupt: interrupt, holds: [hold]) }.take(probe)
+  end
+
+  def test_a_turn_written_at_the_owed_send_of_a_hold_the_blank_came_inside_was_sent_by_the_runtime
+    stamps = stamps_of_a_hold
+
+    assert stamps.words_sent_within_blank_work?(1)
+    assert stamps.words_sent_by_owed_mark?(1)
+  end
+
+  def test_a_turn_written_after_the_section_ended_was_not_sent_by_the_runtime
+    refute stamps_of_a_hold(written: 300).words_sent_within_blank_work?(1)
+  end
+
+  def test_a_turn_written_before_the_owed_send_began_was_not_sent_by_the_runtime
+    refute stamps_of_a_hold(written: 159).words_sent_within_blank_work?(1)
+  end
+
+  def test_a_hold_set_after_the_blank_came_was_not_one_it_came_inside
+    refute stamps_of_a_hold(set: 120).words_sent_within_blank_work?(1)
+  end
+
+  def test_a_hold_freed_before_the_blank_came_was_not_one_it_came_inside
+    refute stamps_of_a_hold(free: 80).words_sent_within_blank_work?(1)
+  end
+
+  def test_a_turn_written_after_another_blank_came_was_not_sent_by_the_runtime
+    refute stamps_of_a_hold(more: [180]).words_sent_within_blank_work?(1)
+  end
+
+  def test_a_turn_written_inside_the_interrupt_was_not_sent_by_the_owed_send
+    stamps = stamps_of_a_hold(written: 140)
+
+    assert stamps.words_sent_within_blank_work?(1)
+    refute stamps.words_sent_by_owed_mark?(1)
+  end
+
   # A song sent at a row is three writes (ports 2, 1 and 0), the last at master clock 140. The
   # blank's interrupt is logged first (arrivals 0 and 1), then the row send (2 and 3).
   private def stamps_of_a_row_song(entered:, sent:)
