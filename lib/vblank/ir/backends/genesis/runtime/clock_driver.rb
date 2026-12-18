@@ -107,6 +107,21 @@ module VBlank
             PROBE_REPLY = READER + 0x20
             BANK_REGISTER = 0x6000
 
+            # The cost the Z80's tick is held to: what the Z80 spends on one tick of the sound
+            # driver Compile wrote for a game on this console (the driver's tick routine at $0436 of
+            # its Z80 program, called from its main loop at $002D and returning to $0030), measured
+            # once in Genesis Plus GX through the emulator's Z80 arrivals (watching those two
+            # places), as the time from the arrival at $0436 to the arrival at $0030, in T-states
+            # (the console's count over 15). The song is the title tune, frames 894 to 1500 from
+            # power-on with no button pressed, 446 ticks: the median and the 95th percentile of
+            # them. A tick of ours (wake_entry to wake_return) is held to the 95th percentile, which
+            # is what such a driver spends on one tick of music in one tick in twenty. Both include
+            # the time the tick waits for the FM chip's busy flag, as ours does. The figures are the
+            # only thing taken from the original: the driver's own bytes and listing are not kept
+            # here.
+            COMPILE_TICK_MEDIAN_TSTATES = 10_728
+            COMPILE_TICK_P95_TSTATES = 15_640
+
             # The Z80's own sound log (#emit_sound_log): the entries of the sound log it makes, as
             # the number the build gave each (the 68000's log holds the same numbers), a word each,
             # in a ring of SOUND_LOG_ENTRIES whose count (SOUND_LOGGED, two bytes, low first) goes
