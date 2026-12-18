@@ -18,11 +18,12 @@ class TestGenesisZ80SongTable < Minitest::Test
   Score = VBlank::Audio::Score
   FMInstrument = VBlank::Audio::FMInstrument
 
-  Event = Data.define(:offset, :pitch, :volume, :patch)
+  Event = Data.define(:offset, :pitch, :volume, :patch, :entries)
   ReadPart = Data.define(:channel, :volume, :patch, :metallic, :first, :again)
   ReadSong = Data.define(:length, :loop_to, :plays_once, :parts, :stretches)
 
   WAKES = 50
+  NOISE_CHANNEL = 4
 
   private def bell = FMInstrument.new(algorithm: 4, feedback: 3, operators: [{ multiple: 1, attack: 31, decay: 8, sustain_level: 6, release: 7 },
                                                                             { multiple: 14, total_level: 30, attack: 31, decay: 12 },
@@ -38,7 +39,7 @@ class TestGenesisZ80SongTable < Minitest::Test
     Score.new(tempo: [[0, 60], [4, 120]], ticks_per_beat: 24, length: 8, loop_from: 2,
               parts: [Score::Part.new(notes: [note(0, :C4, 2), note(4, :E4, 1, volume: 7)]),
                       Score::Part.new(notes: [note(1, :G4, 3), note(5, :G4, 1, volume: 7), note(6, :A4, 1)]),
-                      Score::Part.new(plays: :noise, notes: [note(1, :A5), note(3, :A5, 1, volume: 9)])])
+                      Score::Part.new(plays: :noise, decay: :none, notes: [note(1, :A5), note(3, :A5, 1, volume: 9)])])
   end
 
   # A song that plays once, with a wait too long for one byte, and a rest before its first note.
@@ -80,6 +81,9 @@ class TestGenesisZ80SongTable < Minitest::Test
 
   private def u16(bytes, at) = bytes[at] | (bytes[at + 1] << 8)
 
+  # The numbers of the sound log entries an event makes: two, and a third for the noise voice's hit.
+  private def read_entries(bytes, at, channel) = Array.new(channel == NOISE_CHANNEL ? 3 : 2) { |number| u16(bytes, at + (2 * number)) }
+
   private def read_wait(bytes, at)
     bytes[at] < 0x80 ? [bytes[at], at + 1] : [((bytes[at] & 0x7F) << 8) | bytes[at + 1], at + 2]
   end
@@ -107,14 +111,14 @@ class TestGenesisZ80SongTable < Minitest::Test
     flags = bytes[at + Table::PART_FLAGS_AT]
     first_wait, events_at = read_wait(bytes, u16(bytes, at + Table::PART_STREAM_AT))
     held = { volume: volume, patch: (patch == 0xFF ? nil : patch) }
-    first, ending, last_wait = read_events(bytes, events_at, first_wait, held)
-    again = read_again(bytes, first, ending, last_wait, held, length, loop_to)
+    first, ending, last_wait = read_events(bytes, events_at, first_wait, held, channel)
+    again = read_again(bytes, first, ending, last_wait, held, length, loop_to, channel)
     ReadPart.new(channel: channel, volume: volume, patch: patch, metallic: flags == Table::PART_METALLIC, first: first.map { |event, _| event }, again: again)
   end
 
   # Events from +at+ up to the LOOP or END that ends the stream: each with where its bytes began
   # (its commands first), and what ended the stream, and the wait after the last event.
-  private def read_events(bytes, at, offset, held)
+  private def read_events(bytes, at, offset, held, channel)
     events = []
     began = at
     loop do
@@ -126,13 +130,15 @@ class TestGenesisZ80SongTable < Minitest::Test
         held[:patch] = bytes[at + 1]
         at += 2
       when Table::NOTE
-        wait, after = read_wait(bytes, at + 3)
-        events << [Event.new(offset: offset, pitch: [bytes[at + 1], bytes[at + 2]], volume: held[:volume], patch: held[:patch]), began, wait]
+        entries = read_entries(bytes, at + 3, channel)
+        wait, after = read_wait(bytes, at + 3 + (2 * entries.size))
+        events << [Event.new(offset: offset, pitch: [bytes[at + 1], bytes[at + 2]], volume: held[:volume], patch: held[:patch], entries: entries), began, wait]
         offset += wait
         at = began = after
       when Table::REST
-        wait, after = read_wait(bytes, at + 1)
-        events << [Event.new(offset: offset, pitch: 0, volume: nil, patch: nil), began, wait]
+        entries = read_entries(bytes, at + 1, channel)
+        wait, after = read_wait(bytes, at + 1 + (2 * entries.size))
+        events << [Event.new(offset: offset, pitch: 0, volume: nil, patch: nil, entries: entries), began, wait]
         offset += wait
         at = began = after
       when Table::LOOP then return [events, [:loop, u16(bytes, at + 1)], events.last[2]]
@@ -146,7 +152,7 @@ class TestGenesisZ80SongTable < Minitest::Test
   # stream it goes to where that is another, none where it ends. The wait after the first pass's
   # last event runs to the song's end and on to the first event after the tick the song comes round
   # to.
-  private def read_again(bytes, first, ending, last_wait, held, length, loop_to)
+  private def read_again(bytes, first, ending, last_wait, held, length, loop_to, channel)
     return [] if ending.first == :end
 
     start = loop_to + (last_wait - (length - first.last.first.offset))
@@ -157,18 +163,43 @@ class TestGenesisZ80SongTable < Minitest::Test
       return first.drop(index).map { |event, _, _| event.with(offset: start + event.offset - base) }
     end
 
-    read_events(bytes, target, start, held).first.map(&:first)
+    read_events(bytes, target, start, held, channel).first.map(&:first)
   end
 
   # --- What the interpreter plays, in the chip's values ---
 
-  private def expected_events(part, events, instruments)
+  private def expected_events(song, channel, part, events, instruments, numbers)
     kind = VBlank::IR::Tunes.part_kind(part)
     events.map do |event|
       sounds = event[1].positive?
       Event.new(offset: event[0], pitch: sounds ? expected_pitch(kind, event[1]) : 0,
                 volume: (event[3] || part.volume if sounds),
-                patch: (instruments.index(event[2] || part.fm) if sounds && kind == :fm))
+                patch: (instruments.index(event[2] || part.fm) if sounds && kind == :fm),
+                entries: expected_entries(song, channel, part, kind, event).map { |entry| numbers.fetch(entry) })
+    end
+  end
+
+  # What the interpreter logs for a note of a square or noise part
+  # (Reference::Player#play_song_frame).
+  private def expected_entries(song, channel, part, kind, event)
+    frequency = event[1]
+    voice = [:voice, channel, song.name, frequency, event[3] || part.volume]
+    entries = [[:note, song.name, frequency], voice]
+    return entries unless kind == :noise
+
+    entries << (frequency.zero? ? [:noise, nil] : [:noise, { pitch: frequency, decay: part.decay, volume: part.volume, metallic: part.metallic }])
+  end
+
+  # The channel the interpreter numbers each of a song's parts by: the squares 1 and 2, the noise 4.
+  private def channels_of(song)
+    squares = 0
+    fms = 0
+    song.voices.map do |part|
+      case VBlank::IR::Tunes.part_kind(part)
+      when :noise then NOISE_CHANNEL
+      when :fm then VBlank::IR::Tunes::FM_CHANNEL + (fms += 1) - 1
+      else squares += 1
+      end
     end
   end
 
@@ -185,16 +216,18 @@ class TestGenesisZ80SongTable < Minitest::Test
   private def assert_reads_as_the_interpreter_plays(*scores)
     program = program_of(*scores)
     table = Table.new(program)
-    songs = read_table(table.data)
+    numbers = Hash.new { |held, entry| held[entry] = held.size + 1 }
+    songs = read_table(table.data { |entry| numbers[entry] })
     declared = VBlank::IR::Tunes.declared_songs(program)
     assert_equal declared.size, songs.size
     declared.zip(songs).each do |song, read|
       assert_equal [song.total_frames, VBlank::IR::Tunes.loop_frame(song), VBlank::IR::Tunes.plays_once?(song)], [read.length, read.loop_to, read.plays_once]
       assert_equal VBlank::IR::Tunes.song_wake_steps(song, WAKES), read.stretches
       passes = VBlank::IR::Tunes.loop_passes(song)
-      song.voices.zip(passes, read.parts).each do |part, pass, got|
-        assert_equal expected_events(part, pass.first, table.patch_instruments), got.first, "the first time round of #{song.name} #{part.class}"
-        assert_equal expected_events(part, pass.again, table.patch_instruments), got.again, "the times round after the first"
+      song.voices.zip(passes, read.parts, channels_of(song)).each do |part, pass, got, channel|
+        [pass.first, pass.again].zip([got.first, got.again]).each do |expected, read_back|
+          assert_equal expected_events(song, channel, part, expected, table.patch_instruments, numbers), read_back, "the notes of #{song.name} read back"
+        end
       end
     end
     [program, table]
@@ -274,13 +307,15 @@ class TestGenesisZ80SongTable < Minitest::Test
 
   def test_the_z80_reads_the_tables_head_and_songs_from_the_cartridge
     rom, table = built(reader: true)
+    numbers = rom.built.sound_entries
+    bytes = table.data { |entry| numbers.index(entry) }
     address = rom.built.code.fetch("z80_music_data")
     Dir.mktmpdir do |dir|
       path = File.join(dir, "game.bin")
       rom.write(path)
       file = File.binread(path)
 
-      assert_equal table.data, file.byteslice(address, table.data.size).bytes, "the table is in the cartridge as built"
+      assert_equal bytes, file.byteslice(address, bytes.size).bytes, "the table is in the cartridge as built"
       core = VBlank::Console.for(:genesis).open_core(path, save_dir: dir)
       begin
         10.times { core.run_frame }
@@ -295,7 +330,7 @@ class TestGenesisZ80SongTable < Minitest::Test
         2.times { core.run_frame }
         read = Array.new(wanted) { |at| core.z80_ram_read8(Driver::PROBE_REPLY + at) }
 
-        assert_equal table.data.first(wanted), read
+        assert_equal bytes.first(wanted), read
         assert_equal [Table::FORMAT, 2, 1], read.values_at(Table::FORMAT_AT, Table::SONG_COUNT_AT, Table::LIST_COUNT_AT)
       ensure
         core.destroy

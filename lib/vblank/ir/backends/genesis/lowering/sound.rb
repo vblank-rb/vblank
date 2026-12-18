@@ -137,7 +137,7 @@ module VBlank
 
             # The songs as the Z80 reads them (Z80SongTable), for a game built with the Z80 clock
             # driver and its cartridge reader.
-            def z80_song_section = Genesis::Z80SongTable.new(@program).section
+            def z80_song_section = Genesis::Z80SongTable.new(@program).section { |entry| sound_entry_number(entry) }
 
             # Whether the songs' notes in the section #music_section made are narrow
             # (SongTable.kind_entry).

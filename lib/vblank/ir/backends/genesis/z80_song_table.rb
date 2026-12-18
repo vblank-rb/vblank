@@ -42,7 +42,9 @@ module VBlank
         #                  patch (NO_PATCH for another voice), flags (METALLIC for a noise part), the
         #                  place of its stream (u16), and a u16 kept for what a part will add
         #   a stream       the ticks before the first event, then events, ended by LOOP or END
-        #   an event       its commands, the tag NOTE (and the voice's two chip bytes) or REST, and the
+        #   an event       its commands, the tag NOTE (and the voice's two chip bytes) or REST, the numbers
+        #                  the sound log keeps the entries it makes as (two words, or three on a noise part),
+        #                  and the
         #                  ticks until the next event; a wait of 0 to 127 is a byte, and one of 128 to
         #                  32767 is two, high byte first with its top bit set
         #
@@ -107,7 +109,8 @@ module VBlank
           SONG_FLAGS_AT = 4
           SONG_PARTS_AT = 5
           SONG_STRETCHES_AT = 6
-          SONG_HEAD_BYTES = 8
+          SONG_STOP_ENTRY_AT = 8
+          SONG_HEAD_BYTES = 10
           SONG_PLAYS_ONCE = 1
           PART_BYTES = 8
           STRETCH_BYTES = 4
@@ -160,13 +163,17 @@ module VBlank
           end
 
           # The table's bytes, as numbers.
-          def data = @data ||= build_data
+          #
+          # +number_of+ gives the number the sound log keeps an entry as, for the entries a note makes
+          # (Lowering::Sound#sound_entry_number): the numbers are written in the table, so the Z80
+          # logs what the interpreter does. It is read once, on the first call.
+          def data(&number_of) = @data ||= build_data(number_of)
 
           # The section the table is kept in, labelled "z80_music_data".
-          def section
+          def section(&number_of)
             asm = M68000.new("z80_music")
             asm.label("z80_music_data")
-            asm.data_bytes(data)
+            asm.data_bytes(data(&number_of))
             asm.section
           end
 
@@ -190,7 +197,8 @@ module VBlank
           # [where a LOOP's operand is, where it goes].
           Record = Data.define(:head, :streams)
 
-          def build_data
+          def build_data(number_of)
+            @number_of = number_of || ->(_entry) { 0 }
             @songs.each { |song| refuse_not_made_yet!(song) unless @effect_names.include?(song.name) }
             @patches = fm_instruments.uniq
             records = @songs.map { |song| song_record(song) unless @effect_names.include?(song.name) }
@@ -246,9 +254,10 @@ module VBlank
             total = song.total_frames
             from = IR::Tunes.loop_frame(song)
             passes = IR::Tunes.loop_passes(song)
-            streams = channels.each_with_index.map { |(part, _channel), number| part_stream(part, passes.fetch(number), total, from) }
+            streams = channels.each_with_index.map { |(part, _channel), number| part_stream(song, channels.fetch(number).last, part, passes.fetch(number), total, from) }
             stretches = IR::Tunes.song_wake_steps(song, @wakes_a_second)
-            head = [*words_le([total, from]), IR::Tunes.plays_once?(song) ? SONG_PLAYS_ONCE : 0, channels.size, stretches.size, 0]
+            stop = @number_of.call(Music.stop_entry(song.name))
+            head = [*words_le([total, from]), IR::Tunes.plays_once?(song) ? SONG_PLAYS_ONCE : 0, channels.size, stretches.size, 0, *words_le([stop])]
             channels.each { |part, channel| head.concat([channel, part.volume, part_start_patch(part), part_flags(part), 0, 0, 0, 0]) }
             stretches.each { |at, step| head.concat(words_le([at, step])) }
             Record.new(head: head, streams: streams)
@@ -259,7 +268,7 @@ module VBlank
 
           # A part's stream: the wait before its first event, its first pass's events, and then
           # where it goes next.
-          def part_stream(part, pass, total, from)
+          def part_stream(song, channel, part, pass, total, from)
             first = pass.first
             again = pass.again
             return Stream.new(body: [END_OF_STREAM], loops: []) if first.empty?
@@ -274,7 +283,7 @@ module VBlank
             event_at = first.each_with_index.map do |event, number|
               out.size.tap do
                 following = first[number + 1]
-                append_event(out, part, kind, event, following ? following.first - event.first : wait_after_last.call(event), held, force: number == shared_from)
+                append_event(out, song, channel, part, kind, event, following ? following.first - event.first : wait_after_last.call(event), held, force: number == shared_from)
               end
             end
             if again.empty?
@@ -288,7 +297,7 @@ module VBlank
               again_at = out.size
               again.each_with_index do |event, number|
                 following = again[number + 1]
-                append_event(out, part, kind, event, following ? following.first - event.first : wait_after_last.call(event), held, force: number.zero?)
+                append_event(out, song, channel, part, kind, event, following ? following.first - event.first : wait_after_last.call(event), held, force: number.zero?)
               end
               loops << [out.size + 1, again_at]
               out.concat([LOOP, 0, 0])
@@ -298,7 +307,7 @@ module VBlank
 
           # An event: the commands that change what it is struck with, then NOTE and its chip bytes
           # or REST, then the wait.
-          def append_event(out, part, kind, event, wait, held, force:)
+          def append_event(out, song, channel, part, kind, event, wait, held, force:)
             frequency = event[1]
             if frequency.positive?
               volume = event[3] || part.volume
@@ -312,7 +321,24 @@ module VBlank
             else
               out << REST
             end
+            out.concat(words_le(entry_numbers(song, channel, part, kind, event)))
             append_wait(out, wait)
+          end
+
+          # The sound log's entries a note makes, as numbers, in the order the interpreter logs them
+          # (Reference::Player#play_song_frame): the note, the voice it sets, and for a noise part
+          # the hit.
+          def entry_numbers(song, channel, part, kind, event)
+            frequency = event[1]
+            entries = [[:note, song.name, frequency],
+                       IR::Tunes.voice_entry(channel, song.name, frequency, event[3] || part.volume, fade: IR::Tunes.said_fade(part, event),
+                                                                                                    slide: IR::Tunes.said_slide(part, event),
+                                                                                                    side: IR::Tunes.note_side(part, event))]
+            if kind == :noise
+              entries << (frequency.zero? ? [:noise, nil] : [:noise, { pitch: frequency, decay: part.decay, volume: part.volume,
+                                                                       metallic: IR::Tunes.said_metallic(part, event) }])
+            end
+            entries.map { |entry| @number_of.call(entry) }
           end
 
           # The two bytes a voice is written to play +frequency+ Hz.
@@ -367,6 +393,7 @@ module VBlank
             song.voices.each do |part|
               kind = IR::Tunes.part_kind(part)
               raise_not_made_yet(song, "a #{kind} part", "Use square, noise or FM parts.") unless %i[square noise fm].include?(kind)
+              raise_not_made_yet(song, "a noise part whose hits fade", "Give the part `decay: :none`.") if kind == :noise && part.decay != :none
               said = said_by(part)
               raise_not_made_yet(song, "a part that sets its #{said.to_s.tr('_', ' ')}", "Leave it out of the part.") if said
               own = part.events.find { |event| event_sets_more?(event, kind) }
