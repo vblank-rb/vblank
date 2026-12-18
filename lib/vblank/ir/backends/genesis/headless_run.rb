@@ -181,7 +181,10 @@ module VBlank
             super.tap do
               next unless z80_plays?
 
-              @moments = @moments.map { |moment| moment.with(sounds: z80_entries_by_moment(moment.frame)) }
+              # The run ends where pass N + 1 would begin, but the interpreter played N passes: the
+              # wakes it has are those before the blank that ends pass N, which its moment counts.
+              last_pass = @moments.reverse.find { |moment| moment.frame != :end }&.frame || :end
+              @moments = @moments.map { |moment| moment.with(sounds: z80_entries_by_moment(moment.frame == :end ? last_pass : moment.frame)) }
               @sounds = @moments.last.sounds
             end
           end

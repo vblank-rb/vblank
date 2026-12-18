@@ -118,7 +118,8 @@ module VBlank
           def z80_entries_difference(log)
             made = audio_played
             at = 0
-            log.entries.each_with_index do |entry, number|
+            # Past the interpreter's last pass the Z80 may have begun a wake that no check holds.
+            log.entries.first(made.size).each_with_index do |entry, number|
               at += 1 until at >= made.size || made[at] == entry
               if at >= made.size
                 return "entry #{number + 1} of the Z80's sound log (#{entry.inspect}) is not in the 68000's log after the entry before it"
