@@ -8,7 +8,8 @@ require "stringio"
 # interpreter logs for the same game, entry for entry.
 class TestGenesisZ80SongPlayer < Minitest::Test
   Genesis = VBlank::IR::Backends::Genesis
-  Driver = Genesis::Runtime::ClockDriver
+  Runtime = Genesis::Runtime
+  Driver = Runtime::ClockDriver
   Score = VBlank::Audio::Score
   Chip = Genesis::ChipWrites
 
@@ -29,21 +30,20 @@ class TestGenesisZ80SongPlayer < Minitest::Test
               parts: [Score::Part.new(notes: [note(1, :C4, 2), note(5, :D4, 3)])])
   end
 
-  private def program_of(*scores, play_at: 2)
-    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :genesis))
-    builder.instance_eval do
+  # The game: it asks for the first song on its third pass.
+  private def program_of(*scores)
+    game = VBlank.game("Z80 SONGS", consoles: %i[genesis]) do
       enable_sound
       sound_driver interrupts_per_second: WAKES
       tunes = songs :music, scores
-      count = var(:count, 0)
+      count = 0
       game_loop do
-        tunes.play 0 if count == play_at
-        count = count + 1
+        tunes.play 0 if count == 2
+        count += 1
         wait_vblank
       end
     end
-    builder.finalize_program
-    builder.program
+    game.program(console: :genesis)
   end
 
   # What the Z80 logged playing +program+ for +frames+ frames, and what the interpreter did.
@@ -82,10 +82,20 @@ class TestGenesisZ80SongPlayer < Minitest::Test
     end
   end
 
-  # The bytes the Z80 wrote to the PSG as the game played, in order, from the first the song makes.
-  private def psg_bytes_written(program, frames)
+  # The bytes the Z80 wrote to the PSG as the game played, in order, and the game's voicing.
+  private def psg_bytes_written(scores, frames)
     rom = Driver.with_clock_driver_built(plays_songs: true) do
-      VBlank.build("PSGSONG", console: :genesis, out: StringIO.new, err: StringIO.new, &program)
+      VBlank.build("PSGSONG", console: :genesis, out: StringIO.new, err: StringIO.new) do
+        enable_sound
+        sound_driver interrupts_per_second: WAKES
+        tunes = songs :music, scores
+        count = var(:count, 0)
+        game_loop do
+          tunes.play 0 if count == 2
+          count = count + 1
+          wait_vblank
+        end
+      end
     end
     written = VBlank::Playthroughs::Probe.open(rom) do |probe|
       probe.watch_sound
@@ -96,18 +106,7 @@ class TestGenesisZ80SongPlayer < Minitest::Test
 
   def test_the_z80_writes_the_psg_as_the_interpreters_log_says
     scores = [squares_and_noise]
-    program = proc do
-      enable_sound
-      sound_driver interrupts_per_second: WAKES
-      tunes = songs :music, scores
-      count = var(:count, 0)
-      game_loop do
-        tunes.play 0 if count == 2
-        count = count + 1
-        wait_vblank
-      end
-    end
-    written, voicing = psg_bytes_written(program, 80)
+    written, voicing = psg_bytes_written(scores, 80)
     written = written.drop(4) if written.first(4) == [0x9F, 0xBF, 0xDF, 0xFF] # the chip silenced as the game starts
     expected = psg_bytes(Reference.new.run(program_of(*scores), frames: 120).audio, voicing)
 
@@ -121,5 +120,44 @@ class TestGenesisZ80SongPlayer < Minitest::Test
 
   def test_the_z80_logs_a_song_that_plays_once_and_its_end
     assert_logs_what_the_interpreter_logs(program_of(plays_once), 90, least: 8)
+  end
+
+  # --- What a tick costs ---
+
+  # The T-states of each wake of a run, from the Z80's entry to the wake to its return, with how
+  # many entries the sound log got in it.
+  private def ticks_of(program, frames)
+    run = Driver.with_clock_driver_built(plays_songs: true) { Genesis::HeadlessRun.new.run(program, frames: frames) }
+    arrivals = run.z80_log.arrivals
+    arrivals.each_index.filter_map do |at|
+      next unless arrivals[at].kind == :wake
+
+      ended = arrivals.drop(at + 1).index { |arrival| arrival.kind == :wake_returns } or next
+      logged = arrivals[at + 1, ended].count { |arrival| arrival.kind == :log_entry }
+      [(arrivals[at + 1 + ended].cycle - arrivals[at].cycle) / Driver::CYCLES_A_TSTATE, logged]
+    end
+  end
+
+  # Each tick of a song of three parts is held to what the retail driver's tick costs, measured on
+  # this console (Runtime::ClockDriver::COMPILE_TICK_P95_TSTATES). The heaviest tick of this song,
+  # the start of the song and its first notes, measured 10047 T-states, and its median 5029.
+  def test_every_tick_of_the_song_costs_no_more_than_the_retail_drivers_95th_percentile_and_the_median_no_more_than_its_median
+    ticks = ticks_of(program_of(squares_and_noise), 120).map(&:first)
+
+    assert_operator ticks.size, :>=, 80
+    assert_operator ticks.max, :<=, Driver::COMPILE_TICK_P95_TSTATES
+    assert_operator ticks.sort[ticks.size / 2], :<=, Driver::COMPILE_TICK_MEDIAN_TSTATES
+  end
+
+  # A tick where no part has an event due is the driver's own tick and a turn through the three
+  # parts: a part waiting costs ClockPlayer::PART_WAITING_TSTATES, so such a tick is far under one
+  # with notes.
+  def test_a_tick_with_nothing_due_costs_less_than_a_tick_with_a_note
+    ticks = ticks_of(program_of(squares_and_noise), 120)
+    idle = ticks.select { |_, logged| logged.zero? }.map(&:first).sort
+    played = ticks.select { |_, logged| logged.positive? }.map(&:first).sort
+
+    assert_operator idle[idle.size / 2], :<, played.first
+    assert_operator Runtime::ClockPlayer::PART_WAITING_TSTATES, :<, 300
   end
 end

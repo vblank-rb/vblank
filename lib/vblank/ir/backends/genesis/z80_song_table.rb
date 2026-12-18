@@ -64,27 +64,11 @@ module VBlank
         #
         # ### What it costs the Z80 to step a part
         #
-        # Counted from the instruction lengths in Zilog's Z80 manual (UM0080, T-states): LD A,(HL)
-        # 7, INC HL 6, BIT 7,H 8, JR NZ 12 taken and 7 not, LD r,(IX+d) and LD (IX+d),r 19, DEC HL
-        # 6, LD A,r and OR r 4, ADD IX,DE 15, DJNZ 13, CALL 17, RET 10, RET cc 11 taken and 5 not,
-        # LD HL,(nn) 16, LD (nn),A 13, LD (nn),BC 20, RRCA 4, SBC HL,BC 15, OR A 4. The player keeps
-        # each part's wait and place in a block of its own, reached through IX.
-        #
-        # A part that is waiting costs LD L,(IX+w), LD H,(IX+w+1), DEC HL, two stores, LD A,H, OR L
-        # and JR NZ, and the step to the next part: IDLE_PART_TSTATES. A part whose event is due
-        # reads its bytes with the cartridge already opened for the tick (rom_open): a read is LD
-        # A,(HL), INC HL and a check for the end of the window, BYTE_READ_TSTATES, and the part
-        # reads four bytes for a note, shows its bank (a compare when it shows it already, nine
-        # register writes when not), decodes the tag and keeps its place: DUE_NOTE_READ_TSTATES at
-        # the most. The chip writes the note then makes cost the same in any driver and are not in
-        # these numbers.
-        #
-        # The retail driver's tick measured 10728 T-states at the median and 15640 at the 95th
-        # percentile (ClockDriver::COMPILE_TICK_P95_TSTATES). A tick where all ten parts of a song
-        # are waiting costs IDLE_PART_TSTATES ten times, about a twelfth of that tick, and one where
-        # every part is due costs DUE_NOTE_READ_TSTATES ten times, about a third. The reading is a
-        # small part of a tick, so the format spends its bytes on the table's size and keeps the
-        # Z80's work short.
+        # The player that reads this table (Runtime::ClockPlayer) says what a part costs it, counted
+        # from Zilog's instruction lengths and measured in the emulator against the retail driver's
+        # tick (ClockDriver::COMPILE_TICK_P95_TSTATES). The format is made so a part that is waiting
+        # costs a fixed few instructions, whatever the song holds, and the bytes of an event are
+        # read in order with no search.
         class Z80SongTable < SongTable
           LoweringError = Genesis::LoweringError
 
@@ -142,20 +126,9 @@ module VBlank
           LONGEST_WAIT = 0x7FFF
           LOOP_BYTES = 3
 
-          # What the Z80 spends stepping a part, counted as the class comment says.
-          IDLE_PART_TSTATES = 19 + 19 + 6 + 19 + 19 + 4 + 4 + 12 + 15 + 13
-          BYTE_READ_TSTATES = 7 + 6 + 8 + 12
-          BANK_SHOWN_TSTATES = 17 + 16 + 4 + 15 + 11
-          BANK_SHOW_TSTATES = BANK_SHOWN_TSTATES + 20 + 4 + (8 * (13 + 4)) + 4 + 13 + 10
-          DUE_NOTE_READ_TSTATES = BANK_SHOW_TSTATES + (4 * BYTE_READ_TSTATES) + 30 + (4 * 19)
-
           # The most parts a song has: four on the square, wave and noise voices, six on the FM
           # chip.
           MOST_PARTS = 10
-
-          # What the Z80 spends reading a tick of a song with +parts+ parts, +due+ of them with a
-          # note to read.
-          def self.read_tstates(parts:, due:) = ((parts - due) * IDLE_PART_TSTATES) + (due * DUE_NOTE_READ_TSTATES)
 
           def initialize(program)
             super

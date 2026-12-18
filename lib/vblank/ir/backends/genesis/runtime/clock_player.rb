@@ -24,12 +24,15 @@ module VBlank
           #
           # ### What it costs
           #
-          # Counted from the instruction lengths in Zilog's Z80 manual (UM0080), as Z80SongTable's
-          # comment lists them, with IX's: LD r,(IX+d) and LD (IX+d),r 19, BIT b,(IX+d) 20,
-          # ADD IX,rr 15, LD IX,nn 14. A part that is waiting costs PART_WAITING_TSTATES. The
-          # cost of a part with an event due is PART_DUE_TSTATES at the most, counted by
-          # #emit_part_step's instructions: the test of the tick's cost holds both to the emulator's
-          # own clock (test_genesis_z80_song_player.rb).
+          # A part that is waiting costs PART_WAITING_TSTATES: counted from the instruction lengths
+          # in Zilog's Z80 manual (UM0080), with those of IX (LD r,(IX+d) and LD (IX+d),r 19, BIT
+          # b,(IX+d) 20, ADD IX,rr 15), over the loop that goes through the parts and
+          # #emit_part_step's waiting path. A part with an event due costs far more, since each of
+          # the event's bytes is a call to :fetch, each entry a call to the log, and each PSG write
+          # a few instructions: it is measured in the emulator with the song's own ticks, against
+          # the retail driver's tick (ClockDriver::COMPILE_TICK_MEDIAN_TSTATES and
+          # COMPILE_TICK_P95_TSTATES) in test_genesis_z80_song_player.rb, which holds each tick to
+          # the retail driver's 95th percentile and the median to its median.
           module ClockPlayer
             PLAYER = 0x1F20
             WANTED = PLAYER # The song the game asked for, from 1, or nought
@@ -63,6 +66,12 @@ module VBlank
             PART_INFO = 6 # The PSG voice (bits 0 and 1), a hit's rattle (bit 6), the noise voice (bit 7), done (bit 5)
             PART_VOLUME = 7
             DONE_BIT = 5
+
+            # What a part that is waiting costs the Z80 in a tick, in T-states: the loop's turn (LD
+            # A,(nn) 13, OR A 4, JP Z 10, DEC A 4, LD (nn),A 13, CALL 17; then LD DE 10, ADD IX,DE
+            # 15, JP 10) and :part_step's waiting path (BIT 20, RET NZ 5, two loads of the wait 19
+            # and 19, DEC HL 6, two stores 19 and 19, LD A,H and OR L 4 and 4, RET NZ 11).
+            PART_WAITING_TSTATES = (13 + 4 + 10 + 4 + 13 + 17) + (20 + 5 + 19 + 19 + 6 + 19 + 19 + 4 + 4 + 11) + (10 + 15 + 10)
             RATTLE_BIT = 6
             NOISE_BIT = 7
 
@@ -117,16 +126,16 @@ module VBlank
               z.dec :a
               z.jump :nz, :player_command_done
               # From a list: a place that is not a byte is outside the list.
-              z.inc :hl
+              z.inc :l
               z.load :a, [:hl]
-              z.inc :hl
+              z.inc :l
               z.or_a [:hl]
-              z.inc :hl
+              z.inc :l
               z.or_a [:hl]
               z.jump :nz, :player_command_done
-              z.inc :hl
+              z.inc :l
               z.load :e, [:hl]
-              4.times { z.inc :hl }
+              4.times { z.inc :l }
               z.load :d, [:hl]
               z.call :list_song
               z.or_a :a
@@ -134,7 +143,7 @@ module VBlank
               z.load [WANTED], :a
               z.jump :player_command_done
               z.label :player_play
-              4.times { z.inc :hl }
+              4.times { z.inc :l }
               z.load :a, [:hl]
               z.load [WANTED], :a
               z.jump :player_command_done

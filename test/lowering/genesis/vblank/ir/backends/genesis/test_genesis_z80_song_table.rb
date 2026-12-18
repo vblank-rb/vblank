@@ -363,12 +363,4 @@ class TestGenesisZ80SongTable < Minitest::Test
 
     assert_operator table.data.size, :<, on_the_68000, "the Z80's table is #{table.data.size} bytes and the 68000's #{on_the_68000} (whole notes #{choice.whole_bytes}, kinds #{choice.kinds_bytes})"
   end
-
-  def test_the_reading_loops_counted_cost_is_a_small_part_of_the_retail_drivers_tick
-    budget = Driver::COMPILE_TICK_P95_TSTATES
-
-    assert_equal [130, 33, 63, 250, 488], [Table::IDLE_PART_TSTATES, Table::BYTE_READ_TSTATES, Table::BANK_SHOWN_TSTATES, Table::BANK_SHOW_TSTATES, Table::DUE_NOTE_READ_TSTATES]
-    assert_operator Table.read_tstates(parts: Table::MOST_PARTS, due: 0), :<=, budget / 10
-    assert_operator Table.read_tstates(parts: Table::MOST_PARTS, due: Table::MOST_PARTS), :<=, budget / 3
-  end
 end
