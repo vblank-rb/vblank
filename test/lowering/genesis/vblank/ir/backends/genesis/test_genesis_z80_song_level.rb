@@ -371,6 +371,24 @@ class TestGenesisZ80SongLevel < Minitest::Test
     assert_match(/voice/, failure.message)
   end
 
+  # One long note swelling in from nothing, so the whole climb is on the chip when each pass ends:
+  # the loudness at every read says how many 256ths of a 64th were counted a wake, down to the low
+  # byte of Tunes::COUNTED_A_FRAME. A rate a few 256ths off climbs a wake early or late somewhere
+  # along the way.
+  private def long_swell_score(step)
+    Score.new(tempo: 60, ticks_per_beat: 24, length: 44, plays_once: true,
+              parts: [Score::Part.new(swell: step, notes: [note(0, :C4, 44, volume: 0)]),
+                      Score::Part.new(notes: [note(0, :C4, 44, volume: 12)])])
+  end
+
+  def test_the_checked_run_holds_a_long_swell_to_the_interpreters_rate_at_every_step
+    [1, 2, 3, 5, 7].each do |step|
+      run = Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(long_swell_score(step), levels: { 0 => 100 }), frames: FRAMES) }
+
+      assert_operator run.z80_log.entries.size, :>=, 2
+    end
+  end
+
   def test_a_note_that_swells_and_slides_under_the_music_volume_is_still_refused
     score = Score.new(tempo: 60, ticks_per_beat: 24, length: 8, plays_once: true,
                       parts: [Score::Part.new(swell: :fast, slide_down: :fast, notes: [note(0, :C4, 4, volume: 5)])])
