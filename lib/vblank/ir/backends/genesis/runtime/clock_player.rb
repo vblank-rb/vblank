@@ -96,6 +96,9 @@ module VBlank
             FADE_VOLUME = 1
             FADE_COUNT = 2
             FADING = PLAYER + 0x4C
+            # The step byte of a square note that fades or swells (NOTE_FADES) has this
+            # bit set where the note climbs.
+            FADE_UP_BIT = 7
             PART_BYTES = 12
             PART_WAIT = 0
             PART_PLACE = 2
@@ -623,6 +626,10 @@ module VBlank
               z.jump :z, :event_note_attenuated
               z.cp_a Z80SongTable::CLEAR_FALL
               z.jump :z, :event_clear_fall
+              z.cp_a Z80SongTable::NOTE_FADES
+              z.jump :z, :event_note_fades
+              z.cp_a Z80SongTable::CLEAR_FADE
+              z.jump :z, :event_clear_fade
               z.set DONE_BIT, [:ix, PART_INFO]
               z.jump :event_saved
               z.label :event_volume
@@ -681,6 +688,61 @@ module VBlank
               z.push :hl
               z.call :fall_record
               2.times { z.inc :l }
+              z.load [:hl], 0
+              z.pop :hl
+              z.jump :event_next
+              # NOTE_FADES: the step the note fades or swells by (FADE_UP_BIT set to climb),
+              # which starts its voice's record at the part's volume, then the pitch as a NOTE
+              # has it.
+              z.label :event_note_fades
+              z.call :fetch
+              z.push :af
+              z.load :a, [FADING]
+              z.or_a :a
+              z.call :z, :fades_cleared
+              z.push :hl
+              z.load :a, [:ix, PART_INFO]
+              z.and_a 3
+              2.times { z.rlca }
+              z.load :e, :a
+              z.load :d, 0
+              z.load :hl, FADES
+              z.add_hl :de
+              z.ex_de_hl
+              z.pop :hl
+              z.pop :af
+              z.load [:de], :a
+              z.inc :de
+              z.load :a, [:ix, PART_VOLUME]
+              z.load [:de], :a
+              z.inc :de
+              z.xor_a :a
+              z.load [:de], :a
+              z.inc :de
+              z.load [:de], :a
+              z.load :a, 1
+              z.load [FADING], :a
+              # A note that swells in from nothing is heard from its first step, so its voice is
+              # written (a volume of nought is a rest to the writes): it is struck at the
+              # attenuation of silence, named as
+              # a fall names its own, and the record above counts it up from nought.
+              z.load :a, [:ix, PART_VOLUME]
+              z.or_a :a
+              z.jump :nz, :event_note_pitch
+              z.load [:ix, PART_VOLUME], NAMED_ATTENUATION + ChipWrites::SILENT
+              z.jump :event_note_pitch
+              # CLEAR_FADE: the voice's last note faded or swelled and this one does not, or is a
+              # rest, so
+              # its record stops stepping.
+              z.label :event_clear_fade
+              z.push :hl
+              z.load :a, [:ix, PART_INFO]
+              z.and_a 3
+              2.times { z.rlca }
+              z.load :e, :a
+              z.load :d, 0
+              z.load :hl, FADES + FADE_STEP
+              z.add_hl :de
               z.load [:hl], 0
               z.pop :hl
               z.jump :event_next
@@ -940,10 +1002,11 @@ module VBlank
               z.load :c, 0x90
               z.load :d, 0 # the voices still fading
               z.label :fades_voice
-              z.load :e, [:ix, FADE_STEP]
-              z.load :a, :e
+              z.load :a, [:ix, FADE_STEP]
               z.or_a :a
               z.jump :z, :fades_next
+              z.and_a 7 # the step; FADE_UP_BIT says which way
+              z.load :e, :a
               z.inc :d
               z.load :h, 0 # 1 once the voice has moved
               z.label :fades_take
@@ -954,10 +1017,19 @@ module VBlank
               z.load [:ix, FADE_COUNT + 1], :a
               z.load :h, 1
               z.load :a, [:ix, FADE_VOLUME]
+              z.bit FADE_UP_BIT, [:ix, FADE_STEP]
+              z.jump :nz, :fades_climb
               z.dec :a
               z.load [:ix, FADE_VOLUME], :a
               z.jump :nz, :fades_take
-              z.load [:ix, FADE_STEP], 0 # silent: it stays there
+              z.jump :fades_stopped
+              z.label :fades_climb
+              z.inc :a
+              z.load [:ix, FADE_VOLUME], :a
+              z.cp_a IR::Tunes::LOUDEST
+              z.jump :nz, :fades_take
+              z.label :fades_stopped
+              z.load [:ix, FADE_STEP], 0 # silent or full: it stays there
               z.dec :d
               z.jump :fades_write
               z.label :fades_counted

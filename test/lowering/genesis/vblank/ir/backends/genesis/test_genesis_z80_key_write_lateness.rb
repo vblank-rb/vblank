@@ -18,8 +18,11 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
   # it this low: the song's writes are the first thing a wake does after taking its requests.
   # The part player that also plays FM parts takes a few instructions more over a note's tests
   # than the one of squares alone did (114,894). The test of whether any voice fades, once a
-  # tick, moved it three cycles more (118,812).
-  OUR_LATEST_PSG_VOLUME_CYCLES = 118_815
+  # tick, moved it three cycles more (118,812). The two tags for a note that fades or swells
+  # (NOTE_FADES, CLEAR_FADE) are tried before a stream's last tag, a compare and a jump each for the
+  # events that reach it, which moved it 234 cycles more; still under the retail driver's steady
+  # PSG loudness write (175,191).
+  OUR_LATEST_PSG_VOLUME_CYCLES = 119_049
 
   # The latest each kind of write of the FM song below was made after its overflow, in a wake that
   # loaded an instrument and in one that did not (see Z80WakeOrder for what the retail driver

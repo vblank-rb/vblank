@@ -60,8 +60,14 @@ module VBlank
         # where not. The event a LOOP names starts with SET_VOLUME and SET_PATCH, so it needs no
         # state from the end.
         #
-        # What a part's notes may say beyond that (a fall, a slide, a vibrato, a swell, a recording,
-        # a sound effect's priority) is refused in plain words until a slice makes it. Tags from
+        # A square note that fades out or swells in is NOTE_FADES, the step it counts by (FADE_UP
+        # set
+        # where it climbs) then the pitch; the note after it, or a rest, that does not is preceded
+        # by CLEAR_FADE.
+        #
+        # What a part's notes may say beyond that (a slide, a vibrato, a swell on the noise voice, a
+        # recording, a sound effect's priority) is refused in plain words until a slice makes it.
+        # Tags from
         # FIRST_SPARE_TAG up are kept for them.
         #
         # ### What it costs the Z80 to step a part
@@ -124,6 +130,9 @@ module VBlank
           NOTE_FALLS = 0x02 # a NOTE that falls: its steps, every and after in ticks, and the attenuation it starts at
           CLEAR_FALL = 0x14 # the voice's last note fell or named its attenuation: it is back to its part's volume
           NOTE_ATTENUATED = 0x03 # a NOTE struck at a named attenuation and not falling: that attenuation
+          NOTE_FADES = 0x04 # a NOTE that fades out or swells in: the step (FADE_UP set where it climbs), then the pitch
+          CLEAR_FADE = 0x15 # the voice's last note faded or swelled and this one does not, or is a rest
+          FADE_UP = 0x80
           SET_VOLUME = 0x10
           SET_PATCH = 0x11
           LOOP = 0x20
@@ -170,7 +179,7 @@ module VBlank
 
           # What a part's notes carry while the stream is read: the volume and the patch the next
           # note is struck with.
-          Held = Struct.new(:volume, :patch, :falling, :may_fall)
+          Held = Struct.new(:volume, :patch, :falling, :may_fall, :fading, :may_fade)
           Stream = Data.define(:body, :loops)
 
           # A song's head and the streams its parts read. A stream's +loops+ are each
@@ -266,7 +275,8 @@ module VBlank
             return Stream.new(body: [0, END_OF_STREAM], loops: []) if first.empty?
 
             kind = IR::Tunes.part_kind(part)
-            held = Held.new(part.volume, (@patches.index(part.fm) if part.fm), false, part.events.any? { |event| IR::Tunes.said_fall(event) })
+            held = Held.new(part.volume, (@patches.index(part.fm) if part.fm), false, part.events.any? { |event| IR::Tunes.said_fall(event) }, false,
+                            part.events.any? { |event| said_fade_stepping(part, kind, event) })
             out = []
             loops = []
             append_wait(out, first.first.first)
@@ -305,18 +315,23 @@ module VBlank
               volume = event[3] || part.volume
               falls = said_fall_heard(event, volume)
               out << CLEAR_FALL if (held.falling || (force && held.may_fall)) && !falls&.steps&.positive?
+              fade = said_fade_heard(part, kind, event, volume, falls)
+              out << CLEAR_FADE if (held.fading || (force && held.may_fade)) && !fade
+              held.fading = !fade.nil?
               held.falling = !falls.nil?
               (out.concat([SET_VOLUME, volume]); held.volume = volume) if force || held.volume != volume
-              held.volume = nil if falls # the note sets the part's volume to its own attenuation
+              held.volume = nil if falls || (fade && volume.zero?) # the note sets the part's volume to its own attenuation
               if kind == :fm
                 patch = @patches.index(event[2] || part.fm)
                 (out.concat([SET_PATCH, patch, *words_le([@number_of.call([:instrument, channel, event[2] || part.fm])])]); held.patch = patch) if force || held.patch != patch
               end
-              append_note_tag(out, part, kind, event, volume)
+              append_note_tag(out, part, kind, event, volume, fade)
               out.concat(pitch_bytes(kind, frequency))
             else
               out << CLEAR_FALL if held.falling || (force && held.may_fall)
+              out << CLEAR_FADE if held.fading || (force && held.may_fade)
               held.falling = false
+              held.fading = false
               out << REST
             end
             out.concat(words_le(entry_numbers(song, channel, part, kind, event)))
@@ -327,11 +342,27 @@ module VBlank
           # as ChipWrites.song_note writes it), or nil.
           def said_fall_heard(event, volume) = (IR::Tunes.said_fall(event) if volume.positive?)
 
+          # The fade of the note of +event+ where the voice counts it itself and the player steps it
+          # (Audio::NoteFade): a square note whose fade has a step, that is heard, does not fall (a
+          # fall names its own attenuation), and is not struck at full when it climbs.
+          def said_fade_heard(part, kind, event, volume, falls)
+            return unless falls.nil? && said_fade_stepping(part, kind, event)
+
+            fade = IR::Tunes.said_fade(part, event)
+            fade if fade.swells? ? volume < IR::Tunes::LOUDEST : volume.positive?
+          end
+
+          def said_fade_stepping(part, kind, event)
+            fade = IR::Tunes.said_fade(part, event)
+            fade if kind == :square && event[1].positive? && fade&.step&.positive?
+          end
+
           # NOTE, or the tag of a note that falls or names the attenuation it starts at, with what
           # the Z80 sets the voice from. A note too quiet to be heard is a plain NOTE, as the chip
           # writes it (ChipWrites.song_note).
-          def append_note_tag(out, part, kind, event, volume)
+          def append_note_tag(out, part, kind, event, volume, fade)
             fall = IR::Tunes.said_fall(event)
+            return out.concat([NOTE_FADES, fade.step | (fade.swells? ? FADE_UP : 0)]) if fade
             return out << NOTE unless fall && volume.positive?
 
             refuse_fall_on_fm!(kind)
@@ -413,7 +444,7 @@ module VBlank
 
           # The part of a song's notes the table does not carry yet, in plain words.
           def said_by(part)
-            { fade: part.fade, slide: part.slide, vibrato: part.vibrato, pan: part.pan, duties: part.duties, chip_envelope: part.chip_envelope,
+            { fade: (part.fade unless IR::Tunes.part_kind(part) == :square), slide: part.slide, vibrato: part.vibrato, pan: part.pan, duties: part.duties, chip_envelope: part.chip_envelope,
               envelope: part.envelope, own_loop: part.own_loop, places: part.places, from_file: part.from_file,
               wave_from_file: part.wave_from_file }.find { |_, value| !value.nil? }&.first
           end
@@ -439,7 +470,7 @@ module VBlank
           # Whether +event+ names anything past its frame, pitch, volume and (on an FM part)
           # instrument.
           def event_sets_more?(event, kind)
-            event.each_with_index.any? { |slot, at| !slot.nil? && ((at > 3 && at != Audio::Music::Part::FALL_SLOT) || (at == 2 && kind != :fm)) }
+            event.each_with_index.any? { |slot, at| !slot.nil? && ((at > 3 && at != Audio::Music::Part::FALL_SLOT && !(at == Audio::Music::Part::FADE_SLOT && kind == :square)) || (at == 2 && kind != :fm)) }
           end
 
           def raise_not_made_yet(song, what, fix)

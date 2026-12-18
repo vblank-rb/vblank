@@ -646,17 +646,29 @@ module VBlank
             falling
           end
 
-          # A PSG voice that fades by itself (its last loudness write was a [:loud ...] with a
-          # step below nought): the position in the log of the entry that struck it (+entry+), the
-          # +volume+ it was struck at and the +step+ it fades by (Audio::NoteFade).
-          FadingVoice = Data.define(:entry, :volume, :step)
+          # A PSG voice that fades or swells by itself (its last loudness write was a [:loud ...]
+          # with a step above or below nought): the position in the log of the entry that struck it
+          # (+entry+), the +volume+ it was struck at and the +step+ it counts by, below nought where
+          # it fades and
+          # above where it climbs (#signed_step).
+          FadingVoice = Data.define(:entry, :volume, :step) do
+            # The volume the voice has +ticks+ song ticks after its note, by the interpreter's own
+            # count: the swell it holds under the music volume (IR::Tunes::Swell) for a note that
+            # climbs, and the same
+            # count downward (IR::Tunes.faded_volume) for one that fades.
+            def volume_after(ticks)
+              return IR::Tunes.faded_volume(volume, -step, ticks) if step.negative?
+
+              swell = IR::Tunes::Swell.starting(step, volume)
+              ticks.times { swell = swell.stepped }
+              swell.volume
+            end
+          end
 
           # The PSG voices still fading after the sound log +entries+, by voice: those a later
           # loudness write, a fall or a silence has not taken over. #after leaves their loudness
           # out, since where a fade has got to depends on the time since its note, and a run that
-          # knows the time asks IR::Tunes.faded_volume. A voice that swells (a step above nought)
-          # is the chip's to count
-          # and is not here.
+          # knows the time asks IR::Tunes.faded_volume, or IR::Tunes::Swell for a voice that climbs.
           def fading_after(entries, voicing = NO_VOICING)
             fading = {}
             each_entry_writes(entries, voicing).with_index do |(_entry, writes), position|
@@ -665,7 +677,7 @@ module VBlank
                 case write.first
                 when :loud
                   fading.delete(voice)
-                  fading[voice] = FadingVoice.new(entry: position, volume: write[2], step: -write[3]) if write[3].negative?
+                  fading[voice] = FadingVoice.new(entry: position, volume: write[2], step: write[3]) unless write[3].zero?
                 when :attenuate, :fall, :level then fading.delete(voice)
                 when :silence then [0, 1, NOISE_VOICE].each { |each| fading.delete(each) if voice[each] == 1 }
                 end

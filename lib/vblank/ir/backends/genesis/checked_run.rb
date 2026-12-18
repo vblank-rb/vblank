@@ -202,8 +202,9 @@ module VBlank
             end
           end
 
-          # A sentence for each voice still fading (ChipWrites.fading_after) whose loudness
-          # register is not what IR::Tunes.faded_volume says by now, counted in the song ticks the
+          # A sentence for each voice still fading or swelling (ChipWrites.fading_after) whose
+          # loudness register is not what the interpreter's count says by now
+          # (FadingVoice#volume_after), counted in the song ticks the
           # Z80 had walked since the tick that struck it (as #falling_difference counts a fall).
           def fading_difference(entries, voicing, psg, song_ticks)
             return [] unless song_ticks
@@ -211,7 +212,7 @@ module VBlank
             struck_in = z80_song_ticks_at_entries
             ChipWrites.fading_after(entries, voicing).filter_map do |voice, fading|
               since = song_ticks - struck_in.fetch(fading.entry)
-              expected = ChipWrites::ATTENUATION.fetch(IR::Tunes.faded_volume(fading.volume, fading.step, since))
+              expected = ChipWrites::ATTENUATION.fetch(fading.volume_after(since))
               got = psg.fetch(ChipWrites.psg_volume_register(voice))
               next if got == expected
 

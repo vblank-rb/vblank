@@ -215,10 +215,10 @@ class TestGenesisZ80SongFades < Minitest::Test
     assert_match(/fading voice 3 .*holds attenuation/, failure.message)
   end
 
-  # A swell on a square part is still the next slice's, refused in plain words.
-  def test_a_note_that_swells_is_still_refused
+  # A hit that swells in on the noise voice is still the next slice's, refused in plain words.
+  def test_a_noise_hit_that_swells_is_still_refused
     score = Score.new(tempo: 60, ticks_per_beat: 24, length: 8, plays_once: true,
-                      parts: [Score::Part.new(swell: :fast, notes: [note(0, :C4, 4, volume: 5)])])
+                      parts: [Score::Part.new(plays: :noise, swell: :fast, notes: [note(0, :C4, 4, volume: 5)])])
     error = assert_raises(VBlank::IR::Backends::Genesis::Lowering::NotMadeYet) do
       Driver.with_clock_driver_built(plays_songs: true) { Genesis::HeadlessRun.new.run(program_of(score), frames: 10) }
     end
