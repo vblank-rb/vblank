@@ -92,7 +92,20 @@ module VBlank
             blanks = blank_cycles.each_with_index.map do |arrival, at|
               Z80WakeOrder::Blank.new(moment: on_clock.(timeline.blank(at + 1)), arrival: arrival)
             end
-            Z80WakeOrder.for_log(log, wake_moments: wakes, blanks: blanks).difference
+            Z80WakeOrder.for_log(log, wake_moments: wakes, blanks: blanks).difference ||
+              z80_start_difference(log, blank_cycles.first, wakes.first)
+          end
+
+          # The start of the timer held to the 68000's go-ahead and the interpreter's first wake
+          # (Z80Start).
+          def z80_start_difference(log, blank_arrival, first_moment)
+            line_seen = sound_clock.counted_arrivals.find { |arrival| arrival.kind == :clock_line_seen }&.cycle
+            write_end = log.timer_loaded_at
+            return unless line_seen && write_end && first_moment && log.start
+
+            Z80Start.new(Z80Start::Facts.new(line_seen: line_seen, write_end: write_end, blank_arrival: blank_arrival,
+                                             first_moment: first_moment, counter_byte: log.start.counter_byte,
+                                             loop_ticks: log.start.loop_ticks, first_ticks: log.start.first_ticks)).difference
           end
 
           # The interpreter's moment of wake +number+: the one it recorded where the game changes

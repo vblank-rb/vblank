@@ -48,6 +48,13 @@ module VBlank
           # and the console's clock there.
           Arrival = Data.define(:kind, :cycle)
 
+          # The write that loaded the timer for the first wake, as the log has it: the clock it
+          # began
+          # and ended at (the memory write of the Z80's store is its last three T-states) and the
+          # ticks
+          # it was loaded for.
+          TimerLoad = Data.define(:write_begins, :write_ends, :ticks)
+
           # One blank of the 68000: the +moment+ it is due at on the plan's clock, and the clock the
           # 68000
           # +arrival+ at it was made at.
@@ -75,6 +82,11 @@ module VBlank
           # caller can count that the start of the timer is late by.
           # +batches+ are the clocks the 68000 finished putting each batch of requests in the Z80's
           # ring at, oldest first.
+          # +timer_load+ (a TimerLoad) is the write that loaded the timer for wake 1, where the log
+          # has
+          # it: the first overflow is then held to the write, at the ticks it was loaded for, less
+          # +first_early_by+ and plus +landing_by+ (the chip's sample, which the first overflow
+          # lands on).
           # +moments+ are the clock each wake is due at, wake 1 first. +overflows+ are the clocks
           # the
           # timer ran out at, in the order they came, one for each wake (wake n is overflow n).
@@ -83,7 +95,7 @@ module VBlank
           # is how
           # many records the emulator had no room to keep: the order cannot be read then.
           def initialize(moments:, overflows:, arrivals:, blanks:, tick_cycles: TimerBSchedule::TICK_CYCLES,
-                         records_missed: 0, entered_early_by: 0, first_early_by: 0, first_late_by: 0, batches: [])
+                         records_missed: 0, entered_early_by: 0, first_early_by: 0, first_late_by: 0, batches: [], timer_load: nil, landing_by: 0)
             @moments = moments
             @overflows = overflows
             @arrivals = arrivals
@@ -93,6 +105,8 @@ module VBlank
             @entered_early_by = entered_early_by
             @first_early_by = first_early_by
             @first_late_by = first_late_by
+            @timer_load = timer_load
+            @landing_by = landing_by
             @batches = batches
             @batches_taken = arrivals.select { |arrival| arrival.kind == :batch_taken }.map(&:cycle)
             @entries = arrivals.select { |arrival| arrival.kind == :wake }.map(&:cycle)
@@ -110,9 +124,18 @@ module VBlank
             kept = [log.overflows.size - 1, wake_moments.size].min
             blank_work = log.arrivals.any? { |arrival| arrival.kind == :blank_work }
             new(moments: wake_moments.first(kept), overflows: log.overflows.first(kept), arrivals: log.arrivals,
+                timer_load: timer_load_of(log), landing_by: Runtime::ClockDriver::CHIP_SAMPLE_CYCLES,
                 blanks: blank_work ? blanks : [], records_missed: log.records_missed, batches: batches,
                 entered_early_by: Runtime::ClockDriver::CHIP_SAMPLE_CYCLES,
                 first_early_by: Runtime::ClockDriver::FIRST_EARLY_CYCLES, first_late_by: Runtime::ClockDriver::START_LATE_CYCLES)
+          end
+
+          def self.timer_load_of(log)
+            ends = log.timer_loaded_at or return nil
+            return nil unless log.start
+
+            memory_write = Runtime::ClockDriver::Z80_MEMORY_WRITE_TSTATES * Runtime::ClockDriver::CYCLES_A_TSTATE
+            TimerLoad.new(write_begins: ends - memory_write, write_ends: ends, ticks: log.start.first_ticks)
           end
 
           # A sentence about the first rule a wake or a blank's work breaks, or nil.
@@ -169,6 +192,17 @@ module VBlank
             if first >= start + @tick + @first_late_by
               return "the timer ran out for #{wake_name(0)} at clock #{first.round}, #{(first - start).round} after its moment, " \
                      "which is a whole tick (#{@tick}) and #{@first_late_by} or more"
+            end
+
+            if @timer_load
+              nominal = @timer_load.ticks * @tick
+              earliest = @timer_load.write_begins + nominal - @first_early_by
+              latest = @timer_load.write_ends + nominal + @landing_by
+              unless first.between?(earliest, latest)
+                return "the timer ran out for #{wake_name(0)} at clock #{first.round}, which is not within #{@first_early_by} before " \
+                       "and #{@landing_by} after #{@timer_load.ticks} ticks from the write that loaded it (clocks " \
+                       "#{@timer_load.write_begins.round} to #{@timer_load.write_ends.round})"
+              end
             end
 
             @overflows.each_with_index.drop(1).each do |overflow, index|

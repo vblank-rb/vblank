@@ -46,9 +46,12 @@ module VBlank
           # chips as the others are (a checked run asks).
           def wake_entries_dropped = @wake_entries_dropped || 0
 
-          # What the chips held each time the game was found waiting at a pass's end, each with how many
-          # entries the sound log held then: [entries, [the PSG's registers, the FM chip's]], oldest first. A
-          # checked run holds them to the interpreter's sound log as far as those entries (ChipWrites.after).
+          # What the chips held each time the game was found waiting at a pass's end, each with how
+          # many
+          # entries the sound log held then: [entries, [the PSG's registers, the FM chip's]],
+          # oldest first. A
+          # checked run holds them to the interpreter's sound log as far as those entries
+          # (ChipWrites.after).
           # Empty for a game that makes no sound.
           attr_reader :chip_reads
 
@@ -69,15 +72,29 @@ module VBlank
           # emulator logged them, for a game built with the Z80 clock driver (Runtime::ClockDriver);
           # nil for any other. +arrivals+ are Z80WakeOrder::Arrival, +overflows+ the console's clock
           # at each overflow of Timer B, +records_missed+ how many the emulator had no room for.
-          Z80Log = Data.define(:arrivals, :overflows, :records_missed) do
+          # +start+ is what the Z80 kept of its start, for Z80Start (Z80Start::Facts without the
+          # clocks of the 68000): the counter's byte, the ticks of its loop and the ticks it loaded.
+          Z80Log = Data.define(:arrivals, :overflows, :records_missed, :start) do
+            def initialize(arrivals:, overflows:, records_missed:, start: nil) = super
+
             def wakes = arrivals.count { |arrival| arrival.kind == :wake }
+
+            # The clock the timer's load ended at: the arrival after it less the instructions
+            # between.
+            def timer_loaded_at
+              arrival = arrivals.find { |each| each.kind == :timer_loaded } or return nil
+              arrival.cycle - (Runtime::ClockDriver::Z80_CHIP_WRITE_RETURN * Runtime::ClockDriver::CYCLES_A_TSTATE)
+            end
           end
+
+          Z80Start = Data.define(:counter_byte, :loop_ticks, :first_ticks)
 
           # The Z80's log so far (Z80Log), or nil where the game has no Z80 clock.
           def z80_log
             return unless @z80_driver
 
-            Z80Log.new(arrivals: @z80_arrivals, overflows: @timer_overflows, records_missed: @z80_records_missed)
+            start = @z80_start
+            Z80Log.new(arrivals: @z80_arrivals, overflows: @timer_overflows, records_missed: @z80_records_missed, start: start)
           end
 
           # Every entry the cartridge logged, in the interpreter's words, each with the console's
@@ -119,7 +136,8 @@ module VBlank
             Diagnostics::SoundDrops::Reading.new(dropped: @drops.first, music_held: @drops.last, voices: 1)
           end
 
-          # +keep_sound+ keeps every sample the console makes, for a test of what they are: a run plays a good
+          # +keep_sound+ keeps every sample the console makes, for a test of what they are: a run
+          # plays a good
           # deal of them, so only a test that asks for them pays for it.
           def initialize(save: SaveImage.new, keep_sound: false)
             super(save: save)
@@ -215,7 +233,8 @@ module VBlank
 
             @z80_driver = Runtime::ClockDriver.program(Runtime::Wakes.plan_of(@rom.built.source_program))
             @z80_kinds = { @z80_driver.address_of(:wake_entry) => :wake, @z80_driver.address_of(:wake_return) => :wake_returns,
-                           @z80_driver.address_of(:batch_taken) => :batch_taken }
+                           @z80_driver.address_of(:batch_taken) => :batch_taken,
+                           @z80_driver.address_of(:timer_started) => :timer_loaded }
             @core.watch_z80_arrivals(@z80_kinds.keys)
             @core.take_timer_overflows # starts the log
           end
@@ -230,6 +249,17 @@ module VBlank
             @z80_records_missed += dropped + overflows_dropped
             @z80_arrivals.concat(arrivals.map { |address, cycle| Z80WakeOrder::Arrival.new(@z80_kinds.fetch(address), cycle) })
             @timer_overflows.concat(overflows.select { |timer, _| timer == :b }.map(&:last))
+            keep_z80_start
+          end
+
+          # What the Z80 kept of its start in its own memory, read while the console is still open
+          # (Z80Log#start).
+          def keep_z80_start
+            mailbox = ->(place) { @core.z80_ram_read8(place) }
+            frame_ticks = Runtime::ClockDriver.frame_and_start_delay.divmod(TimerBSchedule::TICK_CYCLES).first
+            @z80_start = Z80Start.new(counter_byte: mailbox.(Runtime::ClockDriver::LINES),
+                                      loop_ticks: mailbox.(Runtime::ClockDriver::ELAPSED) - frame_ticks,
+                                      first_ticks: mailbox.(Runtime::ClockDriver::FIRST_TICKS))
           end
 
           # How many entries the sound log held as pass +pass+'s wait ended.
@@ -261,8 +291,10 @@ module VBlank
             end
           end
 
-          # +entry+ as logged under +shift+ (a signed word): a voice entry's fall has its first drop that many 256ths of a
-          # frame later, as the music moves it on a later time round of a song that keeps the fraction of its loop.
+          # +entry+ as logged under +shift+ (a signed word): a voice entry's fall has its first
+          # drop that many 256ths of a
+          # frame later, as the music moves it on a later time round of a song that keeps the
+          # fraction of its loop.
           def with_fall_shifted(entry, shift)
             fall = entry.first == :voice ? entry[ChipWrites::FALL_OF_VOICE_ENTRY] : nil
             return entry unless fall.is_a?(Audio::NoteFall) && fall.steps.positive?
@@ -416,7 +448,8 @@ module VBlank
 
           def screen_on? = half(runtime_place(Runtime::Frame::DISPLAY_ON)) == 1
 
-          # The emulator's picture, each pixel the 15-bit colour the console holds (the three bits of
+          # The emulator's picture, each pixel the 15-bit colour the console holds (the three bits
+          # of
           # each channel it keeps, widened), and where the camera put the view, [x, y], as the pass
           # left it. Most frames show the picture the last one did, and the core hands the same list
           # back for those, so its colours are widened once.

@@ -53,6 +53,7 @@ module VBlank
             PUBLISHED = MAILBOX + 0x1A # Batches the 68000 has put in the ring, a byte that comes round
             LOST = MAILBOX + 0x1B # Batches the 68000 found no room for and left out
             FRACTION = MAILBOX + 0x1C # The part of a cycle the wakes' gap carries, in 65536ths, two bytes
+            FIRST_TICKS = MAILBOX + 0x1E # The ticks of the first count of Timer B, for the checked run
 
             # The ring of requests, one page of the Z80's memory so a place in it is one byte and
             # wraps by itself. The 68000 writes a batch for each pass's end, at the wait, and the
@@ -105,6 +106,9 @@ module VBlank
             Z80_LOOP_LAST_LOOK = 4 + 4 + 10 # LD A,B; OR C; JP Z, taken
             Z80_TO_STEP = 13 + 4 + 7 + 4 + 4 + 10 + 17 # LD A,(nn); LD C,A; LD A,n; SUB C; LD B,A; LD DE,nn; CALL
             Z80_STEP = (4 + 15 + 4 + 4 + 7 + 4 + 7 + 11 + 4 + 4 + 4 + 16 + 10) + 17 # #emit_step, then CALL count_written
+            # The memory write of a Z80 store, its last machine cycle (Zilog Z80 CPU User Manual).
+            Z80_MEMORY_WRITE_TSTATES = 3
+            Z80_FIRST_TICKS_KEPT = 4 + 13 # LD A,B; LD (nn),A
             Z80_COUNT_WRITING = 7 + 4 + 4 + 7 + 10 # LD A,n; SUB B; LD C,A; LD A,n; JP
             Z80_CHIP_WRITE_LEAD = 4 + 7 + 13 # LD D,A; LD A,n; LD (nn),A
             Z80_CHIP_WRITE_ADDRESS = 13 + 7 + 10 + 4 + 13 # the busy look (LD A,(nn); AND n; JP NZ) then LD A,D; LD (nn),A
@@ -112,7 +116,7 @@ module VBlank
             Z80_CHIP_WRITE_RETURN = 7 + 13 + 10 # LD A,n; LD (nn),A; RET
             Z80_SECOND_WRITE_LOADS = 7 + 7 + 17 # LD A,n; LD C,n; CALL chip_write
             START_TSTATES = Z80_AFTER_GO_AHEAD + Z80_LINES_MAP + Z80_LOOP_SETUP + Z80_LOOP_LAST_LOOK + Z80_TO_STEP + Z80_STEP +
-                            Z80_COUNT_WRITING +
+                            Z80_FIRST_TICKS_KEPT + Z80_COUNT_WRITING +
                             Z80_CHIP_WRITE_LEAD + Z80_CHIP_WRITE_ADDRESS + Z80_CHIP_WRITE_DATA + Z80_CHIP_WRITE_RETURN +
                             Z80_SECOND_WRITE_LOADS +
                             Z80_CHIP_WRITE_LEAD + Z80_CHIP_WRITE_ADDRESS + Z80_CHIP_WRITE_DATA
@@ -277,6 +281,8 @@ module VBlank
               z.load :b, :a
               z.load :de, over
               z.call :step
+              z.load :a, :b
+              z.load [FIRST_TICKS], :a
               z.call :count_written
               z.load :a, TIMER_CONTROL
               z.load :c, TIMER_B_RUNNING
@@ -298,6 +304,31 @@ module VBlank
             # A frame and the time the Z80 is counted to take to the timer's start, less the 68000's
             # entry to the interrupt after the counter's edge: how far on the clock is, when the
             # lines gone by since the blank are added, from the blank before.
+            # The lines gone by since the blank began, as the Z80 works them out from the counter's
+            # byte
+            # (#emit_lines_since_blank): the counter's own lines from $E0 to $EA, six more past the
+            # jump back to $E5, and the blank's 38 lines more than the counter's, from the next
+            # picture.
+            def lines_since_blank(counter_byte)
+              past = (counter_byte - Wakes::BLANK_COUNTER) & 0xFF
+              return past if past < LINES_BEFORE_COUNTER_JUMP
+
+              past + COUNTER_JUMP_LINES
+            end
+
+            # The clock the Z80 takes the timer to start at, as its count has it (on the console's
+            # clock, from the interpreter's blank 1 at +blank_arrival+): the frame's time to the
+            # blank less the interrupt's entry, the 68000's and the Z80's own time to the write, and
+            # the loop's credit for each line gone by (+loop_ticks+ is the ticks the Z80 kept for
+            # them
+            # beyond the frame's own).
+            def counted_write_clock(blank_arrival, counter_byte, loop_ticks)
+              lines = lines_since_blank(counter_byte)
+              blank_arrival + START_DELAY_CYCLES - ARRIVAL_AFTER_EDGE_MOST_CYCLES +
+                (lines * (CYCLES_A_LINE + (LOOP_TSTATES * CYCLES_A_TSTATE))) +
+                (loop_ticks * TICK_TURN_EXTRA_TSTATES * CYCLES_A_TSTATE)
+            end
+
             def frame_and_start_delay = (LINES_A_FRAME * CYCLES_A_LINE) + start_delay_cycles - ARRIVAL_AFTER_EDGE_MOST_CYCLES
 
             # The counter of the video chip as the 68000 left it (LINES), as the lines gone by since
@@ -479,7 +510,7 @@ module VBlank
               asm.dbra(asm.d(0), "rt_clock_driver_copy")
               asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + STARTED))
               asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + WRITING))
-              [BLANKS, HEAD, TAIL, TAKEN, PUBLISHED, LOST, FRACTION, FRACTION + 1].each { |place| asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + place)) }
+              [BLANKS, HEAD, TAIL, TAKEN, PUBLISHED, LOST, FRACTION, FRACTION + 1, FIRST_TICKS].each { |place| asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + place)) }
               asm.clr(:w, asm.abs_l(h::Z80_RESET))
               8.times { asm.nop }
               asm.move(:w, asm.imm(h::Z80_REQUEST), asm.abs_l(h::Z80_RESET))

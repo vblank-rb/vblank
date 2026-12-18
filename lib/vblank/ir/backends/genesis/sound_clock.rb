@@ -27,6 +27,7 @@ module VBlank
           KINDS = {
             "rt_vblank_interrupt" => :blank, # the vertical interrupt is taken
             "rt_wakes_begin" => :clock_starts, # the first pass is shown and the wakes' clock starts
+            "rt_clock_driver_line_seen" => :clock_line_seen, # the Z80 clock is told the counter's line
             "rt_music_wake" => :wake, # one wake of the player begins
             "rt_music_wake_done" => :wake_returns, # that wake is about to return
             "rt_wakes_line_read" => :tick, # the line interrupt has read the beam's line

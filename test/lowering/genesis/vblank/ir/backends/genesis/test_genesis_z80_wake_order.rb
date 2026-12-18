@@ -102,6 +102,27 @@ class TestGenesisZ80WakeOrder < Minitest::Test
     end
   end
 
+  # Where the write that loaded the timer is logged, the first overflow is held to it: at the ticks
+  # it was loaded for from the write, 15 chip samples early at the most (the prescaler) and a sample
+  # late at the most (the landing), so a count one higher or a tick of lateness is named.
+  def test_the_first_overflow_is_held_to_the_logged_load_and_its_count
+    sample = 1008
+    load = Order::TimerLoad.new(write_begins: 10_000 - 45, write_ends: 10_000, ticks: 6)
+    nominal = 10_000 + (6 * TICK)
+    check = lambda do |first, ticks: 6|
+      overflows = [first, first + (8 * TICK), first + (14 * TICK)]
+      order(overflows: overflows, arrivals: first_arrivals(first, second: 8), first_early_by: 15 * sample, landing_by: sample,
+            moments: [first, first + 104_832, first + 209_664],
+            timer_load: Order::TimerLoad.new(write_begins: load.write_begins, write_ends: load.write_ends, ticks: ticks)).difference
+    end
+
+    assert_nil check.(nominal - (15 * sample) - 45)
+    assert_nil check.(nominal + sample)
+    assert_match(/not within 15120 before and 1008 after 6 ticks/, check.(nominal - (16 * sample)))
+    assert_match(/not within/, check.(nominal + sample + 1))
+    assert_match(/not within .* 7 ticks/, check.(nominal, ticks: 7))
+  end
+
   # What the clock driver holds the first overflow to (Runtime::ClockDriver): 15 chip samples early
   # is the prescaler's most, and 16 is one sample too many; and, counted from the first, a count a
   # sample off or a tick long on a later wake is named however early in its tick the wake falls.

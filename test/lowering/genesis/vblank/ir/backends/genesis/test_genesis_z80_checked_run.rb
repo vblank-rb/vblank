@@ -41,7 +41,37 @@ class TestGenesisZ80CheckedRun < Minitest::Test
       run_with_log_changed { |log| log.with(overflows: log.overflows.map { |clock| clock + Genesis::TimerBSchedule::TICK_CYCLES }) }
     end
 
-    assert_match(/before the timer ran out for it/, failure.message)
+    assert_match(/not within .* ticks from the write that loaded it/, failure.message)
+  end
+
+  # A start a whole tick late: the Z80 starts a tick after its count says, so the write, every
+  # overflow and every wake come a tick later together. Only the write against the 68000's go-ahead
+  # shows it.
+  def test_a_start_a_tick_late_is_named_by_the_checked_run
+    tick = Genesis::TimerBSchedule::TICK_CYCLES
+    failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      run_with_log_changed do |log|
+        log.with(overflows: log.overflows.map { |clock| clock + tick },
+                 arrivals: log.arrivals.map { |arrival| arrival.with(cycle: arrival.cycle + tick) })
+      end
+    end
+
+    assert_match(/loaded the timer at clock \d+, which is \d+ from the earliest/, failure.message)
+  end
+
+  # A first load one count higher: the write, the wakes and the overflows are all a tick later after
+  # it, and the count is the one thing that says it is not what the Z80's own time gives.
+  def test_a_first_count_one_higher_is_named_by_the_checked_run
+    tick = Genesis::TimerBSchedule::TICK_CYCLES
+    failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      run_with_log_changed do |log|
+        log.with(overflows: log.overflows.map { |clock| clock + tick },
+                 arrivals: log.arrivals.map { |arrival| arrival.kind == :timer_loaded ? arrival : arrival.with(cycle: arrival.cycle + tick) },
+                 start: log.start.with(first_ticks: log.start.first_ticks + 1))
+      end
+    end
+
+    assert_match(/loaded the timer for \d+ ticks, where the time it counted/, failure.message)
   end
 
   def test_a_later_overflow_a_chip_sample_off_the_plans_rate_is_named_by_the_checked_run
