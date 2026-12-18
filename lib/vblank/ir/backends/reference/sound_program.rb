@@ -204,11 +204,14 @@ module VBlank
           # moment, and the requests the pass has sent wait for the blank that ends it. That is a
           # recording's play or stop, which a cartridge does at the call and never through the
           # request list.
+          #
+          # A change of the driver's clock the pass sent is not taken up either: it is stamped with
+          # the pass's other requests at the blank that ends it, and the timer's first wake counts
+          # from there.
           def play_here(frame, moved = @call_moves.shift, with_requests: true, &block)
             @own.concat(@log.take_untimed)
             moment = moved ? [@timeline.blank(moved), @timeline.blank(frame)].max : @timeline.blank(frame)
-            plain = with_requests ? @plain.dup : []
-            @plain.clear if with_requests
+            plain, @plain = with_requests ? @plain.partition { |sent| sent.kind != :clock } : [[], @plain]
             call = HereCall.new(frame: frame, moment: moment, plain: plain, stamped: with_requests ? @requests.dup : [], block: block)
             if moment < @timeline.blank(frame + 1)
               run_call(call)

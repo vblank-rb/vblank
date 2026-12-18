@@ -13,14 +13,14 @@ class TestSoundWakeMoments < Minitest::Test
   TO_FRAMES_PASS = 40
   FRAMES = 70
 
-  private def played(clock_on)
+  private def played(clock_on, this_frame_on: {})
     program = SoundMomentsGame.program(console: :gbc, driver: { interrupts_per_second: RATE }, song_on: { 0 => nil },
-                                       clock_on: clock_on)
+                                       clock_on: clock_on, this_frame_on: this_frame_on)
     [Reference.new.run(program, frames: FRAMES), VBlank::IR::SoundTimeline.of(program)]
   end
 
   def test_the_wakes_follow_the_frame_pace_then_the_timer_then_the_frame_pace
-    player, timeline = played(TO_TIMER_PASS => [:timer, { first_wake_after: DELAY }], TO_FRAMES_PASS => [:frames, {}])
+    player, timeline = played({ TO_TIMER_PASS => [:timer, { first_wake_after: DELAY }], TO_FRAMES_PASS => [:frames, {}] })
     moments = player.sound_wake_moments
     frame = timeline.blank(1)
     switched = moments.index { |moment| moment % frame != 0 }
@@ -32,6 +32,17 @@ class TestSoundWakeMoments < Minitest::Test
     assert_equal timeline.wake_period, moments[switched + 1] - moments[switched], "then a period apart"
     assert_operator moments.last, :>, moments[back], "wakes come again after the change back"
     assert_equal 0, moments.last % frame, "and they are at the blanks"
+  end
+
+  # A request for a song `this_frame: true` plays where the game asks. The clock change the pass
+  # sent before it is not that request: it is stamped with the pass's other requests at the blank
+  # that ends the pass, so the timer's first wake is still the delay after that blank.
+  def test_a_clock_change_sent_before_a_this_frame_request_waits_for_the_blank_that_ends_its_pass
+    player, timeline = played({ TO_TIMER_PASS => [:timer, { first_wake_after: DELAY }] }, this_frame_on: { TO_TIMER_PASS => 0 })
+    moments = player.sound_wake_moments
+    switched = moments.index { |moment| moment % timeline.blank(1) != 0 }
+
+    assert_equal timeline.blank(TO_TIMER_PASS + 2) + (DELAY * VBlank::Console.described(:gbc).cycles_a_second), moments[switched]
   end
 
   def test_a_game_that_never_changes_its_clock_records_none
