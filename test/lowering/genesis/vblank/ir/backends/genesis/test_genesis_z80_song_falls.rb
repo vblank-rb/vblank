@@ -125,6 +125,21 @@ class TestGenesisZ80SongFalls < Minitest::Test
     assert_equal [6, 15], writes.first(2).map(&:value)
   end
 
+  # Each voice's fall is kept in the record of its own voice, so three parts falling at once, each
+  # from a different attenuation, drop apart; the checked run holds every drop to the interpreter's.
+  def test_a_fall_on_each_square_voice_and_the_noise_voice_at_once_is_checked_against_the_interpreter
+    parts = [[:A4, 0], [:C5, 2]].map do |key, attenuation|
+      Score::Part.new(notes: [note(1, key, 16, volume: nil, attenuation: attenuation, fall: FALL)])
+    end
+    noise = Score::Part.new(plays: :noise, decay: :none, notes: [note(1, :A5, 16, volume: 15, fall: FALL)])
+    score = Score.new(tempo: 60, ticks_per_beat: 24, length: 24, plays_once: true, parts: [*parts, noise])
+    voices = [0, 1, Chip::NOISE_VOICE].map { |voice| loudness_writes(score, voice).map(&:value) }
+
+    assert_equal [0, 4, 8, 12, 15], voices[0].first(5)
+    assert_equal [2, 6, 10, 14, 15], voices[1].first(5)
+    assert_equal [0, 4, 8, 12, 15], voices[2].first(5)
+  end
+
   def test_a_noise_hit_falls
     ruler = (0...24).map { |tick| note(tick, tick.even? ? :C5 : :D5, 1, volume: 5) }
     score = Score.new(tempo: 60, ticks_per_beat: 24, length: 24, plays_once: true,
