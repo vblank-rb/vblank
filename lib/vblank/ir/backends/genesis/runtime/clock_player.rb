@@ -67,6 +67,21 @@ module VBlank
             FM_SLOT = PLAYER + 0x49 # The FM voice's place among the three of its half of the chip (0 to 2)
             FM_KEY = PLAYER + 0x4A # What register $28 takes for the FM voice
             PARTS = 0x1F70 # A record for each part
+            # What a square or noise voice that falls keeps, FALL_BYTES for each of the four PSG
+            # voices (spare room below the stack, which stays far above it): the steps it drops, the
+            # ticks between drops, the ticks to the next drop (nought where the voice is not
+            # falling) and the attenuation it holds. A note that names its attenuation sets its
+            # part's volume to NAMED_ATTENUATION plus that attenuation, which :attenuation_of_volume
+            # reads as it reads a volume. FALLING is nought where no voice falls, so a tick with
+            # none costs a test and not a turn through the voices.
+            FALLS = 0x1E40
+            FALL_BYTES = 4
+            FALL_STEPS = 0
+            FALL_EVERY = 1
+            FALL_COUNT = 2
+            FALL_ATTENUATION = 3
+            NAMED_ATTENUATION = 16
+            FALLING = PLAYER + 0x4B
             PART_BYTES = 12
             PART_WAIT = 0
             PART_PLACE = 2
@@ -119,7 +134,7 @@ module VBlank
               emit_effects(z)
               emit_table_reading(z)
               z.label :attenuation
-              z.data_bytes(ChipWrites::ATTENUATION)
+              z.data_bytes(ChipWrites::ATTENUATION, (0..15).to_a) # then each attenuation as it is named (NAMED_ATTENUATION)
               z.label :voice_bits
               z.data_bytes(1, 2, 4, 8)
               z.label :fm_voice_bits
@@ -132,7 +147,7 @@ module VBlank
             def emit_cleared(z)
               z.load :hl, PLAYER
               z.load :de, PLAYER + 1
-              z.load :bc, FM_KEY + 1 - PLAYER - 1
+              z.load :bc, FALLING + 1 - PLAYER - 1
               z.load [:hl], 0
               z.ldir
             end
@@ -261,6 +276,8 @@ module VBlank
             # :silence_song: the song's stop logged, and each PSG voice its parts played stopped.
             def emit_silence(z)
               z.label :silence_song
+              z.xor_a :a
+              z.load [FALLING], :a
               z.load :de, [STOP_ENTRY]
               z.call :log_entry
               4.times do |voice|
@@ -494,8 +511,8 @@ module VBlank
             end
 
             # :song_frame, one tick of the song (Reference::Player#play_song_frame and
-            # #advance_song_frame): each part walked, the frame moved on, and at the song's end back to
-            # where it comes round to or, for a song that plays once, ended.
+            # #advance_song_frame): each part walked, the frame moved on, and at the song's end back
+            # to where it comes round to or, for a song that plays once, ended.
             def emit_frame(z)
               z.label :song_frame
               z.load :hl, [FRAME]
@@ -514,6 +531,9 @@ module VBlank
               z.add_index :ix, :de
               z.jump :song_frame_part
               z.label :song_frame_parts_done
+              z.load :a, [FALLING]
+              z.or_a :a
+              z.call :nz, :falls_step
               z.load :hl, [FRAME]
               z.inc :hl
               z.load [FRAME], :hl
@@ -578,6 +598,12 @@ module VBlank
               z.jump :z, :event_patch
               z.cp_a Z80SongTable::LOOP
               z.jump :z, :event_loop
+              z.cp_a Z80SongTable::NOTE_FALLS
+              z.jump :z, :event_note_falls
+              z.cp_a Z80SongTable::NOTE_ATTENUATED
+              z.jump :z, :event_note_attenuated
+              z.cp_a Z80SongTable::CLEAR_FALL
+              z.jump :z, :event_clear_fall
               z.set DONE_BIT, [:ix, PART_INFO]
               z.jump :event_saved
               z.label :event_volume
@@ -599,7 +625,48 @@ module VBlank
               z.load :d, :a
               z.call :table_open
               z.jump :event_next
+              z.label :event_note_falls
+              # A song's first falling note finds the voices' counts as the song before left them:
+              # they are cleared first.
+              z.load :a, [FALLING]
+              z.or_a :a
+              z.call :z, :falls_cleared
+              # NOTE_FALLS: the voice's record takes the steps, ticks between drops, ticks to the
+              # first drop and the attenuation the note starts at. The stream's place (HL) is kept
+              # while :fall_record finds the record.
+              z.push :hl
+              z.call :fall_record
+              z.ex_de_hl
+              z.pop :hl
+              4.times do |field|
+                z.call :fetch
+                z.inc :a if field == 2 # the drops are counted down before they are looked at, and this tick's count is not one
+                z.load [:de], :a
+                z.inc :de unless field == 3
+              end
+              z.add_a NAMED_ATTENUATION
+              z.load [:ix, PART_VOLUME], :a
+              z.load :a, 1
+              z.load [FALLING], :a
+              z.jump :event_note_pitch
+              z.label :event_note_attenuated
+              z.push :hl
+              z.call :fall_record
+              z.ex_de_hl
+              z.pop :hl
+              z.call :fetch
+              z.add_a NAMED_ATTENUATION
+              z.load [:ix, PART_VOLUME], :a
+              z.jump :event_note_pitch
+              z.label :event_clear_fall
+              z.push :hl
+              z.call :fall_record
+              2.times { z.inc :l }
+              z.load [:hl], 0
+              z.pop :hl
+              z.jump :event_next
               z.label :event_note
+              z.label :event_note_pitch
               z.call :fetch
               z.load [PITCH], :a
               z.call :fetch
@@ -723,7 +790,82 @@ module VBlank
               z.add_hl :bc
               z.load :a, [:hl]
               z.ret
+              emit_falls(z)
               emit_fm_effects(z)
+            end
+
+            # The falls of notes on the PSG's voices. :fall_record gives in HL the record of the
+            # voice the part IX points to plays (FALLS, FALL_BYTES a voice), using A and DE and
+            # keeping BC. :falls_step is below. A drop is due on the wake of its tick, as the
+            # interpreter counts it (Audio::NoteFall#attenuation_at, the song laid out a tick a
+            # frame).
+            def emit_falls(z)
+              z.label :falls_cleared
+              4.times { |voice| z.load [FALLS + (voice * FALL_BYTES) + FALL_COUNT], :a }
+              z.ret
+              z.label :fall_record
+              z.load :a, [:ix, PART_INFO]
+              z.and_a 3
+              2.times { z.rlca }
+              z.load :e, :a
+              z.load :d, 0
+              z.load :hl, FALLS
+              z.add_hl :de
+              z.ret
+              # :falls_step, once a tick after the parts: each voice that falls has its count taken
+              # down, and where it runs out its attenuation moved by the steps (no further than
+              # silent, where it stops falling) and written to the voice's loudness register, the
+              # count set to the ticks between drops. D counts the voices still falling.
+              z.label :falls_step
+              z.load :hl, FALLS
+              z.load :b, 4
+              z.load :c, 0x90
+              z.load :d, 0
+              z.label :falls_voice
+              2.times { z.inc :l }
+              z.load :a, [:hl]
+              z.or_a :a
+              z.jump :z, :falls_next
+              z.dec :a
+              z.load [:hl], :a
+              z.jump :nz, :falls_waiting
+              z.dec :l
+              z.load :a, [:hl]
+              z.inc :l
+              z.load [:hl], :a
+              2.times { z.dec :l }
+              z.load :a, [:hl]
+              z.load :e, :a
+              3.times { z.inc :l }
+              z.load :a, [:hl]
+              z.add_a :e
+              z.cp_a Audio::NoteFall::SILENT
+              z.jump :c, :falls_kept
+              z.load :a, Audio::NoteFall::SILENT
+              z.dec :l
+              z.load [:hl], 0
+              z.inc :l
+              z.jump :falls_stored
+              z.label :falls_kept
+              z.inc :d
+              z.label :falls_stored
+              z.load [:hl], :a
+              z.or_a :c
+              z.load [PSG], :a
+              z.jump :falls_next_record
+              z.label :falls_waiting
+              z.inc :d
+              z.label :falls_next
+              z.inc :l
+              z.label :falls_next_record
+              z.inc :l
+              z.load :a, :c
+              z.add_a 0x20
+              z.load :c, :a
+              z.decrement_jump_not_zero :falls_voice
+              z.load :a, :d
+              z.load [FALLING], :a
+              z.ret
             end
 
             # The writes of an FM note and of the loading of its instrument, for the part IX points

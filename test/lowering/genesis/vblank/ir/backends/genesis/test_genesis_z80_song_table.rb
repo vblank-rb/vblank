@@ -291,8 +291,8 @@ class TestGenesisZ80SongTable < Minitest::Test
   end
 
   def test_a_note_setting_more_than_the_table_carries_is_refused_in_plain_words
-    falling = Score.new(tempo: 60, ticks_per_beat: 24, length: 8, parts: [Score::Part.new(notes: [note(0, :C4, 4, fall: { steps: 2, every: 4, after: 4 })])])
-    error = assert_raises(Genesis::Lowering::NotMadeYet) { Table.new(program_of(falling)).data }
+    sliding = Score.new(tempo: 60, ticks_per_beat: 24, length: 8, parts: [Score::Part.new(notes: [note(0, :C4, 4, slide_up: :fast)])])
+    error = assert_raises(Genesis::Lowering::NotMadeYet) { Table.new(program_of(sliding)).data }
 
     assert_match(/song player/, error.message)
   end

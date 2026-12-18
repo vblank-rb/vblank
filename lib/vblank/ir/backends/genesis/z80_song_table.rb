@@ -121,6 +121,9 @@ module VBlank
           # The tags of a stream's commands.
           REST = 0x00
           NOTE = 0x01
+          NOTE_FALLS = 0x02 # a NOTE that falls: its steps, every and after in ticks, and the attenuation it starts at
+          CLEAR_FALL = 0x14 # the voice's last note fell or named its attenuation: it is back to its part's volume
+          NOTE_ATTENUATED = 0x03 # a NOTE struck at a named attenuation and not falling: that attenuation
           SET_VOLUME = 0x10
           SET_PATCH = 0x11
           LOOP = 0x20
@@ -167,7 +170,7 @@ module VBlank
 
           # What a part's notes carry while the stream is read: the volume and the patch the next
           # note is struck with.
-          Held = Struct.new(:volume, :patch)
+          Held = Struct.new(:volume, :patch, :falling, :may_fall)
           Stream = Data.define(:body, :loops)
 
           # A song's head and the streams its parts read. A stream's +loops+ are each
@@ -255,7 +258,7 @@ module VBlank
             return Stream.new(body: [0, END_OF_STREAM], loops: []) if first.empty?
 
             kind = IR::Tunes.part_kind(part)
-            held = Held.new(part.volume, (@patches.index(part.fm) if part.fm))
+            held = Held.new(part.volume, (@patches.index(part.fm) if part.fm), false, part.events.any? { |event| IR::Tunes.said_fall(event) })
             out = []
             loops = []
             append_wait(out, first.first.first)
@@ -292,18 +295,59 @@ module VBlank
             frequency = event[1]
             if frequency.positive?
               volume = event[3] || part.volume
+              falls = said_fall_heard(event, volume)
+              out << CLEAR_FALL if (held.falling || (force && held.may_fall)) && !falls&.steps&.positive?
+              held.falling = !falls.nil?
               (out.concat([SET_VOLUME, volume]); held.volume = volume) if force || held.volume != volume
+              held.volume = nil if falls # the note sets the part's volume to its own attenuation
               if kind == :fm
                 patch = @patches.index(event[2] || part.fm)
                 (out.concat([SET_PATCH, patch, *words_le([@number_of.call([:instrument, channel, event[2] || part.fm])])]); held.patch = patch) if force || held.patch != patch
               end
-              out << NOTE
+              append_note_tag(out, part, kind, event, volume)
               out.concat(pitch_bytes(kind, frequency))
             else
+              out << CLEAR_FALL if held.falling || (force && held.may_fall)
+              held.falling = false
               out << REST
             end
             out.concat(words_le(entry_numbers(song, channel, part, kind, event)))
             append_wait(out, wait)
+          end
+
+          # The fall of +event+ where its note is heard (a note too quiet to hear is struck plainly,
+          # as ChipWrites.song_note writes it), or nil.
+          def said_fall_heard(event, volume) = (IR::Tunes.said_fall(event) if volume.positive?)
+
+          # NOTE, or the tag of a note that falls or names the attenuation it starts at, with what
+          # the Z80 sets the voice from. A note too quiet to be heard is a plain NOTE, as the chip
+          # writes it (ChipWrites.song_note).
+          def append_note_tag(out, part, kind, event, volume)
+            fall = IR::Tunes.said_fall(event)
+            return out << NOTE unless fall && volume.positive?
+
+            refuse_fall_on_fm!(kind)
+            start = fall.attenuation || ChipWrites::ATTENUATION.fetch(volume)
+            return out.concat([NOTE_ATTENUATED, start]) unless fall.steps.positive?
+
+            out.concat([NOTE_FALLS, fall.steps, *fall_ticks(fall), start])
+          end
+
+          # A fall's +every+ and +after+ as whole ticks (a song of a clock-driven game is laid out a
+          # tick a frame, so each is a whole number of 256ths), a byte each.
+          def fall_ticks(fall)
+            [fall.every, fall.after].map { |time| time / Audio::NoteFall::PRECISION }.tap do |ticks|
+              if ticks.last.zero? || ticks.any? { |count| count > 0xFF }
+                raise Lowering::NotMadeYet.new("A song note falls with `after:` of 0 ticks, or `after:` or `every:` of more than 255 ticks. " \
+                                               "The Genesis song player on the sound processor does not make that yet. To fix this, give `after:` from 1 to 255 ticks and `every:` from 1 to 255.", part: "a fall")
+              end
+            end
+          end
+
+          def refuse_fall_on_fm!(kind)
+            return unless kind == :fm
+
+            raise Lowering::NotMadeYet.new("A song note on an FM part falls. A fall is for the square and noise voices. To fix this, leave `fall:` out of the FM part's notes.", part: "a fall on an FM part")
           end
 
           # The sound log's entries a note makes, as numbers, in the order the interpreter logs them
@@ -312,7 +356,7 @@ module VBlank
           def entry_numbers(song, channel, part, kind, event)
             frequency = event[1]
             entries = [[:note, song.name, frequency],
-                       IR::Tunes.voice_entry(channel, song.name, frequency, event[3] || part.volume, fade: IR::Tunes.said_fade(part, event),
+                       IR::Tunes.voice_entry(channel, song.name, frequency, event[3] || part.volume, fade: IR::Tunes.said_fade(part, event), fall: IR::Tunes.said_fall(event),
                                                                                                     slide: IR::Tunes.said_slide(part, event),
                                                                                                     side: IR::Tunes.note_side(part, event))]
             if kind == :noise
@@ -388,7 +432,7 @@ module VBlank
           # Whether +event+ names anything past its frame, pitch, volume and (on an FM part)
           # instrument.
           def event_sets_more?(event, kind)
-            event.each_with_index.any? { |slot, at| !slot.nil? && (at > 3 || (at == 2 && kind != :fm)) }
+            event.each_with_index.any? { |slot, at| !slot.nil? && ((at > 3 && at != Audio::Music::Part::FALL_SLOT) || (at == 2 && kind != :fm)) }
           end
 
           def raise_not_made_yet(song, what, fix)

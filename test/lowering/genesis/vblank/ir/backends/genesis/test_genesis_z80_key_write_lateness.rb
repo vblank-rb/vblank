@@ -18,13 +18,13 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
   # it this low: the song's writes are the first thing a wake does after taking its requests.
   # The part player that also plays FM parts takes a few instructions more over a note's tests
   # than the one of squares alone did (114,894).
-  OUR_LATEST_PSG_VOLUME_CYCLES = 119_031
+  OUR_LATEST_PSG_VOLUME_CYCLES = 118_812
 
   # The latest each kind of write of the FM song below was made after its overflow, in a wake that
   # loaded an instrument and in one that did not (see Z80WakeOrder for what the retail driver
   # takes). A voice's instrument is loaded again each time the song comes round, so the song has
   # both kinds.
-  OUR_LATEST_FM = { [:fm_key_on, false] => 98_301, [:fm_key_on, true] => 395_529, [:psg_volume, false] => 42_879, [:psg_volume, true] => 442_239 }.freeze
+  OUR_LATEST_FM = { [:fm_key_on, false] => 98_952, [:fm_key_on, true] => 397_275, [:psg_volume, false] => 42_879, [:psg_volume, true] => 443_940 }.freeze
 
   private def note(at, key, length = 1, **options) = Score::Note.new(at: at, key: key, length: length, **options)
 
