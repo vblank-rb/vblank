@@ -59,9 +59,9 @@ class TestPS1CheckedRun < Minitest::Test
     run = PS1::CheckedRun.new
     run.input_each_frame { |frame| frame.even? && frame.between?(2, 28) ? [BUTTONS[(frame - 2) / 2]] : [] }
     run.run(program_of do
-      BUTTONS.each do |button|
-        count = var :"#{button}_count", 0
-        once_a_frame { count += 1 if pressed(button) }
+      counts = BUTTONS.map { |button| var :"#{button}_count", 0 }
+      BUTTONS.each_with_index do |button, at|
+        once_a_frame { counts[at] += 1 if pressed(button) }
       end
       game_loop {}
     end, frames: 34)
