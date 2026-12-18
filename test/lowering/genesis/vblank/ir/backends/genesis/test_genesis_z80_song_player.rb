@@ -101,6 +101,22 @@ class TestGenesisZ80SongPlayer < Minitest::Test
     assert_operator run.audio.size, :>=, 100
   end
 
+  # The check can fail: the Z80's clock started a whole tick early or late (the delay it counts to
+  # the timer's start moved by a tick) has every wake a tick out, which the checked run names in
+  # either direction, though the log of entries is still the interpreter's.
+  def test_the_checked_run_names_wakes_a_tick_early_or_late
+    tick = Genesis::TimerBSchedule::TICK_CYCLES
+    [tick, -tick].each do |off|
+      error = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+        Driver.with_clock_driver_built(plays_songs: true, start_delay_cycles: Driver::START_DELAY_CYCLES + off) do
+          Genesis::CheckedRun.new.run(program_of(squares_and_noise), frames: 120)
+        end
+      end
+
+      assert_match(/wake \d+|overflow|timer ran out/, error.message, "a start #{off} cycles out")
+    end
+  end
+
   # --- A table that crosses a bank of the window ---
 
   # The game with +filler+ bytes of table ahead of the songs, which puts the songs' table that far
