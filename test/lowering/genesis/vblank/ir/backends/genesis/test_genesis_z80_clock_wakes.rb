@@ -126,7 +126,7 @@ class TestGenesisZ80ClockWakes < Minitest::Test
   # time it took, and the time it took is less than the Z80's look at the go-ahead more
   # (GO_AHEAD_LOOK_CYCLES), wherever in the blank the 68000 starts the clock.
   def test_the_timer_starts_no_sooner_than_the_counted_delay_and_less_than_a_look_after
-    [0, 1, 2, 5, 131, 520, 1040].each do |pad|
+    [0, 1, 2, 5, 131, 1200, 1800, 2400, 3000, 3900].each do |pad|
       run = played(begin_pad_nops: pad, frames: 20)
       late = run.start_delay - counted_delay(run)
 
