@@ -12,8 +12,8 @@ class TestGBCSoundDriverClock < Minitest::Test
   RATE = Rational(4096, 68)
   FRAMES = 70
 
-  # The Pokémon Pinball driver's own switch: its timer set to TAC $FC, TMA $BC, so a wake is 68
-  # timer counts at 4096 a second, and the first one 195 counts after the switch.
+  # A timer set to TAC $FC and TMA $BC counts 4096 times a second and wakes every 68 counts
+  # (Pan Docs, "Timer and Divider Registers"). The first wake after the switch is 195 counts on.
   FIRST_WAKE = Rational(195, 4096)
 
   private def program(clock_on)
