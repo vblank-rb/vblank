@@ -291,16 +291,31 @@ class TestGenesisZ80WakeOrder < Minitest::Test
     assert_match(/voice of the PSG/, late_by([[:psg, 0, 0x9F, SPACED.first + PERIOD - 1]]))
   end
 
-  def test_an_fm_key_write_past_what_the_retail_driver_takes_is_named
-    most = Order::FM_KEY_LATE_BY_MOST
+  def test_an_fm_key_on_past_what_the_retail_driver_takes_is_named
+    most = Order::FM_KEY_ON_LATE_BY_MOST
 
     assert_nil late_by([[:fm, 0x28, 0xF0, SPACED.first + most]])
-    assert_match(/note of the FM chip .*#{most + 1} cycles after/, late_by([[:fm, 0x28, 0xF0, SPACED.first + most + 1]]))
+    assert_match(/note of the FM chip was started .*#{most + 1} cycles after/, late_by([[:fm, 0x28, 0xF0, SPACED.first + most + 1]]))
   end
 
-  def test_a_write_is_late_from_the_overflow_before_it_and_writes_that_are_not_keys_are_not_held
+  # A wake that loads an instrument (eight or more of the operator registers) is held to what the
+  # retail driver takes in such a tick, which is later.
+  def test_a_write_after_an_instrument_load_has_the_later_limit
+    loading = Array.new(Order::INSTRUMENT_LOAD_WRITES) { |at| [:fm, 0x30 + at, 1, SPACED.first + 1_000 + at] }
+    key_on = ->(late) { [:fm, 0x28, 0xF0, SPACED.first + late] }
+    most = Order::FM_KEY_ON_AFTER_LOAD_LATE_BY_MOST
+
+    assert_nil late_by([*loading, key_on.(most)])
+    assert_match(/#{most + 1} cycles after its wake's overflow, over the #{most} the retail sound driver takes in a tick that loads an instrument/,
+                 late_by([*loading, key_on.(most + 1)]))
+    assert_nil late_by([*loading.first(Order::INSTRUMENT_LOAD_WRITES - 1), key_on.(Order::FM_KEY_ON_LATE_BY_MOST)])
+    refute_nil late_by([*loading.first(Order::INSTRUMENT_LOAD_WRITES - 1), key_on.(Order::FM_KEY_ON_LATE_BY_MOST + 1)])
+  end
+
+  def test_an_fm_key_off_is_not_held_and_a_write_is_late_from_the_overflow_before_it
     second = SPACED[1]
 
-    assert_nil late_by([[:psg, 0, 0x9F, second + 1_000], [:fm, 0x30, 1, second + 900_000], [:psg, 0, 0x0F, second + 900_000]])
+    assert_nil late_by([[:fm, 0x28, 0x01, SPACED.first + PERIOD - 1], [:psg, 0, 0x9F, second + 1_000], [:fm, 0x30, 1, second + 900_000],
+                        [:psg, 0, 0x0F, second + 900_000]])
   end
 end

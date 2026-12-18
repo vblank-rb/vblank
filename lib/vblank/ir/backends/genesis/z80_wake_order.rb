@@ -55,6 +55,7 @@ module VBlank
           # The register of the FM chip that starts and lets go notes, and the bits of a byte to the
           # PSG that make it a latch of a voice's loudness.
           FM_KEY_REGISTER = 0x28
+          FM_KEY_ON = 0xF0 # Register $28's value to start a voice: its operators' bits, then its number
           PSG_VOLUME_LATCH = 0x90
 
           # +entered_early_by+ is how many cycles before its logged overflow a wake may be entered.
@@ -65,6 +66,8 @@ module VBlank
           # the default is none. +first_remainder+ is the cycles the first overflow falls past wake
           # 1's moment as the Z80 counted it, where the log has it: the later overflows are then
           # held to the plan's rate from it, and where it is nil they are not.
+          # +lateness_overflows+ are the overflows a write's lateness is counted from, where more
+          # are known than the +overflows+ of the wakes held (a wake the run ended inside of).
           # +batches+ (Batch) are the batches of requests the 68000 put in the Z80's ring, oldest
           # first, as the ring holds them.
           # +moments+ are the clock each wake is due at, wake 1 first. +overflows+ are the clocks
@@ -73,7 +76,7 @@ module VBlank
           # +records_missed+ is how many records the emulator had no room to keep: the order cannot
           # be read then.
           def initialize(moments:, overflows:, arrivals:, blanks:, tick_cycles: TimerBSchedule::TICK_CYCLES,
-                         records_missed: 0, entered_early_by: 0, late_by: 0, first_remainder: nil, batches: [])
+                         records_missed: 0, entered_early_by: 0, late_by: 0, first_remainder: nil, batches: [], lateness_overflows: nil)
             @moments = moments
             @overflows = overflows
             @arrivals = arrivals
@@ -84,6 +87,7 @@ module VBlank
             @late_by = late_by
             @first_remainder = first_remainder
             @batches = batches
+            @lateness_overflows = lateness_overflows
             @batches_taken = arrivals.select { |arrival| arrival.kind == :batch_taken }.map(&:cycle)
             @entries = arrivals.select { |arrival| arrival.kind == :wake }.map(&:cycle)
             @wake_spans = spans_of(:wake, :wake_returns)
@@ -103,7 +107,7 @@ module VBlank
             new(moments: wake_moments.first(kept), overflows: log.overflows.first(kept), arrivals: log.arrivals,
                 blanks: blank_work ? blanks : [], records_missed: log.records_missed, batches: batches,
                 entered_early_by: Runtime::ClockDriver::CHIP_SAMPLE_CYCLES, late_by: Runtime::ClockDriver::START_LATE_CYCLES,
-                first_remainder: log.start&.first_remainder)
+                first_remainder: log.start&.first_remainder, lateness_overflows: log.overflows)
           end
 
           # A sentence about the first rule a wake or a blank's work breaks, or nil.
@@ -113,49 +117,61 @@ module VBlank
             overflow_difference || entry_difference || blank_work_difference || batch_difference || log_entry_difference
           end
 
-          # The most cycles after its wake's overflow a PSG voice's loudness write may be made: the
-          # 95th percentile of the same write in the retail sound driver Compile wrote for a game on
-          # this console (its Z80 routine at $0436 of the program), measured
-          # in Genesis Plus GX over the title tune's frames 894 to 1500 from power-on with no button
-          # pressed, 1661 writes in 552 ticks of 287.7 lines: how long after Timer B's overflow (as
-          # Core#take_timer_overflows logs it) each latch of a voice's loudness was written.
-          PSG_VOLUME_LATE_BY_MOST = 179_862
+          # ### How late after its overflow a write may be
+          #
+          # The most cycles after its wake's overflow (Timer B's, as Core#take_timer_overflows logs
+          # it) a write that sets a PSG voice's loudness or keys an FM voice on may be made. They
+          # are what the retail sound driver Compile wrote for a game on this console does (its Z80
+          # routine at $0436 of the program), measured in Genesis Plus GX over the title tune,
+          # frames 894 to 1500 from power-on with no button pressed: 552 ticks of 287.7 lines, the
+          # 95th percentile of each kind of write. The driver loads an FM voice's instrument in the
+          # tick that first plays it (a tick that writes eight or more of the FM chip's operator
+          # registers, $30 to $9F: INSTRUMENT_LOAD_WRITES), and its writes in such a tick come far
+          # later than in the others, so the two are measured apart.
+          #
+          # A tick with no instrument loaded: 1643 PSG loudness writes (95th percentile 175,191
+          # cycles) and 72 FM key-ons (132,951). A tick that loaded one: 15 and 18 writes (947,370
+          # and 575,868).
+          PSG_VOLUME_LATE_BY_MOST = 175_191
+          FM_KEY_ON_LATE_BY_MOST = 132_951
+          PSG_VOLUME_AFTER_LOAD_LATE_BY_MOST = 947_370
+          FM_KEY_ON_AFTER_LOAD_LATE_BY_MOST = 575_868
+          INSTRUMENT_LOAD_WRITES = 8
+          FM_OPERATOR_REGISTERS = (0x30..0x9F)
 
-          # The same measure for a write to the FM chip's key register (register $28, which starts
-          # and lets go of a note): 202 writes of that run.
-          FM_KEY_LATE_BY_MOST = 277_287
-
-          # A write that starts or lets go of a note or sets a PSG voice's loudness: +kind+ is
-          # :psg_volume or :fm_key, +clock+ when it was made and +late_by+ the cycles after the
-          # latest overflow at or before it.
-          KeyWrite = Data.define(:kind, :clock, :late_by)
+          # A write that keys an FM voice on or sets a PSG voice's loudness: +kind+ is :psg_volume
+          # or :fm_key_on, +clock+ when it was made, +late_by+ the cycles after the latest overflow
+          # at or before it, and +after_load+ whether the wake had loaded an instrument by then.
+          KeyWrite = Data.define(:kind, :clock, :late_by, :after_load)
 
           # Each such write (KeyWrite) made at or after the first overflow and at or after +starts+,
-          # in the order made, with how long after its wake's overflow it was. +writes+ are as for
-          # #key_write_difference.
+          # in the order made. +writes+ are as for #key_write_difference.
           def key_write_lateness(writes, starts: 0)
+            overflows = @lateness_overflows || @overflows
+            loaded = Hash.new(0) # the operator registers written since an overflow, by that overflow
             writes.filter_map do |chip, register, value, clock|
+              next if clock < starts
+
+              overflow = overflows.reverse_each.find { |at| at <= clock } or next
+              loaded[overflow] += 1 if chip == :fm && FM_OPERATOR_REGISTERS.cover?(register & 0xFF)
               kind = if chip == :fm
-                       :fm_key if register == FM_KEY_REGISTER
+                       :fm_key_on if register == FM_KEY_REGISTER && value >= FM_KEY_ON
                      elsif (value & PSG_VOLUME_LATCH) == PSG_VOLUME_LATCH
                        :psg_volume
                      end
-              next unless kind && clock >= starts
-
-              overflow = @overflows.reverse_each.find { |at| at <= clock } or next
-              KeyWrite.new(kind: kind, clock: clock, late_by: clock - overflow)
+              KeyWrite.new(kind: kind, clock: clock, late_by: clock - overflow, after_load: loaded[overflow] >= INSTRUMENT_LOAD_WRITES) if kind
             end
           end
 
-          # A sentence about the first key write made later than the retail driver makes it
-          # (PSG_VOLUME_LATE_BY_MOST, FM_KEY_LATE_BY_MOST) after its wake's overflow, or nil.
+          # A sentence about the first key write made later than the retail driver makes it after
+          # its wake's overflow (the limits above), or nil.
           def key_write_lateness_difference(writes, starts: 0)
-            most = {psg_volume: PSG_VOLUME_LATE_BY_MOST, fm_key: FM_KEY_LATE_BY_MOST}
-            late = key_write_lateness(writes, starts: starts).find { |write| write.late_by > most.fetch(write.kind) }
+            late = key_write_lateness(writes, starts: starts).find { |write| write.late_by > late_by_most(write) }
             return unless late
 
-            "a #{late.kind == :fm_key ? "note of the FM chip was started or let go" : "voice of the PSG had its loudness set"} at clock " \
-              "#{late.clock.round}, #{late.late_by.round} cycles after its wake's overflow, over the #{most.fetch(late.kind)} the retail sound driver takes"
+            "a #{late.kind == :fm_key_on ? "note of the FM chip was started" : "voice of the PSG had its loudness set"} at clock " \
+              "#{late.clock.round}, #{late.late_by.round} cycles after its wake's overflow, over the #{late_by_most(late)} the retail sound driver takes" \
+              "#{" in a tick that loads an instrument" if late.after_load}"
           end
 
           # A sentence about the first write that starts or lets go of a note, or sets a PSG voice's
@@ -178,6 +194,14 @@ module VBlank
           end
 
           private
+
+          def late_by_most(write)
+            if write.kind == :fm_key_on
+              write.after_load ? FM_KEY_ON_AFTER_LOAD_LATE_BY_MOST : FM_KEY_ON_LATE_BY_MOST
+            else
+              write.after_load ? PSG_VOLUME_AFTER_LOAD_LATE_BY_MOST : PSG_VOLUME_LATE_BY_MOST
+            end
+          end
 
           # The [begin, end] clocks of each run that begins with +opening+ and ends at the next
           # +closing+; a run the Z80 never left ends at the last arrival.
