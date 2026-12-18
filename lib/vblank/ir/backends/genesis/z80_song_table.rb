@@ -361,8 +361,8 @@ module VBlank
           # A part's stream: the wait before its first event, its first pass's events, and then
           # where it goes next.
           def part_stream(song, channel, part, pass, total, from)
-            first = events_before_a_repeated_frame(pass.first)
-            again = events_before_a_repeated_frame(pass.again)
+            first = events_until_frame_repeats(pass.first)
+            again = events_until_frame_repeats(pass.again)
             return Stream.new(body: [0, END_OF_STREAM], loops: [], slides: []) if first.empty?
 
             kind = IR::Tunes.part_kind(part)
@@ -406,7 +406,7 @@ module VBlank
           # on a frame already played is never due: the part plays nothing more until the song comes
           # round (Reference::Player#play_song_frame). So the table never has a wait of nought
           # between events, which would play the second at once.
-          def events_before_a_repeated_frame(events)
+          def events_until_frame_repeats(events)
             repeated = (1...events.size).find { |at| events.fetch(at).first <= events.fetch(at - 1).first }
             repeated ? events.first(repeated) : events
           end
