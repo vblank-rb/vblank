@@ -187,7 +187,7 @@ module VBlank
               emit_pass_ends(asm, at)
               emit_line(asm, at, plan)
               emit_set_line(asm, at, plan)
-              emit_begin(asm, at, plan)
+              emit_begin(asm, at, plan, clock_driver: !samples && ClockDriver.wanted?)
               emit_stopping(asm, at)
               emit_song_step(asm, at, plan)
               emit_wake(asm, at, memory, plan, effects: effects, level: level)
@@ -452,13 +452,14 @@ module VBlank
             # starts a frame behind the first wake's place (the first pass spans blank 0 to blank
             # 1), the first blank's work is done (#emit_boundary) and the line interrupt is switched
             # on.
-            def emit_begin(asm, at, plan)
+            def emit_begin(asm, at, plan, clock_driver: !samples)
               asm.label("rt_wakes_begin")
               asm.tst(:w, at.call(Frame::STATE)) # a game that stopped before its first pass is shown has no wakes
               asm.branch(:ne, "rt_wakes_begin_stopped")
               asm.movem_push(:l, *WAKE_REGISTERS)
               asm.move_from_sr(asm.pre(M68000::SP))
               asm.ori_to_sr(Frame::INTERRUPTS_OFF_BITS)
+              asm.jsr(asm.abs_l("rt_clock_driver_begin")) if clock_driver
               asm.move(:l, asm.imm(first_units(plan)), at.call(NEXT))
               asm.move(:w, asm.imm(1), at.call(APPLY))
               asm.jsr(asm.abs_l("rt_wakes_blank_work"))

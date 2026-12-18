@@ -15,6 +15,7 @@ require_relative "runtime/wakes"
 require_relative "runtime/music"
 require_relative "runtime/effects"
 require_relative "runtime/recordings"
+require_relative "runtime/clock_driver"
 
 module VBlank
   module IR
@@ -110,7 +111,8 @@ module VBlank
                                       samples: !plays.nil?, runs: runs, poses: poses, blocks: blocks, bends: bends)
             Collide.emit(asm, memory) if collision
             Saving.emit(asm, memory, list_moves: list_moves) if saves
-            Sound.emit(asm, memory, songs: !music.nil?, samples: !plays.nil?) if sound
+            clock_driver = ClockDriver.wanted? && !(wakes.nil? || music.nil? || !plays.nil?)
+            Sound.emit(asm, memory, songs: !music.nil?, samples: !plays.nil?, clock_driver: clock_driver) if sound
             Music.emit(asm, memory, level_at: music_level_at, effects: effects, recorded: recorded_parts,
                                     effect_clock_step: effect_clock_step, effect_tempo_step: effect_tempo_step,
                                     count_at_song_start: effect_count_at_song_start, tune_tempo_steps: tune_tempo_steps,
@@ -118,7 +120,10 @@ module VBlank
             Wakes.emit(asm, memory, wakes, effects: effects, level_from: level_from, samples: !plays.nil?,
                                            falls: memory.reserved?(Sound::FALL_STEPS)) if wakes && music
             Recordings.emit(asm, memory) if plays
-            emit_start(asm, samples: !plays.nil?, counting_at: (memory.displacement(Frame::COUNTING) if count_at), wakes: !wakes.nil? && !music.nil?)
+            ClockDriver.emit_start(asm, wakes) if clock_driver
+            ClockDriver.emit_begin(asm) if clock_driver
+            emit_start(asm, samples: !plays.nil?, counting_at: (memory.displacement(Frame::COUNTING) if count_at), wakes: !wakes.nil? && !music.nil?,
+                             clock_driver: clock_driver)
             emit_frame_begins(asm, frame_begins)
             [entry.section, asm.section, music, *plays].compact
           end
@@ -137,7 +142,7 @@ module VBlank
           # switched on. In a game that counts the frames setting up takes, the interrupt is on already,
           # only counting them (Boot#emit), and is handed its whole work instead: the flag at +counting_at+
           # (Frame::COUNTING) cleared.
-          def emit_start(asm, samples: false, counting_at: nil, wakes: false)
+          def emit_start(asm, samples: false, counting_at: nil, wakes: false, clock_driver: false)
             asm.label("rt_start")
             asm.lea(asm.abs_l("game_starts"), asm.a(0))
             asm.label("rt_start_next")
@@ -151,6 +156,7 @@ module VBlank
             asm.jsr(asm.abs_l("rt_picture_start"))
             asm.jsr(asm.abs_l("rt_recordings_start")) if samples
             asm.jsr(asm.abs_l("rt_wakes_start")) if wakes
+            asm.jsr(asm.abs_l("rt_clock_driver_start")) if clock_driver
             counting_at ? asm.clr(:w, asm.disp(5, counting_at)) : emit_interrupt_on(asm)
             asm.rts
           end

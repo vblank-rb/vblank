@@ -114,10 +114,10 @@ module VBlank
 
             # +songs+ for a game with songs, whose player (Music) runs where each wait ends; +samples+ for one
             # that plays recordings (Recordings), whose count moves on there and whose Z80 shares the FM chip.
-            def emit(asm, memory, songs: false, samples: false)
+            def emit(asm, memory, songs: false, samples: false, clock_driver: false)
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
               emit_log(asm, at, samples, memory)
-              emit_chip_writes(asm, at, samples)
+              clock_driver ? emit_chip_writes(asm, at, samples, clock_driver: true) : emit_chip_writes(asm, at, samples)
               emit_loudness(asm, at, fm: memory.reserved?(Music::FM_MARK), falls: memory.reserved?(FALL_STEPS))
               emit_fades(asm, at)
               emit_falls(asm, at, memory) if memory.reserved?(FALL_STEPS)
@@ -170,7 +170,12 @@ module VBlank
             # rt_fm_write(register, value): the FM chip's +register+ (its second part's from $100) set to
             # +value+. The chip's two parts each have a port for the register and one for the value, and
             # it takes a little while over each, during which its first port's top bit reads 1.
-            def emit_chip_writes(asm, at, samples)
+            #
+            # With +clock_driver+ the Z80 writes the FM chip's timer registers too, so the 68000
+            # takes the Z80's bus for each write and gives it back, and tries again while the Z80
+            # is part way through one of its own (ClockDriver::WRITING). Otherwise the two writers'
+            # register and value ports would be mixed.
+            def emit_chip_writes(asm, at, samples, clock_driver: false)
               h = Console::GenesisHardware
               asm.label("rt_psg_write")
               asm.tst(:w, at.call(ON))
@@ -187,6 +192,7 @@ module VBlank
               asm.branch(:eq, "rt_fm_write_done")
               return emit_fm_write_queued(asm, at) if samples
 
+              emit_fm_write_claimed_open(asm) if clock_driver
               asm.lea(asm.abs_l(h::FM), asm.a(1))
               asm.move(:w, asm.d(0), asm.d(2))
               asm.lsr(:w, 7, asm.d(2))
@@ -195,6 +201,7 @@ module VBlank
               asm.move(:b, asm.d(0), asm.idx(1, 0, 2, :w))
               asm.jsr(asm.abs_l("rt_fm_wait"))
               asm.move(:b, asm.d(1), asm.idx(1, 1, 2, :w))
+              Recordings.emit_bus_given_back(asm) if clock_driver
               asm.label("rt_fm_write_done")
               asm.rts
 
@@ -206,6 +213,21 @@ module VBlank
               asm.dbra(asm.d(3), "rt_fm_wait_next")
               asm.label("rt_fm_wait_done")
               asm.rts
+            end
+
+            # The Z80's bus taken for a write of the FM chip, the interrupts held off (and put back
+            # by Recordings.emit_bus_given_back). The bus is given up and asked for again while the
+            # Z80 is part way through a write of its own.
+            def emit_fm_write_claimed_open(asm)
+              asm.move_from_sr(asm.pre(M68000::SP))
+              asm.ori_to_sr(Frame::INTERRUPTS_OFF_BITS)
+              asm.label("rt_fm_write_claim")
+              Recordings.emit_bus_requested(asm)
+              asm.tst(:b, asm.abs_l(Recordings::Z80_MEMORY + ClockDriver::WRITING))
+              asm.branch(:eq, "rt_fm_write_claimed")
+              Recordings.emit_bus_released(asm)
+              asm.bra("rt_fm_write_claim")
+              asm.label("rt_fm_write_claimed")
             end
 
             # A write (D0, D1) of the FM chip that changes nothing dropped, inline: to rt_fm_write_done when
