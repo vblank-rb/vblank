@@ -290,8 +290,19 @@ module VBlank
             return unless sound_program?
 
             @stamps = SoundStamps.new(@rom.built.source_program.described_console)
-            @stamps.start(@core, blank_interrupt: SoundStamps::Interrupt.new(start: @places.code.fetch("rt_vblank_interrupt"),
-                                                                             done: @places.code.fetch("rt_vblank_work_done")))
+            blank = SoundStamps::Interrupt.new(start: @places.code.fetch("rt_vblank_interrupt"),
+                                               done: @places.code.fetch("rt_vblank_work_done"))
+            @stamps.start(@core, blank_interrupt: blank, row_send: row_send_places)
+          end
+
+          # Where the row send is entered and where it has sent its word (Runtime::SoundRows'
+          # rt_row_send, and the rt_row_dropped the settle calls once it has), or nil in a game
+          # that sends no request at a row.
+          def row_send_places
+            return unless @places.code.key?("rt_row_send")
+
+            SoundStamps::Interrupt.new(start: @places.code.fetch("rt_row_send"),
+                                       done: @places.code.fetch("rt_row_dropped"))
           end
 
           # The buttons a game names, on the controller's: the same names, A, B, the shoulders L and R.

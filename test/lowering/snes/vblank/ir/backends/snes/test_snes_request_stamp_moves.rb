@@ -17,6 +17,7 @@ class TestSNESRequestStampMoves < Minitest::Test
     def tick_moment(number) = ticks.call(number)
     def row_word_seen(_moment) = row_seen
     def words_sent_within_blank_work?(_frame) = within_work
+    def row_word_sent_within_work?(_moment) = within_work
   end
 
   TICK_WAKES = 6
@@ -65,11 +66,11 @@ class TestSNESRequestStampMoves < Minitest::Test
     assert_empty moves(span: span, took_start: @heard + (2 * TICK_WAKES) - 1, within_work: false).plain
   end
 
-  def test_a_row_request_is_held_to_its_own_word_alone
+  def test_a_row_request_sent_outside_the_row_send_is_not_moved_late
     row = @timeline.timer_wake(@heard) - 1
     seen = @timeline.timer_wake(@heard) + 1
 
-    assert_equal [row], moves(span: nil, took_start: @heard + (2 * TICK_WAKES) - 1, rows: [row], row_seen: seen, within_work: false).by_row.keys
+    assert_empty moves(span: nil, took_start: @heard + (2 * TICK_WAKES) - 1, rows: [row], row_seen: seen, within_work: false).by_row
   end
 
   def test_a_request_written_after_the_blanks_work_may_still_be_heard_a_wake_early

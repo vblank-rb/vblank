@@ -69,8 +69,8 @@ module VBlank
             @held = [] # the writes of a word begun and not finished
             @unseen = [] # the words written and not yet read, oldest first
             @key_ons = [] # every value written to the S-DSP's KON that keys a voice, oldest first
-            # The 65816's master clocks at the blank interrupt's start and at its done, oldest first
-            @arrivals = [[], []]
+            # The 65816's master clocks at the blank interrupt's start and done, then the row send's
+            @arrivals = Array.new(4) { [] }
           end
 
           # Where an interrupt's own work begins and where it is done, as addresses (HeadlessRun
@@ -79,13 +79,15 @@ module VBlank
           Interrupt = Data.define(:start, :done)
 
           # Starts the probe's logs; what they answer now is nothing (Core#take_sound_writes).
-          # +blank_interrupt+ is the blank's Interrupt, whose arrivals are logged
-          # (Core#log_arrivals_at).
-          def start(probe, blank_interrupt:)
+          # +blank_interrupt+ is the blank's Interrupt, and +row_send+, where a game sends requests
+          # at screen rows, the place of the row send (rt_row_send, which the pass and the timed
+          # interrupt both go through) as an Interrupt too: where it starts and where its word has
+          # been sent. Their arrivals are logged (Core#log_arrivals_at).
+          def start(probe, blank_interrupt:, row_send: nil)
             probe.take_sound_writes
             probe.take_port_reads
             probe.take_timer_ticks
-            probe.log_arrivals_at(blank_interrupt.start, blank_interrupt.done)
+            probe.log_arrivals_at(*[blank_interrupt, row_send].compact.flat_map { |at| [at.start, at.done] })
             probe.take_arrivals
           end
 
@@ -186,9 +188,21 @@ module VBlank
             counter = @marks[number - 1] or return false
             upto = @marks[number] ? @marks[number] - 1 : @words.size - 1
             last = @words[(counter + 1)..upto].last or return false
-            run = blank_run_around(@words[counter].written_master) or return false
+            run = run_around(0, @words[counter].written_master) or return false
 
             last.written_master < run.last
+          end
+
+          # Whether the 65816 wrote the word of a request sent at a row (#row_word_seen) inside the
+          # runtime's row send: after it was entered and before it had sent the word. Both the pass
+          # (a row already gone) and the timed interrupt send through it, so a word written by
+          # anything else, or by a send that was entered earlier and had finished, is not one.
+          # False where there is no such word or the row send's arrivals were not logged.
+          def row_word_sent_within_work?(moment)
+            word = row_word_written(moment) or return false
+            run = run_around(2, word.written_master) or return false
+
+            word.written_master < run.last
           end
 
           private
@@ -201,11 +215,11 @@ module VBlank
             end
           end
 
-          # The run of the blank's interrupt that was going on at master clock +moment+, as
-          # [arrived, done]: the last arrival at its start at or before the moment, and the first
-          # arrival at its done after that. Nil where there is none.
-          def blank_run_around(moment)
-            starts, dones = @arrivals
+          # The run that was going on at master clock +moment+, as [arrived, done], of the blank's
+          # interrupt (+first+ 0) or the row send (+first+ 2): the last arrival at its start at or
+          # before the moment, and the first arrival at its done after that. Nil where none.
+          def run_around(first, moment)
+            starts, dones = @arrivals[first, 2]
             arrived = starts.reverse_each.find { |at| at <= moment } or return nil
             done = dones.find { |at| at >= arrived } or return nil
 

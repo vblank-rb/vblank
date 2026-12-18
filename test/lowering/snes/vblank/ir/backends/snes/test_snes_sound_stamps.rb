@@ -110,6 +110,35 @@ class TestSNESSoundStamps < Minitest::Test
     refute counter_only.words_sent_within_blank_work?(1)
   end
 
+  # A song sent at a row is three writes (ports 2, 1 and 0), the last at master clock 140. The
+  # blank's interrupt is logged first (arrivals 0 and 1), then the row send (2 and 3).
+  private def stamps_of_a_row_song(entered:, sent:)
+    writes = [Write.new(:port, 0, 0x10, 1000, 100), Write.new(:port, 2, 5, 1010, 110),
+              Write.new(:port, 1, SNES::Runtime::SoundProgram::ROW_SONG, 1012, 130),
+              Write.new(:port, 0, 0x11, 1012, 140)]
+    arrivals = [Arrival.new(2, entered), Arrival.new(3, sent)].select(&:master_clocks)
+    probe = Probe.new(writes, [Read.new(0, 0x10, 1005, 105)], [], arrivals)
+    blank = SNES::SoundStamps::Interrupt.new(start: 0x8000, done: 0x8100)
+    send = SNES::SoundStamps::Interrupt.new(start: 0x8200, done: 0x8300)
+    SNES::SoundStamps.new(console).tap { |stamps| stamps.start(probe, blank_interrupt: blank, row_send: send) }.take(probe)
+  end
+
+  def test_a_row_word_written_inside_the_row_send_was_sent_within_it
+    assert stamps_of_a_row_song(entered: 90, sent: 500).row_word_sent_within_work?(-10**9)
+  end
+
+  def test_a_row_word_written_after_the_row_send_had_sent_was_not_sent_within_it
+    refute stamps_of_a_row_song(entered: 90, sent: 139).row_word_sent_within_work?(-10**9)
+  end
+
+  def test_a_row_word_written_before_the_row_send_was_entered_was_not_sent_within_it
+    refute stamps_of_a_row_song(entered: 141, sent: 500).row_word_sent_within_work?(-10**9)
+  end
+
+  def test_a_row_word_with_no_row_send_arrival_was_not_sent_within_it
+    refute stamps_of_a_row_song(entered: nil, sent: nil).row_word_sent_within_work?(-10**9)
+  end
+
   def test_a_counter_not_read_or_not_written_has_no_moment
     unread = SNES::SoundStamps.new(console).take(Probe.new([Write.new(:port, 0, 1, 1000)], []))
 

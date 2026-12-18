@@ -14,9 +14,10 @@ module VBlank
         # last word was read, and, for a plain request, the last word written before the 65816 had
         # done the blank's interrupt (SoundStamps#words_sent_within_blank_work?): words written
         # after that were sent by something other than the blank, which no tick explains. A row's
-        # word is sent by the pass or the timed interrupt, which no label bounds the same way, so
-        # its own read is the whole of its evidence. A request the stamps do not bear out is left,
-        # to be reported as a difference.
+        # word is held to the same order against the runtime's row send
+        # (SoundStamps#row_word_sent_within_work?), which the pass and the timed interrupt both
+        # send through. A request the stamps do not bear out is left, to be reported as a
+        # difference.
         #
         # ### The move is on the hearing
         #
@@ -134,7 +135,9 @@ module VBlank
           def row_word_bears_out?(row, took, wake, from_start)
             seen = @stamps.row_word_seen(row) or return false
 
-            bears_out?(took, wake, seen, seen, from_start)
+            bears_out?(took, wake, seen, seen, from_start) do
+              @stamps.row_word_sent_within_work?(row)
+            end
           end
 
           # The block, where given, is asked only where the cartridge heard the request a wake
