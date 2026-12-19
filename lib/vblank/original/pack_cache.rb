@@ -29,7 +29,8 @@ module VBlank
     # held twice to be kept.
     #
     # Each change to that part of the library misses once and writes a new entry, so entries are
-    # pruned: one no build has read for EXPIRE_DAYS goes when the next is stored, and so does a
+    # pruned (Cartridge::FilePruner): one no build has read for EXPIRE_DAYS goes when the next is
+    # stored, and so does a
     # half-written one left by a build that stopped. Two builds at once, in two processes, Ractors or threads, may each
     # miss and each store the same bytes: an entry is written under a name of its own and then renamed,
     # so neither reads half of one, and an entry that cannot be read is made again. A PackCache
@@ -46,7 +47,7 @@ module VBlank
       INDEX_EXTENSION = ".routine"
       PARTIAL_EXTENSION = ".part"
       EXPIRE_DAYS = 7
-      SECONDS_A_DAY = 86_400
+      MAXIMUM_MEGABYTES = 4096
 
       # The setting that names the folder every build keeps packs in, or turns that off with 0.
       DEFAULT_SETTING = "VBLANK_PACK_CACHE"
@@ -337,13 +338,13 @@ module VBlank
         warn "The data pack was not cached in #{@folder}: #{error.message}. The next build unpacks the copy again."
       end
 
+      # Entries nobody has read for EXPIRE_DAYS, and the least recently read while the folder holds
+      # more than MAXIMUM_MEGABYTES (a pack can be hundreds of megabytes). The folder has few files,
+      # so this runs at each store.
       def prune
-        expired = Time.now - (EXPIRE_DAYS * SECONDS_A_DAY)
-        Dir.glob(File.join(@folder, "*{#{ENTRY_EXTENSION},#{INDEX_EXTENSION},#{PARTIAL_EXTENSION}}")).each do |path|
-          File.delete(path) if File.mtime(path) < expired
-        rescue Errno::ENOENT
-          next
-        end
+        kinds = "*{#{ENTRY_EXTENSION},#{INDEX_EXTENSION},#{PARTIAL_EXTENSION}}"
+        Cartridge::FilePruner.prune(@folder, matching: kinds, days: EXPIRE_DAYS,
+                                             megabytes: MAXIMUM_MEGABYTES, every: 0)
       end
     end
   end

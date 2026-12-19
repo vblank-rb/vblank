@@ -28,6 +28,16 @@ module VBlank
     # process names the same places. It is a Marshal file in the game's cache folder (Cartridge::CacheFolder), as the compiled programs of the
     # native lowering are, and an entry that cannot be read is no seed.
     #
+    # ### The folder stays small
+    #
+    # The key holds the compiler's own files' modification times (#library_stamp), so each change
+    # to the compiler makes new entries for every game and leaves the old ones, named by keys
+    # nothing asks for again. They were never removed. Keeping an entry now prunes the folder
+    # (Cartridge::FilePruner, at most once a day): an entry nothing has read or written for two
+    # weeks goes, and so does the least recently used where the folder is over its size. Reading
+    # an entry touches it, so one in use stays. Reading never lists the folder, so a big folder
+    # was never what slowed a build; it was only disk.
+    #
     # Setting VBLANK_PARALLEL to 0 turns this off, as it turns off the builds for each console side by side.
     class KnownSeed
       # What a settled build knew: its places (Places::Key and the rest) and the names of the classes whose objects
@@ -73,7 +83,11 @@ module VBlank
       def read
         file = path # outside the rescue: an error in the key is a fault of the compiler's, never an entry that is missing
         begin
-          Marshal.load(File.binread(file)) if File.file?(file)
+          if File.file?(file)
+            entry = Marshal.load(File.binread(file))
+            File.utime(nil, nil, file) # a read is a use: pruning removes what nothing has used for a while
+            entry
+          end
         rescue SystemCallError, EOFError, TypeError, ArgumentError
           nil # a file that cannot be read back whole (Marshal says which) is no seed
         end
@@ -122,6 +136,7 @@ module VBlank
           keeping = "#{file}.#{Process.pid}.#{rand(1 << 30)}"
           File.binwrite(keeping, Marshal.dump(entry))
           File.rename(keeping, file)
+          Cartridge::FilePruner.prune(File.dirname(file), matching: "*.known")
         rescue SystemCallError, TypeError
           nil # a place that cannot be dumped (Marshal says TypeError), or a folder that cannot be written, is no seed
         end

@@ -201,6 +201,29 @@ class TestKnownSeed < Minitest::Test
     assert_equal 1, setup_runs, "the seed was accepted after one strike, and is still tried"
   end
 
+  def test_keeping_a_seed_removes_seeds_nothing_has_used_for_two_weeks
+    stale = File.join(@folder, "#{'0' * 64}.known")
+    File.binwrite(stale, "left by a build of an older compiler")
+    thirty_days_ago = Time.now - (30 * 86_400)
+    File.utime(thirty_days_ago, thirty_days_ago, stale)
+
+    digest_of_build
+
+    refute_path_exists stale
+    assert_equal 1, Dir.glob(File.join(@folder, "*.known")).size, "the seed this build kept stays"
+  end
+
+  def test_reading_a_seed_counts_as_using_it
+    digest_of_build
+    kept = Dir.glob(File.join(@folder, "*.known")).first
+    ten_days_ago = Time.now - (10 * 86_400)
+    File.utime(ten_days_ago, ten_days_ago, kept)
+
+    digest_of_build
+
+    assert_operator File.mtime(kept), :>, Time.now - 60
+  end
+
   def test_the_setting_turns_it_off
     saved = ENV.fetch("VBLANK_PARALLEL", nil)
     ENV["VBLANK_PARALLEL"] = "0"
