@@ -39,7 +39,7 @@ module VBlank
           # but for the one pass the interpreter's mixer ends a recording on.
           def moments_difference(interpreted)
             honest = @moments
-            @moments = moments_allowing_the_mixers_last_pass(interpreted)
+            @moments = moments_with_mixer_end_allowed(interpreted)
             super
           ensure
             @moments = honest
@@ -61,7 +61,7 @@ module VBlank
           # hundred samples to a few thousand at 25 to 100 wakes a second: the mixer's end is never
           # later than the Z80's, since the mixer starts the recording at the start of its pass and
           # the Z80 at the wake.
-          def moments_allowing_the_mixers_last_pass(interpreted)
+          def moments_with_mixer_end_allowed(interpreted)
             return @moments unless z80_recording?
 
             want = interpreted.to_h { |moment| [moment.frame, moment] }

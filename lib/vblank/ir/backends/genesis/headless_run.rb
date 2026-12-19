@@ -365,7 +365,7 @@ module VBlank
           # Whether the recording sounding at pass +frame+ is one whose last byte, by the chip's
           # clock from the wake that began it, comes before the blank that ends the next pass: the
           # one place the Z80 and the interpreter may differ
-          # (CheckedRun#moments_allowing_the_mixers_last_pass). A rest or the song's stop can end it
+          # (CheckedRun#moments_with_mixer_end_allowed). A rest or the song's stop can end it
           # sooner. A recording that never ends is not one. Where the Z80 plays it out, how late is
           # held by #z80_recording_end_difference.
           def recording_runs_out_within_next_pass?(frame)
