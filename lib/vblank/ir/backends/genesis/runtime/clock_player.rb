@@ -738,7 +738,7 @@ module VBlank
                 z.decrement_jump_not_zero :silence_owner
               end
               z.load :de, [STOP_ENTRY]
-              z.call :log_entry
+              ClockDriver.emit_log_entry_call(z)
               # One turn of a loop for each PSG voice, C the voices' bits shifted down a turn at a
               # time and B the voices left. The voice's number comes from B, its bits in the
               # command byte at 32 a voice.
@@ -1707,7 +1707,7 @@ module VBlank
                 z.bit YIELDED_BIT, [:ix, CHANNEL_FLAGS]
                 z.jump :nz, :finishing_yielded
               end
-              z.call :part_logged
+              z.call :part_logged if ClockDriver.logs_sound?
               z.label :finishing_waited
               z.load :a, [:ix, PART_WAIT]
               z.or_a [:ix, PART_WAIT + 1]
@@ -1723,11 +1723,8 @@ module VBlank
               end
             end
 
-            # :effects_written makes a note's writes to the chip (the writes
-            # Genesis::ChipWrites.song_note
-            # and .noise mean, for a note with no fall or fade), and :part_logged logs its entries
-            # afterwards: a note is heard from its write, and the log is the Z80's own bookkeeping.
-            def emit_effects(z)
+            # :part_logged, a note's entries logged: only a build with the sound log has it.
+            def emit_part_logged(z)
               z.label :part_logged
               z.load :de, [NOTE_ENTRY]
               z.call :log_entry
@@ -1748,6 +1745,14 @@ module VBlank
               z.ret :z
               z.load :de, [HIT_ENTRY]
               z.jump :log_entry
+            end
+
+            # :effects_written makes a note's writes to the chip (the writes
+            # Genesis::ChipWrites.song_note
+            # and .noise mean, for a note with no fall or fade), and :part_logged logs its entries
+            # afterwards: a note is heard from its write, and the log is the Z80's own bookkeeping.
+            def emit_effects(z)
+              emit_part_logged(z) if ClockDriver.logs_sound?
               if holds_voices?
                 # :claim_channel, for the PSG part IX points to (Reference::Player#claim_channel):
                 # OWNERS holds the rank of whoever holds each voice, nought for nobody. A part whose
@@ -2252,33 +2257,38 @@ module VBlank
               end
               z.bit SHAPE_FRESH_BIT, [:ix, SHAPE_FLAGS]
               z.jump :nz, :shapes_fresh
-              z.load :a, [:ix, SHAPE_BITS]
-              z.and_a 3
-              z.load :e, :a
-              z.load :a, [:ix, SHAPE_BITS]
-              2.times { z.rlca }
-              z.and_a 3
-              z.cp_a :e
-              z.jump :z, :shapes_turn
-              z.push :bc
-              z.push :de
-              z.load :a, :e
-              z.add_a SHAPE_OFFSETS
-              z.load :e, :a
-              z.load :d, 0
-              z.push :ix
-              z.pop :hl
-              z.add_hl :de
-              z.load :a, [:hl]
-              z.load :e, :a
-              z.load :l, [:ix, SHAPE_ENTRY]
-              z.load :h, [:ix, SHAPE_ENTRY + 1]
-              z.add_hl :de
-              z.ex_de_hl
-              z.call :log_entry
-              z.pop :de
-              z.pop :bc
-              z.jump :shapes_turn
+              # The shape's change is logged only where the build has the sound log.
+              if ClockDriver.logs_sound?
+                z.load :a, [:ix, SHAPE_BITS]
+                z.and_a 3
+                z.load :e, :a
+                z.load :a, [:ix, SHAPE_BITS]
+                2.times { z.rlca }
+                z.and_a 3
+                z.cp_a :e
+                z.jump :z, :shapes_turn
+                z.push :bc
+                z.push :de
+                z.load :a, :e
+                z.add_a SHAPE_OFFSETS
+                z.load :e, :a
+                z.load :d, 0
+                z.push :ix
+                z.pop :hl
+                z.add_hl :de
+                z.load :a, [:hl]
+                z.load :e, :a
+                z.load :l, [:ix, SHAPE_ENTRY]
+                z.load :h, [:ix, SHAPE_ENTRY + 1]
+                z.add_hl :de
+                z.ex_de_hl
+                z.call :log_entry
+                z.pop :de
+                z.pop :bc
+                z.jump :shapes_turn
+              else
+                z.jump :shapes_turn
+              end
               z.label :shapes_fresh
               z.res SHAPE_FRESH_BIT, [:ix, SHAPE_FLAGS]
               z.label :shapes_turn
@@ -2498,9 +2508,11 @@ module VBlank
               z.load :e, at.call(WOBBLE_DOWN_ENTRY)
               z.load :d, at.call(WOBBLE_DOWN_ENTRY + 1)
               z.label :wobble_write
-              z.push :bc
-              z.call :log_entry
-              z.pop :bc
+              if ClockDriver.logs_sound?
+                z.push :bc
+                z.call :log_entry
+                z.pop :bc
+              end
               z.push :bc
               z.load :a, WOBBLE_VOICES
               z.sub_a :b
@@ -3088,7 +3100,7 @@ module VBlank
               z.push :ix
               z.call :level_psg_pass
               z.call :level_fm_pass
-              z.call :level_log_pass
+              z.call :level_log_pass if ClockDriver.logs_sound?
               z.pop :ix
               z.ret
               emit_level_pass(z, :psg) do
@@ -3147,10 +3159,12 @@ module VBlank
                   z.label :"level_fm_operator_#{operator}"
                 end
               end
-              emit_level_pass(z, :log) do
-                z.load :a, :d
-                z.call :level_entry
-                z.call :log_entry
+              if ClockDriver.logs_sound?
+                emit_level_pass(z, :log) do
+                  z.load :a, :d
+                  z.call :level_entry
+                  z.call :log_entry
+                end
               end
               # :level_fm_voice, A the FM voice (0 to 5): FM_SLOT and the chip's ports for it, as
               # :effects_fm chooses them.
@@ -3165,32 +3179,35 @@ module VBlank
               z.load [FM_SLOT], :a
               z.load :iy, ClockDriver::YM_ADDRESS + 2
               z.ret
-              # :level_entry, C the channel less one and A its volume: DE the sound log's number of
-              # that [:loudness ...] entry, read from the table (Z80SongTable#append_level_entries).
-              z.label :level_entry
-              z.load :l, :c
-              z.load :h, 0
-              4.times { z.add_hl :hl }
-              z.load :e, :a
-              z.load :d, 0
-              z.add_hl :de
-              z.add_hl :hl
-              z.push :hl
-              z.load :de, Z80SongTable::LEVELS_PLACE_AT
-              z.call :table_open
-              z.call :fetch
-              z.load :e, :a
-              z.call :fetch
-              z.load :d, :a
-              z.pop :hl
-              z.add_hl :de
-              z.ex_de_hl
-              z.call :table_open
-              z.call :fetch
-              z.load :e, :a
-              z.call :fetch
-              z.load :d, :a
-              z.ret
+              if ClockDriver.logs_sound?
+                # :level_entry, C the channel less one and A its volume: DE the sound log's number
+                # of that [:loudness ...] entry, read from the table
+                # (Z80SongTable#append_level_entries).
+                z.label :level_entry
+                z.load :l, :c
+                z.load :h, 0
+                4.times { z.add_hl :hl }
+                z.load :e, :a
+                z.load :d, 0
+                z.add_hl :de
+                z.add_hl :hl
+                z.push :hl
+                z.load :de, Z80SongTable::LEVELS_PLACE_AT
+                z.call :table_open
+                z.call :fetch
+                z.load :e, :a
+                z.call :fetch
+                z.load :d, :a
+                z.pop :hl
+                z.add_hl :de
+                z.ex_de_hl
+                z.call :table_open
+                z.call :fetch
+                z.load :e, :a
+                z.call :fetch
+                z.load :d, :a
+                z.ret
+              end
             end
 
             # One pass over SOUNDING_ORDER: for each voice whose note is not a rest, C the voice
@@ -3276,27 +3293,31 @@ module VBlank
               z.load [:ix, SWELL_VOLUME], :d
               z.label :swells_hold
               z.call :swells_write
-              z.load :a, [SWELL_CEILING]
-              z.load :b, :a
-              z.load :a, [SWELL_VOICE]
-              z.load :c, :a
-              z.load :a, :b
-              z.call :level_entry
-              z.call :swells_keep_entry
+              if ClockDriver.logs_sound?
+                z.load :a, [SWELL_CEILING]
+                z.load :b, :a
+                z.load :a, [SWELL_VOICE]
+                z.load :c, :a
+                z.load :a, :b
+                z.call :level_entry
+                z.call :swells_keep_entry
+              end
               z.jump :swells_count
               z.label :swells_climbs_again
               z.load [:ix, SWELL_COUNT], 0
               z.load [:ix, SWELL_COUNT + 1], 0
               z.load [:ix, SWELL_RISING], 1
               z.call :swells_write
-              z.load :l, [:ix, SWELL_ENTRY]
-              z.load :h, [:ix, SWELL_ENTRY + 1]
-              z.load :a, [:ix, SWELL_VOLUME]
-              z.load :e, :a
-              z.load :d, 0
-              z.add_hl :de
-              z.ex_de_hl
-              z.call :swells_keep_entry
+              if ClockDriver.logs_sound?
+                z.load :l, [:ix, SWELL_ENTRY]
+                z.load :h, [:ix, SWELL_ENTRY + 1]
+                z.load :a, [:ix, SWELL_VOLUME]
+                z.load :e, :a
+                z.load :d, 0
+                z.add_hl :de
+                z.ex_de_hl
+                z.call :swells_keep_entry
+              end
               # Counted on: a step of loudness each time the count holds the step's 256ths of a
               # 64th.
               z.label :swells_count
@@ -3350,38 +3371,40 @@ module VBlank
               z.and_a ~(1 << SWELLING_BIT) & 0xFF
               z.load [STEPPING], :a
               z.ret
-              # :swells_keep_entry: the entry in DE kept for :swells_logged.
-              z.label :swells_keep_entry
-              z.load [:ix, SWELL_PENDING + 1], :e
-              z.load [:ix, SWELL_PENDING + 2], :d
-              z.load [:ix, SWELL_PENDING], 1
-              z.ret
-              # :swells_logged, once the wake's notes have logged: each voice's kept entry logged,
-              # in
-              # the voices' order.
-              z.label :swells_logged
-              z.push :ix
-              z.xor_a :a
-              z.load [SWELL_VOICE], :a
-              z.load :ix, SWELLS
-              z.label :swells_logged_voice
-              z.load :a, [:ix, SWELL_PENDING]
-              z.or_a :a
-              z.jump :z, :swells_logged_next
-              z.load [:ix, SWELL_PENDING], 0
-              z.load :e, [:ix, SWELL_PENDING + 1]
-              z.load :d, [:ix, SWELL_PENDING + 2]
-              z.call :log_entry
-              z.label :swells_logged_next
-              z.load :de, RECORD_BYTES
-              z.add_index :ix, :de
-              z.load :a, [SWELL_VOICE]
-              z.inc :a
-              z.load [SWELL_VOICE], :a
-              z.cp_a SWELL_VOICES
-              z.jump :nz, :swells_logged_voice
-              z.pop :ix
-              z.ret
+              if ClockDriver.logs_sound?
+                # :swells_keep_entry: the entry in DE kept for :swells_logged.
+                z.label :swells_keep_entry
+                z.load [:ix, SWELL_PENDING + 1], :e
+                z.load [:ix, SWELL_PENDING + 2], :d
+                z.load [:ix, SWELL_PENDING], 1
+                z.ret
+                # :swells_logged, once the wake's notes have logged: each voice's kept entry logged,
+                # in
+                # the voices' order.
+                z.label :swells_logged
+                z.push :ix
+                z.xor_a :a
+                z.load [SWELL_VOICE], :a
+                z.load :ix, SWELLS
+                z.label :swells_logged_voice
+                z.load :a, [:ix, SWELL_PENDING]
+                z.or_a :a
+                z.jump :z, :swells_logged_next
+                z.load [:ix, SWELL_PENDING], 0
+                z.load :e, [:ix, SWELL_PENDING + 1]
+                z.load :d, [:ix, SWELL_PENDING + 2]
+                z.call :log_entry
+                z.label :swells_logged_next
+                z.load :de, RECORD_BYTES
+                z.add_index :ix, :de
+                z.load :a, [SWELL_VOICE]
+                z.inc :a
+                z.load [SWELL_VOICE], :a
+                z.cp_a SWELL_VOICES
+                z.jump :nz, :swells_logged_voice
+                z.pop :ix
+                z.ret
+              end
               # :swells_wake, in a wake's step after the song: the swells counted where the song's
               # tick has not (a held tune or a wake that is no tick), then their entries logged.
               z.label :swells_wake
@@ -3390,7 +3413,7 @@ module VBlank
               z.call :z, :swells_step
               z.xor_a :a
               z.load [SWELL_DONE], :a
-              z.jump :swells_logged
+              ClockDriver.logs_sound? ? z.jump(:swells_logged) : z.ret
               # :swells_step_in_tick, after the notes of a tick have written their chips and before
               # they log: the swells counted.
               z.label :swells_step_in_tick
@@ -3594,15 +3617,17 @@ module VBlank
               z.ret
               z.label :level_note_changes
               z.jump :sounding_delete
-              z.label :log_level_note
-              z.call :channel_index
-              z.load :e, :c
-              z.load :d, 0
-              z.load :hl, LOUDNESS
-              z.add_hl :de
-              z.load :a, [:hl]
-              z.call :level_entry
-              z.jump :log_entry
+              if ClockDriver.logs_sound?
+                z.label :log_level_note
+                z.call :channel_index
+                z.load :e, :c
+                z.load :d, 0
+                z.load :hl, LOUDNESS
+                z.add_hl :de
+                z.load :a, [:hl]
+                z.call :level_entry
+                z.jump :log_entry
+              end
             end
 
             LIST_ASKED = PLAYER + 0x44 # The place and list :list_song was asked for, two bytes

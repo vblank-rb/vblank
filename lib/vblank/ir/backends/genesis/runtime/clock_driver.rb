@@ -290,16 +290,22 @@ module VBlank
             # to show the order check names a start that is out. +rom_reader+ makes the Z80 able to
             # read the cartridge (#emit_rom_reader) and the 68000 read the controllers with the Z80
             # kept off it, as a game with recordings does. +z80_log+ makes the Z80 log the sound
-            # entries a pass asks for (#emit_sound_log). +start_stall_tstates+ is for a test: the
-            # Z80 spends about that many T-states before it says it is ready (#emit_start_stall), as
-            # a program with a longer power-on clearing would, to show the 68000 waits for it before
-            # the game goes on.
-            def with_clock_driver_built(begin_pad_nops: 0, start_delay_cycles: START_DELAY_CYCLES, rom_reader: false, z80_log: false,
-                                        plays_songs: false, holds_voices: false, slow_reads: false, start_stall_tstates: 0)
+            # entries a pass asks for (#emit_sound_log), and +z80_probe+ makes it serve the memory
+            # probe (#emit_probe). All three follow the songs (+plays_songs+) and the reader.
+            # +shipped+ is the build a game's cartridge carries: the log and the probe left out and
+            # the reader kept, since the songs are read through it. The checked build and the
+            # shipped one differ by those parts alone. +start_stall_tstates+ is for a test: the
+            # Z80 spends about that many T-states before it says it is ready (#emit_start_stall),
+            # as a program with a longer power-on clearing would, to show the 68000 waits for it
+            # before the game goes on.
+            def with_clock_driver_built(begin_pad_nops: 0, start_delay_cycles: START_DELAY_CYCLES, rom_reader: nil, z80_log: nil,
+                                        z80_probe: nil, shipped: false, plays_songs: false, holds_voices: false, slow_reads: false, start_stall_tstates: 0)
               keys = %i[genesis_clock_driver_stall genesis_clock_driver_slow_reads genesis_clock_driver_built genesis_clock_driver_pad genesis_clock_driver_delay genesis_clock_driver_reader
-                        genesis_clock_driver_logs genesis_clock_driver_plays genesis_clock_driver_holders]
-              rom_reader ||= plays_songs
-              z80_log ||= plays_songs
+                        genesis_clock_driver_logs genesis_clock_driver_probes genesis_clock_driver_plays genesis_clock_driver_holders]
+              rom_reader = plays_songs if rom_reader.nil?
+              z80_log = plays_songs if z80_log.nil?
+              z80_probe = rom_reader if z80_probe.nil?
+              z80_log = z80_probe = false if shipped
               before = keys.map { |key| Thread.current.thread_variable_get(key) }
               Thread.current.thread_variable_set(:genesis_clock_driver_built, true)
               Thread.current.thread_variable_set(:genesis_clock_driver_pad, begin_pad_nops)
@@ -307,6 +313,7 @@ module VBlank
               Thread.current.thread_variable_set(:genesis_clock_driver_delay, start_delay_cycles)
               Thread.current.thread_variable_set(:genesis_clock_driver_reader, rom_reader)
               Thread.current.thread_variable_set(:genesis_clock_driver_logs, z80_log)
+              Thread.current.thread_variable_set(:genesis_clock_driver_probes, z80_probe)
               Thread.current.thread_variable_set(:genesis_clock_driver_plays, plays_songs)
               Thread.current.thread_variable_set(:genesis_clock_driver_holders, holds_voices)
               Thread.current.thread_variable_set(:genesis_clock_driver_slow_reads, slow_reads)
@@ -322,6 +329,9 @@ module VBlank
             # Whether the build in progress has the Z80 log sound entries
             # (#with_clock_driver_built).
             def logs_sound? = Thread.current.thread_variable_get(:genesis_clock_driver_logs) == true
+
+            # Whether the build in progress has the Z80 serve the memory probe (#emit_probe).
+            def probes_rom? = reads_rom? && Thread.current.thread_variable_get(:genesis_clock_driver_probes) == true
 
             # Whether the build in progress has the Z80 play the songs (#with_clock_driver_built
             # and ClockPlayer), the 68000's player doing nothing.
@@ -406,7 +416,7 @@ module VBlank
             # the reader and the log it has, so a program made in it has the cartridge's own
             # addresses.
             def built_like(code)
-              with_clock_driver_built(rom_reader: code.key?("rt_clock_driver_reader"), z80_log: code.key?("rt_clock_driver_logs"),
+              with_clock_driver_built(rom_reader: code.key?("rt_clock_driver_reader"), z80_log: code.key?("rt_clock_driver_logs"), z80_probe: code.key?("rt_clock_driver_probe"),
                                       plays_songs: code.key?("rt_clock_driver_plays"), holds_voices: code.key?("rt_clock_driver_holders")) do
                 with_own_sounds(code.key?("rt_clock_driver_wave") ? :wave : code.key?("rt_clock_driver_own")) do
                   with_recordings(code.key?("rt_clock_driver_recordings")) do
@@ -701,7 +711,7 @@ module VBlank
               z.call :chip_write
               z.call :next_count
               z.label :wake_return
-              z.call :serve_probe if reads_rom?
+              z.call :serve_probe if probes_rom?
               z.jump :poll
               # The count for the run-out after the next, by the period's own ticks and cycles.
               emit_next_count(z, :next_count, ticks, over, fraction)
@@ -1017,10 +1027,21 @@ module VBlank
               z.ret
             end
 
+            # The call to :log_entry, left out where the build has no sound log (the shipped build).
+            def emit_log_entry_call(z)
+              z.call :log_entry if logs_sound?
+            end
+
+            # The jump to :log_entry that ends a routine: with no sound log it is a return.
+            def emit_log_entry_jump(z)
+              logs_sound? ? z.jump(:log_entry) : z.ret
+            end
+
             # The reader's flags and its probe clear, and no bank shown, as the game starts.
             def emit_reader_cleared(asm)
               asm.label("rt_clock_driver_reader")
-              [ROM_BLOCK, ROM_UNSAFE, PROBE_COUNT].each { |place| asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + place)) }
+              asm.label("rt_clock_driver_probe") if probes_rom?
+              [ROM_BLOCK, ROM_UNSAFE, *(PROBE_COUNT if probes_rom?)].each { |place| asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + place)) }
               2.times { |byte| asm.move(:b, asm.imm(ROM_NO_BANK >> 8), asm.abs_l(Recordings::Z80_MEMORY + ROM_BANK_SHOWN + byte)) }
             end
 
@@ -1074,7 +1095,7 @@ module VBlank
               z.pop :hl
               z.load :a, [:hl]
               z.ret
-              emit_probe(z)
+              emit_probe(z) if probes_rom?
             end
 
             # :serve_probe, after each wake: a request in PROBE_COUNT, PROBE_BANK and PROBE_PLACE

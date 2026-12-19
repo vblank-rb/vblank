@@ -232,17 +232,19 @@ module VBlank
               z.add_hl :de
               z.ex_de_hl
               z.jump :table_open
-              z.label :effect_logged
-              P.emit_fetch(z)
-              z.load :e, :a
-              P.emit_fetch(z)
-              z.load :d, :a
-              z.push :hl
-              z.push :bc
-              z.call :log_entry
-              z.pop :bc
-              z.pop :hl
-              z.ret
+              if ClockDriver.logs_sound?
+                z.label :effect_logged
+                P.emit_fetch(z)
+                z.load :e, :a
+                P.emit_fetch(z)
+                z.load :d, :a
+                z.push :hl
+                z.push :bc
+                z.call :log_entry
+                z.pop :bc
+                z.pop :hl
+                z.ret
+              end
             end
 
             # :effects_pass_above and :effects_pass_below, one side of the song on a wake: each
@@ -473,11 +475,13 @@ module VBlank
                 z.jump_relative :z, :effect_start_slow
               end
               emit_entry_fields(z, false)
-              z.push :hl
-              z.push :bc
-              z.call :log_entry
-              z.pop :bc
-              z.pop :hl
+              if ClockDriver.logs_sound?
+                z.push :hl
+                z.push :bc
+                z.call :log_entry
+                z.pop :bc
+                z.pop :hl
+              end
               z.load :de, Table::EFFECT_IMAGES_AT - Table::EFFECT_PARTS_PLACE_AT - 2
               z.add_hl :de
               z.call :effect_slot_taken
@@ -498,11 +502,13 @@ module VBlank
               # page.
               z.label :effect_start_slow
               emit_entry_fields(z, true)
-              z.push :hl
-              z.push :bc
-              z.call :log_entry
-              z.pop :bc
-              z.pop :hl
+              if ClockDriver.logs_sound?
+                z.push :hl
+                z.push :bc
+                z.call :log_entry
+                z.pop :bc
+                z.pop :hl
+              end
               (Table::EFFECT_IMAGES_AT - Table::EFFECT_PARTS_PLACE_AT - 2).times { P.emit_fetch(z) }
               z.call :effect_slot_taken
               z.load :a, [P::HIT_ENTRY]
@@ -694,25 +700,27 @@ module VBlank
               z.load [P::PSG], :a
               # The entries are in the entry one after another: [:note, name, 0], then one [:voice,
               # ...] for each voice, then (after the noise voice's) [:noise, nil].
-              z.load :a, [P::EFFECT_INDEX]
-              z.load :e, Table::EFFECT_NOTE_LOG_AT
-              z.call :effect_entry_open
-              z.call :effect_logged
-              z.load :a, [P::PITCH]
-              z.or_a :a
-              z.jump_relative :z, :effect_finish_voice_entry
-              z.load :d, :a
-              z.label :effect_finish_skip
-              P.emit_fetch(z)
-              P.emit_fetch(z)
-              z.dec :d
-              z.jump_relative :nz, :effect_finish_skip
-              z.label :effect_finish_voice_entry
-              z.call :effect_logged
-              z.load :a, [P::PITCH]
-              z.cp_a ChipWrites::NOISE_VOICE
-              z.jump_relative :nz, :effect_finish_next
-              z.call :effect_logged
+              if ClockDriver.logs_sound?
+                z.load :a, [P::EFFECT_INDEX]
+                z.load :e, Table::EFFECT_NOTE_LOG_AT
+                z.call :effect_entry_open
+                z.call :effect_logged
+                z.load :a, [P::PITCH]
+                z.or_a :a
+                z.jump_relative :z, :effect_finish_voice_entry
+                z.load :d, :a
+                z.label :effect_finish_skip
+                P.emit_fetch(z)
+                P.emit_fetch(z)
+                z.dec :d
+                z.jump_relative :nz, :effect_finish_skip
+                z.label :effect_finish_voice_entry
+                z.call :effect_logged
+                z.load :a, [P::PITCH]
+                z.cp_a ChipWrites::NOISE_VOICE
+                z.jump_relative :nz, :effect_finish_next
+                z.call :effect_logged
+              end
               z.label :effect_finish_next
               z.load :a, [P::LOOP_COUNT]
               z.inc :a
