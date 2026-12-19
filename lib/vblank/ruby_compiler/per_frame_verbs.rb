@@ -394,13 +394,13 @@ module VBlank
         return put_by_draw_order(things, settings, key) if things.any? { |thing| drawn_array_given?(thing) }
 
         if settings[:by].is_a?(Proc)
-          refuse_by_that_takes_a_value!(settings[:by])
+          refuse_by_with_parameters!(settings[:by])
           settings = settings.merge(by: game_answer_block(answer_only: :draw_in_order, &settings[:by]))
         end
         super(*things, **settings, &game_answer_block(answer_only: :draw_in_order, &key))
       end
 
-      def refuse_by_that_takes_a_value!(by)
+      def refuse_by_with_parameters!(by)
         return if by.arity.zero?
 
         raise ArgumentError, "draw_in_order was given a by: that takes a value. It must take none: `-> { round }`."
