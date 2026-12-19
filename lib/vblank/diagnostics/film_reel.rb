@@ -63,11 +63,12 @@ module VBlank
         # +commands+ are Film's (ImageMagick's and ffmpeg's). +labels+ are the sides' labels, in
         # order. +holds+ is how many of the MP4's frames each frame added is held for, in the order
         # added.
-        def initialize(commands:, labels:, scale:, holds:, out:)
+        def initialize(commands:, labels:, scale:, holds:, out:, frame_rate: Film::FRAME_RATE)
           @commands = commands
           @labels = labels
           @scale = scale
           @holds = holds
+          @frame_rate = frame_rate
           @out = out
           @added = 0
           @ffmpeg = nil
@@ -117,7 +118,7 @@ module VBlank
           @digits = ("0".."9").to_h { |digit| [digit, drawn_words(digit)] }
           @frame_word = drawn_words("frame ")
           @ffmpeg = IO.popen([@commands.fetch(FFMPEG), "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
-                              "-s", "#{@width}x#{LABEL_STRIP_HEIGHT + @picture_height}", "-r", FRAME_RATE.to_s, "-i", "-",
+                              "-s", "#{@width}x#{LABEL_STRIP_HEIGHT + @picture_height}", "-r", @frame_rate.to_s, "-i", "-",
                               "-pix_fmt", "yuv420p", "-c:v", "libx264", @out], "wb")
         end
 

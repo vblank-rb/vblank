@@ -54,7 +54,8 @@ module VBlank
       # The picture a side shows (#picture on a side).
       Picture = Data.define(:pixels, :width, :height)
 
-      # The console shows sixty frames a second, and the MP4 plays them so.
+      # The MP4 plays sixty frames a second, which a console shows to a hundredth, unless the film
+      # is made at another rate (+frame_rate:+ of Film.make): a PC's card in mode 13h draws seventy.
       FRAME_RATE = 60
 
       PART_END_HOLD_SECONDS = 0.8
@@ -101,12 +102,13 @@ module VBlank
       # programs are looked for, the folders of a PATH; left out, it is this process's.
       # +scale+ is how many times the console's size each picture is shown at. +sound+ is which side
       # is heard (FilmSound), none unless given.
-      def self.make(path, sides:, parts:, keys: ->(_frame) {}, scale: PICTURE_SCALE, sound: nil,
+      def self.make(path, sides:, parts:, keys: ->(_frame) {}, scale: PICTURE_SCALE, sound: nil, frame_rate: FRAME_RATE,
                     search_path: ENV.fetch("PATH", ""))
-        new(sides: sides, parts: parts, keys: keys, scale: scale, sound: sound, search_path: search_path).write(path)
+        new(sides: sides, parts: parts, keys: keys, scale: scale, sound: sound, frame_rate: frame_rate,
+            search_path: search_path).write(path)
       end
 
-      def initialize(sides:, parts:, keys:, scale:, search_path:, sound: nil)
+      def initialize(sides:, parts:, keys:, scale:, search_path:, sound: nil, frame_rate: FRAME_RATE)
         refuse_bad_sides!(sides)
         refuse_bad_parts!(parts)
         refuse_bad_scale!(scale)
@@ -114,6 +116,7 @@ module VBlank
         @parts = parts
         @keys = keys
         @scale = scale
+        @frame_rate = refuse_bad_frame_rate!(frame_rate)
         @sound = sound
         @heard = sound.nil? ? [] : FilmSound.heard_labels(sound, @sides.keys)
         @commands = find_commands!([IMAGEMAGICK, FFMPEG], search_path)
@@ -127,11 +130,12 @@ module VBlank
       def write(path)
         shown = @parts.flat_map(&:to_a)
         holds = hold_lengths(shown)
-        film_sound = FilmSound.new(@sound, parts: @parts, holds: holds) unless @heard.empty?
+        film_sound = FilmSound.new(@sound, parts: @parts, holds: holds, frame_rate: @frame_rate) unless @heard.empty?
         FileUtils.mkdir_p(File.dirname(File.expand_path(path)))
         Dir.mktmpdir("film-") do |dir|
           pictures = film_sound ? File.join(dir, "pictures.mp4") : path
-          reel = Reel.new(commands: @commands, labels: @sides.keys, scale: @scale, holds: holds, out: pictures)
+          reel = Reel.new(commands: @commands, labels: @sides.keys, scale: @scale, holds: holds, frame_rate: @frame_rate,
+                          out: pictures)
           sounds = play_sides(shown, dir, reel)
           reel.finish
           next unless film_sound
@@ -415,10 +419,10 @@ module VBlank
       # How many of the MP4's frames each shown frame is held for: one, and longer on each part's
       # last, with the film's last frame held until the film is long enough.
       def hold_lengths(shown)
-        part_end = (PART_END_HOLD_SECONDS * FRAME_RATE).round
+        part_end = (PART_END_HOLD_SECONDS * @frame_rate).round
         ends = @parts.map(&:max) # max, not last: 1...10 ends on 9
         held = shown.map { |frame| ends.include?(frame) ? part_end : 1 }
-        held[-1] += [(SHORTEST_FILM_SECONDS * FRAME_RATE) - held.sum, 0].max
+        held[-1] += [(SHORTEST_FILM_SECONDS * @frame_rate) - held.sum, 0].max
         held
       end
 
@@ -481,6 +485,14 @@ module VBlank
 
         raise ArgumentError, "`scale:` was #{scale.inspect}. Give a whole number, 1 or more: `scale: 3` shows each " \
                              "picture at three times the size of the console's screen."
+      end
+
+      # +frame_rate+ when it is a whole number of frames a second, 1 or more; else refused in plain words.
+      def refuse_bad_frame_rate!(frame_rate)
+        return frame_rate if frame_rate.is_a?(Integer) && frame_rate.positive?
+
+        raise ArgumentError, "`frame_rate:` was #{frame_rate.inspect}. Give a whole number of frames a second, 1 or " \
+                             "more: `frame_rate: 70` for a PC's card in mode 13h, which draws seventy a second."
       end
 
       def refuse_bad_parts!(parts)

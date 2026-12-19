@@ -264,6 +264,14 @@ module VBlank
       # @return [Array<Integer>] screen_width * screen_height colors in BGR555
       def frame_gba = @screen_questions.color_list(picture)
 
+      # How many frames a second the cartridge's console draws now, where its emulator says (a PC's
+      # card, whose rate the video mode sets), or nil. A film made at that rate (Film.make's
+      # +frame_rate:+) lasts as long as the play did.
+      def frames_a_second
+        ensure_rendered!
+        @probe.frames_a_second if @probe.respond_to?(:frames_a_second)
+      end
+
       # How wide and tall the console's picture is, in pixels: the size the emulator draws for
       # the cartridge it was handed, which is 240 by 160 for an Advance cartridge.
       def screen_width

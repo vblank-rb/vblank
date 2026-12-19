@@ -25,8 +25,11 @@ module VBlank
       # beside it (a DOS extender, its data). The drive is the emulator's copy of that folder, which
       # is made once and put back after each run (RubyDOSEmulator::DriveCache), so the folder on
       # disk never changes and opening it again copies nothing. Such a program keeps its save where
-      # it likes, so +save_dir+ and #save_memory_file do not apply to it.
+      # it likes, so +save_dir+ and #save_memory_file do not apply to it. It is never held, whatever
+      # +hold+ says: it has no start gate to wait for and no word HOLD on its command line, so its first
+      # frame is the first the film shows.
       def initialize(path, hold: true, save_dir: nil, built: true)
+        hold &&= built
         @folder = nil
         if built
           @folder = Dir.mktmpdir("vblank-dos-probe")
@@ -60,10 +63,15 @@ module VBlank
         found && File.binread(File.join(@folder, found))
       end
 
-      # THE PICTURE IS THE SIZE THE CARD SHOWS NOW, which the program sets. Before the first frame DOSBox
-      # shows its own start, so the reader asks again after each step.
-      def width = @core.picture&.width || 0
-      def height = @core.picture&.height || 0
+      # The picture is the size the card shows now, which the program sets. Before the first
+      # picture DOSBox shows nothing, which reads as a black screen of the size a program starts in
+      # (mode 13h's), so a film of a program that is not held has a first frame to show. The reader
+      # asks again after each step.
+      def width = @core.picture&.width || BLANK_WIDTH
+      def height = @core.picture&.height || BLANK_HEIGHT
+
+      BLANK_WIDTH = 320
+      BLANK_HEIGHT = 200
 
       # +keys+ is a button mask (IR::Buttons.mask). A key pressed here reaches the program a frame later
       # than a button set on a console's pad does: the emulator hands it to the PC's keyboard after the
@@ -82,8 +90,18 @@ module VBlank
       # a pass's picture as the retrace after it begins, so what it shows is the pass before the one the
       # program's numbers are in.
       def frame_buffer
-        @core.picture.pixels.map { |pixel| ((pixel >> 16) & 0xFF) | (pixel & 0xFF00) | ((pixel & 0xFF) << 16) }.pack("V*")
+        picture = @core.picture
+        return "\0".b * (BLANK_WIDTH * BLANK_HEIGHT * 4) unless picture
+
+        picture.pixels.map { |pixel| ((pixel >> 16) & 0xFF) | (pixel & 0xFF00) | ((pixel & 0xFF) << 16) }.pack("V*")
       end
+
+      # How many frames the machine has played since it was made, the start-up included.
+      def frames_played = @core.frames
+
+      # How many frames a second the card draws now, which the video mode sets: about 70 in mode 13h
+      # and 60 in the BIOS's text mode (Core#fps).
+      def frames_a_second = @core.fps
 
       # The sound of the last step, a String of samples for each frame of it: 16 bits each, left and
       # right by turns, at SoundRecording's rate for this console. What the core made while that

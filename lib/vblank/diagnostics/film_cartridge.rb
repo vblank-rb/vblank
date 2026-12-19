@@ -156,6 +156,9 @@ module VBlank
         @silent_step ? [] : @reader.last_frame_samples
       end
 
+      # The frames a second the side's console draws now, where it can say, else nil.
+      def frames_a_second = (@reader.frames_a_second if @reader.respond_to?(:frames_a_second))
+
       # The picture as a film asks for it, with no file: as #screenshot's.
       def screen_picture
         return @reader.screen_picture unless @blank

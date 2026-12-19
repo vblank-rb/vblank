@@ -74,11 +74,12 @@ module VBlank
 
       # +setting+ is Film.make's +sound:+, already checked (FilmSound.heard_labels); +parts+ the film's
       # ranges of frames and +holds+ how many film frames each shown frame is held for (Film#hold_lengths).
-      def initialize(setting, parts:, holds:)
+      def initialize(setting, parts:, holds:, frame_rate: Film::FRAME_RATE)
         @setting = setting
         @parts = parts
         @holds = holds
         @heard = {}
+        @rate = SAMPLES_PER_FILM_FRAME * frame_rate
       end
 
       # How many times the pictures are shown: once for each side in turn, else once.
@@ -90,11 +91,12 @@ module VBlank
         @heard[label] = samples_by_frame
       end
 
-      # The film's sound written to +path+ as a WAV file: two speakers of sixteen-bit samples at RATE.
+      # The film's sound written to +path+ as a WAV file: two speakers of sixteen-bit samples,
+      # SAMPLES_PER_FILM_FRAME to each frame of the film, so at RATE for a film of the usual rate.
       def write_wav(path)
         left, right = speakers
         data = left.zip(right).flatten.pack("s<*")
-        header = ["RIFF", 36 + data.bytesize, "WAVE", "fmt ", 16, 1, 2, RATE, RATE * 4, 4, 16, "data", data.bytesize]
+        header = ["RIFF", 36 + data.bytesize, "WAVE", "fmt ", 16, 1, 2, @rate, @rate * 4, 4, 16, "data", data.bytesize]
         File.binwrite(path, header.pack("a4Va4a4VvvVVvva4V") + data)
         path
       end
