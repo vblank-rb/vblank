@@ -123,6 +123,13 @@ class TestDOSProgramFolder < Minitest::Test
     end
   end
 
+  # The file number of the cache entry for the folder +path+ is in: a new entry, made by copying
+  # again, has another.
+  private def cache_entry_number(path)
+    digest = Digest::SHA256.hexdigest(File.realpath(File.dirname(path)))[0, 24]
+    File.stat(File.join(RubyDOSEmulator::DriveCache.directory, digest)).ino
+  end
+
   private def byte_read_by(path, frames: 3)
     reader = VBlank::Diagnostics::Verifier.new(CartridgeFile.new(path), frames: frames)
     reader.mem8(0)
@@ -207,10 +214,12 @@ class TestDOSProgramFolder < Minitest::Test
       core = VBlank::Diagnostics::Emulator.open_dos(path)
       5.times { core.run_frame }
       core.destroy
+      entry = cache_entry_number(path)
       again = VBlank::Diagnostics::Emulator.open_dos(path)
 
       assert_nil again.drive_file("OUT.BIN")
       assert_equal [BYTE_READ].pack("C"), again.drive_file(BESIDE)
+      assert_equal entry, cache_entry_number(path), "the second run used the first's entry, copying nothing"
     ensure
       again&.destroy
     end

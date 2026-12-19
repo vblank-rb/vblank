@@ -69,7 +69,7 @@ class TestKit < Minitest::Test
       assert_equal !kit.multitap_name.nil?, kit.multitap_available?, kit.title
       next if kit.multitap_available?
 
-      error = assert_raises(ArgumentError, kit.title) { kit.open_probe("none.bin", save_dir: nil, multitap: true) }
+      error = assert_raises(ArgumentError, kit.title) { kit.open_probe(nil, "none.bin", save_dir: nil, multitap: true) }
       assert_match(/no adapter/, error.message, kit.title)
     end
   end

@@ -250,7 +250,7 @@ module RubyDOSEmulator
       FileUtils.rm_rf(@dir)
       lease = @lease
       @lease = nil
-      lease&.give_back # after the machine is shut, so nothing is writing
+      lease&.release # after the machine is shut, so nothing is writing
     end
 
     def memory(id) = @machine.memory(id)

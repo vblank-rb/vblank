@@ -55,8 +55,8 @@ module VBlank
       def save_memory_file
         return nil unless @folder
 
-        kept =Dir.children(@folder).find { |name| name.casecmp?(SAVE_NAME) }
-        kept && File.binread(File.join(@folder, kept))
+        found = Dir.children(@folder).find { |name| name.casecmp?(SAVE_NAME) }
+        found && File.binread(File.join(@folder, found))
       end
 
       # THE PICTURE IS THE SIZE THE CARD SHOWS NOW, which the program sets. Before the first frame DOSBox

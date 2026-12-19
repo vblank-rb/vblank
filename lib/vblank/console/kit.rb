@@ -614,7 +614,8 @@ module VBlank
       # for the reader afterwards.
       def open_core(path, save_dir:) = Diagnostics::Emulator.open_dos(path, hold: true, in_place: !save_dir.nil?)
       # A program VBlank built plays alone, as the file the reader wrote. A program it did not build
-      # (a file whose header carries no title, Cartridge::DOSEXE.built_by_vblank?) plays where it
+      # (a file without VBlank's signature in its header, Cartridge::DOSEXE.built_by_vblank?, which
+      # counts one built before the signature as foreign) plays where it
       # lives, as DOS runs a program, so the files beside it are there for it.
       def open_probe(cartridge, path, save_dir:, multitap: false)
         refuse_missing_multitap! if multitap
