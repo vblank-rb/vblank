@@ -56,7 +56,9 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
   # The per-kind clears (falls, fades, shapes, wobbles, swells, the game's own silence) became one
   # routine over the voice records and shortened the program again: re-recorded at 84,531, still
   # under the same bound.
-  OUR_LATEST_PSG_VOLUME_CYCLES = 84_531
+  # The channel records (16 bytes each, with a rank) lengthened it by a few bytes: re-recorded at
+  # 84,720, still under the same bound. The length alone moved it, with the operator's leave.
+  OUR_LATEST_PSG_VOLUME_CYCLES = 84_720
 
   # The latest each kind of write of the FM song below was made after its overflow, in a wake that
   # loaded an instrument and in one that did not (see Z80WakeOrder for what the retail driver

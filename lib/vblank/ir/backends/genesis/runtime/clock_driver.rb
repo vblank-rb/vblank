@@ -105,6 +105,10 @@ module VBlank
             PROBE_PLACE = READER + 0x13 # two bytes, low first
             PROBE_REPEAT = READER + 0x15 # Not nought: the request stays, and is served again at the next wake
             PROBE_REPLY = READER + 0x20
+            # The room the reply has, and so the most bytes one request may ask for. A test's
+            # request is a few dozen bytes; the memory past this is the player's channel records
+            # (ClockPlayer::CHANNEL_BASE), which a longer request would overwrite.
+            PROBE_REPLY_BYTES = 64
             # Where the songs' table (Z80SongTable) is in the cartridge, as the window sees it: the
             # bank that holds its first byte and that byte's place in the window, two bytes each,
             # low first. The 68000 writes them as the game starts (#emit_table_told).

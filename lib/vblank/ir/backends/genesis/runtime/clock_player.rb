@@ -18,12 +18,13 @@ module VBlank
           #
           # ### What the Z80 keeps
           #
-          # Its memory has 8 KB, and the player's share is the page from PLAYER to PARTS and a
-          # record of PART_BYTES for each part, reached through IX: the ticks until its next event
-          # (the wait), where the next byte of its stream is (a place in the window and its bank),
-          # its voice and its volume, and an FM part's instrument (the one its stream has set and
-          # the one its voice has loaded). The wait counts down one a tick and the event is due when
-          # it reaches nought, so a stream's first wait is kept one more than the stream says.
+          # Its memory has 8 KB, and the player's share is the page from PLAYER to PLAYER_END and a
+          # channel record of CHANNEL_BYTES for each part of the song, reached through IX: the
+          # ticks until its next event (the wait), where the next byte of its stream is (a place
+          # in the window and its bank), its voice and its volume, and an FM part's instrument
+          # (the one its stream has set and the one its voice has loaded). The wait counts down
+          # one a tick and the event is due when it reaches nought, so a stream's first wait is
+          # kept one more than the stream says.
           #
           # ### What it costs
           #
@@ -104,10 +105,27 @@ module VBlank
             PENDING_PARTS = PLAYER + 0x48 # One when a part's note has its chip writes made and its stream and log still to read
             FM_SLOT = PLAYER + 0x49 # The FM voice's place among the three of its half of the chip (0 to 2)
             FM_KEY = PLAYER + 0x4A # What register $28 takes for the FM voice
-            PARTS = 0x1F70 # A record for each part
-            # The few bytes of state that follow the parts, at the top of the Z80's memory: the
-            # swell's and the game's own sound's.
-            TOP_STATE = 0x1FE8 # the end of the parts' records (test_genesis_z80_ram_map holds it there)
+            PLAYER_END = 0x1F70 # The end of the player's page; TOP_STATE follows it
+            SONG_RANK = PLAYER + 8 # The song's rank, as its place among the game's ranks (IR::Tunes.ranks_in_order); nought is nobody's
+            # ### The channel records
+            #
+            # A channel is one stream of notes that plays on a voice: a part of the song today, and
+            # a sound effect's part where the effects are made. Each has a record of CHANNEL_BYTES
+            # (PART_* are its fields, then CHANNEL_RANK and CHANNEL_FLAGS), and the one set of
+            # routines that steps a part walks them all from CHANNEL_BASE with IX, as many as the
+            # song names (CHANNEL_COUNT). They sit in the memory under the stack that the reader's
+            # test reply used to fill, which a request of more than PROBE_REPLY_BYTES would reach.
+            CHANNEL_BASE = 0x1D60
+            CHANNEL_BYTES = 16
+            SONG_CHANNELS = Z80SongTable::MOST_PARTS
+            # The records the sound effects will take, after the song's in memory but walked on
+            # their own, at the top of the memory beside TOP_STATE (test_genesis_z80_ram_map holds
+            # the room).
+            EFFECT_CHANNELS = 6
+            EFFECT_CHANNEL_BASE = 0x1F80
+            # The few bytes of state at the top of the Z80's memory: the swell's and the game's own
+            # sound's.
+            TOP_STATE = PLAYER_END
             # Nought, or one while the game holds the tune (hold_music). A held tune walks none of
             # its parts and its frame stays where it is, the wobbles and the tone shapes of its
             # voices stop, and the tempo count, the slides, the falls and the fades go on, as the
@@ -276,7 +294,6 @@ module VBlank
             # The step byte of a square note that fades or swells (NOTE_FADES) has this
             # bit set where the note climbs.
             FADE_UP_BIT = 7
-            PART_BYTES = 12
             PART_WAIT = 0
             PART_PLACE = 2
             PART_BANK = 4
@@ -288,6 +305,9 @@ module VBlank
             PART_DECAY = PART_PATCH # ...and a noise part, which has none, keeps the step its hits fade by here
             PART_LOADED = 9 # The instrument the voice has loaded, or NO_PATCH
             PART_PATCH_ENTRY = 10 # The number of the sound log entry the loading of PART_PATCH makes, two bytes
+            CHANNEL_RANK = 12 # The rank the channel holds a voice at: its song's, as a place among the game's ranks
+            CHANNEL_FLAGS = 13
+            YIELDED_BIT = 0 # A note that found its voice held by a higher rank: written and logged nowhere
 
             # The copy of the instrument a note or a load is written from, below the stack: the
             # Z80's memory above the reader's probe reply (ClockDriver::PROBE_REPLY, up to 255
@@ -656,7 +676,8 @@ module VBlank
                   z.load [place + byte], :a
                 end
               end
-              z.call :fetch # the spare byte
+              z.call :fetch # the song's rank
+              z.load [SONG_RANK], :a
               2.times do |byte|
                 z.call :fetch
                 z.load [STOP_ENTRY + byte], :a
@@ -669,7 +690,7 @@ module VBlank
             # Each part's head read: its voice and volume, and its stream's place kept where its
             # place will go.
             def emit_load_parts(z)
-              z.load :ix, PARTS
+              z.load :ix, CHANNEL_BASE
               z.load :a, [PART_COUNT]
               z.load [LOOP_COUNT], :a
               z.label :load_part
@@ -685,6 +706,8 @@ module VBlank
               z.call :fetch # the patch, an FM part's
               z.load [:ix, PART_PATCH], :a
               z.load [:ix, PART_LOADED], 0xFF
+              z.load :a, [SONG_RANK]
+              z.load [:ix, CHANNEL_RANK], :a
               z.call :fetch
               z.load :e, :a # the flags
               z.call :fetch
@@ -718,7 +741,7 @@ module VBlank
               z.load [:ix, PART_INFO], :a
               z.label :load_part_info_done
               z.push :de
-              z.load :de, PART_BYTES
+              z.load :de, CHANNEL_BYTES
               z.add_index :ix, :de
               z.pop :de
               z.jump :load_part
@@ -747,7 +770,7 @@ module VBlank
             # Each part's stream opened at its first byte: the first wait read, kept one more (the
             # wait is counted down before it is looked at), and the voices of the song worked out.
             def emit_load_streams(z)
-              z.load :ix, PARTS
+              z.load :ix, CHANNEL_BASE
               z.load :a, [PART_COUNT]
               z.load [LOOP_COUNT], :a
               z.xor_a :a
@@ -792,7 +815,7 @@ module VBlank
               z.load [:ix, PART_PLACE + 1], :h
               z.load [:ix, PART_BANK], :c
               z.load [:ix, PART_BANK + 1], :b
-              z.load :de, PART_BYTES
+              z.load :de, CHANNEL_BYTES
               z.add_index :ix, :de
               z.jump :load_stream
             end
@@ -860,7 +883,7 @@ module VBlank
               z.jump :nz, :song_frame_held
               z.load :hl, [FRAME]
               z.load [WALKED], :hl
-              z.load :ix, PARTS
+              z.load :ix, CHANNEL_BASE
               z.load :a, [PART_COUNT]
               z.load [LOOP_COUNT], :a
               z.label :song_frame_part
@@ -870,7 +893,7 @@ module VBlank
               z.dec :a
               z.load [LOOP_COUNT], :a
               z.call :part_step
-              z.load :de, PART_BYTES
+              z.load :de, CHANNEL_BYTES
               z.add_index :ix, :de
               z.jump :song_frame_part
               z.label :song_frame_parts_done
@@ -880,7 +903,7 @@ module VBlank
               z.load :a, [PENDING_PARTS]
               z.or_a :a
               z.jump :z, :song_frame_finished
-              z.load :ix, PARTS
+              z.load :ix, CHANNEL_BASE
               z.load :a, [PART_COUNT]
               z.load [LOOP_COUNT], :a
               z.label :song_frame_part_finish
@@ -890,7 +913,7 @@ module VBlank
               z.dec :a
               z.load [LOOP_COUNT], :a
               z.call :part_finishing
-              z.load :de, PART_BYTES
+              z.load :de, CHANNEL_BYTES
               z.add_index :ix, :de
               z.jump :song_frame_part_finish
               z.label :song_frame_parts_finished
@@ -925,7 +948,7 @@ module VBlank
               z.load :hl, [LOOP_TO]
               z.load [FRAME], :hl
               # Every voice forgets the instrument it loaded (Reference::Player#advance_song_frame).
-              z.load :ix, PARTS
+              z.load :ix, CHANNEL_BASE
               z.load :a, [PART_COUNT]
               z.load [LOOP_COUNT], :a
               z.label :forget_instrument
@@ -935,7 +958,7 @@ module VBlank
               z.dec :a
               z.load [LOOP_COUNT], :a
               z.load [:ix, PART_LOADED], 0xFF
-              z.load :de, PART_BYTES
+              z.load :de, CHANNEL_BYTES
               z.add_index :ix, :de
               z.jump :forget_instrument
               # A held tune walks no part and moves no frame; its notes' falls and fades go on.

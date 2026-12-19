@@ -22,15 +22,16 @@ class TestGenesisZ80RamMap < Minitest::Test
   private def regions
     {
       ring: (Driver::RING...(Driver::RING + 0x100)),
-      reader: (Driver::READER...(Driver::PROBE_REPLY + 0xFF)),
+      reader: (Driver::READER...(Driver::PROBE_REPLY + Driver::PROBE_REPLY_BYTES)),
+      channels: (Player::CHANNEL_BASE...(Player::CHANNEL_BASE + (Player::SONG_CHANNELS * Player::CHANNEL_BYTES))),
       voice_state: (Player::VOICE_STATE...Player::VOICE_STATE_END),
       patch_buffer: (Player::PATCH_BUFFER...(Player::PATCH_BUFFER + Genesis::Z80SongTable::PATCH_BYTES)),
       stack: ((Player::PATCH_BUFFER + Genesis::Z80SongTable::PATCH_BYTES)...Player::STACK_TOP),
       sound_log: (Driver::SOUND_LOG...(Driver::SOUND_LOG + (2 * Driver::SOUND_LOG_ENTRIES))),
       mailbox: (Driver::MAILBOX...(Driver::MAILBOX + 0x20)),
-      player: (Player::PLAYER...Player::PARTS),
-      parts: (Player::PARTS...(Player::PARTS + (Genesis::Z80SongTable::MOST_PARTS * Player::PART_BYTES))),
-      top_state: (Player::TOP_STATE...(Player::OWN_MODE + 1))
+      player: (Player::PLAYER...Player::PLAYER_END),
+      top_state: (Player::TOP_STATE...(Player::OWN_MODE + 1)),
+      effect_channels: (Player::EFFECT_CHANNEL_BASE...(Player::EFFECT_CHANNEL_BASE + (Player::EFFECT_CHANNELS * Player::CHANNEL_BYTES)))
     }
   end
 
@@ -42,9 +43,20 @@ class TestGenesisZ80RamMap < Minitest::Test
     list.each { |name, range| assert_operator range.end, :<=, Z80_RAM_BYTES, "#{name} is past the end of the Z80's memory" }
   end
 
-  # The few bytes that follow the parts' records sit where the last part's ends.
-  def test_the_top_state_follows_the_parts
-    assert_equal Player::PARTS + (Genesis::Z80SongTable::MOST_PARTS * Player::PART_BYTES), Player::TOP_STATE
+  # The song's channel records follow the reader's reply, the stack and the instrument copy are
+  # above them, and a request for the reply's room reaches no record.
+  def test_the_channel_records_follow_the_readers_reply_and_stay_below_the_instrument_copy
+    assert_equal Driver::PROBE_REPLY + Driver::PROBE_REPLY_BYTES, Player::CHANNEL_BASE
+    assert_operator Player::CHANNEL_BASE + (Player::SONG_CHANNELS * Player::CHANNEL_BYTES), :<=, Player::PATCH_BUFFER
+  end
+
+  # The few bytes of top state and the effects' channel records fill the top of the memory, and
+  # a channel's fields (the part head, then rank and flags) fit its record.
+  def test_the_top_of_the_memory_holds_the_top_state_and_the_effects_channels
+    assert_equal Player::PLAYER_END, Player::TOP_STATE
+    assert_operator Player::EFFECT_CHANNEL_BASE + (Player::EFFECT_CHANNELS * Player::CHANNEL_BYTES), :<=, Z80_RAM_BYTES
+    assert_operator Player::PART_PATCH_ENTRY + 2, :<=, Player::CHANNEL_RANK
+    assert_operator Player::CHANNEL_FLAGS + 1, :<=, Player::CHANNEL_BYTES
   end
 
   # The block was cut from 512 bytes to 320 so that the program, which the music volume and the

@@ -34,7 +34,8 @@ module VBlank
         #   the lists      a place for each song list; each is a count and the songs' numbers (from 1)
         #   the patches    PATCH_BYTES for each FM instrument
         #   a song         its length in ticks (u16), the tick it comes round to (u16), flags, the number
-        #                  of parts, the number of tempo stretches, a spare byte; then PART_BYTES for each
+        #                  of parts, the number of tempo stretches, the song's rank (its place among the
+        #                  game's ranks, #ranks); then PART_BYTES for each
         #                  part; then 4 bytes for each stretch (the tick it starts at, and what the
         #                  song's tempo count adds a wake in 65536ths of a tick, as the interpreter's
         #                  IR::Tunes.song_wake_steps)
@@ -331,7 +332,7 @@ module VBlank
             end
             stretches = IR::Tunes.song_wake_steps(song, @wakes_a_second)
             stop = @number_of.call(Music.stop_entry(song.name))
-            head = [*words_le([total, from]), song_flags(song), channels.size, stretches.size, 0, *words_le([stop])]
+            head = [*words_le([total, from]), song_flags(song), channels.size, stretches.size, rank_place(IR::Tunes.song_rank(song)), *words_le([stop])]
             channels.each { |part, channel| head.concat([channel, part.volume, part_start_patch(part), part_flags(part), 0, 0, *words_le([part_start_entry(channel, part)])]) }
             stretches.each { |at, step| head.concat(words_le([at, step])) }
             Record.new(head: head, streams: streams)
