@@ -200,10 +200,15 @@ module VBlank
             POLL_TURN_CYCLES = POLL_TURN_TSTATES * CYCLES_A_TSTATE
             # From the end of the write that starts the throw-away tick to the moment its first look
             # at the flag reads the chip, at the earliest: the return from the write
-            # (Z80_CHIP_WRITE_RETURN), the load of the turn's length (LD DE,nn 10) and the look's
-            # own instruction less its last machine cycle, where the chip is read (LD A,(nn) 13 less
-            # Z80_MEMORY_WRITE_TSTATES, the length of any instruction's last memory cycle).
-            Z80_FIRST_LOOK_TSTATES = Z80_CHIP_WRITE_RETURN + 10 + (13 - Z80_MEMORY_WRITE_TSTATES)
+            # (Z80_CHIP_WRITE_RETURN), the load of the sum the turns add up to (LD HL,nn 10), the
+            # load of the turn's length (LD DE,nn 10) and the look's own instruction less its last
+            # machine cycle, where the chip is read (LD A,(nn) 13 less Z80_MEMORY_WRITE_TSTATES,
+            # the length of any instruction's last memory cycle). The load of the sum was left
+            # out, which counted the first look ten T-states early and every first count that much
+            # early with it: a first overflow came later past its wake than the start's lateness
+            # (START_LATE_CYCLES) allows where the program's length put the start at some phases
+            # of the chip's sample.
+            Z80_FIRST_LOOK_TSTATES = Z80_CHIP_WRITE_RETURN + 10 + 10 + (13 - Z80_MEMORY_WRITE_TSTATES)
             # The wrap the throw-away tick ends on is after the look before the one that saw the
             # flag, so no sooner than the first look plus the turns that went before that one. The
             # Z80's count of the turns includes the one that saw it (the sum is of all n turns), so
@@ -286,9 +291,9 @@ module VBlank
             # controllers with the Z80 kept off it, as a game with recordings does.
             # +z80_log+ makes the Z80 log the sound entries a pass asks for (#emit_sound_log).
             def with_clock_driver_built(begin_pad_nops: 0, start_delay_cycles: START_DELAY_CYCLES, rom_reader: false, z80_log: false,
-                                        plays_songs: false)
+                                        plays_songs: false, holds_voices: false)
               keys = %i[genesis_clock_driver_built genesis_clock_driver_pad genesis_clock_driver_delay genesis_clock_driver_reader
-                        genesis_clock_driver_logs genesis_clock_driver_plays]
+                        genesis_clock_driver_logs genesis_clock_driver_plays genesis_clock_driver_holders]
               rom_reader ||= plays_songs
               z80_log ||= plays_songs
               before = keys.map { |key| Thread.current.thread_variable_get(key) }
@@ -298,6 +303,7 @@ module VBlank
               Thread.current.thread_variable_set(:genesis_clock_driver_reader, rom_reader)
               Thread.current.thread_variable_set(:genesis_clock_driver_logs, z80_log)
               Thread.current.thread_variable_set(:genesis_clock_driver_plays, plays_songs)
+              Thread.current.thread_variable_set(:genesis_clock_driver_holders, holds_voices)
               yield
             ensure
               keys.zip(before) { |key, value| Thread.current.thread_variable_set(key, value) }
@@ -314,6 +320,15 @@ module VBlank
             # Whether the build in progress has the Z80 play the songs (#with_clock_driver_built
             # and ClockPlayer), the 68000's player doing nothing.
             def plays_songs? = Thread.current.thread_variable_get(:genesis_clock_driver_plays) == true
+
+            # Whether a channel of the game can hold a voice against another, so that a part can
+            # find its voice held (ClockPlayer :claim_channel): only a game with more than one
+            # rank of sound, which means sound effects (their ranks are above a song's). A game
+            # with songs alone has one rank in play at a time, so nothing holds a voice above it,
+            # and its player is built without the owners' bookkeeping and costs what it did. Set
+            # by #with_clock_driver_built (+holds_voices+), and read back from the cartridge by
+            # #built_like.
+            def holds_voices? = plays_songs? && Thread.current.thread_variable_get(:genesis_clock_driver_holders) == true
 
             # Whether the Z80's player keeps the game's music volume (ClockPlayer, the :level
             # request): only for a game that sets it, so that every other game's player is the same
@@ -356,7 +371,7 @@ module VBlank
             # addresses.
             def built_like(code)
               with_clock_driver_built(rom_reader: code.key?("rt_clock_driver_reader"), z80_log: code.key?("rt_clock_driver_logs"),
-                                      plays_songs: code.key?("rt_clock_driver_plays")) do
+                                      plays_songs: code.key?("rt_clock_driver_plays"), holds_voices: code.key?("rt_clock_driver_holders")) do
                 with_own_sounds(code.key?("rt_clock_driver_own")) do
                   with_music_volume(code.key?("rt_clock_driver_levels"), silent_stops: code.key?("rt_clock_driver_silent")) { yield }
                 end
@@ -812,6 +827,7 @@ module VBlank
               asm.label("rt_clock_driver_start")
               asm.label("rt_clock_driver_plays") if plays_songs?
               asm.label("rt_clock_driver_own") if plays_songs? && own_sounds
+              asm.label("rt_clock_driver_holders") if holds_voices?
               asm.label("rt_clock_driver_levels") if plays_songs? && level
               asm.label("rt_clock_driver_silent") if plays_songs? && level && plan.silent_stops_ticks
               asm.lea(asm.abs_l("rt_clock_driver_program"), asm.a(0))

@@ -55,7 +55,7 @@ class TestGenesisZ80ChannelOwnership < Minitest::Test
 
   # The cartridge run in the emulator, handed to the block with the core.
   private def with_core(game)
-    rom = Driver.with_clock_driver_built(plays_songs: true) do
+    rom = Driver.with_clock_driver_built(plays_songs: true, holds_voices: true) do
       VBlank.build("Z80 OWNER", console: :genesis, out: StringIO.new, err: StringIO.new, &game)
     end
     Dir.mktmpdir do |dir|
@@ -85,6 +85,49 @@ class TestGenesisZ80ChannelOwnership < Minitest::Test
       core.run_frame
       voice_registers(core, voice)
     end
+  end
+
+  # The z80 program of +game+ built with or without voices that can be held.
+  private def player_of(game, holds_voices:)
+    program = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :genesis)).tap do |builder|
+      builder.instance_eval(&game)
+      builder.finalize_program
+    end.program
+    Driver.with_clock_driver_built(plays_songs: true, holds_voices: holds_voices) { Driver.program(Runtime::Wakes.plan_of(program)) }
+  end
+
+  # A game with songs alone has one rank in play at a time, so nothing can hold a voice above a
+  # part: its player has no claim, no owners' bookkeeping and no shared tone routine, and is the
+  # bytes it was. A game whose channels can hold voices has them.
+  def test_a_game_that_cannot_hold_a_voice_is_built_without_the_claim
+    without = player_of(game_of(score), holds_voices: false)
+    with = player_of(game_of(score), holds_voices: true)
+
+    %i[claim_channel owner_of_part owner_released tone_written finishing_yielded].each do |label|
+      assert_raises(KeyError, "#{label} is in a game that cannot hold a voice") { without.address_of(label) }
+      assert_operator with.address_of(label), :>, 0, label.to_s
+    end
+  end
+
+  # The claim is for a game that can hold a voice and nothing else: with nothing held, the player
+  # without it makes the log the player with it makes, and both make the interpreter's.
+  def test_the_player_without_the_claim_logs_what_the_one_with_it_logs_when_nothing_is_held
+    program = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :genesis)).tap do |builder|
+      builder.instance_eval(&game_of(score))
+      builder.finalize_program
+    end.program
+    logs = [false, true].map do |holds|
+      Driver.with_clock_driver_built(plays_songs: true, holds_voices: holds) { Genesis::HeadlessRun.new.run(program, frames: 90) }.z80_log.entries
+    end
+    interpreter = Reference.new.run(program, frames: 90).audio
+    common = logs.map(&:size).min
+
+    assert_operator common, :>=, 30
+    assert_equal logs.first.first(common), logs.last.first(common)
+    both = [common, interpreter.size].min
+
+    assert_operator both, :>=, 30
+    assert_equal interpreter.first(both), logs.first.first(both)
   end
 
   def test_a_part_holds_its_voice_at_the_songs_rank_while_it_sounds

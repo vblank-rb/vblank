@@ -51,7 +51,7 @@ class TestGenesisZ80ClockWakes < Minitest::Test
     builder.program
   end
 
-  Played = Data.define(:order, :wakes, :dropped, :blanks_read, :start_delay, :lines, :loop_ticks, :blank_one, :line_seen_at, :start, :late)
+  Played = Data.define(:order, :wakes, :dropped, :blanks_read, :start_delay, :lines, :loop_ticks, :blank_one, :line_seen_at, :start, :late, :write_end, :first_look_at)
 
   private def played(begin_pad_nops: 0, wakes_a_second: SoundMomentsGame::WAKES, frames: FRAMES,
                      start_delay_cycles: Runtime::ClockDriver::START_DELAY_CYCLES)
@@ -73,7 +73,7 @@ class TestGenesisZ80ClockWakes < Minitest::Test
         core.watch_arrivals(clock.addresses + [line_seen])
         entry = driver.address_of(:wake_entry)
         returns = driver.address_of(:wake_return)
-        core.watch_z80_arrivals([entry, returns, driver.address_of(:timer_started)])
+        core.watch_z80_arrivals([entry, returns, driver.address_of(:timer_started), driver.address_of(:first_poll)])
         core.take_timer_overflows
         # Each frame's end: the blanks the 68000 has taken since the wakes' clock started, and the
         # count the Z80 holds in its own memory (a byte, so it comes round).
@@ -89,7 +89,8 @@ class TestGenesisZ80ClockWakes < Minitest::Test
         z80_dropped, z80 = core.take_z80_arrivals
         started = z80.find { |address, _| address == driver.address_of(:timer_started) }
         overflow_dropped, log = core.take_timer_overflows
-        arrivals = z80.reject { |address, _| address == driver.address_of(:timer_started) }.map do |address, cycle|
+        first_look_at = z80.find { |address, _| address == driver.address_of(:first_poll) }&.last
+        arrivals = z80.reject { |address, _| [driver.address_of(:timer_started), driver.address_of(:first_poll)].include?(address) }.map do |address, cycle|
           Genesis::Z80WakeOrder::Arrival.new(address == entry ? :wake : :wake_returns, cycle)
         end
         # The first run-out is the one tick the Z80 starts and throws away to line up with the chip.
@@ -118,7 +119,7 @@ class TestGenesisZ80ClockWakes < Minitest::Test
                    start_delay: started.last - line_seen_at - AFTER_START_WRITE_CYCLES,
                    lines: core.z80_ram_read8(Runtime::ClockDriver::LINES) - Runtime::Wakes::BLANK_COUNTER,
                    blank_one: blank_one, line_seen_at: line_seen_at,
-                   loop_ticks: loop_ticks)
+                   loop_ticks: loop_ticks, write_end: write_ends, first_look_at: first_look_at)
       ensure
         core.destroy
       end
@@ -174,6 +175,19 @@ class TestGenesisZ80ClockWakes < Minitest::Test
       assert_nil run.start, "pad #{pad}"
     end
     assert_operator Runtime::ClockDriver::START_WINDOW_CYCLES, :<, SAMPLE_CYCLES
+  end
+
+  # The Z80's first look at the timer's flag begins where the instruction lengths say, from the end
+  # of the write that started the timer: the return, the two loads and then the look itself
+  # (Runtime::ClockDriver::Z80_FIRST_LOOK_TSTATES is to where the chip is read, a look's last
+  # memory cycle later). The count of the first wake is taken from that look, so a look the count
+  # puts early counts every first wake early with it, which is the lateness a program of some
+  # lengths showed (an overflow past a tick and the start's lateness after its wake's moment).
+  def test_the_first_look_at_the_flag_is_where_the_instruction_lengths_put_it
+    run = played(frames: 20)
+    look = Runtime::ClockDriver::Z80_FIRST_LOOK_TSTATES - (13 - Runtime::ClockDriver::Z80_MEMORY_WRITE_TSTATES)
+
+    assert_equal look * Runtime::ClockDriver::CYCLES_A_TSTATE, run.first_look_at - run.write_end
   end
 
   # A delay the Z80 counts to the timer's start is held to the instruction lengths the checker
