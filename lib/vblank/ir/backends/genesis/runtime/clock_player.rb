@@ -165,6 +165,12 @@ module VBlank
             # and its priority), read on the first wake so that no request reads the cartridge. They
             # sit where the music volume keeps its scalars, which a game with effects does not have.
             EFFECT_TRAITS = SCALARS + 0x10
+            # In a game that limits its effects (`effects_at_once:`), where the music volume keeps
+            # its level: how many effects of no group are sounding, and how many more may start on
+            # this wake (the limit less the first, counted as the wake begins). ROOM must stay the
+            # byte after FREE: the routines reach it by one step of L.
+            EFFECTS_FREE = SCALARS + 8
+            EFFECTS_ROOM = SCALARS + 9
             # ...and a record of RECORD_BYTES that the events of a part that yields set the kinds of
             # its notes in (nothing steps it).
             UNREAD_RECORD = SCALARS + 0x20

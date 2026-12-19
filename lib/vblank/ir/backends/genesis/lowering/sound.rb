@@ -174,7 +174,6 @@ module VBlank
               asked = {
                 "sound effects, in a player built without room for them" => @music.effects? && !Runtime::ClockDriver.holds_voices?,
                 "sound effects that start on a tick of the effects' count (`effects_start: :on_next_tick`)" => @music.effects? && IR::Tunes.effects_start_on_tick?(@program),
-                "sound effects with `effects_at_once`" => @music.effects? && !IR::Tunes.effects_at_once(@program).nil?,
                 "a sound of the game's own (`wave`)" => @program.walk.any? { |node| node.kind == :wave },
                 "a song asked for with `this_frame: true`" => @program.walk.any? { |node| %i[play_song play_from_list].include?(node.kind) && node.this_frame },
                 "a song that starts the sound effects' count" => !IR::Tunes.effect_count_at_song_start(@program).nil?

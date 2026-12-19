@@ -47,10 +47,10 @@ module VBlank
               emit_count(z, plan)
               emit_request(z)
               emit_entry(z)
-              emit_passes(z)
-              emit_frame(z)
+              emit_passes(z, plan.effects_at_once)
+              emit_frame(z, plan.effects_at_once)
               emit_start(z)
-              emit_finish(z)
+              emit_finish(z, plan.effects_at_once)
               emit_channel_walks(z)
             end
 
@@ -252,8 +252,9 @@ module VBlank
             # effect has something to do when it is asked for or cut off, or is sounding on a wake
             # that is a tick of the effects' count (Reference::Player#walk_effects_on_wake). The
             # second pass leaves EFFECTS_ACTIVE nought when none has anything left.
-            def emit_passes(z)
+            def emit_passes(z, limit)
               z.label :effects_pass_above
+              emit_room_counted(z, limit) if limit
               z.load :a, [P::EFFECTS_TOTAL]
               z.load :b, :a
               z.load :a, [P::PLAYING]
@@ -327,11 +328,64 @@ module VBlank
               z.jump_relative :effects_pass_next
             end
 
+            # In a game that limits its effects (`effects_at_once:`): the room for starts this wake,
+            # counted as the wake begins (Reference::Player#within_effects_at_once counts the
+            # effects sounding before any of the wake's ends or starts, so an effect that ends on
+            # this wake does not make room for one that starts on it).
+            def emit_room_counted(z, limit)
+              z.load :hl, P::EFFECTS_FREE
+              z.load :a, limit
+              z.sub_a [:hl]
+              z.inc :l
+              z.load [:hl], :a
+            end
+
+            # HL the state of an effect asked for. One that sounds already starts over, and one of a
+            # group is never held, and neither takes room. Any other waits (stays asked for, and
+            # the pass leaves it) where this wake has no room, and takes one of the room where it
+            # has.
+            def emit_start_needs_room(z)
+              z.bit P::RUNNING_BIT, [:hl]
+              z.jump_relative :nz, :effect_frame_starts
+              z.load :a, [P::EFFECT_INDEX]
+              z.call :effect_traits
+              z.load :a, [:hl]
+              z.or_a :a
+              z.jump_relative :nz, :effect_frame_not_free
+              z.load :hl, P::EFFECTS_ROOM
+              z.load :a, [:hl]
+              z.or_a :a
+              z.ret :z
+              z.dec [:hl]
+              z.dec :l
+              z.inc [:hl]
+              z.label :effect_frame_not_free
+              z.load :a, [P::EFFECT_INDEX]
+              z.call :effect_state
+            end
+
+            # :effect_free_released, HL the state of a sounding effect that is ending: one of no
+            # group has one fewer sounding. Keeps HL.
+            def emit_free_released(z)
+              z.label :effect_free_released
+              z.push :hl
+              z.load :a, [P::EFFECT_INDEX]
+              z.call :effect_traits
+              z.load :a, [:hl]
+              z.or_a :a
+              z.jump_relative :nz, :effect_free_released_done
+              z.load :hl, P::EFFECTS_FREE
+              z.dec [:hl]
+              z.label :effect_free_released_done
+              z.pop :hl
+              z.ret
+            end
+
             # :effect_frame, the effect EFFECT_INDEX names, once in a wake
             # (Reference::Player#play_effect_frame): one cut off is let go of; one asked for starts
             # from its first note; one sounding that has run its length is let go of; and one
             # sounding walks a tick of its parts.
-            def emit_frame(z)
+            def emit_frame(z, limit)
               z.label :effect_frame # HL the effect's state
               z.bit P::STOPPING_BIT, [:hl]
               z.jump_relative :z, :effect_frame_stopped
@@ -342,6 +396,8 @@ module VBlank
               z.label :effect_frame_stopped
               z.bit P::ASKED_BIT, [:hl]
               z.jump_relative :z, :effect_frame_going
+              emit_start_needs_room(z) if limit
+              z.label :effect_frame_starts
               z.call :effect_start
               z.load :a, [P::EFFECT_INDEX]
               z.call :effect_state
@@ -558,10 +614,14 @@ module VBlank
             # let go of: its owner freed, its wobble and tone shapes stopped, the voice written
             # silent and [:note, name, 0] and [:voice, channel, name, 0, 0] logged (and [:noise,
             # nil] for the noise voice).
-            def emit_finish(z)
+            def emit_finish(z, limit)
               z.label :effect_finish
               z.load :a, [P::EFFECT_INDEX]
               z.call :effect_state
+              if limit
+                z.bit P::RUNNING_BIT, [:hl]
+                z.call :nz, :effect_free_released
+              end
               z.res P::RUNNING_BIT, [:hl]
               z.inc :l
               z.load :a, [:hl]
@@ -658,6 +718,7 @@ module VBlank
               z.inc :a
               z.load [P::LOOP_COUNT], :a
               z.jump :effect_finish_voice
+              emit_free_released(z) if limit
             end
 
             # What an effect's records are walked by, which a song's are as well: :channels_step and

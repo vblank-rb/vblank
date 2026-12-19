@@ -181,6 +181,21 @@ class TestGenesisZ80RamMap < Minitest::Test
     refute (Player::VOICE_RECORDS...Player::SCALARS).cover?(traits.begin), "the traits are in a voice's record"
   end
 
+  # The two bytes a game with `effects_at_once:` counts room in sit in the block where the music
+  # volume keeps its level (refused with effects), the room the byte after the count (the routines
+  # reach it by one step of L), apart from the traits, the unread record and HELD.
+  def test_the_effects_at_once_counts_sit_in_the_voice_block_apart_from_the_other_effects_bytes
+    counts = Player::EFFECTS_FREE..Player::EFFECTS_ROOM
+    block = Player::VOICE_STATE...Player::VOICE_STATE_END
+
+    assert_equal Player::EFFECTS_FREE + 1, Player::EFFECTS_ROOM
+    assert_equal Player::EFFECTS_FREE >> 8, Player::EFFECTS_ROOM >> 8
+    assert block.cover?(counts.begin) && block.cover?(counts.end)
+    refute counts.cover?(Player::HELD)
+    refute counts.cover?(Player::EFFECT_TRAITS), "the counts are over the traits"
+    refute counts.cover?(Player::UNREAD_RECORD), "the counts are over the unread record"
+  end
+
   def test_the_program_ends_below_the_voice_records_with_room_to_grow
     program = Driver.with_clock_driver_built(plays_songs: true) do
       Driver.program(Runtime::Wakes.plan_of(SoundMomentsGame.program(console: :genesis, song_on: { 2 => nil }, chime_on: { 5 => nil })))
