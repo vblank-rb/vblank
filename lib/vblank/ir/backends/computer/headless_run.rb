@@ -291,6 +291,7 @@ module VBlank
             @save.use_memory!(SaveLayout.memory_of(program))
             @read_program = program
             @console = program.described_console
+            IR::Buttons.refuse_keys_without_keyboard!(@held, @console)
             @keeps_save = Saving.named_by?(program)
             @vars = {}
             @lists = {}
@@ -639,7 +640,11 @@ module VBlank
           end
 
           # The buttons the test's input script gives for +frame+, or the ones held for the whole run.
-          def scripted_buttons(frame) = @input_script ? Array(@input_script.call(frame)) : @held
+          def scripted_buttons(frame)
+            held = @input_script ? Array(@input_script.call(frame)) : @held
+            IR::Buttons.refuse_keys_without_keyboard!(held, @console)
+            held
+          end
 
           # The buttons sent to the program for +frame+. A checked run keeps a note of each, to play
           # the same ones on the interpreter (Computer::Check).

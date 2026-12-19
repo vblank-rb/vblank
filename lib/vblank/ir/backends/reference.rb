@@ -395,6 +395,7 @@ module VBlank
         def size_screen_for(node)
           program = node.kind == :program ? node : Build.program
           @console = program.described_console
+          IR::Buttons.refuse_keys_without_keyboard!(@held.to_a, @console)
           # Whose build's sprite pieces the lines count (#sprite_piece_places).
           @program_played = program
           # How tall a piece of a sprite is on that console, for the lines it counts (#mark_slices_left_out).
@@ -4782,6 +4783,9 @@ module VBlank
           @pulls = IR::Buttons.pulls(buttons)
           names = IR::Buttons.held_names(buttons)
           [*names, *@pulls.keys].each { |b| check_holdable_button!(b) }
+          # Asked as soon as the console is known: at once for a script's frames, and at the run's
+          # start for what a test held before it (#size_screen_for).
+          IR::Buttons.refuse_keys_without_keyboard!(names, @console) if @console
           Set.new(names)
         end
 

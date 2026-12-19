@@ -5,9 +5,9 @@
 module VBlank
   module IR
     module Buttons
-      # The keys of a standard PC keyboard a DOS program can be pressed, one name for each: the same
-      # names in a test, a film and a tape, and the names ruby-dos-emulator's Core takes
-      # (RubyDOSEmulator::Keyboard::KEYS).
+      # A PC keyboard's keys, one name for each: the same names in a test, a film and a tape.
+      # The list is written from the DOS emulator's key table (RubyDOSEmulator::Keyboard::KEYS)
+      # and is only a source of names here: a build holds them without the emulator.
       KEYBOARD_NAMES = %i[
       key_backspace key_tab key_enter key_pause key_escape key_space
       key_quote key_comma key_minus key_period key_slash key_0

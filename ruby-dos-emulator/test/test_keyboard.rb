@@ -61,11 +61,26 @@ class TestKeyboard < Minitest::Test
     end
   end
 
-  def test_two_names_for_one_key_are_one_key_held
+  # Counts the key events the machine is handed, for the test below. The core drops an event for a key already in
+  # the state it asks for, so only the calls made show whether a key was handed over once.
+  module KeyEventLog
+    LOG = []
+
+    def key_event(down, code)
+      LOG << [down, code]
+      super
+    end
+  end
+  RubyDOSEmulator::Machine.prepend(KeyEventLog)
+
+  def test_two_names_for_one_key_are_one_key_held_and_the_machine_is_told_once
     reading_keys do |core|
+      KeyEventLog::LOG.clear
       core.press(%i[ctrl key_left_ctrl])
+      core.press([])
 
       assert_equal Keyboard::KEYS.fetch(:key_left_ctrl), RubyDOSEmulator::Core::KEYS.fetch(:ctrl)
+      assert_equal [[true, 306], [false, 306]], KeyEventLog::LOG
     end
   end
 

@@ -58,14 +58,46 @@ class TestDOSKeys < Minitest::Test
     end
   end
 
-  def test_a_film_holds_a_key_the_way_it_holds_a_button
-    keys = ->(frame) { frame < 5 ? :key_q : %i[left key_f1] }
-    reading_keys do |probe|
-      probe.step(5, keys: Buttons.mask(keys.call(0)))
+  # An EXE that tells the reader where its data segment is, as every program does, then copies the
+  # keyboard port into the first byte of it, again and again.
+  private def port_reading_exe
+    asm = VBlank::IR::Backends::DOS::X86.new
+    asm.mov_segment(:ax, :data)
+    asm.mov(:ds, :ax)
+    asm.xor(:bx, :bx)
+    asm.mov(:es, :bx)
+    asm.mov(VBlank::IR::Backends::DOS::X86.mem(nil, VBlank::Diagnostics::DOSMemory::DATA_SEGMENT_AT, seg: :es), :ax)
+    asm.label("again")
+    asm.in_byte(VBlank::Console::DOSHardware::KEYBOARD_PORT)
+    asm.mov(VBlank::IR::Backends::DOS::X86.mem(nil, 0, size: 8), :al)
+    asm.jmp("again")
+    data_segment = (asm.here + 15) / 16
+    assembled = asm.assemble(data: data_segment)
+    VBlank::Cartridge::DOSEXE.new(assembled.bytes.ljust(data_segment * 16, "\0"), title: "PORT", entry: [0, 0],
+                                  stack: [data_segment, 0xFFFE], extra_paragraphs: 0x1000,
+                                  relocations: assembled.segment_words.map { |at| [0, at] })
+  end
 
-      assert_equal 0x10, probe.peek_linear(0x600, 1).getbyte(0)
-    end
-    assert_equal %i[left key_f1], Buttons.pad_names(%i[left key_f1]) + Buttons.key_names(%i[left key_f1])
+  # What the reader a film and a test play a cartridge through hands to a program, key by key:
+  # Escape and Space, the two a program's menu needs.
+  def test_the_reader_holds_escape_and_space_in_a_program_that_reads_the_keyboard_port
+    reader = VBlank::Diagnostics::Verifier.new(port_reading_exe, frames: 5)
+
+    reader.step(5, keys: Buttons.mask(:key_escape))
+
+    assert_equal 0x01, reader.mem8(0)
+    reader.step(5, keys: 0)
+    reader.step(5, keys: Buttons.mask(:key_space))
+
+    assert_equal 0x39, reader.mem8(0)
+  end
+
+  def test_a_film_side_steps_a_dos_program_with_a_key_held
+    side = VBlank::Diagnostics::FilmCartridge.open(port_reading_exe)
+    side.step(3, keys: Buttons.mask(:key_escape))
+    side.step(3, keys: Buttons.mask(%i[key_space key_q]))
+  ensure
+    side&.close
   end
 
   def test_a_tape_holds_keys_by_the_same_names_in_the_console_order

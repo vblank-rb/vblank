@@ -74,7 +74,9 @@ module VBlank
       EVERY_BUTTON_MASK = (1 << NAMES.length) - 1
 
       # The keys of a PC keyboard (KEYBOARD_NAMES), as a Set to ask, and the first bit of the number
-      # that holds them: above the last player's.
+      # that holds them: above the last player's. A key's bit is its place in the generated list,
+      # and may move when the list is written again. That is harmless: a tape keeps names, and
+      # nothing saves a number.
       KEYBOARD_SET = KEYBOARD_NAMES.to_set.freeze
       KEYBOARD_SHIFT = PLAYER_SHIFT * MOST_PLAYERS
 
@@ -174,6 +176,21 @@ module VBlank
       # Whether +name+ is a key of a PC keyboard (KEYBOARD_NAMES). Only a DOS program is pressed
       # one; every other console, and the interpreter, let it go by.
       def key?(name) = KEYBOARD_SET.include?(name)
+
+      # The first key of a PC keyboard held in the number +mask+, or nil.
+      def key_in(mask) = KEYBOARD_NAMES.find { |name| mask.anybits?(1 << bit_of(name)) }
+
+      # Refuses a key of a PC keyboard among +held+ for a program of +console+ (a
+      # Console::Description) that has no keyboard, naming the key and the buttons the console has.
+      # Every place a run is told what to hold asks this, so no number for a console but a DOS
+      # program's carries a key.
+      def refuse_keys_without_keyboard!(held, console)
+        key = key_names(held).first or return
+        return if Console.for(console.name).has_keyboard?
+
+        raise ArgumentError, "#{key.inspect} is a key of a PC keyboard, and a #{console.title} program has no " \
+                             "keyboard. To fix this, hold only the buttons it has: #{console.buttons.join(', ')}."
+      end
 
       # The pad buttons among +held+, and the keys among +held+, each by name.
       def pad_names(held) = held_names(held).select { |name| HELD_NAMES.key?(name) }

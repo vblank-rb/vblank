@@ -122,6 +122,8 @@ module VBlank
           raise RunComparison::AsksTheInterpreter, "a step budget (`max_steps:`)" if max_steps
 
           build(program) unless @built_for.equal?(program)
+          # What a test held before the run is checked too, once the console is known.
+          IR::Buttons.refuse_keys_without_keyboard!(@held, program.described_console)
           @places = @rom.built
           @drawn_sprites = SpriteNames.new(program)
           @declared_lists = program.walk.select { |node| node.kind == :list_new }.map(&:name).uniq
@@ -367,7 +369,11 @@ module VBlank
         end
 
         # The buttons the test's input script gives for +frame+, or the ones held for the whole run.
-        def scripted_buttons(frame) = @input_script ? Array(@input_script.call(frame)) : @held
+        def scripted_buttons(frame)
+          held = @input_script ? Array(@input_script.call(frame)) : @held
+          IR::Buttons.refuse_keys_without_keyboard!(held, @built_for.described_console)
+          held
+        end
 
         # The buttons sent to the cartridge for +frame+. A checked run keeps a note of each, to play
         # the same ones on the interpreter (CartridgeCheck).
