@@ -36,11 +36,12 @@ module VBlank
           FileUtils.cp(given, File.join(@folder, SAVE_NAME)) if given && File.size?(given)
         end
         @core = Emulator.open_dos(program || path, hold: hold, in_place: built)
-        @frames = 0
-        return unless hold
-
-        @core.run_frame until @core.gate_closed? || @core.frames > GATE_FRAMES
-        @core.release_gate
+        @last_audio = []
+        if hold
+          @core.run_frame until @core.gate_closed? || @core.frames > GATE_FRAMES
+          @core.release_gate
+        end
+        @core.take_audio # what the start-up sounded is no frame of the film's
       rescue StandardError
         @core&.destroy
         FileUtils.rm_rf(@folder) if @folder
@@ -71,8 +72,10 @@ module VBlank
       def step(frames, keys: 0)
         held = keys.zero? ? [] : IR::Buttons::EVERY_HOLDABLE.select { |name| keys.anybits?(IR::Buttons.mask(name)) }
         @core.press(held.filter_map { |button| KEYS[button] })
-        frames.times { @core.run_frame }
-        @frames = frames
+        @last_audio = Array.new(frames) do
+          @core.run_frame
+          @core.take_audio.flatten.pack("s<*")
+        end
       end
 
       # The picture the card shows, as four bytes a pixel: red, green, blue and one unused. The card is sent
@@ -82,8 +85,10 @@ module VBlank
         @core.picture.pixels.map { |pixel| ((pixel >> 16) & 0xFF) | (pixel & 0xFF00) | ((pixel & 0xFF) << 16) }.pack("V*")
       end
 
-      # The sound of the last step, a String for each frame of it: empty, since the build makes none.
-      def audio_by_frame = Array.new(@frames) { "".b }
+      # The sound of the last step, a String of samples for each frame of it: 16 bits each, left and
+      # right by turns, at SoundRecording's rate for this console. What the core made while that
+      # frame ran, taken when it ended, so a frame's samples are its own.
+      def audio_by_frame = @last_audio.dup
 
       def read8(offset) = DOSMemory.read8(@core, offset)
       def read16(offset) = DOSMemory.read16(@core, offset)
