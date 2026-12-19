@@ -96,8 +96,10 @@ class TestGenesisZ80RamMap < Minitest::Test
 
   # The largest program the player makes: songs, the music volume that stops the count while silent,
   # and the game's own sounds. What a sound effect with a name will add (its code and its records)
-  # is built into the room this leaves, so a change that takes it back fails here.
-  LARGEST_PROGRAM_MOST_BYTES = Player::VOICE_STATE - 370
+  # is built into the room this leaves, so a change that takes it back fails here. An FM
+  # instrument's load as a run of an operator's writes freed about 600 bytes (the program was 6,466
+  # bytes of the 6,848): the room is held at 950.
+  LARGEST_PROGRAM_MOST_BYTES = Player::VOICE_STATE - 950
 
   private def largest_program
     game = VBlank.game("Z80 LARGEST", consoles: %i[genesis]) do
@@ -234,7 +236,7 @@ class TestGenesisZ80RamMap < Minitest::Test
   end
 
   # The largest build a game can ask for with the effects limit and a wave beside its songs, effects
-  # and own sounds still builds.
+  # and own sounds still builds, with the room a recorded part takes beside it.
   def test_a_game_with_effects_a_limit_and_a_wave_still_fits_below_the_voice_records
     tune = VBlank::Audio::Score.new(tempo: 60, ticks_per_beat: 24, length: 4, plays_once: true,
                                     parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :C4, length: 1)])])
@@ -257,7 +259,7 @@ class TestGenesisZ80RamMap < Minitest::Test
     plan = Runtime::Wakes.plan_of(game.program(console: :genesis))
     program = Driver.with_clock_driver_built(plays_songs: true, holds_voices: true) { Driver.with_own_sounds(:wave) { Driver.program(plan) } }
 
-    assert_operator program.code.size, :<=, Player::VOICE_STATE, "the program is #{program.code.size} bytes"
+    assert_operator program.code.size, :<=, Player::VOICE_STATE - 600, "the program is #{program.code.size} bytes"
   end
 
   def test_the_program_ends_below_the_voice_records_with_room_to_grow

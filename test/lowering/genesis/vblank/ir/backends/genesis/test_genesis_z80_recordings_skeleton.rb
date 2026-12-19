@@ -325,20 +325,29 @@ class TestGenesisZ80RecordingsSkeleton < Minitest::Test
 
   private def plan_for(score) = Genesis::Runtime::Wakes.plan_of(VBlank.game("PLAN", consoles: %i[genesis], &game_body(score, 50)).program(console: :genesis))
 
-  # A game whose sounds take what is left of the program room and a recording besides is refused in
-  # plain words, with the recording's own limit.
-  def test_a_game_with_effects_own_sounds_and_a_recording_beside_is_refused_in_plain_words
+  # A game with effects, its own sounds and a wave, and a recording beside them, fits below the
+  # recordings' state: the room the program freed is what lets a recorded part sit with them.
+  def test_a_game_with_effects_own_sounds_and_a_recording_beside_fits_below_the_recordings_state
     plan = plan_for(light_song)
-    build = ->(recordings) do
-      Driver.with_clock_driver_built(plays_songs: true, holds_voices: true) do
-        Driver.with_recordings(recordings) { Driver.with_own_sounds(:wave) { Driver.program(plan) } }
-      end
+    program = Driver.with_clock_driver_built(plays_songs: true, holds_voices: true) do
+      Driver.with_recordings(true) { Driver.with_own_sounds(:wave) { Driver.program(plan) } }
     end
 
-    assert_operator build.call(false).code.size, :<=, Genesis::Runtime::ClockPlayer::VOICE_STATE
-    error = assert_raises(Genesis::LoweringError) { build.call(true) }
-    assert_match(/sound program of this game is \d+ bytes/, error.message)
-    assert_match(/more than the Genesis sound processor has room for/, error.message)
+    assert_operator program.code.size, :<=, Recording::STATE - 200, "the program is #{program.code.size} bytes"
+  end
+
+  # A sound program that would run into the recordings' state is refused in plain words, with the
+  # recording's own limit.
+  def test_a_sound_program_past_the_recordings_state_is_refused_in_plain_words
+    Driver.with_clock_driver_built(plays_songs: true) do
+      Driver.with_recordings(true) do
+        Driver.refuse_oversized_program!(Recording::STATE)
+        error = assert_raises(Genesis::LoweringError) { Driver.refuse_oversized_program!(Recording::STATE + 1) }
+
+        assert_match(/sound program of this game is #{Recording::STATE + 1} bytes/, error.message)
+        assert_match(/1 more than the Genesis sound processor has room for/, error.message)
+      end
+    end
   end
 
   # The state is the 40 bytes below the voice records, each field in it and none on another.

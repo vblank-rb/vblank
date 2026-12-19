@@ -224,8 +224,10 @@ class TestGenesisZ80SoundEffects < Minitest::Test
   # With a three-part song and an effect that is never asked for, the claim of each note and the
   # passes over the effects cost what the same song's figure in a game with no effects became.
   # Where an effect sounds over the song: one part, and two parts on both square voices.
-  # The five bytes of the Z80's ready flag moved the program's length, and the figures to these.
-  OUR_LATEST_PSG_VOLUME_WITH_EFFECTS = { unplayed: 96_480, over_the_songs_note: 114_546, on_both_squares: 149_301 }.freeze
+  # The five bytes of the Z80's ready flag moved the program's length, and the figures with it,
+  # and the FM instrument's load in about 600 bytes fewer moved them to these (length alone: the
+  # old figures come back with that many bytes of padding).
+  OUR_LATEST_PSG_VOLUME_WITH_EFFECTS = { unplayed: 96_771, over_the_songs_note: 116_637, on_both_squares: 151_392 }.freeze
 
   private def three_part_song
     Score.new(tempo: [[0, 60], [4, 120]], ticks_per_beat: 24, length: 8, loop_from: 2,

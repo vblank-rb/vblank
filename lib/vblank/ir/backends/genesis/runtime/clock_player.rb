@@ -104,6 +104,8 @@ module VBlank
             FM_VOICES = PLAYER + 0x47 # The FM voices the song's parts play, a bit each
             PENDING_PARTS = PLAYER + 0x48 # One when a part's note has its chip writes made and its stream and log still to read
             FM_SLOT = PLAYER + 0x49 # The FM voice's place among the three of its half of the chip (0 to 2)
+            FM_OPERATOR_BYTES = 7 # An operator's bytes in a patch: its registers $30, $40 and on to $90
+            FM_OPERATOR_REGISTER_SPAN = FM_OPERATOR_BYTES * 0x10 # How far those registers run, 16 apart
             FM_KEY = PLAYER + 0x4A # What register $28 takes for the FM voice
             # Which rank holds each PSG voice, a byte a voice, nought for nobody (:claim_channel).
             OWNERS = PLAYER + 0x4E # Must stay in one 256-byte page: :owner_of_part adds a voice number to the low byte
@@ -2634,49 +2636,32 @@ module VBlank
             # :fm_instrument, from the copy in PATCH_BUFFER: the voice keyed off, each operator's
             # settings and envelope (its level only where it is not heard, which a note sets), the
             # slow wave's speed if the instrument has one, and the algorithm and feedback. The
-            # writes are made in the one stretch (WRITING held through it) with each one's
-            # instructions in line, a call for each costing about as much again as the write.
+            # writes are made in the one stretch (WRITING held through it).
+            #
+            # The chip's operator registers of one kind are 16 apart ($30 settings, $40 level, $50
+            # attack and so on), and the patch keeps an operator's seven bytes in that order, so an
+            # operator is one run of writes with the register stepping up by 16 and the patch
+            # pointer by one (:fm_instrument_run), the way a retail driver loops through its write
+            # helper. D is the register to write. The operators' places (OPERATOR_PLACES) differ by
+            # no rule, so each :fm_instrument_operator is given in A how far its first register is
+            # from where D stands after the operator before. E holds the heard operators' bits, so
+            # each operator takes its bit off the bottom.
             def emit_fm_instrument(z)
               z.label :fm_instrument
               z.call :fm_key_off
-              z.load :a, [FM_SLOT]
-              z.load :d, :a
               z.load :a, 1
               z.load [ClockDriver::WRITING], :a
               z.load :hl, PATCH_BUFFER + 3
-              waits = 0
-              write = lambda do |register|
-                z.load :a, :d
-                z.add_a register
-                z.load :b, :a
-                # The byte to write is read here, while the chip is still busy with the write
-                # before, so that it is written the moment the chip is ready and the read does
-                # not wait behind the busy flag.
-                z.load :c, [:hl]
-                z.inc :hl
-                2.times do |port|
-                  z.label :"fm_instrument_wait_#{waits}"
-                  z.load :a, [ClockDriver::YM_ADDRESS]
-                  z.and_a ClockDriver::BUSY
-                  z.jump :nz, :"fm_instrument_wait_#{waits}"
-                  waits += 1
-                  z.load [:iy, port], port.zero? ? :b : :c
-                end
-              end
-              4.times do |operator|
-                place = ChipWrites::OPERATOR_PLACES[operator]
-                write.call(ChipWrites::OPERATOR_SETTINGS + place)
-                # An operator that is heard has its level from the note: its byte is passed over.
-                z.load :a, [PATCH_BUFFER + 1]
-                z.bit operator, :a
-                z.jump :nz, :"fm_instrument_heard_#{operator}"
-                write.call(ChipWrites::OPERATOR_LEVEL + place)
-                z.jump :"fm_instrument_levelled_#{operator}"
-                z.label :"fm_instrument_heard_#{operator}"
-                z.inc :hl
-                z.label :"fm_instrument_levelled_#{operator}"
-                [ChipWrites::OPERATOR_ATTACK, ChipWrites::OPERATOR_DECAY, ChipWrites::OPERATOR_SUSTAIN,
-                 ChipWrites::OPERATOR_RELEASE, ChipWrites::OPERATOR_SHAPE].each { |base| write.call(base + place) }
+              z.load :c, [:hl]
+              z.inc :hl
+              z.load :a, [PATCH_BUFFER + 1]
+              z.load :e, :a
+              z.load :a, [FM_SLOT]
+              z.add_a ChipWrites::OPERATOR_SETTINGS + ChipWrites::OPERATOR_PLACES.first
+              z.load :d, :a
+              ChipWrites::OPERATOR_PLACES.each_with_index do |place, operator|
+                z.load :a, operator.zero? ? 0 : (place - ChipWrites::OPERATOR_PLACES[operator - 1] - FM_OPERATOR_REGISTER_SPAN) & 0xFF
+                z.call :fm_instrument_operator
               end
               z.xor_a :a
               z.load [ClockDriver::WRITING], :a
@@ -2692,7 +2677,56 @@ module VBlank
               z.load :c, :a
               z.load :a, ChipWrites::ALGORITHM
               z.jump :fm_write_slot
+              emit_fm_instrument_operator(z)
             end
+
+            # The operator's writes: :fm_instrument_operator, A the step to its first register from
+            # D, E the heard operators' bits (the lowest this operator's, shifted off at the end).
+            # It writes seven registers, or six where the operator is heard (its level is the
+            # note's), with C the first byte and HL at the one after. Each write is in line, a call
+            # for each costing about as much again as the write: the register D written once the
+            # chip is ready, then the byte C, then D stepped on by 16 and the next byte read while
+            # the chip is still busy with the write, so that it is written the moment the chip is
+            # ready and the read does not wait behind the busy flag. The last write reads the next
+            # operator's first byte, which is how the operator after it begins.
+            def emit_fm_instrument_operator(z)
+              waits = 0
+              write = lambda do
+                2.times do |port|
+                  z.label :"fm_instrument_wait_#{waits}"
+                  z.load :a, [ClockDriver::YM_ADDRESS]
+                  z.and_a ClockDriver::BUSY
+                  z.jump_relative :nz, :"fm_instrument_wait_#{waits}"
+                  waits += 1
+                  z.load [:iy, port], port.zero? ? :d : :c
+                end
+                z.load :a, :d
+                z.add_a 0x10
+                z.load :d, :a
+                z.load :c, [:hl]
+                z.inc :hl
+              end
+              z.label :fm_instrument_operator
+              z.add_a :d
+              z.load :d, :a
+              write.call
+              z.bit 0, :e
+              z.jump :nz, :fm_instrument_heard
+              write.call
+              z.label :fm_instrument_envelope
+              (FM_OPERATOR_BYTES - 2).times { write.call }
+              z.srl :e
+              z.ret
+              # The level the note sets is passed over, the register and the byte both.
+              z.label :fm_instrument_heard
+              z.load :c, [:hl]
+              z.inc :hl
+              z.load :a, :d
+              z.add_a 0x10
+              z.load :d, :a
+              z.jump :fm_instrument_envelope
+            end
+
             # :fm_patch_copy, A the patch's number: its PATCH_BYTES copied from the table to
             # PATCH_BUFFER.
             def emit_fm_patch_copy(z)
