@@ -165,7 +165,7 @@ module VBlank
                      "# Play it with `ruby` and this file's name. It needs Ruby 4.0 or newer, fiddle and SDL3.\n"
         # The library files a script carries, in the order they load: what the play code names
         # first, then the play code itself.
-        SCRIPT_PARTS = %w[vblank/ir/buttons.rb vblank/ir/computer_controls.rb vblank/ir/program_error.rb
+        SCRIPT_PARTS = %w[vblank/ir/keyboard_keys.rb vblank/ir/buttons.rb vblank/ir/computer_controls.rb vblank/ir/program_error.rb
                           vblank/ir/backends/ruby/live_game.rb vblank/ir/backends/ruby/written_game.rb
                           vblank/graphics/menu_font.rb vblank/live/window_menu.rb
                           vblank/live/lateness.rb vblank/live/rate.rb vblank/live/menu.rb vblank/live/settings.rb
@@ -177,12 +177,15 @@ module VBlank
         # not carry.
         SHELL_PARTS = %w[vblank/ir/start_file.rb vblank/original/releases.rb vblank/original/shell_facts.rb
                          vblank/live/background_unpacking.rb vblank/live/worker_unpacking.rb vblank/live/shell.rb].freeze
+        # The one file a part names with require_relative, carried in the script ahead of it (a script
+        # is one file, and the part's folder is not there).
+        SCRIPT_CARRIED_REQUIRE = /^\s*require_relative "keyboard_keys"[^\n]*\n/
         SCRIPT_MAIN = "rg_script_main.rb" # In RUNTIME_DIR: what plays the game, last in a script
         # The line the game's Ruby ends at in a script, which no line of the game's can be, and the
         # line the menu's letters (Graphics::MenuFont::PATH, carried after the parts) end at.
         SCRIPT_END = "RG_END_OF_THE_GAME"
         FONT_END = "RG_END_OF_THE_LETTERS"
-        private_constant :MAGIC_COMMENT, :SCRIPT_TOP, :SCRIPT_END, :FONT_END
+        private_constant :MAGIC_COMMENT, :SCRIPT_CARRIED_REQUIRE, :SCRIPT_TOP, :SCRIPT_END, :FONT_END
 
         # The game as Ruby with its runtime and the live driver: the body of a LiveGame's class, which
         # LiveGame.new makes a game of each time it is asked. Anything the runtime lacks is refused.
@@ -199,7 +202,10 @@ module VBlank
 
         # A library file's text for a script, without its magic comment: Ruby reads that line only at the
         # top of a file, and SCRIPT_TOP has it.
-        def read_part(part) = File.read(VBlank.root.join("lib", part), encoding: Encoding::UTF_8).delete_prefix(MAGIC_COMMENT)
+        def read_part(part)
+          text = File.read(VBlank.root.join("lib", part), encoding: Encoding::UTF_8).delete_prefix(MAGIC_COMMENT)
+          text.gsub(SCRIPT_CARRIED_REQUIRE, "")
+        end
 
         # +text+ as a heredoc ending at the line +ending+, which no line of it may be; +after+ is what
         # follows it on the line it starts on (a comma between arguments).
