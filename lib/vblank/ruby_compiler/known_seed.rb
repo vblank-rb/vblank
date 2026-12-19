@@ -83,11 +83,7 @@ module VBlank
       def read
         file = path # outside the rescue: an error in the key is a fault of the compiler's, never an entry that is missing
         begin
-          if File.file?(file)
-            entry = Marshal.load(File.binread(file))
-            File.utime(nil, nil, file) # a read is a use: pruning removes what nothing has used for a while
-            entry
-          end
+          Marshal.load(File.binread(file)).tap { mark_used(file) } if File.file?(file)
         rescue SystemCallError, EOFError, TypeError, ArgumentError
           nil # a file that cannot be read back whole (Marshal says which) is no seed
         end
@@ -121,6 +117,14 @@ module VBlank
 
       private
 
+      # A read is a use: pruning removes what nothing has used for a while. A seed that cannot be
+      # touched (another owner's, a read-only cache) was read all the same, and stays a seed.
+      def mark_used(file)
+        File.utime(nil, nil, file)
+      rescue SystemCallError
+        nil
+      end
+
       def strikes_after(kept, outcome)
         case outcome
         when :left_alone then kept.strikes + 1
@@ -136,7 +140,8 @@ module VBlank
           keeping = "#{file}.#{Process.pid}.#{rand(1 << 30)}"
           File.binwrite(keeping, Marshal.dump(entry))
           File.rename(keeping, file)
-          Cartridge::FilePruner.prune(File.dirname(file), matching: "*.known")
+          Cartridge::FilePruner.prune(File.dirname(file), matching: "*.known{,.*}")
+          Cartridge::CacheFolder.prune_retired_kinds(File.dirname(File.dirname(file)))
         rescue SystemCallError, TypeError
           nil # a place that cannot be dumped (Marshal says TypeError), or a folder that cannot be written, is no seed
         end

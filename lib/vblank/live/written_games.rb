@@ -28,6 +28,10 @@ module VBlank
     class WrittenGames
       FORMAT = 2 # The record's own layout; a record of another is not read
 
+      # How long a game nobody plays stays kept, and how much all of them may take.
+      UNUSED_DAYS = 14
+      MOST_MEGABYTES = 1024
+
       FOLDER_MODE = 0o700
       FILE_MODE = 0o600
       OTHERS_WRITE = 0o022 # The group's and everyone's write bits
@@ -66,11 +70,22 @@ module VBlank
       # told +settings+, is kept; +shell+ for the game built as a shell (Original::Shell), which is
       # another written game and kept apart.
       def slot(game_file:, console:, settings:, working_folder: Dir.pwd, shell: false)
+        prune
         game_file = File.expand_path(game_file)
         identity = JSON.generate([game_file, File.expand_path(working_folder), console.to_s, settings.sort.to_h, *("shell" if shell)])
         name = "#{File.basename(game_file, '.rb').gsub(/[^A-Za-z0-9_-]/, '_')}-#{Digest::SHA256.hexdigest(identity)[0, 16]}"
         Slot.new(File.join(@root, name))
       end
+
+      # Removes the games nobody has played for UNUSED_DAYS, and the least recently played while
+      # the folders hold more than MOST_MEGABYTES, at most once a day (Cartridge::FilePruner). A
+      # game is played by reading its files once, as it starts, so one removed while it runs is
+      # still read whole, and one removed before it starts is built again. Playing a game touches
+      # its record (Slot#current?).
+      def prune
+        Cartridge::FilePruner.prune_folders(@root, days: UNUSED_DAYS, megabytes: MOST_MEGABYTES)
+      end
+      private :prune
 
       # One kept game: its folder holds the written game (game.rb) and the record of its build
       # (record.json), the record written last.
@@ -95,11 +110,14 @@ module VBlank
           return false unless File.file?(script_path) && File.file?(record_path) && owners_alone?
 
           record = JSON.parse(File.read(record_path))
-          (!match || record["match"] == true) &&
-            record["format"] == FORMAT && record["console"] == console.to_s && record["settings"] == plain_settings(settings) &&
-            record["ruby"] == RUBY_VERSION && record["library"] == library.to_plain &&
-            record["game"] == Digest::SHA256.file(script_path).hexdigest &&
-            BuildInputs.from_plain(record.fetch("inputs")).current?
+          played = (!match || record["match"] == true) &&
+                   record["format"] == FORMAT && record["console"] == console.to_s &&
+                   record["settings"] == plain_settings(settings) &&
+                   record["ruby"] == RUBY_VERSION && record["library"] == library.to_plain &&
+                   record["game"] == Digest::SHA256.file(script_path).hexdigest &&
+                   BuildInputs.from_plain(record.fetch("inputs")).current?
+          mark_used if played
+          played
         rescue JSON::ParserError, KeyError
           false
         end
@@ -135,6 +153,13 @@ module VBlank
         end
 
         private
+
+        # The record's modification time is when the game was last played: what pruning goes by.
+        def mark_used
+          FileUtils.touch(record_path)
+        rescue SystemCallError
+          nil # a folder this process cannot write is only never marked
+        end
 
         def plain_settings(settings) = settings.to_h { |name, value| [name.to_s, value.to_s] }.sort.to_h
 

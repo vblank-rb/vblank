@@ -41,6 +41,17 @@ module SeedSetupLog
 end
 VBlank::RubyCompiler::KnownSeed.prepend(SeedSetupLog)
 
+# Makes setting a file's times fail, as it does on a seed another user owns, in a test that sets
+# Ractor.current[:refuse_to_touch].
+module SeedTouchRefused
+  def utime(*)
+    raise Errno::EPERM if Ractor.current[:refuse_to_touch]
+
+    super
+  end
+end
+File.singleton_class.prepend(SeedTouchRefused)
+
 class TestKnownSeed < Minitest::Test
   runs_on_the_main_ractor! # sets the folder the seed is kept in, and the logger, for the whole process
 
@@ -222,6 +233,28 @@ class TestKnownSeed < Minitest::Test
     digest_of_build
 
     assert_operator File.mtime(kept), :>, Time.now - 60
+  end
+
+  def test_a_seed_that_cannot_be_touched_is_still_read
+    digest_of_build
+    forget_setup_runs
+    Ractor.current[:refuse_to_touch] = true
+    digest_of_build
+
+    assert_equal 1, setup_runs, "the seed was read although its time could not be set"
+  ensure
+    Ractor.current[:refuse_to_touch] = nil
+  end
+
+  def test_what_a_build_that_stopped_half_way_left_beside_the_seeds_goes_with_the_old_ones
+    left = File.join(@folder, "#{'1' * 64}.known.4242.99")
+    File.binwrite(left, "half a seed")
+    thirty_days_ago = Time.now - (30 * 86_400)
+    File.utime(thirty_days_ago, thirty_days_ago, left)
+
+    digest_of_build
+
+    refute_path_exists left
   end
 
   def test_the_setting_turns_it_off

@@ -114,4 +114,160 @@ class TestFilePruner < Minitest::Test
       assert_equal "xxxxx", reader.read
     end
   end
+
+  # --- whole entry folders ---
+
+  private def entry_folder(name, bytes: 10, days_ago: 0)
+    folder = File.join(@folder, name)
+    FileUtils.mkdir_p(File.join(folder, "inner"))
+    File.binwrite(File.join(folder, "inner", "file"), "x" * bytes)
+    stamp = @now - (days_ago * DAY)
+    File.utime(stamp, stamp, File.join(folder, "inner", "file"), File.join(folder, "inner"), folder)
+    folder
+  end
+
+  private def prune_folders(**options)
+    FilePruner.prune_folders(@folder, now: @now, **options)
+  end
+
+  public
+
+  def test_a_folder_nothing_inside_was_used_for_longer_than_the_age_is_removed
+    entry_folder("old", days_ago: 20)
+    entry_folder("new", days_ago: 2)
+
+    prune_folders(days: 14)
+
+    assert_equal ["new"], names
+  end
+
+  def test_one_fresh_file_deep_inside_keeps_the_whole_folder
+    old = entry_folder("busy", days_ago: 40)
+    File.utime(@now, @now, File.join(old, "inner", "file"))
+    File.utime(@now - (40 * DAY), @now - (40 * DAY), File.join(old, "inner"), old)
+
+    prune_folders(days: 14)
+
+    assert_equal ["busy"], names
+  end
+
+  def test_folders_past_the_size_cap_go_least_recently_used_first
+    entry_folder("a", bytes: 400_000, days_ago: 3)
+    entry_folder("b", bytes: 400_000, days_ago: 2)
+    entry_folder("c", bytes: 400_000, days_ago: 1)
+
+    prune_folders(megabytes: 1)
+
+    assert_equal %w[b c], names
+  end
+
+  def test_a_folder_the_skip_names_stays_however_old
+    entry_folder("kept", days_ago: 100)
+    entry_folder("other", days_ago: 100)
+
+    prune_folders(days: 14, skip: ->(path) { File.basename(path) == "kept" })
+
+    assert_equal ["kept"], names
+  end
+
+  def test_files_and_hidden_folders_beside_the_entries_are_not_entries
+    entry("loose.lock", days_ago: 100)
+    entry_folder(".hidden", days_ago: 100)
+
+    prune_folders(days: 14)
+
+    assert_equal %w[.hidden loose.lock], names
+  end
+
+  def test_folders_are_pruned_once_a_day_by_the_marker
+    prune_folders
+    entry_folder("old", days_ago: 20)
+
+    assert_nil prune_folders(days: 14)
+    assert_equal ["old"], names
+  end
+
+  def test_a_folder_a_crash_left_half_removed_is_swept_by_the_next_prune
+    leftover = File.join(@folder, "#{FilePruner::TRASH_PREFIX}123-old")
+    FileUtils.mkdir_p(File.join(leftover, "inner"))
+    File.write(File.join(leftover, "inner", "file"), "half")
+
+    prune_folders
+
+    refute_path_exists leftover
+  end
+
+  def test_a_removed_folder_leaves_nothing_behind
+    entry_folder("old", days_ago: 20)
+
+    assert_equal 1, prune_folders(days: 14)
+    assert_empty Dir.children(@folder).reject { it == FilePruner::MARKER }
+  end
+
+  def test_a_symlink_entry_removes_only_the_link
+    outside = Dir.mktmpdir("file-pruner-outside")
+    File.write(File.join(outside, "precious"), "keep")
+    link = File.join(@folder, "link")
+    File.symlink(outside, link)
+    long_ago = @now - (20 * DAY)
+    File.lutime(long_ago, long_ago, link)
+
+    prune_folders(days: 14)
+
+    refute File.symlink?(link)
+    assert_path_exists File.join(outside, "precious")
+  ensure
+    FileUtils.rm_rf(outside)
+  end
+
+  def test_a_marker_dated_in_the_future_does_not_stop_pruning
+    marker = File.join(@folder, FilePruner::MARKER)
+    FileUtils.touch(marker, mtime: @now + (30 * DAY))
+    entry("old.known", days_ago: 20)
+
+    assert_equal 1, prune(days: 14)
+  end
+
+  def test_a_folder_prune_with_a_future_marker_runs_too
+    FileUtils.touch(File.join(@folder, FilePruner::MARKER), mtime: @now + (30 * DAY))
+    entry_folder("old", days_ago: 20)
+
+    assert_equal 1, prune_folders(days: 14)
+  end
+
+  def test_a_file_exactly_as_old_as_the_age_stays_and_one_second_older_goes
+    entry("edge.known", days_ago: 14)
+    entry("past.known", days_ago: 14 + (1.0 / DAY))
+
+    prune(days: 14)
+
+    assert_equal ["edge.known"], names
+  end
+
+  def test_files_that_add_up_to_exactly_the_cap_all_stay
+    entry("a.known", bytes: 512 * 1024, days_ago: 2)
+    entry("b.known", bytes: 512 * 1024, days_ago: 1)
+
+    prune(megabytes: 1)
+
+    assert_equal %w[a.known b.known], names
+  end
+
+  def test_one_byte_over_the_cap_removes_the_oldest
+    entry("a.known", bytes: (512 * 1024) + 1, days_ago: 2)
+    entry("b.known", bytes: 512 * 1024, days_ago: 1)
+
+    prune(megabytes: 1)
+
+    assert_equal ["b.known"], names
+  end
+
+  def test_folders_that_add_up_to_exactly_the_cap_all_stay
+    entry_folder("a", bytes: 512 * 1024, days_ago: 2)
+    entry_folder("b", bytes: 512 * 1024, days_ago: 1)
+
+    prune_folders(megabytes: 1)
+
+    assert_equal %w[a b], names
+  end
 end

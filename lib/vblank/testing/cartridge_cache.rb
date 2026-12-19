@@ -305,6 +305,10 @@ module VBlank
         Dir.glob(File.join(@folder, "*.marshal.*.*")).each { |left| FileUtils.rm_f(left) if modified_before?(left, stale_before) }
         # What a cartridge was last built from, for one no run has built for EXPIRE_DAYS.
         Dir.glob(File.join(@base, "last", "*.json")).each { |last| FileUtils.rm_f(last) if modified_before?(last, expired_before) }
+        # Folders of retired kinds, beside this one. A size cap is not added here:
+        # a cartridge is several files (see #cartridge_path), so removing one by size would orphan
+        # the rest.
+        Cartridge::CacheFolder.prune_retired_kinds(File.dirname(@base))
       end
 
       # Whether +path+ was last written before +time+. Another process can rename or remove a file

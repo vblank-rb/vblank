@@ -30,11 +30,11 @@ module VBlank
     #
     # Each change to that part of the library misses once and writes a new entry, so entries are
     # pruned (Cartridge::FilePruner): one no build has read for EXPIRE_DAYS goes when the next is
-    # stored, and so does a
-    # half-written one left by a build that stopped. Two builds at once, in two processes, Ractors or threads, may each
-    # miss and each store the same bytes: an entry is written under a name of its own and then renamed,
-    # so neither reads half of one, and an entry that cannot be read is made again. A PackCache
-    # keeps only the digests of the library and the copies it has keyed, and is made for each build.
+    # stored, and so does a half-written one left by a build that stopped. Two builds at once, in
+    # two processes, Ractors or threads, may each miss and each store the same bytes: an entry is
+    # written under a name of its own and then renamed, so neither reads half of one, and an entry
+    # that cannot be read is made again. A PackCache keeps only the digests of the library and the
+    # copies it has keyed, and is made for each build.
     #
     # The key needs the program, which a build makes by building the routine, so a build that holds
     # the routine unbuilt (RoutineBuild) asks #pack_of_routine, which finds the program's digest in
@@ -345,6 +345,7 @@ module VBlank
         kinds = "*{#{ENTRY_EXTENSION},#{INDEX_EXTENSION},#{PARTIAL_EXTENSION}}"
         Cartridge::FilePruner.prune(@folder, matching: kinds, days: EXPIRE_DAYS,
                                              megabytes: MAXIMUM_MEGABYTES, every: 0)
+        Cartridge::CacheFolder.prune_retired_kinds(File.dirname(@folder))
       end
     end
   end

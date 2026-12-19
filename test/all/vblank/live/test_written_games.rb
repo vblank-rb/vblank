@@ -245,4 +245,35 @@ class TestWrittenGames < Minitest::Test
       refute inputs.paths.key?(written)
     end
   end
+
+  # Each game's folder is kept while it is used. A game nobody has played for two weeks goes when
+  # the next game is asked for, so the folder does not grow with every game file ever run.
+  def test_a_game_nobody_used_for_two_weeks_is_removed_when_a_slot_is_asked_for
+    Dir.mktmpdir do |root|
+      old = kept_slot(File.join(root, "kept"))
+      long_ago = Time.now - (30 * 86_400)
+      FileUtils.touch(Dir.glob(File.join(old.folder, "*")), mtime: long_ago)
+      File.utime(long_ago, long_ago, old.folder)
+      FileUtils.rm_f(File.join(root, "kept", ".pruned")) # the kept_slot's own ask pruned today
+
+      WrittenGames.new(File.join(root, "kept")).slot(game_file: "other.rb", console: :gba, settings: {})
+
+      refute_path_exists old.folder
+    end
+  end
+
+  def test_playing_a_kept_game_counts_as_using_it
+    Dir.mktmpdir do |root|
+      slot = kept_slot(File.join(root, "kept"))
+      long_ago = Time.now - (30 * 86_400)
+      FileUtils.touch(Dir.glob(File.join(slot.folder, "*")), mtime: long_ago)
+      File.utime(long_ago, long_ago, slot.folder)
+      FileUtils.rm_f(File.join(root, "kept", ".pruned")) # the kept_slot's own ask pruned today
+
+      assert slot.current?(console: :gba, settings: { shade: "2" }, library: LIBRARY_ONE)
+      WrittenGames.new(File.join(root, "kept")).slot(game_file: "other.rb", console: :gba, settings: {})
+
+      assert_path_exists slot.folder
+    end
+  end
 end
