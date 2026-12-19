@@ -30,7 +30,7 @@ class TestGenesisZ80RecordedParts < Minitest::Test
   # The longest wake the player makes, as test_genesis_z80_song_player.rb holds it.
   LOADING_WAKE_PIN_TSTATES = 33_160
 
-  Played = Data.define(:frames, :dac_writes, :wakes, :wake_returns, :begins, :log_mades, :snapshots, :start_place, :ticks_a, :ticks_b)
+  Played = Data.define(:frames, :dac_writes, :wakes, :wake_returns, :begins, :log_mades, :reshows, :snapshots, :start_place, :ticks_a, :ticks_b)
   Snapshot = Data.define(:place, :after_wake, :between_wakes, :register, :unsafe, :wakes_so_far)
 
   private def note(at, length, **options) = Score::Note.new(at: at, key: :C4, length: length, **options)
@@ -101,7 +101,7 @@ class TestGenesisZ80RecordedParts < Minitest::Test
     address = rom.bytes.index(DATA.first(samples).pack("C*").b)
     start_place = 0x8000 | (address & 0x7FFF)
     core = VBlank::Diagnostics::Emulator.open_genesis(path)
-    names = { dac: :recording_dac_writing, wake: :wake_entry, wake_return: :wake_return, begin: :recording_begin, log: :log_made }
+    names = { dac: :recording_dac_writing, wake: :wake_entry, wake_return: :wake_return, begin: :recording_begin, log: :log_made, reshow: :recording_wake_end }
     core.watch_z80_arrivals(names.values.map { |name| labels.fetch(name) })
     by_address = names.to_h { |key, name| [labels.fetch(name), key] }
     arrivals = Hash.new { |hash, key| hash[key] = [] }
@@ -118,7 +118,7 @@ class TestGenesisZ80RecordedParts < Minitest::Test
                                 wakes_so_far: arrivals[:wake_return].size)
     end
     Played.new(frames: frames, dac_writes: arrivals[:dac], wakes: arrivals[:wake], wake_returns: arrivals[:wake_return],
-               begins: arrivals[:begin], log_mades: arrivals[:log], snapshots: snapshots, start_place: start_place, ticks_a: ticks.fetch(:a), ticks_b: ticks.fetch(:b))
+               begins: arrivals[:begin], log_mades: arrivals[:log], reshows: arrivals[:reshow], snapshots: snapshots, start_place: start_place, ticks_a: ticks.fetch(:a), ticks_b: ticks.fetch(:b))
   end
 
   private def one_note = song([note(4, 6)])
@@ -497,6 +497,20 @@ class TestGenesisZ80RecordedParts < Minitest::Test
   def test_the_checked_run_agrees_with_a_recording_across_a_bank
     program = program_of(one_note, samples: 1500, pad: pad_for_samples_ahead_of_bank_end(600))
     Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program, frames: 90) }
+  end
+
+  # The recording's bank is shown again before the wake returns, so the wake that is held to the
+  # loading pin and the tick bound is measured with that work in it.
+  def test_the_bank_is_shown_again_inside_the_wake_that_is_measured
+    played = play(loading_with_recording)
+    inside = played.reshows.count do |at|
+      entered = played.wakes.select { |clock| clock <= at }.max
+      returned = played.wake_returns.select { |clock| clock >= at }.min
+      entered && returned && (played.wakes.select { |clock| clock > entered }.min || Float::INFINITY) > returned
+    end
+
+    assert_operator played.reshows.size, :>=, 20
+    assert_equal played.reshows.size, inside
   end
 
   # --- the cost ---

@@ -715,12 +715,11 @@ module VBlank
               z.load :c, timers_running
               z.call :chip_write
               z.call :next_count
+              # The recording's bank shown again: the song's reads moved the window, and the
+              # sounder reads next. It is part of the wake, and of the gap the DAC is quiet for.
+              z.call :recording_wake_end if takes_recordings?
               z.label :wake_return
               z.call :serve_probe if probes_rom?
-              # The recording's bank shown again, after the wake has returned: the song's reads
-              # moved the window, and the sounder reads next. It is part of the gap the DAC is
-              # quiet for, not of the wake.
-              z.call :recording_wake_end if takes_recordings?
               z.jump :poll
               # The count for the run-out after the next, by the period's own ticks and cycles.
               emit_next_count(z, :next_count, ticks, over, fraction)
@@ -1091,13 +1090,28 @@ module VBlank
               z.sbc_hl :bc
               z.ret :z
               z.load [ROM_BANK_SHOWN], :bc
-              z.load :a, :c
-              8.times do
+              if takes_recordings?
+                # The nine writes go through HL, which is free by now: LD (HL),A takes seven
+                # T-states where LD (nn),A takes thirteen. Only a build with recordings, whose
+                # wake pays for a second bank change, is shortened this way; the others are the
+                # bytes and timing their writes were held to.
+                z.load :hl, BANK_REGISTER
+                z.load :a, :c
+                8.times do
+                  z.load [:hl], :a
+                  z.rrca
+                end
+                z.load :a, :b
+                z.load [:hl], :a
+              else
+                z.load :a, :c
+                8.times do
+                  z.load [BANK_REGISTER], :a
+                  z.rrca
+                end
+                z.load :a, :b
                 z.load [BANK_REGISTER], :a
-                z.rrca
               end
-              z.load :a, :b
-              z.load [BANK_REGISTER], :a
               z.ret
               z.label :rom_byte
               z.push :hl
