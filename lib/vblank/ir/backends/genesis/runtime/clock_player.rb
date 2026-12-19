@@ -129,13 +129,10 @@ module VBlank
             #
             # In a game with sound effects (holds_voices?, ClockEffects). An effect's parts are
             # channel records of their own, from EFFECT_CHANNEL_BASE, laid one effect after another
-            # in
-            # the order of the effects' ranks (the highest first, the order a wake plays them in),
-            # and
-            # each effect keeps EFFECT_STATE_BYTES: its flags (the three states below, and in the
-            # high
-            # four bits how many parts it has), the low byte of the place of its first record, and
-            # the ticks it has left (two bytes). The rest is in the cartridge's table
+            # in the order of the effects' ranks (the highest first, the order a wake plays them
+            # in), and each effect keeps EFFECT_STATE_BYTES: its flags (the three states below, and
+            # in the high four bits how many parts it has), the low byte of the place of its first
+            # record, and the ticks it has left (two bytes). The rest is in the cartridge's table
             # (Z80SongTable's effect entries), read when an effect is asked for, started or
             # finished.
             EFFECT_STATE = 0x1FE0
@@ -148,8 +145,8 @@ module VBlank
             STOPPING_BIT = 2 # Cut off by another of its group, and to be let go of at this wake
             PARTS_SHIFT = 4
             # The effects' own tempo count, two bytes (in a game whose effects tick on a count of
-            # their
-            # own), and what a wake keeps in passing from one pass over the effects to the next.
+            # their own), and what a wake keeps in passing from one pass over the effects to the
+            # next.
             EFFECT_TEMPO_COUNT = 0x1FF8
             EFFECT_END = 0x1FFA # The effect a pass over the effects ends before
             EFFECTS_ABOVE = 0x1FFB # How many effects outrank the song playing (the effects are in rank order)
@@ -158,22 +155,18 @@ module VBlank
             EFFECT_INDEX = 0x1F79 # The effect a routine is on
             LOAD_RANK = 0x1F7A # The rank byte the channel records being loaded take
             # The voices in the order they were first held by anybody, each a voice's number plus
-            # one
-            # (the interpreter's holders are kept in that order, which is the order an effect that
-            # ends logs the voices it lets go of in).
+            # one (the interpreter's holders are kept in that order, which is the order an effect
+            # that ends logs the voices it lets go of in).
             ORDER_COUNT = 0x1F7B
             EFFECTS_TOTAL = 0x1FFF # How many effects the game has, counted as the first wake reads their entries
             EFFECT_SLOTS_END = 0x1FFE # The low byte of the place past the last channel record an effect has started in
             EFFECTS_BASE = 0x1FFC # Where the effects' entries are in the table, two bytes, nought until the first is read
             # What the request for an effect needs of each effect's entry, two bytes each (its group
-            # and its
-            # priority), read on the first wake so that no request reads the cartridge. They sit
-            # where the
-            # music volume keeps its scalars, which a game with effects does not have.
+            # and its priority), read on the first wake so that no request reads the cartridge. They
+            # sit where the music volume keeps its scalars, which a game with effects does not have.
             EFFECT_TRAITS = SCALARS + 0x10
             # ...and a record of RECORD_BYTES that the events of a part that yields set the kinds of
-            # its
-            # notes in (nothing steps it).
+            # its notes in (nothing steps it).
             UNREAD_RECORD = SCALARS + 0x20
             ORDER_LIST = 0x1F7C
             # The few bytes of state at the top of the Z80's memory: the swell's and the game's own
@@ -220,16 +213,13 @@ module VBlank
             LEVEL_CHANNELS = Z80SongTable::LEVEL_CHANNELS
             # What a square voice whose note swells in keeps under the music volume, SWELL_KEPT
             # bytes in each of the three square voices' records (IR::Tunes::Swell): the step it
-            # climbs by (FADE_UP set;
-            # nought where the voice has no swell), its volume, the 256ths of a 64th counted toward
-            # the
-            # next step (two bytes), whether it is climbing, the number of the first of its sixteen
-            # sound log entries (two bytes), and the entry a hold or a new strike of it has to log.
-            # The chip is written when the wake's notes have written theirs, and the entry is logged
-            # after the notes' entries, as the interpreter orders them. SWELL_CEILING is the
-            # loudest the level allows
-            # (IR::Tunes.ceiling), SWELL_VOICE the voice a pass has reached and SWELL_ANY whether it
-            # found one that swells.
+            # climbs by (FADE_UP set; nought where the voice has no swell), its volume, the 256ths
+            # of a 64th counted toward the next step (two bytes), whether it is climbing, the number
+            # of the first of its sixteen sound log entries (two bytes), and the entry a hold or a
+            # new strike of it has to log. The chip is written when the wake's notes have written
+            # theirs, and the entry is logged after the notes' entries, as the interpreter orders
+            # them. SWELL_CEILING is the loudest the level allows (IR::Tunes.ceiling), SWELL_VOICE
+            # the voice a pass has reached and SWELL_ANY whether it found one that swells.
             SWELLS = VOICE_RECORDS + RECORD_SWELL
             SWELL_KEPT = 11
             SWELL_VOICES = 3
@@ -269,13 +259,12 @@ module VBlank
             FALLING = PLAYER + 0x4B
             # What a noise or square voice that fades keeps, FADE_BYTES for each of the four PSG
             # voices, in the voice's record after the fall: the step it fades by (nought where the
-            # voice does
-            # not fade), its volume (1 to 15), and the 256ths of a 64th counted toward the next
-            # step, two bytes. The count is the 68000 player's (Runtime::Sound, rt_sound_fades), a
-            # frame adding IR::Tunes::COUNTED_A_FRAME: a step of volume leaves each time the count
-            # holds `step` times 256, so only its high byte is compared with the step. FADING is
-            # the number of voices that fade, nought where none does, so a tick with none costs a
-            # test.
+            # voice does not fade), its volume (1 to 15), and the 256ths of a 64th counted toward
+            # the next step, two bytes. The count is the 68000 player's (Runtime::Sound,
+            # rt_sound_fades), a frame adding IR::Tunes::COUNTED_A_FRAME: a step of volume leaves
+            # each time the count holds `step` times 256, so only its high byte is compared with the
+            # step. FADING is the number of voices that fade, nought where none does, so a tick with
+            # none costs a test.
             FADES = VOICE_RECORDS + RECORD_FADE
             FADE_BYTES = 4
             FADE_STEP = 0
@@ -283,16 +272,15 @@ module VBlank
             FADE_COUNT = 2
             FADING = PLAYER + 0x4C
             # What a square voice that steps its tone shapes keeps, SHAPE_BYTES for each of the
-            # three square voices, in the voice's record:
-            # the four shapes as the note was given them (two bits each, kept turned so the
-            # current frame's is the lowest and the frame before's the highest), the voice's
-            # flags, the number of the lowest sound log entry its shapes make and how far past it
-            # each shape's entry is (the songs' entries are numbered in the order the game meets
-            # them, so one shape's number is not the next's). The PSG has one square shape, so a
-            # shape is written to no register: all the Z80 does is log [:duty, voice, shape] each
-            # wake one differs from the wake before's (Reference::Player#step_shapes), which the
-            # checked run holds to the interpreter's log. STEPPING's SHAPING_BIT is set while any
-            # voice steps.
+            # three square voices, in the voice's record: the four shapes as the note was given them
+            # (two bits each, kept turned so the current frame's is the lowest and the frame
+            # before's the highest), the voice's flags, the number of the lowest sound log entry its
+            # shapes make and how far past it each shape's entry is (the songs' entries are numbered
+            # in the order the game meets them, so one shape's number is not the next's). The PSG
+            # has one square shape, so a shape is written to no register: all the Z80 does is log
+            # [:duty, voice, shape] each wake one differs from the wake before's
+            # (Reference::Player#step_shapes), which the checked run holds to the interpreter's log.
+            # STEPPING's SHAPING_BIT is set while any voice steps.
             SHAPES = VOICE_RECORDS + RECORD_SHAPES
             SHAPE_BYTES = 8
             SHAPE_OFFSETS = 4 # four bytes: what each shape's entry number is past the entry number in SHAPE_ENTRY
@@ -303,9 +291,8 @@ module VBlank
             SHAPE_ACTIVE_BIT = 7
             SHAPE_FRESH_BIT = 6 # struck this tick: frame 0, which logs nothing
             # STEPPING is one byte for what the wake steps after the song: bit SHAPING_BIT while a
-            # voice
-            # steps its shapes and SLIDING_BIT while a note slides, so a wake with neither costs one
-            # test.
+            # voice steps its shapes and SLIDING_BIT while a note slides, so a wake with neither
+            # costs one test.
             STEPPING = PLAYER + 0x4D
             SHAPING_BIT = 0
             SLIDING_BIT = 1
@@ -336,8 +323,7 @@ module VBlank
             WOBBLE_CARRIES_BIT = 0
             WOBBLE_LOW_IS_NOTE_BIT = 1
             # The first square voice's slide (Audio::PitchSlide), which the Advance's own circuit
-            # does
-            # and the PSG has none of: the record of the note's tone words that the table holds
+            # does and the PSG has none of: the record of the note's tone words that the table holds
             # (Z80SongTable, ChipWrites.slide_words), read a word a wake. SLIDE holds where the next
             # word is (a place in the window, two bytes, and its bank, two bytes) and STEPPING's
             # SLIDING_BIT is set while a note slides.
@@ -364,6 +350,7 @@ module VBlank
             # (Z80SongTable) where an effect holds it, and this bit where anybody ever has.
             RANK_PLACE_MASK = 0x1F
             OWNER_SEEN_BIT = 7
+            FRESH_BIT = 2 # In CHANNEL_FLAGS: an effect's part that has not yet read its first event since the effect started
             YIELDED_BIT = 0 # In CHANNEL_FLAGS: the note just read found its voice held by a higher rank, so it is written and logged nowhere
 
             # The copy of the instrument a note or a load is written from, below the stack: the
@@ -442,9 +429,9 @@ module VBlank
             end
 
             # The byte at HL as A and on one, as :fetch does it. A game with sound effects reads it
-            # in
-            # line, calling only where HL passes the end of the window (:fetch_crossed): a wake that
-            # starts an effect reads a great many, and the call and return cost more than the read.
+            # in line, calling only where HL passes the end of the window (:fetch_crossed): a wake
+            # that starts an effect reads a great many, and the call and return cost more than the
+            # read.
             def emit_fetch(z)
               if holds_voices?
                 z.load :a, [:hl]
@@ -468,8 +455,7 @@ module VBlank
 
             # The number the first request of the game's own sound has in the ring: after the five
             # of the songs, the music volume's where the game has one, and the sound effects' where
-            # it
-            # has them (a game that holds voices is a game with sound effects).
+            # it has them (a game that holds voices is a game with sound effects).
             def own_request_base = 5 + (level? ? 1 : 0) + (holds_voices? ? 1 : 0)
 
             # The player's memory cleared, as the program starts.
@@ -615,7 +601,6 @@ module VBlank
               z.call :song_switch
               z.call :song_count
               z.call :effects_count if holds_voices?
-              z.call :nz, :effects_pass_above if false
               if level?
                 # The level the game last named, held by every voice before any note of this wake
                 # (Reference::Player#timer_wake: a tick's play_song_frame and a wake with none both
@@ -749,6 +734,13 @@ module VBlank
               # command byte at 32 a voice.
               z.load :a, [VOICES]
               z.load :c, :a
+              if holds_voices?
+                # A voice a sound effect holds is not the song's to silence.
+                z.call :effect_held_voices
+                z.cpl
+                z.and_a :c
+                z.load :c, :a
+              end
               z.load :b, 4
               if own?
                 z.load :hl, FADES + FADE_STEP
@@ -762,8 +754,7 @@ module VBlank
               3.times { z.rrca }
               z.or_a 0x9F
               z.load [PSG], :a
-              # The chip's silence is a write of the game's own sound's voice too: it fades no
-              # more.
+              # The chip's silence is a write of the game's own sound's voice too: it fades no more.
               z.load [:hl], 0 if own?
               z.label :silence_skip
               z.add_hl :de if own?
@@ -1472,9 +1463,8 @@ module VBlank
               z.load [:hl], 0
               z.pop :hl
               z.jump :event_next
-              # NOTE_FADES: the step the note fades or swells by (FADE_UP_BIT set to climb),
-              # which starts its voice's record at the part's volume, then the pitch as a NOTE
-              # has it.
+              # NOTE_FADES: the step the note fades or swells by (FADE_UP_BIT set to climb), which
+              # starts its voice's record at the part's volume, then the pitch as a NOTE has it.
               z.label :event_note_fades
               emit_fetch(z)
               if level?
@@ -1527,8 +1517,7 @@ module VBlank
               z.jump :event_note_pitch
               emit_note_swells(z) if level?
               # CLEAR_FADE: the voice's last note faded or swelled and this one does not, or is a
-              # rest, so
-              # its record stops stepping.
+              # rest, so its record stops stepping.
               z.label :event_clear_fade
               z.push :hl
               z.load :e, RECORD_FADE + FADE_STEP
@@ -2141,29 +2130,50 @@ module VBlank
               z.ret
             end
 
-            # The tone shapes of square voices. :shape_record finds the record of the part IX
-            # points to in HL. :shapes_step, once a wake after the song's tick, goes through the
-            # voices that step: a voice struck this wake only starts counting, and one a wake on
-            # logs the entry of its current shape where that is not the shape of the wake before
-            # (the lowest two bits against the highest two), then turns the shapes a place round.
-            # SHAPING is set to the voices still stepping. :shapes_cleared forgets what a song
-            # before left.
+            # The tone shapes of square voices. :shape_record finds the record of the part IX points
+            # to in HL. :shapes_step, once a wake after the song's tick, goes through the voices
+            # that step: a voice struck this wake only starts counting, and one a wake on logs the
+            # entry of its current shape where that is not the shape of the wake before (the lowest
+            # two bits against the highest two), then turns the shapes a place round. SHAPING is set
+            # to the voices still stepping. :shapes_cleared forgets what a song before left.
             def emit_shapes(z)
               z.label :shapes_cleared # and the slide: STEPPING is nought
-              z.xor_a :a
-              z.load [STEPPING], :a
-              # The bytes that make a voice do something by itself, nought in every voice; the
-              # swing of a wobble (WOBBLE_LEFT and the rest) stays for a vibrato that carries.
-              stopped = [RECORD_SHAPES + SHAPE_FLAGS]
-              stopped.unshift(RECORD_SWELL + SWELL_STEP, RECORD_SWELL + SWELL_PENDING) if level?
-              stopped.each do |offset|
-                z.load :e, offset
+              if holds_voices?
+                # What a voice an effect holds does by itself goes on (the steps count themselves
+                # again, as each wake finds what is left), and the song's slide is over.
+                z.load :a, [STEPPING]
+                z.and_a ~(1 << SLIDING_BIT) & 0xFF
+                z.load [STEPPING], :a
+                z.load :hl, OWNERS
+                z.load :ix, VOICE_RECORDS
+                z.load :de, RECORD_BYTES
+                z.load :b, RECORD_VOICES
+                z.label :shapes_cleared_voice
+                z.bit 6, [:hl]
+                z.jump_relative :nz, :shapes_cleared_kept
+                z.load [:ix, RECORD_WOBBLE + WOBBLE_ACTIVE], 0
+                z.load [:ix, RECORD_SHAPES + SHAPE_FLAGS], 0
+                z.label :shapes_cleared_kept
+                z.inc :hl
+                z.add_index :ix, :de
+                z.decrement_jump_not_zero :shapes_cleared_voice
+                z.ret
+              else
                 z.xor_a :a
-                z.call :records_cleared
+                z.load [STEPPING], :a
+                # The bytes that make a voice do something by itself, nought in every voice; the
+                # swing of a wobble (WOBBLE_LEFT and the rest) stays for a vibrato that carries.
+                stopped = [RECORD_SHAPES + SHAPE_FLAGS]
+                stopped.unshift(RECORD_SWELL + SWELL_STEP, RECORD_SWELL + SWELL_PENDING) if level?
+                stopped.each do |offset|
+                  z.load :e, offset
+                  z.xor_a :a
+                  z.call :records_cleared
+                end
+                z.load :e, RECORD_WOBBLE + WOBBLE_ACTIVE
+                z.xor_a :a
+                z.jump :records_cleared
               end
-              z.load :e, RECORD_WOBBLE + WOBBLE_ACTIVE
-              z.xor_a :a
-              z.jump :records_cleared
               z.label :shapes_step
               z.load :ix, SHAPES
               z.load :b, SHAPE_VOICES
@@ -2345,13 +2355,12 @@ module VBlank
 
             # :wobbles_step, once a wake after the song's tick while a voice wobbles. For each
             # voice that does: the wait counted down; then, where the swing has run out, it turns
-            # (the other side of the note's pitch, above first), holds for the vibrato's speed,
-            # and where that moves the voice's pitch writes its tone and logs the step's entry
-            # (IR::Tunes::Wobble#stepped; the swing's low end is the note's own pitch for a depth
-            # of one, where a turn to it moves nothing). WOBBLING_BIT stays set while a voice
-            # wobbles.
-            # IX walks the voices' records, one turn of the loop for each, and B counts them down.
-            # A voice's number as the tone writes name it (its bits of the first byte) comes from B.
+            # (the other side of the note's pitch, above first), holds for the vibrato's speed, and
+            # where that moves the voice's pitch writes its tone and logs the step's entry
+            # (IR::Tunes::Wobble#stepped; the swing's low end is the note's own pitch for a depth of
+            # one, where a turn to it moves nothing). WOBBLING_BIT stays set while a voice wobbles.
+            # IX walks the voices' records, one turn of the loop for each, and B counts them down. A
+            # voice's number as the tone writes name it (its bits of the first byte) comes from B.
             def emit_wobbles(z)
               z.label :wobbles_step
               z.push :ix
@@ -3320,10 +3329,9 @@ module VBlank
 
             # A note that swells in under the music volume (NOTE_FADES with FADE_UP set, A the step
             # and HL the stream): the voice's record takes the step, the volume at the level, a
-            # count
-            # of nought, the climbing flag and the first sound log entry, which the stream gives.
-            # The voice's fade record stops. The note is struck at the volume at the level; the
-            # climbing is counted a wake at a time (:swells_step).
+            # count of nought, the climbing flag and the first sound log entry, which the stream
+            # gives. The voice's fade record stops. The note is struck at the volume at the level;
+            # the climbing is counted a wake at a time (:swells_step).
             def emit_note_swells(z)
               z.label :event_note_swells
               z.push :af

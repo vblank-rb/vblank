@@ -391,11 +391,19 @@ module VBlank
             # The table is read a byte at a time by :fetch, which looks at each byte for the end of
             # the cartridge window. The entry and a part's bytes are a few, so where they all lie in
             # the window (the window's last page is not the place) they are read straight, without
-            # that look, which costs a third of the time; a block on the last page is read by
+            # that look; a block on the last page is read by
             # :fetch, as is every block in a build made for the test of that (ClockDriver
             # +slow_reads+).
             def emit_start(z)
               z.label :effect_start # HL the effect's state
+              # The notes of an effect that played before this one start are logged first.
+              z.load :a, [P::PENDING_PARTS]
+              z.or_a :a
+              z.jump_relative :z, :effect_start_nothing_pending
+              z.push :hl
+              z.call :effects_finish_pending
+              z.pop :hl
+              z.label :effect_start_nothing_pending
               z.push :hl
               z.pop :ix
               z.load :a, [P::EFFECT_INDEX]
@@ -478,7 +486,7 @@ module VBlank
               z.label :effect_part_placed
               z.load :a, [P::LOAD_RANK]
               z.load [:ix, P::CHANNEL_RANK], :a
-              z.load [:ix, P::CHANNEL_FLAGS], 0
+              z.load [:ix, P::CHANNEL_FLAGS], 1 << P::FRESH_BIT
               z.load [:ix, P::PART_PATCH], 0 # no fade of a drum's hits
               z.push :hl
               z.push :bc
@@ -588,6 +596,26 @@ module VBlank
               z.load :a, [P::LOAD_RANK]
               z.cp_a :b
               z.jump :nz, :effect_finish_next
+              # The notes of an effect that played before this one ends are logged first, where this
+              # one has a voice to let go of and so entries to log.
+              z.load :a, [P::PENDING_PARTS]
+              z.or_a :a
+              z.jump_relative :z, :effect_finish_logs
+              z.load :a, [P::LOOP_COUNT]
+              z.load :hl, [P::PITCH]
+              z.push :af
+              z.push :hl
+              z.call :effects_finish_pending
+              z.pop :hl
+              z.load [P::PITCH], :hl
+              z.pop :af
+              z.load [P::LOOP_COUNT], :a
+              z.load :a, [P::PITCH]
+              z.load :e, :a
+              z.load :d, 0
+              z.load :hl, P::OWNERS
+              z.add_hl :de
+              z.label :effect_finish_logs
               z.load :a, [:hl]
               z.and_a 1 << P::OWNER_SEEN_BIT
               z.load [:hl], :a # free
@@ -678,6 +706,14 @@ module VBlank
               z.load :d, P::OWNERS >> 8
               z.load :a, [:de]
               z.load :d, :a # the owner byte
+              # The first event of an effect that has started (again) ends what the voice was doing
+              # even where the voice is the effect's own, since its last run left it so: bit 5 of D.
+              z.bit P::FRESH_BIT, [:ix, P::CHANNEL_FLAGS]
+              z.jump_relative :z, :effect_event_known
+              z.res P::FRESH_BIT, [:ix, P::CHANNEL_FLAGS]
+              z.set 5, :d
+              z.label :effect_event_known
+              z.load :a, :d
               z.and_a P::RANK_PLACE_MASK
               z.load :e, :a
               z.load :a, [:ix, P::CHANNEL_RANK]
@@ -691,9 +727,12 @@ module VBlank
               z.load :a, [:ix, P::CHANNEL_RANK]
               z.load :e, :a
               z.load :a, :d
-              z.and_a 0x7F
+              z.and_a 0x5F
               z.cp_a :e
+              z.jump_relative :nz, :effect_event_ends
+              z.bit 5, :d
               z.ret :z
+              z.label :effect_event_ends
               # No voice is falling, fading, wobbling or stepping shapes: there is nothing to end.
               z.load :a, [P::FALLING]
               z.load :e, :a
@@ -721,6 +760,21 @@ module VBlank
               z.pop :ix
               z.pop :bc
               z.pop :hl
+              z.ret
+              # :effect_held_voices: A a bit for each voice a sound effect holds (the song does not
+              # silence those). Spoils B and HL, keeps C.
+              z.label :effect_held_voices
+              z.load :hl, P::OWNERS + P::RECORD_VOICES - 1
+              z.load :b, P::RECORD_VOICES
+              z.xor_a :a
+              z.label :effect_held_voice
+              z.add_a :a
+              z.bit 6, [:hl]
+              z.jump_relative :z, :effect_held_voice_not
+              z.or_a 1
+              z.label :effect_held_voice_not
+              z.dec :hl
+              z.decrement_jump_not_zero :effect_held_voice
               z.ret
               # :voice_held_still, A a voice: the carry set where the tune is held and the voice is
               # not an effect's (the interpreter's held_still?): its wobble and its shapes stand

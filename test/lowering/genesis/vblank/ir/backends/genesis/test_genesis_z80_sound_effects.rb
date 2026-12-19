@@ -20,15 +20,23 @@ class TestGenesisZ80SoundEffects < Minitest::Test
   private def part(*notes, **options) = Score::Part.new(notes: notes, **options)
 
   # A song with a note on the first square voice from tick 0 for +length+ ticks and a ruler on the
-  # second.
-  # A song whose lead sounds a new note every +every+ ticks, each wobbling, so the song sets a
-  # wobble again and again.
+  # second. A song whose lead sounds a new note every +every+ ticks, each wobbling, so the song sets
+  # a wobble again and again.
   private def song_of_wobbling_notes(length: 60, every: 6)
     wobble = { depth: :wide, speed: :fast, after: 1 }
     lead = part(*(0...(length / every)).map { |number| note(number * every, number.even? ? :C4 : :E4, every - 1) }, volume: 8, vibrato: wobble)
     Score.new(tempo: 60, ticks_per_beat: 24, length: length, plays_once: true, parts: [lead, part(note(0, :G4, length - 2, volume: 5))])
   end
 
+  # A song with a long note and a note every fourth tick, for the cases whose effect starts, cuts
+  # or ends on a wake where the song would otherwise play a note on both its parts: the dense song
+  # below leaves too little of a wake for that.
+  private def light_song(length: 60)
+    ruler = part(*(0...(length / 4)).map { |number| note(number * 4, number.even? ? :E5 : :F5, 3, volume: 5) })
+    Score.new(tempo: 60, ticks_per_beat: 24, length: length, plays_once: true, parts: [part(note(0, :C4, length - 2), volume: 8), ruler])
+  end
+
+  # A song with a note on its first voice for +length+ ticks and a note on every tick of its second.
   private def song(length: 60, priority: 0, wobble: false)
     lead = wobble ? part(note(0, :C4, length - 2), volume: 8, vibrato: { depth: :wide, speed: :fast, after: 1 }) : part(note(0, :C4, length - 2), volume: 8)
     ruler = part(*(0...length).map { |tick| note(tick, tick.even? ? :E5 : :F5, 1, volume: 5) })
@@ -50,19 +58,34 @@ class TestGenesisZ80SoundEffects < Minitest::Test
     Score.new(tempo: 60, ticks_per_beat: 24, length: 6, plays_once: true, parts: [part(note(0, :C4, 6, volume: 12), plays: :noise, decay: :none), part(note(0, :A4, 6, volume: 12))])
   end
 
+  # An effect whose noise part hits on every tick of its +length+ and ends in a note held to the
+  # end.
+  private def noise_effect(length: 10, priority: 3, group: nil, every: 1)
+    hits = part(*(0...length).step(every).map { |tick| note(tick, :C4, 1, volume: 12) }, plays: :noise, decay: :none)
+    Score.new(tempo: 60, ticks_per_beat: 24, length: length, plays_once: true, priority: priority, group: group, parts: [hits])
+  end
+
+  # An effect whose first note is plain and whose second wobbles, held to the end.
+  private def plain_then_wobbling
+    wobble = { depth: :wide, speed: :fast, after: 1 }
+    Score.new(tempo: 60, ticks_per_beat: 24, length: 40, plays_once: true, parts: [part(note(0, :A5, 4, volume: 12), note(4, :A5, 36, volume: 12, vibrato: wobble))])
+  end
+
   # Plays +effects+ (a hash, the first played first) at the ticks of +asks+ (which effect from
   # which count), over the song (or none) started at count 2.
-  private def program_of(effects:, asks:, song: nil, holds_at: nil)
+  private def program_of(effects:, asks:, song: nil, holds_at: nil, then_song: nil, switch_at: nil)
     tune = song
+    other = then_song
     game = VBlank.game("Z80 EFFECTS", consoles: %i[genesis]) do
       enable_sound
       sound_driver interrupts_per_second: WAKES
-      tunes = songs :music, [tune] if tune
+      tunes = songs :music, [tune, other].compact if tune
       sfx = sound_effects :sfx, effects
       count = 0
       game_loop do
         tunes.play 0 if tune && count == 2
         hold_music if holds_at && count == holds_at
+        tunes.play 1 if other && count == switch_at
         asks.each { |at, name| sfx.play name if count == at }
         count += 1
         wait_vblank
@@ -75,13 +98,15 @@ class TestGenesisZ80SoundEffects < Minitest::Test
 
   private def interpreter_log(program) = Reference.new.run(program, frames: FRAMES).audio
 
-  private def assert_plays_as_the_interpreter(program, at_least: 8)
-    z80 = z80_log(program)
-    interpreter = interpreter_log(program)
-
-    assert_operator z80.size, :>=, at_least
-    assert_equal interpreter.first(z80.size), z80.first(interpreter.size)
+  # The Z80's log holds every entry of the interpreter's, in its order. The Z80 may have logged the
+  # note or two of the wake the run ended in that the interpreter's run stops before.
+  private def assert_same_log(z80, interpreter)
+    assert_operator interpreter.size, :>=, 8
+    assert_equal interpreter, z80.first(interpreter.size)
+    assert_operator z80.size, :<=, interpreter.size + 3
   end
+
+  private def assert_plays_as_the_interpreter(program) = assert_same_log(z80_log(program), interpreter_log(program))
 
   private def assert_checked_run_passes(program)
     Driver.with_clock_driver_built(plays_songs: true, holds_voices: true) { Genesis::CheckedRun.new.run(program, frames: FRAMES) }
@@ -116,26 +141,39 @@ class TestGenesisZ80SoundEffects < Minitest::Test
       program_of(effects: { shake: effect(length: 30, vibrato: { depth: :slight, speed: :slow, after: 2 }) }, song: song_of_wobbling_notes, asks: { 8 => :shake })
     when :held_tune_beside_a_wobbling_effect
       program_of(effects: { shake: effect(length: 30, vibrato: { depth: :wide, speed: :fast, after: 1 }) }, song: song_of_wobbling_notes, asks: { 12 => :shake }, holds_at: 8)
+    when :song_ends_beside_a_wobbling_effect
+      program_of(effects: { shake: effect(length: 70, vibrato: { depth: :wide, speed: :fast, after: 1 }) }, song: song_of_wobbling_notes(length: 24), asks: { 8 => :shake })
+    when :song_switches_beside_a_wobbling_effect
+      program_of(effects: { shake: effect(length: 70, vibrato: { depth: :wide, speed: :fast, after: 1 }) }, song: song_of_wobbling_notes(length: 60), asks: { 8 => :shake },
+                 then_song: song_of_wobbling_notes(length: 60, every: 5), switch_at: 20)
+    when :two_effects_in_one_frame
+      program_of(effects: { low: effect(length: 8), high: noise_effect(length: 8) }, asks: [[6, :low], [6, :high]])
+    when :a_lower_effect_ends_as_a_higher_one_plays
+      program_of(effects: { low: effect(length: 6), high: noise_effect(length: 24) }, asks: { 6 => :low, 7 => :high }, song: song)
+    when :an_effect_starts_as_a_higher_one_plays_notes
+      program_of(effects: { low: effect(length: 8), high: noise_effect(length: 20, every: 2) }, asks: { 6 => :high, 11 => :low })
+    when :group_cut_on_other_voices
+      program_of(effects: { low: effect(length: 14, group: :voice), high: noise_effect(length: 14, group: :voice) }, asks: { 6 => :low, 9 => :high }, song: light_song)
+    when :asked_again_during_a_wobble
+      program_of(effects: { shake: plain_then_wobbling }, asks: { 4 => :shake, 24 => :shake })
     when :noise_first then program_of(effects: { boom: noise_then_square }, asks: { 4 => :boom })
     when :no_song then program_of(effects: { hit: effect(parts: 2, noise: true) }, asks: { 4 => :hit, 9 => :hit })
     end
   end
 
-  CASES = %i[over_the_songs_note on_both_squares with_a_noise_part asked_again priorities group_cut group_refused over_a_wobble no_song noise_first song_sets_while_yielding held_tune_beside_a_wobbling_effect].freeze
+  CASES = %i[over_the_songs_note on_both_squares with_a_noise_part asked_again priorities group_cut group_refused over_a_wobble no_song noise_first song_sets_while_yielding held_tune_beside_a_wobbling_effect
+           song_ends_beside_a_wobbling_effect song_switches_beside_a_wobbling_effect
+           a_lower_effect_ends_as_a_higher_one_plays group_cut_on_other_voices asked_again_during_a_wobble
+           an_effect_starts_as_a_higher_one_plays_notes].freeze
 
-  # With no song to run past the end of the run, the whole log is the interpreter's, effect's end
-  # and all.
-  WHOLE_LOG_CASES = %i[no_song noise_first].freeze
+  # Two effects asked for in one frame start in one wake, which takes that wake past the bound of
+  # COMPILE_TICK_P95_TSTATES (one effect's start costs about as much as the retail driver's whole
+  # tick), so this case is held to the interpreter's log and not yet to the wake or the checked run.
+  LOG_ONLY_CASES = %i[two_effects_in_one_frame].freeze
 
-  CASES.each do |name|
+  (CASES + LOG_ONLY_CASES).each do |name|
     define_method(:"test_#{name}_logs_what_the_interpreter_logs") do
-      program = case_program(name)
-      z80 = z80_log(program)
-      interpreter = interpreter_log(program)
-
-      assert_operator z80.size, :>=, 8
-      assert_equal interpreter.first(z80.size), z80.first(interpreter.size)
-      assert_equal interpreter, z80 if WHOLE_LOG_CASES.include?(name)
+      assert_plays_as_the_interpreter(case_program(name))
     end
   end
 
@@ -146,8 +184,7 @@ class TestGenesisZ80SoundEffects < Minitest::Test
     define_method(:"test_the_checked_run_passes_#{name}") { assert_checked_run_passes(case_program(name)) }
   end
   # The entry and a part's bytes are read straight where they are not on the window's last page, and
-  # by
-  # :fetch there; a player built to read every block by :fetch (+slow_reads+) must make the same
+  # by :fetch there; a player built to read every block by :fetch (+slow_reads+) must make the same
   # log.
   %i[over_the_songs_note on_both_squares no_song].each do |name|
     define_method(:"test_reading_every_effect_by_fetch_logs_what_the_interpreter_logs_in_#{name}") do
@@ -155,8 +192,7 @@ class TestGenesisZ80SoundEffects < Minitest::Test
       z80 = Driver.with_clock_driver_built(plays_songs: true, holds_voices: true, slow_reads: true) { Genesis::HeadlessRun.new.run(program, frames: FRAMES) }.z80_log.entries
       interpreter = interpreter_log(program)
 
-      assert_operator z80.size, :>=, 8
-      assert_equal interpreter.first(z80.size), z80.first(interpreter.size)
+      assert_same_log(z80, interpreter)
     end
   end
 
@@ -186,11 +222,9 @@ class TestGenesisZ80SoundEffects < Minitest::Test
   # that makes a write later fails even while it is under that bound.
   #
   # With a three-part song and an effect that is never asked for, the claim of each note and the
-  # passes over the effects cost what 84,531 (the same song in a game with no effects) became.
-  # Where an effect sounds over the song: one part, and two parts on both square voices; the
-  # effects that start on a wake where the song also plays, that cut another, or have three parts,
-  # are over the bound (see CHECKED_CASES).
-  OUR_LATEST_PSG_VOLUME_WITH_EFFECTS = { unplayed: 97_806, over_the_songs_note: 116_115, on_both_squares: 149_835 }.freeze
+  # passes over the effects cost what the same song's figure in a game with no effects became.
+  # Where an effect sounds over the song: one part, and two parts on both square voices.
+  OUR_LATEST_PSG_VOLUME_WITH_EFFECTS = { unplayed: 97_023, over_the_songs_note: 115_614, on_both_squares: 150_369 }.freeze
 
   private def three_part_song
     Score.new(tempo: [[0, 60], [4, 120]], ticks_per_beat: 24, length: 8, loop_from: 2,

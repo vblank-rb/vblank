@@ -29,26 +29,33 @@ module VBlank
         # register.
         #
         #   0   FORMAT, the number of songs, the number of song lists, flags
-        #   4   places (u16): the songs, the lists, the FM patches, the sound effects (0: none yet)
+        #   4   places (u16): the songs, the lists, the FM patches, the sound effects' entries, the
+        #       levels, the sound effect lists
         #   the songs      a place for each song, in the order declared, 0 for a sound effect
-        # the lists a place for each song list; each is a count and the songs' numbers (from 1)
+        #   the lists      a place for each song list; each is a count and the songs' numbers
+        #                  (from 1)
         #   the patches    PATCH_BYTES for each FM instrument
-        # a song its length in ticks (u16), the tick it comes round to (u16), flags, the number
-        # of parts, the number of tempo stretches, the song's rank (its place among the
-        #                  game's ranks, #ranks); then PART_BYTES for each
-        #                  part; then 4 bytes for each stretch (the tick it starts at, and what the
-        # song's tempo count adds a wake in 65536ths of a tick, as the interpreter's
+        #   a song         its length in ticks (u16), the tick it comes round to (u16), flags, the
+        #                  number of parts, the number of tempo stretches, the song's rank (its
+        #                  place among the game's ranks, #ranks, and in the top three bits how many
+        #                  sound effects outrank it); then PART_BYTES for each part; then 4 bytes
+        #                  for each stretch (the tick it starts at, and what the song's tempo count
+        #                  adds a wake in 65536ths of a tick, as the interpreter's
         #                  IR::Tunes.song_wake_steps)
-        # a part its channel (as the interpreter numbers a voice), its volume, its first FM
-        # patch (NO_PATCH for another voice), flags (METALLIC for a noise part), the
-        #                  place of its stream (u16), and the number of the sound log entry that
-        #                  loading its first patch makes (u16)
+        #   a part         its channel (as the interpreter numbers a voice), its volume, its first
+        #                  FM patch (NO_PATCH for another voice), flags (METALLIC for a noise
+        #                  part), the place of its stream (u16), and the number of the sound log
+        #                  entry that loading its first patch makes (u16)
         #   a stream       the ticks before the first event, then events, ended by LOOP or END
-        # an event its commands, the tag NOTE (and the voice's two chip bytes) or REST, the numbers
-        # the sound log keeps the entries it makes as (two words, or three on a noise part),
-        #                  and the
-        # ticks until the next event; a wait of 0 to 127 is a byte, and one of 128 to
-        #                  32767 is two, high byte first with its top bit set
+        #   an event       its commands, the tag NOTE (and the voice's two chip bytes) or REST, the
+        #                  numbers the sound log keeps the entries it makes as (two words, or three
+        #                  on a noise part), and the ticks until the next event; a wait of 0 to 127
+        #                  is a byte, and one of 128 to 32767 is two, high byte first with its top
+        #                  bit set
+        #   an effect      EFFECT_ENTRY_BYTES at the effects' place, in the order of the effects'
+        #                  ranks (the highest first): see EFFECT_GROUP_AT and the rest. Its record
+        #                  is EFFECT_PART_BYTES for each part, then the parts' streams, as a song's
+        #                  are. A last entry of EFFECT_LAST_GROUP ends the entries.
         #
         # A note's two chip bytes are the PSG's 10-bit length of wave, low byte first, for a square
         # or the noise voice, and for an FM voice the values for registers $A4 and $A0 (octave and
@@ -67,9 +74,8 @@ module VBlank
         # loop point, and the player forgets the part's loaded instrument at each LOOP.
         #
         # A square note that fades out or swells in is NOTE_FADES, the step it counts by (FADE_UP
-        # set
-        # where it climbs) then the pitch; the note after it, or a rest, that does not is preceded
-        # by CLEAR_FADE.
+        # set where it climbs) then the pitch; the note after it, or a rest, that does not is
+        # preceded by CLEAR_FADE.
         #
         # A square note that steps through tone shapes (Audio::Duty) is preceded by SET_SHAPES,
         # and the note after it, or a rest, that does not by CLEAR_SHAPES. The PSG has one shape
@@ -77,14 +83,10 @@ module VBlank
         #
         # A square note that slides its pitch (Audio::PitchSlide) is preceded by SET_SLIDE and the
         # place, in the table, of its record: one 16-bit word for each wake from the strike, the
-        # voice's
-        # length of wave where that wake moves it, 0 where it moves nothing, SLIDE_SILENCE where the
-        # voice
-        # switches itself off, and SLIDE_END after the last (ChipWrites.slide_words). The Z80 writes
-        # a
-        # word's tone as it reads it, one a wake. The note after it, or a rest, that does not slide
-        # is
-        # preceded by CLEAR_SLIDE.
+        # voice's length of wave where that wake moves it, 0 where it moves nothing, SLIDE_SILENCE
+        # where the voice switches itself off, and SLIDE_END after the last
+        # (ChipWrites.slide_words). The Z80 writes a word's tone as it reads it, one a wake. The
+        # note after it, or a rest, that does not slide is preceded by CLEAR_SLIDE.
         #
         # A square note that wobbles its pitch (Audio::Vibrato) is preceded by SET_WOBBLE: the
         # frames it waits, the frames each swing holds, whether it carries and whether the swing's
@@ -102,9 +104,8 @@ module VBlank
         # strikes again (#swell_entries_first), one for each volume, and the player counts it a wake
         # at a time as the interpreter does (Reference::Player#step_swells).
         #
-        # What a part's notes may say beyond that (a swell on the noise voice, a
-        # recording, a sound effect's priority) is refused in plain words until a slice makes it.
-        # Tags from
+        # What a part's notes may say beyond that (a swell on the noise voice, a recording, a sound
+        # effect's priority) is refused in plain words until a slice makes it. Tags from
         # FIRST_SPARE_TAG up are kept for them.
         #
         # ### What it costs the Z80 to step a part
@@ -257,11 +258,9 @@ module VBlank
           # +slides+ are each [where a SET_SLIDE's operand is, the number of its record].
           Stream = Data.define(:body, :loops, :slides)
 
-          # A song's head and the streams its parts read. A stream's +loops+ are each
-          # [where a LOOP's operand is, where it goes].
-          # +place_slots+ are each [where a part's stream place goes in the head, how many bytes of
-          # the
-          # stream it is past its start].
+          # A song's head and the streams its parts read. A stream's +loops+ are each [where a
+          # LOOP's operand is, where it goes]. +place_slots+ are each [where a part's stream place
+          # goes in the head, how many bytes of the stream it is past its start].
           Record = Data.define(:head, :streams, :place_slots)
 
           def build_data(number_of)
@@ -404,8 +403,7 @@ module VBlank
           end
 
           # +rank+ is the song's own for a song, or the effect's: the rank byte of the head says,
-          # above
-          # the place, how many effects outrank it (an effect's own head says none).
+          # above the place, how many effects outrank it (an effect's own head says none).
           def song_record(song, rank: IR::Tunes.song_rank(song))
             channels = channels_of(song)
             above = @effect_names.include?(song.name) ? 0 : effects_by_rank.count { |_, other| other > rank }
@@ -425,12 +423,9 @@ module VBlank
           end
 
           # An effect as the Z80 starts it: for each part, EFFECT_PART_BYTES that are what the
-          # part's
-          # channel record starts as (its first wait, which the player keeps one more than the
-          # stream
-          # says, where its stream goes on past that wait, its voice and its volume), then the
-          # streams.
-          # Nothing else of a song's head is read.
+          # part's channel record starts as (its first wait, which the player keeps one more than
+          # the stream says, where its stream goes on past that wait, its voice and its volume),
+          # then the streams. Nothing else of a song's head is read.
           def effect_record(song, rank)
             channels = channels_of(song)
             total = song.total_frames
@@ -460,8 +455,8 @@ module VBlank
           end
 
           def part_flags(part) = IR::Tunes.part_kind(part) == :noise && IR::Tunes.said_metallic(part, []) ? PART_METALLIC : 0
-          # The part's patch byte: an FM part's first instrument. A noise part has no instrument,
-          # so its byte is the step its hits fade by (Audio::Sound::FADE_STEP_SIXTY_FOURTHS, 0 for
+          # The part's patch byte: an FM part's first instrument. A noise part has no instrument, so
+          # its byte is the step its hits fade by (Audio::Sound::FADE_STEP_SIXTY_FOURTHS, 0 for
           # none), which the player keeps where an FM part keeps its patch
           # (Runtime::ClockPlayer::PART_DECAY).
           def part_start_patch(part)
@@ -570,8 +565,7 @@ module VBlank
 
           # SET_SLIDE before a heard note on the first square voice that slides, naming its record
           # (one for each distinct frequency and slide, kept once); CLEAR_SLIDE where the note after
-          # a
-          # sliding one, or the first after a loop, does not.
+          # a sliding one, or the first after a loop, does not.
           def append_slide(out, channel, part, kind, event, volume, held, force:)
             slide = IR::Tunes.said_slide(part, event)
             if kind == :square && channel == SLIDING_CHANNEL && volume.positive? && Audio::PitchSlide.moves?(slide)
@@ -674,11 +668,10 @@ module VBlank
           end
 
           # The number of the first of the sixteen entries [:loudness, channel, volume, swelling at
-          # +step+],
-          # one for each volume 0 to 15 in order, which a swelling note under the music volume logs
-          # when it is struck again (Reference::Player#step_swells). The entries are numbered one
-          # after
-          # another where this is the first time they are asked for, which the player relies on.
+          # +step+], one for each volume 0 to 15 in order, which a swelling note under the music
+          # volume logs when it is struck again (Reference::Player#step_swells). The entries are
+          # numbered one after another where this is the first time they are asked for, which the
+          # player relies on.
           def swell_entries_first(channel, step)
             @swell_entries[[channel, step]] ||= begin
               numbers = (0...LEVEL_VOLUMES).map { |volume| @number_of.call([:loudness, channel, volume, Audio::NoteFade.swelling(step)]) }
@@ -791,8 +784,7 @@ module VBlank
           end
 
           # A song's slide is one record for the whole player, which a sound effect on its voice
-          # would have
-          # to share.
+          # would have to share.
           def refuse_slide_beside_effects!(song, part, _kind)
             return unless part.events.any? { |event| Audio::PitchSlide.moves?(IR::Tunes.said_slide(part, event)) }
 

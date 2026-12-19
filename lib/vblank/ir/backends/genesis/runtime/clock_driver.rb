@@ -284,13 +284,12 @@ module VBlank
             # Runs the block with the clock driver (and the 68000's guard of each FM write, which it
             # needs) made by the builds in it. +begin_pad_nops+ is for a test: that many NOPs of the
             # 68000 are put where the clock starts, so the start comes that much later in the blank,
-            # as a game with more work in its blank would start it.
-            # +start_delay_cycles+ is for a test too: the delay the Z80 counts to the timer's start
-            # (START_DELAY_CYCLES), changed to show the order check names a start that is out.
-            # +rom_reader+ makes the Z80 able to read the cartridge (#emit_rom_reader) and the 68000
-            # read the
-            # controllers with the Z80 kept off it, as a game with recordings does.
-            # +z80_log+ makes the Z80 log the sound entries a pass asks for (#emit_sound_log).
+            # as a game with more work in its blank would start it. +start_delay_cycles+ is for a
+            # test too: the delay the Z80 counts to the timer's start (START_DELAY_CYCLES), changed
+            # to show the order check names a start that is out. +rom_reader+ makes the Z80 able to
+            # read the cartridge (#emit_rom_reader) and the 68000 read the controllers with the Z80
+            # kept off it, as a game with recordings does. +z80_log+ makes the Z80 log the sound
+            # entries a pass asks for (#emit_sound_log).
             def with_clock_driver_built(begin_pad_nops: 0, start_delay_cycles: START_DELAY_CYCLES, rom_reader: false, z80_log: false,
                                         plays_songs: false, holds_voices: false, slow_reads: false)
               keys = %i[genesis_clock_driver_slow_reads genesis_clock_driver_built genesis_clock_driver_pad genesis_clock_driver_delay genesis_clock_driver_reader
@@ -324,19 +323,19 @@ module VBlank
             def plays_songs? = Thread.current.thread_variable_get(:genesis_clock_driver_plays) == true
 
             # Whether a channel of the game can hold a voice against another, so that a part can
-            # find its voice held (ClockPlayer :claim_channel): only a game with more than one
-            # rank of sound, which means sound effects (their ranks are above a song's), and a game
-            # with sound effects is built with it, since the player numbers the requests after the
+            # find its voice held (ClockPlayer :claim_channel): only a game with more than one rank
+            # of sound, which means sound effects (their ranks are above a song's), and a game with
+            # sound effects is built with it, since the player numbers the requests after the
             # effects' by it (ClockPlayer.own_request_base) and plays them (ClockEffects). A game
             # with songs alone has one rank in play at a time, so nothing holds a voice above it,
-            # and its player is built without the owners' bookkeeping and costs what it did. Set
-            # by #with_clock_driver_built (+holds_voices+), and read back from the cartridge by
+            # and its player is built without the owners' bookkeeping and costs what it did. Set by
+            # #with_clock_driver_built (+holds_voices+), and read back from the cartridge by
             # #built_like.
             def holds_voices? = plays_songs? && Thread.current.thread_variable_get(:genesis_clock_driver_holders) == true
 
             # Whether the sound effects' bytes are read by :fetch at every place (a build made for
-            # the test
-            # of the reads on the cartridge window's last page), not straight where that is safe.
+            # the test of the reads on the cartridge window's last page), not straight where that is
+            # safe.
             def slow_reads? = holds_voices? && Thread.current.thread_variable_get(:genesis_clock_driver_slow_reads) == true
 
             # Whether the Z80's player keeps the game's music volume (ClockPlayer, the :level
@@ -362,8 +361,8 @@ module VBlank
 
             # Whether the Z80's player takes the game's own sounds (`beep`, `noise`, `stop_wave`) as
             # requests (ClockPlayer :player_own_command): only for a game that makes one, so that
-            # every other game's player is the same bytes it was. Set by #with_own_sounds around
-            # the program.
+            # every other game's player is the same bytes it was. Set by #with_own_sounds around the
+            # program.
             def takes_own_sounds? = plays_songs? && Thread.current.thread_variable_get(:genesis_clock_driver_own) == true
 
             # Runs the block with the Z80's player made as +takes+ says (#takes_own_sounds?).

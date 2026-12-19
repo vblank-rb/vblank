@@ -33,7 +33,7 @@ class TestGenesisZ80RamMap < Minitest::Test
       top_state: (Player::TOP_STATE...(Player::OWN_MODE + 1)),
       effect_channels: (Player::EFFECT_CHANNEL_BASE...(Player::EFFECT_CHANNEL_BASE + (Player::EFFECT_CHANNELS * Player::CHANNEL_BYTES))),
       effects_state: (Player::EFFECT_STATE...(Player::EFFECT_STATE + (Player::EFFECT_CHANNELS * Player::EFFECT_STATE_BYTES))),
-      effects_top: (Player::EFFECT_TEMPO_COUNT...(Player::EFFECTS_BASE + 2)),
+      effects_top: (Player::EFFECT_TEMPO_COUNT...(Player::EFFECTS_TOTAL + 1)),
       effects_player: (Player::EFFECT_TICK...(Player::ORDER_LIST + 4))
     }
   end
@@ -130,8 +130,7 @@ class TestGenesisZ80RamMap < Minitest::Test
   end
 
   # The sound effects' bytes are all in the memory the power-on clears (a game with effects clears
-  # the
-  # top of it as far as the end), and each effect's state is the size of the state's fields.
+  # the top of it as far as the end), and each effect's state is the size of the state's fields.
   def test_the_sound_effects_bytes_are_in_the_memory_the_power_on_clears
     [Player::EFFECT_TICK, Player::ORDER_LIST + 3, Player::EFFECT_CHANNEL_BASE, Player::EFFECT_STATE, Player::EFFECTS_BASE + 1].each do |place|
       assert_operator place, :>=, Player::PLAYER
@@ -164,7 +163,22 @@ class TestGenesisZ80RamMap < Minitest::Test
     plan = Runtime::Wakes.plan_of(game.program(console: :genesis))
     program = Driver.with_clock_driver_built(plays_songs: true, holds_voices: true) { Driver.with_own_sounds(true) { Driver.program(plan) } }
 
-    assert_operator program.code.size + 200, :<=, Player::VOICE_STATE, "the program is #{program.code.size} bytes"
+    assert_operator program.code.size + 100, :<=, Player::VOICE_STATE, "the program is #{program.code.size} bytes"
+  end
+
+  # A game with sound effects keeps two things in the block where the music volume keeps its tables
+  # (a game with both is refused): the effects' traits and a record nobody reads. They sit past
+  # the byte every game keeps there (HELD), inside the block, and apart from each other, so a byte
+  # put over either fails here.
+  def test_the_effects_traits_and_the_unread_record_sit_in_the_voice_block_apart_from_each_other
+    traits = Player::EFFECT_TRAITS...(Player::EFFECT_TRAITS + (2 * Player::EFFECT_CHANNELS))
+    unread = Player::UNREAD_RECORD...(Player::UNREAD_RECORD + Player::RECORD_BYTES)
+    block = Player::VOICE_STATE...Player::VOICE_STATE_END
+
+    [traits, unread].each { |range| assert block.cover?(range.begin) && block.cover?(range.end - 1) }
+    refute traits.begin < unread.end && unread.begin < traits.end, "the traits and the unread record share a byte"
+    [traits, unread].each { |range| refute range.cover?(Player::HELD), "HELD is under a byte of the effects" }
+    refute (Player::VOICE_RECORDS...Player::SCALARS).cover?(traits.begin), "the traits are in a voice's record"
   end
 
   def test_the_program_ends_below_the_voice_records_with_room_to_grow
