@@ -1068,20 +1068,28 @@ module VBlank
             def emit_own_silence(z)
               z.label :own_silence
               4.times { z.inc :l }
+              # C the voices' bits, less the wave voice's (it is no PSG voice), shifted down a
+              # turn at a time as B counts the voices left, a record at a time through IX.
               z.load :a, [:hl]
-              z.load :e, :a
-              [0, 1, ChipWrites::NOISE_VOICE].each do |voice|
-                skipped = :"own_silence_skipped_#{voice}"
-                z.bit voice, :e
-                z.jump :z, skipped
-                z.xor_a :a
-                z.load [FADES + (voice * RECORD_BYTES) + FADE_STEP], :a
-                z.load [FALLS + (voice * RECORD_BYTES) + FALL_COUNT], :a
-                z.load :a, 0x9F | (voice << 5)
-                z.load [PSG], :a
-                z.label skipped
-              end
-              z.bit ChipWrites::WAVE_VOICE, :e
+              z.and_a ~(1 << ChipWrites::WAVE_VOICE) & 0xFF
+              z.load :c, :a
+              z.load :ix, VOICE_RECORDS
+              z.load :de, RECORD_BYTES
+              z.load :b, RECORD_VOICES
+              z.label :own_silence_voice
+              z.srl :c
+              z.jump :nc, :own_silence_next
+              z.load [:ix, RECORD_FADE + FADE_STEP], 0
+              z.load [:ix, RECORD_FALL + FALL_COUNT], 0
+              z.load :a, RECORD_VOICES
+              z.sub_a :b
+              3.times { z.rrca }
+              z.or_a 0x9F
+              z.load [PSG], :a
+              z.label :own_silence_next
+              z.add_index :ix, :de
+              z.decrement_jump_not_zero :own_silence_voice
+              z.bit ChipWrites::WAVE_VOICE, [:hl]
               z.jump :z, :player_command_done
               z.load :c, ChipWrites.key_code(0) | ChipWrites::KEY_OFF
               z.load :a, ChipWrites::KEY
@@ -1602,7 +1610,29 @@ module VBlank
             # frame).
             def emit_falls(z)
               z.label :falls_cleared
-              4.times { |voice| z.load [FALLS + (voice * RECORD_BYTES) + FALL_COUNT], :a }
+              z.load :e, RECORD_FALL + FALL_COUNT
+              z.xor_a :a
+              z.jump :records_cleared
+              # :records_cleared, what every kind's clear is: one byte of every voice's record
+              # ANDed with A, E the byte's place in the record (RECORD_FALL and the others, plus
+              # the byte's own). A of nought clears it. Keeps BC and HL; spoils A and DE.
+              z.label :records_cleared
+              z.push :bc
+              z.push :hl
+              z.load :c, :a
+              z.load :d, 0
+              z.load :hl, VOICE_RECORDS
+              z.add_hl :de
+              z.load :de, RECORD_BYTES
+              z.load :b, RECORD_VOICES
+              z.label :records_cleared_voice
+              z.load :a, [:hl]
+              z.and_a :c
+              z.load [:hl], :a
+              z.add_hl :de
+              z.decrement_jump_not_zero :records_cleared_voice
+              z.pop :hl
+              z.pop :bc
               z.ret
               # :voice_record, E the offset of a kind in the record (RECORD_FALL and the others)
               # and IX the part: HL the place of that kind's bytes in the record of the voice the
@@ -1686,18 +1716,11 @@ module VBlank
             # fading. :fades_cleared forgets the steps a song before left.
             def emit_fades(z)
               z.label :fades_cleared
-              if own?
-                # A voice the game's own sound fades keeps its record (FADE_OWN_BIT).
-                4.times do |voice|
-                  z.load :a, [FADES + (voice * RECORD_BYTES) + FADE_STEP]
-                  z.and_a 1 << FADE_OWN_BIT
-                  z.load [FADES + (voice * RECORD_BYTES) + FADE_STEP], :a
-                end
-              else
-                z.xor_a :a
-                4.times { |voice| z.load [FADES + (voice * RECORD_BYTES) + FADE_STEP], :a }
-              end
-              z.ret
+              z.load :e, RECORD_FADE + FADE_STEP
+              # A voice the game's own sound fades keeps its record (FADE_OWN_BIT).
+              z.load :a, 1 << FADE_OWN_BIT if own?
+              z.xor_a :a unless own?
+              z.jump :records_cleared
               emit_fades_loop(z)
             end
 
@@ -1818,15 +1841,18 @@ module VBlank
               z.label :shapes_cleared # and the slide: STEPPING is nought
               z.xor_a :a
               z.load [STEPPING], :a
-              if level?
-                SWELL_VOICES.times do |voice|
-                  z.load [SWELLS + (voice * RECORD_BYTES) + SWELL_STEP], :a
-                  z.load [SWELLS + (voice * RECORD_BYTES) + SWELL_PENDING], :a
-                end
+              # The bytes that make a voice do something by itself, nought in every voice; the
+              # swing of a wobble (WOBBLE_LEFT and the rest) stays for a vibrato that carries.
+              stopped = [RECORD_SHAPES + SHAPE_FLAGS]
+              stopped.unshift(RECORD_SWELL + SWELL_STEP, RECORD_SWELL + SWELL_PENDING) if level?
+              stopped.each do |offset|
+                z.load :e, offset
+                z.xor_a :a
+                z.call :records_cleared
               end
-              SHAPE_VOICES.times { |voice| z.load [SHAPES + (voice * RECORD_BYTES) + SHAPE_FLAGS], :a }
-              WOBBLE_VOICES.times { |voice| z.load [WOBBLES + (voice * RECORD_BYTES) + WOBBLE_ACTIVE], :a } # the swing stays for a vibrato that carries
-              z.ret
+              z.load :e, RECORD_WOBBLE + WOBBLE_ACTIVE
+              z.xor_a :a
+              z.jump :records_cleared
               z.label :shapes_step
               z.load :ix, SHAPES
               z.load :b, SHAPE_VOICES

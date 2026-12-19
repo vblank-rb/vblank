@@ -73,7 +73,7 @@ class TestGenesisZ80RamMap < Minitest::Test
   # The largest program the player makes: songs, the music volume that stops the count while silent,
   # and the game's own sounds. What a sound effect with a name will add (its code and its records)
   # is built into the room this leaves, so a change that takes it back fails here.
-  LARGEST_PROGRAM_MOST_BYTES = Player::VOICE_STATE - 340
+  LARGEST_PROGRAM_MOST_BYTES = Player::VOICE_STATE - 370
 
   private def largest_program
     game = VBlank.game("Z80 LARGEST", consoles: %i[genesis]) do
