@@ -222,6 +222,44 @@ class TestGenesisZ80RamMap < Minitest::Test
     end
   end
 
+  # A sound program that would run into the voice records is refused when it is built, in plain
+  # words, never built to play wrong (no game has one that big: the largest build has room left,
+  # below).
+  def test_a_sound_program_past_the_voice_records_is_refused_in_plain_words
+    Driver.refuse_oversized_program!(Player::VOICE_STATE)
+    error = assert_raises(Genesis::LoweringError) { Driver.refuse_oversized_program!(Player::VOICE_STATE + 1) }
+
+    assert_includes error.message, "sound processor"
+    assert_includes error.message, "1 more"
+  end
+
+  # The largest build a game can ask for with the effects limit and a wave beside its songs, effects
+  # and own sounds still builds.
+  def test_a_game_with_effects_a_limit_and_a_wave_still_fits_below_the_voice_records
+    tune = VBlank::Audio::Score.new(tempo: 60, ticks_per_beat: 24, length: 4, plays_once: true,
+                                    parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :C4, length: 1)])])
+    game = VBlank.game("Z80 LARGEST", consoles: %i[genesis]) do
+      enable_sound
+      sound_driver interrupts_per_second: 50, effects_at_once: 2
+      tunes = songs :music, [tune]
+      sound_effects :sfx, { chime: tune }
+      count = 0
+      game_loop do
+        tunes.play 0 if count == 2
+        beep 880, decay: :fast if count == 4
+        noise :explosion if count == 5
+        stop_wave if count == 6
+        wave :square, :C4 if count == 7
+        count += 1
+        wait_vblank
+      end
+    end
+    plan = Runtime::Wakes.plan_of(game.program(console: :genesis))
+    program = Driver.with_clock_driver_built(plays_songs: true, holds_voices: true) { Driver.with_own_sounds(:wave) { Driver.program(plan) } }
+
+    assert_operator program.code.size, :<=, Player::VOICE_STATE, "the program is #{program.code.size} bytes"
+  end
+
   def test_the_program_ends_below_the_voice_records_with_room_to_grow
     program = Driver.with_clock_driver_built(plays_songs: true) do
       Driver.program(Runtime::Wakes.plan_of(SoundMomentsGame.program(console: :genesis, song_on: { 2 => nil }, chime_on: { 5 => nil })))

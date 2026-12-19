@@ -164,7 +164,10 @@ module VBlank
               @sound_entry_numbers = {}
               @defined_sounds = @program.walk.select { |node| node.kind == :define_sound }.to_h { |node| [node.name, node.effect] }
               @music = Genesis::Music.new(@program, song_notes: @song_notes)
-              refuse_unmade_z80_song_parts! if Runtime::ClockDriver.plays_songs?
+              if Runtime::ClockDriver.plays_songs?
+                refuse_unmade_z80_song_parts!
+                refuse_too_many_ring_requests!
+              end
               @samples = @program.walk.select { |node| node.kind == :sample }.to_h { |node| [node.name, node] }
               @plays = [] # each play's row of "recording_plays"
               # A game with a recorded note off the middle names each play's side (Runtime::Recordings::SIDES).
@@ -186,6 +189,45 @@ module VBlank
 
               raise NotMadeYet.new("This game uses #{asked}. The Genesis song player on the sound processor does not make that yet. " \
                                    "To fix this, take it out of the game.", part: asked)
+            end
+
+            # A game that can ask more sound requests in one pass than the Z80's ring can hold
+            # (see SoundRequestsPerPass) is refused, in plain words, rather than built to lose the
+            # pass's sound.
+            def refuse_too_many_ring_requests!
+              plan = Runtime::Wakes.plan_of(@program)
+              waiting = SoundRequestsPerPass.batches_waiting(plan.wake, Runtime::Wakes.lines_a_frame)
+              allowed = SoundRequestsPerPass.most_allowed(waiting)
+              asked = SoundRequestsPerPass.new(@program) { |node| requests_asked_by(node) }.most_asked + (Runtime::ClockDriver.follows_level? ? 1 : 0)
+              return if asked <= allowed
+
+              raise LoweringError, "This game can ask for #{asked} sound requests in one pass. The Genesis sound processor " \
+                                   "can take #{allowed} in one pass with the sound driver it has. The sounds that do not fit " \
+                                   "would be lost. To fix this, ask for fewer sounds in one pass, " \
+                                   "or wake the sound driver more often."
+            end
+
+            # How many requests the statement +node+ puts in the ring: a song, an effect or a stop
+            # is one; a beep, a noise or a wave is each of its chip writes, its log entry and the
+            # stops of what a song's note on its voice was doing (#emit_game_sound_on).
+            def requests_asked_by(node)
+              case node.kind
+              when :play_song, :stop_music, :hold_music, :play_from_list, :play_sound_effect then 1
+              when :beep then game_sound_stops + entry_requests([:beep, beep_effect(node)])
+              when :noise then entry_requests([:noise, noise_hit(node)])
+              when :wave then game_sound_stops + entry_requests([:wave, wave_params(node)])
+              when :stop_wave then game_sound_stops + entry_requests([:stop_wave])
+              else 0
+              end
+            end
+
+            def entry_requests(entry)
+              writes = ChipWrites.for_entry(entry, sound_voicing)
+              (entry.first == :wave && Runtime::ClockDriver.plays_songs? ? writes.each_slice(4).count : writes.size) + 1
+            end
+
+            def game_sound_stops
+              [Genesis::Music.wobbles?(@program), Genesis::Music.steps_shapes?(@program), Genesis::Music.swells_under_level?(@program)].count(true)
             end
 
             # The row of a play of +name+ at +frequency+, going +back+ at its end and logging +logged+ as it comes
@@ -271,17 +313,23 @@ module VBlank
 
             # Reference#exec_beep: the beep resolved as the interpreter resolves it.
             def emit_beep(node)
-              effect = VBlank::Audio::Sound.resolve_effect(node.tone, duty: node.duty, decay: node.decay,
-                                                                      volume: node.volume, defined: @defined_sounds)
               emit_game_sound_on(Reference::Player::BEEP_CHANNEL)
-              emit_sound_entry([:beep, effect])
+              emit_sound_entry([:beep, beep_effect(node)])
+            end
+
+            def beep_effect(node)
+              VBlank::Audio::Sound.resolve_effect(node.tone, duty: node.duty, decay: node.decay,
+                                                             volume: node.volume, defined: @defined_sounds)
             end
 
             # Reference#exec_noise: the hit resolved as the interpreter resolves it.
             def emit_noise(node)
-              hit = VBlank::Audio::Sound.resolve_noise(node.preset, pitch: node.pitch, decay: node.decay,
-                                                                    volume: node.volume, metallic: node.metallic)
-              emit_sound_entry([:noise, hit])
+              emit_sound_entry([:noise, noise_hit(node)])
+            end
+
+            def noise_hit(node)
+              VBlank::Audio::Sound.resolve_noise(node.preset, pitch: node.pitch, decay: node.decay,
+                                                              volume: node.volume, metallic: node.metallic)
             end
 
             # +entry+'s chip writes, then its number into the cartridge's sound log.

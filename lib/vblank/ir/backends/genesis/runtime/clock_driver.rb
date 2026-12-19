@@ -429,9 +429,19 @@ module VBlank
                 emit_sound_log(z) if logs_sound?
                 ClockPlayer.emit(z, plan) if plays_songs?
                 # The program grows up from nought toward the player's records.
-                too_big = plays_songs? && z.code.size > ClockPlayer::VOICE_STATE
-                raise Z80::Error, "Z80 program is #{z.code.size} bytes, past #{ClockPlayer::VOICE_STATE}" if too_big
+                refuse_oversized_program!(z.code.size) if plays_songs?
               end.assembled
+            end
+
+            # A program that would run into the voice records (ClockPlayer::VOICE_STATE) is refused
+            # in plain words, never built to play wrong.
+            def refuse_oversized_program!(size)
+              over = size - ClockPlayer::VOICE_STATE
+              return unless over.positive?
+
+              raise LoweringError, "The sound program of this game is #{size} bytes. That is #{over} more than the Genesis sound " \
+                                   "processor has room for. To fix this, take something out of the game's sound: the music volume, " \
+                                   "sound effects, `effects_at_once:`, or a wave."
             end
 
             def emit_wait_for_start(z)

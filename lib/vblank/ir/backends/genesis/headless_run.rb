@@ -426,9 +426,24 @@ module VBlank
             end
           end
 
+          # A pass whose requests did not fit the ring was dropped whole by the 68000 and counted
+          # (Runtime::ClockDriver::LOST), which loses its sound where the Z80 plays it. A build
+          # refuses the games it can see do that (SoundRequestsPerPass); this stops a run that finds
+          # it anyway, so no sound is lost without a word.
+          def refuse_lost_requests!
+            return unless @rom.built.code.key?("rt_clock_driver_plays")
+
+            lost = @core.z80_ram_read8(Runtime::ClockDriver::LOST)
+            return if lost.zero?
+
+            raise LoweringError, "The sound requests of #{lost} pass#{'es' if lost > 1} did not fit in the sound processor's ring, " \
+                                 "and were lost. To fix this, ask for fewer sounds in one pass."
+          end
+
           # The tag of each batch the 68000 has put in the Z80's ring since the last frame, read
           # from the ring itself: a batch is its tag, the number of commands and the commands.
           def keep_batch_tags
+            refuse_lost_requests!
             head = @core.z80_ram_read8(Runtime::ClockDriver::HEAD)
             ring = ->(place) { @core.z80_ram_read8(Runtime::ClockDriver::RING + (place & 0xFF)) }
             while @z80_ring_read != head
