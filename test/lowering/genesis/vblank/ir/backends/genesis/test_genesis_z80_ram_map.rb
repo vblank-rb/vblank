@@ -196,6 +196,32 @@ class TestGenesisZ80RamMap < Minitest::Test
     refute counts.cover?(Player::UNREAD_RECORD), "the counts are over the unread record"
   end
 
+  # The count of effects and the room are the bytes the music volume keeps its level in (LEVEL,
+  # LEVEL_WANTED). A game with both would have each overwrite the other, so ClockEffects.emit
+  # refuses a player built with the music volume. This test says the overlap: when a game may have
+  # effects and the music volume together, the bytes must move first, and this fails until they do.
+  def test_the_effects_at_once_counts_are_the_music_volumes_level_bytes_and_a_player_with_both_is_refused
+    assert_equal Player::LEVEL, Player::EFFECTS_FREE
+    assert_equal Player::LEVEL_WANTED, Player::EFFECTS_ROOM
+    tune = VBlank::Audio::Score.new(tempo: 60, ticks_per_beat: 24, length: 4, plays_once: true,
+                                    parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :C4, length: 1)])])
+    game = VBlank.game("Z80 BOTH", consoles: %i[genesis]) do
+      enable_sound
+      sound_driver interrupts_per_second: 50
+      tunes = songs :music, [tune]
+      sound_effects :sfx, { chime: tune }
+      game_loop do
+        tunes.play 0
+        wait_vblank
+      end
+    end
+    plan = Runtime::Wakes.plan_of(game.program(console: :genesis))
+
+    assert_raises(Genesis::Z80::Error) do
+      Driver.with_clock_driver_built(plays_songs: true, holds_voices: true) { Driver.with_music_volume(true) { Driver.program(plan) } }
+    end
+  end
+
   def test_the_program_ends_below_the_voice_records_with_room_to_grow
     program = Driver.with_clock_driver_built(plays_songs: true) do
       Driver.program(Runtime::Wakes.plan_of(SoundMomentsGame.program(console: :genesis, song_on: { 2 => nil }, chime_on: { 5 => nil })))

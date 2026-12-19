@@ -29,9 +29,9 @@ class TestGenesisZ80EffectsAtOnce < Minitest::Test
   end
 
   # A song with a long note on its first voice and a note every fourth tick on its second.
-  private def song(length: 80)
+  private def song(length: 80, priority: 0)
     ruler = part(*(0...(length / 4)).map { |number| note(number * 4, number.even? ? :E5 : :F5, 3, volume: 5) })
-    Score.new(tempo: 60, ticks_per_beat: 24, length: length, plays_once: true, parts: [part(note(0, :C4, length - 2), volume: 8), ruler])
+    Score.new(tempo: 60, ticks_per_beat: 24, length: length, plays_once: true, priority: priority, parts: [part(note(0, :C4, length - 2), volume: 8), ruler])
   end
 
   # Plays +effects+ (name to score, the first the lowest rank among equals) asked for at the frames
@@ -96,6 +96,12 @@ class TestGenesisZ80EffectsAtOnce < Minitest::Test
       Case.new(effects, [[6, :free], [8, :other], [10, :voiced]], 1, %i[free voiced other], nil)
     when :over_a_song
       Case.new(plain.call(0, 1, 2), [[6, :e0], [7, :e1], [8, :e2]], 1, %i[e0 e2 e1], song)
+    # The song outranks the effect asked second, which sounds below it, and not the first,
+    # which sounds above it. The first ends on a tick and the second, held back behind it,
+    # starts on the wake after, in the pass below.
+    when :below_the_song
+      effects = { above: effect(length: 6, priority: 2), below: effect(key: :C6, length: 6) }
+      Case.new(effects, [[6, :above], [7, :below]], 1, %i[above below], song(priority: 1))
     when :more_parts_than_one
       effects = { wide: effect(parts: 2, length: 6), narrow: effect(key: :C6, length: 6, priority: 1) }
       Case.new(effects, [[6, :wide], [8, :narrow]], 1, %i[wide narrow], nil)
@@ -103,7 +109,7 @@ class TestGenesisZ80EffectsAtOnce < Minitest::Test
   end
 
   CASES = %i[highest_rank_starts_first a_wake_that_ends_an_effect_does_not_start_the_next two_at_once
-             a_limit_that_is_not_reached asked_again_while_it_sounds a_group_is_never_held over_a_song more_parts_than_one].freeze
+             a_limit_that_is_not_reached asked_again_while_it_sounds a_group_is_never_held over_a_song below_the_song more_parts_than_one].freeze
 
   private def program_of_case(name)
     one = case_of(name)
@@ -143,14 +149,30 @@ class TestGenesisZ80EffectsAtOnce < Minitest::Test
     end
   end
 
-  # What a game with no limit builds is the player it built before: the limit's code is in a game
-  # that names one.
-  def test_a_game_with_no_limit_has_no_room_counting_in_its_player
-    plan = ->(program) { Genesis::Runtime::Wakes.plan_of(program) }
-    limited = program_of_case(:two_at_once)
-    free = program_of(effects: case_of(:two_at_once).effects, asks: [], limit: nil)
-    size = ->(program) { Driver.with_clock_driver_built(plays_songs: true, holds_voices: true) { Driver.program(plan.call(program)) }.code.size }
+  # What a game with no limit builds is the player it built before: the limit's code (the room
+  # counted as a pass begins, the room taken at a start, the count of sounding effects let go of at
+  # a finish) is in a game that names one, and in none that does not.
+  private def player_of(limit)
+    program = program_of(effects: case_of(:two_at_once).effects, asks: [], limit: limit)
+    plan = Genesis::Runtime::Wakes.plan_of(program)
+    Driver.with_clock_driver_built(plays_songs: true, holds_voices: true) { Driver.program(plan) }
+  end
 
-    assert_operator size.call(limited), :>, size.call(free)
+  # The bytes from a label to the next one.
+  private def routine_bytes(player, name)
+    places = player.label_addresses
+    places.values.sort.find { |at| at > places.fetch(name) }.then { |following| following - places.fetch(name) }
+  end
+
+  def test_a_game_with_no_limit_has_no_room_counting_in_its_player
+    free = player_of(nil)
+    limited = player_of(2)
+
+    assert limited.label_addresses.key?(:effect_free_released)
+    refute free.label_addresses.key?(:effect_free_released)
+    refute free.label_addresses.key?(:effect_frame_not_free)
+    %i[effects_pass_above effect_frame_stopped effect_finish].each do |name|
+      assert_operator routine_bytes(limited, name), :>, routine_bytes(free, name), "#{name} is no bigger with a limit"
+    end
   end
 end
