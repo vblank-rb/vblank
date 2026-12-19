@@ -34,7 +34,10 @@ module VBlank
       HEADER_SIZE = 512
       TABLE_AT = 0x1C
       TITLE_AT = 0x1C0
-      TITLE_LENGTH = 64
+      TITLE_LENGTH = 56
+      # Eight bytes after the title that mark a file VBlank wrote (built_by_vblank?).
+      SIGNATURE = "VBLANK\0\0".b.freeze
+      SIGNATURE_AT = TITLE_AT + TITLE_LENGTH
       ROOM_BEFORE_TITLE = (TITLE_AT - TABLE_AT) / 4
       MOST_RELOCATIONS = 0xFFFF
 
@@ -65,9 +68,14 @@ module VBlank
       def self.header?(bytes) = bytes.bytesize >= HEADER_SIZE && bytes.byteslice(0, MAGIC.bytesize) == MAGIC
       def self.title_field_of(bytes) = bytes.byteslice(TITLE_AT, TITLE_LENGTH)
 
-      # Whether the file is one VBlank wrote: its build always puts the game's title in the header's
-      # padding, which DOS never reads and other linkers leave empty.
-      def self.built_by_vblank?(bytes) = !title_field_of(bytes).to_s.delete("\0").empty?
+      # Whether the file is one VBlank wrote: its header is long enough to reach the signature (a
+      # foreign program's may be as short as 32 bytes, and what sits at that offset is then its code
+      # or its relocations), and the signature is there.
+      def self.built_by_vblank?(bytes)
+        bytes.bytesize >= SIGNATURE_AT + SIGNATURE.bytesize &&
+          bytes.unpack1("@8v") * 16 >= SIGNATURE_AT + SIGNATURE.bytesize &&
+          bytes.byteslice(SIGNATURE_AT, SIGNATURE.bytesize) == SIGNATURE
+      end
 
       def console = self.class.console
       def header_title = self.class.title_field_of(@bytes)
@@ -135,6 +143,7 @@ module VBlank
         end
         text = title.to_s.gsub(/[^ -~]/, " ").byteslice(0, TITLE_LENGTH).b
         bytes[TITLE_AT, text.bytesize] = text
+        bytes[SIGNATURE_AT, SIGNATURE.bytesize] = SIGNATURE
         bytes
       end
     end

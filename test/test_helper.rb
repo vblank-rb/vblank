@@ -34,6 +34,15 @@ ENV["VBLANK_PARALLEL"] ||= "0"
 # in a game's build it gives way to the refusal (RubyCompiler::RefusalRewrite.safe_fix_words).
 ENV["VBLANK_RAISE_REFUSAL_FIXES"] ||= "1"
 
+# A DOS drive is kept in a cache folder between runs (RubyDOSEmulator::DriveCache). The tests
+# keep theirs in a folder of their own, shared by the processes of a run and removed by the one
+# that made it, never in the user's cache.
+unless ENV.key?("RUBY_DOS_EMULATOR_CACHE")
+  ENV["RUBY_DOS_EMULATOR_CACHE"] = Dir.mktmpdir("vblank-dos-drives")
+  tests_cache_made_by = Process.pid
+  at_exit { FileUtils.rm_rf(ENV.fetch("RUBY_DOS_EMULATOR_CACHE")) if Process.pid == tests_cache_made_by }
+end
+
 # Several of VBlank's own tests watch an unpacking routine run, so none keeps packs unless the game names a folder
 # (Original::PackCache.default_folder).
 ENV["VBLANK_PACK_CACHE"] ||= "0"

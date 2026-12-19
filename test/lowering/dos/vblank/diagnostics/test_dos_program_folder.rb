@@ -74,9 +74,9 @@ class TestDOSProgramFolder < Minitest::Test
     asm.int(0x21)
   end
 
-  # An EXE whose code is what the block adds after the start. An empty +title+ is a program VBlank
+  # An EXE whose code is what the block adds after the start. Wrap it in #foreign for one VBlank
   # did not build.
-  private def executable(title: "")
+  private def executable
     asm = X86.new
     start_of(asm)
     yield asm
@@ -86,17 +86,35 @@ class TestDOSProgramFolder < Minitest::Test
     data_segment = (code_size + 15) / 16
     assembled = asm.assemble(data: data_segment)
     image = assembled.bytes.ljust(data_segment * 16, "\0")
-    DOSEXE.new(image, title: title, entry: [0, 0], stack: [data_segment, 0xFFFE],
+    DOSEXE.new(image, title: "BESIDE", entry: [0, 0], stack: [data_segment, 0xFFFE],
                       relocations: assembled.segment_words.map { |at| [0, at] }, extra_paragraphs: 0x1000)
   end
 
-  private def reader(title: "", name: BESIDE) = executable(title: title) { |asm| read_first_byte(asm, name) }
+  private def reader(name: BESIDE) = executable { |asm| read_first_byte(asm, name) }
 
-  # A folder holding the program as BESIDE.EXE and, beside it, DATA.BIN and a subfolder's file.
+  # The same program as another linker makes it: a header of 32 bytes (the one relocation
+  # fits in it), so what VBlank keeps at the title is the program's own code here, and
+  # code after the image that is not zero.
+  private def foreign(program)
+    bytes = program.bytes
+    raise "this helper takes a program with one relocation" unless bytes.unpack1("@6v") == 1
+
+    image = bytes.byteslice(DOSEXE::HEADER_SIZE..).b + ("\x90".b * 0x200)
+    size = 32 + image.bytesize
+    header = bytes.byteslice(0, 32).b
+    header[2, 2] = [size % 512].pack("v")
+    header[4, 2] = [(size + 511) / 512].pack("v")
+    header[8, 2] = [2].pack("v")
+    header[0x18, 2] = [0x1C].pack("v")
+    header + image
+  end
+
+  # A folder holding the program (a DOSEXE, or the bytes of a file) as BESIDE.EXE and, beside it,
+  # DATA.BIN and a subfolder's file.
   private def in_folder_with(program, extras: {})
     Dir.mktmpdir("dos-program-folder") do |dir|
       path = File.join(dir, "BESIDE.EXE")
-      program.write(path)
+      program.is_a?(String) ? File.binwrite(path, program) : program.write(path)
       File.binwrite(File.join(dir, BESIDE), [BYTE_READ].pack("C"))
       FileUtils.mkdir_p(File.join(dir, "SUB"))
       File.binwrite(File.join(dir, "SUB", "IN.BIN"), [BYTE_READ + 1].pack("C"))
@@ -111,15 +129,26 @@ class TestDOSProgramFolder < Minitest::Test
   end
 
   def test_a_program_given_as_a_file_reads_the_file_beside_it
-    in_folder_with(reader) { |path| assert_equal BYTE_READ, byte_read_by(path) }
+    in_folder_with(foreign(reader)) { |path| assert_equal BYTE_READ, byte_read_by(path) }
+  end
+
+  # The nearest wrong: a 32-byte header with code at the title is not a VBlank signature.
+  def test_a_short_header_with_code_at_the_title_is_not_a_built_program
+    program = foreign(reader)
+
+    assert_equal 2, program.unpack1("@8v"), "the header is 32 bytes"
+    refute_empty program.byteslice(DOSEXE::TITLE_AT, DOSEXE::TITLE_LENGTH).delete("\0")
+    refute DOSEXE.built_by_vblank?(program)
+    assert DOSEXE.built_by_vblank?(reader.bytes)
+    in_folder_with(program) { |path| assert_equal BYTE_READ, byte_read_by(path) }
   end
 
   def test_a_program_reads_a_file_in_a_subfolder_of_its_folder
-    in_folder_with(reader(name: "SUB\\IN.BIN")) { |path| assert_equal BYTE_READ + 1, byte_read_by(path) }
+    in_folder_with(foreign(reader(name: "SUB\\IN.BIN"))) { |path| assert_equal BYTE_READ + 1, byte_read_by(path) }
   end
 
   def test_a_relative_path_is_made_absolute_when_the_cartridge_is_made
-    in_folder_with(reader) do |path|
+    in_folder_with(foreign(reader)) do |path|
       file = Dir.chdir(File.dirname(path)) { CartridgeFile.new("BESIDE.EXE") }
 
       assert Pathname.new(file.path).absolute?
@@ -129,13 +158,13 @@ class TestDOSProgramFolder < Minitest::Test
 
   # The same program as a cartridge made in memory: it plays alone, as a program VBlank builds does.
   def test_a_program_made_in_memory_plays_without_the_files_beside_its_file
-    in_folder_with(reader) { |_path| assert_equal 0, VBlank::Diagnostics::Verifier.new(reader, frames: 3).mem8(0) }
+    in_folder_with(foreign(reader)) { |_path| assert_equal 0, VBlank::Diagnostics::Verifier.new(reader, frames: 3).mem8(0) }
   end
 
-  # A program VBlank built, read back from its file: it has a title, so it plays alone, and a
+  # A program VBlank built, read back from its file: it has the signature, so it plays alone, and a
   # GAME.SAV that happens to be in the folder is not its save.
   def test_a_built_program_read_back_from_its_file_plays_alone_and_takes_no_save_from_the_folder
-    in_folder_with(reader(title: "BUILT"), extras: { "GAME.SAV" => "not a save", "game.exe" => "not a program" }) do |path|
+    in_folder_with(reader, extras: { "GAME.SAV" => "not a save", "game.exe" => "not a program" }) do |path|
       probe = VBlank::Console.for(:dos).open_probe(CartridgeFile.new(path), path, save_dir: nil)
       probe.step(3)
 
@@ -158,7 +187,7 @@ class TestDOSProgramFolder < Minitest::Test
   end
 
   def test_what_a_program_writes_is_read_back_and_never_reaches_the_folder_on_disk
-    in_folder_with(executable { |asm| write_two_files(asm) }) do |path|
+    in_folder_with(foreign(executable { |asm| write_two_files(asm) })) do |path|
       core = VBlank::Diagnostics::Emulator.open_dos(path)
       5.times { core.run_frame }
 
@@ -174,7 +203,7 @@ class TestDOSProgramFolder < Minitest::Test
   # The drive is put back after a run that wrote and made files: the next run on the folder, which
   # gets the same copy, finds the original.
   def test_the_drive_is_clean_for_the_next_run_after_a_run_that_wrote_and_made_files
-    in_folder_with(executable { |asm| write_two_files(asm) }) do |path|
+    in_folder_with(foreign(executable { |asm| write_two_files(asm) })) do |path|
       core = VBlank::Diagnostics::Emulator.open_dos(path)
       5.times { core.run_frame }
       core.destroy

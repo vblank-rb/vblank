@@ -1,15 +1,30 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "digest"
 
-# The drive a program is played on: a copy of its folder, made once and put back after each run.
+# The drive a program is played on: a copy of its folder, kept in a cache folder between runs and between
+# processes, put back after each run, and cleaned up by age and size. Every test keeps its cache in a folder
+# of its own, never the user's.
 class TestDriveCache < Minitest::Test
   DriveCache = RubyDOSEmulator::DriveCache
 
   FILLER_BYTES = 200 * 1024 * 1024
+  DAY = 86_400
+
+  def setup
+    @cache = Dir.mktmpdir("drive-cache-folder")
+    @kept = ENV.slice(DriveCache::DIRECTORY_SETTING, DriveCache::AGE_SETTING, DriveCache::CAP_SETTING)
+    ENV[DriveCache::DIRECTORY_SETTING] = @cache
+    ENV.delete(DriveCache::AGE_SETTING)
+    ENV.delete(DriveCache::CAP_SETTING)
+  end
 
   def teardown
     DriveCache.clear
+    [DriveCache::DIRECTORY_SETTING, DriveCache::AGE_SETTING, DriveCache::CAP_SETTING].each { |name| ENV.delete(name) }
+    ENV.update(@kept)
+    FileUtils.rm_rf(@cache)
   end
 
   # A folder with a program, a data file and a file in a subfolder.
@@ -23,12 +38,39 @@ class TestDriveCache < Minitest::Test
     end
   end
 
+  private def folder_of_size(bytes)
+    dir = Dir.mktmpdir("drive-cache-sized")
+    File.binwrite(File.join(dir, "FILLER.DAT"), "x" * bytes)
+    dir
+  end
+
+  private def entry_of(folder) = File.join(@cache, Digest::SHA256.hexdigest(File.realpath(folder))[0, 24])
+
+  private def entries = Dir.children(@cache).grep(/\A[0-9a-f]{24}\z/)
+
+  # Runs the block in a process of its own and returns what it wrote to its pipe; the process leaves with
+  # exit! when +crash+, so nothing it holds is given back.
+  private def in_child(crash: false)
+    reader, writer = IO.pipe
+    pid = fork do
+      reader.close
+      writer.write(Marshal.dump(yield))
+      writer.close
+      crash ? exit!(1) : exit!(0)
+    end
+    writer.close
+    result = Marshal.load(reader.read) # rubocop:disable Security/MarshalLoad -- our own child's answer
+    Process.wait(pid)
+    result
+  end
+
   def test_the_copy_has_the_files_of_the_folder_and_its_subfolders
     in_folder do |dir|
       lease = DriveCache.lease(dir)
 
       assert_equal "data", File.binread(File.join(lease.path, "DATA.BIN"))
       assert_equal "deep", File.binread(File.join(lease.path, "SUB", "DEEP.BIN"))
+      assert lease.path.start_with?(@cache), "the copy is in the cache folder the setting names"
     ensure
       lease&.give_back
     end
@@ -43,11 +85,12 @@ class TestDriveCache < Minitest::Test
       FileUtils.mkdir_p(File.join(lease.path, "MADE"))
       File.binwrite(File.join(lease.path, "MADE", "IN.BIN"), "in a new folder")
       assert_equal "data", File.binread(File.join(dir, "DATA.BIN")), "the original while the program ran"
+      path = lease.path
       lease.give_back
 
-      assert_equal %w[DATA.BIN PROGRAM.EXE SUB], Dir.children(lease.path).sort
-      assert_equal "data", File.binread(File.join(lease.path, "DATA.BIN"))
-      assert_equal "deep", File.binread(File.join(lease.path, "SUB", "DEEP.BIN"))
+      assert_equal %w[DATA.BIN PROGRAM.EXE SUB], Dir.children(path).sort
+      assert_equal "data", File.binread(File.join(path, "DATA.BIN"))
+      assert_equal "deep", File.binread(File.join(path, "SUB", "DEEP.BIN"))
       assert_equal %w[DATA.BIN PROGRAM.EXE SUB], Dir.children(dir).sort, "nothing was made in the original"
     end
   end
@@ -55,11 +98,12 @@ class TestDriveCache < Minitest::Test
   def test_a_file_written_to_the_same_size_is_put_back_too
     in_folder do |dir|
       lease = DriveCache.lease(dir)
-      File.binwrite(File.join(lease.path, "DATA.BIN"), "DATA")
-      File.utime(Time.now + 5, Time.now + 5, File.join(lease.path, "DATA.BIN"))
+      path = lease.path
+      File.binwrite(File.join(path, "DATA.BIN"), "DATA")
+      File.utime(Time.now + 5, Time.now + 5, File.join(path, "DATA.BIN"))
       lease.give_back
 
-      assert_equal "data", File.binread(File.join(lease.path, "DATA.BIN"))
+      assert_equal "data", File.binread(File.join(path, "DATA.BIN"))
     end
   end
 
@@ -68,8 +112,67 @@ class TestDriveCache < Minitest::Test
       first = DriveCache.lease(dir)
       path = first.path
       first.give_back
+      manifest = File.join(entry_of(dir), "manifest.json")
+      made_at = File.mtime(manifest)
 
-      assert_equal path, DriveCache.lease(dir).path
+      again = DriveCache.lease(dir)
+
+      assert_equal path, again.path
+      assert_equal made_at, File.mtime(manifest), "the manifest was not written again"
+      again.give_back
+    end
+  end
+
+  def test_another_process_reuses_the_copy_the_first_made
+    in_folder do |dir|
+      first = DriveCache.lease(dir)
+      path = first.path
+      first.give_back
+      manifest = File.join(entry_of(dir), "manifest.json")
+      made_at = File.mtime(manifest)
+
+      in_other_process = in_child do
+        lease = DriveCache.lease(dir)
+        lease.path.tap { lease.give_back }
+      end
+
+      assert_equal path, in_other_process
+      assert_equal made_at, File.mtime(manifest)
+      assert_equal 1, entries.size
+    end
+  end
+
+  def test_an_entry_a_crashed_run_left_dirty_is_put_back_before_it_is_used
+    in_folder do |dir|
+      path = in_child(crash: true) do
+        lease = DriveCache.lease(dir)
+        File.binwrite(File.join(lease.path, "DATA.BIN"), "half done")
+        File.binwrite(File.join(lease.path, "JUNK.BIN"), "junk")
+        lease.path
+      end
+      assert_path_exists File.join(entry_of(dir), "dirty")
+
+      lease = DriveCache.lease(dir)
+
+      assert_equal path, lease.path
+      assert_equal "data", File.binread(File.join(lease.path, "DATA.BIN"))
+      refute_path_exists File.join(lease.path, "JUNK.BIN")
+    ensure
+      lease&.give_back
+    end
+  end
+
+  def test_an_entry_with_no_usable_manifest_is_copied_again
+    in_folder do |dir|
+      DriveCache.lease(dir).give_back
+      File.write(File.join(entry_of(dir), "manifest.json"), "{ not json")
+      File.binwrite(File.join(entry_of(dir), "drive", "DATA.BIN"), "scribbled")
+
+      lease = DriveCache.lease(dir)
+
+      assert_equal "data", File.binread(File.join(lease.path, "DATA.BIN"))
+    ensure
+      lease&.give_back
     end
   end
 
@@ -80,26 +183,43 @@ class TestDriveCache < Minitest::Test
       File.binwrite(File.join(first.path, "ONLY_FIRST"), "x")
 
       refute_equal first.path, second.path
+      refute second.path.start_with?(@cache), "the second has a temporary copy of its own"
       refute_path_exists File.join(second.path, "ONLY_FIRST")
+      temporary = second.path
+      second.give_back
+
+      refute_path_exists temporary
     ensure
       first&.give_back
       second&.give_back
     end
   end
 
-  def test_a_folder_that_changed_since_it_was_copied_is_copied_again
+  def test_a_run_in_another_process_does_not_wait_for_the_entry_this_one_holds
     in_folder do |dir|
       first = DriveCache.lease(dir)
-      path = first.path
-      first.give_back
+      other = in_child do
+        lease = DriveCache.lease(dir)
+        lease.path.tap { lease.give_back }
+      end
+
+      refute_equal first.path, other
+    ensure
+      first&.give_back
+    end
+  end
+
+  def test_a_folder_that_changed_since_it_was_copied_is_copied_again
+    in_folder do |dir|
+      DriveCache.lease(dir).give_back
       File.binwrite(File.join(dir, "DATA.BIN"), "newer data")
       File.binwrite(File.join(dir, "ADDED.BIN"), "added")
 
       again = DriveCache.lease(dir)
 
-      refute_equal path, again.path
       assert_equal "newer data", File.binread(File.join(again.path, "DATA.BIN"))
       assert_path_exists File.join(again.path, "ADDED.BIN")
+      assert_empty Dir.children(@cache).grep(/\.new-|\Atrash-/), "nothing is left of the copy it replaced"
     ensure
       again&.give_back
     end
@@ -123,13 +243,148 @@ class TestDriveCache < Minitest::Test
     end
   end
 
-  def test_clear_deletes_every_copy
+  # A copy that fails halfway (a file the copier cannot read) leaves no entry anyone uses.
+  def test_a_copy_that_fails_halfway_leaves_no_entry
+    skip "a file nobody can read is readable by root" if Process.uid.zero?
+
     in_folder do |dir|
+      File.binwrite(File.join(dir, "Z_UNREADABLE.BIN"), "secret")
+      File.chmod(0, File.join(dir, "Z_UNREADABLE.BIN"))
+
+      assert_raises(SystemCallError) { DriveCache.lease(dir) }
+      refute_path_exists entry_of(dir)
+      assert_empty Dir.children(@cache).grep(/\.new-/)
+
+      File.chmod(0o644, File.join(dir, "Z_UNREADABLE.BIN"))
       lease = DriveCache.lease(dir)
-      lease.give_back
+
+      assert_equal "secret", File.binread(File.join(lease.path, "Z_UNREADABLE.BIN"))
+    ensure
+      lease&.give_back
+    end
+  end
+
+  # What a crash while copying leaves is a folder no lease uses; the next cleanup deletes it.
+  def test_a_half_built_copy_a_crash_left_is_never_used_and_is_deleted
+    in_folder do |dir|
+      stray = "#{entry_of(dir)}.new-abc123"
+      FileUtils.mkdir_p(File.join(stray, "drive"))
+      File.binwrite(File.join(stray, "drive", "DATA.BIN"), "half")
+      FileUtils.mkdir_p(File.join(@cache, "trash-abc123"))
+
+      lease = DriveCache.lease(dir)
+
+      assert_equal "data", File.binread(File.join(lease.path, "DATA.BIN"))
+      refute_path_exists stray
+      refute_path_exists File.join(@cache, "trash-abc123")
+    ensure
+      lease&.give_back
+    end
+  end
+
+  def test_an_entry_unused_for_longer_than_the_age_is_deleted_and_a_newer_one_is_kept
+    in_folder do |old|
+      in_folder do |recent|
+        in_folder do |third|
+          DriveCache.lease(old).give_back
+          DriveCache.lease(recent).give_back
+          File.utime(Time.now - (30 * DAY), Time.now - (30 * DAY), File.join(entry_of(old), "last_used"))
+
+          DriveCache.lease(third).give_back
+
+          refute_path_exists entry_of(old)
+          assert_path_exists entry_of(recent)
+        end
+      end
+    end
+  end
+
+  def test_the_age_is_a_setting
+    ENV[DriveCache::AGE_SETTING] = "1"
+    in_folder do |old|
+      in_folder do |other|
+        DriveCache.lease(old).give_back
+        File.utime(Time.now - (2 * DAY), Time.now - (2 * DAY), File.join(entry_of(old), "last_used"))
+        DriveCache.lease(other).give_back
+
+        refute_path_exists entry_of(old)
+      end
+    end
+  end
+
+  def test_an_entry_whose_original_folder_is_gone_is_deleted
+    gone = Dir.mktmpdir("drive-cache-gone")
+    File.binwrite(File.join(gone, "A.BIN"), "a")
+    DriveCache.lease(gone).give_back
+    entry = entry_of(gone)
+    FileUtils.rm_rf(gone)
+
+    in_folder { |dir| DriveCache.lease(dir).give_back }
+
+    refute_path_exists entry
+  end
+
+  def test_an_old_entry_that_is_locked_is_not_deleted
+    in_folder do |old|
+      in_folder do |other|
+        held = DriveCache.lease(old)
+        File.utime(Time.now - (30 * DAY), Time.now - (30 * DAY), File.join(entry_of(old), "last_used"))
+
+        DriveCache.lease(other).give_back
+
+        assert_path_exists entry_of(old)
+        assert_path_exists held.path
+        held.give_back
+      end
+    end
+  end
+
+  def test_over_the_cap_the_least_recently_used_unlocked_entries_go_first
+    ENV[DriveCache::CAP_SETTING] = "1" # a megabyte; each folder here holds 400,000 bytes
+    folders = Array.new(4) { folder_of_size(400_000) }
+    folders.first(3).each_with_index do |dir, age|
+      DriveCache.lease(dir).give_back
+      time = Time.now - ((3 - age) * 3600)
+      File.utime(time, time, File.join(entry_of(dir), "last_used"))
+    end
+
+    DriveCache.lease(folders.last).give_back
+
+    refute_path_exists entry_of(folders[0]), "the oldest goes first"
+    refute_path_exists entry_of(folders[1]), "then the next"
+    assert_path_exists entry_of(folders[2])
+    assert_path_exists entry_of(folders[3])
+  ensure
+    folders&.each { |dir| FileUtils.rm_rf(dir) }
+  end
+
+  def test_over_the_cap_an_entry_in_use_is_skipped
+    ENV[DriveCache::CAP_SETTING] = "1"
+    folders = Array.new(4) { folder_of_size(400_000) }
+    held = DriveCache.lease(folders[0])
+    old = Time.now - (10 * 3600)
+    File.utime(old, old, File.join(entry_of(folders[0]), "last_used"))
+    folders[1..2].each_with_index do |dir, age|
+      DriveCache.lease(dir).give_back
+      time = Time.now - ((3 - age) * 3600)
+      File.utime(time, time, File.join(entry_of(dir), "last_used"))
+    end
+
+    DriveCache.lease(folders[3]).give_back
+
+    assert_path_exists entry_of(folders[0]), "the oldest is in use, so it stays"
+    refute_path_exists entry_of(folders[1])
+    held.give_back
+  ensure
+    folders&.each { |dir| FileUtils.rm_rf(dir) }
+  end
+
+  def test_clear_deletes_every_entry_nothing_is_using
+    in_folder do |dir|
+      DriveCache.lease(dir).give_back
       DriveCache.clear
 
-      refute_path_exists lease.path
+      assert_empty entries
     end
   end
 
@@ -143,10 +398,11 @@ class TestDriveCache < Minitest::Test
       path = first.first.path
       first.first.give_back
       later = timed { DriveCache.lease(dir) }
+      later_path = later.first.path
       later.first.give_back
       puts format("\n  drive cache, %d MB folder: first open %.3f s, later open %.3f s", FILLER_BYTES >> 20, first.last, later.last)
 
-      assert_equal path, later.first.path
+      assert_equal path, later_path
     end
   end
 
