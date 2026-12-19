@@ -226,8 +226,12 @@ class TestGenesisZ80SoundEffects < Minitest::Test
   # Where an effect sounds over the song: one part, and two parts on both square voices.
   # The five bytes of the Z80's ready flag moved the program's length, and the figures with it,
   # and the FM instrument's load in about 600 bytes fewer moved them to these (length alone: the
-  # old figures come back with that many bytes of padding).
-  OUR_LATEST_PSG_VOLUME_WITH_EFFECTS = { unplayed: 96_771, over_the_songs_note: 116_637, on_both_squares: 151_392 }.freeze
+  # old figures come back with that many bytes of padding). The table read of an effect that
+  # starts on the window's last page is made by calls of :fetch instead of in-line reads, and
+  # a loop skips the bytes between the entry and the parts: the program is about 140 bytes
+  # shorter and the figures moved with its length alone (the old figures come back with that many
+  # bytes of padding, measured here at the new figures' build).
+  OUR_LATEST_PSG_VOLUME_WITH_EFFECTS = { unplayed: 97_119, over_the_songs_note: 106_755, on_both_squares: 141_510 }.freeze
 
   private def three_part_song
     Score.new(tempo: [[0, 60], [4, 120]], ticks_per_beat: 24, length: 8, loop_from: 2,

@@ -509,7 +509,15 @@ module VBlank
                 z.pop :bc
                 z.pop :hl
               end
-              (Table::EFFECT_IMAGES_AT - Table::EFFECT_PARTS_PLACE_AT - 2).times { P.emit_fetch(z) }
+              # The bytes between the entry's fields and the parts' (DE, the stream's place, is
+              # kept).
+              z.push :de
+              z.load :e, Table::EFFECT_IMAGES_AT - Table::EFFECT_PARTS_PLACE_AT - 2
+              z.label :effect_start_slow_skip
+              z.call :fetch
+              z.dec :e
+              z.jump_relative :nz, :effect_start_slow_skip
+              z.pop :de
               z.call :effect_slot_taken
               z.load :a, [P::HIT_ENTRY]
               z.load [P::LOOP_COUNT], :a
@@ -566,7 +574,7 @@ module VBlank
 
             def emit_read(z, slow)
               if slow
-                P.emit_fetch(z)
+                z.call :fetch
               else
                 z.load :a, [:hl]
                 z.inc :hl
