@@ -12,8 +12,8 @@ require "test_helper"
 # or a fade it had gives way to the beep's own loudness. The sound's own fade is counted a wake at
 # a time (Runtime::ClockPlayer, OWN_FADING).
 #
-# `wave` is not made on the Z80 yet: it is thirty writes of the FM chip, which a wake that also
-# plays a song cannot afford, and it is refused in plain words.
+# `wave` is about thirty writes of the FM chip (the first FM voice plays the waveform as four
+# sines), each a request in the ring (Runtime::ClockPlayer::OWN_FM_WRITE), then its log entry.
 class TestGenesisZ80OwnSounds < Minitest::Test
   Genesis = VBlank::IR::Backends::Genesis
   Driver = Genesis::Runtime::ClockDriver
@@ -42,7 +42,7 @@ class TestGenesisZ80OwnSounds < Minitest::Test
   # The game plays the song on pass 2, beeps on +beep_at+ (decaying as +beep_decay+ says), makes a
   # noise on +noise_at+, stops the wave on +stop_wave_at+ and sets the music volume to +level+ on
   # pass +level_at+ (nil: never).
-  private def program_of(score, beep_at: nil, beep_decay: :fast, noise_at: nil, stop_wave_at: nil, level_at: nil, level: 50, second_beep_at: nil)
+  private def program_of(score, beep_at: nil, beep_decay: :fast, noise_at: nil, stop_wave_at: nil, level_at: nil, level: 50, second_beep_at: nil, waves: {})
     game = VBlank.game("Z80 OWN", consoles: %i[genesis]) do
       enable_sound
       sound_driver interrupts_per_second: WAKES
@@ -55,6 +55,7 @@ class TestGenesisZ80OwnSounds < Minitest::Test
         beep 440, decay: :none if count == second_beep_at
         noise :explosion if count == noise_at
         stop_wave if count == stop_wave_at
+        waves.each { |at, (shape, pitch, volume)| wave shape, pitch, volume: volume if count == at }
         count += 1
         wait_vblank
       end
@@ -282,21 +283,69 @@ class TestGenesisZ80OwnSounds < Minitest::Test
     assert_equal "rt_music_stop_wobble", names.fetch(player::OWN_STOP_WOBBLE)
     assert_equal "rt_music_stop_shapes", names.fetch(player::OWN_STOP_SHAPES)
     assert_equal "rt_music_stop_swell", names.fetch(player::OWN_STOP_SWELL)
+    assert_equal "rt_fm_write_pairs", names.fetch(player::OWN_FM_PAIRS)
   end
 
-  def test_a_game_that_plays_the_wave_is_refused_in_plain_words
-    game = VBlank.game("Z80 WAVE", consoles: %i[genesis]) do
-      enable_sound
-      sound_driver interrupts_per_second: WAKES
-      tunes = songs :music, [Score.new(tempo: 60, ticks_per_beat: 24, length: 8, plays_once: true, parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: :C4, length: 4)])])]
-      game_loop do
-        tunes.play 0
-        wave :sine, :C4
-        wait_vblank
-      end
-    end
-    error = assert_raises(Genesis::Lowering::NotMadeYet) { z80_log(game.program(console: :genesis)) }
+  # The FM chip's writes (register, value), in the order they were sent.
+  private def fm_writes(run) = run.sound_clock.sound_writes.filter_map { |chip, register, value, _clock| [register, value] if chip == :fm }
 
-    assert_includes error.message, "wave"
+  def test_a_wave_over_a_song_logs_what_the_interpreter_logs
+    z80 = assert_logs_alike(plain_score, waves: { BEEP_AT => [:square, :C4, :full] })
+
+    assert_equal 1, z80.count { |entry| entry.first == :wave }
+  end
+
+  def test_each_waveform_and_volume_of_a_wave_logs_what_the_interpreter_logs
+    [[:sine, :half], [:triangle, :quarter], [:sawtooth, :full]].each do |shape, volume|
+      assert_logs_alike(plain_score, waves: { BEEP_AT => [shape, :A3, volume] })
+    end
+  end
+
+  def test_a_wave_and_then_its_stop_log_what_the_interpreter_logs
+    z80 = assert_logs_alike(plain_score, waves: { BEEP_AT => [:square, :C4, :full] }, stop_wave_at: BEEP_AT + 8)
+
+    assert_equal %i[wave stop_wave], z80.map(&:first) & %i[wave stop_wave]
+  end
+
+  def test_the_checked_run_passes_a_wave_over_a_song
+    checked_run(program_of(plain_score, waves: { BEEP_AT => [:square, :C4, :full] }))
+  end
+
+  def test_the_checked_run_passes_a_wave_and_its_stop
+    checked_run(program_of(plain_score, waves: { BEEP_AT => [:sawtooth, :E4, :half] }, stop_wave_at: BEEP_AT + 8))
+  end
+
+  # The FM chip is sent the writes the 68000 player would send (ChipWrites.wave), in order, in a row
+  # with nothing between them from the sound.
+  def test_a_wave_sends_the_fm_chip_the_writes_the_68000_player_would_send
+    run = checked_run(program_of(plain_score, waves: { BEEP_AT => [:triangle, :C4, :full] }))
+    entry = run.z80_log.entries.find { |logged| logged.first == :wave }
+    sent = Chip.for_entry(entry).filter_map { |write| [write[1], write[2]] if write.first == :fm }
+    written = fm_writes(run)
+
+    refute_empty sent
+    refute_includes written.map(&:first), 0xFF, "a pair that is no write was sent to the chip"
+    refute_nil (0..(written.size - sent.size)).find { |from| written.slice(from, sent.size) == sent }, "the FM chip was sent #{sent.inspect} in a row"
+  end
+
+  # A patch byte wrong, or the writes a wake late, is not the interpreter's log or the checked run.
+  def test_a_wave_asked_a_pass_late_is_not_the_interpreters_log
+    z80 = z80_log(program_of(plain_score, waves: { BEEP_AT => [:square, :C4, :full] }))
+
+    refute_equal interpreter_log(program_of(plain_score, waves: { BEEP_AT + 3 => [:square, :C4, :full] })).first(z80.size), z80
+  end
+
+  # A wake that takes the wave's writes is held to the cost bound of any wake of a song's player.
+  def test_no_wake_of_a_wave_takes_more_than_compiles_95th_percentile_tick
+    program = program_of(plain_score, waves: { BEEP_AT => [:sawtooth, :C4, :full] })
+    log = Driver.with_clock_driver_built(plays_songs: true, z80_log: true) { Genesis::HeadlessRun.new.run(program, frames: FRAMES) }.z80_log
+    wakes = log.arrivals.each_index.filter_map do |at|
+      next unless log.arrivals[at].kind == :wake
+
+      ended = log.arrivals.drop(at + 1).find { |arrival| arrival.kind == :wake_returns }
+      (ended.cycle - log.arrivals[at].cycle) / Driver::CYCLES_A_TSTATE if ended
+    end
+
+    assert_operator wakes.max, :<=, Driver::COMPILE_TICK_P95_TSTATES
   end
 end

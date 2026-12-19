@@ -43,7 +43,12 @@ module VBlank
 
             # Whether +program+ makes a sound of its own on the chips (`beep`, `noise`,
             # `stop_wave`), which the Z80's song player takes as requests (Runtime::ClockPlayer).
-            def self.own_sounds?(program) = program.walk.any? { |node| %i[beep noise stop_wave].include?(node.kind) }
+            def self.own_sounds?(program)
+              kinds = program.walk.map(&:kind)
+              return :wave if kinds.include?(:wave)
+
+              kinds.intersect?(%i[beep noise stop_wave])
+            end
 
             # Whether +program+ holds its music, so its player looks (Runtime::Music::TUNE_HELD).
             def self.holds_music?(program) = program.walk.any? { |node| node.kind == :hold_music }
@@ -174,7 +179,6 @@ module VBlank
               asked = {
                 "sound effects, in a player built without room for them" => @music.effects? && !Runtime::ClockDriver.holds_voices?,
                 "sound effects that start on a tick of the effects' count (`effects_start: :on_next_tick`)" => @music.effects? && IR::Tunes.effects_start_on_tick?(@program),
-                "a sound of the game's own (`wave`)" => @program.walk.any? { |node| node.kind == :wave },
                 "a song asked for with `this_frame: true`" => @program.walk.any? { |node| %i[play_song play_from_list].include?(node.kind) && node.this_frame },
                 "a song that starts the sound effects' count" => !IR::Tunes.effect_count_at_song_start(@program).nil?
               }.find { |_, found| found }&.first
@@ -282,9 +286,28 @@ module VBlank
 
             # +entry+'s chip writes, then its number into the cartridge's sound log.
             def emit_sound_entry(entry)
+              return emit_wave_entry(entry) if entry.first == :wave && Runtime::ClockDriver.plays_songs?
+
               ChipWrites.for_entry(entry, sound_voicing).each do |write|
                 command, *numbers = Runtime::Sound.command_for(write)
                 sound_call(Runtime::Sound::ROUTINES.fetch(command), numbers.map { |number| Build.int(number) })
+              end
+              sound_call("rt_sound_log", [Build.int(sound_entry_number(entry))])
+            end
+
+            # A wave's chip writes, four to a request where the Z80 plays the songs (the ring holds
+            # a page, and a wave is about thirty writes: ClockPlayer#emit_own_fm_pairs). Each number
+            # is two writes, a register and its value each, high byte first; a pair that is no write
+            # has the register ClockPlayer::FM_PAIR_NONE.
+            def emit_wave_entry(entry)
+              writes = ChipWrites.for_entry(entry, sound_voicing)
+              raise LoweringError, "a wave writes #{writes.inspect}, which is not the FM chip's first part alone" unless writes.all? { |write| write.first == :fm && write[1] < 0x100 }
+
+              writes.each_slice(4) do |four|
+                pairs = four.map { |write| [write[1], write[2]] }
+                pairs.fill([Runtime::ClockPlayer::FM_PAIR_NONE, 0], pairs.size...4)
+                numbers = pairs.each_slice(2).map { |two| two.flatten.inject(0) { |word, byte| (word << 8) | byte } }
+                sound_call("rt_fm_write_pairs", numbers.map { |number| Build.int(number >= 0x8000_0000 ? number - 0x1_0000_0000 : number) })
               end
               sound_call("rt_sound_log", [Build.int(sound_entry_number(entry))])
             end

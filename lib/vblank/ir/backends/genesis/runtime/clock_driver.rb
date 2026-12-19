@@ -363,7 +363,11 @@ module VBlank
             # requests (ClockPlayer :player_own_command): only for a game that makes one, so that
             # every other game's player is the same bytes it was. Set by #with_own_sounds around the
             # program.
-            def takes_own_sounds? = plays_songs? && Thread.current.thread_variable_get(:genesis_clock_driver_own) == true
+            def takes_own_sounds? = plays_songs? && Thread.current.thread_variable_get(:genesis_clock_driver_own) ? true : false
+
+            # ...and, of those, whether the game plays the wave, which the player writes the FM
+            # chip for (ClockPlayer :own_fm_pairs). +takes+ is :wave for such a game.
+            def takes_wave? = plays_songs? && Thread.current.thread_variable_get(:genesis_clock_driver_own) == :wave
 
             # Runs the block with the Z80's player made as +takes+ says (#takes_own_sounds?).
             def with_own_sounds(takes)
@@ -380,7 +384,7 @@ module VBlank
             def built_like(code)
               with_clock_driver_built(rom_reader: code.key?("rt_clock_driver_reader"), z80_log: code.key?("rt_clock_driver_logs"),
                                       plays_songs: code.key?("rt_clock_driver_plays"), holds_voices: code.key?("rt_clock_driver_holders")) do
-                with_own_sounds(code.key?("rt_clock_driver_own")) do
+                with_own_sounds(code.key?("rt_clock_driver_wave") ? :wave : code.key?("rt_clock_driver_own")) do
                   with_music_volume(code.key?("rt_clock_driver_levels"), silent_stops: code.key?("rt_clock_driver_silent")) { yield }
                 end
               end
@@ -835,6 +839,7 @@ module VBlank
               asm.label("rt_clock_driver_start")
               asm.label("rt_clock_driver_plays") if plays_songs?
               asm.label("rt_clock_driver_own") if plays_songs? && own_sounds
+              asm.label("rt_clock_driver_wave") if plays_songs? && own_sounds == :wave
               asm.label("rt_clock_driver_holders") if holds_voices?
               asm.label("rt_clock_driver_levels") if plays_songs? && level
               asm.label("rt_clock_driver_silent") if plays_songs? && level && plan.silent_stops_ticks

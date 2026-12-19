@@ -396,7 +396,7 @@ module VBlank
             # have made, then the sound log entry, then the stops of a song's note's wobbles,
             # shapes and swells on the voice the sound took (Reference::Player#game_sound_on).
             OWN_PSG_WRITE = 0 # a byte to the PSG, and a second unless the second number is Sound::ONE_BYTE
-            OWN_FM_WRITE = 1 # no game's own sound writes the FM chip yet: `wave` is refused
+            OWN_FM_WRITE = 1 # not sent by a game's own sound on the Z80 (see OWN_FM_PAIRS)
             OWN_LOUD = 2 # a voice and its volume, and the step it fades by (Sound::SET_LOUD)
             OWN_LEVEL = 3 # not sent by a game's own sound
             OWN_SILENCE = 4 # the voices whose bits are set, stopped
@@ -404,6 +404,8 @@ module VBlank
             OWN_STOP_WOBBLE = 6
             OWN_STOP_SHAPES = 7
             OWN_STOP_SWELL = 8
+            OWN_FM_PAIRS = 9 # four writes of the FM chip's first part, from `wave` (ClockDriver.takes_wave?)
+            FM_PAIR_NONE = 0xFF # a register that means the pair is not a write
 
             module_function
 
@@ -1156,7 +1158,7 @@ module VBlank
               z.label :player_own_command
               z.sub_a own_request_base
               z.jump :z, :own_psg_write
-              z.dec :a # the FM chip's write: no sound of the game's own makes one
+              z.dec :a # the FM chip's write: no sound of the game's own sends one alone (`wave`'s are OWN_FM_PAIRS)
               z.jump :z, :player_command_done
               z.dec :a
               z.jump :z, :own_loud
@@ -1171,9 +1173,16 @@ module VBlank
               z.dec :a
               z.jump :z, :own_stop_shapes
               z.dec :a
-              z.jump :nz, :player_command_done
+              z.jump :nz, ClockDriver.takes_wave? ? :own_request_past_swell : :player_command_done
               level? ? z.jump(:own_stop_swell) : z.jump(:player_command_done)
+              if ClockDriver.takes_wave?
+                z.label :own_request_past_swell
+                z.dec :a
+                z.jump :z, :own_fm_pairs
+                z.jump :player_command_done
+              end
               emit_own_psg_write(z)
+              emit_own_fm_pairs(z) if ClockDriver.takes_wave?
               emit_own_loud(z)
               emit_own_silence(z)
               emit_own_stops(z)
@@ -1195,6 +1204,48 @@ module VBlank
               z.load :a, [:hl]
               z.load [PSG], :a
               z.jump :player_command_done
+            end
+
+            # The FM chip's writes of `wave`, four to a request (OWN_FM_PAIRS): a wave is about
+            # thirty writes, and a batch in the ring is no more than a page, which thirty requests
+            # of nine bytes each do not fit. The request's two numbers are eight bytes, a register
+            # and its value four times over; a register of FM_PAIR_NONE writes nothing (the last
+            # request has fewer than four). Every register of the wave is in the chip's first part.
+            # The chip's address port reads busy for a little while after each write, so each of the
+            # two bytes of a write waits for it (the way :fm_write_slot does).
+            def emit_own_fm_pairs(z)
+              z.label :own_fm_pairs
+              z.load :b, 4
+              z.label :own_fm_pair
+              z.inc :l
+              z.load :a, [:hl]
+              z.inc :l
+              z.load :e, [:hl]
+              z.cp_a FM_PAIR_NONE
+              z.call :nz, :own_fm_put
+              z.decrement_jump_not_zero :own_fm_pair
+              z.jump :player_command_done
+              z.label :own_fm_put
+              z.push :hl
+              z.load :hl, ClockDriver::YM_ADDRESS
+              z.load :d, :a
+              z.load :a, 1
+              z.load [ClockDriver::WRITING], :a
+              z.label :own_fm_busy_before_address
+              z.load :a, [:hl]
+              z.and_a ClockDriver::BUSY
+              z.jump_relative :nz, :own_fm_busy_before_address
+              z.load [:hl], :d
+              z.label :own_fm_busy_before_data
+              z.load :a, [:hl]
+              z.and_a ClockDriver::BUSY
+              z.jump_relative :nz, :own_fm_busy_before_data
+              z.inc :l
+              z.load [:hl], :e
+              z.xor_a :a
+              z.load [ClockDriver::WRITING], :a
+              z.pop :hl
+              z.ret
             end
 
             # A voice set to a volume, fading by a step each wake where the step is below nought and
