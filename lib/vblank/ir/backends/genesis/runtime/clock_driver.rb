@@ -369,6 +369,25 @@ module VBlank
             # chip for (ClockPlayer :own_fm_pairs). +takes+ is :wave for such a game.
             def takes_wave? = plays_songs? && Thread.current.thread_variable_get(:genesis_clock_driver_own) == :wave
 
+            # Whether the Z80's player plays recordings (ClockRecordings): Timer A is the sample
+            # clock and the poll sounds a sample on each of its ticks. Only for a game that has a
+            # recorded part, so that every other game's player is the same bytes it was. Set by
+            # #with_recordings around the program.
+            def takes_recordings? = plays_songs? && Thread.current.thread_variable_get(:genesis_clock_driver_recordings) == true
+
+            # Runs the block with the Z80's player made as +takes+ says (#takes_recordings?).
+            def with_recordings(takes)
+              before = Thread.current.thread_variable_get(:genesis_clock_driver_recordings)
+              Thread.current.thread_variable_set(:genesis_clock_driver_recordings, takes)
+              yield
+            ensure
+              Thread.current.thread_variable_set(:genesis_clock_driver_recordings, before)
+            end
+
+            # What register $27 is told at each wake: both timers running with both flags cleared
+            # where the sample clock runs, Timer B alone otherwise.
+            def timers_running = takes_recordings? ? ClockRecordings::TIMERS_RUNNING : TIMER_B_RUNNING
+
             # Runs the block with the Z80's player made as +takes+ says (#takes_own_sounds?).
             def with_own_sounds(takes)
               before = Thread.current.thread_variable_get(:genesis_clock_driver_own)
@@ -385,7 +404,9 @@ module VBlank
               with_clock_driver_built(rom_reader: code.key?("rt_clock_driver_reader"), z80_log: code.key?("rt_clock_driver_logs"),
                                       plays_songs: code.key?("rt_clock_driver_plays"), holds_voices: code.key?("rt_clock_driver_holders")) do
                 with_own_sounds(code.key?("rt_clock_driver_wave") ? :wave : code.key?("rt_clock_driver_own")) do
-                  with_music_volume(code.key?("rt_clock_driver_levels"), silent_stops: code.key?("rt_clock_driver_silent")) { yield }
+                  with_recordings(code.key?("rt_clock_driver_recordings")) do
+                    with_music_volume(code.key?("rt_clock_driver_levels"), silent_stops: code.key?("rt_clock_driver_silent")) { yield }
+                  end
                 end
               end
             end
@@ -416,6 +437,7 @@ module VBlank
                 # plays songs keeps its stack below them (ClockPlayer::STACK_TOP).
                 z.load :sp, plays_songs? ? ClockPlayer::STACK_TOP : 0x1FF0
                 ClockPlayer.emit_cleared(z) if plays_songs?
+                z.call :recordings_cleared if takes_recordings?
                 emit_moment_start(z, first)
                 emit_wait_for_start(z)
                 emit_first_count(z, first)
@@ -428,6 +450,7 @@ module VBlank
                 emit_rom_reader(z) if reads_rom?
                 emit_sound_log(z) if logs_sound?
                 ClockPlayer.emit(z, plan) if plays_songs?
+                ClockRecordings.emit(z) if takes_recordings?
                 # The program grows up from nought toward the player's records.
                 refuse_oversized_program!(z.code.size) if plays_songs?
               end.assembled
@@ -436,7 +459,7 @@ module VBlank
             # A program that would run into the voice records (ClockPlayer::VOICE_STATE) is refused
             # in plain words, never built to play wrong.
             def refuse_oversized_program!(size)
-              over = size - ClockPlayer::VOICE_STATE
+              over = size - (takes_recordings? ? ClockRecordings::STATE : ClockPlayer::VOICE_STATE)
               return unless over.positive?
 
               raise LoweringError, "The sound program of this game is #{size} bytes. That is #{over} more than the Genesis sound " \
@@ -544,6 +567,7 @@ module VBlank
               z.load :a, TIMER_CONTROL
               z.load :c, TIMER_B_RUNNING
               z.call :chip_write
+              ClockRecordings.emit_sample_clock_started(z) if takes_recordings?
               # The count for the run-out after, written ahead. From here the wakes are counted from
               # the remainder the first count left (REMAINDER), as the plan's rate says.
               z.call :next_count
@@ -622,17 +646,28 @@ module VBlank
               ticks, over = period.divmod(TimerBSchedule::TICK_CYCLES)
               z.label :poll
               z.load :a, [YM_ADDRESS]
-              z.and_a TIMER_B_FLAG
-              z.jump :z, :poll
+              if takes_recordings?
+                # Either flag is something to do: Timer A's is a sample to sound, Timer B's the
+                # wake.
+                z.and_a ClockRecordings::TIMER_A_FLAG | TIMER_B_FLAG
+                z.jump :z, :poll
+                z.and_a TIMER_B_FLAG
+                z.jump :z, :sound_sample
+              else
+                z.and_a TIMER_B_FLAG
+                z.jump :z, :poll
+              end
               z.label :wake_entry
               z.nop
               z.call :take_batches
+              z.call :recording_wake if takes_recordings?
               # The song's chip writes come before the timer's own bookkeeping: that waits for the
               # next overflow, a whole tick away, while a note is heard from when its write is made.
               z.call :song_tick if plays_songs?
+              z.call :recording_wake_end if takes_recordings?
               z.call :advance_moment
               z.load :a, TIMER_CONTROL
-              z.load :c, TIMER_B_RUNNING
+              z.load :c, timers_running
               z.call :chip_write
               z.call :next_count
               z.label :wake_return
@@ -783,6 +818,10 @@ module VBlank
               z.load [REMAINDER], :hl
               z.ret
               z.label :count_written
+              if takes_recordings?
+                z.load :a, :b
+                z.load [ClockRecordings::GAP_WRITTEN], :a
+              end
               z.load :a, 0
               z.sub_a :b
               z.load :c, :a
@@ -851,6 +890,7 @@ module VBlank
               asm.label("rt_clock_driver_own") if plays_songs? && own_sounds
               asm.label("rt_clock_driver_wave") if plays_songs? && own_sounds == :wave
               asm.label("rt_clock_driver_holders") if holds_voices?
+              asm.label("rt_clock_driver_recordings") if takes_recordings?
               asm.label("rt_clock_driver_levels") if plays_songs? && level
               asm.label("rt_clock_driver_silent") if plays_songs? && level && plan.silent_stops_ticks
               asm.lea(asm.abs_l("rt_clock_driver_program"), asm.a(0))
@@ -976,7 +1016,11 @@ module VBlank
               z.jump :nz, :rom_open_wait
               z.jump :rom_open
               z.label :rom_close
-              z.xor_a :a
+              if takes_recordings?
+                z.load :a, [ClockRecordings::UNSAFE_REST]
+              else
+                z.xor_a :a
+              end
               z.load [ROM_UNSAFE], :a
               z.ret
               z.label :rom_show_bank
