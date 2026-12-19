@@ -162,7 +162,19 @@ module VBlank
             # (the interpreter's holders are kept in that order, which is the order an effect that
             # ends logs the voices it lets go of in).
             ORDER_COUNT = 0x1F7B
+            EFFECTS_TOTAL = 0x1FFF # How many effects the game has, counted as the first wake reads their entries
+            EFFECT_SLOTS_END = 0x1FFE # The low byte of the place past the last channel record an effect has started in
             EFFECTS_BASE = 0x1FFC # Where the effects' entries are in the table, two bytes, nought until the first is read
+            # What the request for an effect needs of each effect's entry, two bytes each (its group
+            # and its
+            # priority), read on the first wake so that no request reads the cartridge. They sit
+            # where the
+            # music volume keeps its scalars, which a game with effects does not have.
+            EFFECT_TRAITS = SCALARS + 0x10
+            # ...and a record of RECORD_BYTES that the events of a part that yields set the kinds of
+            # its
+            # notes in (nothing steps it).
+            UNREAD_RECORD = SCALARS + 0x20
             ORDER_LIST = 0x1F7C
             # The few bytes of state at the top of the Z80's memory: the swell's and the game's own
             # sound's.
@@ -429,6 +441,21 @@ module VBlank
               emit_level(z) if level?
             end
 
+            # The byte at HL as A and on one, as :fetch does it. A game with sound effects reads it
+            # in
+            # line, calling only where HL passes the end of the window (:fetch_crossed): a wake that
+            # starts an effect reads a great many, and the call and return cost more than the read.
+            def emit_fetch(z)
+              if holds_voices?
+                z.load :a, [:hl]
+                z.inc :hl
+                z.bit 7, :h
+                z.call :z, :fetch_crossed
+              else
+                z.call :fetch
+              end
+            end
+
             # Whether this player keeps the music volume (ClockDriver.follows_level?).
             def level? = ClockDriver.follows_level?
 
@@ -606,10 +633,20 @@ module VBlank
               end
               z.load :a, [TICK]
               z.or_a :a
-              z.jump :z, :song_tick_done
+              z.jump :z, holds_voices? ? :song_no_frame : :song_tick_done
               z.load :a, [PLAYING]
               z.or_a :a
-              z.call :nz, :song_frame
+              if holds_voices?
+                z.jump :z, :song_no_frame
+                z.call :song_frame
+                z.jump :song_tick_done
+                # The effects that outrank the song have stepped their parts; with no song walking
+                # after them their log entries are read here.
+                z.label :song_no_frame
+                z.call :effects_finish_pending
+              else
+                z.call :nz, :song_frame
+              end
               z.label :song_tick_done
               if holds_voices?
                 z.load :a, [EFFECTS_ACTIVE]
@@ -1026,6 +1063,9 @@ module VBlank
               z.load :a, [PENDING_PARTS]
               z.or_a :a
               z.jump :z, :song_frame_finished
+              # The song's parts have written; the effects that outrank it read their notes' entries
+              # and log them first, then the song's parts do.
+              z.call :effects_finish_pending if holds_voices?
               z.load :ix, CHANNEL_BASE
               z.load :a, [PART_COUNT]
               if holds_voices?
@@ -1090,6 +1130,7 @@ module VBlank
               z.jump :forget_instrument
               # A held tune walks no part and moves no frame; its notes' falls and fades go on.
               z.label :song_frame_held
+              z.call :effects_finish_pending if holds_voices?
               z.load :a, [FALLING]
               z.or_a :a
               z.call :nz, :falls_step
@@ -1312,10 +1353,10 @@ module VBlank
               # (Reference::Player#set_voice does, for each note an effect plays).
               if holds_voices?
                 z.bit 6, [:ix, CHANNEL_RANK]
-                z.call :nz, :effect_voice_taken
+                z.call :nz, :effect_event_started
               end
               z.label :event_next
-              z.call :fetch
+              emit_fetch(z)
               z.or_a :a
               z.jump :z, :event_rest
               z.cp_a Z80SongTable::NOTE
@@ -1361,24 +1402,24 @@ module VBlank
                 z.jump :event_next
               end
               z.label :event_volume
-              z.call :fetch
+              emit_fetch(z)
               z.load [:ix, PART_VOLUME], :a
               z.jump :event_next
               z.label :event_patch
-              z.call :fetch
+              emit_fetch(z)
               z.load [:ix, PART_PATCH], :a
-              z.call :fetch
+              emit_fetch(z)
               z.load [:ix, PART_PATCH_ENTRY], :a
-              z.call :fetch
+              emit_fetch(z)
               z.load [:ix, PART_PATCH_ENTRY + 1], :a
               z.jump :event_next
               z.label :event_loop
               # The voice forgets the instrument it loaded, as a part coming round does
               # (Reference::Player#advance_part_frames); the event it goes to loads it again.
               z.load [:ix, PART_LOADED], 0xFF
-              z.call :fetch
+              emit_fetch(z)
               z.load :e, :a
-              z.call :fetch
+              emit_fetch(z)
               z.load :d, :a
               z.call :table_open
               z.jump :event_next
@@ -1398,7 +1439,7 @@ module VBlank
               z.load :e, RECORD_FALL
               z.call :voice_record_in_de
               4.times do |field|
-                z.call :fetch
+                emit_fetch(z)
                 z.inc :a if field == 2 # the drops are counted down before they are looked at, and this tick's count is not one
                 z.load [:de], :a
                 z.inc :de unless field == 3
@@ -1419,7 +1460,7 @@ module VBlank
               end
               z.load :e, RECORD_FALL
               z.call :voice_record_in_de
-              z.call :fetch
+              emit_fetch(z)
               z.call :level_fall_start if level?
               z.add_a NAMED_ATTENUATION
               z.load [:ix, PART_VOLUME], :a
@@ -1435,7 +1476,7 @@ module VBlank
               # which starts its voice's record at the part's volume, then the pitch as a NOTE
               # has it.
               z.label :event_note_fades
-              z.call :fetch
+              emit_fetch(z)
               if level?
                 z.bit FADE_UP_BIT, :a
                 z.jump :nz, :event_note_swells
@@ -1502,14 +1543,14 @@ module VBlank
               z.label :event_set_shapes
               z.load :e, RECORD_SHAPES
               z.call :voice_record_in_de
-              z.call :fetch
+              emit_fetch(z)
               z.load [:de], :a
               z.inc :de
               z.load :a, 1 << SHAPE_ACTIVE_BIT | 1 << SHAPE_FRESH_BIT
               z.load [:de], :a
               z.inc :de
               (2 + 4).times do |byte|
-                z.call :fetch
+                emit_fetch(z)
                 z.load [:de], :a
                 z.inc :de unless byte == 5
               end
@@ -1527,9 +1568,9 @@ module VBlank
               # SET_SLIDE: the record's place in the table, turned into a place in the window and
               # its bank (:table_at, which spoils HL and BC, the stream's place) and kept in SLIDE.
               z.label :event_set_slide
-              z.call :fetch
+              emit_fetch(z)
               z.load :e, :a
-              z.call :fetch
+              emit_fetch(z)
               z.load :d, :a
               z.push :hl
               z.push :bc
@@ -1550,9 +1591,9 @@ module VBlank
               emit_wobble_events(z)
               z.label :event_note
               z.label :event_note_pitch
-              z.call :fetch
+              emit_fetch(z)
               z.load [PITCH], :a
-              z.call :fetch
+              emit_fetch(z)
               z.load [PITCH + 1], :a
               z.jump :event_entries
               z.label :event_rest
@@ -1596,14 +1637,14 @@ module VBlank
               z.call :bank_shown
               [NOTE_ENTRY, VOICE_ENTRY].each do |place|
                 2.times do |byte|
-                  z.call :fetch
+                  emit_fetch(z)
                   z.load [place + byte], :a
                 end
               end
               z.bit NOISE_BIT, [:ix, PART_INFO]
               z.jump :z, :event_waits
               2.times do |byte|
-                z.call :fetch
+                emit_fetch(z)
                 z.load [HIT_ENTRY + byte], :a
               end
               z.label :event_waits
@@ -1670,7 +1711,11 @@ module VBlank
                 # the voice, which a rest or a note with no volume lets go (:owner_released).
                 # Spoils A, DE and HL; keeps BC.
                 z.label :claim_channel
-                z.call :owner_of_part
+                z.load :a, [:ix, PART_INFO]
+                z.and_a 3
+                z.add_a OWNERS & 0xFF
+                z.load :l, :a
+                z.load :h, OWNERS >> 8
                 z.load :a, [:hl]
                 z.load :d, :a
                 z.and_a RANK_PLACE_MASK
@@ -1895,6 +1940,30 @@ module VBlank
               4.times { z.rlca }
               z.ret
               z.label :voice_record
+              if holds_voices?
+                # A part whose voice a higher rank holds sets its notes' kinds in a record nobody
+                # reads.
+                z.load :a, [EFFECTS_ACTIVE]
+                z.or_a :a
+                z.jump_relative :z, :voice_record_held
+                z.load :a, [:ix, PART_INFO]
+                z.and_a 3
+                z.add_a OWNERS & 0xFF
+                z.load :l, :a
+                z.load :h, OWNERS >> 8
+                z.load :a, [:hl]
+                z.and_a RANK_PLACE_MASK
+                z.load :d, :a
+                z.load :a, [:ix, CHANNEL_RANK]
+                z.and_a RANK_PLACE_MASK
+                z.cp_a :d
+                z.jump_relative :nc, :voice_record_held
+                z.load :d, 0
+                z.load :hl, UNREAD_RECORD
+                z.add_hl :de
+                z.ret
+                z.label :voice_record_held
+              end
               z.load :a, [:ix, PART_INFO]
               z.and_a 3
               z.call :voice_record_offset
@@ -2104,6 +2173,14 @@ module VBlank
               z.or_a :a
               z.jump :z, :shapes_next
               z.inc :d
+              if holds_voices?
+                z.push :de
+                z.load :a, SHAPE_VOICES
+                z.sub_a :b
+                z.call :voice_held_still
+                z.pop :de
+                z.jump :c, :shapes_next
+              end
               z.bit SHAPE_FRESH_BIT, [:ix, SHAPE_FLAGS]
               z.jump :nz, :shapes_fresh
               z.load :a, [:ix, SHAPE_BITS]
@@ -2174,9 +2251,11 @@ module VBlank
                 z.bit SWELLING_BIT, :a
                 z.call :nz, :swells_wake
               end
-              z.load :a, [HELD]
-              z.or_a :a
-              z.jump :nz, :voices_slide
+              unless holds_voices? # a voice an effect holds is stepped anyway (:voice_held_still)
+                z.load :a, [HELD]
+                z.or_a :a
+                z.jump :nz, :voices_slide
+              end
               z.load :a, [STEPPING]
               z.bit WOBBLING_BIT, :a
               z.call :nz, :wobbles_step
@@ -2305,6 +2384,12 @@ module VBlank
               z.or_a :a
               z.jump :z, :wobble_done
               z.inc :c
+              if holds_voices?
+                z.load :a, WOBBLE_VOICES
+                z.sub_a :b
+                z.call :voice_held_still
+                z.jump :c, :wobble_done
+              end
               z.load :a, at.call(WOBBLE_WAIT)
               z.or_a :a
               z.jump :z, :wobble_started
@@ -2691,6 +2776,7 @@ module VBlank
               z.inc :hl
               z.bit 7, :h
               z.ret :nz
+              z.label :fetch_crossed
               z.push :af
               z.inc :bc
               z.call :rom_show_bank
@@ -2698,7 +2784,7 @@ module VBlank
               z.pop :af
               z.ret
               z.label :fetch_wait
-              z.call :fetch
+              emit_fetch(z)
               z.cp_a 0x80
               z.jump :nc, :fetch_wait_two
               z.load :e, :a
@@ -2707,7 +2793,7 @@ module VBlank
               z.label :fetch_wait_two
               z.and_a 0x7F
               z.load :d, :a
-              z.call :fetch
+              emit_fetch(z)
               z.load :e, :a
               z.ret
               z.label :list_song

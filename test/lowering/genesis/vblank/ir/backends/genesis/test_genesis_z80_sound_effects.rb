@@ -21,6 +21,14 @@ class TestGenesisZ80SoundEffects < Minitest::Test
 
   # A song with a note on the first square voice from tick 0 for +length+ ticks and a ruler on the
   # second.
+  # A song whose lead sounds a new note every +every+ ticks, each wobbling, so the song sets a
+  # wobble again and again.
+  private def song_of_wobbling_notes(length: 60, every: 6)
+    wobble = { depth: :wide, speed: :fast, after: 1 }
+    lead = part(*(0...(length / every)).map { |number| note(number * every, number.even? ? :C4 : :E4, every - 1) }, volume: 8, vibrato: wobble)
+    Score.new(tempo: 60, ticks_per_beat: 24, length: length, plays_once: true, parts: [lead, part(note(0, :G4, length - 2, volume: 5))])
+  end
+
   private def song(length: 60, priority: 0, wobble: false)
     lead = wobble ? part(note(0, :C4, length - 2), volume: 8, vibrato: { depth: :wide, speed: :fast, after: 1 }) : part(note(0, :C4, length - 2), volume: 8)
     ruler = part(*(0...length).map { |tick| note(tick, tick.even? ? :E5 : :F5, 1, volume: 5) })
@@ -29,8 +37,8 @@ class TestGenesisZ80SoundEffects < Minitest::Test
 
   # An effect with a note of +length+ ticks on each of its parts' voices, `squares` first square
   # voices.
-  private def effect(key: :A5, length: 6, parts: 1, priority: 0, group: nil, noise: false, volume: 12)
-    squares = Array.new(parts) { |number| part(note(0, key, length - 1, volume: volume), note(length - 1, :C6, 1, volume: volume)) }
+  private def effect(key: :A5, length: 6, parts: 1, priority: 0, group: nil, noise: false, volume: 12, **part_options)
+    squares = Array.new(parts) { part(note(0, key, length - 1, volume: volume), note(length - 1, :C6, 1, volume: volume), **part_options) }
     squares << part(note(1, :C4, 2, volume: volume), plays: :noise, decay: :none) if noise
     Score.new(tempo: 60, ticks_per_beat: 24, length: length, plays_once: true, priority: priority, group: group, parts: squares)
   end
@@ -44,7 +52,7 @@ class TestGenesisZ80SoundEffects < Minitest::Test
 
   # Plays +effects+ (a hash, the first played first) at the ticks of +asks+ (which effect from
   # which count), over the song (or none) started at count 2.
-  private def program_of(effects:, asks:, song: nil)
+  private def program_of(effects:, asks:, song: nil, holds_at: nil)
     tune = song
     game = VBlank.game("Z80 EFFECTS", consoles: %i[genesis]) do
       enable_sound
@@ -54,6 +62,7 @@ class TestGenesisZ80SoundEffects < Minitest::Test
       count = 0
       game_loop do
         tunes.play 0 if tune && count == 2
+        hold_music if holds_at && count == holds_at
         asks.each { |at, name| sfx.play name if count == at }
         count += 1
         wait_vblank
@@ -103,12 +112,16 @@ class TestGenesisZ80SoundEffects < Minitest::Test
     when :group_refused
       program_of(effects: { low: effect(key: :A4, length: 6, group: :voice), high: effect(key: :G5, length: 14, priority: 3, group: :voice) }, song: song, asks: { 8 => :high, 11 => :low })
     when :over_a_wobble then program_of(effects: { hit: effect }, song: song(wobble: true), asks: { 10 => :hit })
+    when :song_sets_while_yielding
+      program_of(effects: { shake: effect(length: 30, vibrato: { depth: :slight, speed: :slow, after: 2 }) }, song: song_of_wobbling_notes, asks: { 8 => :shake })
+    when :held_tune_beside_a_wobbling_effect
+      program_of(effects: { shake: effect(length: 30, vibrato: { depth: :wide, speed: :fast, after: 1 }) }, song: song_of_wobbling_notes, asks: { 12 => :shake }, holds_at: 8)
     when :noise_first then program_of(effects: { boom: noise_then_square }, asks: { 4 => :boom })
     when :no_song then program_of(effects: { hit: effect(parts: 2, noise: true) }, asks: { 4 => :hit, 9 => :hit })
     end
   end
 
-  CASES = %i[over_the_songs_note on_both_squares with_a_noise_part asked_again priorities group_cut group_refused over_a_wobble no_song noise_first].freeze
+  CASES = %i[over_the_songs_note on_both_squares with_a_noise_part asked_again priorities group_cut group_refused over_a_wobble no_song noise_first song_sets_while_yielding held_tune_beside_a_wobbling_effect].freeze
 
   # With no song to run past the end of the run, the whole log is the interpreter's, effect's end
   # and all.
@@ -126,15 +139,45 @@ class TestGenesisZ80SoundEffects < Minitest::Test
     end
   end
 
-  # The cases the checked run holds to the retail driver's lateness for a PSG write. The others (an
-  # effect that starts on a wake where the song plays a tick, or that cuts one, or has three
-  # parts) play as the interpreter does but write their last voice later than that.
-  CHECKED_CASES = %i[over_the_songs_note on_both_squares with_a_noise_part group_refused over_a_wobble].freeze
+  # Every case is held to the retail driver's lateness for a PSG write by the checked run.
+  CHECKED_CASES = CASES
 
   CHECKED_CASES.each do |name|
     define_method(:"test_the_checked_run_passes_#{name}") { assert_checked_run_passes(case_program(name)) }
   end
+  # The entry and a part's bytes are read straight where they are not on the window's last page, and
+  # by
+  # :fetch there; a player built to read every block by :fetch (+slow_reads+) must make the same
+  # log.
+  %i[over_the_songs_note on_both_squares no_song].each do |name|
+    define_method(:"test_reading_every_effect_by_fetch_logs_what_the_interpreter_logs_in_#{name}") do
+      program = case_program(name)
+      z80 = Driver.with_clock_driver_built(plays_songs: true, holds_voices: true, slow_reads: true) { Genesis::HeadlessRun.new.run(program, frames: FRAMES) }.z80_log.entries
+      interpreter = interpreter_log(program)
+
+      assert_operator z80.size, :>=, 8
+      assert_equal interpreter.first(z80.size), z80.first(interpreter.size)
+    end
+  end
+
   # --- What a game with sound effects costs the Z80 ---
+
+  # The T-states of each wake of the run, from its entry to its return, on the emulator's clock.
+  private def wake_tstates(program)
+    log = Driver.with_clock_driver_built(plays_songs: true, holds_voices: true, z80_log: true) { Genesis::HeadlessRun.new.run(program, frames: FRAMES) }.z80_log
+    log.arrivals.each_index.filter_map do |at|
+      next unless log.arrivals[at].kind == :wake
+
+      ended = log.arrivals.drop(at + 1).find { |arrival| arrival.kind == :wake_returns }
+      (ended.cycle - log.arrivals[at].cycle) / Driver::CYCLES_A_TSTATE if ended
+    end
+  end
+
+  CASES.each do |name|
+    define_method(:"test_no_wake_of_#{name}_takes_more_than_compiles_95th_percentile_tick") do
+      assert_operator wake_tstates(case_program(name)).max, :<=, Driver::COMPILE_TICK_P95_TSTATES
+    end
+  end
 
   # The latest a PSG voice's loudness was written after its wake's overflow (cycles, on the
   # emulator's clock), in a game with sound effects, against the retail sound driver's 95th
@@ -147,7 +190,7 @@ class TestGenesisZ80SoundEffects < Minitest::Test
   # Where an effect sounds over the song: one part, and two parts on both square voices; the
   # effects that start on a wake where the song also plays, that cut another, or have three parts,
   # are over the bound (see CHECKED_CASES).
-  OUR_LATEST_PSG_VOLUME_WITH_EFFECTS = { unplayed: 102_402, over_the_songs_note: 132_633, on_both_squares: 173_163 }.freeze
+  OUR_LATEST_PSG_VOLUME_WITH_EFFECTS = { unplayed: 97_806, over_the_songs_note: 116_115, on_both_squares: 149_835 }.freeze
 
   private def three_part_song
     Score.new(tempo: [[0, 60], [4, 120]], ticks_per_beat: 24, length: 8, loop_from: 2,

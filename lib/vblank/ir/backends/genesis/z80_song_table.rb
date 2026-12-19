@@ -139,7 +139,8 @@ module VBlank
           # is asked for, started and finished, and the numbers of the sound log's entries it makes.
           # Its record (the head and the parts' streams) is laid out as a song's is, after the
           # songs'.
-          EFFECT_ENTRY_BYTES = 32
+          EFFECT_ENTRY_BYTES = 64
+          EFFECT_IMAGES_AT = 24 # the parts' EFFECT_PART_BYTES each, a copy of the start of the effect's record
           EFFECT_GROUP_AT = 0 # counted from 1, nought for none
           EFFECT_PRIORITY_AT = 1
           EFFECT_RANK_AT = 2 # the rank's place, with EFFECT_RANK_BIT: what the channels of the effect hold their voices at
@@ -152,6 +153,7 @@ module VBlank
           EFFECT_VOICE_LOGS_AT = 13 # [:voice, channel, name, 0, 0] for each of the four voices
           EFFECT_NOISE_LOG_AT = 21 # [:noise, nil]
           EFFECT_PART_BYTES = 6 # in an effect's record: the part's first wait (two), the place its stream goes on from (two), its voice and its volume
+          EFFECT_LAST_GROUP = 0xFF # the group byte of the entry after the last effect's
           EFFECT_RANK_BIT = 0x40 # in a rank byte: an effect's, not a song's
           MOST_RANK_PLACES = 0x20 # a rank byte keeps the place in five bits (and in a song's, the effects above it in three more)
           RANK_ABOVE_SHIFT = 5
@@ -284,7 +286,8 @@ module VBlank
             effects_first_at = records_at + laid.size
             effect_places, effect_laid = lay_out_records(effect_records, effects_first_at)
             effects_at = effects.empty? ? 0 : effects_first_at + effect_laid.size
-            effect_entries = effects.each_with_index.flat_map { |(song, rank), number| effect_entry(song, rank, effects, number, effect_places.fetch(number)) }
+            effect_entries = effects.each_with_index.flat_map { |(song, rank), number| effect_entry(song, rank, effects, number, effect_places.fetch(number), effect_laid.slice(effect_places.fetch(number) - effects_first_at, song.voices.size * EFFECT_PART_BYTES)) }
+            effect_entries.concat([EFFECT_LAST_GROUP] + ([0] * (EFFECT_ENTRY_BYTES - 1))) unless effects.empty?
             effect_lists_at = effects.empty? ? 0 : effects_at + effect_entries.size
             effect_list_bodies = @effect_lists.map { |list| [list.effects.size, *list.effects.map { |name| effects.index { |song, _| song.name == name } + 1 }] }
             table = [FORMAT, @songs.size, @lists.size, @patches.empty? ? 0 : 1]
@@ -382,14 +385,14 @@ module VBlank
 
           # Effect number +number+'s entry (EFFECT_ENTRY_BYTES long), whose record is at
           # +record_at+.
-          def effect_entry(song, rank, effects, number, record_at)
+          def effect_entry(song, rank, effects, number, record_at, images)
             channels = channels_of(song).map(&:last)
             voice_logs = (1..4).map { |channel| channels.include?(channel) ? @number_of.call([:voice, channel, song.name, 0, 0]) : 0 }
             noise_log = channels.include?(Reference::Player::NOISE_CHANNEL) ? @number_of.call([:noise, nil]) : 0
             entry = [group_number(song.group), song.priority || 0, rank_place(rank) | EFFECT_RANK_BIT, song.voices.size,
                      (Runtime::ClockPlayer::EFFECT_CHANNEL_BASE & 0xFF) + (effect_slot(effects, number) * Runtime::ClockPlayer::CHANNEL_BYTES),
                      *words_le([song.total_frames, @number_of.call([:sound_effect, song.name]), record_at, @number_of.call([:note, song.name, 0]), *voice_logs, noise_log])]
-            entry + ([0] * (EFFECT_ENTRY_BYTES - entry.size))
+            entry + ([0] * (EFFECT_IMAGES_AT - entry.size)) + images + ([0] * (EFFECT_ENTRY_BYTES - EFFECT_IMAGES_AT - images.size))
           end
 
           # The effect lists' places, then each list: how many effects and each one's number.
@@ -783,7 +786,17 @@ module VBlank
               end
               raise_not_made_yet(song, "a note that swells and slides in a game that sets `music_volume`", "Leave the swell or the slide out.") if slides_and_swells
               refuse_effect_part!(song, part, kind) if @effect_names.include?(song.name)
+              refuse_slide_beside_effects!(song, part, kind) unless @effect_names.empty? || @effect_names.include?(song.name)
             end
+          end
+
+          # A song's slide is one record for the whole player, which a sound effect on its voice
+          # would have
+          # to share.
+          def refuse_slide_beside_effects!(song, part, _kind)
+            return unless part.events.any? { |event| Audio::PitchSlide.moves?(IR::Tunes.said_slide(part, event)) }
+
+            raise_not_made_yet(song, "a note that slides, in a game with sound effects", "Leave the slide out of the song, or the sound effects out of the game.")
           end
 
           # What a sound effect's part may not do on the Z80 yet: a fall, a fade or a slide of its

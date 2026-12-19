@@ -64,6 +64,28 @@ class TestGenesisZ80Effects < Minitest::Test
     assert_includes error.message, "falls"
   end
 
+  def test_a_song_that_slides_in_a_game_with_sound_effects_is_refused_in_plain_words
+    sliding = Score.new(tempo: 60, ticks_per_beat: 24, length: 8, plays_once: true,
+                        parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: :C4, length: 4, slide_up: :fast)])])
+    song = sliding
+    effect_score = effect
+    game = VBlank.game("Z80 SLIDE", consoles: %i[genesis]) do
+      enable_sound
+      sound_driver interrupts_per_second: 50
+      tunes = songs :music, [song]
+      sound_effects :sfx, { hit: effect_score }
+      count = 0
+      game_loop do
+        tunes.play 0
+        count += 1
+        wait_vblank
+      end
+    end
+    error = refusal_of(game.program(console: :genesis))
+
+    assert_includes error.message, "slides"
+  end
+
   def test_the_interpreter_plays_the_effect
     log = Reference.new.run(program_with_an_effect, frames: 20).audio
 

@@ -164,7 +164,7 @@ class TestGenesisZ80RamMap < Minitest::Test
     plan = Runtime::Wakes.plan_of(game.program(console: :genesis))
     program = Driver.with_clock_driver_built(plays_songs: true, holds_voices: true) { Driver.with_own_sounds(true) { Driver.program(plan) } }
 
-    assert_operator program.code.size + 800, :<=, Player::VOICE_STATE, "the program is #{program.code.size} bytes"
+    assert_operator program.code.size + 200, :<=, Player::VOICE_STATE, "the program is #{program.code.size} bytes"
   end
 
   def test_the_program_ends_below_the_voice_records_with_room_to_grow

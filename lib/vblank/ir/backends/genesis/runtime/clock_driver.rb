@@ -287,12 +287,13 @@ module VBlank
             # as a game with more work in its blank would start it.
             # +start_delay_cycles+ is for a test too: the delay the Z80 counts to the timer's start
             # (START_DELAY_CYCLES), changed to show the order check names a start that is out.
-            # +rom_reader+ makes the Z80 able to read the cartridge (#emit_rom_reader) and the 68000 read the
+            # +rom_reader+ makes the Z80 able to read the cartridge (#emit_rom_reader) and the 68000
+            # read the
             # controllers with the Z80 kept off it, as a game with recordings does.
             # +z80_log+ makes the Z80 log the sound entries a pass asks for (#emit_sound_log).
             def with_clock_driver_built(begin_pad_nops: 0, start_delay_cycles: START_DELAY_CYCLES, rom_reader: false, z80_log: false,
-                                        plays_songs: false, holds_voices: false)
-              keys = %i[genesis_clock_driver_built genesis_clock_driver_pad genesis_clock_driver_delay genesis_clock_driver_reader
+                                        plays_songs: false, holds_voices: false, slow_reads: false)
+              keys = %i[genesis_clock_driver_slow_reads genesis_clock_driver_built genesis_clock_driver_pad genesis_clock_driver_delay genesis_clock_driver_reader
                         genesis_clock_driver_logs genesis_clock_driver_plays genesis_clock_driver_holders]
               rom_reader ||= plays_songs
               z80_log ||= plays_songs
@@ -304,6 +305,7 @@ module VBlank
               Thread.current.thread_variable_set(:genesis_clock_driver_logs, z80_log)
               Thread.current.thread_variable_set(:genesis_clock_driver_plays, plays_songs)
               Thread.current.thread_variable_set(:genesis_clock_driver_holders, holds_voices)
+              Thread.current.thread_variable_set(:genesis_clock_driver_slow_reads, slow_reads)
               yield
             ensure
               keys.zip(before) { |key, value| Thread.current.thread_variable_set(key, value) }
@@ -331,6 +333,11 @@ module VBlank
             # by #with_clock_driver_built (+holds_voices+), and read back from the cartridge by
             # #built_like.
             def holds_voices? = plays_songs? && Thread.current.thread_variable_get(:genesis_clock_driver_holders) == true
+
+            # Whether the sound effects' bytes are read by :fetch at every place (a build made for
+            # the test
+            # of the reads on the cartridge window's last page), not straight where that is safe.
+            def slow_reads? = holds_voices? && Thread.current.thread_variable_get(:genesis_clock_driver_slow_reads) == true
 
             # Whether the Z80's player keeps the game's music volume (ClockPlayer, the :level
             # request): only for a game that sets it, so that every other game's player is the same
