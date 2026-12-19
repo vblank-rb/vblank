@@ -31,7 +31,10 @@ class TestGenesisZ80RamMap < Minitest::Test
       mailbox: (Driver::MAILBOX...(Driver::MAILBOX + 0x20)),
       player: (Player::PLAYER...Player::PLAYER_END),
       top_state: (Player::TOP_STATE...(Player::OWN_MODE + 1)),
-      effect_channels: (Player::EFFECT_CHANNEL_BASE...(Player::EFFECT_CHANNEL_BASE + (Player::EFFECT_CHANNELS * Player::CHANNEL_BYTES)))
+      effect_channels: (Player::EFFECT_CHANNEL_BASE...(Player::EFFECT_CHANNEL_BASE + (Player::EFFECT_CHANNELS * Player::CHANNEL_BYTES))),
+      effects_state: (Player::EFFECT_STATE...(Player::EFFECT_STATE + (Player::EFFECT_CHANNELS * Player::EFFECT_STATE_BYTES))),
+      effects_top: (Player::EFFECT_TEMPO_COUNT...(Player::EFFECTS_BASE + 2)),
+      effects_player: (Player::EFFECT_TICK...(Player::ORDER_LIST + 4))
     }
   end
 
@@ -124,6 +127,44 @@ class TestGenesisZ80RamMap < Minitest::Test
     program = largest_program
 
     assert_operator program.code.size, :<=, LARGEST_PROGRAM_MOST_BYTES, "the largest program is #{program.code.size} bytes, #{program.code.size - LARGEST_PROGRAM_MOST_BYTES} over"
+  end
+
+  # The sound effects' bytes are all in the memory the power-on clears (a game with effects clears
+  # the
+  # top of it as far as the end), and each effect's state is the size of the state's fields.
+  def test_the_sound_effects_bytes_are_in_the_memory_the_power_on_clears
+    [Player::EFFECT_TICK, Player::ORDER_LIST + 3, Player::EFFECT_CHANNEL_BASE, Player::EFFECT_STATE, Player::EFFECTS_BASE + 1].each do |place|
+      assert_operator place, :>=, Player::PLAYER
+      assert_operator place, :<, Z80_RAM_BYTES
+    end
+    assert_equal Player::EFFECT_CHANNEL_BASE, Player::ORDER_LIST + 4
+    assert_operator Player::STATE_LEFT + 2, :<=, Player::EFFECT_STATE_BYTES
+  end
+
+  # A game with sound effects (and its own sounds, the most it can have: the music volume is refused
+  # with them) is built with room to spare below the voice records.
+  def test_a_game_with_sound_effects_leaves_room_below_the_voice_records
+    tune = VBlank::Audio::Score.new(tempo: 60, ticks_per_beat: 24, length: 4, plays_once: true,
+                                    parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :C4, length: 1)])])
+    game = VBlank.game("Z80 EFFECTS ROOM", consoles: %i[genesis]) do
+      enable_sound
+      sound_driver interrupts_per_second: 50
+      tunes = songs :music, [tune]
+      sound_effects :sfx, { chime: tune }
+      count = 0
+      game_loop do
+        tunes.play 0 if count == 2
+        beep 880, decay: :fast if count == 4
+        noise :explosion if count == 5
+        stop_wave if count == 6
+        count += 1
+        wait_vblank
+      end
+    end
+    plan = Runtime::Wakes.plan_of(game.program(console: :genesis))
+    program = Driver.with_clock_driver_built(plays_songs: true, holds_voices: true) { Driver.with_own_sounds(true) { Driver.program(plan) } }
+
+    assert_operator program.code.size + 800, :<=, Player::VOICE_STATE, "the program is #{program.code.size} bytes"
   end
 
   def test_the_program_ends_below_the_voice_records_with_room_to_grow

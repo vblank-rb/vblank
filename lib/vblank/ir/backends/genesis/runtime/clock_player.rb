@@ -125,6 +125,45 @@ module VBlank
             # the room).
             EFFECT_CHANNELS = 6
             EFFECT_CHANNEL_BASE = 0x1F80
+            # ### The sound effects
+            #
+            # In a game with sound effects (holds_voices?, ClockEffects). An effect's parts are
+            # channel records of their own, from EFFECT_CHANNEL_BASE, laid one effect after another
+            # in
+            # the order of the effects' ranks (the highest first, the order a wake plays them in),
+            # and
+            # each effect keeps EFFECT_STATE_BYTES: its flags (the three states below, and in the
+            # high
+            # four bits how many parts it has), the low byte of the place of its first record, and
+            # the ticks it has left (two bytes). The rest is in the cartridge's table
+            # (Z80SongTable's effect entries), read when an effect is asked for, started or
+            # finished.
+            EFFECT_STATE = 0x1FE0
+            EFFECT_STATE_BYTES = 4
+            STATE_FLAGS = 0
+            STATE_SLOT = 1
+            STATE_LEFT = 2
+            ASKED_BIT = 0 # Asked for, and to start at this wake
+            RUNNING_BIT = 1
+            STOPPING_BIT = 2 # Cut off by another of its group, and to be let go of at this wake
+            PARTS_SHIFT = 4
+            # The effects' own tempo count, two bytes (in a game whose effects tick on a count of
+            # their
+            # own), and what a wake keeps in passing from one pass over the effects to the next.
+            EFFECT_TEMPO_COUNT = 0x1FF8
+            EFFECT_END = 0x1FFA # The effect a pass over the effects ends before
+            EFFECTS_ABOVE = 0x1FFB # How many effects outrank the song playing (the effects are in rank order)
+            EFFECT_TICK = 0x1F77 # One where this wake is a tick of the effects' count
+            EFFECTS_ACTIVE = 0x1F78 # Not nought while any effect is asked for or sounding
+            EFFECT_INDEX = 0x1F79 # The effect a routine is on
+            LOAD_RANK = 0x1F7A # The rank byte the channel records being loaded take
+            # The voices in the order they were first held by anybody, each a voice's number plus
+            # one
+            # (the interpreter's holders are kept in that order, which is the order an effect that
+            # ends logs the voices it lets go of in).
+            ORDER_COUNT = 0x1F7B
+            EFFECTS_BASE = 0x1FFC # Where the effects' entries are in the table, two bytes, nought until the first is read
+            ORDER_LIST = 0x1F7C
             # The few bytes of state at the top of the Z80's memory: the swell's and the game's own
             # sound's.
             TOP_STATE = PLAYER_END
@@ -309,6 +348,10 @@ module VBlank
             PART_PATCH_ENTRY = 10 # The number of the sound log entry the loading of PART_PATCH makes, two bytes
             CHANNEL_RANK = 12 # The rank the channel holds a voice at: its song's, as a place among the game's ranks
             CHANNEL_FLAGS = 13
+            # A voice's owner byte (OWNERS): the rank's place in the low five bits, EFFECT_RANK_BIT
+            # (Z80SongTable) where an effect holds it, and this bit where anybody ever has.
+            RANK_PLACE_MASK = 0x1F
+            OWNER_SEEN_BIT = 7
             YIELDED_BIT = 0 # In CHANNEL_FLAGS: the note just read found its voice held by a higher rank, so it is written and logged nowhere
 
             # The copy of the instrument a note or a load is written from, below the stack: the
@@ -361,7 +404,7 @@ module VBlank
 
             # The player's routines and data, written after the driver's. +z+ is the Z80 being
             # assembled.
-            def emit(z)
+            def emit(z, plan = nil)
               emit_commands(z)
               emit_song_tick(z)
               emit_switch(z)
@@ -373,6 +416,7 @@ module VBlank
               emit_effects(z)
               emit_own_commands(z) if own?
               emit_shared_tone(z) if holds_voices?
+              ClockEffects.emit(z, plan) if holds_voices?
               emit_table_reading(z)
               z.label :attenuation
               z.data_bytes(ChipWrites::ATTENUATION, (0..15).to_a) # then each attenuation as it is named (NAMED_ATTENUATION)
@@ -396,14 +440,18 @@ module VBlank
             def own? = ClockDriver.takes_own_sounds?
 
             # The number the first request of the game's own sound has in the ring: after the five
-            # of the songs and the music volume's, where the game has one.
-            def own_request_base = 5 + (level? ? 1 : 0)
+            # of the songs, the music volume's where the game has one, and the sound effects' where
+            # it
+            # has them (a game that holds voices is a game with sound effects).
+            def own_request_base = 5 + (level? ? 1 : 0) + (holds_voices? ? 1 : 0)
 
             # The player's memory cleared, as the program starts.
             def emit_cleared(z)
               z.load :hl, PLAYER
               z.load :de, PLAYER + 1
-              z.load :bc, OWNERS + RECORD_VOICES - PLAYER - 1
+              # A game with sound effects clears the top of the memory too: their channel records
+              # and state.
+              z.load :bc, (holds_voices? ? 0x1FFF : OWNERS + RECORD_VOICES - 1) - PLAYER
               z.load [:hl], 0
               z.ldir
               z.xor_a :a
@@ -445,7 +493,11 @@ module VBlank
               z.jump :z, :player_stop
               z.dec :a
               z.jump :nz, :player_command_other
-              # From a list: a place that is not a byte is outside the list.
+              # From a list: a place that is not a byte is outside the list. In a game with sound
+              # effects B names which table of lists (the effects' request comes in at
+              # :player_list).
+              z.load :b, Z80SongTable::LISTS_PLACE_AT if holds_voices?
+              z.label :player_list if holds_voices?
               z.inc :l
               z.load :a, [:hl]
               z.inc :l
@@ -457,9 +509,22 @@ module VBlank
               z.load :e, [:hl]
               4.times { z.inc :l }
               z.load :d, [:hl]
-              z.call :list_song
-              z.or_a :a
-              z.jump :z, :player_command_done
+              if holds_voices?
+                z.push :bc
+                z.call :list_song
+                z.pop :bc
+                z.or_a :a
+                z.jump :z, :player_command_done
+                z.load :c, :a
+                z.load :a, :b
+                z.cp_a Z80SongTable::EFFECT_LISTS_PLACE_AT
+                z.load :a, :c
+                z.jump :z, :effect_request
+              else
+                z.call :list_song
+                z.or_a :a
+                z.jump :z, :player_command_done
+              end
               z.load [WANTED], :a
               z.jump :player_command_done
               z.label :player_play
@@ -477,7 +542,7 @@ module VBlank
               z.dec :a
               z.jump :z, :player_hold
               z.dec :a
-              z.jump :nz, level? ? :player_command_level : :player_command_done
+              z.jump :nz, level? ? :player_command_level : (holds_voices? ? :player_command_effect : :player_command_done)
               z.xor_a :a
               z.load [HELD], :a
               z.jump :player_command_done
@@ -485,7 +550,7 @@ module VBlank
                 # The music volume: the low byte of the first number, kept for the wake to apply.
                 z.label :player_command_level
                 z.dec :a
-                z.jump :nz, :player_command_done
+                z.jump :nz, holds_voices? ? :player_command_effect : :player_command_done
                 4.times { z.inc :l }
                 z.load :a, [:hl]
                 z.load [LEVEL_WANTED], :a
@@ -494,6 +559,13 @@ module VBlank
               z.label :player_hold
               z.load :a, 1
               z.load [HELD], :a
+              if holds_voices?
+                # The sound effect asked for, by its place in a list of the effects' lists.
+                z.jump :player_command_done
+                z.label :player_command_effect
+                z.load :b, Z80SongTable::EFFECT_LISTS_PLACE_AT
+                z.jump :player_list
+              end
               z.label :player_command_done
               z.pop :bc
               z.pop :hl
@@ -515,6 +587,8 @@ module VBlank
               z.call :rom_open
               z.call :song_switch
               z.call :song_count
+              z.call :effects_count if holds_voices?
+              z.call :nz, :effects_pass_above if false
               if level?
                 # The level the game last named, held by every voice before any note of this wake
                 # (Reference::Player#timer_wake: a tick's play_song_frame and a wake with none both
@@ -525,6 +599,11 @@ module VBlank
                 z.cp_a :b
                 z.call :nz, :level_apply
               end
+              if holds_voices?
+                z.load :a, [EFFECTS_ACTIVE]
+                z.or_a :a
+                z.call :nz, :effects_pass_above
+              end
               z.load :a, [TICK]
               z.or_a :a
               z.jump :z, :song_tick_done
@@ -532,6 +611,11 @@ module VBlank
               z.or_a :a
               z.call :nz, :song_frame
               z.label :song_tick_done
+              if holds_voices?
+                z.load :a, [EFFECTS_ACTIVE]
+                z.or_a :a
+                z.call :nz, :effects_pass_below
+              end
               if own?
                 z.load :a, [OWN_FADING]
                 z.or_a :a
@@ -609,9 +693,17 @@ module VBlank
               # The song's voices are free. (Where a sound effect holds one it keeps its own, as
               # Reference::Player#silence_song leaves it: the effects' slice of this is theirs.)
               if holds_voices?
-                z.load :hl, 0
-                z.load [OWNERS], :hl
-                z.load [OWNERS + 2], :hl
+                z.load :hl, OWNERS
+                z.load :b, RECORD_VOICES
+                z.label :silence_owner
+                z.load :a, [:hl]
+                z.bit 6, :a
+                z.jump_relative :nz, :silence_owner_kept
+                z.and_a 0x80 # the voice is free, and has been held by somebody
+                z.load [:hl], :a
+                z.label :silence_owner_kept
+                z.inc :hl
+                z.decrement_jump_not_zero :silence_owner
               end
               z.load :de, [STOP_ENTRY]
               z.call :log_entry
@@ -691,7 +783,17 @@ module VBlank
                 end
               end
               z.call :fetch # the song's rank
-              z.load [SONG_RANK], :a if holds_voices?
+              if holds_voices?
+                # Its place in the low bits, and in the top three how many sound effects outrank it.
+                z.load :d, :a
+                z.and_a RANK_PLACE_MASK
+                z.load [SONG_RANK], :a
+                z.load [LOAD_RANK], :a
+                z.load :a, :d
+                3.times { z.rlca }
+                z.and_a 7
+                z.load [EFFECTS_ABOVE], :a
+              end
               2.times do |byte|
                 z.call :fetch
                 z.load [STOP_ENTRY + byte], :a
@@ -721,8 +823,9 @@ module VBlank
               z.load [:ix, PART_PATCH], :a
               z.load [:ix, PART_LOADED], 0xFF
               if holds_voices?
-                z.load :a, [SONG_RANK]
+                z.load :a, [LOAD_RANK]
                 z.load [:ix, CHANNEL_RANK], :a
+                z.load [:ix, CHANNEL_FLAGS], 0
               end
               z.call :fetch
               z.load :e, :a # the flags
@@ -901,18 +1004,22 @@ module VBlank
               z.load [WALKED], :hl
               z.load :ix, CHANNEL_BASE
               z.load :a, [PART_COUNT]
-              z.load [LOOP_COUNT], :a
-              z.label :song_frame_part
-              z.load :a, [LOOP_COUNT]
-              z.or_a :a
-              z.jump :z, :song_frame_parts_done
-              z.dec :a
-              z.load [LOOP_COUNT], :a
-              z.call :part_step
-              z.load :de, CHANNEL_BYTES
-              z.add_index :ix, :de
-              z.jump :song_frame_part
-              z.label :song_frame_parts_done
+              if holds_voices?
+                z.call :channels_step
+              else
+                z.load [LOOP_COUNT], :a
+                z.label :song_frame_part
+                z.load :a, [LOOP_COUNT]
+                z.or_a :a
+                z.jump :z, :song_frame_parts_done
+                z.dec :a
+                z.load [LOOP_COUNT], :a
+                z.call :part_step
+                z.load :de, CHANNEL_BYTES
+                z.add_index :ix, :de
+                z.jump :song_frame_part
+                z.label :song_frame_parts_done
+              end
               z.call :swells_step_in_tick if level?
               # The notes' stream bytes and log entries are read once every part's chip writes are
               # made (#emit_part_finish), so no voice waits for another part's bookkeeping.
@@ -921,18 +1028,22 @@ module VBlank
               z.jump :z, :song_frame_finished
               z.load :ix, CHANNEL_BASE
               z.load :a, [PART_COUNT]
-              z.load [LOOP_COUNT], :a
-              z.label :song_frame_part_finish
-              z.load :a, [LOOP_COUNT]
-              z.or_a :a
-              z.jump :z, :song_frame_parts_finished
-              z.dec :a
-              z.load [LOOP_COUNT], :a
-              z.call :part_finishing
-              z.load :de, CHANNEL_BYTES
-              z.add_index :ix, :de
-              z.jump :song_frame_part_finish
-              z.label :song_frame_parts_finished
+              if holds_voices?
+                z.call :channels_finish
+              else
+                z.load [LOOP_COUNT], :a
+                z.label :song_frame_part_finish
+                z.load :a, [LOOP_COUNT]
+                z.or_a :a
+                z.jump :z, :song_frame_parts_finished
+                z.dec :a
+                z.load [LOOP_COUNT], :a
+                z.call :part_finishing
+                z.load :de, CHANNEL_BYTES
+                z.add_index :ix, :de
+                z.jump :song_frame_part_finish
+                z.label :song_frame_parts_finished
+              end
               z.xor_a :a
               z.load [PENDING_PARTS], :a
               z.label :song_frame_finished
@@ -1197,6 +1308,12 @@ module VBlank
               z.load :c, [:ix, PART_BANK]
               z.load :b, [:ix, PART_BANK + 1]
               z.call :bank_shown
+              # A sound effect's event takes its voice from whatever the song left going on it
+              # (Reference::Player#set_voice does, for each note an effect plays).
+              if holds_voices?
+                z.bit 6, [:ix, CHANNEL_RANK]
+                z.call :nz, :effect_voice_taken
+              end
               z.label :event_next
               z.call :fetch
               z.or_a :a
@@ -1517,7 +1634,8 @@ module VBlank
               end
             end
 
-            # :effects_written makes a note's writes to the chip (the writes Genesis::ChipWrites.song_note
+            # :effects_written makes a note's writes to the chip (the writes
+            # Genesis::ChipWrites.song_note
             # and .noise mean, for a note with no fall or fade), and :part_logged logs its entries
             # afterwards: a note is heard from its write, and the log is the Z80's own bookkeeping.
             def emit_effects(z)
@@ -1553,18 +1671,48 @@ module VBlank
                 # Spoils A, DE and HL; keeps BC.
                 z.label :claim_channel
                 z.call :owner_of_part
+                z.load :a, [:hl]
+                z.load :d, :a
+                z.and_a RANK_PLACE_MASK
+                z.load :e, :a
                 z.load :a, [:ix, CHANNEL_RANK]
-                z.cp_a [:hl]
+                z.and_a RANK_PLACE_MASK
+                z.cp_a :e
                 z.jump :c, :claim_yielded
+                z.bit OWNER_SEEN_BIT, :d
+                z.call :z, :owner_seen
+                z.load :a, [:ix, CHANNEL_RANK]
+                z.or_a 1 << OWNER_SEEN_BIT
                 z.load [:hl], :a
                 z.ret
                 z.label :claim_yielded
                 z.set YIELDED_BIT, [:ix, CHANNEL_FLAGS]
                 z.ret
-                # :owner_released, a part that rests or has no volume: nobody holds its voice.
+                # :owner_seen, a voice held for the first time: its place in the order voices were
+                # first held in (ORDER_LIST), the order an effect that ends lets them go in. HL
+                # kept.
+                z.label :owner_seen
+                z.push :hl
+                z.load :a, [ORDER_COUNT]
+                z.load :e, :a
+                z.load :d, 0
+                z.inc :a
+                z.load [ORDER_COUNT], :a
+                z.load :hl, ORDER_LIST
+                z.add_hl :de
+                z.load :a, [:ix, PART_INFO]
+                z.and_a 3
+                z.inc :a
+                z.load [:hl], :a
+                z.pop :hl
+                z.ret
+                # :owner_released, a part that rests or has no volume: nobody holds its voice (the
+                # voice stays one that has been held).
                 z.label :owner_released
                 z.call :owner_of_part
-                z.load [:hl], 0
+                z.load :a, [:hl]
+                z.and_a 1 << OWNER_SEEN_BIT
+                z.load [:hl], :a
                 z.ret
                 # :owner_of_part, HL the owner byte of the voice the part IX points to plays (the
                 # four bytes are in one page, so no carry). Spoils A.
@@ -2565,7 +2713,12 @@ module VBlank
               z.label :list_song
               z.load [LIST_ASKED], :de
               z.call :rom_open
-              z.load :de, Z80SongTable::LISTS_PLACE_AT
+              if holds_voices?
+                z.load :e, :b
+                z.load :d, 0
+              else
+                z.load :de, Z80SongTable::LISTS_PLACE_AT
+              end
               z.call :table_open
               z.call :fetch
               z.load :e, :a

@@ -16,6 +16,7 @@ require_relative "runtime/music"
 require_relative "runtime/effects"
 require_relative "runtime/recordings"
 require_relative "runtime/clock_player"
+require_relative "runtime/clock_effects"
 require_relative "runtime/clock_driver"
 
 module VBlank

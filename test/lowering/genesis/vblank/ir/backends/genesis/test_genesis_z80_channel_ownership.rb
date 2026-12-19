@@ -22,7 +22,13 @@ class TestGenesisZ80ChannelOwnership < Minitest::Test
 
   WAKES = 50
   # A rank no song has: the song's rank is its place among the game's ranks, which is 1 here.
-  HIGHER_RANK = 200
+  HIGHER_RANK = 20
+  # The song's rank is the second of the game's, after the effect's.
+  SONG_PLACE = 2
+
+  # A game whose channels can hold voices is a game with sound effects (the player numbers the
+  # requests that come after the effects' by that), so each game here has one it never plays.
+  private def unplayed_effect = Score.new(tempo: 60, ticks_per_beat: 24, length: 2, plays_once: true, parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: :C5, length: 1)])])
 
   private def note(at, key, length = 1, **options) = Score::Note.new(at: at, key: key, length: length, **options)
 
@@ -38,11 +44,13 @@ class TestGenesisZ80ChannelOwnership < Minitest::Test
 
   # A game that plays the song from pass 2 and has a beep it never makes, so the Z80 takes the
   # game's own sounds (their requests are what the second half of the file puts in the ring).
-  private def game_of(song)
+  private def game_of(song, effects: true)
+    chime = unplayed_effect
     proc do
       enable_sound
       sound_driver interrupts_per_second: WAKES
       tunes = songs :music, [song]
+      sound_effects :sfx, { chime: chime } if effects
       count = 0
       game_loop do
         tunes.play 0 if count == 2
@@ -70,7 +78,9 @@ class TestGenesisZ80ChannelOwnership < Minitest::Test
     end
   end
 
-  private def owner(core, voice) = core.z80_ram_read8(Player::OWNERS + voice)
+  # A voice's owner: the place of the rank in the low bits (and the bit an effect's rank has),
+  # without the bit that says it has been held.
+  private def owner(core, voice) = core.z80_ram_read8(Player::OWNERS + voice) & ~(1 << Player::OWNER_SEEN_BIT)
 
   private def hold(core, voice, rank) = core.z80_ram_write8(Player::OWNERS + voice, rank)
 
@@ -100,7 +110,7 @@ class TestGenesisZ80ChannelOwnership < Minitest::Test
   # part: its player has no claim, no owners' bookkeeping and no shared tone routine, and is the
   # bytes it was. A game whose channels can hold voices has them.
   def test_a_game_that_cannot_hold_a_voice_is_built_without_the_claim
-    without = player_of(game_of(score), holds_voices: false)
+    without = player_of(game_of(score, effects: false), holds_voices: false)
     with = player_of(game_of(score), holds_voices: true)
 
     %i[claim_channel owner_of_part owner_released tone_written finishing_yielded].each do |label|
@@ -112,13 +122,16 @@ class TestGenesisZ80ChannelOwnership < Minitest::Test
   # The claim is for a game that can hold a voice and nothing else: with nothing held, the player
   # without it makes the log the player with it makes, and both make the interpreter's.
   def test_the_player_without_the_claim_logs_what_the_one_with_it_logs_when_nothing_is_held
-    program = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :genesis)).tap do |builder|
-      builder.instance_eval(&game_of(score))
-      builder.finalize_program
-    end.program
-    logs = [false, true].map do |holds|
+    programs = [false, true].map do |effects|
+      VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :genesis)).tap do |builder|
+        builder.instance_eval(&game_of(score, effects: effects))
+        builder.finalize_program
+      end.program
+    end
+    logs = [false, true].zip(programs).map do |holds, program|
       Driver.with_clock_driver_built(plays_songs: true, holds_voices: holds) { Genesis::HeadlessRun.new.run(program, frames: 90) }.z80_log.entries
     end
+    program = programs.first
     interpreter = Reference.new.run(program, frames: 90).audio
     common = logs.map(&:size).min
 
@@ -134,7 +147,7 @@ class TestGenesisZ80ChannelOwnership < Minitest::Test
     with_core(game_of(score)) do |core|
       run_frames(core, 30)
 
-      assert_equal [1, 1], [owner(core, 0), owner(core, 1)]
+      assert_equal [SONG_PLACE, SONG_PLACE], [owner(core, 0), owner(core, 1)]
       assert_equal [0, 0], [owner(core, 2), owner(core, 3)]
     end
   end
@@ -148,7 +161,7 @@ class TestGenesisZ80ChannelOwnership < Minitest::Test
     with_core(game_of(score(length: 20, plays_once: true))) do |core|
       run_frames(core, 20)
 
-      assert_equal [1, 1], [owner(core, 0), owner(core, 1)]
+      assert_equal [SONG_PLACE, SONG_PLACE], [owner(core, 0), owner(core, 1)]
       run_frames(core, 90)
 
       assert_equal [0, 0, 0, 0], (0..3).map { |voice| owner(core, voice) }
@@ -159,11 +172,11 @@ class TestGenesisZ80ChannelOwnership < Minitest::Test
     with_core(game_of(score(rest_at: 10))) do |core|
       run_frames(core, 20)
 
-      assert_equal 1, owner(core, 0)
+      assert_equal SONG_PLACE, owner(core, 0)
       run_frames(core, 60)
 
       assert_equal 0, owner(core, 0), "the first part has no note after tick 10"
-      assert_equal 1, owner(core, 1)
+      assert_equal SONG_PLACE, owner(core, 1)
     end
   end
 
@@ -192,7 +205,7 @@ class TestGenesisZ80ChannelOwnership < Minitest::Test
       again = written_over(core, 0, 20)
 
       assert_operator again.uniq.size, :>, 1
-      assert_equal 1, owner(core, 0)
+      assert_equal SONG_PLACE, owner(core, 0)
     end
   end
 
@@ -200,7 +213,7 @@ class TestGenesisZ80ChannelOwnership < Minitest::Test
   def test_a_part_of_the_holders_own_rank_plays
     with_core(game_of(score)) do |core|
       run_frames(core, 30)
-      hold(core, 0, 1)
+      hold(core, 0, SONG_PLACE)
 
       assert_operator written_over(core, 0, 20).uniq.size, :>, 1
     end
@@ -224,6 +237,9 @@ class TestGenesisZ80ChannelOwnership < Minitest::Test
     end
   end
 
+  # The first number of the game's own sounds' requests in a player that holds voices.
+  private def own_request_base = Driver.with_clock_driver_built(plays_songs: true, holds_voices: true) { Player.own_request_base }
+
   private def logged(core) = core.z80_ram_read8(Driver::SOUND_LOGGED) | (core.z80_ram_read8(Driver::SOUND_LOGGED + 1) << 8)
 
   # --- The game's own silence over the PSG voices, put in the ring by hand ---
@@ -241,9 +257,11 @@ class TestGenesisZ80ChannelOwnership < Minitest::Test
   private def long_bytes(value) = [24, 16, 8, 0].map { |shift| (value >> shift) & 0xFF }
 
   private def silent_game
+    chime = unplayed_effect
     proc do
       enable_sound
       sound_driver interrupts_per_second: WAKES
+      sound_effects :sfx, { chime: chime }
       tunes = songs :music, [Score.new(tempo: 60, ticks_per_beat: 24, length: 4, plays_once: true, parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: :C4, length: 1)])])]
       count = 0
       game_loop do
@@ -259,7 +277,7 @@ class TestGenesisZ80ChannelOwnership < Minitest::Test
   # (0x9F, 0xBF, 0xFF for voices 0, 1 and 3) and leaves the wave voice's bit, which is no PSG
   # voice, alone.
   def test_own_silence_writes_silence_to_the_psg_voices_whose_bits_are_set_and_skips_the_wave_bit
-    request_base = Player.own_request_base
+    request_base = own_request_base
     with_core(silent_game) do |core|
       run_frames(core, 4)
       loud = [0x90, 0xB0, 0xD0, 0xF0]
@@ -273,7 +291,7 @@ class TestGenesisZ80ChannelOwnership < Minitest::Test
   end
 
   def test_own_silence_leaves_a_voice_whose_bit_is_not_set_alone
-    request_base = Player.own_request_base
+    request_base = own_request_base
     with_core(silent_game) do |core|
       run_frames(core, 4)
       [0x90, 0xB0, 0xF0].each { |byte| send_request(core, request_base + Player::OWN_PSG_WRITE, byte, 0xFFFF) }

@@ -5,23 +5,35 @@ module VBlank
     module Backends
       class Genesis
         module Runtime
-          # The sound effects player, beside the tune's (Music), the same steps as Reference::Player's, in its
+          # The sound effects player, beside the tune's (Music), the same steps as
+          # Reference::Player's, in its
           # order.
           #
-          # The game asks for an effect (rt_sfx_play); at the next frame it starts from its first note, plays
-          # each note once as its frame comes, and at its end lets go of the voices it still holds, quieting
-          # them. The tune and the effects share the console's four voices, and who sounds on one is settled by
-          # rank (SNES::Music, "who sounds on a voice"): a note takes a voice whose holder's rank is no higher
-          # than its own, and holds it while it makes a sound (rt_sfx_claim). Each frame plays the effects that
-          # outrank the tune before the tune's parts and the rest after, so whoever writes a voice first on a
+          # The game asks for an effect (rt_sfx_play); at the next frame it starts from its first
+          # note, plays
+          # each note once as its frame comes, and at its end lets go of the voices it still holds,
+          # quieting
+          # them. The tune and the effects share the console's four voices, and who sounds on one is
+          # settled by
+          # rank (SNES::Music, "who sounds on a voice"): a note takes a voice whose holder's rank is
+          # no higher
+          # than its own, and holds it while it makes a sound (rt_sfx_claim). Each frame plays the
+          # effects that
+          # outrank the tune before the tune's parts and the rest after, so whoever writes a voice
+          # first on a
           # frame is whoever keeps it.
           #
-          # An effect in a group plays one at a time with the rest of its group: asked for while another of its
-          # group is sounding or already asked for, it is not played if its priority is lower, and otherwise
-          # stops that one on the next frame and starts in its place (Reference::Player#request_effect).
+          # An effect in a group plays one at a time with the rest of its group: asked for while
+          # another of its
+          # group is sounding or already asked for, it is not played if its priority is lower, and
+          # otherwise
+          # stops that one on the next frame and starts in its place
+          # (Reference::Player#request_effect).
           module Effects
-            # Which voice each holder holds, by channel (1..4, two bytes each from channel 1): the holder's
-            # rank's place; and the channels in the order each was first held, as the interpreter's Hash keeps
+            # Which voice each holder holds, by channel (1..4, two bytes each from channel 1): the
+            # holder's
+            # rank's place; and the channels in the order each was first held, as the interpreter's
+            # Hash keeps
             # them, which is the order an effect's end lets them go in.
             HOLDERS = "rt sfx holders"
             HOLDER_ORDER = "rt sfx holder order"
@@ -33,7 +45,8 @@ module VBlank
             CLAIM_SOUNDS = "rt sfx claim sounds"
             # The tune's rank's place, plus one, as a frame starts; nought for no tune.
             TUNE_RANK = "rt sfx tune rank"
-            # The effect being played: its number, where its record and its state are (addresses), the part
+            # The effect being played: its number, where its record and its state are (addresses),
+            # the part
             # being played and how many, that part's entry and its note (addresses).
             EFFECT = "rt sfx effect"
             RECORD = "rt sfx record"
@@ -42,7 +55,8 @@ module VBlank
             PARTS = "rt sfx parts"
             ENTRY = "rt sfx entry"
             NOTE = "rt sfx note"
-            # Where in HOLDER_ORDER an effect's end is, apart from LIVE_AT, since an effect is ended in the
+            # Where in HOLDER_ORDER an effect's end is, apart from LIVE_AT, since an effect is ended
+            # in the
             # middle of a walk through LIVE.
             RELEASE_WALK = "rt sfx release walk"
             # An effect's end: its rank's place, and the voice it is letting go.
@@ -52,10 +66,12 @@ module VBlank
             ASKED_EFFECT = "rt sfx asked effect"
             ASKED_GROUP = "rt sfx asked group"
             ASKED_PRIORITY = "rt sfx asked priority"
-            # For each group, a word from group 1's at the second word: the effect of the group asked for
+            # For each group, a word from group 1's at the second word: the effect of the group
+            # asked for
             # last and not refused, one up, nought for none yet (rt_sfx_request).
             GROUP_LAST = "rt sfx group last"
-            # Each effect's state, STATE_BYTES apart: asked for since the last frame; asked for, as a frame
+            # Each effect's state, STATE_BYTES apart: asked for since the last frame; asked for, as
+            # a frame
             # plays it; to be cut off; sounding; how far into it; each part's next note.
             STATES = "rt sfx states"
             ASKED = 0
@@ -65,10 +81,14 @@ module VBlank
             FRAME = 8
             CURSORS = 10
             STATE_BYTES = 64 # Past CURSORS and a word for each of the most parts an effect has
-            # The effects a frame has to look at, a word each: its number one up, the highest rank first, and
-            # nought after the last; and beside each, in LIVE_RANKS, its rank's place, which keeps the order.
-            # An effect asked for goes in as it is asked (rt_sfx_live_add); LIVE_CHANGED marks that one ended,
-            # so the next frame leaves out those that are over (rt_sfx_live_prune). LIVE_AT walks it, and
+            # The effects a frame has to look at, a word each: its number one up, the highest rank
+            # first, and
+            # nought after the last; and beside each, in LIVE_RANKS, its rank's place, which keeps
+            # the order.
+            # An effect asked for goes in as it is asked (rt_sfx_live_add); LIVE_CHANGED marks that
+            # one ended,
+            # so the next frame leaves out those that are over (rt_sfx_live_prune). LIVE_AT walks
+            # it, and
             # LIVE_KEPT is where the pruning writes.
             LIVE = "rt sfx live"
             LIVE_RANKS = "rt sfx live ranks"
@@ -90,17 +110,23 @@ module VBlank
               [RECORD, STATE, ENTRY, NOTE].each { |name| memory.reserve(name, 4) }
               [HOLDERS, HOLDER_ORDER, HOLDER_SEEN].each { |name| memory.reserve(name, CHANNELS.size * 2) }
               memory.reserve(STATES, effects * STATE_BYTES)
-              # Every effect and the nought after; and a group for each effect at most, past a word for no group.
+              # Every effect and the nought after; and a group for each effect at most, past a word
+              # for no group.
               [LIVE, LIVE_RANKS, GROUP_LAST].each { |name| memory.reserve(name, (effects + 1) * 2) }
             end
 
-            # +level_at+ is where the game's music volume is, if it sets one, since an effect taking a voice
-            # takes the tune's note there out of those a new level reaches. +recorded+ when a song or effect
+            # +level_at+ is where the game's music volume is, if it sets one, since an effect taking
+            # a voice
+            # takes the tune's note there out of those a new level reaches. +recorded+ when a song
+            # or effect
             # has a part that plays a recording.
             #
-            # Nothing here walks every effect the game declares. A request goes straight to its effect by
-            # number, as a console's own sound drivers go to a sound's entry, so the time an effect takes to
-            # start, and the sample its note starts on, do not grow with the effects a game has. A frame
+            # Nothing here walks every effect the game declares. A request goes straight to its
+            # effect by
+            # number, as a console's own sound drivers go to a sound's entry, so the time an effect
+            # takes to
+            # start, and the sample its note starts on, do not grow with the effects a game has. A
+            # frame
             # walks only the effects in LIVE.
             def emit(asm, memory, level_at, recorded: false)
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
@@ -115,8 +141,10 @@ module VBlank
               emit_effect_holds(asm, at, fm: memory.reserved?(Music::FM_MARK))
             end
 
-            # A call of rt_sfx_claim, inline, by the rank's place in D0, for the part whose entry and note are
-            # at +entry+ and +note+. The zero flag is clear when the note takes the voice, and set when a holder
+            # A call of rt_sfx_claim, inline, by the rank's place in D0, for the part whose entry
+            # and note are
+            # at +entry+ and +note+. The zero flag is clear when the note takes the voice, and set
+            # when a holder
             # of a higher rank keeps it.
             def emit_claim_call(asm, at, entry: Music::ENTRY, note: Music::NOTE, fm: false, note_places: false)
               m = Genesis::Music
@@ -138,9 +166,12 @@ module VBlank
               asm.tst(:w, asm.d(0))
             end
 
-            # rt_sfx_effect_holds: D0, and the zero flag clear, when a sound effect holds the voice D4 names (two
-            # bytes a voice, from channel 1), rather than the tune or nobody. D4 is kept. In a game whose songs have
-            # FM parts (+fm+) a voice past the four of HOLDERS is an FM voice, which no effect holds.
+            # rt_sfx_effect_holds: D0, and the zero flag clear, when a sound effect holds the voice
+            # D4 names (two
+            # bytes a voice, from channel 1), rather than the tune or nobody. D4 is kept. In a game
+            # whose songs have
+            # FM parts (+fm+) a voice past the four of HOLDERS is an FM voice, which no effect
+            # holds.
             def emit_effect_holds(asm, at, fm: false)
               asm.label("rt_sfx_effect_holds")
               if fm
@@ -160,7 +191,8 @@ module VBlank
               asm.rts
             end
 
-            # As the tune stops, inline: D0, the voices its parts play on, less those a sound effect holds; and
+            # As the tune stops, inline: D0, the voices its parts play on, less those a sound effect
+            # holds; and
             # every voice the tune holds, or nobody does, free (Reference::Player#silence_song).
             def emit_release_tune_voices(asm, at)
               asm.move(:w, asm.d(0), asm.d(5))
@@ -179,13 +211,16 @@ module VBlank
               asm.move(:w, asm.d(5), asm.d(0))
             end
 
-            # rt_sfx_play(which, list): the effect at place +which+ of effect list +list+ starts at the next
-            # frame (Reference::Player#request_effect); rt_sfx_play_now, here (Reference::Player#start_effect_here).
+            # rt_sfx_play(which, list): the effect at place +which+ of effect list +list+ starts at
+            # the next
+            # frame (Reference::Player#request_effect); rt_sfx_play_now, here
+            # (Reference::Player#start_effect_here).
             def emit_game_side(asm, at, memory)
               m = Genesis::Music
               state = ->(field) { asm.disp(1, field) }
               asm.label(Wakes.applied_label(memory, "rt_sfx_play"))
-              asm.jmp(asm.abs_l("rt_sfx_request"))
+              # Where the Z80 plays the sounds (ClockEffects) the 68000 has nothing to do for it.
+              ClockDriver.plays_songs? ? asm.rts : asm.jmp(asm.abs_l("rt_sfx_request"))
 
               asm.label("rt_sfx_play_now")
               asm.jsr(asm.abs_l("rt_sfx_request"))
@@ -196,7 +231,8 @@ module VBlank
               asm.move(:w, at.call(ASKED_EFFECT), asm.d(0))
               asm.jsr(asm.abs_l("rt_sfx_select"))
               asm.clr(:w, state.call(ASKED))
-              # The live effects, in rank order: this one plays its first frame; one of a group waiting to be
+              # The live effects, in rank order: this one plays its first frame; one of a group
+              # waiting to be
               # cut off is cut off here. Every effect waiting to be cut off is live.
               emit_live_walk(asm, at, "rt_sfx_play_now") do
                 asm.move(:w, at.call(EFFECT), asm.d(0))
@@ -216,13 +252,19 @@ module VBlank
               end
               asm.rts
 
-              # rt_sfx_request: the effect at place D0 (32 bits) of list D1 asked for, D0 = 1 and ASKED_EFFECT its
-              # number; or D0 = nought, for a place outside the list or an effect its group's sounding one outranks.
+              # rt_sfx_request: the effect at place D0 (32 bits) of list D1 asked for, D0 = 1 and
+              # ASKED_EFFECT its
+              # number; or D0 = nought, for a place outside the list or an effect its group's
+              # sounding one outranks.
               #
-              # The interpreter looks through the effects in the order declared for the first of the group asked
-              # for, or sounding and not being cut off (Reference::Player#request_effect). There is never more
-              # than one: asking for an effect of a group either cuts that one off or is refused. So it is always
-              # the one asked for last and not refused, if it is still asked for or sounding, and GROUP_LAST
+              # The interpreter looks through the effects in the order declared for the first of the
+              # group asked
+              # for, or sounding and not being cut off (Reference::Player#request_effect). There is
+              # never more
+              # than one: asking for an effect of a group either cuts that one off or is refused. So
+              # it is always
+              # the one asked for last and not refused, if it is still asked for or sounding, and
+              # GROUP_LAST
               # names it without a walk.
               asm.label("rt_sfx_request")
               asm.lea(asm.abs_l("music_data"), asm.a(0))
@@ -243,7 +285,8 @@ module VBlank
               asm.move(:w, asm.disp(0, m::EFFECT_GROUP), at.call(ASKED_GROUP))
               asm.branch(:eq, "rt_sfx_request_ask")
               asm.move(:w, asm.disp(0, m::EFFECT_PRIORITY), at.call(ASKED_PRIORITY))
-              # The one of its group asked for last, if it is asked for or sounding and not stopping.
+              # The one of its group asked for last, if it is asked for or sounding and not
+              # stopping.
               asm.move(:w, at.call(ASKED_GROUP), asm.d(0))
               asm.add(:w, asm.d(0), asm.d(0))
               asm.lea(at.call(GROUP_LAST), asm.a(1))
@@ -283,10 +326,12 @@ module VBlank
               asm.rts
             end
 
-            # rt_sfx_live_add: the effect selected, number ASKED_EFFECT, in LIVE in its place by rank, unless
+            # rt_sfx_live_add: the effect selected, number ASKED_EFFECT, in LIVE in its place by
+            # rank, unless
             # it is there already. The walk is over the live effects alone, the few sounding.
             #
-            # rt_sfx_live_prune: the effects of LIVE no longer asked for, sounding or to be cut off, left
+            # rt_sfx_live_prune: the effects of LIVE no longer asked for, sounding or to be cut off,
+            # left
             # out, the rest kept in their order.
             def emit_live_list(asm, at)
               state = ->(field) { asm.disp(1, field) }
@@ -369,8 +414,10 @@ module VBlank
               asm.rts
             end
 
-            # rt_sfx_above and rt_sfx_below: a frame's effects that outrank the tune, played before its parts,
-            # and the rest, after (Reference::Player#advance). rt_sfx_above takes up first what was asked for
+            # rt_sfx_above and rt_sfx_below: a frame's effects that outrank the tune, played before
+            # its parts,
+            # and the rest, after (Reference::Player#advance). rt_sfx_above takes up first what was
+            # asked for
             # since the last frame.
             def emit_passes(asm, at, memory)
               m = Genesis::Music
@@ -384,8 +431,10 @@ module VBlank
               asm.branch(:ne, "rt_sfx_above_live")
               asm.rts # nothing live: nothing here or in rt_sfx_below has a thing to do
               asm.label("rt_sfx_above_live")
-              # Taken up once a frame: with the effects on a timer rt_sfx_above is called again for the
-              # tick (Music#emit_effect_pass), after the effects below the tune still have theirs to start.
+              # Taken up once a frame: with the effects on a timer rt_sfx_above is called again for
+              # the
+              # tick (Music#emit_effect_pass), after the effects below the tune still have theirs to
+              # start.
               if memory.reserved?(Music::EFFECTS_STARTING)
                 asm.tst(:w, at.call(Music::EFFECTS_STARTING))
                 asm.branch(:eq, "rt_sfx_asked_live_done")
@@ -410,7 +459,8 @@ module VBlank
               asm.rts
             end
 
-            # One pass over the live effects in rank order, playing those that outrank the tune (+above+), or
+            # One pass over the live effects in rank order, playing those that outrank the tune
+            # (+above+), or
             # those that do not: an effect outranks it when its rank's place is at least TUNE_RANK.
             def emit_pass(asm, at, name, above:)
               emit_live_walk(asm, at, name) do
@@ -422,9 +472,12 @@ module VBlank
               end
             end
 
-            # The block, inline, for each effect of LIVE, selected. Going by LIVE is what makes an effect
-            # nothing has asked for cost a frame nothing: every frame walks both sides of the tune, and
-            # selecting an effect is a good many instructions. An effect that ends on the way stays in LIVE
+            # The block, inline, for each effect of LIVE, selected. Going by LIVE is what makes an
+            # effect
+            # nothing has asked for cost a frame nothing: every frame walks both sides of the tune,
+            # and
+            # selecting an effect is a good many instructions. An effect that ends on the way stays
+            # in LIVE
             # until the next frame, and a turn of the block over it does nothing.
             def emit_live_walk(asm, at, name)
               asm.clr(:w, at.call(LIVE_AT))
@@ -441,11 +494,15 @@ module VBlank
               asm.label("#{name}_live_done")
             end
 
-            # rt_sfx_frame: one frame of the effect selected (Reference::Player#play_effect_frame). Cut off, it
-            # stops first; asked for, it starts from its first note; at its end, it lets go of its voices;
-            # sounding, each part plays its note whose frame has come, on the voice its rank lets it take.
+            # rt_sfx_frame: one frame of the effect selected (Reference::Player#play_effect_frame).
+            # Cut off, it
+            # stops first; asked for, it starts from its first note; at its end, it lets go of its
+            # voices;
+            # sounding, each part plays its note whose frame has come, on the voice its rank lets it
+            # take.
             # With the effects on a timer, one asked for is started by a pass of its own, at once
-            # (Music::EFFECTS_STARTING), which plays nothing else, and moves on from the next frame's ticks: a
+            # (Music::EFFECTS_STARTING), which plays nothing else, and moves on from the next
+            # frame's ticks: a
             # tick's pass leaves one still asked for this frame (ASKED_NOW).
             def emit_frame(asm, at, memory, level_at, recorded)
               m = Genesis::Music
@@ -461,9 +518,12 @@ module VBlank
               asm.label("rt_sfx_frame_not_cut")
               asm.tst(:w, state.call(ASKED_NOW))
               asm.branch(:eq, "rt_sfx_frame_not_asked")
-              # Started on this frame: the tick's passes leave it, and the next frame's move it on. An effect
-              # on the timer is never started where the game asks (rt_sfx_play_now, `this_frame:`), which
-              # Guardrails::EffectOnTimerThisFrame refuses, so this is not reached outside a starting pass.
+              # Started on this frame: the tick's passes leave it, and the next frame's move it on.
+              # An effect
+              # on the timer is never started where the game asks (rt_sfx_play_now, `this_frame:`),
+              # which
+              # Guardrails::EffectOnTimerThisFrame refuses, so this is not reached outside a
+              # starting pass.
               if timed
                 asm.tst(:w, at.call(Music::EFFECTS_STARTING))
                 asm.branch(:ne, "rt_sfx_frame_starting")
@@ -559,8 +619,10 @@ module VBlank
               end
               Music.emit_group_at(asm, at.call(NOTE), m::NOTE_HEAD)
               Music.emit_group_at(asm, at.call(NOTE), m::NOTE_TAIL)
-              # An effect's note changes as it plays as a tune's does, by the same steps, which read the note
-              # from the tune's places (Reference::Player#set_voice). The tune's own walk has finished or not
+              # An effect's note changes as it plays as a tune's does, by the same steps, which read
+              # the note
+              # from the tune's places (Reference::Player#set_voice). The tune's own walk has
+              # finished or not
               # begun whenever an effect plays, so those places are free.
               asm.move(:l, at.call(ENTRY), at.call(Music::ENTRY))
               asm.move(:l, at.call(NOTE), at.call(Music::NOTE))
@@ -584,9 +646,12 @@ module VBlank
               asm.rts
             end
 
-            # rt_sfx_finish: the effect selected over (Reference::Player#finish_effect): not sounding, and every
-            # voice it still holds free and quiet, in the order the voices were first held, each through its
-            # part's group for letting the voice go; then, with +recorded+, each part that plays a recording
+            # rt_sfx_finish: the effect selected over (Reference::Player#finish_effect): not
+            # sounding, and every
+            # voice it still holds free and quiet, in the order the voices were first held, each
+            # through its
+            # part's group for letting the voice go; then, with +recorded+, each part that plays a
+            # recording
             # gives back the place it still sounds a note in.
             def emit_finish(asm, at, memory, recorded)
               m = Genesis::Music
@@ -638,13 +703,18 @@ module VBlank
               asm.rts unless recorded
             end
 
-            # rt_sfx_recorded_note: the note at NOTE of the selected effect's part that plays a recording, D0 its
-            # channel, in a place the effect owns (Recordings::EFFECT_OWNER): a note takes the place at the
-            # effect's rank and logs itself if it found it; a note that sounds nothing gives the part's place
+            # rt_sfx_recorded_note: the note at NOTE of the selected effect's part that plays a
+            # recording, D0 its
+            # channel, in a place the effect owns (Recordings::EFFECT_OWNER): a note takes the place
+            # at the
+            # effect's rank and logs itself if it found it; a note that sounds nothing gives the
+            # part's place
             # back, and logs itself only if the part had it (Reference::Player#play_effect_frame).
             #
-            # rt_sfx_release_recorded: each of the selected effect's parts that plays a recording gives back the
-            # place it still sounds a note in, logging its end through its release group if it had one
+            # rt_sfx_release_recorded: each of the selected effect's parts that plays a recording
+            # gives back the
+            # place it still sounds a note in, logging its end through its release group if it had
+            # one
             # (Reference::Player#finish_effect).
             #
             # rt_sfx_owner: D1 = the owner number of the effect's part on channel D0.
@@ -712,8 +782,10 @@ module VBlank
               asm.rts
             end
 
-            # rt_sfx_claim: may a note of rank CLAIM_RANK sound on CLAIM_CHANNEL? Yes (D0 = 1) when nobody
-            # holding it outranks it, and then it holds the voice while it sounds (CLAIM_SOUNDS), where a rest
+            # rt_sfx_claim: may a note of rank CLAIM_RANK sound on CLAIM_CHANNEL? Yes (D0 = 1) when
+            # nobody
+            # holding it outranks it, and then it holds the voice while it sounds (CLAIM_SOUNDS),
+            # where a rest
             # lets it go; nought otherwise (Reference::Player#claim_channel).
             def emit_claim_routine(asm, at)
               asm.label("rt_sfx_claim")
@@ -746,7 +818,8 @@ module VBlank
               asm.rts
             end
 
-            # rt_sfx_select: the effect numbered D0 selected: effect, record and A0 where its record is, STATE
+            # rt_sfx_select: the effect numbered D0 selected: effect, record and A0 where its record
+            # is, STATE
             # and A1 where its state is.
             def emit_select(asm, at)
               asm.label("rt_sfx_select")

@@ -31,23 +31,23 @@ module VBlank
         #   0   FORMAT, the number of songs, the number of song lists, flags
         #   4   places (u16): the songs, the lists, the FM patches, the sound effects (0: none yet)
         #   the songs      a place for each song, in the order declared, 0 for a sound effect
-        #   the lists      a place for each song list; each is a count and the songs' numbers (from 1)
+        # the lists a place for each song list; each is a count and the songs' numbers (from 1)
         #   the patches    PATCH_BYTES for each FM instrument
-        #   a song         its length in ticks (u16), the tick it comes round to (u16), flags, the number
-        #                  of parts, the number of tempo stretches, the song's rank (its place among the
+        # a song its length in ticks (u16), the tick it comes round to (u16), flags, the number
+        # of parts, the number of tempo stretches, the song's rank (its place among the
         #                  game's ranks, #ranks); then PART_BYTES for each
         #                  part; then 4 bytes for each stretch (the tick it starts at, and what the
-        #                  song's tempo count adds a wake in 65536ths of a tick, as the interpreter's
+        # song's tempo count adds a wake in 65536ths of a tick, as the interpreter's
         #                  IR::Tunes.song_wake_steps)
-        #   a part         its channel (as the interpreter numbers a voice), its volume, its first FM
-        #                  patch (NO_PATCH for another voice), flags (METALLIC for a noise part), the
+        # a part its channel (as the interpreter numbers a voice), its volume, its first FM
+        # patch (NO_PATCH for another voice), flags (METALLIC for a noise part), the
         #                  place of its stream (u16), and the number of the sound log entry that
         #                  loading its first patch makes (u16)
         #   a stream       the ticks before the first event, then events, ended by LOOP or END
-        #   an event       its commands, the tag NOTE (and the voice's two chip bytes) or REST, the numbers
-        #                  the sound log keeps the entries it makes as (two words, or three on a noise part),
+        # an event its commands, the tag NOTE (and the voice's two chip bytes) or REST, the numbers
+        # the sound log keeps the entries it makes as (two words, or three on a noise part),
         #                  and the
-        #                  ticks until the next event; a wait of 0 to 127 is a byte, and one of 128 to
+        # ticks until the next event; a wait of 0 to 127 is a byte, and one of 128 to
         #                  32767 is two, high byte first with its top bit set
         #
         # A note's two chip bytes are the PSG's 10-bit length of wave, low byte first, for a square
@@ -130,7 +130,31 @@ module VBlank
           PATCHES_PLACE_AT = 8
           EFFECTS_PLACE_AT = 10
           LEVELS_PLACE_AT = 12 # The place of the levels' log entries (#append_level_entries), 0 for a game that sets no music volume
-          Z80_HEAD_BYTES = 14
+          EFFECT_LISTS_PLACE_AT = 14 # The place of the places of the sound effect lists (like the song lists', 0 for a game with no sound effects)
+          Z80_HEAD_BYTES = 16
+
+          # The sound effects, numbered from 1 in the order of their rank, the highest first (the
+          # order a wake plays them in, IR::Tunes.effects_by_rank). An effect's entry at
+          # EFFECTS_PLACE_AT is EFFECT_ENTRY_BYTES long: the fields the player reads when an effect
+          # is asked for, started and finished, and the numbers of the sound log's entries it makes.
+          # Its record (the head and the parts' streams) is laid out as a song's is, after the
+          # songs'.
+          EFFECT_ENTRY_BYTES = 32
+          EFFECT_GROUP_AT = 0 # counted from 1, nought for none
+          EFFECT_PRIORITY_AT = 1
+          EFFECT_RANK_AT = 2 # the rank's place, with EFFECT_RANK_BIT: what the channels of the effect hold their voices at
+          EFFECT_PARTS_AT = 3
+          EFFECT_SLOT_AT = 4 # where the first of its channel records is, a place in the memory's low byte
+          EFFECT_LENGTH_AT = 5 # in ticks, two bytes
+          EFFECT_START_LOG_AT = 7 # two bytes: [:sound_effect, name]
+          EFFECT_PARTS_PLACE_AT = 9 # two bytes: where the first of the part records is in the table
+          EFFECT_NOTE_LOG_AT = 11 # [:note, name, 0], logged for each voice it lets go of
+          EFFECT_VOICE_LOGS_AT = 13 # [:voice, channel, name, 0, 0] for each of the four voices
+          EFFECT_NOISE_LOG_AT = 21 # [:noise, nil]
+          EFFECT_PART_BYTES = 6 # in an effect's record: the part's first wait (two), the place its stream goes on from (two), its voice and its volume
+          EFFECT_RANK_BIT = 0x40 # in a rank byte: an effect's, not a song's
+          MOST_RANK_PLACES = 0x20 # a rank byte keeps the place in five bits (and in a song's, the effects above it in three more)
+          RANK_ABOVE_SHIFT = 5
           LEVEL_VOLUMES = IR::Tunes::LOUDEST + 1 # The volumes a voice can sound at, 0 to 15
           LEVEL_CHANNELS = 10 # The channels the song player has parts on: 1 to 4 on the PSG, 5 to 10 on the FM chip
 
@@ -233,14 +257,17 @@ module VBlank
 
           # A song's head and the streams its parts read. A stream's +loops+ are each
           # [where a LOOP's operand is, where it goes].
-          Record = Data.define(:head, :streams)
+          # +place_slots+ are each [where a part's stream place goes in the head, how many bytes of
+          # the
+          # stream it is past its start].
+          Record = Data.define(:head, :streams, :place_slots)
 
           def build_data(number_of)
             @number_of = number_of || ->(_entry) { 0 }
             @slide_records = []
             @slide_fixups = []
             @swell_entries = {}
-            @songs.each { |song| refuse_not_made_yet!(song) unless @effect_names.include?(song.name) }
+            @songs.each { |song| refuse_not_made_yet!(song) }
             @patches = fm_instruments.uniq
             records = @songs.map { |song| song_record(song) unless @effect_names.include?(song.name) }
             songs_at = Z80_HEAD_BYTES
@@ -251,13 +278,25 @@ module VBlank
             patches_at = cursor
             records_at = patches_at + (@patches.size * PATCH_BYTES)
             places, laid = lay_out_records(records, records_at)
+            effects = effects_by_rank
+            refuse_effects_beyond_player_limits!(effects)
+            effect_records = effects.map { |song, rank| effect_record(song, rank) }
+            effects_first_at = records_at + laid.size
+            effect_places, effect_laid = lay_out_records(effect_records, effects_first_at)
+            effects_at = effects.empty? ? 0 : effects_first_at + effect_laid.size
+            effect_entries = effects.each_with_index.flat_map { |(song, rank), number| effect_entry(song, rank, effects, number, effect_places.fetch(number)) }
+            effect_lists_at = effects.empty? ? 0 : effects_at + effect_entries.size
+            effect_list_bodies = @effect_lists.map { |list| [list.effects.size, *list.effects.map { |name| effects.index { |song, _| song.name == name } + 1 }] }
             table = [FORMAT, @songs.size, @lists.size, @patches.empty? ? 0 : 1]
-            table.concat(words_le([songs_at, lists_at, patches_at, 0, 0]))
+            table.concat(words_le([songs_at, lists_at, patches_at, effects_at, 0, effect_lists_at]))
             table.concat(words_le(places.map { |place| place || 0 }))
             table.concat(words_le(list_places))
             table.concat(bodies.flatten)
             table.concat(@patches.flat_map { |patch| patch_bytes(patch) })
             table.concat(laid)
+            table.concat(effect_laid)
+            table.concat(effect_entries)
+            append_effect_lists(table, effect_list_bodies) unless effects.empty?
             append_slide_records(table)
             append_level_entries(table)
             refuse_table_too_long!(table)
@@ -315,14 +354,58 @@ module VBlank
             starts = record.streams.map { |stream| cursor.tap { cursor += stream.body.size } }
             head = record.head.dup
             record.streams.each_with_index { |stream, number| stream.slides.each { |operand, slide| @slide_fixups << [starts.fetch(number) + operand, slide] } }
-            starts.each_with_index { |start, number| head[SONG_HEAD_BYTES + (number * PART_BYTES) + PART_STREAM_AT, 2] = words_le([start]) }
+            record.place_slots.each_with_index { |(slot, past), number| head[slot, 2] = words_le([starts.fetch(number) + past]) }
             head + record.streams.each_with_index.flat_map do |stream, number|
               stream.body.dup.tap { |bytes| stream.loops.each { |operand, target| bytes[operand, 2] = words_le([starts.fetch(number) + target]) } }
             end
           end
 
-          def song_record(song)
+          # The sound effects with their ranks, the highest rank first: the order the player keeps
+          # them in, and walks them in.
+          def effects_by_rank = IR::Tunes.effects_by_rank(@effect_names.map { |name| song_named(name) }).map { |name, rank| [song_named(name), rank] }
+
+          # How many of the player's channel records the effects before effect +number+ take: the
+          # effects' parts are laid one after another, in the order of the effects.
+          def effect_slot(effects, number) = effects.first(number).sum { |song, _| song.voices.size }
+
+          def refuse_effects_beyond_player_limits!(effects)
+            slots = effects.sum { |song, _| song.voices.size }
+            if slots > Runtime::ClockPlayer::EFFECT_CHANNELS
+              raise Lowering::NotMadeYet.new("The game's sound effects have #{slots} parts in all. The Genesis song player on the sound processor " \
+                                             "has room for #{Runtime::ClockPlayer::EFFECT_CHANNELS}. To fix this, give the effects fewer parts.", part: "sound effects with #{slots} parts")
+            end
+            return if ranks.size <= MOST_RANK_PLACES
+
+            raise Lowering::NotMadeYet.new("The game's songs and sound effects have #{ranks.size} different ranks. The Genesis song player on the sound processor " \
+                                           "keeps #{MOST_RANK_PLACES} at most. To fix this, give some of them the same priority.", part: "many ranks")
+          end
+
+          # Effect number +number+'s entry (EFFECT_ENTRY_BYTES long), whose record is at
+          # +record_at+.
+          def effect_entry(song, rank, effects, number, record_at)
+            channels = channels_of(song).map(&:last)
+            voice_logs = (1..4).map { |channel| channels.include?(channel) ? @number_of.call([:voice, channel, song.name, 0, 0]) : 0 }
+            noise_log = channels.include?(Reference::Player::NOISE_CHANNEL) ? @number_of.call([:noise, nil]) : 0
+            entry = [group_number(song.group), song.priority || 0, rank_place(rank) | EFFECT_RANK_BIT, song.voices.size,
+                     (Runtime::ClockPlayer::EFFECT_CHANNEL_BASE & 0xFF) + (effect_slot(effects, number) * Runtime::ClockPlayer::CHANNEL_BYTES),
+                     *words_le([song.total_frames, @number_of.call([:sound_effect, song.name]), record_at, @number_of.call([:note, song.name, 0]), *voice_logs, noise_log])]
+            entry + ([0] * (EFFECT_ENTRY_BYTES - entry.size))
+          end
+
+          # The effect lists' places, then each list: how many effects and each one's number.
+          def append_effect_lists(table, bodies)
+            cursor = table.size + (2 * bodies.size)
+            places = bodies.map { |body| cursor.tap { cursor += body.size } }
+            table.concat(words_le(places))
+            table.concat(bodies.flatten)
+          end
+
+          # +rank+ is the song's own for a song, or the effect's: the rank byte of the head says,
+          # above
+          # the place, how many effects outrank it (an effect's own head says none).
+          def song_record(song, rank: IR::Tunes.song_rank(song))
             channels = channels_of(song)
+            above = @effect_names.include?(song.name) ? 0 : effects_by_rank.count { |_, other| other > rank }
             total = song.total_frames
             from = IR::Tunes.loop_frame(song)
             passes = IR::Tunes.loop_passes(song)
@@ -332,10 +415,39 @@ module VBlank
             end
             stretches = IR::Tunes.song_wake_steps(song, @wakes_a_second)
             stop = @number_of.call(Music.stop_entry(song.name))
-            head = [*words_le([total, from]), song_flags(song), channels.size, stretches.size, rank_place(IR::Tunes.song_rank(song)), *words_le([stop])]
+            head = [*words_le([total, from]), song_flags(song), channels.size, stretches.size, rank_place(rank) | (above << RANK_ABOVE_SHIFT), *words_le([stop])]
             channels.each { |part, channel| head.concat([channel, part.volume, part_start_patch(part), part_flags(part), 0, 0, *words_le([part_start_entry(channel, part)])]) }
             stretches.each { |at, step| head.concat(words_le([at, step])) }
-            Record.new(head: head, streams: streams)
+            Record.new(head: head, streams: streams, place_slots: channels.each_index.map { |number| [SONG_HEAD_BYTES + (number * PART_BYTES) + PART_STREAM_AT, 0] })
+          end
+
+          # An effect as the Z80 starts it: for each part, EFFECT_PART_BYTES that are what the
+          # part's
+          # channel record starts as (its first wait, which the player keeps one more than the
+          # stream
+          # says, where its stream goes on past that wait, its voice and its volume), then the
+          # streams.
+          # Nothing else of a song's head is read.
+          def effect_record(song, rank)
+            channels = channels_of(song)
+            total = song.total_frames
+            from = IR::Tunes.loop_frame(song)
+            passes = IR::Tunes.loop_passes(song)
+            streams = channels.each_with_index.map { |(part, channel), number| part_stream(song, channel, part, passes.fetch(number), total, from) }
+            head = []
+            past = []
+            channels.each_with_index do |(part, channel), number|
+              body = streams.fetch(number).body
+              wait, bytes = body.first < 0x80 ? [body.first, 1] : [((body.first & 0x7F) << 8) | body.fetch(1), 2]
+              past << bytes
+              info = if IR::Tunes.part_kind(part) == :noise
+                       0x80 | ChipWrites::NOISE_VOICE | (part_flags(part) == PART_METALLIC ? 1 << Runtime::ClockPlayer::RATTLE_BIT : 0)
+                     else
+                       channel - 1
+                     end
+              head.concat([*words_le([wait + 1, 0]), info, part.volume])
+            end
+            Record.new(head: head, streams: streams, place_slots: channels.each_index.map { |number| [(number * EFFECT_PART_BYTES) + 2, past.fetch(number)] })
           end
 
           def song_flags(song)
@@ -670,7 +782,24 @@ module VBlank
                 IR::Tunes.said_fade(part, event)&.swells_by_itself? && Audio::PitchSlide.moves?(IR::Tunes.said_slide(part, event))
               end
               raise_not_made_yet(song, "a note that swells and slides in a game that sets `music_volume`", "Leave the swell or the slide out.") if slides_and_swells
+              refuse_effect_part!(song, part, kind) if @effect_names.include?(song.name)
             end
+          end
+
+          # What a sound effect's part may not do on the Z80 yet: a fall, a fade or a slide of its
+          # notes (the falls and fades step on the song's ticks, and the slide is one record for the
+          # whole player), a drum that fades, or any part in a game that sets the music volume (an
+          # effect's notes are not under it).
+          def refuse_effect_part!(song, part, kind)
+            raise_not_made_yet(song, "a part in a game that sets `music_volume`", "Take `music_volume` out of the game.") if follows_level?
+            said = part.events.filter_map do |event|
+              next "falls" if IR::Tunes.said_fall(event)
+              next "fades" if said_fade_stepping(part, kind, event)
+
+              "slides" if Audio::PitchSlide.moves?(IR::Tunes.said_slide(part, event))
+            end.first
+            said ||= "fades" if kind == :noise && part_start_patch(part).positive?
+            raise_not_made_yet(song, "a part whose notes #{said}", "Leave the #{said.delete_suffix('s')} out of the sound effect.") if said
           end
 
           # Whether +event+ names anything past its frame, pitch, volume and (on an FM part)
@@ -680,7 +809,7 @@ module VBlank
           end
 
           def raise_not_made_yet(song, what, fix)
-            raise Lowering::NotMadeYet.new("The song #{song.name.inspect} has #{what}. The Genesis song player on the sound processor " \
+            raise Lowering::NotMadeYet.new("The #{@effect_names.include?(song.name) ? 'sound effect' : 'song'} #{song.name.inspect} has #{what}. The Genesis song player on the sound processor " \
                                            "does not make that yet. To fix this, #{fix.sub(/\A./, &:downcase)}", part: what)
           end
         end

@@ -323,7 +323,9 @@ module VBlank
 
             # Whether a channel of the game can hold a voice against another, so that a part can
             # find its voice held (ClockPlayer :claim_channel): only a game with more than one
-            # rank of sound, which means sound effects (their ranks are above a song's). A game
+            # rank of sound, which means sound effects (their ranks are above a song's), and a game
+            # with sound effects is built with it, since the player numbers the requests after the
+            # effects' by it (ClockPlayer.own_request_base) and plays them (ClockEffects). A game
             # with songs alone has one rank in play at a time, so nothing holds a voice above it,
             # and its player is built without the owners' bookkeeping and costs what it did. Set
             # by #with_clock_driver_built (+holds_voices+), and read back from the cartridge by
@@ -415,7 +417,7 @@ module VBlank
                 emit_chip_write_second(z) if plays_songs?
                 emit_rom_reader(z) if reads_rom?
                 emit_sound_log(z) if logs_sound?
-                ClockPlayer.emit(z) if plays_songs?
+                ClockPlayer.emit(z, plan) if plays_songs?
                 # The program grows up from nought toward the player's records.
                 too_big = plays_songs? && z.code.size > ClockPlayer::VOICE_STATE
                 raise Z80::Error, "Z80 program is #{z.code.size} bytes, past #{ClockPlayer::VOICE_STATE}" if too_big
