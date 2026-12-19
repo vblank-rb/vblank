@@ -93,7 +93,7 @@ class TestDOSFilmRate < Minitest::Test
       probe = VBlank::Diagnostics::DOSProbe.new(path, built: false)
       probe.step(6)
 
-      assert_equal 70, probe.frames_a_second.round
+      assert_equal 70, probe.frames_per_second.round
     ensure
       probe&.close
     end

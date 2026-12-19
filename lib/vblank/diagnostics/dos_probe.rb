@@ -101,7 +101,7 @@ module VBlank
 
       # How many frames a second the card draws now, which the video mode sets: about 70 in mode 13h
       # and 60 in the BIOS's text mode (Core#fps).
-      def frames_a_second = @core.fps
+      def frames_per_second = @core.fps
 
       # The sound of the last step, a String of samples for each frame of it: 16 bits each, left and
       # right by turns, at SoundRecording's rate for this console. What the core made while that

@@ -267,9 +267,9 @@ module VBlank
       # How many frames a second the cartridge's console draws now, where its emulator says (a PC's
       # card, whose rate the video mode sets), or nil. A film made at that rate (Film.make's
       # +frame_rate:+) lasts as long as the play did.
-      def frames_a_second
+      def frames_per_second
         ensure_rendered!
-        @probe.frames_a_second if @probe.respond_to?(:frames_a_second)
+        @probe.frames_per_second if @probe.respond_to?(:frames_per_second)
       end
 
       # How wide and tall the console's picture is, in pixels: the size the emulator draws for
