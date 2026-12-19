@@ -19,8 +19,16 @@ module VBlank
       # +hold+ starts the program held at its start and lets it go at once, as the runtime of a program VBlank
       # builds waits for (Core::START_GATE_AT): its first frame is then its own first. A program that has no
       # gate (one made by hand) is started plain.
-      def initialize(path, hold: true, save_dir: nil)
+      #
+      # +folder+ is a folder to play the program from, for a program VBlank did not build: DOS runs a
+      # program from the folder it lives in, so a program that needs files beside it (a DOS
+      # extender, its data) finds them. Everything in it is copied into the program's own folder
+      # first, so a program that saves never changes the original. The copy costs the folder's
+      # size, once for each probe opened. A program VBlank built gives none, and plays beside
+      # nothing.
+      def initialize(path, hold: true, save_dir: nil, folder: nil)
         @folder = Dir.mktmpdir("vblank-dos-probe")
+        FileUtils.cp_r(File.join(folder, "."), @folder) if folder
         program = File.join(@folder, "GAME#{File.extname(path).upcase}")
         FileUtils.cp(path, program)
         given = save_dir && File.join(save_dir, "#{File.basename(path, '.*')}#{SAVE_EXTENSION}")

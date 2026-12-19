@@ -171,6 +171,10 @@ module VBlank
         Diagnostics::Emulator.probe(path, save_dir: save_dir)
       end
 
+      # #open_probe for +cartridge+ (what the reader holds) written as +path+: a console whose programs
+      # play beside other files (DOSKit) says so here, from what the cartridge is.
+      def open_probe_of(_cartridge, path, save_dir:, multitap: false) = open_probe(path, save_dir: save_dir, multitap: multitap)
+
       # The adapter that plugs into the console's second port and takes the third and fourth
       # players' controllers, by its maker's name, or nil for a console with none.
       def multitap_name = nil
@@ -613,6 +617,16 @@ module VBlank
       def open_probe(path, save_dir:, multitap: false)
         refuse_missing_multitap! if multitap
         Diagnostics::DOSProbe.new(path, save_dir: save_dir)
+      end
+
+      # A program that is only a file (one VBlank did not build, or a built one read back from its
+      # file) plays from the folder the file lives in, as DOS runs a program. One built in memory
+      # plays alone.
+      def open_probe_of(cartridge, path, save_dir:, multitap: false)
+        return super unless cartridge.is_a?(Diagnostics::CartridgeFile)
+
+        refuse_missing_multitap! if multitap
+        Diagnostics::DOSProbe.new(path, save_dir: save_dir, folder: File.dirname(File.expand_path(cartridge.path)))
       end
 
       # A DOS program draws its sprites in software, and the reader cannot yet say whose each one is.
