@@ -140,8 +140,6 @@ module VBlank
           keeping = "#{file}.#{Process.pid}.#{rand(1 << 30)}"
           File.binwrite(keeping, Marshal.dump(entry))
           File.rename(keeping, file)
-          Cartridge::FilePruner.prune(File.dirname(file), matching: "*.known{,.*}")
-          Cartridge::CacheFolder.prune_retired_kinds(File.dirname(File.dirname(file)))
         rescue SystemCallError, TypeError
           nil # a place that cannot be dumped (Marshal says TypeError), or a folder that cannot be written, is no seed
         end
@@ -149,7 +147,13 @@ module VBlank
 
       def path = @path ||= File.join(folder, "#{key}.known")
 
-      def folder = Ractor.current[:vblank_known_seed_folder] || Cartridge::CacheFolder.for("known", from: @block.setup.source_location&.first)
+      # Kept tidy (Cartridge::KeptFolder): a seed or a leftover of a build that stopped, unused
+      # for two weeks, goes. (The folder a test names is kept the same way, taken as it stands.)
+      def folder
+        Cartridge::KeptFolder.for("known", matching: "*.known{,.*}", adopt: true,
+                                           from: @block.setup.source_location&.first,
+                                           path: Ractor.current[:vblank_known_seed_folder]).path
+      end
 
       # Named for the game (where its block is written) and the console and variant it is built for, not for what the file holds:
       # an author edits the game before nearly every build, and the seed is checked each time it is used anyway.

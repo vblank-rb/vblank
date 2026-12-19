@@ -13,7 +13,7 @@ module VBlank
     #
     #   VBlank::Diagnostics::FilmTasks.new do |t|
     #     t.films = "films"                            # where the film files are (the default)
-    #     t.out = ".cache/films"                       # where the MP4s go (the default); keep it out of git
+    #     t.out = "films-out"                          # where the MP4s go; unset: a kept folder
     #     t.libs = %w[lib test/support]                # folders a film file can require from by bare name
     #     t.requires = %w[my_game]                     # what every film needs loaded first
     #     t.sides = { "ours" => -> { MyGame.build_rom },          # a built cartridge, or a path to one
@@ -55,13 +55,16 @@ module VBlank
     # ffmpeg; nothing else a game does needs either, and a missing one stops the task saying what
     # to install.
     class FilmTasks < Rake::TaskLib
-      attr_accessor :name, :films, :out, :libs, :requires, :sides, :console, :lowering, :shell, :sound
+      KEEP_FILMS_DAYS = 90
+      KEEP_FILMS_MEGABYTES = 4096
+
+      attr_accessor :name, :films, :libs, :requires, :sides, :console, :lowering, :shell, :sound
 
       def initialize(name = :film)
         super()
         @name = name
         @films = "films"
-        @out = ".cache/films"
+        @out = nil
         @libs = []
         @requires = []
         @sides = {}
@@ -72,6 +75,16 @@ module VBlank
         yield self if block_given?
         define_film_task
       end
+
+# Where the MP4s go: the folder the Rakefile named, a place of the person's own that is never
+      # cleared, or else a kept folder of the repository (`.cache/vblank/films`) that clears itself
+      # (Cartridge::KeptFolder). `VBLANK_CACHE_FILMS_DAYS` and `_MB` set how long and how much.
+      def out
+        @out || Cartridge::KeptFolder.for("films", matching: "*.mp4", days: KEEP_FILMS_DAYS,
+                                                   megabytes: KEEP_FILMS_MEGABYTES).path
+      end
+
+      attr_writer :out
 
       # The names of the films there are, from the files in #films.
       def film_names = Dir[File.join(films, "*.rb")].map { |path| File.basename(path, ".rb") }.sort
@@ -93,7 +106,9 @@ module VBlank
       private
 
       def define_film_task
-        desc "Make a film as an MP4 in #{out} (NAME=<a film in #{films}/>; CONSOLE=<gba, gbc, snes, genesis or " \
+        desc "Make a film as an MP4 in #{@out || '.cache/vblank/films'} " \
+             "(NAME=<a film in #{films}/>; " \
+             "CONSOLE=<gba, gbc, snes, genesis or " \
              "ps1> builds the game for that console; LOWERING=<emulator, ruby, js, native or interpreter> shows it " \
              "that way, the cartridge in its emulator if unsaid; SOUND=<a side's label, side_by_side or in_turn> " \
              "puts sound in the film)"

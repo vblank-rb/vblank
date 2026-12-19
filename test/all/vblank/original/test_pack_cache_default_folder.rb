@@ -144,4 +144,25 @@ class TestPackCacheDefaultFolder < Minitest::Test
       refute_path_exists packs
     end
   end
+
+  private def default_folder_of(from)
+    cache = VBlank::Original::PackCache
+    cache.with_default_folder("") { cache.default_folder(from: from) }
+  end
+
+  def test_the_default_folder_is_a_kept_folder_that_clears_itself
+    Dir.mktmpdir do |folder|
+      root = File.realpath(folder)
+      FileUtils.mkdir_p(File.join(root, ".git"))
+      from = File.join(root, "game.rb")
+      packs = default_folder_of(from)
+      FileUtils.touch(File.join(packs, "old.pack"), mtime: Time.now - (30 * 86_400))
+      FileUtils.rm_f(File.join(packs, ".pruned"))
+
+      default_folder_of(from)
+
+      assert_path_exists File.join(packs, VBlank::Cartridge::KeptFolder::MARKER)
+      refute_path_exists File.join(packs, "old.pack")
+    end
+  end
 end

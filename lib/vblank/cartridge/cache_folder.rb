@@ -9,6 +9,10 @@ module VBlank
     # `builds` for the built cartridges of a test run). A game names none of them. Each kind is only a
     # folder of its own inside that one.
     #
+    # A kind is asked for through KeptFolder, which finds its folder here and keeps it tidy
+    # (limits, a path of the game's or a person's, entries built once); nothing calls
+    # CacheFolder.for but it.
+    #
     # The repository is found from a file of the game's: the nearest folder above it that holds a `.git`.
     # A build with no such folder above its file (a game kept outside any repository) has no repository to
     # keep a cache in, so it keeps them in `~/.cache/vblank` instead.
@@ -29,13 +33,14 @@ module VBlank
       #
       # - `packs`, `known` and `builds` are pruned by their own writers (Original::PackCache,
       #   RubyCompiler::KnownSeed, Testing::CartridgeCache).
+      # - `films` is where the film task's MP4s go unless a Rakefile names a folder (FilmTasks).
       # - `written-games` is Live::WrittenGames' folder where the computer's cache is `~/.cache`; it
       #   prunes itself.
       # - `native` holds zig's libraries and the kept SDL caches, each capped and removed by
       #   Native::Zig when unused (`remove_unused_sdl_caches`, `clear_if_big`), under locks that
       #   say which build is running in one.
       # - `zig-cc` holds only the libraries every compile links, which stay one size.
-      KINDS = %w[packs known builds native zig-cc written-games].freeze
+      KINDS = %w[packs known builds native zig-cc written-games films].freeze
 
       # Kinds an older VBlank wrote that nothing reads now (`game_files` was the files a game
       # loaded, kept by a class that is gone). Each is removed once nothing has used it for

@@ -131,8 +131,9 @@ class TestCacheFolder < Minitest::Test
   def test_every_kind_the_library_names_is_in_the_list
     sources = Dir.glob(File.join(VBlank.root, "lib", "**", "*.rb"))
     named = sources.flat_map do |file|
-      text = File.read(file)
-      text.scan(/CacheFolder\.for\(\s*"([\w-]+)"/).flatten +
+      # A comment's example is no kind
+      text = File.readlines(file).reject { it.lstrip.start_with?("#") }.join
+      text.scan(/(?:CacheFolder|KeptFolder)\.for\(\s*"([\w-]+)"/).flatten +
         text.scan(/"\.cache", "vblank", "([\w-]+)"/).flatten +
         text.scan(/File\.join\([^()\n]*"vblank", "([\w-]+)"\)/).flatten
     end.uniq
@@ -144,10 +145,13 @@ class TestCacheFolder < Minitest::Test
   # A kind named by a variable cannot be read from the source, so each such caller is named here.
   def test_a_kind_chosen_by_a_variable_is_in_a_known_caller
     callers = Dir.glob(File.join(VBlank.root, "lib", "**", "*.rb")).select do |file|
-      File.read(file).match?(/CacheFolder\.for\(\s*[a-z@]/)
+      File.read(file).match?(/(?:CacheFolder|KeptFolder)\.for\(\s*[a-z@]/)
     end.map { it.delete_prefix("#{VBlank.root}/") }
 
-    assert_equal ["lib/vblank/testing/cartridge_cache.rb"], callers # its default kind is "builds"
+    # KeptFolder hands its kind to CacheFolder, and CartridgeCache takes its kind from its caller
+    # (default "builds")
+    expected = %w[lib/vblank/cartridge/kept_folder.rb lib/vblank/testing/cartridge_cache.rb]
+    assert_equal expected, callers.sort
   end
 
   def test_the_folder_written_games_keep_is_one_of_the_kinds

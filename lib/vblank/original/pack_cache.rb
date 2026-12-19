@@ -48,6 +48,7 @@ module VBlank
       PARTIAL_EXTENSION = ".part"
       EXPIRE_DAYS = 7
       MAXIMUM_MEGABYTES = 4096
+      ENTRIES = "*{#{ENTRY_EXTENSION},#{INDEX_EXTENSION},#{PARTIAL_EXTENSION}}".freeze
 
       # The setting that names the folder every build keeps packs in, or turns that off with 0.
       DEFAULT_SETTING = "VBLANK_PACK_CACHE"
@@ -70,7 +71,8 @@ module VBlank
         return nil if named == "0"
         return File.expand_path(named) unless named.empty?
 
-        Cartridge::CacheFolder.for("packs", from: from)
+        Cartridge::KeptFolder.for("packs", matching: ENTRIES, days: EXPIRE_DAYS,
+                                           megabytes: MAXIMUM_MEGABYTES, from: from).path
       end
 
       # Runs the block in this Ractor with the default folder (#default_folder) +named+ as VBLANK_PACK_CACHE would
@@ -342,10 +344,8 @@ module VBlank
       # more than MAXIMUM_MEGABYTES (a pack can be hundreds of megabytes). The folder has few files,
       # so this runs at each store.
       def prune
-        kinds = "*{#{ENTRY_EXTENSION},#{INDEX_EXTENSION},#{PARTIAL_EXTENSION}}"
-        Cartridge::FilePruner.prune(@folder, matching: kinds, days: EXPIRE_DAYS,
+        Cartridge::FilePruner.prune(@folder, matching: ENTRIES, days: EXPIRE_DAYS,
                                              megabytes: MAXIMUM_MEGABYTES, every: 0)
-        Cartridge::CacheFolder.prune_retired_kinds(File.dirname(@folder))
       end
     end
   end

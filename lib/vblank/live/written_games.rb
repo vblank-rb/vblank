@@ -83,7 +83,9 @@ module VBlank
       # still read whole, and one removed before it starts is built again. Playing a game touches
       # its record (Slot#current?).
       def prune
-        Cartridge::FilePruner.prune_folders(@root, days: UNUSED_DAYS, megabytes: MOST_MEGABYTES)
+        Cartridge::KeptFolder.for("written-games", entries: :folders, days: UNUSED_DAYS,
+                                                    megabytes: MOST_MEGABYTES, path: @root,
+                                                    adopt: true).path
       end
       private :prune
 

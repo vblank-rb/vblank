@@ -100,13 +100,14 @@ module VBlank
 
       # Takes this prune's turn: true, with the marker written, when none ran inside the last
       # +every+ seconds, and false otherwise. A marker dated in the future (a clock that was wrong
-      # once) is no reason to wait: one further ahead than +every+ is due, while one a little ahead
-      # is a prune that just ran, by another process's clock. With +every+ of nought it is always
-      # due and no marker is written.
-      def claim_turn!(folder, every, now)
+      # once) is no reason to wait: one further ahead than +every+ is due, while one a little
+      # ahead is a prune that just ran, by another process's clock. With +every+ of nought it is
+      # always due and no marker is written. +marker+ names the file, so two kinds of turn in one
+      # folder do not share one.
+      def claim_turn!(folder, every, now, marker: MARKER)
         return true if every.zero?
 
-        marker = File.join(folder, MARKER)
+        marker = File.join(folder, marker)
         age = File.exist?(marker) ? now - File.mtime(marker) : nil
         return false if age && age >= -every && age < every
 

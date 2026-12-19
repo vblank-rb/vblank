@@ -47,6 +47,7 @@ module VBlank
     # A CartridgeCache holds nothing that changes, so one in a constant can be read from any Ractor.
     class CartridgeCache
       EXPIRE_DAYS = 7
+      MAXIMUM_MEGABYTES = 4096
       SECONDS_A_DAY = 86_400
       SKIP_SETTING = "NO_BUILD_CACHE"
       # The name of the folder a library's cartridges are kept in: the start of its digest. Only
@@ -78,10 +79,19 @@ module VBlank
       FIRST_BUILD_REASON = "not cached yet"
       SKIPPED_CACHE_REASON = "NO_BUILD_CACHE"
 
-      # +folder+ is where cartridges are kept: by default the game's own `.cache/vblank/<kind>`
-      # (Cartridge::CacheFolder), +kind+ being "builds" unless a game keeps several caches and names each.
-      def initialize(folder = nil, kind: "builds", inputs: [], sources: nil, env: ENV)
-        folder ||= Cartridge::CacheFolder.for(kind)
+      # +folder+ is where cartridges are kept: by default the game's own `.cache/vblank/<kind>`, a
+      # Cartridge::KeptFolder, +kind+ being "builds" unless a game keeps several caches and names
+      # each. +days+ is how long a cartridge no run has read is kept, and +megabytes+ how much the
+      # kind may hold; a person's VBLANK_CACHE_<KIND>_DAYS and _MB win (KeptFolder).
+      def initialize(folder = nil, kind: "builds", inputs: [], sources: nil, env: ENV,
+                     days: EXPIRE_DAYS, megabytes: MAXIMUM_MEGABYTES)
+        @expire_days = days
+        unless folder
+          kept = Cartridge::KeptFolder.for(kind, entries: :folders, days: days,
+                                                 megabytes: megabytes)
+          @expire_days = kept.limits.days
+          folder = kept.path
+        end
         library = library_digest
         @base = File.expand_path(folder)
         @folder = File.join(@base, library[0, 16])
@@ -293,7 +303,7 @@ module VBlank
         Dir.glob(File.join(File.dirname(@folder), "*")).each do |other|
           FileUtils.rm_rf(other) if other != @folder && File.directory?(other) && File.basename(other).match?(LIBRARY_FOLDER)
         end
-        expired_before = Time.now - (EXPIRE_DAYS * SECONDS_A_DAY)
+        expired_before = Time.now - (@expire_days * SECONDS_A_DAY)
         Dir.glob(File.join(@folder, "*.marshal")).each do |entry|
           next unless modified_before?(entry, expired_before)
 
@@ -305,10 +315,6 @@ module VBlank
         Dir.glob(File.join(@folder, "*.marshal.*.*")).each { |left| FileUtils.rm_f(left) if modified_before?(left, stale_before) }
         # What a cartridge was last built from, for one no run has built for EXPIRE_DAYS.
         Dir.glob(File.join(@base, "last", "*.json")).each { |last| FileUtils.rm_f(last) if modified_before?(last, expired_before) }
-        # Folders of retired kinds, beside this one. A size cap is not added here:
-        # a cartridge is several files (see #cartridge_path), so removing one by size would orphan
-        # the rest.
-        Cartridge::CacheFolder.prune_retired_kinds(File.dirname(@base))
       end
 
       # Whether +path+ was last written before +time+. Another process can rename or remove a file

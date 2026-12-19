@@ -276,4 +276,14 @@ class TestWrittenGames < Minitest::Test
       assert_path_exists slot.folder
     end
   end
+
+  def test_the_root_is_a_kept_folder_so_a_game_nobody_plays_is_cleared_with_its_marker
+    Dir.mktmpdir do |root|
+      slot = kept_slot(File.join(root, "kept"))
+
+      assert_path_exists File.join(root, "kept", VBlank::Cartridge::KeptFolder::MARKER)
+      assert_equal 0o700, File.stat(File.join(root, "kept")).mode & 0o777
+      assert_path_exists slot.folder
+    end
+  end
 end

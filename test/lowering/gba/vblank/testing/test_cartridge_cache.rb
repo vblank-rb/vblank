@@ -324,4 +324,20 @@ class TestCartridgeCache < Minitest::Test
       assert_equal :miss, ask(cache, dot_game(:blue), settings: { floors: 1 })
     end
   end
+
+  # A game's own kind of cache is a kept folder: marked, and cleared by use like every other.
+  def test_a_kind_a_game_names_is_a_kept_folder_with_limits_the_game_may_set
+    Dir.mktmpdir do |folder|
+      root = File.realpath(folder)
+      FileUtils.mkdir_p(File.join(root, ".git"))
+      kept = File.join(root, ".cache", "vblank", "from-the-pack")
+      Dir.chdir(root) do
+        VBlank::Testing::CartridgeCache.new(kind: "from-the-pack", days: 30, megabytes: 100)
+      end
+
+      marker = JSON.parse(File.read(File.join(kept, VBlank::Cartridge::KeptFolder::MARKER)))
+
+      assert_equal 30, marker.fetch("days")
+    end
+  end
 end
