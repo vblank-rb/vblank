@@ -138,12 +138,14 @@ module RubyDOSEmulator
       FileUtils.rm_rf(temporary_root)
       return unless File.directory?(root)
 
+      cache_lock = take_lock(File.join(root, "cache.lock"))
       Dir.children(root).each do |name|
-        next unless entry_name?(name)
-
-        delete_if_unlocked(root, name)
+        delete_if_unlocked(root, name, cache_locked: !cache_lock.nil?) if entry_name?(name)
       end
       sweep_leftovers(root)
+      sweep_lock_files(root) if cache_lock
+    ensure
+      cache_lock&.close
     end
 
     # The folder the cache is kept in.
@@ -333,12 +335,27 @@ module RubyDOSEmulator
     # --- locks and cleanup ---
 
     # The lock file opened and locked exclusively, or nil when something else holds it. Never waits.
+    #
+    # A lock file is deleted while its lock is held (see #delete_if_unlocked), so a process that opened the
+    # file just before may get a lock on a file no path names any more. After the lock is taken, the path
+    # must still name the file that was locked; if it does not, the file is let go and the path opened again.
     def take_lock(path)
-      file = File.open(path, File::RDWR | File::CREAT, 0o600)
-      return file if file.flock(File::LOCK_EX | File::LOCK_NB)
+      loop do
+        file = File.open(path, File::RDWR | File::CREAT, 0o600)
+        unless file.flock(File::LOCK_EX | File::LOCK_NB)
+          file.close
+          return nil
+        end
+        return file if names_this_file?(path, file)
 
-      file.close
-      nil
+        file.close
+      end
+    end
+
+    def names_this_file?(path, file)
+      File.stat(path).ino == file.stat.ino
+    rescue Errno::ENOENT
+      false
     end
 
     ENTRY_NAME = /\A[0-9a-f]{24}\z/
@@ -347,12 +364,18 @@ module RubyDOSEmulator
 
     # Deletes the entry named +name+ if no machine holds its lock. Returns the bytes it held, or nil when it
     # was locked.
-    def delete_if_unlocked(root, name)
-      lock = take_lock(File.join(root, "#{name}.lock"))
+    #
+    # With +cache_locked+ (the caller holds the lock for the whole cache) the entry's lock file goes too,
+    # while the entry's lock is held, so no lock file outlives its entry. A process that opened that file
+    # before it went finds, once it has the lock, that the path no longer names it (#take_lock) and opens again.
+    def delete_if_unlocked(root, name, cache_locked: false)
+      lock_path = File.join(root, "#{name}.lock")
+      lock = take_lock(lock_path)
       return nil unless lock
 
       size = entry_size(File.join(root, name))
       delete_entry(File.join(root, name))
+      FileUtils.rm_f(lock_path) if cache_locked
       size
     ensure
       lock&.close
@@ -382,11 +405,25 @@ module RubyDOSEmulator
       return unless cache_lock
 
       sweep_leftovers(root)
+      sweep_lock_files(root)
       names = Dir.children(root).select { |name| entry_name?(name) && File.directory?(File.join(root, name)) }
       kept = names.reject { |name| delete_if_too_old_or_orphaned(root, name) }
       delete_over_cap(root, kept)
     ensure
       cache_lock&.close
+    end
+
+    # Deletes the lock files of entries that are not there (a copy that failed, an entry deleted by an older
+    # version), each while its own lock is held. The caller holds the lock for the whole cache.
+    def sweep_lock_files(root)
+      Dir.children(root).each do |name|
+        digest = name[/\A([0-9a-f]{24})\.lock\z/, 1]
+        next unless digest && !File.exist?(File.join(root, digest))
+
+        lock = take_lock(File.join(root, name))
+        FileUtils.rm_f(File.join(root, name)) if lock && !File.exist?(File.join(root, digest))
+        lock&.close
+      end
     end
 
     def sweep_leftovers(root)
@@ -408,9 +445,9 @@ module RubyDOSEmulator
       original = JSON.parse(File.read(File.join(entry, "info.json")))["original"]
       return false unless unused_for > maximum_age_seconds || !File.exist?(original.to_s)
 
-      !delete_if_unlocked(root, name).nil?
+      !delete_if_unlocked(root, name, cache_locked: true).nil?
     rescue SystemCallError, JSON::ParserError
-      !delete_if_unlocked(root, name).nil? # an entry with nothing to read is no use
+      !delete_if_unlocked(root, name, cache_locked: true).nil? # an entry with nothing to read is no use
     end
 
     def delete_over_cap(root, names)
@@ -419,7 +456,7 @@ module RubyDOSEmulator
       names.sort_by { |name| last_used_at(File.join(root, name)) }.each do |name|
         break if total <= maximum_bytes
 
-        removed = delete_if_unlocked(root, name)
+        removed = delete_if_unlocked(root, name, cache_locked: true)
         total -= removed if removed
       end
     end

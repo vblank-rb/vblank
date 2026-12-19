@@ -4,6 +4,16 @@ require "minitest/autorun"
 require "tmpdir"
 require "ruby_dos_emulator"
 
+# The drives the tests make are kept in a folder of their own, shared by the processes of a run and removed by
+# the one that made it, never in the user's cache (see test_cache_location.rb).
+unless ENV.key?(RubyDOSEmulator::DriveCache::DIRECTORY_SETTING)
+  ENV[RubyDOSEmulator::DriveCache::DIRECTORY_SETTING] = Dir.mktmpdir("ruby-dos-emulator-test-cache")
+  tests_cache_made_by = Process.pid
+  at_exit do
+    FileUtils.rm_rf(ENV.fetch(RubyDOSEmulator::DriveCache::DIRECTORY_SETTING)) if Process.pid == tests_cache_made_by
+  end
+end
+
 # A .COM program made by hand, for a test that needs the machine to run something: the bytes are
 # machine code as Intel's manual encodes it, and DOS loads a .COM at offset 100h of a segment of its own.
 module HandMadeProgram

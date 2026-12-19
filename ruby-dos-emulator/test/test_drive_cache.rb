@@ -293,7 +293,9 @@ class TestDriveCache < Minitest::Test
           DriveCache.lease(third).give_back
 
           refute_path_exists entry_of(old)
+          refute_path_exists "#{entry_of(old)}.lock", "an evicted entry leaves no lock file"
           assert_path_exists entry_of(recent)
+          assert_path_exists "#{entry_of(recent)}.lock"
         end
       end
     end
@@ -379,12 +381,50 @@ class TestDriveCache < Minitest::Test
     folders&.each { |dir| FileUtils.rm_rf(dir) }
   end
 
-  def test_clear_deletes_every_entry_nothing_is_using
+  def test_clear_deletes_every_entry_nothing_is_using_and_its_lock_file
     in_folder do |dir|
       DriveCache.lease(dir).give_back
       DriveCache.clear
 
       assert_empty entries
+      assert_empty Dir.children(@cache).grep(/\.lock\z/) - ["cache.lock"]
+    end
+  end
+
+  # An opener that had the lock file open when the entry was deleted gets a lock on a file no path names. It
+  # must not take that for the entry's lock.
+  def test_an_opener_racing_the_removal_of_a_lock_file_never_holds_a_stale_lock
+    in_folder do |dir|
+      DriveCache.lease(dir).give_back
+      lock_path = "#{entry_of(dir)}.lock"
+      racer = File.open(lock_path) # opened before the entry goes
+      DriveCache.clear
+      refute_path_exists lock_path
+      assert racer.flock(File::LOCK_EX | File::LOCK_NB), "the stale file can be locked"
+
+      refute DriveCache.names_this_file?(lock_path, racer), "but the path does not name it"
+      racer.close
+      again = DriveCache.take_lock(lock_path)
+
+      assert again, "a fresh lock file is made and locked"
+      assert DriveCache.names_this_file?(lock_path, again)
+      again.close
+    end
+  end
+
+  def test_the_lock_file_of_a_copy_that_failed_is_swept_by_the_next_cleanup
+    skip "a file nobody can read is readable by root" if Process.uid.zero?
+
+    in_folder do |broken|
+      File.binwrite(File.join(broken, "Z_UNREADABLE.BIN"), "secret")
+      File.chmod(0, File.join(broken, "Z_UNREADABLE.BIN"))
+      assert_raises(SystemCallError) { DriveCache.lease(broken) }
+      assert_path_exists "#{entry_of(broken)}.lock"
+
+      in_folder { |dir| DriveCache.lease(dir).give_back }
+
+      refute_path_exists "#{entry_of(broken)}.lock"
+      File.chmod(0o644, File.join(broken, "Z_UNREADABLE.BIN"))
     end
   end
 
