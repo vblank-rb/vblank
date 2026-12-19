@@ -23,6 +23,7 @@ rescue LoadError => e
 end
 RubyDOSEmulator.refuse_out_of_date_build! if checkout_build
 
+require_relative "ruby_dos_emulator/keyboard"
 require_relative "ruby_dos_emulator/core_copy"
 require_relative "ruby_dos_emulator/drive_cache"
 require_relative "ruby_dos_emulator/core"

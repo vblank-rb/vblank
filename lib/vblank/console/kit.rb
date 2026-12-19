@@ -52,6 +52,8 @@ module VBlank
     #   sprite_sizes_set_by_game?
     #                           whether its game sets the sizes its sprites come in, in a register,
     #                           so its sprite_boxes take two sizes to use over the ones it set
+    #   presses_keys?           whether a test, a film or a tape can press the keys of a PC keyboard
+    #                           (IR::Buttons::KEYBOARD_NAMES) in its programs
     #   open_core(path, save_dir:)
     #                           the emulator its cartridges play in, opened on a cartridge file
     #   save_file_extension     how that emulator names the file it keeps battery-backed RAM in
@@ -173,6 +175,9 @@ module VBlank
         refuse_missing_multitap! if multitap
         Diagnostics::Emulator.probe(path, save_dir: save_dir)
       end
+
+      # Whether the keys of a PC keyboard can be pressed in its programs: only a computer's.
+      def presses_keys? = false
 
       # The adapter that plugs into the console's second port and takes the third and fourth
       # players' controllers, by its maker's name, or nil for a console with none.
@@ -630,6 +635,7 @@ module VBlank
 
       # A DOS program draws its sprites in software, and the reader cannot yet say whose each one is.
       def reads_back_sprites? = false
+      def presses_keys? = true
       def save_file_extension = ".sav"
       # The 386 reads a number of any size at any address, low byte first.
       def words_at_any_address? = true

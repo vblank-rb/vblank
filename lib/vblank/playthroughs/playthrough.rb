@@ -757,9 +757,12 @@ module VBlank
       # IR::Buttons is every console's, and a script pressing one of the rest would get past
       # the checks and stop with a Ruby error once it played. Every other player's are the
       # same buttons, written :p2_start, :p3_start and on, for a game that reads that player.
-      PRESSABLE = (1..IR::Buttons::MOST_PLAYERS).flat_map do |player|
+      #
+      # And the keys of a PC keyboard (IR::Buttons::KEYBOARD_NAMES), which only a DOS program is
+      # pressed: the reader refuses them for a cartridge of any other console, saying so.
+      PRESSABLE = ((1..IR::Buttons::MOST_PLAYERS).flat_map do |player|
         Console::ADVANCE.buttons.map { |button| IR::Buttons.name_for(button, player) }
-      end.freeze
+      end + IR::Buttons::KEYBOARD_NAMES).freeze
 
       def self.pressable_buttons = PRESSABLE
 
@@ -768,7 +771,9 @@ module VBlank
       def self.pressable_button_words(as_symbols: true)
         written = ->(name) { as_symbols ? name.inspect : name.to_s }
         "#{Console::ADVANCE.buttons.map(&written).join(', ')}. Another player's buttons have the player's number " \
-          "in front, like #{written.call(:p2_a)} or #{written.call(:"p#{IR::Buttons::MOST_PLAYERS}_start")}"
+          "in front, like #{written.call(:p2_a)} or #{written.call(:"p#{IR::Buttons::MOST_PLAYERS}_start")}. " \
+          "A DOS program also has the keys of a PC keyboard, named key_ and the key, like " \
+          "#{written.call(:key_q)} or #{written.call(:key_f5)}"
       end
 
       # The buttons as the console reads them: one bit apiece, each named for its button.
@@ -776,7 +781,7 @@ module VBlank
 
       # +buttons+ once each, in the order the console numbers them — so two holds of the same
       # buttons are the same hold however they were written.
-      def self.in_console_order(buttons) = IR::Buttons::HOLDABLE & buttons
+      def self.in_console_order(buttons) = IR::Buttons::EVERY_HOLDABLE & buttons
 
       # Buttons kept down for a number of frames — none at all, for a wait. It is also a line
       # of a tape, and gives the three things a tape asks of a line: the moments it names

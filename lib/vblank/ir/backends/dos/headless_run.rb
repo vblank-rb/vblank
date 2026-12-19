@@ -203,9 +203,13 @@ module VBlank
             end
           end
 
-          # The buttons a game names, as keys. One the keyboard has no key for is one no program for it can
-          # read, so it is not pressed.
-          def set_buttons(buttons) = @core.press(buttons.filter_map { |button| KEYS[button.to_sym] })
+          # The buttons a game names, as keys, and the PC keys a test names
+          # (Buttons::KEYBOARD_NAMES), which are the core's own names. One the keyboard has no key
+          # for is one no program for it can read, so it is not pressed.
+          def set_buttons(buttons)
+            names = buttons.map(&:to_sym)
+            @core.press(names.filter_map { |button| KEYS[button] || (button if Buttons.key?(button)) })
+          end
 
           # A RUN OF NO FRAMES ends as the first pass does, before anything is shown. The interpreter shows a
           # display switched off as a plain white picture (Reference::Framebuffer::HELD_OFF), so that is the

@@ -62,6 +62,17 @@ class TestVerifierOnEachConsole < Minitest::Test
     assert_equal 0x8000, reader.save_image.to_sav.bytesize
   end
 
+  # A key of a PC keyboard is held only in a DOS program: a console with no keyboard refuses it in
+  # plain words, where it would otherwise be a press that does nothing.
+  def test_a_pc_key_is_refused_on_every_console_that_has_no_keyboard
+    VBlank::Console.kits.reject(&:presses_keys?).each do |kit|
+      reader = VBlank::Diagnostics::Verifier.new(dot_game(kit.name), frames: 3, keys: VBlank::IR::Buttons.mask(:key_q))
+      error = assert_raises(ArgumentError, kit.title) { reader.pixel_is?(0, 0, :black) }
+
+      assert_match(/no keyboard/, error.message, kit.title)
+    end
+  end
+
   private def dot_game(console)
     VBlank.build("READER", console: console, out: StringIO.new, err: StringIO.new) do
       screen :tiled

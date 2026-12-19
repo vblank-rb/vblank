@@ -14,6 +14,8 @@ module VBlank
     # and one that would otherwise read as "never pressed" — so callers check
     # against this list and say so plainly.
     module Buttons
+      require_relative "keyboard_keys" # KEYBOARD_NAMES, written by tools/make_dos_keys.rb
+
       # Every button of any console, by the names a program uses: the ten Game Boy Advance
       # buttons, then the two only a Super Nintendo controller has, then the one only a Sega Genesis
       # pad has (C: its B and C are the Advance's B and A's neighbours, and it has no Select), then the
@@ -70,6 +72,14 @@ module VBlank
       # of a player's number (Computer::ConsoleNumbers writes it ahead of each runtime), so a button
       # added to NAMES is kept there too.
       EVERY_BUTTON_MASK = (1 << NAMES.length) - 1
+
+      # The keys of a PC keyboard (KEYBOARD_NAMES), as a Set to ask, and the first bit of the number
+      # that holds them: above the last player's.
+      KEYBOARD_SET = KEYBOARD_NAMES.to_set.freeze
+      KEYBOARD_SHIFT = PLAYER_SHIFT * MOST_PLAYERS
+
+      # Every name a test, a film or a tape can hold: the buttons of any player, then the keys.
+      EVERY_HOLDABLE = (HOLDABLE + KEYBOARD_NAMES).freeze
 
       # How far a button is pulled (`pulled(:r2)`), in percent: 0 let go, FULL_PULL all the way.
       # A button that is only up or down, which is every button a console's pad has, is 0 or
@@ -158,8 +168,16 @@ module VBlank
       # The button +name+ is, by the name in NAMES: +name+ itself, or the button one of OTHER_NAMES is.
       def named(name) = OTHER_NAMES.fetch(name, name)
 
-      # Whether a test or a tape can hold +name+: a button of any player.
-      def holdable?(name) = HELD_NAMES.key?(name)
+      # Whether a test or a tape can hold +name+: a button of any player, or a key of a PC keyboard.
+      def holdable?(name) = HELD_NAMES.key?(name) || KEYBOARD_SET.include?(name)
+
+      # Whether +name+ is a key of a PC keyboard (KEYBOARD_NAMES). Only a DOS program is pressed
+      # one; every other console, and the interpreter, let it go by.
+      def key?(name) = KEYBOARD_SET.include?(name)
+
+      # The pad buttons among +held+, and the keys among +held+, each by name.
+      def pad_names(held) = held_names(held).select { |name| HELD_NAMES.key?(name) }
+      def key_names(held) = held_names(held).select { |name| KEYBOARD_SET.include?(name) }
 
       # The player whose button +name+ is (1 for the plain names), and the button it is.
       def player_of(name) = HELD_NAMES.fetch(name).last
@@ -191,7 +209,7 @@ module VBlank
       # The highest player with a button among +held+, or 1 for none. A button pulled any way at all
       # counts, so a player whose trigger is only touched is handed the pull.
       def highest_player(held)
-        touched = held_names(held) + pulls(held).filter_map { |name, pull| name if pull.positive? }
+        touched = pad_names(held) + pulls(held).filter_map { |name, pull| name if pull.positive? && HELD_NAMES.key?(name) }
         touched.map { |name| player_of(name) }.max || 1
       end
 
@@ -224,7 +242,7 @@ module VBlank
       # +player+'s buttons among +held+ as one number, a bit each in NAMES's order, and above them how
       # far each of PULLED_BUTTONS is part pulled, where +held+ gives a part pull (#pull_shift).
       def player_mask(held, player)
-        buttons = held_names(held).reduce(0) do |bits, name|
+        buttons = pad_names(held).reduce(0) do |bits, name|
           player_of(name) == player ? bits | (1 << NAMES.index(button_of(name))) : bits
         end
         given = pulls(held)
@@ -235,10 +253,13 @@ module VBlank
       # the order the Advance's key register has them in, which the emulator's keys read — and each
       # further player's the same, PLAYER_SHIFT up from the one before. Past the second player the
       # number is wider than a console's (Ruby's numbers have no width), which only a playthrough
-      # reads, to hand the names on to a computer's run.
+      # reads, to hand the names on to a computer's run. A PC key (KEYBOARD_NAMES) is a bit of its
+      # own above every player's, from KEYBOARD_SHIFT up.
       def mask(held) = held_names(held).reduce(0) { |bits, button| bits | (1 << bit_of(button)) }
 
       def bit_of(button)
+        return KEYBOARD_SHIFT + KEYBOARD_NAMES.index(button) if KEYBOARD_SET.include?(button)
+
         button, player = HELD_NAMES.fetch(button)
         (PLAYER_SHIFT * (player - 1)) + NAMES.index(button)
       end

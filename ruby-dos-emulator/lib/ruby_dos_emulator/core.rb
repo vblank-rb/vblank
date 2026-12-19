@@ -61,10 +61,12 @@ module RubyDOSEmulator
     # DOSBox's speed: processor cycles in each millisecond. 30000 is about a fast 486.
     CYCLES = 30_000
 
-    # libretro's key numbers (RETROK_*) for the keys a DOS game is played with, by name.
-    KEYS = { up: 273, down: 274, right: 275, left: 276, ctrl: 306, alt: 308, enter: 13, shift: 303,
-             z: 122, x: 120, space: 32, escape: 27, left_shift: 304, left_ctrl: 306, right_ctrl: 305,
-             pause: 19 }.freeze
+    # libretro's key numbers (RETROK_*) for the keys a DOS game is played with, by name: every key of a PC
+    # keyboard (Keyboard::KEYS, key_a, key_f5, key_enter and the rest), and the names a game's pad has been
+    # pressed by, which are some of the same keys.
+    KEYS = Keyboard::KEYS.merge(up: 273, down: 274, right: 275, left: 276, ctrl: 306, alt: 308, enter: 13,
+                                shift: 303, z: 122, x: 120, space: 32, escape: 27, left_shift: 304,
+                                left_ctrl: 306, right_ctrl: 305, pause: 19).freeze
 
     # The card's state: its mode (DOSBox's own numbering), the width and height it draws, and how far
     # its memory address moves on for each row.
@@ -98,12 +100,13 @@ module RubyDOSEmulator
       start(File.basename(program))
     end
 
-    # The keys held down, by name (KEYS), from the next frame on.
+    # The keys held down, by name (KEYS), from the next frame on. Two names for one key (:ctrl and
+    # :key_left_ctrl) are one key held.
     def press(keys)
       unknown = keys - KEYS.keys
       raise ArgumentError, "a DOS keyboard has no #{unknown.join(', ')} key here" unless unknown.empty?
 
-      codes = keys.map { |key| KEYS.fetch(key) }
+      codes = keys.map { |key| KEYS.fetch(key) }.uniq
       (@held - codes).each { |code| @machine.key_event(false, code) }
       (codes - @held).each { |code| @machine.key_event(true, code) }
       @held = codes

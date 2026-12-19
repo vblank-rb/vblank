@@ -1484,7 +1484,11 @@ module VBlank
       def refuse_players_past_controllers!(keys)
         return keys unless keys.is_a?(Integer) && keys.positive?
 
-        player = ((keys.bit_length - 1) / IR::Buttons::PLAYER_SHIFT) + 1
+        pad = keys & ((1 << IR::Buttons::KEYBOARD_SHIFT) - 1)
+        refuse_keys_without_a_keyboard! if keys != pad
+        return keys if pad.zero?
+
+        player = ((pad.bit_length - 1) / IR::Buttons::PLAYER_SHIFT) + 1
         console = Console.described(@rom.console)
         return keys if player <= console.controllers
 
@@ -1492,6 +1496,15 @@ module VBlank
         raise ArgumentError, "The buttons held include the buttons of player #{player}, and a #{console.title} " \
                              "cartridge has #{controllers}. To fix this, hold only the buttons of " \
                              "#{console.controllers == 1 ? 'player 1' : "players 1 to #{console.controllers}"}."
+      end
+
+      # The keys of a PC keyboard (IR::Buttons::KEYBOARD_NAMES) are held, and the cartridge
+      # console has none.
+      def refuse_keys_without_a_keyboard!
+        return if Console.for(@rom.console).presses_keys?
+
+        raise ArgumentError, "The keys held include a key of a PC keyboard, and a #{Console.described(@rom.console).title} " \
+                             "cartridge has no keyboard. To fix this, hold only its buttons."
       end
 
       def validate_coords!(x, y)

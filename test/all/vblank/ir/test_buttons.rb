@@ -31,4 +31,24 @@ class TestButtons < Minitest::Test
 
     assert_equal BUTTONS.player_mask([:a, :b, { l2: 40 }], 1), BUTTONS.merged_number([first, second])
   end
+
+  # The keys of a PC keyboard are names of their own with bits above every player's, and the
+  # buttons' own numbers do not see them.
+  def test_a_key_is_a_bit_above_every_players_and_leaves_the_pad_numbers_alone
+    key = BUTTONS::KEYBOARD_NAMES.first
+
+    assert BUTTONS.holdable?(key)
+    assert BUTTONS.key?(key)
+    refute BUTTONS.key?(:a)
+    assert_operator BUTTONS.mask(key), :>=, 1 << BUTTONS::KEYBOARD_SHIFT
+    assert_equal BUTTONS.masks([:a]), BUTTONS.masks([:a, key, :key_f5])
+    assert_equal BUTTONS.mask(:a) | BUTTONS.mask(:key_f5), BUTTONS.mask(%i[a key_f5])
+  end
+
+  def test_every_key_has_a_bit_of_its_own
+    masks = BUTTONS::KEYBOARD_NAMES.map { |name| BUTTONS.mask(name) }
+
+    assert_equal masks.size, masks.uniq.size
+    assert_equal BUTTONS::KEYBOARD_NAMES, BUTTONS::EVERY_HOLDABLE.last(BUTTONS::KEYBOARD_NAMES.size)
+  end
 end

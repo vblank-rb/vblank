@@ -69,7 +69,7 @@ module VBlank
       # retrace of the first frame played, and the program reads its keys at the next (ruby-dos-emulator's
       # probe patch says why). So a tape played on DOS acts a frame after the same tape on a console.
       def step(frames, keys: 0)
-        held = IR::Buttons::HOLDABLE.select { |name| keys.anybits?(IR::Buttons.mask(name)) }
+        held = keys.zero? ? [] : IR::Buttons::EVERY_HOLDABLE.select { |name| keys.anybits?(IR::Buttons.mask(name)) }
         @core.press(held.filter_map { |button| KEYS[button] })
         frames.times { @core.run_frame }
         @frames = frames
@@ -122,7 +122,7 @@ module VBlank
 
       def closed? = @closed == true
 
-      KEYS = IR::Backends::DOS::HeadlessRun::KEYS
+      KEYS = IR::Backends::DOS::HeadlessRun::KEYS.merge(IR::Buttons::KEYBOARD_NAMES.to_h { |name| [name, name] }).freeze
 
       # The most frames a program may take to reach its gate.
       GATE_FRAMES = 600
