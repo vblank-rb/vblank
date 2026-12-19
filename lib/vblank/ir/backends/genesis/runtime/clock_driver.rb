@@ -75,6 +75,7 @@ module VBlank
             LOST = MAILBOX + 0x1B # Batches the 68000 found no room for and left out
             FRACTION = MAILBOX + 0x1C # The part of a cycle the wakes' gap carries, in 65536ths, two bytes
             FIRST_TICKS = MAILBOX + 0x1E # The ticks of the first count of Timer B, for the checked run
+            READY = MAILBOX + 0x1F # One once the Z80 has cleared its memory and is looking at STARTED
 
             # The ring of requests, one page of the Z80's memory so a place in it is one byte and
             # wraps by itself. The 68000 writes a batch for each pass's end, at the wait, and the
@@ -289,16 +290,20 @@ module VBlank
             # to show the order check names a start that is out. +rom_reader+ makes the Z80 able to
             # read the cartridge (#emit_rom_reader) and the 68000 read the controllers with the Z80
             # kept off it, as a game with recordings does. +z80_log+ makes the Z80 log the sound
-            # entries a pass asks for (#emit_sound_log).
+            # entries a pass asks for (#emit_sound_log). +start_stall_tstates+ is for a test: the
+            # Z80 spends about that many T-states before it says it is ready (#emit_start_stall), as
+            # a program with a longer power-on clearing would, to show the 68000 waits for it before
+            # the game goes on.
             def with_clock_driver_built(begin_pad_nops: 0, start_delay_cycles: START_DELAY_CYCLES, rom_reader: false, z80_log: false,
-                                        plays_songs: false, holds_voices: false, slow_reads: false)
-              keys = %i[genesis_clock_driver_slow_reads genesis_clock_driver_built genesis_clock_driver_pad genesis_clock_driver_delay genesis_clock_driver_reader
+                                        plays_songs: false, holds_voices: false, slow_reads: false, start_stall_tstates: 0)
+              keys = %i[genesis_clock_driver_stall genesis_clock_driver_slow_reads genesis_clock_driver_built genesis_clock_driver_pad genesis_clock_driver_delay genesis_clock_driver_reader
                         genesis_clock_driver_logs genesis_clock_driver_plays genesis_clock_driver_holders]
               rom_reader ||= plays_songs
               z80_log ||= plays_songs
               before = keys.map { |key| Thread.current.thread_variable_get(key) }
               Thread.current.thread_variable_set(:genesis_clock_driver_built, true)
               Thread.current.thread_variable_set(:genesis_clock_driver_pad, begin_pad_nops)
+              Thread.current.thread_variable_set(:genesis_clock_driver_stall, start_stall_tstates)
               Thread.current.thread_variable_set(:genesis_clock_driver_delay, start_delay_cycles)
               Thread.current.thread_variable_set(:genesis_clock_driver_reader, rom_reader)
               Thread.current.thread_variable_set(:genesis_clock_driver_logs, z80_log)
@@ -417,6 +422,10 @@ module VBlank
             # The NOPs a test asked to put before the clock starts (#with_clock_driver_built).
             def begin_pad_nops = Thread.current.thread_variable_get(:genesis_clock_driver_pad) || 0
 
+            # The T-states a test asked the Z80 to spend before it is ready
+            # (#with_clock_driver_built).
+            def start_stall_tstates = Thread.current.thread_variable_get(:genesis_clock_driver_stall) || 0
+
             # The program for +plan+ (IR::Backends::SoundWakePlan), assembled.
             def program(plan)
               # The wakes as the plan says them exactly, not in the whole units of a line the 68000
@@ -439,6 +448,8 @@ module VBlank
                 ClockPlayer.emit_cleared(z) if plays_songs?
                 z.call :recordings_cleared if takes_recordings?
                 emit_moment_start(z, first)
+                emit_start_stall(z) if start_stall_tstates.positive?
+                emit_ready(z)
                 emit_wait_for_start(z)
                 emit_first_count(z, first)
                 emit_poll(z, whole, fraction)
@@ -465,6 +476,25 @@ module VBlank
               raise LoweringError, "The sound program of this game is #{size} bytes. That is #{over} more than the Genesis sound " \
                                    "processor has room for. To fix this, take something out of the game's sound: the music volume, " \
                                    "sound effects, `effects_at_once:`, or a wave."
+            end
+
+            # READY set where the Z80 has done with its power-on work: the clearing of its memory
+            # takes thousands of cycles, and a go-ahead written while it is under way is seen late,
+            # which puts the first wake's count out (#emit_wait_for_ready is the 68000's wait for
+            # it).
+            def emit_ready(z)
+              z.load :a, 1
+              z.load [READY], :a
+            end
+
+            # A count of 24-T-state turns for +start_stall_tstates+: DEC HL, LD A,H, OR L and JP NZ.
+            def emit_start_stall(z)
+              z.load :hl, start_stall_tstates / 24
+              z.label :start_stall
+              z.dec :hl
+              z.load :a, :h
+              z.or_a :l
+              z.jump :nz, :start_stall
             end
 
             def emit_wait_for_start(z)
@@ -901,7 +931,7 @@ module VBlank
               asm.dbra(asm.d(0), "rt_clock_driver_copy")
               asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + STARTED))
               asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + WRITING))
-              [BLANKS, HEAD, TAIL, TAKEN, PUBLISHED, LOST, FRACTION, FRACTION + 1, FIRST_TICKS].each { |place| asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + place)) }
+              [BLANKS, HEAD, TAIL, TAKEN, PUBLISHED, LOST, FRACTION, FRACTION + 1, FIRST_TICKS, READY].each { |place| asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + place)) }
               emit_reader_cleared(asm) if reads_rom?
               emit_table_told(asm) if reads_rom?
               emit_log_cleared(asm) if logs_sound?
@@ -909,6 +939,7 @@ module VBlank
               8.times { asm.nop }
               asm.move(:w, asm.imm(h::Z80_REQUEST), asm.abs_l(h::Z80_RESET))
               asm.clr(:w, asm.abs_l(h::Z80_BUS_REQUEST))
+              emit_wait_for_ready(asm)
               asm.rts
               Recordings.emit_z80_kept_off_for_pad(asm, block_at: ROM_BLOCK, unsafe_at: ROM_UNSAFE) if reads_rom?
               asm.label("rt_clock_driver_program")
@@ -1193,6 +1224,23 @@ module VBlank
               asm.move(:b, asm.imm(1), asm.abs_l(Recordings::Z80_MEMORY + BLANKS))
               Recordings.emit_bus_released(asm)
               asm.rts
+            end
+
+            # Waits until the Z80 has done with the clearing of its memory that it begins with
+            # (READY), looking at the byte with the bus held for the one read and let go between.
+            # The wait is at the end of the program's copy, so the go-ahead (#emit_begin) is never
+            # given while the clearing is under way: the Z80 would see it late, and the first wake's
+            # count would be out by the rest of the clearing. How soon the first pass ends after the
+            # copy depends on the program's length and the game's own start, so a game can come to
+            # the go-ahead soon after the copy. D0 is used.
+            def emit_wait_for_ready(asm)
+              label = "rt_clock_driver_ready_wait"
+              asm.label(label)
+              Recordings.emit_bus_requested(asm)
+              asm.move(:b, asm.abs_l(Recordings::Z80_MEMORY + READY), asm.d(0))
+              Recordings.emit_bus_released(asm)
+              asm.tst(:b, asm.d(0))
+              asm.branch(:eq, label)
             end
 
             # rt_clock_driver_begin, where the wakes' clock starts (Wakes#emit_begin): the video

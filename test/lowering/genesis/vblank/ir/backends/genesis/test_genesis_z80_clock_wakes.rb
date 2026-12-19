@@ -54,13 +54,13 @@ class TestGenesisZ80ClockWakes < Minitest::Test
   Played = Data.define(:order, :wakes, :dropped, :blanks_read, :start_delay, :lines, :loop_ticks, :blank_one, :line_seen_at, :start, :late, :write_end, :first_look_at)
 
   private def played(begin_pad_nops: 0, wakes_a_second: SoundMomentsGame::WAKES, frames: FRAMES,
-                     start_delay_cycles: Runtime::ClockDriver::START_DELAY_CYCLES)
+                     start_delay_cycles: Runtime::ClockDriver::START_DELAY_CYCLES, start_stall_tstates: 0)
     game = game(wakes_a_second)
     program = program_of(game)
     plan = Runtime::Wakes.plan_of(program)
-    driver = Runtime::ClockDriver.program(plan)
+    driver = Runtime::ClockDriver.with_clock_driver_built(start_stall_tstates: start_stall_tstates) { Runtime::ClockDriver.program(plan) }
     timeline = VBlank::IR::SoundTimeline.of(program)
-    rom = Runtime::ClockDriver.with_clock_driver_built(begin_pad_nops: begin_pad_nops, start_delay_cycles: start_delay_cycles) do
+    rom = Runtime::ClockDriver.with_clock_driver_built(begin_pad_nops: begin_pad_nops, start_delay_cycles: start_delay_cycles, start_stall_tstates: start_stall_tstates) do
       VBlank.build("Z80CLK", console: :genesis, out: StringIO.new, err: StringIO.new, &game)
     end
     Dir.mktmpdir do |dir|
@@ -175,6 +175,21 @@ class TestGenesisZ80ClockWakes < Minitest::Test
       assert_nil run.start, "pad #{pad}"
     end
     assert_operator Runtime::ClockDriver::START_WINDOW_CYCLES, :<, SAMPLE_CYCLES
+  end
+
+  # The go-ahead waits for the Z80 to have cleared its memory. A program of some lengths comes to
+  # the go-ahead before the Z80 has done (the copy ends just before the blank the first pass ends
+  # in), and a go-ahead the Z80 sees late is a start late by the rest of its clearing. Here the
+  # Z80 spends a frame before it is ready, which is more than the game takes to come to its
+  # go-ahead.
+  def test_the_go_ahead_waits_for_a_z80_that_is_still_clearing_its_memory
+    frame_tstates = Runtime::ClockDriver::FRAME_CYCLES / Runtime::ClockDriver::CYCLES_A_TSTATE
+    run = played(frames: 20, start_stall_tstates: frame_tstates)
+    late = run.start_delay - counted_delay(run)
+
+    assert_operator late, :>=, 0, "the timer started #{-late} cycles before the lengths say"
+    assert_operator late, :<, Runtime::ClockDriver::START_WINDOW_CYCLES, "the timer started #{late} cycles after the lengths say"
+    assert_nil run.start
   end
 
   # The Z80's first look at the timer's flag begins where the instruction lengths say, from the end

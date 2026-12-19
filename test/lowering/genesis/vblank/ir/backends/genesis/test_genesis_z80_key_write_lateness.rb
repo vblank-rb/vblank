@@ -56,11 +56,14 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
   # The per-kind clears (falls, fades, shapes, wobbles, swells, the game's own silence) became one
   # routine over the voice records and shortened the program again: re-recorded at 84,531, still
   # under the same bound.
+  # The Z80 saying it is ready before the go-ahead (five bytes more at its start) moved the
+  # program's length and so the bus access again: re-recorded at 84,198, still under the same
+  # bound.
   # These figures are for a game whose channels cannot hold a voice against each other (songs
   # alone). A game that can (ClockDriver.holds_voices?, sound effects) claims a voice before each
   # note's write, and its PSG volume write comes later by what that costs: 94,617 measured with
   # the claim built into this song, still under the same bound. The effects' slice pins its own.
-  OUR_LATEST_PSG_VOLUME_CYCLES = 84_531
+  OUR_LATEST_PSG_VOLUME_CYCLES = 84_198
 
   # The latest each kind of write of the FM song below was made after its overflow, in a wake that
   # loaded an instrument and in one that did not (see Z80WakeOrder for what the retail driver
@@ -71,9 +74,11 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
   # (see above) and the earlier read of each instrument byte re-recorded every figure: the total
   # level 79,629 and 344,052, all still far under the retail bound. The swells and the slide in
   # the voice records changed the length once more (see above): the figures below, all still far
-  # under the retail bound. The one clearing routine (see above) moved them once more.
+  # under the retail bound. The one clearing routine (see above) moved them once more, and the
+  # five bytes of the ready flag (see above) moved the PSG volume of a wake that loads no
+  # instrument.
   OUR_LATEST_FM = { [:fm_key_on, false] => 92_268, [:fm_key_on, true] => 357_696, [:fm_total_level, false] => 79_293, [:fm_total_level, true] => 344_766,
-                    [:psg_volume, false] => 36_453, [:psg_volume, true] => 388_131 }.freeze
+                    [:psg_volume, false] => 36_507, [:psg_volume, true] => 388_131 }.freeze
 
   # The latest an FM operator's total level was set after its overflow, by a level change reaching
   # the sounding voices of the FM song below, in a wake that loaded no instrument and in one that
