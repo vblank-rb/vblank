@@ -13,7 +13,7 @@ module VBlank
     #
     #   VBlank::Diagnostics::FilmTasks.new do |t|
     #     t.films = "films"                            # where the film files are (the default)
-    #     t.out = "films-out"                          # where the MP4s go; unset: a kept folder
+    #     t.out = "films-out"                          # where the MP4s go; unset: .cache/films
     #     t.libs = %w[lib test/support]                # folders a film file can require from by bare name
     #     t.requires = %w[my_game]                     # what every film needs loaded first
     #     t.sides = { "ours" => -> { MyGame.build_rom },          # a built cartridge, or a path to one
@@ -60,9 +60,11 @@ module VBlank
 
       attr_accessor :name, :films, :libs, :requires, :sides, :console, :lowering, :shell, :sound
 
-      def initialize(name = :film)
+      # +env+ is where a person's cache settings are read (Cartridge::KeptFolder); for tests.
+      def initialize(name = :film, env: ENV)
         super()
         @name = name
+        @env = env
         @films = "films"
         @out = nil
         @libs = []
@@ -76,12 +78,15 @@ module VBlank
         define_film_task
       end
 
-# Where the MP4s go: the folder the Rakefile named, a place of the person's own that is never
-      # cleared, or else a kept folder of the repository (`.cache/vblank/films`) that clears itself
-      # (Cartridge::KeptFolder). `VBLANK_CACHE_FILMS_DAYS` and `_MB` set how long and how much.
+      # Where the MP4s go: the folder the Rakefile named (+out=+), which is the person's own and
+      # is never cleared, or else `.cache/films` of the repository, a kept folder that clears
+      # itself (Cartridge::KeptFolder): films unused for KEEP_FILMS_DAYS go, and the oldest past
+      # KEEP_FILMS_MEGABYTES. A person sets VBLANK_CACHE_FILMS_DAYS, `_MB` or `_PATH` to change
+      # them.
       def out
-        @out || Cartridge::KeptFolder.for("films", matching: "*.mp4", days: KEEP_FILMS_DAYS,
-                                                   megabytes: KEEP_FILMS_MEGABYTES).path
+        @out || Cartridge::KeptFolder.for("films", matching: "*.mp4", path: ".cache/films",
+                                                   adopt: true, days: KEEP_FILMS_DAYS,
+                                                   megabytes: KEEP_FILMS_MEGABYTES, env: @env).path
       end
 
       attr_writer :out
@@ -106,7 +111,7 @@ module VBlank
       private
 
       def define_film_task
-        desc "Make a film as an MP4 in #{@out || '.cache/vblank/films'} " \
+        desc "Make a film as an MP4 in #{@out || '.cache/films'} " \
              "(NAME=<a film in #{films}/>; " \
              "CONSOLE=<gba, gbc, snes, genesis or " \
              "ps1> builds the game for that console; LOWERING=<emulator, ruby, js, native or interpreter> shows it " \

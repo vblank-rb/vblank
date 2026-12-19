@@ -270,4 +270,36 @@ class TestFilePruner < Minitest::Test
 
     assert_equal %w[a b], names
   end
+
+  # An entry a reader finds and touches between the prune's measuring and its removal is kept.
+  def test_a_folder_used_after_it_was_measured_is_not_removed
+    path = entry_folder("old", days_ago: 30)
+    reader = lambda do |entry_path|
+      FileUtils.touch(entry_path) # The reader finds it and uses it, after the measure
+      File.join(@folder, ".locks", "#{File.basename(entry_path)}.lock")
+    end
+
+    assert_equal 0, prune_folders(days: 14, lock_for: reader)
+    assert_path_exists path
+  end
+
+  def test_a_folder_whose_lock_is_held_is_not_removed
+    path = entry_folder("busy", days_ago: 30)
+    lock_path = File.join(@folder, ".locks", "busy.lock")
+    FileUtils.mkdir_p(File.dirname(lock_path))
+
+    File.open(lock_path, File::RDWR | File::CREAT) do |reader|
+      reader.flock(File::LOCK_SH)
+
+      assert_equal 0, prune_folders(days: 14, lock_for: ->(_entry) { lock_path })
+    end
+    assert_path_exists path
+  end
+
+  def test_a_folder_nobody_holds_or_uses_is_removed_under_its_lock
+    entry_folder("old", days_ago: 30)
+    lock_path = File.join(@folder, ".locks", "old.lock")
+
+    assert_equal 1, prune_folders(days: 14, lock_for: ->(_entry) { lock_path })
+  end
 end

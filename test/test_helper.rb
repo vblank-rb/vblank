@@ -30,6 +30,10 @@ VBlank::Testing::InRactors.share_constants_declared_in(__dir__)
 # to the user's cache folder. The tests of those two turn them on for the one build they check.
 ENV["VBLANK_PARALLEL"] ||= "0"
 
+# A person's cache settings (Cartridge::KeptFolder) never change what a test finds, or send
+# a test to the person's own folders. The one kept for written games is set just below.
+ENV.keys.grep(/\AVBLANK_CACHE_/).each { |name| ENV.delete(name) }
+
 # A fault inside the printer of a refusal's fix is re-raised in VBlank's own tests so it is seen;
 # in a game's build it gives way to the refusal (RubyCompiler::RefusalRewrite.safe_fix_words).
 ENV["VBLANK_RAISE_REFUSAL_FIXES"] ||= "1"
@@ -53,9 +57,9 @@ ENV["VBLANK_PACK_CACHE"] ||= "0"
 #
 # Must be taken away by a finalizer, not an at_exit hook: minitest runs the tests from an at_exit
 # hook, and a hook registered after it runs first (Diagnostics::Verifier::SAVE_DIR says more).
-unless ENV.key?("VBLANK_WRITTEN_GAMES")
+unless ENV.key?("VBLANK_CACHE_WRITTEN_GAMES_PATH")
   WRITTEN_GAMES_OF_THE_RUN = Dir.mktmpdir("vblank-written-games-").freeze
-  ENV["VBLANK_WRITTEN_GAMES"] = WRITTEN_GAMES_OF_THE_RUN
+  ENV["VBLANK_CACHE_WRITTEN_GAMES_PATH"] = WRITTEN_GAMES_OF_THE_RUN
   WRITTEN_GAMES_KEEPER = Object.new.tap do |keeper|
     ObjectSpace.define_finalizer(keeper, ->(_) { FileUtils.remove_entry(WRITTEN_GAMES_OF_THE_RUN, true) })
   end.freeze

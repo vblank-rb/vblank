@@ -165,4 +165,29 @@ class TestPackCacheDefaultFolder < Minitest::Test
       refute_path_exists File.join(packs, "old.pack")
     end
   end
+
+  # One variable names the folder; VBLANK_PACK_CACHE only switches the cache off.
+  def test_the_switch_with_a_folder_in_it_is_refused_naming_the_variable_for_a_folder
+    error = assert_raises(VBlank::Cartridge::KeptFolder::SettingError) do
+      VBlank::Original::PackCache.default_folder(from: "game.rb",
+                                                 env: { "VBLANK_PACK_CACHE" => "/somewhere" })
+    end
+
+    assert_includes error.message, "VBLANK_CACHE_PACKS_PATH"
+  end
+
+  def test_the_switch_set_to_zero_gives_no_folder
+    off = { "VBLANK_PACK_CACHE" => "0" }
+
+    assert_nil VBlank::Original::PackCache.default_folder(from: "game.rb", env: off)
+  end
+
+  def test_a_persons_folder_variable_names_the_packs_folder
+    Dir.mktmpdir do |folder|
+      mine = File.join(File.realpath(folder), "mine")
+      env = { "VBLANK_CACHE_PACKS_PATH" => mine }
+
+      assert_equal mine, VBlank::Original::PackCache.default_folder(from: "game.rb", env: env)
+    end
+  end
 end

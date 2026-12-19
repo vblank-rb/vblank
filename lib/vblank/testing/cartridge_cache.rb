@@ -47,7 +47,6 @@ module VBlank
     # A CartridgeCache holds nothing that changes, so one in a constant can be read from any Ractor.
     class CartridgeCache
       EXPIRE_DAYS = 7
-      MAXIMUM_MEGABYTES = 4096
       SECONDS_A_DAY = 86_400
       SKIP_SETTING = "NO_BUILD_CACHE"
       # The name of the folder a library's cartridges are kept in: the start of its digest. Only
@@ -82,13 +81,14 @@ module VBlank
       # +folder+ is where cartridges are kept: by default the game's own `.cache/vblank/<kind>`, a
       # Cartridge::KeptFolder, +kind+ being "builds" unless a game keeps several caches and names
       # each. +days+ is how long a cartridge no run has read is kept, and +megabytes+ how much the
-      # kind may hold; a person's VBLANK_CACHE_<KIND>_DAYS and _MB win (KeptFolder).
+      # kind may hold (none unless given: a cartridge is several files, which the cap would split);
+      # a person's VBLANK_CACHE_<KIND>_DAYS and _MB win (KeptFolder).
       def initialize(folder = nil, kind: "builds", inputs: [], sources: nil, env: ENV,
-                     days: EXPIRE_DAYS, megabytes: MAXIMUM_MEGABYTES)
+                     days: EXPIRE_DAYS, megabytes: nil)
         @expire_days = days
         unless folder
           kept = Cartridge::KeptFolder.for(kind, entries: :folders, days: days,
-                                                 megabytes: megabytes)
+                                                 megabytes: megabytes, env: env)
           @expire_days = kept.limits.days
           folder = kept.path
         end

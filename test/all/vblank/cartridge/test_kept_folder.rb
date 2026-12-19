@@ -353,4 +353,67 @@ class TestKeptFolder < Minitest::Test
 
     assert_equal 5, Dir.children(File.dirname(default_path)).count { it.start_with?("odd-") }
   end
+
+  # --- a path a person names is never taken for a cache when it holds files ---
+
+  def test_a_path_from_the_environment_that_holds_files_is_refused_even_for_a_kind_that_adopts
+    mine = File.join(@repository, "projects")
+    old_file("things", "notes.txt", days: 400, folder_path: mine)
+    FileUtils.mkdir_p(File.join(mine, "game"))
+    env = { "VBLANK_CACHE_THINGS_PATH" => mine }
+
+    taking = folder(path: ".cache/things", adopt: true, env: env)
+
+    assert_raises(KeptFolder::NotACache) { taking.path }
+    assert_path_exists File.join(mine, "notes.txt")
+    assert_path_exists File.join(mine, "game")
+  end
+
+  def test_an_empty_path_from_the_environment_is_taken
+    mine = File.join(@repository, "projects")
+    FileUtils.mkdir_p(mine)
+
+    assert_equal mine, folder(env: { "VBLANK_CACHE_THINGS_PATH" => mine }, adopt: true).path
+  end
+
+  def test_a_game_that_adopts_still_takes_the_folder_it_names_itself
+    mine = File.join(@repository, "written")
+    old_file("things", "game", days: 1, folder_path: mine)
+
+    assert_equal mine, folder(path: mine, adopt: true).path
+  end
+
+  # --- a number that is not finite ---
+
+  def test_a_setting_that_is_not_a_finite_number_is_refused
+    ["Infinity", "1e400", "NaN", "-1"].each do |value|
+      bad = { "VBLANK_CACHE_DAYS" => value }
+      error = assert_raises(KeptFolder::SettingError, value) { folder(env: bad) }
+      assert_includes error.message, "VBLANK_CACHE_DAYS"
+    end
+    assert_raises(KeptFolder::SettingError) { folder(days: Float::INFINITY) }
+    assert_raises(KeptFolder::SettingError) { folder(megabytes: Float::INFINITY) }
+  end
+
+  def test_nought_megabytes_means_no_cap_from_a_game_as_from_a_person
+    assert_nil folder(megabytes: 0).limits.megabytes
+    assert_nil folder(env: { "VBLANK_CACHE_THINGS_MB" => "0" }).limits.megabytes
+  end
+
+  # --- finding an entry holds the lock shared, so a prune leaves it ---
+
+  def test_an_entry_that_is_being_found_is_not_removed_by_a_prune
+    keep = folder(entries: :folders)
+    path = keep.entry("busy") { |dir| File.write(File.join(dir, "core"), "x") }
+    age(File.join(path, "core"), 30)
+    age(path, 30)
+    FileUtils.rm_f(File.join(default_path, FilePruner::MARKER))
+
+    File.open(File.join(default_path, ".locks", "busy.lock"), File::RDWR | File::CREAT) do |finding|
+      finding.flock(File::LOCK_SH)
+      folder(entries: :folders).path
+    end
+
+    assert_equal ["busy"], names(default_path)
+  end
 end

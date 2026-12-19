@@ -18,9 +18,16 @@ class TestWrittenGames < Minitest::Test
   LIBRARY_ONE = WrittenGames::LibraryKey.new(digest: "one", gems: ["fiddle 1.0"])
   LIBRARY_TWO = WrittenGames::LibraryKey.new(digest: "one", gems: ["fiddle 1.1"]) # a gem of another version
 
+  # Another game asked for in the folder +root+, which is when old games are cleared.
+  private def asked_again(root)
+    WrittenGames.new(root, env: {}).slot(game_file: "other.rb", console: :gba, settings: {})
+  end
+
   # A slot in +root+ with a game kept, built from +inputs+ by the library +library+.
   private def kept_slot(root, inputs: BuildInputs.new, library: LIBRARY_ONE)
-    slot = WrittenGames.new(root).slot(game_file: File.join(root, "demo.rb"), console: :gba, settings: { shade: "2" })
+    slot = WrittenGames.new(root, env: {})
+                       .slot(game_file: File.join(root, "demo.rb"), console: :gba,
+                             settings: { shade: "2" })
     slot.prepare
     File.write(slot.writing_path, "# the game\n")
     slot.keep(inputs, console: :gba, settings: { shade: "2" }, library: library)
@@ -73,8 +80,7 @@ class TestWrittenGames < Minitest::Test
     end
   end
 
-  def test_the_root_is_the_one_named_else_the_computers_place_for_caches
-    assert_equal "/mine", WrittenGames.root(env: { "VBLANK_WRITTEN_GAMES" => "/mine" }, home: "/home/me", mac: false)
+  def test_the_root_is_the_computers_place_for_caches
     assert_equal "/home/me/Library/Caches/vblank/written-games", WrittenGames.root(env: {}, home: "/home/me", mac: true)
     assert_equal "/xdg/vblank/written-games", WrittenGames.root(env: { "XDG_CACHE_HOME" => "/xdg" }, home: "/home/me", mac: false)
     assert_equal "/home/me/.cache/vblank/written-games", WrittenGames.root(env: {}, home: "/home/me", mac: false)
@@ -128,7 +134,8 @@ class TestWrittenGames < Minitest::Test
   # Two builds at once each write a file of their own, so neither takes the other's half-written one.
   def test_each_build_writes_the_game_under_a_name_of_its_own
     Dir.mktmpdir do |root|
-      slot = WrittenGames.new(root).slot(game_file: File.join(root, "demo.rb"), console: :gba, settings: {})
+      slot = WrittenGames.new(root, env: {})
+                       .slot(game_file: File.join(root, "demo.rb"), console: :gba, settings: {})
 
       assert_includes File.basename(slot.writing_path), Process.pid.to_s
     end
@@ -137,7 +144,7 @@ class TestWrittenGames < Minitest::Test
   # The working folder is part of what a game is kept for: a build reads a path relative to it.
   def test_a_game_launched_from_another_folder_is_kept_apart
     Dir.mktmpdir do |root|
-      games = WrittenGames.new(root)
+      games = WrittenGames.new(root, env: {})
       here = games.slot(game_file: "/games/demo.rb", console: :gba, settings: {}, working_folder: "/one")
       there = games.slot(game_file: "/games/demo.rb", console: :gba, settings: {}, working_folder: "/two")
 
@@ -256,7 +263,7 @@ class TestWrittenGames < Minitest::Test
       File.utime(long_ago, long_ago, old.folder)
       FileUtils.rm_f(File.join(root, "kept", ".pruned")) # the kept_slot's own ask pruned today
 
-      WrittenGames.new(File.join(root, "kept")).slot(game_file: "other.rb", console: :gba, settings: {})
+      asked_again(File.join(root, "kept"))
 
       refute_path_exists old.folder
     end
@@ -271,7 +278,7 @@ class TestWrittenGames < Minitest::Test
       FileUtils.rm_f(File.join(root, "kept", ".pruned")) # the kept_slot's own ask pruned today
 
       assert slot.current?(console: :gba, settings: { shade: "2" }, library: LIBRARY_ONE)
-      WrittenGames.new(File.join(root, "kept")).slot(game_file: "other.rb", console: :gba, settings: {})
+      asked_again(File.join(root, "kept"))
 
       assert_path_exists slot.folder
     end
@@ -284,6 +291,34 @@ class TestWrittenGames < Minitest::Test
       assert_path_exists File.join(root, "kept", VBlank::Cartridge::KeptFolder::MARKER)
       assert_equal 0o700, File.stat(File.join(root, "kept")).mode & 0o777
       assert_path_exists slot.folder
+    end
+  end
+
+  # One variable names the folder and the slots are where it says, so what is pruned is used.
+  def test_the_folder_a_person_names_is_where_the_slots_are
+    Dir.mktmpdir do |dir|
+      named = File.join(dir, "mine")
+      env = { "VBLANK_CACHE_WRITTEN_GAMES_PATH" => named }
+      slot = WrittenGames.new(File.join(dir, "ignored"), env: env)
+                         .slot(game_file: "demo.rb", console: :gba, settings: {})
+
+      assert_equal named, File.dirname(slot.folder)
+      assert_path_exists File.join(named, VBlank::Cartridge::KeptFolder::MARKER)
+      refute_path_exists File.join(dir, "ignored")
+    end
+  end
+
+  def test_a_folder_of_a_persons_own_files_is_refused_and_nothing_in_it_is_removed
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p(File.join(dir, "projects", "game"))
+      FileUtils.touch(File.join(dir, "projects", "game", "notes"), mtime: Time.now - (400 * 86_400))
+      env = { "VBLANK_CACHE_WRITTEN_GAMES_PATH" => File.join(dir, "projects") }
+
+      assert_raises(VBlank::Cartridge::KeptFolder::NotACache) do
+        WrittenGames.new(File.join(dir, "unused"), env: env)
+                    .slot(game_file: "demo.rb", console: :gba, settings: {})
+      end
+      assert_path_exists File.join(dir, "projects", "game", "notes")
     end
   end
 end

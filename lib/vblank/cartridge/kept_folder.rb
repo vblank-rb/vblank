@@ -30,19 +30,24 @@ module VBlank
     # - What the game passed.
     # - The defaults, DEFAULT_DAYS and DEFAULT_MEGABYTES.
     #
-    # A megabyte setting of 0 means no cap. A setting that is not a number above 0 is refused
-    # naming the variable (SettingError).
+    # A megabyte setting of 0, from a game or a person, means no cap, as nil does for a game. Any
+    # other setting that is not a finite number above 0 is refused naming where it was set
+    # (SettingError).
     #
     # ### What is never removed
     #
     # - Anything in a folder VBlank did not make. A folder is VBlank's once it holds MARKER. A path
     #   that exists, holds files and has no marker is refused (NotACache), and nothing in it is read
-    #   as a cache. There are two exceptions: the default place, `.cache/vblank/<kind>`, which is
-    #   VBlank's by construction (a link there is not taken) and holds what a version from before
-    #   the marker left, and +adopt: true+, for a kind VBlank kept elsewhere before the marker.
-    # - An entry whose build holds its lock, and an entry used since it was measured. An entry is
-    #   renamed aside before it is removed (FilePruner), so nothing half removed looks whole. Lock
-    #   files are empty and never deleted: deleting one under a holder would let two builds in.
+    #   as a cache. A path a person names (the environment) is never taken that way, whoever asks.
+    #   The exceptions are on the game's side: the default place, `.cache/vblank/<kind>`, which is
+    #   VBlank's by construction (a link there is not taken), and +adopt: true+, which VBlank's own
+    #   kinds use for a folder they kept before the marker existed. +adopt:+ and +env:+ are for
+    #   VBlank's own kinds and for tests: a game needs neither.
+    # - An entry a reader is finding or a build is making. Both hold the entry's lock (shared to
+    #   find, exclusive to build), the prune takes it exclusively without waiting, and it checks the
+    #   entry was not used since it was measured. An entry is renamed aside before it is removed
+    #   (FilePruner), so nothing half removed looks whole. Lock files are empty and never deleted:
+    #   deleting one under a holder would let two builds in.
     # - A folder beside this one with no marker. A folder WITH a marker that nothing has used for
     #   its own days is a kind no game asks for any more (its game stopped, or was renamed) and is
     #   removed whole. That is how a kind a game named is told from one abandoned, with no list of
@@ -73,7 +78,10 @@ module VBlank
       # How long an entry may go unused, and the most the folder may hold (nil: no cap).
       Limits = Data.define(:days, :megabytes)
 
-      # A setting that is not a number above 0.
+      # Where a folder is, and who named it: :environment (a person), :game or :default.
+      Place = Data.define(:path, :source)
+
+      # A setting that is not a finite number above 0.
       class SettingError < ArgumentError; end
 
       # A folder that holds files VBlank did not put there.
@@ -83,7 +91,8 @@ module VBlank
 
       # The kept folder for +kind+ (a name). +entries+ is :files (one file for each entry, those
       # named by +matching+) or :folders (one folder for each entry). +from+ is a file of the
-      # game's, to find its repository; +env+ is where the person's settings are read.
+      # game's, to find its repository. +adopt+ and +env+ are for VBlank's own kinds and for
+      # tests: +env+ is where the person's settings are read.
       def self.for(kind, entries: :files, matching: "*", days: nil, megabytes: UNSET, path: nil,
                    adopt: false, from: nil, env: ENV)
         name = kind.to_s
@@ -96,9 +105,12 @@ module VBlank
         end
         refuse_pattern!(matching)
 
-        limits = resolved_limits(name, days, megabytes, env)
-        new(name, entries, matching, adopt, limits, resolved_path(name, path, from, env))
+        new(name, entries, matching, adopt, resolve_limits!(name, days, megabytes, env),
+            resolve_place!(name, path, from, env), variable_name(name, "PATH"))
       end
+
+      # The environment variable a person names a kind's folder with.
+      def self.path_variable(kind) = variable_name(kind.to_s, "PATH")
 
       # A pattern names files in the folder: never another folder, and never the hidden files this
       # keeps.
@@ -114,52 +126,65 @@ module VBlank
         "VBLANK_CACHE_#{kind.upcase.gsub(/[^A-Z0-9]/, '_')}_#{setting}"
       end
 
-      def self.resolved_limits(kind, days, megabytes, env)
-        chosen_days = number_from(env, variable_name(kind, "DAYS")) ||
-                      number_from(env, "VBLANK_CACHE_DAYS") ||
-                      (days.nil? ? nil : positive(days, "days:")) || DEFAULT_DAYS
-        from_person = number_from(env, variable_name(kind, "MB"), zero_is_none: true) ||
-                      number_from(env, "VBLANK_CACHE_MB", zero_is_none: true)
-        chosen_megabytes = if from_person then from_person == :none ? nil : from_person
-                           elsif megabytes.equal?(UNSET) then DEFAULT_MEGABYTES
-                           else megabytes && positive(megabytes, "megabytes:")
-                           end
-        Limits.new(days: chosen_days, megabytes: chosen_megabytes)
+      def self.resolve_limits!(kind, days, megabytes, env)
+        chosen_days = environment_number!(env, variable_name(kind, "DAYS")) ||
+                      environment_number!(env, "VBLANK_CACHE_DAYS") ||
+                      (days.nil? ? nil : positive_number!(days, "days:")) || DEFAULT_DAYS
+        Limits.new(days: chosen_days, megabytes: resolve_megabytes!(kind, megabytes, env))
       end
 
-      # The number in the variable +name+, nil where it is not set. With +zero_is_none+ a 0 is
+      # The cap: the person's setting, else the game's, else the default. Nought or nil is no cap.
+      def self.resolve_megabytes!(kind, megabytes, env)
+        from_person = environment_number!(env, variable_name(kind, "MB"), none_is_zero: true) ||
+                      environment_number!(env, "VBLANK_CACHE_MB", none_is_zero: true)
+        return (from_person == :none ? nil : from_person) if from_person
+        return DEFAULT_MEGABYTES if megabytes.equal?(UNSET)
+        return nil if megabytes.nil? || (megabytes.is_a?(Numeric) && megabytes.zero?)
+
+        positive_number!(megabytes, "megabytes:")
+      end
+
+      # The number in the variable +name+, nil where it is not set. With +none_is_zero+ a 0 is
       # :none.
-      def self.number_from(env, name, zero_is_none: false)
+      def self.environment_number!(env, name, none_is_zero: false)
         raw = env[name].to_s.strip
         return nil if raw.empty?
 
         value = Float(raw, exception: false)
-        return :none if zero_is_none && value&.zero?
+        return :none if none_is_zero && value&.zero?
 
-        positive(value, name, shown: raw)
+        positive_number!(value, name, shown: raw)
       end
 
-      def self.positive(value, name, shown: value)
-        return value if value.is_a?(Numeric) && value.positive?
+      def self.positive_number!(value, name, shown: value)
+        return value if value.is_a?(Numeric) && value.finite? && value.positive?
 
-        raise SettingError, "#{name} must be a number above 0. It is #{shown.inspect}."
+        raise SettingError, "#{name} must be a finite number above 0. It is #{shown.inspect}."
       end
 
-      def self.resolved_path(kind, path, from, env)
+      def self.resolve_place!(kind, path, from, env)
         person = env[variable_name(kind, "PATH")].to_s
-        return [File.expand_path(person), false] unless person.empty?
-        return [File.expand_path(path, CacheFolder.repository_root(from) || Dir.pwd), false] if path
+        return Place.new(path: File.expand_path(person), source: :environment) unless person.empty?
+        if path
+          base = CacheFolder.repository_root(from) || Dir.pwd
+          return Place.new(path: File.expand_path(path, base), source: :game)
+        end
 
-        [CacheFolder.for(kind, from: from), true]
+        Place.new(path: CacheFolder.for(kind, from: from), source: :default)
       end
 
-      def initialize(kind, entries, matching, adopt, limits, place)
+      private_class_method :refuse_pattern!, :variable_name, :resolve_limits!, :resolve_megabytes!,
+                           :environment_number!, :positive_number!, :resolve_place!
+
+      def initialize(kind, entries, matching, adopt, limits, place, path_variable)
         @kind = kind
         @entries = entries
         @matching = matching
         @adopt = adopt
         @limits = limits
-        @path, @default_place = place
+        @place = place
+        @path = place.path
+        @path_variable = path_variable
       end
 
       # The folder, made if it is not there, marked as used, and pruned when its turn each day
@@ -183,13 +208,16 @@ module VBlank
         end
 
         target = File.join(path, name.to_s)
-        return used(target) if File.directory?(target)
-
         FileUtils.mkdir_p(File.join(@path, LOCKS))
         File.open(lock_path(name.to_s), File::RDWR | File::CREAT) do |lock|
+          # Finding holds the lock shared, so a prune cannot remove the entry between the check
+          # and the touch. A build takes it exclusively, and checks again once it has it, since
+          # another process may have built the entry while this one waited.
+          lock.flock(File::LOCK_SH)
+          next touch_entry(target) if File.directory?(target)
+
           lock.flock(File::LOCK_EX)
-          # Another process may have built it while this one waited for the lock
-          return used(target) if File.directory?(target)
+          next touch_entry(target) if File.directory?(target)
 
           build_into_hidden_folder_and_rename(target, name.to_s) { |building| yield building }
         end
@@ -208,7 +236,8 @@ module VBlank
         FileUtils.rm_rf(building) if building
       end
 
-      def used(target)
+      # Marks the entry as used now, so the prune counts its age from here.
+      def touch_entry(target)
         File.utime(nil, nil, target)
         target
       rescue SystemCallError
@@ -225,20 +254,23 @@ module VBlank
       end
 
       def refuse_other_files!
-        return if !File.exist?(@path) || took_by_right?
+        return if !File.exist?(@path) || takeable_without_marker?
 
         raise NotACache, "#{@path} already holds files that are not a cache. A cache folder " \
                          "must be empty or new, because VBlank removes old files from it. " \
                          "Name another folder (path: or " \
-                         "#{self.class.variable_name(@kind, 'PATH')})."
+                         "#{@path_variable})."
       end
 
-      # Whether a folder that is there may be taken with no marker: an empty one, or the default
-      # place or a kind that adopts what an older version left (never through a link).
-      def took_by_right?
+      # Whether a folder that is there and has no marker may be taken as a cache: an empty one; or
+      # the default place, or one the kind adopts that the game named (never a link, and never a
+      # path a person named: a person's folder is theirs, whatever the game says).
+      def takeable_without_marker?
         return false unless File.directory?(@path)
+        return true if Dir.empty?(@path)
+        return false if File.symlink?(@path) || @place.source == :environment
 
-        Dir.empty?(@path) || ((@default_place || @adopt) && !File.symlink?(@path))
+        @place.source == :default || @adopt
       end
 
       def prune
@@ -249,22 +281,12 @@ module VBlank
         else
           FilePruner.prune_folders(@path, days: @limits.days, megabytes: @limits.megabytes,
                                           now: now,
-                                          skip: ->(entry) { building?(entry) })
+                                          lock_for: ->(entry) { lock_path(File.basename(entry)) })
           remove_old_hidden_builds(now)
         end
         sweep_abandoned_kinds(now)
       rescue SystemCallError
         nil
-      end
-
-      # Whether another process is building, or has just built, the entry at +entry+.
-      def building?(entry)
-        lock = lock_path(File.basename(entry))
-        return false unless File.exist?(lock)
-
-        File.open(lock, File::RDONLY) { |held| !held.flock(File::LOCK_SH | File::LOCK_NB) }
-      rescue SystemCallError
-        true
       end
 
       # A hidden build a crash left, over a day old: no build takes that long.
@@ -299,7 +321,7 @@ module VBlank
         return false unless File.file?(mark) && !File.symlink?(mark)
 
         days = JSON.parse(File.read(mark)).fetch("days")
-        return false unless days.is_a?(Numeric)
+        return false unless days.is_a?(Numeric) && days.finite?
 
         # A day at the least: a marker never makes a sweep sooner than that
         now - File.mtime(mark) > [days, 1].max * SECONDS_A_DAY

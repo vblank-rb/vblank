@@ -64,19 +64,38 @@ module VBlank
       # pack is written to it, and Original::DataGuard refuses a commit that stages a file from it.
       #
       # A game names its own folder with `cache:` of Builder#data_pack, or turns this off with
-      # `cache: false`. VBLANK_PACK_CACHE names another folder for every game, or is 0 for none.
-      # VBlank's own tests set it to 0, since several of them watch an unpacking routine run.
-      def self.default_folder(from: nil)
-        named = Ractor.current[:vblank_pack_cache_default] || ENV.fetch(DEFAULT_SETTING, "")
-        return nil if named == "0"
-        return File.expand_path(named) unless named.empty?
+      # `cache: false`. A person moves the folder for every game with VBLANK_CACHE_PACKS_PATH (and
+      # sets how long and how much with `_DAYS` and `_MB`: Cartridge::KeptFolder), or keeps none
+      # with VBLANK_PACK_CACHE=0. VBlank's own tests set that to 0, since several of them watch an
+      # unpacking routine run.
+      def self.default_folder(from: nil, env: ENV)
+        named = Ractor.current[:vblank_pack_cache_default]
+        switch = named.nil? ? env.fetch(DEFAULT_SETTING, "") : named
+        return nil if switch == "0"
 
+        refuse_folder_in_switch!(switch) if named.nil?
+        kept_env = named.to_s.empty? ? env : env.to_h.merge(path_variable => named)
         Cartridge::KeptFolder.for("packs", matching: ENTRIES, days: EXPIRE_DAYS,
-                                           megabytes: MAXIMUM_MEGABYTES, from: from).path
+                                           megabytes: MAXIMUM_MEGABYTES, from: from,
+                                           env: kept_env).path
       end
 
-      # Runs the block in this Ractor with the default folder (#default_folder) +named+ as VBLANK_PACK_CACHE would
-      # name it, for a test of the default: the setting itself is the whole process's, and tests in other Ractors read it.
+      # VBLANK_PACK_CACHE used to name a folder. It is the switch that turns the cache off, and one
+      # variable names the folder, as for every kind.
+      def self.refuse_folder_in_switch!(switch)
+        return if switch.empty?
+
+        raise Cartridge::KeptFolder::SettingError,
+              "#{DEFAULT_SETTING} only takes 0, for no pack cache. " \
+              "Name the folder with #{path_variable}."
+      end
+
+      def self.path_variable = Cartridge::KeptFolder.path_variable("packs")
+      private_class_method :refuse_folder_in_switch!, :path_variable
+
+      # Runs the block in this Ractor with the default folder (#default_folder) +named+ as
+      # VBLANK_CACHE_PACKS_PATH would name it ("0": none), for a test of the default: the setting
+      # itself is the whole process's, and tests in other Ractors read it.
       def self.with_default_folder(named)
         saved = Ractor.current[:vblank_pack_cache_default]
         Ractor.current[:vblank_pack_cache_default] = named

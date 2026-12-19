@@ -838,7 +838,7 @@ module VBlank
       file, a file it reads, the console, a --set, the folder you run it from
       or VBlank changes. It is kept
       in ~/Library/Caches/vblank (on a Mac) or ~/.cache/vblank, or in the folder
-      that VBLANK_WRITTEN_GAMES names.
+      that VBLANK_CACHE_WRITTEN_GAMES_PATH names.
 
       With --tape or --script, nobody is at the controls: the tape or the script
       holds the buttons. The command prints how many frames went by and the

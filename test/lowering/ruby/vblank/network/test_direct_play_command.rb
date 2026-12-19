@@ -85,7 +85,8 @@ class TestDirectPlayCommand < Minitest::Test
       # Each computer keeps its written games in a place of its own, as two computers would.
       in_window = lambda do |computer, *args|
         windows = { "SDL_VIDEODRIVER" => "dummy", "SDL_AUDIODRIVER" => "dummy", "RUBY_YJIT_ENABLE" => nil,
-                    "VBLANK_WRITTEN_GAMES" => File.join(dir, "written games of #{computer}") }
+                    "VBLANK_CACHE_WRITTEN_GAMES_PATH" =>
+                      File.join(dir, "written games of #{computer}") }
         io = IO.popen(windows, [RUBY, BIN, "run", game, *args, "--pictures", "40", "--settings-file", File.join(dir, "settings.txt"),
                                 { err: %i[child out] }])
         Run.new(io, [], io.pid)

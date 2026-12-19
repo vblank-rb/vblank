@@ -868,7 +868,7 @@ class TestCLI < Minitest::Test
         VBlank.game("DEMO", consoles: %i[gba]) { game_loop { clear_screen :blue } }
       GAME
       drivers = { "SDL_VIDEODRIVER" => "dummy", "SDL_AUDIODRIVER" => "dummy", "RUBY_YJIT_ENABLE" => nil,
-                  "VBLANK_WRITTEN_GAMES" => File.join(dir, "written games") }
+                  "VBLANK_CACHE_WRITTEN_GAMES_PATH" => File.join(dir, "written games") }
       out, status, window = Open3.popen2e(drivers, RUBY, BIN, "run", "demo.rb", "--pictures", "3", "--settings-file",
                                           File.join(dir, "settings.txt"), chdir: dir) do |stdin, output, waiter|
         stdin.close
@@ -942,7 +942,7 @@ class TestCLI < Minitest::Test
         File.write(File.join(dir, folder, "level.txt"), (index + 1).to_s)
       end
       drivers = { "SDL_VIDEODRIVER" => "dummy", "SDL_AUDIODRIVER" => "dummy", "RUBY_YJIT_ENABLE" => nil,
-                  "VBLANK_WRITTEN_GAMES" => File.join(dir, "written games") }
+                  "VBLANK_CACHE_WRITTEN_GAMES_PATH" => File.join(dir, "written games") }
       launches = lambda do |folder|
         before = File.exist?(pids) ? File.readlines(pids).size : 0
         out, status = Open3.capture2e(drivers, RUBY, BIN, "run", game, "--pictures", "2", "--settings-file",
@@ -968,7 +968,7 @@ class TestCLI < Minitest::Test
       temporary = File.join(dir, "tmp")
       FileUtils.mkdir_p(temporary)
       drivers = { "SDL_VIDEODRIVER" => "dummy", "SDL_AUDIODRIVER" => "dummy", "RUBY_YJIT_ENABLE" => nil, "TMPDIR" => temporary,
-                  "VBLANK_WRITTEN_GAMES" => File.join(dir, "written games") }
+                  "VBLANK_CACHE_WRITTEN_GAMES_PATH" => File.join(dir, "written games") }
       out, status = Open3.capture2e(drivers, RUBY, BIN, "run", "broken.rb", "--pictures", "3", "--settings-file",
                                     File.join(dir, "settings.txt"), chdir: dir)
       flunk out.lines.first.chomp if out.include?("cannot find SDL3")
@@ -1181,11 +1181,12 @@ class TestCLI < Minitest::Test
   end
 
   # `vblank run` on SDL's dummy drivers, failing where SDL3 is not installed, with a settings file
-  # of its own, so it plays the same whatever the person running the tests has chosen.
-  # Written games are kept in a folder of the test's own (VBLANK_WRITTEN_GAMES), never the person's.
+  # of its own, so it plays the same whatever the person running the tests has chosen. Written
+  # games are kept in a folder of the test's own (VBLANK_CACHE_WRITTEN_GAMES_PATH), never the
+  # person's.
   private def run_in_dummy_window(dir, *args)
     drivers = { "SDL_VIDEODRIVER" => "dummy", "SDL_AUDIODRIVER" => "dummy", "RUBY_YJIT_ENABLE" => nil,
-                "VBLANK_WRITTEN_GAMES" => File.join(dir, "written games") }
+                "VBLANK_CACHE_WRITTEN_GAMES_PATH" => File.join(dir, "written games") }
     args += ["--settings-file", File.join(dir, "settings.txt")] unless args.include?("--settings-file")
     out, status = Open3.capture2e(drivers, RUBY, BIN, "run", *args, chdir: dir)
     flunk out.lines.first.chomp if out.include?("cannot find SDL3")

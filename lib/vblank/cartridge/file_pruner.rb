@@ -76,8 +76,14 @@ module VBlank
       # renamed to a name that starts with a dot and then removed, so a crash halfway never leaves
       # a folder that looks whole, and a leftover of one is removed by the next prune. A link is an
       # entry of its own and only the link is removed, never what it points to.
+      #
+      # +lock_for+ is called with an entry's path and gives the path of a lock file, for a cache
+      # whose readers hold it (shared) while they find and use an entry. Just before it removes an
+      # entry the prune takes that lock exclusively without waiting, and leaves the entry where it
+      # is when it cannot, or when the entry was used since it was measured.
       def prune_folders(root, days: DEFAULT_DAYS, megabytes: DEFAULT_MEGABYTES,
-                        every: SECONDS_A_DAY, now: Time.now, skip: ->(_path) { false })
+                        every: SECONDS_A_DAY, now: Time.now, skip: ->(_path) { false },
+                        lock_for: nil)
         return nil unless File.directory?(root)
         return nil unless claim_turn!(root, every, now)
 
@@ -90,7 +96,7 @@ module VBlank
         end
         expired, kept = entries.partition { |entry| now - entry.used > days * SECONDS_A_DAY }
         over_cap = megabytes ? oldest_beyond_cap(kept, megabytes * 1024 * 1024) : []
-        (expired + over_cap).count { |entry| remove_folder(entry.path) }
+        (expired + over_cap).count { |entry| remove_folder_unless_used(entry, lock_for) }
       rescue SystemCallError
         nil
       end
@@ -129,6 +135,23 @@ module VBlank
           next
         end
         Entry.new(path: path, used: used, bytes: bytes)
+      end
+
+      # Removes the entry folder, but not one that a reader holds the lock of, or has used since it
+      # was measured. True when it removed it.
+      def remove_folder_unless_used(entry, lock_for)
+        lock_path = lock_for&.call(entry.path)
+        return remove_folder(entry.path) unless lock_path
+
+        FileUtils.mkdir_p(File.dirname(lock_path))
+        File.open(lock_path, File::RDWR | File::CREAT) do |lock|
+          next false unless lock.flock(File::LOCK_EX | File::LOCK_NB)
+          next false if measure(entry.path).used > entry.used
+
+          remove_folder(entry.path)
+        end
+      rescue Errno::ENOENT
+        false
       end
 
       def remove_folder(path)

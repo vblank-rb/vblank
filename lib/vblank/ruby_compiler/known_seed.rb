@@ -148,11 +148,13 @@ module VBlank
       def path = @path ||= File.join(folder, "#{key}.known")
 
       # Kept tidy (Cartridge::KeptFolder): a seed or a leftover of a build that stopped, unused
-      # for two weeks, goes. (The folder a test names is kept the same way, taken as it stands.)
+      # for two weeks, goes. (The folder a test names is kept the same way, taken as it stands,
+      # and no setting of the person's changes it.)
       def folder
+        named = Ractor.current[:vblank_known_seed_folder]
         Cartridge::KeptFolder.for("known", matching: "*.known{,.*}", adopt: true,
                                            from: @block.setup.source_location&.first,
-                                           path: Ractor.current[:vblank_known_seed_folder]).path
+                                           path: named, env: named ? {} : ENV).path
       end
 
       # Named for the game (where its block is written) and the console and variant it is built for, not for what the file holds:

@@ -19,8 +19,9 @@ module VBlank
     # the game is written, so a build that stopped part way leaves nothing current.
     #
     # WHERE: one folder for each game file, working folder, console and set of settings, under the
-    # root (#root): the folder VBLANK_WRITTEN_GAMES names, else the computer's own place for files
-    # a program can make again (~/Library/Caches/vblank/written-games on a Mac,
+    # root: the folder VBLANK_CACHE_WRITTEN_GAMES_PATH names (a person's own, which must be empty or
+    # new: Cartridge::KeptFolder), else the computer's own place for files
+    # a program can make again (#root: ~/Library/Caches/vblank/written-games on a Mac,
     # $XDG_CACHE_HOME/vblank/written-games or ~/.cache/vblank/written-games elsewhere). A written
     # game can hold an original's data, as a shell's pack folder does, so each game's folder and
     # its files are its owner's alone (0700 and 0600), and so is the root when this makes it. A
@@ -42,10 +43,9 @@ module VBlank
         def to_plain = { "digest" => digest, "gems" => gems }
       end
 
-      # The root written games are kept under, as #initialize takes it.
+      # The root written games are kept under where a person names none: the computer's own place
+      # for files a program can make again.
       def self.root(env: ENV, home: Dir.home, mac: RUBY_PLATFORM.include?("darwin"))
-        return env["VBLANK_WRITTEN_GAMES"] if env["VBLANK_WRITTEN_GAMES"].to_s != ""
-
         caches = if mac then File.join(home, "Library", "Caches")
                  elsif env["XDG_CACHE_HOME"].to_s != "" then env["XDG_CACHE_HOME"]
                  else File.join(home, ".cache")
@@ -64,30 +64,32 @@ module VBlank
            .hexdigest
       end
 
-      def initialize(root) = @root = root
+# Written games are kept under +root+, unless a person names another folder for the kind
+      # (VBLANK_CACHE_WRITTEN_GAMES_PATH in +env+), which is then where every slot is.
+      def initialize(root, env: ENV)
+        @kept = Cartridge::KeptFolder.for("written-games", entries: :folders, days: UNUSED_DAYS,
+                                                           megabytes: MOST_MEGABYTES, path: root,
+                                                           adopt: true, env: env)
+      end
 
       # The place a build of the game in +game_file+, launched from +working_folder+, for +console+,
       # told +settings+, is kept; +shell+ for the game built as a shell (Original::Shell), which is
       # another written game and kept apart.
       def slot(game_file:, console:, settings:, working_folder: Dir.pwd, shell: false)
-        prune
         game_file = File.expand_path(game_file)
         identity = JSON.generate([game_file, File.expand_path(working_folder), console.to_s, settings.sort.to_h, *("shell" if shell)])
         name = "#{File.basename(game_file, '.rb').gsub(/[^A-Za-z0-9_-]/, '_')}-#{Digest::SHA256.hexdigest(identity)[0, 16]}"
-        Slot.new(File.join(@root, name))
+        Slot.new(File.join(root_folder, name))
       end
 
-      # Removes the games nobody has played for UNUSED_DAYS, and the least recently played while
-      # the folders hold more than MOST_MEGABYTES, at most once a day (Cartridge::FilePruner). A
-      # game is played by reading its files once, as it starts, so one removed while it runs is
-      # still read whole, and one removed before it starts is built again. Playing a game touches
-      # its record (Slot#current?).
-      def prune
-        Cartridge::KeptFolder.for("written-games", entries: :folders, days: UNUSED_DAYS,
-                                                    megabytes: MOST_MEGABYTES, path: @root,
-                                                    adopt: true).path
-      end
-      private :prune
+      # The folder the slots are in. Asking for it removes the games nobody has played for
+      # UNUSED_DAYS, and the least recently played while the folders hold more than
+      # MOST_MEGABYTES, at most once a day (Cartridge::KeptFolder). A game is played by reading
+      # its files once, as it starts, so one removed while it runs is still read whole, and one
+      # removed before it starts is built again. Playing a game touches its record
+      # (Slot#current?).
+      def root_folder = @kept.path
+      private :root_folder
 
       # One kept game: its folder holds the written game (game.rb) and the record of its build
       # (record.json), the record written last.
