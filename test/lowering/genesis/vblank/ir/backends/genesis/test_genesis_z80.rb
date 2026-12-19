@@ -120,6 +120,64 @@ class TestGenesisZ80 < Minitest::Test
     assert_equal [0x18, 0xFE, 0x20, 0x01, 0x00, 0x10, 0xF9], bytes
   end
 
+  # --- relaxing: conditional JP made JR where it reaches ---
+
+  def test_a_conditional_jump_in_relaxing_is_a_relative_jump_where_it_reaches_and_a_jump_where_it_does_not
+    bytes = assemble do |z|
+      z.relaxing do
+        z.label :back
+        z.jump :nz, :near       # JR NZ,e over the next two instructions
+        z.nop
+        z.jump :z, :far         # too far: stays JP Z,nn
+        z.label :near
+        z.nop
+        z.jump :nc, :back       # JR NC,e backwards
+        z.data_bytes(Array.new(200, 0))
+        z.label :far
+      end
+    end
+
+    assert_equal [0x20, 0x04, 0x00], bytes.first(3)
+    assert_equal 0xCA, bytes[3]
+    far = bytes[4] | (bytes[5] << 8)
+    assert_equal bytes.size, far
+    assert_equal [0x00, 0x30, 0xF7], bytes[6, 3] # NOP, JR NC,-9
+  end
+
+  def test_an_unconditional_jump_and_a_jump_outside_relaxing_stay_as_written
+    bytes = assemble do |z|
+      z.label :start
+      z.jump :start
+      z.relaxing { z.jump :start }
+      z.jump :nz, :start
+    end
+
+    assert_equal [0xC3, 0, 0, 0xC3, 0, 0, 0xC2, 0, 0], bytes
+  end
+
+  def test_labels_after_a_shortened_jump_move_with_it
+    z = Z80.new
+    z.relaxing do
+      z.jump :nz, :there
+      z.nop
+      z.label :there
+      z.load :hl, :there
+    end
+    z.assembled
+
+    assert_equal 3, z.address_of(:there)
+    assert_equal [0x20, 0x01, 0x00, 0x21, 0x03, 0x00], z.code.to_a
+  end
+
+  def test_a_jump_with_a_named_operand_is_not_relaxed
+    z = Z80.new
+    z.relaxing { z.jump :nz, :here, at: :operand }
+    z.label :here
+    z.assembled
+
+    assert_equal [0xC2, 0x03, 0x00], z.code.to_a
+  end
+
   def test_a_relative_jump_too_far_is_refused
     error = assert_raises(Z80::Error) do
       assemble { |z| z.jump_relative :far; z.data_bytes(Array.new(200, 0)); z.label :far }

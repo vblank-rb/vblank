@@ -63,11 +63,14 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
   # four copies of every write), shortened the program by about 600 bytes and moved the bus
   # access again (the writes this song makes are the PSG's): re-recorded at 84,579, still under
   # the same bound.
+  # The player's conditional jumps made JR where they reach (Z80#relaxing: a taken one two
+  # T-states slower, one not taken three faster) shortened the program by about 90 bytes and moved
+  # the bus access again: re-recorded at 83,808, lower and under the same bound.
   # These figures are for a game whose channels cannot hold a voice against each other (songs
   # alone). A game that can (ClockDriver.holds_voices?, sound effects) claims a voice before each
   # note's write, and its PSG volume write comes later by what that costs: 94,617 measured with
   # the claim built into this song, still under the same bound. The effects' slice pins its own.
-  OUR_LATEST_PSG_VOLUME_CYCLES = 84_579
+  OUR_LATEST_PSG_VOLUME_CYCLES = 83_808
 
   # The latest each kind of write of the FM song below was made after its overflow, in a wake that
   # loaded an instrument and in one that did not (see Z80WakeOrder for what the retail driver

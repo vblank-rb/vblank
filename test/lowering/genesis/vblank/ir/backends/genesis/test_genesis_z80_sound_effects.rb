@@ -230,8 +230,11 @@ class TestGenesisZ80SoundEffects < Minitest::Test
   # starts on the window's last page is made by calls of :fetch instead of in-line reads, and
   # a loop skips the bytes between the entry and the parts: the program is about 140 bytes
   # shorter and the figures moved with its length alone (the old figures come back with that many
-  # bytes of padding, measured here at the new figures' build).
-  OUR_LATEST_PSG_VOLUME_WITH_EFFECTS = { unplayed: 97_119, over_the_songs_note: 106_755, on_both_squares: 141_510 }.freeze
+  # bytes of padding, measured here at the new figures' build). The player's conditional jumps
+  # made JR where they reach (Z80#relaxing) then moved them again, by length and by the jumps' own
+  # T-states; each of the three is lower or level (97,119 to 97,101, 106,755 to 106,317, 141,510 to
+  # 140,922), so nothing here records a later write.
+  OUR_LATEST_PSG_VOLUME_WITH_EFFECTS = { unplayed: 97_101, over_the_songs_note: 106_317, on_both_squares: 140_922 }.freeze
 
   private def three_part_song
     Score.new(tempo: [[0, 60], [4, 120]], ticks_per_beat: 24, length: 8, loop_from: 2,

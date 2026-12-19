@@ -436,8 +436,9 @@ module VBlank
             # (#with_clock_driver_built).
             def start_stall_tstates = Thread.current.thread_variable_get(:genesis_clock_driver_stall) || 0
 
-            # The program for +plan+ (IR::Backends::SoundWakePlan), assembled.
-            def program(plan)
+            # The program for +plan+ (IR::Backends::SoundWakePlan), assembled. +relax_player+ is for
+            # a test: false leaves every jump of the player as written.
+            def program(plan, relax_player: true)
               # The wakes as the plan says them exactly, not in the whole units of a line the 68000
               # counts in: the Z80 has the gap to a sixty-five-thousandth of a cycle, and the units
               # make a gap that is a cycle or so a wake out, which adds up.
@@ -470,7 +471,12 @@ module VBlank
                 emit_chip_write_second(z) if plays_songs?
                 emit_rom_reader(z) if reads_rom?
                 emit_sound_log(z) if logs_sound?
-                ClockPlayer.emit(z, plan) if plays_songs?
+                if plays_songs?
+                  # The player's own conditional jumps are made short where they reach. The clock
+                  # above counts its instruction lengths and stays as written, and so does a build
+                  # with recordings, whose code is placed at addresses of its own.
+                  takes_recordings? || !relax_player ? ClockPlayer.emit(z, plan) : z.relaxing { ClockPlayer.emit(z, plan) }
+                end
                 ClockRecordings.emit(z) if takes_recordings?
                 # The program grows up from nought toward the player's records.
                 refuse_oversized_program!(z.code.size) if plays_songs?

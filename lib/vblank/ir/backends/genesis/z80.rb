@@ -98,6 +98,8 @@ module VBlank
             @code = []
             @labels = {}
             @fixups = []
+            @relaxable = []
+            @relaxing = false
           end
 
           def length = @code.length
@@ -184,9 +186,23 @@ module VBlank
 
           # --- jumps ---
 
+          # Runs the block with its conditional JP jumps to a label (NZ, Z, NC or C) open to being
+          # made JR where the label is within a signed byte's reach (#assembled): one byte shorter
+          # each, and slower by two T-states where taken and faster by three where not. An
+          # unconditional JP is always slower as a JR, so it stays. Code outside the block stays as
+          # written, which is where an instruction's length is counted on (the clock's timing).
+          def relaxing
+            before = @relaxing
+            @relaxing = true
+            yield
+          ensure
+            @relaxing = before
+          end
+
           # JP: +target+, a label or an address, or JP cc when a condition is named first.
           def jump(*args, at: nil)
             condition, target = split_condition(args)
+            @relaxable << Relaxable.new(length, condition, target.to_sym) if @relaxing && at.nil? && label?(target) && condition && CONDITIONS.fetch(condition) <= 3
             emit(condition ? 0xC2 | (CONDITIONS.fetch(condition) << 3) : 0xC3)
             emit_address(target, at)
           end
@@ -219,6 +235,7 @@ module VBlank
           # The program's bytes, each jump and address filled in. The assembler is finished: it
           # takes no more.
           def assembled
+            relax_jumps
             @fixups.each do |fixup|
               place = @labels.fetch(fixup.label) { raise Error, "label #{fixup.label} is never placed" }
               case fixup.kind
@@ -241,6 +258,63 @@ module VBlank
 
           # A number or an address still to be filled in, and where in the code it goes.
           Fixup = Data.define(:kind, :at, :label)
+
+          # A JP that #relaxing let be made a JR: where its opcode is, its condition and its label.
+          Relaxable = Data.define(:at, :condition, :label)
+
+          # Makes each relaxable JP a JR where the label, once every jump chosen is a JR, is within
+          # reach, and repeats while a jump that was chosen is found out of reach (a shorter
+          # program only brings labels nearer, but a jump made long moves the others away).
+          # Labels, fixups and the code behind each shortened jump move down by a byte for it.
+          def relax_jumps
+            return if @relaxable.empty?
+
+            short = @relaxable.dup
+            loop do
+              moved = short.map(&:at).sort
+              shift = ->(place) { moved.bsearch_index { |at| at >= place } || moved.size }
+              reaching = short.select do |jump|
+                target = @labels.fetch(jump.label) { raise Error, "label #{jump.label} is never placed" }
+                from = jump.at - shift.call(jump.at)
+                distance = (target - shift.call(target)) - (from + 2)
+                distance.between?(-128, 127)
+              end
+              break if reaching.size == short.size
+
+              short = reaching
+            end
+            shorten_jumps(short)
+          end
+
+          def shorten_jumps(short)
+            return if short.empty?
+
+            starts = short.map(&:at).sort
+            shift = ->(place) { starts.bsearch_index { |at| at >= place } || starts.size }
+            by_start = short.to_h { |jump| [jump.at, jump] }
+            code = []
+            @code.each_with_index do |value, place|
+              jump = by_start[place]
+              if jump
+                code << (jump.condition ? 0x20 | (CONDITIONS.fetch(jump.condition) << 3) : 0x18)
+              elsif (opcode_at = place - 1) && by_start.key?(opcode_at)
+                code << 0 # the distance, filled in below
+              elsif (opcode_at = place - 2) && by_start.key?(opcode_at)
+                next # the second byte of the address goes
+              else
+                code << value
+              end
+            end
+            fixups = @fixups.filter_map do |fixup|
+              opcode = fixup.at - 1
+              next Fixup.new(:relative, opcode - shift.call(opcode) + 1, fixup.label) if fixup.kind == :word && by_start.key?(opcode)
+
+              Fixup.new(fixup.kind, fixup.at - shift.call(fixup.at), fixup.label)
+            end
+            @labels.transform_values! { |place| place - shift.call(place) }
+            @fixups = fixups
+            @code = code
+          end
 
           def index?(operand) = INDEX_PREFIX.key?(operand)
           def indexed?(operand) = operand.is_a?(Array) && operand.size == 2 && INDEX_PREFIX.key?(operand.first)

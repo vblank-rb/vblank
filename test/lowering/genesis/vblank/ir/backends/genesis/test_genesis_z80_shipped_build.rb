@@ -125,6 +125,26 @@ class TestGenesisZ80ShippedBuild < Minitest::Test
     assert_equal checked, shipped
   end
 
+  # The clock and start code count their instruction lengths (the first look, the timer reads), so
+  # the player's jumps are made short and the clock's are not: everything up to the player's first
+  # byte sits at the same address with and without the pass, and the player is shorter.
+  def test_the_clock_and_start_code_are_the_same_with_the_player_relaxed_and_the_player_is_shorter
+    rom = built(false)
+    plan = Runtime::Wakes.plan_of(rom.built.source_program)
+    relaxed, plain = Driver.built_like(rom.built.code) do
+      [Driver.program(plan), Driver.program(plan, relax_player: false)]
+    end
+    player_starts = plain.address_of(:log_made) # the last label before the player
+
+    assert_operator relaxed.code.size, :<, plain.code.size
+    # Calls into the player carry its addresses, which move, so the clock's bytes are held by where
+    # each of its labels is: a jump of it made short would move every label after it.
+    clock = plain.label_addresses.select { |_name, at| at <= player_starts }
+
+    assert_operator clock.size, :>=, 30
+    assert_equal clock, relaxed.label_addresses.slice(*clock.keys)
+  end
+
   def test_the_shipped_program_is_smaller_by_what_the_log_and_the_probe_cost
     checked = program_size_of(built(false))
     shipped = program_size_of(built(true))
