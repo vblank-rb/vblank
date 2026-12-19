@@ -250,6 +250,8 @@ class TestGenesisZ80RecordedParts < Minitest::Test
     end
 
     assert_match(/speed/, error.message)
+    assert_match(/slower|faster/, error.message)
+    refute_match(/256ths/, error.message)
   end
 
   private def refused_build(**options)
@@ -266,6 +268,28 @@ class TestGenesisZ80RecordedParts < Minitest::Test
     error = assert_raises(Genesis::Lowering::NotMadeYet) { refused_build(volume: true) }
 
     assert_match(/recording.*music volume/, error.message)
+  end
+
+  # The chip has one place to play a recording from, so two recorded parts would both start it. The
+  # build's own checks refuse such a song first (a Genesis plays one recording at a time); the
+  # table is held to it on its own too, for a program that reaches it by another road.
+  def test_the_song_table_refuses_a_song_with_two_recorded_parts_in_plain_words
+    two_parts = Score.new(tempo: 60, ticks_per_beat: 24, length: 24, plays_once: true,
+                          parts: [Score::Part.new(plays: :voice, notes: [note(2, 3)]), Score::Part.new(plays: :voice, notes: [note(4, 3)])])
+    error = assert_raises(Genesis::LoweringError) { Genesis::Z80SongTable.new(program_of(two_parts)).data }
+
+    assert_match(/more than one recorded part/, error.message)
+  end
+
+  def test_the_builds_own_checks_stop_a_song_with_two_recorded_parts
+    two_parts = Score.new(tempo: 60, ticks_per_beat: 24, length: 24, plays_once: true,
+                          parts: [Score::Part.new(plays: :voice, notes: [note(2, 3)]), Score::Part.new(plays: :voice, notes: [note(4, 3)])])
+    out = StringIO.new
+    assert_raises(VBlank::StoppedByChecks) do
+      Driver.with_clock_driver_built(plays_songs: true) { VBlank.build("RECORDED PART", console: :genesis, out: out, err: out, &body_of(two_parts)) }
+    end
+
+    assert_match(/1 of them at most/, out.string)
   end
 
   # The wake that loads two instruments and starts a recording is held to the loading wake's pin

@@ -625,9 +625,10 @@ module VBlank
             step = Runtime::Recordings.z80_step(IR::Mixing.step(info, frequency, clock.rate), clock.rate)
             unless step == Runtime::ClockRecordings::NATURAL_STEP
               raise Lowering::NotMadeYet.new("A song part plays #{name.inspect} at a speed the Genesis sound processor does not make yet. " \
-                                             "It plays a recording one sample for each sample the chip's clock gives, and this note reads it " \
-                                             "at #{step} 256ths of that. To fix this, play the recording at the pitch it was recorded at, " \
-                                             "at a rate of about #{Runtime::Recordings::SAMPLES_A_SECOND.round} samples a second.", part: "a recorded note at another speed")
+                                             "It plays one sample of a recording for each sample the sound chip makes. " \
+                                             "This note plays the recording #{step > Runtime::ClockRecordings::NATURAL_STEP ? 'faster' : 'slower'} than that. " \
+                                             "To fix this, play the recording at the pitch it was recorded at, " \
+                                             "and declare it at a rate of about #{Runtime::Recordings::SAMPLES_A_SECOND.round} samples a second.", part: "a recorded note at another speed")
             end
             @rows.index(name) || @rows.push(name).size - 1
           end
@@ -859,6 +860,14 @@ module VBlank
               raise_not_made_yet(song, "a song with more than #{Runtime::ClockPlayer::MOST_STRETCHES} tempo changes", "Give the song fewer tempo changes.")
             end
             raise_not_made_yet(song, "a song with more than #{MOST_PARTS} parts", "Remove the extra parts.") if song.voices.size > MOST_PARTS
+            # The chip has one place a recording plays from, and a second recorded part would
+            # start it again: the console's limit, not one yet to be made. (The build's own checks
+            # stop such a song first.)
+            if song.voices.count { |part| IR::Tunes.part_kind(part) == :recorded } > 1
+              raise LoweringError, "The song #{song.name.inspect} has more than one recorded part. " \
+                                   "The Genesis plays one recording at a time. " \
+                                   "To fix this, keep one part that plays a recording."
+            end
             song.voices.each do |part|
               kind = IR::Tunes.part_kind(part)
               made = %i[square noise fm].include?(kind) || (kind == :recorded && !@effect_names.include?(song.name))
