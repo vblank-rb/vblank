@@ -107,6 +107,14 @@ module VBlank
           # had put it there (+put_in+).
           Z80Batch = Data.define(:tag, :put_in)
 
+          # One recording the Z80 played, from the wake that started it to the way it ended: +wake+
+          # is the number of the wake that started it and +wake_cycle+ the clock that wake was
+          # entered at (the chip's clock counts the recording from there), +begun_at+ the place of
+          # its start among the arrivals. +ended+ is :ran_out (its last byte was played), :stopped
+          # (a rest or the song's stop), :restarted (a note began it again) or nil; the end's wake,
+          # clock and place among the arrivals follow.
+          RecordingPlay = Data.define(:wake, :wake_cycle, :begun_at, :ended, :end_wake, :end_cycle, :end_index)
+
           # The Z80's log so far (Z80Log), or nil where the game has no Z80 clock.
           def z80_log
             return unless @z80_driver
@@ -195,14 +203,9 @@ module VBlank
               # The run ends where pass N + 1 would begin, but the interpreter played N passes: the
               # wakes it has are those before the blank that ends pass N, which its moment counts.
               last_pass = @moments.reverse.find { |moment| moment.frame != :end }&.frame || :end
-              previous = 0
-              note = nil
               @moments = @moments.map do |moment|
                 frame = moment.frame == :end ? last_pass : moment.frame
-                count = z80_entries_by_moment(frame)
-                sounding, note = z80_sounding_at(frame, previous, count, note) if z80_recording?
-                previous = count
-                moment.with(sounds: count, sounding: sounding || moment.sounding)
+                moment.with(sounds: z80_entries_by_moment(frame), sounding: z80_recording? ? z80_sounding_at(frame) : moment.sounding)
               end
               @sounds = @moments.last.sounds
             end
@@ -335,38 +338,179 @@ module VBlank
             end
           end
 
-          # The recording sounding at the moment of pass +frame+, whose log holds the entries
-          # +previous+ up to +count+ since the moment before, and the note it is of: [what sounds,
-          # [the pass the note began at, its pitch]]. The Z80 sounds a recording in the chip's own
-          # time and stops at its last byte; the interpreter's mixer moves a recording on a pass at
-          # a time and frees its place on the pass it has run out in, so a recording that ends
-          # inside its note is read as sounding for as many passes as the mixer takes
-          # (#z80_passes_sounding).
-          def z80_sounding_at(frame, previous, count, note)
-            names = z80_sounding_after(count)
-            return [[], nil] if names.empty?
+          # The recording the Z80 sounds at the moment of pass +frame+ (the blank that ends it), as
+          # a list. A recording begins at the moment of the wake that starts it (the moment its log
+          # entry is counted at, #z80_moment_of_wake) and a rest or the song's stop ends it at the
+          # moment of the wake that makes it; one that plays out its last byte ends where the
+          # Z80 made that mark on the chip's own clock, so a recording that never ends, or ends a
+          # pass early or late, reads as it did.
+          def z80_sounding_at(frame)
+            play = z80_recording_playing_at(frame) or return []
 
-            struck = @z80_entries[previous...count].reverse.find { |entry| entry.first == :note && entry.last.positive? }
-            note = [frame, struck.last] if struck || note.nil?
-            heard = frame - note.first < z80_passes_sounding(names.first, note.last)
-            [(heard ? names : []), note]
+            [z80_recording_name(play)]
           end
 
-          # How many passes the interpreter's mixer sounds recording +name+ for, read at +pitch+ Hz
-          # from its start: its length over what a pass reads of it (IR::Mixing.step).
-          def z80_passes_sounding(name, pitch)
+          # The play the Z80 is sounding at pass +frame+'s blank, or nil for none.
+          def z80_recording_playing_at(frame)
+            pass = z80_pass_of(frame)
+            play = z80_recording_plays.reverse.find { |began| z80_moment_of_wake(began.wake) <= pass } or return
+            heard = case play.ended
+                    when nil then true
+                    when :ran_out then play.end_cycle > z80_blank_cycle(pass)
+                    else pass < z80_moment_of_wake(play.end_wake)
+                    end
+            play if heard
+          end
+
+          # Whether the recording sounding at pass +frame+ is one whose last byte, by the chip's
+          # clock from the wake that began it, comes before the blank that ends the next pass: the
+          # one place the Z80 and the interpreter may differ
+          # (CheckedRun#moments_allowing_the_mixers_last_pass). A rest or the song's stop can end it
+          # sooner. A recording that never ends is not one. Where the Z80 plays it out, how late is
+          # held by #z80_recording_end_difference.
+          def recording_runs_out_within_next_pass?(frame)
+            play = z80_recording_playing_at(frame) or return false
+            next_blank = @sound_clock.blank_cycles[z80_pass_of(frame)] or return false
+            return false if play.ended.nil?
+
+            play.wake_cycle + (z80_recording_length(z80_recording_name(play)) * z80_sample_tick_cycles) <= next_blank
+          end
+
+          # The console's clock a sample of a recording takes: the first timer's tick.
+          def z80_sample_tick_cycles = TimerBSchedule::TICK_CYCLES / Runtime::ClockRecordings::SAMPLES_A_TICK
+
+          # Whether the recording sounding at pass +frame+ began in that pass.
+          def recording_begins_at?(frame)
+            play = z80_recording_playing_at(frame)
+            !play.nil? && z80_moment_of_wake(play.wake) == z80_pass_of(frame)
+          end
+
+          def z80_pass_of(frame) = frame == :end ? @sound_clock.blank_cycles.size : frame
+
+          # The console's clock at the blank that ends pass +pass+.
+          def z80_blank_cycle(pass)
+            blanks = @sound_clock.blank_cycles
+            blanks[pass - 1] || blanks.last
+          end
+
+          # The pass a wake's entries are counted at: the first whose blank the wake's moment on the
+          # plan comes before (#z80_entries_by_moment).
+          def z80_moment_of_wake(number)
+            plan = Runtime::Wakes.plan_of(@rom.built.source_program)
+            ((plan.first + ((number - 1) * plan.wake)) / Runtime::Wakes.lines_a_frame).floor + 2
+          end
+
+          # Every recording the Z80 began, in order, each with how it ended: read from where the Z80
+          # arrived at the start of a play, at the mark that a recording has run out, and at a rest
+          # or the song's stop, and the wake each came in.
+          def z80_recording_plays
+            @z80_recording_plays ||= begin
+              wakes = 0
+              wake_cycle = 0
+              @z80_arrivals.each_with_index.with_object([]) do |(arrival, index), plays|
+                case arrival.kind
+                when :wake
+                  wakes += 1
+                  wake_cycle = arrival.cycle
+                when :recording_begun
+                  plays[-1] = ended_play(plays.last, :restarted, wakes, arrival.cycle, index) if plays.last&.ended.nil? && plays.any?
+                  plays << RecordingPlay.new(wake: wakes, wake_cycle: wake_cycle, begun_at: index, ended: nil, end_wake: nil, end_cycle: nil, end_index: nil)
+                when :recording_stopped, :recording_ran_out
+                  next unless plays.any? && plays.last.ended.nil?
+
+                  plays[-1] = ended_play(plays.last, arrival.kind == :recording_ran_out ? :ran_out : :stopped, wakes, arrival.cycle, index)
+                end
+              end
+            end
+          end
+
+          # Where the Z80 made a recording's end on the chip's own clock, held against the length
+          # of the recording: the first of those that is wrong in words, or nil.
+          #
+          # The reader is at the recording's place by the chip's clock at every wake (a wake pays
+          # what the one before it covered), so a recording that began as a wake was entered has
+          # played its last byte a tick of the sample clock for each sample on, and marks itself
+          # played out the tick after. That is never earlier. It is later by what has not been paid
+          # yet where the wake after it has not come: the time of the wake last entered before the
+          # end, the tick that wake's own write to the chip's timers can lose, and the tick or two
+          # the 68000 costs each frame in stopping the Z80 for the controllers. And a wake entered
+          # while the end is due pays what is left and returns before the mark is made.
+          def z80_recording_end_difference
+            return unless z80_recording?
+
+            tick = z80_sample_tick_cycles
+            blanks = @sound_clock.blank_cycles
+            wakes = z80_wakes_made
+            z80_recording_plays.each do |play|
+              next unless play.ended == :ran_out
+
+              name = z80_recording_name(play)
+              played_out = play.wake_cycle + (z80_recording_length(name) * tick)
+              last_entered, last_returned = wakes.reverse.find { |entered, _| entered <= played_out }
+              stops = blanks.count { |blank| blank > last_entered && blank <= play.end_cycle }
+              latest = played_out + tick + (last_returned - last_entered) + tick + (stops * STOP_FOR_PADS_TICKS * tick)
+              wakes.each { |entered, returned| latest = [latest, returned + (2 * tick)].max if entered > played_out && entered <= latest }
+              next if play.end_cycle.between?(played_out, latest)
+
+              ticks = ->(cycles) { ((cycles - play.wake_cycle) / tick.to_f).round(1) }
+              return "the Z80 marked #{name.inspect} as played out #{ticks.(play.end_cycle)} sample ticks after the wake that began it, " \
+                     "where its #{z80_recording_length(name)} samples end between #{ticks.(played_out)} and #{ticks.(latest)}"
+            end
+            nil
+          end
+
+          # The Z80's memory against its arrivals, at every read made between wakes: it names a
+          # recording (PLAYING_ROW) just while a play is begun and not ended. A Z80 that reaches the
+          # mark that a recording has run out and leaves it named, or names one it never began,
+          # is told here, in words, or nil.
+          def z80_recording_row_difference
+            return unless z80_recording?
+
+            plays = z80_recording_plays
+            @z80_row_reads.each do |arrivals_read, names|
+              open = plays.any? { |play| play.begun_at < arrivals_read && (play.end_index.nil? || play.end_index >= arrivals_read) }
+              next if open == names.any?
+
+              return "the Z80's memory #{names.any? ? "names #{names.first.inspect} as sounding" : 'names no recording'} " \
+                     "where its arrivals say a recording is #{open ? 'still playing' : 'not playing'}"
+            end
+            nil
+          end
+
+          # The most sample ticks the 68000's stop of the Z80 for the controllers can cost once a
+          # frame: it holds the Z80 for about 560 T-states, a little over two ticks, which loses
+          # the tick it spans and the one beside it.
+          STOP_FOR_PADS_TICKS = 3
+
+          # The samples a recording has.
+          def z80_recording_length(name)
             declared = @places.source_program.walk.find { |node| node.kind == :sample && node.name == name }
-            clock = Console::GENESIS.sample_clock(declared.rate)
-            step = IR::Mixing.step(Assets::Sample.of(declared), pitch, clock.rate)
-            (Assets::Sample.of(declared).length * 65_536) / (step * clock.samples_a_frame)
+            Assets::Sample.of(declared).length
           end
 
-          # The recording the Z80 sounded once its log held +count+ entries: as it was when it first
-          # held that many (read between wakes), or, for a count it never held at a read, as of the
-          # last count below it.
-          def z80_sounding_after(count)
-            known = @z80_sounding_by_entries.keys.select { |size| size <= count }.max
-            @z80_sounding_by_entries.fetch(known) if known
+          # Each wake the Z80 entered, as [the clock it was entered at, the clock it returned at].
+          def z80_wakes_made
+            @z80_arrivals.each_with_object([]) do |arrival, wakes|
+              case arrival.kind
+              when :wake then wakes << [arrival.cycle, nil]
+              when :wake_returns then wakes.last[1] = arrival.cycle if wakes.any? && wakes.last[1].nil?
+              end
+            end.select(&:last)
+          end
+
+          def ended_play(play, how, wake, cycle, index) = play.with(ended: how, end_wake: wake, end_cycle: cycle, end_index: index)
+
+          # Which recording a play is of: the one the Z80's memory named (PLAYING_ROW) at the first
+          # read made between wakes while the play was sounding. A play too short to be read between
+          # two wakes is the one recording the game's songs play, where they play only one.
+          def z80_recording_name(play)
+            reads = @z80_row_reads.select { |arrivals_read, names| names.any? && arrivals_read > play.begun_at && (play.end_index.nil? || arrivals_read <= play.end_index) }
+            return reads.first.last.first if reads.any?
+
+            known = recording_names_by_row.values.uniq
+            return known.first if known.one?
+
+            raise CannotAnswer, "no read of the Z80's memory saw which recording a play of the songs' sounded, and they play #{known.size}"
           end
 
           # How many entries the Z80 made that the interpreter holds as the blank that ends pass
@@ -430,6 +574,11 @@ module VBlank
             @z80_kinds[@z80_driver.address_of(:song_frame)] = :song_tick if z80_plays?
             @z80_kinds[@z80_driver.address_of(:song_tick)] = :wake_started if z80_plays?
             @z80_kinds[@z80_driver.address_of(:song_tick_over)] = :wake_stepped if z80_plays?
+            if @rom.built.code.key?("rt_clock_driver_recordings")
+              @z80_kinds[@z80_driver.address_of(:recording_begin)] = :recording_begun
+              @z80_kinds[@z80_driver.address_of(:recording_stop)] = :recording_stopped
+              @z80_kinds[@z80_driver.address_of(Runtime::ClockRecordings::LABEL_RAN_OUT)] = :recording_ran_out
+            end
             @core.watch_z80_arrivals(@z80_kinds.keys)
             @core.take_timer_overflows # starts the log
           end
@@ -456,11 +605,9 @@ module VBlank
             return unless @rom.built.code.key?("rt_clock_driver_logs")
 
             driver = Runtime::ClockDriver
-            # The recording sounding is read as the log is, so a moment holds both as of one time
-            # (read between wakes).
-            # Read only between wakes: a wake part way through has made some of its entries and not
-            # the note's play, or the other way about.
-            sounding = z80_recordings_sounding if z80_recording? && @core.z80_ram_read8(Runtime::ClockPlayer::TICKING).zero?
+            # The recording sounding is read at every moment between wakes: one part way through a
+            # wake has made some of its entries and not yet the note's play, or the other way about.
+            @z80_row_reads << [@z80_arrivals.size, z80_recordings_sounding] if z80_recording? && @core.z80_ram_read8(Runtime::ClockPlayer::TICKING).zero?
             made = @core.z80_ram_read8(driver::SOUND_LOGGED) | (@core.z80_ram_read8(driver::SOUND_LOGGED + 1) << 8)
             if made - @z80_entries.size > driver::SOUND_LOG_ENTRIES
               raise CannotAnswer, "the Z80 logged more than #{driver::SOUND_LOG_ENTRIES} sounds in one frame, more than its sound log holds"
@@ -471,7 +618,6 @@ module VBlank
               number = @core.z80_ram_read8(at) | (@core.z80_ram_read8(at + 1) << 8)
               @z80_entries << @places.sound_entries.fetch(number & ~Runtime::Wakes::DIRECT_BIT)
             end
-            (@z80_sounding_by_entries ||= {})[@z80_entries.size] ||= sounding if sounding
           end
 
           # A pass whose requests did not fit the ring was dropped whole by the 68000 and counted
@@ -571,8 +717,12 @@ module VBlank
             row = @core.z80_ram_read8(Runtime::ClockRecordings::PLAYING_ROW) | (@core.z80_ram_read8(Runtime::ClockRecordings::PLAYING_ROW + 1) << 8)
             return [] if row.zero?
 
-            [Z80SongTable.new(@places.source_program).recording_names_by_row.fetch(row)]
+            [recording_names_by_row.fetch(row)]
           end
+
+          # The recording each row of the songs' table is for, kept: the cartridge was built with
+          # that table.
+          def recording_names_by_row = (@recording_names_by_row ||= Z80SongTable.new(@places.source_program).recording_names_by_row)
 
           def playing_recordings? = @places.runtime.key?(Runtime::Recordings::PLACE)
 
@@ -605,7 +755,8 @@ module VBlank
             @z80_arrivals = []
             @z80_batch_tags = []
             @z80_entries = []
-            @z80_sounding_by_entries = {}
+            @z80_row_reads = []
+            @z80_recording_plays = nil
             @z80_ring_read = 0
             @timer_overflows = []
             @z80_records_missed = 0

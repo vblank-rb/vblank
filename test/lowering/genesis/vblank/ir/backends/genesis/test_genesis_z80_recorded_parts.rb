@@ -17,6 +17,8 @@ class TestGenesisZ80RecordedParts < Minitest::Test
   Driver = Genesis::Runtime::ClockDriver
   Recording = Genesis::Runtime::ClockRecordings
   Score = VBlank::Audio::Score
+  Disagreement = VBlank::IR::Backends::RunComparison::Disagreement
+  Console = VBlank::Console
 
   # The recording's rate is the one the sound chip's first timer gives (Recordings::SAMPLES_A_SECOND),
   # so a note at its own pitch reads a byte a tick.
@@ -51,19 +53,26 @@ class TestGenesisZ80RecordedParts < Minitest::Test
                       Score::Part.new(plays: organ, notes: [note(0, 6, volume: 8)]),
                       Score::Part.new(plays: :voice, notes: [note(0, 5), note(6, 3)])])
   end
-  private def body_of(score, wakes_a_second: 50, stop_at: nil, rate: RATE, beeps: false, volume: false, samples: SAMPLES, holds_from: nil)
+  # +pad+ is a table the game reads, bytes of cartridge ahead of the recording (the recording's place
+  # in the cartridge moves with it). +switch_to+ is [song number, count] to play another song then.
+  private def body_of(score, wakes_a_second: 50, stop_at: nil, rate: RATE, beeps: false, volume: false, samples: SAMPLES, holds_from: nil, pad: 0, switch_to: nil)
     pcm = DATA.first(samples).map { |byte| byte - 128 }
+    scores = Array(score)
     proc do
       enable_sound
       sound_driver interrupts_per_second: wakes_a_second
       sample :voice, pcm: pcm, rate: rate, holds_from: holds_from
-      tunes = songs :music, [score]
+      scratch_pad = (table :scratch_pad, Array.new(pad, 1), width: :byte) if pad.positive?
+      tunes = songs :music, scores
       count = 0
+      seen = 0
       game_loop do
         tunes.play 0 if count == 2
+        tunes.play switch_to.first if switch_to && count == switch_to.last
         stop_music if count == stop_at
         beep 880 if beeps && count == 5
         music_volume 50 if volume && count == 5
+        seen = scratch_pad[0] if pad.positive?
         count += 1
         wait_vblank
       end
@@ -337,6 +346,157 @@ class TestGenesisZ80RecordedParts < Minitest::Test
     end
 
     assert_match(/goes round/, error.message)
+  end
+
+  # The console's clock a pass is long: 262 lines of 3,420 cycles.
+  PASS_CYCLES = 262 * 3420
+
+  # A checked run that reads the Z80's recordings as +change+ makes them (the way the shape tests
+  # change what the Z80 logged), to hold the check to a Z80 that ends a recording wrongly.
+  private def checked_run_with_recordings_changed(change)
+    Class.new(Genesis::CheckedRun) { define_method(:z80_recording_plays) { change.call(super()) } }.new
+  end
+
+  private def checked_run_of_a_recording_that_runs_out(run)
+    Driver.with_clock_driver_built(plays_songs: true) { run.run(program_of(one_note, samples: run_out_of_recording), frames: 90) }
+  end
+
+  def test_a_z80_that_never_stops_a_recording_that_has_run_out_disagrees_with_the_interpreter
+    run = checked_run_with_recordings_changed(->(plays) { plays.map { |play| play.with(ended: nil, end_wake: nil, end_cycle: nil, end_index: nil) } })
+    failure = assert_raises(Disagreement) { checked_run_of_a_recording_that_runs_out(run) }
+
+    assert_match(/mixer sounds/, failure.message)
+  end
+
+  def test_a_recording_that_ends_a_pass_early_disagrees_with_the_interpreter
+    run = checked_run_with_recordings_changed(->(plays) { plays.map { |play| play.with(end_cycle: play.end_cycle - PASS_CYCLES) } })
+    failure = assert_raises(Disagreement) { checked_run_of_a_recording_that_runs_out(run) }
+
+    assert_match(/mixer sounds|played out|memory names/, failure.message)
+  end
+
+  def test_a_recording_that_ends_a_pass_late_disagrees_with_the_interpreter
+    run = checked_run_with_recordings_changed(->(plays) { plays.map { |play| play.with(end_cycle: play.end_cycle + PASS_CYCLES) } })
+    failure = assert_raises(Disagreement) { checked_run_of_a_recording_that_runs_out(run) }
+
+    assert_match(/played out|memory names/, failure.message)
+  end
+
+  # A recording a whole number of passes long: the mixer frees its place on the pass it runs out in,
+  # and the Z80 plays out its last byte by the chip's clock, so one a sample short of a pass, a pass
+  # and a sample over each agree.
+  def test_a_recording_a_whole_number_of_passes_long_agrees_with_the_interpreter
+    pass = Console::GENESIS.sample_clock(RATE).samples_a_frame
+    [(6 * pass) - 1, 6 * pass, (6 * pass) + 1].each do |samples|
+      Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(one_note, samples: samples), frames: 90) }
+    end
+  end
+
+  # A recording of any length ends where the chip's clock says: every one agrees with the
+  # interpreter at a spread of lengths, at wake rates other than the usual.
+  def test_recordings_of_many_lengths_agree_with_the_interpreter_at_other_wake_rates
+    [25, 40, 100].product([300, 1111, 2222, 3333]).each do |rate, samples|
+      Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(one_note, wakes_a_second: rate, samples: samples), frames: 90) }
+    end
+  end
+
+  def test_the_dac_holds_the_cartridges_byte_at_the_slowest_and_the_fastest_wake_rate
+    [25, 100].each do |rate|
+      checked = frames_with_byte_to_check(play(one_note, wakes_a_second: rate))
+
+      assert_operator checked.size, :>=, 4, "frames to read at #{rate} wakes a second"
+      checked.each { |snapshot| assert_equal DATA.fetch(snapshot.place + snapshot.after_wake - 1), snapshot.register }
+    end
+  end
+
+  # --- a recorded part beside other parts, a song's first tick and a switch of song ---
+
+  # An FM part that notes while the recording sounds, and again after it has run out: its notes
+  # are no start of the recording.
+  def test_a_recorded_part_beside_an_fm_part_that_notes_during_the_recording_agrees_with_the_interpreter
+    score = Score.new(tempo: 60, ticks_per_beat: 24, length: 30, plays_once: true,
+                      parts: [Score::Part.new(plays: bell, notes: [note(4, 3), note(8, 3), note(14, 3), note(22, 3)]),
+                              Score::Part.new(plays: :voice, notes: [note(2, 26)])])
+    run = Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(score, samples: 3000), frames: 120) }
+    heard = run.moments.map { |moment| moment.sounding.empty? ? 0 : 1 }
+
+    assert_equal 1, heard.each_cons(2).count { |one, other| one.zero? && other == 1 }, "the recording sounds once"
+    assert_equal 1, heard.each_cons(2).count { |one, other| one == 1 && other.zero? }, "and ends once, whatever the FM part notes"
+  end
+
+  def test_a_note_on_the_songs_first_tick_agrees_with_the_interpreter
+    Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(song([note(0, 6)])), frames: 90) }
+  end
+
+  def test_a_song_that_rests_before_its_note_and_between_two_agrees_with_the_interpreter
+    Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(song([note(6, 3), note(14, 4)], length: 30)), frames: 120) }
+  end
+
+  # The recording a song sounds is cut where another song starts.
+  def test_a_song_started_while_a_recording_sounds_cuts_it_where_the_interpreter_does
+    long = song([note(2, 30)], length: 40)
+    other = Score.new(tempo: 60, ticks_per_beat: 24, length: 12, plays_once: true, parts: [Score::Part.new(plays: bell, notes: [note(0, 3)])])
+    run = Driver.with_clock_driver_built(plays_songs: true) do
+      Genesis::CheckedRun.new.run(program_of([long, other], samples: 6000, switch_to: [1, 20]), frames: 70)
+    end
+    heard = run.moments.map { |moment| moment.sounding.empty? ? 0 : 1 }
+
+    assert_equal 1, heard.each_cons(2).count { |one, other_one| one.zero? && other_one == 1 }, "the recording sounds"
+    assert_equal 0, heard.last, "and is cut"
+  end
+
+  # --- a recording across a bank of the cartridge ---
+
+  # The Z80 sees 32 KB of the cartridge at a time, so a recording across the end of one is read in
+  # two stretches, each from the window's start in its own bank. +ahead+ is how many samples of it
+  # are in the first stretch: the scratch table moves the recording until that many are.
+  private def pad_for_samples_ahead_of_bank_end(ahead)
+    base = 10_732 # where the recording sits with a table of any size ahead of it, less the table
+    0x8000 - ahead - base
+  end
+
+  # The recording's index the reader is at after a wake, from where it left the window's place: the
+  # window's own place before the bank's end, and the same offset into the next bank after it.
+  private def index_of_place(place_in_window, start_place)
+    return place_in_window - start_place if place_in_window >= start_place
+
+    (0x10000 - start_place) + (place_in_window - 0x8000)
+  end
+
+  private def assert_dac_follows_cartridge_across_bank(ahead:, samples: 1500, **options)
+    played = play(one_note, samples: samples, pad: pad_for_samples_ahead_of_bank_end(ahead), **options)
+    window_start = played.start_place
+    assert_operator window_start, :>, 0x8000 + 0x7000, "the recording starts near the end of the bank"
+    checked = played.snapshots.select { |snapshot| snapshot.between_wakes && snapshot.after_wake.positive? && snapshot.place + window_start >= 0x8000 }
+    crossed = checked.count { |snapshot| index_of_place(snapshot.place + window_start, window_start) + snapshot.after_wake > ahead }
+
+    assert_operator crossed, :>=, 3, "the run reads past the bank's end at several frames"
+    checked.each do |snapshot|
+      at = index_of_place(snapshot.place + window_start, window_start) + snapshot.after_wake - 1
+      next if at >= samples # past the last byte: the DAC is quiet, held by the other tests
+
+      assert_equal DATA.fetch(at), snapshot.register, "the DAC holds #{snapshot.register} where the cartridge's byte #{at} is #{DATA.fetch(at)}, #{ahead} samples from the bank's end"
+    end
+  end
+
+  # The bank ends in the middle of what the sounder reads between two wakes.
+  def test_a_recording_across_a_bank_is_read_in_order_inside_a_stretch_of_the_sounder
+    assert_dac_follows_cartridge_across_bank(ahead: 400)
+  end
+
+  # The bank ends inside what a wake passes over at once (the samples a wake owes, a dozen or so
+  # just before the reader's place at each wake after the first).
+  def test_a_recording_across_a_bank_is_read_in_order_when_the_bank_ends_inside_the_samples_a_wake_passes_over
+    [250, 258, 520, 790].each { |ahead| assert_dac_follows_cartridge_across_bank(ahead: ahead) }
+  end
+
+  def test_a_recording_across_a_bank_is_read_in_order_at_another_wake_rate
+    assert_dac_follows_cartridge_across_bank(ahead: 300, wakes_a_second: 25)
+  end
+
+  def test_the_checked_run_agrees_with_a_recording_across_a_bank
+    program = program_of(one_note, samples: 1500, pad: pad_for_samples_ahead_of_bank_end(600))
+    Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program, frames: 90) }
   end
 
   # --- the cost ---

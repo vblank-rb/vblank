@@ -28,11 +28,52 @@ module VBlank
             difference = self.class.sounds_difference(@interpreter_sounds, audio_played)
             difference ||= chip_difference
             difference ||= wake_moments_difference
+            difference ||= z80_recording_row_difference || z80_recording_end_difference
             difference || (self.class.save_difference(before, @save) if SaveLayout.named_by?(program))
           end
 
           # The recording sounding, as the cartridge's moments keep it.
           def sounding_levels(run) = run.active_samples
+
+          # The moments are compared with the Z80's recording sounding as the chip's clock has it,
+          # but for the one pass the interpreter's mixer ends a recording on.
+          def moments_difference(interpreted)
+            honest = @moments
+            @moments = moments_allowing_the_mixers_last_pass(interpreted)
+            super
+          ensure
+            @moments = honest
+          end
+
+          # The one allowed difference between the Z80's recording and the interpreter's: the
+          # interpreter's mixer moves a recording on a pass at a time, from the start of the pass
+          # the note begins in, and frees its place in the pass the recording runs out in. The Z80
+          # begins it at the wake and plays it by the chip's clock, so its last byte can fall in the
+          # pass after the mixer's (and in the rare run, where the mark that it is played out is
+          # made just after a blank, the pass after that). At such a moment the Z80's is read as the
+          # mixer has it: the mixer has freed the place, the Z80 has the recording sounding, the
+          # mixer sounded it the moment before (or it began in this pass), and the Z80's recording
+          # has run out by the chip's clock before the pass after ends and does end
+          # (HeadlessRun#recording_runs_out_within_next_pass?). A Z80 that ends a pass sooner reads
+          # as [] where the mixer sounds. One that ends a pass later fails the held end
+          # (HeadlessRun#z80_recording_end_difference), and one that never ends reads as sounding
+          # past the allowed moments. The direction is the one measured, over recordings of a few
+          # hundred samples to a few thousand at 25 to 100 wakes a second: the mixer's end is never
+          # later than the Z80's, since the mixer starts the recording at the start of its pass and
+          # the Z80 at the wake.
+          def moments_allowing_the_mixers_last_pass(interpreted)
+            return @moments unless z80_recording?
+
+            want = interpreted.to_h { |moment| [moment.frame, moment] }
+            sounded_before = false
+            @moments.map do |moment|
+              mixer = want[moment.frame]
+              allowed = mixer&.sounding&.empty? && !moment.sounding.empty? && recording_runs_out_within_next_pass?(moment.frame) &&
+                        (sounded_before || recording_begins_at?(moment.frame))
+              sounded_before = allowed || !mixer&.sounding.to_a.empty?
+              allowed ? moment.with(sounding: mixer.sounding) : moment
+            end
+          end
 
           # Each entry the interpreter's wakes made, held to the wake it came from
           # (RunComparison#wake_moments_difference), with the cartridge's clock put on the

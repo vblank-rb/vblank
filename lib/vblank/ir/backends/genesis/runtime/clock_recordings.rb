@@ -108,6 +108,10 @@ module VBlank
             # The DAC write itself: an arrival here is the instruction about to run, whose write is
             # done by the time the emulator next stops, so a count of arrivals is a count of writes.
             LABEL_SAMPLE_DAC_WRITING = :recording_dac_writing
+            # Where a recording that has played its last byte is marked as no longer sounding
+            # (PLAYING_ROW cleared). A play begins at :recording_begin, and a rest or the song's
+            # stop ends one at :recording_stop.
+            LABEL_RAN_OUT = :recording_ran_out
 
             # The sounder (#emit_sounder, jumped to from the poll when Timer A's flag is up) and the
             # wake's recording work (#emit_wake_work).
@@ -212,6 +216,9 @@ module VBlank
               z.jump :z, :poll
               z.load :hl, 0
               z.load [PLAYING_ROW], :hl
+              # The checked run watches the Z80 arrive here (HeadlessRun), to hold the end of a
+              # recording to the chip's own clock.
+              z.label LABEL_RAN_OUT
               z.load :a, DAC_REGISTER
               z.load :c, DAC_QUIET
               z.call :chip_write
