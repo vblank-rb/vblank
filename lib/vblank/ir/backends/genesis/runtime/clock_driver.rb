@@ -710,7 +710,6 @@ module VBlank
               # The song's chip writes come before the timer's own bookkeeping: that waits for the
               # next overflow, a whole tick away, while a note is heard from when its write is made.
               z.call :song_tick if plays_songs?
-              z.call :recording_wake_end if takes_recordings?
               z.call :advance_moment
               z.load :a, TIMER_CONTROL
               z.load :c, timers_running
@@ -718,6 +717,10 @@ module VBlank
               z.call :next_count
               z.label :wake_return
               z.call :serve_probe if probes_rom?
+              # The recording's bank shown again, after the wake has returned: the song's reads
+              # moved the window, and the sounder reads next. It is part of the gap the DAC is
+              # quiet for, not of the wake.
+              z.call :recording_wake_end if takes_recordings?
               z.jump :poll
               # The count for the run-out after the next, by the period's own ticks and cycles.
               emit_next_count(z, :next_count, ticks, over, fraction)

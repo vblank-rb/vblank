@@ -200,8 +200,21 @@ module VBlank
               z.load [UNSAFE_REST], :a
               z.load [ClockDriver::ROM_UNSAFE], :a
               z.jump :poll
+              # A tick with nothing left to sound. If a note's recording was playing, it has run
+              # out (the last byte had its whole tick): the DAC goes quiet and the note is not
+              # sounding any more, as the interpreter's mixer frees the place at a recording's end
+              # (Reference::Mixer RAN_OUT).
               z.label :sample_nothing
               z.exx
+              z.load :hl, [PLAYING_ROW]
+              z.load :a, :h
+              z.or_a :l
+              z.jump :z, :poll
+              z.load :hl, 0
+              z.load [PLAYING_ROW], :hl
+              z.load :a, DAC_REGISTER
+              z.load :c, DAC_QUIET
+              z.call :chip_write
               z.jump :poll
             end
 

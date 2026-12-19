@@ -51,12 +51,12 @@ class TestGenesisZ80RecordedParts < Minitest::Test
                       Score::Part.new(plays: organ, notes: [note(0, 6, volume: 8)]),
                       Score::Part.new(plays: :voice, notes: [note(0, 5), note(6, 3)])])
   end
-  private def body_of(score, wakes_a_second: 50, stop_at: nil, rate: RATE, beeps: false, volume: false)
-    pcm = DATA.map { |byte| byte - 128 }
+  private def body_of(score, wakes_a_second: 50, stop_at: nil, rate: RATE, beeps: false, volume: false, samples: SAMPLES, holds_from: nil)
+    pcm = DATA.first(samples).map { |byte| byte - 128 }
     proc do
       enable_sound
       sound_driver interrupts_per_second: wakes_a_second
-      sample :voice, pcm: pcm, rate: rate
+      sample :voice, pcm: pcm, rate: rate, holds_from: holds_from
       tunes = songs :music, [score]
       count = 0
       game_loop do
@@ -85,11 +85,11 @@ class TestGenesisZ80RecordedParts < Minitest::Test
 
   # Plays the game for +frames+ frames in the emulator, keeping where the Z80 arrived at the labels
   # that matter and, at the end of each frame, where the reader was left and what the DAC holds.
-  private def play(score, frames: 70, **options)
-    labels, rom = built(score, **options)
+  private def play(score, frames: 70, samples: SAMPLES, **options)
+    labels, rom = built(score, samples: samples, **options)
     path = File.join(Dir.mktmpdir("recorded"), "recorded.md")
     rom.write(path)
-    address = rom.bytes.index(DATA.pack("C*").b)
+    address = rom.bytes.index(DATA.first(samples).pack("C*").b)
     start_place = 0x8000 | (address & 0x7FFF)
     core = VBlank::Diagnostics::Emulator.open_genesis(path)
     names = { dac: :recording_dac_writing, wake: :wake_entry, wake_return: :wake_return, begin: :recording_begin, log: :log_made }
@@ -276,6 +276,43 @@ class TestGenesisZ80RecordedParts < Minitest::Test
 
     assert_operator played.begins.size, :>=, 2
     assert_operator longest, :<=, LOADING_WAKE_PIN_TSTATES
+  end
+
+  # --- a recording that ends inside a note ---
+
+  # A note of six ticks (a quarter of a second) over a recording of 1,500 samples (a ninth).
+  private def run_out_of_recording = 1500
+
+  def test_a_recording_that_ends_inside_its_note_is_quiet_and_free_as_the_interpreters_mixer_has_it
+    program = program_of(one_note, samples: run_out_of_recording)
+    run = Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program, frames: 90) }
+    sounding = run.moments.map { |moment| moment.sounding.empty? ? 0 : 1 }
+    noted = run.moments.map { |moment| moment.sounds == 2 ? 1 : 0 } # the note is logged and its rest is not yet
+
+    assert_equal 1, sounding.each_cons(2).count { |one, other| one.zero? && other == 1 }, "the recording sounds once"
+    assert_operator sounding.zip(noted).count { |heard, between| heard.zero? && between == 1 }, :>=, 2,
+                    "it is quiet for frames before the note's rest"
+  end
+
+  def test_a_recording_that_ends_stops_writing_to_the_dac_and_leaves_it_quiet
+    played = play(one_note, samples: run_out_of_recording)
+    rest_at = played.log_mades.fetch(2)
+
+    assert_operator played.dac_writes.size, :<=, run_out_of_recording
+    assert_operator played.dac_writes.last, :<, rest_at - (3 * Genesis::TimerBSchedule::TICK_CYCLES), "no byte is written near the note's rest"
+    assert_equal QUIET, played.snapshots.last.register
+    # The recording is about seven frames long and its note fifteen: ten frames on, the DAC is quiet
+    # with the rest still to come.
+    started = played.snapshots.index { |snapshot| snapshot.place.positive? }
+    assert_equal QUIET, played.snapshots.fetch(started + 10).register, "the DAC is quiet once the recording has ended"
+  end
+
+  def test_a_recording_that_goes_round_at_its_end_is_refused_in_plain_words
+    error = assert_raises(Genesis::Lowering::NotMadeYet) do
+      Driver.with_clock_driver_built(plays_songs: true) { VBlank.build("RECORDED PART", console: :genesis, out: nil, err: nil, &body_of(one_note, holds_from: 100)) }
+    end
+
+    assert_match(/goes round/, error.message)
   end
 
   # --- the cost ---

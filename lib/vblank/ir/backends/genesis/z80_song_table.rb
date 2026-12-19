@@ -616,6 +616,11 @@ module VBlank
           def row_for(name, frequency)
             declared = declared_samples.fetch(name) { raise LoweringError, "the instrument #{name.inspect} is not declared" }
             info = Assets::Sample.of(declared)
+            if info.loop_length.positive?
+              raise Lowering::NotMadeYet.new("A song part plays #{name.inspect}, which goes round again at its end (it has a hold point). " \
+                                             "The Genesis sound processor does not make that yet. " \
+                                             "To fix this, declare the recording with no hold point.", part: "a recording that goes round")
+            end
             clock = Console::GENESIS.sample_clock(declared.rate)
             step = Runtime::Recordings.z80_step(IR::Mixing.step(info, frequency, clock.rate), clock.rate)
             unless step == Runtime::ClockRecordings::NATURAL_STEP

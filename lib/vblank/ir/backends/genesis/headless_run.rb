@@ -195,9 +195,14 @@ module VBlank
               # The run ends where pass N + 1 would begin, but the interpreter played N passes: the
               # wakes it has are those before the blank that ends pass N, which its moment counts.
               last_pass = @moments.reverse.find { |moment| moment.frame != :end }&.frame || :end
+              previous = 0
+              note = nil
               @moments = @moments.map do |moment|
-                count = z80_entries_by_moment(moment.frame == :end ? last_pass : moment.frame)
-                moment.with(sounds: count, sounding: (z80_sounding_after(count) if z80_recording?) || moment.sounding)
+                frame = moment.frame == :end ? last_pass : moment.frame
+                count = z80_entries_by_moment(frame)
+                sounding, note = z80_sounding_at(frame, previous, count, note) if z80_recording?
+                previous = count
+                moment.with(sounds: count, sounding: sounding || moment.sounding)
               end
               @sounds = @moments.last.sounds
             end
@@ -330,6 +335,32 @@ module VBlank
             end
           end
 
+          # The recording sounding at the moment of pass +frame+, whose log holds the entries
+          # +previous+ up to +count+ since the moment before, and the note it is of: [what sounds,
+          # [the pass the note began at, its pitch]]. The Z80 sounds a recording in the chip's own
+          # time and stops at its last byte; the interpreter's mixer moves a recording on a pass at
+          # a time and frees its place on the pass it has run out in, so a recording that ends
+          # inside its note is read as sounding for as many passes as the mixer takes
+          # (#z80_passes_sounding).
+          def z80_sounding_at(frame, previous, count, note)
+            names = z80_sounding_after(count)
+            return [[], nil] if names.empty?
+
+            struck = @z80_entries[previous...count].reverse.find { |entry| entry.first == :note && entry.last.positive? }
+            note = [frame, struck.last] if struck || note.nil?
+            heard = frame - note.first < z80_passes_sounding(names.first, note.last)
+            [(heard ? names : []), note]
+          end
+
+          # How many passes the interpreter's mixer sounds recording +name+ for, read at +pitch+ Hz
+          # from its start: its length over what a pass reads of it (IR::Mixing.step).
+          def z80_passes_sounding(name, pitch)
+            declared = @places.source_program.walk.find { |node| node.kind == :sample && node.name == name }
+            clock = Console::GENESIS.sample_clock(declared.rate)
+            step = IR::Mixing.step(Assets::Sample.of(declared), pitch, clock.rate)
+            (Assets::Sample.of(declared).length * 65_536) / (step * clock.samples_a_frame)
+          end
+
           # The recording the Z80 sounded once its log held +count+ entries: as it was when it first
           # held that many (read between wakes), or, for a count it never held at a read, as of the
           # last count below it.
@@ -440,7 +471,7 @@ module VBlank
               number = @core.z80_ram_read8(at) | (@core.z80_ram_read8(at + 1) << 8)
               @z80_entries << @places.sound_entries.fetch(number & ~Runtime::Wakes::DIRECT_BIT)
             end
-            (@z80_sounding_by_entries ||= {})[@z80_entries.size] = sounding if sounding
+            (@z80_sounding_by_entries ||= {})[@z80_entries.size] ||= sounding if sounding
           end
 
           # A pass whose requests did not fit the ring was dropped whole by the 68000 and counted
