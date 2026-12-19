@@ -20,25 +20,31 @@ module VBlank
       # builds waits for (Core::START_GATE_AT): its first frame is then its own first. A program that has no
       # gate (one made by hand) is started plain.
       #
-      # +folder+ is a folder to play the program from, for a program VBlank did not build: DOS runs a
-      # program from the folder it lives in, so a program that needs files beside it (a DOS
-      # extender, its data) finds them. Everything in it is copied into the program's own folder
-      # first, so a program that saves never changes the original. The copy costs the folder's
-      # size, once for each probe opened. A program VBlank built gives none, and plays beside
-      # nothing.
-      def initialize(path, hold: true, save_dir: nil, folder: nil)
-        @folder = Dir.mktmpdir("vblank-dos-probe")
-        FileUtils.cp_r(File.join(folder, "."), @folder) if folder
-        program = File.join(@folder, "GAME#{File.extname(path).upcase}")
-        FileUtils.cp(path, program)
-        given = save_dir && File.join(save_dir, "#{File.basename(path, '.*')}#{SAVE_EXTENSION}")
-        FileUtils.cp(given, File.join(@folder, SAVE_NAME)) if given && File.size?(given)
-        @core = Emulator.open_dos(program, hold: hold, in_place: true)
+      # +built+ is false for a program VBlank did not build. DOS runs a program from the folder it
+      # lives in, so that program plays under its own name from its own folder, and finds the files
+      # beside it (a DOS extender, its data). The drive is the emulator's copy of that folder, which
+      # is made once and put back after each run (RubyDOSEmulator::DriveCache), so the folder on
+      # disk never changes and opening it again copies nothing. Such a program keeps its save where
+      # it likes, so +save_dir+ and #save_memory_file do not apply to it.
+      def initialize(path, hold: true, save_dir: nil, built: true)
+        @folder = nil
+        if built
+          @folder = Dir.mktmpdir("vblank-dos-probe")
+          program = File.join(@folder, "GAME#{File.extname(path).upcase}")
+          FileUtils.cp(path, program)
+          given = save_dir && File.join(save_dir, "#{File.basename(path, '.*')}#{SAVE_EXTENSION}")
+          FileUtils.cp(given, File.join(@folder, SAVE_NAME)) if given && File.size?(given)
+        end
+        @core = Emulator.open_dos(program || path, hold: hold, in_place: built)
         @frames = 0
         return unless hold
 
         @core.run_frame until @core.gate_closed? || @core.frames > GATE_FRAMES
         @core.release_gate
+      rescue StandardError
+        @core&.destroy
+        FileUtils.rm_rf(@folder) if @folder
+        raise
       end
 
       SAVE_NAME = "GAME.SAV"
@@ -47,7 +53,9 @@ module VBlank
       # The bytes of the file the program keeps its save memory in, or nil when it has kept none. The
       # program writes it as each pass ends.
       def save_memory_file
-        kept = Dir.children(@folder).find { |name| name.casecmp?(SAVE_NAME) }
+        return nil unless @folder
+
+        kept =Dir.children(@folder).find { |name| name.casecmp?(SAVE_NAME) }
         kept && File.binread(File.join(@folder, kept))
       end
 
@@ -108,7 +116,7 @@ module VBlank
       # Shut the core, so the next side of a film starts with only its own emulator running.
       def close
         @core.destroy
-        FileUtils.rm_rf(@folder)
+        FileUtils.rm_rf(@folder) if @folder
         @closed = true
       end
 

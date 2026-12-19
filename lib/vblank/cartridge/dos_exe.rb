@@ -65,6 +65,10 @@ module VBlank
       def self.header?(bytes) = bytes.bytesize >= HEADER_SIZE && bytes.byteslice(0, MAGIC.bytesize) == MAGIC
       def self.title_field_of(bytes) = bytes.byteslice(TITLE_AT, TITLE_LENGTH)
 
+      # Whether the file is one VBlank wrote: its build always puts the game's title in the header's
+      # padding, which DOS never reads and other linkers leave empty.
+      def self.built_by_vblank?(bytes) = !title_field_of(bytes).to_s.delete("\0").empty?
+
       def console = self.class.console
       def header_title = self.class.title_field_of(@bytes)
       alias buffer bytes

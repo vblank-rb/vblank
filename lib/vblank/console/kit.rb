@@ -55,9 +55,12 @@ module VBlank
     #   open_core(path, save_dir:)
     #                           the emulator its cartridges play in, opened on a cartridge file
     #   save_file_extension     how that emulator names the file it keeps battery-backed RAM in
-    #   open_probe(path, save_dir:, multitap:)
+    #   open_probe(cartridge, path, save_dir:, multitap:)
     #                           a running cartridge as the one reader asks of one, with the
-    #                           console's adapter for more controllers in its second port if asked
+    #                           console's adapter for more controllers in its second port if asked.
+    #                           +cartridge+ is what the reader holds and +path+ the file it was written
+    #                           as, so a console whose cartridge says how it is played (a DOS program
+    #                           that is only a file plays from its own folder) can read that off it
     #   multitap_name           that adapter's name (a Super Multitap, a Team Player), or nil
     #   multitap_available?     whether the console has one
     #   reads_back_sprites?     whether the reader can say whose each sprite is (`sprites`), and
@@ -166,14 +169,10 @@ module VBlank
       # A running cartridge as the one reader asks of one (Diagnostics::Verifier), opened on a
       # cartridge file, and what that file is called. +multitap+ plugs the console's adapter for
       # more controllers into its second port (#multitap_name), which a console with none refuses.
-      def open_probe(path, save_dir:, multitap: false)
+      def open_probe(_cartridge, path, save_dir:, multitap: false)
         refuse_missing_multitap! if multitap
         Diagnostics::Emulator.probe(path, save_dir: save_dir)
       end
-
-      # #open_probe for +cartridge+ (what the reader holds) written as +path+: a console whose programs
-      # play beside other files (DOSKit) says so here, from what the cartridge is.
-      def open_probe_of(_cartridge, path, save_dir:, multitap: false) = open_probe(path, save_dir: save_dir, multitap: multitap)
 
       # The adapter that plugs into the console's second port and takes the third and fourth
       # players' controllers, by its maker's name, or nil for a console with none.
@@ -450,7 +449,7 @@ module VBlank
       def cartridge = Cartridge::SNESROM
       def reading = Diagnostics::SNESReading
       def open_core(path, save_dir:) = Diagnostics::Emulator.open_snes(path, save_dir: save_dir)
-      def open_probe(path, save_dir:, multitap: false) = Diagnostics::SNESProbe.new(path, save_dir: save_dir, multitap: multitap)
+      def open_probe(_cartridge, path, save_dir:, multitap: false) = Diagnostics::SNESProbe.new(path, save_dir: save_dir, multitap: multitap)
       def multitap_name = "Super Multitap"
       def load_emulator! = Diagnostics::Emulator.load_snes!
       def emulator_build = Diagnostics::Emulator.snes_build
@@ -510,7 +509,7 @@ module VBlank
       def cartridge = Cartridge::GenesisROM
       def reading = Diagnostics::GenesisReading
       def open_core(path, save_dir:) = Diagnostics::Emulator.open_genesis(path, save_dir: save_dir)
-      def open_probe(path, save_dir:, multitap: false) = Diagnostics::GenesisProbe.new(path, save_dir: save_dir, multitap: multitap)
+      def open_probe(_cartridge, path, save_dir:, multitap: false) = Diagnostics::GenesisProbe.new(path, save_dir: save_dir, multitap: multitap)
       def multitap_name = "Team Player"
       def load_emulator! = Diagnostics::Emulator.load_genesis!
       def emulator_build = Diagnostics::Emulator.genesis_build
@@ -553,7 +552,7 @@ module VBlank
       def open_core(path, save_dir:) = Diagnostics::Emulator.open_ps1(path, save_dir: save_dir)
       def played_path(cartridge, path) = cartridge.played_path(path)
       def files_written(cartridge, path) = cartridge.files_written(path)
-      def open_probe(path, save_dir:, multitap: false) = Diagnostics::PS1Probe.new(path, save_dir: save_dir, multitap: multitap)
+      def open_probe(_cartridge, path, save_dir:, multitap: false) = Diagnostics::PS1Probe.new(path, save_dir: save_dir, multitap: multitap)
       def multitap_name = "Multitap"
       def load_emulator! = Diagnostics::Emulator.load_ps1!
       def emulator_build = Diagnostics::Emulator.ps1_build
@@ -614,19 +613,18 @@ module VBlank
       # save in, the program's own folder is its drive, so the save file it keeps beside itself is there
       # for the reader afterwards.
       def open_core(path, save_dir:) = Diagnostics::Emulator.open_dos(path, hold: true, in_place: !save_dir.nil?)
-      def open_probe(path, save_dir:, multitap: false)
+      # A program VBlank built plays alone, as the file the reader wrote. A program it did not build
+      # (a file whose header carries no title, Cartridge::DOSEXE.built_by_vblank?) plays where it
+      # lives, as DOS runs a program, so the files beside it are there for it.
+      def open_probe(cartridge, path, save_dir:, multitap: false)
         refuse_missing_multitap! if multitap
-        Diagnostics::DOSProbe.new(path, save_dir: save_dir)
+        return Diagnostics::DOSProbe.new(path, save_dir: save_dir) if built_by_vblank?(cartridge)
+
+        Diagnostics::DOSProbe.new(cartridge.path, built: false)
       end
 
-      # A program that is only a file (one VBlank did not build, or a built one read back from its
-      # file) plays from the folder the file lives in, as DOS runs a program. One built in memory
-      # plays alone.
-      def open_probe_of(cartridge, path, save_dir:, multitap: false)
-        return super unless cartridge.is_a?(Diagnostics::CartridgeFile)
-
-        refuse_missing_multitap! if multitap
-        Diagnostics::DOSProbe.new(path, save_dir: save_dir, folder: File.dirname(File.expand_path(cartridge.path)))
+      private def built_by_vblank?(cartridge)
+        !cartridge.is_a?(Diagnostics::CartridgeFile) || Cartridge::DOSEXE.built_by_vblank?(cartridge.buffer)
       end
 
       # A DOS program draws its sprites in software, and the reader cannot yet say whose each one is.

@@ -82,13 +82,17 @@ module RubyDOSEmulator
     START_GATE_AT = 0x4F2
 
     # +program+ is the path of an .EXE or a .COM; its folder is drive C: (a copy of it, so a program
-    # that saves a file never changes what is on disk; read it back with #drive_file). With +in_place+
-    # the folder itself is the drive, and a file the program writes is there once the machine is shut.
-    # With +hold+ the program is started with the word HOLD after its name (see START_GATE_AT).
+    # that saves a file never changes what is on disk; read it back with #drive_file). The copy is made
+    # once for each folder and put back after each machine, so opening the same folder again copies
+    # nothing (DriveCache says how). With +in_place+ the folder itself is the drive, and a file the
+    # program writes is there once the machine is shut. With +hold+ the program is started with the word
+    # HOLD after its name (see START_GATE_AT).
     def initialize(program, hold: false, in_place: false)
       @hold = hold
       @dir = Dir.mktmpdir("ruby-dos-emulator")
-      @drive = in_place ? File.dirname(File.expand_path(program)) : copied_folder_of(program)
+      folder = File.dirname(File.expand_path(program))
+      @lease = in_place ? nil : acquire_drive(folder)
+      @drive = @lease ? @lease.path : folder
       @frames = 0
       @held = []
       start(File.basename(program))
@@ -214,11 +218,12 @@ module RubyDOSEmulator
 
     private
 
-    def copied_folder_of(program)
-      drive = File.join(@dir, "c")
-      FileUtils.mkdir_p(drive)
-      FileUtils.cp_r(File.join(File.dirname(File.expand_path(program)), "."), drive)
-      drive
+    # The lease on a copy of +folder+, or nothing left behind when it cannot be made.
+    def acquire_drive(folder)
+      DriveCache.lease(folder)
+    rescue StandardError
+      FileUtils.rm_rf(@dir)
+      raise
     end
 
     # Opens a copy of the core of its own and starts the machine on +program+. A machine that cannot
@@ -243,6 +248,9 @@ module RubyDOSEmulator
       @machine&.close
       @machine = nil
       FileUtils.rm_rf(@dir)
+      lease = @lease
+      @lease = nil
+      lease&.give_back # after the machine is shut, so nothing is writing
     end
 
     def memory(id) = @machine.memory(id)

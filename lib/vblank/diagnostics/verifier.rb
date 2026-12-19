@@ -1388,7 +1388,7 @@ module VBlank
         @rom.write(@cartridge_file.path)
         @cartridge_file.removing_files_written(kit.files_written(@rom, @cartridge_file.path))
         write_save_memory if @save
-        @probe = kit.open_probe_of(@rom, kit.played_path(@rom, @cartridge_file.path), save_dir: @save_dir, multitap: multitap?)
+        @probe = kit.open_probe(@rom, kit.played_path(@rom, @cartridge_file.path), save_dir: @save_dir, multitap: multitap?)
         @cartridge_file.playing_in(@probe)
         read_picture_size
         @probe.clock_at(@clock, set: @clock_set) if @clock

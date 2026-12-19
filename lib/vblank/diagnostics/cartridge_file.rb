@@ -30,7 +30,7 @@ module VBlank
       def initialize(path, multitap: false)
         raise ArgumentError, "There is no cartridge file at #{path}. Give the path of a cartridge file." unless File.file?(path)
 
-        @path = path.to_s
+        @path = File.expand_path(path.to_s) # absolute now, so a later change of directory cannot move it
         @buffer = File.binread(path).freeze
         @kind = self.class.kinds.find { |kind| kind.header?(@buffer) }
         refuse_non_cartridge!
