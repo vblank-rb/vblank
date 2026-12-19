@@ -51,17 +51,17 @@ class TestGenesisZ80RamMap < Minitest::Test
   # game's own sounds each add to, can have the 192 bytes: its swells' and own sound's bytes sit
   # at the top of the memory instead (TOP_STATE).
   def test_the_voice_records_have_room_for_the_kinds_still_to_come
-    used = [Player::VOICE_RECORDS + (Player::RECORD_VOICES * Player::RECORD_BYTES), Player::SLIDE + Player::SLIDE_BYTES, Player::HELD + 1,
-            Player::SCALED + 16, Player::SWELLS + (Player::SWELL_VOICES * Player::SWELL_BYTES)].max
+    used = [Player::VOICE_RECORDS + (Player::RECORD_VOICES * Player::RECORD_BYTES), Player::HELD + 1, Player::SCALED + 16].max
 
-    assert_operator Player::VOICE_STATE_END - used, :>=, 24, "room left in the block for the kinds still to come"
+    assert_operator Player::VOICE_STATE_END - used, :>=, 16, "room left in the block for the kinds still to come"
   end
 
   # Each kind's bytes in a voice's record sit inside the record and apart from the next kind's, for
   # every voice the kind has.
   def test_each_kind_keeps_to_its_own_bytes_of_a_voices_record
     kinds = [[:fall, Player::RECORD_FALL, Player::FALL_BYTES], [:fade, Player::RECORD_FADE, Player::FADE_BYTES],
-             [:shapes, Player::RECORD_SHAPES, Player::SHAPE_BYTES], [:wobble, Player::RECORD_WOBBLE, Player::WOBBLE_BYTES]]
+             [:shapes, Player::RECORD_SHAPES, Player::SHAPE_BYTES], [:wobble, Player::RECORD_WOBBLE, Player::WOBBLE_BYTES],
+             [:swell, Player::RECORD_SWELL, Player::SWELL_KEPT], [:slide, Player::RECORD_SLIDE, Player::SLIDE_BYTES]]
 
     kinds.combination(2) do |(name, from, bytes), (other, other_from, other_bytes)|
       refute from < other_from + other_bytes && other_from < from + bytes, "#{name} and #{other} share a byte of a voice's record"
@@ -73,7 +73,7 @@ class TestGenesisZ80RamMap < Minitest::Test
   # The largest program the player makes: songs, the music volume that stops the count while silent,
   # and the game's own sounds. What a sound effect with a name will add (its code and its records)
   # is built into the room this leaves, so a change that takes it back fails here.
-  LARGEST_PROGRAM_MOST_BYTES = Player::VOICE_STATE - 280
+  LARGEST_PROGRAM_MOST_BYTES = Player::VOICE_STATE - 340
 
   private def largest_program
     game = VBlank.game("Z80 LARGEST", consoles: %i[genesis]) do

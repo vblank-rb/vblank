@@ -349,6 +349,29 @@ class TestGenesisZ80SongLevel < Minitest::Test
     end
   end
 
+  # Both square voices swelling at once, at different rates and holding at the level at different
+  # moments: each voice's swell is its own record, so one that steps the other's bytes, or none, is
+  # a different log.
+  private def two_swells_score
+    Score.new(tempo: 60, ticks_per_beat: 24, length: 40, plays_once: true,
+              parts: [Score::Part.new(swell: :fast, notes: [note(0, :C4, 14, volume: 3), note(16, :E4, 10, volume: 0)]),
+                      Score::Part.new(swell: :slow, notes: [note(2, :G4, 12, volume: 1), note(18, :A4, 12, volume: 6)])])
+  end
+
+  def test_a_swell_on_each_square_voice_logs_what_the_interpreter_logs
+    [{ 0 => 50 }, { 6 => 50, 14 => 100, 30 => 25 }].each do |levels|
+      z80 = assert_logs_alike(two_swells_score, levels: levels, at_least: 10)
+
+      assert_equal [1, 2], z80.select { |entry| entry.first == :loudness }.map { |entry| entry[1] }.uniq.sort
+    end
+  end
+
+  def test_the_checked_run_holds_a_swell_on_each_square_voice_to_the_interpreter
+    [{ 0 => 50 }, { 6 => 50, 14 => 100, 30 => 25 }].each do |levels|
+      Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(two_swells_score, levels: levels), frames: FRAMES) }
+    end
+  end
+
   # A swell climbing a wake late (a tick's wake, not each wake's) is a different count.
   def test_a_swell_on_the_wrong_wake_is_named_by_the_checked_run
     register = Chip.psg_volume_register(0)
