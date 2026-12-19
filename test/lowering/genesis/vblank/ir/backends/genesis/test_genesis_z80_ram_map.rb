@@ -59,6 +59,15 @@ class TestGenesisZ80RamMap < Minitest::Test
     assert_operator Player::CHANNEL_FLAGS + 1, :<=, Player::CHANNEL_BYTES
   end
 
+  # The owners of the four voices are in the player's page, which the power-on clears, and in one
+  # 256-byte page (:owner_of_part adds a voice number to the low byte).
+  def test_the_voices_owners_are_in_the_cleared_page_and_in_one_256_byte_page
+    owners = Player::OWNERS...(Player::OWNERS + Player::RECORD_VOICES)
+
+    assert_operator owners.end, :<=, Player::PLAYER_END
+    assert_equal owners.begin >> 8, (owners.end - 1) >> 8
+  end
+
   # The block was cut from 512 bytes to 320 so that the program, which the music volume and the
   # game's own sounds each add to, can have the 192 bytes: its swells' and own sound's bytes sit
   # at the top of the memory instead (TOP_STATE).

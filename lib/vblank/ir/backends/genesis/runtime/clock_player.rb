@@ -105,7 +105,9 @@ module VBlank
             PENDING_PARTS = PLAYER + 0x48 # One when a part's note has its chip writes made and its stream and log still to read
             FM_SLOT = PLAYER + 0x49 # The FM voice's place among the three of its half of the chip (0 to 2)
             FM_KEY = PLAYER + 0x4A # What register $28 takes for the FM voice
-            PLAYER_END = 0x1F70 # The end of the player's page; TOP_STATE follows it
+            # Which rank holds each PSG voice, a byte a voice, nought for nobody (:claim_channel).
+            OWNERS = PLAYER + 0x4E # Must stay in one 256-byte page: :owner_of_part adds a voice number to the low byte
+            PLAYER_END = PLAYER + 0x52 # The end of the player's page; TOP_STATE follows it
             SONG_RANK = PLAYER + 8 # The song's rank, as its place among the game's ranks (IR::Tunes.ranks_in_order); nought is nobody's
             # ### The channel records
             #
@@ -307,7 +309,7 @@ module VBlank
             PART_PATCH_ENTRY = 10 # The number of the sound log entry the loading of PART_PATCH makes, two bytes
             CHANNEL_RANK = 12 # The rank the channel holds a voice at: its song's, as a place among the game's ranks
             CHANNEL_FLAGS = 13
-            YIELDED_BIT = 0 # A note that found its voice held by a higher rank: written and logged nowhere
+            YIELDED_BIT = 0 # In CHANNEL_FLAGS: the note just read found its voice held by a higher rank, so it is written and logged nowhere
 
             # The copy of the instrument a note or a load is written from, below the stack: the
             # Z80's memory above the reader's probe reply (ClockDriver::PROBE_REPLY, up to 255
@@ -370,6 +372,7 @@ module VBlank
               emit_part_finish(z)
               emit_effects(z)
               emit_own_commands(z) if own?
+              emit_tone(z)
               emit_table_reading(z)
               z.label :attenuation
               z.data_bytes(ChipWrites::ATTENUATION, (0..15).to_a) # then each attenuation as it is named (NAMED_ATTENUATION)
@@ -396,7 +399,7 @@ module VBlank
             def emit_cleared(z)
               z.load :hl, PLAYER
               z.load :de, PLAYER + 1
-              z.load :bc, STEPPING + 1 - PLAYER - 1
+              z.load :bc, OWNERS + RECORD_VOICES - PLAYER - 1
               z.load [:hl], 0
               z.ldir
               z.xor_a :a
@@ -599,6 +602,11 @@ module VBlank
               z.xor_a :a
               z.load [FALLING], :a
               z.load [FADING], :a
+              # The song's voices are free. (No sound effect holds a voice yet; one that does keeps
+              # its own, as Reference::Player#silence_song leaves it.)
+              z.load :hl, 0
+              z.load [OWNERS], :hl
+              z.load [OWNERS + 2], :hl
               z.load :de, [STOP_ENTRY]
               z.call :log_entry
               # One turn of a loop for each PSG voice, C the voices' bits shifted down a turn at a
@@ -1436,7 +1444,10 @@ module VBlank
               z.load [:ix, PART_BANK], :c
               z.load [:ix, PART_BANK + 1], :b
               z.call :effects_written
-              z.call :level_note_kept if level?
+              if level?
+                z.bit YIELDED_BIT, [:ix, CHANNEL_FLAGS]
+                z.call :z, :level_note_kept
+              end
               z.set PENDING_BIT, [:ix, PART_INFO]
               z.load :a, 1
               z.load [PENDING_PARTS], :a
@@ -1478,12 +1489,20 @@ module VBlank
               z.load [:ix, PART_PLACE + 1], :h
               z.load [:ix, PART_BANK], :c
               z.load [:ix, PART_BANK + 1], :b
+              z.bit YIELDED_BIT, [:ix, CHANNEL_FLAGS]
+              z.jump :nz, :finishing_yielded
               z.call :part_logged
+              z.label :finishing_waited
               z.load :a, [:ix, PART_WAIT]
               z.or_a [:ix, PART_WAIT + 1]
               z.ret :nz
               z.call :part_reload
               z.jump :part_finishing
+              # A note that yielded was neither written nor logged; its entries are read and its
+              # wait kept, and the mark is for this note alone.
+              z.label :finishing_yielded
+              z.res YIELDED_BIT, [:ix, CHANNEL_FLAGS]
+              z.jump :finishing_waited
             end
 
             # :effects_written makes a note's writes to the chip (the writes Genesis::ChipWrites.song_note
@@ -1510,9 +1529,44 @@ module VBlank
               z.ret :z
               z.load :de, [HIT_ENTRY]
               z.jump :log_entry
+              # :claim_channel, for the PSG part IX points to (Reference::Player#claim_channel):
+              # OWNERS holds the rank of whoever holds each voice, nought for nobody. A part whose
+              # rank is below the holder's yields: the carry is set and so is its YIELDED_BIT
+              # (which :part_finishing clears), and the note keeps its time and is written and
+              # logged nowhere. The part's SET_ events before the note (a fall, a shape, a wobble)
+              # have already written the voice's record, which a sound effect that holds the voice
+              # will have to keep apart. Otherwise the part holds
+              # the voice, which a rest or a note with no volume lets go (:owner_released).
+              # Spoils A, DE and HL; keeps BC.
+              z.label :claim_channel
+              z.call :owner_of_part
+              z.load :a, [:ix, CHANNEL_RANK]
+              z.cp_a [:hl]
+              z.jump :c, :claim_yielded
+              z.load [:hl], :a
+              z.ret
+              z.label :claim_yielded
+              z.set YIELDED_BIT, [:ix, CHANNEL_FLAGS]
+              z.ret
+              # :owner_released, a part that rests or has no volume: nobody holds its voice.
+              z.label :owner_released
+              z.call :owner_of_part
+              z.load [:hl], 0
+              z.ret
+              # :owner_of_part, HL the owner byte of the voice the part IX points to plays (the four
+              # bytes are in one page, so no carry). Spoils A.
+              z.label :owner_of_part
+              z.load :a, [:ix, PART_INFO]
+              z.and_a 3
+              z.add_a OWNERS & 0xFF
+              z.load :l, :a
+              z.load :h, OWNERS >> 8
+              z.ret
               z.label :effects_written
               z.bit FM_BIT, [:ix, PART_INFO]
               z.jump :nz, :effects_fm
+              z.call :claim_channel
+              z.ret :c
               z.call :own_fade_taken_back if own?
               z.load :a, [:ix, PART_INFO]
               z.and_a 3
@@ -1528,7 +1582,7 @@ module VBlank
               z.load :a, [:ix, PART_VOLUME]
               z.or_a :a
               z.jump :z, :effects_silence
-              emit_tone(z, 0x80)
+              z.call :tone_written
               z.call :attenuation_of_volume
               z.or_a 0x90
               z.or_a :d
@@ -1538,7 +1592,7 @@ module VBlank
               z.load :a, 0x9F
               z.or_a :d
               z.load [PSG], :a
-              z.ret
+              z.jump :owner_released
               z.label :effects_noise
               z.load :a, [PITCH]
               z.load :b, :a
@@ -1546,7 +1600,8 @@ module VBlank
               z.or_a :b
               z.jump :z, :effects_noise_rest
               # The third voice's length of wave steps the noise (ChipWrites::NOISE_CLOCK_VOICE).
-              emit_tone(z, 0x80 | (ChipWrites::NOISE_CLOCK_VOICE << 5))
+              z.load :d, ChipWrites::NOISE_CLOCK_VOICE << 5
+              z.call :tone_written
               z.load :a, 0xE0 | ChipWrites::NOISE_CLOCKED_BY_TONE | ChipWrites::HISS
               z.bit RATTLE_BIT, [:ix, PART_INFO]
               z.jump :z, :effects_noise_setting
@@ -1592,6 +1647,7 @@ module VBlank
               z.load [:hl], 0
               z.ret
               z.label :effects_noise_rest
+              z.call :owner_released
               z.load :a, 0x9F | (ChipWrites::NOISE_VOICE << 5)
               z.load [PSG], :a
               # A rest ends the fade of the hit before it.
@@ -1999,7 +2055,7 @@ module VBlank
               z.load :a, :d
               z.load [PITCH + 1], :a
               z.load :d, SLIDING_VOICE << 5
-              emit_tone(z, 0x80)
+              z.call :tone_written
               z.ret
             end
 
@@ -2134,7 +2190,7 @@ module VBlank
               z.sub_a :b
               3.times { z.rrca } # the voice number times 32
               z.load :d, :a
-              emit_tone(z, 0x80)
+              z.call :tone_written
               z.pop :bc
               z.jump :wobble_hold
               z.label :wobble_unmoved
@@ -2393,14 +2449,16 @@ module VBlank
               z.ret
             end
 
-            # A PSG voice's two bytes for the length of wave in PITCH: the first byte +first+ (the
-            # voice's bits for the voice D names, or the noise clock's voice) with the length's low
-            # four bits, then the length's top six bits.
-            def emit_tone(z, first)
+            # :tone_written, a PSG voice's two bytes for the length of wave in PITCH: the first byte
+            # holds the voice D names (its number times 32) and the length's low four bits, then the
+            # length's top six bits. Spoils A and B. One routine for every caller, where a copy at
+            # each was a third of what the Z80's program had left.
+            def emit_tone(z)
+              z.label :tone_written
               z.load :a, [PITCH]
               z.and_a 0x0F
-              z.or_a first
-              z.or_a :d if first == 0x80
+              z.or_a 0x80
+              z.or_a :d
               z.load [PSG], :a
               z.load :a, [PITCH]
               4.times { z.rrca }
@@ -2411,6 +2469,7 @@ module VBlank
               z.and_a 0x30
               z.or_a :b
               z.load [PSG], :a
+              z.ret
             end
 
             # Reading the table through the window: :table_at gives the window place in HL and the

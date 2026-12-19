@@ -58,7 +58,12 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
   # under the same bound.
   # The channel records (16 bytes each, with a rank) lengthened it by a few bytes: re-recorded at
   # 84,720, still under the same bound. The length alone moved it, with the operator's leave.
-  OUR_LATEST_PSG_VOLUME_CYCLES = 84_720
+  # Each PSG note now claims its voice (ClockPlayer :claim_channel, a few instructions before its
+  # write, so a part after two others in a wake is written later) and the tone's bytes are one
+  # shared routine (a call and return a write): re-recorded at 94,617, still under the same bound.
+  # This is the cost of the work, not of the length, and is the one figure here that rose by more
+  # than the length would move it.
+  OUR_LATEST_PSG_VOLUME_CYCLES = 94_617
 
   # The latest each kind of write of the FM song below was made after its overflow, in a wake that
   # loaded an instrument and in one that did not (see Z80WakeOrder for what the retail driver
@@ -69,9 +74,11 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
   # (see above) and the earlier read of each instrument byte re-recorded every figure: the total
   # level 79,629 and 344,052, all still far under the retail bound. The swells and the slide in
   # the voice records changed the length once more (see above): the figures below, all still far
-  # under the retail bound. The one clearing routine (see above) moved them once more.
-  OUR_LATEST_FM = { [:fm_key_on, false] => 92_268, [:fm_key_on, true] => 357_696, [:fm_total_level, false] => 79_293, [:fm_total_level, true] => 344_766,
-                    [:psg_volume, false] => 36_453, [:psg_volume, true] => 388_131 }.freeze
+  # under the retail bound. The one clearing routine (see above) moved them once more, and the
+  # claim and the shared tone routine (see above) once more: the PSG voice's volume in the FM
+  # song gained the claim's few instructions.
+  OUR_LATEST_FM = { [:fm_key_on, false] => 92_649, [:fm_key_on, true] => 357_696, [:fm_total_level, false] => 79_629, [:fm_total_level, true] => 344_766,
+                    [:psg_volume, false] => 39_066, [:psg_volume, true] => 390_162 }.freeze
 
   # The latest an FM operator's total level was set after its overflow, by a level change reaching
   # the sounding voices of the FM song below, in a wake that loaded no instrument and in one that
@@ -80,7 +87,8 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
   # the retail bound. The voice records' change of length re-recorded them at 100,932 and
   # 375,678, and the earlier read of each instrument byte at 101,175 and 360,126. The swells and
   # the slide in the voice records moved them to 101,214 and 361,677, still under the retail bound.
-  OUR_LATEST_LEVEL_TOTAL_LEVEL = { false => 101_214, true => 361_677 }.freeze
+  # The claim and the shared tone routine (see above) moved the first to 101,772.
+  OUR_LATEST_LEVEL_TOTAL_LEVEL = { false => 101_772, true => 361_677 }.freeze
 
   private def note(at, key, length = 1, **options) = Score::Note.new(at: at, key: key, length: length, **options)
 
