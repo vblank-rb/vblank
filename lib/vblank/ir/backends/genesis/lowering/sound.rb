@@ -56,11 +56,25 @@ module VBlank
             # What the plays and the recordings are to the author, for a cartridge too full for them.
             PLAYS = M68000::Holding.new(what: "the game's recordings", fix: "play fewer different recordings, or shorter ones")
 
+            # Whether a song of +program+ has a part that plays a recording.
+            def self.recorded_song_parts?(program)
+              program.walk.any? { |node| node.kind == :song && node.voices.any? { |part| IR::Tunes.part_kind(part) == :recorded } }
+            end
+
             # Whether +program+ plays recordings, of its own or as a song's part, and so carries their count and
             # the sound processor's program (Runtime::Recordings).
             def self.samples?(program)
               program.walk.any? { |node| node.kind == :play_sample } ||
                 program.walk.any? { |node| node.kind == :song && node.voices.any? { |part| IR::Tunes.part_kind(part) == :recorded } }
+            end
+
+            # Whether the Z80 plays this game's recorded song parts: it plays the songs (the test
+            # build of the clock driver), and every recording in the game is a song part's.
+            def self.z80_recorded_parts?(program)
+              return false unless Runtime::ClockDriver.wanted? && Runtime::ClockDriver.plays_songs? && Runtime::ClockDriver.reads_rom?
+
+              kinds = program.walk.map(&:kind)
+              !kinds.intersect?(%i[play_sample stop_sample]) && samples?(program)
             end
 
             # The table of the game's plays, one row each (Runtime::Recordings), labelled "recording_plays", and
@@ -179,7 +193,12 @@ module VBlank
             # game asks around them.
             def refuse_unmade_z80_song_parts!
               Genesis::Z80SongTable.new(@program).data
+              recorded = Lowering::Sound.recorded_song_parts?(@program)
               asked = {
+                "a song part that plays a recording, in a game with sound effects" => recorded && @music.effects?,
+                "a song part that plays a recording, in a game that sets the music volume" => recorded && Genesis::Music.follows_level?(@program),
+                "a song part that plays a recording, in a game that makes sounds of its own (`beep`, `noise`, `wave`)" => recorded && Lowering::Sound.own_sounds?(@program),
+                "a song part that plays a recording, in a game that plays recordings of its own (`play_sample`)" => recorded && @program.walk.any? { |node| %i[play_sample stop_sample].include?(node.kind) },
                 "sound effects, in a player built without room for them" => @music.effects? && !Runtime::ClockDriver.holds_voices?,
                 "sound effects that start on a tick of the effects' count (`effects_start: :on_next_tick`)" => @music.effects? && IR::Tunes.effects_start_on_tick?(@program),
                 "a song asked for with `this_frame: true`" => @program.walk.any? { |node| %i[play_song play_from_list].include?(node.kind) && node.this_frame },

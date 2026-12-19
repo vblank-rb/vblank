@@ -927,16 +927,17 @@ module VBlank
             # rt_clock_driver_start, as the game starts: the program copied into the Z80's memory
             # and started, its mailbox clear, the bus held all the while (Runtime::Boot holds it
             # from power-on) and released at the end.
-            def emit_start(asm, plan, level: false, own_sounds: false)
+            def emit_start(asm, plan, level: false, own_sounds: false, recordings: false)
               h = Console::GenesisHardware
-              code = with_own_sounds(own_sounds) { with_music_volume(level, silent_stops: plan.silent_stops_ticks) { program(plan) } }
+              recordings ||= takes_recordings?
+              code = with_own_sounds(own_sounds) { with_recordings(recordings) { with_music_volume(level, silent_stops: plan.silent_stops_ticks) { program(plan) } } }
               raise ArgumentError, "the Z80's program is #{code.length} bytes, which runs into the ring of requests at #{RING}" if code.length > RING
               asm.label("rt_clock_driver_start")
               asm.label("rt_clock_driver_plays") if plays_songs?
               asm.label("rt_clock_driver_own") if plays_songs? && own_sounds
               asm.label("rt_clock_driver_wave") if plays_songs? && own_sounds == :wave
               asm.label("rt_clock_driver_holders") if holds_voices?
-              asm.label("rt_clock_driver_recordings") if takes_recordings?
+              asm.label("rt_clock_driver_recordings") if plays_songs? && recordings
               asm.label("rt_clock_driver_levels") if plays_songs? && level
               asm.label("rt_clock_driver_silent") if plays_songs? && level && plan.silent_stops_ticks
               asm.lea(asm.abs_l("rt_clock_driver_program"), asm.a(0))

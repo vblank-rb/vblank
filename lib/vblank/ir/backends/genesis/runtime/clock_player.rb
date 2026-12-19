@@ -348,6 +348,10 @@ module VBlank
             PART_VOLUME = 7
             DONE_BIT = 5
             FM_BIT = 4 # An FM part: its voice (0 to 5) is the bits below
+            # A part that plays a recording (ClockRecordings) is kept as an FM part of a seventh
+            # voice, which the chip has not: it takes no instrument and no key, and its notes are
+            # the tags NOTE_RECORDED and REST_RECORDED, which never reach a chip write.
+            RECORDED_VOICE = Z80SongTable::RECORDED_PART - IR::Tunes::FM_CHANNEL
             PART_PATCH = 8 # The instrument the stream has set, or NO_PATCH
             PART_DECAY = PART_PATCH # ...and a noise part, which has none, keeps the step its hits fade by here
             PART_LOADED = 9 # The instrument the voice has loaded, or NO_PATCH
@@ -433,6 +437,7 @@ module VBlank
               z.data_bytes(1, 2, 4, 8)
               z.label :fm_voice_bits
               z.data_bytes(1, 2, 4, 8, 16, 32)
+              z.data_bytes(0, 0) if recordings? # the seventh voice, which a recorded part is, keys nothing
               z.label :fm_volume_down
               z.data_bytes(FM_VOLUME_DOWN)
               emit_level(z) if level?
@@ -459,6 +464,9 @@ module VBlank
             # Whether channels of this game can hold voices against each other
             # (ClockDriver.holds_voices?).
             def holds_voices? = ClockDriver.holds_voices?
+
+            # Whether this player plays recordings (ClockDriver.takes_recordings?).
+            def recordings? = ClockDriver.takes_recordings?
 
             # Whether this player takes the game's own sounds (ClockDriver.takes_own_sounds?).
             def own? = ClockDriver.takes_own_sounds?
@@ -739,6 +747,9 @@ module VBlank
               end
               z.load :de, [STOP_ENTRY]
               ClockDriver.emit_log_entry_call(z)
+              if recordings?
+                z.call :recording_stop
+              end
               # One turn of a loop for each PSG voice, C the voices' bits shifted down a turn at a
               # time and B the voices left. The voice's number comes from B, its bits in the
               # command byte at 32 a voice.
@@ -1439,6 +1450,12 @@ module VBlank
               z.jump :z, :event_set_wobble
               z.cp_a Z80SongTable::CLEAR_WOBBLE
               z.jump :z, :event_clear_wobble
+              if recordings?
+                z.cp_a Z80SongTable::NOTE_RECORDED
+                z.jump :z, :event_recorded_note
+                z.cp_a Z80SongTable::REST_RECORDED
+                z.jump :z, :event_recorded_rest
+              end
               if level?
                 z.cp_a Z80SongTable::SET_CHANGES
                 z.jump :z, :event_changes
@@ -1668,6 +1685,30 @@ module VBlank
               z.ret
               z.label :event_saved
               z.ret
+              if recordings?
+                # A recorded note: the place of its row, then the same as a note of any part, but
+                # the recording is started (ClockRecordings :recording_note), not a chip written.
+                z.label :event_recorded_note
+                emit_fetch(z)
+                z.load [PITCH], :a
+                emit_fetch(z)
+                z.load [PITCH + 1], :a
+                z.jump :event_recorded_written
+                z.label :event_recorded_rest
+                z.xor_a :a
+                z.load [PITCH], :a
+                z.load [PITCH + 1], :a
+                z.label :event_recorded_written
+                z.load [:ix, PART_PLACE], :l
+                z.load [:ix, PART_PLACE + 1], :h
+                z.load [:ix, PART_BANK], :c
+                z.load [:ix, PART_BANK + 1], :b
+                z.call :recording_note
+                z.set PENDING_BIT, [:ix, PART_INFO]
+                z.load :a, 1
+                z.load [PENDING_PARTS], :a
+                z.ret
+              end
             end
 
             # :part_finishing, for the part IX points to if its note's chip writes were made
@@ -1730,8 +1771,18 @@ module VBlank
               z.call :log_entry
               # An FM note that loaded its instrument logs that between the note and its voice
               # (Reference::Player#play_song_frame).
-              z.bit FM_BIT, [:ix, PART_INFO]
-              z.jump :z, :effects_voice_entry
+              if recordings?
+                z.load :a, [:ix, PART_INFO]
+                z.bit FM_BIT, :a
+                z.jump :z, :effects_voice_entry
+                # A recorded note makes no voice entry.
+                z.and_a 7
+                z.cp_a RECORDED_VOICE
+                z.ret :z
+              else
+                z.bit FM_BIT, [:ix, PART_INFO]
+                z.jump :z, :effects_voice_entry
+              end
               z.bit LOADED_BIT, [:ix, PART_INFO]
               z.jump :z, :effects_voice_entry
               z.load :e, [:ix, PART_PATCH_ENTRY]

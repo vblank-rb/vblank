@@ -219,7 +219,10 @@ module VBlank
           tempo_step = (IR::Tunes.effect_tempo_step(program) if clock_step)
           count_at_song_start = (IR::Tunes.effect_count_at_song_start(program) if tempo_step)
           tune_tempo_steps = (IR::Tunes.tune_tempo_steps(program) if tempo_step)
-          samples = Lowering::Sound.samples?(program)
+          # A song's recorded parts are the Z80's to play where it plays the songs and the game
+          # plays no recording of its own: the 68000 then keeps no recordings (Runtime::ClockRecordings).
+          z80_recordings = Lowering::Sound.z80_recorded_parts?(program)
+          samples = Lowering::Sound.samples?(program) && !z80_recordings
           over = picture == :painted && IR::SpritesOverPicture.any?(program)
           counted = IR::Frames.counts_from_power_on?(program)
           bends = picture == :tiled && !cache.plan.row_bends.empty?
@@ -255,10 +258,10 @@ module VBlank
                                              music: music,
                                              music_level_at: (follows_level ? (wakes ? Runtime::Wakes.level_at(memory) : lowering.variables[IR::Tunes::LEVEL]) : nil),
                                              effects: effects, effect_clock_step: clock_step, effect_tempo_step: wakes ? wakes.effect_step : tempo_step,
-                                             wakes: wakes, level_from: (lowering.variables[IR::Tunes::LEVEL] if wakes && follows_level), own_sounds: (songs && Lowering::Sound.own_sounds?(program)),
+                                             wakes: wakes, level_from: (lowering.variables[IR::Tunes::LEVEL] if wakes && follows_level), own_sounds: (songs && Lowering::Sound.own_sounds?(program)), z80_recordings: z80_recordings,
                                              effect_count_at_song_start: count_at_song_start, tune_tempo_steps: tune_tempo_steps,
                                              plays: (lowering.recordings_sections if samples),
-                                             recorded_parts: lowering.recorded_parts?,
+                                             recorded_parts: (lowering.recorded_parts? unless z80_recordings),
                                              backdrop: lowering.backdrop_copied?, sprites_over_picture: over,
                                              scene_backdrops: Lowering::Picture.scene_backdrops?(program, cache.handover),
                                              scene_tiles: scene_tiles, scene_colors: scene_colors,

@@ -195,7 +195,10 @@ module VBlank
               # The run ends where pass N + 1 would begin, but the interpreter played N passes: the
               # wakes it has are those before the blank that ends pass N, which its moment counts.
               last_pass = @moments.reverse.find { |moment| moment.frame != :end }&.frame || :end
-              @moments = @moments.map { |moment| moment.with(sounds: z80_entries_by_moment(moment.frame == :end ? last_pass : moment.frame)) }
+              @moments = @moments.map do |moment|
+                count = z80_entries_by_moment(moment.frame == :end ? last_pass : moment.frame)
+                moment.with(sounds: count, sounding: (z80_sounding_after(count) if z80_recording?) || moment.sounding)
+              end
               @sounds = @moments.last.sounds
             end
           end
@@ -327,6 +330,14 @@ module VBlank
             end
           end
 
+          # The recording the Z80 sounded once its log held +count+ entries: as it was when it first
+          # held that many (read between wakes), or, for a count it never held at a read, as of the
+          # last count below it.
+          def z80_sounding_after(count)
+            known = @z80_sounding_by_entries.keys.select { |size| size <= count }.max
+            @z80_sounding_by_entries.fetch(known) if known
+          end
+
           # How many entries the Z80 made that the interpreter holds as the blank that ends pass
           # +frame+ comes (or, for the moment the run ended on, as its last blank comes): those of a
           # wake whose moment on the plan is before the blank, however late the Z80 entered it (how
@@ -414,6 +425,11 @@ module VBlank
             return unless @rom.built.code.key?("rt_clock_driver_logs")
 
             driver = Runtime::ClockDriver
+            # The recording sounding is read as the log is, so a moment holds both as of one time
+            # (read between wakes).
+            # Read only between wakes: a wake part way through has made some of its entries and not
+            # the note's play, or the other way about.
+            sounding = z80_recordings_sounding if z80_recording? && @core.z80_ram_read8(Runtime::ClockPlayer::TICKING).zero?
             made = @core.z80_ram_read8(driver::SOUND_LOGGED) | (@core.z80_ram_read8(driver::SOUND_LOGGED + 1) << 8)
             if made - @z80_entries.size > driver::SOUND_LOG_ENTRIES
               raise CannotAnswer, "the Z80 logged more than #{driver::SOUND_LOG_ENTRIES} sounds in one frame, more than its sound log holds"
@@ -424,6 +440,7 @@ module VBlank
               number = @core.z80_ram_read8(at) | (@core.z80_ram_read8(at + 1) << 8)
               @z80_entries << @places.sound_entries.fetch(number & ~Runtime::Wakes::DIRECT_BIT)
             end
+            (@z80_sounding_by_entries ||= {})[@z80_entries.size] = sounding if sounding
           end
 
           # A pass whose requests did not fit the ring was dropped whole by the 68000 and counted
@@ -514,6 +531,18 @@ module VBlank
 
           def in_interpreter_words(entries) = entries.map { |entry| Music.interpreter_entry(entry) }
 
+          # Whether the Z80 plays the game's recorded song parts (Runtime::ClockRecordings).
+          def z80_recording? = z80_plays? && @rom.built.code.key?("rt_clock_driver_recordings")
+
+          # The recording the Z80 is sounding now, as a list: its row's place is kept in its memory
+          # (ClockRecordings::PLAYING_ROW). A Genesis sounds one at a time.
+          def z80_recordings_sounding
+            row = @core.z80_ram_read8(Runtime::ClockRecordings::PLAYING_ROW) | (@core.z80_ram_read8(Runtime::ClockRecordings::PLAYING_ROW + 1) << 8)
+            return [] if row.zero?
+
+            [Z80SongTable.new(@places.source_program).recording_names_by_row.fetch(row)]
+          end
+
           def playing_recordings? = @places.runtime.key?(Runtime::Recordings::PLACE)
 
           def place_of_recording = runtime_place(Runtime::Recordings::PLACE)
@@ -522,6 +551,7 @@ module VBlank
           # ended (Runtime::Recordings::KEPT_BY_PASS), the interpreter's mix at that frame boundary,
           # or as it is now for the moment the run ended. None for a game that plays none.
           def recordings_at(frame)
+            return [] if z80_recording?
             return [] unless playing_recordings?
 
             number = if frame == :end
@@ -544,6 +574,7 @@ module VBlank
             @z80_arrivals = []
             @z80_batch_tags = []
             @z80_entries = []
+            @z80_sounding_by_entries = {}
             @z80_ring_read = 0
             @timer_overflows = []
             @z80_records_missed = 0

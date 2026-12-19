@@ -50,6 +50,9 @@ module VBlank
             # The state a wake and a start keep in memory, 40 bytes below the voice records
             # (ClockPlayer::VOICE_STATE), which the program must stay under in a build with
             # recordings (ClockDriver.refuse_oversized_program!).
+            # A recording read one byte a tick of Timer A, in 256ths (Recordings.z80_step): the one
+            # speed the sounder makes so far.
+            NATURAL_STEP = 256
             STATE_BYTES = 40
             STATE = ClockPlayer::VOICE_STATE - STATE_BYTES
             # A play asked for, which the next wake starts: nought, or the bank of the cartridge the
@@ -73,6 +76,14 @@ module VBlank
             # What ROM_UNSAFE is put back to when the song player's own read of the cartridge
             # closes: nought, or UNSAFE_STOPPED while a recording plays (see above).
             UNSAFE_REST = STATE + 20
+            # The samples of the recording after the stretch the reader is in: the window shows 32
+            # KB of the cartridge at a time, so a recording is played a stretch at a time, each in
+            # the next bank, and this is what the stretches after the one playing hold. Two bytes.
+            AFTER_STRETCH = STATE + 21
+            # The row (its place in the table) of the note sounding, nought for none: what the
+            # checked run reads to say which recording sounds. Two bytes.
+            PLAYING_ROW = STATE + 23
+            STRETCH_SAMPLES = 0x8000
             # What register $27 is told while a recording is built in: both timers running, both
             # flags cleared (Recordings::BOTH_TICKS_SEEN), and with only Timer A's flag cleared
             # (Timer B's flag is the wake's to see).
@@ -94,6 +105,9 @@ module VBlank
             # Where each of the state's places are is the constants above; the labels the emulator
             # watches in the program are these.
             LABEL_SAMPLE_DAC = :recording_dac_written
+            # The DAC write itself: an arrival here is the instruction about to run, whose write is
+            # done by the time the emulator next stops, so a count of arrivals is a count of writes.
+            LABEL_SAMPLE_DAC_WRITING = :recording_dac_writing
 
             # The sounder (#emit_sounder, jumped to from the poll when Timer A's flag is up) and the
             # wake's recording work (#emit_wake_work).
@@ -101,6 +115,8 @@ module VBlank
               emit_cleared(z)
               emit_sounder(z)
               emit_wake_work(z)
+              emit_recorded_note(z)
+              emit_stretches(z)
             end
 
             # Timer A's count written and the timers started, once the first Timer B count is
@@ -159,8 +175,18 @@ module VBlank
               z.load :a, DAC_REGISTER
               z.load [ClockDriver::YM_ADDRESS], :a
               z.ex_af
+              z.label LABEL_SAMPLE_DAC_WRITING
               z.load [ClockDriver::YM_DATA], :a
               z.label LABEL_SAMPLE_DAC
+              z.load :a, :b
+              z.or_a :c
+              z.jump :z, :sample_stretch_over
+              z.exx
+              z.jump :poll
+              # The stretch is played out: the next one's first byte is the next tick's, or the
+              # recording is over.
+              z.label :sample_stretch_over
+              z.call :recording_next_stretch
               z.load :a, :b
               z.or_a :c
               z.jump :z, :sample_finished
@@ -177,6 +203,158 @@ module VBlank
               z.label :sample_nothing
               z.exx
               z.jump :poll
+            end
+
+            # A note of a recorded part (:recording_note, called where a part's note is written) and
+            # the start of a play (:recording_begin) it and a play asked for by ASKED share.
+            #
+            # A note names its row in the table (Z80SongTable#append_recordings): the place of the
+            # recording's bytes and how many there are. The play is as a play asked for at the start
+            # of this wake: the samples this wake takes are paid at the next one, as for any play,
+            # so it sounds where the interpreter's note would be had it begun on this tick. A rest
+            # (no pitch) or a song's stop ends the play (:recording_stop).
+            def emit_recorded_note(z)
+              z.label :recording_note
+              z.load :hl, [ClockPlayer::PITCH]
+              z.load :a, :h
+              z.or_a :l
+              z.jump :z, :recording_stop
+              z.load [PLAYING_ROW], :hl
+              z.ex_de_hl
+              z.call :table_open
+              z.call :fetch
+              z.load :e, :a
+              z.call :fetch
+              z.load :d, :a
+              z.call :fetch
+              z.load [ASKED_COUNT], :a
+              z.call :fetch
+              z.load [ASKED_COUNT + 1], :a
+              z.call :table_at
+              z.load [ASKED_PLACE], :hl
+              z.load [ASKED_BANK], :bc
+              # The interval this wake begins, which a wake that played nothing did not work out.
+              z.load :a, [GAP_WRITTEN]
+              z.load :l, :a
+              z.load :h, 0
+              z.add_hl :hl
+              z.add_hl :hl
+              z.load [EXPECTED], :hl
+              z.label :recording_begin
+              z.load :hl, [ASKED_BANK]
+              z.load [PLAYING_BANK], :hl
+              z.load :a, 0xFF
+              z.load [UNSAFE_REST], :a
+              # The first stretch ends where the window does.
+              z.load :hl, 0
+              z.load :de, [ASKED_PLACE]
+              z.or_a :a
+              z.sbc_hl :de
+              z.ex_de_hl
+              z.load :hl, [ASKED_COUNT]
+              z.or_a :a
+              z.sbc_hl :de
+              z.jump :c, :recording_one_stretch
+              z.load [AFTER_STRETCH], :hl
+              z.jump :recording_stretch_set
+              z.label :recording_one_stretch
+              z.load :hl, 0
+              z.load [AFTER_STRETCH], :hl
+              z.load :de, [ASKED_COUNT]
+              z.label :recording_stretch_set
+              z.push :de
+              z.exx
+              z.pop :bc
+              z.load :hl, [ASKED_PLACE]
+              z.load :de, 0
+              z.exx
+              z.load :a, DAC_ENABLE
+              z.load :c, DAC_ON
+              z.jump :chip_write
+              # :recording_stop: nothing plays, and the DAC is quiet.
+              z.label :recording_stop
+              z.exx
+              z.load :bc, 0
+              z.exx
+              z.load :hl, 0
+              z.load [AFTER_STRETCH], :hl
+              z.load [PLAYING_ROW], :hl
+              z.xor_a :a
+              z.load [UNSAFE_REST], :a
+              z.load :a, DAC_REGISTER
+              z.load :c, DAC_QUIET
+              z.jump :chip_write
+            end
+
+            # The stretches of a recording: the window shows 32 KB of the cartridge, so a recording
+            # that is longer, or that begins part way into a bank, is read a stretch at a time, each
+            # in the next bank from the window's start. Both are for the alternate registers, which
+            # the sounder and the wake use (HL' the next byte's place, BC' how many are left in the
+            # stretch).
+            #
+            # :recording_next_stretch makes BC' the next stretch's length (nought if the recording
+            # is over) and HL' its first place, showing its bank. DE' is kept.
+            # :recording_pass_over, DE' the samples to pass over, moves the reader on as many.
+            def emit_stretches(z)
+              z.label :recording_next_stretch
+              z.load :hl, [AFTER_STRETCH]
+              z.load :a, :h
+              z.or_a :l
+              z.jump :nz, :recording_stretch_next
+              z.load :bc, 0
+              z.ret
+              z.label :recording_stretch_next
+              z.load :bc, STRETCH_SAMPLES
+              z.or_a :a
+              z.sbc_hl :bc
+              z.jump :nc, :recording_stretch_full
+              z.add_hl :bc
+              z.load :b, :h
+              z.load :c, :l
+              z.load :hl, 0
+              z.label :recording_stretch_full
+              z.load [AFTER_STRETCH], :hl
+              z.push :de
+              z.push :bc
+              z.load :hl, [PLAYING_BANK]
+              z.inc :hl
+              z.load [PLAYING_BANK], :hl
+              z.load :b, :h
+              z.load :c, :l
+              z.call :rom_show_bank
+              z.pop :bc
+              z.pop :de
+              z.load :hl, 0x8000
+              z.ret
+              z.label :recording_pass_over
+              z.load :a, :d
+              z.or_a :e
+              z.ret :z
+              z.push :hl
+              z.load :h, :d
+              z.load :l, :e
+              z.or_a :a
+              z.sbc_hl :bc
+              z.jump :nc, :recording_pass_stretch
+              z.pop :hl
+              z.add_hl :de
+              z.load :a, :c
+              z.sub_a :e
+              z.load :c, :a
+              z.load :a, :b
+              z.sbc_a :d
+              z.load :b, :a
+              z.load :de, 0
+              z.ret
+              z.label :recording_pass_stretch
+              z.pop :af
+              z.ex_de_hl
+              z.call :recording_next_stretch
+              z.load :a, :b
+              z.or_a :c
+              z.jump :nz, :recording_pass_over
+              z.load :de, 0
+              z.ret
             end
 
             # :recording_wake, at the start of a wake: the samples the interval covered passed over,
@@ -214,17 +392,20 @@ module VBlank
               z.sbc_hl :de
               z.jump :c, :recording_owed_none
               z.jump :z, :recording_owed_none
-              # HL is owed. BC (left) comes down by as many, and the play is over if that is all of
-              # it.
+              # HL is owed: the reader passes over as many samples, stretch by stretch, and the play
+              # is over if that is all of it.
+              # (The common case, which stays in the stretch, is the few instructions that follow;
+              # one that reaches the stretch's end is #emit_stretches.)
+              z.or_a :a
+              z.sbc_hl :bc
+              z.jump :nc, :recording_owed_over_stretch
+              z.add_hl :bc
               z.load :a, :c
               z.sub_a :l
               z.load :c, :a
               z.load :a, :b
               z.sbc_a :h
               z.load :b, :a
-              z.jump :nc, :recording_owed_taken
-              z.load :bc, 0
-              z.label :recording_owed_taken
               z.push :hl
               z.push :bc
               z.exx
@@ -232,6 +413,14 @@ module VBlank
               z.pop :de
               z.add_hl :de
               z.load :de, 0
+              z.exx
+              z.jump :recording_asked
+              z.label :recording_owed_over_stretch
+              z.add_hl :bc
+              z.push :hl
+              z.exx
+              z.pop :de
+              z.call :recording_pass_over
               z.exx
               z.jump :recording_asked
               z.label :recording_owed_none
@@ -244,19 +433,9 @@ module VBlank
               z.jump :z, :recording_expected
               z.xor_a :a
               z.load [ASKED], :a
-              z.load :hl, [ASKED_BANK]
-              z.load [PLAYING_BANK], :hl
+              z.call :recording_begin
               z.load :a, 0xFF
-              z.load [UNSAFE_REST], :a
               z.load [ClockDriver::ROM_UNSAFE], :a
-              z.exx
-              z.load :hl, [ASKED_PLACE]
-              z.load :bc, [ASKED_COUNT]
-              z.load :de, 0
-              z.exx
-              z.load :a, DAC_ENABLE
-              z.load :c, DAC_ON
-              z.call :chip_write
               z.label :recording_expected
               z.load :a, [GAP_WRITTEN]
               z.load :l, :a

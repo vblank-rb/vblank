@@ -1,0 +1,297 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "tmpdir"
+
+# A song part that plays a recording, played by the Z80 song player (Runtime::ClockRecordings): each
+# note starts the recording from its first sample in the wake of the song's tick that logs the note,
+# a rest or the song's stop silences the DAC, and the sounder writes the cartridge's own bytes to
+# the DAC in order. The log is the interpreter's, entry for entry, and the checked run agrees on
+# which recording sounds.
+#
+# The recording is a ramp that goes round every 251 samples, so a byte read from the wrong place is
+# a different byte, and the DAC register read at the end of a frame names the place the reader was
+# at (the count of the DAC writes since the last wake on from where that wake left it).
+class TestGenesisZ80RecordedParts < Minitest::Test
+  Genesis = VBlank::IR::Backends::Genesis
+  Driver = Genesis::Runtime::ClockDriver
+  Recording = Genesis::Runtime::ClockRecordings
+  Score = VBlank::Audio::Score
+
+  # The recording's rate is the one the sound chip's first timer gives (Recordings::SAMPLES_A_SECOND),
+  # so a note at its own pitch reads a byte a tick.
+  RATE = 13_317
+  SAMPLES = 6000
+  PERIOD = 251
+  DATA = (0...SAMPLES).map { |index| (index * 5) % PERIOD }.freeze
+  QUIET = 0x80
+  # The longest wake the player makes, as test_genesis_z80_song_player.rb holds it.
+  LOADING_WAKE_PIN_TSTATES = 33_160
+
+  Played = Data.define(:frames, :dac_writes, :wakes, :wake_returns, :begins, :log_mades, :snapshots, :start_place, :ticks_a, :ticks_b)
+  Snapshot = Data.define(:place, :after_wake, :between_wakes, :register, :unsafe, :wakes_so_far)
+
+  private def note(at, length, **options) = Score::Note.new(at: at, key: :C4, length: length, **options)
+
+  private def song(notes, length: 24, plays_once: true) = Score.new(tempo: 60, ticks_per_beat: 24, length: length, plays_once: plays_once, parts: [Score::Part.new(plays: :voice, notes: notes)])
+
+  private def bell = VBlank::Audio::FMInstrument.new(algorithm: 4, feedback: 3, operators: [{ multiple: 1, attack: 31, decay: 8, sustain_level: 6, release: 7 },
+                                                                                            { multiple: 14, total_level: 30, attack: 31, decay: 12 },
+                                                                                            { multiple: 1, attack: 31, decay: 6, release: 7 },
+                                                                                            { multiple: 2, total_level: 25, attack: 31, decay: 10, detune: 3 }])
+
+  private def organ = VBlank::Audio::FMInstrument.new(algorithm: 7, lfo_speed: 3, operators: [{ multiple: 1 }, { multiple: 2, total_level: 10 },
+                                                                                               { multiple: 4, total_level: 20 }, { multiple: 8, total_level: 30 }])
+
+  # Two FM parts that load their instruments on the tick a recorded note starts on, the heaviest
+  # wake a recorded part can be in.
+  private def loading_with_recording
+    Score.new(tempo: 60, ticks_per_beat: 24, length: 12, plays_once: true,
+              parts: [Score::Part.new(plays: bell, notes: [note(0, 3), note(6, 3, instrument: organ)]),
+                      Score::Part.new(plays: organ, notes: [note(0, 6, volume: 8)]),
+                      Score::Part.new(plays: :voice, notes: [note(0, 5), note(6, 3)])])
+  end
+  private def body_of(score, wakes_a_second: 50, stop_at: nil, rate: RATE, beeps: false, volume: false)
+    pcm = DATA.map { |byte| byte - 128 }
+    proc do
+      enable_sound
+      sound_driver interrupts_per_second: wakes_a_second
+      sample :voice, pcm: pcm, rate: rate
+      tunes = songs :music, [score]
+      count = 0
+      game_loop do
+        tunes.play 0 if count == 2
+        stop_music if count == stop_at
+        beep 880 if beeps && count == 5
+        music_volume 50 if volume && count == 5
+        count += 1
+        wait_vblank
+      end
+    end
+  end
+
+  private def program_of(...) = VBlank.game("RECORDED PART", consoles: %i[genesis], &body_of(...)).program(console: :genesis)
+
+  private def built(score, **options)
+    body = body_of(score, **options)
+    plan = Genesis::Runtime::Wakes.plan_of(VBlank.game("RECORDED PART", consoles: %i[genesis], &body).program(console: :genesis))
+    Driver.with_clock_driver_built(plays_songs: true) do
+      labels = Driver.with_recordings(true) { Driver.program(plan).label_addresses }
+      [labels, VBlank.build("RECORDED PART", console: :genesis, out: nil, err: nil, &body)]
+    end
+  end
+
+  private def read_word(core, at) = core.z80_ram_read8(at) | (core.z80_ram_read8(at + 1) << 8)
+
+  # Plays the game for +frames+ frames in the emulator, keeping where the Z80 arrived at the labels
+  # that matter and, at the end of each frame, where the reader was left and what the DAC holds.
+  private def play(score, frames: 70, **options)
+    labels, rom = built(score, **options)
+    path = File.join(Dir.mktmpdir("recorded"), "recorded.md")
+    rom.write(path)
+    address = rom.bytes.index(DATA.pack("C*").b)
+    start_place = 0x8000 | (address & 0x7FFF)
+    core = VBlank::Diagnostics::Emulator.open_genesis(path)
+    names = { dac: :recording_dac_writing, wake: :wake_entry, wake_return: :wake_return, begin: :recording_begin, log: :log_made }
+    core.watch_z80_arrivals(names.values.map { |name| labels.fetch(name) })
+    by_address = names.to_h { |key, name| [labels.fetch(name), key] }
+    arrivals = Hash.new { |hash, key| hash[key] = [] }
+    snapshots = []
+    ticks = { a: [], b: [] }
+    frames.times do
+      core.run_frame
+      core.take_z80_arrivals.last.each { |at, clock| arrivals[by_address.fetch(at)] << clock }
+      core.take_timer_overflows.last.each { |timer, clock| ticks.fetch(timer) << clock }
+      after_wake = arrivals[:dac].count { |clock| clock > (arrivals[:wake_return].last || 0) }
+      snapshots << Snapshot.new(place: read_word(core, Recording::KEPT_PLACE) - start_place, after_wake: after_wake,
+                                between_wakes: arrivals[:wake].size == arrivals[:wake_return].size,
+                                register: core.fm_registers.getbyte(0x2A), unsafe: core.z80_ram_read8(Driver::ROM_UNSAFE),
+                                wakes_so_far: arrivals[:wake_return].size)
+    end
+    Played.new(frames: frames, dac_writes: arrivals[:dac], wakes: arrivals[:wake], wake_returns: arrivals[:wake_return],
+               begins: arrivals[:begin], log_mades: arrivals[:log], snapshots: snapshots, start_place: start_place, ticks_a: ticks.fetch(:a), ticks_b: ticks.fetch(:b))
+  end
+
+  private def one_note = song([note(4, 6)])
+  private def two_notes = song([note(2, 3), note(10, 4)])
+
+  # --- the log and the checked run ---
+
+  def test_the_z80_logs_what_the_interpreter_logs_for_recorded_notes
+    program = program_of(two_notes)
+    z80 = Driver.with_clock_driver_built(plays_songs: true) { Genesis::HeadlessRun.new.run(program, frames: 120) }.z80_log.entries
+    interpreter = VBlank::IR::Backends::Reference.new.run(program, frames: 120).audio
+
+    assert_operator z80.size, :>=, 6
+    assert_equal interpreter.first(z80.size), z80.first(interpreter.size)
+    assert_equal [:note, :"music.0", 0], z80.select { |entry| entry.first == :note }.last(2).last, "a rest is logged where the part rests"
+  end
+
+  def test_the_checked_run_agrees_on_which_recording_sounds_at_every_frame
+    run = Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(two_notes), frames: 120) }
+
+    assert_equal %i[voice], run.moments.flat_map(&:sounding).uniq
+  end
+
+  # --- what the DAC receives ---
+
+  # Frames that end between two wakes: where the reader is (as the last wake left it, and the DAC
+  # writes since) says which byte the DAC holds.
+  private def frames_with_byte_to_check(played)
+    played.snapshots.select { |snapshot| snapshot.between_wakes && snapshot.after_wake.positive? && snapshot.place.positive? }
+  end
+
+  def test_the_dac_holds_the_cartridges_byte_the_reader_is_at_in_each_frame
+    played = play(one_note)
+    checked = frames_with_byte_to_check(played)
+
+    assert_operator checked.size, :>=, 8
+    checked.each do |snapshot|
+      at = snapshot.place + snapshot.after_wake - 1
+      assert_equal DATA.fetch(at), snapshot.register, "the DAC holds #{snapshot.register} where the cartridge's byte #{at} is #{DATA.fetch(at)}"
+    end
+  end
+
+  def test_the_dac_bytes_come_in_the_cartridges_order_across_another_wake_rate
+    played = play(one_note, wakes_a_second: 40)
+    checked = frames_with_byte_to_check(played)
+
+    assert_operator checked.size, :>=, 8
+    checked.each { |snapshot| assert_equal DATA.fetch(snapshot.place + snapshot.after_wake - 1), snapshot.register }
+  end
+
+  def test_the_reader_advances_a_whole_wake_of_samples_at_each_wake
+    played = play(one_note)
+    places = frames_with_byte_to_check(played).map(&:place).uniq
+
+    # Each wake's interval holds 264 or 268 samples at fifty wakes a second.
+    assert_operator places.size, :>=, 6
+    assert_equal [0], places.each_cons(2).map { |one, other| (other - one) % Recording::SAMPLES_A_TICK }.uniq
+  end
+
+  # --- when a note starts ---
+
+  def test_a_note_starts_in_the_wake_that_logs_it
+    played = play(two_notes)
+    [[0, 1], [1, 3]].each do |play_at, entry_at| # [:enabled] is the first entry, then each note and its rest
+      logged_at = played.log_mades.fetch(entry_at)
+      wake = played.wakes.each_index.reverse_each.find { |at| played.wakes.fetch(at) <= logged_at }
+
+      assert_operator played.begins.fetch(play_at), :>=, played.wakes.fetch(wake), "note #{play_at} starts after its wake began"
+      assert_operator played.begins.fetch(play_at), :<=, played.wake_returns.fetch(wake), "note #{play_at} starts before its wake ends"
+    end
+  end
+
+  # The reader at each wake the frame ends after, against the chip's own count of ticks since the
+  # wake that began the play (the overflows of its first timer), the way the chip's clock says
+  # where the recording is.
+  def test_the_reader_is_where_the_chips_own_ticks_say_after_each_wake
+    played = play(one_note)
+    wake_at_start = played.wakes.each_index.reverse_each.find { |at| played.wakes.fetch(at) <= played.begins.first }
+    start = played.ticks_b.min_by { |clock| (clock - played.wakes.fetch(wake_at_start)).abs }
+    rest_at = played.log_mades.fetch(2) # the entry that logs the rest
+    resting_wake = played.wakes.each_index.reverse_each.find { |at| played.wakes.fetch(at) <= rest_at }
+    previous = 0
+    checked = played.snapshots.filter_map do |snapshot|
+      moved = snapshot.wakes_so_far - previous
+      previous = snapshot.wakes_so_far
+      next unless moved == 1 && snapshot.between_wakes && snapshot.place.positive?
+
+      wake = snapshot.wakes_so_far - 1
+      next if wake >= resting_wake # the reader stops where the rest does
+      overflow = played.ticks_b.min_by { |clock| (clock - played.wakes.fetch(wake)).abs }
+      [played.ticks_a.count { |clock| clock > start && clock <= overflow }, snapshot.place]
+    end
+
+    assert_operator checked.size, :>=, 6
+    checked.each { |truth, place| assert_equal truth, place, "the reader is #{place - truth} samples from where the chip's clock has it" }
+  end
+
+  def test_the_second_note_starts_the_recording_again_from_its_first_sample
+    played = play(two_notes)
+    second = played.begins.last
+    places = played.snapshots.each_index.select { |at| played.snapshots.fetch(at).between_wakes && played.snapshots.fetch(at).place.positive? }
+
+    assert_operator played.begins.size, :>=, 2
+    assert_operator places.map { |at| played.snapshots.fetch(at).place }.each_cons(2).count { |one, other| other < one }, :>=, 1,
+                    "the reader goes back to the start where the second note begins (#{second})"
+  end
+
+  # --- a rest, and the song's stop ---
+
+  def test_a_rest_silences_the_dac_and_stops_the_reader
+    played = play(one_note, frames: 90)
+    last_dac = played.dac_writes.last
+    late = played.snapshots.last
+
+    assert_equal QUIET, late.register
+    assert_equal 0, played.dac_writes.count { |clock| clock > last_dac }
+    assert_operator played.dac_writes.size, :>=, 1500
+  end
+
+  def test_the_songs_stop_silences_the_dac
+    played = play(song([note(2, 20)]), stop_at: 20, frames: 60)
+
+    assert_equal QUIET, played.snapshots.last.register
+  end
+
+  def test_the_z80_is_stopped_for_the_pad_only_while_a_recording_plays
+    played = play(one_note, frames: 90)
+
+    assert_includes played.snapshots.map(&:unsafe), Genesis::Runtime::Recordings::UNSAFE_STOPPED
+    assert_equal 0, played.snapshots.last.unsafe
+  end
+
+  # --- what a game that asks for more is told ---
+
+  def test_a_note_at_another_speed_is_refused_in_plain_words
+    error = assert_raises(Genesis::Lowering::NotMadeYet) do
+      Driver.with_clock_driver_built(plays_songs: true) { VBlank.build("RECORDED PART", console: :genesis, out: nil, err: nil, &body_of(one_note, rate: 8000)) }
+    end
+
+    assert_match(/speed/, error.message)
+  end
+
+  private def refused_build(**options)
+    Driver.with_clock_driver_built(plays_songs: true) { VBlank.build("RECORDED PART", console: :genesis, out: nil, err: nil, &body_of(one_note, **options)) }
+  end
+
+  def test_a_recorded_part_beside_the_games_own_sounds_is_refused_in_plain_words
+    error = assert_raises(Genesis::Lowering::NotMadeYet) { refused_build(beeps: true) }
+
+    assert_match(/recording.*sounds of its own/, error.message)
+  end
+
+  def test_a_recorded_part_beside_the_music_volume_is_refused_in_plain_words
+    error = assert_raises(Genesis::Lowering::NotMadeYet) { refused_build(volume: true) }
+
+    assert_match(/recording.*music volume/, error.message)
+  end
+
+  # The wake that loads two instruments and starts a recording is held to the loading wake's pin
+  # (TestGenesisZ80SongPlayer::OUR_LONGEST_LOADING_TICK_TSTATES, never raised).
+  def test_the_wake_that_loads_instruments_and_starts_a_recording_holds_the_loading_pin
+    played = play(loading_with_recording)
+    longest = played.wakes.zip(played.wake_returns).map { |entered, left| left - entered }.max / Driver::CYCLES_A_TSTATE
+
+    assert_operator played.begins.size, :>=, 2
+    assert_operator longest, :<=, LOADING_WAKE_PIN_TSTATES
+  end
+
+  # --- the cost ---
+
+  def test_the_program_with_a_recorded_part_fits_the_room_a_recording_leaves
+    labels, = built(one_note)
+    size = Driver.with_clock_driver_built(plays_songs: true) { Driver.with_recordings(true) { Driver.program(Genesis::Runtime::Wakes.plan_of(program_of(one_note))).code.size } }
+
+    assert_operator labels.size, :>, 0
+    assert_operator size, :<=, Recording::STATE
+  end
+
+  def test_every_wake_with_a_recording_playing_is_under_the_tick_the_driver_is_held_to
+    played = play(two_notes)
+    longest = played.wakes.zip(played.wake_returns).map { |entered, left| left - entered }.max
+
+    assert_operator longest / Driver::CYCLES_A_TSTATE, :<=, Driver::COMPILE_TICK_P95_TSTATES
+  end
+end

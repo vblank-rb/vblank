@@ -98,7 +98,7 @@ module VBlank
                          colors: false, sound: false, music: nil, music_level_at: nil, effects: 0, plays: nil, recorded_parts: false,
                          backdrop: false, scene_backdrops: false, sprites_over_picture: false, scene_tiles: false, scene_colors: false, runs: false,
                          poses: false, blocks: false, bends: false, count_at: nil, effect_clock_step: nil, effect_tempo_step: nil, effect_count_at_song_start: nil, tune_tempo_steps: nil, saves: false, list_moves: false, six_buttons: false, packs_lists: false, narrow_song_notes: false,
-                         wakes: nil, level_from: nil, own_sounds: false)
+                         wakes: nil, level_from: nil, own_sounds: false, z80_recordings: false)
             entry = M68000.new("runtime entry")
             Boot.emit_vectors(entry)
             asm = M68000.new("runtime")
@@ -123,7 +123,7 @@ module VBlank
             Wakes.emit(asm, memory, wakes, effects: effects, level_from: level_from, samples: !plays.nil?,
                                            falls: memory.reserved?(Sound::FALL_STEPS)) if wakes && music
             Recordings.emit(asm, memory) if plays
-            ClockDriver.emit_start(asm, wakes, level: !level_from.nil?, own_sounds: own_sounds) if clock_driver
+            ClockDriver.emit_start(asm, wakes, level: !level_from.nil?, own_sounds: own_sounds, recordings: z80_recordings) if clock_driver
             ClockDriver.emit_begin(asm) if clock_driver
             ClockDriver.emit_blanks_start(asm) if clock_driver
             emit_start(asm, samples: !plays.nil?, counting_at: (memory.displacement(Frame::COUNTING) if count_at), wakes: !wakes.nil? && !music.nil?,

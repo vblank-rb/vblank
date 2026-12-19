@@ -104,7 +104,11 @@ module VBlank
         # strikes again (#swell_entries_first), one for each volume, and the player counts it a wake
         # at a time as the interpreter does (Reference::Player#step_swells).
         #
-        # What a part's notes may say beyond that (a swell on the noise voice, a recording, a sound
+        # A recorded part's note is NOTE_RECORDED and the place of its row, its rest REST_RECORDED;
+        # the rows and the recordings' bytes are at the end of the table (#append_recordings), and
+        # the part is kept as a part of a seventh FM voice (RECORDED_PART), which no chip has.
+        #
+        # What a part's notes may say beyond that (a swell on the noise voice, a sound
         # effect's priority) is refused in plain words until a slice makes it. Tags from
         # FIRST_SPARE_TAG up are kept for them.
         #
@@ -183,6 +187,12 @@ module VBlank
           PART_STREAM_AT = 4
           PART_METALLIC = 1
 
+          # A recorded part's channel byte, and what a recording's row is: its bytes' place in the
+          # table and how many, a word each (the speed is one the Z80's clock gives,
+          # RECORD_ROW_BYTES long for the room a later row field will take).
+          RECORDED_PART = IR::Tunes::FM_CHANNEL + 7
+          RECORD_ROW_BYTES = 4
+
           # An FM patch: the algorithm and feedback as register $B0 holds them, the operators that
           # are heard (a bit for each, the first operator's the lowest), the LFO speed (NO_LFO for
           # none), each operator's seven registers in the order $30, $40, $50, $60, $70, $80,
@@ -194,6 +204,8 @@ module VBlank
 
           # The tags of a stream's commands.
           REST = 0x00
+          NOTE_RECORDED = 0x05 # a note of a recorded part: the place of its row, two bytes
+          REST_RECORDED = 0x06
           NOTE = 0x01
           NOTE_FALLS = 0x02 # a NOTE that falls: its steps, every and after in ticks, and the attenuation it starts at
           CLEAR_FALL = 0x14 # the voice's last note fell or named its attenuation: it is back to its part's volume
@@ -224,6 +236,7 @@ module VBlank
           def initialize(program)
             super
             @wakes_a_second = IR::Tunes.effect_interrupt_rate(program)
+            @sample_nodes = program.walk.select { |node| node.kind == :sample }.to_h { |node| [node.name, node] }
           end
 
           # The table's bytes, as numbers.
@@ -241,6 +254,13 @@ module VBlank
             asm.section
           end
 
+          # The recording each row of the table is for, by the row's place in the table (what a
+          # recorded note names, and Runtime::ClockRecordings::PLAYING_ROW keeps).
+          def recording_names_by_row
+            data
+            @rows.each_index.to_h { |row| [@rows_at + (row * RECORD_ROW_BYTES), @rows.fetch(row)] }
+          end
+
           # The FM instruments the table has patches for, in the order of the patches.
           def patch_instruments
             data
@@ -254,9 +274,10 @@ module VBlank
 
           # What a part's notes carry while the stream is read: the volume and the patch the next
           # note is struck with.
-          Held = Struct.new(:volume, :patch, :falling, :may_fall, :fading, :may_fade, :shaping, :may_shape, :sliding, :may_slide, :slides, :wobbling, :may_wobble)
-          # +slides+ are each [where a SET_SLIDE's operand is, the number of its record].
-          Stream = Data.define(:body, :loops, :slides)
+          Held = Struct.new(:volume, :patch, :falling, :may_fall, :fading, :may_fade, :shaping, :may_shape, :sliding, :may_slide, :slides, :wobbling, :may_wobble, :rows)
+          # +slides+ are each [where a SET_SLIDE's operand is, the number of its record]; +rows+ each
+          # [where a recorded note's operand is, the number of its row].
+          Stream = Data.define(:body, :loops, :slides, :rows)
 
           # A song's head and the streams its parts read. A stream's +loops+ are each [where a
           # LOOP's operand is, where it goes]. +place_slots+ are each [where a part's stream place
@@ -267,6 +288,8 @@ module VBlank
             @number_of = number_of || ->(_entry) { 0 }
             @slide_records = []
             @slide_fixups = []
+            @row_fixups = []
+            @rows = []
             @swell_entries = {}
             @songs.each { |song| refuse_not_made_yet!(song) }
             @patches = fm_instruments.uniq
@@ -301,6 +324,7 @@ module VBlank
             append_effect_lists(table, effect_list_bodies) unless effects.empty?
             append_slide_records(table)
             append_level_entries(table)
+            append_recordings(table)
             refuse_table_too_long!(table)
             table
           end
@@ -355,7 +379,10 @@ module VBlank
             cursor = at + record.head.size
             starts = record.streams.map { |stream| cursor.tap { cursor += stream.body.size } }
             head = record.head.dup
-            record.streams.each_with_index { |stream, number| stream.slides.each { |operand, slide| @slide_fixups << [starts.fetch(number) + operand, slide] } }
+            record.streams.each_with_index do |stream, number|
+              stream.slides.each { |operand, slide| @slide_fixups << [starts.fetch(number) + operand, slide] }
+              stream.rows.each { |operand, row| @row_fixups << [starts.fetch(number) + operand, row] }
+            end
             record.place_slots.each_with_index { |(slot, past), number| head[slot, 2] = words_le([starts.fetch(number) + past]) }
             head + record.streams.each_with_index.flat_map do |stream, number|
               stream.body.dup.tap { |bytes| stream.loops.each { |operand, target| bytes[operand, 2] = words_le([starts.fetch(number) + target]) } }
@@ -417,7 +444,7 @@ module VBlank
             stretches = IR::Tunes.song_wake_steps(song, @wakes_a_second)
             stop = @number_of.call(Music.stop_entry(song.name))
             head = [*words_le([total, from]), song_flags(song), channels.size, stretches.size, rank_place(rank) | (above << RANK_ABOVE_SHIFT), *words_le([stop])]
-            channels.each { |part, channel| head.concat([channel, part.volume, part_start_patch(part), part_flags(part), 0, 0, *words_le([part_start_entry(channel, part)])]) }
+            channels.each { |part, channel| head.concat([channel == RECORDED_CHANNEL ? RECORDED_PART : channel, part.volume, part_start_patch(part), part_flags(part), 0, 0, *words_le([part_start_entry(channel, part)])]) }
             stretches.each { |at, step| head.concat(words_le([at, step])) }
             Record.new(head: head, streams: streams, place_slots: channels.each_index.map { |number| [SONG_HEAD_BYTES + (number * PART_BYTES) + PART_STREAM_AT, 0] })
           end
@@ -474,14 +501,14 @@ module VBlank
           def part_stream(song, channel, part, pass, total, from)
             first = events_until_frame_repeats(pass.first)
             again = events_until_frame_repeats(pass.again)
-            return Stream.new(body: [0, END_OF_STREAM], loops: [], slides: []) if first.empty?
+            return Stream.new(body: [0, END_OF_STREAM], loops: [], slides: [], rows: []) if first.empty?
 
             kind = IR::Tunes.part_kind(part)
             held = Held.new(part.volume, (@patches.index(part.fm) if part.fm), false, part.events.any? { |event| IR::Tunes.said_fall(event) }, false,
                             part.events.any? { |event| said_fade_stepping(part, kind, event) },
                             false, !part.duties.nil? || part.events.any? { |event| event[Audio::Music::Part::DUTY_SLOT] },
                             false, kind == :square && part.events.any? { |event| Audio::PitchSlide.moves?(IR::Tunes.said_slide(part, event)) }, [],
-                            false, kind == :square && part.events.any? { |event| Audio::Vibrato.moves?(IR::Tunes.said_vibrato(part, event)) })
+                            false, kind == :square && part.events.any? { |event| Audio::Vibrato.moves?(IR::Tunes.said_vibrato(part, event)) }, [])
             out = []
             loops = []
             append_wait(out, first.first.first)
@@ -509,7 +536,7 @@ module VBlank
               loops << [out.size + 1, again_at]
               out.concat([LOOP, 0, 0])
             end
-            Stream.new(body: out, loops: loops, slides: held.slides)
+            Stream.new(body: out, loops: loops, slides: held.slides, rows: held.rows)
           end
 
           # +events+ up to the first that falls on the frame of the one before it. The interpreter
@@ -526,6 +553,8 @@ module VBlank
           # or REST, then the wait.
           def append_event(out, song, channel, part, kind, event, wait, held, force:)
             frequency = event[1]
+            return append_recorded_event(out, song, channel, part, event, wait, held) if kind == :recorded
+
             out << SET_CHANGES if follows_level? && IR::Tunes.changes_by_itself?(part, event)
             if frequency.positive?
               volume = event[3] || part.volume
@@ -561,6 +590,64 @@ module VBlank
             end
             out.concat(words_le(entry_numbers(song, channel, part, kind, event)))
             append_wait(out, wait)
+          end
+
+          # A note of a recorded part: NOTE and the place, in the table, of the row of the recording
+          # it plays (filled in once the rows are placed, #append_recordings), or REST. The numbers
+          # of the log's entries are the note's alone: a recorded note makes no voice entry
+          # (Reference::Player#play_song_frame logs [:note] and sets no voice for it), so the second
+          # is nought and the Z80 does not log it.
+          def append_recorded_event(out, song, channel, part, event, wait, held)
+            frequency = event[1]
+            if frequency.positive?
+              out.concat([NOTE_RECORDED, 0, 0])
+              held.rows << [out.size - 2, row_for(event[2] || part.instrument, frequency)]
+            else
+              out << REST_RECORDED
+            end
+            out.concat(words_le([@number_of.call([:note, song.name, frequency]), 0]))
+            append_wait(out, wait)
+          end
+
+          # The number of the row for recording +name+ played at +frequency+, made on first asking.
+          # The Z80 sounds a recording one byte on each tick of the FM chip's first timer
+          # (Runtime::ClockRecordings), so it plays it at the one speed that clock gives, a whole
+          # byte a tick. A note that asks another speed is refused in plain words.
+          def row_for(name, frequency)
+            declared = declared_samples.fetch(name) { raise LoweringError, "the instrument #{name.inspect} is not declared" }
+            info = Assets::Sample.of(declared)
+            clock = Console::GENESIS.sample_clock(declared.rate)
+            step = Runtime::Recordings.z80_step(IR::Mixing.step(info, frequency, clock.rate), clock.rate)
+            unless step == Runtime::ClockRecordings::NATURAL_STEP
+              raise Lowering::NotMadeYet.new("A song part plays #{name.inspect} at a speed the Genesis sound processor does not make yet. " \
+                                             "It plays a recording one sample for each sample the chip's clock gives, and this note reads it " \
+                                             "at #{step} 256ths of that. To fix this, play the recording at the pitch it was recorded at, " \
+                                             "at a rate of about #{Runtime::Recordings::SAMPLES_A_SECOND.round} samples a second.", part: "a recorded note at another speed")
+            end
+            @rows.index(name) || @rows.push(name).size - 1
+          end
+
+          def declared_samples = @sample_nodes
+
+          # The rows of the recordings the songs' notes play, and the recordings' bytes after them,
+          # at the end of the table. A row is the recording's place in the table and its length in
+          # samples, two words; a note's operand is the place of its row. The bytes are the ones
+          # the chip's DAC takes, from nought to 255 with the middle quiet.
+          def append_recordings(table)
+            return if @rows.empty?
+
+            rows_at = @rows_at = table.size
+            bytes_at = rows_at + (@rows.size * RECORD_ROW_BYTES)
+            places = {}
+            bytes = []
+            rows = @rows.map do |name|
+              data = declared_samples.fetch(name).bytes.unpack("c*").map { |sample| sample + 128 }
+              place = places[data] ||= (bytes_at + bytes.size).tap { bytes.concat(data) }
+              words_le([place, data.size])
+            end
+            @row_fixups.each { |operand, row| table[operand, 2] = words_le([rows_at + (row * RECORD_ROW_BYTES)]) }
+            table.concat(rows.flatten)
+            table.concat(bytes)
           end
 
           # SET_SLIDE before a heard note on the first square voice that slides, naming its record
@@ -769,7 +856,8 @@ module VBlank
             raise_not_made_yet(song, "a song with more than #{MOST_PARTS} parts", "Remove the extra parts.") if song.voices.size > MOST_PARTS
             song.voices.each do |part|
               kind = IR::Tunes.part_kind(part)
-              raise_not_made_yet(song, "a #{kind} part", "Use square, noise or FM parts.") unless %i[square noise fm].include?(kind)
+              made = %i[square noise fm].include?(kind) || (kind == :recorded && !@effect_names.include?(song.name))
+              raise_not_made_yet(song, "a #{kind} part", "Use square, noise or FM parts.") unless made
               said = said_by(part)
               raise_not_made_yet(song, "a part that sets its #{said.to_s.tr('_', ' ')}", "Leave it out of the part.") if said
               own = part.events.find { |event| event_sets_more?(event, kind) }
