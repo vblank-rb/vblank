@@ -238,7 +238,11 @@ class TestGenesisZ80SoundEffects < Minitest::Test
   # An effect is asked for as its number, which the 68000 works out from the list (Runtime::Wakes
   # #emit_effect_number), so the Z80 reads no list on an ask and the program is shorter again: the three
   # are lower still (97,101 to 96,564, 106,317 to 84,360, 140,922 to 118,965).
-  OUR_LATEST_PSG_VOLUME_WITH_EFFECTS = { unplayed: 96_564, over_the_songs_note: 84_360, on_both_squares: 118_965 }.freeze
+  #
+  # A part looks at the bank shown before it loads its place in the stream (ClockPlayer
+  # #emit_part_place_shown), so the usual part, whose bank is shown already, makes no call: the
+  # three are lower again (96,564 to 94,308, 84,360 to 82,599, 118,965 to 116,214).
+  OUR_LATEST_PSG_VOLUME_WITH_EFFECTS = { unplayed: 94_308, over_the_songs_note: 82_599, on_both_squares: 116_214 }.freeze
 
   private def three_part_song
     Score.new(tempo: [[0, 60], [4, 120]], ticks_per_beat: 24, length: 8, loop_from: 2,

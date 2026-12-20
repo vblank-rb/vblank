@@ -1463,6 +1463,21 @@ module VBlank
               z.ret
             end
 
+            # HL the place in the stream of the part IX points to, BC its bank, and the bank shown
+            # in the window. The bank is loaded first and looked at before HL is, so a part whose
+            # bank is the one shown already (every part of a song that is in one bank, the usual
+            # case) costs one compare and no call; :rom_show_bank spoils HL, which is read after.
+            def emit_part_place_shown(z)
+              z.load :c, [:ix, PART_BANK]
+              z.load :b, [:ix, PART_BANK + 1]
+              z.load :hl, [ClockDriver::ROM_BANK_SHOWN]
+              z.or_a :a
+              z.sbc_hl :bc
+              z.call :nz, :rom_show_bank
+              z.load :l, [:ix, PART_PLACE]
+              z.load :h, [:ix, PART_PLACE + 1]
+            end
+
             # :part_step, for the part IX points to: its wait counted down, and each event due read
             # and played (:event_next).
             def emit_part_step(z)
@@ -1478,11 +1493,7 @@ module VBlank
               z.or_a :l
               z.ret :nz
               z.label :part_reload
-              z.load :l, [:ix, PART_PLACE]
-              z.load :h, [:ix, PART_PLACE + 1]
-              z.load :c, [:ix, PART_BANK]
-              z.load :b, [:ix, PART_BANK + 1]
-              z.call :bank_shown
+              emit_part_place_shown(z)
               # A sound effect's event takes its voice from whatever the song left going on it
               # (Reference::Player#set_voice does, for each note an effect plays).
               if holds_voices?
@@ -1817,11 +1828,7 @@ module VBlank
               z.bit PENDING_BIT, [:ix, PART_INFO]
               z.ret :z
               z.res PENDING_BIT, [:ix, PART_INFO]
-              z.load :l, [:ix, PART_PLACE]
-              z.load :h, [:ix, PART_PLACE + 1]
-              z.load :c, [:ix, PART_BANK]
-              z.load :b, [:ix, PART_BANK + 1]
-              z.call :bank_shown
+              emit_part_place_shown(z)
               [NOTE_ENTRY, VOICE_ENTRY].each do |place|
                 2.times do |byte|
                   emit_fetch(z)

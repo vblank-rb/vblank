@@ -257,7 +257,9 @@ class TestGenesisZ80RecordingsSkeleton < Minitest::Test
     start = played.ticks_b.min_by { |clock| (clock - played.wakes.first).abs }
     place = 0x8000 | (START_ADDRESS & 0x7FFF)
     checks = played.snapshots.filter_map do |snapshot|
-      next unless snapshot.between_wakes && snapshot.wakes_so_far.positive? && snapshot.place - place < SAMPLES - 300
+      # A place of nought is a recording over (the reader keeps none).
+      live = snapshot.place.positive? && snapshot.place - place < SAMPLES - 300
+      next unless snapshot.between_wakes && snapshot.wakes_so_far.positive? && live
 
       # The overflow a wake was woken by is the nearest one to its entry: the core logs an
       # overflow as the chip sample it ran out in ends (up to 1008 cycles on), so a wake that
