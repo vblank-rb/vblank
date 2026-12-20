@@ -194,6 +194,16 @@ module VBlank
               z.jump :player_command_done
             end
 
+            # HL the state of effect A, as :effect_state gives it, in line where a call and return
+            # cost more than the instructions. Spoils A.
+            def emit_state_address(z)
+              z.add_a :a
+              z.add_a :a
+              z.add_a P::EFFECT_STATE & 0xFF
+              z.load :l, :a
+              z.load :h, P::EFFECT_STATE >> 8
+            end
+
             # :effect_state, A an effect: HL its state (EFFECT_STATE_BYTES each). Spoils A.
             # :effect_entry_open, A an effect and E a field of its entry (Z80SongTable's
             # EFFECT_*_AT): the table opened there, as :table_open leaves it. Spoils A, DE, HL, BC.
@@ -268,6 +278,7 @@ module VBlank
               z.load :c, 0
               z.jump_relative :effects_pass
               z.label :effects_pass_below
+              emit_passes_due(z)
               z.load :a, [P::EFFECTS_TOTAL]
               z.load :b, :a
               z.load :c, :a
@@ -279,11 +290,6 @@ module VBlank
               z.label :effects_pass_below_none
               z.call :effects_pass
               z.call :effects_finish_pending
-              # An effect ends only on a tick of the effects (or cut by another that is asked, which
-              # then sounds), so a wake with none has nothing to take off the count.
-              z.load :a, [P::EFFECT_TICK]
-              z.or_a :a
-              z.ret :z
               # Only the game's own effects have a state to look at, not every one the player has
               # room for.
               z.load :hl, P::EFFECT_STATE
@@ -305,7 +311,7 @@ module VBlank
               z.load :a, :b
               z.load [P::EFFECT_END], :a
               z.load :a, :c
-              z.call :effect_state
+              emit_state_address(z)
               z.load :de, P::EFFECT_STATE_BYTES
               z.label :effects_pass_next
               z.load :a, [P::EFFECT_END]
@@ -331,6 +337,25 @@ module VBlank
               z.add_hl :de
               z.inc :c
               z.jump_relative :effects_pass_next
+            end
+
+            # The pass below the song begins by asking whether it has anything to do: an effect
+            # asked for or cut off (bit 0 and bit 2 of EFFECTS_ACTIVE, which :effect_request sets
+            # and :effects_pass_active counts), or a tick of the effects, when the sounding ones
+            # walk a tick and one may run its length. Otherwise it returns at once, so a wake in the
+            # middle of a long effect costs two compares and not a visit to every effect. A pass
+            # that does run ends by counting the effects again (:effects_pass_active), so the asked
+            # ones it started are not asked on the next wake. The pass above the song has no such
+            # look: it comes before the song's notes are written, which a look would put off.
+            # Spoils A.
+            def emit_passes_due(z)
+              z.load :a, [P::EFFECT_TICK]
+              z.or_a :a
+              z.jump_relative :nz, :effects_due_below
+              z.load :a, [P::EFFECTS_ACTIVE]
+              z.and_a 1 << P::ASKED_BIT | 1 << P::STOPPING_BIT
+              z.ret :z
+              z.label :effects_due_below
             end
 
             # In a game that limits its effects (`effects_at_once:`): the room for starts this wake,

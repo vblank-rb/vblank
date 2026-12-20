@@ -248,7 +248,14 @@ class TestGenesisZ80SoundEffects < Minitest::Test
   # length alone moves these figures, so the proof is at equal length: this build padded by 3 bytes
   # (program_pad_bytes) to the parent's length gives the same three figures, which are at or under
   # the parent's 94,308, 82,599 and 116,214.
-  OUR_LATEST_PSG_VOLUME_WITH_EFFECTS = { unplayed: 93_813, over_the_songs_note: 82_014, on_both_squares: 115_629 }.freeze
+  #
+  # The pass over the effects below the song looks first for something to do (an effect asked for,
+  # or a tick of the effects) and returns at once on a wake with neither, and the pass above finds
+  # an effect's state in line: two of the three are lower (82,014 to 81,288 and 115,629 to 114,903).
+  # The program is 11 bytes longer, which alone moves these, so the proof is at equal length: the
+  # parent's build padded by 11 bytes (program_pad_bytes) gives 93,807, 81,693 and 115,308, and
+  # these are at or under them (93,807, 81,288, 114,903).
+  OUR_LATEST_PSG_VOLUME_WITH_EFFECTS = { unplayed: 93_807, over_the_songs_note: 81_288, on_both_squares: 114_903 }.freeze
 
   private def three_part_song
     Score.new(tempo: [[0, 60], [4, 120]], ticks_per_beat: 24, length: 8, loop_from: 2,
