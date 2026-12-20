@@ -27,7 +27,7 @@ module VBlank
       # music = songs :music, [title_theme, forest]
       # music.count   # 2
       # ```
-      def count = @keys.length
+      def count = known_keys.length
 
       # The number of the entry the list was given under a name, counting from 0.
       #
@@ -36,16 +36,26 @@ module VBlank
       # sfx.number_of(:spark)   # 1
       # ```
       def number_of(key)
-        at = @keys.index(key)
+        at = known_keys.index(key)
         return at if at
 
         raise ArgumentError, "The #{entry_noun} list :#{@name} has no #{entry_noun} #{key.inspect}. " \
-                             "It has #{@keys.map(&:inspect).join(', ')}."
+                             "It has #{known_keys.map(&:inspect).join(', ')}."
       end
 
       private
 
+      # The keys of the list, or an error where a silent build was given the data as a block and
+      # never ran it, so the keys are not known.
+      def known_keys
+        @keys || raise(ArgumentError, "The #{entry_noun} list :#{@name} was made by a block, and a silent " \
+                                      "build never runs the block, so it cannot say what it holds. To fix " \
+                                      "this, give the #{entry_noun}s as an argument where the list is made.")
+      end
+
       def entry_number(which)
+        return which if @keys.nil?
+
         case which
         when Symbol then number_of(which)
         when Integer

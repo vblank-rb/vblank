@@ -212,9 +212,11 @@ module VBlank
         built = game.options if game.options.is_a?(Cartridge::Options)
         features = built&.features_built
         starts = built&.starts
+        left_out = built&.left_out
         settings = game.merged_settings(settings)
         [game.title, console, variant, ("features #{features.join(',')}" if features),
          ("starting #{starts.sort.to_h}" unless starts.nil? || starts.empty?),
+         ("without #{left_out.join(',')}" unless left_out.nil? || left_out.empty?),
          (settings.sort.to_h unless settings.empty?), ("measured" if profile)].compact.join(" ")
       end
 

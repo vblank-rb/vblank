@@ -6,15 +6,20 @@ module VBlank
     #
     # A build with sound left out (the slice `silent`; Cartridge::Options#left_out) builds every
     # sound verb as nothing, so a game can be worked on without waiting for its sound. A declaration
-    # stores nothing and hands back a stand-in (DSL::Silence); a play records no statement; a
-    # question about sound answers that nothing is playing. No lowering sees a sound node, so none
-    # adds its sound runtime, and the interpreter's sound log stays empty.
-    #The Builder extends itself with this module when its options leave sound out, so it answers
-    #before the verbs of Sound, Music and SampledAudio do. A game's own lines run before they hand
-    #data to a verb still run (rendering AdLib to samples is one). A verb that takes data also takes
-    # it as a block, which a build with sound runs and a silent build never does.
-    #Must have an answer for every public verb of Sound, Music and SampledAudio: a verb missing here
-    # would build sound in a silent build, and a test fails for it.
+    # stores nothing and hands back a stand-in; a play records no statement; a question about sound
+    # answers that nothing is playing. No lowering sees a sound node, so none adds its sound
+    # runtime, and the interpreter's sound log stays empty.
+    #
+    # The music's loudness is the exception: `music_volume` is a number the game keeps and reads,
+    # as the fades do, so it is kept in a silent build and reads as it does with sound. It is a
+    # variable, not a sound node.
+    #
+    # The Builder extends itself with this module when its options leave sound out, so it answers
+    # before the verbs of Sound, Music and SampledAudio do. A game's own lines that run before they
+    # hand data to a verb still run (rendering AdLib to samples is one). A verb that takes data also
+    # takes it as a block, which a build with sound runs and a silent build never does.
+    #
+    # Must answer every public verb of Sound, Music and SampledAudio, or a silent build makes sound.
     #--
     # The arguments are taken whole and not checked, since nothing is built from them: a game that
     # gives a verb a wrong argument is told so in a build with sound.
@@ -35,15 +40,27 @@ module VBlank
       def play_sound_effect(*, **) = nil # :nodoc:
       def play_from_list(*, **) = nil # :nodoc:
 
-      # Nothing is playing, so the music is as loud as nothing is: 0.
-      def music_volume(amount = nil) = amount.nil? ? 0 : nil
+      # The music's level is kept as it is with sound, a variable of the game, so a game that
+      # reads it (a slider, a wait for a fade) reads what it reads with sound; the fades move it.
+      def music_volume(amount = nil) = super
 
-      def songs(name, _scores = nil) = DSL::Silence.new(name)
-      def sound_effects(name, _scores = nil) = DSL::Silence.new(name)
+      # The lists keep their keys, so `count`, `number_of` and a name a game gets wrong answer as
+      # they do with sound; they play nothing, as the hooks they call record nothing.
+      def songs(name, scores = nil, &) = DSL::SongList.new(self, name, silent_keys(scores))
+      def sound_effects(name, scores = nil, &) = DSL::SoundEffectList.new(self, name, silent_keys(scores))
       def sample(name, **) = DSL::Silence.new(name)
       def instrument(name, **) = DSL::Silence.new(name)
       def adlib_song(name, **) = DSL::Silence.new(name)
       def adlib_effect(name, **) = DSL::Silence.new(name)
+
+      # The keys of +scores+ as a list keeps them (a Hash's names, an Array's numbers), or nil for
+      # data that only a block makes, which a silent build never runs.
+      private def silent_keys(scores)
+        case scores
+        when Hash then scores.keys
+        when Array then (0...scores.size).to_a
+        end
+      end
     end
   end
 end

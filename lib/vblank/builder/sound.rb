@@ -122,7 +122,12 @@ module VBlank
           raise ArgumentError, "#{verb} :#{name} is given its data and a block. Give it one of them."
         end
 
-        data_block.call
+        made = data_block.call
+        if made.nil?
+          raise ArgumentError, "The block given to #{verb} :#{name} gave nil. Make the block return the data."
+        end
+
+        made
       end
 
       # Sounds handed over as data turn the sound on themselves, as a recording does: a game that
