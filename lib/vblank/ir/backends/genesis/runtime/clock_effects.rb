@@ -284,9 +284,12 @@ module VBlank
               z.load :a, [P::EFFECT_TICK]
               z.or_a :a
               z.ret :z
+              # Only the game's own effects have a state to look at, not every one the player has
+              # room for.
               z.load :hl, P::EFFECT_STATE
               z.load :de, P::EFFECT_STATE_BYTES
-              z.load :b, P::EFFECT_CHANNELS
+              z.load :a, [P::EFFECTS_TOTAL]
+              z.load :b, :a
               z.load :c, 0
               z.label :effects_pass_active
               z.load :a, [:hl]
