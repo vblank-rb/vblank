@@ -259,7 +259,7 @@ module VBlank
             end
 
             def entry_requests(entry)
-              return 1 if entry.first == :wave && Runtime::ClockDriver.plays_songs? # its row's number and log entry
+              return 1 if %i[wave beep noise].include?(entry.first) && Runtime::ClockDriver.plays_songs? # its row's number and log entry
 
               ChipWrites.for_entry(entry, sound_voicing).size + 1
             end
@@ -382,6 +382,7 @@ module VBlank
             # +entry+'s chip writes, then its number into the cartridge's sound log.
             def emit_sound_entry(entry)
               return emit_wave_entry(entry) if entry.first == :wave && Runtime::ClockDriver.plays_songs?
+              return emit_psg_sound_entry(entry) if %i[beep noise].include?(entry.first) && Runtime::ClockDriver.plays_songs?
 
               ChipWrites.for_entry(entry, sound_voicing).each do |write|
                 command, *numbers = Runtime::Sound.command_for(write)
@@ -400,6 +401,16 @@ module VBlank
             end
 
             def wave_rows = @wave_rows ||= Genesis::Z80SongTable.wave_rows(@program)
+
+            # A beep or a noise where the Z80 plays the songs: the number of its row in the table
+            # (Z80SongTable.psg_rows), which the Z80 writes to the PSG as the wake ends
+            # (ClockPlayer :psg_flush), and its log entry, in the one request.
+            def emit_psg_sound_entry(entry)
+              row = psg_rows.index(Genesis::Z80SongTable.psg_row(entry))
+              sound_call("rt_sound_#{entry.first}", [Build.int(row), Build.int(sound_entry_number(entry))])
+            end
+
+            def psg_rows = @psg_rows ||= Genesis::Z80SongTable.psg_rows(@program)
 
             # The number the cartridge's sound log keeps +entry+ as, the next one the first time.
             def sound_entry_number(entry) = @sound_entry_numbers[entry] ||= (@sound_entries << entry).size - 1

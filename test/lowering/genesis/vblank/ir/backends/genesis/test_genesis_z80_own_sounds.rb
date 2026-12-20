@@ -275,16 +275,14 @@ class TestGenesisZ80OwnSounds < Minitest::Test
     names = Genesis::Runtime::Wakes::Z80_OWN_SOUND_ROUTINES
     player = Genesis::Runtime::ClockPlayer
 
-    assert_equal "rt_psg_write", names.fetch(player::OWN_PSG_WRITE)
-    assert_equal "rt_fm_write", names.fetch(player::OWN_FM_WRITE)
-    assert_equal "rt_sound_loud", names.fetch(player::OWN_LOUD)
-    assert_equal "rt_sound_level", names.fetch(player::OWN_LEVEL)
     assert_equal "rt_sound_silence", names.fetch(player::OWN_SILENCE)
     assert_equal "rt_sound_log", names.fetch(player::OWN_LOG)
     assert_equal "rt_music_stop_wobble", names.fetch(player::OWN_STOP_WOBBLE)
     assert_equal "rt_music_stop_shapes", names.fetch(player::OWN_STOP_SHAPES)
     assert_equal "rt_music_stop_swell", names.fetch(player::OWN_STOP_SWELL)
     assert_equal "rt_sound_wave", names.fetch(player::OWN_WAVE)
+    assert_equal "rt_sound_beep", names.fetch(player::OWN_BEEP)
+    assert_equal "rt_sound_noise", names.fetch(player::OWN_NOISE)
   end
 
   # The FM chip's writes (register, value), in the order they were sent.
@@ -666,6 +664,34 @@ class TestGenesisZ80OwnSounds < Minitest::Test
 
     assert_equal one, again
     assert_equal one + 16, two
+  end
+
+  # A beep or a noise is sent as the number of its row in the cartridge's table, one row for each
+  # different one the game makes, however often it makes it.
+  def test_the_cartridge_keeps_one_row_for_each_different_beep_and_noise
+    score = plain_score
+    table_size = lambda do |beeps, noises|
+      game = VBlank.game("Z80 PSG ROWS", consoles: %i[genesis]) do
+        enable_sound
+        sound_driver interrupts_per_second: WAKES
+        songs :music, [score]
+        game_loop do
+          beeps.each { |tone| beep tone }
+          noises.each { |preset| noise preset }
+          wait_vblank
+        end
+      end
+      program = game.program(console: :genesis)
+      Driver.with_clock_driver_built(plays_songs: true) { Driver.with_own_sounds(true) { Genesis::Z80SongTable.new(program).data.size } }
+    end
+    one = table_size.([880], [])
+    again = table_size.([880, 880, 880], [])
+    two = table_size.([880, 440], [])
+    with_noise = table_size.([880], [:explosion])
+
+    assert_equal one, again
+    assert_equal one + Genesis::Z80SongTable::PSG_ROW_BYTES, two
+    assert_equal one + Genesis::Z80SongTable::PSG_ROW_BYTES, with_noise
   end
 
   # The wave voice's setup is written by the sound processor as it starts, before any wake, so a

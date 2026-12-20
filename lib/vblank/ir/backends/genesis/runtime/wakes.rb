@@ -232,10 +232,10 @@ module VBlank
             # Where the Z80 plays the songs, the game's own sound is made by the Z80, so the 68000
             # has nothing to do for the request: each routine is a label of its own that only
             # returns (the name and this), and the list holds all of them in every game, so the
-            # Z80's player (ClockPlayer::OWN_PSG_WRITE and the rest) reads the same numbers in
+            # Z80's player (ClockPlayer::OWN_SILENCE and the rest) reads the same numbers in
             # every game.
             Z80_MADE = "_made_on_z80"
-            Z80_OWN_SOUND_ROUTINES = (OWN_SOUND_ROUTINES + %w[rt_music_stop_wobble rt_music_stop_shapes rt_music_stop_swell rt_sound_wave]).freeze
+            Z80_OWN_SOUND_ROUTINES = %w[rt_sound_silence rt_sound_log rt_music_stop_wobble rt_music_stop_shapes rt_music_stop_swell rt_sound_wave rt_sound_beep rt_sound_noise].freeze
 
             # What the 68000 queues for the game's own sound request +name+: the routine, or in a
             # game the Z80 plays the songs of, the label that does nothing.

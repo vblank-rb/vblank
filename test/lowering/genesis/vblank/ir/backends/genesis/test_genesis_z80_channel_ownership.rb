@@ -55,6 +55,7 @@ class TestGenesisZ80ChannelOwnership < Minitest::Test
       game_loop do
         tunes.play 0 if count == 2
         beep 880 if count == 100_000
+        noise :explosion if count == 100_000
         count += 1
         wait_vblank
       end
@@ -267,6 +268,7 @@ class TestGenesisZ80ChannelOwnership < Minitest::Test
       game_loop do
         tunes.play 0 if count == 100_000
         beep 880 if count == 100_000
+        noise :explosion if count == 100_000
         count += 1
         wait_vblank
       end
@@ -280,13 +282,13 @@ class TestGenesisZ80ChannelOwnership < Minitest::Test
     request_base = own_request_base
     with_core(silent_game) do |core|
       run_frames(core, 4)
-      loud = [0x90, 0xB0, 0xD0, 0xF0]
-      loud.each { |byte| send_request(core, request_base + Player::OWN_PSG_WRITE, byte, 0xFFFF) }
+      send_request(core, request_base + Player::OWN_BEEP, 0, 0)
+      send_request(core, request_base + Player::OWN_NOISE, 1, 0) # row 0 is the beep, row 1 the noise
 
-      assert_equal [0, 0, 0, 0], core.psg_registers.values_at(1, 3, 5, 7), "every voice is loud before"
+      assert_empty core.psg_registers.values_at(3, 7).select { |level| level == 15 }, "the beep's voice and the noise voice are loud before"
       send_request(core, request_base + Player::OWN_SILENCE, 0b1111, 0)
 
-      assert_equal [15, 15, 0, 15], core.psg_registers.values_at(1, 3, 5, 7), "voices 0, 1 and 3 are silent, the wave voice's bit is skipped"
+      assert_equal [15, 15], core.psg_registers.values_at(3, 7), "voices 1 and 3 are silent, the wave voice's bit is skipped"
     end
   end
 
@@ -294,10 +296,12 @@ class TestGenesisZ80ChannelOwnership < Minitest::Test
     request_base = own_request_base
     with_core(silent_game) do |core|
       run_frames(core, 4)
-      [0x90, 0xB0, 0xF0].each { |byte| send_request(core, request_base + Player::OWN_PSG_WRITE, byte, 0xFFFF) }
+      send_request(core, request_base + Player::OWN_BEEP, 0, 0)
+      send_request(core, request_base + Player::OWN_NOISE, 1, 0) # row 0 is the beep, row 1 the noise
       send_request(core, request_base + Player::OWN_SILENCE, 0b0010, 0)
 
-      assert_equal [0, 15, 0], core.psg_registers.values_at(1, 3, 7)
+      assert_equal 15, core.psg_registers.fetch(3)
+      refute_equal 15, core.psg_registers.fetch(7)
     end
   end
 end

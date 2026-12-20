@@ -115,7 +115,10 @@ module VBlank
             # low first. The 68000 writes them as the game starts (#emit_table_told).
             TABLE_BANK = READER + 8
             TABLE_PLACE = READER + 0x0A
-            WAVES_AT = READER + 0x0C # Where the waves' rows are in the table, two bytes, low first (Z80SongTable::WAVES_PLACE_AT), in a game that makes a wave
+            # Where the rows of the game's own sounds are in the table, two bytes each, low first
+            # (Z80SongTable::WAVES_PLACE_AT and PSG_PLACE_AT), in a game that makes any.
+            WAVES_AT = READER + 0x0C
+            PSG_AT = READER + 0x0E
             BANK_REGISTER = 0x6000
 
             # The cost the Z80's tick is held to: what the Z80 spends on one tick of the sound
@@ -1032,7 +1035,7 @@ module VBlank
               asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + WRITING))
               [BLANKS, HEAD, TAIL, TAKEN, PUBLISHED, LOST, FRACTION, FRACTION + 1, FIRST_TICKS, READY].each { |place| asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + place)) }
               emit_reader_cleared(asm) if reads_rom?
-              emit_table_told(asm, waves: own_sounds == :wave) if reads_rom?
+              emit_table_told(asm, sounds: own_sounds) if reads_rom?
               emit_log_cleared(asm) if logs_sound?
               asm.clr(:w, asm.abs_l(h::Z80_RESET))
               8.times { asm.nop }
@@ -1054,7 +1057,7 @@ module VBlank
             # data to it. These few instructions run once and cost the game nothing after. The bank
             # is the address's bits 15 to 23 and the place its low 15 bits with the window's top bit
             # set (plutiedev's page on the Z80's memory map). Uses D0 to D2.
-            def emit_table_told(asm, waves: false)
+            def emit_table_told(asm, sounds: false)
               mail = ->(place) { asm.abs_l(Recordings::Z80_MEMORY + place) }
               asm.label("rt_clock_driver_table_told")
               asm.lea(asm.abs_l("z80_music_data"), asm.a(0))
@@ -1070,9 +1073,12 @@ module VBlank
               asm.move(:b, asm.d(0), mail.call(TABLE_BANK))
               asm.lsr(:w, 8, asm.d(0))
               asm.move(:b, asm.d(0), mail.call(TABLE_BANK + 1))
-              return unless waves
+              return unless sounds
 
-              2.times { |byte| asm.move(:b, asm.abs_l("z80_music_data", Z80SongTable::WAVES_PLACE_AT + byte), mail.call(WAVES_AT + byte)) }
+              2.times do |byte|
+                asm.move(:b, asm.abs_l("z80_music_data", Z80SongTable::WAVES_PLACE_AT + byte), mail.call(WAVES_AT + byte))
+                asm.move(:b, asm.abs_l("z80_music_data", Z80SongTable::PSG_PLACE_AT + byte), mail.call(PSG_AT + byte))
+              end
             end
 
             # The Z80's log empty, and its request told as the game starts (#emit_publish).

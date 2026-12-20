@@ -93,6 +93,10 @@ module VBlank
             # every request is taken (:wave_flush), so waves asked in one wake cost one wave.
             WAVE_WANTED = PLAYER + 0x12
             WAVE_STOP_AFTER = PLAYER + 0x13
+            # The rows of the beep and the noise asked for in this wake (from 1, nought for none),
+            # written once every request is taken (:psg_flush).
+            BEEP_WANTED = PLAYER + 0x23
+            NOISE_WANTED = PLAYER + 0x44
             PART_COUNT = PLAYER + 0x14
             STRETCH_COUNT = PLAYER + 0x15
             PLAYS_ONCE = PLAYER + 0x16
@@ -403,19 +407,19 @@ module VBlank
             RELEASE_REQUEST = 4 # release_music: it carries on
             LEVEL_REQUEST = 5 # the music volume, in a game that sets it (Wakes::LEVEL_ROUTINE)
             # The requests of the game's own sound (Wakes::Z80_OWN_SOUND_ROUTINES), numbered from
-            # .own_request_base in the order of that list: the chip writes the 68000 player would
-            # have made, then the sound log entry, then the stops of a song's note's wobbles,
-            # shapes and swells on the voice the sound took (Reference::Player#game_sound_on).
-            OWN_PSG_WRITE = 0 # a byte to the PSG, and a second unless the second number is Sound::ONE_BYTE
-            OWN_FM_WRITE = 1 # not sent by a game's own sound on the Z80 (`wave` is OWN_WAVE)
-            OWN_LOUD = 2 # a voice and its volume, and the step it fades by (Sound::SET_LOUD)
-            OWN_LEVEL = 3 # not sent by a game's own sound
-            OWN_SILENCE = 4 # the voices whose bits are set, stopped
-            OWN_LOG = 5 # the sound log's entry: the driver's own request (ClockDriver::LOG_REQUEST)
-            OWN_STOP_WOBBLE = 6
-            OWN_STOP_SHAPES = 7
-            OWN_STOP_SWELL = 8
-            OWN_WAVE = 9 # a wave by the number of its row in the table (ClockDriver.takes_wave?)
+            # .own_request_base in the order of that list: the voices stopped and the sound log
+            # entry, the stops of a song's note's wobbles, shapes and swells on the voice the sound
+            # took (Reference::Player#game_sound_on), and then each sound that is a number: a wave,
+            # a beep or a noise is the number of its row in the table (Z80SongTable) and the number
+            # of its sound log entry.
+            OWN_SILENCE = 0 # the voices whose bits are set, stopped
+            OWN_LOG = 1 # the sound log's entry: the driver's own request (ClockDriver::LOG_REQUEST)
+            OWN_STOP_WOBBLE = 2
+            OWN_STOP_SHAPES = 3
+            OWN_STOP_SWELL = 4
+            OWN_WAVE = 5 # a wave (ClockDriver.takes_wave?)
+            OWN_BEEP = 6
+            OWN_NOISE = 7
 
             module_function
 
@@ -630,6 +634,7 @@ module VBlank
               end
               z.call :rom_open
               z.call :wave_flush if ClockDriver.takes_wave?
+              z.call :psg_flush if own?
               z.call :song_switch
               z.call :song_count
               z.call :effects_count if holds_voices?
@@ -830,7 +835,7 @@ module VBlank
               z.load :l, :a
               z.load :h, 0
               z.add_hl :hl
-              z.load :de, Z80SongTable.head_bytes(ClockDriver.takes_wave?) - 2 # the place of song number 1 is the first word
+              z.load :de, Z80SongTable.head_bytes(ClockDriver.takes_own_sounds?) - 2 # the place of song number 1 is the first word
               z.add_hl :de
               z.ex_de_hl
               z.call :table_open
@@ -1184,14 +1189,6 @@ module VBlank
             def emit_own_commands(z)
               z.label :player_own_command
               z.sub_a own_request_base
-              z.jump :z, :own_psg_write
-              z.dec :a # the FM chip's write: no sound of the game's own sends one alone (`wave` is OWN_WAVE)
-              z.jump :z, :player_command_done
-              z.dec :a
-              z.jump :z, :own_loud
-              z.dec :a # a voice's level: not sent by a game's own sound
-              z.jump :z, :player_command_done
-              z.dec :a
               z.jump :z, :own_silence
               z.dec :a # the log's entry: the driver takes it itself
               z.jump :z, :player_command_done
@@ -1200,37 +1197,21 @@ module VBlank
               z.dec :a
               z.jump :z, :own_stop_shapes
               z.dec :a
-              z.jump :nz, ClockDriver.takes_wave? ? :own_request_past_swell : :player_command_done
-              level? ? z.jump(:own_stop_swell) : z.jump(:player_command_done)
-              if ClockDriver.takes_wave?
-                z.label :own_request_past_swell
-                z.dec :a
-                z.jump :z, :own_wave
-                z.jump :player_command_done
-              end
-              emit_own_psg_write(z)
+              z.jump :z, level? ? :own_stop_swell : :player_command_done
+              z.dec :a
+              z.jump :z, ClockDriver.takes_wave? ? :own_wave : :player_command_done
+              z.dec :a
+              z.jump :z, :own_beep
+              z.dec :a
+              z.jump :z, :own_noise
+              z.jump :player_command_done
               emit_own_wave(z) if ClockDriver.takes_wave?
+              emit_own_psg_sound(z)
+              emit_psg_flush(z)
               emit_own_loud(z)
               emit_own_silence(z)
               emit_own_stops(z)
               emit_own_fade_taken_back(z)
-            end
-
-            # A byte to the PSG, and a second unless the second number is ONE_BYTE (both its bytes
-            # of ones).
-            def emit_own_psg_write(z)
-              z.label :own_psg_write
-              4.times { z.inc :l }
-              z.load :a, [:hl]
-              z.load [PSG], :a
-              3.times { z.inc :l }
-              z.load :a, [:hl]
-              z.cp_a 0xFF
-              z.jump :z, :player_command_done
-              z.inc :l
-              z.load :a, [:hl]
-              z.load [PSG], :a
-              z.jump :player_command_done
             end
 
             # A `wave`, by the number of its row (the request's first number, from 0) and its sound
@@ -1241,23 +1222,10 @@ module VBlank
             # differ until the wake is over (the wave's request goes before its log entry).
             def emit_own_wave(z)
               z.label :own_wave
-              4.times { z.inc :l }
-              z.load :a, [:hl]
-              z.inc :a
-              z.load [WAVE_WANTED], :a
               z.xor_a :a
               z.load [WAVE_STOP_AFTER], :a
-              z.inc :a
-              z.load [TICKING], :a
-              if ClockDriver.logs_sound?
-                # The wave's log entry is the low word of the request's second number.
-                3.times { z.inc :l }
-                z.load :d, [:hl]
-                z.inc :l
-                z.load :e, [:hl]
-                z.call :log_entry
-              end
-              z.jump :player_command_done
+              z.load :de, WAVE_WANTED
+              z.jump_relative :own_psg_sound
             end
 
             # :wave_flush, once a wake with the cartridge's window open: the wave asked for (the
@@ -1324,18 +1292,78 @@ module VBlank
               z.ret
             end
 
-            # A voice set to a volume, fading by a step each wake where the step is below nought and
-            # the volume above it (Runtime::Sound's rt_sound_loud). D the voice, E the volume.
-            def emit_own_loud(z)
-              z.label :own_loud
-              3.times { z.inc :l }
-              z.load :a, [:hl]
-              z.load :d, :a
-              z.inc :l
-              z.load :a, [:hl]
-              z.load :e, :a
+            # A `beep`, a `noise` or (through :own_wave) a `wave`, by the number of its row (the
+            # first number) and its sound log entry (the second), kept in BEEP_WANTED, NOISE_WANTED
+            # or WAVE_WANTED for the wake to write once every request is taken (:psg_flush,
+            # :wave_flush), the last of the wake's. TICKING says the log and the chip can differ
+            # until the wake is over.
+            def emit_own_psg_sound(z)
+              z.label :own_beep
+              z.load :de, BEEP_WANTED
+              z.jump_relative :own_psg_sound
+              z.label :own_noise
+              z.load :de, NOISE_WANTED
+              z.label :own_psg_sound
               4.times { z.inc :l }
               z.load :a, [:hl]
+              z.inc :a
+              z.load [:de], :a
+              z.load :a, 1
+              z.load [TICKING], :a
+              if ClockDriver.logs_sound?
+                3.times { z.inc :l }
+                z.load :d, [:hl]
+                z.inc :l
+                z.load :e, [:hl]
+                z.call :log_entry
+              end
+              z.jump :player_command_done
+            end
+
+            # :psg_flush, once a wake with the cartridge's window open: the beep and the noise asked
+            # for have their row read from the table, the PSG's bytes written and the voice's
+            # loudness set (:own_loud_set), the beep before the noise.
+            def emit_psg_flush(z)
+              z.label :psg_flush
+              z.load :de, BEEP_WANTED
+              z.call :psg_flush_slot
+              z.load :de, NOISE_WANTED
+              # The row asked for in the slot DE points to, if one was, and the slot emptied.
+              z.label :psg_flush_slot
+              z.load :a, [:de]
+              z.or_a :a
+              z.ret :z
+              z.load :c, :a
+              z.xor_a :a
+              z.load [:de], :a
+              z.load :a, :c
+              z.dec :a
+              z.load :l, :a
+              z.load :h, 0
+              3.times { z.add_hl :hl } # a row is 8 bytes
+              z.load :de, [ClockDriver::PSG_AT]
+              z.add_hl :de
+              z.ex_de_hl
+              z.call :table_open
+              z.call :fetch
+              z.load :d, :a
+              z.label :psg_play_byte
+              z.call :fetch
+              z.load [PSG], :a
+              z.dec :d
+              z.jump_relative :nz, :psg_play_byte
+              z.call :fetch
+              z.load :d, :a
+              z.call :fetch
+              z.load :e, :a
+              z.call :fetch
+              z.jump :own_loud_set
+            end
+            # A voice set to a volume, fading by a step each wake where the step is below nought and
+            # the volume above it (as the 68000 player's rt_sound_loud does). D the voice, E the
+            # volume, A the step.
+            def emit_own_loud(z)
+              z.label :own_loud_set
               z.push :af
               z.load :a, :d
               z.call :voice_record_offset
@@ -1374,7 +1402,7 @@ module VBlank
               z.or_a 0x90
               z.or_a :d
               z.load [PSG], :a
-              z.jump :player_command_done
+              z.ret
             end
 
             # The voices whose bits are set, stopped: each PSG voice written silent and what it

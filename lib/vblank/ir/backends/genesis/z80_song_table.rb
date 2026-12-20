@@ -79,8 +79,13 @@ module VBlank
         # WAVE_ROW_BYTES: the eight writes of the first FM voice that make the wave
         # (ChipWrites.wave_changes), a register and its value each. A request names a wave by its
         # row's number (Runtime::ClockPlayer :own_wave), as it names a song or an effect, and the
-        # Z80
-        # writes the row as the wake ends.
+        # Z80 writes the row as the wake ends.
+        #
+        # It also has, at PSG_PLACE_AT in the head, a row of PSG_ROW_BYTES for each different `beep`
+        # and `noise`: how many bytes the PSG takes (two for the voice's length of wave, and for a
+        # noise the setting too), those bytes, the voice, its volume, and the step it fades by (a
+        # byte, below nought for a fade). Such a game's head has both words
+        # (GAME_SOUNDS_HEAD_BYTES), whether the rows are there or not.
         #
         # A square note that fades out or swells in is NOTE_FADES, the step it counts by (FADE_UP
         # set where it climbs) then the pitch; the note after it, or a rest, that does not is
@@ -146,8 +151,9 @@ module VBlank
           LEVELS_PLACE_AT = 12 # The place of the levels' log entries (#append_level_entries), 0 for a game that sets no music volume
           EFFECT_LISTS_PLACE_AT = 14 # The place of the places of the sound effect lists (like the song lists', 0 for a game with no sound effects)
           Z80_HEAD_BYTES = 16
-          WAVES_PLACE_AT = 16 # The place of the waves' rows (#append_wave_rows), a word that only a game with a wave has
-          WAVES_HEAD_BYTES = 18
+          WAVES_PLACE_AT = 16 # The place of the waves' rows (#append_wave_rows), in a game that makes sounds of its own
+          PSG_PLACE_AT = 18 # The place of the beeps' and noises' rows (#append_psg_rows), likewise
+          GAME_SOUNDS_HEAD_BYTES = 20
 
           # The sound effects, numbered from 1 in the order of their rank, the highest first (the
           # order a wake plays them in, IR::Tunes.effects_by_rank). An effect's entry at
@@ -175,6 +181,7 @@ module VBlank
           RANK_ABOVE_SHIFT = 5
           WAVE_WRITES = 8 # key off, the four operators' levels, the pitch's two bytes, key on
           WAVE_ROW_BYTES = WAVE_WRITES * 2
+          PSG_ROW_BYTES = 8 # the count and bytes for the PSG (two or three), the voice, its volume, its step
           MOST_WAVES = 254 # A request names a row in a byte, and nought is no wave asked
           LEVEL_VOLUMES = IR::Tunes::LOUDEST + 1 # The volumes a voice can sound at, 0 to 15
           LEVEL_CHANNELS = 10 # The channels the song player has parts on: 1 to 4 on the PSG, 5 to 10 on the FM chip
@@ -261,17 +268,47 @@ module VBlank
           # chip.
           MOST_PARTS = 10
 
-          # The places of the head, as long as it is for a game that makes a wave or not.
-          def self.head_bytes(with_waves) = with_waves ? WAVES_HEAD_BYTES : Z80_HEAD_BYTES
+          # The head's length, for a game that makes sounds of its own (`beep`, `noise`, `wave`,
+          # `stop_wave`: Lowering::Sound.own_sounds?) or not.
+          def self.head_bytes(game_sounds) = game_sounds ? GAME_SOUNDS_HEAD_BYTES : Z80_HEAD_BYTES
 
           # The rows of the waves +program+ makes, one for each different wave in the order the
           # program first makes them: the writes of ChipWrites.wave_changes that the Z80 sends the
-          # FM
-          # chip. The number of a wave is its place in this list.
+          # FM chip. The number of a wave is its place in this list.
           def self.wave_rows(program)
             program.walk.select { |node| node.kind == :wave }.map do |node|
               ChipWrites.wave_changes(shape: node.shape, frequency: node.frequency, volume: node.volume)
             end.uniq
+          end
+
+          # The rows of the beeps and noises +program+ makes, one for each different one in the
+          # order
+          # the program first makes them (#psg_row): the number of a beep or a noise is its place in
+          # this list.
+          def self.psg_rows(program)
+            defined = program.walk.select { |node| node.kind == :define_sound }.to_h { |node| [node.name, node.effect] }
+            program.walk.filter_map do |node|
+              case node.kind
+              when :beep
+                psg_row([:beep, VBlank::Audio::Sound.resolve_effect(node.tone, duty: node.duty, decay: node.decay, volume: node.volume, defined: defined)])
+              when :noise
+                psg_row([:noise, VBlank::Audio::Sound.resolve_noise(node.preset, pitch: node.pitch, decay: node.decay, volume: node.volume, metallic: node.metallic)])
+              end
+            end.uniq
+          end
+
+          # The row of a sound log entry that is a beep or a noise: what ChipWrites says it sends
+          # the
+          # PSG, as the bytes the PSG takes (Runtime::Sound.command_for), then the loudness it sets.
+          def self.psg_row(entry)
+            writes = ChipWrites.for_entry(entry)
+            loud = writes.find { |write| write.first == :loud }
+            bytes = writes.reject { |write| write.first == :loud }.flat_map do |write|
+              command = Runtime::Sound.command_for(write)
+              command.last == Runtime::Sound::ONE_BYTE ? [command[1]] : command[1, 2]
+            end
+            row = [bytes.size, *bytes, loud[1], loud[2], loud[3] & 0xFF]
+            row + ([0] * (PSG_ROW_BYTES - row.size))
           end
 
           def initialize(program)
@@ -347,7 +384,8 @@ module VBlank
             @patches = fm_instruments.uniq
             records = @songs.map { |song| song_record(song) unless @effect_names.include?(song.name) }
             wave_rows = self.class.wave_rows(@program)
-            songs_at = self.class.head_bytes(!wave_rows.empty?)
+            psg_rows = self.class.psg_rows(@program)
+            songs_at = self.class.head_bytes(Lowering::Sound.own_sounds?(@program))
             lists_at = songs_at + (2 * @songs.size)
             bodies = @lists.map { |list| [list.songs.size, *list.songs.map { |name| number(name) }] }
             cursor = lists_at + (2 * @lists.size)
@@ -367,7 +405,7 @@ module VBlank
             effect_list_bodies = @effect_lists.map { |list| [list.effects.size, *list.effects.map { |name| effects.index { |song, _| song.name == name } + 1 }] }
             table = [FORMAT, @songs.size, @lists.size, @patches.empty? ? 0 : 1]
             table.concat(words_le([songs_at, lists_at, patches_at, effects_at, 0, effect_lists_at]))
-            table.concat(words_le([0])) unless wave_rows.empty? # the waves' place, once they are laid out
+            table.concat(words_le([0, 0])) if songs_at == GAME_SOUNDS_HEAD_BYTES # the rows' places, once they are laid out
             table.concat(words_le(places.map { |place| place || 0 }))
             table.concat(words_le(list_places))
             table.concat(bodies.flatten)
@@ -379,6 +417,7 @@ module VBlank
             append_slide_records(table)
             append_level_entries(table)
             append_wave_rows(table, wave_rows)
+            append_psg_rows(table, psg_rows)
             append_recordings(table)
             refuse_table_too_long!(table)
             table
@@ -415,6 +454,17 @@ module VBlank
 
               table.concat(writes.flat_map { |write| [write[1], write[2]] })
             end
+          end
+
+          # The rows of the beeps and noises the game makes, after the waves', their place in the
+          # head.
+          def append_psg_rows(table, rows)
+            return if rows.empty?
+
+            raise LoweringError, "This game makes more than #{MOST_WAVES} different beeps and noises, more than the Genesis sound processor can name. To fix this, make fewer different ones." if rows.size > MOST_WAVES
+
+            table[PSG_PLACE_AT, 2] = words_le([table.size])
+            rows.each { |row| table.concat(row) }
           end
 
           # The slides' records after the songs, and the places they are at written where each

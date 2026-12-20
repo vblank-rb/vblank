@@ -21,7 +21,7 @@ class TestGenesisZ80SoundRequestsPerPass < Minitest::Test
 
   # A game that, on each of the passes numbered in +on+, asks the effect +asks+ times (and, with
   # +wave_too+, plays a wave and a beep), its sound driver waking +wakes+ times a second.
-  private def program_of(asks:, wakes: 50, on: [3], two_passes_in_a_row: false, branches: false, waves: 0, loop_count: nil)
+  private def program_of(asks:, wakes: 50, on: [3], two_passes_in_a_row: false, branches: false, waves: 0, beeps: 0, loop_count: nil)
     sound = chime
     game = VBlank.game("Z80 REQUESTS", consoles: %i[genesis]) do
       enable_sound
@@ -47,6 +47,7 @@ class TestGenesisZ80SoundRequestsPerPass < Minitest::Test
             end
           end
           waves.times { wave :square, :C4 }
+          beeps.times { beep 880 }
         end
         count = count + 1
         wait_vblank
@@ -117,6 +118,12 @@ class TestGenesisZ80SoundRequestsPerPass < Minitest::Test
     assert_heard_as_the_interpreter_hears_it(program_of(asks: 0, waves: 2, on: [3, 4]))
     assert_heard_as_the_interpreter_hears_it(program_of(asks: 11, waves: 2, on: [3, 4]))
     assert_kind_of Genesis::LoweringError, refusal_of(program_of(asks: 12, waves: 2, on: [3, 4]))
+  end
+
+  # A beep is one request too, its row's number and its log entry together.
+  def test_a_beep_counts_one_request_in_what_a_pass_asks
+    assert_heard_as_the_interpreter_hears_it(program_of(asks: 11, beeps: 2, on: [3, 4]))
+    assert_kind_of Genesis::LoweringError, refusal_of(program_of(asks: 12, beeps: 2, on: [3, 4]))
   end
 
   # A wake takes eight waves beside a song's tick, and two batches can wait for one wake at 50 wakes
