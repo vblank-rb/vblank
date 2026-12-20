@@ -394,7 +394,9 @@ class TestGenesisZ80RecordingsSkeleton < Minitest::Test
   # (its own sounds without the wave), and a recording. It fits below the recordings' state: the
   # room the program freed is what lets a recorded part sit with them. A wave beside a recording is
   # refused (test_genesis_z80_recorded_beside.rb), so no game builds that program; the real limit,
-  # the 6,808 bytes the program is refused at, is what holds it.
+  # the 6,808 bytes the program is refused at, is what holds it. Effects with a beep and a glide
+  # (a recorded note that carries on at a new pitch) is over room too, 6,828 bytes against the
+  # 6,800 a glide's program is refused at (ClockRecordings::GLIDE_STATE), so it is refused for room.
   def test_the_fullest_program_a_game_can_build_with_a_recording_fits_below_the_recordings_state
     plan = plan_for(light_song)
     program = Driver.with_clock_driver_built(plays_songs: true, holds_voices: true) do
