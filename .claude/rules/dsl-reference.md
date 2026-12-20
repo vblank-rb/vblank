@@ -58,6 +58,7 @@ number the game keeps works too.
 **A finished game**
 
 - `measuring.md` — `rom.profile`, films.
+- `slices.md` — `slices:`, `game.slice`, `--slice`: a smaller build to work on one part.
 - `playthroughs.md` — playing with nobody at the controls: `playthrough`, `vblank run --script`, bots.
 
 **Each console**: what every verb does there, and what it refuses.
