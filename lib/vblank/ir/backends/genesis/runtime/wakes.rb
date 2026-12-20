@@ -184,11 +184,11 @@ module VBlank
             # +samples+ for a game that plays recordings, +falls+ for one with a note that falls:
             # the blank's steps (Sound's rt_sound_fades and rt_sound_falls, Recordings's
             # rt_recordings_frame).
-            def emit(asm, memory, plan, effects:, level_from:, samples:, falls:, wave: false)
+            def emit(asm, memory, plan, effects:, level_from:, samples:, falls:)
               clock_driver = !samples && ClockDriver.wanted?
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
               level = memory.reserved?(LEVEL)
-              emit_start(asm, at, plan, level: level, wave: ClockDriver.plays_songs? && wave)
+              emit_start(asm, at, plan, level: level)
               emit_stubs(asm, at, memory, effects: effects.positive?, clock_driver: clock_driver)
               emit_apply(asm, at, level_from, clock_driver: clock_driver)
               ClockDriver.emit_publish(asm, at, request_routines(memory, effects: effects.positive?)) if clock_driver
@@ -205,27 +205,12 @@ module VBlank
             # rt_wakes_start: the music volume at full (a game that never sets one plays at full, as
             # the interpreter's program does until a pass sets one). The clock starts as the first
             # pass is shown (rt_wakes_begin).
-            def emit_start(asm, at, _plan, level:, wave: false)
+            def emit_start(asm, at, _plan, level:)
               asm.label("rt_wakes_start")
               asm.move(:w, asm.imm(NEVER), at.call(NEXT_LINE))
-              emit_wave_voice_setup(asm) if wave
               asm.move(:l, asm.imm(IR::Tunes::FULL_LEVEL), at.call(LEVEL)) if level
               asm.move(:l, asm.imm(IR::Tunes::FULL_LEVEL), at.call(PUBLISHED_LEVEL)) if level && ClockDriver.plays_songs?
               asm.rts
-            end
-
-            # The registers every wave sets alike, put in the queue as requests of the Z80's
-            # player (ClockPlayer::OWN_FM_PAIRS), so the first pass's batch carries them and no wave
-            # sends them again: nothing else writes the wave voice's registers beside a wave
-            # (Music#refuse_fm_beside_wave!). Each request is handed as the game's own sound hands
-            # one: the routine's label in A0 and its two numbers in D0 and D1.
-            def emit_wave_voice_setup(asm)
-              ClockPlayer.fm_pair_requests(ChipWrites.wave_voice_setup).each do |first, second|
-                asm.lea(asm.abs_l("rt_fm_write_pairs#{Z80_MADE}"), asm.a(0))
-                asm.move(:l, asm.imm(first), asm.d(0))
-                asm.move(:l, asm.imm(second), asm.d(1))
-                asm.jsr(asm.abs_l("rt_wakes_ask"))
-              end
             end
 
             # The routines a game's request can name, in the order of their numbers in the Z80's

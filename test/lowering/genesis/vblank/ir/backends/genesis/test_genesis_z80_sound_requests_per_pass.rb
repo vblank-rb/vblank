@@ -112,8 +112,9 @@ class TestGenesisZ80SoundRequestsPerPass < Minitest::Test
     assert_heard_as_the_interpreter_hears_it(program_of(asks: 0, waves: 1, on: [3, 4]))
   end
 
-  def test_two_waves_pass_are_refused_where_they_do_not_fit_beside_the_pass_before
-    assert_kind_of Genesis::LoweringError, refusal_of(program_of(asks: 0, waves: 2))
+  def test_two_waves_in_a_pass_are_heard_and_three_are_refused_where_they_do_not_fit_beside_the_pass_before
+    assert_heard_as_the_interpreter_hears_it(program_of(asks: 0, waves: 2, on: [3, 4]))
+    assert_kind_of Genesis::LoweringError, refusal_of(program_of(asks: 0, waves: 3))
   end
 
   # A wave leaves up to four requests of its writes in the ring for the next wake (Runtime::ClockDriver#emit_take_batches),
@@ -123,8 +124,8 @@ class TestGenesisZ80SoundRequestsPerPass < Minitest::Test
   # refused at 8 requests in a pass at 50 wakes a second, when the build can count them, and not
   # left to lose the batch while it runs.
   def test_a_pass_with_a_wave_that_asks_more_than_the_ring_holds_beside_a_half_taken_batch_is_refused_when_built
-    assert_heard_as_the_interpreter_hears_it(program_of(asks: 4, waves: 1, on: [3, 4]))
-    error = refusal_of(program_of(asks: 5, waves: 1, on: [3, 4]))
+    assert_heard_as_the_interpreter_hears_it(program_of(asks: 7, waves: 1, on: [3, 4]))
+    error = refusal_of(program_of(asks: 8, waves: 1, on: [3, 4]))
 
     assert_kind_of Genesis::LoweringError, error
 

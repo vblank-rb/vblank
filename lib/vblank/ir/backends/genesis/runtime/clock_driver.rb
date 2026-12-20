@@ -487,6 +487,7 @@ module VBlank
                 z.load :sp, plays_songs? ? ClockPlayer::STACK_TOP : 0x1FF0
                 ClockPlayer.emit_cleared(z) if plays_songs?
                 ClockRecordings.emit_cleared(z) if takes_recordings?
+                emit_wave_voice_setup(z) if takes_wave?
                 emit_moment_start(z, first)
                 emit_start_stall(z) if start_stall_tstates.positive?
                 emit_ready(z)
@@ -510,6 +511,28 @@ module VBlank
                 # The program grows up from nought toward the player's records.
                 refuse_oversized_program!(z.code.size) if plays_songs?
               end.assembled
+            end
+
+            # The registers every wave sets alike (ChipWrites.wave_voice_setup), written as the
+            # Z80 powers on, with the rest of its start work and before READY: the 68000 waits for
+            # that, and no wake and no clock count is running yet, so a song starting on the
+            # first pass shares no wake with them, and a wave sends only what differs
+            # (ClockPlayer :own_fm_pairs). Nothing else writes the wave voice beside a wave (an FM
+            # or wave song part is refused, Music#refuse_fm_beside_wave!).
+            def emit_wave_voice_setup(z)
+              z.load :hl, :wave_voice_setup
+              z.load :b, ChipWrites.wave_voice_setup.size
+              z.label :wave_voice_setup_write
+              z.load :a, [:hl]
+              z.inc :hl
+              z.load :c, [:hl]
+              z.inc :hl
+              z.push :hl
+              z.push :bc
+              z.call :chip_write
+              z.pop :bc
+              z.pop :hl
+              z.decrement_jump_not_zero :wave_voice_setup_write
             end
 
             # A program that would run into the voice records (ClockPlayer::VOICE_STATE) is refused

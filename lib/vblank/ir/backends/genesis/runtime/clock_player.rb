@@ -462,6 +462,10 @@ module VBlank
               z.label :fm_voice_bits
               z.data_bytes(1, 2, 4, 8, 16, 32)
               z.data_bytes(0, 0) if recordings? # the seventh voice, which a recorded part is, keys nothing
+              if ClockDriver.takes_wave?
+                z.label :wave_voice_setup
+                ChipWrites.wave_voice_setup.each { |write| z.data_bytes(write[1], write[2]) }
+              end
               z.label :fm_volume_down
               z.data_bytes(FM_VOLUME_DOWN)
               emit_level(z) if level?

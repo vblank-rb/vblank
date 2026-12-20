@@ -228,27 +228,51 @@ module VBlank
                                    "or wake the sound driver more often."
             end
 
-            # The most requests of wave writes the game can ask in one pass.
-            def wave_requests_asked_per_pass
-              SoundRequestsPerPass.new(@program) { |node| node.kind == :wave ? wave_changes_of([:wave, wave_params(node)]).each_slice(4).count : 0 }.most_asked
+            # The requests of wave writes a wave statement puts in the ring.
+            def wave_write_requests(node) = node.kind == :wave ? wave_changes_of([:wave, wave_params(node)]).each_slice(4).count : 0
+
+            def wave_requests_per_pass
+              SoundRequestsPerPass.new(@program) { |node| wave_write_requests(node) }
             end
 
-            # The wave's chip writes are carried out four requests a wake
-            # (ClockDriver#emit_take_batches), whatever else a wake does, so waves made faster
-            # than the wakes carry them would pile up in the ring until a batch is lost. A game
-            # that can make more of them in one pass than the wakes between two passes carry is
-            # refused, with the figures.
+            # The most requests of wave writes the game can ask in one pass.
+            def wave_requests_asked_per_pass = wave_requests_per_pass.most_asked
+
+            # The sound processor carries out a wave's writes four requests a wake
+            # (ClockDriver#emit_take_batches), whatever else a wake does. A wave the code makes on
+            # every pass for as long as the game runs is more than the wakes carry if the waves
+            # asked on a pass are more than the wakes between two passes carry. A game that makes
+            # them now and then, or only at a burst the ring holds (#refuse_too_many_ring_requests!)
+            # is built, since the wakes drain a burst before the next. A loop that counts as many
+            # times as a variable says is a number of waves the build cannot know, and is refused.
             def refuse_waves_faster_than_wakes_carry!
               return unless Lowering::Sound.own_sounds?(@program) == :wave
 
-              rate = IR::Tunes.effect_interrupt_rate(@program).to_r
-              asked = wave_requests_asked_per_pass
-              carried = SoundRequestsPerPass.wave_requests_carried_per_pass(Runtime::Wakes.plan_of(@program).wake, Runtime::Wakes.lines_a_frame)
+              refuse_wave_in_uncounted_loop!
+              plan = Runtime::Wakes.plan_of(@program)
+              asked = wave_requests_per_pass.per_pass_rate
+              carried = SoundRequestsPerPass.wave_requests_carried_per_pass(plan.wake, Runtime::Wakes.lines_a_frame)
               return if asked <= carried
 
-              raise LoweringError, "This game can make waves that need #{asked} wave steps of the sound processor in one pass. " \
-                                   "At #{rate.denominator == 1 ? rate.numerator : rate.to_f} wakes a second it can do #{carried} in one pass, so the waves would pile up and be lost. " \
-                                   "To fix this, make fewer waves in one pass, or wake the sound driver more often."
+              rate = IR::Tunes.effect_interrupt_rate(@program).to_r
+              needed = (rate * asked / carried).ceil
+              raise LoweringError, "This game makes a wave on every pass. At #{wake_rate_text(rate)} wakes a second, the sound processor " \
+                                   "can play only #{(carried / 2.0).floor(1)} of a wave on a pass, so the waves would pile up and be lost. " \
+                                   "To fix this, make the sound driver wake at least #{needed} times a second " \
+                                   "(`sound_driver interrupts_per_second: #{needed}`), or make the wave less often."
+            end
+
+            def wake_rate_text(rate) = rate.denominator == 1 ? rate.numerator : rate.to_f
+
+            def refuse_wave_in_uncounted_loop!
+              loop_node = @program.walk.find do |node|
+                node.kind == :repeat && node.count.kind != :int && node.each.any? { |inner| inner.kind == :wave }
+              end
+              return unless loop_node
+
+              raise LoweringError, "This game makes a `wave` in a loop that repeats as many times as a variable says. " \
+                                   "The build cannot know how many waves that is, so it cannot know that the sound processor " \
+                                   "can play them. To fix this, make the wave outside the loop, or repeat a fixed number of times."
             end
 
             # How many requests the statement +node+ puts in the ring: a song, an effect or a stop
