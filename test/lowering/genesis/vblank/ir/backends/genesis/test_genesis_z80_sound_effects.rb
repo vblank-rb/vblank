@@ -306,4 +306,29 @@ class TestGenesisZ80SoundEffects < Minitest::Test
 
     assert_includes error.message, "parts in all"
   end
+
+  # A noise asked in one wake with a sound effect, or the pass before one, is kept for the wake's
+  # end while the effect's list is read, and neither is lost on the chip.
+  def test_a_noise_and_a_sound_effect_in_one_wake_are_both_heard
+    [[10, 10], [10, 11], [10, 12]].each do |noise_at, effect_at|
+      tune = song
+      effects = { hit: effect }
+      game = VBlank.game("Z80 NOISE AND EFFECT", consoles: %i[genesis]) do
+        enable_sound
+        sound_driver interrupts_per_second: WAKES
+        tunes = songs :music, [tune]
+        sfx = sound_effects :sfx, effects
+        count = 0
+        game_loop do
+          tunes.play 0 if count == 2
+          noise :explosion if count == noise_at
+          sfx.play :hit if count == effect_at
+          count += 1
+          wait_vblank
+        end
+      end
+
+      assert_checked_run_passes(game.program(console: :genesis))
+    end
+  end
 end

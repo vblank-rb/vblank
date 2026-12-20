@@ -93,10 +93,10 @@ module VBlank
             # every request is taken (:wave_flush), so waves asked in one wake cost one wave.
             WAVE_WANTED = PLAYER + 0x12
             WAVE_STOP_AFTER = PLAYER + 0x13
+            NOISE_WANTED = PLAYER + 9 # The byte between SONG_RANK and FRAME: no other is free in the page
             # The rows of the beep and the noise asked for in this wake (from 1, nought for none),
             # written once every request is taken (:psg_flush).
             BEEP_WANTED = PLAYER + 0x23
-            NOISE_WANTED = PLAYER + 0x44
             PART_COUNT = PLAYER + 0x14
             STRETCH_COUNT = PLAYER + 0x15
             PLAYS_ONCE = PLAYER + 0x16

@@ -46,6 +46,18 @@ class TestGenesisZ80RamMap < Minitest::Test
     list.each { |name, range| assert_operator range.end, :<=, Z80_RAM_BYTES, "#{name} is past the end of the Z80's memory" }
   end
 
+  # No two of the player's variables are at one address: a byte two of them write is corrupted by
+  # each in turn, with no error anywhere.
+  def test_no_two_player_variables_share_an_address
+    in_page = Player.constants.filter_map do |name|
+      value = Player.const_get(name)
+      [name, value] if name != :PLAYER && value.is_a?(Integer) && value >= Player::PLAYER && value < Player::PLAYER_END
+    end
+    in_page.group_by(&:last).each do |address, names|
+      assert_equal 1, names.size, "#{names.map(&:first).join(' and ')} are both at #{format('%#06x', address)}"
+    end
+  end
+
   # The song's channel records follow the reader's reply, the stack and the instrument copy are
   # above them, and a request for the reply's room reaches no record.
   def test_the_channel_records_follow_the_readers_reply_and_stay_below_the_instrument_copy
