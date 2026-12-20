@@ -43,6 +43,10 @@ module VBlank
       # +options+ is how the game is built (see {Options}), as the game set it.
       attr_reader :title, :code, :maker, :options
 
+      # The slices the game declares in `slices:` (Cartridge::Slices), a Hash of Slice by name in
+      # the order written: empty for a game that names none.
+      attr_reader :slices
+
       # The consoles the game is for, by name (see Console::DESCRIPTIONS), in the order the game
       # wrote them. A game built for one it is not for is refused.
       attr_reader :consoles
@@ -62,7 +66,7 @@ module VBlank
       # +settings+ are what every build of this handle is told (#with_settings), by name in order of
       # name, a copy of their own so the handle can cross to another core.
       def initialize(title, consoles:, code: nil, maker: nil, block:, options: Options.new, menu: true, variants: {},
-                     settings: {})
+                     settings: {}, slices: {})
         @title = title
         @code = code
         @maker = maker
@@ -71,6 +75,7 @@ module VBlank
         @menu = menu
         @consoles = Console.refuse_unknown_consoles!(consoles, setting: "consoles:")
         @variants = refuse_unusable_variants!(variants)
+        @slices = Slices.refuse_unusable!(slices, features: options.features)
         refuse_piece_size_not_for_consoles!
         refuse_players_not_for_consoles!
         Console.refuse_unusable_console_settings!(console_settings_said, consoles: @consoles, title: title,
@@ -257,6 +262,30 @@ module VBlank
       #   SMALL = Cave.game.with_features(:hero)
       #   game_player.run(SMALL.program, frames: 60)
       def with_features(*names) = with_options(@options.with(features_built: names.flatten.map(&:to_sym)))
+
+      # The same game built as the slices +names+ say, together (Cartridge::Slices): a new handle,
+      # this one unchanged, and the very handle
+      # `with_features(...).with_settings(...).starting_with(...)` makes of what the slices hold.
+      # Their features are joined, and their settings and starts
+      # merged; one the slices (or this handle) give two values is refused. No name is the game as
+      # it is.
+      #
+      #   game_player.run(Cave.game.slice(:hero_room).program, frames: 60)
+      def slice(*names)
+        names = names.flatten.map(&:to_sym).uniq
+        return self if names.empty?
+
+        chosen = Slices.join(@slices, names, held_settings: @settings, held_starts: @options.starts)
+        handle = self
+        handle = handle.with_features(*(@options.features_built.to_a | chosen.features)) unless chosen.features.empty?
+        handle = handle.with_settings(**chosen.settings) unless chosen.settings.empty?
+        chosen.starts.empty? ? handle : handle.starting_with(**chosen.starts)
+      end
+
+      # Whether this handle builds less than the game as declared: some features alone, settings, or
+      # chosen starts (#with_features, #with_settings, #starting_with, #slice). A file that
+      # registers such a handle (#register) has named a smaller build of its own.
+      def cut? = !@options.features_built.nil? || !@settings.empty? || !@options.starts.empty?
 
       # The same game started in a chosen state: each variable and list named in +starts+ starts at
       # the value given in place of the one its `var` or `list` declares, on top of any this handle
@@ -446,7 +475,7 @@ module VBlank
       # file that wants the commands to build it registers it itself (#register, #write_if_main).
       def with_options(options, settings: @settings)
         self.class.new(@title, consoles: @consoles, code: @code, maker: @maker, block: @block, options: options,
-                               menu: @menu, variants: @variants, settings: settings)
+                               menu: @menu, variants: @variants, settings: settings, slices: @slices)
       end
 
       # The console settings this game sets, by name, to their values.
@@ -598,6 +627,11 @@ module VBlank
     # `features: { hero: %i[lamp], lamp: [], bat: [] }`. The block asks `feature?(:bat)`, and
     # `game.with_features(:hero)` is the game built with those alone (see Cartridge::Features).
     #
+    # +slices+ names smaller builds for working on one part of the game, each with the +features+ it
+    # builds alone and the settings and starts it gives:
+    # `slices: { hero_room: { features: %i[hero], settings: { room: 2 } } }`. A slice is built by
+    # `game.slice(:hero_room)`, and by `vblank run game.rb --slice hero_room` (Cartridge::Slices).
+    #
     # The block is written in normal Ruby, built by the compiler (RubyCompiler), which runs setup as
     # Ruby and compiles per-frame code from its tree. +allow+ names libraries it may use, on the
     # author's word that they are safe here. `plain_ruby:` was removed and is refused
@@ -608,7 +642,7 @@ module VBlank
     # at once, `rooms: { Ball => 16 }` (RubyCompiler::ObjectRoom).
     def game(title, code: nil, maker: nil, frame_sync: :auto, fast_cartridge: nil, fast_code: nil,
              save_memory: nil, stack_room: nil, consoles: nil, menu: true, variants: {}, sprite_piece_size: {},
-             players: nil, features: {}, allow: [], plain_ruby: nil, division: nil, rooms: nil, &block)
+             players: nil, features: {}, slices: {}, allow: [], plain_ruby: nil, division: nil, rooms: nil, &block)
       VBlank.refuse_plain_ruby_setting!(plain_ruby)
       unless block
         raise ArgumentError, %(VBlank.game needs a block: VBlank.game("NAME", consoles: %i[gba]) { ... })
@@ -624,7 +658,7 @@ module VBlank
                                        sprite_piece_size: sprite_piece_size, players: players, features: features)
       block = VBlank.game_block(block, allow: allow, division: division, rooms: rooms)
       handle = Cartridge::Game.new(title, code: code, maker: maker, block: block, options: options, consoles: consoles,
-                                          menu: menu, variants: variants)
+                                          menu: menu, variants: variants, slices: slices)
       handle.register
     end
 
