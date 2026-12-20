@@ -55,7 +55,7 @@ class TestGenesisZ80RecordedParts < Minitest::Test
   end
   # +pad+ is a table the game reads, bytes of cartridge ahead of the recording (the recording's place
   # in the cartridge moves with it). +switch_to+ is [song number, count] to play another song then.
-  private def body_of(score, wakes_a_second: 50, stop_at: nil, rate: RATE, beeps: false, volume: false, samples: SAMPLES, holds_from: nil, pad: 0, switch_to: nil)
+  private def body_of(score, wakes_a_second: 50, stop_at: nil, rate: RATE, volume: false, samples: SAMPLES, holds_from: nil, pad: 0, switch_to: nil)
     pcm = (0...samples).map { |index| ((index * 5) % PERIOD) - 128 }
     scores = Array(score)
     proc do
@@ -70,7 +70,6 @@ class TestGenesisZ80RecordedParts < Minitest::Test
         tunes.play 0 if count == 2
         tunes.play switch_to.first if switch_to && count == switch_to.last
         stop_music if count == stop_at
-        beep 880 if beeps && count == 5
         music_volume 50 if volume && count == 5
         seen = scratch_pad[0] if pad.positive?
         count += 1
