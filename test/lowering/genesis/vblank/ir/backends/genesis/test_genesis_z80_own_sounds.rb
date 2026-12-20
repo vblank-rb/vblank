@@ -284,7 +284,7 @@ class TestGenesisZ80OwnSounds < Minitest::Test
     assert_equal "rt_music_stop_wobble", names.fetch(player::OWN_STOP_WOBBLE)
     assert_equal "rt_music_stop_shapes", names.fetch(player::OWN_STOP_SHAPES)
     assert_equal "rt_music_stop_swell", names.fetch(player::OWN_STOP_SWELL)
-    assert_equal "rt_fm_write_pairs", names.fetch(player::OWN_FM_PAIRS)
+    assert_equal "rt_sound_wave", names.fetch(player::OWN_WAVE)
   end
 
   # The FM chip's writes (register, value), in the order they were sent.
@@ -507,22 +507,32 @@ class TestGenesisZ80OwnSounds < Minitest::Test
     game.program(console: :genesis)
   end
 
-  # A wave on every pass at 25 wakes a second asks 2 requests a pass and the wakes carry fewer
-  # than 2: it is refused, with the rate that works.
-  def test_a_wave_on_every_pass_past_what_the_wakes_carry_is_refused_naming_a_rate_that_works
-    program = wave_game(25, "WAVE TOO OFTEN") do |tunes|
-      game_loop do
-        tunes.play 0
-        wave :sawtooth, :C4, volume: :full
-        wait_vblank
+  # A wave the game makes on every pass, however few wakes a second there are, is built and heard as
+  # the interpreter hears it: a wave is one request with the number of its row in the cartridge, and
+  # the wake that takes several waves writes the last one's registers once. Nothing is refused for
+  # how often an `if` comes true, and no batch is lost (a run stops on one lost).
+  [25, 50, 100].each do |wakes|
+    define_method(:"test_a_wave_on_every_pass_at_#{wakes}_wakes_a_second_is_heard_as_the_interpreter_hears_it") do
+      program = wave_game(wakes, "WAVE EVERY PASS") do |tunes|
+        count = 0
+        game_loop do
+          tunes.play 0 if count == 2
+          if count < 100
+            if count.even?
+              wave :sawtooth, :C4, volume: :full
+            else
+              wave :square, :E4, volume: :half
+            end
+          end
+          count += 1
+          wait_vblank
+        end
       end
-    end
-    error = assert_raises(Genesis::LoweringError) { z80_log(program) }
+      run = checked_run(program, frames: 130)
 
-    assert_includes error.message, "wave"
-    assert_includes error.message, "25 wakes a second"
-    assert_includes error.message, "at least 30 times a second"
-    refute_includes error.message, "steps"
+      assert_equal 100, run.z80_log.entries.count { |entry| entry.first == :wave }
+      assert_equal interpreter_log(program, frames: 130).first(run.z80_log.entries.size), run.z80_log.entries
+    end
   end
 
   # What the code makes only now and then is a burst the wakes drain in between: one wave a second
@@ -556,19 +566,40 @@ class TestGenesisZ80OwnSounds < Minitest::Test
     assert_equal 2, checked_run(program, frames: 80).z80_log.entries.count { |entry| entry.first == :wave }
   end
 
-  # A wave inside a counted loop is as many waves as the loop counts: three in a pass is more than
-  # the ring holds at 50 wakes a second, and four on every pass is more than the wakes carry at 100.
-  def test_waves_from_a_counted_loop_on_every_pass_are_refused
-    [[50, 3], [100, 4]].each do |wakes, turns|
+  # A wave inside a counted loop is as many waves as the loop counts, each logged and the last one
+  # heard: two in a pass at 50 wakes a second and four at 100 are built and played.
+  def test_waves_from_a_counted_loop_on_every_pass_are_heard_as_the_interpreter_hears_them
+    [[50, 2], [100, 4]].each do |wakes, turns|
       program = wave_game(wakes, "WAVES IN A LOOP") do |tunes|
+        count = 0
+        game_loop do
+          tunes.play 0 if count == 2
+          repeat(turns) { |_turn| wave :sawtooth, :C4, volume: :full } if count < 30
+          count += 1
+          wait_vblank
+        end
+      end
+      run = checked_run(program, frames: 60)
+
+      assert_equal 30 * turns, run.z80_log.entries.count { |entry| entry.first == :wave }, "#{turns} waves a pass, #{wakes} wakes a second"
+    end
+  end
+
+  # More waves than a wake takes beside a song's tick (four, with the passes waiting for it) would
+  # sound late, so the build refuses them in plain words, naming a way out.
+  def test_waves_from_a_counted_loop_that_a_wake_cannot_take_are_refused
+    [[25, 2], [50, 3], [100, 6]].each do |wakes, turns|
+      program = wave_game(wakes, "WAVES IN A BIG LOOP") do |tunes|
         game_loop do
           tunes.play 0
           repeat(turns) { |_turn| wave :sawtooth, :C4, volume: :full }
           wait_vblank
         end
       end
+      error = assert_raises(Genesis::LoweringError, "#{turns} waves a pass, #{wakes} wakes a second") { z80_log(program) }
 
-      assert_raises(Genesis::LoweringError, "#{turns} waves a pass, #{wakes} wakes a second") { z80_log(program) }
+      assert_includes error.message, "waves"
+      assert_includes error.message, "wake the sound driver more often"
     end
   end
 
@@ -587,36 +618,54 @@ class TestGenesisZ80OwnSounds < Minitest::Test
     assert_operator run.z80_log.entries.count { |entry| entry.first == :wave }, :>=, 100
   end
 
-  # Waves on each side of a wait in one loop share a pass: the ones after the wait and the ones
-  # before the next wait.
-  def test_waves_either_side_of_a_wait_in_the_loop_are_added_up
+  # Waves on each side of a wait in one loop are two waves in a pass on average: built and heard.
+  def test_waves_either_side_of_a_wait_in_the_loop_are_heard_as_the_interpreter_hears_them
     program = wave_game(50, "WAVES EACH SIDE") do |tunes|
+      count = 0
       game_loop do
-        tunes.play 0
-        wave :sawtooth, :C4, volume: :full
+        tunes.play 0 if count == 2
+        wave :sawtooth, :C4, volume: :full if count < 30
         wait_vblank
-        wave :square, :E4, volume: :half
+        wave :square, :E4, volume: :half if count < 30
+        count += 1
         wait_vblank
       end
     end
+    run = checked_run(program, frames: 90)
 
-    assert_includes assert_raises(Genesis::LoweringError) { z80_log(program) }.message, "wave"
+    assert_equal 60, run.z80_log.entries.count { |entry| entry.first == :wave }
   end
 
-  # A loop that counts as many times as a variable says is a number of waves the build cannot know.
-  def test_a_wave_in_a_loop_counted_by_a_variable_is_refused
+  # A loop that counts as many times as a variable says is as many waves as the variable says, and
+  # the build accepts it as it does any other sound a loop makes.
+  def test_a_wave_in_a_loop_counted_by_a_variable_is_heard_as_the_interpreter_hears_it
     program = wave_game(100, "WAVES IN A VARIABLE LOOP") do |tunes|
       times = var(:times, 2)
+      count = 0
       game_loop do
-        tunes.play 0
-        repeat(times) { |_turn| wave :sawtooth, :C4, volume: :full }
+        tunes.play 0 if count == 2
+        repeat(times) { |_turn| wave :sawtooth, :C4, volume: :full } if count < 20
+        count += 1
         wait_vblank
       end
     end
-    error = assert_raises(Genesis::LoweringError) { z80_log(program) }
+    run = checked_run(program, frames: 50)
 
-    assert_includes error.message, "wave"
-    assert_includes error.message, "loop"
+    assert_equal 40, run.z80_log.entries.count { |entry| entry.first == :wave }
+  end
+
+  # The cartridge keeps one row for each different wave the game makes, however often it makes it.
+  def test_the_cartridge_keeps_one_row_for_each_different_wave
+    table_size = lambda do |waves|
+      program = program_of(plain_score, waves: waves)
+      Driver.with_clock_driver_built(plays_songs: true) { Driver.with_own_sounds(:wave) { Genesis::Z80SongTable.new(program).data.size } }
+    end
+    one = table_size.({ 10 => [:sawtooth, :C4, :full] })
+    again = table_size.({ 10 => [:sawtooth, :C4, :full], 20 => [:sawtooth, :C4, :full], 30 => [:sawtooth, :C4, :full] })
+    two = table_size.({ 10 => [:sawtooth, :C4, :full], 20 => [:square, :E4, :half] })
+
+    assert_equal one, again
+    assert_equal one + 16, two
   end
 
   # The wave voice's setup is written by the sound processor as it starts, before any wake, so a

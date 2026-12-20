@@ -73,6 +73,15 @@ module VBlank
         # its tick count stays put. Each part's stream is made as above from the part's own end and
         # loop point, and the player forgets the part's loaded instrument at each LOOP.
         #
+        # A game that makes a `wave` has a row for each different wave after the levels' entries,
+        # and in its head, after the rest, the word WAVES_PLACE_AT that says where the rows are. A
+        # row is
+        # WAVE_ROW_BYTES: the eight writes of the first FM voice that make the wave
+        # (ChipWrites.wave_changes), a register and its value each. A request names a wave by its
+        # row's number (Runtime::ClockPlayer :own_wave), as it names a song or an effect, and the
+        # Z80
+        # writes the row as the wake ends.
+        #
         # A square note that fades out or swells in is NOTE_FADES, the step it counts by (FADE_UP
         # set where it climbs) then the pitch; the note after it, or a rest, that does not is
         # preceded by CLEAR_FADE.
@@ -137,6 +146,8 @@ module VBlank
           LEVELS_PLACE_AT = 12 # The place of the levels' log entries (#append_level_entries), 0 for a game that sets no music volume
           EFFECT_LISTS_PLACE_AT = 14 # The place of the places of the sound effect lists (like the song lists', 0 for a game with no sound effects)
           Z80_HEAD_BYTES = 16
+          WAVES_PLACE_AT = 16 # The place of the waves' rows (#append_wave_rows), a word that only a game with a wave has
+          WAVES_HEAD_BYTES = 18
 
           # The sound effects, numbered from 1 in the order of their rank, the highest first (the
           # order a wake plays them in, IR::Tunes.effects_by_rank). An effect's entry at
@@ -162,6 +173,9 @@ module VBlank
           EFFECT_RANK_BIT = 0x40 # in a rank byte: an effect's, not a song's
           MOST_RANK_PLACES = 0x20 # a rank byte keeps the place in five bits (and in a song's, the effects above it in three more)
           RANK_ABOVE_SHIFT = 5
+          WAVE_WRITES = 8 # key off, the four operators' levels, the pitch's two bytes, key on
+          WAVE_ROW_BYTES = WAVE_WRITES * 2
+          MOST_WAVES = 254 # A request names a row in a byte, and nought is no wave asked
           LEVEL_VOLUMES = IR::Tunes::LOUDEST + 1 # The volumes a voice can sound at, 0 to 15
           LEVEL_CHANNELS = 10 # The channels the song player has parts on: 1 to 4 on the PSG, 5 to 10 on the FM chip
 
@@ -247,6 +261,19 @@ module VBlank
           # chip.
           MOST_PARTS = 10
 
+          # The places of the head, as long as it is for a game that makes a wave or not.
+          def self.head_bytes(with_waves) = with_waves ? WAVES_HEAD_BYTES : Z80_HEAD_BYTES
+
+          # The rows of the waves +program+ makes, one for each different wave in the order the
+          # program first makes them: the writes of ChipWrites.wave_changes that the Z80 sends the
+          # FM
+          # chip. The number of a wave is its place in this list.
+          def self.wave_rows(program)
+            program.walk.select { |node| node.kind == :wave }.map do |node|
+              ChipWrites.wave_changes(shape: node.shape, frequency: node.frequency, volume: node.volume)
+            end.uniq
+          end
+
           def initialize(program)
             super
             @wakes_a_second = IR::Tunes.effect_interrupt_rate(program)
@@ -319,7 +346,8 @@ module VBlank
             @songs.each { |song| refuse_not_made_yet!(song) }
             @patches = fm_instruments.uniq
             records = @songs.map { |song| song_record(song) unless @effect_names.include?(song.name) }
-            songs_at = Z80_HEAD_BYTES
+            wave_rows = self.class.wave_rows(@program)
+            songs_at = self.class.head_bytes(!wave_rows.empty?)
             lists_at = songs_at + (2 * @songs.size)
             bodies = @lists.map { |list| [list.songs.size, *list.songs.map { |name| number(name) }] }
             cursor = lists_at + (2 * @lists.size)
@@ -339,6 +367,7 @@ module VBlank
             effect_list_bodies = @effect_lists.map { |list| [list.effects.size, *list.effects.map { |name| effects.index { |song, _| song.name == name } + 1 }] }
             table = [FORMAT, @songs.size, @lists.size, @patches.empty? ? 0 : 1]
             table.concat(words_le([songs_at, lists_at, patches_at, effects_at, 0, effect_lists_at]))
+            table.concat(words_le([0])) unless wave_rows.empty? # the waves' place, once they are laid out
             table.concat(words_le(places.map { |place| place || 0 }))
             table.concat(words_le(list_places))
             table.concat(bodies.flatten)
@@ -349,6 +378,7 @@ module VBlank
             append_effect_lists(table, effect_list_bodies) unless effects.empty?
             append_slide_records(table)
             append_level_entries(table)
+            append_wave_rows(table, wave_rows)
             append_recordings(table)
             refuse_table_too_long!(table)
             table
@@ -369,6 +399,22 @@ module VBlank
             end
             table[LEVELS_PLACE_AT, 2] = words_le([table.size])
             table.concat(words_le(words))
+          end
+
+          # The rows of the waves the game makes, after the levels', their place in the head: for
+          # each, its eight writes as a register and a value. A wave's writes are all of the FM
+          # chip's first part.
+          def append_wave_rows(table, rows)
+            return if rows.empty?
+
+            raise LoweringError, "This game makes more than #{MOST_WAVES} different waves, more than the Genesis sound processor can name. To fix this, make fewer different waves." if rows.size > MOST_WAVES
+
+            table[WAVES_PLACE_AT, 2] = words_le([table.size])
+            rows.each do |writes|
+              raise LoweringError, "a wave writes #{writes.inspect}, which is not eight writes of the FM chip's first part" unless writes.size == WAVE_WRITES && writes.all? { |write| write.first == :fm && write[1] < 0x100 }
+
+              table.concat(writes.flat_map { |write| [write[1], write[2]] })
+            end
           end
 
           # The slides' records after the songs, and the places they are at written where each

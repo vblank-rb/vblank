@@ -18,25 +18,19 @@ module VBlank
         class SoundRequestsPerPass
           # What a ring holds, less the byte that tells a full ring from an empty one.
           MOST_BATCH_BYTES = 255
+          # The most waves one wake can take beside a song's tick. Each wave a wake takes is two
+          # commands (its number and its log entry), and the wake's cost is held to
+          # Runtime::ClockDriver::COMPILE_TICK_P95_TSTATES. Measured with the checked run: four
+          # waves
+          # in a wake are on time, and six are late (three a pass at 50 wakes a second, six at 100).
+          MOST_WAVES_A_WAKE = 4
           # A batch's tag and the number of commands.
           BATCH_HEADER_BYTES = 2
 
           #
-          # +left_over+ is the bytes of a batch a wake may leave in the ring (a wave's requests,
-          # Runtime::ClockDriver#emit_take_batches), which the waiting batches have no room for.
-          def self.most_allowed(batches_waiting, left_over: 0)
-            (((MOST_BATCH_BYTES - left_over) / batches_waiting) - BATCH_HEADER_BYTES) / Runtime::ClockDriver::COMMAND_BYTES
+          def self.most_allowed(batches_waiting)
+            ((MOST_BATCH_BYTES / batches_waiting) - BATCH_HEADER_BYTES) / Runtime::ClockDriver::COMMAND_BYTES
           end
-
-          # The bytes of a wave's requests that can wait in the ring beside the batches: what a wake
-          # leaves of them (Runtime::ClockPlayer::PAIRS_A_WAKE) and what one pass adds.
-          def self.wave_bytes_left_over(wave_requests_a_pass)
-            (Runtime::ClockPlayer::PAIRS_A_WAKE + wave_requests_a_pass) * Runtime::ClockDriver::COMMAND_BYTES
-          end
-
-          # How many of a wave's write requests the wakes between two passes carry out, at worst, as
-          # an exact fraction: a wake carries PAIRS_A_WAKE of them.
-          def self.wave_requests_carried_per_pass(wake_lines, frame_lines) = Runtime::ClockPlayer::PAIRS_A_WAKE * frame_lines / wake_lines.to_r
 
           #
           def self.batches_waiting(wake_lines, frame_lines) = (wake_lines / frame_lines).floor + 1
@@ -52,18 +46,6 @@ module VBlank
             @most = 0
             ended = run_all(@program.children, 0, [])
             [@most, ended].max
-          end
-
-          # What the game's loop asks on each pass on average, counting only what it asks whenever
-          # it runs, as an exact fraction: what a test, a case or a one-off timer guards is a burst
-          # (#most_asked), not a rate. A statement in `every(period)` counts a period-th of itself,
-          # in a counted loop as many times as the loop counts, and in a routine the loop calls
-          # once, its own. Waves are what it is for: the rate the wakes must carry.
-          def per_pass_rate
-            @program.children.select { |node| node.kind == :loop }.map do |loop_node|
-              asked, passes = steady(loop_node.children, [])
-              asked / [passes, 1].max
-            end.max || 0r
           end
 
           private
@@ -98,36 +80,6 @@ module VBlank
           end
 
           def waits?(node) = node.children.any? { |child| child.each.any? { |inner| inner.kind == :wait_vblank } }
-
-          # [what +nodes+ ask on each run of the code around them, the passes (waits) they take].
-          def steady(nodes, calling)
-            nodes.reduce([0r, 0]) do |(asked, waits), node|
-              more_asked, more_waits = steady_node(node, calling)
-              [asked + more_asked, waits + more_waits]
-            end
-          end
-
-          def steady_node(node, calling)
-            case node.kind
-            when :func, :if, :case, :call_one_of, :after then [0r, 0]
-            when :wait_vblank then [0r, 1]
-            when :every
-              asked, = steady(node.children, calling)
-              [asked / node.period, 0]
-            when :repeat
-              asked, waits = steady(node.children, calling)
-              turns = node.count.kind == :int ? node.count.value : 1
-              [asked * turns, waits * turns]
-            when :call
-              callee = node.callees.first
-              return [0r, 0] if node.callees.size != 1 || calling.include?(callee) || !@routines.key?(callee)
-
-              steady(@routines.fetch(callee).children, calling + [callee])
-            else
-              asked, waits = steady(node.children, calling)
-              [asked + @cost.call(node), waits]
-            end
-          end
 
           def called(node, running, calling)
             ended = node.callees.filter_map do |name|

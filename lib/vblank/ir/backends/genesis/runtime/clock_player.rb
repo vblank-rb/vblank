@@ -88,16 +88,11 @@ module VBlank
             LENGTH = PLAYER + 0x0C # The song's length in ticks, two bytes
             LOOP_TO = PLAYER + 0x0E # The tick it comes round to, two bytes
             WALKED = PLAYER + 0x10 # The tick the song walked last, two bytes
-            # A wave's requests the wake may still carry out (ClockDriver::LEFT_IN_RING once one was
-            # left in the ring), how many commands are left of the batch it stopped part way
-            # through, and where the batch it is reading starts (ClockDriver#emit_take_batches).
-            PAIRS_LEFT = PLAYER + 0x12
-            PART_TAKEN = PLAYER + 0x13
-            BATCH_AT = PLAYER + 0x23
-            # The most requests of the wave's chip writes (OWN_FM_PAIRS) one wake carries out: half
-            # of a wave's, so its thirty writes take two wakes and neither runs past the bound a
-            # wake is held to (ClockDriver::COMPILE_TICK_P95_TSTATES) beside a song's tick.
-            PAIRS_A_WAKE = 4
+            # The wave a request asked for in this wake (its row's number from 1, nought for none),
+            # and whether a stop of the wave came after it. The wake writes the wave once, after
+            # every request is taken (:wave_flush), so waves asked in one wake cost one wave.
+            WAVE_WANTED = PLAYER + 0x12
+            WAVE_STOP_AFTER = PLAYER + 0x13
             PART_COUNT = PLAYER + 0x14
             STRETCH_COUNT = PLAYER + 0x15
             PLAYS_ONCE = PLAYER + 0x16
@@ -412,7 +407,7 @@ module VBlank
             # have made, then the sound log entry, then the stops of a song's note's wobbles,
             # shapes and swells on the voice the sound took (Reference::Player#game_sound_on).
             OWN_PSG_WRITE = 0 # a byte to the PSG, and a second unless the second number is Sound::ONE_BYTE
-            OWN_FM_WRITE = 1 # not sent by a game's own sound on the Z80 (see OWN_FM_PAIRS)
+            OWN_FM_WRITE = 1 # not sent by a game's own sound on the Z80 (`wave` is OWN_WAVE)
             OWN_LOUD = 2 # a voice and its volume, and the step it fades by (Sound::SET_LOUD)
             OWN_LEVEL = 3 # not sent by a game's own sound
             OWN_SILENCE = 4 # the voices whose bits are set, stopped
@@ -420,24 +415,9 @@ module VBlank
             OWN_STOP_WOBBLE = 6
             OWN_STOP_SHAPES = 7
             OWN_STOP_SWELL = 8
-            OWN_FM_PAIRS = 9 # four writes of the FM chip's first part, from `wave` (ClockDriver.takes_wave?)
-            FM_PAIR_NONE = 0xFF # a register that means the pair is not a write
+            OWN_WAVE = 9 # a wave by the number of its row in the table (ClockDriver.takes_wave?)
 
             module_function
-
-            # The requests (OWN_FM_PAIRS) that carry +writes+ (ChipWrites entries of the FM chip's
-            # first part): four writes a request, as two numbers each of two writes, a register
-            # and its value each, high byte first, as the 68000 hands them over (signed longs).
-            def fm_pair_requests(writes)
-              writes.each_slice(4).map do |four|
-                pairs = four.map { |write| [write[1], write[2]] }
-                pairs.fill([FM_PAIR_NONE, 0], pairs.size...4)
-                pairs.each_slice(2).map do |two|
-                  number = two.flatten.inject(0) { |word, byte| (word << 8) | byte }
-                  number >= 0x8000_0000 ? number - 0x1_0000_0000 : number
-                end
-              end
-            end
 
             # The player's routines and data, written after the driver's. +z+ is the Z80 being
             # assembled.
@@ -452,6 +432,7 @@ module VBlank
               emit_part_finish(z)
               emit_effects(z)
               emit_own_commands(z) if own?
+              emit_wave_flush(z) if ClockDriver.takes_wave?
               emit_shared_tone(z) if holds_voices?
               ClockEffects.emit(z, plan) if holds_voices?
               emit_table_reading(z)
@@ -648,6 +629,7 @@ module VBlank
                 z.load [SWELL_DONE], :a
               end
               z.call :rom_open
+              z.call :wave_flush if ClockDriver.takes_wave?
               z.call :song_switch
               z.call :song_count
               z.call :effects_count if holds_voices?
@@ -848,7 +830,7 @@ module VBlank
               z.load :l, :a
               z.load :h, 0
               z.add_hl :hl
-              z.load :de, Z80SongTable::Z80_HEAD_BYTES - 2 # the place of song number 1 is the first word
+              z.load :de, Z80SongTable.head_bytes(ClockDriver.takes_wave?) - 2 # the place of song number 1 is the first word
               z.add_hl :de
               z.ex_de_hl
               z.call :table_open
@@ -1203,7 +1185,7 @@ module VBlank
               z.label :player_own_command
               z.sub_a own_request_base
               z.jump :z, :own_psg_write
-              z.dec :a # the FM chip's write: no sound of the game's own sends one alone (`wave`'s are OWN_FM_PAIRS)
+              z.dec :a # the FM chip's write: no sound of the game's own sends one alone (`wave` is OWN_WAVE)
               z.jump :z, :player_command_done
               z.dec :a
               z.jump :z, :own_loud
@@ -1223,11 +1205,11 @@ module VBlank
               if ClockDriver.takes_wave?
                 z.label :own_request_past_swell
                 z.dec :a
-                z.jump :z, :own_fm_pairs
+                z.jump :z, :own_wave
                 z.jump :player_command_done
               end
               emit_own_psg_write(z)
-              emit_own_fm_pairs(z) if ClockDriver.takes_wave?
+              emit_own_wave(z) if ClockDriver.takes_wave?
               emit_own_loud(z)
               emit_own_silence(z)
               emit_own_stops(z)
@@ -1251,45 +1233,85 @@ module VBlank
               z.jump :player_command_done
             end
 
-            # The FM chip's writes of `wave`, four to a request (OWN_FM_PAIRS): a wave is about
-            # thirty writes, and a batch in the ring is no more than a page, which thirty requests
-            # of nine bytes each do not fit. The request's two numbers are eight bytes, a register
-            # and its value four times over; a register of FM_PAIR_NONE writes nothing (the last
-            # request has fewer than four). Every register of the wave is in the chip's first part.
-            # The chip's address port reads busy for a little while after each write, so each of the
-            # two bytes of a write waits for it (the way :fm_write_slot does).
-            def emit_own_fm_pairs(z)
-              z.label :own_fm_pairs
-              z.load :b, 4
-              z.label :own_fm_pair
-              z.inc :l
+            # A `wave`, by the number of its row (the request's first number, from 0): the wake
+            # writes it once every request is taken (:wave_flush), so this keeps the row asked for,
+            # the last of the wake's, and forgets a stop asked before it. The log's entry is made
+            # at the take and the chip's writes later in the wake, so TICKING says the two can
+            # differ until the wake is over (the wave's request goes before its log entry).
+            def emit_own_wave(z)
+              z.label :own_wave
+              4.times { z.inc :l }
               z.load :a, [:hl]
-              z.inc :l
-              z.load :e, [:hl]
-              z.cp_a FM_PAIR_NONE
-              z.call :nz, :own_fm_put
-              z.decrement_jump_not_zero :own_fm_pair
+              z.inc :a
+              z.load [WAVE_WANTED], :a
+              z.xor_a :a
+              z.load [WAVE_STOP_AFTER], :a
+              z.inc :a
+              z.load [TICKING], :a
               z.jump :player_command_done
-              z.label :own_fm_put
-              z.push :hl
-              z.load :hl, ClockDriver::YM_ADDRESS
-              z.load :d, :a
+            end
+
+            # :wave_flush, once a wake with the cartridge's window open: the wave asked for (the
+            # last of the wake's) has its eight writes of the FM chip read from its row of the
+            # table and made, then the voice keyed off where a stop came after it (:own_silence). A
+            # wake with none asked costs the look. The key-on is the last write, and a note of the
+            # FM chip is held to start soon after the wake's overflow, so the writes are made with
+            # the fewest instructions between them: the row's place is told by the 68000
+            # (ClockDriver::WAVES_AT), the bytes are read in line, and the count is kept in D.
+            def emit_wave_flush(z)
+              z.label :wave_flush
+              z.load :a, [WAVE_WANTED]
+              z.or_a :a
+              z.ret :z
+              z.dec :a
+              z.load :l, :a
+              z.load :h, 0
+              4.times { z.add_hl :hl } # a row is 16 bytes
+              z.load :de, [ClockDriver::WAVES_AT]
+              z.add_hl :de
+              z.ex_de_hl
+              z.call :table_open
               z.load :a, 1
               z.load [ClockDriver::WRITING], :a
-              z.label :own_fm_busy_before_address
-              z.load :a, [:hl]
-              z.and_a ClockDriver::BUSY
-              z.jump_relative :nz, :own_fm_busy_before_address
-              z.load [:hl], :d
-              z.label :own_fm_busy_before_data
-              z.load :a, [:hl]
-              z.and_a ClockDriver::BUSY
-              z.jump_relative :nz, :own_fm_busy_before_data
-              z.inc :l
-              z.load [:hl], :e
+              z.load :d, Z80SongTable::WAVE_WRITES
+              z.label :wave_flush_write
+              2.times do |byte|
+                z.load :a, [:hl]
+                z.inc :hl
+                z.bit 7, :h
+                z.call :z, :fetch_crossed
+                z.load :e, :a if byte.zero?
+              end
+              z.call :wave_put
+              z.dec :d
+              z.jump :nz, :wave_flush_write
               z.xor_a :a
               z.load [ClockDriver::WRITING], :a
-              z.pop :hl
+              z.load [WAVE_WANTED], :a
+              z.load :a, [WAVE_STOP_AFTER]
+              z.or_a :a
+              z.ret :z
+              z.xor_a :a
+              z.load [WAVE_STOP_AFTER], :a
+              z.load :c, ChipWrites.key_code(0) | ChipWrites::KEY_OFF
+              z.load :a, ChipWrites::KEY
+              z.jump :chip_write
+              # The value in A written to the register in E, once the chip takes writes: its busy
+              # flag (bit 7 of the status) is clear before the address and again before the data.
+              z.label :wave_put
+              z.push :af
+              z.label :wave_put_busy_before_address
+              z.load :a, [ClockDriver::YM_ADDRESS]
+              z.and_a ClockDriver::BUSY
+              z.jump_relative :nz, :wave_put_busy_before_address
+              z.load :a, :e
+              z.load [ClockDriver::YM_ADDRESS], :a
+              z.label :wave_put_busy_before_data
+              z.load :a, [ClockDriver::YM_ADDRESS]
+              z.and_a ClockDriver::BUSY
+              z.jump_relative :nz, :wave_put_busy_before_data
+              z.pop :af
+              z.load [ClockDriver::YM_DATA], :a
               z.ret
             end
 
@@ -1375,6 +1397,17 @@ module VBlank
               z.decrement_jump_not_zero :own_silence_voice
               z.bit ChipWrites::WAVE_VOICE, [:hl]
               z.jump :z, :player_command_done
+              if ClockDriver.takes_wave?
+                # A wave asked in this wake is still to be written, and the voice is keyed off after
+                # it (:wave_flush).
+                z.load :a, [WAVE_WANTED]
+                z.or_a :a
+                z.jump :z, :own_silence_wave_now
+                z.load :a, 1
+                z.load [WAVE_STOP_AFTER], :a
+                z.jump :player_command_done
+                z.label :own_silence_wave_now
+              end
               z.load :c, ChipWrites.key_code(0) | ChipWrites::KEY_OFF
               z.load :a, ChipWrites::KEY
               z.call :chip_write

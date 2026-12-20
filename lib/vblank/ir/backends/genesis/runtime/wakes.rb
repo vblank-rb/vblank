@@ -235,7 +235,7 @@ module VBlank
             # Z80's player (ClockPlayer::OWN_PSG_WRITE and the rest) reads the same numbers in
             # every game.
             Z80_MADE = "_made_on_z80"
-            Z80_OWN_SOUND_ROUTINES = (OWN_SOUND_ROUTINES + %w[rt_music_stop_wobble rt_music_stop_shapes rt_music_stop_swell rt_fm_write_pairs]).freeze
+            Z80_OWN_SOUND_ROUTINES = (OWN_SOUND_ROUTINES + %w[rt_music_stop_wobble rt_music_stop_shapes rt_music_stop_swell rt_sound_wave]).freeze
 
             # What the 68000 queues for the game's own sound request +name+: the routine, or in a
             # game the Z80 plays the songs of, the label that does nothing.
