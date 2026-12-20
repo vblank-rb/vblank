@@ -220,13 +220,14 @@ module VBlank
           end
 
           # The [begin, end] clocks of each run that begins with +opening+ and ends at the next
-          # +closing+; a run the Z80 never left ends at the last arrival.
+          # +closing+; a run the Z80 never left, because the run ended in it, goes on for ever: what
+          # the Z80 wrote after its last record is inside it.
           def spans_of(opening, closing)
             @arrivals.each_index.filter_map do |at|
               next unless @arrivals[at].kind == opening
 
               ended = ((at + 1)...@arrivals.size).find { |later| @arrivals[later].kind == closing }
-              [@arrivals[at].cycle, (ended ? @arrivals[ended] : @arrivals.last).cycle]
+              [@arrivals[at].cycle, ended ? @arrivals[ended].cycle : Float::INFINITY]
             end
           end
 

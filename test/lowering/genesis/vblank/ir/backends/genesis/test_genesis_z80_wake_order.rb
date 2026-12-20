@@ -234,6 +234,16 @@ class TestGenesisZ80WakeOrder < Minitest::Test
     assert_nil order.key_write_difference(writes)
   end
 
+  # The run can end while the Z80 is in a wake, so the record has the wake's entry and no return.
+  # What it writes after its last record is still inside that wake; a write between two finished
+  # wakes is still outside every wake.
+  def test_a_key_write_after_the_last_record_of_a_wake_the_run_ended_in_is_inside_it
+    order = order(arrivals: [*wake(105_300), Arrival.new(:wake, 218_196)])
+
+    assert_nil order.key_write_difference([[:psg, 0, 0x9F, 230_000]])
+    assert_match(/outside every wake/, order.key_write_difference([[:psg, 0, 0x9F, 150_000]]))
+  end
+
   def test_writes_before_the_first_wake_clock_are_not_the_programs
     assert_nil order.key_write_difference([[:fm, 0x28, 0x00, 10]], starts: 100)
   end
