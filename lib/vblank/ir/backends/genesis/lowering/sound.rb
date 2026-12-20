@@ -181,7 +181,7 @@ module VBlank
               if Runtime::ClockDriver.plays_songs?
                 refuse_unmade_z80_song_parts!
                 refuse_too_many_ring_requests!
-                refuse_wave_every_pass!
+                refuse_waves_faster_than_wakes_carry!
               end
               @samples = @program.walk.select { |node| node.kind == :sample }.to_h { |node| [node.name, node] }
               @plays = [] # each play's row of "recording_plays"
@@ -217,7 +217,7 @@ module VBlank
             def refuse_too_many_ring_requests!
               plan = Runtime::Wakes.plan_of(@program)
               waiting = SoundRequestsPerPass.batches_waiting(plan.wake, Runtime::Wakes.lines_a_frame)
-              left_over = Lowering::Sound.own_sounds?(@program) == :wave ? Runtime::ClockPlayer::PAIRS_A_WAKE * Runtime::ClockDriver::COMMAND_BYTES : 0
+              left_over = Lowering::Sound.own_sounds?(@program) == :wave ? SoundRequestsPerPass.wave_bytes_left_over(wave_requests_asked_per_pass) : 0
               allowed = SoundRequestsPerPass.most_allowed(waiting, left_over: left_over)
               asked = SoundRequestsPerPass.new(@program) { |node| requests_asked_by(node) }.most_asked + (Runtime::ClockDriver.follows_level? ? 1 : 0)
               return if asked <= allowed
@@ -228,17 +228,27 @@ module VBlank
                                    "or wake the sound driver more often."
             end
 
-            # The sound processor plays a wave over two wakes (ClockDriver#emit_take_batches)
-            # and a pass is shorter than that at the wake rates a game can ask for, so a wave made
-            # on every pass (one the game loop makes with no test before it) would pile up in the
-            # ring faster than it is played. A wave made less often is not refused here; a run that
-            # still fills the ring stops in plain words (HeadlessRun#refuse_lost_requests!).
-            def refuse_wave_every_pass!
-              return unless Lowering::Sound.own_sounds?(@program) == :wave
-              return unless @program.walk.any? { |node| node.kind == :loop && node.children.any? { |child| child.kind == :wave } }
+            # The most requests of wave writes the game can ask in one pass.
+            def wave_requests_asked_per_pass
+              SoundRequestsPerPass.new(@program) { |node| node.kind == :wave ? wave_changes_of([:wave, wave_params(node)]).each_slice(4).count : 0 }.most_asked
+            end
 
-              raise LoweringError, "This game makes a `wave` on every pass. The Genesis sound processor needs more than one pass " \
-                                   "to play a wave, so the waves would pile up and be lost. To fix this, make the wave less often."
+            # The wave's chip writes are carried out four requests a wake
+            # (ClockDriver#emit_take_batches), whatever else a wake does, so waves made faster
+            # than the wakes carry them would pile up in the ring until a batch is lost. A game
+            # that can make more of them in one pass than the wakes between two passes carry is
+            # refused, with the figures.
+            def refuse_waves_faster_than_wakes_carry!
+              return unless Lowering::Sound.own_sounds?(@program) == :wave
+
+              rate = IR::Tunes.effect_interrupt_rate(@program).to_r
+              asked = wave_requests_asked_per_pass
+              carried = SoundRequestsPerPass.wave_requests_carried_per_pass(Runtime::Wakes.plan_of(@program).wake, Runtime::Wakes.lines_a_frame)
+              return if asked <= carried
+
+              raise LoweringError, "This game can make waves that need #{asked} wave steps of the sound processor in one pass. " \
+                                   "At #{rate.denominator == 1 ? rate.numerator : rate.to_f} wakes a second it can do #{carried} in one pass, so the waves would pile up and be lost. " \
+                                   "To fix this, make fewer waves in one pass, or wake the sound driver more often."
             end
 
             # How many requests the statement +node+ puts in the ring: a song, an effect or a stop
@@ -256,8 +266,18 @@ module VBlank
             end
 
             def entry_requests(entry)
-              writes = ChipWrites.for_entry(entry, sound_voicing)
-              (entry.first == :wave && Runtime::ClockDriver.plays_songs? ? writes.each_slice(4).count : writes.size) + 1
+              return wave_changes_of(entry).each_slice(4).count + 1 if entry.first == :wave && Runtime::ClockDriver.plays_songs?
+
+              ChipWrites.for_entry(entry, sound_voicing).size + 1
+            end
+
+            # What a wave sends the FM chip beyond the voice's setup: the writes that differ from
+            # wave to wave.
+            def wave_changes_of(entry)
+              writes = ChipWrites.wave_changes(entry.last)
+              raise LoweringError, "a wave writes #{writes.inspect}, which is not the FM chip's first part alone" unless writes.all? { |write| write.first == :fm && write[1] < 0x100 }
+
+              writes
             end
 
             def game_sound_stops
@@ -382,18 +402,15 @@ module VBlank
             # is two writes, a register and its value each, high byte first; a pair that is no write
             # has the register ClockPlayer::FM_PAIR_NONE.
             def emit_wave_entry(entry)
-              writes = ChipWrites.for_entry(entry, sound_voicing)
-              raise LoweringError, "a wave writes #{writes.inspect}, which is not the FM chip's first part alone" unless writes.all? { |write| write.first == :fm && write[1] < 0x100 }
+              writes = wave_changes_of(entry)
 
               # The entry goes first, so it is logged on the wake that takes the batch while the
-              # writes go on over two (ClockDriver#emit_take_batches); the interpreter logs only
-              # the entry, at the pass end.
+              # writes go on over a few (ClockDriver#emit_take_batches); the interpreter logs only
+              # the entry, at the pass end. The registers every wave sets alike were written once
+              # as the game started (Runtime::Wakes#emit_start).
               sound_call("rt_sound_log", [Build.int(sound_entry_number(entry))])
-              writes.each_slice(4) do |four|
-                pairs = four.map { |write| [write[1], write[2]] }
-                pairs.fill([Runtime::ClockPlayer::FM_PAIR_NONE, 0], pairs.size...4)
-                numbers = pairs.each_slice(2).map { |two| two.flatten.inject(0) { |word, byte| (word << 8) | byte } }
-                sound_call("rt_fm_write_pairs", numbers.map { |number| Build.int(number >= 0x8000_0000 ? number - 0x1_0000_0000 : number) })
+              Runtime::ClockPlayer.fm_pair_requests(writes).each do |numbers|
+                sound_call("rt_fm_write_pairs", numbers.map { |number| Build.int(number) })
               end
             end
 

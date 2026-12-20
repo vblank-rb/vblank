@@ -316,17 +316,52 @@ class TestGenesisZ80OwnSounds < Minitest::Test
     checked_run(program_of(plain_score, waves: { BEEP_AT => [:sawtooth, :E4, :half] }, stop_wave_at: BEEP_AT + 8, wakes: 100))
   end
 
-  # The FM chip is sent the writes the 68000 player would send (ChipWrites.wave), in order, in a row
-  # with nothing between them from the sound.
-  def test_a_wave_sends_the_fm_chip_the_writes_the_68000_player_would_send
-    run = checked_run(program_of(plain_score, waves: { BEEP_AT => [:triangle, :C4, :full] }))
-    entry = run.z80_log.entries.find { |logged| logged.first == :wave }
-    sent = Chip.for_entry(entry).filter_map { |write| [write[1], write[2]] if write.first == :fm }
+  # The FM chip is sent the wave voice's setup once, as the game starts (the registers every wave
+  # sets alike), and each wave sends only what differs: the key off, the levels, the pitch and the
+  # key on, in a row with nothing between them from the sound. Together they leave the chip as the
+  # writes the 68000 player would send do.
+  def test_a_wave_sends_the_fm_chip_the_setup_once_and_then_what_differs
+    score = plain_score
+    game = VBlank.game("Z80 WAVE SETUP", consoles: %i[genesis]) do
+      enable_sound
+      sound_driver interrupts_per_second: WAKES
+      tunes = songs :music, [score]
+      count = 0
+      game_loop do
+        tunes.play 0 if count == 2
+        if count == 10
+          wave :triangle, :C4, volume: :full
+        elsif count == 18
+          wave :sine, :E4, volume: :half
+        end
+        count += 1
+        wait_vblank
+      end
+    end
+    run = checked_run(game.program(console: :genesis))
+    entries = run.z80_log.entries.select { |logged| logged.first == :wave }
     written = fm_writes(run)
+    setup = Chip.wave_voice_setup.map { |write| [write[1], write[2]] }
 
-    refute_empty sent
     refute_includes written.map(&:first), 0xFF, "a pair that is no write was sent to the chip"
-    refute_nil (0..(written.size - sent.size)).find { |from| written.slice(from, sent.size) == sent }, "the FM chip was sent #{sent.inspect} in a row"
+    assert_equal 1, written.each_cons(setup.size).count(setup), "the wave voice's setup was sent once"
+    entries.each do |entry|
+      changes = Chip.wave_changes(entry.last).map { |write| [write[1], write[2]] }
+
+      refute_nil (0..(written.size - changes.size)).find { |from| written.slice(from, changes.size) == changes }, "the FM chip was sent #{changes.inspect} in a row"
+    end
+  end
+
+  # The setup and a wave's changes together leave each register as the whole wave's writes do, and
+  # the setup has no register a wave's changes write (so a wave after another sets what differs).
+  def test_the_wave_voice_setup_and_changes_leave_the_registers_the_whole_wave_does
+    [[:sawtooth, :C4, :full], [:sine, :A3, :quarter], [:square, :E5, :half]].each do |shape, pitch, volume|
+      params = { shape: shape, frequency: VBlank::Audio::Music::NOTE_FREQUENCIES.fetch(pitch), volume: volume }
+      held = ->(writes) { writes.to_h { |write| [write[1], write[2]] } }
+
+      assert_equal held.(Chip.wave(params)), held.(Chip.wave_voice_setup + Chip.wave_changes(params))
+      assert_empty Chip.wave_voice_setup.map { |write| write[1] } & Chip.wave_changes(params).map { |write| write[1] } - [Chip::KEY]
+    end
   end
 
   # A patch byte wrong, or the writes a wake late, is not the interpreter's log or the checked run.
@@ -407,14 +442,55 @@ class TestGenesisZ80OwnSounds < Minitest::Test
     assert_equal 2, run.z80_log.entries.count { |entry| entry.first == :wave }
   end
 
-  # The sound processor carries out a wave over two wakes, so a wave made on every pass would pile
-  # up faster than it is played and lose sounds. A game that makes one in every pass is refused when
-  # it is built, in plain words.
-  def test_a_wave_made_on_every_pass_is_refused_in_plain_words
+  # A wave sends the chip a few writes (what differs from the one before), so a wave on every
+  # pass, or on every second, third or fourth, fits the wakes at 50 and 100 a second: it is built
+  # and the Z80 plays what the interpreter plays, with no batch lost (a run stops on one lost).
+  # The two waves alternate so each differs from the one before.
+  private def waves_every_program(period, wakes)
     score = plain_score
-    game = VBlank.game("Z80 EVERY WAVE", consoles: %i[genesis]) do
+    game = VBlank.game("Z80 WAVES EVERY #{period}", consoles: %i[genesis]) do
       enable_sound
-      sound_driver interrupts_per_second: WAKES
+      sound_driver interrupts_per_second: wakes
+      tunes = songs :music, [score]
+      count = 0
+      game_loop do
+        tunes.play 0 if count == 2
+        if count % period == 0 && count < 100
+          if count % (period * 2) == 0
+            wave :sawtooth, :C4, volume: :full
+          else
+            wave :square, :E4, volume: :half
+          end
+        end
+        count += 1
+        wait_vblank
+      end
+    end
+    game.program(console: :genesis)
+  end
+
+  WAVE_RATES = [50, 100].freeze
+
+  [1, 2, 3].each do |period|
+    WAVE_RATES.each do |wakes|
+      define_method(:"test_a_wave_every_#{period}_passes_at_#{wakes}_wakes_a_second_is_heard_as_the_interpreter_hears_it") do
+        program = waves_every_program(period, wakes)
+        run = checked_run(program, frames: 120)
+        z80 = run.z80_log.entries
+
+        assert_operator z80.count { |entry| entry.first == :wave }, :>=, 30 / period
+        assert_equal interpreter_log(program, frames: 120).first(z80.size), z80
+      end
+    end
+  end
+
+  # Waves that need more of the wakes than they carry in a pass are refused, with the figures: at
+  # 25 wakes a second the wakes carry one request of a wave a pass, and a wave needs two.
+  def test_waves_in_one_pass_past_what_the_wakes_carry_are_refused_in_plain_words
+    score = plain_score
+    game = VBlank.game("Z80 TOO MANY WAVES", consoles: %i[genesis]) do
+      enable_sound
+      sound_driver interrupts_per_second: 25
       tunes = songs :music, [score]
       game_loop do
         tunes.play 0
@@ -425,7 +501,68 @@ class TestGenesisZ80OwnSounds < Minitest::Test
     error = assert_raises(Genesis::LoweringError) { z80_log(game.program(console: :genesis)) }
 
     assert_includes error.message, "wave"
-    assert_includes error.message, "every pass"
+    assert_includes error.message, "25 wakes a second"
+    assert_match(/needs? 2 |need 2 /, error.message)
+    assert_includes error.message, "do 1 in one pass"
+  end
+
+  # The wave voice's registers are written only as the game starts, so a wave that follows a
+  # different one must still set the levels and the pitch: the checked run holds the chip to the
+  # log.
+  def test_a_wave_after_a_different_wave_sets_what_differs
+    score = plain_score
+    game = VBlank.game("Z80 WAVES AFTER OTHERS", consoles: %i[genesis]) do
+      enable_sound
+      sound_driver interrupts_per_second: 100
+      tunes = songs :music, [score]
+      count = 0
+      game_loop do
+        tunes.play 0 if count == 2
+        if count == 10 || count == 18
+          wave :sawtooth, :C4, volume: :full
+        elsif count == 14
+          wave :sine, :A3, volume: :quarter
+        elsif count == 22
+          wave :square, :E5, volume: :half
+        end
+        count += 1
+        wait_vblank
+      end
+    end
+    checked_run(game.program(console: :genesis))
+  end
+
+  # A song stopped, or one switched for another, between two waves leaves the wave voice's setup
+  # alone (a song with no FM part writes none of it): the waves around them are heard as the
+  # interpreter has them. (A switch asked on some other passes runs a wake past the bound in any
+  # game with sounds of its own; that is its own fault, not the wave's.)
+  def test_a_wave_after_a_song_stopped_or_switched_is_heard_as_the_interpreter_hears_it
+    first = plain_score
+    second = score_with(Score::Part.new(notes: (0..4).map { |step| note(step * 6, :E4, 4, volume: 9) }))
+    game = VBlank.game("Z80 WAVE SONG SWITCH", consoles: %i[genesis]) do
+      enable_sound
+      sound_driver interrupts_per_second: 100
+      tunes = songs :music, [first, second]
+      count = 0
+      game_loop do
+        tunes.play 0 if count == 2
+        tunes.play 1 if count == 20
+        stop_music if count == 30
+        if count == 10
+          wave :sawtooth, :C4, volume: :full
+        elsif count == 16
+          wave :square, :E4, volume: :half
+        elsif count == 24 || count == 34
+          wave :sine, :G4, volume: :full
+        end
+        count += 1
+        wait_vblank
+      end
+    end
+    program = game.program(console: :genesis)
+    run = checked_run(program, frames: 80)
+
+    assert_equal interpreter_log(program, frames: 80).first(run.z80_log.entries.size), run.z80_log.entries
   end
 
   # A wave on one pass and a beep on the next (never both in one pass: the ring has room for one

@@ -28,6 +28,17 @@ module VBlank
             (((MOST_BATCH_BYTES - left_over) / batches_waiting) - BATCH_HEADER_BYTES) / Runtime::ClockDriver::COMMAND_BYTES
           end
 
+          # The bytes of a wave's requests that can wait in the ring beside the batches: what a wake
+          # leaves of them (Runtime::ClockPlayer::PAIRS_A_WAKE), what one pass adds, and the voice's
+          # setup, which the first pass's batch carries (Runtime::Wakes#emit_wave_voice_setup).
+          def self.wave_bytes_left_over(wave_requests_a_pass)
+            setup = (ChipWrites.wave_voice_setup.size / 4.0).ceil
+            (Runtime::ClockPlayer::PAIRS_A_WAKE + wave_requests_a_pass + setup) * Runtime::ClockDriver::COMMAND_BYTES
+          end
+
+          # How many of a wave's write requests the wakes between two passes carry out, at worst.
+          def self.wave_requests_carried_per_pass(wake_lines, frame_lines) = (Runtime::ClockPlayer::PAIRS_A_WAKE * frame_lines / wake_lines.to_r).floor
+
           #
           def self.batches_waiting(wake_lines, frame_lines) = (wake_lines / frame_lines).floor + 1
 

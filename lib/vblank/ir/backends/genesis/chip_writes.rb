@@ -490,14 +490,29 @@ module VBlank
           # The wave voice playing +params+ ({shape:, frequency:, volume:}, as the interpreter logs a wave):
           # stopped, set to the waveform's tone, and started.
           def wave(params)
-            volume = params[:volume]
-            level = volume.is_a?(Symbol) ? volume : VBlank::Audio::Sound.wave_level(volume)
+            changes = wave_changes(params)
+            [changes.first, *wave_voice_setup, *changes.drop(1)]
+          end
+
+          # What a wave sets on the wave voice that is the same for every wave: each operator's
+          # multiple, attack, decay, sustain, release and shape, the algorithm and the speakers.
+          # Where the Z80 plays the songs these are written once as the game starts
+          # (Runtime::Wakes#emit_start), since nothing else writes the voice's registers beside a
+          # wave, and each wave then sends only #wave_changes.
+          def wave_voice_setup
             settings = OPERATOR_PLACES.each_with_index.flat_map do |place, operator|
               [[OPERATOR_SETTINGS, operator + 1], [OPERATOR_ATTACK, FASTEST_ATTACK], [OPERATOR_DECAY, 0], [OPERATOR_SUSTAIN, 0],
                [OPERATOR_RELEASE, FASTEST_RELEASE], [OPERATOR_SHAPE, 0]].map { |register, value| [:fm, register + place, value] }
             end
-            [[:fm, KEY, KEY_OFF], *settings, [:fm, ALGORITHM, FOUR_SINES], [:fm, SPEAKERS, BOTH_SPEAKERS],
-             *wave_levels(params[:shape], level), *fm_frequency(params[:frequency]), [:fm, KEY, KEY_ON]]
+            [*settings, [:fm, ALGORITHM, FOUR_SINES], [:fm, SPEAKERS, BOTH_SPEAKERS]]
+          end
+
+          # What differs from one wave to the next: the voice keyed off, the four operators'
+          # levels and the pitch set, and the voice keyed on.
+          def wave_changes(params)
+            volume = params[:volume]
+            level = volume.is_a?(Symbol) ? volume : VBlank::Audio::Sound.wave_level(volume)
+            [[:fm, KEY, KEY_OFF], *wave_levels(params[:shape], level), *fm_frequency(params[:frequency]), [:fm, KEY, KEY_ON]]
           end
 
           # How far down each of the wave voice's operators is for the waveform +shape+ at +level+

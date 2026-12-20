@@ -121,7 +121,7 @@ module VBlank
                                     count_at_song_start: effect_count_at_song_start, tune_tempo_steps: tune_tempo_steps,
                                     narrow_notes: narrow_song_notes, wakes: wakes) if music
             Wakes.emit(asm, memory, wakes, effects: effects, level_from: level_from, samples: !plays.nil?,
-                                           falls: memory.reserved?(Sound::FALL_STEPS)) if wakes && music
+                                           falls: memory.reserved?(Sound::FALL_STEPS), wave: own_sounds == :wave) if wakes && music
             Recordings.emit(asm, memory) if plays
             ClockDriver.emit_start(asm, wakes, level: !level_from.nil?, own_sounds: own_sounds, recordings: z80_recordings) if clock_driver
             ClockDriver.emit_begin(asm) if clock_driver

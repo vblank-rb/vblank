@@ -425,6 +425,20 @@ module VBlank
 
             module_function
 
+            # The requests (OWN_FM_PAIRS) that carry +writes+ (ChipWrites entries of the FM chip's
+            # first part): four writes a request, as two numbers each of two writes, a register
+            # and its value each, high byte first, as the 68000 hands them over (signed longs).
+            def fm_pair_requests(writes)
+              writes.each_slice(4).map do |four|
+                pairs = four.map { |write| [write[1], write[2]] }
+                pairs.fill([FM_PAIR_NONE, 0], pairs.size...4)
+                pairs.each_slice(2).map do |two|
+                  number = two.flatten.inject(0) { |word, byte| (word << 8) | byte }
+                  number >= 0x8000_0000 ? number - 0x1_0000_0000 : number
+                end
+              end
+            end
+
             # The player's routines and data, written after the driver's. +z+ is the Z80 being
             # assembled.
             def emit(z, plan = nil)

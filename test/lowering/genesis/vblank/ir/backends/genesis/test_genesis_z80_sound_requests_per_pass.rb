@@ -116,13 +116,15 @@ class TestGenesisZ80SoundRequestsPerPass < Minitest::Test
     assert_kind_of Genesis::LoweringError, refusal_of(program_of(asks: 0, waves: 2))
   end
 
-  # A wave leaves up to four requests of its last batch in the ring for the next wake
-  # (Runtime::ClockDriver#emit_take_batches), so the batches waiting beside it have room for less:
-  # two waiting batches of 13 with 36 bytes left over are 274 bytes, which the ring cannot hold.
-  # A game with a wave is refused at 12 requests in a pass at 50 wakes a second, when the build can
-  # count them, and not left to lose the batch while it runs.
+  # A wave leaves up to four requests of its writes in the ring for the next wake (Runtime::ClockDriver#emit_take_batches),
+  # and a pass adds its own, and the voice's setup waits in the first batch, so the batches waiting
+  # beside a wave have room for fewer: two waiting batches with 117 bytes left over hold 7 requests
+  # each. A wave is three requests (its log entry and two of writes), so a game with a wave is
+  # refused at 8 requests in a pass at 50 wakes a second, when the build can count them, and not
+  # left to lose the batch while it runs.
   def test_a_pass_with_a_wave_that_asks_more_than_the_ring_holds_beside_a_half_taken_batch_is_refused_when_built
-    error = refusal_of(program_of(asks: 3, waves: 1, on: [3, 4]))
+    assert_heard_as_the_interpreter_hears_it(program_of(asks: 4, waves: 1, on: [3, 4]))
+    error = refusal_of(program_of(asks: 5, waves: 1, on: [3, 4]))
 
     assert_kind_of Genesis::LoweringError, error
 
