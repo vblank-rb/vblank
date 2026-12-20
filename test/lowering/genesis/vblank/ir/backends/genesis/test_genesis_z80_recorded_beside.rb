@@ -37,7 +37,7 @@ class TestGenesisZ80RecordedBeside < Minitest::Test
   private def effect = Score.new(tempo: 60, ticks_per_beat: 24, length: 6, plays_once: true, parts: [Score::Part.new(notes: [note(0, 3, key: :E5, volume: 12)])])
 
   # +asks+ is the pass each of the game's sounds is made on, by kind (:effect, :effect_again, :beep, :noise, :wave, :stop_wave).
-  private def body_of(asks, pad: 0)
+  private def body_of(asks, pad: 0, wakes: 50)
     score = song
     hit = effect
     pcm = (0...SAMPLES).map { |index| ((index * 5) % PERIOD) - 128 }
@@ -54,7 +54,7 @@ class TestGenesisZ80RecordedBeside < Minitest::Test
     wave_at = asks.fetch(:wave, -1)
     proc do
       enable_sound
-      sound_driver interrupts_per_second: 50
+      sound_driver interrupts_per_second: wakes
       sample :voice, pcm: pcm, rate: RATE
       scratch_pad = (table :scratch_pad, Array.new(pad, 1), width: :byte) if pad.positive?
       tunes = songs :music, [score]
@@ -126,8 +126,8 @@ class TestGenesisZ80RecordedBeside < Minitest::Test
 
   private def read_word(core, at) = core.z80_ram_read8(at) | (core.z80_ram_read8(at + 1) << 8)
 
-  private def play(asks, pad: 0)
-    body = body_of(asks, pad: pad)
+  private def play(asks, pad: 0, wakes: 50)
+    body = body_of(asks, pad: pad, wakes: wakes)
     plan = Genesis::Runtime::Wakes.plan_of(VBlank.game("RECORDED BESIDE", consoles: %i[genesis], &body).program(console: :genesis))
     rom = z80_built(asks) { VBlank.build("RECORDED BESIDE", console: :genesis, out: nil, err: nil, &body) }
     labels = Driver.built_like(rom.built.code) { Driver.program(plan).label_addresses }
@@ -163,23 +163,40 @@ class TestGenesisZ80RecordedBeside < Minitest::Test
     end
   end
 
-  private def longest_wake(asks, pad: 0)
-    played = play(asks, pad: pad)
+  private def longest_wake(asks, pad: 0, wakes: 50)
+    played = play(asks, pad: pad, wakes: wakes)
     played.wakes.zip(played.wake_returns).select(&:last).map { |from, to| (to - from) / Driver::CYCLES_A_TSTATE.to_f }.max
   end
 
   # The longest wake, with the recording's work counted inside it, on every pass a sound can be
-  # made on (the song's ticks fall on different wakes, so a sound meets a recorded note's start on
-  # some of them): under the tick the retail driver is held to, whichever pass it is made on and at
-  # a spread of scratch pad lengths (they move the recording's place in the cartridge, and so the
-  # bank's show-again work).
-  def test_every_wake_holds_the_retail_tick_bound_whichever_pass_a_sound_is_made_on
-    %i[beep noise].each do |kind|
-      (4..46).each do |at|
-        assert_operator longest_wake({ kind => at }), :<=, Driver::COMPILE_TICK_P95_TSTATES, "#{kind} on pass #{at}"
-      end
+  # made on, through the whole song to the wake that stops it (the song starts on pass 2 and runs
+  # about 100 passes; a recorded note starts or ends on many of them): under the tick the retail
+  # driver is held to, whichever pass it is made on, at each wake rate a game can ask for and at a
+  # spread of scratch pad lengths (they move the recording's place in the cartridge, and so the
+  # bank's show-again work). The largest batch a game's own sounds make, a beep, a noise and a stop
+  # of the wave in one pass, is swept as well as each alone (at 25 wakes a second the ring cannot
+  # hold that batch, which the build refuses in plain words, so it is swept at 50 and 100).
+  SWEPT_PASSES = (4..110)
+
+  private def asks_of(kind, at) = kind == :all_three ? { beep: at, noise: at, stop_wave: at } : { kind => at }
+
+  private def assert_every_wake_holds_the_bound_on_every_pass(kind, wakes)
+    SWEPT_PASSES.each do |at|
+      assert_operator longest_wake(asks_of(kind, at), wakes: wakes), :<=, Driver::COMPILE_TICK_P95_TSTATES, "#{kind} on pass #{at}, #{wakes} wakes a second"
     end
   end
+
+  def test_a_beep_on_every_pass_holds_the_retail_tick_bound_at_50_wakes_a_second = assert_every_wake_holds_the_bound_on_every_pass(:beep, 50)
+  def test_a_noise_on_every_pass_holds_the_retail_tick_bound_at_50_wakes_a_second = assert_every_wake_holds_the_bound_on_every_pass(:noise, 50)
+  def test_a_stopped_wave_on_every_pass_holds_the_retail_tick_bound_at_50_wakes_a_second = assert_every_wake_holds_the_bound_on_every_pass(:stop_wave, 50)
+  def test_the_largest_batch_on_every_pass_holds_the_retail_tick_bound_at_50_wakes_a_second = assert_every_wake_holds_the_bound_on_every_pass(:all_three, 50)
+  def test_the_largest_batch_on_every_pass_holds_the_retail_tick_bound_at_100_wakes_a_second = assert_every_wake_holds_the_bound_on_every_pass(:all_three, 100)
+  def test_a_beep_on_every_pass_holds_the_retail_tick_bound_at_25_wakes_a_second = assert_every_wake_holds_the_bound_on_every_pass(:beep, 25)
+  def test_a_beep_on_every_pass_holds_the_retail_tick_bound_at_100_wakes_a_second = assert_every_wake_holds_the_bound_on_every_pass(:beep, 100)
+  def test_a_noise_on_every_pass_holds_the_retail_tick_bound_at_25_wakes_a_second = assert_every_wake_holds_the_bound_on_every_pass(:noise, 25)
+  def test_a_stopped_wave_on_every_pass_holds_the_retail_tick_bound_at_25_wakes_a_second = assert_every_wake_holds_the_bound_on_every_pass(:stop_wave, 25)
+  def test_a_noise_on_every_pass_holds_the_retail_tick_bound_at_100_wakes_a_second = assert_every_wake_holds_the_bound_on_every_pass(:noise, 100)
+  def test_a_stopped_wave_on_every_pass_holds_the_retail_tick_bound_at_100_wakes_a_second = assert_every_wake_holds_the_bound_on_every_pass(:stop_wave, 100)
 
   def test_every_wake_holds_the_retail_tick_bound_at_every_pad_length
     [0, 7, 1000, 5000, 20_000].each do |pad|
