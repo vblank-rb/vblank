@@ -22,8 +22,10 @@ module VBlank
           # T-states, measured with the checked run on a song's tick wake (the figures are the
           # difference of the longest wake against a wake with none of the request):
           #
-          # - EFFECT_START_TSTATES: a sound effect started, which reads its list and its record from
-          #   the cartridge;
+          # - EFFECT_ASK_TSTATES: a sound effect asked for, which the 68000 sent as its number
+          #   (Runtime::Wakes#emit_effect_number), so the Z80 reads nothing for it. The effect's
+          #   start, about 5,700 T-states, follows the wave's flush in the wake and delays only the
+          #   effect's own first writes;
           # - WAVE_TSTATES: a wave taken (its row noted and its log entry made); the wake writes the
           #   last one's registers once, so more waves in a wake add only this;
           # - WAVE_FLUSH_TSTATES: that one write of the wave's eight registers;
@@ -37,7 +39,7 @@ module VBlank
           # past the budget rather than let the rest wait for a wake: the wave voice sounds only the
           # last wave a wake takes, and a retail driver hands its sound processor one number a
           # frame. A game with effects and no wave is not counted here.
-          EFFECT_START_TSTATES = 2_000
+          EFFECT_ASK_TSTATES = 510
           WAVE_TSTATES = 421
           WAVE_FLUSH_TSTATES = 1_223
           WAVE_AFTER_EFFECT_TSTATES = 2_300
@@ -48,7 +50,7 @@ module VBlank
           def self.wave_wake_cost(waves:, effects:, batches_waiting:)
             return 0 if waves.zero?
 
-            (batches_waiting * ((EFFECT_START_TSTATES * effects) + (WAVE_TSTATES * waves))) +
+            (batches_waiting * ((EFFECT_ASK_TSTATES * effects) + (WAVE_TSTATES * waves))) +
               WAVE_FLUSH_TSTATES + (effects.positive? ? WAVE_AFTER_EFFECT_TSTATES : 0)
           end
           # A batch's tag and the number of commands.
