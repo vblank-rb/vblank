@@ -259,6 +259,14 @@ routine it emits is ours to profile and change. Code two lowerings share is foun
 afterwards, from lowerings that exist, the way `LoweringPlan`, `BuildCache` and `RoutineCuts` were.
 A design pass for a console does not offer the C route as an option.
 
+**Do what the hardware supports and the console's retail games actually used.** The operator's
+standing rule (2026-12-20), for every console and every part of a lowering: sound drivers, request
+queues, drawing, memory layout. Before choosing how a lowering does a job, find how the console's own
+games did it (trace one in the emulator, read its driver, measure it) and take that shape; a design of
+our own needs a measured reason it is better on that console, written beside the code. Example: a
+Genesis sound is sent to the sound processor as one number, as a retail driver takes it, not as the
+chip writes that make it.
+
 **A console's lowering draws the way that console's hardware draws, and is not bent toward the
 other consoles' picture.** The operator's standing rule. What a game does — its numbers, where things are, which face is in front,
 `screen_spot` — stays exact against the interpreter. The picture is checked exactly against a model
