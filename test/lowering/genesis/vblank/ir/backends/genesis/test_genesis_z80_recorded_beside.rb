@@ -122,7 +122,7 @@ class TestGenesisZ80RecordedBeside < Minitest::Test
   # --- what the DAC receives, and what each wake costs ---
 
   Played = Data.define(:snapshots, :wakes, :wake_returns)
-  Snapshot = Data.define(:place, :after_wake, :between_wakes, :register)
+  Snapshot = Data.define(:place, :after_wake, :between_wakes, :register, :dac_clock, :begun_clock)
 
   private def read_word(core, at) = core.z80_ram_read8(at) | (core.z80_ram_read8(at + 1) << 8)
 
@@ -136,7 +136,7 @@ class TestGenesisZ80RecordedBeside < Minitest::Test
     address = rom.bytes.index(DATA.pack("C*").b)
     start_place = 0x8000 | (address & 0x7FFF)
     core = VBlank::Diagnostics::Emulator.open_genesis(path)
-    names = { dac: :recording_dac_writing, wake: :wake_entry, wake_return: :wake_return }
+    names = { dac: :recording_dac_writing, wake: :wake_entry, wake_return: :wake_return, begin: :recording_begin }
     core.watch_z80_arrivals(names.values.map { |name| labels.fetch(name) })
     by_address = names.to_h { |key, name| [labels.fetch(name), key] }
     arrivals = Hash.new { |hash, key| hash[key] = [] }
@@ -146,7 +146,8 @@ class TestGenesisZ80RecordedBeside < Minitest::Test
       core.take_z80_arrivals.last.each { |at, clock| arrivals[by_address.fetch(at)] << clock }
       after_wake = arrivals[:dac].count { |clock| clock > (arrivals[:wake_return].last || 0) }
       snapshots << Snapshot.new(place: read_word(core, Recording::KEPT_PLACE) - start_place, after_wake: after_wake,
-                                between_wakes: arrivals[:wake].size == arrivals[:wake_return].size, register: core.fm_registers.getbyte(0x2A))
+                                between_wakes: arrivals[:wake].size == arrivals[:wake_return].size, register: core.fm_registers.getbyte(0x2A),
+                                dac_clock: arrivals[:dac].last, begun_clock: arrivals[:begin].last)
     end
     Played.new(snapshots: snapshots, wakes: arrivals[:wake], wake_returns: arrivals[:wake_return])
   end
@@ -159,6 +160,25 @@ class TestGenesisZ80RecordedBeside < Minitest::Test
       checked.each do |snapshot|
         at = snapshot.place + snapshot.after_wake - 1
         assert_equal DATA.fetch(at), snapshot.register, "the DAC holds #{snapshot.register} where the cartridge's byte #{at} is #{DATA.fetch(at)}"
+      end
+    end
+  end
+
+  # The sample the DAC holds is where the rate puts it: the samples since the note began are the
+  # time since then at the recording's rate (RATE), within the samples of one wake's gap, which is
+  # how far the reader's kept place can trail the sounder. The test above holds the byte to the
+  # reader's own place, which a place wrong the same way in both would pass.
+  def test_the_dac_place_is_where_the_recordings_rate_puts_it
+    gap_samples = (RATE / 50.0).ceil
+    [CASES.fetch(:beep_and_noise), CASES.fetch(:beep_during_a_recorded_note)].each do |asks|
+      checked = play(asks).snapshots.select { |snapshot| snapshot.between_wakes && snapshot.after_wake.positive? && snapshot.place.positive? && snapshot.begun_clock }
+
+      assert_operator checked.size, :>=, 8
+      checked.each do |snapshot|
+        held = snapshot.place + snapshot.after_wake - 1
+        expected = (snapshot.dac_clock - snapshot.begun_clock) * RATE / VBlank::Console::GENESIS.cycles_a_second
+
+        assert_in_delta expected, held, gap_samples, "the DAC holds sample #{held} where the rate puts it near #{expected.round}"
       end
     end
   end
