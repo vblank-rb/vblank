@@ -195,9 +195,9 @@ module VBlank
               Genesis::Z80SongTable.new(@program).data
               recorded = Lowering::Sound.recorded_song_parts?(@program)
               asked = {
-                "a song part that plays a recording, in a game with sound effects (a wake that starts an effect and a recorded note together runs longer than the sound driver's limit)" => recorded && @music.effects?,
+                "a song part that plays a recording, in a game with sound effects (the sound processor does not have the time to start an effect and a recorded note together)" => recorded && @music.effects?,
                 "a song part that plays a recording, in a game that sets the music volume" => recorded && Genesis::Music.follows_level?(@program),
-                "a song part that plays a recording, in a game that makes a `wave` (the wake that writes it, beside a recorded note, runs longer than the sound driver's limit)" => recorded && Lowering::Sound.own_sounds?(@program) == :wave,
+                "a song part that plays a recording, in a game that makes a `wave` (the sound processor does not have the time to write the wave and start a recorded note together)" => recorded && Lowering::Sound.own_sounds?(@program) == :wave,
                 "a song part that plays a recording, in a game that plays recordings of its own (`play_sample`)" => recorded && @program.walk.any? { |node| %i[play_sample stop_sample].include?(node.kind) },
                 "sound effects, in a player built without room for them" => @music.effects? && !Runtime::ClockDriver.holds_voices?,
                 "sound effects that start on a tick of the effects' count (`effects_start: :on_next_tick`)" => @music.effects? && IR::Tunes.effects_start_on_tick?(@program),
