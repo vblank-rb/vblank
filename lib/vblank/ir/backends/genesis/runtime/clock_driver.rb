@@ -144,7 +144,7 @@ module VBlank
             SOUND_LOGGED = READER + 4
             LOG_REQUEST = READER + 6
             SOUND_LOG = 0x1E80
-            SOUND_LOG_ENTRIES = 64
+            SOUND_LOG_ENTRIES = 64 # a power of two, and SOUND_LOG_ENTRIES * 2 bytes from SOUND_LOG stay in its page (:log_entry)
 
             YM_ADDRESS = 0x4000
             YM_DATA = 0x4001
@@ -1113,22 +1113,27 @@ module VBlank
               z.pop :bc
               z.pop :hl
               z.ret
+              # :log_entry, DE the entry's number put at the next place of the ring and then the
+              # count made one more (a reader that sees the count sees the entries it counts). The
+              # ring is SOUND_LOG_ENTRIES words in one page, from a place whose low byte has the one
+              # bit set that the count's low bits times two never do, so the place is that product
+              # with the bit set: no address sum. Spoils A and HL, keeps BC.
               z.label :log_entry
-              z.load :hl, [SOUND_LOGGED]
-              z.load :a, :l
-              z.and_a SOUND_LOG_ENTRIES - 1
+              z.load :a, [SOUND_LOGGED]
               z.add_a :a
-              z.load :c, :a
-              z.load :b, 0
-              z.load :hl, SOUND_LOG
-              z.add_hl :bc
+              z.and_a (SOUND_LOG_ENTRIES - 1) * 2
+              z.or_a SOUND_LOG & 0xFF
+              z.load :l, :a
+              z.load :h, SOUND_LOG >> 8
               z.load [:hl], :e
-              z.inc :hl
+              z.inc :l
               z.load [:hl], :d
               z.label :log_made
-              z.load :hl, [SOUND_LOGGED]
+              z.load :hl, SOUND_LOGGED
+              z.inc [:hl]
+              z.ret :nz
               z.inc :hl
-              z.load [SOUND_LOGGED], :hl
+              z.inc [:hl]
               z.ret
             end
 

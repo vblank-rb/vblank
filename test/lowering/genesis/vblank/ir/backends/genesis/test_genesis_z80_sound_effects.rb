@@ -242,7 +242,13 @@ class TestGenesisZ80SoundEffects < Minitest::Test
   # A part looks at the bank shown before it loads its place in the stream (ClockPlayer
   # #emit_part_place_shown), so the usual part, whose bank is shown already, makes no call: the
   # three are lower again (96,564 to 94,308, 84,360 to 82,599, 118,965 to 116,214).
-  OUR_LATEST_PSG_VOLUME_WITH_EFFECTS = { unplayed: 94_308, over_the_songs_note: 82_599, on_both_squares: 116_214 }.freeze
+  #
+  # :log_entry puts the entry at a place made from the count's low bits and counts it with an
+  # INC (HL): 99 T-states against 131, and 3 bytes shorter in a build with the log. The program's
+  # length alone moves these figures, so the proof is at equal length: this build padded by 3 bytes
+  # (program_pad_bytes) to the parent's length gives the same three figures, which are at or under
+  # the parent's 94,308, 82,599 and 116,214.
+  OUR_LATEST_PSG_VOLUME_WITH_EFFECTS = { unplayed: 93_813, over_the_songs_note: 82_014, on_both_squares: 115_629 }.freeze
 
   private def three_part_song
     Score.new(tempo: [[0, 60], [4, 120]], ticks_per_beat: 24, length: 8, loop_from: 2,
