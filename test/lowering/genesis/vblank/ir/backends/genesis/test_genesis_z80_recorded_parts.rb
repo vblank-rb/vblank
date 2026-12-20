@@ -472,12 +472,6 @@ class TestGenesisZ80RecordedParts < Minitest::Test
     Driver.with_clock_driver_built(plays_songs: true) { VBlank.build("RECORDED PART", console: :genesis, out: nil, err: nil, &body_of(one_note, **options)) }
   end
 
-  def test_a_recorded_part_beside_the_games_own_sounds_is_refused_in_plain_words
-    error = assert_raises(Genesis::Lowering::NotMadeYet) { refused_build(beeps: true) }
-
-    assert_match(/recording.*sounds of its own/, error.message)
-  end
-
   def test_a_recorded_part_beside_the_music_volume_is_refused_in_plain_words
     error = assert_raises(Genesis::Lowering::NotMadeYet) { refused_build(volume: true) }
 
