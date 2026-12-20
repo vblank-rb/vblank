@@ -492,24 +492,88 @@ module VBlank
 
           # The console's clock a recording's last byte has its tick at, by the chip's clock from
           # the wake that began it. A glide changes the step at the wake it was made in: the
-          # reader's place there is the ticks since the last change times the step then, and
-          # the rest is read at the glide's step. The glide's row is the one the Z80's memory
-          # names (PLAYING_ROW) at the first read after it.
+          # reader's place there is the ticks of the chip's sample clock since the last change
+          # times the step then, and the rest is read at the glide's step (#z80_glide_step).
           def z80_recording_played_out(play)
             row = z80_recording_row(play)
             return play.wake_cycle + (z80_recording_ticks(row) * z80_sample_tick_cycles) if play.glides.empty?
 
-            tick = z80_sample_tick_cycles
             from = play.wake_cycle
-            step = row.step
+            step = z80_play_step(play, row)
             position = 0
             play.glides.each do |wake_cycle, index|
-              position += ((wake_cycle - from) / tick.to_f).round * step
+              position += z80_sample_ticks_between(from, wake_cycle) * step
               from = wake_cycle
-              glided = @z80_row_reads.find { |arrivals_read, names| names.any? && arrivals_read > index } or raise CannotAnswer, "no read of the Z80's memory saw the row a glide went on at"
-              step = glided.last.first.step
+              # A glide with no note logged in its wake keeps the step it had:
+              # #z80_glide_difference tells it.
+              step = z80_glide_step(row.name, index) || step
             end
-            from + ((((z80_recording_length(row.name) * 65_536) - position) + step - 1) / step * tick)
+            from + (((((z80_recording_length(row.name) * 65_536) - position) + step - 1) / step) * z80_sample_tick_cycles)
+          end
+
+          # The step the play began at: its row's (the first read of the Z80's memory,
+          # #z80_recording_row).
+          def z80_play_step(_play, row) = row.step
+
+          # The ticks of the sample clock (Timer A's overflows) between the wake entered at +from+
+          # and
+          # the one entered at +to+: each wake is entered just after the overflow of Timer B that is
+          # nearest to it, and the chip counts four of those ticks for each tick of Timer B.
+          def z80_sample_ticks_between(from, to)
+            over = ->(entered) { @timer_overflows.min_by { |clock| (clock - entered).abs } }
+            first = over.(from)
+            last = over.(to)
+            @timer_a_overflows.count { |clock| clock > first && clock <= last }
+          end
+
+          # The step a glide of the Z80's went on at, from the song table: the glide's own note is
+          # the
+          # next entry the Z80 logged in the same wake as the glide (#z80_glide_difference holds
+          # that), whose pitch the table's step for the recording is worked out for. Nil where the
+          # wake
+          # logged none.
+          def z80_glide_step(name, arrival_index)
+            frequency = z80_glide_note(arrival_index)&.last or return
+            Z80SongTable.new(@places.source_program).step_of(name, frequency)
+          end
+
+          # The interpreter's entry [:note, song, pitch] for the glide that arrived at
+          # +arrival_index+: the first note the Z80 logged after it in its wake that is of a pitch
+          # some glide of the game's songs has. Nil where there is none.
+          def z80_glide_note(arrival_index)
+            logged = @z80_arrivals.first(arrival_index).count { |arrival| arrival.kind == :log_entry }
+            words = in_interpreter_words(@z80_entries)
+            entries = []
+            @z80_arrivals.drop(arrival_index).each do |arrival|
+              break if arrival.kind == :wake
+
+              entries << words[logged + entries.size] if arrival.kind == :log_entry
+            end
+            pitches = glide_pitches
+            entries.compact.find { |entry| entry.first == :note && pitches.include?(entry.last) }
+          end
+
+          # The pitches the game's songs glide to.
+          def glide_pitches
+            @glide_pitches ||= @places.source_program.walk.select { |node| node.kind == :song }.flat_map do |song|
+              song.voices.flat_map { |part| part.events.select { |event| IR::Tunes.glides?(event) }.map { |event| event[1] } }
+            end.uniq
+          end
+
+          # Each glide the Z80 made, held to the wake that logged the glide's note: the log entry is
+          # pinned to its wake (wake_moments_difference), so a step taken in another wake is the
+          # glide a wake early or late. A glide with no such entry is told in words, or nil.
+          def z80_glide_difference
+            return unless z80_recording? && @rom.built.code.key?("rt_clock_driver_glides")
+
+            z80_recording_plays.each do |play|
+              play.glides.each do |_wake_cycle, index|
+                next if z80_glide_note(index)
+
+                return "the Z80 took a glided note's step in a wake that logged no note for the glide"
+              end
+            end
+            nil
           end
 
           # The samples a recording has.
@@ -534,7 +598,11 @@ module VBlank
           # read made between wakes while the play was sounding. A play too short to be read between
           # two wakes is the one recording the game's songs play, where they play only one.
           def z80_recording_row(play)
-            reads = @z80_row_reads.select { |arrivals_read, names| names.any? && arrivals_read > play.begun_at && (play.end_index.nil? || arrivals_read <= play.end_index) }
+            # A read after the play's first glide names the glide's row, not the note's.
+            first_glide = play.glides.first&.last
+            reads = @z80_row_reads.select do |arrivals_read, names|
+              names.any? && arrivals_read > play.begun_at && (play.end_index.nil? || arrivals_read <= play.end_index) && (first_glide.nil? || arrivals_read <= first_glide)
+            end
             return reads.first.last.first if reads.any?
 
             known = recording_rows_by_place.values.uniq
@@ -624,6 +692,7 @@ module VBlank
             @z80_records_missed += dropped + overflows_dropped
             @z80_arrivals.concat(arrivals.map { |address, cycle| Z80WakeOrder::Arrival.new(@z80_kinds.fetch(address), cycle) })
             @timer_overflows.concat(overflows.select { |timer, _| timer == :b }.map(&:last))
+            @timer_a_overflows.concat(overflows.select { |timer, _| timer == :a }.map(&:last))
             keep_z80_start
             keep_batch_tags
             keep_z80_entries
@@ -790,6 +859,7 @@ module VBlank
             @z80_recording_plays = nil
             @z80_ring_read = 0
             @timer_overflows = []
+            @timer_a_overflows = []
             @z80_records_missed = 0
             @setting_up = nil
             @frames_played = 0

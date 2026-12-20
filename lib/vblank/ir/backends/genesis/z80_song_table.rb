@@ -194,13 +194,17 @@ module VBlank
           # least and the gap one tick more.
           RECORDED_PART = IR::Tunes::FM_CHANNEL + 7
           RECORD_ROW_BYTES = 15
+          # In a game with a glide a row also holds, after those, how far the interpreter's mixer
+          # reads
+          # in a frame at the row's pitch, four bytes (Runtime::ClockRecordings::MIXER_FRAME_STEP).
+          MIXER_FRAME_STEP_BYTES = 4
           # The Z80 reads a recording by a step of whole samples a tick under this, in 65536ths.
           MOST_RECORDING_STEP = 64 * 65_536
           # A wake moves the reader by fewer samples than this, which is one stretch of the
           # cartridge window (Runtime::ClockRecordings::STRETCH_SAMPLES).
           MOST_WAKE_MOVE = 0x8000
           # The Row of a recording played at a step, in 65536ths of a sample a tick.
-          Row = Data.define(:name, :step)
+          Row = Data.define(:name, :step, :frame_step)
 
           # An FM patch: the algorithm and feedback as register $B0 holds them, the operators that
           # are heard (a bit for each, the first operator's the lowest), the LFO speed (NO_LFO for
@@ -269,7 +273,17 @@ module VBlank
           # (what a recorded note names, and Runtime::ClockRecordings::PLAYING_ROW keeps).
           def recording_rows_by_place
             data
-            @rows.each_index.to_h { |row| [@rows_at + (row * RECORD_ROW_BYTES), @rows.fetch(row)] }
+            @rows.each_index.to_h { |row| [@rows_at + (row * row_bytes), @rows.fetch(row)] }
+          end
+
+          # The step, in 65536ths of a sample a tick of the first timer, that a note of recording
+          # +name+
+          # at +frequency+ is read at: what its row holds. Public for the checked run
+          # (HeadlessRun), which holds a glided recording's end to the step each glide went on at.
+          def step_of(name, frequency)
+            declared = declared_samples.fetch(name)
+            clock = Console::GENESIS.sample_clock(declared.rate)
+            [Runtime::Recordings.z80_fine_step(IR::Mixing.step(Assets::Sample.of(declared), frequency, clock.rate), clock.rate), 1].max
           end
 
           # The FM instruments the table has patches for, in the order of the patches.
@@ -636,9 +650,13 @@ module VBlank
                                              "To fix this, declare the recording with no hold point.", part: "a recording that goes round")
             end
             clock = Console::GENESIS.sample_clock(declared.rate)
-            step = [Runtime::Recordings.z80_fine_step(IR::Mixing.step(info, frequency, clock.rate), clock.rate), 1].max
+            mixer_step = IR::Mixing.step(info, frequency, clock.rate)
+            step = [Runtime::Recordings.z80_fine_step(mixer_step, clock.rate), 1].max
             refuse_too_fast_recording!(name, step)
-            row = Row.new(name: name, step: step)
+            # What the interpreter's mixer reads in a frame (Reference::Mixer#mix), held to the
+            # four bytes a
+            # row keeps: a frame that reads more than that frees any recording at once.
+            row = Row.new(name: name, step: step, frame_step: [clock.samples_a_frame * mixer_step, (1 << (8 * MIXER_FRAME_STEP_BYTES)) - 1].min)
             @rows.index(row) || @rows.push(row).size - 1
           end
 
@@ -667,6 +685,15 @@ module VBlank
 
           def declared_samples = @sample_nodes
 
+          # Whether a note of the game's songs glides, so that each row also carries the mixer's
+          # frame
+          # step (the Z80's player reads it only then, ClockDriver.takes_glides?).
+          def glides? = self.class.glides?(@program)
+
+          def row_bytes = RECORD_ROW_BYTES + (glides? ? MIXER_FRAME_STEP_BYTES : 0)
+
+          def le_bytes(number, count) = Array.new(count) { |at| (number >> (8 * at)) & 0xFF }
+
           # The rows of the recordings the songs' notes play, and the recordings' bytes after them,
           # at the end of the table. A row is the recording's place in the table and its length in
           # samples, two words; a note's operand is the place of its row. The bytes are the ones
@@ -675,15 +702,16 @@ module VBlank
             return if @rows.empty?
 
             rows_at = @rows_at = table.size
-            bytes_at = rows_at + (@rows.size * RECORD_ROW_BYTES)
+            bytes_at = rows_at + (@rows.size * row_bytes)
             places = {}
             bytes = []
             rows = @rows.map do |row|
               data = declared_samples.fetch(row.name).bytes.unpack("c*").map { |sample| sample + 128 }
               place = places[data] ||= (bytes_at + bytes.size).tap { bytes.concat(data) }
-              [*words_le([place, data.size]), row.step & 0xFF, (row.step >> 8) & 0xFF, row.step >> 16, *advance_bytes(row.step, wake_gap_ticks), *advance_bytes(row.step, wake_gap_ticks + 1)]
+              [*words_le([place, data.size]), row.step & 0xFF, (row.step >> 8) & 0xFF, row.step >> 16, *advance_bytes(row.step, wake_gap_ticks), *advance_bytes(row.step, wake_gap_ticks + 1),
+               *(le_bytes(row.frame_step, MIXER_FRAME_STEP_BYTES) if glides?)]
             end
-            @row_fixups.each { |operand, row| table[operand, 2] = words_le([rows_at + (row * RECORD_ROW_BYTES)]) }
+            @row_fixups.each { |operand, row| table[operand, 2] = words_le([rows_at + (row * row_bytes)]) }
             table.concat(rows.flatten)
             table.concat(bytes)
           end

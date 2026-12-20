@@ -1785,9 +1785,9 @@ module VBlank
               z.call :part_reload
               z.jump :part_finishing
               if holds_voices? || glides?
-                # A note that yielded (or a glide with nothing sounding) was neither written nor
-                # logged; its entries are read and its
-                # wait kept, and the mark is for this note alone.
+                # A note that yielded, or a glide with nothing sounding, was neither written nor
+                # logged. Its entries are read and its wait kept, and the mark is for this note
+                # alone.
                 z.label :finishing_yielded
                 z.res YIELDED_BIT, [:ix, CHANNEL_FLAGS]
                 z.jump :finishing_waited

@@ -66,6 +66,20 @@ module VBlank
             # recordings (ClockDriver.refuse_oversized_program!).
             STATE_BYTES = 40
             STATE = ClockPlayer::VOICE_STATE - STATE_BYTES
+            # What a game with a glide keeps below STATE, for the mixer's own count of where the
+            # note
+            # sounding is: how much of the recording the interpreter's mixer has still to read
+            # (MIXER_REMAINING, 65536ths of a sample, four bytes, nought when its voice is free),
+            # and
+            # how much it reads in a frame (MIXER_FRAME_STEP, four bytes). A glide finds nothing
+            # sounding where the mixer has freed the voice, which is up to a frame before or after
+            # the
+            # Z80's own reader reaches the end. The program of a build with a glide must stay under
+            # GLIDE_STATE (ClockDriver.refuse_oversized_program!).
+            GLIDE_STATE_BYTES = 8
+            GLIDE_STATE = STATE - GLIDE_STATE_BYTES
+            MIXER_REMAINING = GLIDE_STATE
+            MIXER_FRAME_STEP = GLIDE_STATE + 4
             # A play asked for, which the next wake starts: nought, or the bank of the cartridge the
             # recording is in (two bytes, ASKED_BANK, nought of the high byte is bank 0 read as
             # "none" so a bank is always written plus one: see #bank_asked).
@@ -157,7 +171,10 @@ module VBlank
                 emit_wake_work(z, gap_ticks)
                 emit_gap_moves(z, gap_ticks)
                 emit_recorded_note(z)
-                emit_recorded_glide(z) if ClockDriver.takes_glides?
+                if ClockDriver.takes_glides?
+                  emit_recorded_glide(z)
+                  emit_mixer_frame(z)
+                end
                 emit_stretches(z)
               end
             end
@@ -181,9 +198,10 @@ module VBlank
             # nothing playing (HL' is the reader's place, and no place in the window has the top
             # bit clear).
             def emit_cleared(z)
-              z.load :hl, STATE
-              z.load :de, STATE + 1
-              z.load :bc, STATE_BYTES - 1
+              first = ClockDriver.takes_glides? ? GLIDE_STATE : STATE
+              z.load :hl, first
+              z.load :de, first + 1
+              z.load :bc, STATE + STATE_BYTES - first - 1
               z.load [:hl], 0
               z.ldir
               z.exx
@@ -321,6 +339,15 @@ module VBlank
               z.load [:de], :a
               z.inc :de
               z.decrement_jump_not_zero :recording_row_byte
+              if ClockDriver.takes_glides?
+                z.load :de, MIXER_FRAME_STEP
+                z.load :b, 4
+                z.label :recording_frame_step_byte
+                z.call :fetch
+                z.load [:de], :a
+                z.inc :de
+                z.decrement_jump_not_zero :recording_frame_step_byte
+              end
               z.pop :de
               z.call :table_at
               z.load [ASKED_PLACE], :hl
@@ -331,6 +358,12 @@ module VBlank
               # the first stretch ends at (the window's end, or the recording's last byte where it
               # is all in the window) and what is left to play after it.
               z.label :recording_begin
+              if ClockDriver.takes_glides?
+                z.load :hl, 0
+                z.load [MIXER_REMAINING], :hl
+                z.load :hl, [ASKED_COUNT]
+                z.load [MIXER_REMAINING + 2], :hl
+              end
               z.load :hl, [ASKED_BANK]
               z.load [PLAYING_BANK], :hl
               z.load :a, 0xFF
@@ -369,6 +402,10 @@ module VBlank
               z.load :hl, 0
               z.exx
               z.load :hl, 0
+              if ClockDriver.takes_glides?
+                z.load [MIXER_REMAINING], :hl
+                z.load [MIXER_REMAINING + 2], :hl
+              end
               z.load [PLAYING_ROW], :hl
               z.xor_a :a
               z.load [UNSAFE_REST], :a
@@ -385,23 +422,40 @@ module VBlank
             # a note's start writes. Nothing else changes: the place, the fraction and the end are
             # the note's own, as in the interpreter's mixer (Reference::Mixer#glide_music_note).
             #
-            # Where nothing sounds (the recording ran out, or the part rested) the interpreter
-            # logs no note for the glide, so the part's event is marked as one that yielded and
-            # the player logs nothing for it (ClockPlayer :finishing_yielded).
+            # ### When a note is still sounding
+            #
+            # The interpreter's mixer answers a glide only where its voice still has the note. It
+            # reads whole frames, a frame at each blank and from the first blank after the note
+            # began, so it frees the voice at the blank its frame reaches the recording's end,
+            # which is before or after the Z80's own reader gets there (that one starts at the
+            # wake and is at the end on a tick). So the glide is held to the mixer's count
+            # (MIXER_REMAINING, taken down by a frame's reading at each blank the wakes' moments
+            # pass:
+            # #emit_mixer_frame), not to the reader. Where the mixer has freed the voice the
+            # interpreter logs no note for the glide, so the part's event is marked as one that
+            # yielded and the player logs nothing for it (ClockPlayer :finishing_yielded).
             def emit_recorded_glide(z)
               z.label :recording_glide
+              z.load :hl, [MIXER_REMAINING]
+              z.load :de, [MIXER_REMAINING + 2]
+              z.load :a, :h
+              z.or_a :l
+              z.or_a :d
+              z.or_a :e
+              z.jump_relative :z, :recording_glide_unheard
+              # The place the Z80 sounds from names its row only while its own reader has not run
+              # out.
               z.load :hl, [PLAYING_ROW]
               z.load :a, :h
               z.or_a :l
-              z.jump_relative :z, :recording_glide_unheard
-              z.load :hl, [KEPT_PLACE]
-              z.bit 7, :h
-              z.jump_relative :z, :recording_glide_unheard
               z.load :hl, [ClockPlayer::PITCH]
+              z.jump_relative :z, :recording_glide_row_read
               z.load [PLAYING_ROW], :hl
+              z.label :recording_glide_row_read
               z.ex_de_hl
               z.call :table_open
-              # The row's recording place is the note's own; its count, step and moves are read.
+              # The row's recording place is the note's own; its count, step, moves and the mixer's
+              # frame step are read.
               z.call :fetch
               z.call :fetch
               z.load :de, ASKED_COUNT
@@ -411,6 +465,13 @@ module VBlank
               z.load [:de], :a
               z.inc :de
               z.decrement_jump_not_zero :recording_glide_byte
+              z.load :de, MIXER_FRAME_STEP
+              z.load :b, 4
+              z.label :recording_glide_frame_step_byte
+              z.call :fetch
+              z.load [:de], :a
+              z.inc :de
+              z.decrement_jump_not_zero :recording_glide_frame_step_byte
               z.load :a, [ASKED_STEP + 2]
               z.load [:step_whole], :a
               z.exx
@@ -420,6 +481,31 @@ module VBlank
               z.ret
               z.label :recording_glide_unheard
               z.set ClockPlayer::YIELDED_BIT, [:ix, ClockPlayer::CHANNEL_FLAGS]
+              z.ret
+            end
+
+            # :recording_mixer_frame, once for each blank the wakes' moments go past
+            # (ClockDriver#emit_advance_moment): the mixer's count of what is left of the note takes
+            # down the frame it reads at that blank, and reads nought (the voice is free) when the
+            # frame reaches the end, as Reference::Mixer#mix frees a voice. HL, DE, A and the flags
+            # are lost.
+            def emit_mixer_frame(z)
+              z.label :recording_mixer_frame
+              z.load :hl, [MIXER_REMAINING]
+              z.load :de, [MIXER_FRAME_STEP]
+              z.or_a :a
+              z.sbc_hl :de
+              z.load [MIXER_REMAINING], :hl
+              z.load :hl, [MIXER_REMAINING + 2]
+              z.load :de, [MIXER_FRAME_STEP + 2]
+              z.sbc_hl :de
+              z.jump_relative :c, :recording_mixer_freed
+              z.load [MIXER_REMAINING + 2], :hl
+              z.ret
+              z.label :recording_mixer_freed
+              z.load :hl, 0
+              z.load [MIXER_REMAINING], :hl
+              z.load [MIXER_REMAINING + 2], :hl
               z.ret
             end
 

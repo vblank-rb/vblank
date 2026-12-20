@@ -508,12 +508,12 @@ module VBlank
             # A program that would run into the voice records (ClockPlayer::VOICE_STATE) is refused
             # in plain words, never built to play wrong.
             def refuse_oversized_program!(size)
-              over = size - (takes_recordings? ? ClockRecordings::STATE : ClockPlayer::VOICE_STATE)
+              over = size - (takes_recordings? ? (takes_glides? ? ClockRecordings::GLIDE_STATE : ClockRecordings::STATE) : ClockPlayer::VOICE_STATE)
               return unless over.positive?
 
               raise LoweringError, "The sound program of this game is #{size} bytes. That is #{over} more than the Genesis sound " \
                                    "processor has room for. To fix this, take something out of the game's sound: the music volume, " \
-                                   "sound effects, `effects_at_once:`, or a wave."
+                                   "sound effects, `effects_at_once:`, a wave, or notes that glide."
             end
 
             # READY set where the Z80 has done with its power-on work: the clearing of its memory
@@ -843,6 +843,7 @@ module VBlank
               z.load :a, [DUE_BLANK]
               z.inc :a
               z.load [DUE_BLANK], :a
+              z.call :recording_mixer_frame if takes_glides?
               z.jump :advance_blank
             end
 

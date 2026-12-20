@@ -104,7 +104,7 @@ class TestGenesisZ80RecordedGlides < Minitest::Test
     clock = Console::GENESIS.sample_clock(RATE)
     per_tick = (mixer_step(key) / 65_536.0) * clock.rate / Genesis::Runtime::Recordings::SAMPLES_A_SECOND
     points = snapshots.map do |snapshot|
-      woken_by = played.ticks_b.select { |at| at <= played.wakes.fetch(snapshot.wakes_so_far - 1) + 200 }.max
+      woken_by = played.ticks_b.min_by { |at| (at - played.wakes.fetch(snapshot.wakes_so_far - 1)).abs }
       [played.ticks_a.count { |at| at <= woken_by }, snapshot.place + (snapshot.fraction / 65_536.0)]
     end
     [points.size, points.last[1] - points.first[1], (points.last[0] - points.first[0]) * per_tick]
@@ -114,13 +114,18 @@ class TestGenesisZ80RecordedGlides < Minitest::Test
 
   # --- the log and the checked run ---
 
+  # The whole song is played, so a Z80 that drops the last note shows.
+  private def logs_of(score, frames: 260, **options)
+    program = program_of(score, **options)
+    z80 = Driver.with_clock_driver_built(plays_songs: true) { Genesis::HeadlessRun.new.run(program, frames: frames) }.z80_log.entries
+    [VBlank::IR::Backends::Reference.new.run(program, frames: frames).audio, z80]
+  end
+
   def test_the_z80_logs_what_the_interpreter_logs_for_a_glide
-    program = program_of(gliding)
-    z80 = Driver.with_clock_driver_built(plays_songs: true) { Genesis::HeadlessRun.new.run(program, frames: 150) }.z80_log.entries
-    interpreter = VBlank::IR::Backends::Reference.new.run(program, frames: 150).audio
+    interpreter, z80 = logs_of(gliding)
 
     assert_operator z80.count { |entry| entry.first == :note }, :>=, 3
-    assert_equal interpreter.first(z80.size), z80.first(interpreter.size)
+    assert_equal interpreter, z80
   end
 
   def test_the_checked_run_agrees_through_a_glide
@@ -129,21 +134,69 @@ class TestGenesisZ80RecordedGlides < Minitest::Test
     assert_equal %i[voice], run.moments.flat_map(&:sounding).uniq
   end
 
+  # The glide's note, as the interpreter logs it: nothing, where its mixer has freed the voice.
+  private def glide_pitch_count(log) = log.count { |entry| entry == [:note, :"music.0", VBlank::Audio::Music::NOTE_FREQUENCIES.fetch(:C5)] }
+
   # A recording that has run out sounds nothing, and a glide then changes nothing and logs nothing.
   def test_a_glide_after_the_recording_ran_out_logs_nothing_as_the_interpreter_has_it
-    score = song([note(2, 10), note(40, 10, key: :C5, glides: true), note(60, 6)])
-    program = program_of(score, samples: 1500)
-    z80 = Driver.with_clock_driver_built(plays_songs: true) { Genesis::HeadlessRun.new.run(program, frames: 150) }.z80_log.entries
-    interpreter = VBlank::IR::Backends::Reference.new.run(program, frames: 150).audio
+    interpreter, z80 = logs_of(song([note(2, 10), note(40, 10, key: :C5, glides: true), note(60, 6)]), samples: 1500)
 
-    assert_equal 1, z80.count { |entry| entry == [:note, :"music.0", VBlank::Audio::Music::NOTE_FREQUENCIES.fetch(:C5)] } - interpreter.count { |entry| entry == [:note, :"music.0", VBlank::Audio::Music::NOTE_FREQUENCIES.fetch(:C5)] } + 1
-    assert_equal interpreter.first(z80.size), z80.first(interpreter.size)
-    assert_operator z80.size, :>=, interpreter.size - 1
+    assert_equal 0, glide_pitch_count(interpreter)
+    assert_equal interpreter, z80
   end
 
-  def test_the_checked_run_agrees_when_a_glide_finds_nothing_sounding
-    score = song([note(2, 10), note(40, 10, key: :C5, glides: true), note(60, 6)])
-    Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(score, samples: 1500), frames: 150) }
+  # The mixer frees the voice at the pass its frame reaches the recording's end, which is before or
+  # after the Z80's own reader gets there. A glide on either side of that pass is the interpreter's
+  # to answer, so the recording's length is walked across several passes either side of the glide's
+  # own wake, and each build is held to the interpreter's log and the checked run.
+  def test_a_glide_within_a_pass_of_the_recordings_end_is_logged_as_the_interpreter_does
+    score = song([note(2, 40), note(14, 10, key: :C5, glides: true), note(30, 4)])
+    logged = (6200..7200).step(55).map do |samples|
+      interpreter, z80 = logs_of(score, samples: samples, frames: 120)
+      assert_equal interpreter, z80, "a recording of #{samples} samples"
+      Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(score, samples: samples), frames: 120) }
+      glide_pitch_count(interpreter)
+    end
+
+    assert_equal [0, 1], logged.uniq.sort, "the walk crosses the pass the mixer frees the voice in"
+  end
+
+  # A glide soon before the recording ends, and a note at another pitch after it: the end of the
+  # first play is held to the step the glide went on at, not the next note's.
+  def test_a_glide_then_a_note_at_another_pitch_agrees_with_the_interpreter
+    score = song([note(2, 30), note(12, 10, key: :C5, glides: true), note(26, 8, key: :C3), note(40, 4)])
+    [4300, 4500, 4700].each do |samples|
+      interpreter, z80 = logs_of(score, samples: samples, frames: 130)
+      assert_equal interpreter, z80
+      Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(score, samples: samples), frames: 130) }
+    end
+  end
+
+  # At 100 wakes a second two glides one tick apart fall in wakes about a frame apart, and each
+  # takes
+  # its own step.
+  def test_two_glides_in_wakes_near_each_other_each_take_their_own_step
+    fast = Score.new(tempo: 150, ticks_per_beat: 24, length: 200, plays_once: true,
+                     parts: [Score::Part.new(plays: :voice, notes: [note(4, 80), note(40, 4, key: :C5, glides: true), note(41, 4, key: :C3, glides: true), note(100, 4)])])
+    [5200, 6000, 6800].each do |samples|
+      program = program_of(fast, samples: samples, wakes_a_second: 100)
+      interpreter = VBlank::IR::Backends::Reference.new.run(program, frames: 120).audio
+      z80 = Driver.with_clock_driver_built(plays_songs: true) { Genesis::HeadlessRun.new.run(program, frames: 120) }.z80_log.entries
+      assert_equal interpreter, z80
+      Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program, frames: 120) }
+    end
+  end
+
+  # A glide the Z80 takes a wake after the wake that logged its note is told in words.
+  def test_a_glide_taken_a_wake_after_its_note_is_logged_disagrees_with_the_interpreter
+    run = Class.new(Genesis::CheckedRun) do
+      define_method(:z80_recording_plays) { super().map { |play| play.with(glides: play.glides.map { |cycle, index| [cycle, index + 40] }) } }
+    end.new
+    failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      Driver.with_clock_driver_built(plays_songs: true) { run.run(program_of(gliding), frames: 150) }
+    end
+
+    assert_match(/glide|mixer sounds/, failure.message)
   end
 
   # --- the reader's pace ---
@@ -221,16 +274,18 @@ class TestGenesisZ80RecordedGlides < Minitest::Test
     assert_includes gliding.keys, :recording_glide
   end
 
-  # The glide is a step write: about a hundred bytes, so even the fullest sound program a recorded
-  # part can sit in (effects, the game's own sounds and the wave) is under what the processor has
-  # room for (Runtime::ClockRecordings::STATE), and one past it would be refused in plain words
-  # (ClockDriver.refuse_oversized_program!).
-  def test_the_glide_fits_in_the_fullest_recorded_part_build_and_costs_about_a_hundred_bytes
+  # The glide's code and the mixer's count of the note cost about two hundred bytes, in a build of
+  # a game that names a glide only. The Z80's program there must stay under what the processor has
+  # room for with the mixer's count below it (Runtime::ClockRecordings::GLIDE_STATE). A game that
+  # also has effects, its own sounds and a wave would pass that, and a recorded part beside those
+  # is refused already, so the sound program that passes it is refused in plain words.
+  def test_the_glide_costs_about_two_hundred_bytes_and_a_program_past_its_room_is_refused_in_plain_words
     plain = program_code(true) { |program| program.code.size }
     glide = program_code(:glides) { |program| program.code.size }
-    fullest = program_code(:glides, holds_voices: true) { |_| Driver.with_own_sounds(:wave) { Driver.with_recordings(:glides) { Driver.program(Genesis::Runtime::Wakes.plan_of(program_of(song([note(2, 10)])))).code.size } } }
 
-    assert_operator glide - plain, :<=, 110
-    assert_operator fullest, :<=, Recording::STATE
+    assert_operator glide - plain, :<=, 210
+    assert_operator glide, :<=, Recording::GLIDE_STATE
+    error = assert_raises(Genesis::LoweringError) { program_code(:glides, holds_voices: true) { |_| Driver.with_own_sounds(:wave) { Driver.with_recordings(:glides) { Driver.program(Genesis::Runtime::Wakes.plan_of(program_of(song([note(2, 10)])))) } } } }
+    assert_match(/notes that glide/, error.message)
   end
 end

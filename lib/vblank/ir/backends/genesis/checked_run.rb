@@ -28,7 +28,7 @@ module VBlank
             difference = self.class.sounds_difference(@interpreter_sounds, audio_played)
             difference ||= chip_difference
             difference ||= wake_moments_difference
-            difference ||= z80_recording_row_difference || z80_recording_end_difference
+            difference ||= z80_recording_row_difference || z80_recording_end_difference || z80_glide_difference
             difference || (self.class.save_difference(before, @save) if SaveLayout.named_by?(program))
           end
 
