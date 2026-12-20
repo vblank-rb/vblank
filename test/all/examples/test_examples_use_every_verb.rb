@@ -45,7 +45,7 @@ class TestExamplesUseEveryVerb < Minitest::Test
   # `var` is no longer written in an example: they keep their numbers as plain Ruby, and the verb
   # is on its way out of game code.
   NOT_FOR_AN_EXAMPLE = %i[debug_halt dump_func entry data_pack shell_screen colors_name_of built_for_computer?
-                          pulled pool sound_driver table_groups hold_frame adlib_song adlib_effect seed
+                          pulled pool sound_driver sound_driver_clock table_groups hold_frame adlib_song adlib_effect seed
                           var].freeze
 
   def test_every_verb_is_called_in_an_example
