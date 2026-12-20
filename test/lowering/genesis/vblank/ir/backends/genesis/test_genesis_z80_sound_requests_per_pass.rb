@@ -116,8 +116,8 @@ class TestGenesisZ80SoundRequestsPerPass < Minitest::Test
   # A wave is one request, its number and its log entry together, beside the rest a pass asks.
   def test_a_wave_counts_one_request_in_what_a_pass_asks
     assert_heard_as_the_interpreter_hears_it(program_of(asks: 0, waves: 2, on: [3, 4]))
-    assert_heard_as_the_interpreter_hears_it(program_of(asks: 11, waves: 2, on: [3, 4]))
-    assert_kind_of Genesis::LoweringError, refusal_of(program_of(asks: 12, waves: 2, on: [3, 4]))
+    assert_heard_as_the_interpreter_hears_it(program_of(asks: 0, beeps: 11, waves: 2, on: [3, 4]))
+    assert_kind_of Genesis::LoweringError, refusal_of(program_of(asks: 0, beeps: 12, waves: 2, on: [3, 4]))
   end
 
   # A beep is one request too, its row's number and its log entry together.

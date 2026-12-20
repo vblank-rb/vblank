@@ -18,15 +18,39 @@ module VBlank
         class SoundRequestsPerPass
           # What a ring holds, less the byte that tells a full ring from an empty one.
           MOST_BATCH_BYTES = 255
-          # The most waves one wake can take beside a song's tick, whose cost is held to
-          # Runtime::ClockDriver::COMPILE_TICK_P95_TSTATES. A wave is one request, taken and
-          # logged in one step. Measured with the checked run: eight waves in a wake are on time
-          # and nine are late (three a pass at 25 wakes a second, five at 50, ten at 100).
+          # What the requests a wake takes cost the Z80 before and beside a wave's writes, in
+          # T-states, measured with the checked run on a song's tick wake (the figures are the
+          # difference of the longest wake against a wake with none of the request):
           #
-          # Past it the build refuses rather than lets the rest wait a wake: the wave voice sounds
-          # only the last wave a wake takes, so more than eight in a wake is not heard, and a
-          # retail driver hands its sound processor one number a frame.
-          MOST_WAVES_A_WAKE = 8
+          # - EFFECT_START_TSTATES: a sound effect started, which reads its list and its record from
+          #   the cartridge;
+          # - WAVE_TSTATES: a wave taken (its row noted and its log entry made); the wake writes the
+          #   last one's registers once, so more waves in a wake add only this;
+          # - WAVE_FLUSH_TSTATES: that one write of the wave's eight registers;
+          # - WAVE_AFTER_EFFECT_TSTATES: what the wave's write adds when an effect started in the
+          #   wake, which has its note's writes after the wave's and the cartridge's window to
+          #   show again.
+          #
+          # A wake with a wave is held to WAKE_BUDGET_TSTATES of these (#wave_wake_cost): over it a
+          # wave's key-on, or the loudness of a voice an effect starts, comes later than a retail
+          # sound driver takes (nine waves a wake, or one wave beside an effect). The build refuses
+          # past the budget rather than let the rest wait for a wake: the wave voice sounds only the
+          # last wave a wake takes, and a retail driver hands its sound processor one number a
+          # frame. A game with effects and no wave is not counted here.
+          EFFECT_START_TSTATES = 2_000
+          WAVE_TSTATES = 421
+          WAVE_FLUSH_TSTATES = 1_223
+          WAVE_AFTER_EFFECT_TSTATES = 2_300
+          WAKE_BUDGET_TSTATES = 5_000
+
+          # What a wake takes of a pass that asks +waves+ waves and +effects+ sound effects, with
+          # +batches_waiting+ passes' batches waiting for it.
+          def self.wave_wake_cost(waves:, effects:, batches_waiting:)
+            return 0 if waves.zero?
+
+            (batches_waiting * ((EFFECT_START_TSTATES * effects) + (WAVE_TSTATES * waves))) +
+              WAVE_FLUSH_TSTATES + (effects.positive? ? WAVE_AFTER_EFFECT_TSTATES : 0)
+          end
           # A batch's tag and the number of commands.
           BATCH_HEADER_BYTES = 2
 

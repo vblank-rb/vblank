@@ -331,4 +331,33 @@ class TestGenesisZ80SoundEffects < Minitest::Test
       assert_checked_run_passes(game.program(console: :genesis))
     end
   end
+
+  # A wave is held to the time a wake takes, and every request taken before its writes delays
+  # them, an effect's more than the rest (measured: SoundRequestsPerPass::WAKE_BUDGET_TSTATES): a
+  # wave beside as many effects as a pass can ask would sound late, so the build refuses it in
+  # plain words, where a wave beside none is on time.
+  def test_a_wave_beside_a_pass_full_of_sound_effects_is_refused_when_built
+    tune = song
+    effects = { hit: effect }
+    game = VBlank.game("Z80 WAVE AND EFFECTS", consoles: %i[genesis]) do
+      enable_sound
+      sound_driver interrupts_per_second: WAKES
+      tunes = songs :music, [tune]
+      sfx = sound_effects :sfx, effects
+      count = 0
+      game_loop do
+        tunes.play 0 if count == 2
+        if count > 4 && count < 30
+          wave :sawtooth, :C4, volume: :full
+          11.times { sfx.play :hit }
+        end
+        count += 1
+        wait_vblank
+      end
+    end
+    error = assert_raises(Genesis::LoweringError) { assert_checked_run_passes(game.program(console: :genesis)) }
+
+    assert_includes error.message, "waves"
+    assert_includes error.message, "sound effects"
+  end
 end

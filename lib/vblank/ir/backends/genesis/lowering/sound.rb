@@ -227,19 +227,22 @@ module VBlank
                                    "or wake the sound driver more often."
             end
 
-            # A game that can make more waves in one pass than a wake can take
-            # (SoundRequestsPerPass::MOST_WAVES_A_WAKE) beside the batches of the passes before it
-            # is refused in plain words: the wake would run past the time a wake is held to, and
-            # the wave would sound late. The rest is not left to wait a wake: the wave voice sounds
-            # only the last wave a wake takes, and a retail driver hands over one number a frame.
+            # A game with waves that can ask more in one pass than a wake can take
+            # (SoundRequestsPerPass::WAKE_BUDGET_TSTATES, with the batches of the passes before it
+            # waiting) is refused in plain words: the wake would run past the time a wake is held
+            # to, and a wave would sound late. The rest is not left to wait a wake: the wave voice
+            # sounds only the last wave a wake takes, and a retail driver hands over one number a
+            # frame.
             def refuse_waves_over_wake_limit!(batches_waiting)
-              most = SoundRequestsPerPass.new(@program) { |node| node.kind == :wave ? 1 : 0 }.most_asked
-              allowed = SoundRequestsPerPass::MOST_WAVES_A_WAKE / batches_waiting
-              return if most <= allowed
+              waves = SoundRequestsPerPass.new(@program) { |node| node.kind == :wave ? 1 : 0 }.most_asked
+              effects = SoundRequestsPerPass.new(@program) { |node| node.kind == :play_sound_effect ? 1 : 0 }.most_asked
+              cost = SoundRequestsPerPass.wave_wake_cost(waves: waves, effects: effects, batches_waiting: batches_waiting)
+              return if cost <= SoundRequestsPerPass::WAKE_BUDGET_TSTATES
 
-              raise LoweringError, "This game can make #{most} waves in one pass. The Genesis sound processor can play " \
-                                   "#{allowed} in one pass with the sound driver it has. The waves that do not fit " \
-                                   "would sound late. To fix this, make fewer waves in one pass, " \
+              raise LoweringError, "This game can make #{waves} waves and start #{effects} sound effects in one pass. " \
+                                   "The Genesis sound processor does not have the time to play that many beside each " \
+                                   "other with the sound driver it has: the sounds that do not fit would sound late. " \
+                                   "To fix this, make fewer waves or start fewer sound effects in one pass, " \
                                    "or wake the sound driver more often."
             end
 
