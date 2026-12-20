@@ -48,6 +48,7 @@ require_relative "dsl/clock"               # The date and time, as the cartridge
 require_relative "dsl/pass_job"            # A step an effect takes once a pass, started and stopped by the game
 require_relative "dsl/spotlight"           # The game's light, and the darkness outside it
 require_relative "dsl/sample"
+require_relative "dsl/silence"  # What a sound verb hands back in a build with sound left out
 require_relative "dsl/instrument"
 require_relative "dsl/score_list"
 require_relative "dsl/song_list"

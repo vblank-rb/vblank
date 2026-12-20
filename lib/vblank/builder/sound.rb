@@ -110,6 +110,21 @@ module VBlank
                              "Give a whole number from 0 to #{MAIN_VOLUME_LOUDEST}, or a share from 0.0 to 1.0."
       end
 
+      # What a block given to a verb that takes data makes, or nil where there is none. The block is
+      # the data in place of an argument, run only where sound is built (a build with sound left out
+      # never calls it, Builder::SilentSound), so work that only makes sound data, such as rendering
+      # a chip's music to samples, costs a silent build nothing. Data given too is refused: one of
+      # the two would be dropped without a word.
+      private def data_made_by_block(verb, name, data_block, given:)
+        return nil if data_block.nil?
+
+        unless given.all?(&:nil?)
+          raise ArgumentError, "#{verb} :#{name} is given its data and a block. Give it one of them."
+        end
+
+        data_block.call
+      end
+
       # Sounds handed over as data turn the sound on themselves, as a recording does: a game that
       # names them plainly means to hear them. At power-on, since a list can be declared in a scene.
       private def turn_sound_on

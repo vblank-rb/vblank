@@ -26,8 +26,11 @@ module VBlank
 
       KEYS = %i[features settings starts].freeze # The only keys a slice can have
 
+      # VBlank's own slice, in every game: the sound left out (Game#leaving_out).
+      SILENT = :silent
+
       # Names VBlank keeps for slices of its own, which a game may not use.
-      RESERVED = %i[silent].freeze
+      RESERVED = [SILENT].freeze
 
       # +declared+, the game's `slices:` (or Slices already checked, as a handle passes its own on), checked against the game's +features+ and held shareable:
       # a Hash of Slice by name, in the order the game wrote them.
@@ -120,10 +123,6 @@ module VBlank
       private_class_method :hash_of_names!
 
       def self.refuse_unknown!(declared, name)
-        if RESERVED.include?(name)
-          raise ArgumentError, "The slice :#{name} is VBlank's own, and this version of VBlank does not build it " \
-                               "yet. To fix this, remove :#{name} from --slice."
-        end
         if declared.empty?
           raise ArgumentError, "The game declares no slices, and the build asks for :#{name}. To fix this, name them where " \
                                "the game is named: `VBlank.game \"NAME\", consoles: ..., slices: { #{name}: { features: [] } }`."

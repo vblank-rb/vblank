@@ -10,7 +10,8 @@ module VBlank
       # The verbs whose block is setup: run while building, as Ruby, for what it declares or gives back. Code
       # the block draws with, where it is written outside every game verb's block, is drawn once, at
       # power-on, as it would be without the verb. The cartridge runs none of it again.
-      SETUP = %i[image border song font data_pack save_data place part layer inside shell_screen entry].freeze
+      SETUP = %i[image border song songs sound_effects sample instrument adlib_song adlib_effect font data_pack save_data place
+                 part layer inside shell_screen entry].freeze
 
       # The verbs whose block is compiled (PerFrameVerbs): walked where the verb runs it, or, for `draw_in_order`, each time
       # the verb asks it for a thing's number (PerFrameVerbs#game_answer_block). `drawing_for_local_player`'s is walked where it
@@ -67,9 +68,12 @@ module VBlank
       # The methods of effect packs whose block is game code that the compiler does not build yet.
       EFFECTS_NOT_BUILT = %i[].freeze
 
-      # The modules whose methods are verbs: the builder and its concerns.
+      # The modules whose methods are verbs: the builder and its concerns, and the sound verbs a
+      # build with sound left out answers with (Builder::SilentSound), which the builder extends
+      # itself with.
       VERB_MODULES = [Builder, *Builder.constants(false).map { |name| Builder.const_get(name, false) }
-                                       .select { |each| each.instance_of?(Module) && Builder.include?(each) }].freeze
+                                       .select { |each| each.instance_of?(Module) && Builder.include?(each) },
+                      Builder::SilentSound].freeze
 
       # The verbs that refuse a block of the game's: each that takes one and is on no list of those that run it right.
       def self.refusing

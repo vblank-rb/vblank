@@ -351,6 +351,40 @@ class TestCLI < Minitest::Test
     end
   end
 
+  def test_slices_lists_silent_in_every_game
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "sliced.rb"), SLICED_GAME)
+
+      out, status = cli("slices", "sliced.rb", dir: dir)
+
+      assert status.success?, out
+      assert_match(/^silent .*no sound/, out)
+    end
+  end
+
+  def test_silent_joins_a_slice_and_leaves_the_recording_out_of_the_cartridge
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "loud.rb"), <<~RUBY)
+        require "vblank"
+        VBlank.game "LOUD", consoles: %i[gba], slices: { floor_one: { settings: { floors: "1" } } } do
+          screen :bitmap
+          var :floors, Integer(setting(:floors))
+          enable_sound
+          sample :clip, pcm: [1, -1] * 4000, rate: 8000
+          game_loop { wait_vblank }
+        end
+      RUBY
+
+      out, status = cli("build", "loud.rb", "--slice", "silent", "floor_one", dir: dir)
+      assert status.success?, out
+      silent = File.size(File.join(dir, "loud.gba"))
+
+      out, status = cli("build", "loud.rb", "--slice", "floor_one", dir: dir)
+      assert status.success?, out
+      assert_operator silent, :<, File.size(File.join(dir, "loud.gba")), "the recording is not in the silent cartridge"
+    end
+  end
+
   def test_slices_says_so_for_a_game_that_names_none
     Dir.mktmpdir do |dir|
       File.write(File.join(dir, "plain.rb"), NEEDS_TWO_SETTINGS)

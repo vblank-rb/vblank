@@ -270,22 +270,36 @@ module VBlank
       # merged; one the slices (or this handle) give two values is refused. No name is the game as
       # it is.
       #
+      # `:silent` is VBlank's own slice, in every game: it leaves the sound out (#leaving_out), and
+      # joins with the game's slices.
+      #
       #   game_player.run(Cave.game.slice(:hero_room).program, frames: 60)
       def slice(*names)
         names = names.flatten.map(&:to_sym).uniq
         return self if names.empty?
 
+        quiet = names.delete(Slices::SILENT)
+        handle = quiet ? leaving_out(:sound) : self
+        return handle if names.empty?
+
         chosen = Slices.join(@slices, names, held_settings: @settings, held_starts: @options.starts)
-        handle = self
         handle = handle.with_features(*(@options.features_built.to_a | chosen.features)) unless chosen.features.empty?
         handle = handle.with_settings(**chosen.settings) unless chosen.settings.empty?
         chosen.starts.empty? ? handle : handle.starting_with(**chosen.starts)
       end
 
-      # Whether this handle builds less than the game as declared: some features alone, settings, or
-      # chosen starts (#with_features, #with_settings, #starting_with, #slice). A file that
-      # registers such a handle (#register) has named a smaller build of its own.
-      def cut? = !@options.features_built.nil? || !@settings.empty? || !@options.starts.empty?
+      # The same game built with the parts +parts+ left out altogether (Cartridge::LEFT_OUT_PARTS):
+      # `:sound` builds every sound verb as nothing (Builder::SilentSound). A new handle, this one
+      # unchanged. What is left out stays left out on a handle made from this one.
+      def leaving_out(*parts) = with_options(@options.with(left_out: @options.left_out | parts.flatten.map(&:to_sym)))
+
+      # Whether this handle builds less than the game as declared: some features alone, settings,
+      # chosen starts, or a part left out (#with_features, #with_settings, #starting_with,
+      # #leaving_out, #slice). A file that registers such a handle (#register) has named a smaller
+      # build of its own.
+      def cut?
+        !@options.features_built.nil? || !@settings.empty? || !@options.starts.empty? || !@options.left_out.empty?
+      end
 
       # The same game started in a chosen state: each variable and list named in +starts+ starts at
       # the value given in place of the one its `var` or `list` declares, on top of any this handle

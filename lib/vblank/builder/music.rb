@@ -229,8 +229,10 @@ module VBlank
       # ```
       #
       # * `name` - the list's name, as a symbol.
-      # * `scores` - the tunes, as a list or a hash.
-      def songs(name, scores)
+      # * `scores` - the tunes, as a list or a hash. A block can give them instead. It runs only where
+      #   sound is built.
+      def songs(name, scores = nil, &data_block)
+        scores = data_made_by_block(:songs, name, data_block, given: [scores]) || scores
         turn_sound_on
         scores = scores_with_pack_notes(scores, "songs :#{name}", frame_rate: song_frame_rate)
         keys, members = record_scores(name: name, scores: scores, verb: :songs, entry: "Song") do |key, score|
@@ -389,8 +391,10 @@ module VBlank
       # ```
       #
       # * `name` - the list's name, as a symbol.
-      # * `scores` - the effects, as a list or a hash.
-      def sound_effects(name, scores)
+      # * `scores` - the effects, as a list or a hash. A block can give them instead. It runs only
+      #   where sound is built.
+      def sound_effects(name, scores = nil, &data_block)
+        scores = data_made_by_block(:sound_effects, name, data_block, given: [scores]) || scores
         turn_sound_on
         scores = scores_with_pack_notes(scores, "sound_effects :#{name}")
         keys, members = record_scores(name: name, scores: scores, verb: :sound_effects,

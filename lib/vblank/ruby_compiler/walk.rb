@@ -2281,7 +2281,7 @@ module VBlank
       #
       # Must list only modules whose verbs never write a variable the game keeps.
       KEEPING_VERB_MODULES = [
-        Builder::Drawing, Builder::Sound, Builder::Music, Builder::SampledAudio, Builder::Text,
+        Builder::Drawing, Builder::Sound, Builder::Music, Builder::SampledAudio, Builder::SilentSound, Builder::Text,
         Builder::Collision, Builder::Layers, Builder::Input
       ].freeze
 

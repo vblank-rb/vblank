@@ -7,6 +7,7 @@ verb here; the entries after it tell each one in full.
 
 - `slices: { name: { features:, settings:, starts: } }` — on `VBlank.game`, beside `features:`: names a smaller build of the game to work on one part of it.
 - `game.slice(:name, ...)` — the game built as those slices say; the same game `with_features(...).with_settings(...).starting_with(...)` builds.
+- `silent` — VBlank's own slice in every game: no sound or music at all, so a picture can be worked on faster. `sample(:door) { render(...) }` takes its data as a block that a silent build never runs.
 - `vblank build|run|preview game.rb --slice NAME` / `vblank slices game.rb` — build one or more slices alone, and list the ones a game names.
 
 ## In full
@@ -36,3 +37,14 @@ verb here; the entries after it tell each one in full.
   Friendly errors: a name the game does not declare (with the ones it does), a game that declares none, and two slices that disagree.
 
 - `vblank build game.rb --slice NAME` (also `run` and `preview`) — **build one slice, or several together.** `--slice floor_one --slice ammo` and `--slice floor_one ammo` are the same. With no `--slice` the whole game is built. `--set` adds to the slice. A setting both give with the same value is given once. With two different values it is refused, naming the slice and `--set`. `vblank slices game.rb` lists the slices the game names, with what each builds. `vblank run` keeps the game it wrote for each set of slices apart, so two slices of one file never play each other's build. A file that ends by registering a smaller build of its own (`GAME.with_features(...).register`) refuses `--slice`: name that build in `slices:` instead.
+
+- `silent` — **every game has this slice: the game with no sound at all.** `vblank run game.rb --slice silent` (or `game.slice(:silent)`) builds every sound verb as nothing. A declaration (`enable_sound`, `define_sound`, `song`, `songs`, `sound_effects`, `sample`, `instrument`, `adlib_song`, `adlib_effect`, `sound_driver`) stores nothing and hands back a stand-in, so `sfx.play :hit` and `clip.play` still read as they did and do nothing. A play (`beep`, `noise`, `wave`, `play_song`, `stop_music`, `hold_music`, `music_volume 50`, `fade_music_out`) records no statement, and `music_volume` with no number answers 0. No sound goes into the cartridge, no console adds its sound code, and the interpreter's sound log is empty. The picture is the picture of the game with sound, frame by frame. It joins your own slices: `--slice silent floor_one`. A game cannot name a slice `silent` of its own.
+
+**Work your game does before it hands data to a sound verb still runs**, such as rendering an AdLib track to samples. To skip that work in a silent build, give the verb the data as a block: the block is run only where sound is built.
+
+```ruby
+clip = sample(:door, rate: 22_050) { Audio::OPL2Track.render(DOOR_WRITES, rate: 22_050) }
+chime = adlib_song(:chime, ticks_per_second: 700) { read_the_log("chime.imf") }
+```
+
+The verbs that take data (`sample`, `instrument`, `adlib_song`, `adlib_effect`, `songs`, `sound_effects`) take the block in place of `pcm:` or `from:`, `writes:` or `imf:`, `pitches:`, and the scores. A verb given both its data and a block is refused. A game that does not use the block builds as it did. Worked example: `test/all/vblank/builder/test_silent_slice.rb`.

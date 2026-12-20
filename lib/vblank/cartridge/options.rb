@@ -2,6 +2,9 @@
 
 module VBlank
   module Cartridge
+    # The parts a build can leave out (Options#left_out)
+    LEFT_OUT_PARTS = %i[sound].freeze
+
     # How a game is built, as one value: what a game sets for its cartridge beside its name.
     #
     # A game sets these where it is named (`VBlank.game "NAME", consoles: %i[gba], save_memory: 128`) or where it
@@ -58,16 +61,22 @@ module VBlank
     #
     # +starts+ are what this build starts variables and lists at in place of what the game declares,
     # by name (Game#starting_with), in order of name; empty for the game as declared.
+    #
+    # +left_out+ are the parts of the game this build leaves out altogether (LEFT_OUT_PARTS): `:sound`
+    # builds every sound verb as nothing (Builder::SilentSound). It is the second axis of a build
+    # beside +features_built+, which only keeps: no feature of the game can name what is left out
+    # here. The slice `silent` sets it (Game#slice).
     Options = Data.define(:frame_sync, :fast_cartridge, :fast_code, :save_memory, :stack_room, :console,
                           :variant, :sprite_piece_size, :for_computer, :players, :consoles, :pack_at_start,
-                          :features, :features_built, :starts) do
+                          :features, :features_built, :starts, :left_out) do
       def initialize(frame_sync: :auto, fast_cartridge: nil, fast_code: nil, save_memory: nil, stack_room: nil,
                      console: nil, variant: nil, sprite_piece_size: {}, for_computer: false, players: nil,
-                     consoles: nil, pack_at_start: false, features: {}, features_built: nil, starts: {})
+                     consoles: nil, pack_at_start: false, features: {}, features_built: nil, starts: {}, left_out: [])
         features = Features.refuse_unusable!(features)
         # In order of name, so starts given in any order are one build and one key in a build cache.
         starts = Ractor.make_shareable(starts.to_h { |name, value| [name.to_sym, value.dup] }.sort.to_h)
         features_built = Features.brought_by(features, features_built) unless features_built.nil?
+        left_out = refuse_unknown_parts!(left_out)
         console = Console.named(console) unless console.nil?
         consoles = consoles&.map { |name| Console.named(name) }&.freeze
         sprite_piece_size = Console.refuse_unusable_sprite_piece_sizes!(sprite_piece_size).freeze
@@ -87,6 +96,20 @@ module VBlank
         end
 
         super
+      end
+
+      # Whether this build leaves out the part +name+ (`:sound`).
+      def left_out?(name) = left_out.include?(name)
+
+      # +parts+ as a frozen list in a fixed order, so the same parts are one build and one cache key.
+      private def refuse_unknown_parts!(parts)
+        names = Array(parts).map(&:to_sym)
+        unknown = names - LEFT_OUT_PARTS
+        unless unknown.empty?
+          raise ArgumentError, "A build cannot leave out :#{unknown.first}. It can leave out " \
+                               "#{LEFT_OUT_PARTS.map { |part| ":#{part}" }.join(', ')}."
+        end
+        (LEFT_OUT_PARTS & names).freeze
       end
 
       # The consoles the game is for: the ones it names, or the one console this build names when it

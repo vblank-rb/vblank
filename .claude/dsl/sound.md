@@ -25,9 +25,12 @@ repeats, up to 65536 in a game (`super-nintendo.md`, `songs`).
 - `instrument :piano, from:, note:` → `Instrument`; `rate:`, `holds_from:` and `envelope:` may be numbers of the data pack; `envelope:` may be the Super Nintendo sound chip's own bytes (`Audio::SNESEnvelope`).
 - `adlib_song :name, writes:, ticks_per_second:` and `adlib_effect :name, instrument:, block:, pitches:, ticks_per_second:` — music and a one-voice effect kept as logs of writes to the AdLib chip (`Audio::OPL2Log`); the card plays them on DOS, a recording of the same writes plays everywhere else.
 - `sample :horn, brr: bytes, brr_loop: 27` (and `instrument`) — a recording in the Super Nintendo sound chip's own format, BRR, by hand or from a data pack slot (`Audio::SNESRecording`).
+- A block in place of the data, on `sample`, `instrument`, `adlib_song`, `adlib_effect`, `songs` and `sound_effects` — `sample(:door, rate: 22_050) { render(...) }`: run only where sound is built, so `--slice silent` skips the work (`slices.md`).
 - `sound_driver interrupts_per_second:, effects_tempo:, effects_start:, …` — how the original's sound driver keeps time, once for the game (`Audio::SoundDriver`); `sent_after_rows:` on a request.
 
 ## In full
+
+- **A block for the data a sound verb takes.** `sample`, `instrument`, `adlib_song`, `adlib_effect`, `songs` and `sound_effects` take their data as a block, in place of `pcm:` or `from:`, `writes:` or `imf:`, `pitches:`, or the scores. The block is run where the sound is built, and never in a silent build (`vblank run game.rb --slice silent`), so work that only makes sound data, such as rendering an AdLib track to samples, costs a silent build nothing. Given both data and a block, the verb refuses. See `slices.md`.
 
 - `sound_driver interrupts_per_second: 8000 / 96r, effects_tempo: :song, tick_count_at_song_start: 255 / 256r,
   effects_start: :on_next_tick, silent_music_stops_ticks: true, cuts_own_notes: true, note_fade_out: 1 / 240r,

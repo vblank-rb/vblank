@@ -42,6 +42,7 @@ require_relative "builder/composition"
 require_relative "builder/timers"
 require_relative "builder/clocks"
 require_relative "builder/sampled_audio"
+require_relative "builder/silent_sound"  # Every sound verb as nothing, for a build that leaves sound out
 require_relative "builder/layers"
 require_relative "builder/draw_order"
 require_relative "builder/settings"
@@ -171,6 +172,7 @@ module VBlank
       @for_computer = options.for_computer
       @screen_as_asked = screen_as_asked
       @build_options = options # the console, variant and consoles `built_for?` answers from
+      extend SilentSound if options.left_out?(:sound)
       @save_memory = options.save_memory # kilobytes the game named, or nil to let its records decide
       @settings = settings.to_h.transform_keys(&:to_sym)
       @asked_settings = Set.new

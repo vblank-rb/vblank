@@ -74,6 +74,8 @@ module VBlank
       # * `envelope:` - how a note starts and ends, so that it does not end with a click.
       # * `holds_from:` - where a held note reads back to, so a note can outlast its recording.
       #   A time in seconds, or a sample number.
+      # * a block - the samples, in place of `pcm:` and `from:`. It runs only where sound is built, so a
+      #   silent build (the slice `silent`) never runs it.
       # * `length:` - how many samples the recording plays, from its first, for a recording in a
       #   data pack slot that holds the most a recording can be.
       # * `brr:` and `brr_loop:` - a recording in the Super Nintendo sound chip's own format, as
@@ -86,7 +88,8 @@ module VBlank
       # earlier sample does so from its own end, not through the rest of the slot.
       #++
       def sample(name, pcm: nil, from: nil, rate: nil, note: :C4, envelope: nil, holds_from: nil, length: nil,
-                 brr: nil, brr_loop: 0, bits: nil)
+                 brr: nil, brr_loop: 0, bits: nil, &data_block)
+        pcm = data_made_by_block(:sample, name, data_block, given: [pcm, from]) || pcm
         raise ArgumentError, "A sample name must be a Symbol. You gave #{name.inspect}." unless name.is_a?(Symbol)
         if VBlank::Audio::Music::CONSOLE_VOICE_NAMES.include?(name)
           raise ArgumentError, "The recording #{name.inspect} has the name of one of the console's own " \
@@ -175,11 +178,11 @@ module VBlank
       #
       # * `name` - the instrument's name, as a symbol.
       def instrument(name, pcm: nil, from: nil, rate: nil, note: :C4, envelope: nil, holds_from: nil, length: nil,
-                     brr: nil, brr_loop: 0, bits: nil)
+                     brr: nil, brr_loop: 0, bits: nil, &data_block)
         note_verb_written(:instrument)
         DSL::Instrument.new(self, sample(name, pcm: pcm, from: from, rate: rate, note: note, envelope: envelope,
                                                holds_from: holds_from, length: length, brr: brr, brr_loop: brr_loop,
-                                               bits: bits))
+                                               bits: bits, &data_block))
       end
 
       # A song kept as a log of writes to the AdLib chip, which many PC games of the period kept their
@@ -202,12 +205,14 @@ module VBlank
       #   two bytes, low byte first), in place of `writes:`. A file's own two bytes of length come off first. It may be a
       #   slot of the data pack.
       # * `ticks_per_second:` - how many ticks a second the waits count. A whole number, such as 140, 560 or 700.
+      # * a block - the log, in place of `writes:` and `imf:`. It runs only where sound is built.
       # * `rate:` - the samples a second of the recording other consoles play. A number that divides
       #   44100. The default is 22050.
       #
       # On DOS the song plays from the card, so `play(pitch:)` and a `volume:` other than `:full` are
       # refused there: a log has no pitch to shift and no way to be made quieter than its own levels.
-      def adlib_song(name, ticks_per_second:, writes: nil, imf: nil, rate: DEFAULT_ADLIB_RATE)
+      def adlib_song(name, ticks_per_second:, writes: nil, imf: nil, rate: DEFAULT_ADLIB_RATE, &data_block)
+        writes = data_made_by_block(:adlib_song, name, data_block, given: [writes, imf]) || writes
         refuse_missing_or_double_adlib_source!(name, writes, imf)
         log = if imf
                 Audio::OPL2Log.from_imf(adlib_imf_bytes(name, imf), ticks_per_second: ticks_per_second)
@@ -235,9 +240,13 @@ module VBlank
       #   `sustain:`, `wave:`), for the `modulator:` and the `carrier:`. `additive: true` joins them
       #   side by side.
       # * `block:` - the octave, 0 to 7.
-      # * `pitches:` - one byte for each tick: the low byte of the pitch, or 0 to let go.
+      # * `pitches:` - one byte for each tick: the low byte of the pitch, or 0 to let go. A block
+      #   can give them instead. It runs only where sound is built.
       # * `ticks_per_second:` and `rate:` - as for `adlib_song`.
-      def adlib_effect(name, instrument:, block:, pitches:, ticks_per_second:, rate: DEFAULT_ADLIB_RATE)
+      def adlib_effect(name, instrument:, block:, ticks_per_second:, pitches: nil, rate: DEFAULT_ADLIB_RATE, &data_block)
+        pitches = data_made_by_block(:adlib_effect, name, data_block, given: [pitches]) || pitches
+        raise ArgumentError, "adlib_effect :#{name} needs pitches:. Give one byte for each tick, or a block that returns them." if pitches.nil?
+
         declare_adlib_log(name, Audio::OPL2Log.effect(instrument: instrument, block: block, pitches: pitches,
                                                        ticks_per_second: ticks_per_second), rate)
       end

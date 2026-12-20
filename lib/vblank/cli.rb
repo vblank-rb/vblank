@@ -819,12 +819,10 @@ module VBlank
     TEXT
     def slices(game_file)
       game = load_game(game_file)
-      if game.slices.empty?
-        say "#{game.title} names no slices. To name one, add slices: where the game is named."
-        return
-      end
+      say "#{game.title} names no slices. To name one, add slices: where the game is named." if game.slices.empty?
       features = game.options.features
       game.slices.each { |name, slice| say VBlank::Cartridge::Slices.describe(name, slice, features: features) }
+      say "silent  (VBlank) no sound or music, to work on the picture faster"
     rescue ArgumentError, VBlank::BuildError => e
       raise build_stopped(e)
     end
@@ -2432,7 +2430,7 @@ module VBlank
         next false unless from_slices.key?(name)
         next true if from_slices[name].to_s == value
 
-        slice = chosen_slices.find { |each| @slices_of_file.fetch(each).settings.key?(name) }
+        slice = chosen_slices.find { |each| @slices_of_file[each]&.settings&.key?(name) }
         raise Thor::Error, "The slice #{slice} gives the setting :#{name} as #{from_slices[name]}, and --set gives it " \
                            "as #{value}. To fix this, leave --set #{name} out. Or choose another slice."
       end
