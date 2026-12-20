@@ -42,7 +42,7 @@ class TestGenesisZ80OwnSounds < Minitest::Test
   # The game plays the song on pass 2, beeps on +beep_at+ (decaying as +beep_decay+ says), makes a
   # noise on +noise_at+, stops the wave on +stop_wave_at+ and sets the music volume to +level+ on
   # pass +level_at+ (nil: never).
-  private def program_of(score, beep_at: nil, beep_decay: :fast, noise_at: nil, stop_wave_at: nil, level_at: nil, level: 50, second_beep_at: nil, waves: {}, wakes: WAKES, play_at: 2)
+  private def program_of(score, beep_at: nil, beep_decay: :fast, noise_at: nil, stop_wave_at: nil, level_at: nil, level: 50, second_beep_at: nil, waves: {}, wakes: WAKES, play_at: 2, late_beep_at: nil)
     game = VBlank.game("Z80 OWN", consoles: %i[genesis]) do
       enable_sound
       sound_driver interrupts_per_second: wakes
@@ -56,6 +56,7 @@ class TestGenesisZ80OwnSounds < Minitest::Test
         noise :explosion if count == noise_at
         waves.each { |at, (shape, pitch, volume)| wave shape, pitch, volume: volume if count == at }
         stop_wave if count == stop_wave_at
+        beep 880, decay: :none if count == late_beep_at
         count += 1
         wait_vblank
       end
@@ -365,7 +366,7 @@ class TestGenesisZ80OwnSounds < Minitest::Test
   # at the wake rates a wave can be built at (at 25 a second the pass's requests do not fit the
   # ring), and with the song started a few passes later so that its ticks fall on other wakes.
   private def assert_no_wake_of_a_wave_over_the_bound_on_any_pass(wakes, play_at)
-    (4..109).each do |at|
+    (4..110).each do |at|
       program = program_of(plain_score, waves: { at => [:sawtooth, :C4, :full] }, wakes: wakes, play_at: play_at)
 
       assert_operator wake_tstates_of(program, frames: FRAMES + 10).max, :<=, Driver::COMPILE_TICK_P95_TSTATES,
@@ -425,6 +426,75 @@ class TestGenesisZ80OwnSounds < Minitest::Test
 
     assert_includes error.message, "wave"
     assert_includes error.message, "every pass"
+  end
+
+  # A wave on one pass and a beep on the next (never both in one pass: the ring has room for one
+  # wave's batch beside a waiting one). At 50 wakes a second two blanks can fall between two wakes,
+  # so one wake takes both batches, and the wave's batch is cut. The beep's batch is taken, logged
+  # sounded on that wake as the interpreter has it, not a wake late.
+  private def wave_then_beep_program(at, wakes: WAKES)
+    score = plain_score
+    game = VBlank.game("Z80 WAVE THEN BEEP", consoles: %i[genesis]) do
+      enable_sound
+      sound_driver interrupts_per_second: wakes
+      tunes = songs :music, [score]
+      count = 0
+      game_loop do
+        tunes.play 0 if count == 2
+        if count == at
+          wave :sawtooth, :C4, volume: :full
+        else
+          beep 880 if count == at + 1
+        end
+        count += 1
+        wait_vblank
+      end
+    end
+    game.program(console: :genesis)
+  end
+
+  def test_a_beep_on_the_pass_after_a_wave_is_taken_on_its_own_wake_at_50_wakes_a_second
+    (4..30).each do |at|
+      run = checked_run(wave_then_beep_program(at), frames: at + 45)
+
+      assert_includes run.z80_log.entries.map(&:first), :wave, "wave on pass #{at}"
+    end
+  end
+
+  # A beep asked after the wave in the same pass sounds on that pass's wake, as the interpreter has
+  # it: only the wave's own writes come a wake later. The chip is held to the log at the end of
+  # every pass, the beep's registers included, while the wave's rest is left to come.
+  def test_a_beep_asked_after_a_wave_in_one_pass_sounds_on_the_first_wake
+    (4..16).each do |at|
+      run = checked_run(program_of(plain_score, waves: { at => [:sawtooth, :C4, :full] }, late_beep_at: at, wakes: 100), frames: at + 45)
+
+      assert_equal %i[wave beep], run.z80_log.entries.map(&:first) & %i[wave beep], "wave and beep on pass #{at}"
+    end
+  end
+
+  # A song note cannot be struck on the wave's chip voice while the wave's rest waits, because no
+  # such song is built: the wave plays on the first voice of the FM chip, and an FM part of a song
+  # is refused beside a wave (Music#refuse_fm_beside_wave!), and so is a wave part, which the Z80
+  # song player does not play. So no wake of a song can overwrite what a wave still has to write.
+  private def song_with_part_on(plays)
+    Score.new(tempo: 60, ticks_per_beat: 24, length: 40, plays_once: true,
+              parts: [Score::Part.new(plays: plays, notes: (0..7).map { |step| note(2 + (step * 5), :C4, 3, volume: 9) })])
+  end
+
+  def test_a_song_with_an_fm_part_is_refused_beside_a_wave
+    bell = VBlank::Audio::FMInstrument.new(algorithm: 4, feedback: 3, operators: [{ multiple: 1, attack: 31, decay: 8, sustain_level: 6, release: 7 },
+                                                                                { multiple: 14, total_level: 30, attack: 31, decay: 12 },
+                                                                                { multiple: 1, attack: 31, decay: 6, release: 7 },
+                                                                                { multiple: 2, total_level: 25, attack: 31, decay: 10, detune: 3 }])
+    error = assert_raises(Genesis::LoweringError) { z80_log(program_of(song_with_part_on(bell), waves: { 10 => [:sawtooth, :C4, :full] })) }
+
+    assert_includes error.message, "wave"
+  end
+
+  def test_a_song_with_a_wave_part_is_refused_beside_a_wave
+    error = assert_raises(Genesis::LoweringError) { z80_log(program_of(song_with_part_on(:wave), waves: { 10 => [:sawtooth, :C4, :full] })) }
+
+    assert_includes error.message, "wave"
   end
 
   # Over a run long enough for both to finish, the Z80's log is the interpreter's whole log.

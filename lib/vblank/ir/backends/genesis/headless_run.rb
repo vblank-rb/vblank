@@ -52,6 +52,9 @@ module VBlank
           # entries (ChipWrites.after). Empty for a game that makes no sound.
           attr_reader :chip_reads
 
+          # For each of #chip_reads, whether the Z80 still had writes of a wave to carry out.
+          attr_reader :wave_waiting_at_chip_reads
+
           # For each of #chip_reads, how many ticks of a song the Z80 had walked by then, for a
           # game whose songs the Z80 plays; nil in a read of any other game. A falling voice's
           # attenuation depends on it.
@@ -298,23 +301,23 @@ module VBlank
 
           # How many entries the Z80's log holds now, those in +@logged_entries+ (the interpreter's
           # words as the cartridge logged them), and the chips' registers kept beside the count
-          # unless the Z80 is part way through a tick (ClockPlayer::TICKING), part way through a
-          # batch (ClockPlayer::PART_TAKEN: a wave's log entry is made in the wake that takes the
-          # batch and its chip writes finish in the next, ClockDriver#emit_take_batches), or the
-          # 68000 in an interrupt.
+          # unless the Z80 is part way through a tick (ClockPlayer::TICKING) or the 68000 in an
+          # interrupt. A read made while a wave's writes are still to come (ClockPlayer::PART_TAKEN)
+          # is kept and says so (#wave_waiting_at_chip_reads): the log has the wave a wake before
+          # chip, which the operator decided (a wave starts sounding one wake after its log entry).
           def read_z80_sounds
             @logged_entries = @z80_entries
             count = @z80_entries.size
             ticking = @core.z80_ram_read8(Runtime::ClockPlayer::TICKING) == 1
-            part_taken = !@core.z80_ram_read8(Runtime::ClockPlayer::PART_TAKEN).zero?
-            keep_chip_read(count, z80_song_ticks_walked, z80_wakes_stepped) unless ticking || part_taken || inside_interrupt_handler?
+            keep_chip_read(count, z80_song_ticks_walked, z80_wakes_stepped, wave_waiting: !@core.z80_ram_read8(Runtime::ClockPlayer::PART_TAKEN).zero?) unless ticking || inside_interrupt_handler?
             count
           end
 
-          def keep_chip_read(entries, song_ticks, wakes)
+          def keep_chip_read(entries, song_ticks, wakes, wave_waiting: false)
             @chip_reads << [entries, [@core.psg_registers, @core.fm_registers.dup]]
             @song_ticks_at_chip_reads << song_ticks
             @wakes_at_chip_reads << wakes
+            @wave_waiting_at_chip_reads << wave_waiting
           end
 
           def z80_song_ticks_walked = @z80_arrivals.count { |arrival| arrival.kind == :song_tick }
@@ -671,7 +674,6 @@ module VBlank
             @z80_kinds = { @z80_driver.address_of(:wake_entry) => :wake, @z80_driver.address_of(:wake_return) => :wake_returns,
                            @z80_driver.address_of(:batch_taken) => :batch_taken,
                            @z80_driver.address_of(:timer_started) => :timer_loaded }
-            @z80_kinds[@z80_driver.address_of(:batch_part)] = :batch_taken if @z80_driver.label_addresses.key?(:batch_part)
             @z80_kinds[@z80_driver.address_of(:log_made)] = :log_entry if @rom.built.code.key?("rt_clock_driver_logs")
             @z80_kinds[@z80_driver.address_of(:song_frame)] = :song_tick if z80_plays?
             @z80_kinds[@z80_driver.address_of(:song_tick)] = :wake_started if z80_plays?
@@ -746,7 +748,8 @@ module VBlank
             ring = ->(place) { @core.z80_ram_read8(Runtime::ClockDriver::RING + (place & 0xFF)) }
             while @z80_ring_read != head
               @z80_batch_tags << ring.(@z80_ring_read)
-              @z80_ring_read = (@z80_ring_read + 2 + (ring.(@z80_ring_read + 1) * Runtime::ClockDriver::COMMAND_BYTES)) & 0xFF
+              count = ring.(@z80_ring_read + 1) & Runtime::ClockDriver::COUNT_MASK # the Z80 sets the top bit once it has counted a batch
+              @z80_ring_read = (@z80_ring_read + 2 + (count * Runtime::ClockDriver::COMMAND_BYTES)) & 0xFF
             end
           end
 
@@ -876,6 +879,7 @@ module VBlank
             @audio = []
             @audio_handed = 0
             @chip_reads = []
+            @wave_waiting_at_chip_reads = []
             @song_ticks_at_chip_reads = []
             @wakes_at_chip_reads = []
             @loudest_each_frame = []

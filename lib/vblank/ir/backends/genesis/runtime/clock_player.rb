@@ -88,10 +88,12 @@ module VBlank
             LENGTH = PLAYER + 0x0C # The song's length in ticks, two bytes
             LOOP_TO = PLAYER + 0x0E # The tick it comes round to, two bytes
             WALKED = PLAYER + 0x10 # The tick the song walked last, two bytes
-            # A wave's requests the wake may still carry out, and how many commands are left of a
-            # batch it stopped part way through (ClockDriver#emit_take_batches).
+            # A wave's requests the wake may still carry out (ClockDriver::LEFT_IN_RING once one was
+            # left in the ring), how many commands are left of the batch it stopped part way
+            # through, and where the batch it is reading starts (ClockDriver#emit_take_batches).
             PAIRS_LEFT = PLAYER + 0x12
             PART_TAKEN = PLAYER + 0x13
+            BATCH_AT = PLAYER + 0x23
             # The most requests of the wave's chip writes (OWN_FM_PAIRS) one wake carries out: half
             # of a wave's, so its thirty writes take two wakes and neither runs past the bound a
             # wake is held to (ClockDriver::COMPILE_TICK_P95_TSTATES) beside a song's tick.

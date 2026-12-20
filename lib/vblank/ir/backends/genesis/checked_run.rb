@@ -317,6 +317,16 @@ module VBlank
             end
           end
 
+          # The FM registers the last wave of +entries+ writes. A read while the Z80 still has a
+          # wave's writes to carry out (HeadlessRun#wave_waiting_at_chip_reads) holds none of them
+          # to the log, since the wave sounds a wake after its entry; every other register is held,
+          # the PSG's included, so a sound asked beside the wave must be on time.
+          def wave_registers(entries, voicing)
+            wave = entries.reverse.find { |entry| entry.first == :wave } or return []
+
+            ChipWrites.for_entry(wave, voicing).filter_map { |write| write[1] if write.first == :fm }
+          end
+
           def chip_difference
             voicing = rom.built.sound_voicing
             # Only as far as the interpreter's log goes: past it, nothing held the cartridge's
@@ -328,7 +338,10 @@ module VBlank
             return "entry #{stop + 1} of the sound log: the cartridge stopped #{logged_entries[stop][1].inspect}, not the tune playing" if stop
 
             chip_reads.each_with_index do |(logged, (psg, fm)), i|
+              waited_for = wave_waiting_at_chip_reads.fetch(i) ? wave_registers(logged_entries.take(logged), voicing) : []
               wrong = ChipWrites.after(logged_entries.take(logged), voicing).filter_map do |(chip, register), value|
+                next if chip == :fm && waited_for.include?(register)
+
                 got = chip == :psg ? psg.fetch(register) : fm.getbyte(register)
                 format("%<chip>s register $%<register>02X holds $%<got>02X, the log says $%<value>02X", chip: chip, register: register, got: got, value: value) if got != value
               end
