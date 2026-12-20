@@ -216,7 +216,8 @@ module VBlank
             def refuse_too_many_ring_requests!
               plan = Runtime::Wakes.plan_of(@program)
               waiting = SoundRequestsPerPass.batches_waiting(plan.wake, Runtime::Wakes.lines_a_frame)
-              allowed = SoundRequestsPerPass.most_allowed(waiting)
+              left_over = Lowering::Sound.own_sounds?(@program) == :wave ? Runtime::ClockPlayer::PAIRS_A_WAKE * Runtime::ClockDriver::COMMAND_BYTES : 0
+              allowed = SoundRequestsPerPass.most_allowed(waiting, left_over: left_over)
               asked = SoundRequestsPerPass.new(@program) { |node| requests_asked_by(node) }.most_asked + (Runtime::ClockDriver.follows_level? ? 1 : 0)
               return if asked <= allowed
 

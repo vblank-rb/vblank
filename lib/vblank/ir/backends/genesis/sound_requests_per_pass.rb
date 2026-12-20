@@ -22,8 +22,10 @@ module VBlank
           BATCH_HEADER_BYTES = 2
 
           #
-          def self.most_allowed(batches_waiting)
-            ((MOST_BATCH_BYTES / batches_waiting) - BATCH_HEADER_BYTES) / Runtime::ClockDriver::COMMAND_BYTES
+          # +left_over+ is the bytes of a batch a wake may leave in the ring (a wave's requests,
+          # Runtime::ClockDriver#emit_take_batches), which the waiting batches have no room for.
+          def self.most_allowed(batches_waiting, left_over: 0)
+            (((MOST_BATCH_BYTES - left_over) / batches_waiting) - BATCH_HEADER_BYTES) / Runtime::ClockDriver::COMMAND_BYTES
           end
 
           #

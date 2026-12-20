@@ -302,7 +302,7 @@ class TestGenesisZ80OwnSounds < Minitest::Test
   end
 
   def test_a_wave_and_then_its_stop_log_what_the_interpreter_logs
-    z80 = assert_logs_alike(plain_score, waves: { BEEP_AT => [:square, :C4, :full] }, stop_wave_at: BEEP_AT + 8)
+    z80 = assert_logs_alike(plain_score, waves: { BEEP_AT => [:square, :C4, :full] }, stop_wave_at: BEEP_AT + 8, wakes: 100)
 
     assert_equal %i[wave stop_wave], z80.map(&:first) & %i[wave stop_wave]
   end
@@ -312,7 +312,7 @@ class TestGenesisZ80OwnSounds < Minitest::Test
   end
 
   def test_the_checked_run_passes_a_wave_and_its_stop
-    checked_run(program_of(plain_score, waves: { BEEP_AT => [:sawtooth, :E4, :half] }, stop_wave_at: BEEP_AT + 8))
+    checked_run(program_of(plain_score, waves: { BEEP_AT => [:sawtooth, :E4, :half] }, stop_wave_at: BEEP_AT + 8, wakes: 100))
   end
 
   # The FM chip is sent the writes the 68000 player would send (ChipWrites.wave), in order, in a row
@@ -393,7 +393,7 @@ class TestGenesisZ80OwnSounds < Minitest::Test
   # wave) is carried out after the last of them, as the interpreter orders it: the chip ends as the
   # interpreter's log says, which the checked run reads at each pass's end.
   def test_a_stop_asked_in_the_pass_of_a_wave_comes_after_its_writes
-    program = program_of(plain_score, waves: { BEEP_AT => [:sawtooth, :C4, :full] }, stop_wave_at: BEEP_AT)
+    program = program_of(plain_score, waves: { BEEP_AT => [:sawtooth, :C4, :full] }, stop_wave_at: BEEP_AT, wakes: 100)
     run = checked_run(program)
 
     assert_equal %i[wave stop_wave], run.z80_log.entries.map(&:first) & %i[wave stop_wave]
@@ -408,7 +408,7 @@ class TestGenesisZ80OwnSounds < Minitest::Test
 
   # Over a run long enough for both to finish, the Z80's log is the interpreter's whole log.
   def test_the_z80_log_of_a_wave_over_a_whole_song_is_the_interpreters_whole_log
-    program = program_of(plain_score, waves: { BEEP_AT => [:sawtooth, :C4, :full] }, stop_wave_at: BEEP_AT + 20)
+    program = program_of(plain_score, waves: { BEEP_AT => [:sawtooth, :C4, :full] }, stop_wave_at: BEEP_AT + 20, wakes: 100)
 
     assert_equal interpreter_log(program, frames: FRAMES + 10), z80_log(program, frames: FRAMES + 10)
   end
