@@ -310,19 +310,19 @@ module VBlank
       #
       #   ROOM = Cave.game.with_features(:hero).with_settings(room: 2).starting_with(hero_x: 40)
       #
-      # A call's `settings:` adds to these. A name given in both is refused, since one of the two
-      # values would be dropped without a word.
+      # A call's `settings:` adds to these. A name given in both with the same value is given once;
+      # with two values it is refused, since one of the two would be dropped without a word.
       def with_settings(**settings) = with_options(@options, settings: @settings.merge(settings))
 
       # The settings a build of this handle is told: its own (#with_settings) with +given+, a call's
       # `settings:`, added. Public for Testing::CartridgeCache, which keys a cartridge by them.
       def merged_settings(given)
         given = given.to_h { |name, value| [name.to_sym, value] }
-        name = (given.keys & @settings.keys).first
+        name = (given.keys & @settings.keys).find { |each| given[each] != @settings[each] }
         return @settings.merge(given) unless name
 
-        raise ArgumentError, "This build gives the setting :#{name} two times: in with_settings and in settings:. " \
-                             "To fix this, give :#{name} in one of them only."
+        raise ArgumentError, "This build gives the setting :#{name} two different values: #{@settings[name].inspect} in " \
+                             "with_settings and #{given[name].inspect} in settings:. To fix this, give :#{name} one value."
       end
 
       # The variant the game names for +console+ in `variants:`, or nil.
@@ -430,10 +430,15 @@ module VBlank
 
       # Make this handle the game a file names for the commands that load it (`vblank build`,
       # `vblank run`, `vblank preview`, a port's shell check), which build the last game registered
-      # (VBlank.registered_games). Returns self. A file whose game is a cut of the whole one ends
-      # with the cut:
+      # (VBlank.registered_games). Returns self.
+      #
+      # A smaller build of the game that a person names is a slice, in `slices:` where the game is
+      # named (Cartridge::Slices), and the commands take it with `--slice`. Registering a smaller
+      # build is the older way. A file that ends with one still builds it:
       #
       #   GAME.with_features(:hero).with_settings(rooms: 3).register
+      #
+      # but the commands refuse `--slice` on that file, since the two ways would disagree.
       #
       # A file that registers no handle has its declared game built whole, every feature on and no
       # settings. The registry is per Ractor, as VBlank.game's is.

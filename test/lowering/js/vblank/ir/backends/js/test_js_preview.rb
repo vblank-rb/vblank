@@ -22,8 +22,9 @@ class TestJSPreview < Minitest::Test
   end
 
   # Serves +file+ for the length of the block, which is handed a way to fetch the page.
-  private def serving(file, settings: [], template: nil, console: nil, out: StringIO.new)
-    preview = Preview.new(file, settings: settings, template: template, console: console, port: 0, out: out)
+  private def serving(file, settings: [], slices: [], template: nil, console: nil, out: StringIO.new)
+    preview = Preview.new(file, settings: settings, slices: slices, template: template, console: console, port: 0,
+                                out: out)
     server = Thread.new { preview.serve }
     yield -> { Net::HTTP.get_response(URI(preview.url)) }
   ensure
@@ -107,6 +108,27 @@ class TestJSPreview < Minitest::Test
 
         refute_match(/did not build/, page)
         assert_match(/<title>SETTINGS<\/title>/, page)
+      end
+    end
+  end
+
+  # A slice given to the preview reaches the build: the game has a setting with no default, which
+  # only the slice gives, so the page is the game with the slice and the build's refusal without.
+  def test_a_slice_given_is_the_slice_every_page_is_built_as
+    Dir.mktmpdir do |dir|
+      file = File.join(dir, "game.rb")
+      File.write(file, <<~RUBY)
+        VBlank.game "SLICED", consoles: %i[gba], slices: { first: { settings: { floors: "1" } } } do
+          screen :bitmap
+          setting :floors
+          game_loop { clear_screen :black }
+        end
+      RUBY
+      serving(file, slices: %i[first]) do |fetch|
+        assert_match(/<title>SLICED<\/title>/, fetch.call.body.force_encoding(Encoding::UTF_8))
+      end
+      serving(file) do |fetch|
+        assert_match(/did not build/, fetch.call.body.force_encoding(Encoding::UTF_8))
       end
     end
   end

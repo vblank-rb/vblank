@@ -1761,7 +1761,7 @@ module VBlank
         refuse_export_for_other_console!(game)
         program = exporting? ? program_to_run(game, console: EXPORTED_CONSOLE, for_computer: false) : program_to_run(game)
         VBlank::Playthroughs::UnbuiltGame.new(program, title: game.title,
-                                                       source: [File.binread(game_file), given_settings, chosen_slices, program.console])
+                                                       source: [File.binread(game_file), given_settings, *(chosen_slices unless chosen_slices.empty?), program.console])
       end
     rescue VBlank::Playthroughs::CommandLine::Refused => e
       raise build_stopped(e)
@@ -2421,6 +2421,20 @@ module VBlank
         end
 
         [name.to_sym, value]
+      end.then { |given| without_slice_settings_given_again(given) }
+    end
+
+    # +given+, the --set settings, without the ones a slice gives with the same value: the setting
+    # is given once, as the slice gives it. One with another value is refused, naming both.
+    def without_slice_settings_given_again(given)
+      from_slices = @slice_settings || {}
+      given.reject do |name, value|
+        next false unless from_slices.key?(name)
+        next true if from_slices[name].to_s == value
+
+        slice = chosen_slices.find { |each| @slices_of_file.fetch(each).settings.key?(name) }
+        raise Thor::Error, "The slice #{slice} gives the setting :#{name} as #{from_slices[name]}, and --set gives it " \
+                           "as #{value}. To fix this, leave --set #{name} out. Or choose another slice."
       end
     end
 
@@ -2458,10 +2472,14 @@ module VBlank
 
       if game.cut?
         raise Thor::Error, "#{game_file} ends with a smaller build of its own, so --slice cannot choose another. " \
-                           "To fix this, name the build in slices: where the game is named, and leave --slice out " \
-                           "or leave the smaller build out of the file."
+                           "The two ways to name a smaller build disagree. To fix this, name the build in " \
+                           "slices: where the game is named. Then leave the smaller build out of the file."
       end
-      game.slice(*names)
+      @slices_of_file = game.slices
+      sliced = game.slice(*names)
+      @slice_settings = sliced.merged_settings({})
+      given_settings # refuses a --set that gives a slice's setting another value
+      sliced
     rescue ArgumentError => e
       raise Thor::Error, e.message
     end

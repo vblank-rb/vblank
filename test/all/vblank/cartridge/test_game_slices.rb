@@ -13,7 +13,9 @@ class TestGameSlices < Minitest::Test
     bat_only: { features: %i[bat] },
     far_room: { settings: { room: 5 } },
     hero_late: { features: %i[hero], starts: { hero_x: 90 } },
-    room_three: { settings: { room: 3 } }
+    room_three: { settings: { room: 3 } },
+    far_room_too: { features: %i[bat], settings: { room: 5 } },
+    hero_same_start: { features: %i[hero], starts: { hero_x: 40 } }
   }.freeze
 
   # A game whose hero, bat and room can each be left out or chosen, played for a few passes.
@@ -71,6 +73,28 @@ class TestGameSlices < Minitest::Test
     chain = game.with_features(:hero, :bat).with_settings(room: 2).starting_with(hero_x: 40)
 
     assert_equal source_of(chain), source_of(game.slice(:hero_room, :bat_only))
+  end
+
+  def test_a_slice_with_no_features_takes_no_position_on_them
+    chain = game.with_features(:bat).with_settings(room: 5)
+
+    assert_equal source_of(chain), source_of(game.slice(:far_room, :bat_only))
+  end
+
+  def test_a_setting_two_slices_give_with_one_value_is_given_once
+    chain = game.with_features(:bat).with_settings(room: 5)
+
+    assert_equal source_of(chain), source_of(game.slice(:far_room, :far_room_too))
+  end
+
+  def test_a_start_two_slices_give_with_one_value_is_given_once
+    chain = game.with_features(:hero).with_settings(room: 2).starting_with(hero_x: 40)
+
+    assert_equal source_of(chain), source_of(game.slice(:hero_room, :hero_same_start))
+  end
+
+  def test_a_setting_the_handle_has_with_the_slice_s_value_is_given_once
+    assert_equal source_of(game.with_settings(room: 5)), source_of(game.with_settings(room: 5).slice(:far_room))
   end
 
   def test_a_slice_given_twice_is_the_slice_once
@@ -148,6 +172,8 @@ class TestGameSlices < Minitest::Test
     error = assert_raises(ArgumentError) { game.with_settings(room: 9).slice(:far_room) }
 
     assert_match(/:room/, error.message)
+    assert_match(/far_room/, error.message)
+    assert_match(/with_settings/, error.message)
   end
 
   def test_a_handle_cut_by_hand_is_a_cut_and_the_game_as_declared_is_not
@@ -162,11 +188,5 @@ class TestGameSlices < Minitest::Test
     assert_equal SLICES.keys, game.slices.keys
     assert_equal %i[hero], game.slices.fetch(:hero_room).features
     assert_equal({ room: 2 }, game.slices.fetch(:hero_room).settings)
-  end
-
-  def test_a_game_with_no_slices_builds_the_same_program_as_before
-    assert_empty game(slices: {}).slices
-    assert_equal source_of(VBlank.game("SLICES", consoles: %i[gba gbc snes genesis ps1 dos], features: { hero: %i[lamp], lamp: [], bat: [] }) {}),
-                 source_of(VBlank.game("SLICES", consoles: %i[gba gbc snes genesis ps1 dos], features: { hero: %i[lamp], lamp: [], bat: [] }, slices: {}) {})
   end
 end

@@ -60,6 +60,13 @@ class TestGameWithSettings < Minitest::Test
     assert_match(/with_settings/, error.message)
   end
 
+  def test_a_setting_given_on_a_call_and_on_the_handle_with_one_value_is_given_once
+    game = Room.game.with_settings(room: 5)
+
+    assert_equal 5, played(game, 1)[:room]
+    assert_equal 5, game_player.run(game.program(console: game_console, settings: { room: 5 }), frames: 1)[:room]
+  end
+
   def test_two_handles_differing_only_in_settings_are_two_programs
     game = Room.game
 

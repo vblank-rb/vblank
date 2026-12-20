@@ -327,9 +327,15 @@ class TestCLI < Minitest::Test
       out, status = cli("build", "sliced.rb", "--slice", "floor_one", "--set", "ammo=3", dir: dir)
       assert status.success?, out
 
+      out, status = cli("build", "sliced.rb", "--slice", "floor_one", "--set", "floors=1", dir: dir)
+      assert status.success?, "--set with the slice's own value is the setting given once: #{out}"
+
       out, status = cli("build", "sliced.rb", "--slice", "floor_one", "--set", "floors=3", dir: dir)
       refute status.success?
       assert_match(/:floors/, out)
+      assert_match(/floor_one/, out)
+      assert_match(/--set/, out)
+      refute_match(/with_settings/, out)
     end
   end
 

@@ -31,6 +31,27 @@ class TestBuildHelper < Minitest::Test
     end
   end
 
+  # The helper process, as `vblank run` starts it, builds the slices it is given and writes that
+  # game out: the whole game of this file does not build, so a written game is the slice's.
+  def test_the_helper_builds_the_slices_it_is_given
+    Dir.mktmpdir do |folder|
+      file = File.join(folder, "rooms.rb")
+      File.write(file, "#{DECLARATION.sub('features: { rooms: [] }', 'features: { rooms: [] }, slices: { three: { features: %i[rooms], settings: { rooms: 3 } } }')}\n")
+      library = VBlank::Live::WrittenGames::LibraryKey.new(digest: "one", gems: [])
+      slot = VBlank::Live::WrittenGames::Slot.new(File.join(folder, "slot"))
+      slot.prepare
+
+      pid, pipe = VBlank::Live::BuildHelper.start(game_file: file, console: :gba, settings: {}, slot: slot, library: library,
+                                                  slices: %i[three])
+      said = pipe.read
+      Process.wait(pid)
+
+      assert_match(/written/, said)
+      assert_includes File.read(slot.script_path), "4323"
+      assert slot.current?(console: :gba, settings: {}, slices: %i[three], library: library)
+    end
+  end
+
   def test_load_game_of_a_file_that_names_no_handle_takes_the_whole_game
     Dir.mktmpdir do |folder|
       game = VBlank::Live::BuildHelper.load_game(rooms_file(folder, ""))

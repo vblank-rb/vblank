@@ -18,12 +18,13 @@ module VBlank
     # A slice is for development. Past its edge the game may stop or show a black screen, and
     # nothing softens that, so a slice is never the game a person ships.
     module Slices
-      # What a slice holds: the features it builds alone (empty: every feature), the settings it
-      # tells the game, and where it starts variables and lists. Each is empty where the slice
-      # names none.
+      # What a slice holds: the features it builds alone, the settings it tells the game, and where
+      # it starts variables and lists. Each is empty where the slice names none. A slice with no
+      # features takes no position on them: alone it builds every feature, and joined with a slice
+      # that names features it builds those.
       Slice = Data.define(:features, :settings, :starts)
 
-      KEYS = %i[features settings starts].freeze
+      KEYS = %i[features settings starts].freeze # The only keys a slice can have
 
       # Names VBlank keeps for slices of its own, which a game may not use.
       RESERVED = %i[silent].freeze
@@ -40,7 +41,7 @@ module VBlank
           refuse_unusable_name!(name)
           [name, entry.is_a?(Slice) ? entry : refuse_unusable_entry!(name, entry, features)]
         end
-        Ractor.make_shareable(held)
+        Ractor.make_shareable(held, copy: true)
       end
 
       # The one Slice that building +names+ together asks for, out of +declared+. Features are
@@ -55,8 +56,8 @@ module VBlank
         names.each do |name|
           slice = declared.fetch(name) { refuse_unknown!(declared, name) }
           features |= slice.features
-          merge_refusing_clash!(settings, slice.settings, name, given_by, "setting")
-          merge_refusing_clash!(starts, slice.starts, name, given_by, "start")
+          merge_refusing_clash!(settings, slice.settings, name, given_by, "setting", "with_settings")
+          merge_refusing_clash!(starts, slice.starts, name, given_by, "start", "starting_with")
         end
         Slice.new(features: features, settings: settings.except(*held_settings.keys), starts: starts.except(*held_starts.keys))
       end
@@ -120,7 +121,8 @@ module VBlank
 
       def self.refuse_unknown!(declared, name)
         if RESERVED.include?(name)
-          raise ArgumentError, "The slice :#{name} is VBlank's own, and this version of VBlank does not build it yet."
+          raise ArgumentError, "The slice :#{name} is VBlank's own, and this version of VBlank does not build it " \
+                               "yet. To fix this, remove :#{name} from --slice."
         end
         if declared.empty?
           raise ArgumentError, "The game declares no slices, and the build asks for :#{name}. To fix this, name them where " \
@@ -133,11 +135,11 @@ module VBlank
 
       # Adds +given+ to +into+. Raises where a name is in both with another value, naming who gave
       # each: +given_by+ remembers the slice that gave each name.
-      def self.merge_refusing_clash!(into, given, slice_name, given_by, kind)
+      def self.merge_refusing_clash!(into, given, slice_name, given_by, kind, handle_call)
         given.each do |key, value|
           if into.key?(key) && into[key] != value
             before = given_by[[kind, key]]
-            who = before ? "The slices :#{before} and :#{slice_name} give" : "The slice :#{slice_name} and the build give"
+            who = before ? "The slices :#{before} and :#{slice_name} give" : "The slice :#{slice_name} and #{handle_call} give"
             raise ArgumentError, "#{who} the #{kind} :#{key} two different values (#{into[key].inspect} and " \
                                  "#{value.inspect}). To fix this, name only one of them."
           end
