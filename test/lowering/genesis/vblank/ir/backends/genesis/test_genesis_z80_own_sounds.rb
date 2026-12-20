@@ -406,6 +406,27 @@ class TestGenesisZ80OwnSounds < Minitest::Test
     assert_equal 2, run.z80_log.entries.count { |entry| entry.first == :wave }
   end
 
+  # The sound processor carries out a wave over two wakes, so a wave made on every pass would pile
+  # up faster than it is played and lose sounds. A game that makes one in every pass is refused when
+  # it is built, in plain words.
+  def test_a_wave_made_on_every_pass_is_refused_in_plain_words
+    score = plain_score
+    game = VBlank.game("Z80 EVERY WAVE", consoles: %i[genesis]) do
+      enable_sound
+      sound_driver interrupts_per_second: WAKES
+      tunes = songs :music, [score]
+      game_loop do
+        tunes.play 0
+        wave :sawtooth, :C4, volume: :full
+        wait_vblank
+      end
+    end
+    error = assert_raises(Genesis::LoweringError) { z80_log(game.program(console: :genesis)) }
+
+    assert_includes error.message, "wave"
+    assert_includes error.message, "every pass"
+  end
+
   # Over a run long enough for both to finish, the Z80's log is the interpreter's whole log.
   def test_the_z80_log_of_a_wave_over_a_whole_song_is_the_interpreters_whole_log
     program = program_of(plain_score, waves: { BEEP_AT => [:sawtooth, :C4, :full] }, stop_wave_at: BEEP_AT + 20, wakes: 100)

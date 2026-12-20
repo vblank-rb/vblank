@@ -181,6 +181,7 @@ module VBlank
               if Runtime::ClockDriver.plays_songs?
                 refuse_unmade_z80_song_parts!
                 refuse_too_many_ring_requests!
+                refuse_wave_every_pass!
               end
               @samples = @program.walk.select { |node| node.kind == :sample }.to_h { |node| [node.name, node] }
               @plays = [] # each play's row of "recording_plays"
@@ -225,6 +226,19 @@ module VBlank
                                    "can take #{allowed} in one pass with the sound driver it has. The sounds that do not fit " \
                                    "would be lost. To fix this, ask for fewer sounds in one pass, " \
                                    "or wake the sound driver more often."
+            end
+
+            # The sound processor plays a wave over two wakes (ClockDriver#emit_take_batches)
+            # and a pass is shorter than that at the wake rates a game can ask for, so a wave made
+            # on every pass (one the game loop makes with no test before it) would pile up in the
+            # ring faster than it is played. A wave made less often is not refused here; a run that
+            # still fills the ring stops in plain words (HeadlessRun#refuse_lost_requests!).
+            def refuse_wave_every_pass!
+              return unless Lowering::Sound.own_sounds?(@program) == :wave
+              return unless @program.walk.any? { |node| node.kind == :loop && node.children.any? { |child| child.kind == :wave } }
+
+              raise LoweringError, "This game makes a `wave` on every pass. The Genesis sound processor needs more than one pass " \
+                                   "to play a wave, so the waves would pile up and be lost. To fix this, make the wave less often."
             end
 
             # How many requests the statement +node+ puts in the ring: a song, an effect or a stop
