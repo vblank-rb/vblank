@@ -112,8 +112,9 @@ module VBlank
           # entered at (the chip's clock counts the recording from there), +begun_at+ the place of
           # its start among the arrivals. +ended+ is :ran_out (its last byte was played), :stopped
           # (a rest or the song's stop), :restarted (a note began it again) or nil; the end's wake,
-          # clock and place among the arrivals follow.
-          RecordingPlay = Data.define(:wake, :wake_cycle, :begun_at, :ended, :end_wake, :end_cycle, :end_index)
+          # clock and place among the arrivals follow. +glides+ are the glides that found it
+          # sounding, each as [the clock of the wake it was made in, its place among the arrivals].
+          RecordingPlay = Data.define(:wake, :wake_cycle, :begun_at, :ended, :end_wake, :end_cycle, :end_index, :glides)
 
           # The Z80's log so far (Z80Log), or nil where the game has no Z80 clock.
           def z80_log
@@ -373,7 +374,7 @@ module VBlank
             next_blank = @sound_clock.blank_cycles[z80_pass_of(frame)] or return false
             return false if play.ended.nil?
 
-            play.wake_cycle + (z80_recording_ticks(z80_recording_row(play)) * z80_sample_tick_cycles) <= next_blank
+            z80_recording_played_out(play) <= next_blank
           end
 
           # The console's clock a sample of a recording takes: the first timer's tick.
@@ -414,7 +415,9 @@ module VBlank
                   wake_cycle = arrival.cycle
                 when :recording_begun
                   plays[-1] = ended_play(plays.last, :restarted, wakes, arrival.cycle, index) if plays.last&.ended.nil? && plays.any?
-                  plays << RecordingPlay.new(wake: wakes, wake_cycle: wake_cycle, begun_at: index, ended: nil, end_wake: nil, end_cycle: nil, end_index: nil)
+                  plays << RecordingPlay.new(wake: wakes, wake_cycle: wake_cycle, begun_at: index, ended: nil, end_wake: nil, end_cycle: nil, end_index: nil, glides: [])
+                when :recording_glided
+                  plays[-1] = plays.last.with(glides: [*plays.last.glides, [wake_cycle, index]]) if plays.any? && plays.last.ended.nil?
                 when :recording_stopped, :recording_ran_out
                   next unless plays.any? && plays.last.ended.nil?
 
@@ -446,7 +449,7 @@ module VBlank
 
               row = z80_recording_row(play)
               name = row.name
-              played_out = play.wake_cycle + (z80_recording_ticks(row) * tick)
+              played_out = z80_recording_played_out(play)
               last_entered, last_returned = wakes.reverse.find { |entered, _| entered <= played_out }
               stops = blanks.count { |blank| blank > last_entered && blank <= play.end_cycle }
               latest = played_out + tick + (last_returned - last_entered) + tick + (stops * STOP_FOR_PADS_TICKS * tick)
@@ -486,6 +489,28 @@ module VBlank
           # The ticks of the sample clock a recording read at +row+'s step takes to play out: its
           # last byte is played when the reader's place is past it, a tick for each step.
           def z80_recording_ticks(row) = ((z80_recording_length(row.name) * 65_536) + row.step - 1) / row.step
+
+          # The console's clock a recording's last byte has its tick at, by the chip's clock from
+          # the wake that began it. A glide changes the step at the wake it was made in: the
+          # reader's place there is the ticks since the last change times the step then, and
+          # the rest is read at the glide's step. The glide's row is the one the Z80's memory
+          # names (PLAYING_ROW) at the first read after it.
+          def z80_recording_played_out(play)
+            row = z80_recording_row(play)
+            return play.wake_cycle + (z80_recording_ticks(row) * z80_sample_tick_cycles) if play.glides.empty?
+
+            tick = z80_sample_tick_cycles
+            from = play.wake_cycle
+            step = row.step
+            position = 0
+            play.glides.each do |wake_cycle, index|
+              position += ((wake_cycle - from) / tick.to_f).round * step
+              from = wake_cycle
+              glided = @z80_row_reads.find { |arrivals_read, names| names.any? && arrivals_read > index } or raise CannotAnswer, "no read of the Z80's memory saw the row a glide went on at"
+              step = glided.last.first.step
+            end
+            from + ((((z80_recording_length(row.name) * 65_536) - position) + step - 1) / step * tick)
+          end
 
           # The samples a recording has.
           def z80_recording_length(name)
@@ -583,6 +608,7 @@ module VBlank
               @z80_kinds[@z80_driver.address_of(:recording_begin)] = :recording_begun
               @z80_kinds[@z80_driver.address_of(:recording_stop)] = :recording_stopped
               @z80_kinds[@z80_driver.address_of(Runtime::ClockRecordings::LABEL_RAN_OUT)] = :recording_ran_out
+              @z80_kinds[@z80_driver.address_of(Runtime::ClockRecordings::LABEL_GLIDED)] = :recording_glided if @rom.built.code.key?("rt_clock_driver_glides")
             end
             @core.watch_z80_arrivals(@z80_kinds.keys)
             @core.take_timer_overflows # starts the log

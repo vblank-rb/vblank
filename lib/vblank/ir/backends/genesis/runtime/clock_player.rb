@@ -468,6 +468,10 @@ module VBlank
             # Whether this player plays recordings (ClockDriver.takes_recordings?).
             def recordings? = ClockDriver.takes_recordings?
 
+            # Whether this player carries on a recording's note at a new pitch
+            # (ClockDriver.takes_glides?).
+            def glides? = ClockDriver.takes_glides?
+
             # Whether this player takes the game's own sounds (ClockDriver.takes_own_sounds?).
             def own? = ClockDriver.takes_own_sounds?
 
@@ -1455,6 +1459,10 @@ module VBlank
                 z.jump :z, :event_recorded_note
                 z.cp_a Z80SongTable::REST_RECORDED
                 z.jump :z, :event_recorded_rest
+                if glides?
+                  z.cp_a Z80SongTable::GLIDE_RECORDED
+                  z.jump :z, :event_recorded_glide
+                end
               end
               if level?
                 z.cp_a Z80SongTable::SET_CHANGES
@@ -1693,7 +1701,19 @@ module VBlank
                 z.load [PITCH], :a
                 emit_fetch(z)
                 z.load [PITCH + 1], :a
+                z.or_a :a if glides?
                 z.jump :event_recorded_written
+                if glides?
+                  # A glide names its row as a note does, and is told apart by the carry at
+                  # :event_recorded_written (a note's and a rest's is clear there).
+                  z.label :event_recorded_glide
+                  emit_fetch(z)
+                  z.load [PITCH], :a
+                  emit_fetch(z)
+                  z.load [PITCH + 1], :a
+                  z.scf
+                  z.jump :event_recorded_written
+                end
                 z.label :event_recorded_rest
                 z.xor_a :a
                 z.load [PITCH], :a
@@ -1703,7 +1723,16 @@ module VBlank
                 z.load [:ix, PART_PLACE + 1], :h
                 z.load [:ix, PART_BANK], :c
                 z.load [:ix, PART_BANK + 1], :b
-                z.call :recording_note
+                if glides?
+                  z.jump :c, :event_recorded_glided
+                  z.call :recording_note
+                  z.jump :event_recorded_done
+                  z.label :event_recorded_glided
+                  z.call :recording_glide
+                  z.label :event_recorded_done
+                else
+                  z.call :recording_note
+                end
                 z.set PENDING_BIT, [:ix, PART_INFO]
                 z.load :a, 1
                 z.load [PENDING_PARTS], :a
@@ -1744,7 +1773,7 @@ module VBlank
               z.load [:ix, PART_PLACE + 1], :h
               z.load [:ix, PART_BANK], :c
               z.load [:ix, PART_BANK + 1], :b
-              if holds_voices?
+              if holds_voices? || glides?
                 z.bit YIELDED_BIT, [:ix, CHANNEL_FLAGS]
                 z.jump :nz, :finishing_yielded
               end
@@ -1755,8 +1784,9 @@ module VBlank
               z.ret :nz
               z.call :part_reload
               z.jump :part_finishing
-              if holds_voices?
-                # A note that yielded was neither written nor logged; its entries are read and its
+              if holds_voices? || glides?
+                # A note that yielded (or a glide with nothing sounding) was neither written nor
+                # logged; its entries are read and its
                 # wait kept, and the mark is for this note alone.
                 z.label :finishing_yielded
                 z.res YIELDED_BIT, [:ix, CHANNEL_FLAGS]

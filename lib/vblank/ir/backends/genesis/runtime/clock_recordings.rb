@@ -144,6 +144,9 @@ module VBlank
             # (PLAYING_ROW cleared). A play begins at :recording_begin, and a rest or the song's
             # stop ends one at :recording_stop.
             LABEL_RAN_OUT = :recording_ran_out
+            # Where a glide that found a note sounding has taken its new step (the checked run
+            # watches the Z80 arrive here).
+            LABEL_GLIDED = :recording_glided
 
             # The sounder (#emit_sounder, jumped to from the poll when Timer A's flag is up) and the
             # wake's recording work (#emit_wake_work). +gap_ticks+ is the ticks of Timer B the gap
@@ -154,6 +157,7 @@ module VBlank
                 emit_wake_work(z, gap_ticks)
                 emit_gap_moves(z, gap_ticks)
                 emit_recorded_note(z)
+                emit_recorded_glide(z) if ClockDriver.takes_glides?
                 emit_stretches(z)
               end
             end
@@ -371,6 +375,52 @@ module VBlank
               z.load :a, DAC_REGISTER
               z.load :c, DAC_QUIET
               z.jump :chip_write
+            end
+
+            # A note that glides (:recording_glide, called where a part's note is written, in a game
+            # that names a glide): the note sounding carries on from where the reader is at the
+            # row's step, which the table keeps for the new pitch. The wake has already put the
+            # reader where the chip's clock has it (#emit_wake_work), so the glide only rewrites
+            # what the sounder adds each tick and the moves the next wake makes, the same fields
+            # a note's start writes. Nothing else changes: the place, the fraction and the end are
+            # the note's own, as in the interpreter's mixer (Reference::Mixer#glide_music_note).
+            #
+            # Where nothing sounds (the recording ran out, or the part rested) the interpreter
+            # logs no note for the glide, so the part's event is marked as one that yielded and
+            # the player logs nothing for it (ClockPlayer :finishing_yielded).
+            def emit_recorded_glide(z)
+              z.label :recording_glide
+              z.load :hl, [PLAYING_ROW]
+              z.load :a, :h
+              z.or_a :l
+              z.jump_relative :z, :recording_glide_unheard
+              z.load :hl, [KEPT_PLACE]
+              z.bit 7, :h
+              z.jump_relative :z, :recording_glide_unheard
+              z.load :hl, [ClockPlayer::PITCH]
+              z.load [PLAYING_ROW], :hl
+              z.ex_de_hl
+              z.call :table_open
+              # The row's recording place is the note's own; its count, step and moves are read.
+              z.call :fetch
+              z.call :fetch
+              z.load :de, ASKED_COUNT
+              z.load :b, ROW_FIELD_BYTES
+              z.label :recording_glide_byte
+              z.call :fetch
+              z.load [:de], :a
+              z.inc :de
+              z.decrement_jump_not_zero :recording_glide_byte
+              z.load :a, [ASKED_STEP + 2]
+              z.load [:step_whole], :a
+              z.exx
+              z.load :de, [ASKED_STEP]
+              z.exx
+              z.label LABEL_GLIDED
+              z.ret
+              z.label :recording_glide_unheard
+              z.set ClockPlayer::YIELDED_BIT, [:ix, ClockPlayer::CHANNEL_FLAGS]
+              z.ret
             end
 
             # :recording_next_stretch, with HL the distance the reader ran past the window's end:

@@ -215,6 +215,7 @@ module VBlank
           REST = 0x00
           NOTE_RECORDED = 0x05 # a note of a recorded part: the place of its row, two bytes
           REST_RECORDED = 0x06
+          GLIDE_RECORDED = 0x07 # a note of a recorded part that carries on the note sounding at a new pitch: the place of its row (the same recording at the new step), two bytes
           NOTE = 0x01
           NOTE_FALLS = 0x02 # a NOTE that falls: its steps, every and after in ticks, and the attenuation it starts at
           CLEAR_FALL = 0x14 # the voice's last note fell or named its attenuation: it is back to its part's volume
@@ -610,8 +611,10 @@ module VBlank
           def append_recorded_event(out, song, channel, part, event, wait, held)
             frequency = event[1]
             if frequency.positive?
-              out.concat([NOTE_RECORDED, 0, 0])
-              held.rows << [out.size - 2, row_for(event[2] || part.instrument, frequency)]
+              glides = IR::Tunes.glides?(event)
+              out.concat([glides ? GLIDE_RECORDED : NOTE_RECORDED, 0, 0])
+              # A glide reads on the recording the note sounding plays, at the new pitch's step.
+              held.rows << [out.size - 2, row_for(glides ? IR::Tunes.struck_instrument(part, event) : (event[2] || part.instrument), frequency)]
             else
               out << REST_RECORDED
             end
@@ -941,7 +944,7 @@ module VBlank
           # Whether +event+ names anything past its frame, pitch, volume and (on an FM part)
           # instrument.
           def event_sets_more?(event, kind)
-            event.each_with_index.any? { |slot, at| !slot.nil? && ((at > 3 && at != Audio::Music::Part::FALL_SLOT && at != Audio::Music::Part::DUTY_SLOT && !(at == Audio::Music::Part::FADE_SLOT && kind == :square) && !(at == Audio::Music::Part::SLIDE_SLOT && kind == :square) && !(at == Audio::Music::Part::VIBRATO_SLOT && kind == :square)) || (at == 2 && kind != :fm)) }
+            event.each_with_index.any? { |slot, at| !slot.nil? && ((at > 3 && at != Audio::Music::Part::FALL_SLOT && !(at == Audio::Music::Part::GLIDE_SLOT && kind == :recorded) && at != Audio::Music::Part::DUTY_SLOT && !(at == Audio::Music::Part::FADE_SLOT && kind == :square) && !(at == Audio::Music::Part::SLIDE_SLOT && kind == :square) && !(at == Audio::Music::Part::VIBRATO_SLOT && kind == :square)) || (at == 2 && kind != :fm)) }
           end
 
           def raise_not_made_yet(song, what, fix)

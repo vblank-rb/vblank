@@ -389,7 +389,12 @@ module VBlank
             # clock and the poll sounds a sample on each of its ticks. Only for a game that has a
             # recorded part, so that every other game's player is the same bytes it was. Set by
             # #with_recordings around the program.
-            def takes_recordings? = plays_songs? && Thread.current.thread_variable_get(:genesis_clock_driver_recordings) == true
+            def takes_recordings? = plays_songs? && [true, :glides].include?(Thread.current.thread_variable_get(:genesis_clock_driver_recordings))
+
+            # ...and, of those, whether a note of the game's songs glides (ClockRecordings,
+            # :recording_glide), which only a game that names a glide carries the code for.
+            # +takes+ is :glides for such a game.
+            def takes_glides? = plays_songs? && Thread.current.thread_variable_get(:genesis_clock_driver_recordings) == :glides
 
             # Runs the block with the Z80's player made as +takes+ says (#takes_recordings?).
             def with_recordings(takes)
@@ -420,7 +425,7 @@ module VBlank
               with_clock_driver_built(rom_reader: code.key?("rt_clock_driver_reader"), z80_log: code.key?("rt_clock_driver_logs"), z80_probe: code.key?("rt_clock_driver_probe"),
                                       plays_songs: code.key?("rt_clock_driver_plays"), holds_voices: code.key?("rt_clock_driver_holders")) do
                 with_own_sounds(code.key?("rt_clock_driver_wave") ? :wave : code.key?("rt_clock_driver_own")) do
-                  with_recordings(code.key?("rt_clock_driver_recordings")) do
+                  with_recordings(code.key?("rt_clock_driver_glides") ? :glides : code.key?("rt_clock_driver_recordings")) do
                     with_music_volume(code.key?("rt_clock_driver_levels"), silent_stops: code.key?("rt_clock_driver_silent")) { yield }
                   end
                 end
@@ -989,6 +994,7 @@ module VBlank
               asm.label("rt_clock_driver_wave") if plays_songs? && own_sounds == :wave
               asm.label("rt_clock_driver_holders") if holds_voices?
               asm.label("rt_clock_driver_recordings") if plays_songs? && recordings
+              asm.label("rt_clock_driver_glides") if plays_songs? && recordings == :glides
               asm.label("rt_clock_driver_levels") if plays_songs? && level
               asm.label("rt_clock_driver_silent") if plays_songs? && level && plan.silent_stops_ticks
               asm.lea(asm.abs_l("rt_clock_driver_program"), asm.a(0))
