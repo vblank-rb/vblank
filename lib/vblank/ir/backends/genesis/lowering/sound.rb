@@ -230,7 +230,8 @@ module VBlank
             # A game that can make more waves in one pass than a wake can take
             # (SoundRequestsPerPass::MOST_WAVES_A_WAKE) beside the batches of the passes before it
             # is refused in plain words: the wake would run past the time a wake is held to, and
-            # the wave would sound late.
+            # the wave would sound late. The rest is not left to wait a wake: the wave voice sounds
+            # only the last wave a wake takes, and a retail driver hands over one number a frame.
             def refuse_waves_over_wake_limit!(batches_waiting)
               most = SoundRequestsPerPass.new(@program) { |node| node.kind == :wave ? 1 : 0 }.most_asked
               allowed = SoundRequestsPerPass::MOST_WAVES_A_WAKE / batches_waiting

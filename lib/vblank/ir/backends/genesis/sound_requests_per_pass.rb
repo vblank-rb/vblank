@@ -22,6 +22,10 @@ module VBlank
           # Runtime::ClockDriver::COMPILE_TICK_P95_TSTATES. A wave is one request, taken and
           # logged in one step. Measured with the checked run: eight waves in a wake are on time
           # and nine are late (three a pass at 25 wakes a second, five at 50, ten at 100).
+          #
+          # Past it the build refuses rather than lets the rest wait a wake: the wave voice sounds
+          # only the last wave a wake takes, so more than eight in a wake is not heard, and a
+          # retail driver hands its sound processor one number a frame.
           MOST_WAVES_A_WAKE = 8
           # A batch's tag and the number of commands.
           BATCH_HEADER_BYTES = 2
