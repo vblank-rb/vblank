@@ -39,9 +39,11 @@ module VBlank
 
       # +code+ is a build's labels and their addresses, and +line+ how much of the emulator's count a
       # line of the picture takes. +game_labels+ matches the labels of the game's own code, for a
-      # build that keeps no record of it to give +routine_at+.
-      def initialize(code:, waits:, line:, routine_at: ->(_) {}, game_labels: nil)
-        @labels = code.map { |label, address| [address, label] }.sort
+      # build that keeps no record of it to give +routine_at+. +probes+ are labels that only mark a
+      # place for a test to watch the processor reach: they cost no bytes and start no routine, so
+      # the time after one is still its routine's.
+      def initialize(code:, waits:, line:, routine_at: ->(_) {}, game_labels: nil, probes: [])
+        @labels = code.reject { |label, _| probes.include?(label) }.map { |label, address| [address, label] }.sort
         @starts = @labels.map(&:first)
         @waits = waits
         @line = line

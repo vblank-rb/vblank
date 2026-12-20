@@ -118,7 +118,8 @@ module VBlank
       end
 
       def self.time_by_routine(places)
-        TimeByRoutine.new(code: places.code, waits: WAITS, line: LINE_CYCLES, game_labels: GAME_LABELS)
+        TimeByRoutine.new(code: places.code, waits: WAITS, line: LINE_CYCLES, game_labels: GAME_LABELS,
+                          probes: IR::Backends::Genesis::SoundClock::PROBE_LABELS)
       end
 
       # What the frames each pass took (+took+, by pass) and the +time+ come to, over +measured_frames+;

@@ -23,6 +23,10 @@ module VBlank
           # on across frames from power-on.
           Arrival = Data.define(:kind, :cycle)
 
+          # The labels that sit inside a routine only to be watched, which a profile does not take
+          # for the start of a routine of its own (Diagnostics::TimeByRoutine).
+          PROBE_LABELS = %w[rt_wait_vblank_over rt_music_wake_done].freeze
+
           # What each routine reached is, to the order checks (WakeOrder).
           KINDS = {
             "rt_vblank_interrupt" => :blank, # the vertical interrupt is taken
