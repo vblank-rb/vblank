@@ -390,18 +390,20 @@ class TestGenesisZ80RecordingsSkeleton < Minitest::Test
 
   private def plan_for(score) = Genesis::Runtime::Wakes.plan_of(VBlank.game("PLAN", consoles: %i[genesis], &game_body(score, 50)).program(console: :genesis))
 
-  # A game with effects, its own sounds and a wave, and a recording beside them, fits below the
-  # recordings' state: the room the program freed is what lets a recorded part sit with them.
-  def test_a_game_with_effects_own_sounds_and_a_recording_beside_fits_below_the_recordings_state
+  # The fullest program a game can build with a recording beside others: effects, beeps and noises
+  # (its own sounds without the wave), and a recording. It fits below the recordings' state: the
+  # room the program freed is what lets a recorded part sit with them. A wave beside a recording is
+  # refused (test_genesis_z80_recorded_beside.rb), so no game builds that program; the real limit,
+  # the 6,808 bytes the program is refused at, is what holds it.
+  def test_the_fullest_program_a_game_can_build_with_a_recording_fits_below_the_recordings_state
     plan = plan_for(light_song)
     program = Driver.with_clock_driver_built(plays_songs: true, holds_voices: true) do
-      Driver.with_recordings(true) { Driver.with_own_sounds(:wave) { Driver.program(plan) } }
+      Driver.with_recordings(true) { Driver.with_own_sounds(true) { Driver.program(plan) } }
     end
 
-    # A room budget, not a correctness check: the build is 6,687 bytes, 121 under the 6,808 the
-    # program is refused at. The 16-bit step and the Timer B overrun handling took about 75 bytes of
-    # the 200 this once left. A recorded part beside effects and beside the wave is refused for the
-    # length of a wake (test_genesis_z80_recorded_beside.rb), not for room.
+    # A room budget, not a correctness check: the build stays at least 121 bytes
+    # under the 6,808 the program is refused at. The 16-bit step and the Timer B overrun handling
+    # took about 75 bytes of the 200 this once left.
     assert_operator program.code.size, :<=, Recording::STATE - 121, "the program is #{program.code.size} bytes"
   end
 
