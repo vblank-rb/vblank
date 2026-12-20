@@ -21,6 +21,7 @@ class TestGenesisZ80RecordedBeside < Minitest::Test
 
   RATE = 13_317
   SAMPLES = 6000
+  GLIDE_SAMPLES = 30_000
   PERIOD = 251
   DATA = (0...SAMPLES).map { |index| (index * 5) % PERIOD }.freeze
   FRAMES = 160
@@ -28,9 +29,12 @@ class TestGenesisZ80RecordedBeside < Minitest::Test
   private def note(at, length, key: :C4, **options) = Score::Note.new(at: at, key: key, length: length, **options)
 
   # A recorded part and a square part on the voice a beep takes (the second), a long note on it.
-  private def song
+  # With +glide+ the recorded part's second note glides an octave up while the first sounds, which
+  # needs a recording long enough to still be playing (GLIDE_SAMPLES).
+  private def song(glide: false)
+    recorded = glide ? [note(2, 24), note(14, 8, key: :C5, glides: true), note(30, 4)] : [note(2, 6), note(14, 8), note(26, 4)]
     Score.new(tempo: 60, ticks_per_beat: 24, length: 40, plays_once: true,
-              parts: [Score::Part.new(plays: :voice, notes: [note(2, 6), note(14, 8), note(26, 4)]),
+              parts: [Score::Part.new(plays: :voice, notes: recorded),
                       Score::Part.new(notes: [note(1, 30, volume: 9)])])
   end
 
@@ -38,9 +42,10 @@ class TestGenesisZ80RecordedBeside < Minitest::Test
 
   # +asks+ is the pass each of the game's sounds is made on, by kind (:effect, :effect_again, :beep, :noise, :wave, :stop_wave).
   private def body_of(asks, pad: 0, wakes: 50)
-    score = song
+    glide = asks.key?(:glide)
+    score = song(glide: glide)
     hit = effect
-    pcm = (0...SAMPLES).map { |index| ((index * 5) % PERIOD) - 128 }
+    pcm = (0...(glide ? GLIDE_SAMPLES : SAMPLES)).map { |index| ((index * 5) % PERIOD) - 128 }
     effects = asks.key?(:effect)
     effect_at = asks.fetch(:effect, -1)
     effect_again_at = asks.fetch(:effect_again, -1)
@@ -89,7 +94,8 @@ class TestGenesisZ80RecordedBeside < Minitest::Test
     stop_wave: { stop_wave: 8 },
     beep_during_a_recorded_note: { beep: 5 },
     beep_and_noise: { beep: 10, noise: 24 },
-    beep_noise_and_stop_wave: { beep: 8, noise: 8, stop_wave: 8 }
+    beep_noise_and_stop_wave: { beep: 8, noise: 8, stop_wave: 8 },
+    beep_during_a_glide: { beep: 16, glide: true }
   }.freeze
 
   # --- the log and the checked run ---
@@ -110,6 +116,12 @@ class TestGenesisZ80RecordedBeside < Minitest::Test
   def test_a_beep_while_a_recorded_note_sounds_logs_the_interpreters_whole_log = assert_the_interpreters_whole_log(:beep_during_a_recorded_note)
   def test_a_beep_and_a_noise_log_the_interpreters_whole_log = assert_the_interpreters_whole_log(:beep_and_noise)
   def test_all_three_in_one_pass_log_the_interpreters_whole_log = assert_the_interpreters_whole_log(:beep_noise_and_stop_wave)
+  def test_a_beep_while_a_recorded_note_glides_logs_the_interpreters_whole_log
+    assert_the_interpreters_whole_log(:beep_during_a_glide)
+    glided = log_of(CASES.fetch(:beep_during_a_glide)).count { |entry| entry == [:note, :"music.0", VBlank::Audio::Music::NOTE_FREQUENCIES.fetch(:C5)] }
+
+    assert_equal 1, glided, "the recorded note's glide is made, so the beep is beside one"
+  end
 
   def test_the_checked_run_agrees_at_every_frame_for_each_combination
     CASES.each_value do |asks|
@@ -203,6 +215,12 @@ class TestGenesisZ80RecordedBeside < Minitest::Test
   private def assert_every_wake_holds_the_bound_on_every_pass(kind, wakes)
     SWEPT_PASSES.each do |at|
       assert_operator longest_wake(asks_of(kind, at), wakes: wakes), :<=, Driver::COMPILE_TICK_P95_TSTATES, "#{kind} on pass #{at}, #{wakes} wakes a second"
+    end
+  end
+
+  def test_a_beep_beside_a_glide_on_every_pass_holds_the_retail_tick_bound_at_50_wakes_a_second
+    SWEPT_PASSES.each do |at|
+      assert_operator longest_wake({ beep: at, glide: true }), :<=, Driver::COMPILE_TICK_P95_TSTATES, "beep on pass #{at}"
     end
   end
 
