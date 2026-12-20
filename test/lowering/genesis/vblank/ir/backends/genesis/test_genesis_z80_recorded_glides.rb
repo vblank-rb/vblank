@@ -161,30 +161,31 @@ class TestGenesisZ80RecordedGlides < Minitest::Test
     assert_equal [0, 1], logged.uniq.sort, "the walk crosses the pass the mixer frees the voice in"
   end
 
-  # A glide soon before the recording ends, and a note at another pitch after it: the end of the
-  # first play is held to the step the glide went on at, not the next note's.
-  def test_a_glide_then_a_note_at_another_pitch_agrees_with_the_interpreter
-    score = song([note(2, 30), note(12, 10, key: :C5, glides: true), note(26, 8, key: :C3), note(40, 4)])
-    [4300, 4500, 4700].each do |samples|
-      interpreter, z80 = logs_of(score, samples: samples, frames: 130)
-      assert_equal interpreter, z80
-      Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(score, samples: samples), frames: 130) }
-    end
+  private def agrees_with_the_interpreter(score, samples, frames, **options)
+    program = program_of(score, samples: samples, **options)
+    interpreter = VBlank::IR::Backends::Reference.new.run(program, frames: frames).audio
+    z80 = Driver.with_clock_driver_built(plays_songs: true) { Genesis::HeadlessRun.new.run(program, frames: frames) }.z80_log.entries
+    assert_equal interpreter, z80, "a recording of #{samples} samples"
+    Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program, frames: frames) }
   end
 
-  # At 100 wakes a second two glides one tick apart fall in wakes about a frame apart, and each
-  # takes
-  # its own step.
+  # A glide an octave up some 5,550 samples into the note (ten song ticks), the recording running
+  # out soon after it, within a pass or two, and a note at another pitch after that. The end of
+  # the first play is held to the step the glide went on at: it is not the next note's, which no
+  # read of the Z80's memory sees before the recording ends.
+  def test_a_glide_then_a_note_at_another_pitch_agrees_with_the_interpreter
+    score = song([note(2, 30), note(12, 10, key: :C5, glides: true), note(26, 8, key: :C3), note(40, 4)])
+    (5600..5950).step(25) { |samples| agrees_with_the_interpreter(score, samples, 130) }
+  end
+
+  # At 100 wakes a second two glides on neighbouring song ticks fall one or two wakes apart, some
+  # pairs within one pass, and the recording runs out soon after the second: each takes its own
+  # step, and the end is where the two steps put it.
   def test_two_glides_in_wakes_near_each_other_each_take_their_own_step
     fast = Score.new(tempo: 150, ticks_per_beat: 24, length: 200, plays_once: true,
-                     parts: [Score::Part.new(plays: :voice, notes: [note(4, 80), note(40, 4, key: :C5, glides: true), note(41, 4, key: :C3, glides: true), note(100, 4)])])
-    [5200, 6000, 6800].each do |samples|
-      program = program_of(fast, samples: samples, wakes_a_second: 100)
-      interpreter = VBlank::IR::Backends::Reference.new.run(program, frames: 120).audio
-      z80 = Driver.with_clock_driver_built(plays_songs: true) { Genesis::HeadlessRun.new.run(program, frames: 120) }.z80_log.entries
-      assert_equal interpreter, z80
-      Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program, frames: 120) }
-    end
+                     parts: [Score::Part.new(plays: :voice, notes: [note(4, 80), note(40, 4, key: :C5, glides: true),
+                                                                    note(41, 4, key: :C6, glides: true), note(100, 4)])])
+    (8100..8500).step(40) { |samples| agrees_with_the_interpreter(fast, samples, 120, wakes_a_second: 100) }
   end
 
   # A glide the Z80 takes a wake after the wake that logged its note is told in words.
