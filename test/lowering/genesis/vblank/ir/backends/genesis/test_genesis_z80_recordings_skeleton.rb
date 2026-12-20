@@ -107,17 +107,22 @@ class TestGenesisZ80RecordingsSkeleton < Minitest::Test
       core.take_timer_overflows.last.each { |timer, clock| (timer == :a ? ticks_a : ticks_b) << clock }
     end
     core.take_z80_arrivals
-    start_asked(core, samples) if samples.positive?
+    start_asked(core, samples, wakes_a_second) if samples.positive?
     played_frames(core, frames, dac, wake, wake_return, ticks_a, ticks_b, samples)
   end
 
-  private def start_asked(core, samples)
+  # The recording is read a whole sample a tick (a step of 256 256ths), so a wake that covers a
+  # gap of ticks moves it four samples for each tick of the first timer, nought of a 256th over.
+  private def start_asked(core, samples, wakes_a_second)
     bank = START_ADDRESS >> 15
     place = 0x8000 | (START_ADDRESS & 0x7FFF)
     { Recording::ASKED_BANK => bank, Recording::ASKED_PLACE => place, Recording::ASKED_COUNT => samples }.each do |at, value|
       core.z80_ram_write8(at, value & 0xFF)
       core.z80_ram_write8(at + 1, value >> 8)
     end
+    gap = Driver.wake_gap_ticks(Genesis::Runtime::Wakes.plan_of(VBlank.game("RECORDING SKELETON", consoles: %i[genesis], &game_body(light_song, wakes_a_second)).program(console: :genesis)))
+    step_and_advances = [0, 1] + [gap, gap + 1].flat_map { |ticks| [0, *[ticks * Recording::SAMPLES_A_TICK].flat_map { |samples_moved| [samples_moved & 0xFF, samples_moved >> 8] }] }
+    step_and_advances.each_with_index { |byte, offset| core.z80_ram_write8(Recording::ASKED_STEP + offset, byte) }
     core.z80_ram_write8(Recording::ASKED, 1)
   end
 
@@ -131,7 +136,7 @@ class TestGenesisZ80RecordingsSkeleton < Minitest::Test
       core.run_frame
       core.take_z80_arrivals.last.each { |at, clock| (at == dac ? dac_writes : at == wake ? wakes : wake_returns) << clock if [dac, wake, wake_return].include?(at) }
       core.take_timer_overflows.last.each { |timer, clock| (timer == :a ? ticks_a : ticks_b) << clock }
-      snapshots << Snapshot.new(frame: frame, place: read_word(core, Recording::KEPT_PLACE), expected: read_word(core, Recording::EXPECTED), wakes_so_far: wake_returns.size, between_wakes: wakes.size == wake_returns.size)
+      snapshots << Snapshot.new(frame: frame, place: read_word(core, Recording::KEPT_PLACE), expected: core.z80_ram_read8(Recording::EXPECTED) * Recording::SAMPLES_A_TICK, wakes_so_far: wake_returns.size, between_wakes: wakes.size == wake_returns.size)
       unsafe << core.z80_ram_read8(Genesis::Runtime::ClockDriver::ROM_UNSAFE)
     end
     Played.new(dac_writes: dac_writes, wakes: wakes, wake_returns: wake_returns, ticks_a: ticks_a, ticks_b: ticks_b, snapshots: snapshots,
@@ -238,7 +243,11 @@ class TestGenesisZ80RecordingsSkeleton < Minitest::Test
     end
 
     assert_operator gaps.size, :>=, 10_000
-    assert_in_delta TICK_TSTATES, gaps.sort[gaps.size / 2], 2
+    # The poll that sees the flag turns every 30 T-states, so a write comes a turn early or late
+    # (two gaps, a turn apart, around the tick); the mean of the gaps that are not a stop is the
+    # tick. (The median is one of the two gaps, whichever the sounder's length favours.)
+    steady = gaps.select { |gap| gap < 1.5 * TICK_TSTATES }
+    assert_in_delta TICK_TSTATES, steady.sum / steady.size, 2
     # The longest stop measured in this run is 562 T-states: the 68000 stops the Z80 for its read of
     # the controllers once a frame (rt_z80_kept_off_for_pad, its stopped path), a little over two
     # ticks.
@@ -353,8 +362,10 @@ class TestGenesisZ80RecordingsSkeleton < Minitest::Test
   # The state is the 40 bytes below the voice records, each field in it and none on another.
   def test_the_recordings_state_sits_below_the_voice_records_and_no_field_shares_a_byte
     fields = { asked: [Recording::ASKED, 1], bank: [Recording::ASKED_BANK, 2], place: [Recording::ASKED_PLACE, 2],
-               count: [Recording::ASKED_COUNT, 2], playing_bank: [Recording::PLAYING_BANK, 2], expected: [Recording::EXPECTED, 2],
-               gap: [Recording::GAP_WRITTEN, 1], kept_place: [Recording::KEPT_PLACE, 2], unsafe_rest: [Recording::UNSAFE_REST, 1] }
+               count: [Recording::ASKED_COUNT, 2], playing_bank: [Recording::PLAYING_BANK, 2], expected: [Recording::EXPECTED, 1],
+               gap: [Recording::GAP_WRITTEN, 1], kept_place: [Recording::KEPT_PLACE, 2], unsafe_rest: [Recording::UNSAFE_REST, 1],
+               after_stretch: [Recording::AFTER_STRETCH, 2], playing_row: [Recording::PLAYING_ROW, 2], step: [Recording::ASKED_STEP, 2],
+               advance: [Recording::ASKED_ADVANCE, 2 * Recording::ADVANCE_BYTES], fraction: [Recording::MODEL_FRACTION, 1], went_on: [Recording::SOUNDER_WENT_ON, 1] }
     bytes = fields.values.flat_map { |at, size| (at...(at + size)).to_a }
 
     assert_equal Genesis::Runtime::ClockPlayer::VOICE_STATE, Recording::STATE + Recording::STATE_BYTES

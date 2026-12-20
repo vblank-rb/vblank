@@ -188,10 +188,17 @@ module VBlank
           PART_METALLIC = 1
 
           # A recorded part's channel byte, and what a recording's row is: its bytes' place in the
-          # table and how many, a word each (the speed is one the Z80's clock gives,
-          # RECORD_ROW_BYTES long for the room a later row field will take).
+          # table and how many, a word each; the step it is read at, a byte of 256ths of a sample
+          # and a byte of whole samples for each tick of the sample clock; and how far a wake that
+          # covers a gap of ticks moves the reader (#advance_bytes), for the gap the wakes have the
+          # least and the gap one tick more.
           RECORDED_PART = IR::Tunes::FM_CHANNEL + 7
-          RECORD_ROW_BYTES = 4
+          RECORD_ROW_BYTES = 12
+          # The Z80 reads a recording by a step of whole samples a tick no bigger than this, so a
+          # wake's move is a word of whole samples.
+          MOST_RECORDING_STEP = 64 * 256
+          # The Row of a recording played at a step, in 256ths of a sample a tick.
+          Row = Data.define(:name, :step)
 
           # An FM patch: the algorithm and feedback as register $B0 holds them, the operators that
           # are heard (a bit for each, the first operator's the lowest), the LFO speed (NO_LFO for
@@ -237,6 +244,7 @@ module VBlank
             super
             @wakes_a_second = IR::Tunes.effect_interrupt_rate(program)
             @sample_nodes = program.walk.select { |node| node.kind == :sample }.to_h { |node| [node.name, node] }
+            @program = program
           end
 
           # The table's bytes, as numbers.
@@ -254,9 +262,9 @@ module VBlank
             asm.section
           end
 
-          # The recording each row of the table is for, by the row's place in the table (what a
-          # recorded note names, and Runtime::ClockRecordings::PLAYING_ROW keeps).
-          def recording_names_by_row
+          # The recording and the step each row of the table is for, by the row's place in the table
+          # (what a recorded note names, and Runtime::ClockRecordings::PLAYING_ROW keeps).
+          def recording_rows_by_place
             data
             @rows.each_index.to_h { |row| [@rows_at + (row * RECORD_ROW_BYTES), @rows.fetch(row)] }
           end
@@ -610,9 +618,10 @@ module VBlank
           end
 
           # The number of the row for recording +name+ played at +frequency+, made on first asking.
-          # The Z80 sounds a recording one byte on each tick of the FM chip's first timer
-          # (Runtime::ClockRecordings), so it plays it at the one speed that clock gives, a whole
-          # byte a tick. A note that asks another speed is refused in plain words.
+          # The Z80 sounds a recording one step of it on each tick of the FM chip's first timer
+          # (Runtime::ClockRecordings), whatever the pitch, so a note of any pitch is a row with its
+          # own step. A step too big for the Z80's reader, or for the move of a wake, is refused in
+          # plain words.
           def row_for(name, frequency)
             declared = declared_samples.fetch(name) { raise LoweringError, "the instrument #{name.inspect} is not declared" }
             info = Assets::Sample.of(declared)
@@ -622,15 +631,33 @@ module VBlank
                                              "To fix this, declare the recording with no hold point.", part: "a recording that goes round")
             end
             clock = Console::GENESIS.sample_clock(declared.rate)
-            step = Runtime::Recordings.z80_step(IR::Mixing.step(info, frequency, clock.rate), clock.rate)
-            unless step == Runtime::ClockRecordings::NATURAL_STEP
-              raise Lowering::NotMadeYet.new("A song part plays #{name.inspect} at a speed the Genesis sound processor does not make yet. " \
-                                             "It plays one sample of a recording for each sample the sound chip makes. " \
-                                             "This note plays the recording #{step > Runtime::ClockRecordings::NATURAL_STEP ? 'faster' : 'slower'} than that. " \
-                                             "To fix this, play the recording at the pitch it was recorded at, " \
-                                             "and declare it at a rate of about #{Runtime::Recordings::SAMPLES_A_SECOND.round} samples a second.", part: "a recorded note at another speed")
-            end
-            @rows.index(name) || @rows.push(name).size - 1
+            step = [Runtime::Recordings.z80_step(IR::Mixing.step(info, frequency, clock.rate), clock.rate), 1].max
+            refuse_too_fast_recording!(name, step)
+            row = Row.new(name: name, step: step)
+            @rows.index(row) || @rows.push(row).size - 1
+          end
+
+          # The ticks of the first timer a wake's gap is, at the least (the gap is that or one
+          # more).
+          def wake_gap_ticks = @wake_gap_ticks ||= Runtime::ClockDriver.wake_gap_ticks(Runtime::Wakes.plan_of(@program))
+
+          def refuse_too_fast_recording!(name, step)
+            return if step < MOST_RECORDING_STEP && advance_bytes(step, wake_gap_ticks + 1).size == 3
+
+            raise Lowering::NotMadeYet.new("A song part plays #{name.inspect} at a speed that is too fast for the Genesis sound processor. " \
+                                           "It plays more than #{MOST_RECORDING_STEP / 256} samples of the recording for each sample the sound chip makes, " \
+                                           "or covers more of it in one wake than the processor counts. " \
+                                           "To fix this, play the recording at a lower pitch, or declare it at a lower rate.", part: "a recorded note too fast")
+          end
+
+          # How far a wake that covers +gap+ ticks of Timer B moves the reader: a byte of
+          # 256ths of a sample, and the whole samples, a word. Nothing, an empty list, where that
+          # is more than a word.
+          def advance_bytes(step, gap)
+            moved = gap * Runtime::ClockRecordings::SAMPLES_A_TICK * step
+            return [] if (moved >> 8) > 0xFFFF
+
+            [moved & 0xFF, *words_le([moved >> 8])]
           end
 
           def declared_samples = @sample_nodes
@@ -646,10 +673,10 @@ module VBlank
             bytes_at = rows_at + (@rows.size * RECORD_ROW_BYTES)
             places = {}
             bytes = []
-            rows = @rows.map do |name|
-              data = declared_samples.fetch(name).bytes.unpack("c*").map { |sample| sample + 128 }
+            rows = @rows.map do |row|
+              data = declared_samples.fetch(row.name).bytes.unpack("c*").map { |sample| sample + 128 }
               place = places[data] ||= (bytes_at + bytes.size).tap { bytes.concat(data) }
-              words_le([place, data.size])
+              [*words_le([place, data.size]), row.step & 0xFF, row.step >> 8, *advance_bytes(row.step, wake_gap_ticks), *advance_bytes(row.step, wake_gap_ticks + 1)]
             end
             @row_fixups.each { |operand, row| table[operand, 2] = words_le([rows_at + (row * RECORD_ROW_BYTES)]) }
             table.concat(rows.flatten)

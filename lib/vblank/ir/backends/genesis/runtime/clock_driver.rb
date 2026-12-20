@@ -436,20 +436,32 @@ module VBlank
             # (#with_clock_driver_built).
             def start_stall_tstates = Thread.current.thread_variable_get(:genesis_clock_driver_stall) || 0
 
-            # The program for +plan+ (IR::Backends::SoundWakePlan), assembled. +relax_player+ is for
-            # a test: false leaves every jump of the player as written.
-            def program(plan, relax_player: true)
-              # The wakes as the plan says them exactly, not in the whole units of a line the 68000
-              # counts in: the Z80 has the gap to a sixty-five-thousandth of a cycle, and the units
-              # make a gap that is a cycle or so a wake out, which adds up.
-              schedule = TimerBSchedule.new(period: plan.wake * CYCLES_A_LINE, first_wake: (plan.first + LINES_A_FRAME) * CYCLES_A_LINE)
-              # The gap between wakes in whole cycles and the part over, in 65536ths, which the Z80
-              # adds up at each wake so the whole cycles it counts follow the plan's gap and the
-              # remainder of a cycle does not add up to a drift. The part over and the first wake's
-              # moment are taken up, never down, so no wake the Z80 counts is before the plan's.
+            # The wakes as the plan says them exactly, not in the whole units of a line the 68000
+            # counts in: the Z80 has the gap to a sixty-five-thousandth of a cycle, and the units
+            # make a gap that is a cycle or so a wake out, which adds up.
+            def wake_schedule(plan) = TimerBSchedule.new(period: plan.wake * CYCLES_A_LINE, first_wake: (plan.first + LINES_A_FRAME) * CYCLES_A_LINE)
+
+            # The gap between wakes in whole cycles and the part over, in 65536ths, which the Z80
+            # adds up at each wake so the whole cycles it counts follow the plan's gap and the
+            # remainder of a cycle does not add up to a drift. The part over and the first wake's
+            # moment are taken up, never down, so no wake the Z80 counts is before the plan's.
+            def period_cycles(schedule)
               whole = schedule.period.floor
               fraction = ((schedule.period - whole) * 65_536).ceil
               whole, fraction = whole + 1, 0 if fraction == 65_536
+              [whole, fraction]
+            end
+
+            # The ticks of Timer B the gap between two wakes is at the least: the Z80 writes this
+            # many, or one more where the part of a tick over has added up to one
+            # (#emit_step), so every gap a recording's wake covers is one of the two.
+            def wake_gap_ticks(plan) = period_cycles(wake_schedule(plan)).first.divmod(TimerBSchedule::TICK_CYCLES).first
+
+            # The program for +plan+ (IR::Backends::SoundWakePlan), assembled. +relax_player+ is for
+            # a test: false leaves every jump of the player as written.
+            def program(plan, relax_player: true)
+              schedule = wake_schedule(plan)
+              whole, fraction = period_cycles(schedule)
               first = schedule.first_wake.ceil
               Z80.new.tap do |z|
                 z.di
@@ -457,7 +469,7 @@ module VBlank
                 # plays songs keeps its stack below them (ClockPlayer::STACK_TOP).
                 z.load :sp, plays_songs? ? ClockPlayer::STACK_TOP : 0x1FF0
                 ClockPlayer.emit_cleared(z) if plays_songs?
-                z.call :recordings_cleared if takes_recordings?
+                ClockRecordings.emit_cleared(z) if takes_recordings?
                 emit_moment_start(z, first)
                 emit_start_stall(z) if start_stall_tstates.positive?
                 emit_ready(z)
@@ -477,7 +489,7 @@ module VBlank
                   # with recordings, whose code is placed at addresses of its own.
                   takes_recordings? || !relax_player ? ClockPlayer.emit(z, plan) : z.relaxing { ClockPlayer.emit(z, plan) }
                 end
-                ClockRecordings.emit(z) if takes_recordings?
+                ClockRecordings.emit(z, whole.divmod(TimerBSchedule::TICK_CYCLES).first) if takes_recordings?
                 # The program grows up from nought toward the player's records.
                 refuse_oversized_program!(z.code.size) if plays_songs?
               end.assembled

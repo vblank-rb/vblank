@@ -31,9 +31,9 @@ class TestGenesisZ80RecordedParts < Minitest::Test
   LOADING_WAKE_PIN_TSTATES = 33_160
 
   Played = Data.define(:frames, :dac_writes, :wakes, :wake_returns, :begins, :log_mades, :reshows, :snapshots, :start_place, :ticks_a, :ticks_b)
-  Snapshot = Data.define(:place, :after_wake, :between_wakes, :register, :unsafe, :wakes_so_far)
+  Snapshot = Data.define(:place, :fraction, :after_wake, :between_wakes, :register, :unsafe, :wakes_so_far)
 
-  private def note(at, length, **options) = Score::Note.new(at: at, key: :C4, length: length, **options)
+  private def note(at, length, key: :C4, **options) = Score::Note.new(at: at, key: key, length: length, **options)
 
   private def song(notes, length: 24, plays_once: true) = Score.new(tempo: 60, ticks_per_beat: 24, length: length, plays_once: plays_once, parts: [Score::Part.new(plays: :voice, notes: notes)])
 
@@ -112,7 +112,7 @@ class TestGenesisZ80RecordedParts < Minitest::Test
       core.take_z80_arrivals.last.each { |at, clock| arrivals[by_address.fetch(at)] << clock }
       core.take_timer_overflows.last.each { |timer, clock| ticks.fetch(timer) << clock }
       after_wake = arrivals[:dac].count { |clock| clock > (arrivals[:wake_return].last || 0) }
-      snapshots << Snapshot.new(place: read_word(core, Recording::KEPT_PLACE) - start_place, after_wake: after_wake,
+      snapshots << Snapshot.new(place: read_word(core, Recording::KEPT_PLACE) - start_place, fraction: core.z80_ram_read8(Recording::MODEL_FRACTION), after_wake: after_wake,
                                 between_wakes: arrivals[:wake].size == arrivals[:wake_return].size,
                                 register: core.fm_registers.getbyte(0x2A), unsafe: core.z80_ram_read8(Driver::ROM_UNSAFE),
                                 wakes_so_far: arrivals[:wake_return].size)
@@ -253,14 +253,91 @@ class TestGenesisZ80RecordedParts < Minitest::Test
 
   # --- what a game that asks for more is told ---
 
-  def test_a_note_at_another_speed_is_refused_in_plain_words
+  # --- a note at another pitch ---
+
+  # The step a note's key gives, in 256ths of a recording sample for each tick of the first timer
+  # (the recording is declared at the tick's own rate, so a key an octave up is twice).
+  private def step_of(key)
+    clock = Console::GENESIS.sample_clock(RATE)
+    voice = Struct.new(:rate, :note).new(RATE, nil)
+    Genesis::Runtime::Recordings.z80_step(VBlank::IR::Mixing.step(voice, VBlank::Audio::Music::NOTE_FREQUENCIES.fetch(key), clock.rate), clock.rate)
+  end
+
+  # Where the recording is as the reader has it at a frame's end: 256ths of a sample, from the
+  # wake's place and fraction and the ticks sounded since it, each a step.
+  private def index_read_last(snapshot, step) = ((snapshot.place * 256) + snapshot.fraction + ((snapshot.after_wake - 1) * step)) >> 8
+
+  # Each pitch plays the cartridge's bytes in the order the step gives, the wake leaving the reader
+  # where the chip's own clock puts it (a wake's ticks times the step).
+  def test_the_dac_holds_the_cartridges_byte_the_step_gives_at_each_pitch
+    %i[C5 D4 G4 C3 E3].each do |key|
+      step = step_of(key)
+      played = play(song([note(4, 6, key: key)]), samples: 6000)
+      checked = frames_with_byte_to_check(played)
+
+      assert_operator checked.size, :>=, 6, "frames to read at #{key}"
+      checked.each do |snapshot|
+        at = index_read_last(snapshot, step)
+        assert_equal DATA.fetch(at), snapshot.register, "the DAC holds #{snapshot.register} where byte #{at} is #{DATA.fetch(at)} at #{key} (step #{step})"
+      end
+    end
+  end
+
+  def test_the_reader_moves_a_wakes_ticks_times_the_step_at_each_wake
+    step = step_of(:D4)
+    places = frames_with_byte_to_check(play(song([note(4, 6, key: :D4)]))).map { |snapshot| (snapshot.place * 256) + snapshot.fraction }.uniq
+
+    assert_operator places.size, :>=, 6
+    gaps = places.each_cons(2).map { |one, other| (other - one) / step }
+    assert_equal [0], places.each_cons(2).map { |one, other| (other - one) % step }.uniq, "a whole number of ticks of the step"
+    assert_equal [0], gaps.map { |ticks| ticks % Recording::SAMPLES_A_TICK }.uniq
+  end
+
+  def test_a_fast_note_is_read_in_order_across_a_bank
+    played = play(song([note(4, 6, key: :C5)]), samples: 3000, pad: pad_for_samples_ahead_of_bank_end(700))
+    window_start = played.start_place
+    checked = played.snapshots.select { |snapshot| snapshot.between_wakes && snapshot.after_wake.positive? && snapshot.place + window_start >= 0x8000 }
+    crossed = 0
+    checked.each do |snapshot|
+      index = ((index_of_place(snapshot.place + window_start, window_start) * 256) + snapshot.fraction + ((snapshot.after_wake - 1) * step_of(:C5))) >> 8
+      next if index >= 3000
+
+      crossed += 1 if index > 700
+      assert_equal DATA.fetch(index), snapshot.register, "byte #{index}"
+    end
+    assert_operator crossed, :>=, 3
+  end
+
+  def test_the_checked_run_agrees_at_other_pitches_and_wake_rates
+    [[:C5, 50, 3000], [:D4, 50, 3000], [:G4, 25, 2222], [:C3, 100, 1111], [:E3, 40, 1500], [:C5, 50, 1]].each do |key, rate, samples|
+      Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(song([note(4, 6, key: key)]), wakes_a_second: rate, samples: samples), frames: 90) }
+    end
+  end
+
+  def test_a_recording_that_ends_at_another_pitch_is_quiet_when_the_chips_clock_says
+    played = play(song([note(4, 12, key: :C5)]), samples: 1500)
+
+    assert_operator played.dac_writes.size, :<=, 760 # 1500 samples at two a tick
+    assert_equal QUIET, played.snapshots.last.register
+  end
+
+  def test_the_wake_that_loads_instruments_and_starts_a_recording_at_another_pitch_holds_the_loading_pin
+    score = loading_with_recording
+    notes = score.parts.last.notes.map { |sounded| note(sounded.at, sounded.length, key: :D4) }
+    stepped = Score.new(tempo: 60, ticks_per_beat: 24, length: 12, plays_once: true, parts: [*score.parts.first(2), Score::Part.new(plays: :voice, notes: notes)])
+    played = play(stepped)
+    longest = played.wakes.zip(played.wake_returns).map { |entered, left| left - entered }.max / Driver::CYCLES_A_TSTATE
+
+    assert_operator played.begins.size, :>=, 2
+    assert_operator longest, :<=, LOADING_WAKE_PIN_TSTATES
+  end
+
+  def test_a_note_too_fast_for_the_wake_rate_is_refused_in_plain_words
     error = assert_raises(Genesis::Lowering::NotMadeYet) do
-      Driver.with_clock_driver_built(plays_songs: true) { VBlank.build("RECORDED PART", console: :genesis, out: nil, err: nil, &body_of(one_note, rate: 8000)) }
+      Driver.with_clock_driver_built(plays_songs: true) { VBlank.build("RECORDED PART", console: :genesis, out: nil, err: nil, &body_of(one_note, rate: 1_000_000)) }
     end
 
-    assert_match(/speed/, error.message)
-    assert_match(/slower|faster/, error.message)
-    refute_match(/256ths/, error.message)
+    assert_match(/too fast/, error.message)
   end
 
   private def refused_build(**options)
@@ -451,7 +528,7 @@ class TestGenesisZ80RecordedParts < Minitest::Test
   # two stretches, each from the window's start in its own bank. +ahead+ is how many samples of it
   # are in the first stretch: the scratch table moves the recording until that many are.
   private def pad_for_samples_ahead_of_bank_end(ahead)
-    base = 10_732 # where the recording sits with a table of any size ahead of it, less the table
+    base = 10_740 # where the recording sits with a table of any size ahead of it, less the table
     0x8000 - ahead - base
   end
 

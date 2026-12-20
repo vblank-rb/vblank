@@ -347,7 +347,7 @@ module VBlank
           def z80_sounding_at(frame)
             play = z80_recording_playing_at(frame) or return []
 
-            [z80_recording_name(play)]
+            [z80_recording_row(play).name]
           end
 
           # The play the Z80 is sounding at pass +frame+'s blank, or nil for none.
@@ -373,7 +373,7 @@ module VBlank
             next_blank = @sound_clock.blank_cycles[z80_pass_of(frame)] or return false
             return false if play.ended.nil?
 
-            play.wake_cycle + (z80_recording_length(z80_recording_name(play)) * z80_sample_tick_cycles) <= next_blank
+            play.wake_cycle + (z80_recording_ticks(z80_recording_row(play)) * z80_sample_tick_cycles) <= next_blank
           end
 
           # The console's clock a sample of a recording takes: the first timer's tick.
@@ -444,8 +444,9 @@ module VBlank
             z80_recording_plays.each do |play|
               next unless play.ended == :ran_out
 
-              name = z80_recording_name(play)
-              played_out = play.wake_cycle + (z80_recording_length(name) * tick)
+              row = z80_recording_row(play)
+              name = row.name
+              played_out = play.wake_cycle + (z80_recording_ticks(row) * tick)
               last_entered, last_returned = wakes.reverse.find { |entered, _| entered <= played_out }
               stops = blanks.count { |blank| blank > last_entered && blank <= play.end_cycle }
               latest = played_out + tick + (last_returned - last_entered) + tick + (stops * STOP_FOR_PADS_TICKS * tick)
@@ -454,7 +455,7 @@ module VBlank
 
               ticks = ->(cycles) { ((cycles - play.wake_cycle) / tick.to_f).round(1) }
               return "the Z80 marked #{name.inspect} as played out #{ticks.(play.end_cycle)} sample ticks after the wake that began it, " \
-                     "where its #{z80_recording_length(name)} samples end between #{ticks.(played_out)} and #{ticks.(latest)}"
+                     "where its #{z80_recording_length(name)} samples, read #{row.step} 256ths of one a tick, end between #{ticks.(played_out)} and #{ticks.(latest)}"
             end
             nil
           end
@@ -471,7 +472,7 @@ module VBlank
               open = plays.any? { |play| play.begun_at < arrivals_read && (play.end_index.nil? || play.end_index >= arrivals_read) }
               next if open == names.any?
 
-              return "the Z80's memory #{names.any? ? "names #{names.first.inspect} as sounding" : 'names no recording'} " \
+              return "the Z80's memory #{names.any? ? "names #{names.first.name.inspect} as sounding" : 'names no recording'} " \
                      "where its arrivals say a recording is #{open ? 'still playing' : 'not playing'}"
             end
             nil
@@ -481,6 +482,10 @@ module VBlank
           # frame: it holds the Z80 for about 560 T-states, a little over two ticks, which loses
           # the tick it spans and the one beside it.
           STOP_FOR_PADS_TICKS = 3
+
+          # The ticks of the sample clock a recording read at +row+'s step takes to play out: its
+          # last byte is played when the reader's place is past it, a tick for each step.
+          def z80_recording_ticks(row) = ((z80_recording_length(row.name) * 256) + row.step - 1) / row.step
 
           # The samples a recording has.
           def z80_recording_length(name)
@@ -503,11 +508,11 @@ module VBlank
           # Which recording a play is of: the one the Z80's memory named (PLAYING_ROW) at the first
           # read made between wakes while the play was sounding. A play too short to be read between
           # two wakes is the one recording the game's songs play, where they play only one.
-          def z80_recording_name(play)
+          def z80_recording_row(play)
             reads = @z80_row_reads.select { |arrivals_read, names| names.any? && arrivals_read > play.begun_at && (play.end_index.nil? || arrivals_read <= play.end_index) }
             return reads.first.last.first if reads.any?
 
-            known = recording_names_by_row.values.uniq
+            known = recording_rows_by_place.values.uniq
             return known.first if known.one?
 
             raise CannotAnswer, "no read of the Z80's memory saw which recording a play of the songs' sounded, and they play #{known.size}"
@@ -717,12 +722,12 @@ module VBlank
             row = @core.z80_ram_read8(Runtime::ClockRecordings::PLAYING_ROW) | (@core.z80_ram_read8(Runtime::ClockRecordings::PLAYING_ROW + 1) << 8)
             return [] if row.zero?
 
-            [recording_names_by_row.fetch(row)]
+            [recording_rows_by_place.fetch(row)]
           end
 
-          # The recording each row of the songs' table is for, kept: the cartridge was built with
-          # that table.
-          def recording_names_by_row = (@recording_names_by_row ||= Z80SongTable.new(@places.source_program).recording_names_by_row)
+          # The recording and the step each row of the songs' table is for, kept: the cartridge was
+          # built with that table.
+          def recording_rows_by_place = (@recording_rows_by_place ||= Z80SongTable.new(@places.source_program).recording_rows_by_place)
 
           def playing_recordings? = @places.runtime.key?(Runtime::Recordings::PLACE)
 
