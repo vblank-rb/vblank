@@ -73,29 +73,55 @@ class TestBuildUnmeasured < Minitest::Test
   end
   # A game that names a cache for its whole game keeps that build apart: a slice's build goes to
   # the run's cache, and the whole game's to the other, so many small builds never push out the few
-  # big ones.
+  # big ones. The whole game is the handle a test of test/whole/ plays (Game#as_whole_game): the
+  # cache goes by that mark and not by the handle's shape, since a game's helper may build its whole
+  # game with a setting always given.
   def test_the_whole_game_is_built_through_a_cache_of_its_own
     Dir.mktmpdir do |slices_folder|
       Dir.mktmpdir do |whole_folder|
-        slices = VBlank::Testing::CartridgeCache.new(slices_folder)
-        whole = VBlank::Testing::CartridgeCache.new(whole_folder)
-        VBlank::Testing.build_unmeasured(cache: slices, whole_cache: whole)
+        VBlank::Testing.build_unmeasured(cache: VBlank::Testing::CartridgeCache.new(slices_folder),
+                                         whole_cache: VBlank::Testing::CartridgeCache.new(whole_folder))
         game = sliced_dot_game
+        whole = game.as_whole_game
+        slice = game.with_features(:dot)
 
-        game.build_rom(out: nil, err: nil)
-        game.with_features(:dot).build_rom(out: nil, err: nil)
+        whole.build_rom(out: nil, err: nil)
+        slice.build_rom(out: nil, err: nil)
 
-        assert_equal 1, Dir.glob(File.join(whole_folder, "**", "*.marshal")).size
-        assert_equal 1, Dir.glob(File.join(slices_folder, "**", "*.marshal")).size
+        assert_equal [whole.build_rom(out: nil, err: nil, from_cache: false).buffer], kept_buffers(whole_folder)
+        assert_equal [slice.build_rom(out: nil, err: nil, from_cache: false).buffer], kept_buffers(slices_folder)
       end
     end
+  end
+
+  # A game whose helper always passes a setting has a whole game that is a cut by its shape: the
+  # mark is what tells it from a slice.
+  def test_a_whole_game_with_a_setting_always_given_is_still_the_whole_game
+    Dir.mktmpdir do |slices_folder|
+      Dir.mktmpdir do |whole_folder|
+        VBlank::Testing.build_unmeasured(cache: VBlank::Testing::CartridgeCache.new(slices_folder),
+                                         whole_cache: VBlank::Testing::CartridgeCache.new(whole_folder))
+        always = sliced_dot_game.with_settings(console_format: true)
+
+        always.as_whole_game.build_rom(out: nil, err: nil)
+        always.build_rom(out: nil, err: nil)
+
+        assert_equal 1, kept_buffers(whole_folder).size
+        assert_equal 1, kept_buffers(slices_folder).size
+      end
+    end
+  end
+
+  # The cartridge in each file of the cache folder +folder+, as bytes.
+  private def kept_buffers(folder)
+    Dir.glob(File.join(folder, "**", "*.marshal")).map { |file| Marshal.load(File.binread(file)).buffer } # rubocop:disable Security/MarshalLoad -- written by CartridgeCache
   end
 
   def test_without_a_cache_of_its_own_the_whole_game_goes_to_the_runs
     Dir.mktmpdir do |folder|
       VBlank::Testing.build_unmeasured(cache: VBlank::Testing::CartridgeCache.new(folder))
 
-      sliced_dot_game.build_rom(out: nil, err: nil)
+      sliced_dot_game.as_whole_game.build_rom(out: nil, err: nil)
 
       assert_equal 1, Dir.glob(File.join(folder, "**", "*.marshal")).size
     end
@@ -113,6 +139,7 @@ class TestBuildUnmeasured < Minitest::Test
   private def sliced_dot_game
     VBlank.game("DOT", consoles: %i[gba], features: { dot: [], extra: [] }) do
       screen :bitmap
+      setting :console_format, false
       game_loop do
         pixel 10, 10, :red if feature?(:dot)
         wait_vblank

@@ -21,9 +21,10 @@ module VBlank
       UnmeasuredBuilds = Data.define(:cache, :whole_cache) do
         def initialize(cache: nil, whole_cache: nil) = super
 
-        # The cache a build of +game+ is read from and kept in: +whole_cache+ for the whole game
-        # where one is given, so slice builds never push the whole game's out, else +cache+.
-        def cache_for(game) = (game.whole_game? && whole_cache) || cache
+        # The cache a build of +game+ is read from and kept in: +whole_cache+ for the handle a
+        # whole-game test plays (Game#as_whole_game) where one is given, so slice builds never push
+        # the whole game's out, else +cache+.
+        def cache_for(game) = (game.marked_whole? && whole_cache) || cache
       end
 
       @unmeasured_builds = nil
@@ -72,8 +73,9 @@ module VBlank
       # +settings+ are what every build of this handle is told (#with_settings), by name in order of
       # name, a copy of their own so the handle can cross to another core.
       def initialize(title, consoles:, code: nil, maker: nil, block:, options: Options.new, menu: true, variants: {},
-                     settings: {}, slices: {})
+                     settings: {}, slices: {}, whole: false)
         @title = title
+        @whole_game = whole
         @code = code
         @maker = maker
         @options = options
@@ -299,16 +301,19 @@ module VBlank
       # unchanged. What is left out stays left out on a handle made from this one.
       def leaving_out(*parts) = with_options(@options.with(left_out: @options.left_out | parts.flatten.map(&:to_sym)))
 
-      # Whether this handle builds the whole game: every feature, no settings, no chosen starts,
-      # and no part left out. A handle with every feature named is whole all the same. Public for
-      # Testing::SlicedTests, which refuses a slice that is the whole game, and for #build_rom,
-      # which keeps the whole game's builds in a cache of their own (UnmeasuredBuilds).
-      def whole_game?
-        return false unless @settings.empty? && @options.starts.empty? && @options.left_out.empty?
+      # This handle, kept as the whole game: the one a whole-game test plays
+      # (Testing::SlicedTests), whose builds go to the whole game's cache (UnmeasuredBuilds). The
+      # mark is the test kit's to make, not read from the handle's shape, since a game's helper may
+      # build its whole game with a setting always given. A handle made from it is not marked.
+      def as_whole_game = with_options(@options, whole: true)
 
-        built = @options.features_built
-        built.nil? || (@options.features.keys - built).empty?
-      end
+      # Whether this handle was marked by #as_whole_game.
+      def marked_whole? = @whole_game
+
+      # Whether this handle builds what +other+ builds: the same features, settings, chosen starts
+      # and parts left out. Public for Testing::SlicedTests, which refuses a slice that builds what
+      # the helper's whole game builds.
+      def builds_as?(other) = build_parts == other.build_parts
 
       # Whether this handle builds less than the game as declared: some features alone, settings,
       # chosen starts, or a part left out (#with_features, #with_settings, #starting_with,
@@ -509,9 +514,16 @@ module VBlank
       # This game with +options+ and +settings+ in place of its own: a handle of its own, not
       # registered as a game declared (VBlank.registered_games), since it is a build of one. A game
       # file that wants the commands to build it registers it itself (#register, #write_if_main).
-      def with_options(options, settings: @settings)
+      def with_options(options, settings: @settings, whole: false)
         self.class.new(@title, consoles: @consoles, code: @code, maker: @maker, block: @block, options: options,
-                               menu: @menu, variants: @variants, settings: settings, slices: @slices)
+                               menu: @menu, variants: @variants, settings: settings, slices: @slices, whole: whole)
+      end
+
+      # What decides what this handle builds, for #builds_as?: the features built (every one where
+      # none were chosen), the settings, the chosen starts and the parts left out.
+      protected def build_parts
+        built = @options.features_built || @options.features.keys
+        [built.sort, @settings, @options.starts, @options.left_out]
       end
 
       # The console settings this game sets, by name, to their values.

@@ -402,4 +402,48 @@ class TestGameSuite < Minitest::Test
     refute_match(/test:whole/, rake("-T").first)
     assert_match(/test:whole/, game_with_a_whole_game_test { |game| break rake("-T", game: game).first })
   end
+  # A failing end-to-end test fails the whole suite run, though the suite's own runs pass, and its
+  # whole-game line says so.
+  def test_a_failing_whole_game_test_fails_rake_test_all
+    game_with_a_whole_game_test do |game|
+      File.write(File.join(game, "test/whole/failing_test.rb"), <<~RUBY)
+        require "vblank/testing"
+        class FailingWholeTest < Minitest::Test
+          def test_the_whole_game_is_not_what_the_slice_was
+            flunk "the slice and the game disagree"
+          end
+        end
+      RUBY
+
+      out, passed, = rake("test:all", env: { "CONSOLE" => "gba" }, game: game)
+
+      refute passed, out
+      assert_match(/^GBA lowering\s+passed/, out, "the suite's own run is not the one that failed")
+      assert_match(/^GBA lowering, whole game\s+FAILED/, out)
+      assert rake("test:lowering:gba", game: game).then { |_, ok| ok }, "the suite's own task leaves test/whole/ out"
+    end
+  end
+
+  # FAIL_FAST keeps a record of the suite's runs, and the whole-game runs are played after them all
+  # the same: with no failure they play, and a failure among them fails the run.
+  def test_a_fail_fast_run_plays_the_whole_game_runs_too
+    game_with_a_whole_game_test do |game|
+      out, passed, _, plays = rake("test:all", env: { "CONSOLE" => "gba", "FAIL_FAST" => "1" }, game: game)
+
+      assert passed, out
+      assert_equal 4, whole_plays(plays).size
+      assert_match(/^GBA lowering, whole game\s+passed/, out)
+    end
+  end
+
+  # The run a CONSOLE that no run plays names is told the consoles there are, never "whole".
+  def test_a_console_no_run_plays_is_told_the_consoles_and_not_the_whole_game_runs
+    game_with_a_whole_game_test do |game|
+      out, passed, = rake("test:all", env: { "CONSOLE" => "snes" }, game: game)
+
+      refute passed
+      assert_match(/set it to gba\b/, out)
+      refute_match(/whole/, out[/CONSOLE is.*\n?/].to_s)
+    end
+  end
 end

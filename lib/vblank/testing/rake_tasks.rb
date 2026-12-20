@@ -57,13 +57,14 @@ module VBlank
     # lowering's among them. The others spread their tests over several processes instead
     # (TestTask says how). The runs go one after the other so they never compete for a core.
     #
-    # The tests of `test/whole/` (`t.whole_folder` names another) are the game's end-to-end tests,
-    # which build the whole game where every other test builds a slice (SlicedTests). `rake test`,
-    # the golden path, the groups and each lowering's task leave them out; `rake test:whole` plays
-    # them alone, on every lowering that plays each, and `rake test:all` plays them after the rest,
-    # a run for each lowering ending with a line of its own ("GBA lowering, whole game"). A game
-    # with no test there has no such task, and plays as before. `rake test
-    # TEST=test/whole/test_x.rb` plays one.
+    # The tests of `test/whole/` are the game's end-to-end tests, which build the whole game where
+    # every other test builds a slice (SlicedTests). `rake test`, the golden path, the groups and
+    # each lowering's task leave them out; `rake test:whole` plays them alone, on every lowering
+    # that plays each, and `rake test:all` plays them after the rest, a run for each lowering
+    # ending with a line of its own ("GBA lowering, whole game"). A game with no test there has no
+    # such task, and plays as before. `rake test TEST=test/whole/test_x.rb` plays one. After a stop
+    # at the first failure (FAIL_FAST), RESUME plays the suite's runs from the record and then
+    # every whole-game run again, since the record keeps none of them.
     #
     # A test about one lowering's own output — the C the game is built as, say — goes in a folder
     # that lowering owns, and the other lowerings' runs never load it:
@@ -103,7 +104,7 @@ module VBlank
       # share of the other files it draws, if not GoldenSample::SHARE; and the folder whose folders
       # of tests are groups, with any broad groups; and a heading for any run, by lowering.
       attr_accessor :test_files, :libs, :lowering_folders, :console_folders, :consoles, :golden_sample,
-                    :golden_list, :golden_from, :groups, :broad_groups, :headings, :whole_folder
+                    :golden_list, :golden_from, :groups, :broad_groups, :headings
 
       def initialize
         super
@@ -118,7 +119,6 @@ module VBlank
         @groups = nil
         @broad_groups = {}
         @headings = {}
-        @whole_folder = WholeFolder::FOLDER
         yield self if block_given?
         @consoles = Console.refuse_unknown_consoles!(consoles, setting: "t.consoles")
         @lowerings = Lowering.lowerings_for(@consoles)
@@ -136,10 +136,10 @@ module VBlank
       end
 
       # The test files outside the whole-game folder, which every task but `test:whole` plays.
-      def suite_files = WholeFolder.suite(test_files, folder: whole_folder)
+      def suite_files = WholeFolder.suite(test_files)
 
       # The end-to-end tests, in the whole-game folder.
-      def whole_files = WholeFolder.whole(test_files, folder: whole_folder)
+      def whole_files = WholeFolder.whole(test_files)
 
       private
 
@@ -182,7 +182,7 @@ module VBlank
           task(:all) { play_all_runs }
           desc "Run the golden path: the files #{golden_list} names and a few more at random, on every lowering"
           task(:golden) { play_golden_runs } if File.file?(golden_list.to_s)
-          desc "Run the end-to-end tests of #{whole_folder} on every lowering that plays each"
+          desc "Run the end-to-end tests of #{WholeFolder::FOLDER} on every lowering that plays each"
           task(:whole) { play_runs(whole_plays) } unless whole_files.empty?
         end
 
@@ -343,7 +343,7 @@ module VBlank
 
         abort "#{Lowering::CONSOLE_SETTING} is #{console}, and no run here plays games as the " \
               "#{Console.for(console).title}. Leave #{Lowering::CONSOLE_SETTING} out, or set it to " \
-              "#{Lowering.in_words(chosen.map(&:last).uniq)}."
+              "#{Lowering.in_words(chosen.map { |_, played_as| played_as }.uniq)}."
       end
 
       # Of +chosen+, the runs whose console has the variant VARIANT names; all of them when it names none.

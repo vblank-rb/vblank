@@ -16,13 +16,10 @@ class TestWholeFolder < Minitest::Test
 
   def test_other_files_are_not
     refute Whole.whole?("test/test_whole.rb")
+    refute Whole.whole?("test/whole.rb")
+    refute Whole.whole?("test/wholesome/x.rb")
     refute Whole.whole?("test/wholesome/test_x.rb")
     refute Whole.whole?("test/fields/whole/test_x.rb")
-  end
-
-  def test_a_game_can_name_another_folder
-    assert Whole.whole?("spec/end_to_end/test_x.rb", folder: "spec/end_to_end")
-    refute Whole.whole?("test/whole/test_x.rb", folder: "spec/end_to_end")
   end
 
   def test_a_list_of_files_is_split_into_the_suite_and_the_whole_game_tests

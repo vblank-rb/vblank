@@ -184,13 +184,21 @@ class TestGameSlices < Minitest::Test
     assert_predicate game.slice(:hero_room), :cut?
   end
 
-  def test_a_handle_that_cuts_nothing_is_the_whole_game
-    assert_predicate game, :whole_game?
-    assert_predicate game.with_features(:hero, :bat), :whole_game?, "every feature named is every feature"
-    refute_predicate game.with_features(:bat), :whole_game?
-    refute_predicate game.with_settings(room: 2), :whole_game?
-    refute_predicate game.starting_with(hero_x: 3), :whole_game?
-    refute_predicate game.slice(:silent), :whole_game?
+  def test_handles_that_cut_the_same_build_the_same_game
+    assert game.builds_as?(game)
+    assert game.builds_as?(game.with_features(:hero, :bat)), "every feature named is every feature"
+    assert game.slice(:hero_room).builds_as?(game.with_features(:hero).with_settings(room: 2).starting_with(hero_x: 40))
+    refute game.builds_as?(game.with_features(:bat))
+    refute game.builds_as?(game.with_settings(room: 2))
+    refute game.builds_as?(game.starting_with(hero_x: 3))
+    refute game.builds_as?(game.slice(:silent))
+  end
+
+  def test_a_handle_is_the_whole_game_only_where_it_is_marked
+    refute_predicate game, :marked_whole?
+    assert_predicate game.as_whole_game, :marked_whole?
+    refute_predicate game.as_whole_game.slice(:bat_only), :marked_whole?, "a build made from it is not the whole game"
+    assert game.as_whole_game.builds_as?(game)
   end
 
   def test_the_declared_slices_are_listed_in_the_order_written

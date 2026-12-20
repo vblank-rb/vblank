@@ -32,11 +32,45 @@ class TestSlicedTests < Minitest::Test
     end
   end
 
-  # A test class of a game whose helper said `sliced_from { game }`.
-  private def test_class(&body)
+  # Every call of the helper's maker, a line each, which the tests below count to see how often the
+  # whole game was made.
+  MAKER_CALLS = File.join(Dir.tmpdir, "vblank-test-sliced-maker-calls-84363").freeze
+
+  # A test class of a game whose helper said `sliced_from { game }`. The helpers that write the
+  # blocks are class methods, so a block's own `self` is this class, which a Ractor can share (a
+  # game's helper writes its block in a class or a module, as it does).
+  def self.made_test_class(&body)
     base = Class.new { include VBlank::Testing }
     base.sliced_from { TestSlicedTests.game }
     Class.new(base, &body)
+  end
+
+  # The same, for a helper whose maker adds a setting to every build of the game.
+  def self.made_test_class_with_a_setting_always_given
+    base = Class.new { include VBlank::Testing }
+    base.sliced_from { TestSlicedTests.game.with_settings(floor: 3) }
+    Class.new(base)
+  end
+
+  # The same, for a helper whose maker leaves a line in MAKER_CALLS each time it is run.
+  def self.made_test_class_that_counts_its_maker
+    base = Class.new { include VBlank::Testing }
+    base.sliced_from { TestSlicedTests.counting_game }
+    Class.new(base)
+  end
+
+  # A maker that reads a local variable, which a test in a Ractor could not read.
+  def self.sliced_from_a_block_reading_a_local(klass)
+    held = []
+    klass.sliced_from { held }
+  end
+
+  private def test_class(&body) = self.class.made_test_class(&body)
+  private def test_class_with_a_setting_always_given = self.class.made_test_class_with_a_setting_always_given
+
+  def self.counting_game
+    File.write(MAKER_CALLS, "made\n", mode: "a")
+    game
   end
 
   # +code+ evaluated as the file +path+ writes it, with +klass+ the class it declares in.
@@ -152,34 +186,83 @@ class TestSlicedTests < Minitest::Test
     assert_match(/slice :/, error.message)
   end
 
+  # The game is made when the class is written, so what cannot be built is refused there and not by
+  # the first test.
   def test_slices_that_come_to_the_whole_game_are_refused
     klass = test_class
-    written_in(SLICE_FILE, klass, "slice features: %i[opening red_field blue_field]")
-
-    error = assert_raises(ArgumentError) { klass.new.sliced_game }
+    error = assert_raises(ArgumentError) do
+      written_in(SLICE_FILE, klass, "slice features: %i[opening red_field blue_field]")
+    end
 
     assert_match(/whole game/, error.message)
     assert_match(/test\/whole/, error.message)
   end
 
+  def test_a_slice_is_the_whole_game_when_it_builds_what_the_helpers_game_builds
+    klass = test_class_with_a_setting_always_given
+    assert_raises(ArgumentError) { written_in(SLICE_FILE, klass, "slice features: %i[opening red_field blue_field]") }
+  end
+
+  def test_a_helper_that_always_gives_a_setting_is_the_whole_game_with_that_setting
+    klass = test_class_with_a_setting_always_given
+    written_in(SLICE_FILE, klass, "slice :red_board")
+    whole = Class.new(klass)
+    written_in(WHOLE_FILE, whole, "whole_game")
+
+    assert_equal source_of(self.class.game.with_settings(floor: 3).slice(:red_board)), source_of(klass.new.sliced_game)
+    assert_equal source_of(self.class.game.with_settings(floor: 3)), source_of(whole.new.whole_game)
+  end
+
+  def test_only_the_whole_game_test_gets_the_handle_that_is_kept_as_the_whole_game
+    sliced = test_class
+    written_in(SLICE_FILE, sliced, "slice :red_board")
+    whole = test_class
+    written_in(WHOLE_FILE, whole, "whole_game")
+
+    assert_predicate whole.new.whole_game, :marked_whole?
+    refute_predicate sliced.new.sliced_game, :marked_whole?
+  end
+
   def test_a_slice_the_game_does_not_name_is_refused_with_the_ones_it_does
     klass = test_class
-    written_in(SLICE_FILE, klass, "slice :dungeon")
-
-    error = assert_raises(ArgumentError) { klass.new.sliced_game }
+    error = assert_raises(ArgumentError) { written_in(SLICE_FILE, klass, "slice :dungeon") }
 
     assert_match(/red_board/, error.message)
   end
 
-  def test_a_game_with_no_sliced_from_is_told_where_to_say_it
+  def test_a_game_with_no_sliced_from_is_told_where_to_write_it
     klass = Class.new { include VBlank::Testing }
-    written_in(SLICE_FILE, klass, "slice :red_board")
-
-    error = assert_raises(ArgumentError) { klass.new.sliced_game }
+    error = assert_raises(ArgumentError) { written_in(SLICE_FILE, klass, "slice :red_board") }
 
     assert_match(/sliced_from/, error.message)
   end
 
+  # A maker a test in a Ractor cannot share is refused where it is written, in words that say what
+  # to do, and not by Ruby's own error in the first test that runs in a Ractor.
+  def test_a_maker_that_cannot_be_shared_is_refused_when_declared
+    klass = Class.new { include VBlank::Testing }
+    error = assert_raises(ArgumentError) { self.class.sliced_from_a_block_reading_a_local(klass) }
+
+    assert_match(/constant/, error.message)
+    assert_match(/method/, error.message)
+  end
+
+  # The whole game is made once, where the class is written, and every test in a Ractor reads that
+  # one: the maker is a block that reads a file in a game's helper, and each Ractor would make the
+  # game again.
+  def test_the_whole_game_is_made_once_and_shared_with_the_tests_in_ractors
+    File.delete(MAKER_CALLS) if File.exist?(MAKER_CALLS)
+    klass = self.class.made_test_class_that_counts_its_maker
+    written_in(SLICE_FILE, klass, "slice :red_board")
+    here = klass.new.sliced_game
+
+    seen = Array.new(3) { Ractor.new(klass) { |declared| declared.new.sliced_game.object_id } }.map(&:value)
+
+    assert_equal [here.object_id] * 3, seen
+    assert_equal ["made"], File.readlines(MAKER_CALLS, chomp: true)
+  ensure
+    File.delete(MAKER_CALLS) if File.exist?(MAKER_CALLS)
+  end
   def test_slice_takes_names_or_features_and_not_both
     klass = test_class
 

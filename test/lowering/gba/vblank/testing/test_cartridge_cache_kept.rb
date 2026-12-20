@@ -32,6 +32,14 @@ class TestCartridgeCacheKept < Minitest::Test
     assert_equal 30, marker_of("from-the-pack").fetch("days")
   end
 
+  # The whole game's builds are a kind of their own, in `.cache/vblank/whole` beside the slices'.
+  def test_the_whole_games_cache_is_the_kind_whole
+    Dir.chdir(@repository) { VBlank::Testing::CartridgeCache.whole(env: {}) }
+
+    assert File.file?(File.join(@repository, ".cache", "vblank", "whole", ".kept"))
+    refute File.exist?(File.join(@repository, ".cache", "vblank", "builds"))
+  end
+
   def test_a_persons_days_win_over_the_games
     Dir.chdir(@repository) do
       VBlank::Testing::CartridgeCache.new(kind: "from-the-pack", days: 30,
