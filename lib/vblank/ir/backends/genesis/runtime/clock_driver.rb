@@ -513,8 +513,8 @@ module VBlank
             # The registers every wave sets alike (ChipWrites.wave_voice_setup), written as the
             # Z80 powers on, with the rest of its start work and before READY: the 68000 waits for
             # that, and no wake and no clock count is running yet, so a song starting on the
-            # first pass shares no wake with them, and a wave sends only what differs
-            # (ClockPlayer :own_fm_pairs). Nothing else writes the wave voice beside a wave (an FM
+            # first pass shares no wake with them, and a wave's row holds only what differs
+            # (Z80SongTable.wave_rows). Nothing else writes the wave voice beside a wave (an FM
             # or wave song part is refused, Music#refuse_fm_beside_wave!).
             def emit_wave_voice_setup(z)
               z.load :hl, :wave_voice_setup

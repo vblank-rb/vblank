@@ -246,10 +246,9 @@ module VBlank
                                    "or wake the sound driver more often."
             end
 
-            # How many requests the statement +node+ puts in the ring: a song, an effect or a stop
-            # is one; a wave is one; a beep or a noise is each of its chip
-            # writes, its log entry and the
-            # stops of what a song's note on its voice was doing (#emit_game_sound_on).
+            # How many requests the statement +node+ puts in the ring: a song, an effect, a stop, a
+            # wave, a noise or a `stop_wave` is one, and a beep, a wave or a `stop_wave` is that and
+            # the stops of what a song's note on its voice was doing (#emit_game_sound_on).
             def requests_asked_by(node)
               case node.kind
               when :play_song, :stop_music, :hold_music, :play_from_list, :play_sound_effect then 1
@@ -262,7 +261,7 @@ module VBlank
             end
 
             def entry_requests(entry)
-              return 1 if %i[wave beep noise].include?(entry.first) && Runtime::ClockDriver.plays_songs? # its row's number and log entry
+              return 1 if %i[wave beep noise stop_wave].include?(entry.first) && Runtime::ClockDriver.plays_songs? # with its log entry
 
               ChipWrites.for_entry(entry, sound_voicing).size + 1
             end
@@ -386,6 +385,7 @@ module VBlank
             def emit_sound_entry(entry)
               return emit_wave_entry(entry) if entry.first == :wave && Runtime::ClockDriver.plays_songs?
               return emit_psg_sound_entry(entry) if %i[beep noise].include?(entry.first) && Runtime::ClockDriver.plays_songs?
+              return emit_stop_wave_entry(entry) if entry.first == :stop_wave && Runtime::ClockDriver.plays_songs?
 
               ChipWrites.for_entry(entry, sound_voicing).each do |write|
                 command, *numbers = Runtime::Sound.command_for(write)
@@ -414,6 +414,16 @@ module VBlank
             end
 
             def psg_rows = @psg_rows ||= Genesis::Z80SongTable.psg_rows(@program)
+
+            # `stop_wave` where the Z80 plays the songs: the wave voice keyed off and the log
+            # entry, in the one request. A game whose songs play the first FM voice has nothing
+            # of the wave's to stop, and only logs.
+            def emit_stop_wave_entry(entry)
+              number = Build.int(sound_entry_number(entry))
+              return sound_call("rt_sound_log", [number]) if ChipWrites.for_entry(entry, sound_voicing).empty?
+
+              sound_call("rt_sound_silence", [Build.int(0), number])
+            end
 
             # The number the cartridge's sound log keeps +entry+ as, the next one the first time.
             def sound_entry_number(entry) = @sound_entry_numbers[entry] ||= (@sound_entries << entry).size - 1

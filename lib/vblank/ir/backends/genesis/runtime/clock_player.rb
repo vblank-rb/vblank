@@ -412,7 +412,7 @@ module VBlank
             # took (Reference::Player#game_sound_on), and then each sound that is a number: a wave,
             # a beep or a noise is the number of its row in the table (Z80SongTable) and the number
             # of its sound log entry.
-            OWN_SILENCE = 0 # the voices whose bits are set, stopped
+            OWN_SILENCE = 0 # `stop_wave`: the wave voice keyed off, and its sound log entry
             OWN_LOG = 1 # the sound log's entry: the driver's own request (ClockDriver::LOG_REQUEST)
             OWN_STOP_WOBBLE = 2
             OWN_STOP_SHAPES = 3
@@ -1171,21 +1171,22 @@ module VBlank
               z.ret
             end
 
-            # The game's own sound (`beep`, `noise`, `stop_wave`), as the requests the 68000 player
-            # would have run (OWN_PSG_WRITE and the rest), taken from the ring by
-            # :take_player_command, which has the request's byte in A and HL on it. Each number the
-            # 68000 handed the routine is a long, high byte first, so a command's bytes are the
-            # request, the first number's four bytes (the word the routine reads is the last two)
-            # and the second's: HL walks them with INC L, since the ring is one page and a place in
-            # it wraps by itself. BC is kept by the caller; A, DE, HL and IX are free. The sound
-            # log's entry is the driver's own request (ClockDriver#emit_sound_log), not one of
-            # these.
+            # The game's own sound (`beep`, `noise`, `wave`, `stop_wave`), taken from the ring by
+            # :take_player_command, which has the request's byte in A and HL on it. A beep, a
+            # noise and a wave are each a number of a row in the cartridge's table and a sound log
+            # entry (:own_wave, :own_beep, :own_noise), and `stop_wave` the entry alone
+            # (:own_silence); the sound's own writes are made as the wake ends (:wave_flush,
+            # :psg_flush). Each number the 68000 handed the routine is a long, high byte first, so
+            # a command's bytes are the request, the first number's four bytes and the second's: HL
+            # walks them with INC L, since the ring is one page and a place in it wraps by itself.
+            # BC is kept by the caller; A, DE, HL and IX are free. The sound log's own request is
+            # the driver's (ClockDriver#emit_sound_log), not one of these.
             #
             # A voice the game's sound takes is the sound's until a song's note is struck on it
             # (:own_fade_taken_back), and the game's sound stops what a song's note on the voice was
             # doing by itself (Reference::Player#game_sound_on): its wobble, its tone shapes and its
             # swell under the music volume, and a fall or a fade it had, which the sound's own
-            # loudness replaces (Runtime::Sound's rt_sound_loud).
+            # loudness replaces (:own_loud_set).
             def emit_own_commands(z)
               z.label :player_own_command
               z.sub_a own_request_base
@@ -1405,49 +1406,31 @@ module VBlank
               z.ret
             end
 
-            # The voices whose bits are set, stopped: each PSG voice written silent and what it
-            # fell or faded by itself forgotten, and the wave voice's bit keys the first FM voice
-            # off (Runtime::Sound's rt_sound_silence).
+            # `stop_wave`: the first FM voice, the wave's, keyed off, and the request's sound log
+            # entry (the second number) made after it. A wave asked in this wake is still to be
+            # written, and the voice is keyed off after it (:wave_flush).
             def emit_own_silence(z)
               z.label :own_silence
-              4.times { z.inc :l }
-              # C the voices' bits, less the wave voice's (it is no PSG voice), shifted down a
-              # turn at a time as B counts the voices left, a record at a time through IX.
-              z.load :a, [:hl]
-              z.and_a ~(1 << ChipWrites::WAVE_VOICE) & 0xFF
-              z.load :c, :a
-              z.load :ix, VOICE_RECORDS
-              z.load :de, RECORD_BYTES
-              z.load :b, RECORD_VOICES
-              z.label :own_silence_voice
-              z.srl :c
-              z.jump :nc, :own_silence_next
-              z.load [:ix, RECORD_FADE + FADE_STEP], 0
-              z.load [:ix, RECORD_FALL + FALL_COUNT], 0
-              z.load :a, RECORD_VOICES
-              z.sub_a :b
-              3.times { z.rrca }
-              z.or_a 0x9F
-              z.load [PSG], :a
-              z.label :own_silence_next
-              z.add_index :ix, :de
-              z.decrement_jump_not_zero :own_silence_voice
-              z.bit ChipWrites::WAVE_VOICE, [:hl]
-              z.jump :z, :player_command_done
               if ClockDriver.takes_wave?
-                # A wave asked in this wake is still to be written, and the voice is keyed off after
-                # it (:wave_flush).
                 z.load :a, [WAVE_WANTED]
                 z.or_a :a
-                z.jump :z, :own_silence_wave_now
+                z.jump_relative :z, :own_silence_wave_now
                 z.load :a, 1
                 z.load [WAVE_STOP_AFTER], :a
-                z.jump :player_command_done
+                z.jump_relative :own_silence_logged
                 z.label :own_silence_wave_now
               end
               z.load :c, ChipWrites.key_code(0) | ChipWrites::KEY_OFF
               z.load :a, ChipWrites::KEY
               z.call :chip_write
+              z.label :own_silence_logged
+              if ClockDriver.logs_sound?
+                7.times { z.inc :l }
+                z.load :d, [:hl]
+                z.inc :l
+                z.load :e, [:hl]
+                z.call :log_entry
+              end
               z.jump :player_command_done
             end
 

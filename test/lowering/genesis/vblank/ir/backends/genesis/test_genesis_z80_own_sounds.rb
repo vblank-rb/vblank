@@ -2,18 +2,18 @@
 
 require "test_helper"
 
-# The game's own sounds (`beep`, `noise`, `stop_wave`) with the Z80 playing the songs
-# (Runtime::ClockPlayer). Each sound travels from the 68000 to the Z80's ring as the commands the
-# 68000 player would have run (the chip writes, then the sound log's entry, and the stops of what a
-# song's note was doing on the voice) and takes effect on the first wake at or after the blank
-# that ends the pass that made it, where the interpreter's program stamps it
+# The game's own sounds (`beep`, `noise`, `wave`, `stop_wave`) with the Z80 playing the songs
+# (Runtime::ClockPlayer). Each sound travels from the 68000 to the Z80's ring as one request: the
+# number of its row in the cartridge's table and its sound log entry (and, before it, the stops of
+# what a song's note was doing on the voice), and takes effect on the first wake at or after the
+# blank that ends the pass that made it, where the interpreter's program stamps it
 # (Reference::SoundProgram#end_pass). A beep takes the second square voice, so a song's note there
 # stops wobbling, stepping its shapes and swelling (Reference::Player#game_sound_on), and a fall
 # or a fade it had gives way to the beep's own loudness. The sound's own fade is counted a wake at
 # a time (Runtime::ClockPlayer, OWN_FADING).
 #
-# `wave` is about thirty writes of the FM chip (the first FM voice plays the waveform as four
-# sines), each a request in the ring (Runtime::ClockPlayer::OWN_FM_WRITE), then its log entry.
+# `wave` is eight writes of the FM chip (the first FM voice plays the waveform as four sines), a
+# row of the table that the wake writes once, after every request is taken.
 class TestGenesisZ80OwnSounds < Minitest::Test
   Genesis = VBlank::IR::Backends::Genesis
   Driver = Genesis::Runtime::ClockDriver

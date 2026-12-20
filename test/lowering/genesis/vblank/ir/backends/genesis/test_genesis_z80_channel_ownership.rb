@@ -10,8 +10,8 @@ require "stringio"
 # go at a rest; a song that stops frees its voices. No game can make a sound effect on the Z80 yet,
 # so the tests put a holder in the player's memory (OWNERS) as the effect that holds a voice will.
 #
-# The same file holds the game's own silence (OWN_SILENCE) over the PSG voices, which no verb sends
-# yet, put in the request ring by hand.
+# The same file holds the game's own silence (OWN_SILENCE), which keys the wave voice off, put in
+# the request ring by hand.
 class TestGenesisZ80ChannelOwnership < Minitest::Test
   Genesis = VBlank::IR::Backends::Genesis
   Runtime = Genesis::Runtime
@@ -55,7 +55,6 @@ class TestGenesisZ80ChannelOwnership < Minitest::Test
       game_loop do
         tunes.play 0 if count == 2
         beep 880 if count == 100_000
-        noise :explosion if count == 100_000
         count += 1
         wait_vblank
       end
@@ -238,70 +237,26 @@ class TestGenesisZ80ChannelOwnership < Minitest::Test
     end
   end
 
-  # The first number of the game's own sounds' requests in a player that holds voices.
-  private def own_request_base = Driver.with_clock_driver_built(plays_songs: true, holds_voices: true) { Player.own_request_base }
-
   private def logged(core) = core.z80_ram_read8(Driver::SOUND_LOGGED) | (core.z80_ram_read8(Driver::SOUND_LOGGED + 1) << 8)
 
-  # --- The game's own silence over the PSG voices, put in the ring by hand ---
-
-  # A command in the request ring as the 68000 codes it, taken at the Z80's next wake: the batch's
-  # tag, the count of commands, then the request and its two numbers (a long each, high byte first).
-  private def send_request(core, request, first, second)
-    tail = core.z80_ram_read8(Driver::TAIL)
-    bytes = [core.z80_ram_read8(Driver::DUE_BLANK), 1, request, *long_bytes(first), *long_bytes(second)]
-    bytes.each_with_index { |byte, at| core.z80_ram_write8(Driver::RING + ((tail + at) & 0xFF), byte) }
-    core.z80_ram_write8(Driver::HEAD, (tail + bytes.size) & 0xFF)
-    4.times { core.run_frame }
-  end
-
-  private def long_bytes(value) = [24, 16, 8, 0].map { |shift| (value >> shift) & 0xFF }
-
-  private def silent_game
+  # The game's own silence is `stop_wave`: it keys the wave voice off after a wave's writes, in a
+  # player that holds voices, and logs the stop. The checked run holds the chip to the log.
+  def test_stop_wave_keys_the_wave_voice_off_beside_effects_and_is_logged
     chime = unplayed_effect
-    proc do
+    game = VBlank.game("Z80 STOP WAVE", consoles: %i[genesis]) do
       enable_sound
       sound_driver interrupts_per_second: WAKES
       sound_effects :sfx, { chime: chime }
-      tunes = songs :music, [Score.new(tempo: 60, ticks_per_beat: 24, length: 4, plays_once: true, parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: :C4, length: 1)])])]
       count = 0
       game_loop do
-        tunes.play 0 if count == 100_000
-        beep 880 if count == 100_000
-        noise :explosion if count == 100_000
+        wave :sawtooth, :C4, volume: :full if count == 10
+        stop_wave if count == 20
         count += 1
         wait_vblank
       end
     end
-  end
+    run = Driver.with_clock_driver_built(plays_songs: true, holds_voices: true) { Genesis::CheckedRun.new.run(game.program(console: :genesis), frames: 40) }
 
-  # Own silence stops each PSG voice whose bit is set to the loudness register's silent value
-  # (0x9F, 0xBF, 0xFF for voices 0, 1 and 3) and leaves the wave voice's bit, which is no PSG
-  # voice, alone.
-  def test_own_silence_writes_silence_to_the_psg_voices_whose_bits_are_set_and_skips_the_wave_bit
-    request_base = own_request_base
-    with_core(silent_game) do |core|
-      run_frames(core, 4)
-      send_request(core, request_base + Player::OWN_BEEP, 0, 0)
-      send_request(core, request_base + Player::OWN_NOISE, 1, 0) # row 0 is the beep, row 1 the noise
-
-      assert_empty core.psg_registers.values_at(3, 7).select { |level| level == 15 }, "the beep's voice and the noise voice are loud before"
-      send_request(core, request_base + Player::OWN_SILENCE, 0b1111, 0)
-
-      assert_equal [15, 15], core.psg_registers.values_at(3, 7), "voices 1 and 3 are silent, the wave voice's bit is skipped"
-    end
-  end
-
-  def test_own_silence_leaves_a_voice_whose_bit_is_not_set_alone
-    request_base = own_request_base
-    with_core(silent_game) do |core|
-      run_frames(core, 4)
-      send_request(core, request_base + Player::OWN_BEEP, 0, 0)
-      send_request(core, request_base + Player::OWN_NOISE, 1, 0) # row 0 is the beep, row 1 the noise
-      send_request(core, request_base + Player::OWN_SILENCE, 0b0010, 0)
-
-      assert_equal 15, core.psg_registers.fetch(3)
-      refute_equal 15, core.psg_registers.fetch(7)
-    end
+    assert_equal %i[wave stop_wave], run.z80_log.entries.map(&:first) & %i[wave stop_wave]
   end
 end
