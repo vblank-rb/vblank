@@ -298,13 +298,16 @@ module VBlank
 
           # How many entries the Z80's log holds now, those in +@logged_entries+ (the interpreter's
           # words as the cartridge logged them), and the chips' registers kept beside the count
-          # unless the Z80 is part way through a tick (ClockPlayer::TICKING) or the 68000 in an
-          # interrupt.
+          # unless the Z80 is part way through a tick (ClockPlayer::TICKING), part way through a
+          # batch (ClockPlayer::PART_TAKEN: a wave's log entry is made in the wake that takes the
+          # batch and its chip writes finish in the next, ClockDriver#emit_take_batches), or the
+          # 68000 in an interrupt.
           def read_z80_sounds
             @logged_entries = @z80_entries
             count = @z80_entries.size
             ticking = @core.z80_ram_read8(Runtime::ClockPlayer::TICKING) == 1
-            keep_chip_read(count, z80_song_ticks_walked, z80_wakes_stepped) unless ticking || inside_interrupt_handler?
+            part_taken = !@core.z80_ram_read8(Runtime::ClockPlayer::PART_TAKEN).zero?
+            keep_chip_read(count, z80_song_ticks_walked, z80_wakes_stepped) unless ticking || part_taken || inside_interrupt_handler?
             count
           end
 
@@ -668,6 +671,7 @@ module VBlank
             @z80_kinds = { @z80_driver.address_of(:wake_entry) => :wake, @z80_driver.address_of(:wake_return) => :wake_returns,
                            @z80_driver.address_of(:batch_taken) => :batch_taken,
                            @z80_driver.address_of(:timer_started) => :timer_loaded }
+            @z80_kinds[@z80_driver.address_of(:batch_part)] = :batch_taken if @z80_driver.label_addresses.key?(:batch_part)
             @z80_kinds[@z80_driver.address_of(:log_made)] = :log_entry if @rom.built.code.key?("rt_clock_driver_logs")
             @z80_kinds[@z80_driver.address_of(:song_frame)] = :song_tick if z80_plays?
             @z80_kinds[@z80_driver.address_of(:song_tick)] = :wake_started if z80_plays?

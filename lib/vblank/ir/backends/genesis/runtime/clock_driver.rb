@@ -84,6 +84,8 @@ module VBlank
             # request, then the two numbers the game handed it, a long each, high byte first.
             RING = 0x1C00
             COMMAND_BYTES = 9
+            REQUEST_DONE = 0xFF # a command's request once it is carried out ahead of its turn: nothing
+            PART_RESUMED = 0xFF # in ClockPlayer::PART_TAKEN while the rest of a batch is being carried out
             REMAINDER = MAILBOX + 0x12 # Cycles the next run-out falls past its wake, two bytes
 
             # The cartridge reader (#emit_rom_reader), in the page after the ring. The Z80 sees the
@@ -853,10 +855,34 @@ module VBlank
             # DUE_BLANK less the tag is under half a byte. The commands are not carried out yet;
             # the 68000's player still does the work. A batch is whole when the head moves, as the
             # 68000 writes it with the bus held.
+            #
+            # ### A batch taken over two wakes
+            #
+            # A wave's chip writes are most of a wake (ClockPlayer :own_fm_pairs), and a song's tick
+            # can share it, so a wake carries out at most PAIRS_A_WAKE of those requests.
+            # At the next one it stops, leaving the rest of the batch in the ring: TAIL is moved to
+            # the next command, PART_TAKEN holds how many commands are left, and
+            # the next wake goes on from there before it looks at any later batch, so nothing is
+            # carried out out of the order the game asked for it. The batch counts as taken (TAKEN)
+            # when its last command is.
             def emit_take_batches(z)
               z.label :take_batches
               z.load :a, [HEAD]
               z.load :c, :a
+              if takes_wave?
+                z.load :a, ClockPlayer::PAIRS_A_WAKE
+                z.load [ClockPlayer::PAIRS_LEFT], :a
+                z.load :a, [ClockPlayer::PART_TAKEN]
+                z.or_a :a
+                z.jump :z, :take_next
+                z.load :b, :a
+                z.load :a, PART_RESUMED
+                z.load [ClockPlayer::PART_TAKEN], :a
+                z.load :a, [TAIL]
+                z.load :l, :a
+                z.load :h, RING >> 8
+                z.jump :take_skip
+              end
               z.label :take_next
               z.load :a, [TAIL]
               z.cp_a :c
@@ -874,6 +900,17 @@ module VBlank
               z.load :a, :b
               z.or_a :a
               z.jump :z, :take_skipped
+              if takes_wave?
+                z.load :a, [:hl]
+                z.cp_a ClockPlayer.own_request_base + ClockPlayer::OWN_FM_PAIRS
+                z.jump :nz, :take_command
+                z.load :a, [ClockPlayer::PAIRS_LEFT]
+                z.or_a :a
+                z.jump :z, :take_part
+                z.dec :a
+                z.load [ClockPlayer::PAIRS_LEFT], :a
+                z.label :take_command
+              end
               z.call :take_player_command if plays_songs?
               if logs_sound?
                 z.load :a, [LOG_REQUEST]
@@ -888,6 +925,11 @@ module VBlank
               z.label :take_skipped
               z.load :a, :l
               z.load [TAIL], :a
+              if takes_wave?
+                z.load :a, [ClockPlayer::PART_TAKEN]
+                z.or_a :a
+                z.jump :nz, :take_resumed_end
+              end
               # Where the Z80 has taken a batch: the emulator reads when it gets here (a label costs
               # no bytes).
               z.label :batch_taken
@@ -895,6 +937,54 @@ module VBlank
               z.inc :a
               z.load [TAKEN], :a
               z.jump :take_next
+              if takes_wave?
+                # The last command of a batch that was taken over two wakes: the batch was taken
+                # (:batch_part) when its first part was.
+                z.label :take_resumed_end
+                z.xor_a :a
+                z.load [ClockPlayer::PART_TAKEN], :a
+                z.load :a, [TAKEN]
+                z.inc :a
+                z.load [TAKEN], :a
+                z.jump :take_next
+                z.label :take_part
+                # The flags of the first test are kept through the loads that follow it: nonzero
+                # where this batch was part taken before.
+                z.load :a, [ClockPlayer::PART_TAKEN]
+                z.or_a :a
+                z.load :a, :l
+                z.load [TAIL], :a
+                z.load :a, :b
+                z.load [ClockPlayer::PART_TAKEN], :a
+                z.ret :nz
+                # The first time: the sound log's entries of the commands still to come are made
+                # now, on the wake that took the batch, as the interpreter logs a pass's sounds
+                # together at its end, and each such command is marked done so the wake that goes
+                # on with the batch does not log it again.
+                if logs_sound?
+                  z.push :bc
+                  z.push :hl
+                  z.label :take_part_logs
+                  z.load :a, [LOG_REQUEST]
+                  z.cp_a [:hl]
+                  z.jump :nz, :take_part_next
+                  z.call :take_log_command
+                  z.load [:hl], REQUEST_DONE
+                  z.label :take_part_next
+                  z.load :a, :l
+                  z.add_a COMMAND_BYTES
+                  z.load :l, :a
+                  z.dec :b
+                  z.jump :nz, :take_part_logs
+                  z.pop :hl
+                  z.pop :bc
+                end
+                # Where the Z80 has taken a batch part way, the first time: the emulator reads it as
+                # it reads :batch_taken, since the log's entries of the batch are made (a label
+                # costs no bytes).
+                z.label :batch_part
+                z.ret
+              end
             end
 
             # HL the cycles the last run-out fell past its wake, DE the cycles over a whole number

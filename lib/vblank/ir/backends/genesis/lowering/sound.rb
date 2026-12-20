@@ -370,13 +370,16 @@ module VBlank
               writes = ChipWrites.for_entry(entry, sound_voicing)
               raise LoweringError, "a wave writes #{writes.inspect}, which is not the FM chip's first part alone" unless writes.all? { |write| write.first == :fm && write[1] < 0x100 }
 
+              # The entry goes first, so it is logged on the wake that takes the batch while the
+              # writes go on over two (ClockDriver#emit_take_batches); the interpreter logs only
+              # the entry, at the pass end.
+              sound_call("rt_sound_log", [Build.int(sound_entry_number(entry))])
               writes.each_slice(4) do |four|
                 pairs = four.map { |write| [write[1], write[2]] }
                 pairs.fill([Runtime::ClockPlayer::FM_PAIR_NONE, 0], pairs.size...4)
                 numbers = pairs.each_slice(2).map { |two| two.flatten.inject(0) { |word, byte| (word << 8) | byte } }
                 sound_call("rt_fm_write_pairs", numbers.map { |number| Build.int(number >= 0x8000_0000 ? number - 0x1_0000_0000 : number) })
               end
-              sound_call("rt_sound_log", [Build.int(sound_entry_number(entry))])
             end
 
             # The number the cartridge's sound log keeps +entry+ as, the next one the first time.

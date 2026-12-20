@@ -42,20 +42,20 @@ class TestGenesisZ80OwnSounds < Minitest::Test
   # The game plays the song on pass 2, beeps on +beep_at+ (decaying as +beep_decay+ says), makes a
   # noise on +noise_at+, stops the wave on +stop_wave_at+ and sets the music volume to +level+ on
   # pass +level_at+ (nil: never).
-  private def program_of(score, beep_at: nil, beep_decay: :fast, noise_at: nil, stop_wave_at: nil, level_at: nil, level: 50, second_beep_at: nil, waves: {})
+  private def program_of(score, beep_at: nil, beep_decay: :fast, noise_at: nil, stop_wave_at: nil, level_at: nil, level: 50, second_beep_at: nil, waves: {}, wakes: WAKES, play_at: 2)
     game = VBlank.game("Z80 OWN", consoles: %i[genesis]) do
       enable_sound
-      sound_driver interrupts_per_second: WAKES
+      sound_driver interrupts_per_second: wakes
       tunes = songs :music, [score]
       count = 0
       game_loop do
-        tunes.play 0 if count == 2
+        tunes.play 0 if count == play_at
         music_volume level if count == level_at
         beep 880, decay: beep_decay if count == beep_at
         beep 440, decay: :none if count == second_beep_at
         noise :explosion if count == noise_at
-        stop_wave if count == stop_wave_at
         waves.each { |at, (shape, pitch, volume)| wave shape, pitch, volume: volume if count == at }
+        stop_wave if count == stop_wave_at
         count += 1
         wait_vblank
       end
@@ -347,5 +347,69 @@ class TestGenesisZ80OwnSounds < Minitest::Test
     end
 
     assert_operator wakes.max, :<=, Driver::COMPILE_TICK_P95_TSTATES
+  end
+
+  private def wake_tstates_of(program, frames: FRAMES)
+    log = Driver.with_clock_driver_built(plays_songs: true, z80_log: true) { Genesis::HeadlessRun.new.run(program, frames: frames) }.z80_log
+    log.arrivals.each_index.filter_map do |at|
+      next unless log.arrivals[at].kind == :wake
+
+      ended = log.arrivals.drop(at + 1).find { |arrival| arrival.kind == :wake_returns }
+      (ended.cycle - log.arrivals[at].cycle) / Driver::CYCLES_A_TSTATE if ended
+    end
+  end
+
+  # The song's ticks fall on different wakes, so a wave's writes share a wake with a song tick on
+  # some passes and not on others. The bound holds on every pass the wave can be made on, through
+  # the whole song to the wake that stops it (the song starts on pass 2 and runs about 100 passes),
+  # at the wake rates a wave can be built at (at 25 a second the pass's requests do not fit the
+  # ring), and with the song started a few passes later so that its ticks fall on other wakes.
+  private def assert_no_wake_of_a_wave_over_the_bound_on_any_pass(wakes, play_at)
+    (4..109).each do |at|
+      program = program_of(plain_score, waves: { at => [:sawtooth, :C4, :full] }, wakes: wakes, play_at: play_at)
+
+      assert_operator wake_tstates_of(program, frames: FRAMES + 10).max, :<=, Driver::COMPILE_TICK_P95_TSTATES,
+                      "wave on pass #{at}, #{wakes} wakes a second, song from pass #{play_at}"
+    end
+  end
+
+  def test_no_wake_of_a_wave_is_over_the_bound_on_any_pass_at_50_wakes_a_second
+    assert_no_wake_of_a_wave_over_the_bound_on_any_pass(50, 2)
+  end
+
+  def test_no_wake_of_a_wave_is_over_the_bound_on_any_pass_at_100_wakes_a_second
+    assert_no_wake_of_a_wave_over_the_bound_on_any_pass(100, 2)
+  end
+
+  def test_no_wake_of_a_wave_is_over_the_bound_on_any_pass_with_the_song_started_on_pass_3
+    assert_no_wake_of_a_wave_over_the_bound_on_any_pass(50, 3)
+  end
+
+  def test_no_wake_of_a_wave_is_over_the_bound_on_any_pass_with_the_song_started_on_pass_7
+    assert_no_wake_of_a_wave_over_the_bound_on_any_pass(50, 7)
+  end
+
+  # A wave's writes take two wakes, and a request asked after it (a stop of the wave, a second
+  # wave) is carried out after the last of them, as the interpreter orders it: the chip ends as the
+  # interpreter's log says, which the checked run reads at each pass's end.
+  def test_a_stop_asked_in_the_pass_of_a_wave_comes_after_its_writes
+    program = program_of(plain_score, waves: { BEEP_AT => [:sawtooth, :C4, :full] }, stop_wave_at: BEEP_AT)
+    run = checked_run(program)
+
+    assert_equal %i[wave stop_wave], run.z80_log.entries.map(&:first) & %i[wave stop_wave]
+  end
+
+  def test_a_second_wave_asked_in_the_pass_after_a_wave_is_not_mixed_into_its_writes
+    program = program_of(plain_score, waves: { BEEP_AT => [:sawtooth, :C4, :full], (BEEP_AT + 1) => [:square, :E4, :half] }, wakes: 100)
+    run = checked_run(program)
+
+    assert_equal 2, run.z80_log.entries.count { |entry| entry.first == :wave }
+  end
+
+  # Over a run long enough for both to finish, the Z80's log is the interpreter's whole log.
+  def test_the_z80_log_of_a_wave_over_a_whole_song_is_the_interpreters_whole_log
+    program = program_of(plain_score, waves: { BEEP_AT => [:sawtooth, :C4, :full] }, stop_wave_at: BEEP_AT + 20)
+
+    assert_equal interpreter_log(program, frames: FRAMES + 10), z80_log(program, frames: FRAMES + 10)
   end
 end
