@@ -298,10 +298,10 @@ module VBlank
             # Z80 spends about that many T-states before it says it is ready (#emit_start_stall),
             # as a program with a longer power-on clearing would, to show the 68000 waits for it
             # before the game goes on.
-            def with_clock_driver_built(begin_pad_nops: 0, start_delay_cycles: START_DELAY_CYCLES, rom_reader: nil, z80_log: nil,
+            def with_clock_driver_built(begin_pad_nops: 0, sounder_pad_nops: 0, start_delay_cycles: START_DELAY_CYCLES, rom_reader: nil, z80_log: nil,
                                         z80_probe: nil, shipped: false, plays_songs: false, holds_voices: false, slow_reads: false, start_stall_tstates: 0)
               keys = %i[genesis_clock_driver_stall genesis_clock_driver_slow_reads genesis_clock_driver_built genesis_clock_driver_pad genesis_clock_driver_delay genesis_clock_driver_reader
-                        genesis_clock_driver_logs genesis_clock_driver_probes genesis_clock_driver_plays genesis_clock_driver_holders]
+                        genesis_clock_driver_logs genesis_clock_driver_probes genesis_clock_driver_plays genesis_clock_driver_holders genesis_clock_driver_sounder_pad]
               rom_reader = plays_songs if rom_reader.nil?
               z80_log = plays_songs if z80_log.nil?
               z80_probe = rom_reader if z80_probe.nil?
@@ -309,6 +309,7 @@ module VBlank
               before = keys.map { |key| Thread.current.thread_variable_get(key) }
               Thread.current.thread_variable_set(:genesis_clock_driver_built, true)
               Thread.current.thread_variable_set(:genesis_clock_driver_pad, begin_pad_nops)
+              Thread.current.thread_variable_set(:genesis_clock_driver_sounder_pad, sounder_pad_nops)
               Thread.current.thread_variable_set(:genesis_clock_driver_stall, start_stall_tstates)
               Thread.current.thread_variable_set(:genesis_clock_driver_delay, start_delay_cycles)
               Thread.current.thread_variable_set(:genesis_clock_driver_reader, rom_reader)
@@ -431,6 +432,10 @@ module VBlank
 
             # The NOPs a test asked to put before the clock starts (#with_clock_driver_built).
             def begin_pad_nops = Thread.current.thread_variable_get(:genesis_clock_driver_pad) || 0
+
+            # The NOPs a test put at the start of the recordings' sounder, to show a sounder too
+            # slow for the sample clock fails the checks (#with_clock_driver_built).
+            def sounder_pad_nops = Thread.current.thread_variable_get(:genesis_clock_driver_sounder_pad) || 0
 
             # The T-states a test asked the Z80 to spend before it is ready
             # (#with_clock_driver_built).
@@ -718,18 +723,50 @@ module VBlank
               z.label :wake_entry
               z.nop
               z.call :take_batches
-              z.call :recording_wake if takes_recordings?
+              if takes_recordings?
+                # Only a wake with a play asked for or playing has work for the recording.
+                z.load :a, [ClockRecordings::ASKED]
+                z.or_a :a
+                z.jump_relative :nz, :recording_wake_has_work
+                z.exx
+                z.bit 7, :h
+                z.exx
+                z.jump_relative :z, :recording_wake_has_none
+                z.label :recording_wake_has_work
+                z.call :recording_wake
+                z.label :recording_wake_has_none
+              end
               # The song's chip writes come before the timer's own bookkeeping: that waits for the
               # next overflow, a whole tick away, while a note is heard from when its write is made.
               z.call :song_tick if plays_songs?
               z.call :advance_moment
+              if takes_recordings?
+                # Timer B's flag is up again where it ran out while this wake was running, which the
+                # write below would clear unseen (ClockRecordings#emit_wake_work).
+                z.load :a, [ClockRecordings::TIMER_B_ARMED]
+                z.or_a :a
+                z.jump_relative :z, :wake_on_time
+                z.xor_a :a
+                z.load [ClockRecordings::TIMER_B_ARMED], :a
+                z.load :a, [YM_ADDRESS]
+                z.and_a TIMER_B_FLAG
+                z.jump_relative :z, :wake_on_time
+                z.load :a, 1
+                z.load [ClockRecordings::TIMER_B_PASSED], :a
+                z.label :wake_on_time
+              end
               z.load :a, TIMER_CONTROL
               z.load :c, timers_running
               z.call :chip_write
               z.call :next_count
               # The recording's bank shown again: the song's reads moved the window, and the
               # sounder reads next. It is part of the wake, and of the gap the DAC is quiet for.
-              z.call :recording_wake_end if takes_recordings?
+              if takes_recordings?
+                z.exx
+                z.bit 7, :h
+                z.exx
+                z.call :nz, :recording_wake_end
+              end
               z.label :wake_return
               z.call :serve_probe if probes_rom?
               z.jump :poll

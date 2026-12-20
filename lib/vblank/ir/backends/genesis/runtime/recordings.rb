@@ -243,6 +243,10 @@ module VBlank
             # Z80 sounds SAMPLES_A_SECOND on an NTSC console.
             def z80_step(step, voice_hz) = [(step * voice_hz / SAMPLES_A_SECOND / 256).round, 0xFFFF].min
 
+            # The same step in 65536ths of a sample, which the song player's sounder keeps so a long
+            # note's pitch and end do not drift from the mixer's.
+            def z80_fine_step(step, voice_hz) = (step * voice_hz / SAMPLES_A_SECOND).round
+
             # +glides+ for a game with a recorded note that glides (`glides: true`), whose runtime then
             # carries what bends one (#emit_glide) and its sound processor takes a new step mid-play.
             # +sides+ for a game with a recorded note off the middle of the speakers, whose rows then name

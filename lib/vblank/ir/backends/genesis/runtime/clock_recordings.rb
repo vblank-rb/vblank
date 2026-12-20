@@ -26,7 +26,7 @@ module VBlank
           # came, not how many. The wake knows how many ticks the interval it ends holds (the driver
           # wrote the Timer B count of every interval itself: ClockDriver's GAP_WRITTEN, four
           # samples a tick of Timer B), so the reader is put where those ticks would have taken
-          # it had the sounder sounded every one (#emit_gap_advance), with nothing written to the
+          # it had the sounder sounded every one (#emit_gap_moves), with nothing written to the
           # DAC for the ones it missed, as Recordings#driver passes over what a stop covered. The
           # recording is then where the chip's clock has it at the wake, whatever the wake cost.
           #
@@ -34,7 +34,7 @@ module VBlank
           #
           # A note's pitch is the step the reader moves by on each tick of Timer A: a whole sample
           # for a note at the recording's own pitch, more for a higher one, less for a lower, in
-          # 256ths of a sample (Recordings.z80_step), kept in the note's row
+          # 65536ths of a sample (Recordings.z80_fine_step), kept in the note's row
           # (Z80SongTable::RECORD_ROW_BYTES). The sounder adds it to the reader with the part of a
           # sample over carried from one tick to the next, so a tick that does not reach the next
           # sample sounds the same one again, as the interpreter's mixer does.
@@ -92,26 +92,34 @@ module VBlank
             # The row (its place in the table) of the note sounding, nought for none: what the
             # checked run reads to say which recording sounds. Two bytes.
             PLAYING_ROW = STATE + 23
-            # What a note's row gives (Z80SongTable::RECORD_ROW_BYTES): the step, a byte of 256ths
-            # and a byte of whole samples, then how far a wake moves the reader, for the wakes'
-            # least gap of ticks and for one tick more, a byte of 256ths and a word of samples each.
-            ASKED_COUNT = STATE + 25 # two bytes: how many samples the recording has
+            # What a note's row gives (Z80SongTable::RECORD_ROW_BYTES) after its place: how many
+            # samples the recording has, the step (a word of 65536ths and a byte of whole samples),
+            # then how far a wake moves the reader, for the wakes' least gap of ticks and for one
+            # tick more, a word of 65536ths and a word of samples each.
+            ASKED_COUNT = STATE + 25
             ASKED_STEP = ASKED_COUNT + 2
-            ROW_FIELD_BYTES = 10
-            ASKED_ADVANCE = ASKED_STEP + 2
-            ADVANCE_BYTES = 3
-            # The part of a sample the reader is past the place KEPT_PLACE says, in 256ths, as the
-            # last wake left it.
-            MODEL_FRACTION = STATE + 35
+            ASKED_ADVANCE = ASKED_STEP + 3
+            ADVANCE_BYTES = 4
+            ROW_FIELD_BYTES = 2 + 3 + (2 * ADVANCE_BYTES)
+            # The part of a sample the reader is past the place KEPT_PLACE says, in 65536ths, as the
+            # last wake left it: two bytes, the last of the state.
+            MODEL_FRACTION = STATE + 38
+            # One where a wake ran on past the next overflow of Timer B, which the chip's one flag
+            # for it shows only as that overflow lost: the interval after it is two gaps long.
+            TIMER_B_PASSED = STATE + 15
+            # One while the wake has cleared Timer B's flag to watch it (TIMER_B_PASSED).
+            TIMER_B_ARMED = STATE + 16
             # Nought, or one once the sounder has gone on to the next bank in the interval a wake
             # ends, which the wake's own count of the reader then finds already done
-            # (#emit_gap_advance). Four bytes of the state are free below it.
+            # (#emit_gap_moves). Four bytes of the state are free below it.
             SOUNDER_WENT_ON = STATE + 14
             STRETCH_SAMPLES = 0x8000
             # What register $27 is told while a recording is built in: both timers running, both
             # flags cleared (Recordings::BOTH_TICKS_SEEN), and with only Timer A's flag cleared
             # (Timer B's flag is the wake's to see).
             TIMERS_RUNNING = Recordings::BOTH_TICKS_SEEN
+            # Both timers running with only Timer B's flag cleared.
+            TIMER_B_SEEN = 0x2F
             SAMPLE_TICK_SEEN = Recordings::SAMPLE_TICK_SEEN
             DAC_REGISTER = ChipWrites::DAC_SAMPLE
             DAC_ENABLE = 0x2B
@@ -144,6 +152,7 @@ module VBlank
               z.relaxing do
                 emit_sounder(z)
                 emit_wake_work(z, gap_ticks)
+                emit_gap_moves(z, gap_ticks)
                 emit_recorded_note(z)
                 emit_stretches(z)
               end
@@ -187,9 +196,10 @@ module VBlank
             #
             # ### The registers
             #
-            # HL' is the reader's place in the cartridge window, and B' the part of a sample the
-            # reader is past it, in 256ths. The step is two operands written into the adds that
-            # move the reader (:step_fraction, :step_whole), and the last place of the stretch the
+            # HL' is the reader's place in the cartridge window, and IY the part of a sample the
+            # reader is past it, in 65536ths, with DE' the step's part of a sample added to it. The
+            # whole samples of the step are an operand written into the add that moves the reader
+            # (:step_whole), and the last place of the stretch the
             # reader is in two more (:end_low, :end_high), each written when a play begins or goes
             # on to the next bank. A reader that plays nothing has no place, and so none with the
             # top bit set, which is every place in the window.
@@ -202,6 +212,7 @@ module VBlank
             def emit_sounder(z)
               z.label :sound_sample
               z.exx
+              ClockDriver.sounder_pad_nops.times { z.nop }
               z.load :a, 0x27
               z.load [ClockDriver::YM_ADDRESS], :a
               z.load :a, SAMPLE_TICK_SEEN
@@ -209,9 +220,7 @@ module VBlank
               z.bit 7, :h
               z.jump :z, :sample_nothing
               z.load :c, [:hl]
-              z.load :a, :b
-              z.add_a 0, at: :step_fraction
-              z.load :b, :a
+              z.data_bytes(0xFD, 0x19) # ADD IY,DE: the part of a sample, DE its step
               z.load :a, :l
               z.adc_a 0, at: :step_whole
               z.load :l, :a
@@ -236,7 +245,9 @@ module VBlank
               # The reader ran off the window's end: the next bank's stretch, or the recording's
               # end where there is none.
               z.label :sample_window_over
+              z.push :de
               z.call :recording_next_stretch
+              z.pop :de
               z.load :a, 1
               z.load [SOUNDER_WENT_ON], :a
               z.bit 7, :h
@@ -296,24 +307,16 @@ module VBlank
               z.load :e, :a
               z.call :fetch
               z.load :d, :a
-              # The row's count, step and moves, read straight from the window where the row does
-              # not reach its end (the last 256 places are read a byte at a time, through :fetch).
+              # The row's count, step and moves, a byte at a time through :fetch, which goes on
+              # into the next bank where the table does.
               z.push :de
               z.load :de, ASKED_COUNT
-              z.load :a, :h
-              z.inc :a
-              z.jump_relative :z, :recording_row_by_bytes
-              z.load :bc, ROW_FIELD_BYTES
-              z.ldir
-              z.jump_relative :recording_row_read
-              z.label :recording_row_by_bytes
               z.load :b, ROW_FIELD_BYTES
               z.label :recording_row_byte
               z.call :fetch
               z.load [:de], :a
               z.inc :de
               z.decrement_jump_not_zero :recording_row_byte
-              z.label :recording_row_read
               z.pop :de
               z.call :table_at
               z.load [ASKED_PLACE], :hl
@@ -328,23 +331,31 @@ module VBlank
               z.load [PLAYING_BANK], :hl
               z.load :a, 0xFF
               z.load [UNSAFE_REST], :a
-              z.load :a, [ASKED_STEP]
-              z.load [:step_fraction], :a
-              z.load :a, [ASKED_STEP + 1]
+              z.load :a, [ASKED_STEP + 2]
               z.load [:step_whole], :a
               z.load :hl, [ASKED_PLACE]
               z.load :de, [ASKED_COUNT]
               z.call :recording_stretch_set
               z.load :hl, [ASKED_PLACE]
               z.load [KEPT_PLACE], :hl
-              z.xor_a :a
-              z.load [MODEL_FRACTION], :a
-              z.load [SOUNDER_WENT_ON], :a
               z.push :hl
+              z.load :hl, 0
+              z.load [MODEL_FRACTION], :hl
+              z.xor_a :a
+              z.load [SOUNDER_WENT_ON], :a
+              z.load [TIMER_B_PASSED], :a
+              z.inc :a
+              z.load [TIMER_B_ARMED], :a
+              z.data_bytes(0xFD, 0x21, 0, 0) # LD IY,0
               z.exx
               z.pop :hl
-              z.load :b, 0
+              z.load :de, [ASKED_STEP]
               z.exx
+              # Timer B's flag is cleared here as in a wake of a recording playing, to see it
+              # run out again while the rest of the wake runs.
+              z.load :a, ClockDriver::TIMER_CONTROL
+              z.load :c, TIMER_B_SEEN
+              z.call :chip_write
               z.load :a, DAC_ENABLE
               z.load :c, DAC_ON
               z.jump :chip_write
@@ -453,7 +464,7 @@ module VBlank
             # came, not how many. The wake knows how many ticks the interval it ends holds (the
             # driver wrote the Timer B count of every interval itself, GAP_WRITTEN, four samples a
             # tick of Timer B), so the reader is put where the interval's ticks times the step
-            # (the row's two moves, one for each gap there is, #emit_gap_advance) would have it
+            # (the row's two moves, one for each gap there is, #emit_gap_moves) would have it
             # had the sounder sounded every one. Whatever it moved on by in the interval is set
             # aside, so a recording is where the chip's clock has it at the wake whatever the wake
             # cost, and no wake does a sum for each sample it covered.
@@ -479,41 +490,69 @@ module VBlank
               z.load [ClockDriver::ROM_UNSAFE], :a
               z.jump_relative :recording_expected
               z.label :recording_in_play
-              emit_gap_advance(z, gap_ticks)
+              # Timer B's flag is cleared, so that an overflow of it while this wake runs shows
+              # as the flag up again by the wake's end (ClockDriver#emit_poll).
+              z.load :a, ClockDriver::TIMER_CONTROL
+              z.load :c, TIMER_B_SEEN
+              z.call :chip_write
+              z.load :a, 1
+              z.load [TIMER_B_ARMED], :a
+              z.call :recording_moves
+              z.load :a, [TIMER_B_PASSED]
+              z.or_a :a
+              z.jump_relative :z, :recording_moved
+              z.xor_a :a
+              z.load [TIMER_B_PASSED], :a
+              z.load :hl, [KEPT_PLACE]
+              z.bit 7, :h
+              z.call :nz, :recording_moves
+              z.label :recording_moved
+              z.load :hl, [KEPT_PLACE]
+              z.bit 7, :h
+              z.exx
+              z.load :hl, [KEPT_PLACE]
+              z.exx
+              z.data_bytes(0xFD, 0x2A, MODEL_FRACTION & 0xFF, MODEL_FRACTION >> 8) # LD IY,(MODEL_FRACTION)
+              z.jump :nz, :recording_expected
+              # The reader is past the recording's last byte: the 68000 may ask the Z80 to keep off
+              # the cartridge again instead of stopping it.
+              z.xor_a :a
+              z.load [UNSAFE_REST], :a
+              z.load [ClockDriver::ROM_UNSAFE], :a
               z.label :recording_expected
               z.load :a, [GAP_WRITTEN]
               z.load [EXPECTED], :a
               z.ret
               z.label :recording_wake_end
-              z.exx
-              z.bit 7, :h
-              z.exx
-              z.ret :z
               z.load :bc, [PLAYING_BANK]
               z.jump :rom_show_bank
             end
 
-            # The reader moved on by the interval's ticks times the step: the row's move for the
-            # gap of the wakes' least, or the one for a tick more (ASKED_ADVANCE, a byte of 256ths
-            # and a word of samples each). The sum's carry out of H is the reader running off the
-            # window, which goes on in the next bank.
-            def emit_gap_advance(z, gap_ticks)
+            # :recording_moves, the reader's count moved on by the interval's ticks times the step:
+            # the row's move for the gap of the wakes' least, or the one for a tick more
+            # (ASKED_ADVANCE, a word of 65536ths and a word of samples each). The sum's carry out of
+            # H is the reader running off the window, which goes on in the next bank. KEPT_PLACE is
+            # nought where the recording has no more.
+            def emit_gap_moves(z, gap_ticks)
+              z.label :recording_moves
               z.load :a, [EXPECTED]
               z.cp_a gap_ticks
               z.load :hl, ASKED_ADVANCE + ADVANCE_BYTES
               z.jump_relative :nz, :recording_advance_chosen
               z.load :hl, ASKED_ADVANCE
               z.label :recording_advance_chosen
-              z.load :a, [MODEL_FRACTION]
-              z.add_a [:hl]
-              z.load :c, :a
-              z.load [MODEL_FRACTION], :a
-              z.inc :hl
               z.load :e, [:hl]
               z.inc :hl
               z.load :d, [:hl]
+              z.inc :hl
+              z.load :c, [:hl]
+              z.inc :hl
+              z.load :b, [:hl]
+              z.load :hl, [MODEL_FRACTION]
+              z.add_hl :de
+              z.load [MODEL_FRACTION], :hl
               z.load :hl, [KEPT_PLACE]
-              z.adc_hl :de
+              z.adc_hl :bc
               z.jump_relative :c, :recording_model_wrapped
               # Within the stretch unless the place is past its last: the high bytes tell, nearly
               # always, without the low ones.
@@ -544,18 +583,7 @@ module VBlank
               z.call :recording_next_stretch
               z.label :recording_model_kept
               z.load [KEPT_PLACE], :hl
-              z.bit 7, :h
-              z.load :a, :c
-              z.exx
-              z.load :hl, [KEPT_PLACE]
-              z.load :b, :a
-              z.exx
-              z.jump :nz, :recording_expected
-              # The reader is past the recording's last byte: the 68000 may ask the Z80 to keep off
-              # the cartridge again instead of stopping it.
-              z.xor_a :a
-              z.load [UNSAFE_REST], :a
-              z.load [ClockDriver::ROM_UNSAFE], :a
+              z.ret
             end
           end
         end

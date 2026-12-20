@@ -30,7 +30,7 @@ class TestGenesisZ80RecordedParts < Minitest::Test
   # The longest wake the player makes, as test_genesis_z80_song_player.rb holds it.
   LOADING_WAKE_PIN_TSTATES = 33_160
 
-  Played = Data.define(:frames, :dac_writes, :wakes, :wake_returns, :begins, :log_mades, :reshows, :snapshots, :start_place, :ticks_a, :ticks_b)
+  Played = Data.define(:advance, :frames, :dac_writes, :wakes, :wake_returns, :begins, :log_mades, :reshows, :snapshots, :start_place, :ticks_a, :ticks_b)
   Snapshot = Data.define(:place, :fraction, :after_wake, :between_wakes, :register, :unsafe, :wakes_so_far)
 
   private def note(at, length, key: :C4, **options) = Score::Note.new(at: at, key: key, length: length, **options)
@@ -56,7 +56,7 @@ class TestGenesisZ80RecordedParts < Minitest::Test
   # +pad+ is a table the game reads, bytes of cartridge ahead of the recording (the recording's place
   # in the cartridge moves with it). +switch_to+ is [song number, count] to play another song then.
   private def body_of(score, wakes_a_second: 50, stop_at: nil, rate: RATE, beeps: false, volume: false, samples: SAMPLES, holds_from: nil, pad: 0, switch_to: nil)
-    pcm = DATA.first(samples).map { |byte| byte - 128 }
+    pcm = (0...samples).map { |index| ((index * 5) % PERIOD) - 128 }
     scores = Array(score)
     proc do
       enable_sound
@@ -112,12 +112,12 @@ class TestGenesisZ80RecordedParts < Minitest::Test
       core.take_z80_arrivals.last.each { |at, clock| arrivals[by_address.fetch(at)] << clock }
       core.take_timer_overflows.last.each { |timer, clock| ticks.fetch(timer) << clock }
       after_wake = arrivals[:dac].count { |clock| clock > (arrivals[:wake_return].last || 0) }
-      snapshots << Snapshot.new(place: read_word(core, Recording::KEPT_PLACE) - start_place, fraction: core.z80_ram_read8(Recording::MODEL_FRACTION), after_wake: after_wake,
+      snapshots << Snapshot.new(place: read_word(core, Recording::KEPT_PLACE) - start_place, fraction: read_word(core, Recording::MODEL_FRACTION), after_wake: after_wake,
                                 between_wakes: arrivals[:wake].size == arrivals[:wake_return].size,
                                 register: core.fm_registers.getbyte(0x2A), unsafe: core.z80_ram_read8(Driver::ROM_UNSAFE),
                                 wakes_so_far: arrivals[:wake_return].size)
     end
-    Played.new(frames: frames, dac_writes: arrivals[:dac], wakes: arrivals[:wake], wake_returns: arrivals[:wake_return],
+    Played.new(advance: (0...(2 * Recording::ADVANCE_BYTES)).map { |at| core.z80_ram_read8(Recording::ASKED_ADVANCE + at) }, frames: frames, dac_writes: arrivals[:dac], wakes: arrivals[:wake], wake_returns: arrivals[:wake_return],
                begins: arrivals[:begin], log_mades: arrivals[:log], reshows: arrivals[:reshow], snapshots: snapshots, start_place: start_place, ticks_a: ticks.fetch(:a), ticks_b: ticks.fetch(:b))
   end
 
@@ -255,17 +255,17 @@ class TestGenesisZ80RecordedParts < Minitest::Test
 
   # --- a note at another pitch ---
 
-  # The step a note's key gives, in 256ths of a recording sample for each tick of the first timer
+  # The step a note's key gives, in 65536ths of a recording sample for each tick of the first timer
   # (the recording is declared at the tick's own rate, so a key an octave up is twice).
   private def step_of(key)
     clock = Console::GENESIS.sample_clock(RATE)
     voice = Struct.new(:rate, :note).new(RATE, nil)
-    Genesis::Runtime::Recordings.z80_step(VBlank::IR::Mixing.step(voice, VBlank::Audio::Music::NOTE_FREQUENCIES.fetch(key), clock.rate), clock.rate)
+    Genesis::Runtime::Recordings.z80_fine_step(VBlank::IR::Mixing.step(voice, VBlank::Audio::Music::NOTE_FREQUENCIES.fetch(key), clock.rate), clock.rate)
   end
 
-  # Where the recording is as the reader has it at a frame's end: 256ths of a sample, from the
+  # Where the recording is as the reader has it at a frame's end: 65536ths of a sample, from the
   # wake's place and fraction and the ticks sounded since it, each a step.
-  private def index_read_last(snapshot, step) = ((snapshot.place * 256) + snapshot.fraction + ((snapshot.after_wake - 1) * step)) >> 8
+  private def index_read_last(snapshot, step) = ((snapshot.place * 65_536) + snapshot.fraction + ((snapshot.after_wake - 1) * step)) >> 16
 
   # Each pitch plays the cartridge's bytes in the order the step gives, the wake leaving the reader
   # where the chip's own clock puts it (a wake's ticks times the step).
@@ -285,7 +285,7 @@ class TestGenesisZ80RecordedParts < Minitest::Test
 
   def test_the_reader_moves_a_wakes_ticks_times_the_step_at_each_wake
     step = step_of(:D4)
-    places = frames_with_byte_to_check(play(song([note(4, 6, key: :D4)]))).map { |snapshot| (snapshot.place * 256) + snapshot.fraction }.uniq
+    places = frames_with_byte_to_check(play(song([note(4, 6, key: :D4)]))).map { |snapshot| (snapshot.place * 65_536) + snapshot.fraction }.uniq
 
     assert_operator places.size, :>=, 6
     gaps = places.each_cons(2).map { |one, other| (other - one) / step }
@@ -299,7 +299,7 @@ class TestGenesisZ80RecordedParts < Minitest::Test
     checked = played.snapshots.select { |snapshot| snapshot.between_wakes && snapshot.after_wake.positive? && snapshot.place + window_start >= 0x8000 }
     crossed = 0
     checked.each do |snapshot|
-      index = ((index_of_place(snapshot.place + window_start, window_start) * 256) + snapshot.fraction + ((snapshot.after_wake - 1) * step_of(:C5))) >> 8
+      index = ((index_of_place(snapshot.place + window_start, window_start) * 65_536) + snapshot.fraction + ((snapshot.after_wake - 1) * step_of(:C5))) >> 16
       next if index >= 3000
 
       crossed += 1 if index > 700
@@ -317,8 +317,49 @@ class TestGenesisZ80RecordedParts < Minitest::Test
   def test_a_recording_that_ends_at_another_pitch_is_quiet_when_the_chips_clock_says
     played = play(song([note(4, 12, key: :C5)]), samples: 1500)
 
-    assert_operator played.dac_writes.size, :<=, 760 # 1500 samples at two a tick
+    ticks = ((1500 * 65_536) + step_of(:C5) - 1) / step_of(:C5)
+    # Each wake covers the ticks it takes without sounding them: its length in ticks, at the most.
+    covered = played.wakes.zip(played.wake_returns).sum { |entered, left| left && entered ? ((left - entered) / (Driver::CYCLES_A_TSTATE * 268.8)).ceil : 0 }
+
+    assert_operator played.dac_writes.size, :<=, ticks
+    assert_operator played.dac_writes.size, :>=, ticks - covered
     assert_equal QUIET, played.snapshots.last.register
+  end
+
+  # A recording sounded at half speed: the cartridge's bytes are the ones the interpreter's mixer
+  # reads (IR::Mixing.samples_read at the mixer's own step, written out), the mixer's sample and
+  # the Z80's tick being the same moment to the sample either way (two clocks of nearly one rate).
+  # The Z80's literal steps are written out too, at C3 and at C5.
+  def test_a_note_an_octave_down_plays_the_bytes_the_mixer_reads_and_the_steps_are_the_literal_ones
+    clock = Console::GENESIS.sample_clock(RATE)
+    voice = Struct.new(:rate, :note).new(RATE, nil)
+    mixer_step = VBlank::IR::Mixing.step(voice, VBlank::Audio::Music::NOTE_FREQUENCIES.fetch(:C3), clock.rate)
+
+    assert_equal 33_567, mixer_step
+    assert_equal 32_769, step_of(:C3)
+    assert_equal 130_824, step_of(:C5)
+    expected = VBlank::IR::Mixing.samples_read(DATA.map { |byte| byte - 128 }, mixer_step).map { |sample| sample + 128 }
+    played = play(song([note(4, 6, key: :C3)]), samples: SAMPLES)
+    checked = frames_with_byte_to_check(played)
+
+    assert_operator checked.size, :>=, 6
+    checked.each do |snapshot|
+      tick = (((snapshot.place * 65_536) + snapshot.fraction) / step_of(:C3)) + snapshot.after_wake - 1
+      moment = (tick * clock.rate / Genesis::Runtime::Recordings::SAMPLES_A_SECOND).floor
+      heard = [moment - 1, moment, moment + 1].map { |sample| expected.fetch(sample) }
+      assert_includes heard, snapshot.register, "tick #{tick}"
+    end
+  end
+
+  # A swapped pair of moves would pass a note whose wakes alternate their gaps without anyone
+  # noticing: each is held to the ticks of Timer B between two wakes times four samples times the
+  # step.
+  def test_each_wakes_move_is_its_gaps_ticks_times_four_samples_times_the_step
+    gap = Driver.wake_gap_ticks(Genesis::Runtime::Wakes.plan_of(program_of(song([note(4, 6, key: :D4)]))))
+    step = step_of(:D4)
+    moves = play(song([note(4, 6, key: :D4)])).advance.each_slice(Recording::ADVANCE_BYTES).map { |bytes| bytes.each_slice(2).map { |low, high| low | (high << 8) } }
+
+    assert_equal [gap, gap + 1].map { |ticks| [(ticks * 4 * step) & 0xFFFF, (ticks * 4 * step) >> 16] }, moves
   end
 
   def test_the_wake_that_loads_instruments_and_starts_a_recording_at_another_pitch_holds_the_loading_pin
@@ -330,6 +371,93 @@ class TestGenesisZ80RecordedParts < Minitest::Test
 
     assert_operator played.begins.size, :>=, 2
     assert_operator longest, :<=, LOADING_WAKE_PIN_TSTATES
+  end
+
+  # The smallest rate a recording can be declared at for its note at the key C4 to be read at +fine+
+  # 65536ths of a sample a tick, found by the same sum the table makes.
+  private def rate_for_step(fine)
+    fine_at = lambda do |rate|
+      clock = Console::GENESIS.sample_clock(rate)
+      voice = Struct.new(:rate, :note).new(rate, nil)
+      Genesis::Runtime::Recordings.z80_fine_step(VBlank::IR::Mixing.step(voice, VBlank::Audio::Music::NOTE_FREQUENCIES.fetch(:C4), clock.rate), clock.rate)
+    end
+    low, high = 1000, 2_000_000
+    (low + high) / 2.then { 0 } if false
+    while low < high
+      middle = (low + high) / 2
+      fine_at.call(middle) >= fine ? high = middle : low = middle + 1
+    end
+    [low, fine_at.call(low)]
+  end
+
+  private def build_at_rate(rate, wakes)
+    Driver.with_clock_driver_built(plays_songs: true) { VBlank.build("RECORDED PART", console: :genesis, out: nil, err: nil, &body_of(one_note, rate: rate, wakes_a_second: wakes)) }
+  end
+
+  def test_a_note_at_sixty_four_samples_a_tick_is_refused_and_one_a_step_under_it_builds
+    rate, step = rate_for_step(64 * 65_536)
+
+    assert_operator step, :>=, 64 * 65_536
+    assert_match(/too fast/, assert_raises(Genesis::Lowering::NotMadeYet) { build_at_rate(rate, 50) }.message)
+    assert_equal :built, (build_at_rate(rate - 1, 50) && :built)
+  end
+
+  # A wake's move is held to one 32 KB stretch of the cartridge. At 25 wakes a second the longer
+  # gap is 134 ticks of Timer B, so 62 samples a tick is a move of 33,232 and 61 is 32,696.
+  def test_a_note_whose_wake_would_move_a_whole_stretch_is_refused_at_twenty_five_wakes_a_second
+    rate62, = rate_for_step(62 * 65_536)
+    rate61, = rate_for_step(61 * 65_536)
+
+    assert_match(/too fast/, assert_raises(Genesis::Lowering::NotMadeYet) { build_at_rate(rate62, 25) }.message)
+    assert_equal :built, (build_at_rate(rate62, 50) && :built)
+    assert_equal :built, (build_at_rate(rate61, 25) && :built)
+  end
+
+  # A long note's pitch against the mixer's: the reader between the first and the last wake of the
+  # first stretch of the cartridge moves as far as the ticks of the chip's own clock between them
+  # take the interpreter's mixer (its step, written out, over its own rate against the Z80's tick).
+  # The step is carried to a 65536th, so a recording at a step of three quarters, and one at a step
+  # near the limit, are not a few samples off in thousands.
+  private def reader_against_mixer(played, key, rate = RATE)
+    clock = Console::GENESIS.sample_clock(rate)
+    voice = Struct.new(:rate, :note).new(rate, nil)
+    mixer_step = VBlank::IR::Mixing.step(voice, VBlank::Audio::Music::NOTE_FREQUENCIES.fetch(key), clock.rate)
+    per_tick = (mixer_step / 65_536.0) * clock.rate / Genesis::Runtime::Recordings::SAMPLES_A_SECOND
+    window = played.start_place
+    points = played.snapshots.filter_map do |snapshot|
+      next unless snapshot.between_wakes && snapshot.wakes_so_far.positive? && snapshot.place.positive? && snapshot.place + window >= window
+
+      woken_by = played.ticks_b.select { |clock_at| clock_at <= played.wakes.fetch(snapshot.wakes_so_far - 1) + 200 }.max
+      [played.ticks_a.count { |clock_at| clock_at <= woken_by }, snapshot.place + (snapshot.fraction / 65_536.0)]
+    end
+    [points.size, points.last[1] - points.first[1], (points.last[0] - points.first[0]) * per_tick]
+  end
+
+  def test_a_long_recording_at_three_quarter_speed_keeps_the_mixers_pitch
+    ideal = (RATE * VBlank::Audio::Music::NOTE_FREQUENCIES.fetch(:G3).fdiv(VBlank::Audio::Music::NOTE_FREQUENCIES.fetch(:C4)) / Genesis::Runtime::Recordings::SAMPLES_A_SECOND)
+
+    assert_in_delta ideal * 65_536, step_of(:G3), 1.0
+    score = song([note(2, 80, key: :G3)], length: 96)
+    Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(score, samples: 30_000), frames: 230) }
+    count, moved, expected = reader_against_mixer(play(score, samples: 30_000, frames: 230), :G3)
+
+    assert_operator count, :>=, 20
+    assert_operator moved, :>, 10_000
+    assert_in_delta expected, moved, 2
+  end
+
+  def test_a_long_recording_at_a_step_near_the_limit_keeps_the_mixers_pitch
+    rate, step = rate_for_step(63 * 65_536)
+    ideal = rate.fdiv(Genesis::Runtime::Recordings::SAMPLES_A_SECOND)
+
+    assert_in_delta ideal * 65_536, step, 1.0
+    score = song([note(2, 30)], length: 40)
+    Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(score, samples: 65_000, rate: rate, wakes_a_second: 100), frames: 70) }
+    count, moved, expected = reader_against_mixer(play(score, samples: 65_000, rate: rate, wakes_a_second: 100, frames: 70), :C4, rate)
+
+    assert_operator count, :>=, 2
+    assert_operator moved, :>, 5000
+    assert_in_delta expected, moved, 2
   end
 
   def test_a_note_too_fast_for_the_wake_rate_is_refused_in_plain_words
@@ -586,7 +714,8 @@ class TestGenesisZ80RecordedParts < Minitest::Test
       entered && returned && (played.wakes.select { |clock| clock > entered }.min || Float::INFINITY) > returned
     end
 
-    assert_operator played.reshows.size, :>=, 20
+    # Only a wake with a recording playing shows the bank again: a dozen or more of them here.
+    assert_operator played.reshows.size, :>=, 12
     assert_equal played.reshows.size, inside
   end
 

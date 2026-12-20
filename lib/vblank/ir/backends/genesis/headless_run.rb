@@ -455,7 +455,7 @@ module VBlank
 
               ticks = ->(cycles) { ((cycles - play.wake_cycle) / tick.to_f).round(1) }
               return "the Z80 marked #{name.inspect} as played out #{ticks.(play.end_cycle)} sample ticks after the wake that began it, " \
-                     "where its #{z80_recording_length(name)} samples, read #{row.step} 256ths of one a tick, end between #{ticks.(played_out)} and #{ticks.(latest)}"
+                     "where its #{z80_recording_length(name)} samples, read #{row.step} 65536ths of one a tick, end between #{ticks.(played_out)} and #{ticks.(latest)}"
             end
             nil
           end
@@ -485,7 +485,7 @@ module VBlank
 
           # The ticks of the sample clock a recording read at +row+'s step takes to play out: its
           # last byte is played when the reader's place is past it, a tick for each step.
-          def z80_recording_ticks(row) = ((z80_recording_length(row.name) * 256) + row.step - 1) / row.step
+          def z80_recording_ticks(row) = ((z80_recording_length(row.name) * 65_536) + row.step - 1) / row.step
 
           # The samples a recording has.
           def z80_recording_length(name)
