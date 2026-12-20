@@ -298,13 +298,14 @@ module VBlank
             # probe (#emit_probe). All three follow the songs (+plays_songs+) and the reader.
             # +shipped+ is the build a game's cartridge carries: the log and the probe left out and
             # the reader kept, since the songs are read through it. The checked build and the
-            # shipped one differ by those parts alone. +start_stall_tstates+ is for a test: the
-            # Z80 spends about that many T-states before it says it is ready (#emit_start_stall),
-            # as a program with a longer power-on clearing would, to show the 68000 waits for it
-            # before the game goes on.
+            # shipped one differ by those parts alone. +program_pad_bytes+ is for a test: that many
+            # NOPs end the Z80 program, moving its length alone. +start_stall_tstates+ is for a
+            # test: the Z80 spends about that many T-states before it says it is ready
+            # (#emit_start_stall), as a program with a longer power-on clearing would, to show the
+            # 68000 waits for it before the game goes on.
             def with_clock_driver_built(begin_pad_nops: 0, sounder_pad_nops: 0, start_delay_cycles: START_DELAY_CYCLES, rom_reader: nil, z80_log: nil,
-                                        z80_probe: nil, shipped: false, plays_songs: false, holds_voices: false, slow_reads: false, start_stall_tstates: 0)
-              keys = %i[genesis_clock_driver_stall genesis_clock_driver_slow_reads genesis_clock_driver_built genesis_clock_driver_pad genesis_clock_driver_delay genesis_clock_driver_reader
+                                        z80_probe: nil, shipped: false, plays_songs: false, holds_voices: false, slow_reads: false, start_stall_tstates: 0, program_pad_bytes: 0)
+              keys = %i[genesis_clock_driver_program_pad genesis_clock_driver_stall genesis_clock_driver_slow_reads genesis_clock_driver_built genesis_clock_driver_pad genesis_clock_driver_delay genesis_clock_driver_reader
                         genesis_clock_driver_logs genesis_clock_driver_probes genesis_clock_driver_plays genesis_clock_driver_holders genesis_clock_driver_sounder_pad]
               rom_reader = plays_songs if rom_reader.nil?
               z80_log = plays_songs if z80_log.nil?
@@ -315,6 +316,7 @@ module VBlank
               Thread.current.thread_variable_set(:genesis_clock_driver_pad, begin_pad_nops)
               Thread.current.thread_variable_set(:genesis_clock_driver_sounder_pad, sounder_pad_nops)
               Thread.current.thread_variable_set(:genesis_clock_driver_stall, start_stall_tstates)
+              Thread.current.thread_variable_set(:genesis_clock_driver_program_pad, program_pad_bytes)
               Thread.current.thread_variable_set(:genesis_clock_driver_delay, start_delay_cycles)
               Thread.current.thread_variable_set(:genesis_clock_driver_reader, rom_reader)
               Thread.current.thread_variable_set(:genesis_clock_driver_logs, z80_log)
@@ -450,6 +452,10 @@ module VBlank
             # (#with_clock_driver_built).
             def start_stall_tstates = Thread.current.thread_variable_get(:genesis_clock_driver_stall) || 0
 
+            # The NOPs a test put at the very end of the Z80 program, to move the program's length
+            # without changing what it does (#with_clock_driver_built).
+            def program_pad_bytes = Thread.current.thread_variable_get(:genesis_clock_driver_program_pad) || 0
+
             # The wakes as the plan says them exactly, not in the whole units of a line the 68000
             # counts in: the Z80 has the gap to a sixty-five-thousandth of a cycle, and the units
             # make a gap that is a cycle or so a wake out, which adds up.
@@ -505,6 +511,7 @@ module VBlank
                   takes_recordings? || !relax_player ? ClockPlayer.emit(z, plan) : z.relaxing { ClockPlayer.emit(z, plan) }
                 end
                 ClockRecordings.emit(z, whole.divmod(TimerBSchedule::TICK_CYCLES).first) if takes_recordings?
+                program_pad_bytes.times { z.nop }
                 # The program grows up from nought toward the player's records.
                 refuse_oversized_program!(z.code.size) if plays_songs?
               end.assembled

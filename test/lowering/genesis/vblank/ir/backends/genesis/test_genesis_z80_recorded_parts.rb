@@ -426,7 +426,11 @@ class TestGenesisZ80RecordedParts < Minitest::Test
     points = played.snapshots.filter_map do |snapshot|
       next unless snapshot.between_wakes && snapshot.wakes_so_far.positive? && snapshot.place.positive? && snapshot.place + window >= window
 
-      woken_by = played.ticks_b.select { |clock_at| clock_at <= played.wakes.fetch(snapshot.wakes_so_far - 1) + 200 }.max
+      # The overflow a wake was woken by is the nearest one to its entry: the core logs an
+      # overflow as the chip sample it ran out in ends (up to 1008 cycles on), so a wake that
+      # sees the flag can enter before its overflow is logged, and a window of a few cycles
+      # would pick the overflow before.
+      woken_by = played.ticks_b.min_by { |clock_at| (clock_at - played.wakes.fetch(snapshot.wakes_so_far - 1)).abs }
       [played.ticks_a.count { |clock_at| clock_at <= woken_by }, snapshot.place + (snapshot.fraction / 65_536.0)]
     end
     [points.size, points.last[1] - points.first[1], (points.last[0] - points.first[0]) * per_tick]
@@ -451,12 +455,27 @@ class TestGenesisZ80RecordedParts < Minitest::Test
 
     assert_in_delta ideal * 65_536, step, 1.0
     score = song([note(2, 30)], length: 40)
-    Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(score, samples: 65_000, rate: rate, wakes_a_second: 100), frames: 70) }
+    # The program ends in 0 to 64 NOPs: its length moves where the wakes fall against the sample
+    # clock, and the checked run must hold at each.
+    [0, 12, 16, 20, 40, 64].each do |pad|
+      Driver.with_clock_driver_built(plays_songs: true, program_pad_bytes: pad) { Genesis::CheckedRun.new.run(program_of(score, samples: 65_000, rate: rate, wakes_a_second: 100), frames: 70) }
+    end
     count, moved, expected = reader_against_mixer(play(score, samples: 65_000, rate: rate, wakes_a_second: 100, frames: 70), :C4, rate)
 
     assert_operator count, :>=, 2
     assert_operator moved, :>, 5000
     assert_in_delta expected, moved, 2
+  end
+
+  # The checked run still refuses a recording the Z80 plays late: a sounder with one NOP more in
+  # each sample's work ends the near-limit recording behind the mixer's.
+  def test_a_sounder_one_instruction_slower_than_the_sample_clock_is_refused_at_a_step_near_the_limit
+    rate, = rate_for_step(63 * 65_536)
+    score = song([note(2, 30)], length: 40)
+
+    assert_raises(Disagreement) do
+      Driver.with_clock_driver_built(plays_songs: true, sounder_pad_nops: 1) { Genesis::CheckedRun.new.run(program_of(score, samples: 65_000, rate: rate, wakes_a_second: 100), frames: 70) }
+    end
   end
 
   def test_a_note_too_fast_for_the_wake_rate_is_refused_in_plain_words

@@ -452,7 +452,8 @@ module VBlank
               played_out = z80_recording_played_out(play)
               last_entered, last_returned = wakes.reverse.find { |entered, _| entered <= played_out }
               stops = blanks.count { |blank| blank > last_entered && blank <= play.end_cycle }
-              latest = played_out + tick + (last_returned - last_entered) + tick + (stops * STOP_FOR_PADS_TICKS * tick)
+              still_running = [last_returned - played_out, 0].max
+              latest = played_out + z80_recording_start_wait(play, wakes) + tick + still_running + tick + (stops * STOP_FOR_PADS_TICKS * tick)
               wakes.each { |entered, returned| latest = [latest, returned + (2 * tick)].max if entered > played_out && entered <= latest }
               next if play.end_cycle.between?(played_out, latest)
 
@@ -461,6 +462,14 @@ module VBlank
                      "where its #{z80_recording_length(name)} samples, read #{row.step} 65536ths of one a tick, end between #{ticks.(played_out)} and #{ticks.(latest)}"
             end
             nil
+          end
+
+          # How long after the wake that began +play+ was entered the chip's sample clock began to
+          # sound it: the wake's own length. The Z80 writes the timers' control as the wake ends,
+          # so the samples tick from there, while the play is held to the wake's entry.
+          def z80_recording_start_wait(play, wakes)
+            _, returned = wakes.find { |entered, _| entered == play.wake_cycle }
+            returned ? returned - play.wake_cycle : 0
           end
 
           # The Z80's memory against its arrivals, at every read made between wakes: it names a

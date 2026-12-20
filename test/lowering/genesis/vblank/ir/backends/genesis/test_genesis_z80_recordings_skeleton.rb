@@ -73,10 +73,10 @@ class TestGenesisZ80RecordingsSkeleton < Minitest::Test
   end
 
   # Builds the game with the player as +recordings+ says: [the Z80's labels, the cartridge].
-  private def built(score, wakes_a_second, recordings:, sounder_nops: 0)
+  private def built(score, wakes_a_second, recordings:, sounder_nops: 0, pad_bytes: 0)
     body = game_body(score, wakes_a_second)
     plan = Genesis::Runtime::Wakes.plan_of(VBlank.game("RECORDING SKELETON", consoles: %i[genesis], &body).program(console: :genesis))
-    Driver.with_clock_driver_built(plays_songs: true, sounder_pad_nops: sounder_nops) do
+    Driver.with_clock_driver_built(plays_songs: true, sounder_pad_nops: sounder_nops, program_pad_bytes: pad_bytes) do
       Driver.with_recordings(recordings) do
         [Driver.program(plan).label_addresses, VBlank.build("RECORDING SKELETON", console: :genesis, out: nil, err: nil, &body)]
       end
@@ -89,8 +89,8 @@ class TestGenesisZ80RecordingsSkeleton < Minitest::Test
   # under way, and reads back every arrival and overflow the emulator logged. Nothing is asked for
   # when
   # +samples+ is nought.
-  private def play(score, wakes_a_second: 50, samples: SAMPLES, frames: 100, recordings: true, sounder_nops: 0)
-    labels, cartridge = built(score, wakes_a_second, recordings: recordings, sounder_nops: sounder_nops)
+  private def play(score, wakes_a_second: 50, samples: SAMPLES, frames: 100, recordings: true, sounder_nops: 0, pad_bytes: 0)
+    labels, cartridge = built(score, wakes_a_second, recordings: recordings, sounder_nops: sounder_nops, pad_bytes: pad_bytes)
     path = File.join(Dir.mktmpdir("recording"), "recording.md")
     cartridge.write(path)
     core = VBlank::Diagnostics::Emulator.open_genesis(path)
@@ -242,23 +242,36 @@ class TestGenesisZ80RecordingsSkeleton < Minitest::Test
   # Timer B, which the write that clears the flag would lose, leaving the recording a whole gap
   # behind for the rest of the note. The wake that runs on shows the flag up again and the next
   # wake moves the reader for both gaps.
+  #
+  # The Z80 program ends in 0 to 64 NOPs, which move where the first wake falls against Timer B
+  # without changing what runs: a wake can enter before its own overflow is logged or after it.
+  PROGRAM_PADS = [0, 8, 12, 24, 40, 64].freeze
+
   def test_a_wake_that_runs_past_the_next_overflow_of_timer_b_leaves_the_reader_in_place
-    played = play(loading_song, wakes_a_second: 120, frames: 130)
+    PROGRAM_PADS.each { |pad| assert_reader_in_place_past_overflow(pad) }
+  end
+
+  private def assert_reader_in_place_past_overflow(pad)
+    played = play(loading_song, wakes_a_second: 120, frames: 130, pad_bytes: pad)
     longest = played.wakes.zip(played.wake_returns).filter_map { |entered, left| (left - entered) / CYCLES_A_TSTATE.to_f if left }.max
     start = played.ticks_b.min_by { |clock| (clock - played.wakes.first).abs }
     place = 0x8000 | (START_ADDRESS & 0x7FFF)
     checks = played.snapshots.filter_map do |snapshot|
       next unless snapshot.between_wakes && snapshot.wakes_so_far.positive? && snapshot.place - place < SAMPLES - 300
 
-      woken_by = played.ticks_b.select { |clock| clock <= played.wakes.fetch(snapshot.wakes_so_far - 1) + 200 }.max
+      # The overflow a wake was woken by is the nearest one to its entry: the core logs an
+      # overflow as the chip sample it ran out in ends (up to 1008 cycles on), so a wake that
+      # sees the flag can enter before its overflow is logged, and a window of a few cycles
+      # would pick the overflow before.
+      woken_by = played.ticks_b.min_by { |clock| (clock - played.wakes.fetch(snapshot.wakes_so_far - 1)).abs }
       [ticks_between(played, start, woken_by), snapshot.place - place]
     end
 
-    assert_operator longest, :>, 29_800, "a wake longer than the gap at 120 a second"
+    assert_operator longest, :>, 29_800, "a wake longer than the gap at 120 a second (pad #{pad})"
     assert_operator checks.size, :>=, 20
     # The two gaps of the interval after a wake that ran on can differ by a tick of Timer B, which
     # is four samples; a reader a whole gap behind is hundreds.
-    checks.each_with_index { |(truth, position), frame| assert_in_delta truth, position, Recording::SAMPLES_A_TICK, "frame #{frame}: the reader is #{position - truth} samples from where the chip's clock has it" }
+    checks.each_with_index { |(truth, position), frame| assert_in_delta truth, position, Recording::SAMPLES_A_TICK, "pad #{pad}, frame #{frame}: the reader is #{position - truth} samples from where the chip's clock has it" }
   end
 
   def test_the_wakes_the_reader_is_right_at_hold_for_other_wake_rates
