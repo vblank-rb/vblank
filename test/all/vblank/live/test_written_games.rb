@@ -45,6 +45,25 @@ class TestWrittenGames < Minitest::Test
     end
   end
 
+  # A game written for one slice is not the game written for another, nor for the whole game, and
+  # slices given in another order are the same build.
+  def test_a_kept_game_belongs_to_the_slices_it_was_built_for
+    Dir.mktmpdir do |root|
+      games = WrittenGames.new(root, env: {})
+      slot = games.slot(game_file: File.join(root, "demo.rb"), console: :gba, settings: {}, slices: %i[red blue])
+      slot.prepare
+      File.write(slot.writing_path, "# the game\n")
+      slot.keep(BuildInputs.new, console: :gba, settings: {}, slices: %i[red blue], library: LIBRARY_ONE)
+
+      assert slot.current?(console: :gba, settings: {}, slices: %i[blue red], library: LIBRARY_ONE)
+      refute slot.current?(console: :gba, settings: {}, slices: %i[red], library: LIBRARY_ONE)
+      refute slot.current?(console: :gba, settings: {}, library: LIBRARY_ONE)
+      assert_equal slot.folder, games.slot(game_file: File.join(root, "demo.rb"), console: :gba, settings: {}, slices: %i[blue red]).folder
+      refute_equal slot.folder, games.slot(game_file: File.join(root, "demo.rb"), console: :gba, settings: {}, slices: %i[red]).folder
+      refute_equal slot.folder, games.slot(game_file: File.join(root, "demo.rb"), console: :gba, settings: {}).folder
+    end
+  end
+
   # The library's digest is every file under it, by place and contents.
   def test_the_library_digest_changes_with_any_file_of_the_library
     Dir.mktmpdir do |lib|

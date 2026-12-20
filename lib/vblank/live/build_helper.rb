@@ -25,11 +25,11 @@ module VBlank
       # WrittenGames::LibraryKey, worked out once for the launch). +match+ writes in what a match needs
       # to know of the game, and +shell+ builds the game as a shell (Ruby#build_script takes both).
       # Gives back its pid and the end of the pipe it says what it is doing on, which BuildWatch reads.
-      def self.start(game_file:, console:, settings:, slot:, library:, match: false, shell: false)
+      def self.start(game_file:, console:, settings:, slot:, library:, slices: [], match: false, shell: false)
         reader, writer = IO.pipe
         pid = Process.spawn(IR::Backends::Ruby::RUBY_PROGRAM, "-I", VBlank.root.join("lib").to_s, "-e", STARTER, "--",
                             File.expand_path(game_file), console.to_s, slot.folder, JSON.generate(settings),
-                            JSON.generate(library.to_plain), JSON.generate({ "match" => match, "shell" => shell }),
+                            JSON.generate(library.to_plain), JSON.generate({ "match" => match, "shell" => shell, "slices" => slices.map(&:to_s) }),
                             PIPE_FD => writer, in: File::NULL)
         writer.close
         [pid, reader]
@@ -43,7 +43,8 @@ module VBlank
       # terminal reaches this process too: either ends it quietly, with nothing more to say.
       def self.main(arguments)
         game_file, console, folder, settings, library, built_as = arguments
-        match, shell = JSON.parse(built_as).values_at("match", "shell")
+        match, shell, slices = JSON.parse(built_as).values_at("match", "shell", "slices")
+        slices = slices.to_a.map(&:to_sym)
         settings = JSON.parse(settings).transform_keys(&:to_sym)
         library = WrittenGames::LibraryKey.new(**JSON.parse(library).transform_keys(&:to_sym))
         slot = WrittenGames::Slot.new(folder)
@@ -62,12 +63,12 @@ module VBlank
             # nothing of the command's in this process. Loaded inside the recording, as is all the
             # game reads while it is built.
             BuildInputs.under_way.note_path(game_file)
-            game = load_game(game_file)
+            game = load_game(game_file).slice(*slices)
             title = game.title
             IR::Backends::Ruby.new.build_script(game, slot.writing_path, console: console.to_sym, progress: sender, match: match,
                                                                          shell: shell, settings: settings)
           end
-          slot.keep(inputs, console: console, settings: settings, library: library, match: match)
+          slot.keep(inputs, console: console, settings: settings, slices: slices, library: library, match: match)
           sender.say("written", slot.script_path)
           exit 0
         rescue IR::Backends::Ruby::RuntimeGap => e

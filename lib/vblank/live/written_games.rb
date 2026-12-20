@@ -64,7 +64,7 @@ module VBlank
            .hexdigest
       end
 
-# Written games are kept under +root+, unless a person names another folder for the kind
+      # Written games are kept under +root+, unless a person names another folder for the kind
       # (VBLANK_CACHE_WRITTEN_GAMES_PATH in +env+), which is then where every slot is.
       def initialize(root, env: ENV)
         @kept = Cartridge::KeptFolder.for("written-games", entries: :folders, days: UNUSED_DAYS,
@@ -75,12 +75,16 @@ module VBlank
       # The place a build of the game in +game_file+, launched from +working_folder+, for +console+,
       # told +settings+, is kept; +shell+ for the game built as a shell (Original::Shell), which is
       # another written game and kept apart.
-      def slot(game_file:, console:, settings:, working_folder: Dir.pwd, shell: false)
+      def slot(game_file:, console:, settings:, slices: [], working_folder: Dir.pwd, shell: false)
         game_file = File.expand_path(game_file)
-        identity = JSON.generate([game_file, File.expand_path(working_folder), console.to_s, settings.sort.to_h, *("shell" if shell)])
+        identity = JSON.generate([game_file, File.expand_path(working_folder), console.to_s, settings.sort.to_h, *("shell" if shell),
+                                  *(["slices", *slice_names(slices)] unless slices.empty?)])
         name = "#{File.basename(game_file, '.rb').gsub(/[^A-Za-z0-9_-]/, '_')}-#{Digest::SHA256.hexdigest(identity)[0, 16]}"
         Slot.new(File.join(root_folder, name))
       end
+
+      # The slices' names, once each and in order of name: slices given in any order are one build.
+      private def slice_names(slices) = slices.map(&:to_s).uniq.sort
 
       # The folder the slots are in. Asking for it removes the games nobody has played for
       # UNUSED_DAYS, and the least recently played while the folders hold more than
@@ -110,13 +114,14 @@ module VBlank
         # very file its build kept; and no one else able to have changed it. With +match+, it must
         # hold what a match needs to know of the game too (Ruby#build_script's +match+), which a
         # build writes in only when asked.
-        def current?(console:, settings:, library:, match: false)
+        def current?(console:, settings:, library:, slices: [], match: false)
           return false unless File.file?(script_path) && File.file?(record_path) && owners_alone?
 
           record = JSON.parse(File.read(record_path))
           played = (!match || record["match"] == true) &&
                    record["format"] == FORMAT && record["console"] == console.to_s &&
                    record["settings"] == plain_settings(settings) &&
+                   record.fetch("slices", []) == plain_slices(slices) &&
                    record["ruby"] == RUBY_VERSION && record["library"] == library.to_plain &&
                    record["game"] == Digest::SHA256.file(script_path).hexdigest &&
                    BuildInputs.from_plain(record.fetch("inputs")).current?
@@ -144,11 +149,12 @@ module VBlank
         # The game this process's build wrote to #writing_path kept, with what the build read
         # (+inputs+, a BuildInputs) and what it was built for; +match+ when the game holds what a
         # match needs to know of it.
-        def keep(inputs, console:, settings:, library:, match: false)
+        def keep(inputs, console:, settings:, library:, slices: [], match: false)
           File.chmod(FILE_MODE, writing_path)
           game = Digest::SHA256.file(writing_path).hexdigest
           File.rename(writing_path, script_path)
           record = { "format" => FORMAT, "console" => console.to_s, "settings" => plain_settings(settings),
+                     "slices" => plain_slices(slices),
                      "ruby" => RUBY_VERSION, "library" => library.to_plain, "game" => game, "match" => match,
                      "inputs" => inputs.to_plain }
           writing = "#{record_path}.#{Process.pid}.writing"
@@ -164,6 +170,8 @@ module VBlank
         rescue SystemCallError
           nil # a folder this process cannot write is only never marked
         end
+
+        def plain_slices(slices) = slices.map(&:to_s).uniq.sort
 
         def plain_settings(settings) = settings.to_h { |name, value| [name.to_s, value.to_s] }.sort.to_h
 

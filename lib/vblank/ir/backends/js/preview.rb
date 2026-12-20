@@ -33,7 +33,8 @@ module VBlank
           # template every page is written from, nil for the default; +console+ the one the page
           # plays the game as, nil for the first the game names; +port+ is the one to serve on,
           # 0 for any that is free; +out+ is told where the page is and what happens.
-          def initialize(game_file, settings: [], template: nil, console: nil, host: "127.0.0.1", port: 8000, out: $stdout)
+          def initialize(game_file, settings: [], template: nil, console: nil, host: "127.0.0.1", port: 8000, out: $stdout, slices: [])
+            @slices = slices
             @game_file = File.expand_path(game_file)
             @settings = settings
             @console = console
@@ -109,7 +110,7 @@ module VBlank
           def run_build(path)
             Open3.popen2e(RUBY_PROGRAM, VBlank.root.join("bin", "vblank").to_s, "build", @game_file,
                           "--format", "web", "-o", path, *(["--template", @template] if @template),
-                          *(["--console", @console] if @console), *settings_arguments) do |input, output, ended|
+                          *(["--console", @console] if @console), *settings_arguments, *slice_arguments) do |input, output, ended|
               input.close
               said = output.each_line.map { |line| line.tap { tell(line) unless line.include?(path) } }.join
               [said, ended.value]
@@ -130,6 +131,9 @@ module VBlank
           # Every setting after one --set: the command line keeps only the last of several --set
           # flags, so one flag a setting would hand the build only the last.
           def settings_arguments = @settings.empty? ? [] : ["--set", *@settings]
+
+          # The slices the page is built as, for `vblank build --slice`.
+          def slice_arguments = @slices.empty? ? [] : ["--slice", *@slices.map(&:to_s)]
 
           def stopped_page(said)
             <<~HTML

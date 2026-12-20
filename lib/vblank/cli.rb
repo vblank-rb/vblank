@@ -331,6 +331,14 @@ module VBlank
     # The words for --set, the same on every command that takes it.
     SET = "--set NAME=VALUE ...     Values for the game's `setting` lines."
 
+    # The words for --slice, the same on every command that takes it.
+    SLICE = <<~WORDS.chomp
+      --slice NAME ...         Build only this slice of the game, one the game
+                               names in slices:. Give several to build them
+                               together. vblank slices GAME_FILE lists them.
+                               Default: the whole game.
+    WORDS
+
     # The words for the buttons --keys holds.
     BUTTONS = VBlank::IR::Buttons::NAMES.join(" ")
 
@@ -411,6 +419,7 @@ module VBlank
                                  can ask for another number:
                                  page.html?unpack-workers=2.
         #{SET}
+        #{SLICE}
 
       Measuring (see vblank profile --help):
         --stats                  Say how far packing shrank the pictures and
@@ -477,6 +486,7 @@ module VBlank
     option :scene, banner: "NAME"
     option :keys, type: :array, banner: "BUTTON", default: []
     option :set, type: :array, banner: "NAME=VALUE", default: []
+    option :slice, type: :array, banner: "NAME", default: []
     option :target, banner: "COMPUTER"
     option :strip, type: :boolean, default: false
     option :bios, type: :boolean, default: false
@@ -794,6 +804,31 @@ module VBlank
       exit DRIFTED if options[:sound] ? !result.alike? : result.drift?
     end
 
+    desc "slices GAME_FILE", "List the slices of a game that build, run and preview can make alone"
+    help_page "slices", <<~TEXT
+      Usage: vblank slices GAME_FILE
+
+      List the slices the game in GAME_FILE names in slices:. A slice is a smaller
+      build of the game, to work on one part of it faster. Each line says the
+      name of the slice and what it builds. Build one with:
+        vblank build GAME_FILE --slice NAME
+        vblank run GAME_FILE --slice NAME
+        vblank preview GAME_FILE --slice NAME
+      Give --slice several names to build them together. A slice is for work on
+      the game. Do not give a slice to other people as the game.
+    TEXT
+    def slices(game_file)
+      game = load_game(game_file)
+      if game.slices.empty?
+        say "#{game.title} names no slices. To name one, add slices: where the game is named."
+        return
+      end
+      features = game.options.features
+      game.slices.each { |name, slice| say VBlank::Cartridge::Slices.describe(name, slice, features: features) }
+    rescue ArgumentError, VBlank::BuildError => e
+      raise build_stopped(e)
+    end
+
     desc "preview GAME_FILE", "Play the game in a browser, built again on every reload"
     help_page "preview", <<~TEXT
       Usage: vblank preview GAME_FILE [options]
@@ -815,11 +850,13 @@ module VBlank
         --template FILE          Make the page from FILE, an .html.erb file with
                                  <%= game %> in it.
         #{SET}
+        #{SLICE}
     TEXT
     option :console, banner: "NAME", enum: CONSOLES
     option :port, type: :numeric, default: 8000
     option :template, banner: "FILE"
     option :set, type: :array, banner: "NAME=VALUE", default: []
+    option :slice, type: :array, banner: "NAME", default: []
     def preview(game_file) = serve_in_browser(game_file)
 
     desc "run GAME_FILE", "Play the game on this computer, with a person or a script at the controls"
@@ -1019,6 +1056,7 @@ module VBlank
         --on WAY                 #{VBlank::Playthroughs::CommandLine::WAYS.keys.join(', ')}: how to
                                  run the game. Default: ruby.
         #{SET}
+        #{SLICE}
 
       In a match with other computers:
         --host [PORT]            Host a match, and listen on PORT. Default: 7777.
@@ -1114,6 +1152,7 @@ module VBlank
     option :players, type: :numeric, banner: "N"
     option :input_delay, type: :numeric, banner: "PASSES"
     option :set, type: :array, banner: "NAME=VALUE", default: []
+    option :slice, type: :array, banner: "NAME", default: []
     option :shell, type: :boolean, default: false
     option :pack_folder, banner: "DIR"
     option :unpack_workers, type: :numeric, banner: "N"
@@ -1520,13 +1559,13 @@ module VBlank
       require_relative "live"
       shell = options[:shell]
       slot = VBlank::Live::WrittenGames.new(VBlank::Live::WrittenGames.root)
-                                       .slot(game_file: game_file, console: console, settings: given_settings, shell: shell)
+                                       .slot(game_file: game_file, console: console, settings: given_settings, slices: chosen_slices, shell: shell)
       library = VBlank::Live::WrittenGames.library_key
       match = !match_launch(game_file).nil?
       # A game whose menu can start a match is written with what a match needs to know of it too.
       facts = match || !menu_match_launch(game_file, game).nil?
-      unless slot.current?(console: console, settings: given_settings, library: library, match: facts)
-        pid, pipe = VBlank::Live::BuildHelper.start(game_file: game_file, console: console, settings: given_settings,
+      unless slot.current?(console: console, settings: given_settings, slices: chosen_slices, library: library, match: facts)
+        pid, pipe = VBlank::Live::BuildHelper.start(game_file: game_file, console: console, settings: given_settings, slices: chosen_slices,
                                                     slot: slot, library: library, match: facts, shell: shell)
       end
       VBlank::Live::WindowProcess.become(window_launch(game_file, game, console, slot.script_path, pid), helper_pipe: pipe,
@@ -1722,7 +1761,7 @@ module VBlank
         refuse_export_for_other_console!(game)
         program = exporting? ? program_to_run(game, console: EXPORTED_CONSOLE, for_computer: false) : program_to_run(game)
         VBlank::Playthroughs::UnbuiltGame.new(program, title: game.title,
-                                                       source: [File.binread(game_file), given_settings, program.console])
+                                                       source: [File.binread(game_file), given_settings, chosen_slices, program.console])
       end
     rescue VBlank::Playthroughs::CommandLine::Refused => e
       raise build_stopped(e)
@@ -1773,7 +1812,8 @@ module VBlank
 
       port = options[:port] || 8000
       server =VBlank::IR::Backends::JS::Preview.new(game_file, settings: options[:set], template: options[:template],
-                                                                 console: options[:console], port: port)
+                                                                 console: options[:console], port: port,
+                                                                 slices: chosen_slices)
       server.serve
     rescue Errno::EADDRINUSE
       raise Thor::Error, "Port #{port} is in use already. Give another with --port."
@@ -2400,10 +2440,30 @@ module VBlank
           end
       MSG
       @game_title = game.title
-      game
+      slice_of(game, game_file)
     rescue VBlank::BuildError => e
       # A build that stopped while the file loaded: show the plain-language reason, not a backtrace.
       raise build_stopped(e)
+    end
+
+    # The slices --slice named, as names, in order of name.
+    def chosen_slices = Array(options[:slice]).map(&:to_sym).uniq.sort
+
+    # +game+ built as the slices --slice named, or as it is where none were named. A file that ends
+    # with a smaller build of its own (VBlank::Cartridge::Game#register) is refused: the two ways of
+    # naming one would disagree about what is built.
+    def slice_of(game, game_file)
+      names = chosen_slices
+      return game if names.empty?
+
+      if game.cut?
+        raise Thor::Error, "#{game_file} ends with a smaller build of its own, so --slice cannot choose another. " \
+                           "To fix this, name the build in slices: where the game is named, and leave --slice out " \
+                           "or leave the smaller build out of the file."
+      end
+      game.slice(*names)
+    rescue ArgumentError => e
+      raise Thor::Error, e.message
     end
 
     # --- a build that stopped ---

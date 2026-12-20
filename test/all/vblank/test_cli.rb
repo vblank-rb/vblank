@@ -264,6 +264,122 @@ class TestCLI < Minitest::Test
     end
   end
 
+  # A game whose floors have no default, so it builds only where a slice gives them, and whose
+  # slices name a floor each.
+  SLICED_GAME = <<~RUBY
+  require "vblank"
+  VBlank.game "SLICED", consoles: %i[gba], features: { menu: [], hud: [] },
+                        slices: { floor_one: { settings: { floors: "1" } },
+                                  floor_two: { settings: { floors: "2" } },
+                                  ammo: { settings: { ammo: "9" } },
+                                  menu_only: { features: %i[menu], settings: { floors: "1" } } } do
+    screen :bitmap
+    var :floors, Integer(setting(:floors))
+    var :ammo, Integer(setting(:ammo, "5"))
+    game_loop { wait_vblank }
+  end
+  RUBY
+
+  def test_slice_builds_the_slice_alone_and_the_whole_game_needs_what_the_slice_gives
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "sliced.rb"), SLICED_GAME)
+
+      out, status = cli("build", "sliced.rb", "--slice", "floor_one", dir: dir)
+      assert status.success?, out
+
+      out, status = cli("build", "sliced.rb", dir: dir)
+      refute status.success?, "with no --slice the whole game is built, and it has no floors"
+      assert_match(/:floors has no default/, out)
+    end
+  end
+
+  def test_slices_given_together_are_built_together
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "sliced.rb"), SLICED_GAME)
+
+      out, status = cli("build", "sliced.rb", "--slice", "floor_one", "--slice", "ammo", dir: dir)
+      assert status.success?, out
+
+      out, status = cli("build", "sliced.rb", "--slice", "floor_one", "floor_two", dir: dir)
+      refute status.success?
+      assert_match(/floor_one.*floor_two|floor_two.*floor_one/, out)
+      assert_match(/:floors/, out)
+    end
+  end
+
+  def test_a_slice_the_game_does_not_name_is_refused_with_the_ones_it_names
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "sliced.rb"), SLICED_GAME)
+
+      out, status = cli("build", "sliced.rb", "--slice", "floor_nine", dir: dir)
+
+      refute status.success?
+      assert_match(/:floor_nine/, out)
+      assert_match(/floor_one/, out)
+      refute_match(/\.rb:\d+:in/, out, "should not leak a backtrace")
+    end
+  end
+
+  def test_set_goes_with_a_slice_and_a_setting_both_give_is_refused
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "sliced.rb"), SLICED_GAME)
+
+      out, status = cli("build", "sliced.rb", "--slice", "floor_one", "--set", "ammo=3", dir: dir)
+      assert status.success?, out
+
+      out, status = cli("build", "sliced.rb", "--slice", "floor_one", "--set", "floors=3", dir: dir)
+      refute status.success?
+      assert_match(/:floors/, out)
+    end
+  end
+
+  def test_slices_lists_each_slice_and_what_it_builds
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "sliced.rb"), SLICED_GAME)
+
+      out, status = cli("slices", "sliced.rb", dir: dir)
+
+      assert status.success?, out
+      assert_match(/floor_one .*floors=1/, out)
+      assert_match(/menu_only .*features: menu/, out)
+    end
+  end
+
+  def test_slices_says_so_for_a_game_that_names_none
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "plain.rb"), NEEDS_TWO_SETTINGS)
+
+      out, status = cli("slices", "plain.rb", dir: dir)
+
+      assert status.success?, out
+      assert_match(/names no slices/, out)
+    end
+  end
+
+  def test_slice_is_refused_on_a_file_that_ends_with_a_smaller_build_of_its_own
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "cut.rb"), "#{SLICED_GAME.sub('VBlank.game', 'GAME = VBlank.game')}\nGAME.with_settings(floors: \"1\").register\n")
+
+      out, status = cli("build", "cut.rb", dir: dir)
+      assert status.success?, "the file's own smaller build builds without --slice: #{out}"
+
+      out, status = cli("build", "cut.rb", "--slice", "ammo", dir: dir)
+      refute status.success?
+      assert_match(/smaller build of its own/, out)
+    end
+  end
+
+  def test_run_takes_a_slice_on_a_script
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "sliced.rb"), SLICED_GAME)
+      File.write(File.join(dir, "idle.rb"), "VBlank.playthrough('idle') { wait frames: 2 }\n")
+
+      out, status = cli("run", "sliced.rb", "--no-window", "--script", "idle.rb", "--slice", "floor_two", dir: dir)
+
+      assert status.success?, out
+    end
+  end
+
   def test_inspect_reports_the_header_of_a_built_rom
     Dir.mktmpdir do |dir|
       cli("new", "demo", dir: dir)
