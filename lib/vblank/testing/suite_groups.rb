@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "pathname"
+require_relative "whole_folder"
 
 module VBlank
   module Testing
@@ -30,7 +31,9 @@ module VBlank
       # folder +root+ is named from ("./test" and "test" are one root).
       def initialize(root, files: nil, broad: {})
         @root = Pathname(root.to_s).cleanpath.to_s
-        @files = (files || Dir.glob(File.join(@root, "**", "test_*.rb"))).map { Pathname(it.to_s).cleanpath.to_s }.sort
+        found = (files || Dir.glob(File.join(@root, "**", "test_*.rb"))).map { Pathname(it.to_s).cleanpath.to_s }
+        # The end-to-end tests are no group's: `rake test:whole` plays them.
+        @files = WholeFolder.suite(found).sort
         @broad = broad
       end
 

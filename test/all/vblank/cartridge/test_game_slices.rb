@@ -184,6 +184,15 @@ class TestGameSlices < Minitest::Test
     assert_predicate game.slice(:hero_room), :cut?
   end
 
+  def test_a_handle_that_cuts_nothing_is_the_whole_game
+    assert_predicate game, :whole_game?
+    assert_predicate game.with_features(:hero, :bat), :whole_game?, "every feature named is every feature"
+    refute_predicate game.with_features(:bat), :whole_game?
+    refute_predicate game.with_settings(room: 2), :whole_game?
+    refute_predicate game.starting_with(hero_x: 3), :whole_game?
+    refute_predicate game.slice(:silent), :whole_game?
+  end
+
   def test_the_declared_slices_are_listed_in_the_order_written
     assert_equal SLICES.keys, game.slices.keys
     assert_equal %i[hero], game.slices.fetch(:hero_room).features

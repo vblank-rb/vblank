@@ -48,3 +48,39 @@ chime = adlib_song(:chime, ticks_per_second: 700) { read_the_log("chime.imf") }
 ```
 
 The verbs that take data (`sample`, `instrument`, `adlib_song`, `adlib_effect`, `songs`, `sound_effects`) take the block in place of `pcm:` or `from:`, `writes:` or `imf:`, `pitches:`, and the scores. A verb given both its data and a block is refused. A game that does not use the block builds as it did. Worked example: `test/all/vblank/builder/test_silent_slice.rb`.
+
+## Tests
+
+**A game's tests build the smallest slice that holds what they test, and a few end-to-end tests build the whole game.** The folder tells which is which. `VBlank::Testing` has the declarations (`lib/vblank/testing/sliced_tests.rb`).
+
+```ruby
+# test/test_helper.rb: once, where the whole game comes from. A block, since a game made from
+# a data pack is made when the first test asks.
+class Minitest::Test
+  include VBlank::Testing
+  sliced_from { PinballGame.from_the_pack }
+end
+
+# test/fields/test_red_field_spinner.rb: a slice test, the default.
+class TestRedFieldSpinner < Minitest::Test
+  slice :red_board                     # or: slice features: %i[opening red_field]
+  def test_a_spin_charges_the_spinner
+    run = game_player.run(sliced_game.program(console: game_console), frames: 600)
+    assert_equal 1, run[:spinner_charge]
+  end
+end
+
+# test/whole/test_whole_game_tape.rb: an end-to-end test, the check that a slice and the game agree.
+class TestWholeGameTape < Minitest::Test
+  whole_game
+  def test_three_balls_lost_reach_the_high_score_table
+    run = game_player.run(whole_game.program(console: game_console), tape: WHOLE_GAME_TAPE)
+  end
+end
+```
+
+`slice :a, :b` builds slices together, as `game.slice(:a, :b)` does. A class and its subclasses share one slice build. The declarations check each other, in plain words: `whole_game` outside `test/whole/` is refused, `slice` inside it is refused, a class takes one of the two, `whole_game` called from a slice test is refused, and a slice that comes to the whole game (every feature, no settings or starts) is refused as a slice. A game with neither declaration tests as it did.
+
+**`rake test`, `rake test:golden`, the group tasks and each lowering's task leave `test/whole/` out.** `rake test:whole` plays it alone, on every lowering that plays each, and `rake test:all` plays it after the rest, a run for each lowering that ends with its own line ("GBA lowering, whole game"). A game with no file there has no `test:whole`. `rake test TEST=test/whole/test_x.rb` plays one file. `RakeTasks#whole_folder` names another folder.
+
+**The whole game's builds are kept in a cache of their own**, so many small slice builds never push the few large ones out: `VBlank::Testing.build_unmeasured(cache: BUILDS, whole_cache: VBlank::Testing::CartridgeCache.whole)`. A cache that keys on the handle keeps a slice apart from the whole game already. Without `whole_cache` every build goes to `cache`, as before.

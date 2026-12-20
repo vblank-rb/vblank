@@ -26,6 +26,17 @@ class TestSuiteGroups < Minitest::Test
     end
   end
 
+  # The end-to-end tests of test/whole/ are in no group: `rake test:whole` plays them.
+  def test_the_whole_game_tests_are_in_no_group
+    Dir.mktmpdir do |dir|
+      root = File.join(dir, "test")
+      tests_in(root, "enemies/test_bat.rb", "whole/test_end_to_end.rb")
+
+      assert_equal({ "enemies" => %w[enemies/test_bat.rb] }, groups(root))
+      assert_equal %w[enemies], VBlank::Testing::SuiteGroups.new(root, files: Dir.glob(File.join(root, "**", "test_*.rb"))).map(&:name)
+    end
+  end
+
   # A game's test files can reach past the folder its groups are read from (the framework half's
   # tests beside a game's own); those are in no group, so no group is named after their folder.
   def test_a_test_file_outside_the_root_is_in_no_group

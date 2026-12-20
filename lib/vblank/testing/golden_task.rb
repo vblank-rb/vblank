@@ -5,6 +5,7 @@ require "rake/tasklib"
 require_relative "golden_sample"
 require_relative "lowering"
 require_relative "test_task"
+require_relative "whole_folder"
 
 module VBlank
   module Testing
@@ -42,7 +43,7 @@ module VBlank
 
       # Every test file the random part draws from, the list's own included.
       def test_files
-        @test_files || Rake::FileList[File.join(File.dirname(@list), "**", "{test_*,*_test}.rb")].to_a
+        @test_files || WholeFolder.suite(Rake::FileList[File.join(File.dirname(@list), "**", "{test_*,*_test}.rb")])
       end
 
       private

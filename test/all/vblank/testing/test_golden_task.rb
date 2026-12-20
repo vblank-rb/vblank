@@ -36,6 +36,20 @@ class TestGoldenTask < Minitest::Test
     end
   end
 
+  def test_the_draw_leaves_the_whole_game_tests_out
+    Dir.mktmpdir do |folder|
+      list = File.join(folder, "test", "golden.txt")
+      FileUtils.mkdir_p(File.join(folder, "test", "whole"))
+      File.write(list, "test_ship.rb\n")
+      %w[test_ship.rb door_test.rb whole/end_to_end_test.rb].each { |file| File.write(File.join(folder, "test", file), "") }
+      Rake.application = Rake::Application.new
+
+      golden = VBlank::Testing::GoldenTask.new(list: list)
+
+      assert_equal %w[door_test.rb test_ship.rb].map { |file| File.join(folder, "test", file) }, golden.test_files.sort
+    end
+  end
+
   def test_a_clone_without_the_list_still_has_its_tasks
     Dir.mktmpdir do |folder|
       Rake.application = Rake::Application.new

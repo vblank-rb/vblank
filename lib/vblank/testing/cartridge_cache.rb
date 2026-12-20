@@ -78,6 +78,14 @@ module VBlank
       FIRST_BUILD_REASON = "not cached yet"
       SKIPPED_CACHE_REASON = "NO_BUILD_CACHE"
 
+      # The kind of cache the whole game's builds are kept in (`.cache/vblank/whole`), apart from
+      # the slices' (SlicedTests, Game::UnmeasuredBuilds).
+      WHOLE_KIND = "whole"
+
+      # A cache of the whole game's builds, one of its own: the kind is WHOLE_KIND, and the rest is
+      # as for .new.
+      def self.whole(**) = new(kind: WHOLE_KIND, **)
+
       # +folder+ is where cartridges are kept: by default the game's own `.cache/vblank/<kind>`, a
       # Cartridge::KeptFolder, +kind+ being "builds" unless a game keeps several caches and names
       # each. +days+ is how long a cartridge no run has read is kept, and +megabytes+ how much the

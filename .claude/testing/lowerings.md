@@ -191,6 +191,8 @@ processes, as its record says; zig asked for first on the native run). The READM
 side; `test/all/vblank/testing/test_game_suite.rb` runs the rake of a small game suite
 (`test/fixtures/game_suite/`) that has the library as a gem and nothing from this folder.
 
+A game's tests may build slices (`sliced_game`) and keep end-to-end tests of the whole game in `test/whole/`, which `rake test` leaves out and `rake test:whole` plays (`.claude/dsl/slices.md`, "Tests").
+
 A native player needs zig and starts the game as a separate program, which a test in a Ractor can
 do; the native run still plays in processes until it is moved and measured. Which runs use which,
 and how the processes work, is in `.claude/testing/runs.md`.

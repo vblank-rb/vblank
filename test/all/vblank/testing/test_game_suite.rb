@@ -319,4 +319,87 @@ class TestGameSuite < Minitest::Test
     assert passed, "the game's rake failed:\n#{out}"
     assert_equal ["gba-#{WALKING}", "native-#{WALKING}"], plays, "the game's rake printed:\n#{out}"
   end
+  # A copy of the game with an end-to-end test in test/whole/, which leaves a file named for its
+  # lowering and "whole" when it is played.
+  private def game_with_a_whole_game_test
+    Dir.mktmpdir do |folder|
+      game = File.join(folder, "game")
+      FileUtils.cp_r(GAME, game)
+      FileUtils.mkdir_p(File.join(game, "test/whole"))
+      File.write(File.join(game, "test/whole/whole_test.rb"), <<~RUBY)
+        require "vblank/testing"
+        class WholeTest < Minitest::Test
+          include VBlank::Testing
+
+          def test_says_it_played_the_whole_game
+            played = ENV.fetch("GAME_SUITE_PLAYED", nil)
+            File.write(File.join(played, "\#{VBlank::Testing.lowering}-whole-\#{Process.pid}"), "") if played
+          end
+        end
+      RUBY
+      yield game
+    end
+  end
+
+  private def whole_plays(plays) = plays.select { |play| play.include?("-whole-") }
+
+  # The tests of test/whole/ are end to end, and the suite's runs leave them out.
+  def test_the_runs_of_the_suite_leave_test_whole_out
+    game_with_a_whole_game_test do |game|
+      out, passed, _, plays = rake("test:lowering:gba", game: game)
+
+      assert passed, out
+      assert_empty whole_plays(plays)
+      refute_empty plays
+    end
+  end
+
+  def test_rake_test_whole_plays_only_the_whole_game_tests_on_each_lowering
+    game_with_a_whole_game_test do |game|
+      out, passed, lowerings, plays = rake("test:whole", env: { "CONSOLE" => "gba" }, game: game)
+
+      assert passed, out
+      assert_equal %w[gba js native ruby], lowerings
+      assert_equal plays, whole_plays(plays)
+      assert_match(/^GBA lowering, whole game\s+passed/, out)
+    end
+  end
+
+  def test_rake_test_all_plays_the_suite_and_the_whole_game_tests
+    game_with_a_whole_game_test do |game|
+      out, passed, _, plays = rake("test:all", env: { "CONSOLE" => "gba" }, game: game)
+
+      assert passed, out
+      assert_equal 4, whole_plays(plays).size, "one whole-game run on each of the four lowerings"
+      assert_operator plays.size, :>, whole_plays(plays).size
+      assert_match(/^GBA lowering\s+passed/, out)
+      assert_match(/^GBA lowering, whole game\s+passed/, out)
+    end
+  end
+
+  def test_a_test_named_in_test_whole_is_played_when_asked_for
+    game_with_a_whole_game_test do |game|
+      out, passed, _, plays = rake("test", env: { "CONSOLE" => "gba", "TEST" => "test/whole/whole_test.rb" }, game: game)
+
+      assert passed, out
+      assert_equal 4, whole_plays(plays).size
+    end
+  end
+
+  def test_the_golden_path_and_the_groups_leave_test_whole_out
+    game_with_a_whole_game_test do |game|
+      File.write(File.join(game, "test/golden.txt"), "test/walker_test.rb\n")
+      out, passed, _, plays = rake("test:golden", env: { "CONSOLE" => "gba", "GAME_SUITE_GOLDEN_SAMPLE" => "1" }, game: game)
+      assert passed, out
+      assert_empty whole_plays(plays)
+
+      tasks = rake("-T", env: { "GAME_SUITE_GROUPS" => "1" }, game: game).first
+      refute_match(/test:group:whole/, tasks)
+    end
+  end
+
+  def test_a_game_with_no_whole_game_tests_has_no_test_whole_task
+    refute_match(/test:whole/, rake("-T").first)
+    assert_match(/test:whole/, game_with_a_whole_game_test { |game| break rake("-T", game: game).first })
+  end
 end

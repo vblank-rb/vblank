@@ -18,7 +18,13 @@ module VBlank
       # (a Testing::CartridgeCache) reads and keeps what it builds there. A game's tests mostly do not
       # care where a routine lands, and a measured build is a whole build and a play of every scene
       # more; `vblank build` and a film run in processes of their own, which never set it.
-      UnmeasuredBuilds = Data.define(:cache)
+      UnmeasuredBuilds = Data.define(:cache, :whole_cache) do
+        def initialize(cache: nil, whole_cache: nil) = super
+
+        # The cache a build of +game+ is read from and kept in: +whole_cache+ for the whole game
+        # where one is given, so slice builds never push the whole game's out, else +cache+.
+        def cache_for(game) = (game.whole_game? && whole_cache) || cache
+      end
 
       @unmeasured_builds = nil
 
@@ -293,6 +299,17 @@ module VBlank
       # unchanged. What is left out stays left out on a handle made from this one.
       def leaving_out(*parts) = with_options(@options.with(left_out: @options.left_out | parts.flatten.map(&:to_sym)))
 
+      # Whether this handle builds the whole game: every feature, no settings, no chosen starts,
+      # and no part left out. A handle with every feature named is whole all the same. Public for
+      # Testing::SlicedTests, which refuses a slice that is the whole game, and for #build_rom,
+      # which keeps the whole game's builds in a cache of their own (UnmeasuredBuilds).
+      def whole_game?
+        return false unless @settings.empty? && @options.starts.empty? && @options.left_out.empty?
+
+        built = @options.features_built
+        built.nil? || (@options.features.keys - built).empty?
+      end
+
       # Whether this handle builds less than the game as declared: some features alone, settings,
       # chosen starts, or a part left out (#with_features, #with_settings, #starting_with,
       # #leaving_out, #slice). A file that registers such a handle (#register) has named a smaller
@@ -381,7 +398,7 @@ module VBlank
                     cartridge: true, for_computer: false, pack_at_start: false, on_read: nil, from_cache: true)
         console = refuse_console_not_for!(console)
         told = merged_settings(settings)
-        cache = from_cache && profile == false && Game.unmeasured_builds&.cache
+        cache = from_cache && profile == false && Game.unmeasured_builds&.cache_for(self)
         if cache && validate && cartridge && !for_computer && !pack_at_start && on_read.nil?
           # The call's own settings: the cache builds this handle, which adds its settings again.
           return cache.cartridge(self, console: console, variant: variant, settings: settings)

@@ -93,7 +93,7 @@ def test_holding_right_walks
 end
 ```
 
-In the game's Rakefile, `require "vblank/testing/rake_tasks"` and `VBlank::Testing::RakeTasks.new` give it a `rake test` that does this. The comments in [`lib/vblank/testing/`](lib/vblank/testing/) describe the rest.
+In the game's Rakefile, `require "vblank/testing/rake_tasks"` and `VBlank::Testing::RakeTasks.new` give it a `rake test` that does this. A game that names slices (`slices:` where it is named) can build the smallest slice a test needs, and keep a few end-to-end tests that build the whole game in `test/whole/`: `sliced_from { MyGame.game }` in the test helper, `slice :red_board` and `sliced_game` in a test class, `whole_game` in a class under `test/whole/`. `rake test` leaves `test/whole/` out, `rake test:whole` plays it, and `rake test:all` plays both. The comments in [`lib/vblank/testing/`](lib/vblank/testing/) describe the rest.
 
 ## Examples
 

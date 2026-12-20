@@ -37,6 +37,7 @@ require_relative "testing/cartridge_cache"
 require_relative "testing/plays_alike"
 require_relative "testing/heard_alike"
 require_relative "testing/pack_parity"
+require_relative "testing/sliced_tests"
 
 module VBlank
   module Testing
@@ -78,6 +79,12 @@ module VBlank
       def variant_for(console) = super || (Testing.variant if console.to_sym == Testing.console)
     end
     Cartridge::Game.prepend(BuiltAsRunVariant)
+
+    include SlicedTests # sliced_game and whole_game
+
+    # A test class that includes Testing is given the declarations that name its slice
+    # (SlicedTests).
+    def self.included(test_class) = test_class.extend(SlicedTests::ClassMethods)
 
     # A test's program that names no console is laid out as the Advance while its block runs, which
     # is the screen those tests were written for, and is played as its run's console
@@ -177,8 +184,13 @@ module VBlank
     #
     #   BUILDS = VBlank::Testing::CartridgeCache.new(".cache/builds")
     #   VBlank::Testing.build_unmeasured(cache: BUILDS)
-    def self.build_unmeasured(cache: nil)
-      Cartridge::Game.unmeasured_builds = Cartridge::Game::UnmeasuredBuilds.new(cache: cache)
+    #
+    # A game whose tests play slices names a cache of its own for the whole game's builds, so the
+    # many small builds never push the few large ones out (CartridgeCache.whole):
+    #
+    #   VBlank::Testing.build_unmeasured(cache: BUILDS, whole_cache: VBlank::Testing::CartridgeCache.whole)
+    def self.build_unmeasured(cache: nil, whole_cache: nil)
+      Cartridge::Game.unmeasured_builds = Cartridge::Game::UnmeasuredBuilds.new(cache: cache, whole_cache: whole_cache)
     end
 
     # A test the native lowering cannot play yet skips itself on a native run, saying +why+

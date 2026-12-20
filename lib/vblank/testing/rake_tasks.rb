@@ -9,6 +9,7 @@ require_relative "lowering"
 require_relative "run_progress"
 require_relative "suite_groups"
 require_relative "test_task"
+require_relative "whole_folder"
 
 module VBlank
   module Testing
@@ -29,6 +30,7 @@ module VBlank
     #   rake test:lowering:js        the game built as JavaScript, checked the same way (needs node)
     #   rake test:lowering:ruby      the game built as Ruby, checked the same way
     #   rake test TEST=<file>        one file, on each lowering whose run loads it
+    #   rake test:whole              the end-to-end tests in test/whole/, on each lowering
     #
     # FAIL_FAST=1 rake test:all stops at the first failing test and keeps a record of what passed.
     # With the fault fixed, RESUME=1 rake test:all plays that test, then the rest (RunProgress).
@@ -54,6 +56,14 @@ module VBlank
     # helper) keeps doing so on each run whose record says so (Lowering::Run#ractors), the GBA
     # lowering's among them. The others spread their tests over several processes instead
     # (TestTask says how). The runs go one after the other so they never compete for a core.
+    #
+    # The tests of `test/whole/` (`t.whole_folder` names another) are the game's end-to-end tests,
+    # which build the whole game where every other test builds a slice (SlicedTests). `rake test`,
+    # the golden path, the groups and each lowering's task leave them out; `rake test:whole` plays
+    # them alone, on every lowering that plays each, and `rake test:all` plays them after the rest,
+    # a run for each lowering ending with a line of its own ("GBA lowering, whole game"). A game
+    # with no test there has no such task, and plays as before. `rake test
+    # TEST=test/whole/test_x.rb` plays one.
     #
     # A test about one lowering's own output — the C the game is built as, say — goes in a folder
     # that lowering owns, and the other lowerings' runs never load it:
@@ -93,7 +103,7 @@ module VBlank
       # share of the other files it draws, if not GoldenSample::SHARE; and the folder whose folders
       # of tests are groups, with any broad groups; and a heading for any run, by lowering.
       attr_accessor :test_files, :libs, :lowering_folders, :console_folders, :consoles, :golden_sample,
-                    :golden_list, :golden_from, :groups, :broad_groups, :headings
+                    :golden_list, :golden_from, :groups, :broad_groups, :headings, :whole_folder
 
       def initialize
         super
@@ -108,6 +118,7 @@ module VBlank
         @groups = nil
         @broad_groups = {}
         @headings = {}
+        @whole_folder = WholeFolder::FOLDER
         yield self if block_given?
         @consoles = Console.refuse_unknown_consoles!(consoles, setting: "t.consoles")
         @lowerings = Lowering.lowerings_for(@consoles)
@@ -117,11 +128,18 @@ module VBlank
         define_group_tasks if groups
       end
 
-      # The test files +lowering+'s run loads, playing games as +console+.
-      def files(lowering, console = Lowering.run_named(lowering).console)
-        Lowering.files_for(lowering, console: console, files: test_files.to_a, folders: lowering_folders,
+      # The test files +lowering+'s run loads, playing games as +console+: the suite's, or with
+      # +whole+ the end-to-end tests of the whole-game folder.
+      def files(lowering, console = Lowering.run_named(lowering).console, whole: false)
+        Lowering.files_for(lowering, console: console, files: (whole ? whole_files : suite_files), folders: lowering_folders,
                                      console_folders: console_folders)
       end
+
+      # The test files outside the whole-game folder, which every task but `test:whole` plays.
+      def suite_files = WholeFolder.suite(test_files, folder: whole_folder)
+
+      # The end-to-end tests, in the whole-game folder.
+      def whole_files = WholeFolder.whole(test_files, folder: whole_folder)
 
       private
 
@@ -133,6 +151,9 @@ module VBlank
         Lowering.consoles_for(Lowering.run_named(lowering), @consoles).map { |console| [lowering, console] }
       end
 
+      # The runs of the whole-game tests, which a game with none has no use for.
+      def whole_plays = whole_files.empty? ? [] : plays.map { |lowering, console| [lowering, console, :whole] }
+
       def several_consoles?(lowering) = plays_of(lowering).size > 1
 
       # The task one run is played by: the lowering's own name when it plays a single console, and
@@ -143,7 +164,9 @@ module VBlank
 
       # What `rake test:all` calls a run in the lines it ends with: the console too, where its
       # lowering plays several or plays another than its own (a runtime's, for a game for the Color alone).
-      def label(lowering, console) = "#{Lowering.run_named(lowering).title} lowering#{as_console(lowering, console)}"
+      def label(lowering, console, kind = nil)
+        "#{Lowering.run_named(lowering).title} lowering#{as_console(lowering, console)}#{', whole game' if kind}"
+      end
 
       def as_console(lowering, console)
         named = several_consoles?(lowering) || console != Lowering.run_named(lowering).console
@@ -159,6 +182,8 @@ module VBlank
           task(:all) { play_all_runs }
           desc "Run the golden path: the files #{golden_list} names and a few more at random, on every lowering"
           task(:golden) { play_golden_runs } if File.file?(golden_list.to_s)
+          desc "Run the end-to-end tests of #{whole_folder} on every lowering that plays each"
+          task(:whole) { play_runs(whole_plays) } unless whole_files.empty?
         end
 
         desc "Run files on every lowering that plays them (TEST=test/test_foo.rb, commas between several); see test:all"
@@ -171,7 +196,7 @@ module VBlank
       # it is on screen after a failure however long the run's output.
       def play_golden_runs
         listed = golden_files
-        draw = GoldenSample.draw(test_files.to_a - listed, share: golden_sample)
+        draw = GoldenSample.draw(suite_files - listed, share: golden_sample)
         puts draw.message
         play_runs(plays, golden: listed + draw.files)
       ensure
@@ -186,7 +211,7 @@ module VBlank
       def define_group_tasks
         namespace :test do
           namespace :group do
-            SuiteGroups.new(groups, files: test_files.to_a, broad: broad_groups).each do |group|
+            SuiteGroups.new(groups, files: suite_files, broad: broad_groups).each do |group|
               desc "Run the tests of #{group.name.tr(':', '/')} on every lowering that plays each"
               task(group.name) { play_runs(plays, golden: group.files) }
             end
@@ -208,7 +233,7 @@ module VBlank
       # either it keeps none. RESUME stops at a failure too, so the record stays good for the next.
       def play_all_runs
         resuming = ENV[Lowering::RESUME_SETTING]
-        return play_runs(plays) unless resuming || ENV[Lowering::FAIL_FAST_SETTING]
+        return play_runs(plays + whole_plays) unless resuming || ENV[Lowering::FAIL_FAST_SETTING]
 
         ENV[Lowering::FAIL_FAST_SETTING] ||= "1"
         progress = RunProgress.new(plays, lowering_folders: lowering_folders, console_folders: console_folders)
@@ -216,6 +241,7 @@ module VBlank
         resumed ? progress.apply_changes.each { |line| puts line } : progress.start
         puts "There is no stopped run to pick up, so every run is played." if resuming && !resumed
         play_runs(plays, progress: progress)
+        play_runs(whole_plays) unless whole_plays.empty?
         progress.finish
         puts RESUMED_NOTE if resumed
       end
@@ -225,11 +251,12 @@ module VBlank
       # run plays what that record shows is left of it.
       def play_runs(chosen, golden: nil, progress: nil)
         chosen = chosen_by_variant(chosen_by_console(chosen))
-        labels = chosen.map { |lowering, console| label(lowering, console) }
+        labels = chosen.map { |lowering, console, kind| label(lowering, console, kind) }
         results = []
-        chosen.zip(labels).each do |(lowering, console), name|
+        chosen.zip(labels).each do |(lowering, console, kind), name|
           ENV["TEST"] = (golden & files(lowering, console)).join(",") if golden
-          results << if progress then play_recorded_run(progress, lowering, console, name)
+          results << if kind then play_whole_run(lowering, console, name)
+                     elsif progress then play_recorded_run(progress, lowering, console, name)
                      else play_run(lowering, console, name, listed: !golden.nil?)
                      end
           break if ENV[Lowering::FAIL_FAST_SETTING] && results.last[1] == :failed
@@ -240,6 +267,18 @@ module VBlank
                       %i[not_played passed_earlier].include?(outcome) ? "" : format(" in %ds", seconds))
         end
         abort "rake test: a lowering's run failed" if results.any? { |_, outcome| outcome == :failed }
+      end
+
+      # The end-to-end tests this run loads, played as the run plays a file TEST names. The run's
+      # task may have played the suite already, so it is made ready to play again.
+      def play_whole_run(lowering, console, name)
+        Rake::Task[task_name(lowering, console)].reenable
+        loaded = files(lowering, console, whole: true)
+        return [name, :not_played, 0] if loaded.empty?
+
+        with_settings("TEST" => loaded.join(",")) { play_run(lowering, console, name, listed: true) }
+      ensure
+        Rake::Task[task_name(lowering, console)].reenable
       end
 
       # What the record shows is left of one run. The test that stopped it is played first and alone,
@@ -327,7 +366,7 @@ module VBlank
       def play_run(lowering, console, name, listed: false)
         named = ENV["TEST"]&.split(",")&.map { |file| file.delete_prefix("./") }
         unless listed || named.nil?
-          loaded = named & files(lowering, console)
+          loaded = named & (files(lowering, console) | files(lowering, console, whole: true))
           return [name, :not_played, 0] if loaded.empty?
 
           return with_settings("TEST" => loaded.join(",")) { play_run(lowering, console, name, listed: true) }
