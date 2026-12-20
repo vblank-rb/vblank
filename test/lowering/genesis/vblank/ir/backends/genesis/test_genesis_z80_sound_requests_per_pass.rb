@@ -112,17 +112,17 @@ class TestGenesisZ80SoundRequestsPerPass < Minitest::Test
     assert_heard_as_the_interpreter_hears_it(program_of(asks: 0, waves: 1, on: [3, 4]))
   end
 
-  # A wave is two requests, its log entry and its number, beside everything else a pass asks.
-  def test_waves_count_two_requests_each_in_what_a_pass_asks
+  # A wave is one request, its number and its log entry together, beside the rest a pass asks.
+  def test_a_wave_counts_one_request_in_what_a_pass_asks
     assert_heard_as_the_interpreter_hears_it(program_of(asks: 0, waves: 2, on: [3, 4]))
-    assert_heard_as_the_interpreter_hears_it(program_of(asks: 9, waves: 2, on: [3, 4]))
-    assert_kind_of Genesis::LoweringError, refusal_of(program_of(asks: 10, waves: 2, on: [3, 4]))
+    assert_heard_as_the_interpreter_hears_it(program_of(asks: 11, waves: 2, on: [3, 4]))
+    assert_kind_of Genesis::LoweringError, refusal_of(program_of(asks: 12, waves: 2, on: [3, 4]))
   end
 
-  # A wake takes four waves beside a song's tick, and two batches can wait for one wake at 50 wakes
-  # a second: three waves in a pass are refused when built, in plain words, where two are heard.
+  # A wake takes eight waves beside a song's tick, and two batches can wait for one wake at 50 wakes
+  # a second: five waves in a pass are refused when built, in plain words, where four are heard.
   def test_more_waves_in_a_pass_than_a_wake_takes_are_refused_when_built
-    error = refusal_of(program_of(asks: 0, waves: 3))
+    error = refusal_of(program_of(asks: 0, waves: 5))
 
     assert_kind_of Genesis::LoweringError, error
     assert_includes error.message, "waves"

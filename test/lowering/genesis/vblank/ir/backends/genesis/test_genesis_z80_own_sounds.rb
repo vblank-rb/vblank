@@ -567,9 +567,9 @@ class TestGenesisZ80OwnSounds < Minitest::Test
   end
 
   # A wave inside a counted loop is as many waves as the loop counts, each logged and the last one
-  # heard: two in a pass at 50 wakes a second and four at 100 are built and played.
+  # heard: four in a pass at 50 wakes a second and eight at 100 are built and played.
   def test_waves_from_a_counted_loop_on_every_pass_are_heard_as_the_interpreter_hears_them
-    [[50, 2], [100, 4]].each do |wakes, turns|
+    [[50, 4], [100, 8]].each do |wakes, turns|
       program = wave_game(wakes, "WAVES IN A LOOP") do |tunes|
         count = 0
         game_loop do
@@ -585,10 +585,10 @@ class TestGenesisZ80OwnSounds < Minitest::Test
     end
   end
 
-  # More waves than a wake takes beside a song's tick (four, with the passes waiting for it) would
+  # More waves than a wake takes beside a song's tick (eight, with the passes waiting for it) would
   # sound late, so the build refuses them in plain words, naming a way out.
   def test_waves_from_a_counted_loop_that_a_wake_cannot_take_are_refused
-    [[25, 2], [50, 3], [100, 6]].each do |wakes, turns|
+    [[25, 3], [50, 5], [100, 10]].each do |wakes, turns|
       program = wave_game(wakes, "WAVES IN A BIG LOOP") do |tunes|
         game_loop do
           tunes.play 0

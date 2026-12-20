@@ -18,12 +18,11 @@ module VBlank
         class SoundRequestsPerPass
           # What a ring holds, less the byte that tells a full ring from an empty one.
           MOST_BATCH_BYTES = 255
-          # The most waves one wake can take beside a song's tick. Each wave a wake takes is two
-          # commands (its number and its log entry), and the wake's cost is held to
-          # Runtime::ClockDriver::COMPILE_TICK_P95_TSTATES. Measured with the checked run: four
-          # waves
-          # in a wake are on time, and six are late (three a pass at 50 wakes a second, six at 100).
-          MOST_WAVES_A_WAKE = 4
+          # The most waves one wake can take beside a song's tick, whose cost is held to
+          # Runtime::ClockDriver::COMPILE_TICK_P95_TSTATES. A wave is one request, taken and
+          # logged in one step. Measured with the checked run: eight waves in a wake are on time
+          # and nine are late (three a pass at 25 wakes a second, five at 50, ten at 100).
+          MOST_WAVES_A_WAKE = 8
           # A batch's tag and the number of commands.
           BATCH_HEADER_BYTES = 2
 

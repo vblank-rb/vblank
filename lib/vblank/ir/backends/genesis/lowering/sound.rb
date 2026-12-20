@@ -243,7 +243,7 @@ module VBlank
             end
 
             # How many requests the statement +node+ puts in the ring: a song, an effect or a stop
-            # is one; a wave is its number and its log entry; a beep or a noise is each of its chip
+            # is one; a wave is one; a beep or a noise is each of its chip
             # writes, its log entry and the
             # stops of what a song's note on its voice was doing (#emit_game_sound_on).
             def requests_asked_by(node)
@@ -258,7 +258,7 @@ module VBlank
             end
 
             def entry_requests(entry)
-              return 2 if entry.first == :wave && Runtime::ClockDriver.plays_songs? # its row's number and its log entry
+              return 1 if entry.first == :wave && Runtime::ClockDriver.plays_songs? # its row's number and log entry
 
               ChipWrites.for_entry(entry, sound_voicing).size + 1
             end
@@ -391,13 +391,11 @@ module VBlank
 
             # A wave where the Z80 plays the songs: its number in the table of waves
             # (Z80SongTable.wave_rows), which the Z80 writes to the FM chip as the wake ends
-            # (ClockPlayer :wave_flush), and its log entry. The wave's request goes first, so the
-            # Z80 knows a wave is part way through when it logs it (ClockPlayer :own_wave). The
-            # registers every wave sets alike were written once as the game started
-            # (Runtime::Wakes#emit_start).
+            # (ClockPlayer :wave_flush), and its log entry, in the one request (ClockPlayer
+            # :own_wave logs it as it takes the request). The registers every wave sets alike were
+            # written once as the game started (Runtime::Wakes#emit_start).
             def emit_wave_entry(entry)
-              sound_call("rt_sound_wave", [Build.int(wave_rows.index(wave_changes_of(entry)))])
-              sound_call("rt_sound_log", [Build.int(sound_entry_number(entry))])
+              sound_call("rt_sound_wave", [Build.int(wave_rows.index(wave_changes_of(entry))), Build.int(sound_entry_number(entry))])
             end
 
             def wave_rows = @wave_rows ||= Genesis::Z80SongTable.wave_rows(@program)

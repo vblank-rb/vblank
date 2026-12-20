@@ -1233,7 +1233,8 @@ module VBlank
               z.jump :player_command_done
             end
 
-            # A `wave`, by the number of its row (the request's first number, from 0): the wake
+            # A `wave`, by the number of its row (the request's first number, from 0) and its sound
+            # log entry (the second): the wake
             # writes it once every request is taken (:wave_flush), so this keeps the row asked for,
             # the last of the wake's, and forgets a stop asked before it. The log's entry is made
             # at the take and the chip's writes later in the wake, so TICKING says the two can
@@ -1248,6 +1249,14 @@ module VBlank
               z.load [WAVE_STOP_AFTER], :a
               z.inc :a
               z.load [TICKING], :a
+              if ClockDriver.logs_sound?
+                # The wave's log entry is the low word of the request's second number.
+                3.times { z.inc :l }
+                z.load :d, [:hl]
+                z.inc :l
+                z.load :e, [:hl]
+                z.call :log_entry
+              end
               z.jump :player_command_done
             end
 
