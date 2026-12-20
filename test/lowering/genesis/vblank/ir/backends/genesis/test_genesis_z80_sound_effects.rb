@@ -234,7 +234,11 @@ class TestGenesisZ80SoundEffects < Minitest::Test
   # made JR where they reach (Z80#relaxing) then moved them again, by length and by the jumps' own
   # T-states; each of the three is lower or level (97,119 to 97,101, 106,755 to 106,317, 141,510 to
   # 140,922), so nothing here records a later write.
-  OUR_LATEST_PSG_VOLUME_WITH_EFFECTS = { unplayed: 97_101, over_the_songs_note: 106_317, on_both_squares: 140_922 }.freeze
+  #
+  # An effect is asked for as its number, which the 68000 works out from the list (Runtime::Wakes
+  # #emit_effect_number), so the Z80 reads no list on an ask and the program is shorter again: the three
+  # are lower still (97,101 to 96,564, 106,317 to 84,360, 140,922 to 118,965).
+  OUR_LATEST_PSG_VOLUME_WITH_EFFECTS = { unplayed: 96_564, over_the_songs_note: 84_360, on_both_squares: 118_965 }.freeze
 
   private def three_part_song
     Score.new(tempo: [[0, 60], [4, 120]], ticks_per_beat: 24, length: 8, loop_from: 2,

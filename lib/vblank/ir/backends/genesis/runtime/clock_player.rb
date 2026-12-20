@@ -541,11 +541,7 @@ module VBlank
               z.jump :z, :player_stop
               z.dec :a
               z.jump :nz, :player_command_other
-              # From a list: a place that is not a byte is outside the list. In a game with sound
-              # effects B names which table of lists (the effects' request comes in at
-              # :player_list).
-              z.load :b, Z80SongTable::LISTS_PLACE_AT if holds_voices?
-              z.label :player_list if holds_voices?
+              # From a list: a place that is not a byte is outside the list.
               z.inc :l
               z.load :a, [:hl]
               z.inc :l
@@ -557,22 +553,9 @@ module VBlank
               z.load :e, [:hl]
               4.times { z.inc :l }
               z.load :d, [:hl]
-              if holds_voices?
-                z.push :bc
-                z.call :list_song
-                z.pop :bc
-                z.or_a :a
-                z.jump :z, :player_command_done
-                z.load :c, :a
-                z.load :a, :b
-                z.cp_a Z80SongTable::EFFECT_LISTS_PLACE_AT
-                z.load :a, :c
-                z.jump :z, :effect_request
-              else
-                z.call :list_song
-                z.or_a :a
-                z.jump :z, :player_command_done
-              end
+              z.call :list_song
+              z.or_a :a
+              z.jump :z, :player_command_done
               z.load [WANTED], :a
               z.jump :player_command_done
               z.label :player_play
@@ -608,11 +591,16 @@ module VBlank
               z.load :a, 1
               z.load [HELD], :a
               if holds_voices?
-                # The sound effect asked for, by its place in a list of the effects' lists.
+                # The sound effect asked for, by its number as the table numbers it (from 1), in the
+                # low byte of the first number: nought is no effect. The 68000 turned the place in
+                # the effects' list into it, as a retail driver is handed a sound number.
                 z.jump :player_command_done
                 z.label :player_command_effect
-                z.load :b, Z80SongTable::EFFECT_LISTS_PLACE_AT
-                z.jump :player_list
+                4.times { z.inc :l }
+                z.load :a, [:hl]
+                z.or_a :a
+                z.jump :z, :player_command_done
+                z.jump :effect_request
               end
               z.label :player_command_done
               z.pop :bc
@@ -3073,12 +3061,7 @@ module VBlank
               z.label :list_song
               z.load [LIST_ASKED], :de
               z.call :rom_open
-              if holds_voices?
-                z.load :e, :b
-                z.load :d, 0
-              else
-                z.load :de, Z80SongTable::LISTS_PLACE_AT
-              end
+              z.load :de, Z80SongTable::LISTS_PLACE_AT
               z.call :table_open
               z.call :fetch
               z.load :e, :a

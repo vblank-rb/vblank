@@ -257,9 +257,11 @@ module VBlank
               names = MUSIC_ROUTINES + (hold_routines?(memory) ? HOLD_ROUTINES : []) + (effects ? EFFECT_ROUTINES : [])
               names.each do |name|
                 asm.label(name)
+                asm.bsr("rt_wakes_effect_number") if name == EFFECT_ROUTINES.first && ClockDriver.plays_songs?
                 asm.lea(asm.abs_l("#{name}#{APPLIED}"), asm.a(0))
                 asm.bra("rt_wakes_ask")
               end
+              emit_effect_number(asm) if effects && ClockDriver.plays_songs?
               own_sound_routines(memory).each do |name|
                 asm.label("#{DEFER}#{name.delete_suffix(Z80_MADE)}")
                 asm.lea(asm.abs_l(name), asm.a(0))
@@ -298,6 +300,45 @@ module VBlank
               # With the Z80's ring the request is queued again, in the room the drain made, so it
               # is published at the pass's end like the rest; without it the request is made here.
               clock_driver ? asm.bra("rt_wakes_ask") : asm.jmp(asm.ind(0))
+            end
+
+            # rt_wakes_effect_number: D0 the place of an effect in effect list D1 (a request, as the
+            # game wrote it) becomes the effect's number as the Z80's table numbers it, from 1, or
+            # nought for a place outside the list (Reference::Player#request_effect). The Z80 is
+            # handed that number and no more, as a retail driver is handed a sound number, so an
+            # ask costs it no read of the lists. The lists are the Z80's table in the cartridge
+            # (Z80SongTable#append_effect_lists): the place of the lists' places at
+            # EFFECT_LISTS_PLACE_AT, a place a list, and in each the count and then the numbers.
+            # Keeps D1 and every register but D0, D2 to D4 and A1.
+            def emit_effect_number(asm)
+              table = Z80SongTable
+              asm.label("rt_wakes_effect_number")
+              asm.movem_push(:l, :d2, :d3, :d4, :a1)
+              asm.lea(asm.abs_l("z80_music_data"), asm.a(1))
+              asm.moveq(0, asm.d(2))
+              asm.move(:b, asm.abs_l("z80_music_data", table::EFFECT_LISTS_PLACE_AT + 1), asm.d(2))
+              asm.lsl(:w, 8, asm.d(2))
+              asm.move(:b, asm.abs_l("z80_music_data", table::EFFECT_LISTS_PLACE_AT), asm.d(2))
+              asm.move(:l, asm.d(1), asm.d(3))
+              asm.add(:w, asm.d(3), asm.d(3))
+              asm.add(:w, asm.d(3), asm.d(2))
+              asm.moveq(0, asm.d(3))
+              asm.move(:b, asm.idx(1, 1, 2, :w), asm.d(3))
+              asm.lsl(:w, 8, asm.d(3))
+              asm.move(:b, asm.idx(1, 0, 2, :w), asm.d(3))
+              asm.moveq(0, asm.d(4))
+              asm.move(:b, asm.idx(1, 0, 3, :w), asm.d(4))
+              asm.cmp(:l, asm.d(4), asm.d(0))
+              asm.branch(:cc, "rt_wakes_effect_number_none")
+              asm.add(:w, asm.d(0), asm.d(3))
+              asm.moveq(0, asm.d(0))
+              asm.move(:b, asm.idx(1, 1, 3, :w), asm.d(0))
+              asm.bra("rt_wakes_effect_number_done")
+              asm.label("rt_wakes_effect_number_none")
+              asm.moveq(0, asm.d(0))
+              asm.label("rt_wakes_effect_number_done")
+              asm.movem_pop(:l, :d2, :d3, :d4, :a1)
+              asm.rts
             end
 
             # Where the Z80 plays the songs, the music volume the pass left, put in the queue as a
