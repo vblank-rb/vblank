@@ -114,6 +114,10 @@ module VBlank
           # (a rest or the song's stop), :restarted (a note began it again) or nil; the end's wake,
           # clock and place among the arrivals follow. +glides+ are the glides that found it
           # sounding, each as [the clock of the wake it was made in, its place among the arrivals].
+          # How many sample ticks before the count from the begin a recording's end can be marked,
+          # measured: the tests' ends fall from 2.2 ticks before it (#z80_recording_end_difference).
+          EARLIEST_END_TICKS = 3
+
           RecordingPlay = Data.define(:wake, :wake_cycle, :begun_at, :ended, :end_wake, :end_cycle, :end_index, :glides)
 
           # The Z80's log so far (Z80Log), or nil where the game has no Z80 clock.
@@ -449,25 +453,38 @@ module VBlank
 
               row = z80_recording_row(play)
               name = row.name
-              played_out = z80_recording_played_out(play)
+              whole = z80_recording_played_out(play)
+              begun = whole + z80_recording_begun_after(play)
+              played_out = whole + z80_recording_begin_wake_length(play, wakes)
               last_entered, last_returned = wakes.reverse.find { |entered, _| entered <= played_out }
               stops = blanks.count { |blank| blank > last_entered && blank <= play.end_cycle }
               still_running = [last_returned - played_out, 0].max
-              latest = played_out + z80_recording_start_wait(play, wakes) + tick + still_running + tick + (stops * STOP_FOR_PADS_TICKS * tick)
-              wakes.each { |entered, returned| latest = [latest, returned + (2 * tick)].max if entered > played_out && entered <= latest }
-              next if play.end_cycle.between?(played_out, latest)
+              latest = played_out + tick + still_running + tick + (stops * STOP_FOR_PADS_TICKS * tick)
+              wakes.each do |entered, returned|
+                latest = [latest, returned + (2 * tick)].max if entered > played_out && entered <= latest
+              end
+              # Earliest: the whole count from where the begin note was written in its wake, less
+              # the most the ends measured fall short of it (the reader is placed by the chip's
+              # clock at each wake, so it can lead by a few ticks, never by the begin wake's
+              # length).
+              # Latest: the sample clock sounds from the end of the begin wake.
+              next if play.end_cycle.between?(begun - (EARLIEST_END_TICKS * tick), latest)
 
               ticks = ->(cycles) { ((cycles - play.wake_cycle) / tick.to_f).round(1) }
               return "the Z80 marked #{name.inspect} as played out #{ticks.(play.end_cycle)} sample ticks after the wake that began it, " \
-                     "where its #{z80_recording_length(name)} samples, read #{row.step} 65536ths of one a tick, end between #{ticks.(played_out)} and #{ticks.(latest)}"
+                     "where its #{z80_recording_length(name)} samples, read #{row.step} 65536ths of one a tick, end between #{ticks.(begun)} and #{ticks.(latest)}"
             end
             nil
           end
 
-          # How long after the wake that began +play+ was entered the chip's sample clock began to
-          # sound it: the wake's own length. The Z80 writes the timers' control as the wake ends,
-          # so the samples tick from there, while the play is held to the wake's entry.
-          def z80_recording_start_wait(play, wakes)
+          # How long after the wake that began +play+ was entered the recording was begun: the
+          # part's note that starts it is written part way through the wake.
+          def z80_recording_begun_after(play)
+            @z80_arrivals.fetch(play.begun_at).cycle - play.wake_cycle
+          end
+
+          # How long the wake that began +play+ ran: the sample clock sounds from its end.
+          def z80_recording_begin_wake_length(play, wakes)
             _, returned = wakes.find { |entered, _| entered == play.wake_cycle }
             returned ? returned - play.wake_cycle : 0
           end

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "woken_by_overflow"
 require "tmpdir"
 require "lowering/genesis/vblank/ir/backends/genesis/test_genesis_z80_song_player"
 
@@ -17,6 +18,8 @@ require "lowering/genesis/vblank/ir/backends/genesis/test_genesis_z80_song_playe
 # where it should be at a wake is the count of those ticks since it began, and what a wake must pay
 # is the count in the interval it ends.
 class TestGenesisZ80RecordingsSkeleton < Minitest::Test
+  include WokenByOverflow
+
   Genesis = VBlank::IR::Backends::Genesis
   Driver = Genesis::Runtime::ClockDriver
   Recording = Genesis::Runtime::ClockRecordings
@@ -261,11 +264,7 @@ class TestGenesisZ80RecordingsSkeleton < Minitest::Test
       live = snapshot.place.positive? && snapshot.place - place < SAMPLES - 300
       next unless snapshot.between_wakes && snapshot.wakes_so_far.positive? && live
 
-      # The overflow a wake was woken by is the nearest one to its entry: the core logs an
-      # overflow as the chip sample it ran out in ends (up to 1008 cycles on), so a wake that
-      # sees the flag can enter before its overflow is logged, and a window of a few cycles
-      # would pick the overflow before.
-      woken_by = played.ticks_b.min_by { |clock| (clock - played.wakes.fetch(snapshot.wakes_so_far - 1)).abs }
+      woken_by = woken_by_overflow(played, snapshot.wakes_so_far - 1)
       [ticks_between(played, start, woken_by), snapshot.place - place]
     end
 

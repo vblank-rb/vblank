@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "woken_by_overflow"
 require "tmpdir"
 
 # A song part that plays a recording, played by the Z80 song player (Runtime::ClockRecordings): each
@@ -13,6 +14,8 @@ require "tmpdir"
 # a different byte, and the DAC register read at the end of a frame names the place the reader was
 # at (the count of the DAC writes since the last wake on from where that wake left it).
 class TestGenesisZ80RecordedParts < Minitest::Test
+  include WokenByOverflow
+
   Genesis = VBlank::IR::Backends::Genesis
   Driver = Genesis::Runtime::ClockDriver
   Recording = Genesis::Runtime::ClockRecordings
@@ -426,11 +429,7 @@ class TestGenesisZ80RecordedParts < Minitest::Test
     points = played.snapshots.filter_map do |snapshot|
       next unless snapshot.between_wakes && snapshot.wakes_so_far.positive? && snapshot.place.positive? && snapshot.place + window >= window
 
-      # The overflow a wake was woken by is the nearest one to its entry: the core logs an
-      # overflow as the chip sample it ran out in ends (up to 1008 cycles on), so a wake that
-      # sees the flag can enter before its overflow is logged, and a window of a few cycles
-      # would pick the overflow before.
-      woken_by = played.ticks_b.min_by { |clock_at| (clock_at - played.wakes.fetch(snapshot.wakes_so_far - 1)).abs }
+      woken_by = woken_by_overflow(played, snapshot.wakes_so_far - 1)
       [played.ticks_a.count { |clock_at| clock_at <= woken_by }, snapshot.place + (snapshot.fraction / 65_536.0)]
     end
     [points.size, points.last[1] - points.first[1], (points.last[0] - points.first[0]) * per_tick]
@@ -467,14 +466,55 @@ class TestGenesisZ80RecordedParts < Minitest::Test
     assert_in_delta expected, moved, 2
   end
 
-  # The checked run still refuses a recording the Z80 plays late: a sounder with one NOP more in
-  # each sample's work ends the near-limit recording behind the mixer's.
-  def test_a_sounder_one_instruction_slower_than_the_sample_clock_is_refused_at_a_step_near_the_limit
+  # A checked run whose recordings end +shift_ticks+ sample ticks off where the Z80 marked them: the
+  # end check must name an end 4 ticks early (before the begin note's count) and one 20 ticks late
+  # (the begin wake ran 26 ticks, so a late end has that much room already).
+  class ShiftedEndRun < Genesis::CheckedRun
+    def initialize(shift_ticks)
+      super()
+      @shift_ticks = shift_ticks
+    end
+
+    private def z80_recording_plays
+      super.map { |play| play.ended == :ran_out ? play.with(end_cycle: play.end_cycle + (@shift_ticks * z80_sample_tick_cycles)) : play }
+    end
+  end
+
+  END_CHECK_PADS = [0, 12, 16, 20, 40, 64].freeze
+  END_SHIFTS = [0, -4, 20].freeze
+
+  def test_a_recording_ending_four_ticks_early_or_twenty_late_is_named_at_every_program_length
     rate, = rate_for_step(63 * 65_536)
     score = song([note(2, 30)], length: 40)
+    END_CHECK_PADS.each do |pad|
+      END_SHIFTS.each do |shift|
+        run = lambda do
+          Driver.with_clock_driver_built(plays_songs: true, program_pad_bytes: pad) { ShiftedEndRun.new(shift).run(program_of(score, samples: 65_000, rate: rate, wakes_a_second: 100), frames: 70) }
+        end
+        if shift.zero?
+          run.call
+        else
+          error = assert_raises(Disagreement, "pad #{pad}, end #{shift} ticks off") { run.call }
 
-    assert_raises(Disagreement) do
-      Driver.with_clock_driver_built(plays_songs: true, sounder_pad_nops: 1) { Genesis::CheckedRun.new.run(program_of(score, samples: 65_000, rate: rate, wakes_a_second: 100), frames: 70) }
+          assert_match(/played out/, error.message)
+        end
+      end
+    end
+  end
+
+  # A sounder with one NOP more in each sample's work is refused: the mixer's voice is gone before
+  # the cartridge's (the comparison with the interpreter speaks before the end check does).
+  def test_a_sounder_one_instruction_slower_than_the_sample_clock_is_refused_at_every_program_length
+    rate, = rate_for_step(63 * 65_536)
+    score = song([note(2, 30)], length: 40)
+    END_CHECK_PADS.each do |pad|
+      error = assert_raises(Disagreement, "pad #{pad}") do
+        Driver.with_clock_driver_built(plays_songs: true, sounder_pad_nops: 1, program_pad_bytes: pad) do
+          Genesis::CheckedRun.new.run(program_of(score, samples: 65_000, rate: rate, wakes_a_second: 100), frames: 70)
+        end
+      end
+
+      assert_match(/the mixer sounds/, error.message)
     end
   end
 
