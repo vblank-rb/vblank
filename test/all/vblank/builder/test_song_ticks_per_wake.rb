@@ -34,7 +34,6 @@ class TestSongTicksPerWake < Minitest::Test
   # (Console::Description#sound_walks_every_due_tick). A console that makes it drops its line.
   private def skip_where_the_cartridge_walks_one_tick_a_wake
     skip_on_snes "its sound program walks one tick a wake"
-    skip_on_genesis "its sound program walks one tick a wake"
   end
 
   # A console whose sound program walks only so many ticks in a wake

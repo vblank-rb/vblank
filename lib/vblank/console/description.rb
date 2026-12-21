@@ -814,11 +814,13 @@ module VBlank
                               # one interrupt is the vertical blank and the driver runs from it
                               # (sonicretro/s2disasm, s2.sounddriver.asm zVInt; sonicretro/skdisasm,
                               # Sound/Z80 Sound Driver.asm zVInt). The timer wakes twice in each
-                              # frame instead, 448,020 master cycles apart, because a Score ticks 60
-                              # times a second (Audio::Score::FRAME_RATE) and a wake walks one tick
-                              # at most, so a wake once a frame, a little under 60 a second, could
-                              # not walk the default Score. Two wakes a frame can.
+                              # frame instead, 448,020 master cycles apart, a default kept from
+                              # when a wake walked one tick at most. A wake walks every tick that
+                              # is due, up to 14: in a song with a sound effect, a moving music
+                              # volume and a wave sounding, at 60 wakes a second, 15 made a pass
+                              # late, and 17 disagreed with the interpreter without the wave.
                               sound_timer_rate: Rational(53_693_175, 448_020),
+                              sound_walks_every_due_tick: true, sound_most_ticks_a_wake: 14,
                               cycles_a_second: 53_693_175, cycles_a_frame: 896_040,
                               # The sound program's requests wait for their pass's end in a game on
                               # a sound timer (Genesis::Runtime::Wakes), and its wakes play where
