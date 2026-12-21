@@ -74,9 +74,10 @@ class TestSoundMatch < Minitest::Test
     assert_difference :pitch, heard(THREE), heard(off)
   end
 
-  def test_a_pitch_a_fifth_of_a_semitone_off_matches
+  # 5 cents, a twentieth of a semitone, is under what reading a pitch can tell apart at 660 Hz.
+  def test_a_pitch_a_twentieth_of_a_semitone_off_matches
     off = THREE.dup
-    off[1] = Note.new(start: 0.55, hertz: 660.0 * (2**(20 / 1200.0)))
+    off[1] = Note.new(start: 0.55, hertz: 660.0 * (2**(5 / 1200.0)))
 
     assert_match_of(heard(THREE), heard(off))
   end
@@ -163,10 +164,11 @@ class TestSoundMatch < Minitest::Test
   # (a lag read to a fraction of a sample is more cents of a shorter wave). So a note at 440 Hz held
   # to the limit of one at 98 Hz would pass a note 35 cents sharp.
   #
-  # The limit is twice the reading's error: 4 cents and 0.75 cents a hundred hertz over, as found by
-  # reading squares of every offset and detune (98 Hz: 9.5 cents, 440 Hz: 14.6, 1760 Hz: 34.4).
-  # Each pitch has a note two and a half limits sharp, which no reading error can bring under it.
-  PITCHES_OVER = { 98.0 => 24, 440.0 => 36, 1760.0 => 86 }.freeze
+  # The limit is twice the reading's error: 2.2 cents and 0.35 cents a hundred hertz over, as found
+  # by
+  # reading squares of every offset and detune (98 Hz: 5 cents, 440 Hz: 7.5, 1760 Hz: 17.7). Each
+  # pitch has a note two and a half limits sharp, which no reading error can bring under it.
+  PITCHES_OVER = { 98.0 => 13, 440.0 => 19, 1760.0 => 45 }.freeze
 
   def a_note_at(hertz, cents_sharp, start: 0.10)
     [Note.new(start: start, length: 0.5, hertz: hertz * (2**(cents_sharp / 1200.0)))]
@@ -191,6 +193,60 @@ class TestSoundMatch < Minitest::Test
     error = assert_raises(ArgumentError) { SoundMatch.compare(heard(THREE), heard(THREE), harmonics_to_hz: 600.0) }
 
     assert_match "harmonics_to_hz", error.message
+  end
+
+  # A note that wobbles a step at a time (a vibrato): its pitch alternates between two pitches, each
+  # held for +frames+ frames, for 1.5 s from 0.1 s. Heard beside another recording of it, a step
+  # that
+  # falls in a window or at its edge reads differently by where it falls, so the pitch is followed.
+  def a_wobble(cents:, frames: 8, late: 0.0)
+    notes = (0...(1.5 / (frames * FRAME)).floor).map do |step|
+      Note.new(start: 0.10 + late + (step * frames * FRAME), length: frames * FRAME,
+               hertz: 330.0 * (2**((step.even? ? cents : 0) / 1200.0)))
+    end
+    heard(notes)
+  end
+
+  def test_the_same_wobble_a_tenth_of_a_frame_late_matches
+    assert_match_of(a_wobble(cents: 130), a_wobble(cents: 130, late: FRAME / 10))
+  end
+
+  def test_a_wobble_of_the_wrong_depth_does_not_match
+    assert_difference :pitch, a_wobble(cents: 130), a_wobble(cents: 100)
+  end
+
+  def test_a_wobble_of_the_wrong_rate_does_not_match
+    assert_difference :pitch, a_wobble(cents: 130), a_wobble(cents: 130, frames: 7)
+  end
+
+  # A voice the game never plays still has the chip's pop when its sound is switched on (Pan Docs,
+  # "Audio details": a DAC that is disabled fades, and the change of DC offset "still creates a
+  # pop"). Two recordings of such a voice are alike where each is under the level a caller names
+  # (+silent_below_db+, the pop's), though the loudest of one is a pop and a pop is a note to the
+  # comparison otherwise.
+  def pops_only(*pop_seconds)
+    samples = Array.new(44_100 * 2, 0)
+    ([0.0] + pop_seconds).each do |at|
+      amplitude = at.zero? ? 400 : 20
+      (0...600).each { |n| samples[(at * 44_100).round + n] += (amplitude * (0.9965**n)).round }
+    end
+    Heard.new(samples, 44_100)
+  end
+
+  def test_two_recordings_of_a_voice_nothing_plays_match_though_one_has_a_pop_the_other_lacks
+    assert_difference :extra_note, pops_only, pops_only(0.9)
+    assert_match_of(pops_only, pops_only(0.9), silent_below_db: -60.0)
+  end
+
+  # Nearest wrong: a quiet note, 60 decibels under full scale, on a used voice and missing from the
+  # other, is under no silence a caller names for a pop.
+  def test_a_quiet_note_missing_from_one_recording_does_not_match_though_pops_are_named_silent
+    quiet = Note.new(start: 0.9, length: 0.4, hertz: 440.0, volume: 0.06) # 65 swing, 33 deviation of 32,768: -60 dB
+    with_note = heard([quiet])
+    without = Heard.new(Array.new(44_100 * 2, 0), 44_100)
+
+    assert_difference :missing_note, with_note, without, silent_below_db: -66.0
+    assert_match_of(with_note, with_note, silent_below_db: -66.0)
   end
 
   # The pop of a voice switched off is a click at a moment the caller names (pops:). A short note

@@ -103,6 +103,10 @@ module VBlank
       # else it is a note.
       POP_APART_SECONDS = WINDOW_SECONDS
 
+      # How long an emulator's output settles after power-on, in seconds: its filter's step response
+      # to the first sound, which is a fraction of the loudest note and a tenth of a second long.
+      SETTLING_SECONDS = 0.1
+
       # A note starts after this many blocks (20 ms) of quiet, or by rising over what was there. A
       # fade out and back in, which the desktop build takes to exact silence for a moment and the
       # console's filter leaves settling, is one note.
@@ -118,10 +122,38 @@ module VBlank
       # so those are differences; a step at the loud end (0.6 dB from 15 to 14) is under it.
       LOUDNESS_DB = 1.5
 
-      # Two pitches may be this many cents (hundredths of a semitone) apart: twice the error of
-      # reading a pitch to a twentieth of a bin of the window at its lowest note, 98 Hz: 1.1 Hz, 19
-      # cents. A semitone is 100.
-      PITCH_CENTS = 40.0
+      # The least a pitch of a whole window (46 ms) is read wrongly by, in cents, at any pitch: the
+      # window holds a whole number of waves of a note only by chance, and a wave's edges fall on
+      # whole samples. Found by reading square waves of every pitch from 98 Hz to 1.8 kHz at every
+      # offset and detune (test_sound_match.rb): the worst error at 98 Hz is 1.9 cents.
+      PITCH_READING_FLOOR_CENTS = 2.2
+
+      # How much more a pitch is read wrongly by for each hertz, in cents: a lag read to a fraction
+      # of a sample is more cents of a shorter wave. The same measurement: 7.6 cents at 1.8 kHz.
+      PITCH_READING_CENTS_A_HERTZ = 0.0035
+
+      # The same two for a pitch read over half a window (23 ms), which holds half the waves: the
+      # worst error found is 3.8 cents at 98 Hz and 8.8 at 1.8 kHz.
+      HALF_WINDOW_READING_FLOOR_CENTS = 4.0
+      HALF_WINDOW_READING_CENTS_A_HERTZ = 0.003
+
+      # How far a note's two halves may differ in pitch for the note to be one pitch, in cents: a
+      # half window is read to far less than the window is (23 ms holds one wave of 98 Hz). Only a
+      # test that a note holds still, never how far two recordings may be apart.
+      STEADY_PITCH_CENTS = 40.0
+
+      # How far two readings of one pitch over a whole window, in cents, may be apart at +hertz+:
+      # twice the error of reading one, since each recording is read. A note a little further than
+      # that is a different pitch: 7.5 cents at 440 Hz, 5 at 98 Hz, 18 at 1760 Hz. A semitone is
+      # 100.
+      def self.pitch_limit_cents(hertz)
+        2 * (PITCH_READING_FLOOR_CENTS + (PITCH_READING_CENTS_A_HERTZ * hertz))
+      end
+
+      # The same for pitches read over half a window, where a note moves and the pitch is followed.
+      def self.pitch_track_limit_cents(hertz)
+        2 * (HALF_WINDOW_READING_FLOOR_CENTS + (HALF_WINDOW_READING_CENTS_A_HERTZ * hertz))
+      end
 
       # Two notes' harmonics may be this far apart, as a root mean square over the harmonics, in
       # decibels.
@@ -171,6 +203,10 @@ module VBlank
 
       Difference = Data.define(:at, :kind, :expected, :got)
 
+      # A pitch read over a stretch, and how far it moves between the stretch's two halves.
+      PitchReading = Data.define(:hertz, :moving_cents)
+      private_constant :PitchReading
+
       # A note from its start to its end, in seconds; the end is nil where the recording ends first.
       NoteSpan = Data.define(:start, :stop)
 
@@ -199,9 +235,17 @@ module VBlank
       # console's emulator and a desktop build do not play a full note at the same level, and the
       # one measured difference is allowed for, found by playing the same full note on each (a test
       # does so once). Every window's loudness is compared after it.
+      #
+      # +silent_below_db+ is for two recordings of a voice a game never plays, whose chip still pops
+      # as its sound is switched on (Pan Docs, "Audio details": a DAC that is disabled fades, and
+      # the
+      # change of DC offset "still creates a pop"), and the pop is a note to the comparison where it
+      # is the loudest thing in the recording. Where every block of both, after the first
+      # SETTLING_SECONDS (the power-on settling), is under that level in decibels from full scale,
+      # the two are silent and alike. A note over it on either side is compared as ever.
       def self.compare(expected, got, max_lag_seconds: MAX_LAG_SECONDS, gain_db: 0.0, hiss: false,
-                      pops: [], harmonics_to_hz: nil)
-        new(expected, got, max_lag_seconds, Allowances.new(gain_db, hiss, pops, harmonics_to_hz)).result
+                      pops: [], harmonics_to_hz: nil, silent_below_db: nil)
+        new(expected, got, max_lag_seconds, Allowances.new(gain_db, hiss, pops, harmonics_to_hz, silent_below_db)).result
       end
 
       # How loud a stretch of +recording+ is, in decibels from full scale: the standard deviation of
@@ -233,15 +277,23 @@ module VBlank
         @hiss = allowances.hiss
         @harmonics_to_hz = allowances.harmonics_to_hz
         @windows = 0
-        lag = lag_seconds(max_lag_seconds)
-        differences = []
-        if lag && lag.abs > max_lag_seconds
-          differences << Difference.new(at: 0.0, kind: :lag, expected: max_lag_seconds, got: lag)
-        end
-        @lag = lag.nil? || lag.abs > max_lag_seconds ? 0.0 : lag
-        @sides[0].pops_at(allowances.pops.map { |moment| moment - @lag })
+        return (@result = silent_result) if allowances.silent_below_db && @sides.all? { |side| side.quiet_after_settling?(allowances.silent_below_db) }
+        # The loudness over time lines the two up roughly (within a few blocks of the most they
+        # may be apart), and the notes' starts then place the lag to a sample. A rough lag past the
+        # most is not a difference where the notes' starts bring it within: two sounds of different
+        # loudness shift the rough one by blocks. A refinement that goes past the most is not
+        # believed, since the note it moved to may not be the same note.
+        rough = lag_seconds(max_lag_seconds) || 0.0
+        @sides[0].pops_at(allowances.pops.map { |moment| moment - rough })
         @sides[1].pops_at(allowances.pops)
-        @lag = lag_by_notes(@lag, max_lag_seconds)
+        refined = lag_by_notes(rough)
+        @lag = refined.abs <= max_lag_seconds ? refined : rough
+        differences = []
+        if @lag.abs > max_lag_seconds
+          differences << Difference.new(at: 0.0, kind: :lag, expected: max_lag_seconds, got: @lag)
+          @lag = 0.0
+          @sides[0].pops_at(allowances.pops)
+        end
         differences.concat(compare_onsets)
         differences.concat(compare_windows)
         @result = Result.new(lag_seconds: @lag, differences: differences.sort_by(&:at), notes: @sides[0].onsets.size,
@@ -249,6 +301,10 @@ module VBlank
       end
 
       private
+
+      # What two recordings that are both silent (+silent_below_db+) match as: nothing heard,
+      # nothing different.
+      def silent_result = Result.new(lag_seconds: 0.0, differences: [], notes: 0, windows: 0)
 
       # How far into the second a moment of the first is: the shift of best match of the loudness
       # envelopes, in seconds, or nil where either is silent.
@@ -294,7 +350,7 @@ module VBlank
       # lines the recordings up as a whole, which a note placed a frame late among a few on time
       # pulls along with it; the middle note is not pulled. With fewer than three notes matched, the
       # first note's, since two cannot say which of them is late.
-      def lag_by_notes(lag, max_lag_seconds)
+      def lag_by_notes(lag)
         wanted = @sides[0].onsets
         heard = @sides[1].onsets
         apart = wanted.filter_map do |at|
@@ -306,8 +362,7 @@ module VBlank
         # Three or more: the middle one. Fewer: the first, since the loudness over time of one note
         # or two lines up on the whole of the note, and where its tail is longer in one recording (a
         # quiet tail on the PlayStation's chip, 95 ms) it is pulled off the note's start.
-        moved = lag + (apart.size >= 3 ? apart.sort[apart.size / 2] : apart.first)
-        moved.abs > max_lag_seconds ? lag : moved
+        lag + (apart.size >= 3 ? apart.sort[apart.size / 2] : apart.first)
       end
 
       # Each side's note starts in seconds on its own clock; the second's are brought back by the
@@ -421,17 +476,19 @@ module VBlank
       def compare_character(at, first, second)
         kinds = [first.character, second.character]
         return compare_pitch_track(at, first, second) if kinds.include?(:moving)
+        return compare_pitch_track(at, first, second) if kinds == %i[note note] && !(first.pitch_holds_beside? && second.pitch_holds_beside?)
         return (@hiss ? compare_hiss_bands(at, first, second) : []) if kinds == %i[hiss hiss]
         return [Difference.new(at: at, kind: :pitch, expected: first.hertz || 0.0, got: second.hertz || 0.0)] if kinds.uniq.size == 2
 
         cents = 1200 * Math.log2(second.hertz / first.hertz)
         found = []
-        found << Difference.new(at: at, kind: :pitch, expected: first.hertz, got: second.hertz) if cents.abs > PITCH_CENTS
+        allowed = SoundMatch.pitch_limit_cents(first.hertz) + ([first, second].map(&:swing_cents).max * ONSET_APART_SECONDS / WINDOW_SECONDS)
+        found << Difference.new(at: at, kind: :pitch, expected: first.hertz, got: second.hertz) if cents.abs > allowed
         found.concat(compare_tone(at, first, second))
       end
 
       # The pitch over a window where it moves, point by point on a grid of ENVELOPE_SECONDS: each
-      # point of one must be within PITCH_CENTS of a point of the other no further than
+      # point of one must be within pitch_track_limit_cents of a point of the other no further than
       # ONSET_APART_SECONDS from it in time, and the same from the other's side. A slide that has
       # another rate or a note that changes a frame early or late leaves a point that no point of
       # the other is near enough to.
@@ -442,16 +499,35 @@ module VBlank
           shifts = [0.0, @lag]
           points = pitch_points(sides[one], at + shifts[one])
           points.each do |moment, hertz|
-            near = [-ONSET_APART_SECONDS, 0.0, ONSET_APART_SECONDS].filter_map do |slack|
-              sides[other].pitch_at(moment - shifts[one] + shifts[other] + slack)
+            readings = [-ONSET_APART_SECONDS, 0.0, ONSET_APART_SECONDS].filter_map do |slack|
+              sides[other].pitch_reading_at(moment - shifts[one] + shifts[other] + slack)
             end
-            next if near.empty? || near.any? { |there| (1200 * Math.log2(there / hertz)).abs <= PITCH_CENTS }
+            near = readings.map(&:hertz)
+            moved = [*readings.map(&:moving_cents), sides[one].pitch_reading_at(moment).moving_cents].max
+            next if near.empty? || pitch_within_span?(hertz, near, moved)
 
             expected, got = one.zero? ? [hertz, near.first] : [near.first, hertz]
             found << Difference.new(at: moment - shifts[one], kind: :pitch, expected: expected, got: got)
           end
         end
         found.sort_by(&:at).first(1)
+      end
+
+      # Whether +hertz+ is within the pitch limit of a pitch the other side passes through over its
+      # +near+ readings, which are its pitch at the moment, and a little before and after it. A
+      # pitch that moves in steps (a wobble) is read on each side from windows that straddle a step
+      # by a little more or less, and reads between the two pitches the step is between; so every
+      # pitch between the lowest and highest reading is one the other side held.
+      #
+      # A window that holds a pitch moving by +moving_cents+ between its halves is read that much
+      # differently for each half window (PITCH_WINDOW_SECONDS / 2) it is moved by, and the two
+      # recordings' windows may be placed ONSET_APART_SECONDS apart, so the limit is that much
+      # wider.
+      def pitch_within_span?(hertz, near, moving_cents)
+        low, high = near.minmax
+        reading_apart = moving_cents * ONSET_APART_SECONDS / (PITCH_WINDOW_SECONDS / 2)
+        slack = 2**((SoundMatch.pitch_track_limit_cents(hertz) + reading_apart) / 1200.0)
+        hertz.between?(low / slack, high * slack)
       end
 
       # The moments within a window from +at+ that a pitch is read at, with the pitch there where
@@ -500,7 +576,7 @@ module VBlank
       # What a caller that knows the console says differs between its two recordings by the make of
       # what played them and not by the sound (SoundMatch.compare says each). Nothing here is
       # assumed.
-      Allowances = Data.define(:gain_db, :hiss, :pops, :harmonics_to_hz)
+      Allowances = Data.define(:gain_db, :hiss, :pops, :harmonics_to_hz, :silent_below_db)
       private_constant :Allowances
 
       # One recording, read: its envelope, its note starts and the windows of it.
@@ -515,6 +591,12 @@ module VBlank
         end
 
         def seconds = @samples.size.fdiv(@rate)
+
+        # Whether every block of the recording after SETTLING_SECONDS is under +level_db+.
+        def quiet_after_settling?(level_db)
+          first = (SETTLING_SECONDS / ENVELOPE_SECONDS).ceil
+          envelope.drop(first).all? { |value| decibels(value) < level_db }
+        end
 
         # Whether the recording begins with sound in it: its first note started before it did.
         def sounding_at_start?
@@ -654,9 +736,14 @@ module VBlank
         # The pitch of the PITCH_WINDOW_SECONDS from +moment+, in hertz, or nil where there is none
         # (YIN, FramePitch), read from every other sample as Window#hertz is. Nil too where the
         # stretch is not one pitch: its two halves must each read the same pitch as the whole, to
-        # within PITCH_CENTS, since a stretch that has a change in it reads as a pitch that is
+        # within STEADY_PITCH_CENTS, since a stretch that has a change in it reads as a pitch that
+        # is
         # neither.
-        def pitch_at(moment)
+        def pitch_at(moment) = pitch_reading_at(moment)&.hertz
+
+        # The pitch at +moment+ and how far, in cents, it moves between the two halves of its
+        # stretch.
+        def pitch_reading_at(moment)
           @pitches ||= {}
           first = (moment * @rate).round
           @pitches.fetch(first) do
@@ -669,16 +756,15 @@ module VBlank
         def one_pitch_of(part)
           read = ->(stretch) do
             mean = stretch.sum / stretch.size
-            pairs = stretch.map { |sample| sample - mean }.each_slice(2).filter_map { |a, b| (a + b) / 2.0 if b }
-            FramePitch.hertz_of(pairs, rate: @rate / 2.0)
+            FramePitch.hertz_of(stretch.map { |sample| sample - mean }, rate: @rate.to_f)
           end
           whole = read.call(part)
           return nil if whole.nil?
 
           halves = [part.first(part.size / 2), part.last(part.size / 2)].map { |stretch| read.call(stretch) }
-          return nil if halves.any?(&:nil?) || halves.any? { |half| (1200 * Math.log2(half / whole)).abs > PITCH_CENTS }
+          return nil if halves.any?(&:nil?) || halves.any? { |half| (1200 * Math.log2(half / whole)).abs > STEADY_PITCH_CENTS }
 
-          whole
+          PitchReading.new(hertz: whole, moving_cents: (1200 * Math.log2(halves[1] / halves[0])).abs)
         end
 
         def samples_between(from, to) = @samples[(from * @rate).round...(to * @rate).round] || []
@@ -761,14 +847,44 @@ module VBlank
           one_pitch? ? :note : :moving
         end
 
+        # The pitch read over every stretch of PITCH_WINDOW_SECONDS from ONSET_APART_SECONDS before
+        # the window to the same after it, nil where a stretch has no one pitch (a step falls in
+        # it).
+        def pitches_beside
+          from = @at - ONSET_APART_SECONDS
+          steps = ((WINDOW_SECONDS + (2 * ONSET_APART_SECONDS) - PITCH_WINDOW_SECONDS) / ENVELOPE_SECONDS).floor + 1
+          @pitches_beside ||= Array.new(steps) { |step| @side.pitch_at([from + (step * ENVELOPE_SECONDS), 0.0].max) }
+        end
+
+        # Whether the pitch holds still in and just beside the window: a note that wobbles, a step
+        # at
+        # a time, has a step in or at the edge of the window in one recording where the other, which
+        # may place it ONSET_APART_SECONDS apart, has it just outside, and the two read differently
+        # though they are alike. Such a window is compared by following the pitch
+        # (compare_pitch_track).
+        # A note too low for a stretch to hold two of its waves has no reading anywhere in or beside
+        # the window, and is read over the whole window as ever.
+        def pitch_holds_beside?
+          pitches_beside.none?(&:nil?) || pitches_beside.all?(&:nil?)
+        end
+
+        # How far the pitch swings in and just beside the window, in cents, where it holds still
+        # there: the highest and lowest reading. Two readings of one steady pitch differ by no more
+        # than that and the reading error.
+        def swing_cents
+          pitches = pitches_beside.compact
+          pitches.size < 2 ? 0.0 : 1200 * Math.log2(pitches.max / pitches.min)
+        end
+
         # Whether the pitch holds through the window: the two halves of it have the same pitch, to
-        # within PITCH_CENTS. A note that slides or wobbles, or that changes where the window falls,
+        # within STEADY_PITCH_CENTS. A note that slides or wobbles, or that changes where the
+        # window falls,
         # has no one pitch to compare.
         def one_pitch?
           return @one_pitch if defined?(@one_pitch)
 
           pitches = half_pitches
-          @one_pitch = pitches.none?(&:nil?) && (1200 * Math.log2(pitches[1] / pitches[0])).abs <= PITCH_CENTS
+          @one_pitch = pitches.none?(&:nil?) && (1200 * Math.log2(pitches[1] / pitches[0])).abs <= STEADY_PITCH_CENTS
         end
 
         # Whether each half of the window has a pitch of its own, as where a note changes inside it.
@@ -823,10 +939,21 @@ module VBlank
           @harmonics ||= {}
           @harmonics[[fundamental, top_hz]] ||= begin
             count = [((top_hz || (@side.rate * HARMONIC_TOP_SHARE)) / fundamental).floor, 1].max
+            refuse_tone_below_second_harmonic!(top_hz, fundamental) if top_hz && count < 2
             powers = (1..count).map { |harmonic| power_at(harmonic * fundamental) }
             first = powers.first
             powers.map { |power| first.positive? && power.positive? ? [10 * Math.log10(power / first), HARMONIC_FLOOR_DB].max : HARMONIC_FLOOR_DB }
           end
+        end
+
+        # Reading the tone up to +top_hz+ compares a note's first harmonic with itself, which is
+        # always alike, so a caller that names a top under the note's second harmonic would have
+        # the tone check off without knowing.
+        def refuse_tone_below_second_harmonic!(top_hz, fundamental)
+          raise ArgumentError, "`harmonics_to_hz:` is #{top_hz.round} Hz, and a note of #{fundamental.round(1)} Hz has its " \
+                               "second harmonic at #{(2 * fundamental).round(1)} Hz. With that, the tone of the note is " \
+                               "compared with itself and nothing is checked. To fix this, give a `harmonics_to_hz:` over " \
+                               "twice the highest note, or remove it."
         end
 
         # The power in each of the HISS_BAND_EDGES bands of a hiss.
@@ -852,12 +979,11 @@ module VBlank
 
         private
 
-        # The pitch of +part+ (FramePitch), read from every other sample, each the average of two: a
-        # note up to 3.5 kHz keeps its waves, and the transforms the reading is made with are a
-        # quarter the work.
+        # The pitch of +part+ (FramePitch), read from every sample: reading from every other one
+        # (each
+        # the average of two) halves the work and doubles the error in cents at a high note.
         def pitch_of(part, before)
-          pairs = ->(values) { values.each_slice(2).filter_map { |a, b| (a + b) / 2.0 if b } }
-          FramePitch.hertz_of(pairs.call(part), rate: @side.rate / 2.0, before: pairs.call(before))
+          FramePitch.hertz_of(part, rate: @side.rate.to_f, before: before)
         end
 
         def centred(values)
