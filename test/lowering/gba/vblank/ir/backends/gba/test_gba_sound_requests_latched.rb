@@ -10,7 +10,7 @@ class TestGBASoundRequestsLatched < Minitest::Test
   # The pass whose requests are made before a loop that makes it a long one.
   SLOW_PASS = 5
 
-  private def slow_game(turns, asks)
+  private def slow_game(turns, asks, late: false)
     chime = SoundMomentsGame.chime
     tune = SoundMomentsGame.tune
     pass_asked = SLOW_PASS
@@ -23,8 +23,9 @@ class TestGBASoundRequestsLatched < Minitest::Test
       busy = var(:busy, 0)
       game_loop do
         if count == pass_asked
-          asks == :song ? music.play(0) : sfx.play(:chime)
+          asks == :song ? music.play(0) : sfx.play(:chime) unless late
           repeat(turns) { busy += 1 }
+          asks == :song ? music.play(0) : sfx.play(:chime) if late
         end
         count = count + 1
       end
@@ -53,9 +54,9 @@ class TestGBASoundRequestsLatched < Minitest::Test
 
   # A loop that makes the pass three frames long or more, measured here, so a quicker lowering
   # makes the loop longer and not the pass shorter.
-  private def long_pass(asks)
+  private def long_pass(asks, late: false)
     [2000, 4000, 8000, 16_000, 32_000, 64_000].each do |turns|
-      heard, took = play(slow_game(turns, asks))
+      heard, took = play(slow_game(turns, asks, late: late))
       return [heard, took] if took >= 3
     end
     flunk "no loop made a pass of three frames"
@@ -72,6 +73,18 @@ class TestGBASoundRequestsLatched < Minitest::Test
 
   def test_a_song_named_early_in_a_long_pass_starts_at_the_blank_that_ends_it
     heard, took = long_pass(:song)
+    started = heard.find(&:song)&.frame
+
+    refute_nil started, "the song starts"
+    assert_operator started, :>=, SLOW_PASS + took, "no sooner than the blank that ends the pass"
+    assert_equal interpreted_start(:song, took), started
+  end
+
+  # A song named after the loop, in the pass's last frame, is heard from the same blank: the
+  # cartridge holds a request until its pass ends wherever in the pass it was made, as the
+  # interpreter stamps it.
+  def test_a_song_named_late_in_a_long_pass_starts_at_the_blank_that_ends_it
+    heard, took = long_pass(:song, late: true)
     started = heard.find(&:song)&.frame
 
     refute_nil started, "the song starts"
