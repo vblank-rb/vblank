@@ -115,8 +115,8 @@ module VBlank
           # clock and place among the arrivals follow. +glides+ are the glides that found it
           # sounding, each as [the clock of the wake it was made in, its place among the arrivals].
           # How many sample ticks before the count from the begin a recording's end can be marked,
-          # measured: the tests' ends fall from 2.2 ticks before it (#z80_recording_end_difference).
-          EARLIEST_END_TICKS = 3
+          # measured: the tests' ends fall at or after it (#z80_recording_end_difference).
+          EARLIEST_END_TICKS = 0
 
           RecordingPlay = Data.define(:wake, :wake_cycle, :begun_at, :ended, :end_wake, :end_cycle, :end_index, :glides)
 

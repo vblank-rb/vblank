@@ -459,11 +459,19 @@ class TestGenesisZ80RecordedParts < Minitest::Test
     [0, 12, 16, 20, 40, 64].each do |pad|
       Driver.with_clock_driver_built(plays_songs: true, program_pad_bytes: pad) { Genesis::CheckedRun.new.run(program_of(score, samples: 65_000, rate: rate, wakes_a_second: 100), frames: 70) }
     end
-    count, moved, expected = reader_against_mixer(play(score, samples: 65_000, rate: rate, wakes_a_second: 100, frames: 70), :C4, rate)
+    # Which frames end between two wakes depends on where the wakes fall, so the reader's place is
+    # read at three wake rates, and the longest span read is what must be wide enough.
+    reads = [100, 99, 101].map { |wakes| reader_against_mixer(play(score, samples: 65_000, rate: rate, wakes_a_second: wakes, frames: 70), :C4, rate) }
+    # The window's place starts again at each 32 KB bank, so the reader's span is held to the
+    # mixer's count in whole banks less or more: a place read after a bank change is 32 KB lower.
+    spans = reads.select { |count, _, _| count >= 2 }
+    spans.each do |_, moved, expected|
+      off_by = ((expected - moved + (Recording::STRETCH_SAMPLES / 2)) % Recording::STRETCH_SAMPLES) - (Recording::STRETCH_SAMPLES / 2)
 
-    assert_operator count, :>=, 2
-    assert_operator moved, :>, 5000
-    assert_in_delta expected, moved, 2
+      assert_in_delta 0, off_by, 2
+    end
+
+    assert_operator spans.map { |_, _, expected| expected }.max, :>, 5000
   end
 
   # A checked run whose recordings end +shift_ticks+ sample ticks off where the Z80 marked them: the

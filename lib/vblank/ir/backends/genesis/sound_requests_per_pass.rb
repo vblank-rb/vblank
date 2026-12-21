@@ -44,6 +44,12 @@ module VBlank
           WAVE_FLUSH_TSTATES = 1_223
           WAVE_AFTER_EFFECT_TSTATES = 2_300
           WAKE_BUDGET_TSTATES = 5_000
+          # The longest wake of a game with a recorded song part that starts a sound effect and
+          # makes a `beep` or a `noise` on the pass the song begins a recorded note, measured in
+          # the emulator at 25, 50 and 100 wakes a second over every pass (the beep's wake is
+          # slightly shorter than the noise's). The build refuses a game that can ask both in one
+          # pass: the wake is held to Runtime::ClockDriver::COMPILE_TICK_P95_TSTATES.
+          EFFECT_WITH_OWN_SOUND_RECORDED_WAKE_TSTATES = 16_800
 
           # What a wake takes of a pass that asks +waves+ waves and +effects+ sound effects, with
           # +batches_waiting+ passes' batches waiting for it.

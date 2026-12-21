@@ -186,6 +186,7 @@ module VBlank
               if Runtime::ClockDriver.plays_songs?
                 refuse_unmade_z80_song_parts!
                 refuse_too_many_ring_requests!
+                refuse_effects_with_own_sounds_beside_recordings!
               end
               @samples = @program.walk.select { |node| node.kind == :sample }.to_h { |node| [node.name, node] }
               @plays = [] # each play's row of "recording_plays"
@@ -201,9 +202,7 @@ module VBlank
               recorded = Lowering::Sound.recorded_song_parts?(@program)
               plays = Lowering::Sound.plays_samples?(@program)
               asked = {
-                "a song part that plays a recording, in a game with sound effects (the sound processor does not have the time to start an effect and a recorded note together)" => recorded && @music.effects?,
                 "a song part that plays a recording, in a game that sets the music volume" => recorded && Genesis::Music.follows_level?(@program),
-                "a song part that plays a recording, in a game that makes a `wave` (the sound processor does not have the time to write the wave and start a recorded note together)" => recorded && Lowering::Sound.own_sounds?(@program) == :wave,
                 "a song part that plays a recording, in a game that plays recordings of its own (`play_sample`)" => recorded && @program.walk.any? { |node| %i[play_sample stop_sample].include?(node.kind) },
                 "a recording of its own (`play_sample`), in a game with sound effects (the sound processor does not have the time to start an effect and a recording together)" => plays && @music.effects?,
                 "a recording of its own (`play_sample`), in a game that sets the music volume" => plays && Genesis::Music.follows_level?(@program),
@@ -234,6 +233,27 @@ module VBlank
                                    "can take #{allowed} in one pass with the sound driver it has. The sounds that do not fit " \
                                    "would be lost. To fix this, ask for fewer sounds in one pass, " \
                                    "or wake the sound driver more often."
+            end
+
+            # A game with a recorded song part, sound effects and a `beep` or `noise` that can ask
+            # an effect and one of those in one pass is refused in plain words. The pass the
+            # effect starts on, the effect's first note, the beep's fades and a recorded note's
+            # start (its row read, its place found, two chip writes) fall in one wake when the
+            # song's tick begins a recorded note, and that wake runs past the time a wake is held to
+            # (SoundRequestsPerPass::EFFECT_WITH_OWN_SOUND_RECORDED_WAKE_TSTATES). An effect alone,
+            # or a beep alone, beside a recorded part is inside it.
+            def refuse_effects_with_own_sounds_beside_recordings!
+              return unless Lowering::Sound.recorded_song_parts?(@program) && @music.effects?
+
+              effects = SoundRequestsPerPass.new(@program) { |node| node.kind == :play_sound_effect ? 1 : 0 }.most_asked
+              own = SoundRequestsPerPass.new(@program) { |node| %i[beep noise].include?(node.kind) ? 1 : 0 }.most_asked
+              together = SoundRequestsPerPass.new(@program) { |node| node.kind == :play_sound_effect || %i[beep noise].include?(node.kind) ? 1 : 0 }.most_asked
+              return unless effects.positive? && own.positive? && together > [effects, own].max
+
+              raise LoweringError, "This game can start a sound effect and make a `beep` or a `noise` in one pass, in a song with a recorded part. " \
+                                   "The Genesis sound processor needs about #{SoundRequestsPerPass::EFFECT_WITH_OWN_SOUND_RECORDED_WAKE_TSTATES} T-states to do that " \
+                                   "when the song starts a recorded note on the same pass. It has #{Runtime::ClockDriver::COMPILE_TICK_P95_TSTATES}, so the sounds would come late. " \
+                                   "To fix this, start the sound effect and make the `beep` or `noise` in different passes."
             end
 
             # A game with waves that can ask more in one pass than a wake can take

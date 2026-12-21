@@ -191,6 +191,7 @@ module VBlank
                 emit_wake_work(z, gap_ticks)
                 emit_gap_moves(z, gap_ticks)
                 emit_recorded_note(z)
+                emit_row_read(z)
                 if ClockDriver.takes_glides?
                   emit_recorded_glide(z)
                   emit_mixer_frame(z)
@@ -351,25 +352,9 @@ module VBlank
               z.load :e, :a
               z.call :fetch
               z.load :d, :a
-              # The row's count, step and moves, a byte at a time through :fetch, which goes on
-              # into the next bank where the table does.
+              # The row's count, step and moves (#emit_row_read).
               z.push :de
-              z.load :de, ASKED_COUNT
-              z.load :b, row_field_bytes
-              z.label :recording_row_byte
-              z.call :fetch
-              z.load [:de], :a
-              z.inc :de
-              z.decrement_jump_not_zero :recording_row_byte
-              if ClockDriver.takes_glides?
-                z.load :de, MIXER_FRAME_STEP
-                z.load :b, 4
-                z.label :recording_frame_step_byte
-                z.call :fetch
-                z.load [:de], :a
-                z.inc :de
-                z.decrement_jump_not_zero :recording_frame_step_byte
-              end
+              z.call :recording_row_read
               z.pop :de
               z.call :table_at
               z.load [ASKED_PLACE], :hl
@@ -440,6 +425,51 @@ module VBlank
               z.jump :chip_write
             end
 
+            # :recording_row_read, with HL on a row's first byte after its place in the table's
+            # window: the row's count, step and moves copied into ASKED_COUNT and on, and in a build
+            # with glides the mixer's frame step into MIXER_FRAME_STEP. A, BC, DE and HL are lost.
+            #
+            # The row is one block of bytes in the cartridge, so it is copied with one block move
+            # (LDIR, 21 T-states a byte) where the window shows all of it. A row that runs off the
+            # window's end carries on in the next bank, which only :fetch knows (a byte through it
+            # costs about four times as much); H is $FF only in the last 256 bytes of the window,
+            # so any other H is a row that is all in view. BC holds the bank shown, which only the
+            # slow way needs.
+            def emit_row_read(z)
+              z.label :recording_row_read
+              z.load :a, :h
+              z.inc :a
+              z.jump_relative :z, :recording_row_slow
+              z.load :de, ASKED_COUNT
+              z.load :bc, row_field_bytes
+              z.ldir
+              if ClockDriver.takes_glides?
+                z.load :de, MIXER_FRAME_STEP
+                z.load :bc, Z80SongTable::MIXER_FRAME_STEP_BYTES
+                z.ldir
+              end
+              z.ret
+              z.label :recording_row_slow
+              z.load :de, ASKED_COUNT
+              z.load :a, row_field_bytes
+              if ClockDriver.takes_glides?
+                z.call :recording_row_bytes
+                z.load :de, MIXER_FRAME_STEP
+                z.load :a, Z80SongTable::MIXER_FRAME_STEP_BYTES
+              end
+              # A count (A) of bytes through :fetch, which keeps the bank in BC and goes on in the
+              # next bank at the window's end (the count waits on the stack).
+              z.label :recording_row_bytes
+              z.push :af
+              z.call :fetch
+              z.load [:de], :a
+              z.inc :de
+              z.pop :af
+              z.dec :a
+              z.jump_relative :nz, :recording_row_bytes
+              z.ret
+            end
+
             # The game's own plays, taken from the ring as the wake takes its batch (ClockPlayer
             # :player_own_command, with HL on the request's byte, BC kept by the caller; each number
             # is a long, high byte first).
@@ -493,13 +523,7 @@ module VBlank
               z.call :fetch
               z.load :d, :a
               z.push :de
-              z.load :de, ASKED_COUNT
-              z.load :b, row_field_bytes
-              z.label :own_play_row_byte
-              z.call :fetch
-              z.load [:de], :a
-              z.inc :de
-              z.decrement_jump_not_zero :own_play_row_byte
+              z.call :recording_row_read
               z.pop :de
               z.call :table_at
               z.load [ASKED_PLACE], :hl
@@ -580,20 +604,7 @@ module VBlank
               # frame step are read.
               z.call :fetch
               z.call :fetch
-              z.load :de, ASKED_COUNT
-              z.load :b, row_field_bytes
-              z.label :recording_glide_byte
-              z.call :fetch
-              z.load [:de], :a
-              z.inc :de
-              z.decrement_jump_not_zero :recording_glide_byte
-              z.load :de, MIXER_FRAME_STEP
-              z.load :b, 4
-              z.label :recording_glide_frame_step_byte
-              z.call :fetch
-              z.load [:de], :a
-              z.inc :de
-              z.decrement_jump_not_zero :recording_glide_frame_step_byte
+              z.call :recording_row_read
               z.load :a, [ASKED_STEP + 2]
               z.load [:step_whole], :a
               z.exx
