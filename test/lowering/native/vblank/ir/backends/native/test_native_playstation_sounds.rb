@@ -51,15 +51,8 @@ class TestNativePlaystationSounds < Minitest::Test
   NATIVE_STEADY = 0.06        # ...and in the desktop build's, whose 48000 a second put a high note's wave a sample out
   MOST_FRAMES_APART = 3
   EDGE_SAMPLES = 8            # left out at each end of a frame (#frames_of)
-  # How many of Beetle's samples before the end of an emulator frame the program's sound wake
-  # lands, and so where a frame of the program's sound begins. The program wakes from the blank's
-  # interrupt and serves a pass's end after showing the picture, which is a little before Beetle's
-  # frame ends (it was later, when a pass waited on the serial port). Measured at 7 to 12 samples
-  # before the boundary for a beep, a wave, a hit, a note and a recording (the first sample over
-  # 200, less the few samples the chip's attack takes). The runs pass for 8 to 14 and fail at 0
-  # and at 19, where a whole voice start falls in the frame before. Beetle's stream is shifted by
-  # it, so the program's frame and the desktop build's begin together.
-  WAKE_LEAD_SAMPLES = 12
+  # A sample this loud, in the chip's own loudness, is where a sound is taken to have started.
+  STARTED = 200
 
   # One frame of one speaker: how loud it is, and when it rises through nought, in seconds from the
   # run's start.
@@ -92,8 +85,40 @@ class TestNativePlaystationSounds < Minitest::Test
     end
   end
 
+  # A wave let go on one pass and struck again on the next: the program lets it go at the blank that
+  # ends the first pass and hears the new one at the next, so one frame of quiet lies between. The
+  # comparison above lets a frame match any of three of Beetle's, which hides a one-frame gap, so
+  # the quiet frames are compared one for one.
+  def test_a_wave_stopped_and_started_on_the_next_pass_leaves_a_quiet_frame_as_on_the_playstation
+    program = built_for_the_playstation do
+      enable_sound
+      count = var :count, 0
+      game_loop do
+        count += 1
+        wave :sine, :A4 if count == 4
+        stop_wave if count == 20
+        wave :triangle, :C5 if count == 21
+        stop_wave if count == 40
+      end
+    end
+    beetle, native = both_in_frames(program, beetle_frames: 60, native_frames: 55)
+    later = beetle.index { |frame| frame.loudness >= FULL_LOUDNESS * HEARD } -
+            native.index { |frame| frame.loudness >= FULL_LOUDNESS * HEARD }
+    quiet = ->(frame) { frame.loudness < FULL_LOUDNESS * HEARD }
+    quiet_native = (8..35).select { |index| quiet.call(native[index]) }
+    quiet_beetle = (8..35).select { |index| quiet.call(beetle[index + later]) }
+
+    refute_empty quiet_beetle, "the PlayStation program leaves no quiet frame between the two waves"
+    assert_equal quiet_beetle, quiet_native
+  end
+
   def test_noise_hits_sound_as_on_the_playstation
-    assert_sounds_like_the_playstation(frames: 120, hiss: true) do
+    assert_sounds_like_the_playstation(frames: 120, hiss: true, &noise_hits_game)
+  end
+
+  # The game the pins below also play.
+  private def noise_hits_game
+    proc do
       enable_sound
       count = var :count, 0
       game_loop do
@@ -107,7 +132,11 @@ class TestNativePlaystationSounds < Minitest::Test
 
   # A tune of one part with a rest, the music turned down, and faded out and back while a note is held.
   def test_a_tune_and_its_volume_sound_as_on_the_playstation
-    assert_sounds_like_the_playstation(frames: 160) do
+    assert_sounds_like_the_playstation(frames: 160, &tune_and_volume_game)
+  end
+
+  private def tune_and_volume_game
+    proc do
       enable_sound
       song :tune do
         tempo 120
@@ -248,9 +277,13 @@ class TestNativePlaystationSounds < Minitest::Test
 
   # A song's part playing a recorded instrument: notes, a rest, and a note that glides on.
   def test_a_recorded_song_part_sounds_as_on_the_playstation
+    assert_sounds_like_the_playstation(frames: 120, &recorded_song_part_game)
+  end
+
+  private def recorded_song_part_game
     score = VBlank::Audio::Score
     root = VBlank::Audio::Music::NOTE_FREQUENCIES.fetch(:C4)
-    assert_sounds_like_the_playstation(frames: 120) do
+    proc do
       enable_sound
       instrument :chime, pcm: CHIME * 400, rate: 13_000, note: :C4
       music = songs :music, [score.new(tempo: 150, ticks_per_beat: 4, plays_once: true, parts: [score::Part.new(plays: :chime, notes: [
@@ -287,6 +320,15 @@ class TestNativePlaystationSounds < Minitest::Test
     assert_includes pitch_difference(held, steady_frames(440.0, [5000, 5300, 0]), 1, 1).first, "no one note is held"
   end
 
+  # The shift that lines Beetle's frames up with the desktop build's is one the check holds a
+  # program to: measured on each program's own first sound, the runs above start Beetle 13 to 24
+  # samples late. With none, a hiss's frames hold a different stretch of its pattern, and 6 samples
+  # past a recorded note's own, its notes start in the frame before. Both fail.
+  def test_beetle_started_none_or_nineteen_samples_late_does_not_sound_like_the_desktop_build
+    assert_raises(Minitest::Assertion) { assert_sounds_like_the_playstation(frames: 120, hiss: true, shift: 0, &noise_hits_game) }
+    assert_raises(Minitest::Assertion) { assert_sounds_like_the_playstation(frames: 120, shift: 19, &recorded_song_part_game) }
+  end
+
   private
 
   # Three frames of a wave at +hz+, as loud as +loudnesses+ says (a quiet one has no rises).
@@ -298,14 +340,18 @@ class TestNativePlaystationSounds < Minitest::Test
     end
   end
 
-  def assert_sounds_like_the_playstation(frames:, side: :left, hiss: false, &game)
+  def built_for_the_playstation(&game)
     builder = VBlank::Builder.new
     builder.instance_eval(&game)
     builder.finalize_program
-    program = builder.program.copy.tap { |copy| copy.console = :ps1 }
+    builder.program.copy.tap { |copy| copy.console = :ps1 }
+  end
 
-    beetle = frames_of(beetle_samples(program, frames + MOST_FRAMES_APART + 2, side), BEETLE_RATE, BEETLE_LOUDNESS)
-    native = frames_of(native_samples(program, frames, side), NATIVE_RATE, 1)
+  def assert_sounds_like_the_playstation(frames:, side: :left, hiss: false, shift: nil, &game)
+    program = built_for_the_playstation(&game)
+
+    beetle, native = both_in_frames(program, beetle_frames: frames + MOST_FRAMES_APART + 2, native_frames: frames, side: side,
+                                                 shift: shift)
     first_beetle = beetle.index { |frame| frame.loudness >= FULL_LOUDNESS * HEARD }
     first_native = native.index { |frame| frame.loudness >= FULL_LOUDNESS * HEARD }
     refute_nil first_native, "the desktop build made no sound"
@@ -317,10 +363,39 @@ class TestNativePlaystationSounds < Minitest::Test
     assert_empty differing.first(8), "the desktop build does not sound like the PlayStation (#{differing.length} frames differ)"
   end
 
+  # Beetle's and the desktop build's sound of +program+ as frames, Beetle's started +shift+ samples
+  # late: where nil, as many as put Beetle's first sound in its frame where the desktop build's is
+  # in its own (#wake_shift).
+  def both_in_frames(program, beetle_frames:, native_frames:, side: :left, shift: nil)
+    beetle = beetle_samples(program, beetle_frames, side)
+    native = native_samples(program, native_frames, side)
+    shift ||= wake_shift(beetle, native)
+    beetle = shift.negative? ? beetle.drop(-shift) : ([0] * shift) + beetle
+    [frames_of(beetle, BEETLE_RATE, BEETLE_LOUDNESS), frames_of(native, NATIVE_RATE, 1)]
+  end
+
+  # The program wakes from the blank's interrupt and serves a pass's end after showing the picture,
+  # so it starts a sound a few samples before the end of Beetle's frame, where the desktop build
+  # starts it at the start of its own (the program used to wake later, when a pass waited on the
+  # serial port, and the spread was not seen). How far apart the two first sounds are in their
+  # frames, in Beetle's samples: how many to start Beetle's stream late by, so the program's frame
+  # and the desktop build's begin together. Measured from the run's own first sound, so each game
+  # says where its program woke.
+  def wake_shift(beetle, native)
+    started_beetle = beetle.index { |sample| (sample * BEETLE_LOUDNESS).abs > STARTED }
+    started_native = native.index { |sample| sample.abs > STARTED }
+    return 0 if started_beetle.nil? || started_native.nil?
+
+    beetle_in_frame = (started_beetle / (BEETLE_RATE * FRAME_SECONDS)) % 1
+    native_in_frame = (started_native / (NATIVE_RATE * FRAME_SECONDS)) % 1
+    apart = (beetle_in_frame - native_in_frame + 0.5) % 1 - 0.5
+    (-apart * BEETLE_RATE * FRAME_SECONDS).round
+  end
+
   def beetle_samples(program, frames, side)
     run = PS1::HeadlessRun.new(keep_sound: true)
     run.run(program, frames: frames)
-    ([0] * WAKE_LEAD_SAMPLES) + run.sound_made.each_slice(2).map { |left, right| side == :left ? left : right }
+    run.sound_made.each_slice(2).map { |left, right| side == :left ? left : right }
   end
 
   def native_samples(program, frames, side)
