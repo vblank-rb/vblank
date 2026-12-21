@@ -3692,15 +3692,19 @@ mgba_core_global_time(VALUE self)
     return ULL2NUM(core_global_time(get_mgba_core(self)));
 }
 
-/* Core#divider — on a Game Boy, the divider's whole count as the emulator keeps it (the 16-bit
- * counter DIV is the top byte of, one count for each 16 clocks of the processor), the clock
+/* Core#divider — on a Game Boy, mGBA's internalDiv: the 16-bit divider counter (whose top byte is
+ * the register DIV) divided by 16, so it goes up once for each 16 clocks of the processor and DIV
+ * is bits 4 to 11 of it. Answers [count, clock, step, skips_next_tick]: that count, the clock
  * (#global_time) it was read at, the step the sound's frame sequencer has counted to (0 to 7) and
- * whether it will pass over its next tick, as [count, clock, step, skips_next_tick]; nil on the
- * Advance. The sound chip's frame
- * sequencer is stepped when bit 9 of this count falls (Pan Docs, "Audio details": the sequencer
- * is clocked from DIV; mGBA gb/timer.c), so the count at the moment the game turns its sound on
- * says where the volume steps fall. The count is brought up to date only when the timer's own
- * event runs, so this is exact before any frame has run and is read there. */
+ * whether it will pass over its next tick; nil on the Advance.
+ *
+ * The sound chip's frame sequencer is stepped when the divider's bit 12 falls (Pan Docs, "Audio
+ * details"), which is bit 8 of this count, the bit mGBA reads as 0x100 << doubleSpeed (gb/audio.c,
+ * GBAudioWriteNR52: turning the sound on while that bit is set makes the sequencer pass over its
+ * next tick). At double speed the processor counts twice as fast, so the bit that falls on each
+ * tick, and the bit that makes it skip, are one higher. So the count at the moment the game turns
+ * its sound on says where the volume steps fall. The count is brought up to date only when the
+ * timer's own event runs, so this is exact before any frame has run and is read there. */
 static VALUE
 mgba_core_divider(VALUE self)
 {

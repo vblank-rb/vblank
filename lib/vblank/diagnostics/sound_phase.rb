@@ -20,11 +20,18 @@ module VBlank
     #
     # ### The Color
     #
-    # The Color's sequencer is stepped by the divider (DIV): each time bit 9 of its 16-bit count
-    # falls, which is every 8,192 processor clocks (Pan Docs, "Audio details"; mGBA, gb/timer.c).
-    # The count goes up once every 16 clocks from power-on. Turning the sound on while bit 8 of the
-    # count is set makes the sequencer pass over its next tick (mGBA, gb/audio.c, GBAudioWriteNR52),
-    # so the envelope falls one step later.
+    # The Color's sequencer is stepped by the divider (DIV): each time bit 12 of its 16-bit clock
+    # counter falls, which is every 8,192 processor clocks (Pan Docs, "Audio details"; mGBA,
+    # gb/timer.c). The emulator's count (Core#divider) goes up once every 16 clocks from power-on,
+    # so that is bit 8 of it, and a tick is every 512 counts. Turning the sound on while that bit
+    # is set makes the sequencer pass over its next tick (mGBA, gb/audio.c, GBAudioWriteNR52, which
+    # tests 0x100 << doubleSpeed), so the envelope falls one step later.
+    #
+    # The runtime puts the processor in double speed as it boots, where the counter goes up twice
+    # as fast per clock of the processor and both bits are one higher, which is the same moment in
+    # time. The volume steps of a game that never switches the sound off are read to a wave of a
+    # high note (test_gbc_sound_phase_steps.rb). The branch for a write that turns the sound on
+    # counts at the speed of power-on, and no game built here reaches it: the sound is on from boot.
     #
     # ### What this reads
     #
