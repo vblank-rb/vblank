@@ -485,12 +485,16 @@ module VBlank
                               bar_is_a_background: true, bar_shares_display: true,
                               changes_cells_while_drawing: true,
                               blends: true, fades_by_brightness: false, mixes_by_half: false, subtracts_behind: false, list_colors: 16, color_bits: 5, painted_pages: 2, clock_keeps_date: true, clock_always_present: false,
-                              # 228 lines of 1232 cycles: 160 drawn, and 68 the gap after. A timer
-                              # of the Advance counts every 1024 cycles (GBATEK, "GBA Timers"), and
-                              # 64 counts make a wake of 131,072 cycles: 128 a second, a little over
-                              # twice the frame's pace. Chosen as a whole-count rate near what a
-                              # timer-woken driver runs at; not yet measured against retail games.
-                              sound_timer_rate: Rational(16_777_216, 131_072),
+                              # 228 lines of 1232 cycles: 160 drawn, and 68 the gap after. A plain
+                              # sound driver wakes once a frame, the Advance's own habit: its common
+                              # driver (MP2K) is called once from the vertical blank interrupt
+                              # (pret/pokeemerald, src/main.c VBlankIntr calling m4aSoundMain), at
+                              # the frame's 59.7275 a second. A timer counts the frame exactly
+                              # (280,896 cycles, GBATEK "GBA Timers"), where a rate of 60 a second
+                              # would not be whole cycles. The timer differs from the blank only in
+                              # being the sound's own clock, so the wake keeps its moment whatever
+                              # the game's pass is doing.
+                              sound_timer_rate: Rational(16_777_216, 280_896),
                               cycles_a_second: 16_777_216, cycles_a_frame: 280_896, cycles_a_line: 1232,
                               # The sound copy moves four 32-bit words at a time: sixteen 8-bit samples.
                               samples_a_copy: 16,
@@ -559,11 +563,14 @@ module VBlank
                             changes_cells_while_drawing: true,
                             blends: false, fades_by_brightness: false, mixes_by_half: false, subtracts_behind: false, list_colors: 4, color_bits: 5, painted_pages: 1, clock_keeps_date: false, clock_always_present: false,
                             # 154 lines of 456 cycles: the Advance's frame exactly, on a clock a
-                            # quarter as fast. Double speed doubles the cycles, not the frames. The
-                            # Color's timer counts a 4096 Hz clock to an overflow (Pan Docs, "Timer
-                            # and Divider Registers"), and 32 counts make a wake of 32,768 cycles:
-                            # 128 a second. Chosen, not yet measured against retail games.
-                            sound_timer_rate: Rational(4_194_304, 32_768),
+                            # quarter as fast. Double speed doubles the cycles, not the frames. A
+                            # plain sound driver wakes once a frame, as the Color's own drivers do:
+                            # pret/pokecrystal home/vblank.asm calls _UpdateSound from every
+                            # vertical blank handler, and pret/pokered home/vblank.asm calls its
+                            # Audio update the same way. The timer keeps that pace, 70,224 cycles a
+                            # frame (Pan Docs, "Rendering"), and differs only in being the sound's
+                            # own clock.
+                            sound_timer_rate: Rational(4_194_304, 70_224),
                             cycles_a_second: 4_194_304, cycles_a_frame: 70_224,
                             timer_requests_wait_for_pass_end: true, timer_rows_end_with_frame: true,
                             # A pass's sound words are heard from the blank that ends it, on the
@@ -661,11 +668,16 @@ module VBlank
                                      painted_pages: 1, clock_keeps_date: false, clock_always_present: false,
                                      # 262 lines of 1364 cycles of the console's master clock, less
                                      # four cycles every other frame: sixty frames a second and a
-                                     # little. The SPC700's timers 0 and 1 count 8 kHz and wake
-                                     # after a divisor of 1 to 256 counts (fullsnes, "SNES APU
-                                     # Timers"). A divisor of 64 is 125 a second. Chosen, not yet
-                                     # measured against retail games.
-                                     sound_timer_rate: Rational(8000, 64),
+                                     # little. A plain sound driver wakes 500 a second, the rate
+                                     # Super Mario World's N-SPC driver steps its music at: timer 0
+                                     # of the SPC700, which counts 8000 a second, at a divisor of 16
+                                     # (fullsnes, "SNES APU Timers"; snesrev/smw,
+                                     # src/smw_spc_player.c, Spc_Loop_Part2 run once for every 64
+                                     # samples of 32,000 a second). The sound unit has no vertical
+                                     # blank, so a timer is the Super Nintendo's habit and not a
+                                     # change from once a frame. The tempo is added to a count on
+                                     # each wake, as N-SPC does.
+                                     sound_timer_rate: Rational(8000, 16),
                                      cycles_a_second: 21_477_270, cycles_a_frame: 357_366, samples_a_copy: nil,
                                      # ...a screen row each, the vertical blank starting at row 225
                                      # (fullsnes, "SNES Timing H/V Counters"); a sound request's row is counted from there.
@@ -770,12 +782,14 @@ module VBlank
                               # whole before it is shown, so it holds one picture.
                               painted_pages: 1, clock_keeps_date: false, clock_always_present: false,
                               # 262 lines of 3420 cycles of the console's master clock: sixty frames
-                              # a second and a little under. Timer B of the YM2612 ticks every 16 *
-                              # 144 * 7 master cycles
-                              # (Backends::Genesis::TimerBSchedule::TICK_CYCLES; plutiedev, "YM2612
-                              # timers"). 28 ticks make a wake: about 119 a second, with no part of
-                              # a tick left over. Chosen, not yet measured against retail games.
-                              sound_timer_rate: Rational(53_693_175, 28 * 16 * 144 * 7),
+                              # a second and a little under. A plain sound driver wakes once a
+                              # frame, as the Genesis's own Z80 drivers do: the Z80's one interrupt
+                              # is the vertical blank and the driver runs from it
+                              # (sonicretro/s2disasm, s2.sounddriver.asm zVInt; sonicretro/skdisasm,
+                              # Sound/Z80 Sound Driver.asm zVInt). A frame is 896,040 master cycles,
+                              # which is whole where 60 a second is not. The timer differs only in
+                              # being the sound's own clock.
+                              sound_timer_rate: Rational(53_693_175, 896_040),
                               cycles_a_second: 53_693_175, cycles_a_frame: 896_040,
                               # The sound program's requests wait for their pass's end in a game on
                               # a sound timer (Genesis::Runtime::Wakes), and its wakes play where
@@ -858,12 +872,14 @@ module VBlank
                                   painted_pages: 2, clock_keeps_date: false, clock_always_present: false,
                                   # The processor's clock, and the cycles of it one NTSC frame
                                   # takes, as measured in Beetle PSX (the sound chip makes a pair of
-                                  # samples every 768 cycles: test_ps1_boot.rb). PsyQ's libsnd runs
-                                  # its sequencer at a tick rate the game picks with SsSetTickMode:
-                                  # 60, 120, 240 or 1000 a second. 120 divides the clock into whole
-                                  # cycles. Chosen from that list, not yet measured against retail
-                                  # games.
-                                  sound_timer_rate: Rational(120),
+                                  # samples every 768 cycles: test_ps1_boot.rb). A plain sound
+                                  # driver wakes once a frame, the tick mode PsyQ's libsnd games
+                                  # chose (SS_TICK60 is the vertical blank on NTSC: sotn-decomp,
+                                  # src/main/psxsdk/libsnd/ssstart.c, and its callers in the
+                                  # Castlevania and Tomba decompilations). The timer keeps that
+                                  # pace, a frame of 566,122 cycles, and differs only in being the
+                                  # sound's own clock. 120 and 240 a second are the finer modes.
+                                  sound_timer_rate: Rational(33_868_800, 566_122),
                                   cycles_a_second: 33_868_800, cycles_a_frame: 566_122,
                                   # A pass's sound requests are applied at the blank that ends it
                                   # (PS1::Runtime::SoundClock).
@@ -950,11 +966,15 @@ module VBlank
                           # The PC's clock chip (the CMOS clock) keeps the date and the time.
                           clock_keeps_date: true, clock_always_present: true,
                           # The dots the card counts, and the dots one frame takes: 449 lines of
-                          # 800. The PC's timer chip is set to a divisor of its 1,193,182 Hz clock
-                          # (OSDev wiki, "Programmable Interval Timer"). 100 a second is a rate
-                          # whole in the card's dots too. Chosen, not yet measured against retail
+                          # 800. A plain sound driver wakes 140 a second on the PC's interval timer,
+                          # which a DOS game sets itself: the rate Keen Dreams plays its AdLib music
+                          # at and Wolfenstein 3D its effects at, two wakes in a 70 a second frame
+                          # (id-Software/wolf3d, WOLFSRC/ID_SD.C SDL_SetTimerSpeed; keendreams/keen,
+                          # id_sd.c t0CountTable). The timer chip counts 1,193,182 a second (OSDev
+                          # wiki, "Programmable Interval Timer"), which 140 does not divide, so a
+                          # game's wakes are a little off the rate it names, as they were in those
                           # games.
-                          sound_timer_rate: Rational(100),
+                          sound_timer_rate: Rational(140),
                           cycles_a_second: DOSHardware::DOT_CLOCK,
                           # A driver's timer hears what a pass asked from the first wake after
                           # the pass ends: the runtime keeps the requests until the pass's wait

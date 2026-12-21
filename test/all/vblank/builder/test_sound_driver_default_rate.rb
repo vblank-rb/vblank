@@ -8,12 +8,12 @@ require "test_helper"
 class TestSoundDriverDefaultRate < Minitest::Test
   # Each console's default, written out whole so a change to the description shows here.
   DEFAULTS = {
-    gba: Rational(16_777_216, 131_072),       # 128 a second: 64 counts of a 1024-cycle timer
-    gbc: Rational(4_194_304, 32_768),         # 128 a second: 32 counts of the 4096 Hz timer
-    snes: Rational(8000, 64),                 # 125 a second: timer 0 at divisor 64
-    genesis: Rational(53_693_175, 451_584),   # 28 ticks of Timer B
-    ps1: Rational(120),                       # PsyQ libsnd's SS_TICK120
-    dos: Rational(100)                        # a PIT at 100 a second
+    gba: Rational(16_777_216, 280_896),       # once a frame: MP2K, from the vertical blank
+    gbc: Rational(4_194_304, 70_224),         # once a frame: pokecrystal's _UpdateSound from the blank
+    snes: Rational(8000, 16),                 # 500 a second: N-SPC's timer 0 at a divisor of 16
+    genesis: Rational(53_693_175, 896_040),   # once a frame: the Z80 driver from the blank
+    ps1: Rational(33_868_800, 566_122),       # once a frame: libsnd's SS_TICK60
+    dos: Rational(140)                        # 140 a second: id's PIT rate for Keen Dreams music
   }.freeze
 
   # The wakes a second of the sound timer a game on +console+ gets from `sound_driver(**settings)`.
