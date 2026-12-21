@@ -91,6 +91,39 @@ class TestDOSWakeMoments < Minitest::Test
     assert_nil difference(arrivals, { 1 => late })
   end
 
+  # The close of frame 3's pass begins at +begins+, with nothing left for it to play but the wake
+  # at 0.95 (3950), whose first opportunity is the tick raised at 4050 and taken at 4060. It plays
+  # that wake at +played+ and sets the clock at +clock_set+.
+  LATE_IN_FRAME_3 = WakeAt.new(frame: 3, into: Rational(95, 100))
+
+  private def close_of_frame_3(begins:, played:, clock_set:)
+    close = [arrival(:close_begins, begins, 2, 2), arrival(:close_wake, played), arrival(:close_wake_returns, played + 4),
+             arrival(:clock_set, clock_set)]
+    difference([start, *ticks, *close].sort_by(&:cycle), { 1 => LATE_IN_FRAME_3 })
+  end
+
+  def test_a_wake_the_close_plays_after_a_tick_raised_while_it_holds_interrupts_off_is_in_order
+    assert_nil close_of_frame_3(begins: 4040, played: 4052, clock_set: 4058)
+  end
+
+  # The nearest ways wrong: the tick raised before the close began (interrupts turned off earlier,
+  # to hold the tick back), the wake played after the tick was taken, and a close that holds
+  # interrupts off longer than its path takes.
+  def test_a_wake_the_close_plays_after_a_tick_raised_before_it_began_is_late
+    assert_match(/was played where the pass ended, at clock 4052, though the interrupt raised at clock 4050/,
+                 close_of_frame_3(begins: 4051, played: 4052, clock_set: 4058))
+  end
+
+  def test_a_wake_the_close_plays_after_the_tick_was_taken_is_late
+    assert_match(/was played where the pass ended, at clock 4061, though the interrupt raised at clock 4050/,
+                 close_of_frame_3(begins: 4040, played: 4061, clock_set: 4067))
+  end
+
+  def test_a_close_that_holds_interrupts_off_longer_than_its_path_takes_is_refused
+    assert_match(/the pass's close at clock 4040 .* kept interrupts off for 34 cycles of its own work before it set the clock, more than the 31/,
+                 close_of_frame_3(begins: 4040, played: 4052, clock_set: 4078))
+  end
+
   def test_a_wake_found_held_by_a_reader_is_entered_by_the_next_interrupt
     held = ticks.map { |tick| tick.cycle == 3310 ? arrival(:tick, 3310, 0, 1) : tick }
     arrivals = [start, *held, arrival(:wake, 3440), arrival(:wake_returns, 3450)].sort_by(&:cycle)

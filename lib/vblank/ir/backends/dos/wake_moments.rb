@@ -33,7 +33,9 @@ module VBlank
         #   by the next tick. The held tick still counts, so the wakes after it are not late.
         # - The wakes of the stretch between a frame's last tick and its retrace are played where
         #   the pass closes (:close_wake), since no tick comes between. So a wake is played there
-        #   only if no tick that plays wakes was raised between its moment and the close.
+        #   only if no tick that plays wakes was raised between its moment and the close, or the
+        #   one raised was raised inside the close's own interrupts-off stretch and not yet taken
+        #   (#close_wake_difference), a stretch held to what its path takes (#close_length_difference).
         #
         # ### The order of the pass's close
         #
@@ -131,7 +133,7 @@ module VBlank
           # be, or nil. +wakes+ is each wake's WakeAt by its number from 1, for every wake the
           # interpreter played, with an entry in the log or none.
           def timing_difference(wakes)
-            spacing_difference || latch_order_difference || wakes_difference(wakes)
+            spacing_difference || latch_order_difference || close_length_difference || wakes_difference(wakes)
           end
 
           # A sentence about the first change of a voice's key (started or let go) made outside
@@ -383,12 +385,69 @@ module VBlank
 
           # A wake played where the pass ends is in order only where no interrupt that plays wakes
           # was raised between its moment and that arrival.
+          #
+          # ### A tick raised while the close holds interrupts off
+          #
+          # The close turns interrupts off as it begins (:close_begins, just after its CLI) and
+          # plays the wakes of the frame just ended before it sets the clock. A tick raised after
+          # that waits for the
+          # close to end: the processor cannot take it, and the close plays the wake sooner than
+          # that tick could. So a wake the close plays after such a raise, and before the tick is
+          # taken, is in order. The raise must fall inside the close's own stretch, from its
+          # beginning to its clock set, and that stretch is held to what its path takes
+          # (#close_length_difference), so interrupts turned off earlier, or held off longer, do
+          # not hide a late wake.
           def close_wake_difference(named, moment, arrival, deadline)
             return "#{named} was played where the pass ended, at clock #{arrival.cycle}, and no interrupt was left to play it" if deadline.nil?
             return nil if deadline > arrival.cycle
+            return nil if raised_inside_close?(deadline, arrival)
 
             "#{named} was played where the pass ended, at clock #{arrival.cycle}, though the interrupt raised at clock #{deadline} " \
               "(#{frame_and_line_of(deadline)}, #{(deadline - moment).round} cycles after its moment at clock #{moment.round}) could have played it"
+          end
+
+          # Whether the tick raised at +raised+ fell inside the interrupts-off stretch of the close
+          # that played the wake at +arrival+, and had not been taken when it played it.
+          def raised_inside_close?(raised, arrival)
+            close = closes.find { |begins, ends| begins.cycle < arrival.cycle && (ends.nil? || arrival.cycle <= ends) } or return false
+            taken = tick_of(raised)
+            close.first.cycle < raised && (close.last.nil? || raised <= close.last) && (taken.nil? || taken.cycle > arrival.cycle)
+          end
+
+          # Each close of a pass, as [its :close_begins arrival, the clock of its clock set or its
+          # end, whichever comes first], or nil for the end where the run stopped inside it.
+          def closes
+            @closes ||= (@positions_of_kind[:close_begins] || []).map do |at|
+              ends = @arrivals[(at + 1)..].find { |other| %i[clock_set close_ends].include?(other.kind) }
+              [@arrivals[at], ends&.cycle]
+            end
+          end
+
+          # The instructions of the close's path from turning interrupts off to its clock set
+          # (Runtime::Music.emit_pass_close), which is what that stretch may take besides the
+          # wakes themselves: the path with no frame or wake to play, each frame it plays, and
+          # each wake around the wake's own routine. None reads a port, and the emulator's clock
+          # moves no more than a cycle for each of them, so they bound the cycles.
+          CLOSE_PATH_INSTRUCTIONS = 25
+          CLOSE_FRAME_INSTRUCTIONS = 10
+          CLOSE_WAKE_INSTRUCTIONS = 6
+
+          # A sentence about the first close that held interrupts off for more of its own work
+          # than its path takes, or nil.
+          def close_length_difference
+            closes.each do |begins, ends|
+              next unless ends
+
+              spans = @entered_wakes.select { |wake| wake.kind == :close_wake && wake.cycle.between?(begins.cycle, ends) }
+              own = ends - begins.cycle - spans.sum { |wake| span_end(wake) - wake.cycle }
+              frames = [begins.words.fetch(0, 0) - begins.words.fetch(1, 0), 0].max
+              allowed = CLOSE_PATH_INSTRUCTIONS + (CLOSE_FRAME_INSTRUCTIONS * frames) + (CLOSE_WAKE_INSTRUCTIONS * spans.size)
+              next if own <= allowed
+
+              return "the pass's close at clock #{begins.cycle} (#{frame_and_line_of(begins.cycle)}) kept interrupts off for #{own} cycles of its own work " \
+                     "before it set the clock, more than the #{allowed} its path takes"
+            end
+            nil
           end
 
           # The first interrupt that plays wakes, raised after +moment+ by more than the resolution:

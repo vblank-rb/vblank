@@ -611,6 +611,7 @@ module VBlank
               asm.label("rt_music_pass_close")
               asm.pushf
               asm.cli
+              asm.label("rt_music_pass_close_shut") # interrupts are off from here to the close's end (DOS::SoundClock)
               asm.push(:eax)
               asm.push(:ebx)
               asm.push(:ecx)

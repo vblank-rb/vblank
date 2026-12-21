@@ -42,6 +42,10 @@ module VBlank
             "rt_music_pass_close_wake_framed" => Watch.new(:close_wake_returns, []),
             "rt_music_pass_close_late_frame" => Watch.new(:close_wake, []),
             "rt_music_pass_close_late_framed" => Watch.new(:close_wake_returns, []),
+            # The pass's close has turned interrupts off, with the frames the pass took and the
+            # frames the interrupts have played; and it ends and lets them in.
+            "rt_music_pass_close_shut" => Watch.new(:close_begins, [Runtime::Frame::FRAMES_TAKEN, Runtime::Music::FRAMES_DONE]),
+            "rt_music_pass_close_done" => Watch.new(:close_ends, []),
             # A song started where the game asks for it (`this_frame: true`), and its first frame
             # played.
             "rt_music_start_here" => Watch.new(:here, []),
