@@ -93,6 +93,7 @@ module VBlank
             @wake_spans = spans_of(:wake, :wake_returns)
             @blank_work = spans_of(:blank_work, :blank_work_returns)
             @log_entries = arrivals.select { |arrival| arrival.kind == :log_entry }.map(&:cycle)
+            @song_requests = arrivals.select { |arrival| arrival.kind == :song_request }.map(&:cycle)
           end
 
           # The order of a run's Z80 as the emulator logged it (HeadlessRun::Z80Log: +arrivals+,
@@ -129,6 +130,13 @@ module VBlank
           # registers, $30 to $9F: INSTRUMENT_LOAD_WRITES), and its writes in such a tick come far
           # later than in the others, so the two are measured apart.
           #
+          # The wake that takes a request to play a song or stop one (a :song_request arrival) is
+          # held to the figures of a tick that loaded an instrument, whether or not it loaded one:
+          # in the retail driver that wake is far longer than a tick (Runtime::ClockDriver::
+          # SONG_REQUEST_WAKE_TSTATES), and its PSG loudness writes came at most 890,910 cycles
+          # after the overflow over 36 song starts (26 over another song, 10 after a stop). Only
+          # that wake counts: every other wake keeps the limits of an ordinary tick.
+          #
           # A tick with no instrument loaded: 1643 PSG loudness writes (95th percentile 175,191
           # cycles) and 72 FM key-ons (132,951). A tick that loaded one: 15 and 18 writes (947,370
           # and 575,868).
@@ -150,8 +158,9 @@ module VBlank
           # A write that keys an FM voice on, sets a PSG voice's loudness or sets an FM operator's
           # total level: +kind+ is :psg_volume, :fm_key_on or :fm_total_level, +clock+ when it was
           # made, +late_by+ the cycles after the latest overflow
-          # at or before it, and +after_load+ whether the wake had loaded an instrument by then.
-          KeyWrite = Data.define(:kind, :clock, :late_by, :after_load)
+          # at or before it, +after_load+ whether the wake had loaded an instrument by then and
+          # +request_wake+ whether the wake had taken a request to play or stop a song by then.
+          KeyWrite = Data.define(:kind, :clock, :late_by, :after_load, :request_wake)
 
           # Each such write (KeyWrite) made at or after the first overflow and at or after +starts+,
           # in the order made. +writes+ are as for #key_write_difference.
@@ -170,7 +179,10 @@ module VBlank
                      elsif (value & PSG_VOLUME_LATCH) == PSG_VOLUME_LATCH
                        :psg_volume
                      end
-              KeyWrite.new(kind: kind, clock: clock, late_by: clock - overflow, after_load: loaded[overflow] >= INSTRUMENT_LOAD_WRITES) if kind
+              if kind
+                KeyWrite.new(kind: kind, clock: clock, late_by: clock - overflow, after_load: loaded[overflow] >= INSTRUMENT_LOAD_WRITES,
+                             request_wake: request_taken_in_wake_of?(clock))
+              end
             end
           end
 
@@ -182,7 +194,24 @@ module VBlank
 
             "a #{WRITE_WORDS.fetch(late.kind)} at clock " \
               "#{late.clock.round}, #{late.late_by.round} cycles after its wake's overflow, over the #{late_by_most(late)} the retail sound driver takes" \
-              "#{" in a tick that loads an instrument" if late.after_load}"
+              "#{" in a tick that loads an instrument" if late.after_load}#{" in the wake that takes a request to play or stop a song" if late.request_wake}"
+          end
+
+          # A sentence about the first wake longer than the retail driver's: Runtime::ClockDriver::
+          # COMPILE_TICK_P95_TSTATES for a wake that takes no request to play or stop a song, and
+          # SONG_REQUEST_WAKE_TSTATES for the one that does (a :song_request arrival in it), or nil.
+          def long_wake_difference
+            @wake_spans.each do |from, to|
+              next if to == Float::INFINITY
+
+              tstates = (to - from) / Runtime::ClockDriver::CYCLES_A_TSTATE
+              request = @song_requests.any? { |at| at.between?(from, to) }
+              most = request ? Runtime::ClockDriver::SONG_REQUEST_WAKE_TSTATES : Runtime::ClockDriver::COMPILE_TICK_P95_TSTATES
+              next if tstates <= most
+
+              return "a wake#{" that takes a request to play or stop a song" if request} at clock #{from.round} took #{tstates.round} T-states, over the #{most} of the retail sound driver"
+            end
+            nil
           end
 
           # A sentence about the first write that starts or lets go of a note, or sets a PSG voice's
@@ -210,13 +239,21 @@ module VBlank
                           psg_volume: "voice of the PSG had its loudness set" }.freeze
 
           def late_by_most(write)
+            loads = write.after_load || write.request_wake
             if write.kind == :fm_total_level
               FM_TOTAL_LEVEL_LATE_BY_MOST
             elsif write.kind == :fm_key_on
-              write.after_load ? FM_KEY_ON_AFTER_LOAD_LATE_BY_MOST : FM_KEY_ON_LATE_BY_MOST
+              loads ? FM_KEY_ON_AFTER_LOAD_LATE_BY_MOST : FM_KEY_ON_LATE_BY_MOST
             else
-              write.after_load ? PSG_VOLUME_AFTER_LOAD_LATE_BY_MOST : PSG_VOLUME_LATE_BY_MOST
+              loads ? PSG_VOLUME_AFTER_LOAD_LATE_BY_MOST : PSG_VOLUME_LATE_BY_MOST
             end
+          end
+
+          # Whether the wake the write at +clock+ falls in had taken a request to play or stop a
+          # song by then.
+          def request_taken_in_wake_of?(clock)
+            span = @wake_spans.reverse_each.find { |from, _| from <= clock } or return false
+            @song_requests.any? { |request| request.between?(span.first, clock) }
           end
 
           # The [begin, end] clocks of each run that begins with +opening+ and ends at the next

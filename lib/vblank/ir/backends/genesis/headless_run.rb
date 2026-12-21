@@ -709,6 +709,7 @@ module VBlank
             @z80_kinds[@z80_driver.address_of(:log_made)] = :log_entry if @rom.built.code.key?("rt_clock_driver_logs")
             @z80_kinds[@z80_driver.address_of(:song_frame)] = :song_tick if z80_plays?
             @z80_kinds[@z80_driver.address_of(:song_tick)] = :wake_started if z80_plays?
+            @z80_kinds[@z80_driver.address_of(:switch_do)] = :song_request if z80_plays?
             @z80_kinds[@z80_driver.address_of(:song_tick_over)] = :wake_stepped if z80_plays?
             if @rom.built.code.key?("rt_clock_driver_recordings")
               @z80_kinds[@z80_driver.address_of(:recording_begin)] = :recording_begun

@@ -136,6 +136,16 @@ module VBlank
             COMPILE_TICK_MEDIAN_TSTATES = 10_728
             COMPILE_TICK_P95_TSTATES = 15_640
 
+            # What the Z80 spends on the one wake that takes a request to play a song or to stop
+            # one, in the same driver and measured the same way as the tick above (the arrival at
+            # $0436 to the arrival at $0030, in T-states). The wake that takes such a request
+            # starts or ends a song: it loads the song's part tables and instruments, and it is
+            # far longer than a tick. Measured over 36 song starts (26 each over another song,
+            # 10 after a stop), the longest first wake after the request. A wake that takes no
+            # request is held to COMPILE_TICK_P95_TSTATES. The figure is the only thing taken from
+            # the original: the driver's own bytes and listing are not kept here.
+            SONG_REQUEST_WAKE_TSTATES = 61_089
+
             # The Z80's own sound log (#emit_sound_log): the entries of the sound log it makes, as
             # the number the build gave each (the 68000's log holds the same numbers), a word each,
             # in a ring of SOUND_LOG_ENTRIES whose count (SOUND_LOGGED, two bytes, low first) goes
