@@ -68,14 +68,29 @@ module VBlank
           # +lines_a_frame+ how many lines of the card a frame has, which a message names a place in
           # a frame by. +frame_cycles+ is the console's own frame length in cycles; given with a
           # +counter+, it also holds the spacing of the interrupts.
+          #--
+          # A run at a high wake rate has thousands of ticks and tens of thousands of arrivals, and
+          # each wake asks which tick, which clock set and which retrace lie before or after a
+          # clock. So everything is sorted by clock once (stably, so arrivals of one clock keep the
+          # order they were recorded in) and each of those questions is a binary search, and the
+          # resolution of a tick is worked out once.
+          #++
           def initialize(arrivals, raises, lines_a_frame:, frame_cycles: nil, counter: NO_COUNTER)
-            @arrivals = arrivals
+            @arrivals = arrivals.each_with_index.sort_by { |arrival, at| [arrival.cycle, at] }.map(&:first)
+            @arrival_cycles = @arrivals.map(&:cycle)
             @counter = counter
             @frame_cycles = frame_cycles
-            @starts = arrivals.find { |arrival| arrival.kind == :clock_starts }
-            @retraces = raises.select { |raised| raised.kind == :retrace }.map(&:clock)
-            @ticks = raises.select { |raised| raised.kind == :timer }.map(&:clock)
-            @tick_arrivals = arrivals.select { |arrival| arrival.kind == :tick }
+            @starts = @arrivals.find { |arrival| arrival.kind == :clock_starts }
+            @retraces = raises.select { |raised| raised.kind == :retrace }.map(&:clock).sort
+            @ticks = raises.select { |raised| raised.kind == :timer }.map(&:clock).sort
+            @tick_arrivals = @arrivals.select { |arrival| arrival.kind == :tick }
+            @clock_sets = @arrivals.select { |arrival| arrival.kind == :clock_set }
+            @latches = @arrivals.select { |arrival| arrival.kind == :retrace_latched }
+            @entered_wakes = @arrivals.select { |arrival| WAKE_KINDS.include?(arrival.kind) }
+            @positions = @arrivals.each_with_index.to_h.compare_by_identity
+            @entries_before = @arrivals.each_with_object([0]) { |arrival, counts| counts << (counts.last + (arrival.kind == :entry ? 1 : 0)) }
+            @positions_of_kind = @arrivals.each_index.group_by { |at| @arrivals[at].kind }
+            @resolutions = {}
             @lines_a_frame = lines_a_frame
           end
 
@@ -90,7 +105,7 @@ module VBlank
 
           # The wakes the program entered, in order: each an Arrival, of the interrupt's (:wake) or
           # the pass's end's (:close_wake).
-          def entered_wakes = @arrivals.select { |arrival| WAKE_KINDS.include?(arrival.kind) }
+          attr_reader :entered_wakes
 
           WAKE_KINDS = %i[wake close_wake].freeze
 
@@ -101,15 +116,14 @@ module VBlank
           # The ordinals (from 0) of the sound log's entries made while wake +number+ (from 1) ran:
           # every entry made between its arrival and the arrival at its end.
           def entry_ordinals(number)
-            position = @arrivals.index(entered_wakes[number - 1]) or return []
-            ended = @arrivals[(position + 1)..].index { |arrival| arrival.kind == WAKE_ENDS.fetch(@arrivals[position].kind) }
-            span = (position + 1)...(ended ? position + 1 + ended : @arrivals.size)
-            before = @arrivals.first(span.begin).count { |arrival| arrival.kind == :entry }
-            (before...(before + @arrivals[span].count { |arrival| arrival.kind == :entry })).to_a
+            wake = entered_wakes[number - 1] or return []
+            position = @positions.fetch(wake)
+            ended = end_position(position)
+            (@entries_before[position + 1]...@entries_before[ended || @arrivals.size]).to_a
           end
 
           # How many entries the program made in all.
-          def entry_count = @arrivals.count { |arrival| arrival.kind == :entry }
+          def entry_count = @entries_before.last
 
           # A sentence about the first wake entered where the machine's hardware says it should not
           # be, or nil. +wakes+ is each wake's WakeAt by its number from 1, for every wake the
@@ -190,12 +204,11 @@ module VBlank
           # Where the order holds, the delay from the retrace to the read is the least the program
           # can see the retrace by (it polls the card), and #latch_delay_before is the run's own.
           def latch_order_difference
-            @arrivals.each do |latch|
-              next unless latch.kind == :retrace_latched
-
-              retrace = @retraces.select { |clock| clock <= latch.cycle }.last or next
-              between = @arrivals.select { |other| other.cycle > retrace && other.cycle < latch.cycle }
-              other = between.find { |arrival| !POLL_AND_READ.include?(arrival.kind) } or next
+            @latches.each do |latch|
+              retrace = last_at_or_before(@retraces, latch.cycle) or next
+              first = @arrival_cycles.bsearch_index { |cycle| cycle > retrace } || @arrivals.size
+              past = @arrival_cycles.bsearch_index { |cycle| cycle >= latch.cycle } || @arrivals.size
+              other = @arrivals[first...past].find { |arrival| !POLL_AND_READ.include?(arrival.kind) } or next
               return "the program reached #{other.kind} at clock #{other.cycle} (#{frame_and_line_of(other.cycle)}) between the retrace at " \
                      "clock #{retrace} and the read of the timer's counter at clock #{latch.cycle}, which sets the wake clock"
             end
@@ -205,8 +218,8 @@ module VBlank
           # How long after the retrace the counter was read for the clock set at +set+: the run's
           # own delay, once #latch_order_difference holds.
           def latch_delay_before(set)
-            latch = @arrivals.select { |arrival| arrival.kind == :retrace_latched && arrival.cycle <= set.cycle }.last or return 0
-            retrace = @retraces.select { |clock| clock <= latch.cycle }.last or return 0
+            latch = last_arrival_at_or_before(@latches, set.cycle) or return 0
+            retrace = last_at_or_before(@retraces, latch.cycle) or return 0
             latch.cycle - retrace
           end
 
@@ -261,9 +274,26 @@ module VBlank
 
           # The clock of the end of the routine that began at +arrival+.
           def span_end(arrival)
-            at = @arrivals.index { |other| other.equal?(arrival) }
-            ended = @arrivals[(at + 1)..].find { |other| other.kind == WAKE_ENDS.fetch(arrival.kind) }
-            ended ? ended.cycle : arrival.cycle
+            ended = end_position(@positions.fetch(arrival))
+            ended ? @arrivals[ended].cycle : arrival.cycle
+          end
+
+          # The position of the first arrival after the wake at +position+ that ends it, or nil.
+          def end_position(position)
+            ends = @positions_of_kind.fetch(WAKE_ENDS.fetch(@arrivals[position].kind), [])
+            ends.bsearch { |at| at > position }
+          end
+
+          # The last of the sorted +clocks+ at or before +clock+, or nil.
+          def last_at_or_before(clocks, clock)
+            past = clocks.bsearch_index { |other| other > clock } || clocks.size
+            past.zero? ? nil : clocks[past - 1]
+          end
+
+          # The last of the +arrivals+ (sorted by clock) at or before +clock+, or nil.
+          def last_arrival_at_or_before(arrivals, clock)
+            past = arrivals.bsearch_index { |arrival| arrival.cycle > clock } || arrivals.size
+            past.zero? ? nil : arrivals[past - 1]
           end
 
           # The spans of clock a chip write may be made in: the wakes' and the songs started where
@@ -319,7 +349,7 @@ module VBlank
             return close_wake_difference(named, moment, arrival, deadline) if arrival.kind == :close_wake
 
             handler = handler_of(arrival)
-            raised = handler && @ticks.select { |clock| clock <= handler.cycle }.last
+            raised = handler && last_at_or_before(@ticks, handler.cycle)
             if raised.nil? || raised < moment - resolution(raised)
               return "#{named} was entered at clock #{arrival.cycle}, with no interrupt raised for it since its moment at clock #{moment.round}"
             end
@@ -350,30 +380,45 @@ module VBlank
           # how late it reads its counter. An interrupt within the resolution of the moment may
           # serve the wake or leave it to the next. A tick found held plays none, so the next one
           # that plays is the opportunity.
-          def deadline_raise(moment) = @ticks.find { |clock| clock - resolution(clock) > moment && !held_tick?(clock) }
+          #--
+          # A tick that is not the opportunity for one moment is not for any later moment either, so
+          # the search for a later moment starts at the tick found for the one before it.
+          #++
+          def deadline_raise(moment)
+            from = @deadline_moment && moment >= @deadline_moment ? @deadline_from : 0
+            found = (from...@ticks.size).find { |at| @ticks[at] - resolution(@ticks[at]) > moment && !held_tick?(@ticks[at]) }
+            @deadline_moment = moment
+            @deadline_from = found || @ticks.size
+            found && @ticks[found]
+          end
 
           # How finely the runtime can know the time: the counter's count is whole, so its read is a
           # count out; the count the chip is set to is a whole number, which is off the frame's
           # eighth by its rounding, for each frame since the clock was set; the clock counts in
           # whole units, a tick being a whole number of them, so the ticks of a frame lose up to a
           # unit each (the frame's last tick makes it up).
-          def resolution(raised)
+          def resolution(raised) = @resolutions[raised] ||= resolution_at(raised)
+
+          def resolution_at(raised)
             set = last_clock_set_before(raised) or return 0
             (@counter.cycles * (1 + (@counter.rounding * Rational(raised - set.cycle, frame_cycles).ceil))) + (@counter.unit_cycles * @counter.ticks_a_frame) + latch_delay_before(set)
           end
 
-          def last_clock_set_before(clock) = @arrivals.select { |arrival| arrival.kind == :clock_set && arrival.cycle < clock }.last
+          def last_clock_set_before(clock)
+            past = @clock_sets.bsearch_index { |set| set.cycle >= clock } || @clock_sets.size
+            past.zero? ? nil : @clock_sets[past - 1]
+          end
 
           # How many cycles a frame is: the console's own (given), or as the retraces say.
           def frame_cycles = @frame_cycles || Rational(@retraces.last - @retraces.first, @retraces.size - 1)
 
           # The arrival at the player's interrupt routine that was last reached at or before
           # +arrival+.
-          def handler_of(arrival) = @tick_arrivals.select { |tick| tick.cycle <= arrival.cycle }.last
+          def handler_of(arrival) = last_arrival_at_or_before(@tick_arrivals, arrival.cycle)
 
           # The arrival at the player's interrupt routine that took the interrupt raised at
           # +raised+.
-          def tick_of(raised) = @tick_arrivals.find { |arrival| arrival.cycle >= raised }
+          def tick_of(raised) = @tick_arrivals.bsearch { |arrival| arrival.cycle >= raised }
 
           def held_tick?(raised)
             tick = tick_of(raised)
@@ -384,7 +429,7 @@ module VBlank
             tick = tick_of(raised)
             return "#{named}: the interrupt raised at clock #{raised} (#{frame_and_line_of(raised)}) was never taken" unless tick
 
-            following = @ticks.find { |clock| clock > raised }
+            following = @ticks.bsearch { |clock| clock > raised }
             if following && tick.cycle >= following
               return "#{named}: the interrupt raised at clock #{raised} (#{frame_and_line_of(raised)}) was taken at clock #{tick.cycle}, after the next had been raised at clock #{following}"
             end
