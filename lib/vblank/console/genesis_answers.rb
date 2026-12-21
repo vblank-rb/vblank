@@ -316,7 +316,12 @@ module VBlank
                             "`sent_after_rows:` are refused: this build does not make them yet."),
         sound_driver_clock: works("a game that changes its sound driver's clock is refused: this build does not make it yet."),
         songs: works("see `song`. #{Answers::GLIDES_CARRY_ON} It moves to the nearest speaker, as `song` says, and its " \
-                     "new loudness is not heard, as no recording's is. #{Answers::NOTE_VOICES_NOT_UNDER_VOLUME}"),
+                     "new loudness is not heard, as no recording's is. #{Answers::NOTE_VOICES_NOT_UNDER_VOLUME} " \
+                     "A part that plays a recording works with the music volume: the log has its loudness as each note " \
+                     "starts and again when the music volume moves while the note sounds, and no recording is scaled. " \
+                     "The sound processor's memory holds a small program, and a recorded part with the music volume leaves " \
+                     "little room in it: a game that goes over (a `wave`, or a glide and a `beep`, beside them) is refused, " \
+                     "and the message says by how many bytes."),
         sound_effects: works("see `song`. A recording has no shape here, so a part's next note takes its " \
                              "voice whether or not the effects say `cuts_own_notes: true`, and a note stops at its end whatever " \
                              "`note_fade_out:` says."),

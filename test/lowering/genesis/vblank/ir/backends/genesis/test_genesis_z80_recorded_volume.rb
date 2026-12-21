@@ -244,6 +244,56 @@ class TestGenesisZ80RecordedVolume < Minitest::Test
     end
   end
 
+  # The loading wake with a square part added, so a PSG loudness is written beside the FM writes.
+  private def loading_with_recording_and_a_square_part
+    parts = loading_with_recording.parts
+    Score.new(tempo: 60, ticks_per_beat: 24, length: 12, plays_once: true, parts: [*parts, Score::Part.new(notes: [note(0, 5, volume: 9), note(6, 3, volume: 12)])])
+  end
+
+  # The key writes (a note keyed on, a voice's loudness, an operator's level) are no later after
+  # their wake's overflow than the retail driver's own, which the checked run holds too
+  # (Z80WakeOrder#key_write_lateness_difference): each kind's figure, with and without an
+  # instrument loaded in the tick (Z80WakeOrder::*_LATE_BY_MOST).
+  LATE_BY_MOST = {
+    [:psg_volume, false] => Genesis::Z80WakeOrder::PSG_VOLUME_LATE_BY_MOST,
+    [:psg_volume, true] => Genesis::Z80WakeOrder::PSG_VOLUME_AFTER_LOAD_LATE_BY_MOST,
+    [:fm_key_on, false] => Genesis::Z80WakeOrder::FM_KEY_ON_LATE_BY_MOST,
+    [:fm_key_on, true] => Genesis::Z80WakeOrder::FM_KEY_ON_AFTER_LOAD_LATE_BY_MOST,
+    [:fm_total_level, false] => Genesis::Z80WakeOrder::FM_TOTAL_LEVEL_LATE_BY_MOST,
+    [:fm_total_level, true] => Genesis::Z80WakeOrder::FM_TOTAL_LEVEL_LATE_BY_MOST
+  }.freeze
+
+  def test_the_level_beside_loading_instruments_and_a_recorded_note_writes_no_later_than_the_retail_driver
+    kinds = []
+    [loading_with_recording, loading_with_recording_and_a_square_part].each do |score|
+      (2..12).each do |at|
+        key_writes(score, { at => 50 }).group_by { |write| [write.kind, write.after_load] }.each do |kind, writes|
+          kinds << kind
+          assert_operator writes.map(&:late_by).max, :<=, LATE_BY_MOST.fetch(kind), "#{kind.inspect} writes, level set on pass #{at}"
+        end
+      end
+    end
+    # No key-on falls in a tick that loaded no instrument in these songs.
+    assert_equal (LATE_BY_MOST.keys - [[:fm_key_on, false]]).sort_by(&:to_s), kinds.uniq.sort_by(&:to_s), "every other kind of write is measured"
+  end
+
+  def test_the_checked_run_holds_the_key_write_bounds_beside_loading_instruments_and_a_recorded_note
+    [loading_with_recording, loading_with_recording_and_a_square_part].each do |score|
+      (2..12).each do |at|
+        run = Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(score, { at => 50 }), frames: 120) }
+
+        assert_includes run.moments.flat_map(&:sounding), :voice, "the level set on pass #{at}"
+      end
+    end
+  end
+
+  private def key_writes(score, levels)
+    run = Driver.with_clock_driver_built(plays_songs: true) { Genesis::HeadlessRun.new.run(program_of(score, levels), frames: 120) }
+    log = run.z80_log
+    order = Genesis::Z80WakeOrder.new(moments: [], overflows: log.overflows, arrivals: [], blanks: [])
+    order.key_write_lateness(run.sound_clock.sound_writes, starts: log.arrivals.first.cycle)
+  end
+
   def test_the_level_holds_the_retail_tick_bound_at_every_pad_length
     [0, 7, 1000, 5000, 20_000].each do |pad|
       (6..40).step(2) do |at|
