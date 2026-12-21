@@ -926,11 +926,36 @@ module VBlank
             @screen = picture
             @sounds = sounds_at_moment(frame, sounds)
             read_sound_entries(@sounds) if sound?
+            add_queued_own_sounds if frame == :end
             @sounding = recordings_at(frame)
             @drops = [half(runtime_place(Runtime::Recordings::DROPS)), half(runtime_place(Runtime::Recordings::DROPS_MUSIC))] if playing_recordings?
             @moments << Moment.new(frame: frame, variables: variables, picture: picture_check_of(picture.shown),
                                    sounds: @sounds, sprites: @sprites, collections: game_state.except(:vars), sounding: active_samples)
             @on_vblank&.call(frame) unless frame == :end
+          end
+
+          # The game's own sounds (`beep`, `noise`) the run's last pass asked for are played by the
+          # interpreter at once, since no wake comes after it (Reference::SoundProgram#finish_run).
+          # On a driver's timer the cartridge queues them and logs each as it applies the queue at
+          # the blank that ends the pass (Runtime::Wakes), which a run stopped in the pass never
+          # reaches. Each one still queued is counted as the cartridge's own, in the order asked.
+          def add_queued_own_sounds
+            queued = queued_own_sound_entries
+            @logged_entries.concat(queued)
+            @sounds += queued.size
+          end
+
+          # The log entries of the sounds waiting in the 68000's queue of requests
+          # (Runtime::Wakes::QUEUE), each a call of rt_sound_log with the entry's number in D0.
+          def queued_own_sound_entries
+            return [] unless sound? && on_timer? && !z80_plays? && @places.code.key?("rt_sound_log")
+
+            log = @places.code.fetch("rt_sound_log")
+            queue = runtime_place(Runtime::Wakes::QUEUE)
+            (0...half(runtime_place(Runtime::Wakes::QUEUED))).filter_map do |index|
+              at = queue + (index * Runtime::Wakes::ENTRY_BYTES)
+              @places.sound_entries.fetch(read32(at + 4)) if read32(at) == log
+            end
           end
 
           # How many entries of the sound log the moment of +frame+ holds, given +sounds+ as the
