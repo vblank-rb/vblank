@@ -30,9 +30,9 @@ class TestSoundRecordingStart < Minitest::Test
   end
 
   # What each console's emulator hands over short of the frames it ran for, in samples at the
-  # console's rate, as measured on a silent game for 30, 60, 120 and 200 frames
+  # console's rate, as measured on a silent game after each of the first 400 frames
   # (SoundRecording::MOST_SHORT_AT_START_SAMPLES): one sample more is a note's start gone.
-  MEASURED_SHORTFALL_SAMPLES = { gba: 632, gbc: 0, snes: 113, genesis: 1, ps1: 0, dos: 0 }.freeze
+  MEASURED_SHORTFALL_SAMPLES = { gba: 634, gbc: 0, snes: 114, genesis: 1, ps1: 0, dos: 0 }.freeze
 
   MEASURED_SHORTFALL_SAMPLES.each do |console, most|
     define_method(:"test_a_#{console}_shortfall_of_#{most}_samples_is_made_up") do

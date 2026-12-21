@@ -27,12 +27,12 @@ module VBlank
 
       # The most a cartridge's recording may begin short of the frames it ran for, in samples at its
       # console's rate, and be made up with silence (heard_in). Each is the most that console's
-      # emulator was measured to hand over short on a silent game run for 30, 60, 120 and 200
-      # frames: the Advance's 629 to 632 (14.3 ms), the Super Nintendo's 112 or 113 (2.4 ms), the
+      # emulator was measured to hand over short on a silent game, after each of the first 400
+      # frames: the Advance's 628 to 634 (14.4 ms), the Super Nintendo's 111 to 114 (2.4 ms), the
       # Genesis's 0 or 1, and none on the Color, the PlayStation and DOS, which hand over more than
       # they ran for. A recording further short has lost the start of a note, which silence would
       # hide from the comparison.
-      MOST_SHORT_AT_START_SAMPLES = Ractor.make_shareable({ gba: 632, gbc: 0, snes: 113, genesis: 1, ps1: 0, dos: 0 })
+      MOST_SHORT_AT_START_SAMPLES = Ractor.make_shareable({ gba: 634, gbc: 0, snes: 114, genesis: 1, ps1: 0, dos: 0 })
 
       # The quiet between the two recordings of a pair written one after the other (#write_pair).
       PAIR_GAP_SECONDS = 0.5
