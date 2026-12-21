@@ -37,6 +37,7 @@ module VBlank
       def hold_music = nil
       def release_music = nil
       def sound_driver(**) = nil
+      def sound_driver_clock(*, **) = nil
       def play_sound_effect(*, **) = nil # :nodoc:
       def play_from_list(*, **) = nil # :nodoc:
 
