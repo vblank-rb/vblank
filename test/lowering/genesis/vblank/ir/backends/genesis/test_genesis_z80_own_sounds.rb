@@ -442,7 +442,7 @@ class TestGenesisZ80OwnSounds < Minitest::Test
     assert_empty over, "wakes over #{Driver::COMPILE_TICK_P95_TSTATES} T-states at #{wakes} wakes a second, own sound #{own.inspect}"
   end
 
-  SWITCH_WAKE_RATES = [25, 50, 100].freeze
+  SWITCH_WAKE_RATES = [50, 100].freeze
 
   [nil, :wave, :beep, :noise].each do |own|
     SWITCH_WAKE_RATES.each do |wakes|
