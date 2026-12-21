@@ -267,7 +267,7 @@ game needs one.
 A plain `sound_driver` wakes at the rate in `Console::Description#sound_timer_rate`, and that is not
 always the retail habit below. Four consoles wake twice a frame (the PlayStation at 120 a second)
 where their retail drivers woke once a frame. The reason is the music, not the hardware: a score
-ticks 60 times a second (`Audio::Score::FRAME_RATE`) and one wake walks one tick at most, so a wake
+ticks 60 times a second (`Audio::Score::FRAME_RATE`) and one wake walks one tick at most on a cartridge whose sound program has not yet learned to walk every due tick (`Console::Description#sound_walks_every_due_tick`), so a wake
 once a frame, a little under 60 a second on the Advance, Color and Genesis, could not walk the
 default score. Two wakes a frame can. The twice-a-frame wakes are exact in the console's own clock.
 

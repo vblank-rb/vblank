@@ -49,6 +49,7 @@ module VBlank
           CLOCK_CHANGES = "a sound driver clock that changes (`sound_driver_clock`)"
           CLOCK_WITH_RECORDING = "a clock that changes (`sound_driver_clock`) and recorded sound (`play_sample`) " \
                                  "at the same time"
+          FAST_TICKS = "a song or sound effect that ticks faster than the timer wakes"
           THIS_FRAME = "a timer and a request with `this_frame: true`"
           TIMER_WITH_RECORDED_ROWS = "a timer, recorded sound (`play_sample`) and rows scrolled apart (`scroll_each_row`)"
 
@@ -74,6 +75,7 @@ module VBlank
             console = program.described_console
             made = MADE.fetch(console.name, [])
             made = HABITS_OF_THE_SOUND_PROGRAM if console.name == SUPER_NINTENDO && sound_program_plays?(program)
+            made += [FAST_TICKS] if console.sound_walks_every_due_tick
             habits(program).except(*made).map do |what, node|
               Finding.new(check: NAME, severity: :error, node: node, message: message(what, console, program))
             end
@@ -96,6 +98,7 @@ module VBlank
             program.walk.each do |node|
               if node.kind == :song
                 found[TIMER] ||= node if node.interrupt_rate
+                found[FAST_TICKS] ||= node if node.interrupt_rate && Tunes.ticks_faster_than_wakes?(node)
                 found[EFFECTS_ON_NEXT_TICK] ||= node if node.starts_on_tick
                 found[SILENT_MUSIC_STOPS_TICKS] ||= node if node.silent_music_stops_ticks
                 found[EFFECTS_AT_ONCE] ||= node if node.effects_at_once

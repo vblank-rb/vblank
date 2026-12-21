@@ -641,24 +641,50 @@ module VBlank
       # Do the effects count their tempo at the tempo of the song playing (Audio::Score's +on_tune_tempo+)?
       def effects_on_tune_tempo?(program) = program.walk.any? { |node| node.kind == :song && node.on_tune_tempo }
 
-      # What a driver's tempo count adds on each interrupt while +song+ plays, with the effects on its tempo
-      # (#effects_on_tune_tempo?): the song's ticks a second over the interrupt's, in 65536ths, at most a
-      # whole tick less one; nought for a song with no one tempo (Audio::Score#tick_rate).
+      # What a driver's tempo count adds on each interrupt while +song+ plays, with the effects on
+      # its tempo (#effects_on_tune_tempo?): the song's ticks a second over the interrupt's, in
+      # 65536ths, a whole tick or more where the song ticks faster than the wakes; nought for a
+      # song with no one tempo (Audio::Score#tick_rate).
       def tune_tempo_step(program, song)
         return 0 unless song.tick_rate
 
-        [(song.tick_rate / effect_interrupt_rate(program) * CLOCK_MODULUS).floor, CLOCK_MODULUS - 1].min
+        count_step(song.tick_rate, effect_interrupt_rate(program))
+      end
+
+      # What a tempo count adds on each wake for a tempo of +rate+ ticks a second on
+      # +wakes_a_second+ wakes, in 65536ths of a tick, floored as a driver adds a whole number.
+      # A tempo no faster than the wakes adds at most a whole tick less one, as it always has; a
+      # faster one adds a whole tick or more, and a wake walks each tick that comes round.
+      def count_step(rate, wakes_a_second)
+        step = (rate / wakes_a_second * CLOCK_MODULUS).floor
+        rate > wakes_a_second ? step : [step, CLOCK_MODULUS - 1].min
+      end
+
+      # Does the song node +song+, on a driver with a timer, tick faster than the timer wakes
+      # (the node's ticks a second over +interrupt_rate+)? A sound
+      # program that walks one tick a wake plays it wrong
+      # (Console::Description#sound_walks_every_due_tick).
+      def ticks_faster_than_wakes?(song)
+        wakes = Rational(song.interrupt_rate)
+        rates = if song.timer_rate then [song.timer_rate]
+                elsif song.laid_in_ticks then song.tick_rates.map(&:last)
+                else [] # a `song` block walks a tick a wake at most (#song_wake_steps)
+                end
+        rates.any? { |rate| Rational(rate) > wakes }
       end
 
       # What a song's tempo count adds on each wake of a driver waking +wakes_a_second+ times a second, on
       # the timer clock (Reference::Player#timer_wake), a stretch of its tempo at a time: [tick, step] from
       # each tick its tempo changes at, the step its ticks a second over the wakes', in 65536ths, floored as
-      # a driver adds a whole number, and at most a whole tick less one. A Score in a game on the timer is
+      # a driver adds a whole number. A step of a whole tick or more walks several ticks on a wake.
+      # A Score in a game on the timer is
       # laid out in its own ticks (+laid_in_ticks+) and counts at its tempo (+tick_rates+); a `song` block,
       # laid out in frames, at Audio::Score::FRAME_RATE, a frame a tick.
       def song_wake_steps(song, wakes_a_second)
-        rates = song.laid_in_ticks ? song.tick_rates : [[0, Audio::Score::FRAME_RATE]]
-        rates.map { |at, rate| [at, [(Rational(rate) / wakes_a_second * CLOCK_MODULUS).floor, CLOCK_MODULUS - 1].min] }
+        return song.tick_rates.map { |at, rate| [at, count_step(Rational(rate), wakes_a_second)] } if song.laid_in_ticks
+
+        # A `song` block keeps the step it has always had: a tick a wake at most.
+        [[0, [count_step(Rational(Audio::Score::FRAME_RATE), wakes_a_second), CLOCK_MODULUS - 1].min]]
       end
 
       # ...for every song the program declares, in the order declared (#declared_songs, whose place one up

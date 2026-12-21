@@ -999,14 +999,15 @@ RG_CLOCK_MODULUS = 65_536
 # A tempo count: where it stands, and the share it adds until it next comes round after a song's start.
 RgTempoCount = Struct.new(:count, :share)
 
-# +tempo+ after one wake adding +step+, or its share; whether it came round.
+# +tempo+ after one wake adding +step+, or its share; how many times it came round: the ticks
+# the wake walks.
 def rg_tempo_stepped(tempo, step)
   added = tempo.share.zero? ? step : tempo.share
   total = tempo.count + added
-  ticked = total >= RG_CLOCK_MODULUS && added.positive?
+  ticks = added.positive? ? total / RG_CLOCK_MODULUS : 0
   tempo.count = total % RG_CLOCK_MODULUS
-  tempo.share = 0 if ticked
-  ticked
+  tempo.share = 0 if ticks.positive?
+  ticks
 end
 
 def rg_song_step
@@ -1026,10 +1027,10 @@ def rg_step_tempo_counts
     tempo = rg_effects_on_tune_tempo? ? @rg_song_tempo : @rg_effects_tempo
     tempo.count = tempo.share = at_start
   end
-  return [false, false] if rg_silent_music_stops_ticks? && @rg_level_picked.zero?
+  return [0, 0] if rg_silent_music_stops_ticks? && @rg_level_picked.zero?
 
-  song_tick = rg_tempo_stepped(@rg_song_tempo, @rg_playing >= 0 ? rg_song_step : 0)
-  [song_tick, rg_effects_on_tune_tempo? ? song_tick : rg_tempo_stepped(@rg_effects_tempo, rg_effect_step)]
+  song_ticks = rg_tempo_stepped(@rg_song_tempo, @rg_playing >= 0 ? rg_song_step : 0)
+  [song_ticks, rg_effects_on_tune_tempo? ? song_ticks : rg_tempo_stepped(@rg_effects_tempo, rg_effect_step)]
 end
 
 def rg_mark_effects_starting(effects_tick)
@@ -1068,25 +1069,33 @@ def rg_mark_effects_starting(effects_tick)
   end
 end
 
-def rg_walk_song_or_follow_level(song_tick)
+def rg_walk_song_or_follow_level(song_tick, first_tick)
   if song_tick && @rg_playing >= 0
     rg_play_song_frame(@rg_level_picked)
-  elsif @rg_level_picked >= 0
+  elsif first_tick && @rg_level_picked >= 0
     rg_follow_level(@rg_level_picked)
   end
 end
 
+# One wake: each tick that is due is walked in order (Reference::Player#timer_wake). An effect
+# started on the wake takes the first tick as its start, then walks the rest.
 def rg_timer_wake
-  song_tick, effects_tick = rg_step_tempo_counts
-  rg_mark_effects_starting(effects_tick)
+  song_ticks, effects_ticks = rg_step_tempo_counts
+  rg_mark_effects_starting(effects_ticks.positive?)
   by_rank = rg_effects_by_rank
   above = rg_effects_above_tune(by_rank)
-  rg_effect_count.times do |at|
-    rg_walk_song_or_follow_level(song_tick) if at == above
-    effect = @rg_game_effects[by_rank + at]
-    rg_play_effect_frame(effect) if @rg_effect_asked_now[effect] || @rg_effect_stopping[effect] || effects_tick
+  [song_ticks, effects_ticks, 1].max.times do |tick|
+    first_tick = tick.zero?
+    walks_effects = tick < effects_ticks
+    rg_effect_count.times do |at|
+      rg_walk_song_or_follow_level(tick < song_ticks, first_tick) if at == above
+      effect = @rg_game_effects[by_rank + at]
+      keyed = first_tick && @rg_effect_asked_now[effect]
+      rg_play_effect_frame(effect) if keyed || @rg_effect_stopping[effect] || walks_effects
+    end
+    rg_walk_song_or_follow_level(tick < song_ticks, first_tick) if above == rg_effect_count
+    @rg_effect_asked_now.fill(false) # an effect started on the wake starts once: later ticks only walk it
   end
-  rg_walk_song_or_follow_level(song_tick) if above == rg_effect_count
   @rg_effect_asked_now.fill(false)
   rg_finish_wake
 end

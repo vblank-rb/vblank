@@ -265,7 +265,6 @@ module VBlank
         turn_sound_on
         scores = scores_with_pack_notes(scores, "songs :#{name}")
         keys, members = record_scores(name: name, scores: scores, verb: :songs, entry: "Song") do |key, score|
-          refuse_song_faster_than_timer!("Song #{key.inspect} of :#{name}", score)
           refuse_song_keeping_voices!(name, key, score)
           refuse_song_cutting_notes!(name, key, score)
           next unless score.group
@@ -320,17 +319,17 @@ module VBlank
                              "effect, or remove it from all."
       end
 
-      # On the driver's timer a game's sound effects tick at one tempo that does not change, since the
-      # driver keeps one tempo count for them all (IR::Tunes.effect_tempo_step), and below the timer's rate,
-      # since the count adds its step on each wake. So an effect whose tempo changes is refused, and the
-      # first effect a game declares sets the rate for every effect after it.
+      # On the driver's timer a game's sound effects tick at one tempo that does not change, since
+      # the driver keeps one tempo count for them all (IR::Tunes.effect_tempo_step). So an effect
+      # whose tempo changes is refused, and the first effect a game declares sets the rate for
+      # every effect after it. A rate faster than the wakes is allowed: a wake walks every tick
+      # that is due.
       private def refuse_effect_tempo_on_timer!(effect, score)
         return unless driver_interrupts
 
         rate = score.tick_rate or
           raise ArgumentError, "#{effect} has a tempo that changes, and the game's sound driver has a timer. A timer " \
                                "ticks at one rate. Give `tempo:` one number."
-        refuse_effect_faster_than_timer!(effect, rate)
         unless defined?(@effect_tick_rate)
           @effect_tick_rate = rate
           @first_effect = effect
@@ -341,21 +340,6 @@ module VBlank
         raise ArgumentError, "#{effect} ticks #{IR::Tunes.timer_rate_words(rate)}, and #{@first_effect} ticks " \
                              "#{IR::Tunes.timer_rate_words(@effect_tick_rate)}. The sound effects of a game are on one " \
                              "timer, and it ticks at one rate. Give every sound effect the same `tempo:` and `ticks_per_beat:`."
-      end
-
-      # A song's tempo is counted on the wakes as an effect's is, a tick each time its count comes
-      # round, so no stretch of its tempo may tick more often than the driver wakes.
-      private def refuse_song_faster_than_timer!(song, score)
-        return unless driver_interrupts
-
-        wakes = Rational(driver_interrupts)
-        rate = score.tick_rates.map(&:last).max
-        return if rate <= wakes
-
-        raise ArgumentError, "#{song} ticks #{IR::Tunes.timer_rate_words(rate)}, on a sound driver that wakes " \
-                             "#{IR::Tunes.timer_rate_words(wakes)}. A song walks one tick on a wake at most. " \
-                             "Give the song a `tempo:` at or below the wakes, or give `sound_driver` a higher " \
-                             "`interrupts_per_second:` (and `first_wake_at:` to set where the first wake falls)."
       end
 
       private def refuse_unknown_driver_clock!(clock)
@@ -385,14 +369,6 @@ module VBlank
 
         raise ArgumentError, "`first_wake_after:` is #{delay.inspect}. It is a number of seconds from nought up, as a whole " \
                              "number or a fraction like `195 / 4096r`. A decimal point makes a number that is not exact."
-      end
-
-      private def refuse_effect_faster_than_timer!(effect, rate)
-        return if Rational(driver_interrupts) >= rate
-
-        raise ArgumentError, "#{effect} ticks #{IR::Tunes.timer_rate_words(rate)}, on a sound driver that wakes " \
-                             "#{IR::Tunes.timer_rate_words(Rational(driver_interrupts))}. The tempo is counted on the wakes, " \
-                             "so it cannot tick as often. Give `sound_driver` an `interrupts_per_second:` at or above the tick rate."
       end
 
       # `this_frame:` starts an effect where it is asked for, and on the driver's timer an effect starts on

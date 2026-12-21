@@ -24,6 +24,37 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
 
   private def messages(program) = Check.new.detect(program).map(&:message)
 
+  # A sound program that walks one tick a wake plays a tempo faster than the wakes wrong, so a
+  # build that does not walk every due tick (Console::Description#sound_walks_every_due_tick)
+  # refuses it, and a tempo no faster than the wakes is still allowed.
+  def test_a_tempo_faster_than_the_wakes_is_refused_where_the_program_walks_one_tick_a_wake
+    %i[gba gbc snes genesis ps1 dos].each do |name|
+      console = VBlank::Console.described(name)
+      fast = messages(game(name, timer_rate: Rational(200), interrupt_rate: Rational(100))).join("\n")
+
+      assert_empty messages(game(name, timer_rate: Rational(100), interrupt_rate: Rational(100))).grep(/faster/)
+      if console.sound_walks_every_due_tick
+        refute_match(/faster than the timer wakes/, fast, name.to_s)
+      else
+        assert_match(/ticks faster than the timer wakes/, fast, name.to_s)
+      end
+    end
+  end
+
+  # A song laid out in its own ticks is refused by its tick rates, and a `song` block, which walks a
+  # tick a wake at most, never is.
+  def test_a_song_faster_than_the_wakes_is_refused_and_a_song_block_is_not
+    fast = song(:tune, total_frames: 4, events: [[0, 440]], interrupt_rate: Rational(60), laid_in_ticks: true,
+                       tick_rate: Rational(240), tick_rates: [[0, Rational(240)]])
+    slow = song(:tune, total_frames: 4, events: [[0, 440]], interrupt_rate: Rational(60), laid_in_ticks: true,
+                       tick_rate: Rational(60), tick_rates: [[0, Rational(60)]])
+    block = song(:tune, total_frames: 4, events: [[0, 440]], interrupt_rate: Rational(50))
+
+    assert_match(/faster than the timer wakes/, messages(program(fast).tap { |made| made.console = :snes }).join)
+    assert_empty messages(program(slow).tap { |made| made.console = :snes }).grep(/faster/)
+    assert_empty messages(program(block).tap { |made| made.console = :snes }).grep(/faster/)
+  end
+
   def test_sound_on_the_drivers_timer_is_refused_where_the_cartridge_does_not_make_it
     # The Super Nintendo's sound program makes it only in a game that asks for sound.
     findings = Check.new.detect(game(:snes, played: false))

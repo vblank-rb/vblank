@@ -55,12 +55,14 @@ module VBlank
           # A tempo count: where it stands, in 65536ths of a tick, and the share it adds until it next comes
           # round after a song's start set it, nought for its tempo.
           TempoCount = Data.define(:count, :share) do
-            # The count after one wake adding +step+ (or its share), and whether it came round: a tick.
+            # The count after one wake adding +step+ (or its share), and how many times it came
+            # round: the ticks that wake walks. A step of a whole tick or more comes round once for
+            # each whole tick in it, so a tempo faster than the wakes walks several ticks on a wake.
             def stepped(step)
               added = share.nonzero? || step
               total = count + added
-              ticked = total >= IR::Tunes::CLOCK_MODULUS && added.positive?
-              [with(count: total % IR::Tunes::CLOCK_MODULUS, share: ticked ? 0 : share), ticked]
+              ticks = added.positive? ? total / IR::Tunes::CLOCK_MODULUS : 0
+              [with(count: total % IR::Tunes::CLOCK_MODULUS, share: ticks.positive? ? 0 : share), ticks]
             end
           end
 
@@ -258,25 +260,31 @@ module VBlank
           # 3. Each effect picked up starts: on this wake (`effects_start: :at_once`), or on the first
           #    effects' tick from here (`:on_next_tick`). An effect started on this wake does not also
           #    move on with its tick.
-          # 4. On a song tick the song walks one tick, between the effects that outrank it and the rest;
-          #    on an effects tick every effect sounding walks one.
+          # 4. Each tick that is due on this wake is walked in order: on a song tick the song walks one
+          #    tick, between the effects that outrank it and the rest; on an effects tick every effect
+          #    sounding walks one. A tempo slower than the wakes has a tick on some wakes only, and a
+          #    faster one has several on every wake, as a driver that counts its tempo walks them.
           # 5. The voices step: swells, wobbles and shapes, once a wake.
           #
           # A song laid out in ticks walks one of them a tick, at the step of its tempo's stretch; a `song`
           # block, laid out in frames, walks a frame a tick, sixty times a second (IR::Tunes.song_wake_steps).
           def timer_wake(level: nil)
-            song_tick, effects_tick = step_tempo_counts(level)
-            @effects_ticked = effects_tick ? true : false
-            starting = effects_starting(effects_tick)
+            song_ticks, effects_ticks = step_tempo_counts(level)
+            @effects_ticked = effects_ticks.positive?
+            starting = effects_starting(@effects_ticked)
             tune = @playing ? IR::Tunes.song_rank(@songs[@playing]) : -1
             above, below = ranked_effects.partition { |_, rank| rank > tune }
-            walk_effects_on_wake(above, starting, effects_tick)
-            if song_tick && @playing
-              play_song_frame(level)
-            elsif level
-              apply_music_volume(level)
+            [song_ticks, effects_ticks, 1].max.times do |tick|
+              # An effect started on this wake takes the first tick as its start, then the rest.
+              keyed = tick.zero? ? starting : []
+              walk_effects_on_wake(above, keyed, tick < effects_ticks)
+              if tick < song_ticks && @playing
+                play_song_frame(level)
+              elsif tick.zero? && level
+                apply_music_volume(level)
+              end
+              walk_effects_on_wake(below, keyed, tick < effects_ticks)
             end
-            walk_effects_on_wake(below, starting, effects_tick)
             finish_frame
           end
 
@@ -293,8 +301,8 @@ module VBlank
 
           private
 
-          # Steps 1 and 2 of a timer wake: the song picked up started, and the two counts stepped. Whether
-          # the song's count came round, and the effects'.
+          # Steps 1 and 2 of a timer wake: the song picked up started, and the two counts stepped.
+          # How many times the song's count came round, and the effects'.
           #
           # A song's start sets the count the effects tick on, where the driver names where
           # (`tick_count_at_song_start:`): the one count of songs and effects on the song's tempo, and the
@@ -306,13 +314,13 @@ module VBlank
               set = TempoCount.new(count: at_start, share: at_start)
               @timer.effects_on_song_tempo ? @song_count = set : @effect_count = set
             end
-            return [false, false] if @timer.silent_stops_ticks && level&.zero?
+            return [0, 0] if @timer.silent_stops_ticks && level&.zero?
 
-            @song_count, song_tick = @song_count.stepped(@playing ? song_step : 0)
-            return [song_tick, song_tick] if @timer.effects_on_song_tempo
+            @song_count, song_ticks = @song_count.stepped(@playing ? song_step : 0)
+            return [song_ticks, song_ticks] if @timer.effects_on_song_tempo
 
-            @effect_count, effects_tick = @effect_count.stepped(@timer.effect_step)
-            [song_tick, effects_tick]
+            @effect_count, effects_ticks = @effect_count.stepped(@timer.effect_step)
+            [song_ticks, effects_ticks]
           end
 
           # What the song playing's count adds a wake: the step of the stretch of its tempo that the tick it

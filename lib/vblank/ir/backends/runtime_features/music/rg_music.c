@@ -1315,14 +1315,15 @@ static void blank_wake(void) {
 #define CLOCK_MODULUS 65536
 static int32_t song_count, song_share, effect_count, effect_share;
 
-/* The count after one wake adding +step+, or its share; 1 when it came round. */
+/* The count after one wake adding +step+, or its share; how many times it came round, the ticks the
+ * wake walks. */
 static int32_t tempo_stepped(int32_t *count, int32_t *share, int32_t step) {
   int32_t added = *share ? *share : step;
   int32_t total = *count + added;
-  int32_t ticked = total >= CLOCK_MODULUS && added > 0;
+  int32_t ticks = added > 0 ? total / CLOCK_MODULUS : 0;
   *count = total % CLOCK_MODULUS;
-  if (ticked) *share = 0;
-  return ticked;
+  if (ticks > 0) *share = 0;
+  return ticks;
 }
 
 /* What the playing song's count adds a wake: the step of its tempo's stretch the tick it walked last
@@ -1340,19 +1341,19 @@ static int32_t song_step(void) {
 }
 
 /* The song picked up started, and the two counts stepped (Reference::Player#step_tempo_counts):
- * whether the song's came round, and the effects'. Nothing comes round while the music is at volume
- * 0 under SILENT_MUSIC_STOPS_TICKS. */
-static void step_tempo_counts(int32_t *song_tick, int32_t *effects_tick) {
+ * how many times the song's came round, and the effects'. Nothing comes round while the music is at
+ * volume 0 under SILENT_MUSIC_STOPS_TICKS. */
+static void step_tempo_counts(int32_t *song_ticks, int32_t *effects_ticks) {
   int32_t started = switch_to_wanted_song() && playing >= 0;
   if (started && EFFECT_COUNT_AT_SONG_START >= 0) {
     if (EFFECTS_ON_TUNE_TEMPO) song_count = song_share = EFFECT_COUNT_AT_SONG_START;
     else effect_count = effect_share = EFFECT_COUNT_AT_SONG_START;
   }
-  *song_tick = *effects_tick = 0;
+  *song_ticks = *effects_ticks = 0;
   if (SILENT_MUSIC_STOPS_TICKS && level_picked == 0) return;
 
-  *song_tick = tempo_stepped(&song_count, &song_share, playing >= 0 ? song_step() : 0);
-  *effects_tick = EFFECTS_ON_TUNE_TEMPO ? *song_tick : tempo_stepped(&effect_count, &effect_share, EFFECT_STEP);
+  *song_ticks = tempo_stepped(&song_count, &song_share, playing >= 0 ? song_step() : 0);
+  *effects_ticks = EFFECTS_ON_TUNE_TEMPO ? *song_ticks : tempo_stepped(&effect_count, &effect_share, EFFECT_STEP);
 }
 
 /* The effects that start on this wake, into effect_asked_now (Reference::Player#effects_starting):
@@ -1395,27 +1396,36 @@ static void mark_effects_starting(int32_t effects_tick) {
 
 /* On a song's tick the song walks a tick at the music volume picked up; on any other wake the notes it
  * holds follow that volume. */
-static void walk_song_or_follow_level(int32_t song_tick) {
+static void walk_song_or_follow_level(int32_t song_tick, int32_t first_tick) {
   if (song_tick && playing >= 0) play_song_frame(level_picked);
-  else if (level_picked >= 0) follow_level(level_picked);
+  else if (first_tick && level_picked >= 0) follow_level(level_picked);
 }
 
 /* One wake of the timer clock (Reference::Player#timer_wake): the counts stepped, each effect starting
  * keyed, each a group cut off let go, and on an effects' tick every other effect sounding walked a tick;
  * on a song's tick the song walked between the effects that outrank it and the rest; then the voices
- * moved on. */
+ * moved on. Every tick that is due on the wake is walked in order, and an effect started on the wake
+ * takes the first tick as its start, then walks the rest. */
 static void timer_wake(void) {
-  int32_t song_tick, effects_tick;
-  step_tempo_counts(&song_tick, &effects_tick);
-  mark_effects_starting(effects_tick);
+  int32_t song_ticks, effects_ticks;
+  step_tempo_counts(&song_ticks, &effects_ticks);
+  mark_effects_starting(effects_ticks > 0);
   const int32_t *by_rank = effects_by_rank();
   int32_t above = effects_above_tune(by_rank);
-  for (int32_t at = 0; at < EFFECT_COUNT; at++) {
-    if (at == above) walk_song_or_follow_level(song_tick);
-    int32_t effect = by_rank[at];
-    if (effect_asked_now[effect] || effect_stopping[effect] || effects_tick) play_effect_frame(effect);
+  int32_t ticks = song_ticks > effects_ticks ? song_ticks : effects_ticks;
+  if (ticks < 1) ticks = 1;
+  for (int32_t tick = 0; tick < ticks; tick++) {
+    int32_t first_tick = tick == 0;
+    int32_t walks_effects = tick < effects_ticks;
+    for (int32_t at = 0; at < EFFECT_COUNT; at++) {
+      if (at == above) walk_song_or_follow_level(tick < song_ticks, first_tick);
+      int32_t effect = by_rank[at];
+      if ((first_tick && effect_asked_now[effect]) || effect_stopping[effect] || walks_effects) play_effect_frame(effect);
+    }
+    if (above == EFFECT_COUNT) walk_song_or_follow_level(tick < song_ticks, first_tick);
+    /* An effect started on the wake starts once: later ticks only walk it. */
+    for (int32_t effect = 0; effect < EFFECT_COUNT; effect++) effect_asked_now[effect] = 0;
   }
-  if (above == EFFECT_COUNT) walk_song_or_follow_level(song_tick);
   for (int32_t effect = 0; effect < EFFECT_COUNT; effect++) effect_asked_now[effect] = 0;
   finish_wake();
 }

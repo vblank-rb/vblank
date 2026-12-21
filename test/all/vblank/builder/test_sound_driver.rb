@@ -83,40 +83,24 @@ class TestSoundDriver < Minitest::Test
     assert_match(/1 \/ 2r/, first.message)
   end
 
-  # The tempo count adds its step on each wake, so an effect cannot tick more often than the driver wakes.
-  def test_an_effect_ticking_faster_than_the_wakes_is_refused
-    assert_match(/cannot tick as often/, refusal({ chime: chime }, wakes: 30).message)
-  end
-
-  # A tick on every wake is what a sound driver does, and the sound page allows it: an effect
-  # ticking at exactly the wake rate builds.
-  def test_an_effect_ticking_at_the_wake_rate_is_allowed
+# A wake walks every tick that is due, so an effect or a song may tick faster than the wakes:
+# a game that writes one builds.
+  def test_an_effect_ticking_faster_than_the_wakes_builds
     Builder.new.instance_eval do
       enable_sound
-      sound_driver interrupts_per_second: 50
+      sound_driver interrupts_per_second: 30
       part = Score::Part.new(notes: [Score::Note.new(at: 0, key: :A5)])
       sound_effects :sfx, { chime: Score.new(tempo: 125, plays_once: true, parts: [part]) }
     end
   end
 
-  # A song's ticks are walked on the wakes too, so a song cannot tick more often than the
-  # driver wakes.
-  # A tempo change inside the song counts, and a tick rate equal to the wakes is allowed.
-  def test_a_song_ticking_faster_than_the_wakes_is_refused
-    song_on = lambda do |wakes, song|
-      Builder.new.instance_eval do
-        enable_sound
-        sound_driver interrupts_per_second: wakes
-        songs :music, { tune: song }
-      end
+  def test_a_song_ticking_faster_than_the_wakes_builds
+    parts = tune.parts
+    Builder.new.instance_eval do
+      enable_sound
+      sound_driver interrupts_per_second: 30
+      songs :music, { tune: Score.new(tempo: [[0, 100], [8, 300]], length: 96, parts: parts) }
     end
-    error = assert_raises(ArgumentError) { song_on.call(30, tune) }
-
-    assert_match(/Song :tune of :music ticks 60 times a second.*wakes 30 times a second/m, error.message)
-    assert_match(/interrupts_per_second/, error.message)
-    assert_raises(ArgumentError) { song_on.call(WAKES, Score.new(tempo: [[0, 100], [8, 300]], length: 96, parts: tune.parts)) }
-    song_on.call(60, tune)
-    song_on.call(WAKES, tune)
   end
 
   # The driver keeps one tempo count for its effects.

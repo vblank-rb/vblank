@@ -218,7 +218,7 @@ module VBlank
                               :sound_requests_wait_for_pass_end, :timer_requests_wait_for_pass_end,
                               :timer_plays_this_frame, :timer_hears_last_request_alone,
                               :timer_rows_end_with_frame, :sound_timer_rate,
-                              :mix_lines_before_blank) do
+                              :mix_lines_before_blank, :sound_walks_every_due_tick) do
       # +timer_plays_this_frame+ marks a console whose build can start a sound where the game asks
       # (`this_frame: true`) in a game whose sound driver wakes on a timer. A build that cannot
       # refuses such a game (Guardrails::Checks::SoundDriverNotMadeYet).
@@ -226,6 +226,12 @@ module VBlank
       # +timer_hears_last_request_alone+ marks a console whose timer wakes can hear the last of several
       # requests alone (`keeps_last_request`). Where it is false the build refuses such a game
       # (Guardrails::Checks::SoundDriverNotMadeYet).
+      #
+      # +sound_walks_every_due_tick+ marks a console whose cartridge's sound program walks every
+      # tick of a song or effect that a wake makes due, so a tempo faster than the timer's wakes
+      # plays right (IR::Tunes.count_step). Where it is false the sound program walks one tick a
+      # wake, and the build refuses such a game (Guardrails::Checks::SoundDriverNotMadeYet). The
+      # interpreter and the computer builds walk every tick, so only a cartridge build asks.
       #
       # +sound_timer_rate+ is how many times a second the sound timer wakes the sound program when
       # a game writes a plain `sound_driver`, as a Rational: the rate that console's own sound
@@ -365,7 +371,7 @@ module VBlank
                      fm_voices: 0, narrow_list_slots: false, sound_requests_wait_for_pass_end: false,
                      timer_requests_wait_for_pass_end: false, timer_plays_this_frame: true,
                      timer_hears_last_request_alone: true, timer_rows_end_with_frame: false,
-                     sound_timer_rate: nil, mix_lines_before_blank: 0,
+                     sound_timer_rate: nil, mix_lines_before_blank: 0, sound_walks_every_due_tick: false,
                      **rest) = super
 
       # Whether one sprite can show poses drawn from different lists of colours (see +pose_lists+).
