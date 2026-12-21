@@ -235,11 +235,17 @@ static uint64_t sample_carry; /* the fraction of a sample left over from the las
 
 /* --- a pitch that slides --- */
 
-/* The slide clock ticks 128 times a second from the moment the sound starts, and a slide steps on
- * every so many of its ticks — the console's own clock, which a note does not start again. So a
- * note's first step comes part way into a tick, as early as the next one. */
+/* The slide clock ticks 128 times a second, and a slide steps on every so many of its ticks — the
+ * console's own clock, which a note does not start again. So a note's first step comes part way
+ * into a tick, as early as the next one.
+ *
+ * It is the frame sequencer's own clock (mGBA, gb/audio.c, GBAudioUpdateFrame): the sweep steps on
+ * the sequencer's counts 2 and 6, one grid step (an eighth of the envelope's period) before the
+ * count 7 that steps the envelope, and every four grid steps from there. So its ticks fall on the
+ * envelope ticks' grid, one grid step earlier (SEQUENCER_FIRST_TICK says where those fall). */
 #define SLIDE_TICK_SAMPLES (RG_SOUND_RATE / 128)
-static int32_t slide_clock; /* samples since the slide clock last ticked */
+#define SLIDE_FIRST_TICK ((SEQUENCER_FIRST_TICK - SEQUENCER_SAMPLES / 8) % SLIDE_TICK_SAMPLES)
+static int32_t slide_clock = SLIDE_TICK_SAMPLES - SLIDE_FIRST_TICK; /* samples since the slide clock last ticked */
 
 /* The ticks between two steps of a slide: so many 128ths of a second. */
 static int32_t slide_step_ticks(int32_t slide) { return (slide >> SLIDE_EVERY_AT) & SLIDE_EVERY_BITS; }

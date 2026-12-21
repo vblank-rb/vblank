@@ -51,6 +51,10 @@ RG_MIX_STEP = 128
 RG_SEQUENCER_SAMPLES = RG_SOUND_RATE / 64
 RG_SEQUENCER_FIRST_TICK = 656
 
+# The slide clock is the sequencer's own, one grid step (an eighth of its period) before the
+# envelope's tick and every 128th of a second from there (rg_sound.c says why).
+RG_SLIDE_FIRST_TICK = (RG_SEQUENCER_FIRST_TICK - (RG_SEQUENCER_SAMPLES / 8)) % RG_SLIDE_TICK_SAMPLES
+
 # A loudness that fades, or swells: 0 to 15 now, the samples it holds each step for (0 never
 # fades), the samples left until the next step, and whether it counts up. +fade+ is the voice's
 # four bits of it (rg_sound.c's volume_from says how).
@@ -200,7 +204,7 @@ def rg_sound_setup
   @rg_frame_voices_left = []   # the voices' sum so far, a sample at a time
   @rg_frame_voices_right = []
   @rg_sequencer_left = RG_SEQUENCER_FIRST_TICK # samples until the frame sequencer's next tick (rg_sound.c's sequencer_left)
-  @rg_slide_clock = 0  # samples since the slide clock last ticked (rg_sound.c's slide_clock)
+  @rg_slide_clock = RG_SLIDE_TICK_SAMPLES - RG_SLIDE_FIRST_TICK # samples since the slide clock last ticked (rg_sound.c's slide_clock)
   @rg_loaded_waveform = -1 # the waveform a song's part put in the wave voice, or -1 when none did
   @rg_sound_blank = 0 # the blanks so far: the first blank of the pass running now (rg_sound.c's sound_blank)
   @rg_sound_at = RgSoundAt.new(RG_AT_OWN, 1, 0, 0, false) # the moment the log's next lines are made at
