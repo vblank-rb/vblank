@@ -833,7 +833,6 @@ module VBlank
         sound_register_addresses.each { |address| @probe.watch(address) }
         @sound_writes_seen = @probe.changes.size
         @sound_writes = []
-        @sound_bits_written = Hash.new(0)
         sound_register_addresses.to_h { |address| [address, @probe.read8(address)] }
       end
 
@@ -842,13 +841,6 @@ module VBlank
       #
       # @return [Array<SoundWrite>]
       def sound_writes = @sound_writes || []
-
-      # Which bits of each sound register the cartridge has written as 1 since #watch_sound, by
-      # address: the start bit of a voice's last register is in it once a note has been started
-      # on that voice, however long ago. Empty until #watch_sound.
-      #
-      # @return [Hash{Integer => Integer}]
-      def sound_bits_written = @sound_bits_written || {}
 
       # Be told which sound effects the game starts and which song it plays, by name, from now on:
       # read back with #sound_names_by_frame. Asked before anything is read, it watches from
@@ -1003,7 +995,6 @@ module VBlank
 
           SoundWrite.new(address: change.address, value: change.now & sound_write_mask)
         end
-        @sound_writes.each { |write| @sound_bits_written[write.address] |= write.value }
         @sound_writes_seen = all.size
       end
 

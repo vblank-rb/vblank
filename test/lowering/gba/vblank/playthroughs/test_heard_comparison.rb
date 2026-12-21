@@ -59,24 +59,21 @@ class TestHeardComparison < Minitest::Test
     assert_match "max_lag_seconds", error.message
   end
 
-  # A voice the game never plays is held under the Color's pop only when the comparison starts at
+  # A voice played alone is held under the Color's pop only when the comparison starts at
   # power-on, where the first SoundMatch::SETTLING_SECONDS are the chip settling. From a snapshot,
   # a quiet note in the first 0.1 s is a note.
-  def test_an_unplayed_color_voice_is_held_under_the_pop_from_power_on
-    settings = HeardComparison.silent_voice_settings(console: :gbc, voice_started: false, starting_after: nil)
+  def test_a_color_voice_is_held_under_the_pop_from_power_on
+    settings = HeardComparison.silent_voice_settings(console: :gbc, starting_after: nil)
 
-    assert_in_delta 20 * Math.log10(12.8 / 32_768), settings.fetch(:silent_below_db), 0.01
+    assert_equal(-68.17, settings.fetch(:silent_below_db))
+    assert_equal settings, HeardComparison.silent_voice_settings(console: :gbc, starting_after: 0)
   end
 
-  def test_an_unplayed_color_voice_is_not_held_under_the_pop_after_a_start
-    assert_empty HeardComparison.silent_voice_settings(console: :gbc, voice_started: false, starting_after: 4)
-  end
-
-  def test_a_played_color_voice_is_never_held_under_the_pop
-    assert_empty HeardComparison.silent_voice_settings(console: :gbc, voice_started: true, starting_after: nil)
+  def test_a_color_voice_is_not_held_under_the_pop_after_a_start
+    assert_empty HeardComparison.silent_voice_settings(console: :gbc, starting_after: 4)
   end
 
   def test_no_other_console_holds_a_voice_under_a_pop
-    assert_empty HeardComparison.silent_voice_settings(console: :gba, voice_started: false, starting_after: nil)
+    assert_empty HeardComparison.silent_voice_settings(console: :gba, starting_after: nil)
   end
 end

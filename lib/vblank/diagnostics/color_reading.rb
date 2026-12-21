@@ -32,16 +32,6 @@ module VBlank
       SOUND_REGISTER_ADDRESSES = (0xFF10..0xFF25)
       def sound_register_addresses = SOUND_REGISTER_ADDRESSES
 
-      # The register of each voice that starts a note when its top bit is written (Pan Docs, "Audio
-      # Registers": NRx4 bit 7, "trigger").
-      VOICE_START_REGISTERS = { square1: Console::GBCHardware::NR14, square2: Console::GBCHardware::NR24,
-                                wave: Console::GBCHardware::NR34, noise: Console::GBCHardware::NR44 }.freeze
-      START_BIT = 0x80
-
-      # The voices the cartridge has started a note on since Verifier#watch_sound.
-      def voices_started
-        VOICE_START_REGISTERS.select { |_, address| sound_bits_written.fetch(address, 0).anybits?(START_BIT) }.keys
-      end
       # The Color's processor writes a byte at a time.
       def sound_write_mask = 0xFF
 

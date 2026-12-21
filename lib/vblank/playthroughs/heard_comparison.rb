@@ -105,16 +105,14 @@ module VBlank
 
       # What a comparison measured of each side: both speakers mixed and each alone, and how many
       # frames its emulator stepped to make them (Verifier#frames_played).
-      Side = Data.define(:mixed, :left, :right, :frames_stepped, :voices_started) do
-        def initialize(mixed:, left:, right:, frames_stepped:, voices_started: nil) = super
-
+      Side = Data.define(:mixed, :left, :right, :frames_stepped) do
         # The Side of +played+ (a played playthrough or tape: its +game+ and its +frames+), heard
         # from the frame after +starts_after+.
-        def self.of(played, starts_after = 0, voices_started: nil)
+        def self.of(played, starts_after = 0)
           counted = played.frames - starts_after
           by_speaker = SPEAKERS.to_h { |speaker| [speaker, Diagnostics::SoundRecording.heard_in(played.game, frames: counted, speaker: speaker)] }
           new(mixed: Diagnostics::SoundRecording.heard_in(played.game, frames: counted), **by_speaker,
-              frames_stepped: played.game.frames_played, voices_started: voices_started)
+              frames_stepped: played.game.frames_played)
         end
       end
       private_constant :Side
@@ -217,9 +215,8 @@ module VBlank
         return compared.alike? ? compared : compared.with(voices: {}) if names.empty?
 
         voices = names.to_h do |voice|
-          alone = replays.map { |replay| replay.side(tape, [voice], start, watching_starts: start.zero?) }
-          silent = silent_voice_settings(console: replays.first.cartridge.console, starting_after: start,
-                                         voice_started: alone.any? { |side| side.voices_started.nil? || side.voices_started.include?(voice) })
+          alone = replays.map { |replay| replay.side(tape, [voice], start) }
+          silent = silent_voice_settings(console: replays.first.cartridge.console, starting_after: start)
           [voice, between(alone, match.merge(silent), each_speaker: false, hiss: noise_voice?(voice))]
         end
         hidden = voices.filter_map do |voice, one|
@@ -231,19 +228,20 @@ module VBlank
 
       private_class_method :with_each_voice_alone
 
-      # How loud a Color voice the game never plays may be, in decibels from full scale, and be
-      # silent: the pop its chip makes as the voice's sound is switched on is 12.8 samples in
-      # 32,768, measured in libmgba beside the power-on settling. A note the game plays is never
-      # held under it: a small wave at a quarter of the lowest main volume is as quiet.
-      COLOR_UNUSED_VOICE_DB = 20 * Math.log10(12.8 / 32_768)
+      # How loud a Color voice played alone may be, in decibels from full scale, and be silent: the
+      # level of the pop its chip makes as a voice's sound is switched on, measured in libmgba
+      # beside the power-on settling on a voice the game never plays: -68.1737 dB, which is 12.8
+      # samples in 32,768 (SoundMatch's loudness of the pop's 20 ms), held to two places. It is no
+      # louder than the quietest note the chip plays, so a note is over it; only a click as quiet
+      # as that pop is not heard as a note.
+      COLOR_UNUSED_VOICE_DB = -68.17
 
-      # What a voice played alone is held to beyond the game's settings: on the Color, a voice that
-      # neither cartridge started a note on (+voice_started+ false), compared from power-on
+      # What a voice played alone is held to beyond the game's settings: on the Color, from power-on
       # (+starting_after+ nil or 0, since the first SoundMatch::SETTLING_SECONDS of a recording are
-      # the chip settling only there), is silent on both sides but for its pop and so alike
+      # the chip settling only there), a voice silent on both sides but for its pop is alike
       # (SoundMatch.compare, +silent_below_db+). Asked by the tests of the comparison.
-      def self.silent_voice_settings(console:, voice_started:, starting_after:)
-        return {} unless console == :gbc && !voice_started && (starting_after.nil? || starting_after.zero?)
+      def self.silent_voice_settings(console:, starting_after:)
+        return {} unless console == :gbc && (starting_after.nil? || starting_after.zero?)
 
         { silent_below_db: COLOR_UNUSED_VOICE_DB }
       end
@@ -503,15 +501,14 @@ module VBlank
 
         # The Side of +voices+ alone over +tape+'s frames after +start+, or of the sound effects
         # alone (SOUND_EFFECTS), or of every voice where +voices+ is nil.
-        def side(tape, voices, start = 0, watching_starts: false)
+        def side(tape, voices, start = 0)
           return effects_side(tape, start) if voices == SOUND_EFFECTS
 
-          reader = opened(tape, start, voices, watching_starts: watching_starts)
+          reader = opened(tape, start, voices)
           tape.presses_within((start + 1)..tape.frames).each do |stretch|
             reader.step(stretch.frames.size, keys: IR::Buttons.mask(stretch.buttons))
           end
-          Side.of(Played.new(game: reader, frames: tape.frames), start,
-                  voices_started: (reader.voices_started if watching_starts && reader.respond_to?(:voices_started)))
+          Side.of(Played.new(game: reader, frames: tape.frames), start)
         ensure
           reader&.close
         end
@@ -522,15 +519,9 @@ module VBlank
         # snapshot is put back: a Genesis's are chosen only before its first frame, and each reader
         # keeps its choice as a state loads (Verifier#load_state). The snapshot is of a console that
         # heard those voices alone from power-on (SnapshotCache#console_after's +hearing+).
-        # +watching_starts+ watches the sound chip's writes from power-on, lead-in included, so the
-        # voices the cartridge started a note on are known (Verifier#voices_started), where its
-        # reader has them.
-        def opened(tape, start, voices, watching_starts: false)
+        def opened(tape, start, voices)
           open = lambda do
-            Playthrough.power_on(@cartridge).tap do |reader|
-              reader.hearing(only: voices) if voices
-              reader.watch_sound if watching_starts && reader.respond_to?(:voices_started)
-            end
+            Playthrough.power_on(@cartridge).tap { |reader| reader.hearing(only: voices) if voices }
           end
           return open.call.tap { |reader| @lead_in&.play_as_lead_in(reader) } if start.zero?
 

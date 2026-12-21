@@ -296,11 +296,11 @@ class TestSoundMatch < Minitest::Test
     assert_match_of(with_note, with_note, silent_below_db: -66.0)
   end
 
-  # The Color's pop is 12.8 samples of 32,768 (measured, see HeardComparison::COLOR_UNUSED_VOICE_DB).
+  # The Color's pop measures -68.1737 dB (see HeardComparison::COLOR_UNUSED_VOICE_DB).
   # Nearest wrong: a note a decibel over that is a note, missing from the recording without it, and
-  # the level the comparison holds an unused voice under must not hide it.
+  # the level the comparison holds a voice under must not hide it.
   def test_a_note_just_over_the_colors_pop_is_missing_from_the_recording_without_it
-    pop_db = 20 * Math.log10(12.8 / 32_768)
+    pop_db = -68.1737
     just_over = Note.new(start: 0.9, length: 0.4, hertz: 440.0, volume: 2 * 32_768 * (10**((pop_db + 1) / 20.0)) / 1092)
     with_note = heard([just_over])
     without = Heard.new(Array.new(44_100 * 2, 0), 44_100)
