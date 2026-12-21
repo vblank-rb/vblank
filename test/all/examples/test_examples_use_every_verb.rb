@@ -29,9 +29,8 @@ class TestExamplesUseEveryVerb < Minitest::Test
   # consoles could call it only behind a branch for one console. .claude/dsl/input.md shows it.
   # `pool` is what an Array of Structs is built as, and the examples write that Array
   # (examples/sparks.rb, dive, shmup), which builds a pool on the golden path all the same.
-  # `sound_driver` describes how a retail original's sound driver keeps time, for a port to sound as
-  # it did; an example's songs keep VBlank's own time, and named with no settings it builds nothing.
-  # Its tests play it on every run (test/all/vblank/builder/test_sound_driver.rb).
+  # `sound_driver_clock` changes the clock a driver wakes on, at a point a port names; no example
+  # has an original's driver to change. test_sound_driver_clock.rb plays it on every run.
   # `table_groups` is for a game whose tables are more than a console holds at once, and every
   # example's tables fit, so a group there would only change how its cartridge keeps them.
   # test/all/vblank/builder/test_table_groups.rb plays it on every run.
@@ -45,7 +44,7 @@ class TestExamplesUseEveryVerb < Minitest::Test
   # `var` is no longer written in an example: they keep their numbers as plain Ruby, and the verb
   # is on its way out of game code.
   NOT_FOR_AN_EXAMPLE = %i[debug_halt dump_func entry data_pack shell_screen colors_name_of built_for_computer?
-                          pulled pool sound_driver sound_driver_clock table_groups hold_frame adlib_song adlib_effect seed
+                          pulled pool sound_driver_clock table_groups hold_frame adlib_song adlib_effect seed
                           var].freeze
 
   def test_every_verb_is_called_in_an_example

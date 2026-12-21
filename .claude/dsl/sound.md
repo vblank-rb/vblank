@@ -26,7 +26,7 @@ repeats, up to 65536 in a game (`super-nintendo.md`, `songs`).
 - `adlib_song :name, writes:, ticks_per_second:` and `adlib_effect :name, instrument:, block:, pitches:, ticks_per_second:` — music and a one-voice effect kept as logs of writes to the AdLib chip (`Audio::OPL2Log`); the card plays them on DOS, a recording of the same writes plays everywhere else.
 - `sample :horn, brr: bytes, brr_loop: 27` (and `instrument`) — a recording in the Super Nintendo sound chip's own format, BRR, by hand or from a data pack slot (`Audio::SNESRecording`).
 - A block in place of the data, on `sample`, `instrument`, `adlib_song`, `adlib_effect`, `songs` and `sound_effects` — `sample(:door, rate: 22_050) { render(...) }`: run only where sound is built, so `--slice silent` skips the work (`slices.md`).
-- `sound_driver interrupts_per_second:, effects_tempo:, effects_start:, …` — how the original's sound driver keeps time, once for the game (`Audio::SoundDriver`); `sent_after_rows:` on a request.
+- `sound_driver interrupts_per_second:, effects_tempo:, effects_start:, …` — how the original's sound driver keeps time, once for the game (`Audio::SoundDriver`); `sent_after_rows:` on a request. The examples that make sound name the timer (`sound_driver interrupts_per_second: 8000 / 96r`: breakout, snake, snake_buffered, pacman, corridor, shmup, piano, pong_gbc, chip_band), so they play on it on every console they name; jukebox keeps the frame's pace.
 
 - `sound_driver_clock :timer, first_wake_after:` / `sound_driver_clock :frames` — change the clock the sound driver wakes on, between the frame's pace and its timer.
 
