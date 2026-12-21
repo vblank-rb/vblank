@@ -601,6 +601,10 @@ module VBlank
             asm.jmp("rt_wait_held")
             asm.label("rt_wait_held_over")
             if timer
+              # Interrupts are kept out while the hold is let go: a tick between the two writes
+              # would find the wakes neither held nor live, and would neither play nor count.
+              asm.pushf
+              asm.cli
               asm.mov(at.call(Music::WAKES_HELD), 0)
               asm.cmp(at.call(Music::WAKES_OFF), 0)
               asm.jne("rt_wait_wakes_stay_off")
@@ -612,6 +616,7 @@ module VBlank
               asm.je("rt_wait_wakes_stay_off")
               asm.mov(at.call(Music::WAKES_LIVE), 1)
               asm.label("rt_wait_wakes_stay_off")
+              asm.popf
             end
             asm.label("rt_wait_not_held")
             asm.mov(:eax, at.call(Frame::HOLD))

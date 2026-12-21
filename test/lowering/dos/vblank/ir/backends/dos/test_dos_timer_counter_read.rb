@@ -27,6 +27,12 @@ class TestDOSTimerCounterRead < Minitest::Test
   # ...and one this far after it is shown raised while the program polls for the retrace, and is
   # taken before the program sees the retrace and reads the counter.
   BEFORE_THE_READ = 40
+  # And one this far after it is raised while the pass's close holds interrupts off, playing the
+  # wakes of the frame just ended.
+  DURING_THE_CLOSE = 360
+  # And one this far after it is raised just after the close, as the pass is let go by the reader
+  # that held it.
+  AFTER_THE_CLOSE = 400
 
   # The turns of the busy loop the measuring runs take: enough to move the tick by thousands of
   # cycles, far less than a tick apart.
@@ -88,6 +94,14 @@ class TestDOSTimerCounterRead < Minitest::Test
 
   def test_a_tick_between_the_retrace_and_its_read_plays_as_the_interpreter_does
     assert_plays_with_tick_after_retrace(BEFORE_THE_READ)
+  end
+
+  def test_a_tick_raised_during_the_pass_close_plays_as_the_interpreter_does
+    assert_plays_with_tick_after_retrace(DURING_THE_CLOSE)
+  end
+
+  def test_a_tick_raised_as_a_reader_lets_the_pass_go_plays_as_the_interpreter_does
+    assert_plays_with_tick_after_retrace(AFTER_THE_CLOSE)
   end
 
   # The message of the refusal of the game with a tick AFTER_THE_READ, built with +method+ of
