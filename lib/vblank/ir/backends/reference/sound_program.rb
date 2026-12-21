@@ -176,7 +176,10 @@ module VBlank
           # - :level, the music volume the pass left, which a wake plays the music at;
           # - :own_sound, the game's own sound on a voice (a beep, a noise, a wave or its stop), given as the
           #   log entry it makes and the voice it takes, or nil. The game writes the chip itself, so this is
-          #   played at its stamp whether or not a wake comes there (#play_own_sound_before).
+          #   played at its stamp whether or not a wake comes there (#play_own_sound_before);
+          # - :recording, the game's own play or stop of a recording, given as the block that starts or
+          #   frees it in the mixer. A wake picks it up as it does a song's request, so the mixer starts
+          #   it and logs it there, timed as that wake's; a run that stops before a wake comes never plays it.
           def deliver(kind, details, at_row: nil)
             sent = SentRequest.new(kind: kind, order: @sent += 1, details: details)
             return @plain << sent unless at_row
@@ -403,6 +406,7 @@ module VBlank
             when :clock then switch_clock(*details, request.stamp.moment)
             when :level then @level = details.first
             when :own_sound then play_own_sound(*details, at)
+            when :recording then details.first.call
             else raise ArgumentError, "No sound request is a #{request.kind.inspect}."
             end
           end

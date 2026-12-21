@@ -222,6 +222,16 @@ module VBlank
           self
         end
 
+        # Before a run: the game's own `play_sample` and `stop_sample` are requests the sound
+        # program plays at the wake that hears them, as it plays a beep, in a game whose sound
+        # driver names a timer. For a build whose sound processor takes them as requests, and for
+        # its checked run (Genesis::CheckedRun#prepare_interpreter); a build that plays a
+        # recording as the call is made keeps the plain interpreter.
+        def recording_calls_heard_at_wake
+          @recording_calls_at_wake = true
+          self
+        end
+
         # Before a run: the moment each `this_frame: true` call is made at, in the order the game
         # makes them, in frames (SoundProgram#move_calls).
         def move_sound_calls(moments)
@@ -1475,8 +1485,13 @@ module VBlank
         #
         # The call takes up no request of the pass: the cartridge's routine for a recording never
         # touches the request list. A call with no moment left in the list is not moved.
+        #
+        # Where the recording is heard at a wake (#recording_calls_wait_for_wake?), the game's call
+        # is a request the sound program plays at the wake that hears it, as it plays a beep
+        # (#deliver_recording_call): the cartridge's sound code takes the request at its next wake.
         def exec_play_sample(node)
           moved = @recording_call_moves&.shift
+          return deliver_recording_call { @mixer.start(node) } if !moved && recording_calls_wait_for_wake?
           return @mixer.start(node) unless moved
 
           @sound.play_here(@screen_frame, moved, with_requests: false) { @mixer.start(node) }
@@ -1484,10 +1499,19 @@ module VBlank
 
         def exec_stop_sample(node)
           moved = @recording_call_moves&.shift
+          return deliver_recording_call { @mixer.stop(node.name) } if !moved && recording_calls_wait_for_wake?
           return @mixer.stop(node.name) unless moved
 
           @sound.play_here(@screen_frame, moved, with_requests: false) { @mixer.stop(node.name) }
         end
+
+        # Whether the game's play and stop of a recording are heard at a wake
+        # (#recording_calls_heard_at_wake) in a game whose sound driver names a timer.
+        def recording_calls_wait_for_wake? = @recording_calls_at_wake && @sound_timeline.timer?
+
+        # +play+, a recording's start or stop, handed to the sound program to run at the wake that
+        # hears it (SoundProgram#deliver, :recording).
+        def deliver_recording_call(&play) = @sound.deliver(:recording, [play])
 
         def exec_timer_start(node)
           # Start (or restart) a timer: it now runs at hz overflows/sec, from no part of an
