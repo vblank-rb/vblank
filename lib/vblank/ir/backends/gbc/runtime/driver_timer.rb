@@ -1461,6 +1461,7 @@ module VBlank
               asm.ret
 
               emit_publish(asm, memory, plan, level)
+              emit_restamp(asm, memory) unless blank?(memory)
               emit_pick_up(asm, memory, plan)
             end
 
@@ -1643,6 +1644,57 @@ module VBlank
             def emit_interrupts_back_on(asm)
               asm.pop(:af)
               asm.load_high(Console::GBCHardware::IE, :a)
+            end
+
+            # rt_timer_restamp: the pass's wait is over, so the blank that ended it is known, and
+            # the requests the pass sent are heard from it. They were stamped as the pass reached
+            # its wait (rt_timer_publish) with the next blank, which is the one that ends a pass
+            # whose wait ends at it. A pass whose copies go on past that blank (a menu drawn,
+            # several frames of rows to send) ends at a later one, and a wake between the two is
+            # before the pass's end, as the interpreter stamps it
+            # (Reference::SoundProgram#end_pass), so it must not hear what the pass asked for. The
+            # requests stamped with the blank guessed are stamped with the blank that ended the
+            # wait, and that is the blank the pass is taken to end at.
+            def emit_restamp(asm, memory)
+              list = memory[LIST]
+              published = memory[PUBLISHED]
+              end_frame = memory[END_FRAME]
+              asm.label("rt_timer_restamp")
+              asm.di
+              asm.load(:a, [memory[Frame::FRAMES]])
+              asm.load(:e, :a)
+              asm.load(:a, [memory[Frame::FRAMES] + 1])
+              asm.load(:d, :a)
+              asm.load(:a, [published])
+              asm.and_a(:a)
+              asm.jump_relative(:z, "rt_timer_restamp_done")
+              asm.load(:b, :a)
+              asm.load(:c, 0)
+              asm.label("rt_timer_restamp_each")
+              asm.load(:a, :c)
+              emit_request_address(asm, list + FRAME_AT)
+              asm.load(:a, [end_frame])
+              asm.cp_a([:hl])
+              asm.jump_relative(:nz, "rt_timer_restamp_next")
+              asm.inc(:hl)
+              asm.load(:a, [end_frame + 1])
+              asm.cp_a([:hl])
+              asm.jump_relative(:nz, "rt_timer_restamp_next")
+              asm.load([:hl], :d)
+              asm.dec(:hl)
+              asm.load([:hl], :e)
+              asm.label("rt_timer_restamp_next")
+              asm.inc(:c)
+              asm.load(:a, :c)
+              asm.cp_a(:b)
+              asm.jump_relative(:nz, "rt_timer_restamp_each")
+              asm.label("rt_timer_restamp_done")
+              asm.load(:a, :e)
+              asm.load([end_frame], :a)
+              asm.load(:a, :d)
+              asm.load([end_frame + 1], :a)
+              asm.ei
+              asm.ret
             end
 
             # rt_timer_pick_up: every published request whose frame has come, acted on in the order

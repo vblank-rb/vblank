@@ -395,6 +395,7 @@ module VBlank
                 asm.xor_a(:a)
                 asm.load([memory[WAITING]], :a)
               end
+              asm.call("rt_timer_restamp") if DriverTimer.any?(memory) && !blank
               asm.jump("rt_timer_run_waiting") if DriverTimer.any?(memory)
               asm.ret
 

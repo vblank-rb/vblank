@@ -99,6 +99,7 @@ module ChipBand
   GAME = VBlank.game("CHIP BAND", consoles: %i[gba gbc dos]) do
     screen :bitmap
     enable_sound
+    sound_driver interrupts_per_second: 8000 / 96r
 
     song :held do
       tempo 132
