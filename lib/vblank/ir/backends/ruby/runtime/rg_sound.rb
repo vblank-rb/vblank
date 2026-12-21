@@ -45,6 +45,12 @@ RG_VOLUMES = 16
 RG_STEP_SIZE = 1092
 RG_MIX_STEP = 128
 
+# The frame sequencer ticks 64 times a second, and a note's volume steps count its ticks, so a note
+# struck part way through one has a shorter first step (rg_sound.c says why, and where the first
+# tick falls).
+RG_SEQUENCER_SAMPLES = RG_SOUND_RATE / 64
+RG_SEQUENCER_FIRST_TICK = 680
+
 # A loudness that fades, or swells: 0 to 15 now, the samples it holds each step for (0 never
 # fades), the samples left until the next step, and whether it counts up. +fade+ is the voice's
 # four bits of it (rg_sound.c's volume_from says how).
@@ -53,7 +59,7 @@ class RgFading
 
   # Where the voices read sound memory a step is counted a frame at a time (rg_spu.rb), in 256ths of
   # a 64th of a second from nought (rg_sound.c's volume_from says why).
-  def initialize(volume, fade)
+  def initialize(volume, fade, sequencer_left = 0)
     @volume = volume
     @up = fade.anybits?(RG_FADE_UP)
     if RG_VOICES_READ_SOUND_MEMORY
@@ -61,7 +67,7 @@ class RgFading
       @left = 0
     else
       @hold_samples = (fade & RG_FADE_STEP_BITS) * RG_SOUND_RATE / 64
-      @left = @hold_samples
+      @left = @hold_samples > 0 ? @hold_samples - RG_SEQUENCER_SAMPLES + sequencer_left : @hold_samples
     end
   end
 
@@ -92,16 +98,16 @@ class RgSquare
   def initialize
     @eighth = 0
     @eighth_progress = 0
-    start(0, 0, 0, 0, 0)
+    start(0, 0, 0, 0, 0, 0)
   end
 
   # A note starts where the voice is in its wave, as the chip does (rg_sound.c's square_start says
   # why).
-  def start(wave_ticks, eighths_high, volume, fade, slide)
+  def start(wave_ticks, eighths_high, volume, fade, slide, sequencer_left)
     @wave_ticks = wave_ticks != 0 && RgSquare.slide_runs_out?(wave_ticks, slide) ? 0 : wave_ticks
     @slid_ticks = wave_ticks
     @eighths_high = eighths_high
-    @loudness = RgFading.new(volume, fade)
+    @loudness = RgFading.new(volume, fade, sequencer_left)
     @slide = slide
     @slide_left = RgSquare.slide_step_ticks(slide)
   end
@@ -154,15 +160,15 @@ end
 class RgHiss
   attr_accessor :step_ticks, :bits, :row, :high, :heard_high, :loudness, :row_progress, :hand_progress
 
-  def initialize = start(0, 0, 0, 0)
+  def initialize = start(0, 0, 0, 0, 0)
 
-  def start(step_ticks, bits, volume, fade)
+  def start(step_ticks, bits, volume, fade, sequencer_left)
     @step_ticks = step_ticks
     @bits = bits
     @row = (1 << bits) - 1
     @high = 0
     @heard_high = 0
-    @loudness = RgFading.new(volume, fade)
+    @loudness = RgFading.new(volume, fade, sequencer_left)
     @row_progress = 0
     @hand_progress = 0
   end
@@ -179,6 +185,7 @@ def rg_sound_setup
   @rg_frame_samples_made = 0    # how many of them the voices have made
   @rg_frame_voices_left = []   # the voices' sum so far, a sample at a time
   @rg_frame_voices_right = []
+  @rg_sequencer_left = RG_SEQUENCER_FIRST_TICK # samples until the frame sequencer's next tick (rg_sound.c's sequencer_left)
   @rg_slide_clock = 0  # samples since the slide clock last ticked (rg_sound.c's slide_clock)
   @rg_loaded_waveform = -1 # the waveform a song's part put in the wave voice, or -1 when none did
   @rg_sound_blank = 0 # the blanks so far: the first blank of the pass running now (rg_sound.c's sound_blank)
@@ -209,7 +216,7 @@ end
 # --- the square voices ---
 
 def rg_square_start(voice, wave_ticks, eighths_high, volume, fade, slide)
-  @rg_squares[voice - 1].start(wave_ticks, eighths_high, volume, fade, slide)
+  @rg_squares[voice - 1].start(wave_ticks, eighths_high, volume, fade, slide, @rg_sequencer_left)
   rg_spu_slide_started(voice)
 end
 
@@ -295,7 +302,7 @@ end
 
 # A hit starts with every bit of the row set, which is where the emulator picks the pattern up.
 def rg_noise_start(step_ticks, bits, volume, fade)
-  @rg_hiss.start(step_ticks, bits, volume, fade)
+  @rg_hiss.start(step_ticks, bits, volume, fade, @rg_sequencer_left)
   rg_noise_step # the first state is heard at once; the step after it is a step later
   @rg_hiss.heard_high = @rg_hiss.high
 end
@@ -327,7 +334,7 @@ def rg_noise_sample
     end
     hiss.heard_high = hiss.high
   end
-  sample = rg_sound_quotient(RG_STEP_SIZE * hiss.loudness.volume * (hiss.heard_high != 0 ? 1 : -1), 2)
+  sample = hiss.heard_high != 0 ? RG_STEP_SIZE * hiss.loudness.volume : 0
   hiss.loudness.fade_one_sample
   sample
 end
@@ -409,6 +416,8 @@ def rg_sound_make_voices_until(upto)
   frame_voices_right = @rg_frame_voices_right
   i = @rg_frame_samples_made
   while i < upto
+    @rg_sequencer_left -= 1
+    @rg_sequencer_left = RG_SEQUENCER_SAMPLES if @rg_sequencer_left == 0
     if (@rg_slide_clock += 1) == RG_SLIDE_TICK_SAMPLES
       @rg_slide_clock = 0
       squares.each(&:slide_one_tick)
@@ -657,7 +666,7 @@ def rg_sound_finish_run = rg_play_own_sounds
 # "sound": the part of a sample a frame carried, the slide clock, the waveform a tune last put in
 # the wave voice, and which speaker each voice plays from.
 RgSoundFields = Data.define(:sample_carry, :slide_clock, :loaded_waveform, :first_square_side, :second_square_side, :wave_side,
-                           :noise_side, :sound_blank, :own_sounds)
+                           :noise_side, :sound_blank, :own_sounds, :sequencer_left)
 
 # "sound.own", one a sound of the game's own kept for the sound program.
 RgOwnSoundFields = Data.define(:kind, :which)
@@ -700,10 +709,10 @@ end
 
 def rg_visit_sound_fields
   fields = rg_state_record("sound", RgSoundFields.new(@rg_sample_carry, @rg_slide_clock, @rg_loaded_waveform, *@rg_sides[1..],
-                                                      @rg_sound_blank, @rg_own_sounds.length))
+                                                      @rg_sound_blank, @rg_own_sounds.length, @rg_sequencer_left))
   unless fields.sample_carry.between?(0, RG_CONSOLE_TICKS_A_SECOND - 1) && fields.slide_clock.between?(0, RG_SLIDE_TICK_SAMPLES - 1) &&
          fields.loaded_waveform.between?(-1, @rg_game_waveforms[0] - 1) && fields.sound_blank >= 0 &&
-         fields.own_sounds >= 0
+         fields.own_sounds >= 0 && fields.sequencer_left.between?(1, RG_SEQUENCER_SAMPLES)
     rg_state_refuse_damaged("the sound is somewhere it cannot be")
   end
   sides = [fields.first_square_side, fields.second_square_side, fields.wave_side, fields.noise_side]
@@ -712,6 +721,7 @@ def rg_visit_sound_fields
   end
   @rg_sample_carry = fields.sample_carry
   @rg_slide_clock = fields.slide_clock
+  @rg_sequencer_left = fields.sequencer_left
   @rg_loaded_waveform = fields.loaded_waveform
   @rg_sides = [0, *sides]
   @rg_sound_blank = fields.sound_blank

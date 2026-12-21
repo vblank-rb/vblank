@@ -159,6 +159,18 @@ static inline void spu_slide_started(int32_t voice);
 
 /* --- a loudness that fades --- */
 
+/* The chip steps every voice's volume envelope from one clock it keeps for all four voices, the
+ * frame sequencer, which ticks 64 times a second whatever the voices are doing (Pan Docs, "Audio
+ * details"). A note's envelope counts its steps in those ticks, so a note struck part way through
+ * a tick has a first step that comes sooner than a whole step: a step of three ticks lasts three
+ * ticks only from the second step on, and the first lasts two ticks and what is left of the one
+ * the note was struck in. Where the ticks fall against the frames is measured in the emulator the
+ * sound is checked against: the first tick falls SEQUENCER_FIRST_TICK samples into the run, and
+ * the next ones SEQUENCER_SAMPLES apart. */
+#define SEQUENCER_SAMPLES (RG_SOUND_RATE / 64)
+#define SEQUENCER_FIRST_TICK 680
+static int32_t sequencer_left = SEQUENCER_FIRST_TICK; /* samples until the sequencer's next tick */
+
 /* The loudness of a square voice or the noise voice: 0 to 15 now, and how it fades — or swells,
  * which is the same counting the other way, one step up each time until it is at full. */
 typedef struct {
@@ -177,7 +189,8 @@ typedef struct {
 static fading_volume volume_from(int32_t volume, int32_t fade) {
   if (RG_VOICES_READ_SOUND_MEMORY) return (fading_volume){volume, (fade & FADE_STEP_BITS) * 256, 0, (fade & FADE_UP) != 0};
   int32_t hold = (fade & FADE_STEP_BITS) * RG_SOUND_RATE / 64;
-  return (fading_volume){volume, hold, hold, (fade & FADE_UP) != 0};
+  int32_t first_step = hold > 0 ? hold - SEQUENCER_SAMPLES + sequencer_left : hold;
+  return (fading_volume){volume, hold, first_step, (fade & FADE_UP) != 0};
 }
 
 /* One sample has gone by. */
@@ -423,7 +436,9 @@ static void noise_start(int32_t step_ticks, int32_t bits, int32_t volume, int32_
   hiss.heard_high = hiss.high;
 }
 
-/* One sample of the voice: high and low either side of nought, half the volume each way.
+/* One sample of the voice: the volume when high and silence when low. The channel's digital output
+ * is 0 to 15 and its DAC maps that to the speaker (Pan Docs, "Audio details"), so it never swings
+ * below nought.
  *
  * The hiss steps on its own clock, however fast, but the speaker is handed it only so many times
  * a second, and hears whichever way it stood then until the next time. A hiss stepping faster
@@ -443,7 +458,7 @@ static int32_t noise_sample(void) {
     }
     hiss.heard_high = hiss.high;
   }
-  int32_t sample = STEP_SIZE * hiss.loudness.volume * (hiss.heard_high ? 1 : -1) / 2;
+  int32_t sample = hiss.heard_high ? STEP_SIZE * hiss.loudness.volume : 0;
   fade_one_sample(&hiss.loudness);
   return sample;
 }
@@ -511,6 +526,7 @@ static void frame_samples_begin(void) {
 /* The voices' samples of the frame, up to sample +upto+. */
 static void make_voices_until(int32_t upto) {
   for (; frame_samples_made < upto; frame_samples_made++) {
+    if (--sequencer_left == 0) sequencer_left = SEQUENCER_SAMPLES;
     if (++slide_clock == SLIDE_TICK_SAMPLES) {
       slide_clock = 0;
       for (int32_t voice = 1; voice <= RG_SQUARE_VOICES; voice++) slide_one_tick(&squares[voice - 1]);
@@ -776,7 +792,7 @@ void rg_sound_print_moment(void) { rg_hook_moment_printed(); }
 /* Where a square's and the noise voice's loudness starts among their numbers, which end with it. */
 enum { LOUDNESS_NUMBERS = 4, SQUARE_LOUDNESS_AT = 7, NOISE_LOUDNESS_AT = 7,
        SQUARE_STATE_NUMBERS = SQUARE_LOUDNESS_AT + LOUDNESS_NUMBERS, WAVE_STATE_NUMBERS = WAVE_STEPS + 6,
-       NOISE_STATE_NUMBERS = NOISE_LOUDNESS_AT + LOUDNESS_NUMBERS, SOUND_STATE_NUMBERS = 3 + RG_NOISE_VOICE + 2 };
+       NOISE_STATE_NUMBERS = NOISE_LOUDNESS_AT + LOUDNESS_NUMBERS, SOUND_STATE_NUMBERS = 3 + RG_NOISE_VOICE + 3 };
 
 /* The highest eighth of a square's wave, and the fewest and most bits the noise's row can hold. */
 enum { EIGHTH_HIGHEST = 7, NOISE_BITS_FEWEST = 2, NOISE_BITS_MOST = 31 };
@@ -796,6 +812,7 @@ void rg_sound_visit_state(void) {
   int64_t general[SOUND_STATE_NUMBERS] = {(int64_t)sample_carry, slide_clock, loaded_waveform};
   for (int32_t voice = 1; voice <= RG_NOISE_VOICE; voice++) general[2 + voice] = sides[voice];
   general[3 + RG_NOISE_VOICE] = sound_blank, general[4 + RG_NOISE_VOICE] = own_count;
+  general[5 + RG_NOISE_VOICE] = sequencer_left;
   rg_state_numbers("sound", general, SOUND_STATE_NUMBERS);
   if (general[3 + RG_NOISE_VOICE] < 0 || general[4 + RG_NOISE_VOICE] < 0 || general[4 + RG_NOISE_VOICE] > INT32_MAX / 2)
     rg_state_refuse_damaged("the sound is somewhere it cannot be");
@@ -803,9 +820,11 @@ void rg_sound_visit_state(void) {
   make_own_room(own_count);
   if (rg_state_reading()) at_kind = AT_OWN, at_number = sound_blank + 1, at_printed = 0;
   if (general[0] < 0 || general[0] >= RG_CONSOLE_TICKS_A_SECOND || general[1] < 0 || general[1] >= SLIDE_TICK_SAMPLES ||
-      general[2] < -1 || general[2] >= rg_game_waveforms[0])
+      general[2] < -1 || general[2] >= rg_game_waveforms[0] || general[5 + RG_NOISE_VOICE] < 1 ||
+      general[5 + RG_NOISE_VOICE] > SEQUENCER_SAMPLES)
     rg_state_refuse_damaged("the sound is somewhere it cannot be");
   sample_carry = (uint64_t)general[0], slide_clock = (int32_t)general[1], loaded_waveform = (int32_t)general[2];
+  sequencer_left = (int32_t)general[5 + RG_NOISE_VOICE];
   for (int32_t voice = 1; voice <= RG_NOISE_VOICE; voice++) {
     if (general[2 + voice] != 0 && general[2 + voice] != PAN_LEFT && general[2 + voice] != PAN_RIGHT)
       rg_state_refuse_damaged("a voice plays from a speaker there is not");
