@@ -3692,6 +3692,26 @@ mgba_core_global_time(VALUE self)
     return ULL2NUM(core_global_time(get_mgba_core(self)));
 }
 
+/* Core#divider — on a Game Boy, the divider's whole count as the emulator keeps it (the 16-bit
+ * counter DIV is the top byte of, one count for each 16 clocks of the processor), the clock
+ * (#global_time) it was read at, the step the sound's frame sequencer has counted to (0 to 7) and
+ * whether it will pass over its next tick, as [count, clock, step, skips_next_tick]; nil on the
+ * Advance. The sound chip's frame
+ * sequencer is stepped when bit 9 of this count falls (Pan Docs, "Audio details": the sequencer
+ * is clocked from DIV; mGBA gb/timer.c), so the count at the moment the game turns its sound on
+ * says where the volume steps fall. The count is brought up to date only when the timer's own
+ * event runs, so this is exact before any frame has run and is read there. */
+static VALUE
+mgba_core_divider(VALUE self)
+{
+    struct mgba_core *mc = get_mgba_core(self);
+    if (mc->core->platform(mc->core) == mPLATFORM_GBA)
+        return Qnil;
+    struct GB *gb = mc->core->board;
+    return rb_ary_new_from_args(4, UINT2NUM(gb->timer.internalDiv), ULL2NUM(core_global_time(mc)),
+                                INT2NUM(gb->audio.frame), gb->audio.skipFrame ? Qtrue : Qfalse);
+}
+
 /* Core#frame_cycles — cycles in one video frame (constant for the platform). */
 static VALUE
 mgba_core_frame_cycles(VALUE self)
@@ -5851,6 +5871,7 @@ Init_ruby_gba_emulator_ext(void)
     rb_define_method(cCore, "step",          mgba_core_step, 0);
     rb_define_method(cCore, "global_cycles", mgba_core_global_cycles, 0);
     rb_define_method(cCore, "frame_cycles",  mgba_core_frame_cycles, 0);
+    rb_define_method(cCore, "divider",       mgba_core_divider, 0);
     rb_define_method(cCore, "global_time",   mgba_core_global_time, 0);
     rb_define_method(cCore, "cpu_cycles",    mgba_core_cpu_cycles, 0);
     rb_define_method(cCore, "cpu_halted?",   mgba_core_cpu_halted_p, 0);
