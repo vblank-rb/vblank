@@ -275,16 +275,25 @@ module SoundComparison
 
     assert_empty differences.first(8), "the desktop build does not sound like the console (#{differences.length} frames differ)"
     voices.select { |voice| kind_of(voice) == :square }.each do |voice|
-      assert_operator waves_broken_while_loud(native[voice]), :<=, waves_broken_while_loud(console[voice]) + WAVES_BROKEN_SPARE,
-                      "the desktop build's #{voice} breaks more waves than the console's: it loses its place in its wave"
+      assert waves_broken_within_spare?(waves_broken_while_loud(native[voice]), waves_broken_while_loud(console[voice])),
+             "the desktop build's #{voice} breaks more waves than the console's: it loses its place in its wave"
     end
   end
 
-  # A note that restarts breaks a wave on both, and how many of those the console's count takes in
-  # moves with where the cartridge's notes land against its frames, so code that runs a little
-  # faster moves it by one with the sound no different. A build that loses its place in its wave
-  # does so over and over, which is a good deal more than this.
-  WAVES_BROKEN_SPARE = 1
+# A note that restarts breaks a wave on both, and how many of those the console's count takes in
+# moves with where the cartridge's notes land against its frames. A beep that starts from silence
+# breaks no wave, and one that restarts a sounding wave breaks it, so a note landing a frame apart
+# changes the console's count and not its sound. Measured on examples/pong.rb with the music off,
+# the console counts 7 or 5 of the desktop build's steady 7 by where its sound timer's wakes fall
+# (83, 100, 119, 140 and 200 wakes a second counted 7, 5, 5, 7 and 5), the frames' pitch and
+# loudness equal each time. So the console is allowed to count two fewer. A build that loses its
+# place in its wave does so over and over, which is a good deal more than this
+# (test_native_sound_comparison_spare.rb holds the line one break beyond it).
+  WAVES_BROKEN_SPARE = 2
+
+# Whether the desktop build's +native+ count of broken waves is no more than the console's +console+
+# count and the spare.
+  def waves_broken_within_spare?(native, console) = native <= console + WAVES_BROKEN_SPARE
 
   # The waves themselves, on every frame, a note changing or not: how many waves a square voice
   # breaks, going back to the start of its wave where the chip carries on (Diagnostics::SoundRecording
