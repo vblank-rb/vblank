@@ -114,6 +114,8 @@ module VBlank
             @music = [] # what the player did since the last wait ended, logged where the next one ends
             @playing = false
             @music_cycles = [] # the same for @music
+            @own = [] # the game's own sounds on a timer, since the last wait ended: logged after the pass's wakes
+            @own_cycles = [] # the same for @own
             @call_cycles = [] # the console's clock as the game made each call to start a song or effect this frame
             @recording_cycles = [] # the console's clock as the game played or stopped a recording
             @clip_routine_reached = false # a recording's play or stop routine ran, and its log entry follows
@@ -229,6 +231,7 @@ module VBlank
 
               entries_before = @entries.size
               music_before = @music.size
+              own_before = @own.size
               case @routines[pc]
               when "rt_sound_writes"
                 entry = @tables.fetch(handed)
@@ -242,7 +245,9 @@ module VBlank
                   # blanks of this pass have made so far, which are held back until the pass's wait.
                   (@on_timer || @music.empty? ? @entries : @music) << entry
                 else
-                  @entries << entry
+                  # On the timer the interpreter stamps the game's own sound as its pass ends, after
+                  # the wakes that came in the pass (Reference::SoundProgram#play_own_sound_before).
+                  (@on_timer && entry.first != :enabled ? @own : @entries) << entry
                 end
               when "rt_music_note" then note_arrived(@notes.fetch(note_key(af >> 8, hl - 2))) # handed past the note's frame
               when "rt_music_note_voice" then voice_told(bc >> 8) if @note
@@ -256,10 +261,12 @@ module VBlank
               when "rt_music_play_now", "rt_sfx_now" then @call_cycles << cycle
               when "rt_sfx_ask_apply" then @ask_cycles << cycle
               when "rt_wait_vblank_buttons"
-                @entries.concat(@music)
-                @entry_cycles.concat(@music_cycles)
+                @entries.concat(@music, @own)
+                @entry_cycles.concat(@music_cycles, @own_cycles)
                 @music.clear
                 @music_cycles.clear
+                @own.clear
+                @own_cycles.clear
                 @passes << @entries.size
               when *RELEVELS.keys then @music << [:loudness, RELEVELS.fetch(@routines[pc]), bc >> 8]
               when *WOBBLE_TURNS.keys
@@ -281,6 +288,7 @@ module VBlank
               @arrivals << Arrival.new(ARRIVAL_KINDS.fetch(@routines[pc], :made), cycle)
               @entry_cycles.concat([cycle] * (@entries.size - entries_before)) unless @routines[pc] == "rt_wait_vblank_buttons"
               @music_cycles.concat([cycle] * (@music.size - music_before)) unless @routines[pc] == "rt_wait_vblank_buttons"
+              @own_cycles.concat([cycle] * (@own.size - own_before)) unless @routines[pc] == "rt_wait_vblank_buttons"
             end
             self
           end
