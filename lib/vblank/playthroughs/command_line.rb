@@ -112,7 +112,7 @@ module VBlank
 
       # The settings of a comparison of heard sound a command line has a flag for
       # (HeardComparison.play), each the flag of the same name.
-      SOUND_SETTINGS = %i[gain_db max_lag_seconds hearing].freeze
+      SOUND_SETTINGS = %i[gain_db max_lag_seconds max_lag_reason hearing].freeze
 
       # ...and the settings of a comparison of pictures that a comparison of sound takes too.
       SETTINGS_SOUND_SHARES = %i[lead_ins starting_after snapshots].freeze

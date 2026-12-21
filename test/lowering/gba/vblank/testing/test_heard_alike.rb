@@ -10,17 +10,18 @@ class TestHeardAlike < Minitest::Test
   private def console = :gba
 
   # The late one reaches its first screen a few frames after ours, and is given the lead-in that
-  # waits them out: the two are the same sound from there on, and a lag allowance of none holds it.
+  # waits them out: the two are the same sound from there on, and the quarter frame two cartridges
+  # of one console may start apart holds it.
   def test_a_lead_in_for_each_is_not_counted
     late = 7
     led_in = VBlank.playthrough("the late one's extra frames") { wait frames: late }
     as_a_file(tune_game(starts: START + late)) do |path|
       failure = assert_raises(Minitest::Assertion) do
-        assert_heard_alike tune_game, path, listen, **alike_settings, max_lag_seconds: EXACT_START_SECONDS
+        assert_heard_alike tune_game, path, listen, **alike_settings
       end
       assert_match "the second starts", failure.message
 
-      assert_heard_alike tune_game, path, listen, **alike_settings, max_lag_seconds: EXACT_START_SECONDS, lead_ins: [nil, led_in]
+      assert_heard_alike tune_game, path, listen, **alike_settings, lead_ins: [nil, led_in]
     end
   end
 

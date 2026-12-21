@@ -24,7 +24,7 @@ module VBlank
     #   gain_db:           how much louder the second is than the first by its make, in decibels:
     #                      only for two cartridges of different consoles; one emulator plays both alike
     #   max_lag_seconds:   how far apart the two may start; a quarter of a frame unless a game gives
-    #                      more, with its reason
+    #                      another, with its reason in `max_lag_reason:` (a sentence)
     #   pops:              a few moments, in seconds, each with what makes the click there
     #                      (`{ 1.34 => "the bass voice is switched off" }`)
     #   harmonics_to_hz:   where the tone is read up to, for a voice made a sample at a time

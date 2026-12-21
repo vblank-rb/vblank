@@ -72,7 +72,7 @@ module VBlank
       SOUND_EFFECTS = :sound_effects
 
       # The settings SoundMatch takes, which a comparison passes on.
-      MATCH_SETTINGS = %i[gain_db max_lag_seconds pops harmonics_to_hz].freeze
+      MATCH_SETTINGS = %i[gain_db max_lag_seconds max_lag_reason pops harmonics_to_hz].freeze
 
       # How far apart in time two cartridges of one console may start unless a game says more: the
       # two are played by one emulator from power-on, so nothing in the console starts one later
@@ -105,14 +105,16 @@ module VBlank
 
       # What a comparison measured of each side: both speakers mixed and each alone, and how many
       # frames its emulator stepped to make them (Verifier#frames_played).
-      Side = Data.define(:mixed, :left, :right, :frames_stepped) do
+      Side = Data.define(:mixed, :left, :right, :frames_stepped, :voices_started) do
+        def initialize(mixed:, left:, right:, frames_stepped:, voices_started: nil) = super
+
         # The Side of +played+ (a played playthrough or tape: its +game+ and its +frames+), heard
         # from the frame after +starts_after+.
-        def self.of(played, starts_after = 0)
+        def self.of(played, starts_after = 0, voices_started: nil)
           counted = played.frames - starts_after
           by_speaker = SPEAKERS.to_h { |speaker| [speaker, Diagnostics::SoundRecording.heard_in(played.game, frames: counted, speaker: speaker)] }
           new(mixed: Diagnostics::SoundRecording.heard_in(played.game, frames: counted), **by_speaker,
-              frames_stepped: played.game.frames_played)
+              frames_stepped: played.game.frames_played, voices_started: voices_started)
         end
       end
       private_constant :Side
@@ -215,8 +217,10 @@ module VBlank
         return compared.alike? ? compared : compared.with(voices: {}) if names.empty?
 
         voices = names.to_h do |voice|
-          alone = replays.map { |replay| replay.side(tape, [voice], start) }
-          [voice, between(alone, match.merge(unused_voice_settings(replays.first)), each_speaker: false, hiss: noise_voice?(voice))]
+          alone = replays.map { |replay| replay.side(tape, [voice], start, watching_starts: start.zero?) }
+          silent = silent_voice_settings(console: replays.first.cartridge.console, starting_after: start,
+                                         voice_started: alone.any? { |side| side.voices_started.nil? || side.voices_started.include?(voice) })
+          [voice, between(alone, match.merge(silent), each_speaker: false, hiss: noise_voice?(voice))]
         end
         hidden = voices.filter_map do |voice, one|
           found = one.differences.map(&:found).find { |difference| difference.kind != :never_heard }
@@ -227,20 +231,22 @@ module VBlank
 
       private_class_method :with_each_voice_alone
 
-      # How loud a Color's voice may be, in decibels from full scale, and be a voice the game never
-      # plays: the pop its chip makes as its sound is switched on is 12.8 in 32,768 (-68 dB) beside
-      # the power-on settling, and the quietest note, a fifteenth of a square voice's volume, is -38
-      # dB. It is a gap of the desktop build too, which has no pop (the DAC pop,
-      # SoundComparison's +dac_pop+), and the level stands in for nothing there.
-      COLOR_UNUSED_VOICE_DB = -66.0
+      # How loud a Color voice the game never plays may be, in decibels from full scale, and be
+      # silent: the pop its chip makes as the voice's sound is switched on is 12.8 samples in
+      # 32,768, measured in libmgba beside the power-on settling. A note the game plays is never
+      # held under it: a small wave at a quarter of the lowest main volume is as quiet.
+      COLOR_UNUSED_VOICE_DB = 20 * Math.log10(12.8 / 32_768)
 
       # What a voice played alone is held to beyond the game's settings: on the Color, a voice that
-      # is
-      # silent on both sides but for its pop is alike (SoundMatch.compare, +silent_below_db+).
-      def self.unused_voice_settings(replay)
-        replay.cartridge.console == :gbc ? { silent_below_db: COLOR_UNUSED_VOICE_DB } : {}
+      # neither cartridge started a note on (+voice_started+ false), compared from power-on
+      # (+starting_after+ nil or 0, since the first SoundMatch::SETTLING_SECONDS of a recording are
+      # the chip settling only there), is silent on both sides but for its pop and so alike
+      # (SoundMatch.compare, +silent_below_db+). Asked by the tests of the comparison.
+      def self.silent_voice_settings(console:, voice_started:, starting_after:)
+        return {} unless console == :gbc && !voice_started && (starting_after.nil? || starting_after.zero?)
+
+        { silent_below_db: COLOR_UNUSED_VOICE_DB }
       end
-      private_class_method :unused_voice_settings
 
       # The comparison of two Sides by SoundMatch's rules (+match+ are its settings), the speakers
       # mixed and, where the two are alike, each speaker alone.
@@ -297,9 +303,25 @@ module VBlank
       def self.settings_for_match(match, first, second)
         refuse_gain_within_one_console!(match, first, second)
         pops = match.key?(:pops) ? refuse_unnamed_or_many_pops!(match[:pops]) : nil
-        { max_lag_seconds: SAME_CONSOLE_LAG_SECONDS }.merge(match).merge(pops ? { pops: pops } : {})
+        refuse_max_lag_without_reason!(match)
+        { max_lag_seconds: SAME_CONSOLE_LAG_SECONDS }.merge(match.except(:max_lag_reason)).merge(pops ? { pops: pops } : {})
       end
       private_class_method :settings_for_match
+
+      # A lag other than the quarter of a frame two cartridges of one console have is a lag the game
+      # explains: `max_lag_seconds: 0.05, max_lag_reason: "the original waits for its logo"`.
+      def self.refuse_max_lag_without_reason!(match)
+        reason = match[:max_lag_reason]
+        named = reason.is_a?(String) && !reason.strip.empty?
+        if match.key?(:max_lag_seconds) && !named
+          raise ArgumentError, "`max_lag_seconds: #{match[:max_lag_seconds]}` was given with no reason. Say why the two cartridges " \
+                               "start apart, as a pop is named: `max_lag_seconds: #{match[:max_lag_seconds]}, " \
+                               "max_lag_reason: \"the original shows its logo first\"`. A tune that starts late is otherwise a difference."
+        end
+        return unless match.key?(:max_lag_reason) && !match.key?(:max_lag_seconds)
+
+        raise ArgumentError, "`max_lag_reason:` was given with no `max_lag_seconds:`. To fix this, give the lag the reason is for, or remove the reason."
+      end
 
       def self.refuse_gain_within_one_console!(match, first, second)
         return if match[:gain_db].nil? || match[:gain_db].zero?
@@ -325,7 +347,7 @@ module VBlank
         end
         pops.keys
       end
-      private_class_method :refuse_gain_within_one_console!, :refuse_unnamed_or_many_pops!
+      private_class_method :refuse_gain_within_one_console!, :refuse_unnamed_or_many_pops!, :refuse_max_lag_without_reason!
 
       def self.refuse_unknown_settings!(match)
         unknown = match.keys - MATCH_SETTINGS
@@ -481,14 +503,15 @@ module VBlank
 
         # The Side of +voices+ alone over +tape+'s frames after +start+, or of the sound effects
         # alone (SOUND_EFFECTS), or of every voice where +voices+ is nil.
-        def side(tape, voices, start = 0)
+        def side(tape, voices, start = 0, watching_starts: false)
           return effects_side(tape, start) if voices == SOUND_EFFECTS
 
-          reader = opened(tape, start, voices)
+          reader = opened(tape, start, voices, watching_starts: watching_starts)
           tape.presses_within((start + 1)..tape.frames).each do |stretch|
             reader.step(stretch.frames.size, keys: IR::Buttons.mask(stretch.buttons))
           end
-          Side.of(Played.new(game: reader, frames: tape.frames), start)
+          Side.of(Played.new(game: reader, frames: tape.frames), start,
+                  voices_started: (reader.voices_started if watching_starts && reader.respond_to?(:voices_started)))
         ensure
           reader&.close
         end
@@ -499,9 +522,15 @@ module VBlank
         # snapshot is put back: a Genesis's are chosen only before its first frame, and each reader
         # keeps its choice as a state loads (Verifier#load_state). The snapshot is of a console that
         # heard those voices alone from power-on (SnapshotCache#console_after's +hearing+).
-        def opened(tape, start, voices)
+        # +watching_starts+ watches the sound chip's writes from power-on, lead-in included, so the
+        # voices the cartridge started a note on are known (Verifier#voices_started), where its
+        # reader has them.
+        def opened(tape, start, voices, watching_starts: false)
           open = lambda do
-            Playthrough.power_on(@cartridge).tap { |reader| reader.hearing(only: voices) if voices }
+            Playthrough.power_on(@cartridge).tap do |reader|
+              reader.hearing(only: voices) if voices
+              reader.watch_sound if watching_starts && reader.respond_to?(:voices_started)
+            end
           end
           return open.call.tap { |reader| @lead_in&.play_as_lead_in(reader) } if start.zero?
 

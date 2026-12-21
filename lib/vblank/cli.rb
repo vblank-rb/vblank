@@ -738,6 +738,8 @@ module VBlank
         --gain-db DB             With --sound: how much louder the second
                                  cartridge is than the first by its make.
         --max-lag-seconds N      With --sound: how far apart the two can start.
+                                 Give --max-lag-reason WHY with it.
+        --max-lag-reason WHY     With --sound: why the two start that far apart.
         --hearing FIRST SECOND   Hear only these voices on each cartridge, with
                                  a comma between voices: square1 square1,wave.
         --wav PATH               Write both sounds to PATH, one after the other.
@@ -772,6 +774,7 @@ module VBlank
     option :sound, type: :boolean
     option :gain_db, type: :numeric, banner: "DB"
     option :max_lag_seconds, type: :numeric, banner: "N"
+    option :max_lag_reason, banner: "WHY"
     option :hearing, type: :array, banner: "VOICES"
     option :wav, banner: "PATH"
     def compare(first_file, second_file)

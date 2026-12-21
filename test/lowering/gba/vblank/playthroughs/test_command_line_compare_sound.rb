@@ -93,6 +93,7 @@ class TestCommandLineCompareSound < Minitest::Test
     with_tunes do |dir|
       out, status = cli("compare", "tune.gba", "late.gba", "--tape", tape(dir), *STRICT, dir: dir)
       allowed, allowed_status = cli("compare", "tune.gba", "late.gba", "--tape", tape(dir), *STRICT, "--max-lag-seconds", "0.1",
+                                    "--max-lag-reason", "the late one reaches its first screen later",
                                     dir: dir)
 
       assert_equal DIFFERED, status.exitstatus, out

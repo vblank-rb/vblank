@@ -28,6 +28,7 @@ module HeardAlikeTests
   # s.
   FRAME_SECONDS = 1 / 60.0
   EXACT_START_SECONDS = FRAME_SECONDS / 4
+  LATE_START_REASON = "the second build reaches its first tune a frame later"
 
   # The pass a beep is sounded on, after the tune has ended (a tune of two quarter notes is a second
   # long).
@@ -156,7 +157,7 @@ module HeardAlikeTests
 
   # A game whose two cartridges start apart by their make says by how much, and it is held to that.
   def test_a_game_that_names_a_larger_lag_lines_up_a_tune_a_frame_late
-    assert_predicate start_difference_of(tune_game(starts: START + 1), max_lag_seconds: 2 * FRAME_SECONDS), :alike?
+    assert_predicate start_difference_of(tune_game(starts: START + 1), max_lag_seconds: 2 * FRAME_SECONDS, max_lag_reason: LATE_START_REASON), :alike?
   end
 
   # Both cartridges are played by one emulator, so there is no gain between them to allow for: a
@@ -216,7 +217,7 @@ module HeardAlikeTests
   # Further apart than the game allows is a lag of its own, whatever the sound.
   def test_a_tune_later_than_the_game_allows_fails_naming_the_lag
     late = tune_game(starts: START + 3)
-    message = failure_against(late, max_lag_seconds: 2 * FRAME_SECONDS)
+    message = failure_against(late, max_lag_seconds: 2 * FRAME_SECONDS, max_lag_reason: LATE_START_REASON)
 
     assert_match(/the second starts [\d.]+ s after the first, more than the 0.033 s they may/, message)
   end
