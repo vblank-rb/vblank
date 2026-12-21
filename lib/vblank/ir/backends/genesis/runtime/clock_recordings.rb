@@ -116,8 +116,19 @@ module VBlank
             ADVANCE_BYTES = 4
             ROW_FIELD_BYTES = 2 + 3 + (2 * ADVANCE_BYTES)
             # The part of a sample the reader is past the place KEPT_PLACE says, in 65536ths, as the
-            # last wake left it: two bytes, the last of the state.
-            MODEL_FRACTION = STATE + 38
+            # last wake left it: two bytes.
+            MODEL_FRACTION = STATE + 17
+            # In a game whose songs have a recording that goes round again at its end
+            # (ClockDriver.takes_loops?), a row has two bytes more after the moves, the sample the
+            # reader goes back to (Z80SongTable::NO_HOLD where the recording does not), kept
+            # here, the last of the state. A play reads it live, as the row of a play is not
+            # replaced while it sounds.
+            ASKED_LOOP_FROM = STATE + 38
+            # Where the reader is in the recording as a sample's number from its first, in the same
+            # games: two bytes, in the room a game with a glide keeps its own state (which a game
+            # with both is refused). The wake moves it, as it moves KEPT_PLACE for a recording that
+            # does not go round, and finds the place and the bank from it (#emit_loops).
+            KEPT_INDEX = GLIDE_STATE
             # The number, from 1, of the recording a game's play
             # (`play_sample`) is sounding, which a `stop_sample` that names a recording is held to:
             # one byte, in the gap before PLAYING_BANK.
@@ -167,12 +178,16 @@ module VBlank
             # watches the Z80 arrive here).
             LABEL_GLIDED = :recording_glided
 
+            # The bytes of a row after its place, which a play reads into ASKED_COUNT and on.
+            def row_field_bytes = ROW_FIELD_BYTES + (ClockDriver.takes_loops? ? Z80SongTable::LOOP_FROM_BYTES : 0)
+
             # The sounder (#emit_sounder, jumped to from the poll when Timer A's flag is up) and the
             # wake's recording work (#emit_wake_work). +gap_ticks+ is the ticks of Timer B the gap
             # between two wakes is at the least (ClockDriver.wake_gap_ticks).
             def emit(z, gap_ticks)
               z.relaxing do
                 emit_sounder(z)
+                emit_loops(z, gap_ticks) if ClockDriver.takes_loops?
                 emit_wake_work(z, gap_ticks)
                 emit_gap_moves(z, gap_ticks)
                 emit_recorded_note(z)
@@ -204,7 +219,7 @@ module VBlank
             # nothing playing (HL' is the reader's place, and no place in the window has the top
             # bit clear).
             def emit_cleared(z)
-              first = ClockDriver.takes_glides? ? GLIDE_STATE : STATE
+              first = ClockDriver.takes_glides? || ClockDriver.takes_loops? ? GLIDE_STATE : STATE
               z.load :hl, first
               z.load :de, first + 1
               z.load :bc, STATE + STATE_BYTES - first - 1
@@ -285,6 +300,7 @@ module VBlank
               # The last byte sounded: the 68000 may ask the Z80 to keep off the cartridge again
               # instead of stopping it.
               z.label :sample_stretch_ended
+              emit_stretch_end_goes_round(z) if ClockDriver.takes_loops?
               z.load :hl, 0
               z.label :sample_finished
               z.exx
@@ -339,7 +355,7 @@ module VBlank
               # into the next bank where the table does.
               z.push :de
               z.load :de, ASKED_COUNT
-              z.load :b, ROW_FIELD_BYTES
+              z.load :b, row_field_bytes
               z.label :recording_row_byte
               z.call :fetch
               z.load [:de], :a
@@ -386,6 +402,10 @@ module VBlank
               z.load [MODEL_FRACTION], :hl
               z.xor_a :a
               z.load [SOUNDER_WENT_ON], :a
+              if ClockDriver.takes_loops?
+                z.load :hl, 0
+                z.load [KEPT_INDEX], :hl
+              end
               z.load [TIMER_B_PASSED], :a
               z.inc :a
               z.load [TIMER_B_ARMED], :a
@@ -474,7 +494,7 @@ module VBlank
               z.load :d, :a
               z.push :de
               z.load :de, ASKED_COUNT
-              z.load :b, ROW_FIELD_BYTES
+              z.load :b, row_field_bytes
               z.label :own_play_row_byte
               z.call :fetch
               z.load [:de], :a
@@ -561,7 +581,7 @@ module VBlank
               z.call :fetch
               z.call :fetch
               z.load :de, ASKED_COUNT
-              z.load :b, ROW_FIELD_BYTES
+              z.load :b, row_field_bytes
               z.label :recording_glide_byte
               z.call :fetch
               z.load [:de], :a
@@ -611,6 +631,157 @@ module VBlank
               z.ret
             end
 
+            # ### A recording that goes round
+            #
+            # In a build whose songs have a recording with a hold point (ClockDriver.takes_loops?) a
+            # note's recording goes back to its hold sample where the reader passes the last byte,
+            # as the interpreter's mixer reads back by the hold (Reference::Mixer#mix_voice): by
+            # as many samples as the reader went past the end, so the part of a sample over
+            # carries on. The place is never freed.
+            #
+            # The place of the reader and the stretch of the window it is in follow from the
+            # sample's number alone (#emit_loops, :recording_enter_index), so the wake, which
+            # moves the number by the interval's ticks, and the sounder, which finds the end
+            # between two wakes, reach
+            # the same state by their own ways. A recording that does not go round in the same build
+            # keeps the place's own model.
+
+            # The sounder reached the end of the last stretch inside the window (HL is the first
+            # place past the last byte): where the recording goes round, the reader is put back at
+            # the hold sample plus the samples it went past.
+            def emit_stretch_end_goes_round(z)
+              z.load :bc, [ASKED_LOOP_FROM]
+              z.load :a, :b
+              z.and_a :c
+              z.inc :a
+              z.jump :z, :sample_has_no_hold
+              z.push :de
+              z.load :a, [:end_low]
+              z.cpl
+              z.load :e, :a
+              z.load :a, [:end_high]
+              z.cpl
+              z.load :d, :a
+              z.add_hl :de # past the end by the last place less HL less one
+              z.add_hl :bc
+              z.call :recording_enter_index
+              z.push :hl
+              z.load :bc, [PLAYING_BANK]
+              z.call :rom_show_bank
+              z.pop :hl
+              z.pop :de
+              z.exx
+              z.jump :poll
+              z.label :sample_has_no_hold
+            end
+
+            # :recording_next_stretch found no stretch after the one the reader ran off the end of,
+            # with DE the samples it went past. Where the recording goes round, HL is the place of
+            # the hold sample that far on, and the bank is shown.
+            def emit_end_goes_round(z)
+              z.load :hl, [ASKED_LOOP_FROM]
+              z.load :a, :h
+              z.and_a :l
+              z.inc :a
+              z.jump :z, :recording_has_no_hold
+              z.add_hl :de
+              z.call :recording_enter_index
+              z.push :hl
+              z.load :bc, [PLAYING_BANK]
+              z.call :rom_show_bank
+              z.pop :hl
+              z.ret
+              z.label :recording_has_no_hold
+            end
+
+            # :recording_enter_index, with HL the number of the sample the reader is at, from the
+            # recording's first: the place in the window and the bank that sample is in, the
+            # stretch's last place and what is left after it, as a play's start works them out, and
+            # HL the place. The bank is not shown. BC, DE and A are lost.
+            #
+            # :recording_moves_looped, the wake's move of a recording that goes round: the sample's
+            # number moved on by the interval's ticks times the step (the sum #emit_gap_moves
+            # makes), taken back by the samples from the hold sample where it is past the last,
+            # and the place found from it. KEPT_PLACE is the place, as for any recording.
+            def emit_loops(z, gap_ticks)
+              z.label :recording_enter_index
+              z.ex_de_hl
+              z.load :hl, [ASKED_PLACE]
+              z.res 7, :h
+              z.add_hl :de
+              z.load :a, 0
+              z.rla
+              z.add_a :a
+              z.bit 7, :h
+              z.jump_relative :z, :recording_index_in_window
+              z.inc :a
+              z.label :recording_index_in_window
+              z.set 7, :h
+              z.load :bc, [ASKED_BANK]
+              z.add_a :c
+              z.load :c, :a
+              z.jump_relative :nc, :recording_index_bank_found
+              z.inc :b
+              z.label :recording_index_bank_found
+              z.push :hl
+              z.load :h, :b
+              z.load :l, :c
+              z.load [PLAYING_BANK], :hl
+              z.load :hl, [ASKED_COUNT]
+              z.or_a :a
+              z.sbc_hl :de
+              z.ex_de_hl
+              z.pop :hl
+              z.push :hl
+              z.call :recording_stretch_set
+              z.pop :hl
+              z.ret
+              z.label :recording_moves_looped
+              emit_advance_read(z, gap_ticks, :recording_advance_read)
+              z.load :hl, [MODEL_FRACTION]
+              z.add_hl :de
+              z.load [MODEL_FRACTION], :hl
+              z.load :hl, [KEPT_INDEX]
+              z.adc_hl :bc
+              z.jump_relative :c, :recording_index_past_word
+              z.load :de, [ASKED_COUNT]
+              z.or_a :a
+              z.sbc_hl :de
+              z.jump_relative :nc, :recording_index_goes_round
+              z.add_hl :de
+              z.jump_relative :recording_index_placed
+              z.label :recording_index_past_word
+              z.load :de, [ASKED_COUNT]
+              z.or_a :a
+              z.sbc_hl :de
+              z.label :recording_index_goes_round
+              z.load :de, [ASKED_LOOP_FROM]
+              z.add_hl :de
+              z.label :recording_index_placed
+              z.load [KEPT_INDEX], :hl
+              z.call :recording_enter_index
+              z.load [KEPT_PLACE], :hl
+              z.ret
+            end
+
+            # The row's move for this interval into BC (whole samples) and DE (65536ths): the one
+            # for the wakes' least gap, or the one for a tick more. A and HL are lost.
+            def emit_advance_read(z, gap_ticks, chosen)
+              z.load :a, [EXPECTED]
+              z.cp_a gap_ticks
+              z.load :hl, ASKED_ADVANCE + ADVANCE_BYTES
+              z.jump_relative :nz, chosen
+              z.load :hl, ASKED_ADVANCE
+              z.label chosen
+              z.load :e, [:hl]
+              z.inc :hl
+              z.load :d, [:hl]
+              z.inc :hl
+              z.load :c, [:hl]
+              z.inc :hl
+              z.load :b, [:hl]
+            end
+
             # :recording_next_stretch, with HL the distance the reader ran past the window's end:
             # the reader goes on in the next bank, that far from the window's start, and HL is its
             # place, or nought where the recording has no more or the reader is past its last byte.
@@ -627,6 +798,7 @@ module VBlank
               z.load :a, :h
               z.or_a :l
               z.jump :nz, :recording_stretch_next
+              emit_end_goes_round(z) if ClockDriver.takes_loops?
               z.load :hl, 0
               z.ret
               z.label :recording_stretch_next
@@ -773,6 +945,13 @@ module VBlank
             # nought where the recording has no more.
             def emit_gap_moves(z, gap_ticks)
               z.label :recording_moves
+              if ClockDriver.takes_loops?
+                z.load :hl, [ASKED_LOOP_FROM]
+                z.load :a, :h
+                z.and_a :l
+                z.inc :a
+                z.jump :nz, :recording_moves_looped
+              end
               z.load :a, [EXPECTED]
               z.cp_a gap_ticks
               z.load :hl, ASKED_ADVANCE + ADVANCE_BYTES

@@ -219,11 +219,19 @@ module VBlank
           # reads
           # in a frame at the row's pitch, four bytes (Runtime::ClockRecordings::MIXER_FRAME_STEP).
           MIXER_FRAME_STEP_BYTES = 4
+          # In a game whose songs have a recording that goes round, a row holds after the moves the
+          # sample the reader goes back to at the recording's end (NO_HOLD for one that does not).
+          LOOP_FROM_BYTES = 2
           # The Z80 reads a recording by a step of whole samples a tick under this, in 65536ths.
           MOST_RECORDING_STEP = 64 * 65_536
           # A wake moves the reader by fewer samples than this, which is one stretch of the
           # cartridge window (Runtime::ClockRecordings::STRETCH_SAMPLES).
           MOST_WAKE_MOVE = 0x8000
+          # A recording that goes round is counted in a word, so it has fewer samples than this.
+          MOST_LOOPING_SAMPLES = 0xFFFF
+          # What a row says for a recording that does not go round, in the word where a looping
+          # row holds the sample it goes back to.
+          NO_HOLD = 0xFFFF
           # The Row of a recording played at a step, in 65536ths of a sample a tick.
           Row = Data.define(:name, :step, :frame_step)
 
@@ -748,20 +756,48 @@ module VBlank
           def row_for(name, frequency, who: "A song part plays")
             declared = declared_samples.fetch(name) { raise LoweringError, "the instrument #{name.inspect} is not declared" }
             info = Assets::Sample.of(declared)
-            if info.loop_length.positive?
-              raise Lowering::NotMadeYet.new("#{who} #{name.inspect}, which goes round again at its end (it has a hold point). " \
-                                             "The Genesis sound processor does not make that yet. " \
-                                             "To fix this, declare the recording with no hold point.", part: "a recording that goes round")
-            end
+            refuse_recording_that_goes_round!(name, info, who) if info.loop_length.positive?
             clock = Console::GENESIS.sample_clock(declared.rate)
             mixer_step = IR::Mixing.step(info, frequency, clock.rate)
             step = [Runtime::Recordings.z80_fine_step(mixer_step, clock.rate), 1].max
             refuse_too_fast_recording!(name, step, who)
+            refuse_hold_shorter_than_wake_move!(name, info, step) if info.loop_length.positive?
             # What the interpreter's mixer reads in a frame (Reference::Mixer#mix), held to the
             # four bytes a
             # row keeps: a frame that reads more than that frees any recording at once.
             row = Row.new(name: name, step: step, frame_step: [clock.samples_a_frame * mixer_step, (1 << (8 * MIXER_FRAME_STEP_BYTES)) - 1].min)
             @rows.index(row) || @rows.push(row).size - 1
+          end
+
+          # A recording with a hold point goes round in a song's note (Runtime::ClockRecordings,
+          # in a :loops build), where the interpreter's mixer reads back by the hold at the end
+          # (Reference::Mixer#mix_voice). What the Z80 does not make is a game's own play of it
+          # (`play_sample` logs each time it comes round), a note that glides on it, or one whose
+          # samples a word cannot count.
+          def refuse_recording_that_goes_round!(name, info, who)
+            reason = if who != "A song part plays"
+                       "#{who} #{name.inspect}, which goes round again at its end (it has a hold point). The Genesis sound processor does not make that yet. " \
+                       "To fix this, declare the recording with no hold point."
+                     elsif glides?
+                       "#{who} #{name.inspect}, which goes round again at its end (it has a hold point), in a song with a note that glides. The Genesis sound processor does not make both yet. " \
+                       "To fix this, declare the recording with no hold point, or leave the glide out."
+                     elsif info.length >= MOST_LOOPING_SAMPLES
+                       "#{who} #{name.inspect}, which goes round again at its end and has #{info.length} samples. The Genesis sound processor counts #{MOST_LOOPING_SAMPLES - 1} at most for one that goes round. " \
+                       "To fix this, declare a shorter recording, or one with no hold point."
+                     end
+            raise Lowering::NotMadeYet.new(reason, part: "a recording that goes round") if reason
+          end
+
+          # A wake moves the reader by the samples of one gap of its ticks, and the Z80 takes the
+          # hold at its end back once in a wake, so a hold at most as long as the move would need
+          # another turn.
+          def refuse_hold_shorter_than_wake_move!(name, info, step)
+            moved = (((wake_gap_ticks + 1) * Runtime::ClockRecordings::SAMPLES_A_TICK * step) >> 16) + 2
+            return if info.loop_length > moved
+
+            raise Lowering::NotMadeYet.new("A song part plays #{name.inspect}, which goes round again at its end over only #{info.loop_length} samples. " \
+                                           "At this pitch the Genesis sound processor reads #{moved} samples between two wakes. " \
+                                           "To fix this, hold the recording from further back, or play it at a lower pitch.", part: "a recording that goes round in a short hold")
           end
 
           # The ticks of the first timer a wake's gap is, at the least (the gap is that or one
@@ -812,7 +848,11 @@ module VBlank
           # step (the Z80's player reads it only then, ClockDriver.takes_glides?).
           def glides? = self.class.glides?(@program)
 
-          def row_bytes = RECORD_ROW_BYTES + (glides? ? MIXER_FRAME_STEP_BYTES : 0)
+          # Whether a song's recorded part plays a recording with a hold point, so that each row
+          # also holds the sample it goes back to (Runtime::ClockDriver.takes_loops?).
+          def loops? = self.class.recording_holds?(@program)
+
+          def row_bytes = RECORD_ROW_BYTES + (loops? ? LOOP_FROM_BYTES : 0) + (glides? ? MIXER_FRAME_STEP_BYTES : 0)
 
           def le_bytes(number, count) = Array.new(count) { |at| (number >> (8 * at)) & 0xFF }
 
@@ -831,11 +871,17 @@ module VBlank
               data = declared_samples.fetch(row.name).bytes.unpack("c*").map { |sample| sample + 128 }
               place = places[data] ||= (bytes_at + bytes.size).tap { bytes.concat(data) }
               [*words_le([place, data.size]), row.step & 0xFF, (row.step >> 8) & 0xFF, row.step >> 16, *advance_bytes(row.step, wake_gap_ticks), *advance_bytes(row.step, wake_gap_ticks + 1),
-               *(le_bytes(row.frame_step, MIXER_FRAME_STEP_BYTES) if glides?)]
+               *(words_le([hold_sample(row.name)]) if loops?), *(le_bytes(row.frame_step, MIXER_FRAME_STEP_BYTES) if glides?)]
             end
             @row_fixups.each { |operand, row| table[operand, 2] = words_le([rows_at + (row * row_bytes)]) }
             table.concat(rows.flatten)
             table.concat(bytes)
+          end
+
+          # The sample recording +name+ goes back to at its end, or NO_HOLD.
+          def hold_sample(name)
+            info = Assets::Sample.of(declared_samples.fetch(name))
+            info.loop_length.positive? ? info.length - info.loop_length : NO_HOLD
           end
 
           # SET_SLIDE before a heard note on the first square voice that slides, naming its record

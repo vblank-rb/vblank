@@ -270,6 +270,18 @@ module VBlank
             %i[square noise].include?(IR::Tunes.part_kind(part))
         end
 
+        # Whether a note of a song's recorded part plays a recording with a hold point
+        # (`holds_from:`), which goes back to the hold at its end (Reference::Mixer#mix_voice).
+        def self.recording_holds?(program)
+          declared = program.walk.select { |node| node.kind == :sample }.to_h { |node| [node.name, node] }
+          any_note?(program) do |part, event|
+            next false unless IR::Tunes.part_kind(part) == :recorded
+
+            node = declared[event[2] || part.instrument]
+            node && Assets::Sample.of(node).loop_length.positive?
+          end
+        end
+
         # Whether any note of +program+'s songs carries on the one sounding, and so its player can.
         def self.glides?(program) = any_note?(program) { |_part, event| IR::Tunes.glides?(event) }
 

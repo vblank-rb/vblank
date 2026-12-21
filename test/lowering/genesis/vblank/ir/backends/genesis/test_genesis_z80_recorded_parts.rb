@@ -597,14 +597,6 @@ class TestGenesisZ80RecordedParts < Minitest::Test
     assert_equal QUIET, played.snapshots.fetch(started + 10).register, "the DAC is quiet once the recording has ended"
   end
 
-  def test_a_recording_that_goes_round_at_its_end_is_refused_in_plain_words
-    error = assert_raises(Genesis::Lowering::NotMadeYet) do
-      Driver.with_clock_driver_built(plays_songs: true) { VBlank.build("RECORDED PART", console: :genesis, out: nil, err: nil, &body_of(one_note, holds_from: 100)) }
-    end
-
-    assert_match(/goes round/, error.message)
-  end
-
   # The console's clock a pass is long: 262 lines of 3,420 cycles.
   PASS_CYCLES = 262 * 3420
 

@@ -395,12 +395,18 @@ module VBlank
             # clock and the poll sounds a sample on each of its ticks. Only for a game that has a
             # recorded part, so that every other game's player is the same bytes it was. Set by
             # #with_recordings around the program.
-            def takes_recordings? = plays_songs? && [true, :glides, :plays].include?(Thread.current.thread_variable_get(:genesis_clock_driver_recordings))
+            def takes_recordings? = plays_songs? && [true, :glides, :plays, :loops].include?(Thread.current.thread_variable_get(:genesis_clock_driver_recordings))
 
             # ...and, of those, whether a note of the game's songs glides (ClockRecordings,
             # :recording_glide), which only a game that names a glide carries the code for.
             # +takes+ is :glides for such a game.
             def takes_glides? = plays_songs? && Thread.current.thread_variable_get(:genesis_clock_driver_recordings) == :glides
+
+            # ...and, of those, whether a note of the game's songs plays a recording that goes round
+            # again at its end (it has a hold point): the reader goes back to it
+            # (ClockRecordings, :recording_enter_index), and each row holds where. +takes+ is :loops
+            # for such a game, which has no glide.
+            def takes_loops? = plays_songs? && Thread.current.thread_variable_get(:genesis_clock_driver_recordings) == :loops
 
             # ...and, of those, whether the game plays recordings itself
             # (`play_sample`, `stop_sample`), which the player takes as requests (ClockRecordings
@@ -434,6 +440,7 @@ module VBlank
             def recordings_built_like(code)
               return :glides if code.key?("rt_clock_driver_glides")
               return :plays if code.key?("rt_clock_driver_samples")
+              return :loops if code.key?("rt_clock_driver_loops")
 
               code.key?("rt_clock_driver_recordings")
             end
@@ -556,7 +563,7 @@ module VBlank
             # A program that would run into the voice records (ClockPlayer::VOICE_STATE) is refused
             # in plain words, never built to play wrong.
             def refuse_oversized_program!(size)
-              over = size - (takes_recordings? ? (takes_glides? ? ClockRecordings::GLIDE_STATE : ClockRecordings::STATE) : ClockPlayer::VOICE_STATE)
+              over = size - (takes_recordings? ? (takes_glides? || takes_loops? ? ClockRecordings::GLIDE_STATE : ClockRecordings::STATE) : ClockPlayer::VOICE_STATE)
               return unless over.positive?
 
               raise LoweringError, "The sound program of this game is #{size} bytes. That is #{over} more than the Genesis sound " \
@@ -1045,6 +1052,7 @@ module VBlank
               asm.label("rt_clock_driver_recordings") if plays_songs? && recordings
               asm.label("rt_clock_driver_glides") if plays_songs? && recordings == :glides
               asm.label("rt_clock_driver_samples") if plays_songs? && recordings == :plays
+              asm.label("rt_clock_driver_loops") if plays_songs? && recordings == :loops
               asm.label("rt_clock_driver_levels") if plays_songs? && level
               asm.label("rt_clock_driver_silent") if plays_songs? && level && plan.silent_stops_ticks
               asm.lea(asm.abs_l("rt_clock_driver_program"), asm.a(0))
