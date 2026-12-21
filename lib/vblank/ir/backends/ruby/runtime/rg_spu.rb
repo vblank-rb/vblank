@@ -447,6 +447,8 @@ def rg_spu_tell(n, sounding, loop, pitch, value, side)
   voice = @rg_spu[n]
   struck = (@rg_spu_struck | @rg_spu_struck_waiting)[n] == 1
   waiting = @rg_spu_struck_by_game[n] == 1
+  # A sound of the pass's own on a voice that is playing is heard where the pass's wait ends: for this frame the voice plays on as it was.
+  return if waiting && voice.keyed != 0 && !struck
   unless sounding
     rg_spu_set_volume(voice, 0, 0)
     @rg_spu_keys_off |= 1 << n if voice.keyed != 0
