@@ -42,7 +42,7 @@
       "data": 0
     },
     "chip_band": {
-      "code": 40276,
+      "code": 40240,
       "data": 0
     },
     "chip_band@gbc": {
@@ -70,7 +70,7 @@
       "data": 0
     },
     "everywhere": {
-      "code": 5596,
+      "code": 5560,
       "data": 0
     },
     "everywhere@gbc": {
@@ -158,7 +158,7 @@
       "data": 13831
     },
     "jukebox": {
-      "code": 74366,
+      "code": 77070,
       "data": 0
     },
     "lake": {
@@ -266,11 +266,11 @@
       "data": 555
     },
     "pong": {
-      "code": 47304,
+      "code": 47268,
       "data": 0
     },
     "pong_gbc": {
-      "code": 46648,
+      "code": 46628,
       "data": 0
     },
     "pong_gbc@gbc": {
