@@ -110,7 +110,7 @@ module VBlank
             HeldVoices = Data.define(:effect_ranks, :recording_voices) do
               # The voices, by number, the effects hold as +runtime+ (the build's runtime places) and
               # +read16+ (a word of work RAM at an address) show them now, lowest first.
-              def voices(runtime, &read16)
+              def voices(runtime, _sound_ram, &read16)
                 (console_voices(runtime, &read16) + recorded_voices(runtime, &read16)).uniq.sort
               end
 

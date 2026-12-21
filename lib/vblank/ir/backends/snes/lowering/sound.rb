@@ -496,8 +496,14 @@ module VBlank
             # What the DSP writes for this game's sound-log entries are worked out with.
             def sound_voicing = DSPWrites::Voicing.new(waves: @sound_waves, parts: @music.parts, effects: @music.effect_names)
 
-            # What a reader needs to tell which voices the sound effects hold as the game runs.
+            # What a reader needs to tell which voices the sound effects hold as the game runs: in
+            # the sound unit's own memory on the sound program, in work RAM on the console's player.
             def sound_effect_voicing
+              if sound_program?
+                return Runtime::SoundProgram::HeldVoices.new(recording_voices: SNES::Music.recording_voices(@program),
+                                                             first_effect_lane: compact_songs.most_lanes)
+              end
+
               Runtime::Effects::HeldVoices.new(effect_ranks: @music.effect_rank_places,
                                                recording_voices: SNES::Music.recording_voices(@program))
             end

@@ -166,7 +166,7 @@ module VBlank
       def sound_effect_voices
         refuse_missing_build_record!("which voices its sound effects hold")
         ensure_rendered!
-        @rom.built.sound_effect_voices { |address| mem16(address) }.map { |voice| channels.fetch(voice) }
+        @rom.built.sound_effect_voices(sound_ram) { |address| mem16(address) }.map { |voice| channels.fetch(voice) }
       end
     end
   end

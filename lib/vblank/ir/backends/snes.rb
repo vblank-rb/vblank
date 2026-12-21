@@ -95,7 +95,7 @@ module VBlank
 
           # The voices, by number, the game's sound effects hold now, read through +read16+ (a word of
           # work RAM at an address).
-          def sound_effect_voices(&read16) = sound_effect_voicing.voices(runtime, &read16)
+          def sound_effect_voices(sound_ram, &read16) = sound_effect_voicing.voices(runtime, sound_ram, &read16)
 
           # How many bytes each of the game's routines takes, biggest first.
           def routine_sizes = RoutineSize.summed(routines)
