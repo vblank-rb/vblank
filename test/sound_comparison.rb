@@ -96,6 +96,23 @@ module SoundComparison
   SQUARE_VOICES = %i[square1 square2].freeze
 
   FULL_VOLUME = 15
+
+  # What the console's recording has that the desktop build does not, and SoundMatch is told to
+  # leave out, each with whose it is:
+  #
+  # - The click where a voice is switched off: the output's high-pass filter, which is the
+  #   hardware's (Pan
+  #   Docs, "Audio details": the HPF is on the DMG, the Color and the Advance, most aggressive on the
+  #   Advance), modelled by mGBA (src/gb/audio.c, GBAudioSample, FILTER = 65368). The desktop build has none:
+  #   gba-gdux5 for the Advance, gba-qyenv for the Color. Until then clicks are ignored (ignore_clicks:).
+  # - The harmonics above this, which the recording has lower than the desktop build by 6 dB from 4
+  #   kHz: mGBA's
+  #   band-limited resampler to 44,100 a second (blip_buf, in ruby-gba-emulator), the emulator's and not the
+  #   hardware's, so allowed for here and not a gap.
+  # - The hiss's tilt across the bands (native_hiss_response_db): the same two, the filter's low end
+  #   and the
+  #   resampler's high end, measured once.
+  ROLLOFF_FROM_HZ = 3500.0
   LOUDNESS_SLACK = 1.5  # steps of FULL_VOLUME
   HEARD = 0.75          # a voice at least this loud is sounding...
   PITCH_SLACK = 0.01    # as a share of the pitch
@@ -260,7 +277,9 @@ module SoundComparison
     voices.each do |voice|
       console = console_voice(program, voice, frames: frames + MOST_FRAMES_APART, buttons: buttons, side: side)
       native = native_voice(program, voice, frames: frames, buttons: buttons, side: side)
-      match = VBlank::Diagnostics::SoundMatch.compare(console, native, gain_db: gain)
+      response = voice == :noise ? native_hiss_response_db : nil
+      match = VBlank::Diagnostics::SoundMatch.compare(console, native, gain_db: gain, hiss_response_db: response,
+                                                      ignore_clicks: true, harmonics_to_hz: ROLLOFF_FROM_HZ)
 
       flunk "the console never plays #{voice} in this run, so there is nothing to compare it with" if match.notes.zero?
       assert_predicate match, :match?, "the desktop build's #{voice} does not sound like the console's: #{match.report}"
@@ -338,6 +357,28 @@ module SoundComparison
                         full_jump: 1)
       jumps = (0...voice.frame_count).map { |index| voice.jump(index) }.select(&:positive?)
       jumps.sort[jumps.length / 2] # the middle one of the frames it sounds in
+    end
+  end
+
+  # How the console's output plays a hiss over the desktop build's, band by band, in decibels: found
+  # by playing a long high hiss on each, once, and kept. The console's output is not flat the way
+  # the desktop build's is, and the difference is the same for every hiss
+  # (SoundMatch.hiss_response_db).
+  def native_hiss_response_db
+    program = program_of do
+      enable_sound
+      count = var :count, 0
+      game_loop do
+        count += 1
+        noise pitch: :high, decay: :none, volume: 15 if count == 4
+      end
+    end
+    Ractor.store_if_absent(:sound_comparison_native_hiss_response_db) do
+      heard = [[:console, CONSOLE_RATE], [:native, Native::HeadlessRun::SOUND_RATE]].map do |side, rate|
+        samples = side == :console ? console_samples(program, frames: 45, only: :noise) : native_samples(program, frames: 45, only: :noise)
+        Heard.new(kind: :noise, samples: samples, rate: rate, full_jump: 1)
+      end
+      VBlank::Diagnostics::SoundMatch.hiss_response_db(*heard, from: 0.2, to: 0.65)
     end
   end
 

@@ -25,7 +25,10 @@ class TestSoundMatch < Minitest::Test
   end
 
   def test_the_same_notes_at_another_sample_rate_match
-    assert_match_of(heard(THREE, rate: 44_100), heard(THREE, rate: 48_000))
+    # A wave made a sample at a time folds its high harmonics back down differently at each rate, so
+    # the harmonics are read to 3.5 kHz, as a caller that knows the two are made on different clocks
+    # says.
+    assert_match_of(heard(THREE, rate: 44_100), heard(THREE, rate: 48_000), harmonics_to_hz: 3500.0)
   end
 
   def test_a_recording_shifted_within_the_allowed_lag_matches_and_the_lag_is_found
@@ -109,8 +112,31 @@ class TestSoundMatch < Minitest::Test
   def test_a_hiss_matches_itself_and_not_a_hiss_a_rung_out
     hiss = ->(step_hz) { Heard.new(hiss_samples(step_hz, 44_100), 44_100) }
 
-    assert_match_of(hiss.call(8_000), hiss.call(8_000))
-    assert_difference :tone, hiss.call(8_000), hiss.call(8_000 * (1 + (1 / 7.0)))
+    flat = Array.new(SoundMatch::HISS_BAND_EDGES.size - 1, 0.0) # the two play a hiss alike
+    assert_match_of(hiss.call(8_000), hiss.call(8_000), hiss_response_db: flat)
+    assert_difference :tone, hiss.call(8_000), hiss.call(8_000 * (1 + (1 / 7.0))), hiss_response_db: flat
+  end
+
+  def test_a_click_where_a_note_ends_is_a_note_unless_it_is_said_to_be_ignored
+    clicked = heard(THREE)
+    click_at = (1.45 * 44_100).round
+    clicked.samples[click_at, 600] = (0...600).map { |at| (9000 * (0.9965**at)).round }
+
+    assert_difference :extra_note, heard(THREE), clicked
+    assert_match_of(heard(THREE), clicked, ignore_clicks: true)
+  end
+
+  def test_a_second_recording_louder_by_its_make_matches_only_when_told_so
+    louder = heard(THREE.map { |note| Note.new(start: note.start, hertz: note.hertz, volume: note.volume * 2) })
+
+    assert_difference :loudness, heard(THREE), louder
+    assert_match_of(heard(THREE), louder, gain_db: 6.02)
+  end
+
+  def test_a_note_3_decibels_off_the_known_gain_does_not_match
+    louder = THREE.map { |note| Note.new(start: note.start, hertz: note.hertz, volume: note.volume * 2 * (10**(3 / 20.0))) }
+
+    assert_difference :loudness, heard(THREE), heard(louder), gain_db: 6.02
   end
 
   private
@@ -152,14 +178,14 @@ class TestSoundMatch < Minitest::Test
     end
   end
 
-  def assert_match_of(first, second)
-    result = SoundMatch.compare(first, second)
+  def assert_match_of(first, second, **allowances)
+    result = SoundMatch.compare(first, second, **allowances)
 
     assert_predicate result, :match?, result.report
   end
 
-  def assert_difference(kind, first, second)
-    result = SoundMatch.compare(first, second)
+  def assert_difference(kind, first, second, **allowances)
+    result = SoundMatch.compare(first, second, **allowances)
 
     refute_predicate result, :match?, "the two matched"
     assert_includes result.differences.map(&:kind), kind, result.report
