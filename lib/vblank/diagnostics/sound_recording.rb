@@ -25,6 +25,15 @@ module VBlank
       CARTRIDGE_RATES = Ractor.make_shareable({ gba: 44_100, gbc: 44_100, snes: 48_000, genesis: 44_100, ps1: 44_100,
                                                 dos: 44_100 })
 
+      # The most a cartridge's recording may begin short of the frames it ran for, in seconds, and
+      # be
+      # made up with silence (heard_in). Measured on a run with no lead-in: an emulator hands over a
+      # little less than the frames it ran for before anything has sounded: the Advance's 631 or 632
+      # samples (14.3 ms) at every length of run, the Super Nintendo's 113 (2.4 ms), and none on the
+      # Genesis, the Color and the PlayStation, which hand over more than they ran for. A recording
+      # further short has lost the start of a note, which silence would hide from the comparison.
+      MOST_SHORT_AT_START_SECONDS = 0.0144
+
       # The quiet between the two recordings of a pair written one after the other (#write_pair).
       PAIR_GAP_SECONDS = 0.5
 
@@ -106,8 +115,19 @@ module VBlank
         # where nothing has sounded yet: the recording is made as long as the frames, so it begins
         # at their start.
         short = [wanted - heard.size, 0].max
+        refuse_recording_short_at_start!(reader.console, short, rate)
         new(samples: Array.new(short, 0) + heard.last(wanted), rate: rate, frame_seconds: frame_seconds)
       end
+
+      def self.refuse_recording_short_at_start!(console, short, rate)
+        return if short.fdiv(rate) <= MOST_SHORT_AT_START_SECONDS
+
+        raise ArgumentError, "The #{console} emulator handed over #{format('%.1f', short.fdiv(rate) * 1000)} ms less sound than " \
+                             "the frames it ran for, and #{format('%.1f', MOST_SHORT_AT_START_SECONDS * 1000)} ms is the most it falls " \
+                             "short at the start. A note at the start would be missing, and silence put there would hide it. " \
+                             "To fix this, play more frames, or start the sound after the first frames."
+      end
+      private_class_method :refuse_recording_short_at_start!
 
       # Two recordings written to +path+ as one .wav file of two speakers, for a person to hear them
       # together. +layout+ :in_turn plays +first+, a moment's quiet (PAIR_GAP_SECONDS), then +second+,
