@@ -99,6 +99,9 @@ module VBlank
       # How many frames the machine has played since it was made, the start-up included.
       def frames_played = @core.frames
 
+      # The samples a second of #audio_by_frame.
+      def sample_rate = @core.sample_rate
+
       # How many frames a second the card draws now, which the video mode sets: about 70 in mode 13h
       # and 60 in the BIOS's text mode (Core#fps).
       def frames_per_second = @core.fps
