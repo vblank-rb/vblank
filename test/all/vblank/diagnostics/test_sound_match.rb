@@ -184,9 +184,8 @@ class TestSoundMatch < Minitest::Test
   def test_a_hiss_matches_itself_and_not_a_hiss_a_rung_out
     hiss = ->(step_hz) { Heard.new(hiss_samples(step_hz, 44_100), 44_100) }
 
-    flat = Array.new(SoundMatch::HISS_BAND_EDGES.size - 1, 0.0) # the two play a hiss alike
-    assert_match_of(hiss.call(8_000), hiss.call(8_000), hiss_response_db: flat)
-    assert_difference :tone, hiss.call(8_000), hiss.call(8_000 * (1 + (1 / 7.0))), hiss_response_db: flat
+    assert_match_of(hiss.call(8_000), hiss.call(8_000), hiss: true)
+    assert_difference :tone, hiss.call(8_000), hiss.call(8_000 * (1 + (1 / 7.0))), hiss: true
   end
 
   def test_a_click_is_a_note_unless_it_is_named_as_a_pop

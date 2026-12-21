@@ -192,28 +192,16 @@ module VBlank
 
       # +expected+ and +got+ are recordings. The first is the answer key.
       #
+      # +hiss:+ says the recordings are of the noise voice's hiss, which has no pitch and is read by
+      # its bands.
+      #
       # +gain_db+ is how much louder the second is than the first by its make, in decibels: a
       # console's emulator and a desktop build do not play a full note at the same level, and the
       # one measured difference is allowed for, found by playing the same full note on each (a test
       # does so once). Every window's loudness is compared after it.
-      def self.compare(expected, got, max_lag_seconds: MAX_LAG_SECONDS, gain_db: 0.0, hiss_response_db: nil,
+      def self.compare(expected, got, max_lag_seconds: MAX_LAG_SECONDS, gain_db: 0.0, hiss: false,
                       pops: [], harmonics_to_hz: nil)
-        new(expected, got, max_lag_seconds, Allowances.new(gain_db, hiss_response_db, pops, harmonics_to_hz)).result
-      end
-
-      # How the second plays a hiss over the first, band by band, in decibels (what
-      # +hiss_response_db:+ of #compare is given): the power of each octave band, summed over the
-      # windows from +from+ to +to+ seconds of each recording, the second's over the first's. A
-      # console's output is not flat the way a desktop build's is, by an amount that is the same for
-      # every hiss, so one hiss played on both is read once and every hiss after is compared
-      # allowing for it.
-      def self.hiss_response_db(expected, got, from:, to:)
-        sums = [expected, got].map do |recording|
-          side = Side.new(recording)
-          windows = Array.new(((to - from) / WINDOW_SECONDS).floor) { |at| side.window(from + (at * WINDOW_SECONDS)) }
-          windows.map(&:hiss_band_powers).transpose.map(&:sum)
-        end
-        sums[0].zip(sums[1]).map { |first, second| first.positive? && second.positive? ? 10 * Math.log10(second / first) : 0.0 }
+        new(expected, got, max_lag_seconds, Allowances.new(gain_db, hiss, pops, harmonics_to_hz)).result
       end
 
       # How loud a stretch of +recording+ is, in decibels from full scale: the standard deviation of
@@ -240,9 +228,9 @@ module VBlank
       attr_reader :result
 
       def initialize(expected, got, max_lag_seconds, allowances)
-        @sides = [expected, got].map { |recording| Side.new(recording, about_zero: !allowances.hiss_response_db.nil?) }
+        @sides = [expected, got].map { |recording| Side.new(recording, about_zero: allowances.hiss) }
         @gain_db = allowances.gain_db
-        @hiss_response_db = allowances.hiss_response_db
+        @hiss = allowances.hiss
         @harmonics_to_hz = allowances.harmonics_to_hz
         @windows = 0
         lag = lag_seconds(max_lag_seconds)
@@ -388,7 +376,7 @@ module VBlank
       # does to within ONSET_APART_SECONDS, and where the level falls that moves a window's loudness
       # by the fall per second times that much, which is added to the allowed difference.
       def compare_decay(at, first, second)
-        return [] if @hiss_response_db
+        return [] if @hiss
 
         slope = [first, second].map(&:level_range_db).max / WINDOW_SECONDS
         allowed = LOUDNESS_DB + (slope * ONSET_APART_SECONDS)
@@ -402,7 +390,7 @@ module VBlank
       # drawn from a noise, and a hiss a rung out moves each band by less than that, but over
       # HISS_TOGETHER windows the uncertainty is down by their square root and the rung is not.
       def compare_hisses_together(hisses)
-        return [] if hisses.size < HISS_TOGETHER || @hiss_response_db.nil?
+        return [] if hisses.size < HISS_TOGETHER || !@hiss
 
         offsets = hiss_offsets
         sums = hisses.map { |_, first, second| [first.hiss_band_powers, second.hiss_band_powers] }.transpose.map { |side| side.transpose.map(&:sum) }
@@ -417,7 +405,7 @@ module VBlank
 
       def compare_window(at, first, second)
         found = []
-        levels = @hiss_response_db ? hiss_levels(first, second) : [first.level_db, second.level_db, @gain_db]
+        levels = @hiss ? hiss_levels(first, second) : [first.level_db, second.level_db, @gain_db]
         if (levels[1] - levels[0] - levels[2]).abs > LOUDNESS_DB
           found << Difference.new(at: at, kind: :loudness, expected: levels[0], got: levels[1])
         end
@@ -426,14 +414,14 @@ module VBlank
       end
 
       # What the two sound like, where each is a note, or each a hiss (read only where a caller says
-      # how the second plays a hiss over the first, +hiss_response_db+: a window with no pitch is
-      # otherwise as likely a note too low for a window to hold its waves): a note against a hiss is
+      # the recordings are of a hiss, +hiss:+: a window with no pitch is otherwise as likely a note
+      # too low for a window to hold its waves): a note against a hiss is
       # a difference, and a window where the pitch moves (a slide, a wobble, a note changing in it)
       # has no pitch to compare.
       def compare_character(at, first, second)
         kinds = [first.character, second.character]
         return compare_pitch_track(at, first, second) if kinds.include?(:moving)
-        return (@hiss_response_db ? compare_hiss_bands(at, first, second) : []) if kinds == %i[hiss hiss]
+        return (@hiss ? compare_hiss_bands(at, first, second) : []) if kinds == %i[hiss hiss]
         return [Difference.new(at: at, kind: :pitch, expected: first.hertz || 0.0, got: second.hertz || 0.0)] if kinds.uniq.size == 2
 
         cents = 1200 * Math.log2(second.hertz / first.hertz)
@@ -499,9 +487,10 @@ module VBlank
         [decibels.call(first.hiss_band_powers), decibels.call(corrected), 0.0]
       end
 
-      # What the second's hiss is expected to be over the first's in each octave band, in decibels:
-      # measured (hiss_response_db), or the one gain.
-      def hiss_offsets = @hiss_response_db || Array.new(HISS_BAND_EDGES.size - 1, @gain_db)
+      # What the second's hiss is expected to be over the first's in each band, in decibels: the one
+      # gain, the same in every band (the console's output is flat across them, as the desktop's is
+      # through the emulator's resampler, EmulatorBlip).
+      def hiss_offsets = Array.new(HISS_BAND_EDGES.size - 1, @gain_db)
 
       def compare_hiss_bands(at, first, second)
         distance = first.hiss_band_distance(second, hiss_offsets)
@@ -511,7 +500,7 @@ module VBlank
       # What a caller that knows the console says differs between its two recordings by the make of
       # what played them and not by the sound (SoundMatch.compare says each). Nothing here is
       # assumed.
-      Allowances = Data.define(:gain_db, :hiss_response_db, :pops, :harmonics_to_hz)
+      Allowances = Data.define(:gain_db, :hiss, :pops, :harmonics_to_hz)
       private_constant :Allowances
 
       # One recording, read: its envelope, its note starts and the windows of it.

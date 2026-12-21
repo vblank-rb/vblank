@@ -301,8 +301,7 @@ class TestNativePlaystationSounds < Minitest::Test
     program = built_for_the_playstation(&game)
     beetle = Heard.new(beetle_samples(program, frames + MOST_FRAMES_APART + 2, side), BEETLE_RATE)
     native = Heard.new(native_samples(program, frames, side), NATIVE_RATE)
-    flat = hiss ? Array.new(VBlank::Diagnostics::SoundMatch::HISS_BAND_EDGES.size - 1, GAIN_DB) : nil
-    match = VBlank::Diagnostics::SoundMatch.compare(beetle, native, gain_db: GAIN_DB, hiss_response_db: flat,
+    match = VBlank::Diagnostics::SoundMatch.compare(beetle, native, gain_db: GAIN_DB, hiss: hiss,
                                                     max_lag_seconds: MOST_LAG_FRAMES * VBlank::Console.described(:ps1).frame_seconds)
 
     flunk "the PlayStation program made no sound" if match.notes.zero?
