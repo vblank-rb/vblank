@@ -134,6 +134,7 @@ class TestScenePartsVerbs < Minitest::Test
     pulse: -> { pulse sprite(:block, at: [0, 0]), to: 1.5 },
     release_music: -> { release_music },
     screen_spot: -> { screen_spot place(:room, &TestScenePartsVerbs.room) && :room, 0, seen_by: viewer(:eye, at: [0, 0, 0]) },
+    sound_driver_clock: -> { sound_driver interrupts_per_second: 4096 / 68r; sound_driver_clock :timer },
     stop_wave: -> { enable_sound; stop_wave },
     wave: -> { enable_sound; wave :sine, :C4 },
     draw_place: -> { screen :bitmap, tear_free: true; place(:room, &TestScenePartsVerbs.room); draw_place :room, seen_by: viewer(:eye, at: [0, 0, 0]) },
