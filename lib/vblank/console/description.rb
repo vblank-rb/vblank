@@ -508,11 +508,12 @@ module VBlank
                               # frame: its common driver (MP2K) is called once from the vertical
                               # blank interrupt (pret/pokeemerald, src/main.c VBlankIntr calling
                               # m4aSoundMain). The timer wakes twice in each frame instead, 140,448
-                              # cycles apart (GBATEK, "GBA Timers"), because a Score ticks 60 times
-                              # a second (Audio::Score::FRAME_RATE) and a wake walks one tick at
-                              # most, so a wake once a frame, a little under 60 a second, could not
-                              # walk the default Score. Two wakes a frame can.
+                              # cycles apart (GBATEK, "GBA Timers"), a rate kept from when a wake
+                              # walked one tick at most and a Score ticks 60 times a second
+                              # (Audio::Score::FRAME_RATE). A wake now walks every tick that is due,
+                              # so a wake once a frame would also play it.
                               sound_timer_rate: Rational(16_777_216, 140_448), mix_lines_before_blank: 160,
+                              sound_walks_every_due_tick: true,
                               cycles_a_second: 16_777_216, cycles_a_frame: 280_896, cycles_a_line: 1232,
                               # The sound copy moves four 32-bit words at a time: sixteen 8-bit samples.
                               samples_a_copy: 16,
@@ -587,10 +588,10 @@ module VBlank
                             # every vertical blank handler, and pret/pokered home/vblank.asm calls
                             # its Audio update the same way. The timer wakes twice in each frame
                             # instead, 35,112 cycles apart (Pan Docs, "Rendering": 70,224 dots a
-                            # frame), because a Score ticks 60 times a second
-                            # (Audio::Score::FRAME_RATE) and a wake walks one tick at most, so a
-                            # wake once a frame, a little under 60 a second, could not walk the
-                            # default Score. Two wakes a frame can.
+                            # frame), a rate kept from when a wake walked one tick at most and a
+                            # Score ticks 60 times a second (Audio::Score::FRAME_RATE). A wake now
+                            # walks every tick that is due, so a wake once a frame would also play
+                            # it.
                             sound_timer_rate: Rational(4_194_304, 35_112), sound_walks_every_due_tick: true,
                             cycles_a_second: 4_194_304, cycles_a_frame: 70_224,
                             timer_requests_wait_for_pass_end: true, timer_rows_end_with_frame: true,

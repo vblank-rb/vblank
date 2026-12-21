@@ -649,7 +649,17 @@ module VBlank
           # What a game whose sound driver names a timer says about how its program wakes, read off
           # the program before the player is prepared.
           DriverFacts = Data.define(:song_steps, :effect_step, :on_song_tempo, :count_at_song_start,
-                                    :starts_on_tick, :silent_stops_ticks, :keeps_last_request)
+                                    :starts_on_tick, :silent_stops_ticks, :keeps_last_request) do
+            # Can a wake make more than one tick due? Only a tempo faster than the wakes can, and a
+            # game with none keeps the one walk a wake and pays nothing for the loop
+            # (#emit_wake_ticks).
+            def several_ticks_a_wake?
+              effect_step > IR::Tunes::CLOCK_MODULUS ||
+                song_steps.each_value.any? do |stretches|
+                  stretches.any? { |_, step| step > IR::Tunes::CLOCK_MODULUS }
+                end
+            end
+          end
 
           def prepare_driver_facts(program)
             @driver = @driver_facts = @driver_program = nil
@@ -1278,11 +1288,39 @@ module VBlank
             emit_pick_up_requests
             emit_wake_song_switch
             emit_wake_counts
-            emit_wake_player
+            emit_wake_ticks
             emit_step_swells if @swells.any?
             emit_step_wobbles if @wobbles
             emit_step_shapes if @shape_steps
             @driver.emit_move_on
+          end
+
+          # The wake's ticks, each walked in turn (Reference::Player#timer_wake): SONG_TICK and
+          # EFFECT_TICK hold how many ticks of each came round (#emit_step_tempo_count), and each
+          # walk of the player takes one off each that is not nought, so a tick walks while the
+          # count it leaves is not nought. A wake with no tick of either walks once, for the
+          # effects asked for and the music volume.
+          def emit_wake_ticks
+            return emit_wake_player unless @driver_facts.several_ticks_a_wake?
+
+            e = @emitter
+            again = e.gensym
+            e.place_label(again)
+            emit_wake_player
+            [DriverTimer::SONG_TICK, DriverTimer::EFFECT_TICK].each do |count|
+              left = e.gensym
+              @primitives.load_var(ACC, count)
+              e.emit(ASM.cmp_imm(ACC, 0))
+              e.emit_branch(:bcond, left, cond: :eq)
+              e.emit(ASM.sub_imm(ACC, ACC, 1))
+              @primitives.store_var(ACC, count)
+              e.place_label(left)
+            end
+            @primitives.load_var(ACC, DriverTimer::SONG_TICK)
+            @primitives.load_var(TMP, DriverTimer::EFFECT_TICK)
+            e.emit(ASM.orr_reg(ACC, ACC, TMP))
+            e.emit(ASM.cmp_imm(ACC, 0))
+            e.emit_branch(:bcond, again, cond: :ne)
           end
 
           def emit_wake_song_switch
