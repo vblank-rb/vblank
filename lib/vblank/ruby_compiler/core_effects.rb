@@ -66,8 +66,8 @@ module VBlank
       # The pure reads of a Hash made of words, given words.
       HASH_READS = %i[[] fetch key? include? dig size length empty? keys values].freeze
 
-      # The pure methods of any Array, which cut, join and measure it and ask its items nothing.
-      ARRAY_SHAPE = %i[drop take + [] size length empty? first last to_a].freeze
+      # The pure methods of any Array, which cut, join, turn and measure it and ask no item.
+      ARRAY_SHAPE = %i[drop take rotate + [] size length empty? first last to_a].freeze
 
       # The pure methods of a Range from one whole number to another, or of one with an end left out where
       # they count nothing: a count of those may never end, and other ends may call a game's own `<=>`.
