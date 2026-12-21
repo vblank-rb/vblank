@@ -154,16 +154,20 @@ class TestSongPitchSlides < Minitest::Test
     assert_match(/:fast, :medium, :slow or :none/, error.message)
     assert_match(/every: 1..7, shift: 1..7/, error.message)
   end
-  # The voice looks one step ahead, so the step to a pitch whose next step is past the top
-  # switches it off then: that pitch is never heard, and a console that plays the steps itself
-  # (counts_until_still) must not sound it either.
-  def test_the_highest_pitch_a_slide_up_reaches_is_never_in_its_steps
+  # The voice looks one step ahead, so the step to a count whose next step is past the top switches
+  # it off then: that count is never heard, and a console that plays the steps itself must not
+  # sound it either. Worked by hand from the voice's rule (rg_sound.c's slid_wave_ticks and
+  # slide_one_tick; Pan Docs "Sound Channel 1": the frequency is calculated again at once after
+  # every step, and the channel is switched off if that overflows): a count climbs by itself shifted
+  # right by 2 and the top is 2048. From 700: 700 + 175 = 875, + 218 = 1093, + 273 = 1366, + 341 =
+  # 1707, and 1707 + 426 = 2133 is past the top, so the step to 1707 switches the voice off.
+  def test_a_slide_up_never_sounds_the_count_whose_next_step_is_past_the_top
     slide = VBlank::Audio::PitchSlide.upward(every: 2, shift: 2)
-    counts = slide.counts_until_still(1400)
 
-    assert_nil counts.last
-    counts[0...-1].each { |count| refute slide.runs_out_from?(count), "#{count} is heard" }
-    assert_equal counts.first(counts.length - 1), slide.counts_from(1400, 50).first(counts.length - 1)
-    assert_nil slide.counts_from(1400, 50).last
+    assert_equal [875, 1093, 1366, nil], slide.counts_until_still(700)
+    assert_equal [875, 1093, 1366, nil], slide.counts_from(700, 50)
+    assert_equal [875, 1093], slide.counts_from(700, 2)
+    # 1400 + 350 = 1750, and 1750 + 437 = 2187 is past the top: the first step switches it off.
+    assert_equal [nil], slide.counts_until_still(1400)
   end
 end
