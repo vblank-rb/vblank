@@ -514,6 +514,7 @@ module VBlank
               period = Runtime.timer_count(memory.screen)
               # The moment the counter is read is a label of its own (DOS::SoundClock).
               emit_counter_now(asm, period, latched: "rt_music_retrace_latched")
+              emit_frames_taken_raised_to_retraces_seen(asm, at, period)
               asm.mov(at.call(MARK_COUNT), :eax)
               # How long ago the timer chip's last interrupt came, in counts: a whole period where
               # one is raised and not served (the count is then at or below nought).
@@ -529,6 +530,47 @@ module VBlank
               asm.pop(:eax)
               asm.popf
               asm.ret
+            end
+
+            # The frames a pass took are counted as its wait begins (Runtime.emit_frames_this_pass),
+            # and the wait then runs on to the next retrace. A retrace the wait never saw (the
+            # processor away for a stretch that held it, as DOSBox is for about a millisecond now
+            # and then) makes the pass a frame longer than counted, so the wakes of that frame would
+            # be played a pass late. Here the retrace is seen and the counter is read (EAX), so the
+            # clocks gone by since the last mark are the frames the pass took, rounded to the
+            # nearest whole frame; where that is more than was counted, it is kept in
+            # Frame::FRAMES_TAKEN, which the pass's close and the reader's record of the pass both
+            # take. Not for the first pass, which is one frame however long setting up took, nor
+            # before it. Keeps EAX (the counter) and EDX; changes ECX, which the caller keeps.
+            def self.emit_frames_taken_raised_to_retraces_seen(asm, at, period)
+              frame_counts = period * TICKS_A_FRAME
+              asm.cmp(at.call(Frame::PASSES), 1)
+              asm.jbe("rt_music_retraces_counted")
+              asm.push(:edx)
+              asm.push(:eax)
+              asm.push(:eax)
+              asm.mov(:eax, at.call(Frame::TIMER_TICKS))
+              asm.sub(:eax, at.call(Frame::TICKS_MARK))
+              asm.mov(:ecx, period)
+              asm.mul(:ecx)
+              asm.pop(:edx)
+              asm.add(:eax, at.call(MARK_COUNT))
+              asm.sub(:eax, :edx)
+              asm.add(:eax, frame_counts / 2)
+              asm.xor(:edx, :edx)
+              asm.mov(:ecx, frame_counts)
+              asm.div(:ecx)
+              asm.cmp(:eax, 255)
+              asm.jbe("rt_music_retraces_fit_byte")
+              asm.mov(:eax, 255)
+              asm.label("rt_music_retraces_fit_byte")
+              asm.cmp(at.call(Frame::FRAMES_TAKEN), :eax)
+              asm.jae("rt_music_retraces_kept")
+              asm.mov(at.call(Frame::FRAMES_TAKEN), :eax)
+              asm.label("rt_music_retraces_kept")
+              asm.pop(:eax)
+              asm.pop(:edx)
+              asm.label("rt_music_retraces_counted")
             end
 
             def self.emit_pass_close(asm, memory, at, timer)
