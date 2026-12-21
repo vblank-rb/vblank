@@ -128,26 +128,28 @@ class TestHeardSoundEffectsOnTheSuperNintendo < Minitest::Test
   # through the frame after the effect's last sound, so the effect heard alone stops at that
   # boundary and the original's, which has no tune to take the voice, rings on to the wake: measured
   # 386 samples of the console's 48,000 a second (8.042 ms, a little under half a frame) at each of
-  # the four strikes, the same at all four. Every other thing the comparison reads (every note's
+  # the four strikes, the same at all four; from a snapshot, where bsnes's sound after a load is a
+  # few samples off the console's, 382 at each. Every other thing the comparison reads (every note's
   # start, loudness, pitch and tone, and that no note is missing or extra) is held as for any two
   # cartridges; the end to the wake is held by #assert_effect_ends_on_the_same_wake, from the chip's
   # own writes. An end any other distance apart is a difference, early or late: an end is placed to
   # a sample, so one sample either side of the measure is read alike and two are not.
   MEASURED_END_LATE_SAMPLES = 386
+  MEASURED_END_LATE_SAMPLES_FROM_A_SNAPSHOT = 382
   SNES_RATE = VBlank::Diagnostics::SoundRecording::CARTRIDGE_RATES.fetch(:snes)
   MEASURED_END_LATE_SECONDS = MEASURED_END_LATE_SAMPLES.fdiv(SNES_RATE)
   ONE_SAMPLE_SECONDS = 1.0 / SNES_RATE
 
   # The differences that are not an end the measured distance after the first's.
-  private def differences_but_the_measured_end(differences)
+  private def differences_but_the_measured_end(differences, samples: MEASURED_END_LATE_SAMPLES)
     differences.reject do |difference|
       found = difference.found
-      found.kind == :offset && ((found.got - found.expected) - MEASURED_END_LATE_SECONDS).abs <= ONE_SAMPLE_SECONDS
+      found.kind == :offset && ((found.got - found.expected) - samples.fdiv(SNES_RATE)).abs <= ONE_SAMPLE_SECONDS
     end
   end
 
-  private def assert_alike_but_for_the_ends_within_a_wake(compared, strikes: STRIKES.size)
-    others = differences_but_the_measured_end(compared.differences)
+  private def assert_alike_but_for_the_ends_within_a_wake(compared, strikes: STRIKES.size, samples: MEASURED_END_LATE_SAMPLES)
+    others = differences_but_the_measured_end(compared.differences, samples: samples)
 
     assert_empty others.map { |difference| [difference.found.kind, difference.found.at.round(3)] }, VBlank::Testing::HeardAlike.difference_message(compared)
     assert_operator compared.mixed.notes, :>=, strikes, "every strike is heard"
@@ -162,6 +164,14 @@ class TestHeardSoundEffectsOnTheSuperNintendo < Minitest::Test
 
       assert_equal [end_apart], differences_but_the_measured_end([end_apart])
     end
+  end
+
+  # Each way of playing has its own measured end, and the other's is a difference.
+  def test_an_end_from_a_snapshot_is_not_the_measured_end_from_power_on_and_the_other_way_round
+    from_a_snapshot = VBlank::Playthroughs::HeardDifference.new(found: VBlank::Diagnostics::SoundMatch::Difference.new(at: 1.0, kind: :offset, expected: 1.0, got: 1.0 + (MEASURED_END_LATE_SAMPLES_FROM_A_SNAPSHOT.fdiv(SNES_RATE))))
+
+    assert_equal [from_a_snapshot], differences_but_the_measured_end([from_a_snapshot])
+    assert_empty differences_but_the_measured_end([from_a_snapshot], samples: MEASURED_END_LATE_SAMPLES_FROM_A_SNAPSHOT)
   end
 
   def test_an_effect_end_the_measured_distance_after_is_not_a_difference
@@ -238,7 +248,7 @@ class TestHeardSoundEffectsOnTheSuperNintendo < Minitest::Test
 
       struck_after_the_start = STRIKES.count { |at| at > 95 }
       assert_alike_but_for_the_ends_within_a_wake cold, strikes: struck_after_the_start
-      assert_alike_but_for_the_ends_within_a_wake warm, strikes: struck_after_the_start
+      assert_alike_but_for_the_ends_within_a_wake warm, strikes: struck_after_the_start, samples: MEASURED_END_LATE_SAMPLES_FROM_A_SNAPSHOT
       # bsnes's sound after a load is within a few thousandths of the console's
       # (SNESKit#frames_sound_settles_after_load), and the comparison holds each to the same
       # standard, so the two both pass and are the same length.
