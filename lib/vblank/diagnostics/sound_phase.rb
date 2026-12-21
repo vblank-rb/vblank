@@ -65,6 +65,8 @@ module VBlank
       SOUND_ON_BIT = 0x80
       # The Color's frame in clock units: 70,224 processor clocks, counted in double.
       COLOR_FRAME_UNITS = 2 * 70_224
+      # The Advance's frame in clocks: 280,896 (GBATEK, "LCD Timing").
+      ADVANCE_FRAME_CLOCKS = 280_896
 
       # Samples into a run, at +sample_rate+ a second, of the first envelope tick: +envelope_clock+
       # is a clock at which one falls, +pass_clock+ the clock the first pass starts at.
@@ -100,8 +102,10 @@ module VBlank
       end
 
       # The samples into a run of +program+ the sequencer's first envelope tick falls at the
-      # console's phase, at +sample_rate+ a second; nil when the cartridge never turns its sound on,
-      # never reaches its game loop in MOST_SETUP_FRAMES frames, or is for a console not read.
+      # console's phase, at +sample_rate+ a second; nil for a console whose phase is not read.
+      # A cartridge that never turns its sound on, or never reaches its game loop, in
+      # MOST_SETUP_FRAMES frames has no phase to read, and says so (ArgumentError) rather than
+      # leave the desktop build on a phase of its own that the console does not have.
       def self.of(program, sample_rate:)
         name = program.described_console.name
         return nil unless %i[gba gbc].include?(name)
@@ -121,8 +125,12 @@ module VBlank
         end
       end
 
+      # The game loop is reached when the first pass starts, and sound is switched on before it or
+      # in it: the frames are played until both have happened. The first pass starts at the blank
+      # before it, or, where setup is short and the pass starts before the first blank, where that
+      # blank would have been a frame earlier (the pass the desktop build starts its run with).
       def self.read_advance(core, cartridge, sample_rate)
-        span = cartridge.built.routines[Cartridge::BuildRecord::FRAME_ROUTINE] or return nil
+        span = cartridge.built.routines[Cartridge::BuildRecord::FRAME_ROUTINE] or refuse_unread!("has no game loop")
         core.record_arrivals([cartridge.built.frame_in_quick_memory? ? span.begin : span.end])
         core.watch_raises
         core.watch(Console::Hardware::REG_SOUNDCNT_X, true)
@@ -133,23 +141,29 @@ module VBlank
           core.run_frame
           writes.concat(core.take_changes)
           blanks.concat(core.take_raises.select { |kind, _| kind == :vblank }.map(&:last))
-          reached = core.take_arrivals.first&.last
-          break if reached
+          reached ||= core.take_arrivals.first&.last
+          break if reached && turn_on_write(writes)
         end
-        turned_on = turn_on_write(writes) or return nil
-        pass_clock = blanks.select { |clock| clock <= reached.to_i }.max
-        return nil unless reached && pass_clock
-
+        refuse_unread!("never reaches its game loop in #{MOST_SETUP_FRAMES} frames") unless reached
+        turned_on = turn_on_write(writes) or refuse_unread!("never switches its sound on in #{MOST_SETUP_FRAMES} frames")
+        pass_clock = blanks.select { |clock| clock <= reached.to_i }.max || ((blanks.min or refuse_unread!("shows no frame")) - ADVANCE_FRAME_CLOCKS)
         first_tick_samples(envelope_clock: advance_envelope_clock(turned_on[:cycle]), pass_clock: pass_clock,
                            beat: ADVANCE, sample_rate: sample_rate)
       end
       private_class_method :read_advance
 
+      def self.refuse_unread!(what)
+        raise ArgumentError, "The phase of the console's sound cannot be read: the cartridge #{what}. The desktop build would " \
+                             "step its volumes on a phase the console does not have. To fix this, switch the sound on " \
+                             "(`enable_sound`) in the game's setup or its first passes."
+      end
+      private_class_method :refuse_unread!
+
       # The Color's first pass ends where the runtime sets its waiting byte. The Color's sound is
       # already on when the game starts, so unless the game turns it off and on again its sequencer
       # has been counting since power-on, and the phase is read from where it stood at the start.
       def self.read_color(core, cartridge, sample_rate)
-        waiting = cartridge.built.runtime[IR::Backends::GBC::Runtime::Frame::WAITING] or return nil
+        waiting = cartridge.built.runtime[IR::Backends::GBC::Runtime::Frame::WAITING] or refuse_unread!("has no game loop")
         count_at_start, start_clock, step_at_start, skips_at_start = core.divider
         core.watch(Console::GBCHardware::NR52, true)
         core.watch(waiting, true)
@@ -164,7 +178,7 @@ module VBlank
           reached ||= changes.find { |change| change[:address] == waiting && change[:now].anybits?(1) }&.fetch(:cycle)
           break if reached
         end
-        after = blanks.find { |clock| reached && clock > reached } or return nil
+        after = blanks.find { |clock| reached && clock > reached } or refuse_unread!("never reaches its game loop in #{MOST_SETUP_FRAMES} frames")
         # The first pass runs straight on from the setup, mid-frame; the pass after it starts at the
         # next blank. The desktop's frame 2 is that pass, so its start is a frame before that blank.
         pass_clock = after - COLOR_FRAME_UNITS
