@@ -347,6 +347,7 @@ require_relative "guardrails/channel_conflict"
 require_relative "guardrails/song_needs_frames"
 require_relative "guardrails/song_instrument_unknown"
 require_relative "guardrails/effect_timer_too_fast"
+require_relative "guardrails/sound_driver_rate_too_fine"
 require_relative "guardrails/effect_on_timer_this_frame"
 require_relative "guardrails/effect_tune_tempo_unknown"
 require_relative "guardrails/sound_driver_not_made_yet"
@@ -420,6 +421,7 @@ module VBlank
         Checks::SongNeedsFrames.new,
         Checks::SongInstrumentUnknown.new,
         Checks::EffectTimerTooFast.new,
+        Checks::SoundDriverRateTooFine.new,
         Checks::EffectOnTimerThisFrame.new,
         Checks::EffectTuneTempoUnknown.new,
         Checks::ExactLoopNotMadeYet.new,

@@ -630,43 +630,12 @@ module VBlank
              *stretches.flat_map { |each| [each.size, *each.flatten] }].map { |number| number >= 2**31 ? number - 2**32 : number }
           end
 
-          # The runtimes keep a wake and a frame in a 32-bit number. A rate whose wake is not a whole number of
-          # cycles can need a unit so small that a frame is more units than that holds; the nearest rate whose
-          # wake is whole needs none (SoundTimeline#nearest_whole_cycle_rate). A first wake between two cycles
-          # can need such a unit too.
-          def refuse_wake_clock_too_fine!(clock)
-            timeline = SoundTimeline.of(@program)
-            console = @program.described_console
-            unless clock.frame < 2**31 && clock.wake < 2**31
-              period = timeline.wake_period
-              rate_fits = console.cycles_a_frame * period.denominator < 2**31 && period.numerator < 2**31
-              raise LoweringError, first_wake_too_fine_message(timeline, console) if rate_fits
-
-              raise LoweringError, "The sound driver's timer wakes #{timeline.wakes_a_second.to_f.round(3)} times a second. " \
-                                   "This build cannot count that rate exactly against the frame of the #{console.title}. " \
-                                   "To fix this, use #{timeline.nearest_whole_cycle_rate.to_f.round(3)} wakes a second. " \
-                                   "Each wake at that rate is a whole number of the console's cycles."
-            end
-            refuse_first_wake_too_late!(clock, console)
-          end
-
-          def first_wake_too_fine_message(timeline, console)
-            cycles = timeline.first_wake.round
-            "The sound driver's first wake is not on a whole cycle of the #{console.title}. This build cannot count it exactly. " \
-              "To fix this, give `first_wake_at:` a whole number of cycles, for example `#{cycles}r / #{console.cycles_a_second}`."
-          end
-
-          # The JavaScript runtime keeps the first wake's distance in a number that is exact only below 2**53,
-          # and every computer build refuses what one of them cannot play.
-          FIRST_WAKE_UNITS_LIMIT = 2**53
-
-          def refuse_first_wake_too_late!(clock, console)
-            return if clock.first < FIRST_WAKE_UNITS_LIMIT
-
-            latest = ((FIRST_WAKE_UNITS_LIMIT - 1) / clock.unit) / console.cycles_a_second
-            raise LoweringError, "The sound driver's first wake is #{(Rational(clock.first, clock.unit) / console.cycles_a_second).to_f.round(3)} " \
-                                 "seconds after the game starts. This build cannot count a first wake that late. " \
-                                 "Set `first_wake_at:` to #{latest} seconds or less."
+          # The runtimes keep a wake and a frame in a 32-bit number, so a rate or a first wake that
+          # needs a smaller unit than that holds is refused. Every build of the game refuses it in
+          # the same words (Guardrails::Checks::SoundDriverRateTooFine runs before a lowering does).
+          def refuse_wake_clock_too_fine!(_clock)
+            text = Guardrails::Checks::SoundDriverRateTooFine.refusal_text(SoundTimeline.of(@program), @program.described_console)
+            raise LoweringError, text if text
           end
 
           # The player reads the music volume the game keeps, when it keeps one: a game that never
