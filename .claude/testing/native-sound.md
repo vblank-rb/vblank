@@ -33,10 +33,12 @@ a fault in the sound. Hold such a button from frame 1 until what it does has sto
 
 ## Where the volume steps fall: the console's phase is read and handed over
 
-The Advance's frame sequencer counts from power-on, so where a note's volume steps fall depends
-on how long the cartridge's setup took before it turned the sound on. On the Advance the helper
-reads that phase from the cartridge's own run (`Diagnostics::SoundPhase`: the write that turns
-the sound on, and the vertical blank that starts the first pass) and starts the desktop run's
+The frame sequencer of the Advance and of the Color counts from power-on, so where a note's volume steps fall depends
+on how long the cartridge's setup took before it turned the sound on. The helper
+reads that phase from the cartridge's own run (`Diagnostics::SoundPhase`: where the sequencer stands, from the write that turns
+the sound on on the Advance and from the divider on the Color, and the vertical blank that starts the first pass) and starts the desktop run's
 sequencer there (`--sequencer-first-tick`, `SoundRecording.of(..., sequencer_first_tick:)`), so
 the two compare with no allowance (`test_native_sound_phase.rb`). A player's run keeps its
-default phase. The Color's phase is not read yet, so its recordings play at the default.
+default phase. The other consoles' phase is not read, so their recordings play at the default. A setup that takes
+more than about two frames on the Color makes the console start its game later than the helper's
+frame allowance, which fails as a lag and not as a phase.

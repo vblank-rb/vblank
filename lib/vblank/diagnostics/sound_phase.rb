@@ -2,72 +2,121 @@
 
 module VBlank
   module Diagnostics
-    # Where the Advance's frame sequencer falls against a game's first pass, read from the
+    # Where a console's sound frame sequencer falls against a game's first pass, read from the
     # cartridge's own run, so the desktop build's sound can step its volumes on the same beat.
     #
-    # ### What the console does
+    # The sound chip steps every voice's volume envelope from a frame sequencer, an eight-step
+    # count. Turning the sound on (setting the top bit of the sound-on register) restarts the count,
+    # and the envelope is clocked on its last step. The sequencer itself keeps time from power-on,
+    # so how long the cartridge's setup takes before it turns the sound on moves every envelope
+    # step, and a note's steps with it. A player has no power-on to match, so the desktop build has
+    # a default phase; a check against the console reads the console's own and hands it over.
     #
-    # The sound chip steps every voice's volume envelope from a frame sequencer. The emulator
-    # (mGBA, gba/audio.c and gb/audio.c) schedules it on a grid of 32,768 console clocks counted
-    # from power-on. Writing 1 to bit 7 of SOUNDCNT_X (turning the sound on) starts the sequencer's
-    # eight-step count at the next grid point, and the envelope is clocked on the eighth step. So
-    # the envelope ticks are 262,144 clocks apart, the first of them 7 grid steps after the grid
-    # point that follows the write. How long the cartridge's setup takes before that write moves
-    # every tick, and a note's steps with it.
+    # ### The Advance
+    #
+    # The emulator (mGBA, gba/audio.c) schedules the sequencer on a grid of 32,768 console clocks
+    # counted from power-on. Turning the sound on starts the count at the next grid point, and the
+    # envelope is clocked 7 grid steps after it, then every 8.
+    #
+    # ### The Color
+    #
+    # The Color's sequencer is stepped by the divider (DIV): each time bit 9 of its 16-bit count
+    # falls, which is every 8,192 processor clocks (Pan Docs, "Audio details"; mGBA, gb/timer.c).
+    # The count goes up once every 16 clocks from power-on. Turning the sound on while bit 8 of the
+    # count is set makes the sequencer pass over its next tick (mGBA, gb/audio.c, GBAudioWriteNR52),
+    # so the envelope falls one step later.
     #
     # ### What this reads
     #
-    # The clock of that write, and the clock of the vertical blank that starts the game's first
-    # pass (the last one before the game loop's routine is first reached). The desktop build plays
-    # the first pass at the start of its run, so the first tick falls where the console's does
-    # that many clocks after the vertical blank, taken round the 262,144-clock period.
-    #
-    # A cartridge is read this way only on the Advance. The Color's sequencer is scheduled from
-    # its own power-on, and its recordings still play at the default phase.
+    # The clock of the write that turns the sound on, and the clock at which the game's first pass
+    # starts: the vertical blank before the first pass ends. The desktop build plays the first pass
+    # at the start of its run, so its first tick falls where the console's does that many clocks
+    # after the blank, taken round the envelope's period.
     class SoundPhase
-      # The console's processor clocks in a second.
-      CLOCKS_A_SECOND = 16_777_216
-      # Clocks between the grid points the sequencer is scheduled on (gba/audio.c).
+      # What the clock of one console counts in and where its envelope ticks fall: +units_a_second+
+      # is the clock's units in a second, +period+ the units between envelope ticks.
+      Beat = Data.define(:units_a_second, :period)
+
+      ADVANCE = Beat.new(units_a_second: 16_777_216, period: 8 * 32_768)
+      # The Color's clock counts the processor's clocks in double
+      # (RubyGBAEmulator::Core#global_time).
+      COLOR = Beat.new(units_a_second: 2 * 4_194_304, period: 8 * 2 * 8_192)
+
+      # Clocks between the Advance's grid points, and from a grid point to the envelope's tick.
       GRID_CLOCKS = 32_768
-      # The envelope is clocked on the eighth step of the sequencer's count, 7 grid steps after the
-      # first.
       ENVELOPE_AFTER_GRID_POINT = 7 * GRID_CLOCKS
-      PERIOD_CLOCKS = 8 * GRID_CLOCKS
+      # The Color's divider counts once every 32 clock units, and the sequencer ticks when bit 9 of
+      # the count falls, so every 512 counts.
+      UNITS_A_COUNT = 32
+      COUNTS_A_TICK = 512
+      # Bit 8 of the divider count, which makes the sequencer pass over its next tick when the sound
+      # is turned on while it is set.
+      SKIPS_NEXT_TICK_BIT = 0x100
+
       # The most frames a cartridge may take to reach its game loop before there is nothing to read.
       MOST_SETUP_FRAMES = 120
       SOUND_ON_BIT = 0x80
+      # The Color's frame in clock units: 70,224 processor clocks, counted in double.
+      COLOR_FRAME_UNITS = 2 * 70_224
 
-      # Samples into a run, at +sample_rate+ a second, the sequencer's first tick falls when the
-      # first pass starts at the clock +pass_clock+ and the sound is turned on at +write_clock+.
-      def self.first_tick_samples(write_clock:, pass_clock:, sample_rate:)
-        grid_point = ((write_clock / GRID_CLOCKS) + 1) * GRID_CLOCKS
-        clocks = (grid_point + ENVELOPE_AFTER_GRID_POINT - pass_clock) % PERIOD_CLOCKS
-        samples = (clocks * sample_rate).fdiv(CLOCKS_A_SECOND).round
-        samples.zero? ? sample_rate / 64 : samples
+      # Samples into a run, at +sample_rate+ a second, of the first envelope tick: +envelope_clock+
+      # is a clock at which one falls, +pass_clock+ the clock the first pass starts at.
+      def self.first_tick_samples(envelope_clock:, pass_clock:, beat:, sample_rate:)
+        units = (envelope_clock - pass_clock) % beat.period
+        samples = (units * sample_rate).fdiv(beat.units_a_second).round
+        samples.zero? ? (beat.period * sample_rate).fdiv(beat.units_a_second).round : samples
       end
 
-      # The samples into a run of +program+ (built for the Advance) the sequencer's first tick falls
-      # at the console's phase, at +sample_rate+ a second; nil when the cartridge never turns its
-      # sound on or never reaches its game loop in MOST_SETUP_FRAMES frames.
+      # The envelope's tick after the Advance's sound is turned on at +write_clock+.
+      def self.advance_envelope_clock(write_clock)
+        (((write_clock / GRID_CLOCKS) + 1) * GRID_CLOCKS) + ENVELOPE_AFTER_GRID_POINT
+      end
+
+      # What the Color's sequencer stands at some moment: the divider's +count+ at the clock
+      # +clock+, the +step+ of its eight it has counted to, and whether it +skips+ its next tick.
+      ColorSequencer = Data.define(:count, :clock, :step, :skips)
+
+      # The sequencer as turning the sound on at +write_clock+ leaves it, when the divider counted
+      # +count_at_start+ at +start_clock+: at step 7, passing over the next tick if bit 8 of the count is set.
+      def self.color_sequencer_turned_on(write_clock, count_at_start, start_clock)
+        count = count_at_start + ((write_clock - start_clock) / UNITS_A_COUNT)
+        ColorSequencer.new(count: count, clock: write_clock, step: 7, skips: count.anybits?(SKIPS_NEXT_TICK_BIT))
+      end
+
+      # The clock of the envelope's first tick after +sequencer+'s moment. The sequencer ticks each
+      # time the count passes a multiple of 512, and the envelope is clocked as the step reaches 7.
+      def self.color_envelope_clock(sequencer, count_at_start, start_clock)
+        count = sequencer.count
+        first_tick = start_clock + ((((count / COUNTS_A_TICK) + 1) * COUNTS_A_TICK) - count_at_start) * UNITS_A_COUNT
+        ticks_to_envelope = ((7 - sequencer.step) % 8).then { |ticks| ticks.zero? ? 8 : ticks }
+        first_tick + ((ticks_to_envelope - 1 + (sequencer.skips ? 1 : 0)) * COLOR.period / 8)
+      end
+
+      # The samples into a run of +program+ the sequencer's first envelope tick falls at the
+      # console's phase, at +sample_rate+ a second; nil when the cartridge never turns its sound on,
+      # never reaches its game loop in MOST_SETUP_FRAMES frames, or is for a console not read.
       def self.of(program, sample_rate:)
-        kit = Console.for(program.described_console.name)
+        name = program.described_console.name
+        return nil unless %i[gba gbc].include?(name)
+
+        kit = Console.for(name)
         kit.load_emulator!
         cartridge = kit.builder.cartridge_for(program, title: "PHASE")
-        span = cartridge.built.routines[Cartridge::BuildRecord::FRAME_ROUTINE] or return nil
         Dir.mktmpdir do |dir|
-          path = File.join(dir, "phase.gba")
+          path = File.join(dir, "phase.#{kit.description.extension}")
           cartridge.write(path)
           core = RubyGBAEmulator::Core.new(path)
           begin
-            read(core, cartridge.built.frame_in_quick_memory? ? span.begin : span.end, sample_rate)
+            name == :gba ? read_advance(core, cartridge, sample_rate) : read_color(core, cartridge, sample_rate)
           ensure
             core.destroy
           end
         end
       end
 
-      def self.read(core, entry, sample_rate)
-        core.record_arrivals([entry])
+      def self.read_advance(core, cartridge, sample_rate)
+        span = cartridge.built.routines[Cartridge::BuildRecord::FRAME_ROUTINE] or return nil
+        core.record_arrivals([cartridge.built.frame_in_quick_memory? ? span.begin : span.end])
         core.watch_raises
         core.watch(Console::Hardware::REG_SOUNDCNT_X, true)
         writes = []
@@ -80,13 +129,53 @@ module VBlank
           reached = core.take_arrivals.first&.last
           break if reached
         end
-        turned_on = writes.find { |change| change[:now].anybits?(SOUND_ON_BIT) && !change[:was].anybits?(SOUND_ON_BIT) }
-        return nil unless reached && turned_on
+        turned_on = turn_on_write(writes) or return nil
+        pass_clock = blanks.select { |clock| clock <= reached.to_i }.max
+        return nil unless reached && pass_clock
 
-        pass_clock = blanks.select { |clock| clock <= reached }.max or return nil
-        first_tick_samples(write_clock: turned_on[:cycle], pass_clock: pass_clock, sample_rate: sample_rate)
+        first_tick_samples(envelope_clock: advance_envelope_clock(turned_on[:cycle]), pass_clock: pass_clock,
+                           beat: ADVANCE, sample_rate: sample_rate)
       end
-      private_class_method :read
+      private_class_method :read_advance
+
+      # The Color's first pass ends where the runtime sets its waiting byte. The Color's sound is
+      # already on when the game starts, so unless the game turns it off and on again its sequencer
+      # has been counting since power-on, and the phase is read from where it stood at the start.
+      def self.read_color(core, cartridge, sample_rate)
+        waiting = cartridge.built.runtime[IR::Backends::GBC::Runtime::Frame::WAITING] or return nil
+        count_at_start, start_clock, step_at_start, skips_at_start = core.divider
+        core.watch(Console::GBCHardware::NR52, true)
+        core.watch(waiting, true)
+        writes = []
+        blanks = []
+        reached = nil
+        MOST_SETUP_FRAMES.times do
+          core.run_frame
+          blanks << core.global_time
+          changes = core.take_changes
+          writes.concat(changes.select { |change| change[:address] == Console::GBCHardware::NR52 })
+          reached ||= changes.find { |change| change[:address] == waiting && change[:now].anybits?(1) }&.fetch(:cycle)
+          break if reached
+        end
+        after = blanks.find { |clock| reached && clock > reached } or return nil
+        # The first pass runs straight on from the setup, mid-frame; the pass after it starts at the
+        # next blank. The desktop's frame 2 is that pass, so its start is a frame before that blank.
+        pass_clock = after - COLOR_FRAME_UNITS
+        turned_on = turn_on_write(writes)
+        sequencer = if turned_on
+                      color_sequencer_turned_on(turned_on[:cycle], count_at_start, start_clock)
+                    else
+                      ColorSequencer.new(count: count_at_start, clock: start_clock, step: step_at_start, skips: skips_at_start)
+                    end
+        first_tick_samples(envelope_clock: color_envelope_clock(sequencer, count_at_start, start_clock),
+                           pass_clock: pass_clock, beat: COLOR, sample_rate: sample_rate)
+      end
+      private_class_method :read_color
+
+      def self.turn_on_write(writes)
+        writes.find { |change| change[:now].anybits?(SOUND_ON_BIT) && !change[:was].anybits?(SOUND_ON_BIT) }
+      end
+      private_class_method :turn_on_write
     end
   end
 end
