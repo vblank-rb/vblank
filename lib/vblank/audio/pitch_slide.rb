@@ -115,9 +115,12 @@ module VBlank
           return counts << nil if moved.nil?
           return counts if moved == count
 
+          # The voice looks one step ahead (#runs_out_from?): the step to a count whose next step is
+          # past the top switches it off then, so that count is never heard.
+          return counts << nil if runs_out_from?(moved)
+
           counts << moved
           count = moved
-          return counts << nil if runs_out_from?(count)
         end
       end
 
@@ -127,9 +130,9 @@ module VBlank
         counts = []
         while counts.size < steps
           count = stepped_from(count)
+          return counts << nil if count.nil? || runs_out_from?(count)
+
           counts << count
-          return counts if count.nil?
-          return counts << nil if runs_out_from?(count)
         end
         counts
       end

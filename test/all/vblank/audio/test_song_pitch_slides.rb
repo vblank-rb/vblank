@@ -154,4 +154,16 @@ class TestSongPitchSlides < Minitest::Test
     assert_match(/:fast, :medium, :slow or :none/, error.message)
     assert_match(/every: 1..7, shift: 1..7/, error.message)
   end
+  # The voice looks one step ahead, so the step to a pitch whose next step is past the top
+  # switches it off then: that pitch is never heard, and a console that plays the steps itself
+  # (counts_until_still) must not sound it either.
+  def test_the_highest_pitch_a_slide_up_reaches_is_never_in_its_steps
+    slide = VBlank::Audio::PitchSlide.upward(every: 2, shift: 2)
+    counts = slide.counts_until_still(1400)
+
+    assert_nil counts.last
+    counts[0...-1].each { |count| refute slide.runs_out_from?(count), "#{count} is heard" }
+    assert_equal counts.first(counts.length - 1), slide.counts_from(1400, 50).first(counts.length - 1)
+    assert_nil slide.counts_from(1400, 50).last
+  end
 end
