@@ -87,7 +87,8 @@ module VBlank
         # In the IR a song carries its already-resolved score — one or more parts
         # (each a list of frame/frequency pairs, with its own tone and volume), the
         # song's length, and where it loops from — so every backend replays the same tune.
-        record(Build.song(name, voices: ctx.voices, total_frames: ctx.total_frames, loop_frame: ctx.loop_frame))
+        record(Build.song(name, voices: ctx.voices, total_frames: ctx.total_frames, loop_frame: ctx.loop_frame,
+                           **song_block_driver_fields))
       end
 
       # Names the song that is playing now.
@@ -543,6 +544,16 @@ module VBlank
 
         habits = effect ? @sound_driver.effect_fields(score) : @sound_driver.song_fields
         habits.merge(laid_in_ticks: true, tick_rate: score.tick_rate, tick_rates: score.tick_rates)
+      end
+
+      # What a `song` block's node carries of the driver's timer, where the game names one: the same
+      # as a Score laid out a tick a frame (#driver_fields), at the frames a second the block is
+      # written in.
+      def song_block_driver_fields
+        return {} unless driver_interrupts
+
+        @sound_driver.song_fields.merge(laid_in_ticks: true, tick_rate: Rational(Audio::Score::FRAME_RATE),
+                                        tick_rates: [[0, Rational(Audio::Score::FRAME_RATE)]])
       end
 
       # The timer the game's sound driver wakes on (`sound_driver interrupts_per_second:`), or nil for none.
