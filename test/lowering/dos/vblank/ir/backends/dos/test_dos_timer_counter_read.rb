@@ -113,6 +113,51 @@ class TestDOSTimerCounterRead < Minitest::Test
     assert_plays_with_tick_after_retrace(SERVED_BEFORE_THE_RETRACE)
   end
 
+  # A song whose four parts change their notes on every wake, so a tick that plays a wake keeps
+  # the processor for longer than half the timer's period.
+  private def busy_handler_game
+    score = VBlank::Audio::Score
+    notes = ->(key) { (0...8).map { |at| score::Note.new(at: at, key: at.even? ? key : :D4, length: 1) } }
+    parts = [score::Part.new(notes: notes.call(:C4)), score::Part.new(notes: notes.call(:E4)),
+             score::Part.new(plays: :wave, notes: notes.call(:G4)), score::Part.new(plays: :noise, notes: notes.call(:C5))]
+    tune = score.new(tempo: 375, ticks_per_beat: 24, length: 8, parts: parts)
+    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :dos))
+    builder.instance_eval do
+      enable_sound
+      sound_driver(interrupts_per_second: 150)
+      music = songs :music, [tune]
+      count = var(:count, 0)
+      game_loop do
+        music.play 0 if count == 1
+        count = count + 1
+        wait_vblank
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+
+  # A handler that runs past a retrace can delay the program's sight of it, which the frames since
+  # the last read are rounded through (Runtime::Music.emit_frames_taken_raised_to_retraces_seen).
+  # The read can be no later than the retrace lasts, two lines, far less than half a period; a
+  # handler that outlasts the retrace makes the wait miss it instead, and the retrace recount takes
+  # that frame. Here handlers of more than half a period run across retraces, and the wakes stay on
+  # their moments.
+  def test_a_timer_handler_longer_than_half_a_period_across_a_retrace_plays_as_the_interpreter_does
+    run = DOS::CheckedRun.new
+    run.run(busy_handler_game, frames: 40)
+    arrivals = run.sound_clock.arrivals
+    retraces = run.sound_clock.raises.select { |raised| raised.kind == :retrace }.map(&:clock)
+    half_period = Rational(Runtime.timer_count(DOS::Screen.of(busy_handler_game)) * RubyDOSEmulator::Core::CYCLES_A_SECOND,
+                           2 * VBlank::Console::DOSHardware::PIT_CLOCK)
+    ticks = arrivals.each_index.select { |at| arrivals[at].kind == :tick }
+    across = ticks.each_cons(2).count do |from, to|
+      ended = arrivals[from...to].select { |arrival| arrival.kind == :wake_returns }.last or next false
+      ended.cycle - arrivals[from].cycle > half_period && retraces.any? { |clock| clock.between?(arrivals[from].cycle, ended.cycle) }
+    end
+    assert_operator across, :>, 0, "a handler of more than half a period ran across a retrace"
+  end
+
   # The message of the refusal of the game with a tick AFTER_THE_READ, built with +method+ of
   # Runtime::Music stood in for by +stand_in+.
   private def refusal_with_tick_after_the_read(method, stand_in)

@@ -615,6 +615,15 @@ module VBlank
               # tick raised before the retrace is served before it is read, the remainder is half a
               # frame, and this takes nothing off. It stays for the players who run the game in
               # DOSBox, which times that delivery by the host.
+              #
+              # The remainder also moves by how late each read came after its retrace, this one's
+              # less the last one's. A tick's handler can hold the program past the retrace's
+              # beginning, but the program sees the retrace only while it lasts, so a read is at
+              # most a retrace late: two lines of the frame's 449 in mode 13h (the CRTC's Vertical
+              # Retrace Start and End registers, 10h and 11h; FreeVGA's CRTC page), against half a
+              # period, a sixteenth of a frame. That rules a false take-off out. A handler that
+              # outlasts the retrace makes the wait miss it altogether, and that frame is counted
+              # above.
               asm.pop(:ecx)
               asm.cmp(:edx, (frame_counts / 2) - (period / 2))
               asm.jae("rt_music_retraces_none_held")
