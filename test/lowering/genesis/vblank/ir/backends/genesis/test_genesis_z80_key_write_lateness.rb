@@ -69,11 +69,15 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
   # A part that looks at the bank shown before it loads its place
   # (ClockPlayer#emit_part_place_shown) made no call in the usual case: re-recorded at 81,237,
   # lower and under the same bound.
+  # A song's load that reads each byte in line, writes its records in one pass and steps the game's
+  # own sound's fade before the notes (ClockPlayer#spare_program_bytes?) made the wake that
+  # switches the song shorter and moved the bus access against the Z80's reads again: re-recorded
+  # at 73,356, lower and under the same bound.
   # These figures are for a game whose channels cannot hold a voice against each other (songs
   # alone). A game that can (ClockDriver.holds_voices?, sound effects) claims a voice before each
   # note's write, and its PSG volume write comes later by what that costs: 94,617 measured with
   # the claim built into this song, still under the same bound. The effects' slice pins its own.
-  OUR_LATEST_PSG_VOLUME_CYCLES = 81_237
+  OUR_LATEST_PSG_VOLUME_CYCLES = 73_356
 
   # The latest each kind of write of the FM song below was made after its overflow, in a wake that
   # loaded an instrument and in one that did not (see Z80WakeOrder for what the retail driver

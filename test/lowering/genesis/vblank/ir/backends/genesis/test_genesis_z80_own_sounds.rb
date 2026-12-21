@@ -405,6 +405,63 @@ class TestGenesisZ80OwnSounds < Minitest::Test
     end
   end
 
+  # Two songs, the first played on pass 2 and the second on +switch_at+, with the own sound
+  # (:wave, :beep, :noise or nil) made on pass 6, a few passes after the first song starts.
+  # Whether a switch wake runs long depends on where the switch falls among the song's ticks, so
+  # the tests try every pass from 3 up.
+  private def switch_program(own, switch_at, wakes: 100)
+    first = plain_score
+    second = score_with(Score::Part.new(notes: (0..9).map { |step| note(step * 4, :E4, 4, volume: 9) }))
+    game = VBlank.game("Z80 OWN SWITCH", consoles: %i[genesis]) do
+      enable_sound
+      sound_driver interrupts_per_second: wakes
+      tunes = songs :music, [first, second]
+      count = 0
+      game_loop do
+        tunes.play 0 if count == 2
+        tunes.play 1 if count == switch_at
+        wave :sawtooth, :C4, volume: :full if own == :wave && count == 6
+        beep 880, decay: :fast if own == :beep && count == 6
+        noise :explosion if own == :noise && count == 6
+        count += 1
+        wait_vblank
+      end
+    end
+    game.program(console: :genesis)
+  end
+
+  # The switch's wake takes up the new song and silences the old one's voices, which the song's own
+  # tick is also doing on the wake it falls on. Where the switch lands on a tick, the wake is the
+  # longest the driver makes, so every pass the switch can be asked on is tried.
+  private def assert_no_switch_wake_over_the_bound(own, wakes)
+    over = (3..56).filter_map do |at|
+      longest = wake_tstates_of(switch_program(own, at, wakes: wakes), frames: 75).max
+      "switch on pass #{at}: #{longest}" if longest > Driver::COMPILE_TICK_P95_TSTATES
+    end
+
+    assert_empty over, "wakes over #{Driver::COMPILE_TICK_P95_TSTATES} T-states at #{wakes} wakes a second, own sound #{own.inspect}"
+  end
+
+  SWITCH_WAKE_RATES = [50, 100].freeze
+
+  [nil, :wave, :beep, :noise].each do |own|
+    SWITCH_WAKE_RATES.each do |wakes|
+      define_method("test_no_song_switch_wake_is_over_the_bound_with_#{own || :no}_own_sound_at_#{wakes}_wakes_a_second") do
+        assert_no_switch_wake_over_the_bound(own, wakes)
+      end
+    end
+  end
+
+  # The checked run holds every chip write to the retail driver's lateness bound, so a switch
+  # whose notes or whose own sound's fade are written late fails it.
+  %i[wave beep noise].each do |own|
+    SWITCH_WAKE_RATES.each do |wakes|
+      define_method("test_the_checked_run_passes_a_song_switch_over_a_#{own}_at_#{wakes}_wakes_a_second") do
+        (3..40).each { |at| checked_run(switch_program(own, at, wakes: wakes), frames: 75) }
+      end
+    end
+  end
+
   # The song's ticks fall on different wakes, so a wave's writes share a wake with a song tick on
   # some passes and not on others. The bound holds on every pass the wave can be made on, through
   # the whole song to the wake that stops it (the song starts on pass 2 and runs about 100 passes),

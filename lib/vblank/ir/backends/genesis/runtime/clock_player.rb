@@ -470,14 +470,38 @@ module VBlank
             # that starts an effect reads a great many, and the call and return cost more than the
             # read.
             def emit_fetch(z)
-              if holds_voices?
-                z.load :a, [:hl]
-                z.inc :hl
-                z.bit 7, :h
-                z.call :z, :fetch_crossed
+              if holds_voices? || spare_program_bytes?
+                emit_fetch_in_line(z)
               else
                 z.call :fetch
               end
+            end
+
+            # Whether the sound program has bytes to spend on speed. A build that also plays
+            # recordings, holds voices for sound effects or follows the music volume has none: the
+            # tests that hold those builds below the voice records and the recordings' state
+            # (test_genesis_z80_ram_map, test_genesis_z80_recorded_volume) leave them room for
+            # what is still to come, so they keep the shorter and slower code in the places that
+            # ask.
+            def spare_program_bytes? = !(recordings? || holds_voices? || level?)
+
+            # A read in a song's load: in line where there are bytes to spare (18 T-states fewer for
+            # each read, of which a switch of the song makes some thirty).
+            def emit_load_fetch(z)
+              if spare_program_bytes?
+                emit_fetch_in_line(z)
+              else
+                z.call :fetch
+              end
+            end
+
+            # The same read as :fetch, written out where it stands: seven bytes where the call is
+            # three, and 18 T-states fewer for each.
+            def emit_fetch_in_line(z)
+              z.load :a, [:hl]
+              z.inc :hl
+              z.bit 7, :h
+              z.call :z, :fetch_crossed
             end
 
             # Whether this player keeps the music volume (ClockDriver.follows_level?).
@@ -652,31 +676,52 @@ module VBlank
               end
               z.load :a, [TICK]
               z.or_a :a
-              z.jump :z, holds_voices? ? :song_no_frame : :song_tick_done
-              z.load :a, [PLAYING]
-              z.or_a :a
-              if holds_voices?
-                z.jump :z, :song_no_frame
+              if spare_program_bytes?
+                z.jump :z, :song_tick_done
+                z.load :a, [PLAYING]
+                z.or_a :a
+                z.jump :z, :song_tick_done
                 z.call :song_frame
-                z.jump :song_tick_done
-                # The effects that outrank the song have stepped their parts; with no song walking
-                # after them their log entries are read here.
-                z.label :song_no_frame
-                z.call :effects_finish_pending
+                # A wake that walks the song steps the game's own sound's fade inside :song_frame,
+                # before the parts: stepped after the song's whole walk, the fade's write came past
+                # the retail sound driver's lateness bound in the wake that switches the song. A
+                # wake that walks none steps it here. (A build short of program bytes steps it
+                # last, as every wake did.)
+                z.jump :song_tick_stepping
+                z.label :song_tick_done
+                if own?
+                  z.load :a, [OWN_FADING]
+                  z.or_a :a
+                  z.call :nz, :own_fades_step
+                end
               else
-                z.call :nz, :song_frame
-              end
-              z.label :song_tick_done
-              if holds_voices?
-                z.load :a, [EFFECTS_ACTIVE]
+                z.jump :z, holds_voices? ? :song_no_frame : :song_tick_done
+                z.load :a, [PLAYING]
                 z.or_a :a
-                z.call :nz, :effects_pass_below
+                if holds_voices?
+                  z.jump :z, :song_no_frame
+                  z.call :song_frame
+                  z.jump :song_tick_done
+                  # The effects that outrank the song have stepped their parts; with no song walking
+                  # after them their log entries are read here.
+                  z.label :song_no_frame
+                  z.call :effects_finish_pending
+                else
+                  z.call :nz, :song_frame
+                end
+                z.label :song_tick_done
+                if holds_voices?
+                  z.load :a, [EFFECTS_ACTIVE]
+                  z.or_a :a
+                  z.call :nz, :effects_pass_below
+                end
+                if own?
+                  z.load :a, [OWN_FADING]
+                  z.or_a :a
+                  z.call :nz, :own_fades_step
+                end
               end
-              if own?
-                z.load :a, [OWN_FADING]
-                z.or_a :a
-                z.call :nz, :own_fades_step
-              end
+              z.label :song_tick_stepping
               z.load :a, [STEPPING]
               z.or_a :a
               z.call :nz, :voices_step
@@ -799,6 +844,10 @@ module VBlank
               # Each FM voice the song played keyed off, the lowest first (ChipWrites.tune_stopped).
               # E the voices' bits, shifted down, and H the voice; the chip's own numbers skip 3.
               z.load :a, [FM_VOICES]
+              if spare_program_bytes?
+                z.or_a :a
+                z.jump :z, :silence_fm_done # a song with no FM part: nothing to key off
+              end
               z.load :e, :a
               z.load :h, 0
               z.load :b, 6
@@ -816,6 +865,7 @@ module VBlank
               z.label :silence_fm_skip
               z.inc :h
               z.decrement_jump_not_zero :silence_fm_voice
+              z.label :silence_fm_done
               if level?
                 z.xor_a :a
                 z.load [SOUNDING_COUNT], :a
@@ -836,14 +886,14 @@ module VBlank
               z.add_hl :de
               z.ex_de_hl
               z.call :table_open
-              z.call :fetch
+              emit_load_fetch(z)
               z.load :e, :a
-              z.call :fetch
+              emit_load_fetch(z)
               z.load :d, :a
               z.call :table_open
               [[LENGTH, 2], [LOOP_TO, 2], [PLAYS_ONCE, 1], [PART_COUNT, 1], [STRETCH_COUNT, 1]].each do |place, bytes|
                 bytes.times do |byte|
-                  z.call :fetch
+                  emit_load_fetch(z)
                   z.load [place + byte], :a
                 end
               end
@@ -860,7 +910,7 @@ module VBlank
                 z.load [EFFECTS_ABOVE], :a
               end
               2.times do |byte|
-                z.call :fetch
+                emit_load_fetch(z)
                 z.load [STOP_ENTRY + byte], :a
               end
               emit_load_parts(z)
@@ -880,11 +930,11 @@ module VBlank
               z.jump :z, :load_parts_done
               z.dec :a
               z.load [LOOP_COUNT], :a
-              z.call :fetch
+              emit_load_fetch(z)
               z.load :d, :a # the channel
-              z.call :fetch
+              emit_load_fetch(z)
               z.load [:ix, PART_VOLUME], :a
-              z.call :fetch # the patch, an FM part's
+              emit_load_fetch(z) # the patch, an FM part's
               z.load [:ix, PART_PATCH], :a
               z.load [:ix, PART_LOADED], 0xFF
               if holds_voices?
@@ -892,15 +942,15 @@ module VBlank
                 z.load [:ix, CHANNEL_RANK], :a
                 z.load [:ix, CHANNEL_FLAGS], 0
               end
-              z.call :fetch
+              emit_load_fetch(z)
               z.load :e, :a # the flags
-              z.call :fetch
+              emit_load_fetch(z)
               z.load [:ix, PART_PLACE], :a
-              z.call :fetch
+              emit_load_fetch(z)
               z.load [:ix, PART_PLACE + 1], :a
-              z.call :fetch # the number of the entry the first patch's load makes
+              emit_load_fetch(z) # the number of the entry the first patch's load makes
               z.load [:ix, PART_PATCH_ENTRY], :a
-              z.call :fetch
+              emit_load_fetch(z)
               z.load [:ix, PART_PATCH_ENTRY + 1], :a
               z.load :a, :d
               z.cp_a IR::Tunes::FM_CHANNEL
@@ -924,10 +974,10 @@ module VBlank
               z.label :load_part_not_rattling
               z.load [:ix, PART_INFO], :a
               z.label :load_part_info_done
-              z.push :de
-              z.load :de, CHANNEL_BYTES
+              z.push :de unless spare_program_bytes?
+              z.load :de, CHANNEL_BYTES # with bytes to spare D and E, read again from the stream, need no keeping
               z.add_index :ix, :de
-              z.pop :de
+              z.pop :de unless spare_program_bytes?
               z.jump :load_part
               z.label :load_parts_done
             end
@@ -943,7 +993,7 @@ module VBlank
               z.dec :a
               z.load [LOOP_COUNT], :a
               4.times do
-                z.call :fetch
+                emit_load_fetch(z)
                 z.load [:de], :a
                 z.inc :de
               end
@@ -1065,6 +1115,11 @@ module VBlank
               z.load :a, [HELD]
               z.or_a :a
               z.jump :nz, :song_frame_held
+              # The own sound's fade is stepped before the song's notes: its write comes at the same
+              # wake in every case, and the notes' writes only a fade's step later (about a
+              # thirtieth of the retail bound), where stepped after them the fade of a sound
+              # written late.
+              emit_own_fades_called(z)
               z.load :hl, [FRAME]
               z.load [WALKED], :hl
               z.load :ix, CHANNEL_BASE
@@ -1159,6 +1214,7 @@ module VBlank
               # A held tune walks no part and moves no frame; its notes' falls and fades go on.
               z.label :song_frame_held
               z.call :effects_finish_pending if holds_voices?
+              emit_own_fades_called(z)
               z.load :a, [FALLING]
               z.or_a :a
               z.call :nz, :falls_step
@@ -1166,6 +1222,16 @@ module VBlank
               z.or_a :a
               z.jump :nz, :fades_step
               z.ret
+            end
+
+            # The fade of the game's own sound stepped, where a wake that walks the song steps it
+            # (see :song_tick). A, HL, DE and BC are free there.
+            def emit_own_fades_called(z)
+              return unless own? && spare_program_bytes?
+
+              z.load :a, [OWN_FADING]
+              z.or_a :a
+              z.call :nz, :own_fades_step
             end
 
             # The game's own sound (`beep`, `noise`, `wave`, `stop_wave`), taken from the ring by
@@ -2301,14 +2367,73 @@ module VBlank
               end
               z.label :fades_loop
               z.label :fades_step unless own?
-              z.load :ix, FADES
-              z.load :b, 4
-              z.load :c, 0x90
-              z.load :d, 0 # the voices still fading
-              z.label :fades_voice
-              z.load :a, [:ix, FADE_STEP]
-              z.or_a :a
-              z.jump :z, :fades_next
+              if spare_program_bytes?
+                # Only a voice that fades is worked through (:fades_one), each voice's step looked
+                # at where it is, in line: the turn of a loop through the records cost more for each
+                # voice that fades nothing than the work for the voice that does, and in the wake
+                # that switches the song this runs between the song's notes and the retail bound
+                # for the fade's write.
+                z.load :d, 0 # the voices still fading
+                RECORD_VOICES.times do |voice|
+                  z.load :a, [FADES + (voice * RECORD_BYTES) + FADE_STEP]
+                  z.or_a :a
+                  z.jump_relative :z, :"fades_skip_voice_#{voice}"
+                  z.load :ix, FADES + (voice * RECORD_BYTES)
+                  z.load :c, 0x90 + (voice << 5)
+                  z.call :fades_one
+                  z.label :"fades_skip_voice_#{voice}"
+                end
+                emit_fades_counted(z)
+                z.label :fades_one # the voice at IX, its chip byte in C, A its step (not nought)
+                emit_fade_voice(z)
+                z.label :fades_next
+                z.ret
+              else
+                z.load :ix, FADES
+                z.load :b, 4
+                z.load :c, 0x90
+                z.load :d, 0 # the voices still fading
+                z.label :fades_voice
+                z.load :a, [:ix, FADE_STEP]
+                z.or_a :a
+                z.jump :z, :fades_next
+                emit_fade_voice(z)
+                z.label :fades_next
+                z.push :de
+                z.load :de, RECORD_BYTES
+                z.add_index :ix, :de
+                z.pop :de
+                z.load :a, :c
+                z.add_a 0x20
+                z.load :c, :a
+                z.dec :b
+                z.jump :nz, :fades_voice
+                emit_fades_counted(z)
+              end
+            end
+
+            # The voices still fading counted, in OWN_FADING for the game's own sound's fades and in
+            # FADING for a song's.
+            def emit_fades_counted(z)
+              if own?
+                z.load :a, [OWN_MODE]
+                z.or_a :a
+                z.load :a, :d
+                z.jump :z, :fades_counted_in_ticks
+                z.load [OWN_FADING], :a
+                z.ret
+                z.label :fades_counted_in_ticks
+              else
+                z.load :a, :d
+              end
+              z.load [FADING], :a
+              z.ret
+            end
+
+            # One voice's fade, for the record IX points to (its step in A, not nought) and its
+            # chip byte in C: whole steps taken from its count, and the voice written if it moved.
+            # Ends at :fades_next.
+            def emit_fade_voice(z)
               if own?
                 z.load :e, :a
                 z.load :a, [OWN_MODE]
@@ -2321,6 +2446,29 @@ module VBlank
               z.load :e, :a
               z.inc :d
               z.load :h, 0 # 1 once the voice has moved
+              if spare_program_bytes?
+                # A fade down (every fade of the game's own sound) keeps the count and the volume in
+                # registers through the steps it takes and stores them once, which is a third of
+                # the time the general turn below takes for each step.
+                z.load :a, [:ix, FADE_COUNT + 1]
+                z.bit FADE_UP_BIT, [:ix, FADE_STEP]
+                z.jump :nz, :fades_take
+                z.load :l, [:ix, FADE_VOLUME]
+                z.label :fades_take_down
+                z.cp_a :e
+                z.jump_relative :c, :fades_taken_down
+                z.sub_a :e
+                z.load :h, 1
+                z.dec :l
+                z.jump_relative :nz, :fades_take_down
+                z.load [:ix, FADE_COUNT + 1], :a
+                z.load [:ix, FADE_VOLUME], :l
+                z.jump :fades_stopped
+                z.label :fades_taken_down
+                z.load [:ix, FADE_COUNT + 1], :a
+                z.load [:ix, FADE_VOLUME], :l
+                z.jump :fades_counted
+              end
               z.label :fades_take
               z.load :a, [:ix, FADE_COUNT + 1]
               z.cp_a :e
@@ -2365,29 +2513,6 @@ module VBlank
               z.pop :de
               z.or_a :c
               z.load [PSG], :a
-              z.label :fades_next
-              z.push :de
-              z.load :de, RECORD_BYTES
-              z.add_index :ix, :de
-              z.pop :de
-              z.load :a, :c
-              z.add_a 0x20
-              z.load :c, :a
-              z.dec :b
-              z.jump :nz, :fades_voice
-              if own?
-                z.load :a, [OWN_MODE]
-                z.or_a :a
-                z.load :a, :d
-                z.jump :z, :fades_counted_in_ticks
-                z.load [OWN_FADING], :a
-                z.ret
-                z.label :fades_counted_in_ticks
-              else
-                z.load :a, :d
-              end
-              z.load [FADING], :a
-              z.ret
             end
 
             # The tone shapes of square voices. :shape_record finds the record of the part IX points
@@ -2425,14 +2550,25 @@ module VBlank
                 # swing of a wobble (WOBBLE_LEFT and the rest) stays for a vibrato that carries.
                 stopped = [RECORD_SHAPES + SHAPE_FLAGS]
                 stopped.unshift(RECORD_SWELL + SWELL_STEP, RECORD_SWELL + SWELL_PENDING) if level?
-                stopped.each do |offset|
-                  z.load :e, offset
+                if spare_program_bytes?
+                  # One pass of stores, written out: a store is thirteen T-states where one through
+                  # IX is nineteen, and a turn of a loop through the records adds twenty-eight. This
+                  # runs in the wake that switches the song, which has the load to pay for as well.
                   z.xor_a :a
-                  z.call :records_cleared
+                  RECORD_VOICES.times do |voice|
+                    [*stopped, RECORD_WOBBLE + WOBBLE_ACTIVE].each { |offset| z.load [VOICE_RECORDS + (voice * RECORD_BYTES) + offset], :a }
+                  end
+                  z.ret
+                else
+                  stopped.each do |offset|
+                    z.load :e, offset
+                    z.xor_a :a
+                    z.call :records_cleared
+                  end
+                  z.load :e, RECORD_WOBBLE + WOBBLE_ACTIVE
+                  z.xor_a :a
+                  z.jump :records_cleared
                 end
-                z.load :e, RECORD_WOBBLE + WOBBLE_ACTIVE
-                z.xor_a :a
-                z.jump :records_cleared
               end
               z.label :shapes_step
               z.load :ix, SHAPES
@@ -3072,8 +3208,38 @@ module VBlank
               z.ret :nc
               z.inc :b
               z.ret
-              z.label :table_open
-              z.call :table_at
+              if !spare_program_bytes?
+                z.label :table_open
+                z.call :table_at
+              else
+                # :table_open is :table_at then :bank_shown, written out in one routine: a song's
+                # load calls it four times, and the calls and returns between the two cost more
+                # than the bank compare they lead to. A bank shown already is two byte compares.
+                z.label :table_open
+                z.load :hl, [ClockDriver::TABLE_PLACE]
+                z.res 7, :h
+                z.add_hl :de
+                z.load :a, 0
+                z.rla
+                z.add_a :a
+                z.bit 7, :h
+                z.jump_relative :z, :table_open_in_window
+                z.inc :a
+                z.label :table_open_in_window
+                z.set 7, :h
+                z.load :bc, [ClockDriver::TABLE_BANK]
+                z.add_a :c
+                z.load :c, :a
+                z.jump_relative :nc, :table_open_bank_known
+                z.inc :b
+                z.label :table_open_bank_known
+                z.load :a, [ClockDriver::ROM_BANK_SHOWN]
+                z.xor_a :c
+                z.jump_relative :nz, :bank_shown
+                z.load :a, [ClockDriver::ROM_BANK_SHOWN + 1]
+                z.xor_a :b
+                z.ret :z
+              end
               z.label :bank_shown
               z.push :hl
               z.call :rom_show_bank
