@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "native_comparison"
+require "sound_moments_game"
 
 # A sound effect the sound program starts on a timer wake sounds in the desktop build at the line
 # of the frame that wake falls on, as the interpreter's moment for it says (IR::SoundTimeline), and
@@ -62,13 +63,34 @@ class TestNativeSoundWakePlacement < Minitest::Test
     assert_notes_start_at_their_wakes OWN_TIMER
   end
 
+  # The consoles whose desktop voices are the Game Boy's own four, which the Color, the Super
+  # Nintendo and the Genesis play too: a hit the sound program starts on the noise voice, each at
+  # a different line since 100 wakes a second do not divide a frame.
+  def test_hits_start_at_the_line_of_their_wake_on_the_color
+    assert_hits_start_at_their_wakes :gbc
+  end
+
+  def test_hits_start_at_the_line_of_their_wake_on_the_super_nintendo
+    assert_hits_start_at_their_wakes :snes
+  end
+
+  def test_hits_start_at_the_line_of_their_wake_on_the_genesis
+    assert_hits_start_at_their_wakes :genesis
+  end
+
   private
 
-  def assert_notes_start_at_their_wakes(game)
-    program = Native.new.checked_program(game, err: nil)
+  def assert_hits_start_at_their_wakes(console_name)
+    program = SoundMomentsGame.program(console: console_name, driver: { interrupts_per_second: 100 },
+                                       chime_on: { 5 => nil, 12 => nil, 19 => nil, 26 => nil })
+    assert_notes_start_at_their_wakes program, voice: :noise
+  end
+
+  def assert_notes_start_at_their_wakes(game, voice: :square1)
+    program = game.is_a?(VBlank::IR::Nodes::Program) ? game : Native.new.checked_program(game, err: nil)
     console = program.described_console
     wanted = wake_lines_of_notes(program, console)
-    heard = note_start_lines(program, console)
+    heard = note_start_lines(program, console, voice)
 
     assert_operator wanted.length, :>=, 3, "the interpreter starts too few notes to compare"
     assert_equal wanted.length, heard.length, "the desktop build starts #{heard.length} notes and the interpreter #{wanted.length}"
@@ -89,9 +111,9 @@ class TestNativeSoundWakePlacement < Minitest::Test
     end
   end
 
-  # The line of its frame each note starts at in the desktop build's first square voice.
-  def note_start_lines(program, console)
-    recording = VBlank::Diagnostics::SoundRecording.of(program, on: :native, frames: FRAMES, only: :square1)
+  # The line of its frame each note starts at in the desktop build's +voice+.
+  def note_start_lines(program, console, voice)
+    recording = VBlank::Diagnostics::SoundRecording.of(program, on: :native, frames: FRAMES, only: voice)
     samples = recording.samples
     per_frame = recording.rate * Rational(console.cycles_a_frame, console.cycles_a_second)
     # The desktop build's voice is exactly nought until a note starts, so a note starts at the first

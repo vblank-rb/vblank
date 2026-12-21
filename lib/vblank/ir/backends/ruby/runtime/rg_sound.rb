@@ -175,6 +175,10 @@ def rg_sound_setup
   @rg_heard_only = 0 # a test listening to one voice: its number, or 0 for every voice
   @rg_sides = [0] * (RG_NOISE_VOICE + 1) # each voice's speaker: RG_PAN_LEFT, RG_PAN_RIGHT, or 0 for both
   @rg_sample_carry = 0 # the part of a sample left over from the last frame, in console cycles
+  @rg_frame_samples = 0   # the samples in the frame being made, 0 before it has begun
+  @rg_frame_samples_made = 0    # how many of them the voices have made
+  @rg_frame_voices_left = []   # the voices' sum so far, a sample at a time
+  @rg_frame_voices_right = []
   @rg_slide_clock = 0  # samples since the slide clock last ticked (rg_sound.c's slide_clock)
   @rg_loaded_waveform = -1 # the waveform a song's part put in the wave voice, or -1 when none did
   @rg_sound_blank = 0 # the blanks so far: the first blank of the pass running now (rg_sound.c's sound_blank)
@@ -342,32 +346,44 @@ def rg_speakers_of(voice)
   (side == RG_PAN_RIGHT ? 0 : RG_HEARD_LEFT) | (side == RG_PAN_LEFT ? 0 : RG_HEARD_RIGHT)
 end
 
-# The sound of the frame that has just been played, as two Arrays of samples, the left speaker's
-# and the right's: that frame's share of a second's, by the console's own clock, with the part of a
-# sample left over carried to the next frame so no time is lost or made up.
+# ### Making a frame's sound in parts (rg_sound.c says why)
 #
-# What is the same for the whole frame is worked out once, before its samples: which speakers each
-# voice is heard from (the voices heard and the pan are the game's to set, between frames), and
-# which voices can sound at all. A voice silent as the frame starts stays silent through it, since
-# only the game starts a note, and a pitch slide can stop a voice but never start one; so a silent
-# voice is not asked for a sample, which would answer nought and change nothing. A sounding one is
-# asked for every sample, heard or not (every voice moves on), and may fall silent on the way.
-def rg_sound_render_frame
-  return rg_spu_render_frame if RG_VOICES_READ_SOUND_MEMORY # rg_spu.rb
+# The voices' samples are made up to a timer wake's moment before the wake runs
+# (rg_sound_render_until_wake), and the rest of the frame, with the mixer's slice and the main
+# volume, once a driver asks for it (rg_sound_render_frame).
+
+# The frame being made begins: how many samples it holds is worked out, the leftover carried on.
+def rg_sound_frame_samples_begin
+  return unless @rg_frame_samples.zero?
 
   @rg_sample_carry += RG_SOUND_RATE * RG_CONSOLE_TICKS_A_FRAME
-  count = @rg_sample_carry / RG_CONSOLE_TICKS_A_SECOND
+  @rg_frame_samples = @rg_sample_carry / RG_CONSOLE_TICKS_A_SECOND
   @rg_sample_carry %= RG_CONSOLE_TICKS_A_SECOND
+  @rg_frame_samples_made = 0
+end
 
-  # The mixer's newest slice (the mix feature's; 0 when the game has none) is stretched over the
-  # frame, and heard only with every voice. Asked once a frame, never once a sample.
-  mixed = @rg_heard_only == 0 ? rg_hook_mixed_slice(nil) : 0
-  mixed_count = mixed == 0 ? 0 : mixed.length
-  mixed_shift = rg_hook_mixed_sample_shift
-  main_volume = rg_main_volume # asked once a frame, never once a sample
+# The wake at +distance+ units past the blank that began its frame, of +frame_units+ to a frame, is
+# about to run: the voices are made up to its moment.
+def rg_sound_render_until_wake(distance, frame_units)
+  return if RG_VOICES_READ_SOUND_MEMORY # the chip is told once a frame (rg_spu.rb)
+
+  rg_sound_frame_samples_begin
+  upto = (distance.negative? ? 0 : distance) * @rg_frame_samples / frame_units
+  rg_sound_make_voices_until(upto > @rg_frame_samples ? @rg_frame_samples : upto)
+end
+
+# The voices' samples of the frame, up to sample +upto+, each side's sum kept for the frame's end.
+#
+# What is the same for these samples is worked out once, before them: which speakers each voice is
+# heard from (the voices heard and the pan are the game's to set, between frames), and which voices
+# can sound at all. A voice silent as they start stays silent through them, since only the game
+# starts a note, and a pitch slide can stop a voice but never start one; so a silent voice is not
+# asked for a sample, which would answer nought and change nothing. A sounding one is asked for
+# every sample, heard or not (every voice moves on), and may fall silent on the way.
+def rg_sound_make_voices_until(upto)
   squares = @rg_squares
   # The squares that sound and, at the same place in the second Array, the speakers each is heard
-  # from: the same two Arrays every frame, emptied and filled again.
+  # from: the same two Arrays every time, emptied and filled again.
   sounding = (@rg_sounding_squares ||= []).clear
   sounding_speakers = (@rg_sounding_speakers ||= []).clear
   squares.each_with_index do |square, at|
@@ -385,10 +401,10 @@ def rg_sound_render_frame
   noise_speakers = rg_speakers_of(RG_NOISE_VOICE)
   noise_to_left = noise_speakers & RG_HEARD_LEFT != 0
   noise_to_right = noise_speakers & RG_HEARD_RIGHT != 0
-  frame = rg_sound_frame_buffers(count)
-  left, right = frame
-  i = 0
-  while i < count
+  frame_voices_left = @rg_frame_voices_left
+  frame_voices_right = @rg_frame_voices_right
+  i = @rg_frame_samples_made
+  while i < upto
     if (@rg_slide_clock += 1) == RG_SLIDE_TICK_SAMPLES
       @rg_slide_clock = 0
       squares.each(&:slide_one_tick)
@@ -412,6 +428,38 @@ def rg_sound_render_frame
       on_left += sample if noise_to_left
       on_right += sample if noise_to_right
     end
+    frame_voices_left[i] = on_left
+    frame_voices_right[i] = on_right
+    i += 1
+  end
+  @rg_frame_samples_made = i if i > @rg_frame_samples_made
+end
+
+# The sound of the frame that has just been played, as two Arrays of samples, the left speaker's
+# and the right's: that frame's share of a second's, by the console's own clock, with the part of a
+# sample left over carried to the next frame so no time is lost or made up.
+def rg_sound_render_frame
+  return rg_spu_render_frame if RG_VOICES_READ_SOUND_MEMORY # rg_spu.rb
+
+  rg_sound_frame_samples_begin
+  rg_sound_make_voices_until(@rg_frame_samples)
+  count = @rg_frame_samples
+  @rg_frame_samples = 0
+
+  # The mixer's newest slice (the mix feature's; 0 when the game has none) is stretched over the
+  # frame, and heard only with every voice. Asked once a frame, never once a sample.
+  mixed = @rg_heard_only == 0 ? rg_hook_mixed_slice(nil) : 0
+  mixed_count = mixed == 0 ? 0 : mixed.length
+  mixed_shift = rg_hook_mixed_sample_shift
+  main_volume = rg_main_volume # asked once a frame, never once a sample
+  frame = rg_sound_frame_buffers(count)
+  left, right = frame
+  frame_voices_left = @rg_frame_voices_left
+  frame_voices_right = @rg_frame_voices_right
+  i = 0
+  while i < count
+    on_left = frame_voices_left[i]
+    on_right = frame_voices_right[i]
     if mixed_count > 0 # the recordings play from both
       sample = (mixed[i * mixed_count / count] * RG_MIX_STEP) >> mixed_shift
       on_left += sample

@@ -1106,6 +1106,7 @@ end
 # Every timer wake before +limit+, in units past the blank that started the pass.
 def rg_run_wakes_before(limit)
   while @rg_next_wake < limit
+    rg_sound_render_until_wake(@rg_next_wake, rg_frame_units)
     rg_sound_log_at_wake(@rg_woken += 1, @rg_next_wake)
     rg_pick_up_before(@rg_next_wake, RG_RANK_TIMER_WAKE, rg_keeps_last_request?)
     rg_timer_wake

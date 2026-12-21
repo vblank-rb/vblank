@@ -345,6 +345,16 @@ module RuntimeSounds
     assert_sounds_like_the_native_runtime SoundMomentsGame.beep_beside_note_program, frames: 40, only: :square2
   end
 
+  # On the sound driver's timer, a hit a wake starts sounds from the wake's moment inside the frame,
+  # and not from the frame's start (test_native_sound_wake_placement.rb holds the native runtime to
+  # the moment). 100 wakes a second put a different wake in each frame at a different line.
+  def test_a_hit_a_timer_wake_starts_sounds_as_on_the_native_runtime
+    program = SoundMomentsGame.program(console: :gba, driver: { interrupts_per_second: 100 },
+                                       chime_on: { 5 => nil, 12 => nil }, song_on: { 8 => nil })
+
+    assert_sounds_like_the_native_runtime program, frames: 40
+  end
+
   # Whole games. Pong: START, the zoom, and a rally long enough for its song to come round and the
   # ball to hit a wall and a paddle.
   def test_pongs_rally_sounds_as_on_the_native_runtime
