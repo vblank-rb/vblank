@@ -166,13 +166,15 @@ module VBlank
         lag
       end
 
-      # The lowest point of the parabola through +lag+ and its two neighbours.
+      # The lowest point of the parabola through +lag+ and its two neighbours. Where +lag+ is a dip,
+      # that point is within half a sample of it; where it is not (a figure still falling at the end
+      # of the lags), the parabola's lowest point is far off, so it is held to half a sample.
       def self.between(figures, lag)
         before, at, after = figures[lag - 1], figures[lag], figures[lag + 1]
         bend = before - (2 * at) + after
         return lag.to_f if bend <= 0
 
-        lag + ((before - after) / (2 * bend))
+        lag + ((before - after) / (2 * bend)).clamp(-0.5, 0.5)
       end
       private_class_method :squared_differences, :correlation_with_first_half, :normalized, :wave_lag, :whole_wave,
                            :figure_between_samples, :lowest_near, :between
