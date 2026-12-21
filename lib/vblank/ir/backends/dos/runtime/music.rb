@@ -576,7 +576,8 @@ module VBlank
             # nearest whole frame; where that is more than was counted, it is kept in
             # Frame::FRAMES_TAKEN, which the pass's close and the reader's record of the pass both
             # take. Not for the first pass, which is one frame however long setting up took, nor
-            # before it. Keeps EAX (the counter) and EDX; changes ECX, which the caller keeps.
+            # before it. EAX is the counter, a period less where a reload's interrupt is held back
+            # (below); keeps EDX, and changes ECX, which the caller keeps.
             def self.emit_frames_taken_raised_to_retraces_seen(asm, at, period)
               frame_counts = period * TICKS_A_FRAME
               asm.cmp(at.call(Frame::PASSES), 1)
@@ -603,7 +604,23 @@ module VBlank
               asm.jae("rt_music_retraces_kept")
               asm.mov(at.call(Frame::FRAMES_TAKEN), :eax)
               asm.label("rt_music_retraces_kept")
-              asm.pop(:eax)
+              # EDX is what the division left: the clocks since the mark less whole frames, with
+              # half a frame added. At a retrace that is half a frame, to within the counts the
+              # period's rounding leaves. A tick short of it is a reload whose interrupt the
+              # interrupt controller has neither shown nor delivered yet: DOSBox can hold a raised
+              # IRQ 0 back past the retrace for thousands of cycles, with interrupts on (measured).
+              # That reload is counted as one raised and not served (#emit_counter_now), and the
+              # close counts the tick when it is taken (#emit_clock_set_to_retrace). On a PC the
+              # processor takes the interrupt within an instruction while interrupts are on, so a
+              # tick raised before the retrace is served before it is read, the remainder is half a
+              # frame, and this takes nothing off. It stays for the players who run the game in
+              # DOSBox, which times that delivery by the host.
+              asm.pop(:ecx)
+              asm.cmp(:edx, (frame_counts / 2) - (period / 2))
+              asm.jae("rt_music_retraces_none_held")
+              asm.sub(:ecx, period)
+              asm.label("rt_music_retraces_none_held")
+              asm.mov(:eax, :ecx)
               asm.pop(:edx)
               asm.label("rt_music_retraces_counted")
             end

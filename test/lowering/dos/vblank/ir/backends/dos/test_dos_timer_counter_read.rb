@@ -33,6 +33,9 @@ class TestDOSTimerCounterRead < Minitest::Test
   # And one this far after it is raised just after the close, as the pass is let go by the reader
   # that held it.
   AFTER_THE_CLOSE = 400
+  # And one this far before it, served before the retrace: the counter is read near the same count
+  # a reload whose interrupt is held back reads at, and must still be read as served.
+  SERVED_BEFORE_THE_RETRACE = -4000
 
   # The turns of the busy loop the measuring runs take: enough to move the tick by thousands of
   # cycles, far less than a tick apart.
@@ -84,7 +87,9 @@ class TestDOSTimerCounterRead < Minitest::Test
     with_timer_started_late(turns_for_tick_after_retrace(after)) do
       run = DOS::CheckedRun.new
       run.run(game, frames: 12)
-      assert_in_delta after, tick_after_retrace(run.sound_clock.raises), 20, "the tick falls where it was put"
+      raises = run.sound_clock.raises
+      apart = raises.select { |raised| raised.kind == :timer }.map(&:clock).each_cons(2).map { |a, b| b - a }.min
+      assert_in_delta after % apart, tick_after_retrace(raises), 20, "the tick falls where it was put"
     end
   end
 
@@ -104,6 +109,10 @@ class TestDOSTimerCounterRead < Minitest::Test
     assert_plays_with_tick_after_retrace(AFTER_THE_CLOSE)
   end
 
+  def test_a_tick_served_before_the_retrace_is_read_as_served
+    assert_plays_with_tick_after_retrace(SERVED_BEFORE_THE_RETRACE)
+  end
+
   # The message of the refusal of the game with a tick AFTER_THE_READ, built with +method+ of
   # Runtime::Music stood in for by +stand_in+.
   private def refusal_with_tick_after_the_read(method, stand_in)
@@ -118,8 +127,9 @@ class TestDOSTimerCounterRead < Minitest::Test
   end
 
   # The runtime as it was: a period taken off whenever the interrupt shows raised, whatever the
-  # count, so the frames a pass took come out wrong, and the pass's close plays a run of frames'
-  # wakes at once.
+  # count. That read alone once made the frames a pass took come out wrong, and the pass's close
+  # played a run of frames' wakes at once; with a reload held back counted, the clock it sets is
+  # a tick behind, and a wake comes a tick late.
   def test_a_raised_interrupt_read_without_its_count_is_refused
     whatever_the_count = lambda do |asm, period, latched: nil|
       h = VBlank::Console::DOSHardware
@@ -143,7 +153,7 @@ class TestDOSTimerCounterRead < Minitest::Test
       asm.sub(:eax, period)
       asm.label(served)
     end
-    assert_match(/more than 256 sounds in one pass/, refusal_with_tick_after_the_read(:emit_counter_now, whatever_the_count))
+    assert_match(/after the next interrupt was taken/, refusal_with_tick_after_the_read(:emit_counter_now, whatever_the_count))
   end
 
   # The runtime as it was: the clock set from the read alone, as if no tick were served between the
