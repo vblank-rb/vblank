@@ -164,11 +164,22 @@ static inline void spu_slide_started(int32_t voice);
  * details"). A note's envelope counts its steps in those ticks, so a note struck part way through
  * a tick has a first step that comes sooner than a whole step: a step of three ticks lasts three
  * ticks only from the second step on, and the first lasts two ticks and what is left of the one
- * the note was struck in. Where the ticks fall against the frames is measured in the emulator the
- * sound is checked against: the first tick falls SEQUENCER_FIRST_TICK samples into the run, and
- * the next ones SEQUENCER_SAMPLES apart. */
+ * the note was struck in.
+ *
+ * ### Where the ticks fall
+ *
+ * The emulator the sound is checked against (mGBA, gba/audio.c and gb/audio.c) schedules the
+ * sequencer on a grid of 32,768 console clocks counted from reset, and turning the sound on starts
+ * the sequencer's eight-step count at its next grid point. The envelope is clocked on the last
+ * step, so its ticks are 262,144 clocks apart, the first one 7 grid steps (229,376 clocks) after
+ * the grid point the game's turning the sound on falls before. That is 656 samples at 48,000 a
+ * second into the run when the game turns the sound on in the last eighth of the first envelope
+ * period, which the sweep over the console's hits agrees with: a first tick anywhere from 650 to
+ * 690 samples in gives the console's first steps to the 2 ms they are read in, and 620 and 1 do
+ * not. When the game turns its sound on is the cartridge's boot time, which this build does not
+ * model, so the first tick is that one measured value. */
 #define SEQUENCER_SAMPLES (RG_SOUND_RATE / 64)
-#define SEQUENCER_FIRST_TICK 680
+#define SEQUENCER_FIRST_TICK 656
 static int32_t sequencer_left = SEQUENCER_FIRST_TICK; /* samples until the sequencer's next tick */
 
 /* The loudness of a square voice or the noise voice: 0 to 15 now, and how it fades — or swells,

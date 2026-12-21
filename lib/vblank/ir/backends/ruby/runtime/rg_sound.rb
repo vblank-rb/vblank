@@ -49,7 +49,7 @@ RG_MIX_STEP = 128
 # struck part way through one has a shorter first step (rg_sound.c says why, and where the first
 # tick falls).
 RG_SEQUENCER_SAMPLES = RG_SOUND_RATE / 64
-RG_SEQUENCER_FIRST_TICK = 680
+RG_SEQUENCER_FIRST_TICK = 656
 
 # A loudness that fades, or swells: 0 to 15 now, the samples it holds each step for (0 never
 # fades), the samples left until the next step, and whether it counts up. +fade+ is the voice's
