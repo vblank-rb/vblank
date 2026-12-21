@@ -92,20 +92,13 @@ module SoundComparison
   # which is the console's own count of its voices.
   VOICES = Recording::VOICES
 
-  # A frame is read for broken waves where the voice is at least this share as loud as at its
-  # loudest: quieter, the emulator's drift back to nought blurs the wave's edges.
-  READABLE_SHARE = 0.25
-
   # The voices a comparison listens to when it is not told which.
   SQUARE_VOICES = %i[square1 square2].freeze
 
   FULL_VOLUME = 15
   LOUDNESS_SLACK = 1.5  # steps of FULL_VOLUME
-  HISS_LOUDNESS_SLACK = 2.5 # ...and for the noise voice
   HEARD = 0.75          # a voice at least this loud is sounding...
-  SILENT = 0.25         # ...and one no louder than this is not
   PITCH_SLACK = 0.01    # as a share of the pitch
-  TONE_SLACK = 0.02     # as a share of the wave
   HELD_LOUDNESS = 3.0   # a voice quieter than this is too quiet to measure the pitch of
   WAVE_SLACK = 0.03     # how much one wave may differ in length from the usual one and be the same note
   SAME_NOTE_SHARE = 0.8 # how many of the waves have to be that length for it to be one note
@@ -113,10 +106,6 @@ module SoundComparison
   # How fast the emulator lets its sound drift back to nought: every sample it hands over has
   # lost one part in this many of where the sound stood (see #without_drift).
   DRIFT_SAMPLES = 512
-  BRIGHTNESS_SLACK = 0.15 # as a share of how many times the console's hiss crosses its middle
-  BRIGHTNESS_SPARE = 3    # ...and this many crossings besides, in the three frames counted
-  BRIGHTNESS_LEAST = 12   # a hiss crossing fewer times than this in three frames is too slow to count
-  SAME_HISS_SLACK = 0.25  # how far that count may move from one frame to the next and be one hiss
   # How many frames apart the two may start, either way. The console has a cartridge to start up
   # before the game's first frame, and where a button press sets the sound off, the two can pick
   # the press up a frame or two apart. The whole run is then compared from where each starts.
@@ -255,87 +244,27 @@ module SoundComparison
     end
   end
 
-  # The desktop build's sound matches the console's, voice by voice and frame by frame, over
-  # +frames+ frames of +program+. +buttons+ maps a frame (from 1) to the buttons held in it; the
-  # console starts a frame or two apart from the desktop build, so hold a button for a few frames
-  # rather than one. +voices+ is the two square voices unless it is said, and every one of them
-  # has to be heard: name the voices the run uses, and leave out one it never does. +side+ is the
-  # speaker both are heard from, the left unless it says the right.
+  # The desktop build's sound matches the console's, voice by voice, over +frames+ frames of
+  # +program+ (Diagnostics::SoundMatch says what matching is). +buttons+ maps a frame (from 1) to
+  # the buttons held in it; the console starts a frame or two apart from the desktop build, so hold
+  # a button for a few frames rather than one. +voices+ is the two square voices unless it is said,
+  # and every one of them has to be heard on the console: name the voices the run uses, and leave
+  # out one it never does. +side+ is the speaker both are heard from, the left unless it says the
+  # right.
   #
   # For the same reason a button reaches the two on different passes of the game, which matters
   # where the game is racing something of its own; "The console starts its game a frame or two
   # after the desktop build" in .claude/testing/native-sound.md says how to hold one so it does not.
-  def assert_native_sounds_like_the_console(program, frames:, buttons: {}, voices: SQUARE_VOICES, side: :left,
-                                            restarted_every_frame: [])
-    console = voices.to_h do |voice|
-      [voice, console_voice(program, voice, frames: frames + MOST_FRAMES_APART, buttons: buttons, side: side)]
+  def assert_native_sounds_like_the_console(program, frames:, buttons: {}, voices: SQUARE_VOICES, side: :left)
+    gain = native_gain_db
+    voices.each do |voice|
+      console = console_voice(program, voice, frames: frames + MOST_FRAMES_APART, buttons: buttons, side: side)
+      native = native_voice(program, voice, frames: frames, buttons: buttons, side: side)
+      match = VBlank::Diagnostics::SoundMatch.compare(console, native, gain_db: gain)
+
+      flunk "the console never plays #{voice} in this run, so there is nothing to compare it with" if match.notes.zero?
+      assert_predicate match, :match?, "the desktop build's #{voice} does not sound like the console's: #{match.report}"
     end
-    native = voices.to_h { |voice| [voice, native_voice(program, voice, frames: frames, buttons: buttons, side: side)] }
-    later = frames_console_starts_later!(console, native)
-    differences = [later, later - 1, later + 1].map { |apart| differences_lined_up(console, native, apart, frames) }.min_by(&:length)
-
-    assert_empty differences.first(8), "the desktop build does not sound like the console (#{differences.length} frames differ)"
-    voices.select { |voice| kind_of(voice) == :square }.each do |voice|
-      if restarted_every_frame.include?(voice)
-        assert waves_broken_in_a_frame_within_spare?(most_waves_broken_in_a_frame(native[voice]),
-                                                    most_waves_broken_in_a_frame(console[voice])),
-               "the desktop build's #{voice} breaks more waves in a frame than the console's worst frame"
-      else
-        assert waves_broken_within_spare?(waves_broken_while_loud(native[voice]), waves_broken_while_loud(console[voice])),
-               "the desktop build's #{voice} breaks more waves than the console's: it loses its place in its wave"
-      end
-    end
-  end
-
-  # A note that restarts a sounding wave breaks it, and a note that starts from silence breaks
-  # nothing (Diagnostics::SoundRecording counts the first and not the second, wherever the frames
-  # are cut), so the desktop build breaks no more waves than the console does, but for one state.
-  #
-  # The one: a beep that begins over the tail of the one before it, which is still on its last step
-  # of volume. The desktop build restarts the tail, which is a break in its recording. The console
-  # does too, but its recording of the frame holds the new beep at full volume as well, and the
-  # middle the frame's waves are read against (SoundRecording#rising_edges) is then the new beep's,
-  # so the tail's edges are not seen. Measured on examples/pong.rb with the music off, at the
-  # console's own sound timer and at 83, 100 and 140 wakes a second: the console counts 0 at each
-  # and the desktop build 1, from the one beep that comes as the one before it dies away, the
-  # frames' pitch and loudness equal.
-  #
-  # A build that loses its place in its wave does so over and over, which is a good deal more than
-  # this (test_native_sound_comparison_spare.rb holds the line one break beyond it).
-  WAVES_BROKEN_SPARE = 1
-
-  # Whether the desktop build's +native+ count of broken waves is no more than the console's
-  # +console+ count and the spare.
-  def waves_broken_within_spare?(native, console) = native <= console + WAVES_BROKEN_SPARE
-
-  # A voice a game restarts every frame on purpose (a note whose shape changes each frame) breaks a
-  # wave in nearly every frame on both builds, and the total cannot be held to the console's: which
-  # frames show the cut wave is where the restart falls against the wave, and the console writes
-  # the voice at a line of its own each frame, twice in some. Measured on test_native_tones.rb's
-  # shapes game, 130 frames: 94 breaks on the desktop build and 89 on the console, each with a
-  # frame that breaks three waves where a note changes, 19 on the console and 21 on the desktop
-  # build, and the same one break a frame between. So the voice is held to the console's worst
-  # frame, which a build that breaks every wave of a frame goes far past, and its pitch and
-  # loudness frame by frame by the rest of the comparison.
-  def waves_broken_in_a_frame_within_spare?(native, console) = native <= console
-
-  # The most waves a square voice breaks in one frame while it is loud enough to read.
-  def most_waves_broken_in_a_frame(heard)
-    frames = Recording.new(samples: heard.samples, rate: heard.rate, frame_seconds: Rational(FRAME_TICKS, 1 << CLOCK_BITS)).frames
-    loudest = frames.map(&:loudness).max || 0
-    frames.select { |frame| loudest.positive? && frame.loudness >= loudest * READABLE_SHARE }.map(&:waves_broken).max || 0
-  end
-
-  # The waves themselves, on every frame, a note changing or not: how many waves a square voice
-  # breaks, going back to the start of its wave where the chip carries on (Diagnostics::SoundRecording
-  # says how one is found). Counted where the voice is loud enough to read (READABLE_SHARE), and as
-  # a total for the run, since the two do not break theirs on the same frame. The loudness, pitch
-  # and tone above are read only where a note is held still, so this is what hears a fade or a
-  # restarted note.
-  def waves_broken_while_loud(heard)
-    frames = Recording.new(samples: heard.samples, rate: heard.rate, frame_seconds: Rational(FRAME_TICKS, 1 << CLOCK_BITS)).frames
-    loudest = frames.map(&:loudness).max || 0
-    frames.select { |frame| loudest.positive? && frame.loudness >= loudest * READABLE_SHARE }.sum(&:waves_broken)
   end
 
   # One voice of the cartridge's sound in the emulator, with the other voices left out of the mix,
@@ -378,14 +307,6 @@ module SoundComparison
   # Which kind of voice a name is: both square voices are one kind.
   def kind_of(voice) = SQUARE_VOICES.include?(voice) ? :square : voice
 
-  def never_compared(voice)
-    if voice == :noise
-      "hisses steadily for long enough on the console to compare how bright it is"
-    else
-      "holds a note long enough on the console to compare its pitch"
-    end
-  end
-
   # The cartridge's sound in the emulator: its left speaker unless +side+ says the right, every
   # voice or +only+ one. Asked of the emulator directly, because here it is the answer key and not
   # the thing under test (`require_emulator!` skips on a native run, for a test that is about the
@@ -420,145 +341,27 @@ module SoundComparison
     end
   end
 
-  # How many frames later the console's sound starts than the desktop build's, from the first
-  # voice either is heard on. Every voice asked about has to be heard on the console, or part of
-  # what was asked is being compared with nothing.
-  def frames_console_starts_later!(console, native)
-    never = console.select { |_, voice| voice.first_heard.nil? }.keys
-    flunk "the console never plays #{never.join(' or ')} in this run, so there is nothing to compare it with" unless never.empty?
-
-    played = native.values.filter_map(&:first_heard).min
-    flunk "the desktop build played nothing" if played.nil?
-
-    later = console.values.map(&:first_heard).min - played
-    assert_operator later.abs, :<=, MOST_FRAMES_APART, "the console's sound starts #{later} frames after the desktop build's"
-    later
-  end
-
-  # Everything that differs with the console's sound taken to start +later+ frames after the
-  # desktop build's, each voice's differences said under its name — and a voice with nothing to
-  # compare its pitch by is a difference too.
-  #
-  # The two are lined up by the frame each first makes a sound in, and that is tried a frame out
-  # either way as well, keeping whichever agrees best (the first, when they agree as well). It is
-  # the noise voice that needs it: a hiss does not jump until its first step is over, which for a
-  # rumble is most of a frame after the hit, and the two can then put that first jump either side
-  # of a frame's end. Lined up a frame out, every note of a run differs on its first frame and its
-  # last, so which line-up is the right one is never close.
-  def differences_lined_up(console, native, later, frames)
-    console.keys.flat_map do |voice|
-      found, compared = voice_differences(console.fetch(voice), native.fetch(voice), later, frames)
-      found.unshift("never #{never_compared(voice)}") unless compared.positive?
-      found.map { |difference| "#{voice}, #{difference}" }
+  # How much louder the desktop build plays a full note than the console, in decibels: found by
+  # playing one, once, on each and kept. How loud "full" comes out is a setting of whatever plays
+  # it and not something the two have to agree on, so the comparison allows for the one difference
+  # measured (SoundMatch.compare, +gain_db+). Every voice is read by it: the console mixes its four
+  # voices on one scale, and so does the desktop build.
+  def native_gain_db
+    # Must build the program before store_if_absent: a build calls store_if_absent itself, which
+    # cannot be nested.
+    program = program_of do
+      enable_sound
+      song(:full) { volume FULL_VOLUME; note :A4, :whole }
+      play_song :full
+      game_loop {}
     end
-  end
-
-  # Every frame the desktop build's voice differs from the console's on, in words, and how many
-  # frames' notes — or, for the noise voice, how many frames' hiss — were compared.
-  def voice_differences(console, native, later, frames)
-    both_have = [frames, native.frame_count, console.frame_count - later].min
-    compared = 0
-    differences = (0...both_have).filter_map do |index|
-      at = index + later
-      wrong = console.kind == :noise ? hiss_loudness_difference(console, native, at, index) : loudness_difference(console, native, at, index)
-      next wrong if wrong
-      next if index + 1 >= native.frame_count # a note is read from a frame and the one either side
-
-      difference = console.kind == :noise ? hiss_difference(console, native, at, index) : held_note_difference(console, native, at, index)
-      next if difference.nil? # the console is not simply holding a note, or hissing, here and either side
-
-      compared += 1
-      difference.first
-    end
-    [differences, compared]
-  end
-
-  # What differs about how loud a square voice or the wave voice is at one frame, or nil.
-  def loudness_difference(console, native, at, index)
-    loud = native.loudness(index)
-    wanted = [at - 1, at, at + 1].map { |frame| console.loudness(frame) }
-    return format("frame %d: silent, and the console is heard", index) if loud <= SILENT && wanted.all? { |level| level >= HEARD }
-    return format("frame %d: heard, and the console is silent", index) if loud >= HEARD && wanted.all? { |level| level <= SILENT }
-    return nil if wanted.any? { |level| (level - loud).abs <= LOUDNESS_SLACK }
-
-    format("frame %d: as loud as %.1f of 15, and the console is %.1f", index, loud, wanted[1])
-  end
-
-  # The same for the noise voice, which is asked a different way round.
-  #
-  # A square wave jumps in every frame it sounds in, so a frame with no jump is a silent one. A
-  # hiss is a pattern, and a slow one stays high or low for frames at a time: a frame with no jump
-  # in it says nothing about whether the voice is sounding. So a frame is judged only where one of
-  # the two jumps in it, and then the other has to jump as far in that frame or the one either
-  # side — asked from the desktop build's frame, and from the console's.
-  def hiss_loudness_difference(console, native, at, index)
-    here = [index - 1, index, index + 1].map { |frame| native.loudness(frame) }
-    there = [at - 1, at, at + 1].map { |frame| console.loudness(frame) }
-    if here[1] >= HEARD
-      return format("frame %d: heard, and the console is silent", index) if there.all? { |level| level <= SILENT }
-      unless there.any? { |level| (level - here[1]).abs <= HISS_LOUDNESS_SLACK } ||
-             hiss_window_straddles_a_transition?(here, there[1])
-        return format("frame %d: as loud as %.1f of 15, and the console is %.1f", index, here[1], there[1])
+    Ractor.store_if_absent(:sound_comparison_native_gain_db) do
+      levels = [[:console, CONSOLE_RATE], [:native, Native::HeadlessRun::SOUND_RATE]].map do |side, rate|
+        samples = side == :console ? console_samples(program, frames: 30) : native_samples(program, frames: 30)
+        VBlank::Diagnostics::SoundMatch.loudness_db(Heard.new(kind: :square, samples: samples, rate: rate, full_jump: 1),
+                                                    from: 0.2, to: 0.45)
       end
-    end
-    return nil if there[1] < HEARD
-    return format("frame %d: silent, and the console is heard", index) if here.all? { |level| level <= SILENT }
-    return nil if here.any? { |level| (level - there[1]).abs <= HISS_LOUDNESS_SLACK }
-    return nil if hiss_window_straddles_a_transition?(here, there[1])
-
-    format("frame %d: as loud as %.1f of 15, and the console is %.1f", index, here[1], there[1])
-  end
-
-  # A loosening of the hiss check, for one state only. The console's noise voice starts a little
-  # into the frame the desktop build starts it in (the Advance's interrupt picks up the game's
-  # requests before the music tick writes the voice, about one output sample), and a hiss turns on
-  # and off between frames. A frame's loudness is read over a window of samples, so a window the
-  # voice turns on or off inside reads between the desktop's loudness at that frame and at the next
-  # or previous one, a level the desktop, whose windows fall on the voice's own frames, never has.
-  # So a console level strictly between the desktop's own and a neighbour's that is more than the
-  # slack away passes. Nothing else does: a level equal to either, outside them, or against a
-  # desktop that stays silent still fails (test_native_tones.rb has each).
-  def hiss_window_straddles_a_transition?(here, console_level)
-    [here[0], here[2]].any? do |side|
-      low, high = [here[1], side].minmax
-      high - low > HISS_LOUDNESS_SLACK && console_level > low && console_level < high
-    end
-  end
-
-  # What differs about the note held at one frame, in a list of its own (empty when nothing
-  # does), or nil where the console is not holding one note there and either side.
-  def held_note_difference(console, native, at, index)
-    held = [at - 1, at, at + 1].map { |frame| console.held_note(frame, every_wave: true) }
-    return nil unless held.all?
-
-    [note_difference(held[1], native.held_note(index), index)]
-  end
-
-  def note_difference(wanted, played, index)
-    if played.nil?
-      format("frame %d: no one note is held, and the console holds %.0f Hz", index, wanted.pitch)
-    elsif (played.pitch - wanted.pitch).abs > wanted.pitch * PITCH_SLACK
-      format("frame %d: at %.1f Hz, and the console is at %.1f", index, played.pitch, wanted.pitch)
-    elsif (played.high_share - wanted.high_share).abs > TONE_SLACK
-      format("frame %d: high for %.3f of its wave, and the console for %.3f", index, played.high_share, wanted.high_share)
-    end
-  end
-
-  # The same for a hiss: what differs about how bright it is at one frame, or nil where the
-  # console is not hissing loud enough there and either side to count.
-  def hiss_difference(console, native, at, index)
-    wanted = [at - 1, at, at + 1].map { |frame| console.brightness(frame) }
-    return nil unless wanted.all?
-    return nil unless wanted[1] >= BRIGHTNESS_LEAST
-    return nil unless wanted.all? { |count| (count - wanted[1]).abs <= wanted[1] * SAME_HISS_SLACK }
-
-    played = native.brightness(index)
-    if played.nil?
-      [format("frame %d: no hiss loud enough to count, and the console's crosses its middle %d times", index, wanted[1])]
-    elsif (played - wanted[1]).abs > (wanted[1] * BRIGHTNESS_SLACK) + BRIGHTNESS_SPARE
-      [format("frame %d: a hiss crossing its middle %d times in three frames, and the console's %d", index, played, wanted[1])]
-    else
-      [nil]
+      levels[1] - levels[0]
     end
   end
 end

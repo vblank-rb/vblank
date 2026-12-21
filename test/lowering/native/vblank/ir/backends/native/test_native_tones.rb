@@ -302,8 +302,7 @@ class TestNativeTones < Minitest::Test
   # A song's notes in shapes of their own: the melody's second note thin where its first is
   # hollow, and the harmony stepping through four shapes, one a frame, while the music is turned
   # down under it (which strikes its held note again, in its first shape). A beep then takes the
-  # harmony's voice, in the beep's own shape. The harmony is struck again every frame, so its broken
-  # waves are held to the console's worst frame and not to its total (SoundComparison).
+  # harmony's voice, in the beep's own shape.
   def test_a_songs_notes_shapes_sound_as_the_consoles_do
     program = program_of do
       enable_sound
@@ -321,7 +320,7 @@ class TestNativeTones < Minitest::Test
       end
     end
 
-    assert_native_sounds_like_the_console program, frames: 130, restarted_every_frame: %i[square2]
+    assert_native_sounds_like_the_console program, frames: 130
   end
 
   # A song's parts on one speaker each: the melody on the left moving to the right for its second
