@@ -1,0 +1,111 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "native_comparison"
+
+# A sound effect the sound program starts on a timer wake sounds in the desktop build at the line
+# of the frame that wake falls on, as the interpreter's moment for it says (IR::SoundTimeline), and
+# not at the frame's start. The cartridge's sound is held to the same moments by the emulator
+# tests; here the answer key is the interpreter's own timeline.
+#
+# Where a note starts inside the frame is read from the recording: the first sample that is not
+# silent after a quiet stretch. The desktop build plays a wake's sound a whole frame later than the
+# interpreter's moment (it makes a frame's sound before the wakes that follow it have run), so only
+# the line within the frame is compared.
+class TestNativeSoundWakePlacement < Minitest::Test
+  include NativeComparison
+
+  Score = VBlank::Audio::Score
+  BLIP = Score.new(tempo: 120, priority: 20, parts: [Score::Part.new(volume: 15, notes: [Score::Note.new(at: 0, key: :A4, length: 4)])])
+
+  # One effect asked for every twentieth pass, on the first square voice, with the sound timer
+  # waking 100 times a second: wakes fall at a different line of each frame.
+  HUNDRED_A_SECOND = VBlank.game("WAKES100", consoles: %i[gba]) do
+    screen :bitmap
+    enable_sound
+    sound_driver interrupts_per_second: 100
+    sfx = sound_effects :sfx, { blip: BLIP }
+    count = 0
+    game_loop do
+      count += 1
+      if count == 20
+        sfx.play :blip
+        count = 0
+      end
+    end
+  end
+
+  # The same game on the console's own timer, which wakes twice a frame.
+  OWN_TIMER = VBlank.game("WAKESOWN", consoles: %i[gba]) do
+    screen :bitmap
+    enable_sound
+    sound_driver
+    sfx = sound_effects :sfx, { blip: BLIP }
+    count = 0
+    game_loop do
+      count += 1
+      if count == 20
+        sfx.play :blip
+        count = 0
+      end
+    end
+  end
+
+  FRAMES = 90
+  MOST_LINES_APART = 2 # the recording's sample is a third of a line; a line to spare for rounding
+
+  def test_effects_start_at_the_line_of_the_wake_that_takes_them_up_at_100_wakes_a_second
+    assert_notes_start_at_their_wakes HUNDRED_A_SECOND
+  end
+
+  def test_effects_start_at_the_line_of_the_wake_that_takes_them_up_on_the_consoles_own_timer
+    assert_notes_start_at_their_wakes OWN_TIMER
+  end
+
+  private
+
+  def assert_notes_start_at_their_wakes(game)
+    program = Native.new.checked_program(game, err: nil)
+    console = program.described_console
+    wanted = wake_lines_of_notes(program, console)
+    heard = note_start_lines(program, console)
+
+    assert_operator wanted.length, :>=, 3, "the interpreter starts too few notes to compare"
+    assert_equal wanted.length, heard.length, "the desktop build starts #{heard.length} notes and the interpreter #{wanted.length}"
+    wanted.zip(heard).each_with_index do |(want, got), n|
+      apart = (want - got).abs
+      apart = (console.cycles_a_frame / console.cycles_a_line) - apart if apart > (console.cycles_a_frame / console.cycles_a_line) / 2
+      assert_operator apart, :<=, MOST_LINES_APART,
+                      "note #{n + 1} starts at line #{got.round(1)} of its frame on the desktop build, and the wake that starts it is at line #{want.round(1)}"
+    end
+  end
+
+  # The line of its frame each note's wake falls on, in the interpreter, for notes that sound.
+  def wake_lines_of_notes(program, console)
+    run = Reference.new
+    run.run(program, frames: FRAMES)
+    run.timed_audio.select { |timed| timed.entry.first == :voice && timed.entry[3].positive? }.map do |timed|
+      Rational(timed.moment % console.cycles_a_frame, console.cycles_a_line).to_f
+    end
+  end
+
+  # The line of its frame each note starts at in the desktop build's first square voice.
+  def note_start_lines(program, console)
+    recording = VBlank::Diagnostics::SoundRecording.of(program, on: :native, frames: FRAMES, only: :square1)
+    samples = recording.samples
+    per_frame = recording.rate * Rational(console.cycles_a_frame, console.cycles_a_second)
+    # The desktop build's voice is exactly nought until a note starts, so a note starts at the first
+    # sample that is not, after a stretch of nought longer than half a frame.
+    quiet = 0
+    starts = []
+    samples.each_with_index do |sample, at|
+      if sample.zero?
+        quiet += 1
+      else
+        starts << at if quiet > per_frame / 2
+        quiet = 0
+      end
+    end
+    starts.map { |at| ((at % per_frame) / per_frame * (console.cycles_a_frame / console.cycles_a_line)).to_f }
+  end
+end

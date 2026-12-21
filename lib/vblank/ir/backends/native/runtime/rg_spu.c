@@ -704,6 +704,9 @@ static void spu_frame_begins(void) {
   spu_struck = spu_struck_by_game = spu_set_by_game = spu_stopped_by_game = 0;
 }
 
+/* A timer wake is about to run at a moment of the frame: the chip is told once a frame, so it waits. */
+static void spu_render_until_wake(int64_t distance, int64_t frame_units) { (void)distance, (void)frame_units; }
+
 /* The sound of a frame, made by the chip (rg_sound_render_frame's twin). */
 static int32_t spu_render_frame(int16_t *left, int16_t *right) {
   sample_carry += (uint64_t)RG_SOUND_RATE * RG_CONSOLE_TICKS_A_FRAME;

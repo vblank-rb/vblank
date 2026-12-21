@@ -1440,6 +1440,7 @@ static void rg_music_sound_wakes_before_blank(void) {
 /* Every timer wake before +limit+, in units past the blank that started the pass. */
 static void run_wakes_before(int64_t limit) {
   while (next_wake < limit) {
+    rg_sound_render_until_wake(next_wake, FRAME_UNITS);
     rg_sound_log_at_wake(++woken, next_wake);
     pick_up_before(next_wake, RANK_TIMER_WAKE, KEEPS_LAST_REQUEST);
     timer_wake();

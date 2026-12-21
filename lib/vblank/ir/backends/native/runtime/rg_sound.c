@@ -478,23 +478,33 @@ static int32_t at_main_volume(int32_t sum) {
 
 #include "rg_spu.c"
 
-int32_t rg_sound_render_frame(int16_t *left, int16_t *right) {
-#if RG_VOICES_READ_SOUND_MEMORY
-  if (RG_VOICES_READ_SOUND_MEMORY) return spu_render_frame(left, right);
-#endif
+/* ### Making a frame's sound in parts
+ *
+ * The sound program's timer wakes of a frame run one after another when the frame is over (the music
+ * feature's run_wakes_before), but each is at a moment of its own inside the frame, and a note a wake
+ * starts begins at that moment on the console. So the voices' samples are made up to a wake's moment
+ * before the wake runs (rg_sound_render_until_wake), and the rest of the frame once the speaker asks for
+ * it (rg_sound_render_frame). The mixer's slice and the main volume are put on at the end, since the
+ * slice is only made after the wakes before the mix.
+ *
+ * A frame's sound is the sound of the wakes that ran just before it was made, so the moment a note
+ * starts at is a frame later than the interpreter's. The line it starts at is the same. */
+static int32_t frame_samples;               /* the samples in the frame being made; 0 before it has begun */
+static int32_t frame_samples_made;                /* how many of them the voices have made */
+static int32_t frame_voices_left[RG_SOUND_FRAME_MOST], frame_voices_right[RG_SOUND_FRAME_MOST]; /* the voices' sum so far */
+
+/* The frame being made begins: how many samples it holds is worked out, the leftover carried on. */
+static void frame_samples_begin(void) {
+  if (frame_samples != 0) return;
   sample_carry += (uint64_t)RG_SOUND_RATE * RG_CONSOLE_TICKS_A_FRAME;
-  int32_t count = (int32_t)(sample_carry / RG_CONSOLE_TICKS_A_SECOND);
+  frame_samples = (int32_t)(sample_carry / RG_CONSOLE_TICKS_A_SECOND);
   sample_carry %= RG_CONSOLE_TICKS_A_SECOND;
+  frame_samples_made = 0;
+}
 
-  /* The mixer's newest slice (the mix feature's), at the mix's own rate, is stretched over the
-   * frame: each sample the speaker plays holds the slice's sample at the same point of the frame,
-   * as the console's stream holds each sample until the next. It is heard only with every voice.
-   * It is asked once here and never once a sample. */
-  const int32_t *mixed;
-  int32_t mixed_count = heard_only == 0 ? rg_hook_mixed_slice(&mixed) : 0;
-  int32_t mixed_shift = rg_hook_mixed_sample_shift();
-
-  for (int32_t i = 0; i < count; i++) {
+/* The voices' samples of the frame, up to sample +upto+. */
+static void make_voices_until(int32_t upto) {
+  for (; frame_samples_made < upto; frame_samples_made++) {
     if (++slide_clock == SLIDE_TICK_SAMPLES) {
       slide_clock = 0;
       for (int32_t voice = 1; voice <= RG_SQUARE_VOICES; voice++) slide_one_tick(&squares[voice - 1]);
@@ -505,6 +515,45 @@ int32_t rg_sound_render_frame(int16_t *left, int16_t *right) {
     }
     add_to_sides(RG_WAVE_VOICE, heard(RG_WAVE_VOICE, wave_sample()), &on_left, &on_right);
     add_to_sides(RG_NOISE_VOICE, heard(RG_NOISE_VOICE, noise_sample()), &on_left, &on_right);
+    frame_voices_left[frame_samples_made] = on_left;
+    frame_voices_right[frame_samples_made] = on_right;
+  }
+}
+
+/* The wake at +distance+ units past the blank that began its frame, of +frame_units+ to a frame, is
+ * about to run: the voices are made up to its moment. */
+__attribute__((unused)) static void rg_sound_render_until_wake(int64_t distance, int64_t frame_units) { /* unused in a game with no wakes */
+#if RG_VOICES_READ_SOUND_MEMORY
+  if (RG_VOICES_READ_SOUND_MEMORY) {
+    spu_render_until_wake(distance, frame_units);
+    return;
+  }
+#endif
+  frame_samples_begin();
+  if (distance < 0) distance = 0;
+  int64_t upto = distance * frame_samples / frame_units;
+  make_voices_until(upto > frame_samples ? frame_samples : (int32_t)upto);
+}
+
+int32_t rg_sound_render_frame(int16_t *left, int16_t *right) {
+#if RG_VOICES_READ_SOUND_MEMORY
+  if (RG_VOICES_READ_SOUND_MEMORY) return spu_render_frame(left, right);
+#endif
+  frame_samples_begin();
+  make_voices_until(frame_samples);
+  int32_t count = frame_samples;
+  frame_samples = 0;
+
+  /* The mixer's newest slice (the mix feature's), at the mix's own rate, is stretched over the
+   * frame: each sample the speaker plays holds the slice's sample at the same point of the frame,
+   * as the console's stream holds each sample until the next. It is heard only with every voice.
+   * It is asked once here and never once a sample. */
+  const int32_t *mixed;
+  int32_t mixed_count = heard_only == 0 ? rg_hook_mixed_slice(&mixed) : 0;
+  int32_t mixed_shift = rg_hook_mixed_sample_shift();
+
+  for (int32_t i = 0; i < count; i++) {
+    int32_t on_left = frame_voices_left[i], on_right = frame_voices_right[i];
     if (mixed_count > 0) { /* the recordings play from both */
       int32_t sample = (mixed[(int64_t)i * mixed_count / count] * MIX_STEP) >> mixed_shift;
       on_left += sample;
