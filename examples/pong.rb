@@ -77,7 +77,7 @@ module PongGame
   GAME = VBlank.game("PONG", consoles: %i[gba dos]) do
     screen :bitmap
     enable_sound
-    sound_driver interrupts_per_second: 8000 / 96r
+    sound_driver
 
     # --- Sound presets ---
     define_sound :paddle_hit, frequency: 880, duty: :quarter, decay: :fast
