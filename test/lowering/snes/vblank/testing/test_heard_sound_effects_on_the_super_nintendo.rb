@@ -157,6 +157,15 @@ class TestHeardSoundEffectsOnTheSuperNintendo < Minitest::Test
     assert_raises(Minitest::Assertion) { assert_alike_but_for_the_ends_within_a_wake short }
   end
 
+  # Nearest wrong the other way: the first cartridge's effect rings on to the wake and the
+  # second's is handed back half a frame early. The measured state is one-sided (ours alone stops
+  # early), so an end half a frame LATE in ours is a difference, though it is the same distance.
+  def test_an_effect_ending_half_a_frame_late_is_a_difference
+    late = effects_alone_beside(game, ours: game(tune: false))
+
+    assert_raises(Minitest::Assertion) { assert_alike_but_for_the_ends_within_a_wake late }
+  end
+
   # Each frame is heard on the voices held at its end, read a frame ahead, so the effect alone is
   # first and last heard on the frames the effect with no tune is. Its level is a little under,
   # where the chip plays the first samples of a strike's last frame before the change reaches it.

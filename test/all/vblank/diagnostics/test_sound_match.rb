@@ -158,6 +158,41 @@ class TestSoundMatch < Minitest::Test
     assert_difference :onset, heard(THREE), heard(late)
   end
 
+  # How far apart two readings of one pitch may be depends on the pitch: the reading's error is a
+  # few cents from the window not holding a whole number of waves, and more as the wave gets shorter
+  # (a lag read to a fraction of a sample is more cents of a shorter wave). So a note at 440 Hz held
+  # to the limit of one at 98 Hz would pass a note 35 cents sharp.
+  #
+  # The limit is twice the reading's error: 4 cents and 0.75 cents a hundred hertz over, as found by
+  # reading squares of every offset and detune (98 Hz: 9.5 cents, 440 Hz: 14.6, 1760 Hz: 34.4).
+  # Each pitch has a note two and a half limits sharp, which no reading error can bring under it.
+  PITCHES_OVER = { 98.0 => 24, 440.0 => 36, 1760.0 => 86 }.freeze
+
+  def a_note_at(hertz, cents_sharp, start: 0.10)
+    [Note.new(start: start, length: 0.5, hertz: hertz * (2**(cents_sharp / 1200.0)))]
+  end
+
+  PITCHES_OVER.each do |hertz, over|
+    define_method(:"test_a_note_over_the_pitch_limit_at_#{hertz.to_i}_hz_does_not_match") do
+      assert_difference :pitch, heard(a_note_at(hertz, 0)), heard(a_note_at(hertz, over))
+      assert_difference :pitch, heard(a_note_at(hertz, over)), heard(a_note_at(hertz, 0))
+    end
+
+    # The same pitch read from another place in its wave (a tenth of a frame later) reads a little
+    # differently, and that is not a difference.
+    define_method(:"test_the_same_note_read_from_another_place_in_its_wave_matches_at_#{hertz.to_i}_hz") do
+      assert_match_of(heard(a_note_at(hertz, 0)), heard(a_note_at(hertz, 0, start: 0.10 + (FRAME / 10))))
+    end
+  end
+
+  # A note's tone is read up to a pitch the caller names. Below the note's second harmonic that is
+  # one harmonic compared with itself, which says nothing, so it is refused and not passed.
+  def test_a_tone_read_below_the_second_harmonic_of_a_note_is_refused
+    error = assert_raises(ArgumentError) { SoundMatch.compare(heard(THREE), heard(THREE), harmonics_to_hz: 600.0) }
+
+    assert_match "harmonics_to_hz", error.message
+  end
+
   # The pop of a voice switched off is a click at a moment the caller names (pops:). A short note
   # anywhere else is a note, and the build that drops it is a difference.
   def test_a_short_note_dropped_does_not_match_though_a_pop_is_named_elsewhere

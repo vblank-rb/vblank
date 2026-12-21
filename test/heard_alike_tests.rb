@@ -142,18 +142,59 @@ module HeardAlikeTests
     end
   end
 
-  # SoundMatch lines the two up before it compares, so one tune that starts a frame late is the
-  # same sound; a game that holds the first sound to the frame says how little it allows, and the
-  # failure says how late it came.
-  def test_a_tune_a_frame_late_is_lined_up_unless_the_game_allows_no_start_apart
+  # Two cartridges played in one emulator from power-on have no start-up between them, so with no
+  # settings a tune a frame late is a difference of its own, and the failure says how late it came.
+  def test_a_tune_a_frame_late_fails_with_no_settings
     late = tune_game(starts: START + 1)
+    compared = start_difference_of(late)
 
-    assert_predicate start_difference_of(late), :alike?
-    compared = start_difference_of(late, max_lag_seconds: EXACT_START_SECONDS)
-
+    refute_predicate compared, :alike?
     assert_equal :lag, compared.difference.found.kind
     assert_in_delta FRAME_SECONDS, compared.difference.found.got.abs, 0.004
-    assert_match "the second starts", failure_against(late, max_lag_seconds: EXACT_START_SECONDS)
+    assert_match "the second starts", failure_against(late)
+  end
+
+  # A game whose two cartridges start apart by their make says by how much, and it is held to that.
+  def test_a_game_that_names_a_larger_lag_lines_up_a_tune_a_frame_late
+    assert_predicate start_difference_of(tune_game(starts: START + 1), max_lag_seconds: 2 * FRAME_SECONDS), :alike?
+  end
+
+  # Both cartridges are played by one emulator, so there is no gain between them to allow for: a
+  # tune 6 dB quieter is a difference whatever a game says, and a game that says so is refused.
+  def test_a_gain_between_two_cartridges_of_one_console_is_refused
+    quieter = tune_game(loudness: 7)
+    as_a_file(quieter) do |path|
+      error = assert_raises(ArgumentError) { assert_heard_alike tune_game, path, listen, **alike_settings, gain_db: -6.0 }
+
+      assert_match "gain_db", error.message
+    end
+  end
+
+  # 12 against 15 is 1.9 dB, over the 1.5 dB two windows may be apart.
+  def test_a_tune_two_decibels_quieter_fails_naming_the_loudness
+    assert_match(/the loudness is -?[\d.]+ dB in the first/, failure_against(tune_game(loudness: 12)))
+  end
+
+  # A click expected is a moment a game names, each with what makes it, and a few: a list of
+  # moments hides every short note near them.
+  def test_pops_must_each_be_named_and_be_few
+    as_a_file(tune_game) do |path|
+      unnamed = assert_raises(ArgumentError) { assert_heard_alike tune_game, path, listen, **alike_settings, pops: [1.0] }
+      assert_match "pops", unnamed.message
+      many = (1..40).to_h { |at| [at * 0.1, "a voice switched off"] }
+      crowded = assert_raises(ArgumentError) { assert_heard_alike tune_game, path, listen, **alike_settings, pops: many }
+      assert_match "pops", crowded.message
+    end
+  end
+
+  # The tone is read up to a pitch the game names; below the note's second harmonic that compares
+  # one harmonic with itself. The tune's A is 440 Hz.
+  def test_a_tone_read_below_the_second_harmonic_is_refused
+    as_a_file(tune_game) do |path|
+      error = assert_raises(ArgumentError) { assert_heard_alike tune_game, path, listen, **alike_settings, harmonics_to_hz: 600 }
+
+      assert_match "harmonics_to_hz", error.message
+    end
   end
 
   # Lined up, the second note's start is held: a beep a frame later after the tune starts is a note
@@ -460,12 +501,12 @@ module HeardVoiceTests
 
   # A tune of two parts starting together, a short lead over a long bass, the lead the song's first
   # part or its second (so on the first voice or the second), each part as loud as given.
-  private def two_part_game(lead_first: true, lead_loudness: 15, bass_loudness: 15)
+  private def two_part_game(lead_first: true, lead_loudness: 15, bass_loudness: 15, lead_length: :quarter, bass_note: :C4)
     VBlank.build("PARTS", console: console, out: nil, err: nil) do
       enable_sound
       song(:tune) do
-        lead = -> { voice(:lead) { volume lead_loudness; note :A4, :quarter; 8.times { rest :whole } } }
-        bass = -> { voice(:bass) { volume bass_loudness; note :C4, :whole; 8.times { rest :whole } } }
+        lead = -> { voice(:lead) { volume lead_loudness; note :A4, lead_length; 8.times { rest :whole } } }
+        bass = -> { voice(:bass) { volume bass_loudness; note bass_note, :whole; 8.times { rest :whole } } }
         (lead_first ? [lead, bass] : [bass, lead]).each(&:call)
       end
       pass = var :pass, 0
@@ -484,6 +525,18 @@ module HeardVoiceTests
     as_a_file(original) do |path|
       assert_raises(Minitest::Assertion) { assert_heard_alike ours, path, listen, **alike_settings, each_voice: false }
       assert_heard_alike ours, path, listen, **moved_voice_settings, hearing: [[part_voices.first], [part_voices.last]]
+    end
+  end
+
+  # A wrong note on a quiet voice under a right one three times as loud: the pitch of the mix is
+  # the loud one's, and the quiet voice is heard alone only to name the one that differs, so the
+  # mix passing is not the answer. Each voice is held.
+  def test_a_wrong_note_on_a_quiet_voice_under_a_louder_right_one_fails
+    ours = two_part_game(lead_length: :whole, bass_loudness: 5)
+    as_a_file(two_part_game(lead_length: :whole, bass_loudness: 5, bass_note: :E4)) do |path|
+      compared = VBlank::Playthroughs::HeardComparison.play(listen, ours, path, **alike_settings)
+
+      refute_predicate compared, :alike?
     end
   end
 
