@@ -554,7 +554,7 @@ diff --color -ruN a/src/hardware/cmos.cpp b/src/hardware/cmos.cpp
 diff --color -ruN a/src/hardware/pic.cpp b/src/hardware/pic.cpp
 --- a/src/hardware/pic.cpp	2026-10-01 15:29:32
 +++ b/src/hardware/pic.cpp	2026-12-17 13:55:28
-@@ -115,7 +115,52 @@
+@@ -115,7 +115,55 @@
  Bitu PIC_Ticks = 0;
  Bitu PIC_IRQCheck = 0; //Maybe make it a bool and/or ensure 32bit size (x86 dynamic core seems to assume 32 bit variable size)
  
@@ -574,6 +574,9 @@ diff --color -ruN a/src/hardware/pic.cpp b/src/hardware/pic.cpp
 +	return (Bit64u)PIC_Ticks * (Bit64u)CPU_CycleMax + (Bit64u)(CPU_CycleMax - CPU_CycleLeft - CPU_Cycles);
 +}
 +Bit64u vblank_instruction_clock(void) { return vblank_clock() - 1; }
++/* The clock an event is scheduled for, while the queue runs one (defined beside the queue, below). */
++bool vblank_in_event(void);
++Bit64u vblank_event_clock(void);
 +
 +#include <vector>
 +#define VBLANK_LOG_MOST 4194304
@@ -611,10 +614,25 @@ diff --color -ruN a/src/hardware/pic.cpp b/src/hardware/pic.cpp
  	PIC_Controller * pic=&pics[irq>7 ? 1 : 0];
  
  	Bit32s OldCycles = CPU_Cycles;
-+	if (irq == 0) vblank_log_raise(0, CPU_Cycles ? vblank_instruction_clock() : vblank_clock()); /* VBlank probe */
++	if (irq == 0) vblank_log_raise(0, vblank_in_event() ? vblank_event_clock() : CPU_Cycles ? vblank_instruction_clock() : vblank_clock()); /* VBlank probe */
  	pic->raise_irq(t); //Will set the CPU_Cycles to zero if this IRQ will be handled directly
  
  	if (GCC_UNLIKELY(OldCycles != CPU_Cycles)) {
+@@ -402,6 +447,14 @@
+ 
+ static bool InEventService = false;
+ static float srv_lag = 0;
++/* VBlank probe: the clock at the moment the event running now is scheduled for, where vblank_clock() is the
++   processor's, which an event that waited for the end of an instruction has run past (a port access charges
++   its delay at once). The cycles of a millisecond are counted as the queue counts them (PIC_MakeCycles). */
++bool vblank_in_event(void) { return InEventService; }
++Bit64u vblank_event_clock(void)
++{
++	return (Bit64u)PIC_Ticks * (Bit64u)CPU_CycleMax + (Bit64u)(Bits)(CPU_CycleMax * srv_lag);
++}
+ 
+ void PIC_AddEvent(PIC_EventHandler handler,float delay,Bitu val) {
+ 	if (GCC_UNLIKELY(!pic_queue.free_entry)) {
 diff --color -ruN a/src/hardware/vga_draw.cpp b/src/hardware/vga_draw.cpp
 --- a/src/hardware/vga_draw.cpp	2026-10-01 15:29:32
 +++ b/src/hardware/vga_draw.cpp	2026-12-17 13:55:31
@@ -623,10 +641,10 @@ diff --color -ruN a/src/hardware/vga_draw.cpp b/src/hardware/vga_draw.cpp
  }
  
 +/* VBlank probe: the moment the card's vertical retrace begins, which a program sees as bit 3 of port 3DAh coming
-+   on; see hardware/pic.cpp. */
++   on, stamped at the time the event is scheduled for; see hardware/pic.cpp. */
 +void vblank_log_raise(unsigned kind, Bit64u clock);
-+Bit64u vblank_clock(void);
-+static void VGA_RetraceBegan(Bitu /*val*/) { vblank_log_raise(1, vblank_clock()); }
++Bit64u vblank_event_clock(void);
++static void VGA_RetraceBegan(Bitu /*val*/) { vblank_log_raise(1, vblank_event_clock()); }
 +
  static void VGA_VerticalTimer(Bitu /*val*/) {
  	vga.draw.delay.framestart = PIC_FullIndex();
