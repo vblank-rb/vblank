@@ -166,7 +166,7 @@ class TestNativeTones < Minitest::Test
       end
     end
 
-    assert_native_sounds_like_the_console program, frames: 150, dac_pop: true
+    assert_native_sounds_like_the_console program, frames: 150, dac_pop: [120]
   end
 
   # A sound effect's notes slide the same way, and a last one holds still, to tune by.

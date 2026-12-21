@@ -158,12 +158,12 @@ class TestSoundMatch < Minitest::Test
     assert_difference :onset, heard(THREE), heard(late)
   end
 
-  # The pop of a voice switched off (ignore_clicks) is a click where a note has just ended. A
-  # short note somewhere else is a note, and the build that drops it is a difference.
-  def test_a_short_note_dropped_does_not_match_even_where_clicks_are_ignored
-    with_short = [*THREE, Note.new(start: 1.60, length: 0.025, hertz: 880.0)]
+  # The pop of a voice switched off is a click at a moment the caller names (pops:). A short note
+  # anywhere else is a note, and the build that drops it is a difference.
+  def test_a_short_note_dropped_does_not_match_though_a_pop_is_named_elsewhere
+    with_short = [*THREE, Note.new(start: 0.93, length: 0.025, hertz: 880.0)]
 
-    assert_difference :missing_note, heard(with_short), heard(THREE), ignore_clicks: true
+    assert_difference :missing_note, heard(with_short), heard(THREE), pops: [1.34]
   end
 
   def test_a_missing_note_does_not_match
@@ -189,13 +189,13 @@ class TestSoundMatch < Minitest::Test
     assert_difference :tone, hiss.call(8_000), hiss.call(8_000 * (1 + (1 / 7.0))), hiss_response_db: flat
   end
 
-  def test_a_click_where_a_note_ends_is_a_note_unless_it_is_said_to_be_ignored
+  def test_a_click_is_a_note_unless_it_is_named_as_a_pop
     clicked = heard(THREE)
-    click_at = (1.45 * 44_100).round
+    click_at = (1.34 * 44_100).round
     clicked.samples[click_at, 600] = (0...600).map { |at| (9000 * (0.9965**at)).round }
 
     assert_difference :extra_note, heard(THREE), clicked
-    assert_match_of(heard(THREE), clicked, ignore_clicks: true)
+    assert_match_of(heard(THREE), clicked, pops: [1.34])
   end
 
   def test_a_second_recording_louder_by_its_make_matches_only_when_told_so

@@ -272,18 +272,19 @@ module SoundComparison
   # out one it never does. +side+ is the speaker both are heard from, the left unless it says the
   # right.
   #
-  # +dac_pop+ names a run that ends with a voice's DAC switched off after its volume ran down to 0,
-  # which pops on the console: a DAC at volume 0 holds the output at the top of its range, and
-  # switched off it falls to the middle (Pan Docs, "Audio details": "digital 0 maps to analog 1",
-  # and a DAC that is disabled "fades to an analog value of 0"; "All of these actions cause a change
-  # in DC offset ... but still creates a pop"). The desktop build holds a silent voice at nought and
-  # has no pop, so SoundMatch leaves the pop out of such a run (+ignore_clicks+). It is a gap in
-  # the desktop build, tracked as its own work, and a run that does not name it hears every pop.
+  # +dac_pop+ lists the frames of the desktop build's run at which a voice's DAC is switched off
+  # after its volume ran down to 0, which pops on the console: a DAC at volume 0 holds the output
+  # at the top of its range, and switched off it falls to the middle (Pan Docs, "Audio details":
+  # "digital 0 maps to analog 1", and a DAC that is disabled "fades to an analog value of 0"; "All
+  # of these actions cause a change in DC offset ... but still creates a pop"). The desktop build
+  # holds a silent voice at nought and has no pop, so SoundMatch leaves out a click within one
+  # window of each of those moments (+pops+). It is a gap in the desktop build, tracked as its own
+  # work, and a run that names no frame hears every pop.
   #
   # For the same reason a button reaches the two on different passes of the game, which matters
   # where the game is racing something of its own; "The console starts its game a frame or two
   # after the desktop build" in .claude/testing/native-sound.md says how to hold one so it does not.
-  def assert_native_sounds_like_the_console(program, frames:, buttons: {}, voices: SQUARE_VOICES, side: :left, dac_pop: false)
+  def assert_native_sounds_like_the_console(program, frames:, buttons: {}, voices: SQUARE_VOICES, side: :left, dac_pop: [])
     gain = native_gain_db
     voices.each do |voice|
       console = console_voice(program, voice, frames: frames + MOST_FRAMES_APART, buttons: buttons, side: side)
@@ -291,7 +292,7 @@ module SoundComparison
                                             hand_hz: voice == :noise ? program.described_console.voice_output_hz : nil)
       response = voice == :noise ? native_hiss_response_db : nil
       match = VBlank::Diagnostics::SoundMatch.compare(console, native, gain_db: gain, hiss_response_db: response,
-                                                      ignore_clicks: dac_pop, harmonics_to_hz: ROLLOFF_FROM_HZ)
+                                                      pops: dac_pop.map { |frame| frame * FRAME_TICKS.fdiv(1 << CLOCK_BITS) }, harmonics_to_hz: ROLLOFF_FROM_HZ)
 
       flunk "the console never plays #{voice} in this run, so there is nothing to compare it with" if match.notes.zero?
       assert_predicate match, :match?, "the desktop build's #{voice} does not sound like the console's: #{match.report}"
