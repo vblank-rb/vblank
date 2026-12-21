@@ -23,13 +23,17 @@ class TestHeardSoundEffectsOnTheSuperNintendo < Minitest::Test
 
   STRIKES = [40, 77, 113, 151].freeze
   TAPE_FRAMES = 230
+# The effect's last strike sounds ten frames, and its voice ends on the wake of the frame after: the
+# last whole frame it is heard on is the frame before that, on the tape's count from nought.
+  LAST_WHOLE_FRAME = 199
 
   # The tolerances a port holds one effect to its original's by: first heard on the same frame or
   # one after, a level within a tenth, and an end within two frames.
   EFFECT_HELD = { heard_above: 0, first_heard_frames_apart: 1, level_share_apart: 0.1, ending_frames_apart: 2 }.freeze
 
-  # +tune+ starts the tune on the second pass; +volume+ is the effect's note's.
-  private def game(tune: true, volume: 12)
+  # +tune+ starts the tune on the second pass; +volume+ is the effect's note's, and +note_length+ how many
+  # frames it sounds.
+  private def game(tune: true, volume: 12, note_length: 10)
     VBlank.build("EFFECTS", console: :snes, out: nil, err: nil) do
       enable_sound
       instrument :piano, pcm: [60, -60] * 16_000, rate: 8000, note: :C4
@@ -38,7 +42,7 @@ class TestHeardSoundEffectsOnTheSuperNintendo < Minitest::Test
       end
       music = songs :music, [Score.new(tempo: 150, parts: parts)]
       strike = Score.new(tempo: 150, priority: 1, length: 14,
-                         parts: [Part.new(plays: :piano, notes: [Note.new(at: 0, key: :G5, length: 10, volume: volume)])])
+                         parts: [Part.new(plays: :piano, notes: [Note.new(at: 0, key: :G5, length: note_length, volume: volume)])])
       sfx = sound_effects :sfx, [strike]
       pass = var :pass, 0
       game_loop do
@@ -50,6 +54,54 @@ class TestHeardSoundEffectsOnTheSuperNintendo < Minitest::Test
   end
 
   private def listen = VBlank.playthrough("listen") { wait frames: TAPE_FRAMES }
+
+  # The same, stopping on the last whole frame the effect is heard on (LAST_WHOLE_FRAME): the frame
+  # after it is only part of one, and #assert_effect_ends_on_the_same_wake holds that one.
+  private def listen_to_the_last_whole_frame = VBlank.playthrough("listen") { wait frames: LAST_WHOLE_FRAME + 1 }
+
+  KEY_ON = 0x4C
+  KEY_OFF = 0x5C
+
+  # The frames, counted from one as the reader steps, on which the voice the effects' last strike
+  # took stops sounding it, from the sound chip's own register writes: the first key-off of that
+  # voice, and the first key-on of it (by the tune's next note); and the frame the sound player
+  # gives the voice back on, the first the effects no longer hold it. The voice is the one the
+  # sound player says the effects hold when the strike starts.
+  EffectEnds = Data.define(:key_off, :key_on, :handed_back)
+
+  private def frames_the_last_strike_ends_on(cartridge)
+    reader = VBlank::Playthroughs::Playthrough.power_on(cartridge)
+    reader.step(1).watch_sound
+    frames = Array.new(TAPE_FRAMES) do |at|
+      step = reader.step(1)
+      [at + 1, step.sound_writes, step.sound_effect_voices]
+    end
+    strike, _, voices = frames.each_cons(2).select { |before, after| before.last.empty? && !after.last.empty? }.map(&:last).last
+    voice = voices.first
+    later = frames.select { |at, _, _| at > strike }
+    first_write = lambda do |register|
+      bit = 1 << VBlank::Diagnostics::SNESProbe::VOICE_NAMES.index(voice)
+      later.find { |_, writes, _| writes.any? { |w| w.chip == :dsp && w.address == register && w.value.anybits?(bit) } }&.first
+    end
+    EffectEnds.new(key_off: first_write.call(KEY_OFF), key_on: first_write.call(KEY_ON),
+                   handed_back: later.find { |_, _, held| !held.include?(voice) }&.first)
+  ensure
+    reader&.close
+  end
+
+  # With sound on the console's own wakes, a wake lands part-way into a frame, a few samples to a
+  # few tens of them. The frame an effect ends on is therefore only partly the effect's, and the
+  # loudest sample of that frame measures where in the wave those samples fall and not the effect
+  # (one cartridge ends it with a key-off, the other with the tune's key-on a few samples later).
+  # So the whole frames are held alike by what is heard (above) and that frame by the register
+  # writes: both effects end on the same wake.
+  private def assert_effect_ends_on_the_same_wake(ours, original)
+    wanted = frames_the_last_strike_ends_on(original).key_off
+    ended = frames_the_last_strike_ends_on(ours)
+
+    refute_nil wanted, "the effect's voice is never keyed off with no tune"
+    assert_equal [wanted, wanted], [ended.handed_back, ended.key_on], "the effect's voice ends on a different wake"
+  end
 
   private def every_voice = VBlank::Diagnostics::SNESProbe::VOICE_NAMES.to_a
 
@@ -83,9 +135,20 @@ class TestHeardSoundEffectsOnTheSuperNintendo < Minitest::Test
   # Each frame is heard on the voices held at its end, read a frame ahead, so the effect alone is
   # first and last heard on the frames the effect with no tune is. Its level is a little under,
   # where the chip plays the first samples of a strike's last frame before the change reaches it.
+  #
+  # Held at its strictest where it can be: the same frames and the level within 5 percent on every
+  # whole frame, and the register writes for the frame the effect ends on. That frame is cut off
+  # at a wake part-way through it, so what its loudest sample says is sample phase (see
+  # #assert_effect_ends_on_the_same_wake).
   def test_the_effects_alone_start_and_end_on_the_effects_own_frames
-    assert_heard_alike game, game(tune: false), listen, hearing: [:sound_effects, every_voice],
+    assert_heard_alike game, game(tune: false), listen_to_the_last_whole_frame, hearing: [:sound_effects, every_voice],
                        **EFFECT_HELD, first_heard_frames_apart: 0, ending_frames_apart: 0, level_share_apart: 0.05
+    assert_effect_ends_on_the_same_wake game, game(tune: false)
+  end
+
+  # Nearest wrong: the tune takes the voice back a wake early, as an effect a frame short does.
+  def test_an_effect_handed_back_a_wake_early_ends_on_another_wake
+    assert_raises(Minitest::Assertion) { assert_effect_ends_on_the_same_wake game(note_length: 9), game(tune: false) }
   end
 
   def test_a_wrong_effect_is_named
