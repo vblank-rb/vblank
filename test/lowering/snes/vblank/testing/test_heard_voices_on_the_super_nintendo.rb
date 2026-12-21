@@ -17,8 +17,8 @@ class TestHeardVoicesOnTheSuperNintendo < Minitest::Test
   BEEP_STARTS = 50
   TAPE_FRAMES = 160
 
-  # Two builds of one game differ in nothing, as in HeardAlikeTests.
-  STRICT = { heard_above: 400, first_heard_frames_apart: 0, level_share_apart: 0.01, ending_frames_apart: 0 }.freeze
+  # The loudest sample a frame may have and still be silent, for the reader's own loudness by frame.
+  HEARD_ABOVE = 400
 
   private def game(beep_volume: 12)
     VBlank.build("VOICES", console: :snes, out: nil, err: nil) do
@@ -51,7 +51,7 @@ class TestHeardVoicesOnTheSuperNintendo < Minitest::Test
   private def first_heard_alone(path, voice)
     reader = VBlank::Diagnostics::Verifier.new(VBlank::Diagnostics::CartridgeFile.new(path), frames: 0)
     reader.hearing(only: [voice]).step(TAPE_FRAMES)
-    reader.loudest_by_frame.index { |loudest| loudest > STRICT.fetch(:heard_above) }
+    reader.loudest_by_frame.index { |loudest| loudest > HEARD_ABOVE }
   ensure
     reader&.close
   end
@@ -86,9 +86,9 @@ class TestHeardVoicesOnTheSuperNintendo < Minitest::Test
 
       # The first few samples of the frame a change is made in were made before it, as the chip runs a
       # little behind the processor: the window's first frame is not looked at.
-      assert_operator interrupted.loudest_by_frame.last(8)[1, 3].max, :<=, STRICT.fetch(:heard_above),
+      assert_operator interrupted.loudest_by_frame.last(8)[1, 3].max, :<=, HEARD_ABOVE,
                       "the beep is silent while a voice nothing plays is heard"
-      assert_operator unbroken.loudest_by_frame.last(8)[1, 3].min, :>, STRICT.fetch(:heard_above),
+      assert_operator unbroken.loudest_by_frame.last(8)[1, 3].min, :>, HEARD_ABOVE,
                       "where it sounds unsilenced"
       assert_equal unbroken.last_frame_samples, interrupted.last_frame_samples
     ensure
@@ -109,8 +109,8 @@ class TestHeardVoicesOnTheSuperNintendo < Minitest::Test
         loaded = VBlank::Diagnostics::Verifier.new(cartridge, frames: 0)
         loaded.hearing(only: [:voice5]).load_state(state).step(4)
 
-        assert_operator played.step(4).loudest_by_frame.last, :>, STRICT.fetch(:heard_above), "the tune and the beep sound"
-        assert_operator loaded.loudest_by_frame.last, :<=, STRICT.fetch(:heard_above), "and a voice nothing plays is all that is heard"
+        assert_operator played.step(4).loudest_by_frame.last, :>, HEARD_ABOVE, "the tune and the beep sound"
+        assert_operator loaded.loudest_by_frame.last, :<=, HEARD_ABOVE, "and a voice nothing plays is all that is heard"
       ensure
         played&.close
         loaded&.close
@@ -119,16 +119,16 @@ class TestHeardVoicesOnTheSuperNintendo < Minitest::Test
   end
 
   def test_two_files_of_one_game_are_heard_alike
-    as_files(game, game) { |ours, theirs| assert_heard_alike ours, theirs, listen, **STRICT }
+    as_files(game, game) { |ours, theirs| assert_heard_alike ours, theirs, listen }
   end
 
   # The effect played quieter: the mix differs, and played a voice at a time the second voice, the
   # effect's, is named, and the tune's is alike.
   def test_a_wrong_effect_is_named_by_its_voice
     as_files(game, game(beep_volume: 5)) do |ours, theirs|
-      failure = assert_raises(Minitest::Assertion) { assert_heard_alike ours, theirs, listen, **STRICT }
+      failure = assert_raises(Minitest::Assertion) { assert_heard_alike ours, theirs, listen }
 
-      assert_match(/Played alone, the voice1 voice differs:\n  The two cartridges are heard at different levels/, failure.message)
+      assert_match(/Played alone, the voice1 voice differs:\n  At [\d.]+ s the loudness is/, failure.message)
       assert_match(/Played alone, these voices are alike: [^\n]*voice0/, failure.message)
       refute_match "the voice0 voice differs", failure.message
     end

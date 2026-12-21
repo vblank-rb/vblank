@@ -10,7 +10,7 @@ class TestHeardAlikeOnTheGenesis < Minitest::Test
   private def console = :genesis
 
   # Genesis Plus GX's output is heard settling for a few frames after power-on, on any cartridge.
-  private def alike_settings = STRICT.merge(lead_ins: [past_the_power_on_click, past_the_power_on_click])
+  private def alike_settings = { lead_ins: [past_the_power_on_click, past_the_power_on_click] }
 
   # The core takes which voices it plays as it loads the cartridge, so a reader chooses them before
   # the first frame, by the names the Genesis's voices have.

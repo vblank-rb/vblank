@@ -75,7 +75,7 @@ module VBlank
         else
           @recent = @recent.first(kept - @written_lengths.size)
         end
-        [@energies, @loudest, *@loudest_on_speaker&.values].each { |list| list.slice!(kept..) }
+        [@energies, @loudest].each { |list| list.slice!(kept..) }
         @last_frame = mark.last_frame
         self
       end
@@ -114,34 +114,6 @@ module VBlank
       def loudest_by_frame
         each_frame_from(@loudest.size) { |frame| @loudest << FrameSound.loudest_of(frame.unpack("s<*")) }
         @loudest.dup
-      end
-
-      # The same on one speaker, +speaker+ :left or :right: the furthest that speaker's samples are
-      # from nought each frame, so a sound on the wrong speaker shows.
-      def loudest_on_speaker_by_frame(speaker)
-        kept = (@loudest_on_speaker ||= { left: [], right: [] }).fetch(speaker)
-        first = speaker == :left ? 0 : 1
-        each_frame_from(kept.size) do |frame|
-          kept << frame.unpack("s<*").each_slice(2).map { |pair| pair[first].to_i.abs }.max.to_i
-        end
-        kept.dup
-      end
-
-      # The pitch each frame is heard at, in hertz, oldest first (FramePitch), or nil for a frame with
-      # none: one at or under +heard_above+ (its loudest sample), a noise, or two notes at once. The
-      # two speakers are heard as one. Each frame's pitch is its own: the frame before is only room
-      # to look back into for a note under about 120 Hz, whose two waves do not fit in half a frame
-      # (FramePitch). +rate+ is the samples a second on each speaker. Worked out each time it is
-      # asked, on the heard frames alone: it is for one voice heard alone, which only a comparison of
-      # pitch plays.
-      def pitch_by_frame(rate:, heard_above:)
-        before = []
-        each_frame.map do |frame|
-          samples = frame.unpack("s<*")
-          heard = FrameSound.loudest_of(samples) > heard_above
-          mixed = samples.each_slice(2).map { |left, right| (left + (right || left)) / 2.0 }
-          (FramePitch.hertz_of(mixed, rate: rate, before: before) if heard).tap { before = mixed }
-        end
       end
 
       # The sound of the whole run as one String of samples, which for a long run is all of

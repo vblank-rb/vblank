@@ -10,63 +10,45 @@ module VBlank
     #     include VBlank::Testing::HeardAlike
     #
     #     def test_the_title_tune_is_heard_as_the_originals_is
-    #       assert_heard_alike ours, ORIGINAL.copy.path, to_the_end_of_the_tune,
-    #                          heard_above: 0,                # the emulator's silence is exactly nought
-    #                          first_heard_frames_apart: 0,   # the first note starts on the original's frame
-    #                          level_share_apart: 0.1,        # a tenth: the two mix a chord in another order
-    #                          ending_frames_apart: 6         # the last chord's fall is rounded another way
+    #       assert_heard_alike ours, ORIGINAL.copy.path, to_the_end_of_the_tune
     #     end
     #   end
     #
     # +first+ and +second+ are cartridges (built ones, or files by their path: an original on any
     # console whose emulator hands its sound over), and +presses+ a tape or a VBlank.playthrough,
-    # whose script is played on the first and the presses it made on the second. Every setting is
-    # the game's to give, with its reason beside it, and none has a value this assumes:
+    # whose script is played on the first and the presses it made on the second. The two sounds are
+    # held to each other the one standard way (Diagnostics::SoundMatch): lined up, then every note's
+    # start and end, loudness, pitch and tone compared. Nothing is given for a tolerance. A game
+    # gives only what its two cartridges differ by by their make, each with its reason beside it:
     #
-    #   heard_above:               the loudest sample a frame may have and still count as silent
-    #   first_heard_frames_apart:  how many frames apart the two may first be heard
-    #   level_share_apart:         how far apart their levels may be, as a share of the louder one's
-    #   ending_frames_apart:       how many frames apart they may be last heard, and their last
-    #                              sounds may take to fall silent
-    #   lead_ins:                  a playthrough for each to play first, not counted (optional)
-    #   level_stretch_frames:      hold the level this many frames at a time, not as one average (optional)
-    #   pitch_cents_apart:         how far apart in pitch each voice may be on a frame both are heard on,
-    #                              in cents (a semitone is 100), so a wrong note fails naming the voice
-    #                              and the frame (optional); each voice is played alone on both to hear
-    #                              it, on a console whose emulator plays a voice alone
-    #   line_up_within_frames:     move the second's sound up to this many frames earlier or later, to
-    #                              where it lines up best with the first's, before comparing (optional),
-    #                              for two whose start-up takes a few frames more on one; the failure
-    #                              says how far it was moved, and a move further than
-    #                              first_heard_frames_apart is a difference of when each is first heard
-    #   each_speaker: false        compare the speakers mixed alone, for two that place their sound
-    #                              differently on purpose (each speaker is compared too unless set)
-    #   each_voice: false          after a difference, do not play each voice alone to name the one
-    #                              that differs (it plays the tape again twice for each voice)
-    #   hearing:                   the voices heard on each side, the first cartridge's and then the
-    #                              second's, by the names the console's reader gives them
-    #                              (`hearing: [[:square2], [:square1]]`), for one sound held to the
-    #                              original's on whichever voice each plays it, while the rest differs;
-    #                              a side can be :sound_effects, that cartridge's effects alone on
-    #                              whichever voices its player put them each frame
-    #                              (`hearing: [:sound_effects, [:voice0]]`)
-    #   starting_after:            a frame of the tape, or the name of one of its moments, to play both
-    #                              to unheard and compare from the frame after (optional), with
-    #   snapshots:                 a Playthroughs::SnapshotCache that keeps each console on that frame,
-    #                              so a moment deep in a tape costs the frames heard; every measure is
-    #                              of the frames after the start, counted from power-on. Give a tape,
-    #                              not a playthrough. On the Super Nintendo and the Genesis the
-    #                              emulator's sound after a snapshot drifts a little from the
-    #                              console's, so a strict level_share_apart can find a level apart
-    #                              warm that it would not cold
-    #   wav:                       a path to write both sounds to, for a person to hear (optional), with
-    #   wav_layout:                :in_turn (the first, then the second) or :side_by_side (the first on
-    #                              the left speaker, the second on the right); :in_turn if left out
+    #   gain_db:           how much louder the second is than the first by its make, in decibels
+    #   max_lag_seconds:   how far apart the two may start, for two whose start-up takes longer on one
+    #   pops:              the moments, in seconds, a click is expected (a voice switched off)
+    #   harmonics_to_hz:   where the tone is read up to, for a voice made a sample at a time
+    #   lead_ins:          a playthrough for each to play first, not counted (optional)
+    #   each_speaker: false  compare the speakers mixed alone, for two that place their sound
+    #                      differently on purpose (each speaker is compared too unless set)
+    #   each_voice: false  after a difference, do not play each voice alone to name the one
+    #                      that differs (it plays the tape again twice for each voice)
+    #   hearing:           the voices heard on each side, the first cartridge's and then the
+    #                      second's, by the names the console's reader gives them
+    #                      (`hearing: [[:square2], [:square1]]`), for one sound held to the
+    #                      original's on whichever voice each plays it, while the rest differs;
+    #                      a side can be :sound_effects, that cartridge's effects alone on
+    #                      whichever voices its player put them each frame
+    #                      (`hearing: [:sound_effects, [:voice0]]`)
+    #   starting_after:    a frame of the tape, or the name of one of its moments, to play both
+    #                      to unheard and compare from the frame after (optional), with
+    #   snapshots:         a Playthroughs::SnapshotCache that keeps each console on that frame,
+    #                      so a moment deep in a tape costs the frames heard. Give a tape,
+    #                      not a playthrough
+    #   wav:               a path to write both sounds to, for a person to hear (optional), with
+    #   wav_layout:        :in_turn (the first, then the second) or :side_by_side (the first on
+    #                      the left speaker, the second on the right); :in_turn if left out
     #
-    # A failure names every measure that was out at once, what each cartridge measured, the first
-    # frame the two differ on and the loudest sample each put out on it; a measure out on one speaker
-    # alone, naming the speaker; and, on a console whose emulator plays a voice alone, which voices
-    # differ played alone and how (Playthroughs::HeardComparison).
+    # A failure says where the two first differ and how, and every difference after it; a difference
+    # on one speaker alone, naming the speaker; and, on a console whose emulator plays a voice
+    # alone, which voices differ played alone (Playthroughs::HeardComparison).
     #
     # It plays both in the emulator, so the game's test group needs the emulator gems.
     #

@@ -111,10 +111,8 @@ module VBlank
       end
 
       # The settings of a comparison of heard sound a command line has a flag for
-      # (HeardComparison.play), each the flag of the same name: the first four are needed.
-      SOUND_SETTINGS = %i[heard_above first_heard_frames_apart level_share_apart ending_frames_apart level_stretch_frames
-                          pitch_cents_apart line_up_within_frames hearing].freeze
-      NEEDED_SOUND_SETTINGS = SOUND_SETTINGS.first(4).freeze
+      # (HeardComparison.play), each the flag of the same name.
+      SOUND_SETTINGS = %i[gain_db max_lag_seconds hearing].freeze
 
       # ...and the settings of a comparison of pictures that a comparison of sound takes too.
       SETTINGS_SOUND_SHARES = %i[lead_ins starting_after snapshots].freeze
@@ -517,7 +515,6 @@ module VBlank
       def compare_sound(presses, first_file, second_file)
         @settings_with_flags = SOUND_SETTINGS + SETTINGS_SOUND_SHARES
         refuse_picture_flags_beside_sound!
-        refuse_missing_sound_flags!
         refuse_unwritable_file!(:wav)
         settings = sound_settings
         cartridges = [first_file, second_file].map { |file| cartridge_at(file) }
@@ -571,20 +568,10 @@ module VBlank
                        "#{flag_of(said)}, or remove --sound."
       end
 
-      # Every measure's tolerance is the person's to give: none has a value that is assumed.
-      def refuse_missing_sound_flags!
-        missing = NEEDED_SOUND_SETTINGS.reject { |flag| options[flag] }
-        return if missing.empty?
-
-        raise Refused, "--sound needs how far apart the two sounds can be. Give #{missing.map { |flag| flag_of(flag) }.join(', ')}, " \
-                       "for example --heard-above 0 --first-heard-frames-apart 0 --level-share-apart 0.1 " \
-                       "--ending-frames-apart 6."
-      end
-
       def say_sound_alike_or_different(compared)
         if compared.alike?
-          say "The two cartridges sound alike. #{compared.first.frames} frames were heard."
-          (HeardReport.moved_lines(compared.moved_frames) + HeardReport.unread_pitch_lines(compared.voices)).each { |line| say line }
+          say "The two cartridges sound alike. #{format('%.1f', compared.first.samples.size.fdiv(compared.first.rate))} seconds were heard."
+          HeardReport.lag_lines(compared).each { |line| say line }
         else
           say "The two cartridges sound different."
           HeardReport.difference_message(compared).each_line { |line| say "  #{line.chomp}" }

@@ -88,13 +88,25 @@ module VBlank
         new(samples: samples, rate: rate, frame_seconds: frame_seconds)
       end
 
-      # The heard sound of a running cartridge, +reader+ (a Verifier), over its last +frames+ frames: the
-      # two speakers heard as one, at the rate its console's emulator hands its sound over.
-      def self.heard_in(reader, frames:)
+      # The heard sound of a running cartridge, +reader+ (a Verifier), over its last +frames+
+      # frames, at the rate its console's emulator hands its sound over: the two speakers heard as
+      # one, or one speaker's alone, +speaker+ :left or :right.
+      def self.heard_in(reader, frames:, speaker: :mixed)
         rate = CARTRIDGE_RATES.fetch(reader.console)
         frame_seconds = Console.described(reader.console).frame_seconds
-        mixed = reader.audio_samples.each_slice(2).map { |left, right| (left + (right || left)) / 2 }
-        new(samples: mixed.last((frames * frame_seconds * rate).round), rate: rate, frame_seconds: frame_seconds)
+        pairs = reader.audio_samples.each_slice(2)
+        heard = case speaker
+                when :mixed then pairs.map { |left, right| (left + (right || left)) / 2 }
+                when :left then pairs.map(&:first)
+                when :right then pairs.map { |left, right| right || left }
+                else refuse_unknown_side!(speaker)
+                end
+        wanted = (frames * frame_seconds * rate).round
+        # An emulator hands over a little less than the frames it ran for, at the start of the run,
+        # where nothing has sounded yet: the recording is made as long as the frames, so it begins
+        # at their start.
+        short = [wanted - heard.size, 0].max
+        new(samples: Array.new(short, 0) + heard.last(wanted), rate: rate, frame_seconds: frame_seconds)
       end
 
       # Two recordings written to +path+ as one .wav file of two speakers, for a person to hear them

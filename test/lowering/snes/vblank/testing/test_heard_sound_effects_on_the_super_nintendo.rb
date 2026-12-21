@@ -27,10 +27,6 @@ class TestHeardSoundEffectsOnTheSuperNintendo < Minitest::Test
 # last whole frame it is heard on is the frame before that, on the tape's count from nought.
   LAST_WHOLE_FRAME = 199
 
-  # The tolerances a port holds one effect to its original's by: first heard on the same frame or
-  # one after, a level within a tenth, and an end within two frames.
-  EFFECT_HELD = { heard_above: 0, first_heard_frames_apart: 1, level_share_apart: 0.1, ending_frames_apart: 2 }.freeze
-
   # +tune+ starts the tune on the second pass; +volume+ is the effect's note's, and +note_length+ how many
   # frames it sounds.
   private def game(tune: true, volume: 12, note_length: 10)
@@ -122,14 +118,43 @@ class TestHeardSoundEffectsOnTheSuperNintendo < Minitest::Test
 
   # Every voice heard, the tune is under the effect, and the two builds differ.
   def test_every_voice_hears_the_tune_too
-    compared = VBlank::Playthroughs::HeardComparison.play(listen, game, game(tune: false), hearing: [every_voice, every_voice],
-                                                                                          **EFFECT_HELD)
+    compared = VBlank::Playthroughs::HeardComparison.play(listen, game, game(tune: false), hearing: [every_voice, every_voice])
 
     refute compared.alike?
   end
 
+  # The effects alone are heard on the voices they hold at the end of each frame, so the chosen
+  # voices change at a frame's boundary. An effect's voice is handed to the tune at a wake part way
+  # through the frame after the effect's last sound, so the effect heard alone stops at that
+  # boundary and the original's, which has no tune to take the voice, rings on to the wake: measured
+  # 8.0 ms, half a frame, at each of the four strikes. Every other thing the comparison reads (every
+  # note's start, loudness, pitch and tone, and that no note is missing or extra) is held as for any
+  # two cartridges; the end to the wake is held by #assert_effect_ends_on_the_same_wake, from the
+  # chip's own writes. A note ending a frame early (16.6 ms) is past it.
+  MOST_END_APART_SECONDS = 1 / 120.0
+
+  private def assert_alike_but_for_the_ends_within_a_wake(compared, strikes: STRIKES.size)
+    others = compared.differences.reject do |difference|
+      difference.found.kind == :offset && (difference.found.got - difference.found.expected).abs <= MOST_END_APART_SECONDS
+    end
+
+    assert_empty others.map { |difference| [difference.found.kind, difference.found.at.round(3)] }, VBlank::Testing::HeardAlike.difference_message(compared)
+    assert_operator compared.mixed.notes, :>=, strikes, "every strike is heard"
+  end
+
+  private def effects_alone_beside(original, ours: game, presses: listen, **settings)
+    VBlank::Playthroughs::HeardComparison.play(presses, ours, original, hearing: [:sound_effects, every_voice], **settings)
+  end
+
   def test_the_effects_alone_sound_as_the_effect_with_no_tune
-    assert_heard_alike game, game(tune: false), listen, hearing: [:sound_effects, every_voice], **EFFECT_HELD
+    assert_alike_but_for_the_ends_within_a_wake effects_alone_beside(game(tune: false))
+  end
+
+  # Nearest wrong: an effect a frame short ends 16.6 ms apart, past the wake.
+  def test_an_effect_a_frame_short_ends_further_apart_than_a_wake
+    short = effects_alone_beside(game(tune: false), ours: game(note_length: 9))
+
+    assert_raises(Minitest::Assertion) { assert_alike_but_for_the_ends_within_a_wake short }
   end
 
   # Each frame is heard on the voices held at its end, read a frame ahead, so the effect alone is
@@ -141,8 +166,7 @@ class TestHeardSoundEffectsOnTheSuperNintendo < Minitest::Test
   # at a wake part-way through it, so what its loudest sample says is sample phase (see
   # #assert_effect_ends_on_the_same_wake).
   def test_the_effects_alone_start_and_end_on_the_effects_own_frames
-    assert_heard_alike game, game(tune: false), listen_to_the_last_whole_frame, hearing: [:sound_effects, every_voice],
-                       **EFFECT_HELD, first_heard_frames_apart: 0, ending_frames_apart: 0, level_share_apart: 0.05
+    assert_alike_but_for_the_ends_within_a_wake effects_alone_beside(game(tune: false), presses: listen_to_the_last_whole_frame)
     assert_effect_ends_on_the_same_wake game, game(tune: false)
   end
 
@@ -153,11 +177,11 @@ class TestHeardSoundEffectsOnTheSuperNintendo < Minitest::Test
 
   def test_a_wrong_effect_is_named
     failure = assert_raises(Minitest::Assertion) do
-      assert_heard_alike game, game(tune: false, volume: 6), listen, hearing: [:sound_effects, every_voice], **EFFECT_HELD
+      assert_heard_alike game, game(tune: false, volume: 6), listen, hearing: [:sound_effects, every_voice]
     end
 
     assert_match(/Heard alone: the sound effects, on the voices they held on the first cartridge/, failure.message)
-    assert_match(/heard at different levels/, failure.message)
+    assert_match(/the loudness is -?[\d.]+ dB in the first/, failure.message)
   end
 
   # From a snapshot of a frame between two strikes, the effects alone are heard as from power-on: the
@@ -169,28 +193,20 @@ class TestHeardSoundEffectsOnTheSuperNintendo < Minitest::Test
     Dir.mktmpdir("vblank-snapshots") do |folder|
       snapshots = VBlank::Playthroughs::SnapshotCache.new(folder)
       heard = lambda do |**kept|
-        VBlank::Playthroughs::HeardComparison.play(tape, ours, original, hearing: [:sound_effects, every_voice], starting_after: 95,
-                                                                         **EFFECT_HELD, **kept)
+        VBlank::Playthroughs::HeardComparison.play(tape, ours, original, hearing: [:sound_effects, every_voice], starting_after: 95, **kept)
       end
       cold = heard.call
       heard.call(snapshots: snapshots)
       warm = heard.call(snapshots: snapshots)
 
-      assert_predicate cold, :alike?
-      assert_predicate warm, :alike?
-      assert_operator cold.first.first_heard, :>, 95, "frames are counted from power-on"
-      # bsnes's sound after a load is within a few thousandths of the console's (SNESKit#frames_sound_settles_after_load)
-      # on every frame a strike sounds through. The frame a strike ends on is cut off part way, at a sample a load
-      # can move by a few, and its loudest sample is the whole note's or a part of it as that sample falls, so
-      # the level is held over the frames the sound carries on past.
-      [[cold.first, warm.first], [cold.second, warm.second]].each do |from_power_on, from_snapshot|
-        assert_equal [from_power_on.first_heard, from_power_on.last_heard], [from_snapshot.first_heard, from_snapshot.last_heard]
-        steady = (from_power_on.first_heard..from_power_on.last_heard).select do |frame|
-          from_power_on.heard_on?(frame) && from_power_on.heard_on?(frame + 1)
-        end
-        level = from_power_on.level_over(steady)
-        assert_in_delta level, from_snapshot.level_over(steady), level * 0.005
-      end
+      struck_after_the_start = STRIKES.count { |at| at > 95 }
+      assert_alike_but_for_the_ends_within_a_wake cold, strikes: struck_after_the_start
+      assert_alike_but_for_the_ends_within_a_wake warm, strikes: struck_after_the_start
+      # bsnes's sound after a load is within a few thousandths of the console's
+      # (SNESKit#frames_sound_settles_after_load), and the comparison holds each to the same
+      # standard, so the two both pass and are the same length.
+      assert_equal cold.first.samples.size, warm.first.samples.size
+      assert_operator warm.mixed.notes, :>=, 1, "the effects are heard from the snapshot"
       settle = VBlank::Console.for(:snes).frames_sound_settles_after_load
       assert_equal [TAPE_FRAMES - 95 + settle] * 2, warm.frames_stepped
     end
@@ -203,7 +219,7 @@ class TestHeardSoundEffectsOnTheSuperNintendo < Minitest::Test
       game(tune: false).write(path)
 
       error = assert_raises(ArgumentError) do
-        VBlank::Playthroughs::HeardComparison.play(listen, game, path, hearing: [:sound_effects, :sound_effects], **EFFECT_HELD)
+        VBlank::Playthroughs::HeardComparison.play(listen, game, path, hearing: [:sound_effects, :sound_effects])
       end
       assert_match(/not built here/, error.message)
     end

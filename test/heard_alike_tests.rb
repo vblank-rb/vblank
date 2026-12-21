@@ -17,25 +17,25 @@ module HeardAlikeTests
   START = 20
   TAPE_FRAMES = 200
 
-  # What the game gives a comparison of two builds that should be the same build. The emulator's
-  # silence between notes is not exactly nought on every console, so a frame is heard above a level
-  # far under a note's. Two builds of one game differ in nothing, so no frame and a hundredth of
-  # the level is all they may be apart.
-  STRICT = { heard_above: 400, first_heard_frames_apart: 0, level_share_apart: 0.01, ending_frames_apart: 0 }.freeze
+  # What each test gives the comparison. Two builds of one game differ in nothing, so a game gives
+  # nothing (SoundMatch holds them to its own tolerances); a console whose speaker is heard settling
+  # as it is switched on gives a lead-in as well, which plays those frames before the counted ones.
+  private def alike_settings = {}
 
-  # What each test gives the comparison. A console whose speaker is heard settling as it is
-  # switched on gives a lead-in as well, which plays those frames before the counted ones.
-  private def alike_settings = STRICT
+  # How far apart in time two starts may be before they are told apart: SoundMatch lines the two up
+  # first, so a tune that starts a few frames late is one sound, and a game holding its first sound
+  # to the frame says how little it allows (`max_lag_seconds:`). A frame on these consoles is 1/60
+  # s.
+  FRAME_SECONDS = 1 / 60.0
+  EXACT_START_SECONDS = FRAME_SECONDS / 4
 
-  # What a test gives where the second tune is a frame later or a note longer, and the level is
-  # not what the test is about: the same, on a console whose notes are as loud on every frame.
-  private def moved_tune_settings = alike_settings
+  # The pass a beep is sounded on, after the tune has ended (a tune of two quarter notes is a second
+  # long).
+  BEEP_AFTER_TUNE = 90
 
-  # How many frames a tune's end may be heard apart from its last note's, as the speaker falls quiet.
-  private def ending_heard_within = 4
-
-  # How many frames apart the endings of a tune and the same tune a frame later may be: the frame.
-  private def frame_late_endings_apart = 1
+  # The loudest sample a frame may have in a probe's silence: the emulator's speaker hum, under a
+  # note's.
+  PROBE_HEARD_ABOVE = 400
 
   # A lead-in for a console whose emulator puts out a click on the first frames after power-on,
   # the speaker settling: the game is silent then, and both cartridges click alike.
@@ -48,9 +48,10 @@ module HeardAlikeTests
   # follow them (:sound_effects).
   private def sound_effects_followed? = false
 
+  # +beep_at+ is a pass a short beep is sounded on, a note of its own after the tune's first.
   # +plays+ :wave puts the tune on the wave voice, which every console here can place on one speaker
   # (a Genesis's square voices sound from both).
-  private def tune_game(starts: START, loudness: 15, last: :quarter, second_note: :C5, speaker: nil, plays: nil)
+  private def tune_game(starts: START, loudness: 15, last: :quarter, second_note: :C5, speaker: nil, plays: nil, beep_at: nil)
     VBlank.build("HEARD", console: console, out: nil, err: nil) do
       enable_sound
       song(:tune) do
@@ -66,6 +67,7 @@ module HeardAlikeTests
       game_loop do
         pass += 1
         play_song :tune if pass == starts
+        beep 880, duty: :half, decay: :medium, volume: 12 if pass == beep_at
       end
     end
   end
@@ -95,17 +97,30 @@ module HeardAlikeTests
         assert_operator sound.samples.size, :>, 500, "a frame of samples for each speaker"
         assert(sound.samples.all? { |sample| sample.between?(-32_768, 32_767) })
         assert_equal sound.samples.map(&:abs).max, sound.loudest
-        assert_operator sound.loudest, :>, STRICT.fetch(:heard_above), "the tune is sounding"
+        assert_operator sound.loudest, :>, PROBE_HEARD_ABOVE, "the tune is sounding"
         assert_equal sound.samples.size, sound.left.size + sound.right.size
         probe.step(TAPE_FRAMES)
 
-        assert_operator probe.last_frame_sound.loudest, :<=, STRICT.fetch(:heard_above), "and has ended"
+        assert_operator probe.last_frame_sound.loudest, :<=, PROBE_HEARD_ABOVE, "and has ended"
       end
     end
   end
 
   def test_two_builds_of_one_game_are_heard_alike
     as_a_file(tune_game) { |path| assert_heard_alike tune_game, path, listen, **alike_settings }
+  end
+
+  # A setting a comparison once took is refused before anything is played, naming what holds it now.
+  def test_a_setting_that_the_one_standard_comparison_replaced_is_refused
+    error = assert_raises(ArgumentError) do
+      assert_heard_alike "no.gba", "none.gba", listen, heard_above: 0, level_share_apart: 0.1, pitch_cents_apart: 25
+    end
+
+    assert_match "heard_above", error.message
+    assert_match "pitch_cents_apart", error.message
+    assert_match "gain_db", error.message
+    other = assert_raises(ArgumentError) { assert_heard_alike "no.gba", "none.gba", listen, volume: 3 }
+    assert_match "volume", other.message
   end
 
   def test_a_tape_is_played_on_both_as_it_stands
@@ -115,124 +130,116 @@ module HeardAlikeTests
     as_a_file(tune_game(loudness: 7)) do |path|
       compared = VBlank::Playthroughs::HeardComparison.play(tape, built, path, **alike_settings)
 
-      assert_equal :level, compared.difference.what
-      assert_equal TAPE_FRAMES, compared.second.frames
+      assert_equal :loudness, compared.difference.found.kind
+      assert_in_delta TAPE_FRAMES * VBlank::Console.described(console).frame_seconds,
+                      compared.second.samples.size.fdiv(compared.second.rate), 0.05
     end
   end
 
-  def test_a_tune_a_frame_late_fails_naming_the_frame_it_is_first_heard_on
-    as_a_file(tune_game(starts: START + 1)) do |path|
-      compared = VBlank::Playthroughs::HeardComparison.play(listen, tune_game, path, **alike_settings)
-      ours, theirs = compared.difference.measured
-
-      assert_equal :first_heard, compared.difference.what
-      assert_equal ours + 1, theirs
-      assert_equal ours, compared.difference.frame
-      assert_operator compared.difference.loudest.first, :>, STRICT.fetch(:heard_above), "ours is heard on that frame"
-      assert_operator compared.difference.loudest.last, :<=, STRICT.fetch(:heard_above), "and the late one is still silent"
-      message = failure_against(tune_game(starts: START + 1))
-
-      assert_match "first heard on different frames", message
-      assert_match "frame #{ours} on the first and frame #{theirs} on the second", message
-      assert_match "They first differ on frame #{ours}", message
+  private def start_difference_of(original, **settings)
+    as_a_file(original) do |path|
+      return VBlank::Playthroughs::HeardComparison.play(listen, tune_game, path, **alike_settings, **settings)
     end
   end
 
-  def test_a_frame_late_passes_where_the_game_allows_a_frame
-    as_a_file(tune_game(starts: START + 1)) do |path|
-      assert_heard_alike tune_game, path, listen, **moved_tune_settings, first_heard_frames_apart: 1,
-                                                  ending_frames_apart: frame_late_endings_apart
+  # SoundMatch lines the two up before it compares, so one tune that starts a frame late is the
+  # same sound; a game that holds the first sound to the frame says how little it allows, and the
+  # failure says how late it came.
+  def test_a_tune_a_frame_late_is_lined_up_unless_the_game_allows_no_start_apart
+    late = tune_game(starts: START + 1)
+
+    assert_predicate start_difference_of(late), :alike?
+    compared = start_difference_of(late, max_lag_seconds: EXACT_START_SECONDS)
+
+    assert_equal :lag, compared.difference.found.kind
+    assert_in_delta FRAME_SECONDS, compared.difference.found.got.abs, 0.004
+    assert_match "the second starts", failure_against(late, max_lag_seconds: EXACT_START_SECONDS)
+  end
+
+  # Lined up, the second note's start is held: a beep a frame later after the tune starts is a note
+  # starting 17 ms later than the first's, which is more than the quarter of a frame a note may be
+  # apart.
+  def test_a_note_a_frame_late_after_the_tune_fails_naming_when_it_starts
+    original = tune_game(beep_at: START + BEEP_AFTER_TUNE + 1)
+    ours = tune_game(beep_at: START + BEEP_AFTER_TUNE)
+    as_a_file(original) do |path|
+      compared = VBlank::Playthroughs::HeardComparison.play(listen, ours, path, **alike_settings)
+      onset = compared.differences.map(&:found).find { |found| found.kind == :onset }
+
+      refute_nil onset, "a note that starts a frame late is a difference of its own"
+      assert_in_delta FRAME_SECONDS, (onset.got - onset.expected).abs, 0.004
+      assert_match(/a note starts [\d.]+ ms in the first and [\d.]+ ms in the second/, VBlank::Testing::HeardAlike.difference_message(compared))
     end
   end
 
-  # How many frames late the original's tune starts in the tests of lining up, and how far the game
-  # lets the two be lined up: a few frames of start-up, as two builds that set up differently take.
-  LATE_FRAMES = 3
-  LINED_UP_WITHIN = 4
+  # Further apart than the game allows is a lag of its own, whatever the sound.
+  def test_a_tune_later_than_the_game_allows_fails_naming_the_lag
+    late = tune_game(starts: START + 3)
+    message = failure_against(late, max_lag_seconds: 2 * FRAME_SECONDS)
 
-  # What a test of lining up gives: the same as for a tune a frame late, the first sounds as many
-  # frames apart as the late one starts, and the frames each tune ends on as far apart as that allows
-  # on this console. A move is a start that far apart, so it is held to first_heard_frames_apart.
-  private def lined_up_settings = moved_tune_settings.merge(first_heard_frames_apart: LATE_FRAMES,
-                                                            ending_frames_apart: frame_late_endings_apart,
-                                                            line_up_within_frames: LINED_UP_WITHIN)
-
-  # A tune that starts a few frames late in the original is lined up with ours before it is compared,
-  # and the comparison says how far it was moved.
-  def test_a_tune_a_few_frames_late_is_lined_up_and_says_how_far_it_was_moved
-    as_a_file(tune_game(starts: START + LATE_FRAMES)) do |path|
-      unmoved = VBlank::Playthroughs::HeardComparison.play(listen, tune_game, path,
-                                                           **lined_up_settings.except(:line_up_within_frames),
-                                                           first_heard_frames_apart: 0)
-      lined_up = VBlank::Playthroughs::HeardComparison.play(listen, tune_game, path, **lined_up_settings)
-
-      assert_equal :first_heard, unmoved.difference.what
-      assert_nil unmoved.moved_frames
-      assert_predicate lined_up, :alike?
-      assert_equal LATE_FRAMES, lined_up.moved_frames
-      assert_equal lined_up.first.first_heard, lined_up.second.first_heard
-    end
+    assert_match(/the second starts [\d.]+ s after the first, more than the 0.033 s they may/, message)
   end
 
-  # Moved further than the first sounds may be apart is a difference of when each is first heard,
-  # however alike the rest is once lined up: the failure names each one's first frame as played, and
-  # the move.
-  def test_a_move_further_than_the_first_sounds_may_be_apart_fails
-    as_a_file(tune_game(starts: START + LATE_FRAMES)) do |path|
-      compared = VBlank::Playthroughs::HeardComparison.play(listen, tune_game, path, **lined_up_settings,
-                                                            first_heard_frames_apart: LATE_FRAMES - 1)
-      ours, theirs = compared.difference.measured
-
-      assert_equal :first_heard, compared.difference.what
-      assert_equal LATE_FRAMES, compared.moved_frames
-      assert_equal ours + LATE_FRAMES, theirs, "each as it was played, not as moved"
-      message = VBlank::Testing::HeardAlike.difference_message(compared)
-      assert_match "The second cartridge's sound was moved #{LATE_FRAMES} frames earlier", message
-      assert_match "first heard on different frames", message
-    end
-  end
-
-  # Lined up and still unlike: the failure says how far the second was moved.
-  def test_a_failure_after_lining_up_says_how_far_the_second_was_moved
-    message = failure_against(tune_game(starts: START + LATE_FRAMES, loudness: 7), **lined_up_settings)
-
-    assert_match "The second cartridge's sound was moved #{LATE_FRAMES} frames earlier to line up with the first's.", message
-    assert_match "heard at different levels", message
-  end
-
-  # Further apart than the game allows, the two are not lined up that far, and differ.
-  def test_a_tune_later_than_the_game_allows_is_not_lined_up
-    as_a_file(tune_game(starts: START + LINED_UP_WITHIN + 3)) do |path|
-      compared = VBlank::Playthroughs::HeardComparison.play(listen, tune_game, path, **lined_up_settings)
-
-      refute_predicate compared, :alike?
-      assert_operator compared.moved_frames.abs, :<=, LINED_UP_WITHIN
-    end
-  end
-
-  def test_lining_up_that_makes_no_sense_is_refused
-    error = assert_raises(ArgumentError) { VBlank::Playthroughs::HeardComparison.play(listen, tune_game, tune_game, **STRICT, line_up_within_frames: -2) }
-
-    assert_match "line_up_within_frames", error.message
-  end
-
-  def test_a_quieter_tune_fails_naming_each_level
+  def test_a_quieter_tune_fails_naming_the_loudness
     message = failure_against(tune_game(loudness: 7))
 
-    assert_match "heard at different levels", message
-    assert_match(/They first differ on frame \d+: the loudest sample is \d+ on the first and \d+ on the second/, message)
+    assert_match(/the loudness is -?[\d.]+ dB in the first and -?[\d.]+ dB in the second/, message)
   end
 
-  def test_a_last_note_that_rings_longer_fails_naming_the_frame_one_falls_silent
-    as_a_file(tune_game(last: :half)) do |path|
-      compared = VBlank::Playthroughs::HeardComparison.play(listen, tune_game, path, **moved_tune_settings)
-      ours, theirs = compared.difference.measured
+  # A level three decibels under (a sound twice the power is the smallest step the ear hears as
+  # one).
+  def test_a_tune_three_decibels_quieter_fails_naming_the_loudness
+    quieter = tune_game(loudness: 11) # 20 * log10(11 / 15) is -2.7 dB
 
-      assert_equal :last_heard, compared.difference.what
-      assert_in_delta 30, theirs - ours, ending_heard_within,
-                      "a half note is thirty frames longer than a quarter, and each falls away over a few"
-      assert_equal ours + 1, compared.difference.frame
-      assert_match "last heard on different frames", failure_against(tune_game(last: :half), **moved_tune_settings)
+    assert_match(/the loudness is -?[\d.]+ dB in the first and -?[\d.]+ dB in the second/, failure_against(quieter))
+  end
+
+  # A note a semitone off.
+  def test_a_note_a_semitone_off_fails_naming_the_pitch
+    as_a_file(tune_game(second_note: :Cs5)) do |path|
+      compared = VBlank::Playthroughs::HeardComparison.play(listen, tune_game, path, **alike_settings)
+
+      assert_includes compared.differences.map { |found| found.found.kind }, :pitch
+    end
+  end
+
+  # A last note held a half-note's worth longer ends thirty frames after ours does.
+  def test_a_last_note_that_rings_longer_fails_naming_when_it_ends
+    original = tune_game(last: :half)
+    as_a_file(original) do |path|
+      compared = VBlank::Playthroughs::HeardComparison.play(listen, tune_game, path, **alike_settings)
+      end_apart = compared.differences.map(&:found).find { |found| found.kind == :offset }
+
+      refute_nil end_apart, "a note ending on another frame is a difference of its own"
+      assert_operator (end_apart.got - end_apart.expected).abs, :>, 10 * FRAME_SECONDS
+      assert_match(/a note ends [\d.]+ ms in the first and [\d.]+ ms in the second/, failure_against(original))
+    end
+  end
+
+  # A second note another pitch, as loud: the loudest sample a frame could not tell it, and pitch
+  # does.
+  def test_a_wrong_note_fails_naming_the_pitch
+    as_a_file(tune_game(second_note: :E5)) do |path|
+      compared = VBlank::Playthroughs::HeardComparison.play(listen, tune_game, path, **alike_settings)
+      wrong = compared.differences.map(&:found).find { |found| found.kind == :pitch }
+
+      refute_nil wrong
+      assert_in_delta 523.25, wrong.expected, 5, "ours is a C"
+      assert_in_delta 659.26, wrong.got, 7, "the original's an E"
+    end
+  end
+
+  def test_a_missing_note_and_an_extra_note_are_each_a_difference
+    ours = tune_game(beep_at: START + BEEP_AFTER_TUNE)
+    as_a_file(tune_game) do |path|
+      missing = VBlank::Playthroughs::HeardComparison.play(listen, ours, path, **alike_settings)
+
+      assert_includes missing.differences.map { |found| found.found.kind }, :missing_note
+    end
+    as_a_file(ours) do |path|
+      extra = VBlank::Playthroughs::HeardComparison.play(listen, tune_game, path, **alike_settings)
+
+      assert_includes extra.differences.map { |found| found.found.kind }, :extra_note
     end
   end
 
@@ -287,13 +294,13 @@ module HeardAlikeTests
   def test_a_tune_on_the_other_speaker_fails_naming_the_speaker
     as_a_file(tune_game(speaker: :right, plays: :wave)) do |path|
       ours = tune_game(speaker: :left, plays: :wave)
-      compared = VBlank::Playthroughs::HeardComparison.play(listen, ours, path, **moved_tune_settings, each_voice: false)
+      compared = VBlank::Playthroughs::HeardComparison.play(listen, ours, path, **alike_settings, each_voice: false)
 
       assert_equal %i[left right], compared.differences.map(&:speaker).uniq.sort
       message = VBlank::Testing::HeardAlike.difference_message(compared)
       assert_match "On the left speaker alone: ", message
       assert_match "On the right speaker alone: ", message
-      assert_heard_alike ours, path, listen, **moved_tune_settings, each_speaker: false
+      assert_heard_alike ours, path, listen, **alike_settings, each_speaker: false
     end
   end
 
@@ -303,7 +310,7 @@ module HeardAlikeTests
     message = failure_against(tune_game(loudness: 7))
 
     if voices_heard_alone?
-      assert_match(/Played alone, the \w+ voice differs:\n  The two cartridges are heard at different levels/, message)
+      assert_match(/Played alone, the \w+ voice differs:\n  At [\d.]+ s the loudness is/, message)
       assert_match "Played alone, these voices are alike", message
     else
       assert_match "No voice can be played alone", message
@@ -333,32 +340,16 @@ module HeardAlikeTests
   # emulator plays unheard for its sound to come back after a load.
   private def warm_frames = TAPE_FRAMES - START_AFTER + VBlank::Console.for(console).frames_sound_settles_after_load
 
-  # How far apart a level measured from a snapshot may be from power-on's, as a share. The Advance's
-  # and the Color's emulator gives the sound back sample for sample, so none; another's frames
-  # after it settles are within a few thousandths (Console::Kit#frames_sound_settles_after_load).
-  private def snapshot_level_share_apart = VBlank::Console.for(console).frames_sound_settles_after_load.zero? ? 0 : 0.005
-
-  # What a comparison measured of each side and each speaker, what was out and on which frame, and
-  # each voice's own, with its levels apart.
+  # What a comparison found, with the moments it found each at to a hundredth of a second (a console
+  # that settles after a load drifts a little in where) and each voice's own.
   private def heard_measures(compared)
-    sides = [compared.first, compared.second, *compared.speakers&.values&.flatten]
-    { sides: sides.map { |side| [side.frames, side.first_heard, side.last_heard, side.fall_frames] },
-      differences: compared.differences.map { |found| [found.what, found.frame, found.speaker] },
+    { seconds: [compared.first, compared.second].map { |recording| recording.samples.size.fdiv(recording.rate).round(2) },
+      differences: compared.differences.map { |found| [found.found.kind, found.found.at.round(2), found.speaker] },
       voices: compared.voices&.transform_values { |voice| heard_measures(voice) } }
-  end
-
-  private def levels_of(compared)
-    [compared.first, compared.second, *compared.speakers&.values&.flatten].map(&:level) +
-      (compared.voices || {}).values.flat_map { |voice| levels_of(voice) }
   end
 
   private def assert_heard_the_same(expected, actual)
     assert_equal heard_measures(expected), heard_measures(actual)
-    levels_of(expected).zip(levels_of(actual)) do |one, other|
-      next assert_nil(other, "a side never heard") if one.nil?
-
-      assert_in_delta one, other, one * snapshot_level_share_apart, "a level heard from a snapshot"
-    end
   end
 
   # Each side opened from a snapshot of the frame the comparison starts after, made once and loaded
@@ -374,8 +365,8 @@ module HeardAlikeTests
         made = heard.call(snapshots: snapshots)
         warm = heard.call(snapshots: snapshots)
 
-        assert_equal :level, cold.difference.what
-        assert_operator cold.difference.frame, :>, START_AFTER, "frames are counted from power-on"
+        assert_equal :loudness, cold.difference.found.kind
+        assert_operator cold.difference.found.at, :>, 0, "the moment is counted from the start"
         assert_equal voices_heard_alone?, !cold.voices.empty?
         assert_heard_the_same cold, made
         assert_heard_the_same cold, warm
@@ -388,17 +379,18 @@ module HeardAlikeTests
     end
   end
 
-  # What is measured is of the frames after the start: a tune started before it is first heard on
-  # the frame after it.
-  def test_a_sound_started_before_the_start_is_heard_from_the_frame_after_it
+  # What is compared is of the frames after the start: a tune started before it is heard from
+  # the start.
+  def test_a_sound_started_before_the_start_is_heard_from_the_start
     ours = tune_game
     with_snapshots do |snapshots|
       compared = VBlank::Playthroughs::HeardComparison.play(listen.play(ours).tape, ours, ours, **started_settings,
                                                             starting_after: START_AFTER, snapshots: snapshots)
 
       assert_predicate compared, :alike?
-      assert_equal START_AFTER + 1, compared.first.first_heard
-      assert_equal TAPE_FRAMES - START_AFTER, compared.first.frames
+      assert_in_delta (TAPE_FRAMES - START_AFTER) * VBlank::Console.described(console).frame_seconds,
+                      compared.first.samples.size.fdiv(compared.first.rate), 0.05
+      assert_operator compared.mixed.notes, :>, 0, "the tune is sounding as the frames compared begin"
     end
   end
 
@@ -423,25 +415,32 @@ module HeardAlikeTests
   def test_a_start_that_cannot_be_kept_is_refused
     tape = listen.play(tune_game).tape
     with_snapshots do |snapshots|
-      play = ->(**given) { VBlank::Playthroughs::HeardComparison.play(tape, tune_game, tune_game, **STRICT, **given) }
+      play = ->(**given) { VBlank::Playthroughs::HeardComparison.play(tape, tune_game, tune_game, **alike_settings.except(:lead_ins), **given) }
       lead_in = VBlank.playthrough("wait") { wait frames: 2 }
 
       assert_match "lead_ins", assert_raises(ArgumentError) { play.call(starting_after: START_AFTER, lead_ins: [lead_in, nil]) }.message
       assert_match "starting_after", assert_raises(ArgumentError) { play.call(snapshots: snapshots) }.message
       assert_match "starting_after", assert_raises(ArgumentError) { play.call(starting_after: TAPE_FRAMES) }.message
       script = assert_raises(ArgumentError) do
-        VBlank::Playthroughs::HeardComparison.play(listen, tune_game, tune_game, **STRICT, starting_after: START_AFTER,
+        VBlank::Playthroughs::HeardComparison.play(listen, tune_game, tune_game, **alike_settings.except(:lead_ins), starting_after: START_AFTER,
                                                                                             snapshots: snapshots)
       end
       assert_match "tape", script.message
     end
   end
 
-  def test_a_silent_cartridge_fails_saying_which_is_never_heard
+  def test_a_silent_cartridge_fails_saying_the_first_has_a_note_the_second_does_not
     message = failure_against(tune_game(starts: TAPE_FRAMES * 2))
 
-    assert_match "The second cartridge is never heard", message
-    assert_match "The first is first heard on frame", message
+    assert_match "the first has a note the second does not", message
+  end
+
+  def test_two_silent_cartridges_are_not_alike_since_nothing_was_compared
+    compared = VBlank::Playthroughs::HeardComparison.play(listen, tune_game(starts: TAPE_FRAMES * 2), tune_game(starts: TAPE_FRAMES * 2),
+                                                          **alike_settings, each_voice: false)
+
+    assert_equal [:never_heard], compared.differences.map { |found| found.found.kind }
+    assert_match "nothing to compare", VBlank::Testing::HeardAlike.difference_message(compared)
   end
 end
 
@@ -499,7 +498,7 @@ module HeardVoiceTests
 
       assert_match "Heard alone: the #{part_voices.first} voice on the first cartridge and the #{part_voices.last} voice " \
                    "on the second", failure.message
-      assert_match "heard at different levels", failure.message
+      assert_match(/the loudness is -?[\d.]+ dB in the first/, failure.message)
     end
   end
 
@@ -511,7 +510,7 @@ module HeardVoiceTests
     hearing = [:sound_effects, [part_voices.first]]
     if sound_effects_followed?
       compared = VBlank::Playthroughs::HeardComparison.play(listen, tune_game, tune_game, **alike_settings, hearing: hearing)
-      refute_predicate compared.first, :heard?
+      assert_includes compared.differences.map { |found| found.found.kind }, :extra_note, "a tune has no sound effects, and the voice it plays on has a note"
     else
       error = assert_raises(ArgumentError) do
         VBlank::Playthroughs::HeardComparison.play(listen, tune_game, tune_game, **alike_settings, hearing: hearing)
@@ -535,49 +534,17 @@ module HeardVoiceTests
     end
   end
 
-  # How far apart in pitch two notes may be and be the same note: a quarter of a semitone either way,
-  # where the next note up or down is a whole semitone, 100 cents.
-  PITCH_CENTS_APART = 25
-
-  private def pitch_settings = alike_settings.merge(pitch_cents_apart: PITCH_CENTS_APART)
-
-  # A semitone is 100 cents, so a note's pitch over another's in cents.
-  private def cents_apart(one, other) = (1200 * Math.log2(one / other)).abs
-
-  def test_two_builds_of_one_game_are_heard_at_the_same_pitch_on_every_voice
-    as_a_file(tune_game) do |path|
-      compared = VBlank::Playthroughs::HeardComparison.play(listen, tune_game, path, **pitch_settings)
-
-      assert_predicate compared, :alike?
-      lead = compared.voices.fetch(part_voices.first)
-      a4 = lead.first.first_heard + 5
-      assert_in_delta 0, cents_apart(lead.first.pitch_on(a4), 440), 10, "the first note is an A, 440 Hz"
-    end
-  end
-
-  # The second note an E where ours plays a C, as loud: the loudest sample a frame cannot tell them
-  # apart, and each voice's pitch names the voice and the frame the wrong note starts on.
-  def test_a_wrong_note_fails_naming_the_frame_and_the_voice
+  # Held to the same tune, a wrong second note is named on the voice it is on: the mix has the
+  # one voice, and played alone it is the first part's.
+  def test_a_wrong_note_names_the_voice_it_is_heard_on
     as_a_file(tune_game(second_note: :E5)) do |path|
-      compared = VBlank::Playthroughs::HeardComparison.play(listen, tune_game, path, **pitch_settings)
-      wrong = compared.differences.find { |found| found.what == :pitch }
-      lead = compared.voices.fetch(part_voices.first)
-      second_note = (lead.first.first_heard..TAPE_FRAMES).find { |frame| cents_apart(lead.first.pitch_on(frame) || 440, 440) > 50 }
+      message = VBlank::Testing::HeardAlike.difference_message(
+        VBlank::Playthroughs::HeardComparison.play(listen, tune_game, path, **alike_settings)
+      )
 
-      assert_equal part_voices.first, wrong.voice
-      assert_in_delta second_note, wrong.frame, 1, "the frame the second note starts on"
-      assert_in_delta 0, cents_apart(lead.first.pitch_on(second_note + 5), 523.25), 10, "ours is a C"
-      assert_in_delta 0, cents_apart(lead.second.pitch_on(second_note + 5), 659.26), 10, "the original's an E"
-      message = VBlank::Testing::HeardAlike.difference_message(compared)
-      assert_match "On the #{part_voices.first} voice alone: The two cartridges are heard at different pitches", message
-      assert_match(/They first differ on frame #{wrong.frame}/, message)
+      assert_match "Played alone, the #{part_voices.first} voice differs", message
+      assert_match(/the pitch is 5\d\d\.\d Hz in the first and 6\d\d\.\d Hz in the second/, message)
     end
-  end
-
-  def test_a_pitch_setting_that_makes_no_sense_is_refused
-    error = assert_raises(ArgumentError) { VBlank::Playthroughs::HeardComparison.play(listen, tune_game, tune_game, **alike_settings, pitch_cents_apart: -1) }
-
-    assert_match "pitch_cents_apart", error.message
   end
 
   # Voices the game chose on each side are chosen on the console put back from the snapshot.

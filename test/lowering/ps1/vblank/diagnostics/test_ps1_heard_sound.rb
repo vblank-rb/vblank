@@ -25,8 +25,7 @@ class TestPS1HeardSound < Minitest::Test
   def test_a_comparison_of_chosen_voices_is_refused_saying_none_plays_alone
     listen = VBlank.playthrough("listen") { wait frames: 4 }
     error = assert_raises(ArgumentError) do
-      VBlank::Playthroughs::HeardComparison.play(listen, quiet_program, quiet_program, heard_above: 0, first_heard_frames_apart: 0,
-                                                 level_share_apart: 0, ending_frames_apart: 0, hearing: [[:voice0], [:voice0]])
+      VBlank::Playthroughs::HeardComparison.play(listen, quiet_program, quiet_program, hearing: [[:voice0], [:voice0]])
     end
 
     assert_match "cannot play a voice alone", error.message

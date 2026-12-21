@@ -4,9 +4,9 @@ require "test_helper"
 require "tmpdir"
 require "cli_playing"
 
-# `vblank compare --sound`: two cartridges heard side by side from the command line, by the
-# measures assert_heard_alike holds them to (Playthroughs::HeardComparison). It ends 0 when they
-# sound alike and 1 when they do not, saying every measure out, as the comparison of pictures does.
+# `vblank compare --sound`: two cartridges heard side by side from the command line, by the standard
+# comparison assert_heard_alike holds them to (Playthroughs::HeardComparison). It ends 0 when they
+# sound alike and 1 when they do not, saying every difference, as the comparison of pictures does.
 #
 # The cartridges are builds of one small game: a tune of two notes on a square voice, started on
 # pass 20, then a rest as long as the rest of the tape. Settings make a second game of it that
@@ -51,8 +51,8 @@ class TestCommandLineCompareSound < Minitest::Test
     end
   RUBY
 
-  # What the two builds of one game may be apart: nothing. The Advance's silence is exactly nought.
-  STRICT = %w[--sound --heard-above 0 --first-heard-frames-apart 0 --level-share-apart 0.01 --ending-frames-apart 0].freeze
+  # Two builds of one game are held to the standard comparison with nothing given.
+  STRICT = %w[--sound].freeze
 
   private def with_tunes
     Dir.mktmpdir("compare-sound") do |dir|
@@ -71,7 +71,7 @@ class TestCommandLineCompareSound < Minitest::Test
       out, status = cli("compare", "tune.rb", "tune.gba", "--script", "listen.rb", *STRICT, dir: dir)
 
       assert_equal AGREED, status.exitstatus, out
-      assert_match(/The two cartridges sound alike\. 200 frames were heard\./, out)
+      assert_match(/The two cartridges sound alike\. 3\.\d seconds were heard\./, out)
     end
   end
 
@@ -81,40 +81,34 @@ class TestCommandLineCompareSound < Minitest::Test
 
       assert_equal DIFFERED, status.exitstatus, out
       assert_match(/The two cartridges sound different\./, out)
-      assert_match(/heard at different levels/, out)
+      assert_match(/the loudness is -?[\d.]+ dB in the first/, out)
       assert_match(/Played alone, the square1 voice differs/, out)
     end
   end
 
-  # --line-up-within-frames moves the late one back in line, and says how far. A move is a start that
-  # many frames apart, so it passes only where --first-heard-frames-apart allows as many.
-  def test_a_late_one_lined_up_ends_with_nought_and_says_how_far_it_was_moved
+  # The two are lined up before they are compared, so a tune three frames late is the same sound,
+  # and
+  # --max-lag-seconds says how far apart a start may be: past it the lag is the difference.
+  def test_a_late_one_is_lined_up_unless_the_start_may_be_no_further_apart
     with_tunes do |dir|
-      unmoved, unmoved_status = cli("compare", "tune.gba", "late.gba", "--tape", tape(dir), *STRICT, dir: dir)
-      too_far, too_far_status = cli("compare", "tune.gba", "late.gba", "--tape", tape(dir), *STRICT, "--line-up-within-frames", "4",
+      out, status = cli("compare", "tune.gba", "late.gba", "--tape", tape(dir), *STRICT, dir: dir)
+      too_far, too_far_status = cli("compare", "tune.gba", "late.gba", "--tape", tape(dir), *STRICT, "--max-lag-seconds", "0.02",
                                     dir: dir)
-      out, status = cli("compare", "tune.gba", "late.gba", "--tape", tape(dir), *STRICT, "--line-up-within-frames", "4",
-                        "--first-heard-frames-apart", "3", dir: dir)
 
-      assert_equal DIFFERED, unmoved_status.exitstatus, unmoved
-      assert_equal DIFFERED, too_far_status.exitstatus, too_far
-      assert_match(/moved 3 frames earlier.*\n.*first heard on different frames/, too_far)
       assert_equal AGREED, status.exitstatus, out
-      assert_match(/The second cartridge's sound was moved 3 frames earlier/, out)
+      assert_equal DIFFERED, too_far_status.exitstatus, too_far
+      assert_match(/the second starts 0\.0\d+ s after the first, more than the 0\.020 s they may/, too_far)
     end
   end
 
-  # --pitch-cents-apart holds each voice's pitch, so a wrong note as loud as the right one is found.
+  # A wrong note as loud as the right one is found by its pitch, and the voice it is on is named.
   def test_a_wrong_note_is_found_by_its_pitch
     with_tunes do |dir|
-      loud_alike, loud_status = cli("compare", "tune.gba", "wrong.gba", "--script", "listen.rb", *STRICT,
-                                    "--ending-frames-apart", "2", dir: dir)
-      out, status = cli("compare", "tune.gba", "wrong.gba", "--script", "listen.rb", *STRICT, "--ending-frames-apart", "2",
-                        "--pitch-cents-apart", "25", dir: dir)
+      out, status = cli("compare", "tune.gba", "wrong.gba", "--script", "listen.rb", *STRICT, dir: dir)
 
-      refute_match(/pitch/, loud_alike, "#{loud_status.exitstatus}: the loudest sample a frame cannot hear it")
       assert_equal DIFFERED, status.exitstatus, out
-      assert_match(/On the square1 voice alone: The two cartridges are heard at different pitches/, out)
+      assert_match(/the pitch is 52\d\.\d Hz in the first and 65\d\.\d Hz in the second/, out)
+      assert_match(/Played alone, the square1 voice differs/, out)
     end
   end
 
@@ -128,10 +122,10 @@ class TestCommandLineCompareSound < Minitest::Test
                                 "--snapshots", "snaps", dir: dir)
 
       assert_equal DIFFERED, status.exitstatus, out
-      assert_operator out[/They first differ on frame (\d+)/, 1].to_i, :>, 30
+      assert_operator out[/At ([\d.]+) s/, 1].to_f, :>, 0.0
       refute_empty Dir.glob(File.join(dir, "snaps", "*.state")), "a snapshot of each console"
       assert_equal DIFFERED, again_status.exitstatus, again
-      assert_equal out[/They first differ on frame (\d+)/, 1], again[/They first differ on frame (\d+)/, 1]
+      assert_equal out[/At ([\d.]+) s/, 1].to_f.round(2), again[/At ([\d.]+) s/, 1].to_f.round(2)
     end
   end
 
@@ -150,10 +144,8 @@ class TestCommandLineCompareSound < Minitest::Test
   def test_flags_written_wrongly_end_with_two_and_are_said_plainly
     with_tunes do |dir|
       {
-        %w[--sound] => /--heard-above/,
         [*STRICT, "--share-may-differ", "0.5"] => /--share-may-differ.*--sound/,
-        %w[--heard-above 0] => /--heard-above.*--sound/,
-        [*STRICT, "--level-share-apart", "3"] => /--level-share-apart/,
+        %w[--gain-db 3] => /--gain-db.*--sound/,
         [*STRICT, "--hearing", "square1"] => /--hearing needs two/,
       }.each do |wrong, says|
         out, status = cli("compare", "tune.gba", "quiet.gba", "--script", "listen.rb", *wrong, dir: dir)

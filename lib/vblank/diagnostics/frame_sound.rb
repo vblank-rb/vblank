@@ -11,8 +11,8 @@ module VBlank
     # every frame: a console's sound clock and its picture clock do not divide evenly.
     #
     # +loudest+ is the furthest any of them is from nought, on either speaker: 0 for a frame of
-    # silence, 32768 at most. It is the one measure of how loud a frame was that two cartridges in
-    # the same emulator are compared by (Playthroughs::HeardSound), because the same mixer made both.
+    # silence, 32768 at most. It says how loud a frame was, as a probe reads it; two cartridges'
+    # sound is compared by Diagnostics::SoundMatch.
     FrameSound = Data.define(:samples, :loudest) do
       # The frame whose sound the emulator handed over as +bytes+: 16 bits a sample, low byte first.
       def self.from_bytes(bytes)
