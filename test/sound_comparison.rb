@@ -100,11 +100,13 @@ module SoundComparison
   # What the console's recording has that the desktop build does not, and SoundMatch is told to
   # leave out, each with whose it is:
   #
-  # - The click where a voice is switched off, and a slow hiss's ticks: the output's high-pass
-  #   filter,
-  #   which is the hardware's and the emulator's resampler's own (through_the_consoles_output says
-  #   whose each is). The desktop build has none, so the desktop's sound is put through them here, and
-  #   a build that gains the filter takes the step out.
+  # - The emulator's own high-pass filter, in its resampler: it takes a 512th of what it holds off
+  #   each sample it hands over, at 44,100 a second (blip_buf.c, bass_shift), so a note that stops
+  #   leaves a tick that dies away in about 12 ms, and a slow hiss comes out as a tick at each of
+  #   its steps. The tail of a stopped note in the console's recording is that one filter alone
+  #   (one pole of 11.6 ms, measured). The desktop build has none, so its sound is put through
+  #   the same filter here (through_the_emulators_output). Pan Docs says the hardware has a
+  #   filter of its own too, which this emulator's output for the Advance does not show.
   # - The harmonics above this, which the recording has lower than the desktop build by 6 dB from
   #   4 kHz: mGBA's band-limited resampler to 44,100 a second (blip_buf, in ruby-gba-emulator), the
   #   emulator's and not the hardware's, so allowed for here and not a gap.
@@ -267,17 +269,25 @@ module SoundComparison
   # out one it never does. +side+ is the speaker both are heard from, the left unless it says the
   # right.
   #
+  # +dac_pop+ names a run that ends with a voice's DAC switched off after its volume ran down to 0,
+  # which pops on the console: a DAC at volume 0 holds the output at the top of its range, and
+  # switched off it falls to the middle (Pan Docs, "Audio details": "digital 0 maps to analog 1",
+  # and a DAC that is disabled "fades to an analog value of 0"; "All of these actions cause a change
+  # in DC offset ... but still creates a pop"). The desktop build holds a silent voice at nought and
+  # has no pop, so SoundMatch leaves the pop out of such a run (+ignore_clicks+). It is a gap in
+  # the desktop build, tracked as its own work, and a run that does not name it hears every pop.
+  #
   # For the same reason a button reaches the two on different passes of the game, which matters
   # where the game is racing something of its own; "The console starts its game a frame or two
   # after the desktop build" in .claude/testing/native-sound.md says how to hold one so it does not.
-  def assert_native_sounds_like_the_console(program, frames:, buttons: {}, voices: SQUARE_VOICES, side: :left)
+  def assert_native_sounds_like_the_console(program, frames:, buttons: {}, voices: SQUARE_VOICES, side: :left, dac_pop: false)
     gain = native_gain_db
     voices.each do |voice|
       console = console_voice(program, voice, frames: frames + MOST_FRAMES_APART, buttons: buttons, side: side)
-      native = through_the_consoles_output(native_voice(program, voice, frames: frames, buttons: buttons, side: side))
+      native = through_the_emulators_output(native_voice(program, voice, frames: frames, buttons: buttons, side: side))
       response = voice == :noise ? native_hiss_response_db : nil
       match = VBlank::Diagnostics::SoundMatch.compare(console, native, gain_db: gain, hiss_response_db: response,
-                                                      ignore_clicks: true, harmonics_to_hz: ROLLOFF_FROM_HZ)
+                                                      ignore_clicks: dac_pop, harmonics_to_hz: ROLLOFF_FROM_HZ)
 
       flunk "the console never plays #{voice} in this run, so there is nothing to compare it with" if match.notes.zero?
       assert_predicate match, :match?, "the desktop build's #{voice} does not sound like the console's: #{match.report}"
@@ -375,35 +385,25 @@ module SoundComparison
       heard = [[:console, CONSOLE_RATE], [:native, Native::HeadlessRun::SOUND_RATE]].map do |side, rate|
         samples = side == :console ? console_samples(program, frames: 45, only: :noise) : native_samples(program, frames: 45, only: :noise)
         heard = Heard.new(kind: :noise, samples: samples, rate: rate, full_jump: 1)
-        side == :native ? through_the_consoles_output(heard) : heard
+        side == :native ? through_the_emulators_output(heard) : heard
       end
       VBlank::Diagnostics::SoundMatch.hiss_response_db(*heard, from: 0.2, to: 0.65)
     end
   end
 
-  # The desktop build's voice as the console's output makes it: through the two high-pass filters
-  # its recording has, which the desktop build has not (so no click of the console's is a
-  # difference, and a slow hiss, which the filter turns into a tick at each of its steps, is
-  # compared as the console plays it).
-  #
-  # - The hardware's: Pan Docs, "Audio details", on the DMG, the Color and the Advance; mGBA's
-  #   constant
-  #   (src/gb/audio.c, GBAudioSample: FILTER = 65368 of 65536 kept per sample at 32,768 a second).
-  # - The emulator's resampler's: blip_buf takes a 512th of what it holds off each sample it hands
-  #   over, at 44,100 a second (blip_buf.c, bass_shift; ruby-gba-emulator's output rate).
-  #
-  # Each is a one-pole filter: the sound less a level that moves toward it by a share of the gap
-  # each sample, the share worked out for the rate of the samples. The desktop build having no such
-  # filter is a gap on the tracker for the Advance and for the Color.
-  def through_the_consoles_output(heard)
-    shares = [1 - ((65_368 / 65_536.0)**(32_768.0 / heard.rate)), 1 - ((1 - (1 / 512.0))**(CONSOLE_RATE.to_f / heard.rate))]
-    samples = shares.reduce(heard.samples) do |sound, share|
-      level = 0.0
-      sound.map do |sample|
-        out = sample - level
-        level += share * (sample - level)
-        out
-      end
+  # The desktop build's voice as the emulator hands it over: through the high-pass filter of its
+  # resampler, which takes a 512th of what it holds off each sample at 44,100 a second (blip_buf.c,
+  # bass_shift; ruby-gba-emulator's output rate). It is the emulator's, so the desktop build has not
+  # got it and the console's recording has: the comparison allows for it here. A one-pole filter:
+  # the sound less a level that moves toward it by a share of the gap each sample, the share worked
+  # out for the rate of the samples.
+  def through_the_emulators_output(heard)
+    share = 1 - ((1 - (1 / 512.0))**(CONSOLE_RATE.to_f / heard.rate))
+    level = 0.0
+    samples = heard.samples.map do |sample|
+      out = sample - level
+      level += share * (sample - level)
+      out
     end
     heard.with(samples: samples)
   end
