@@ -151,22 +151,24 @@ module VBlank
           # BIT, SET and RES: bit +number+ (0 to 7) of a register, (HL) or (IX+d) tested (the Z flag
           # is set where it is clear), set or cleared.
           { bit: 0x40, res: 0x80, set: 0xC0 }.each do |name, base|
-            define_method(name) do |number, operand|
-              raise Error, "a bit is 0 to 7, not #{number.inspect}" unless number.is_a?(Integer) && number.between?(0, 7)
+            class_eval(<<~RUBY, __FILE__, __LINE__ + 1)
+              def #{name}(number, operand)
+                raise Error, "a bit is 0 to 7, not \#{number.inspect}" unless number.is_a?(Integer) && number.between?(0, 7)
 
-              prefixed(base | (number << 3), operand)
-            end
+                prefixed(#{base} | (number << 3), operand)
+              end
+            RUBY
           end
 
           # RLC, RRC, RL, RR, SLA, SRA and SRL of a register, (HL) or (IX+d).
           ROTATES.each do |name, opcode|
-            define_method(name) { |operand| prefixed(opcode, operand) }
+            class_eval("def #{name}(operand) = prefixed(#{opcode}, operand)", __FILE__, __LINE__)
           end
 
           # --- sums ---
 
           ALU.each do |name, number|
-            define_method(name) { |operand, at: nil| alu(number, operand, at) }
+            class_eval("def #{name}(operand, at: nil) = alu(#{number}, operand, at)", __FILE__, __LINE__)
           end
 
           def inc(operand) = index?(operand) ? emit(INDEX_PREFIX.fetch(operand), 0x23) : step(operand, 0x04, 0x03)
@@ -177,11 +179,11 @@ module VBlank
           def sbc_hl(pair) = emit(0xED, 0x42 | (PAIRS.fetch(pair) << 4))
 
           SINGLES.each do |name, opcode|
-            define_method(name) { emit(opcode) }
+            class_eval("def #{name} = emit(#{opcode})", __FILE__, __LINE__)
           end
 
           BLOCKS.each do |name, opcode|
-            define_method(name) { emit(0xED, opcode) }
+            class_eval("def #{name} = emit(0xED, #{opcode})", __FILE__, __LINE__)
           end
 
           # --- jumps ---
