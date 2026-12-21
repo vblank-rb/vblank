@@ -681,6 +681,12 @@ module VBlank
               asm.label("rt_music_pass_close_phase_kept")
               asm.label("rt_music_deliver_begins") # what the pass asked for is played (DOS::SoundClock)
               asm.call("rt_sound_deliver")
+              if memory.reserved?(Sound::FADE_STEP)
+                # The game's own sound is played here, so its fade steps on here too, by the frames
+                # the pass took: a beep's key is let go where the pass's end plays its sound.
+                asm.mov(:ecx, at.call(Frame::FRAMES_TAKEN))
+                asm.call("rt_sound_frames")
+              end
               asm.label("rt_music_deliver_ends")
               asm.mov(:ebx, at.call(Frame::PASSES))
               asm.and(:ebx, Frame::STEPS_KEPT - 1)

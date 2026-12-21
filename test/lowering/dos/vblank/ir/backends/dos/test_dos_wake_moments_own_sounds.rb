@@ -38,4 +38,28 @@ class TestDOSWakeMomentsOwnSounds < Minitest::Test
     run.run(program, frames: 16)
     assert_equal 3, run.audio.count { |entry| entry.first == :beep }
   end
+
+  # A beep that fades out, so its key is let go some frames after the pass's close struck it: the
+  # fade steps where the close plays the game's own sound.
+  def test_a_fading_beep_on_a_drivers_timer_is_let_go_where_its_sound_is_played
+    tune = SoundMomentsGame.tune
+    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :dos))
+    builder.instance_eval do
+      enable_sound
+      sound_driver(interrupts_per_second: 150)
+      define_sound :click, frequency: 660, duty: :quarter, decay: :fast
+      music = songs :music, [tune]
+      count = var(:count, 0)
+      game_loop do
+        music.play 0 if count == 1
+        beep :click if count == 4
+        count = count + 1
+        wait_vblank
+      end
+    end
+    builder.finalize_program
+    run = DOS::CheckedRun.new
+    run.run(builder.program, frames: 40)
+    assert_equal 1, run.audio.count { |entry| entry.first == :beep }
+  end
 end

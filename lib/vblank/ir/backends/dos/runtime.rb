@@ -625,7 +625,9 @@ module VBlank
             asm.mov(:eax, at.call(Frame::FRAMES))
             asm.add(:eax, :ecx)
             asm.mov(at.call(Frame::FRAMES), :eax)
-            asm.call("rt_sound_frames") if sound # each frame the pass took moves the fades on
+            # Each frame the pass took moves the fades on: on a driver's timer, where the pass's
+            # close plays its sound (Music.emit_pass_close).
+            asm.call("rt_sound_frames") if sound && !timer
             # The same number for a reader, a byte for each of the last passes, and for the game, which
             # catches up by no more than IR::Frames::MOST.
             asm.mov(:eax, :ecx)
