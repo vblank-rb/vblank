@@ -5,11 +5,10 @@ module VBlank
     # What a game sounds like, recorded, so the same moment can be heard and read on each thing
     # that plays it: the cartridge in the emulator, the desktop build (the native runtime) and the
     # game as Ruby. A recording is one speaker's samples, how many a second, and how long one of
-    # the console's frames is, so it can be read a frame at a time:
+    # the console's frames is:
     #
     #   heard = SoundRecording.of(program, on: :native, frames: 120, buttons: { 10 => [:down] })
     #   heard.write_wav("native.wav")             # to listen to
-    #   heard.frames.map(&:waves_broken)          # where a voice lost its place in its wave
     #
     # It sits with the readers of a running cartridge because a recording is read the way the
     # cartridge's own sound is, whichever played it: the desktop build and the game as Ruby are
@@ -17,15 +16,6 @@ module VBlank
     #
     # +only:+ records one of the console's voices alone (:square1, :square2, :wave, :noise), which is
     # how a wave is read: two voices added together have no one wave to follow.
-    #
-    # What the ear hears that the other comparisons do not. A square voice is a wave going high and
-    # low, the same length every time while it holds a note. The chip keeps its place in that wave
-    # when a note is started again; a voice that goes back to the wave's start instead breaks one
-    # wave each time, a little short or a little long. Once is nothing. Every frame — a voice whose
-    # volume steps a frame at a time is started again every frame — is a buzz sixty times a second
-    # under the tone, a rumble. #frames counts those broken waves; the loudness, pitch and tone the
-    # desktop build is held to (test/sound_comparison.rb) are read only where a note is held still,
-    # so they never see one.
     class SoundRecording
       # What each console's emulator hands its sound over at, in samples a second for each speaker:
       # libmgba's, bsnes's, Genesis Plus GX's and Beetle PSX's output rates, each matching the samples
@@ -40,15 +30,6 @@ module VBlank
 
       # The console's count of its voices, by the emulator's names for them.
       VOICES = { square1: 1, square2: 2, wave: 3, noise: 4 }.freeze
-
-      # A wave this much longer or shorter than the frame's usual one is broken.
-      BROKEN_SHARE = 0.2
-
-      # One of the console's frames, heard: from the lowest sample to the highest (+loudness+), the
-      # sample furthest from nought (+loudest+), the biggest step from one sample to the next
-      # (+biggest_jump+, where a click shows: a jump far bigger than the tone's own edges), and how
-      # many of the waves that ended in it were broken.
-      Frame = Data.define(:loudness, :loudest, :biggest_jump, :waves_broken)
 
       attr_reader :samples, :rate, :frame_seconds
 
@@ -163,95 +144,6 @@ module VBlank
 
         samples.each_index.find { |at| samples[at] != other.samples[at] } ||
           (samples.length == other.samples.length ? nil : [samples.length, other.samples.length].min)
-      end
-
-      # Each of the console's frames the recording covers, heard.
-      def frames
-        edges = rising_edges
-        broken = broken_waves_by_frame(edges)
-        (0...frame_count).map do |index|
-          first, last = frame_start(index), frame_start(index + 1)
-          heard = samples[first...last]
-          Frame.new(loudness: heard.empty? ? 0 : heard.max - heard.min, loudest: heard.map(&:abs).max || 0,
-                    biggest_jump: biggest_jump(first, last), waves_broken: broken[index])
-        end
-      end
-
-      private
-
-      def frame_count = (samples.length / (rate * frame_seconds)).floor
-      def frame_start(index) = (index * rate * frame_seconds).floor
-
-      # Where the wave goes from below its middle to above it, sample by sample. The middle is the
-      # frame's own, halfway between its lowest and highest, since a recording from the emulator
-      # sinks slowly back toward nought and is not centred on it.
-      def rising_edges
-        (0...frame_count).flat_map do |index|
-          first, last = frame_start(index), frame_start(index + 1)
-          low, high = samples[first...last].minmax
-          next [] if low.nil? || low == high
-
-          middle = (low + high) / 2.0
-          (first...last).select { |at| at.positive? && samples[at - 1] < middle && samples[at] >= middle }
-        end
-      end
-
-      # The biggest step between two samples in a frame, counting the step into its first sample
-      # from the frame before, since a click at a frame's start is one too.
-      def biggest_jump(first, last)
-        ([first, 1].max...last).map { |at| (samples[at] - samples[at - 1]).abs }.max || 0
-      end
-
-      # How many waves are broken in each frame: every wave, from one rising edge to the next, set
-      # against the usual one beside it, and counted in the frame it ends in. A wave much longer or
-      # shorter than the usual one is broken.
-      #
-      # "Beside it" is the waves that follow it, wherever the frames are cut: a note that starts
-      # late in a frame has only a wave or two ending in that frame, and the count must not depend
-      # on that.
-      #
-      # A note starting is not a break. The silence before a note is a stretch between two edges, as
-      # long as GAP_WAVES waves or more (a restart cannot stretch a wave that far), and the first
-      # wave after it begins where the note jumped up from nothing, at whatever place in its wave
-      # the voice was; neither is counted. What is broken is a voice that goes back to the start of
-      # its wave while it sounds, which cuts one short.
-      def broken_waves_by_frame(edges)
-        waves = edges.each_cons(2).map { |began, ended| Wave.new(began: began, ended: ended) }
-        starts = (0..frame_count).map { |index| frame_start(index) }
-        broken = Array.new(frame_count, 0)
-        after_silence = true
-        waves.each_with_index do |wave, at|
-          usual = usual_wave_length(waves, at)
-          silence = usual.nil? || wave.length >= usual * GAP_WAVES
-          counted = !silence && !after_silence
-          after_silence = silence
-          next unless counted && (wave.length - usual).abs > usual * BROKEN_SHARE
-
-          frame = starts.bsearch_index { |start| start > wave.ended }
-          broken[frame - 1] += 1 if frame&.positive?
-        end
-        broken
-      end
-
-      # A stretch between two edges this many times the usual wave is a silence and not a wave.
-      GAP_WAVES = 2
-
-      # One wave, from one rising edge to the next.
-      Wave = Data.define(:began, :ended) do
-        def length = ended - began
-      end
-
-      # How many waves beside a wave say how long a wave usually is.
-      WAVES_BESIDE = 3
-
-      # The usual length of the wave +at+ in +waves+: the middle one of the next WAVES_BESIDE waves,
-      # or of the ones before it where fewer than two follow. Nil where no neighbour can say.
-      def usual_wave_length(waves, at)
-        beside = waves[at + 1, WAVES_BESIDE] || []
-        beside = waves[[at - WAVES_BESIDE, 0].max...at] if beside.length < 2
-        return nil if beside.length < 2
-
-        beside.map(&:length).sort[beside.length / 2]
       end
 
       class << self

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "speakers"
 
 # The main volume (`enable_sound main_volume:`) as the Advance's cartridge writes it, read from its
 # sound registers in the emulator and heard from its speaker. The Game Boy voices are scaled twice:
@@ -36,7 +37,7 @@ class TestGBAMainVolume < Minitest::Test
 
   # The loudest frame the speaker plays, past the first few.
   private def loudest_heard(program)
-    VBlank::Diagnostics::SoundRecording.of(program, on: :cartridge, frames: 30).frames.drop(10).map(&:loudness).max
+    Speakers.swing_by_frame(VBlank::Diagnostics::SoundRecording.of(program, on: :cartridge, frames: 30)).drop(10).max
   end
 
   def test_a_game_that_names_none_plays_at_the_loudest

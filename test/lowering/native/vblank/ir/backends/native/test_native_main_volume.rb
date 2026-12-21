@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "speakers"
 
 # The main volume (`enable_sound main_volume:`) IN WHAT THE DESKTOP BUILD'S SPEAKER PLAYS: the whole
 # mix, songs and effects alike, at that many 127ths of what the same game plays naming none. Played
@@ -29,7 +30,7 @@ class TestNativeMainVolume < Minitest::Test
   # The loudest the speaker gets over the measured frames.
   private def loudest(main_volume, console)
     heard = VBlank::Diagnostics::SoundRecording.of(song_and_beep(main_volume, console), on: :native, frames: 30)
-    heard.frames.map(&:loudest).drop_while(&:zero?)[MEASURED_FRAMES].max
+    Speakers.loudest_by_frame(heard).drop_while(&:zero?)[MEASURED_FRAMES].max
   end
 
   def test_the_mix_is_heard_at_the_share_named_as_the_advance
@@ -43,7 +44,7 @@ class TestNativeMainVolume < Minitest::Test
   def test_a_main_volume_of_nothing_is_silent
     heard = VBlank::Diagnostics::SoundRecording.of(song_and_beep(0, :gba), on: :native, frames: 30)
 
-    assert_equal 0, heard.frames.map(&:loudest).max
+    assert_equal 0, Speakers.loudest_by_frame(heard).max
   end
 
   def test_the_loudest_main_volume_is_the_same_sound_as_naming_none

@@ -4,9 +4,8 @@ require "test_helper"
 require "tmpdir"
 
 # A recording of what a game sounds like, from the cartridge in the emulator, the desktop build or
-# the Ruby lowering, kept as its samples: to write to a .wav and listen to, and to read frame by
-# frame — how loud each frame is, and how many waves in it were broken, a voice jumping back to
-# the start of its wave where the chip would carry on, which is heard as a rumble.
+# the Ruby lowering, kept as its samples: to write to a .wav and listen to, and to compare
+# (SoundMatch).
 class TestSoundRecording < Minitest::Test
   # Recording the desktop build and the Ruby lowering starts their programs, which hangs inside a
   # Ractor.
@@ -14,72 +13,9 @@ class TestSoundRecording < Minitest::Test
 
   SoundRecording = VBlank::Diagnostics::SoundRecording
   RATE = 48_000
-  FRAME = RATE / 60
 
-  # A square wave +period+ samples long, starting again from its first sample every +restart+.
-  private def square(length, period:, restart: nil)
-    Array.new(length) { |n| ((restart ? n % restart : n) % period) < period / 2 ? 1000 : -1000 }
-  end
-
-  def test_a_steady_tone_has_no_broken_waves
-    recording = SoundRecording.new(samples: square(FRAME * 6, period: 109), rate: RATE, frame_seconds: 1r / 60)
-
-    assert_equal [0] * 6, recording.frames.map(&:waves_broken)
-  end
-
-  # Started again at every frame, as a voice whose volume changes each frame is restarted: one
-  # wave in each frame after the first is broken.
-  def test_a_tone_started_again_every_frame_breaks_a_wave_a_frame
-    recording = SoundRecording.new(samples: square(FRAME * 6, period: 109, restart: FRAME), rate: RATE, frame_seconds: 1r / 60)
-
-    assert_equal [0, 1, 1, 1, 1, 1], recording.frames.map(&:waves_broken)
-  end
-
-  # A note that starts from silence breaks no wave, whichever way up it starts and wherever the
-  # frame is cut: the same note, a third of a frame later, is counted the same.
-  def test_a_note_started_from_silence_breaks_no_wave_wherever_the_frames_are_cut
-    note = square(FRAME * 3, period: 109)
-    [0, FRAME / 3, FRAME / 2, FRAME - 150].each do |late|
-      silent = Array.new(FRAME * 2 + late, 0)
-      [note, note.rotate(40)].each do |tone|
-        recording = SoundRecording.new(samples: silent + tone, rate: RATE, frame_seconds: 1r / 60)
-
-        assert_equal 0, recording.frames.sum(&:waves_broken), "a wave was broken by a note starting #{late} samples into a frame"
-      end
-    end
-  end
-
-  # Started again part way through a note, in the low half of a wave, which is what loses its place:
-  # the wave it cuts short is counted however late in its frame the restart falls.
-  def test_a_note_restarted_while_it_sounds_breaks_a_wave_wherever_the_frames_are_cut
-    [0, FRAME / 3, FRAME - 150].each do |late|
-      first = (((FRAME * 2) + late) / 109) * 109 + 80 # ends 80 samples into a wave, in its low half
-      samples = Array.new(FRAME, 0) + square(first, period: 109) + square(FRAME * 2, period: 109)
-      recording = SoundRecording.new(samples: samples, rate: RATE, frame_seconds: 1r / 60)
-
-      assert_equal 1, recording.frames.sum(&:waves_broken), "the restart #{first} samples into the note was not counted once"
-    end
-  end
-
-  def test_each_frame_says_how_loud_it_is
-    samples = square(FRAME, period: 109) + Array.new(FRAME, 0) + square(FRAME, period: 109).map { |s| s / 2 }
-    recording = SoundRecording.new(samples: samples, rate: RATE, frame_seconds: 1r / 60)
-
-    assert_equal [2000, 0, 1000], recording.frames.map(&:loudness)
-  end
-
-  # Each frame's loudest sample and biggest jump from one sample to the next: a click is a jump
-  # far bigger than the tone's own edges.
-  def test_each_frame_says_its_loudest_sample_and_biggest_jump
-    samples = square(FRAME, period: 109) + Array.new(FRAME, 0).tap { |quiet| quiet[400] = 5000 }
-    frames = SoundRecording.new(samples: samples, rate: RATE, frame_seconds: 1r / 60).frames
-
-    assert_equal [1000, 5000], frames.map(&:loudest)
-    assert_equal [2000, 5000], frames.map(&:biggest_jump)
-  end
-
-  # A held note recorded on each thing that plays it: heard on all three, the desktop build and the
-  # game as Ruby sample for sample alike, and no wave broken on any.
+  # A held note recorded on each thing that plays it: heard on all three, and the desktop build and
+  # the game as Ruby sample for sample alike.
   def test_a_held_note_is_recorded_on_the_cartridge_the_desktop_build_and_as_ruby
     builder = Builder.new
     builder.instance_eval do
@@ -95,8 +31,7 @@ class TestSoundRecording < Minitest::Test
 
     assert_equal heard[:native].samples, heard[:ruby].samples
     heard.each do |on, recording|
-      assert_operator recording.frames.map(&:loudness).max, :>, 0, "nothing was heard on #{on}"
-      assert_equal 0, recording.frames.sum(&:waves_broken), "a wave was broken on #{on}"
+      refute_empty recording.samples.select(&:nonzero?), "nothing was heard on #{on}"
     end
   end
 

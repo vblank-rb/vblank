@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "speakers"
 
 # The main volume (`enable_sound main_volume:`) as the color's cartridge writes it: NR50, a level for
 # each speaker from an eighth to eight eighths (GameBoySound.speaker_level says how a number of 127ths
@@ -31,7 +32,7 @@ class TestGBCMainVolume < Minitest::Test
   # The loudest frame the speaker plays, past the first few, while the Color's speaker settles.
   private def loudest_heard(main_volume)
     heard = VBlank::Diagnostics::SoundRecording.of(song_and_beep(main_volume), on: :cartridge, frames: 40)
-    heard.frames.drop(20).map(&:loudness).max
+    Speakers.swing_by_frame(heard).drop(20).max
   end
 
   def test_a_game_that_names_none_plays_at_the_loudest
