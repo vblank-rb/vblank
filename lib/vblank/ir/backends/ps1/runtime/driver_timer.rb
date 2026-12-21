@@ -644,6 +644,7 @@ module VBlank
                 emit_stepped(asm, at, EFFECT_COUNT, EFFECT_SHARE, EFFECT_TICK, "effect")
               end
               asm.label("rt_timer_wake_counted")
+              asm.label("rt_timer_wake_tick") if plan.several_ticks_a_wake?
               emit_effect_side(asm, at, plan, "rt_sfx_above") if effects.positive?
               asm.lw(:t0, at.call(SONG_TICK), :gp)
               asm.beq(:t0, :zero, "rt_timer_wake_no_song_tick")
@@ -662,9 +663,27 @@ module VBlank
               asm.jal("rt_music_relevel") if level
               asm.label("rt_timer_wake_song_done")
               emit_effect_side(asm, at, plan, "rt_sfx_below") if effects.positive?
+              emit_next_tick(asm, at) if plan.several_ticks_a_wake?
               asm.jal("rt_music_swells") if Music.swells?(memory)
               asm.jal("rt_music_wobbles") if Music.wobbles?(memory)
               asm.jal("rt_music_shapes") if Music.steps_shapes?(memory)
+            end
+
+            # Takes one tick off the song's count and the effects' that is not nought, and walks the
+            # player again while either has some left (Reference::Player#timer_wake): the ticks a
+            # wake makes due are walked in order.
+            def emit_next_tick(asm, at)
+              [SONG_TICK, EFFECT_TICK].each_with_index do |tick, number|
+                asm.lw(:t0, at.call(tick), :gp)
+                asm.beq(:t0, :zero, "rt_timer_wake_ticked_#{number}")
+                asm.addiu(:t0, :t0, -1)
+                asm.sw(:t0, at.call(tick), :gp)
+                asm.label("rt_timer_wake_ticked_#{number}")
+              end
+              asm.lw(:t0, at.call(SONG_TICK), :gp)
+              asm.lw(:t1, at.call(EFFECT_TICK), :gp)
+              asm.or(:t0, :t0, :t1)
+              asm.bne(:t0, :zero, "rt_timer_wake_tick")
             end
 
             # One side of the tune's effects, in one pass in rank order: each that starts or is cut
@@ -673,6 +692,7 @@ module VBlank
             def emit_effect_side(asm, at, plan, routine)
               if plan.starts_on_tick
                 asm.lw(:t0, at.call(EFFECT_TICK), :gp)
+                asm.sltu(:t0, :zero, :t0) # a tick, however many are due, starts what waits
                 asm.li(:t1, Music::CUT_ONLY)
                 asm.subu(:t0, :t1, :t0) # a tick starts what waits; any other wake starts nothing
               else
@@ -683,7 +703,8 @@ module VBlank
             end
 
             # The count at +count+ moved on t2, or on +share+ where a song's start set one, and
-            # +tick+ set where it came round, which spends the share (Reference::Player::TempoCount).
+            # +tick+ set where it came round, which spends the share
+            # (Reference::Player::TempoCount).
             def emit_stepped(asm, at, count, share, tick, which)
               asm.lw(:t0, at.call(share), :gp)
               asm.beq(:t0, :zero, "rt_timer_#{which}_add")
@@ -696,8 +717,7 @@ module VBlank
               asm.andi(:t0, :t0, 0xFFFF)
               asm.sw(:t0, at.call(count), :gp)
               asm.beq(:t1, :zero, "rt_timer_#{which}_stepped")
-              asm.li(:t0, 1)
-              asm.sw(:t0, at.call(tick), :gp)
+              asm.sw(:t1, at.call(tick), :gp) # the ticks that came round
               asm.sw(:zero, at.call(share), :gp)
               asm.label("rt_timer_#{which}_stepped")
             end
@@ -717,7 +737,13 @@ module VBlank
                   asm.li(:t2, step)
                   asm.beq(:t1, :zero, "rt_timer_song_step_found")
                 end
-                asm.jr(:ra) { asm.li(:t2, stretches.first.last) }
+                first = stretches.first.last
+                if first < 0x10000 # one instruction fills the delay slot
+                  asm.jr(:ra) { asm.li(:t2, first) }
+                else
+                  asm.li(:t2, first)
+                  asm.jr(:ra)
+                end
                 asm.label("rt_timer_song_step_not_#{number}")
               end
               asm.move(:t2, :zero)

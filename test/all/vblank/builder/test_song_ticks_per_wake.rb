@@ -12,11 +12,11 @@ class TestSongTicksPerWake < Minitest::Test
   FREQUENCIES = KEYS.map { |key| VBlank::Audio::Music::NOTE_FREQUENCIES.fetch(key) }.freeze
 
   # A song with a note on each of its ticks (a tick is a sixtieth of a beat), ticking +rate+ times a
-  # second for two seconds, the three keys in turn.
+  # second for one second, the three keys in turn, played once.
   private def game(rate)
-    ticks = rate * 2
+    ticks = rate
     score = VBlank::Audio::Score.new(
-      tempo: rate, ticks_per_beat: 60, length: ticks,
+      tempo: rate, ticks_per_beat: 60, length: ticks, plays_once: true,
       parts: [VBlank::Audio::Score::Part.new(
         notes: Array.new(ticks) { |tick| VBlank::Audio::Score::Note.new(at: tick, key: KEYS[tick % KEYS.size], length: 1) }
       )]
@@ -35,7 +35,6 @@ class TestSongTicksPerWake < Minitest::Test
   private def skip_where_the_cartridge_walks_one_tick_a_wake
     skip_on_snes "its sound program walks one tick a wake"
     skip_on_genesis "its sound program walks one tick a wake"
-    skip_on_ps1 "its sound program walks one tick a wake"
     skip_on_dos "its sound program walks one tick a wake"
   end
 
@@ -44,15 +43,14 @@ class TestSongTicksPerWake < Minitest::Test
     player_run.audio.select { |entry| entry[0] == :note }.map(&:last)
   end
 
-  # 70 frames is a second and a sixth, the first wake a frame in.
+  # 70 frames is a second and a sixth, the first wake a frame in, so the whole song has played.
   [90, 120, 150, 240, 1440].each do |rate|
     define_method(:"test_a_song_at_#{rate}_ticks_a_second_plays_every_note_in_order") do
       skip_where_the_cartridge_walks_one_tick_a_wake
+      skip_on_ps1 "a wake of thirteen ticks or more" if rate / WAKES >= 13
       notes = heard(rate, frames: 70)
 
-      assert_equal Array.new(notes.size) { |index| FREQUENCIES[index % FREQUENCIES.size] }, notes
-      assert_operator notes.size, :>=, rate, "a second of the song has #{rate} ticks"
-      assert_operator notes.size, :<=, (rate * 1.2).ceil
+      assert_equal Array.new(rate) { |index| FREQUENCIES[index % FREQUENCIES.size] }, notes
     end
   end
 

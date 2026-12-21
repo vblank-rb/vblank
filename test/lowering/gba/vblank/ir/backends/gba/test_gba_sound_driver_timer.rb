@@ -198,13 +198,13 @@ class TestGBASoundDriverTimer < Minitest::Test
     end
   end
 
-  # A tune of three voices, a note on every tick of each, at 120 ticks a second.
-  private def three_voices(timer:, playing:)
+  # A tune of three voices, a note on every tick of each, at +tempo+ (150: 120 ticks a second).
+  private def three_voices(timer:, playing:, tempo: 150)
     parts = %i[square square wave].map do |kind|
       Part.new(plays: (kind == :wave ? :wave : nil),
                notes: Array.new(48) { |at| Note.new(at: at, key: at.odd? ? :C4 : :E4, length: 1) })
     end
-    tune = Score.new(tempo: 150, ticks_per_beat: 48, length: 48, parts: parts)
+    tune = Score.new(tempo: tempo, ticks_per_beat: 48, length: 48, parts: parts)
     VBlank.build("GBACOST", console: :gba, out: nil, err: nil) do
       screen :bitmap
       enable_sound
@@ -244,6 +244,23 @@ class TestGBASoundDriverTimer < Minitest::Test
 
     assert_operator a_frame, :>, 0
     assert_operator a_wake, :<=, 1.8 * a_frame, "a wake is #{a_wake.round} instructions, a frame #{a_frame.round}"
+  end
+
+  # A wake that walks one more tick of the tune pays for the walk and the loop that goes round for
+  # it, and no more: counted over the same three voices at two and at three ticks a wake (tempos
+  # 300 and 450 on 121 wakes a second), the extra tick cost 0.604 and 0.520 of a blank's frame, so
+  # the budget is 0.61 of one, whose walk is the same three voices without an interrupt of its own.
+  def test_a_wake_of_a_further_tick_costs_a_little_over_half_a_frame
+    console = VBlank::Console::ADVANCE
+    wakes_a_frame = 121.0 * console.cycles_a_frame / console.cycles_a_second
+    silent = instructions_a_frame(silent_game)
+    a_wake = lambda do |tempo|
+      (instructions_a_frame(three_voices(timer: true, playing: true, tempo: tempo)) - silent) / wakes_a_frame
+    end
+    a_frame = instructions_a_frame(three_voices(timer: false, playing: true)) - silent
+
+    assert_operator a_wake.call(450) - a_wake.call(300), :<=, 0.61 * a_frame
+    assert_operator a_wake.call(300) - a_wake.call(150), :<=, 0.61 * a_frame
   end
 
   private def build_refused(driver:)

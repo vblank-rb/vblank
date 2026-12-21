@@ -23,7 +23,14 @@ module VBlank
         # (Audio::SoundDriver).
         Plan = Data.define(:wake, :first, :units, :song_steps, :effect_step, :on_song_tempo,
                            :count_at_song_start, :starts_on_tick, :silent_stops_ticks,
-                           :keeps_last_request, :effects_at_once)
+                           :keeps_last_request, :effects_at_once) do
+          # Can a wake make more than one tick due? Only a tempo faster than the wakes can, and a
+          # game with none keeps the one walk a wake and pays nothing for a loop over the ticks.
+          def several_ticks_a_wake?
+            effect_step > IR::Tunes::CLOCK_MODULUS ||
+              song_steps.any? { |stretches| stretches.any? { |_, step| step > IR::Tunes::CLOCK_MODULUS } }
+          end
+        end
 
         module_function
 

@@ -907,10 +907,10 @@ module VBlank
                                   # "Timers"). The games read chose SS_TICK60, the vertical blank
                                   # (SotN and Tomba call SsSetTickMode(SS_TICK60)), which is once a
                                   # frame, but a Score ticks 60 times a second
-                                  # (Audio::Score::FRAME_RATE) and a wake walks one tick at most, so
-                                  # a wake once a frame could not walk the default Score. Two wakes
-                                  # a frame can.
-                                  sound_timer_rate: Rational(120),
+                                  # (Audio::Score::FRAME_RATE). A wake now walks every tick that is
+                                  # due, so a wake once a frame would also play it; the two a frame
+                                  # stay from when it walked one tick at most.
+                                  sound_timer_rate: Rational(120), sound_walks_every_due_tick: true,
                                   cycles_a_second: 33_868_800, cycles_a_frame: 566_122,
                                   # A pass's sound requests are applied at the blank that ends it
                                   # (PS1::Runtime::SoundClock).
