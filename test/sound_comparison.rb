@@ -100,11 +100,11 @@ module SoundComparison
   # What the console's recording has that the desktop build does not, and SoundMatch is told to
   # leave out, each with whose it is:
   #
-  # - The click where a voice is switched off: the output's high-pass filter, which is the
-  #   hardware's (Pan Docs, "Audio details": the filter is on the DMG, the Color and the Advance,
-  #   most aggressive on the Advance), modelled by mGBA (src/gb/audio.c, GBAudioSample, FILTER =
-  #   65368). The desktop build has none, which is a gap on the tracker for the Advance and for
-  #   the Color. Until it has one, clicks are ignored (ignore_clicks:).
+  # - The click where a voice is switched off, and a slow hiss's ticks: the output's high-pass
+  #   filter,
+  #   which is the hardware's and the emulator's resampler's own (through_the_consoles_output says
+  #   whose each is). The desktop build has none, so the desktop's sound is put through them here, and
+  #   a build that gains the filter takes the step out.
   # - The harmonics above this, which the recording has lower than the desktop build by 6 dB from
   #   4 kHz: mGBA's band-limited resampler to 44,100 a second (blip_buf, in ruby-gba-emulator), the
   #   emulator's and not the hardware's, so allowed for here and not a gap.
@@ -274,7 +274,7 @@ module SoundComparison
     gain = native_gain_db
     voices.each do |voice|
       console = console_voice(program, voice, frames: frames + MOST_FRAMES_APART, buttons: buttons, side: side)
-      native = native_voice(program, voice, frames: frames, buttons: buttons, side: side)
+      native = through_the_consoles_output(native_voice(program, voice, frames: frames, buttons: buttons, side: side))
       response = voice == :noise ? native_hiss_response_db : nil
       match = VBlank::Diagnostics::SoundMatch.compare(console, native, gain_db: gain, hiss_response_db: response,
                                                       ignore_clicks: true, harmonics_to_hz: ROLLOFF_FROM_HZ)
@@ -374,10 +374,38 @@ module SoundComparison
     Ractor.store_if_absent(:sound_comparison_native_hiss_response_db) do
       heard = [[:console, CONSOLE_RATE], [:native, Native::HeadlessRun::SOUND_RATE]].map do |side, rate|
         samples = side == :console ? console_samples(program, frames: 45, only: :noise) : native_samples(program, frames: 45, only: :noise)
-        Heard.new(kind: :noise, samples: samples, rate: rate, full_jump: 1)
+        heard = Heard.new(kind: :noise, samples: samples, rate: rate, full_jump: 1)
+        side == :native ? through_the_consoles_output(heard) : heard
       end
       VBlank::Diagnostics::SoundMatch.hiss_response_db(*heard, from: 0.2, to: 0.65)
     end
+  end
+
+  # The desktop build's voice as the console's output makes it: through the two high-pass filters
+  # its recording has, which the desktop build has not (so no click of the console's is a
+  # difference, and a slow hiss, which the filter turns into a tick at each of its steps, is
+  # compared as the console plays it).
+  #
+  # - The hardware's: Pan Docs, "Audio details", on the DMG, the Color and the Advance; mGBA's
+  #   constant
+  #   (src/gb/audio.c, GBAudioSample: FILTER = 65368 of 65536 kept per sample at 32,768 a second).
+  # - The emulator's resampler's: blip_buf takes a 512th of what it holds off each sample it hands
+  #   over, at 44,100 a second (blip_buf.c, bass_shift; ruby-gba-emulator's output rate).
+  #
+  # Each is a one-pole filter: the sound less a level that moves toward it by a share of the gap
+  # each sample, the share worked out for the rate of the samples. The desktop build having no such
+  # filter is a gap on the tracker for the Advance and for the Color.
+  def through_the_consoles_output(heard)
+    shares = [1 - ((65_368 / 65_536.0)**(32_768.0 / heard.rate)), 1 - ((1 - (1 / 512.0))**(CONSOLE_RATE.to_f / heard.rate))]
+    samples = shares.reduce(heard.samples) do |sound, share|
+      level = 0.0
+      sound.map do |sample|
+        out = sample - level
+        level += share * (sample - level)
+        out
+      end
+    end
+    heard.with(samples: samples)
   end
 
   # How much louder the desktop build plays a full note than the console, in decibels: found by

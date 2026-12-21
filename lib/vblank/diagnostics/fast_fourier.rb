@@ -2,9 +2,10 @@
 
 module VBlank
   module Diagnostics
-    # The fast Fourier transform, the radix-2 one of Cooley and Tukey: a list of numbers a power of two
-    # long as the frequencies it holds, the real and the imaginary part of each. Done in place over the
-    # numbers put in +order+ (FastFourier.order: each place's number with its bits reversed).
+    # The fast Fourier transform, the radix-2 one of Cooley and Tukey: a list of numbers a power of
+    # two long as the frequencies it holds, the real and the imaginary part of each. Done in place
+    # over the numbers put in +order+ (FastFourier.order: each place's number with its bits
+    # reversed).
     #
     # +imaginary+ is the imaginary part of the numbers given, nought where left out. +inverse+ turns
     # frequencies back into the numbers they came from, divided by the size, so a transform and its
@@ -14,14 +15,15 @@ module VBlank
         size = real.size
         real = order.map { |at| real[at].to_f }
         imaginary = imaginary ? order.map { |at| imaginary[at].to_f } : Array.new(size, 0.0)
-        turn_sign = inverse ? 2 : -2
+        cosines, sines = turns(size)
+        sine_sign = inverse ? 1.0 : -1.0
         span = 2
         while span <= size
           half = span / 2
-          step = turn_sign * Math::PI / span
+          stride = size / span
           (0...half).each do |turn|
-            cos = Math.cos(step * turn)
-            sin = Math.sin(step * turn)
+            cos = cosines[turn * stride]
+            sin = sine_sign * sines[turn * stride]
             (turn...size).step(span) do |at|
               other = at + half
               re = (real[other] * cos) - (imaginary[other] * sin)
@@ -40,10 +42,21 @@ module VBlank
       end
 
       # The places 0 to +size+ - 1, each with its bits reversed: the order the transform reads its
-      # numbers in.
+      # numbers in. Worked out once for each size, by each Ractor (a table is never changed).
       def self.order(size)
-        bits = Math.log2(size).to_i
-        Array.new(size) { |at| at.to_s(2).rjust(bits, "0").reverse.to_i(2) }
+        (Ractor.current[:fast_fourier_orders] ||= {})[size] ||= begin
+          bits = Math.log2(size).to_i
+          Array.new(size) { |at| at.to_s(2).rjust(bits, "0").reverse.to_i(2) }.freeze
+        end
+      end
+
+      # The cosines and sines of the +size+ / 2 turns of a circle in +size+ parts the transform
+      # multiplies by, worked out once for each size, by each Ractor.
+      def self.turns(size)
+        (Ractor.current[:fast_fourier_turns] ||= {})[size] ||= begin
+          angles = Array.new(size / 2) { |at| 2 * Math::PI * at / size }
+          [angles.map { |angle| Math.cos(angle) }.freeze, angles.map { |angle| Math.sin(angle) }.freeze].freeze
+        end
       end
     end
   end

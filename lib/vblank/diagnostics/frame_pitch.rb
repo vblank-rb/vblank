@@ -11,12 +11,12 @@ module VBlank
     #
     # A note is one shape of wave played again and again, so the sound matches itself moved along by
     # one wave's length. The method is YIN (de Cheveigné and Kawahara, "YIN, a fundamental frequency
-    # estimator for speech and music", 2002): for each lag, how far the newest half of the samples is
-    # from the samples that lag earlier (the squared difference), each lag's figure divided by the
-    # average of those before it so a lag of nought does not win. The first lag whose figure falls
-    # under YIN_THRESHOLD is one wave; the lowest point there, read between samples on the parabola
-    # through it and its neighbours, is how long a wave is. Every whole number of waves matches too,
-    # and taking the first that does is what keeps a note from reading an octave low.
+    # estimator for speech and music", 2002): for each lag, how far the newest half of the samples
+    # is from the samples that lag earlier (the squared difference), each lag's figure divided by
+    # the average of those before it so a lag of nought does not win. The first lag whose figure
+    # falls under YIN_THRESHOLD is one wave; the lowest point there, read between samples on the
+    # parabola through it and its neighbours, is how long a wave is. Every whole number of waves
+    # matches too, and taking the first that does is what keeps a note from reading an octave low.
     #
     # ### Whose pitch it is
     #
@@ -79,10 +79,24 @@ module VBlank
       def self.correlation_with_first_half(samples, half)
         size = 1 << Math.log2(samples.size + half).ceil
         order = FastFourier.order(size)
-        whole = FastFourier.transform(samples + Array.new(size - samples.size, 0.0), order)
-        first = FastFourier.transform(samples.first(half) + Array.new(size - half, 0.0), order)
-        real = Array.new(size) { |at| (whole[0][at] * first[0][at]) + (whole[1][at] * first[1][at]) }
-        imaginary = Array.new(size) { |at| (whole[1][at] * first[0][at]) - (whole[0][at] * first[1][at]) }
+        # The samples and their first half are both real, so one transform does both: the samples as
+        # the real part and the half as the imaginary part, and each one's frequencies are taken
+        # back out of the two (the frequency at a place and the conjugate of the one at its mirror).
+        packed = FastFourier.transform(samples + Array.new(size - samples.size, 0.0), order,
+                                       samples.first(half) + Array.new(size - half, 0.0))
+        real = Array.new(size)
+        imaginary = Array.new(size)
+        size.times do |at|
+          mirror = (size - at) % size
+          z_re, z_im = packed[0][at], packed[1][at]
+          m_re, m_im = packed[0][mirror], packed[1][mirror]
+          whole_re = (z_re + m_re) / 2.0
+          whole_im = (z_im - m_im) / 2.0
+          first_re = (z_im + m_im) / 2.0
+          first_im = (m_re - z_re) / 2.0
+          real[at] = (whole_re * first_re) + (whole_im * first_im)
+          imaginary[at] = (whole_im * first_re) - (whole_re * first_im)
+        end
         FastFourier.transform(real, order, imaginary, inverse: true).first
       end
 
@@ -115,12 +129,12 @@ module VBlank
       # ### Why a high note can read low
       #
       # A wave of a high note is not a whole number of samples long: at 44,100 a second a note of
-      # 6000 Hz is seven and a third. Moved along by seven or eight samples its edges miss by a third
-      # of a sample each wave, which is a large share of so short a wave, and no whole lag near it
-      # matches; three waves are twenty-two samples, and do. So the lag found is divided by each
-      # number of waves from the most down, and the samples are matched moved along by that much,
-      # read between samples (#figure_between_samples): the most waves whose one wave still matches
-      # is the note.
+      # 6000 Hz is seven and a third. Moved along by seven or eight samples its edges miss by a
+      # third of a sample each wave, which is a large share of so short a wave, and no whole lag
+      # near it matches; three waves are twenty-two samples, and do. So the lag found is divided by
+      # each number of waves from the most down, and the samples are matched moved along by that
+      # much, read between samples (#figure_between_samples): the most waves whose one wave still
+      # matches is the note.
       def self.whole_wave(samples, half, differences, lag)
         MOST_WAVES_IN_LAG.downto(2) do |waves|
           wave = lag / waves

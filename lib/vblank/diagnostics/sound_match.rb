@@ -220,7 +220,7 @@ module VBlank
       attr_reader :result
 
       def initialize(expected, got, max_lag_seconds, allowances)
-        @sides = [expected, got].map { |recording| Side.new(recording, ignore_clicks: allowances.ignore_clicks) }
+        @sides = [expected, got].map { |recording| Side.new(recording, ignore_clicks: allowances.ignore_clicks, about_zero: !allowances.hiss_response_db.nil?) }
         @gain_db = allowances.gain_db
         @hiss_response_db = allowances.hiss_response_db
         @harmonics_to_hz = allowances.harmonics_to_hz
@@ -282,8 +282,8 @@ module VBlank
 
       # The lag moved to where the middle one of the notes' starts lines up. The loudness over time
       # lines the recordings up as a whole, which a note placed a frame late among a few on time
-      # pulls along with it; the middle note is not pulled. Left as it was where fewer than three
-      # notes match, since two cannot say which of them is late.
+      # pulls along with it; the middle note is not pulled. With fewer than three notes matched, the
+      # first note's, since two cannot say which of them is late.
       def lag_by_notes(lag, max_lag_seconds)
         wanted = @sides[0].onsets
         heard = @sides[1].onsets
@@ -291,9 +291,12 @@ module VBlank
           near = heard.min_by { |other| (other - lag - at).abs }
           (near - lag - at) if near && (near - lag - at).abs <= WINDOW_SECONDS
         end
-        return lag if apart.size < 3
+        return lag if apart.empty?
 
-        moved = lag + apart.sort[apart.size / 2]
+        # Three or more: the middle one. Fewer: the first, since the loudness over time of one note
+        # or two lines up on the whole of the note, and where its tail is longer in one recording (a
+        # quiet tail on the PlayStation's chip, 95 ms) it is pulled off the note's start.
+        moved = lag + (apart.size >= 3 ? apart.sort[apart.size / 2] : apart.first)
         moved.abs > max_lag_seconds ? lag : moved
       end
 
@@ -430,8 +433,9 @@ module VBlank
 
       # One recording, read: its envelope, its note starts and the windows of it.
       class Side
-        def initialize(recording, ignore_clicks: false)
+        def initialize(recording, ignore_clicks: false, about_zero: false)
           @ignore_clicks = ignore_clicks
+          @about_zero = about_zero
           @rate = recording.rate
           @samples = recording.samples.map { |sample| sample / 32_768.0 }
           @hop = (@rate * ENVELOPE_SECONDS).round
@@ -465,7 +469,7 @@ module VBlank
               first = at * @hop
               last = first + @length
               mean = (sums[last] - sums[first]) / @length
-              variance = ((squares[last] - squares[first]) / @length) - (mean * mean)
+              variance = ((squares[last] - squares[first]) / @length) - (@about_zero ? 0.0 : mean * mean)
               variance.positive? ? Math.sqrt(variance) : 0.0
             end
           end
@@ -483,8 +487,11 @@ module VBlank
           swing = (from...to).map { |at| (@samples[at] - rest).abs }.max.to_f
           return moment if swing.zero?
 
-          found = (from...to).find { |at| (@samples[at] - rest).abs >= swing * 0.1 }
-          found.fdiv(@rate)
+          # A note that starts over the tail of another starts where it is well over the tail.
+          tail = before.map { |sample| (sample - rest).abs }.max.to_f
+          level = [swing * 0.1, tail * 2].max
+          found = (from...to).find { |at| (@samples[at] - rest).abs >= level }
+          (found || from).fdiv(@rate)
         end
 
         # Where in its stretch a note that first shows in it started, from the stretch's middle:
@@ -503,8 +510,10 @@ module VBlank
             started = levels.each_index.select do |at|
               before = (levels[[at - QUIET_BLOCKS, 0].max...at].max if at.positive?) || floor
               after = levels[at, QUIET_BLOCKS].max # the stretch of the envelope the note's first sound is spread over
-              rises = levels[at] > floor && (before <= floor || after - before >= ONSET_RISE_DB)
-              rises && (!@ignore_clicks || sustained?(levels, at))
+              # A hiss's steps rise and fall by themselves, so a note of a hiss starts only out of
+              # quiet.
+              rises = levels[at] > floor && (before <= floor || (!@about_zero && after - before >= ONSET_RISE_DB))
+              rises && (!@ignore_clicks || @about_zero || sustained?(levels, at))
             end
             # A note's first block is often half empty, so the next block is louder by as much
             # again.
@@ -586,7 +595,7 @@ module VBlank
           return @hertz if defined?(@hertz)
 
           before = centred(@side.samples_between(@at - (WINDOW_SECONDS / 2), @at))
-          @hertz = FramePitch.hertz_of(samples, rate: @side.rate, before: before)
+          @hertz = pitch_of(samples, before)
         end
 
         # :note where the window has one pitch, :hiss where it has none, :moving where it has one
@@ -613,7 +622,7 @@ module VBlank
         def half_pitches
           @half_pitches ||= begin
             half = samples.size / 2
-            [samples[0, half], samples[half, half]].map { |part| FramePitch.hertz_of(part, rate: @side.rate, before: []) }
+            [samples[0, half], samples[half, half]].map { |part| pitch_of(part, []) }
           end
         end
 
@@ -687,6 +696,14 @@ module VBlank
         end
 
         private
+
+        # The pitch of +part+ (FramePitch), read from every other sample, each the average of two: a
+        # note up to 3.5 kHz keeps its waves, and the transforms the reading is made with are a
+        # quarter the work.
+        def pitch_of(part, before)
+          pairs = ->(values) { values.each_slice(2).filter_map { |a, b| (a + b) / 2.0 if b } }
+          FramePitch.hertz_of(pairs.call(part), rate: @side.rate / 2.0, before: pairs.call(before))
+        end
 
         def centred(values)
           return values if values.empty?
