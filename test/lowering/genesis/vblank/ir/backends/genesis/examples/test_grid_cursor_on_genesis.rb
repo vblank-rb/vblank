@@ -14,6 +14,6 @@ class TestGridCursorOnGenesis < Minitest::Test
     run = game_player.input_each_frame { |frame| presses.fetch(frame, []) }
     run.run(GridCursor::GAME.program(console: game_console), frames: 100)
 
-    assert_equal [38, 16], [run[:cx], run[:cy]], "held at the last column, then down two and left one"
+    assert_equal [38, 16], [run[:cursor_x], run[:cursor_y]], "held at the last column, then down two and left one"
   end
 end
