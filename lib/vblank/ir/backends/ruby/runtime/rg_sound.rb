@@ -514,7 +514,7 @@ end
 
 def rg_write_stop_wave
   rg_wave_switch_off
-  rg_game_voice_struck(RG_WAVE_VOICE) # the chip lets it go where the pass's wait ends
+  rg_game_voice_let_go(RG_WAVE_VOICE)
   @rg_loaded_waveform = -1
 end
 

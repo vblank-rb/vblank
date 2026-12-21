@@ -81,9 +81,17 @@ def rg_voice_struck(voice)
   @rg_spu_struck |= 1 << (voice - 1)
 end
 
+RG_SPU_LET_GO_AT = 24 # where the bits of a game voice let go by the pass begin (rg_spu.c)
+
 def rg_game_voice_struck(voice)
   @rg_spu_struck_by_game |= 1 << (voice - 1)
+  @rg_spu_struck_by_game &= ~(1 << (RG_SPU_LET_GO_AT + voice - 1))
   @rg_spu_set_by_game |= 1 << (voice - 1)
+end
+
+def rg_game_voice_let_go(voice)
+  @rg_spu_struck_by_game &= ~(1 << (voice - 1))
+  @rg_spu_struck_by_game |= 1 << (RG_SPU_LET_GO_AT + voice - 1)
 end
 
 def rg_spu_waveform_put_in(which)
@@ -447,8 +455,15 @@ def rg_spu_tell(n, sounding, loop, pitch, value, side)
   voice = @rg_spu[n]
   struck = (@rg_spu_struck | @rg_spu_struck_waiting)[n] == 1
   waiting = @rg_spu_struck_by_game[n] == 1
-  # A sound of the pass's own on a voice that is playing is heard where the pass's wait ends: for this frame the voice plays on as it was.
-  return if waiting && voice.keyed != 0 && !struck
+  let_go_now = n < RG_SPU_GAME_VOICES && @rg_spu_struck_by_game[RG_SPU_LET_GO_AT + n] == 1
+  let_go_before = n < RG_SPU_GAME_VOICES && @rg_spu_struck_waiting[RG_SPU_LET_GO_AT + n] == 1
+  # A pass's own sound is heard where its wait ends (rg_spu.c): a playing voice plays on as it was for the
+  # frame, and a voice the pass before let go is let go here.
+  if let_go_before
+    sounding = false
+  elsif (waiting || let_go_now) && voice.keyed != 0 && !struck
+    return
+  end
   unless sounding
     rg_spu_set_volume(voice, 0, 0)
     @rg_spu_keys_off |= 1 << n if voice.keyed != 0

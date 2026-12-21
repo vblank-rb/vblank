@@ -224,6 +224,26 @@ module RuntimeSounds
     assert_sounds_like_the_native_runtime program, frames: 140, only: :noise
   end
 
+  # The wave voice let go on one pass and struck again on the next, then let go and struck in one
+  # pass: where a console hears a pass's own sound at its end, the first leaves a frame of quiet.
+  def test_a_wave_stopped_and_struck_again_sounds_as_on_the_native_runtime
+    program = sound_program do
+      enable_sound
+      count = var :count, 0
+      game_loop do
+        count += 1
+        wave :sine, :A4 if count == 4
+        stop_wave if count == 20
+        wave :triangle, :C5 if count == 21
+        stop_wave if count == 40
+        wave :sine, :E4 if count == 40
+        stop_wave if count == 60
+      end
+    end
+
+    assert_sounds_like_the_native_runtime program, frames: 80, only: :wave
+  end
+
   # A pad on the wave voice and drums on the noise voice under a lead, the music volume reaching
   # both, and the pad left silent by `stop_wave` until the game's own `wave` switches the voice on.
   def test_a_songs_pad_and_drums_sound_as_on_the_native_runtime

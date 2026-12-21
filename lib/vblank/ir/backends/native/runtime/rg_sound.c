@@ -138,6 +138,7 @@ static void rg_hook_visit_sound_state(void);                     /* the state im
  * console's build keeps them, and only such a console's plays them. */
 static inline void voice_struck(int32_t voice);
 static inline void game_voice_struck(int32_t voice);
+static inline void game_voice_let_go(int32_t voice);
 static inline void spu_waveform_put_in(int32_t which);
 static inline void spu_slide_started(int32_t voice);
 
@@ -614,7 +615,7 @@ static void write_wave(int32_t which) {
 
 static void write_stop_wave(void) {
   wave_switch_off();
-  game_voice_struck(RG_WAVE_VOICE); /* the chip lets it go where the pass's wait ends, as a strike starts it there */
+  game_voice_let_go(RG_WAVE_VOICE);
   loaded_waveform = -1;
 }
 

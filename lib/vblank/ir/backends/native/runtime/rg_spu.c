@@ -131,11 +131,26 @@ static inline void spu_slide_started(int32_t voice) { spu_slide_frame[voice - 1]
  * frame's wait ends, as the program's runtime gathers it (Runtime::Sound#emit_key). */
 static inline void voice_struck(int32_t voice) { spu_struck |= 1 << (voice - 1); }
 
-/* The game's own beep, hit or wave started +voice+: its pitch and loudness are written now, and it is
- * started a frame later (see above). */
+/* Where the bits for a game voice let go by the pass begin, above the chip's voices, in the same two
+ * words that keep the strikes (the pass's, then the pass before's as the frame ends). */
+#define SPU_LET_GO_AT 24
+
+/* The game's own beep, hit or wave started +voice+. Its pitch and loudness are written at once into
+ * the voice's state, but a voice that is playing keeps playing as it was until the frame the program
+ * hears the pass in (see spu_tell), where this one is started. A strike cancels a let go the same pass
+ * made before it. */
 static inline void game_voice_struck(int32_t voice) {
   spu_struck_by_game |= 1 << (voice - 1);
+  spu_struck_by_game &= ~(1 << (SPU_LET_GO_AT + voice - 1));
   spu_set_by_game |= 1 << (voice - 1);
+}
+
+/* The game stopped +voice+ (the wave voice): the program lets it go at the blank that ends the pass,
+ * one frame on, whatever the pass after writes into the voice. A strike made before it in the same
+ * pass is cancelled. */
+static inline void game_voice_let_go(int32_t voice) {
+  spu_struck_by_game &= ~(1 << (voice - 1));
+  spu_struck_by_game |= 1 << (SPU_LET_GO_AT + voice - 1);
 }
 
 /* The waveform number +which+ is in the wave voice now. */
@@ -577,10 +592,13 @@ static void spu_fade_a_frame(fading_volume *fading) {
 static void spu_tell(int32_t n, int32_t sounding, int32_t loop, int32_t pitch, int32_t value, int32_t side) {
   spu_voice *voice = &spu[n];
   int32_t struck = ((spu_struck | spu_struck_waiting) >> n) & 1, waiting = (spu_struck_by_game >> n) & 1;
-  /* The pass made a sound of its own on a voice that is playing: the program hears it where the pass's
-   * wait ends and tells the chip there, in the same wake that starts it, so for this frame the voice
-   * plays on as it was. */
-  if (waiting && voice->keyed && !struck) return;
+  int32_t let_go_now = n < SPU_GAME_VOICES && ((spu_struck_by_game >> (SPU_LET_GO_AT + n)) & 1);
+  int32_t let_go_before = n < SPU_GAME_VOICES && ((spu_struck_waiting >> (SPU_LET_GO_AT + n)) & 1);
+  /* The program hears a pass's own sound where the pass's wait ends and tells the chip there, in the
+   * same wake that starts it. So a voice that is playing plays on as it was for the frame of the pass,
+   * and a voice the pass before let go is let go here, whatever the pass since has written. */
+  if (let_go_before) sounding = 0;
+  else if ((waiting || let_go_now) && voice->keyed && !struck) return;
   if (!sounding) {
     spu_set_volume(voice, 0, 0);
     if (voice->keyed) spu_keys_off |= 1 << n;
