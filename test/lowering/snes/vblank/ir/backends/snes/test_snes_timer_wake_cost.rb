@@ -22,11 +22,12 @@ class TestSNESTimerWakeCost < Minitest::Test
     { low: one(:C4), high: one(:G5), free: one(:E5) }
   end
 
-  private def game(driver = {}, effects: effects_named, rows: false)
+  # +driver+ is the settings of `sound_driver`; nil writes none, which keeps the blank clock.
+  private def game(driver = nil, effects: effects_named, rows: false)
     VBlank.game("TIMER COST", consoles: %i[snes]) do
       screen :bitmap
       enable_sound
-      sound_driver(**driver)
+      sound_driver(**driver) if driver
       list = sound_effects :sfx, effects
       count = var(:count, 0)
       game_loop do
@@ -49,7 +50,7 @@ class TestSNESTimerWakeCost < Minitest::Test
 
   # A game on the blank clock is held as before.
   def test_a_game_on_no_timer_has_no_tick_and_keeps_the_blank_clocks_sums
-    cost = Cost.from_program(game({}))
+    cost = Cost.from_program(game)
 
     assert_nil cost.tick_cycles
     assert_equal cost.wake <= Cost::WAKE_CYCLES && cost.key_on <= Cost::KEY_ON_CYCLES, cost.fits?
