@@ -64,6 +64,9 @@ module SoundComparison
   #   it the console's square voices read 6 dB lower from 4 kHz than the desktop's, which was once
   #   put down to the resampler and left out of the comparison.
   LOUDNESS_SLACK = 1.5  # steps of FULL_VOLUME
+  HELD_LOUDNESS = 3.0   # a voice quieter than this is too quiet to measure the pitch of
+  WAVE_SLACK = 0.03     # how much one wave may differ in length from the usual one and be the same note
+  SAME_NOTE_SHARE = 0.8 # how many of the waves have to be that length for it to be one note
   HEARD = 0.75          # a voice at least this loud is sounding...
   JUMP_SAMPLES = 6      # as many samples as one edge of the wave is spread over, and one to spare
   # How fast the emulator lets its sound drift back to nought: every sample it hands over has
@@ -73,6 +76,9 @@ module SoundComparison
   # before the game's first frame, and where a button press sets the sound off, the two can pick
   # the press up a frame or two apart. The whole run is then compared from where each starts.
   MOST_FRAMES_APART = 3
+
+  # A note a voice is holding: its pitch in Hz, and how much of each wave is spent high.
+  Note = Data.define(:pitch, :high_share)
 
   # One voice over a run: which kind of voice it is (:square, :wave or :noise), its samples, how
   # many a second, and how far a square wave jumps on a note at full volume — which is what turns
@@ -124,6 +130,45 @@ module SoundComparison
 
     # The first frame the voice is heard in, or nil for a voice that is never heard.
     def first_heard = (0...frame_count).find { |index| loudness(index) >= HEARD }
+
+    # The note the voice holds through frame +index+ and the one either side, or nil when it is
+    # too quiet there or is not one note throughout.
+    #
+    # The pitch is read from how far apart the wave's rises are, each placed between the two
+    # samples it falls between — not from how many rises there are, which can only be a whole
+    # number and so only says the pitch to the nearest sixty Hz or so. It is one note when nearly
+    # every wave is the length of the middle one: a voice told to sound its note again (the
+    # music turned down) starts the wave over, which leaves one wave short, and that is still the
+    # same note.
+    #
+    # +every_wave+ asks for more: every wave that length, with none starting over, and the frames
+    # as loud as each other. That is what says a note is being held and nothing at all is
+    # happening to it, which is when another player of the same game has to be holding it too.
+    # (The loudness matters to the reading itself: where a loud note gives way to a quiet one,
+    # the quiet one never reaches the middle of the loud one's wave, and its rises go unseen.)
+    def held_note(index, every_wave: false)
+      kept.fetch([:note, index, every_wave]) { |asked| kept[asked] = note_read_at(index, every_wave) }
+    end
+
+    def note_read_at(index, every_wave)
+      return nil unless [index - 1, index, index + 1].all? { |near| loudness(near) >= HELD_LOUDNESS }
+      return nil if every_wave && [index - 1, index + 1].any? { |near| (loudness(near) - loudness(index)).abs > LOUDNESS_SLACK }
+
+      part = frames(index - 1, index + 1)
+      middle = (part.max + part.min) / 2.0
+      rises = (0...(part.length - 1)).filter_map do |at|
+        at + ((middle - part[at]) / (part[at + 1] - part[at])) if part[at] < middle && part[at + 1] >= middle
+      end
+      waves = rises.each_cons(2).map { |from, to| to - from }
+      return nil if waves.length < 2
+
+      usual = waves.sort[waves.length / 2]
+      alike = waves.select { |wave| (wave - usual).abs <= usual * WAVE_SLACK }
+      return nil if alike.length < waves.length * (every_wave ? 1 : SAME_NOTE_SHARE)
+
+      whole_waves = part[rises.first.ceil...rises.last.ceil]
+      Note.new(pitch: rate * alike.length / alike.sum, high_share: whole_waves.count { |sample| sample >= middle }.to_f / whole_waves.length)
+    end
 
     # How long the voice stays one way before each of its first +count+ changes, counted from
     # the first: the run of steps it is high for, then low, then high. A step is +step_seconds+
