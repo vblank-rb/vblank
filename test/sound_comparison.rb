@@ -101,17 +101,15 @@ module SoundComparison
   # leave out, each with whose it is:
   #
   # - The click where a voice is switched off: the output's high-pass filter, which is the
-  #   hardware's (Pan
-  #   Docs, "Audio details": the HPF is on the DMG, the Color and the Advance, most aggressive on the
-  #   Advance), modelled by mGBA (src/gb/audio.c, GBAudioSample, FILTER = 65368). The desktop build has none:
-  #   gba-gdux5 for the Advance, gba-qyenv for the Color. Until then clicks are ignored (ignore_clicks:).
-  # - The harmonics above this, which the recording has lower than the desktop build by 6 dB from 4
-  #   kHz: mGBA's
-  #   band-limited resampler to 44,100 a second (blip_buf, in ruby-gba-emulator), the emulator's and not the
-  #   hardware's, so allowed for here and not a gap.
-  # - The hiss's tilt across the bands (native_hiss_response_db): the same two, the filter's low end
-  #   and the
-  #   resampler's high end, measured once.
+  #   hardware's (Pan Docs, "Audio details": the filter is on the DMG, the Color and the Advance,
+  #   most aggressive on the Advance), modelled by mGBA (src/gb/audio.c, GBAudioSample, FILTER =
+  #   65368). The desktop build has none, which is a gap on the tracker for the Advance and for
+  #   the Color. Until it has one, clicks are ignored (ignore_clicks:).
+  # - The harmonics above this, which the recording has lower than the desktop build by 6 dB from
+  #   4 kHz: mGBA's band-limited resampler to 44,100 a second (blip_buf, in ruby-gba-emulator), the
+  #   emulator's and not the hardware's, so allowed for here and not a gap.
+  # - The hiss's tilt across the bands (native_hiss_response_db): the same two, the filter's low
+  #   end and the resampler's high end, measured once.
   ROLLOFF_FROM_HZ = 3500.0
   LOUDNESS_SLACK = 1.5  # steps of FULL_VOLUME
   HEARD = 0.75          # a voice at least this loud is sounding...
