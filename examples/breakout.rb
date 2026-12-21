@@ -143,6 +143,7 @@ module Breakout
     layout = Layout.new(width: screen_width, height: screen_height)
     bricks = layout.bricks
     enable_sound
+    sound_driver interrupts_per_second: 8000 / 96r
     # On a computer, Space starts a game too, and so does a gamepad's left face button, beside
     # Return and the start button. The cartridges are built as without these.
     computer_keys start: :space

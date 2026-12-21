@@ -135,6 +135,7 @@ module Piano
 
     # One recorded note, pitched across the keys by `instrument`; the mixer lets the
     # two hands' notes sound at once.
+    sound_driver interrupts_per_second: 8000 / 96r
     piano = instrument :piano, from: "assets/piano.wav", note: :C4
 
     layer(:ui) { draw_text "PIANO", :center, 8, :white } # a title (tiled text: declared above the loop)
