@@ -35,6 +35,32 @@ class TestSoundRecording < Minitest::Test
     assert_equal [0, 1, 1, 1, 1, 1], recording.frames.map(&:waves_broken)
   end
 
+  # A note that starts from silence breaks no wave, whichever way up it starts and wherever the
+  # frame is cut: the same note, a third of a frame later, is counted the same.
+  def test_a_note_started_from_silence_breaks_no_wave_wherever_the_frames_are_cut
+    note = square(FRAME * 3, period: 109)
+    [0, FRAME / 3, FRAME / 2, FRAME - 150].each do |late|
+      silent = Array.new(FRAME * 2 + late, 0)
+      [note, note.rotate(40)].each do |tone|
+        recording = SoundRecording.new(samples: silent + tone, rate: RATE, frame_seconds: 1r / 60)
+
+        assert_equal 0, recording.frames.sum(&:waves_broken), "a wave was broken by a note starting #{late} samples into a frame"
+      end
+    end
+  end
+
+  # Started again part way through a note, in the low half of a wave, which is what loses its place:
+  # the wave it cuts short is counted however late in its frame the restart falls.
+  def test_a_note_restarted_while_it_sounds_breaks_a_wave_wherever_the_frames_are_cut
+    [0, FRAME / 3, FRAME - 150].each do |late|
+      first = (((FRAME * 2) + late) / 109) * 109 + 80 # ends 80 samples into a wave, in its low half
+      samples = Array.new(FRAME, 0) + square(first, period: 109) + square(FRAME * 2, period: 109)
+      recording = SoundRecording.new(samples: samples, rate: RATE, frame_seconds: 1r / 60)
+
+      assert_equal 1, recording.frames.sum(&:waves_broken), "the restart #{first} samples into the note was not counted once"
+    end
+  end
+
   def test_each_frame_says_how_loud_it_is
     samples = square(FRAME, period: 109) + Array.new(FRAME, 0) + square(FRAME, period: 109).map { |s| s / 2 }
     recording = SoundRecording.new(samples: samples, rate: RATE, frame_seconds: 1r / 60)

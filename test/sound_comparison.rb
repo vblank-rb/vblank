@@ -280,20 +280,38 @@ module SoundComparison
     end
   end
 
-# A note that restarts breaks a wave on both, and how many of those the console's count takes in
-# moves with where the cartridge's notes land against its frames. A beep that starts from silence
-# breaks no wave, and one that restarts a sounding wave breaks it, so a note landing a frame apart
-# changes the console's count and not its sound. Measured on examples/pong.rb with the music off,
-# the console counts 7 or 5 of the desktop build's steady 7 by where its sound timer's wakes fall
-# (83, 100, 119, 140 and 200 wakes a second counted 7, 5, 5, 7 and 5), the frames' pitch and
-# loudness equal each time. So the console is allowed to count two fewer. A build that loses its
-# place in its wave does so over and over, which is a good deal more than this
-# (test_native_sound_comparison_spare.rb holds the line one break beyond it).
-  WAVES_BROKEN_SPARE = 2
+  # A note that restarts a sounding wave breaks it, and a note that starts from silence breaks
+  # nothing (Diagnostics::SoundRecording counts the first and not the second, wherever the frames
+  # are cut), so the desktop build breaks no more waves than the console does, but for two states,
+  # each measured.
+  #
+  # One: a beep that begins over the tail of the one before it, which is still on its last step
+  # of volume. The desktop build restarts the tail, which is a break in its recording. The console
+  # does too, but its recording of the frame holds the new beep at full volume as well, and the
+  # middle the frame's waves are read against (SoundRecording#rising_edges) is then the new beep's,
+  # so the tail's edges are not seen. Measured on examples/pong.rb with the music off, at the
+  # console's own sound timer and at 83, 100 and 140 wakes a second: the console counts 0 at each
+  # and the desktop build 1, from the one beep that comes as the one before it dies away, the
+  # frames' pitch and loudness equal.
+  # That is WAVES_BROKEN_SPARE.
+  #
+  # Two: a voice restarted every frame by design (a note whose shape changes each frame) breaks a
+  # wave in nearly every frame on both, and which frames show the cut wave is a matter of where the
+  # restart falls against the wave, which the console's drifts through and the desktop build's does
+  # not.
+  # Measured on test_native_tones.rb's shapes game: 94 against the console's 89, in 130 frames. That
+  # is WAVES_BROKEN_SHARE of the console's count, rounded down.
+  #
+  # A build that loses its place in its wave does so over and over, which is a good deal more than
+  # these (test_native_sound_comparison_spare.rb holds the line one break beyond them).
+  WAVES_BROKEN_SPARE = 1
+  WAVES_BROKEN_SHARE = 0.1
 
-# Whether the desktop build's +native+ count of broken waves is no more than the console's +console+
-# count and the spare.
-  def waves_broken_within_spare?(native, console) = native <= console + WAVES_BROKEN_SPARE
+  # Whether the desktop build's +native+ count of broken waves is no more than the console's
+  # +console+ count, the spare and the share.
+  def waves_broken_within_spare?(native, console)
+    native <= console + WAVES_BROKEN_SPARE + (console * WAVES_BROKEN_SHARE).floor
+  end
 
   # The waves themselves, on every frame, a note changing or not: how many waves a square voice
   # breaks, going back to the start of its wave where the chip carries on (Diagnostics::SoundRecording

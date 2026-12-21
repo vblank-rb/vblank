@@ -168,11 +168,12 @@ module VBlank
       # Each of the console's frames the recording covers, heard.
       def frames
         edges = rising_edges
+        broken = broken_waves_by_frame(edges)
         (0...frame_count).map do |index|
           first, last = frame_start(index), frame_start(index + 1)
           heard = samples[first...last]
           Frame.new(loudness: heard.empty? ? 0 : heard.max - heard.min, loudest: heard.map(&:abs).max || 0,
-                    biggest_jump: biggest_jump(first, last), waves_broken: count_broken_waves(edges, first, last))
+                    biggest_jump: biggest_jump(first, last), waves_broken: broken[index])
         end
       end
 
@@ -201,14 +202,56 @@ module VBlank
         ([first, 1].max...last).map { |at| (samples[at] - samples[at - 1]).abs }.max || 0
       end
 
-      # The waves that end in a frame, each from one rising edge to the next, set against the
-      # frame's usual one: those much longer or shorter are broken.
-      def count_broken_waves(edges, first, last)
-        lengths = edges.each_cons(2).select { |_, ended| ended >= first && ended < last }.map { |began, ended| ended - began }
-        return 0 if lengths.length < 3
+      # How many waves are broken in each frame: every wave, from one rising edge to the next, set
+      # against the usual one beside it, and counted in the frame it ends in. A wave much longer or
+      # shorter than the usual one is broken.
+      #
+      # "Beside it" is the waves that follow it, wherever the frames are cut: a note that starts
+      # late in a frame has only a wave or two ending in that frame, and the count must not depend
+      # on that.
+      #
+      # A note starting is not a break. The silence before a note is a stretch between two edges, as
+      # long as GAP_WAVES waves or more (a restart cannot stretch a wave that far), and the first
+      # wave after it begins where the note jumped up from nothing, at whatever place in its wave
+      # the voice was; neither is counted. What is broken is a voice that goes back to the start of
+      # its wave while it sounds, which cuts one short.
+      def broken_waves_by_frame(edges)
+        waves = edges.each_cons(2).map { |began, ended| Wave.new(began: began, ended: ended) }
+        starts = (0..frame_count).map { |index| frame_start(index) }
+        broken = Array.new(frame_count, 0)
+        after_silence = true
+        waves.each_with_index do |wave, at|
+          usual = usual_wave_length(waves, at)
+          silence = usual.nil? || wave.length >= usual * GAP_WAVES
+          counted = !silence && !after_silence
+          after_silence = silence
+          next unless counted && (wave.length - usual).abs > usual * BROKEN_SHARE
 
-        usual = lengths.sort[lengths.length / 2]
-        lengths.count { |length| (length - usual).abs > usual * BROKEN_SHARE }
+          frame = starts.bsearch_index { |start| start > wave.ended }
+          broken[frame - 1] += 1 if frame&.positive?
+        end
+        broken
+      end
+
+      # A stretch between two edges this many times the usual wave is a silence and not a wave.
+      GAP_WAVES = 2
+
+      # One wave, from one rising edge to the next.
+      Wave = Data.define(:began, :ended) do
+        def length = ended - began
+      end
+
+      # How many waves beside a wave say how long a wave usually is.
+      WAVES_BESIDE = 3
+
+      # The usual length of the wave +at+ in +waves+: the middle one of the next WAVES_BESIDE waves,
+      # or of the ones before it where fewer than two follow. Nil where no neighbour can say.
+      def usual_wave_length(waves, at)
+        beside = waves[at + 1, WAVES_BESIDE] || []
+        beside = waves[[at - WAVES_BESIDE, 0].max...at] if beside.length < 2
+        return nil if beside.length < 2
+
+        beside.map(&:length).sort[beside.length / 2]
       end
 
       class << self
