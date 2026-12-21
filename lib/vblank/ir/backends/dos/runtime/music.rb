@@ -550,7 +550,7 @@ module VBlank
               period = Runtime.timer_count(memory.screen)
               # The moment the counter is read is a label of its own (DOS::SoundClock).
               emit_counter_now(asm, period, latched: "rt_music_retrace_latched")
-              emit_frames_taken_raised_to_retraces_seen(asm, at, period)
+              emit_frames_from_retraces(asm, at, period)
               asm.mov(at.call(MARK_COUNT), :eax)
               # How long before the read the last interrupt counted so far came, in counts: a period
               # or more where one raised since is not yet served (the count at or below nought).
@@ -578,7 +578,7 @@ module VBlank
             # take. Not for the first pass, which is one frame however long setting up took, nor
             # before it. EAX is the counter, a period less where a reload's interrupt is held back
             # (below); keeps EDX, and changes ECX, which the caller keeps.
-            def self.emit_frames_taken_raised_to_retraces_seen(asm, at, period)
+            def self.emit_frames_from_retraces(asm, at, period)
               frame_counts = period * TICKS_A_FRAME
               asm.cmp(at.call(Frame::PASSES), 1)
               asm.jbe("rt_music_retraces_counted")

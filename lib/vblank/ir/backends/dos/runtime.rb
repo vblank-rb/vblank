@@ -838,7 +838,7 @@ module VBlank
             asm.add(:eax, at.call(Music::MARK_COUNT))
             asm.sub(:eax, :edx)
             # Fewer than none is a reload whose interrupt DOSBox has held back
-            # (Music.emit_frames_taken_raised_to_retraces_seen): its period has gone by.
+            # (Music.emit_frames_from_retraces): its period has gone by.
             asm.test(:eax, :eax)
             asm.jns("rt_frames_since_retrace_counted")
             asm.add(:eax, period)

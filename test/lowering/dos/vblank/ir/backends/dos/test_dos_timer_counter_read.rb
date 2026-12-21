@@ -138,7 +138,7 @@ class TestDOSTimerCounterRead < Minitest::Test
   end
 
   # A handler that runs past a retrace can delay the program's sight of it, which the frames since
-  # the last read are rounded through (Runtime::Music.emit_frames_taken_raised_to_retraces_seen).
+  # the last read are rounded through (Runtime::Music.emit_frames_from_retraces).
   # The read can be no later than the retrace lasts, two lines, far less than half a period; a
   # handler that outlasts the retrace makes the wait miss it instead, and the retrace recount takes
   # that frame. Here handlers of more than half a period run across retraces, and the wakes stay on
