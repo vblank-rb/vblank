@@ -51,6 +51,15 @@ class TestNativePlaystationSounds < Minitest::Test
   NATIVE_STEADY = 0.06        # ...and in the desktop build's, whose 48000 a second put a high note's wave a sample out
   MOST_FRAMES_APART = 3
   EDGE_SAMPLES = 8            # left out at each end of a frame (#frames_of)
+  # How many of Beetle's samples before the end of an emulator frame the program's sound wake
+  # lands, and so where a frame of the program's sound begins. The program wakes from the blank's
+  # interrupt and serves a pass's end after showing the picture, which is a little before Beetle's
+  # frame ends (it was later, when a pass waited on the serial port). Measured at 7 to 12 samples
+  # before the boundary for a beep, a wave, a hit, a note and a recording (the first sample over
+  # 200, less the few samples the chip's attack takes). The runs pass for 8 to 14 and fail at 0
+  # and at 19, where a whole voice start falls in the frame before. Beetle's stream is shifted by
+  # it, so the program's frame and the desktop build's begin together.
+  WAKE_LEAD_SAMPLES = 12
 
   # One frame of one speaker: how loud it is, and when it rises through nought, in seconds from the
   # run's start.
@@ -268,8 +277,26 @@ class TestNativePlaystationSounds < Minitest::Test
     end
   end
 
+  # The pitch check runs on a held note whatever its loudness does, and fails a pitch past
+  # PITCH_SLACK or a note the desktop build has let go a frame early.
+  def test_the_pitch_check_runs_on_every_held_frame_and_fails_a_nearly_right_pitch
+    loudnesses = [5000, 5300, 5650] # a note swelling, so no two of the three are within LOUDNESS_SLACK
+    held = steady_frames(440.0, loudnesses)
+    assert_equal [nil], pitch_difference(held, steady_frames(440.0 * (1 + PITCH_SLACK / 2), loudnesses), 1, 1)
+    refute_nil pitch_difference(held, steady_frames(440.0 * (1 + PITCH_SLACK * 2), loudnesses), 1, 1).first
+    assert_includes pitch_difference(held, steady_frames(440.0, [5000, 5300, 0]), 1, 1).first, "no one note is held"
+  end
 
   private
+
+  # Three frames of a wave at +hz+, as loud as +loudnesses+ says (a quiet one has no rises).
+  def steady_frames(hz, loudnesses)
+    loudnesses.each_with_index.map do |loudness, index|
+      start = index * FRAME_SECONDS
+      count = (FRAME_SECONDS * hz).floor - 1
+      Frame.new(loudness: loudness, rises: loudness.zero? ? [] : Array.new(count) { |at| start + (at / hz) })
+    end
+  end
 
   def assert_sounds_like_the_playstation(frames:, side: :left, hiss: false, &game)
     builder = VBlank::Builder.new
@@ -293,7 +320,7 @@ class TestNativePlaystationSounds < Minitest::Test
   def beetle_samples(program, frames, side)
     run = PS1::HeadlessRun.new(keep_sound: true)
     run.run(program, frames: frames)
-    run.sound_made.each_slice(2).map { |left, right| side == :left ? left : right }
+    ([0] * WAKE_LEAD_SAMPLES) + run.sound_made.each_slice(2).map { |left, right| side == :left ? left : right }
   end
 
   def native_samples(program, frames, side)
@@ -342,12 +369,12 @@ class TestNativePlaystationSounds < Minitest::Test
     end
     [differing, compared]
   end
-
-  # Where Beetle holds one note at one loudness through a frame and the frames either side, the desktop
-  # build's pitch through its three; nil where Beetle does not.
+  # Where Beetle holds one note through a frame and the frames either side, the build's pitch
+  # through its three; nil where Beetle does not. However loud each of the three is: a note that
+  # fades or swells is held at one pitch all the same, and loudness is not what says a note is held
+  # (an earlier version let it, so a last frame slightly louder than its neighbours was never
+  # checked for pitch).
   def pitch_difference(beetle, native, at, index)
-    return nil unless [at - 1, at + 1].all? { |frame| (beetle[frame].loudness - beetle[at].loudness).abs <= FULL_LOUDNESS * LOUDNESS_SLACK }
-
     wanted = steady_pitch(beetle[(at - 1)..(at + 1)], STEADY) or return nil
     played = steady_pitch(native[(index - 1)..(index + 1)], NATIVE_STEADY)
     return [format("frame %d: no one note is held, and the PlayStation holds %.1f Hz", index, wanted)] if played.nil?
