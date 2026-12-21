@@ -76,12 +76,27 @@ module VBlank
             made = MADE.fetch(console.name, [])
             made = HABITS_OF_THE_SOUND_PROGRAM if console.name == SUPER_NINTENDO && sound_program_plays?(program)
             made += [FAST_TICKS] if console.sound_walks_every_due_tick
-            habits(program).except(*made).map do |what, node|
+            found = habits(program).except(*made)
+            found = found.merge(too_many_ticks_a_wake(program, console)) if console.sound_most_ticks_a_wake
+            found.map do |what, node|
               Finding.new(check: NAME, severity: :error, node: node, message: message(what, console, program))
             end
           end
 
           private
+
+          # A song or sound effect with more ticks between two wakes than the console's sound
+          # program walks in one wake (Console::Description#sound_most_ticks_a_wake), as a Hash of
+          # the habit in words to its node, or empty.
+          def too_many_ticks_a_wake(program, console)
+            most = console.sound_most_ticks_a_wake
+            node = program.walk.find do |each|
+              each.kind == :song && each.interrupt_rate && Tunes.ticks_a_wake(each) > most
+            end
+            return {} unless node
+
+            { "a song or sound effect that ticks more than #{most} times between two wakes" => node }
+          end
 
           # The Super Nintendo makes every habit, in a game its sound program plays
           # (Backends::SNES::Lowering::Sound.sound_program?: one that fits a tick of the timer, with

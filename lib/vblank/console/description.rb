@@ -218,7 +218,7 @@ module VBlank
                               :sound_requests_wait_for_pass_end, :timer_requests_wait_for_pass_end,
                               :timer_plays_this_frame, :timer_hears_last_request_alone,
                               :timer_rows_end_with_frame, :sound_timer_rate,
-                              :mix_lines_before_blank, :sound_walks_every_due_tick) do
+                              :mix_lines_before_blank, :sound_walks_every_due_tick, :sound_most_ticks_a_wake) do
       # +timer_plays_this_frame+ marks a console whose build can start a sound where the game asks
       # (`this_frame: true`) in a game whose sound driver wakes on a timer. A build that cannot
       # refuses such a game (Guardrails::Checks::SoundDriverNotMadeYet).
@@ -232,6 +232,10 @@ module VBlank
       # plays right (IR::Tunes.count_step). Where it is false the sound program walks one tick a
       # wake, and the build refuses such a game (Guardrails::Checks::SoundDriverNotMadeYet). The
       # interpreter and the computer builds walk every tick, so only a cartridge build asks.
+      #
+      # +sound_most_ticks_a_wake+ is the most ticks one wake of the sound program can walk, where it
+      # walks every tick that is due, or nil for no limit measured. A song or sound effect that has
+      # more ticks between two wakes is refused (Guardrails::Checks::SoundDriverNotMadeYet).
       #
       # +sound_timer_rate+ is how many times a second the sound timer wakes the sound program when
       # a game writes a plain `sound_driver`, as a Rational: the rate that console's own sound
@@ -372,6 +376,7 @@ module VBlank
                      timer_requests_wait_for_pass_end: false, timer_plays_this_frame: true,
                      timer_hears_last_request_alone: true, timer_rows_end_with_frame: false,
                      sound_timer_rate: nil, mix_lines_before_blank: 0, sound_walks_every_due_tick: false,
+                     sound_most_ticks_a_wake: nil,
                      **rest) = super
 
       # Whether one sprite can show poses drawn from different lists of colours (see +pose_lists+).
@@ -911,6 +916,7 @@ module VBlank
                                   # due, so a wake once a frame would also play it; the two a frame
                                   # stay from when it walked one tick at most.
                                   sound_timer_rate: Rational(120), sound_walks_every_due_tick: true,
+                                  sound_most_ticks_a_wake: 12,
                                   cycles_a_second: 33_868_800, cycles_a_frame: 566_122,
                                   # A pass's sound requests are applied at the blank that ends it
                                   # (PS1::Runtime::SoundClock).

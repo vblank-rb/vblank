@@ -55,6 +55,19 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
     assert_empty messages(program(block).tap { |made| made.console = :snes }).grep(/faster/)
   end
 
+# The PlayStation walks 12 ticks in a wake and no more (Console::Description#sound_most_ticks_a_wake).
+  def test_a_song_with_more_ticks_between_wakes_than_the_console_walks_is_refused
+    song_at = lambda do |rate|
+      song(:tune, total_frames: 4, events: [[0, 440]], interrupt_rate: Rational(60), laid_in_ticks: true,
+                  tick_rate: Rational(rate), tick_rates: [[0, Rational(rate)]])
+    end
+    refused = ->(rate, console) { messages(program(song_at.call(rate)).tap { |made| made.console = console }).join }
+
+    assert_match(/more than 12 times between two wakes/, refused.call(780, :ps1))
+    refute_match(/more than 12 times/, refused.call(720, :ps1))
+    refute_match(/more than 12 times/, refused.call(1440, :gbc))
+  end
+
   def test_sound_on_the_drivers_timer_is_refused_where_the_cartridge_does_not_make_it
     # The Super Nintendo's sound program makes it only in a game that asks for sound.
     findings = Check.new.detect(game(:snes, played: false))
