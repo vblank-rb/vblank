@@ -39,7 +39,7 @@ module VBlank
           # but for the one pass the interpreter's mixer ends a recording on.
           def moments_difference(interpreted)
             honest = @moments
-            @moments = moments_with_plays_heard_late_allowed(moments_with_mixer_end_allowed(interpreted), interpreted)
+            @moments = moments_with_mixer_end_allowed(interpreted)
             super
           ensure
             @moments = honest
@@ -75,28 +75,13 @@ module VBlank
             end
           end
 
-          # The other allowed difference, in a game that plays recordings itself
-          # (`play_sample`, `stop_sample`): the interpreter's mixer starts or frees a recording in
-          # the pass that asks, and the Z80 takes the request at its next wake, which is up to a
-          # wake's length later (HeadlessRun#z80_play_lag_passes). A moment where the Z80 sounds
-          # what the mixer sounded one of those passes before is read as the mixer has it. The Z80
-          # never sounds a play before the mixer does, and one heard more passes late than a wake is
-          # long fails. Which wake takes each request is held apart, with the log's entries
-          # (#wake_moments_difference).
-          #
-          # This loosens the check, for one named state only: a recording started or stopped by
-          # the game itself, seen a pass or two late. It goes once the interpreter logs a play at
-          # the wake that hears it, as it does a beep.
-          def moments_with_plays_heard_late_allowed(moments, interpreted)
-            return moments unless z80_plays_samples?
-
-            want = interpreted.to_h { |moment| [moment.frame, moment] }
-            moments.map do |moment|
-              mixer = want[moment.frame]
-              late = mixer && mixer.sounding != moment.sounding &&
-                     (1..z80_play_lag_passes).any? { |passes| want[moment.frame - passes]&.sounding == moment.sounding }
-              late ? moment.with(sounding: mixer.sounding) : moment
-            end
+          # The interpreter hears the game's own play and stop of a recording at the wake the Z80
+          # takes the request at, where the Z80 plays them
+          # (Reference#recording_calls_heard_at_wake).
+          def prepare_interpreter(interpreter)
+            super
+            interpreter.recording_calls_heard_at_wake if z80_plays_samples?
+            interpreter
           end
 
           # Each entry the interpreter's wakes made, held to the wake it came from

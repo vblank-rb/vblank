@@ -136,20 +136,6 @@ class TestGenesisZ80SamplePlays < Minitest::Test
 
   PLAY_AND_STOP = [[6, :play, :voice], [40, :stop, :voice], [60, :play, :voice]].freeze
 
-  # A checked run that allows the Z80 to be only +lag+ passes behind the interpreter's mixer.
-  class LagRun < Genesis::CheckedRun
-    class << self
-      attr_accessor :lag
-    end
-
-    private def z80_play_lag_passes = self.class.lag
-  end
-
-  private def checked_with_lag(lag, asks, wakes_a_second)
-    LagRun.lag = lag
-    Driver.with_clock_driver_built(plays_songs: true) { LagRun.new.run(program_of(asks, wakes_a_second: wakes_a_second), frames: 60) }
-  end
-
   # --- the log and the checked run ---
 
   def test_the_z80_logs_what_the_interpreter_logs_for_plays_and_stops
@@ -186,16 +172,21 @@ class TestGenesisZ80SamplePlays < Minitest::Test
     assert_equal %i[voice other], run.moments.flat_map(&:sounding).uniq
   end
 
-  # The Z80 hears a request at its next wake: one pass behind the interpreter's mixer, and two at 25
-  # wakes a second when the request is on pass 7 (measured; the bound is the wake's length in whole
-  # passes). A bound one lower than the measured lag fails: the check is not simply loosened.
-  def test_the_z80_is_held_to_the_passes_it_is_behind_the_mixer
-    asks = [[7, :play, :voice], [19, :stop, :voice]]
+  # The Z80 hears a request at its next wake, and the interpreter logs and mixes the play or stop at
+  # that wake too, as it does a beep (Reference::SoundProgram). So the Z80's log and the recording
+  # sounding at every moment equal the interpreter's with nothing allowed, however the song's notes
+  # fall between the pass that asks and the wake that hears it.
+  def test_the_z80_log_and_moments_equal_the_interpreters_when_a_song_note_falls_between_the_ask_and_the_wake
+    asks = [[8, :play, :voice], [30, :stop, :voice]]
 
-    checked_with_lag(1, asks, 50)
-    assert_raises(Disagreement) { checked_with_lag(0, asks, 50) }
-    checked_with_lag(2, asks, 25)
-    assert_raises(Disagreement) { checked_with_lag(1, asks, 25) }
+    [50, 25, 100].each do |rate|
+      program = program_of(asks, wakes_a_second: rate)
+      run = Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program, frames: 60) }
+      interpreter = VBlank::IR::Backends::Reference.new.recording_calls_heard_at_wake.run(program, frames: 60).audio
+
+      assert_equal %i[voice], run.moments.flat_map(&:sounding).uniq, "at #{rate} wakes a second"
+      assert_equal interpreter.first(run.z80_log.entries.size), run.z80_log.entries.first(interpreter.size), "at #{rate} wakes a second"
+    end
   end
 
   def test_the_bound_on_the_passes_behind_is_met_at_each_wake_rate

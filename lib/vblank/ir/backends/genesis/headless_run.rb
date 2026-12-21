@@ -667,18 +667,30 @@ module VBlank
             @z80_arrivals.each do |arrival|
               case arrival.kind
               when :wake then wakes += 1
-              when :log_entry then pending << arrival.cycle
+              when :log_entry then pending << [arrival.cycle, wakes]
               when :batch_taken
                 tag = batches[taken]&.tag || 0
                 taken += 1
-                origins.concat(pending.map { |cycle| [:batch, tag, blanks[tag - 1] || cycle] })
+                origins.concat(pending.map do |cycle, wake|
+                  origin_of_batch_entry(tag, blanks[tag - 1] || cycle, wake, cycle, origins.size)
+                end)
                 pending.clear
               when :wake_returns
-                origins.concat(pending.map { |cycle| [:wake, wakes, cycle] })
+                origins.concat(pending.map { |cycle, _wake| [:wake, wakes, cycle] })
                 pending.clear
               end
             end
-            origins.concat(pending.map { |cycle| [:wake, wakes, cycle] })
+            origins.concat(pending.map { |cycle, _wake| [:wake, wakes, cycle] })
+          end
+
+          # The origin of entry number +index+ of the Z80's log, which came with a batch of requests
+          # (+tag+, whose blank is at +blank_cycle+). The play or stop of a recording is logged by
+          # the wake that takes the request and starts the recording, which the interpreter times
+          # at that wake (Reference::SoundProgram, :recording), so it is that wake's (+wake+, at
+          # +cycle+); any other request's entry is its blank's.
+          def origin_of_batch_entry(tag, blank_cycle, wake, cycle, index)
+            recording = %i[sample stop_sample].include?(in_interpreter_words([@z80_entries.fetch(index)]).first.first)
+            recording ? [:wake, wake, cycle] : [:batch, tag, blank_cycle]
           end
 
           # Every entry of the Z80's log, in the interpreter's words, with the console's clock it is
@@ -838,16 +850,6 @@ module VBlank
           # Whether the Z80 plays recordings the game starts itself (`play_sample`), taken as
           # requests (Runtime::ClockRecordings#emit_own_plays).
           def z80_plays_samples? = z80_plays? && @rom.built.code.key?("rt_clock_driver_samples")
-
-          # How many passes after the interpreter's mixer starts or frees a game's recording the Z80
-          # can: the request is made as the pass ends, and the next wake takes it, at most a wake's
-          # length on. Measured at 25, 40, 50 and 100 wakes a second, with the request on four
-          # passes in a row: the Z80 is one pass behind, and two at 25 wakes a second where the
-          # wake is more than two passes long.
-          def z80_play_lag_passes
-            plan = Runtime::Wakes.plan_of(@rom.built.source_program)
-            [plan.wake.div(Runtime::Wakes.lines_a_frame), 1].max
-          end
 
           # Whether the Z80 plays the game's recorded song parts (Runtime::ClockRecordings).
           def z80_recording? = z80_plays? && @rom.built.code.key?("rt_clock_driver_recordings")
