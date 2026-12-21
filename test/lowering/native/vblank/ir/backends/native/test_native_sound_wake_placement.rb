@@ -83,14 +83,20 @@ class TestNativeSoundWakePlacement < Minitest::Test
   def assert_hits_start_at_their_wakes(console_name)
     program = SoundMomentsGame.program(console: console_name, driver: { interrupts_per_second: 100 },
                                        chime_on: { 5 => nil, 12 => nil, 19 => nil, 26 => nil })
-    assert_notes_start_at_their_wakes program, voice: :noise
+    # A hit is heard one step of its hiss after the wake that starts it (the noise channel's first
+    # state reaches the speaker a step after the trigger), and the hits here are A5's.
+    step_seconds = VBlank::Audio::Sound.noise_note_step_ticks(880.0).to_f / VBlank::Audio::Sound::NOISE_CLOCK_HZ
+    assert_notes_start_at_their_wakes program, voice: :noise, first_step_seconds: step_seconds
   end
 
-  def assert_notes_start_at_their_wakes(game, voice: :square1)
+  def assert_notes_start_at_their_wakes(game, voice: :square1, first_step_seconds: 0.0)
     program = game.is_a?(VBlank::IR::Nodes::Program) ? game : Native.new.checked_program(game, err: nil)
     console = program.described_console
     wanted = wake_lines_of_notes(program, console)
-    heard = note_start_lines(program, console, voice)
+    heard = note_start_lines(program, console, voice).map do |line|
+      lines_a_frame = console.cycles_a_frame / console.cycles_a_line
+      (line - (first_step_seconds * console.cycles_a_second / console.cycles_a_line)) % lines_a_frame
+    end
 
     assert_operator wanted.length, :>=, 3, "the interpreter starts too few notes to compare"
     assert_equal wanted.length, heard.length, "the desktop build starts #{heard.length} notes and the interpreter #{wanted.length}"

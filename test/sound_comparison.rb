@@ -385,11 +385,11 @@ module SoundComparison
     end
     Ractor.store_if_absent(:sound_comparison_native_hiss_response_db) do
       heard = [[:console, CONSOLE_RATE], [:native, Native::HeadlessRun::SOUND_RATE]].map do |side, rate|
-        samples = side == :console ? console_samples(program, frames: 45, only: :noise) : native_samples(program, frames: 45, only: :noise)
+        samples = side == :console ? console_samples(program, frames: 300, only: :noise) : native_samples(program, frames: 300, only: :noise)
         heard = Heard.new(kind: :noise, samples: samples, rate: rate, full_jump: 1)
         side == :native ? through_the_emulators_output(heard) : heard
       end
-      VBlank::Diagnostics::SoundMatch.hiss_response_db(*heard, from: 0.2, to: 0.65)
+      VBlank::Diagnostics::SoundMatch.hiss_response_db(*heard, from: 0.2, to: 4.8)
     end
   end
 

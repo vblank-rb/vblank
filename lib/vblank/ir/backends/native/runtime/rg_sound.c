@@ -396,6 +396,7 @@ typedef struct {
   uint32_t row;          /* the row of bits */
   int32_t high;          /* which way the last bit to fall off left the voice */
   int32_t heard_high;    /* ...and which way it stood when the speaker was last handed it */
+  int32_t held_sample;   /* what the last hit left on the speaker until this one's first step, or -1 for none */
   fading_volume loudness;
   int64_t row_progress;  /* how far through a step, in ticks times hand-overs a second */
   int64_t hand_progress; /* how far to the next hand-over, in hand-overs times samples a second */
@@ -413,6 +414,14 @@ static void noise_step(void) {
   hiss.high = (int32_t)fell;
 }
 
+/* What the voice is playing now: nothing, what a hit before this one left until the new hit's
+ * first step, or the volume if the hiss is high. */
+static int32_t noise_output(void) {
+  if (hiss.step_ticks == 0 || stays_silent(&hiss.loudness)) return 0;
+  if (hiss.held_sample >= 0) return hiss.held_sample;
+  return hiss.heard_high ? STEP_SIZE * hiss.loudness.volume : 0;
+}
+
 /* A hit: the row starts with every bit set, and steps from there. No ticks, or no volume, is
  * silence.
  *
@@ -420,20 +429,21 @@ static void noise_step(void) {
  * the same loop wherever it is picked up, so the start is all there is to choose, and every bit
  * set is where the emulator this sound is checked against picks it up.
  *
- * The chip's output is the lowest bit of the row as it stands, so a hit is heard in its first
- * state at once and in the next a step later (Pan Docs, "Audio details"). The row here marks the
- * bit that has fallen off, so the first step is taken as the hit starts. */
+ * A new hit sets the row and its timer going and nothing more: the output is the level the last
+ * step left (mGBA's ch4.sample, which GBAudioWriteNR44 does not touch), and the first state of the
+ * row reaches it one step later. From silence that is a step of silence. A hit struck on one still
+ * sounding carries that level on for the step. */
 static void noise_start(int32_t step_ticks, int32_t bits, int32_t volume, int32_t fade) {
+  int32_t left_on_speaker = noise_output();
   hiss.step_ticks = step_ticks;
   hiss.bits = bits;
   hiss.row = ((uint32_t)1 << bits) - 1;
   hiss.high = 0;
   hiss.heard_high = 0;
+  hiss.held_sample = left_on_speaker;
   hiss.loudness = volume_from(volume, fade);
   hiss.row_progress = 0;
   hiss.hand_progress = 0;
-  noise_step(); /* the first state is heard at once; the step after it is a step later */
-  hiss.heard_high = hiss.high;
 }
 
 /* One sample of the voice: the volume when high and silence when low. The channel's digital output
@@ -455,10 +465,11 @@ static int32_t noise_sample(void) {
     while (hiss.row_progress >= step_length) {
       hiss.row_progress -= step_length;
       noise_step();
+      hiss.held_sample = -1;
     }
     hiss.heard_high = hiss.high;
   }
-  int32_t sample = hiss.heard_high ? STEP_SIZE * hiss.loudness.volume : 0;
+  int32_t sample = noise_output();
   fade_one_sample(&hiss.loudness);
   return sample;
 }
@@ -790,7 +801,7 @@ void rg_sound_print_moment(void) { rg_hook_moment_printed(); }
 
 /* A loudness as four numbers: now, samples it holds a step, samples left, and whether it swells. */
 /* Where a square's and the noise voice's loudness starts among their numbers, which end with it. */
-enum { LOUDNESS_NUMBERS = 4, SQUARE_LOUDNESS_AT = 7, NOISE_LOUDNESS_AT = 7,
+enum { LOUDNESS_NUMBERS = 4, SQUARE_LOUDNESS_AT = 7, NOISE_LOUDNESS_AT = 8,
        SQUARE_STATE_NUMBERS = SQUARE_LOUDNESS_AT + LOUDNESS_NUMBERS, WAVE_STATE_NUMBERS = WAVE_STEPS + 6,
        NOISE_STATE_NUMBERS = NOISE_LOUDNESS_AT + LOUDNESS_NUMBERS, SOUND_STATE_NUMBERS = 3 + RG_NOISE_VOICE + 3 };
 
@@ -859,14 +870,15 @@ void rg_sound_visit_state(void) {
   wave.cut_sum = (int32_t)rest[3], wave.step = (int32_t)rest[4], wave.step_progress = rest[5];
 
   int64_t noise_numbers[NOISE_STATE_NUMBERS] = {hiss.step_ticks, hiss.bits,         hiss.row,         hiss.high,
-                                                hiss.heard_high, hiss.row_progress, hiss.hand_progress};
+                                                hiss.heard_high, hiss.row_progress, hiss.hand_progress, hiss.held_sample};
   put_loudness(noise_numbers + NOISE_LOUDNESS_AT, &hiss.loudness);
   rg_state_numbers("sound.noise", noise_numbers, NOISE_STATE_NUMBERS);
   if (noise_numbers[0] < 0 || (noise_numbers[0] != 0 && (noise_numbers[1] < NOISE_BITS_FEWEST || noise_numbers[1] > NOISE_BITS_MOST)) || noise_numbers[2] < 0 ||
       noise_numbers[2] > UINT32_MAX)
     rg_state_refuse_damaged("the noise voice holds a row of bits it cannot");
   hiss = (noise_voice){(int32_t)noise_numbers[0], (int32_t)noise_numbers[1], (uint32_t)noise_numbers[2], (int32_t)noise_numbers[3],
-                       (int32_t)noise_numbers[4], loudness_from(noise_numbers + NOISE_LOUDNESS_AT), noise_numbers[5], noise_numbers[6]};
+                       (int32_t)noise_numbers[4], (int32_t)noise_numbers[7], loudness_from(noise_numbers + NOISE_LOUDNESS_AT),
+                       noise_numbers[5], noise_numbers[6]};
 
   int64_t *own = rg_state_room((int64_t)own_count * 2);
   for (int32_t i = 0; i < own_count; i++) own[2 * i] = own_kinds[i], own[(2 * i) + 1] = own_values[i];

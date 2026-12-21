@@ -158,16 +158,30 @@ end
 # last bit to fall off left the voice and which way it stood when the speaker was last handed it,
 # its loudness, and how far through a step and to the next hand-over.
 class RgHiss
-  attr_accessor :step_ticks, :bits, :row, :high, :heard_high, :loudness, :row_progress, :hand_progress
+  attr_accessor :step_ticks, :bits, :row, :high, :heard_high, :held_sample, :loudness, :row_progress, :hand_progress
 
-  def initialize = start(0, 0, 0, 0, 0)
+  def initialize
+    @held_sample = 0
+    start(0, 0, 0, 0, 0)
+  end
+
+  # What the voice is playing now: nothing, what a hit before this one left until the new hit's first
+  # step, or the volume if the hiss is high (rg_sound.c's noise_output says why).
+  def output
+    return 0 if @step_ticks == 0 || @loudness.stays_silent?
+    return @held_sample if @held_sample >= 0
+
+    @heard_high != 0 ? RG_STEP_SIZE * @loudness.volume : 0
+  end
 
   def start(step_ticks, bits, volume, fade, sequencer_left)
+    left_on_speaker = @loudness ? output : 0
     @step_ticks = step_ticks
     @bits = bits
     @row = (1 << bits) - 1
     @high = 0
     @heard_high = 0
+    @held_sample = left_on_speaker
     @loudness = RgFading.new(volume, fade, sequencer_left)
     @row_progress = 0
     @hand_progress = 0
@@ -303,8 +317,6 @@ end
 # A hit starts with every bit of the row set, which is where the emulator picks the pattern up.
 def rg_noise_start(step_ticks, bits, volume, fade)
   @rg_hiss.start(step_ticks, bits, volume, fade, @rg_sequencer_left)
-  rg_noise_step # the first state is heard at once; the step after it is a step later
-  @rg_hiss.heard_high = @rg_hiss.high
 end
 
 # One step of the hiss: the bit at the end falls off and marks which way the voice stands, and when
@@ -331,10 +343,11 @@ def rg_noise_sample
     while hiss.row_progress >= step_length
       hiss.row_progress -= step_length
       rg_noise_step
+      hiss.held_sample = -1
     end
     hiss.heard_high = hiss.high
   end
-  sample = hiss.heard_high != 0 ? RG_STEP_SIZE * hiss.loudness.volume : 0
+  sample = hiss.output
   hiss.loudness.fade_one_sample
   sample
 end
@@ -677,8 +690,9 @@ RgSquareFields = Data.define(:wave_ticks, :eighths_high, :eighth, :eighth_progre
                             :volume, :hold_samples, :samples_left, :swells)
 
 # "sound.noise": a step's ticks, the bits in its row, the row, which way it stands and stood when
-# last heard, how far through a step and to the next hand-over, then its loudness.
-RgNoiseFields = Data.define(:step_ticks, :bits, :row, :high, :heard_high, :row_progress, :hand_progress,
+# last heard, how far through a step and to the next hand-over, what the last hit left on the speaker
+# (or -1), then its loudness.
+RgNoiseFields = Data.define(:step_ticks, :bits, :row, :high, :heard_high, :row_progress, :hand_progress, :held_sample,
                            :volume, :hold_samples, :samples_left, :swells)
 
 # A loudness as a record's last four members.
@@ -783,7 +797,7 @@ def rg_visit_noise_fields
   fields = rg_state_record("sound.noise", RgNoiseFields.new(
                                            step_ticks: hiss.step_ticks, bits: hiss.bits, row: hiss.row, high: hiss.high,
                                            heard_high: hiss.heard_high, row_progress: hiss.row_progress,
-                                           hand_progress: hiss.hand_progress, **rg_loudness_members(hiss.loudness)
+                                           hand_progress: hiss.hand_progress, held_sample: hiss.held_sample, **rg_loudness_members(hiss.loudness)
                                          ))
   unless fields.step_ticks >= 0 && (fields.step_ticks.zero? || fields.bits.between?(2, 31)) && fields.row.between?(0, 0xFFFF_FFFF)
     rg_state_refuse_damaged("the noise voice holds a row of bits it cannot")
@@ -795,5 +809,6 @@ def rg_visit_noise_fields
   hiss.heard_high = fields.heard_high
   hiss.row_progress = fields.row_progress
   hiss.hand_progress = fields.hand_progress
+  hiss.held_sample = fields.held_sample
   hiss.loudness = rg_loudness_from(fields)
 end

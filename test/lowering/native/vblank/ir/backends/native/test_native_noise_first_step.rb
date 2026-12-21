@@ -3,34 +3,41 @@
 require "test_helper"
 require "sound_comparison"
 
-# A hit on the noise voice sounds the state its row of bits starts in at once, as the console's does
-# (Pan Docs, "Audio details": the noise channel's LFSR is set to all ones when it is triggered, and
-# the channel's output is the LFSR's lowest bit), and moves to the next state a step later. The
-# desktop build used to idle low for one step and show the first state a step late, so every edge
-# of the hiss after it came a step (7.8 ms at the hiss of C3) behind the console's.
+# A hit on the noise voice starts its row of bits and its timer, changing nothing else: the speaker
+# keeps the level the last step left, and the row's first state reaches it one step later (mGBA's
+# GBAudioWriteNR44 resets the LFSR and not ch4.sample; Pan Docs, "Audio details": the output is
+# the LFSR's lowest bit, set to all ones when the channel is triggered). From silence that is a
+# step of silence, 7.8 ms at the hiss of C3, the same as the console's first edge.
 class TestNativeNoiseFirstStep < Minitest::Test
   include SoundComparison
 
-  def test_a_hit_starts_on_its_first_state_not_a_step_later
+  def drum_samples(pitch)
     program = program_of do
       enable_sound
       song :tune do
         tempo 120
-        voice(:drums, plays: :noise) { decay :none; note :C3, :whole }
+        voice(:drums, plays: :noise) { decay :none; note pitch, :whole }
       end
       play_song :tune
       game_loop {}
     end
+    native_samples(program, frames: 30, only: :noise)
+  end
 
-    samples = native_samples(program, frames: 30, only: :noise)
+  def test_a_hit_from_silence_is_heard_one_step_after_it_starts
     rate = VBlank::IR::Backends::Native::HeadlessRun::SOUND_RATE
-    first = samples.index { |sample| sample != 0 }
-    edges = (first + 1...samples.size).select { |at| samples[at] != samples[at - 1] }
+    slow = drum_samples(:C3)
+    quick = drum_samples(:C6)
+    slow_first = slow.index { |sample| sample != 0 }
+    quick_first = quick.index { |sample| sample != 0 }
+    edges = (slow_first + 1...slow.size).select { |at| slow[at] != slow[at - 1] }
 
-    assert_operator samples[first], :>, 0, "the first state of the row is high"
-    # The row of ones holds the speaker high for 14 steps, and a step of C3's hiss is 1/128 of a
-    # second, so the first edge comes 109 ms on.
-    assert_in_delta 14 * rate / 128.0, edges.first - first, rate * 0.0005
+    assert_operator slow[slow_first], :>, 0, "the first state of the row is high"
+    # A step of C3's hiss is 1/128 of a second and one of C6's 1/1024. The emulator's recording
+    # starts C3's hiss 301 samples at 44,100 a second (6.83 ms) after C6's, which is the same gap.
+    assert_in_delta rate * ((1 / 128.0) - (1 / 1024.0)), slow_first - quick_first, rate * 0.0005
+    # The row of ones holds the speaker high for 14 steps, so the first edge comes 109 ms on.
+    assert_in_delta 14 * rate / 128.0, edges.first - slow_first, rate * 0.0005
   end
 
   # The channel's digital output is 0 to 15 and its DAC maps that to the speaker (Pan Docs, "Audio
