@@ -395,12 +395,18 @@ module VBlank
             # clock and the poll sounds a sample on each of its ticks. Only for a game that has a
             # recorded part, so that every other game's player is the same bytes it was. Set by
             # #with_recordings around the program.
-            def takes_recordings? = plays_songs? && [true, :glides].include?(Thread.current.thread_variable_get(:genesis_clock_driver_recordings))
+            def takes_recordings? = plays_songs? && [true, :glides, :plays].include?(Thread.current.thread_variable_get(:genesis_clock_driver_recordings))
 
             # ...and, of those, whether a note of the game's songs glides (ClockRecordings,
             # :recording_glide), which only a game that names a glide carries the code for.
             # +takes+ is :glides for such a game.
             def takes_glides? = plays_songs? && Thread.current.thread_variable_get(:genesis_clock_driver_recordings) == :glides
+
+            # ...and, of those, whether the game plays recordings itself
+            # (`play_sample`, `stop_sample`), which the player takes as requests (ClockRecordings
+            # :own_play_sample). +takes+ is :plays for such a game, which has no recorded song part
+            # or glide.
+            def takes_plays? = plays_songs? && Thread.current.thread_variable_get(:genesis_clock_driver_recordings) == :plays
 
             # Runs the block with the Z80's player made as +takes+ says (#takes_recordings?).
             def with_recordings(takes)
@@ -424,6 +430,14 @@ module VBlank
               Thread.current.thread_variable_set(:genesis_clock_driver_own, before)
             end
 
+            # What the cartridge whose labels are +code+ was built with (#with_recordings).
+            def recordings_built_like(code)
+              return :glides if code.key?("rt_clock_driver_glides")
+              return :plays if code.key?("rt_clock_driver_samples")
+
+              code.key?("rt_clock_driver_recordings")
+            end
+
             # Runs the block built like the cartridge whose labels are +code+ (Places#code): with
             # the reader and the log it has, so a program made in it has the cartridge's own
             # addresses.
@@ -431,7 +445,7 @@ module VBlank
               with_clock_driver_built(rom_reader: code.key?("rt_clock_driver_reader"), z80_log: code.key?("rt_clock_driver_logs"), z80_probe: code.key?("rt_clock_driver_probe"),
                                       plays_songs: code.key?("rt_clock_driver_plays"), holds_voices: code.key?("rt_clock_driver_holders")) do
                 with_own_sounds(code.key?("rt_clock_driver_wave") ? :wave : code.key?("rt_clock_driver_own")) do
-                  with_recordings(code.key?("rt_clock_driver_glides") ? :glides : code.key?("rt_clock_driver_recordings")) do
+                  with_recordings(recordings_built_like(code)) do
                     with_music_volume(code.key?("rt_clock_driver_levels"), silent_stops: code.key?("rt_clock_driver_silent")) { yield }
                   end
                 end
@@ -1030,6 +1044,7 @@ module VBlank
               asm.label("rt_clock_driver_holders") if holds_voices?
               asm.label("rt_clock_driver_recordings") if plays_songs? && recordings
               asm.label("rt_clock_driver_glides") if plays_songs? && recordings == :glides
+              asm.label("rt_clock_driver_samples") if plays_songs? && recordings == :plays
               asm.label("rt_clock_driver_levels") if plays_songs? && level
               asm.label("rt_clock_driver_silent") if plays_songs? && level && plan.silent_stops_ticks
               asm.lea(asm.abs_l("rt_clock_driver_program"), asm.a(0))

@@ -47,7 +47,7 @@ module VBlank
               kinds = program.walk.map(&:kind)
               return :wave if kinds.include?(:wave)
 
-              kinds.intersect?(%i[beep noise stop_wave])
+              kinds.intersect?(%i[beep noise stop_wave play_sample stop_sample])
             end
 
             # Whether +program+ holds its music, so its player looks (Runtime::Music::TUNE_HELD).
@@ -68,14 +68,19 @@ module VBlank
                 program.walk.any? { |node| node.kind == :song && node.voices.any? { |part| IR::Tunes.part_kind(part) == :recorded } }
             end
 
-            # Whether the Z80 plays this game's recorded song parts: it plays the songs (the test
-            # build of the clock driver), and every recording in the game is a song part's.
-            def self.z80_recorded_parts?(program)
-              return false unless Runtime::ClockDriver.wanted? && Runtime::ClockDriver.plays_songs? && Runtime::ClockDriver.reads_rom?
-
-              kinds = program.walk.map(&:kind)
-              !kinds.intersect?(%i[play_sample stop_sample]) && samples?(program)
+            # Whether the Z80 plays this game's recordings, a song part's or the game's own
+            # (`play_sample`): it plays the songs (the test build of the clock driver).
+            def self.z80_recordings?(program)
+              Runtime::ClockDriver.wanted? && Runtime::ClockDriver.plays_songs? && Runtime::ClockDriver.reads_rom? && samples?(program)
             end
+
+            # Whether the game plays a recording itself (`play_sample`), as the Z80 does in such a
+            # game.
+            def self.plays_samples?(program) = program.walk.any? { |node| node.kind == :play_sample }
+
+            # The song table the Z80 reads the game's recordings from, which also knows each play's
+            # row.
+            def z80_play_table = @z80_play_table ||= Genesis::Z80SongTable.new(@program)
 
             # The table of the game's plays, one row each (Runtime::Recordings), labelled "recording_plays", and
             # each recording it plays, as the bytes the DAC takes: from nought to 255, the middle quiet.
@@ -194,11 +199,15 @@ module VBlank
             def refuse_unmade_z80_song_parts!
               Genesis::Z80SongTable.new(@program).data
               recorded = Lowering::Sound.recorded_song_parts?(@program)
+              plays = Lowering::Sound.plays_samples?(@program)
               asked = {
                 "a song part that plays a recording, in a game with sound effects (the sound processor does not have the time to start an effect and a recorded note together)" => recorded && @music.effects?,
                 "a song part that plays a recording, in a game that sets the music volume" => recorded && Genesis::Music.follows_level?(@program),
                 "a song part that plays a recording, in a game that makes a `wave` (the sound processor does not have the time to write the wave and start a recorded note together)" => recorded && Lowering::Sound.own_sounds?(@program) == :wave,
                 "a song part that plays a recording, in a game that plays recordings of its own (`play_sample`)" => recorded && @program.walk.any? { |node| %i[play_sample stop_sample].include?(node.kind) },
+                "a recording of its own (`play_sample`), in a game with sound effects (the sound processor does not have the time to start an effect and a recording together)" => plays && @music.effects?,
+                "a recording of its own (`play_sample`), in a game that sets the music volume" => plays && Genesis::Music.follows_level?(@program),
+                "a recording of its own (`play_sample`), in a game that makes a `wave`" => plays && Lowering::Sound.own_sounds?(@program) == :wave,
                 "sound effects, in a player built without room for them" => @music.effects? && !Runtime::ClockDriver.holds_voices?,
                 "sound effects that start on a tick of the effects' count (`effects_start: :on_next_tick`)" => @music.effects? && IR::Tunes.effects_start_on_tick?(@program),
                 "a song asked for with `this_frame: true`" => @program.walk.any? { |node| %i[play_song play_from_list].include?(node.kind) && node.this_frame },
@@ -292,8 +301,13 @@ module VBlank
               @plays.index(row)
             end
 
-            # Reference#exec_play_sample (Reference::Mixer#start).
+            # Reference#exec_play_sample (Reference::Mixer#start). Where the Z80 plays the
+            # recordings, the request names the play's row in the song table and the recording (as a
+            # number from 1), and its log entry: the Z80 logs the play and starts it if its one
+            # place is free.
             def emit_play_sample(node)
+              return emit_z80_play_sample(node) if Lowering::Sound.z80_recordings?(@program)
+
               info = Assets::Sample.of(declared_sample(node.name))
               frequency = VBlank::Audio::Music::NOTE_FREQUENCIES.fetch(node.pitch || info.note || :C4)
               back = node.loop ? (info.loop_length.positive? ? info.loop_length : info.length) : 0
@@ -301,8 +315,32 @@ module VBlank
               runtime_call("rt_recordings_play", [Build.int(row)])
             end
 
+            def emit_z80_play_sample(node)
+              refuse_z80_loop!(node)
+              named = (@samples.keys.index(node.name) + 1) << 16
+              sound_call("rt_sound_sample", [Build.int(named | z80_play_table.play_row_place(node)), Build.int(sound_entry_number([:sample, node.name]))])
+            end
+
+            # A recording that goes round again is not made on the Z80 yet: its reader has no way
+            # back.
+            def refuse_z80_loop!(node)
+              return unless node.loop
+
+              raise NotMadeYet.new("The game plays #{node.name.inspect} with `loop: true`. The Genesis sound processor does not make a recording that goes round again yet. " \
+                                   "To fix this, play it once, or play it again when it ends.", part: "a recording that goes round")
+            end
+
+            # Where the Z80 plays the recordings, the request names the recording as a number from
+            # 1, or 0 for them all.
+            def emit_z80_stop_sample(node)
+              named = node.name ? @samples.keys.index(node.name) + 1 : 0
+              sound_call("rt_sound_stop_sample", [Build.int(named), Build.int(sound_entry_number([:stop_sample]))])
+            end
+
             # Reference#exec_stop_sample (Reference::Mixer#stop): the recording's place freed, or the place.
             def emit_stop_sample(node)
+              return emit_z80_stop_sample(node) if Lowering::Sound.z80_recordings?(@program)
+
               name = node.name ? @samples.keys.index(node.name) : Runtime::Recordings::ALL
               runtime_call("rt_recordings_stop", [Build.int(name), Build.int(sound_entry_number([:stop_sample]))])
             end

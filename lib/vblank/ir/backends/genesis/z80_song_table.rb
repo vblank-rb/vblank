@@ -340,6 +340,13 @@ module VBlank
             @rows.each_index.to_h { |row| [@rows_at + (row * row_bytes), @rows.fetch(row)] }
           end
 
+          # The place in the table of the row for the game's `play_sample` +node+ (a recording and a
+          # pitch), which the 68000 hands the Z80 to ask for the play. Public for the lowering.
+          def play_row_place(node)
+            data
+            @rows_at + (@play_rows.fetch([node.name, play_frequency(node)]) * row_bytes)
+          end
+
           # The step, in 65536ths of a sample a tick of the first timer, that a note of recording
           # +name+
           # at +frequency+ is read at: what its row holds. Public for the checked run
@@ -418,6 +425,7 @@ module VBlank
             append_level_entries(table)
             append_wave_rows(table, wave_rows)
             append_psg_rows(table, psg_rows)
+            register_play_rows
             append_recordings(table)
             refuse_table_too_long!(table)
             table
@@ -737,18 +745,18 @@ module VBlank
           # (Runtime::ClockRecordings), whatever the pitch, so a note of any pitch is a row with its
           # own step. A step too big for the Z80's reader, or for the move of a wake, is refused in
           # plain words.
-          def row_for(name, frequency)
+          def row_for(name, frequency, who: "A song part plays")
             declared = declared_samples.fetch(name) { raise LoweringError, "the instrument #{name.inspect} is not declared" }
             info = Assets::Sample.of(declared)
             if info.loop_length.positive?
-              raise Lowering::NotMadeYet.new("A song part plays #{name.inspect}, which goes round again at its end (it has a hold point). " \
+              raise Lowering::NotMadeYet.new("#{who} #{name.inspect}, which goes round again at its end (it has a hold point). " \
                                              "The Genesis sound processor does not make that yet. " \
                                              "To fix this, declare the recording with no hold point.", part: "a recording that goes round")
             end
             clock = Console::GENESIS.sample_clock(declared.rate)
             mixer_step = IR::Mixing.step(info, frequency, clock.rate)
             step = [Runtime::Recordings.z80_fine_step(mixer_step, clock.rate), 1].max
-            refuse_too_fast_recording!(name, step)
+            refuse_too_fast_recording!(name, step, who)
             # What the interpreter's mixer reads in a frame (Reference::Mixer#mix), held to the
             # four bytes a
             # row keeps: a frame that reads more than that frees any recording at once.
@@ -760,10 +768,10 @@ module VBlank
           # more).
           def wake_gap_ticks = @wake_gap_ticks ||= Runtime::ClockDriver.wake_gap_ticks(Runtime::Wakes.plan_of(@program))
 
-          def refuse_too_fast_recording!(name, step)
+          def refuse_too_fast_recording!(name, step, who)
             return if step < MOST_RECORDING_STEP && advance_bytes(step, wake_gap_ticks + 1).any?
 
-            raise Lowering::NotMadeYet.new("A song part plays #{name.inspect} at a speed that is too fast for the Genesis sound processor. " \
+            raise Lowering::NotMadeYet.new("#{who} #{name.inspect} at a speed that is too fast for the Genesis sound processor. " \
                                            "It plays #{MOST_RECORDING_STEP / 65_536} or more samples of the recording for each sample the sound chip makes, " \
                                            "or covers #{MOST_WAKE_MOVE} or more of them between two wakes. " \
                                            "To fix this, play the recording at a lower pitch, or declare it at a lower rate.", part: "a recorded note too fast")
@@ -780,6 +788,24 @@ module VBlank
           end
 
           def declared_samples = @sample_nodes
+
+          # A row for each recording the game plays itself (`play_sample`) at each pitch, after the
+          # songs' own rows. Its place in the table is what the 68000 hands the Z80 to ask for the
+          # play (#play_row_place).
+          def register_play_rows
+            @play_rows = {}
+            @program.walk.each do |node|
+              next unless node.kind == :play_sample
+
+              frequency = play_frequency(node)
+              @play_rows[[node.name, frequency]] ||= row_for(node.name, frequency, who: "The game plays")
+            end
+          end
+
+          def play_frequency(node)
+            info = Assets::Sample.of(declared_samples.fetch(node.name) { raise LoweringError, "the instrument #{node.name.inspect} is not declared" })
+            Audio::Music::NOTE_FREQUENCIES.fetch(node.pitch || info.note || :C4)
+          end
 
           # Whether a note of the game's songs glides, so that each row also carries the mixer's
           # frame

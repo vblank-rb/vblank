@@ -221,8 +221,8 @@ module VBlank
           tune_tempo_steps = (IR::Tunes.tune_tempo_steps(program) if tempo_step)
           # A song's recorded parts are the Z80's to play where it plays the songs and the game
           # plays no recording of its own: the 68000 then keeps no recordings (Runtime::ClockRecordings).
-          z80_recordings = Lowering::Sound.z80_recorded_parts?(program)
-          z80_recordings = :glides if z80_recordings && Music.glides?(program)
+          z80_recordings = Lowering::Sound.z80_recordings?(program)
+          z80_recordings = (Lowering::Sound.plays_samples?(program) ? :plays : (Music.glides?(program) ? :glides : true)) if z80_recordings
           samples = Lowering::Sound.samples?(program) && !z80_recordings
           over = picture == :painted && IR::SpritesOverPicture.any?(program)
           counted = IR::Frames.counts_from_power_on?(program)

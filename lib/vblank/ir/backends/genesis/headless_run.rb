@@ -835,6 +835,20 @@ module VBlank
 
           def in_interpreter_words(entries) = entries.map { |entry| Music.interpreter_entry(entry) }
 
+          # Whether the Z80 plays recordings the game starts itself (`play_sample`), taken as
+          # requests (Runtime::ClockRecordings#emit_own_plays).
+          def z80_plays_samples? = z80_plays? && @rom.built.code.key?("rt_clock_driver_samples")
+
+          # How many passes after the interpreter's mixer starts or frees a game's recording the Z80
+          # can: the request is made as the pass ends, and the next wake takes it, at most a wake's
+          # length on. Measured at 25, 40, 50 and 100 wakes a second, with the request on four
+          # passes in a row: the Z80 is one pass behind, and two at 25 wakes a second where the
+          # wake is more than two passes long.
+          def z80_play_lag_passes
+            plan = Runtime::Wakes.plan_of(@rom.built.source_program)
+            [plan.wake.div(Runtime::Wakes.lines_a_frame), 1].max
+          end
+
           # Whether the Z80 plays the game's recorded song parts (Runtime::ClockRecordings).
           def z80_recording? = z80_plays? && @rom.built.code.key?("rt_clock_driver_recordings")
 

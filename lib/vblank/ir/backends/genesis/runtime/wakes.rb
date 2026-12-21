@@ -235,7 +235,7 @@ module VBlank
             # Z80's player (ClockPlayer::OWN_SILENCE and the rest) reads the same numbers in
             # every game.
             Z80_MADE = "_made_on_z80"
-            Z80_OWN_SOUND_ROUTINES = %w[rt_sound_silence rt_sound_log rt_music_stop_wobble rt_music_stop_shapes rt_music_stop_swell rt_sound_wave rt_sound_beep rt_sound_noise].freeze
+            Z80_OWN_SOUND_ROUTINES = %w[rt_sound_silence rt_sound_log rt_music_stop_wobble rt_music_stop_shapes rt_music_stop_swell rt_sound_wave rt_sound_beep rt_sound_noise rt_sound_sample rt_sound_stop_sample].freeze
 
             # What the 68000 queues for the game's own sound request +name+: the routine, or in a
             # game the Z80 plays the songs of, the label that does nothing.

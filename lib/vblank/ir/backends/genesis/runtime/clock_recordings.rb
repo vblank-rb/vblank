@@ -118,6 +118,11 @@ module VBlank
             # The part of a sample the reader is past the place KEPT_PLACE says, in 65536ths, as the
             # last wake left it: two bytes, the last of the state.
             MODEL_FRACTION = STATE + 38
+            # The number, from 1, of the recording a game's play
+            # (`play_sample`) is sounding, which a `stop_sample` that names a recording is held to:
+            # one byte, in the gap before PLAYING_BANK.
+            PLAYING_NAME = STATE + 5
+            # The requests of a game's own plays (ClockPlayer::OWN_PLAY_SAMPLE and OWN_STOP_SAMPLE).
             # One where a wake ran on past the next overflow of Timer B, which the chip's one flag
             # for it shows only as that overflow lost: the interval after it is two gaps long.
             TIMER_B_PASSED = STATE + 15
@@ -176,6 +181,7 @@ module VBlank
                   emit_mixer_frame(z)
                 end
                 emit_stretches(z)
+                emit_own_plays(z) if ClockDriver.takes_plays?
               end
             end
 
@@ -412,6 +418,102 @@ module VBlank
               z.load :a, DAC_REGISTER
               z.load :c, DAC_QUIET
               z.jump :chip_write
+            end
+
+            # The game's own plays, taken from the ring as the wake takes its batch (ClockPlayer
+            # :player_own_command, with HL on the request's byte, BC kept by the caller; each number
+            # is a long, high byte first).
+            #
+            # ### :own_play_sample
+            #
+            # The first number holds the place of the play's row in the table (its low word) and, in
+            # the byte above, the recording's number from 1; the second is the sound log's entry.
+            # The entry is logged whether or not the play is heard, as the interpreter's mixer logs
+            # a play that found every voice busy (Reference::Mixer#start). The chip has one place
+            # for a recording (a Genesis plays one at a time), so a play asked for while a recording
+            # sounds, or after another play of the same wake, is dropped. Otherwise the row is read
+            # as a recorded note's is (#emit_recorded_note) and written as a play asked for, which
+            # the wake starts once its batch is taken (:recording_wake).
+            #
+            # ### :own_stop_sample
+            #
+            # The first number is the recording's number from 1, or nought for every one; the second
+            # the sound log's entry. It is logged, and the place freed if the recording it names is
+            # the one sounding, or it names none.
+            def emit_own_plays(z)
+              z.label :own_play_sample
+              4.times { z.inc :l }
+              z.load :e, [:hl]
+              z.dec :l
+              z.load :d, [:hl]
+              z.dec :l
+              z.load :b, [:hl]
+              if ClockDriver.logs_sound?
+                z.push :de
+                5.times { z.inc :l }
+                z.load :d, [:hl]
+                z.inc :l
+                z.load :e, [:hl]
+                z.call :log_entry
+                z.pop :de
+              end
+              z.load :hl, [PLAYING_ROW]
+              z.load :a, :h
+              z.or_a :l
+              z.jump :nz, :player_command_done
+              z.ex_de_hl
+              z.load [PLAYING_ROW], :hl
+              z.ex_de_hl
+              z.load :a, :b
+              z.load [PLAYING_NAME], :a
+              z.call :rom_open
+              z.call :table_open
+              z.call :fetch
+              z.load :e, :a
+              z.call :fetch
+              z.load :d, :a
+              z.push :de
+              z.load :de, ASKED_COUNT
+              z.load :b, ROW_FIELD_BYTES
+              z.label :own_play_row_byte
+              z.call :fetch
+              z.load [:de], :a
+              z.inc :de
+              z.decrement_jump_not_zero :own_play_row_byte
+              z.pop :de
+              z.call :table_at
+              z.load [ASKED_PLACE], :hl
+              z.load [ASKED_BANK], :bc
+              z.call :rom_close
+              z.load :a, 1
+              z.load [ASKED], :a
+              z.jump :player_command_done
+              z.label :own_stop_sample
+              4.times { z.inc :l }
+              z.load :b, [:hl]
+              if ClockDriver.logs_sound?
+                3.times { z.inc :l }
+                z.load :d, [:hl]
+                z.inc :l
+                z.load :e, [:hl]
+                z.call :log_entry
+              end
+              z.load :hl, [PLAYING_ROW]
+              z.load :a, :h
+              z.or_a :l
+              z.jump :z, :player_command_done
+              z.load :a, :b
+              z.or_a :a
+              z.jump_relative :z, :own_stop_sample_now
+              z.load :a, [PLAYING_NAME]
+              z.cp_a :b
+              z.jump :nz, :player_command_done
+              z.label :own_stop_sample_now
+              z.xor_a :a
+              z.load [ASKED], :a
+              z.load [PLAYING_NAME], :a
+              z.call :recording_stop
+              z.jump :player_command_done
             end
 
             # A note that glides (:recording_glide, called where a part's note is written, in a game

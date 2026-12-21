@@ -420,6 +420,8 @@ module VBlank
             OWN_WAVE = 5 # a wave (ClockDriver.takes_wave?)
             OWN_BEEP = 6
             OWN_NOISE = 7
+            OWN_PLAY_SAMPLE = 8 # a recording the game plays itself (ClockDriver.takes_plays?)
+            OWN_STOP_SAMPLE = 9
 
             module_function
 
@@ -1193,6 +1195,12 @@ module VBlank
               z.jump :z, :own_beep
               z.dec :a
               z.jump :z, :own_noise
+              if ClockDriver.takes_plays?
+                z.dec :a
+                z.jump :z, :own_play_sample
+                z.dec :a
+                z.jump :z, :own_stop_sample
+              end
               z.jump :player_command_done
               emit_own_wave(z) if ClockDriver.takes_wave?
               emit_own_psg_sound(z)
