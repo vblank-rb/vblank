@@ -601,6 +601,22 @@ class TestRoomyMemory < Minitest::Test
     assert_equal roomy.used, kept.sum(&:bytes) + record
   end
 
+  # Effects on a sound driver's timer are walked by its wakes, so the build makes no strike list
+  # for them, and the memory check counts none.
+  def test_the_memory_check_counts_no_strike_list_for_effects_on_a_sound_drivers_timer
+    score = VBlank::Audio::Score
+    notes = %i[C4 E4].each_with_index.map { |key, n| score::Note.new(at: n * 10, key: key) }
+    game = VBlank.game("DRIVEN", consoles: %i[gba]) do
+      screen :tiled
+      sound_driver
+      enable_sound
+      sfx = sound_effects :sfx, [score.new(tempo: 150, parts: [score::Part.new(plays: nil, notes: notes)])]
+      game_loop { sfx.play 0 if pressed(:a) }
+    end
+
+    refute_includes GBA::Roomy.reserved_by_build(game.program).map(&:label), "the sound effects' strike list"
+  end
+
   # A game whose state fits reads nothing about a second memory it never met.
   def test_a_game_that_fits_says_nothing_about_it
     rom = build("SMALL") do

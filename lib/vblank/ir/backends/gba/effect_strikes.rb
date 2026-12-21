@@ -94,9 +94,13 @@ module VBlank
           LR = 14
           PC = 15
 
-          # How much roomy memory the list takes, for the build's memory check (Roomy.reserved_by_build),
-          # given the effects' song nodes (Audio.effect_songs): nought unless they are on a timer.
-          def self.list_bytes(effect_songs) = effect_songs.any?(&:timer_rate) ? LIST_BYTES : 0
+          # How much roomy memory the list takes, for the build's memory check
+          # (Roomy.reserved_by_build), given the effects' song nodes (Audio.effect_songs): nought
+          # unless they are on a timer of their own. Effects on a sound driver's timer (an
+          # interrupt rate) are walked by its wakes, and no list is made for them.
+          def self.list_bytes(effect_songs)
+            effect_songs.any? { |song| song.timer_rate && !song.interrupt_rate } ? LIST_BYTES : 0
+          end
 
           # +step+ is the effects' count's step a frame (IR::Tunes.effect_clock_step); +timer+ the
           # hardware timer taken for the alarm, or nil; +line_free+ answers whether the line match is
