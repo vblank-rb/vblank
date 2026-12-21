@@ -15,7 +15,9 @@ class TestSongTakingAVoiceBackFromAShortEffectOnTheGenesis < Minitest::Test
   Part = Score::Part
   Note = Score::Note
 
-  WAKES_PER_SECOND = 54_577 / 1000r
+  # About 54.577 wakes a second, as a whole number of the console's cycles a wake (983,806 of its
+  # 53,693,175 a second): the games built as C, JavaScript and Ruby count no other rate exactly.
+  WAKES_PER_SECOND = 53_693_175 / 983_806r
   PLAYS = 110
   ASKED_EVERY = 4
   FRAMES = (PLAYS * ASKED_EVERY) + 20
