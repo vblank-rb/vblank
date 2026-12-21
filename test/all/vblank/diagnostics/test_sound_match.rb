@@ -1,0 +1,167 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# The one comparison of two recordings (Diagnostics::SoundMatch): each of its tolerances has a test
+# that fails a step past it and one that passes a step inside it, on sound made here from square
+# waves and a hiss, so no emulator is needed and every run plays it.
+class TestSoundMatch < Minitest::Test
+  SoundMatch = VBlank::Diagnostics::SoundMatch
+
+  Heard = Struct.new(:samples, :rate)
+
+  FRAME = 280_896 / 16_777_216.0 # one of the Advance's frames, in seconds
+
+  # A square note: when it starts and how long it lasts in seconds, its pitch, its volume (1 to 15)
+  # and how many eighths of its wave are high.
+  Note = Data.define(:start, :length, :hertz, :volume, :eighths) do
+    def initialize(start:, length: 0.3, hertz: 440.0, volume: 12, eighths: 4) = super
+  end
+
+  THREE = [Note.new(start: 0.10, hertz: 440.0), Note.new(start: 0.55, hertz: 660.0), Note.new(start: 1.00, hertz: 330.0)].freeze
+
+  def test_a_recording_matches_itself
+    assert_match_of(heard(THREE), heard(THREE))
+  end
+
+  def test_the_same_notes_at_another_sample_rate_match
+    assert_match_of(heard(THREE, rate: 44_100), heard(THREE, rate: 48_000))
+  end
+
+  def test_a_recording_shifted_within_the_allowed_lag_matches_and_the_lag_is_found
+    result = SoundMatch.compare(heard(THREE), heard(THREE, shift: 2 * FRAME))
+
+    assert_predicate result, :match?, result.report
+    assert_in_delta 2 * FRAME, result.lag_seconds, 0.002
+  end
+
+  def test_a_recording_shifted_past_the_allowed_lag_does_not
+    result = SoundMatch.compare(heard(THREE), heard(THREE, shift: 0.2))
+
+    refute_predicate result, :match?
+    assert_includes result.differences.map(&:kind), :lag
+  end
+
+  def test_a_note_a_frame_late_while_the_others_are_on_time_does_not_match
+    late = THREE.dup
+    late[2] = Note.new(start: 1.00 + FRAME, hertz: 330.0)
+
+    assert_difference :onset, heard(THREE), heard(late)
+  end
+
+  def test_a_note_a_window_late_does_not_match
+    late = THREE.dup
+    late[1] = Note.new(start: 0.55 + SoundMatch::WINDOW_SECONDS, hertz: 660.0)
+
+    refute_predicate SoundMatch.compare(heard(THREE), heard(late)), :match?
+  end
+
+  def test_a_note_a_tenth_of_a_frame_late_matches
+    late = THREE.dup
+    late[2] = Note.new(start: 1.00 + (FRAME / 10), hertz: 330.0)
+
+    assert_match_of(heard(THREE), heard(late))
+  end
+
+  def test_a_pitch_a_semitone_off_does_not_match
+    off = THREE.dup
+    off[1] = Note.new(start: 0.55, hertz: 660.0 * (2**(1 / 12.0)))
+
+    assert_difference :pitch, heard(THREE), heard(off)
+  end
+
+  def test_a_pitch_a_fifth_of_a_semitone_off_matches
+    off = THREE.dup
+    off[1] = Note.new(start: 0.55, hertz: 660.0 * (2**(20 / 1200.0)))
+
+    assert_match_of(heard(THREE), heard(off))
+  end
+
+  def test_a_loudness_3_decibels_off_does_not_match
+    loud = THREE.dup
+    loud[0] = Note.new(start: 0.10, hertz: 440.0, volume: 12 * (10**(3 / 20.0)))
+
+    assert_difference :loudness, heard(THREE), heard(loud)
+  end
+
+  def test_a_loudness_a_step_off_matches
+    step = THREE.dup
+    step[0] = Note.new(start: 0.10, hertz: 440.0, volume: 11)
+
+    assert_match_of(heard(THREE), heard(step))
+  end
+
+  def test_a_missing_note_does_not_match
+    assert_difference :missing_note, heard(THREE), heard(THREE.first(2))
+  end
+
+  def test_an_extra_note_does_not_match
+    assert_difference :extra_note, heard(THREE.first(2)), heard(THREE)
+  end
+
+  def test_a_half_wave_against_a_quarter_wave_does_not_match
+    thin = THREE.dup
+    thin[1] = Note.new(start: 0.55, hertz: 660.0, eighths: 2)
+
+    assert_difference :tone, heard(THREE), heard(thin)
+  end
+
+  def test_a_hiss_matches_itself_and_not_a_hiss_a_rung_out
+    hiss = ->(step_hz) { Heard.new(hiss_samples(step_hz, 44_100), 44_100) }
+
+    assert_match_of(hiss.call(8_000), hiss.call(8_000))
+    assert_difference :tone, hiss.call(8_000), hiss.call(8_000 * (1 + (1 / 7.0)))
+  end
+
+  private
+
+  # A recording of +notes+ at +rate+, +shift+ seconds late.
+  def heard(notes, rate: 44_100, shift: 0.0)
+    total = ((notes.map { |note| note.start + note.length }.max + 0.2 + shift) * rate).round
+    samples = Array.new(total, 0)
+    notes.each { |note| render(samples, note, rate, shift) }
+    Heard.new(samples, rate)
+  end
+
+  def render(samples, note, rate, shift)
+    first = ((note.start + shift) * rate).round
+    length = (note.length * rate).round
+    amplitude = note.volume * 1092
+    length.times do |at|
+      phase = ((at * note.hertz / rate) % 1.0) * 8
+      high = phase < note.eighths
+      samples[first + at] += high ? amplitude * (8 - note.eighths) / 8 : -amplitude * note.eighths / 8
+    end
+  end
+
+  # Half a second of a shift register's hiss stepping +step_hz+ times a second, held between steps.
+  def hiss_samples(step_hz, rate)
+    row = 0x7FFF
+    held = 0
+    carry = 0.0
+    Array.new(rate / 2) do
+      carry += step_hz.fdiv(rate)
+      while carry >= 1.0
+        carry -= 1.0
+        fell = row & 1
+        row >>= 1
+        row ^= 0x6000 if fell == 1
+        held = fell
+      end
+      held == 1 ? 6000 : -6000
+    end
+  end
+
+  def assert_match_of(first, second)
+    result = SoundMatch.compare(first, second)
+
+    assert_predicate result, :match?, result.report
+  end
+
+  def assert_difference(kind, first, second)
+    result = SoundMatch.compare(first, second)
+
+    refute_predicate result, :match?, "the two matched"
+    assert_includes result.differences.map(&:kind), kind, result.report
+  end
+end
