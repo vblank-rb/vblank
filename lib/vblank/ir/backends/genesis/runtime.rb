@@ -50,7 +50,9 @@ module VBlank
                       effect_tempo_now: false, fm: false, exact_loop: false, takes_voices: false, falls: false, part_loops: false, short_notes: false, part_exact: false, note_ends: false, wakes: nil)
             Frame.reserve(memory, counted: counted, second_pad: second_pad, tap_plugs: tap_plugs)
             Picture.reserve(memory, picture: picture, colors: colors, sprites: sprites_over_picture, scene_tiles: scene_tiles, bends: bends)
-            Sound.reserve(memory, falls: falls, exact_loop: exact_loop || part_exact) if sound
+            blank_ticks = sound && !samples && wakes.nil? && !ClockDriver.wanted?
+            Sound.reserve(memory, falls: falls, exact_loop: exact_loop || part_exact, blank_ticks: blank_ticks) if sound
+            Wakes.reserve_held(memory) if blank_ticks
             Recordings.reserve(memory, glides: glides, sides: recorded_sides) if samples
             return unless songs
 
@@ -122,6 +124,7 @@ module VBlank
                                     narrow_notes: narrow_song_notes, wakes: wakes) if music
             Wakes.emit(asm, memory, wakes, effects: effects, level_from: level_from, samples: !plays.nil?,
                                            falls: memory.reserved?(Sound::FALL_STEPS)) if wakes && music
+            Wakes.emit_held(asm, memory, songs: !music.nil?, effects: effects) if sound && Sound.blank_ticks?(memory)
             Recordings.emit(asm, memory) if plays
             ClockDriver.emit_start(asm, wakes, level: !level_from.nil?, own_sounds: own_sounds, recordings: z80_recordings) if clock_driver
             ClockDriver.emit_begin(asm) if clock_driver

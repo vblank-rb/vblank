@@ -76,6 +76,7 @@ module VBlank
             # in D1.
             ENTRY_BYTES = 12
             MOST_REQUESTS = 128
+            HELD_MOST_REQUESTS = 64 # In a game with no timer, which has no wake to empty the queue
 
             # The most units a line is counted in: a frame's lines times this must stay under 2**31,
             # and the line of the next wake is worked out with a divide by it (a word).
@@ -159,9 +160,15 @@ module VBlank
 
             # The label the game's request +name+ is applied by: the routine itself where the game
             # asks for sound at once, the queue's stub under +name+ otherwise.
-            def applied_label(memory, name) = queued?(memory) ? "#{name}#{APPLIED}" : name
+            def applied_label(memory, name) = holds_requests?(memory) ? "#{name}#{APPLIED}" : name
 
-            def queued?(memory) = memory.reserved?(QUEUE)
+            # Whether the game's sound is on a driver's timer, the clock the wakes run on.
+            def queued?(memory) = memory.reserved?(NEXT)
+
+            # Whether the game's requests wait in the queue for the end of their pass: a game on a
+            # timer, and a game with no timer whose blank interrupt moves the sound on while a
+            # pass runs long (Sound.blank_ticks?, #reserve_held).
+            def holds_requests?(memory) = memory.reserved?(QUEUE)
 
             # +effects+ is how many sound effects the game has, +level+ whether it sets the music volume.
             def reserve(memory, plan, effects:, level:)
@@ -175,6 +182,25 @@ module VBlank
 
               memory.reserve(Music::EFFECT_TICKED, 2)
               [Music::EFFECT_TEMPO, Music::TEMPO_NOW].each { |name| memory.reserve(name, 2) } unless plan.on_song_tempo
+            end
+
+            # The queue of a game with no timer (Sound.blank_ticks?): nothing of the wakes' clock,
+            # and a queue of HELD_MOST_REQUESTS, for the requests of one pass.
+            def reserve_held(memory)
+              [QUEUED, APPLYING].each { |name| memory.reserve(name, 2) }
+              memory.reserve(QUEUE, HELD_MOST_REQUESTS * ENTRY_BYTES)
+            end
+
+            # How many requests the queue holds before one that finds it full applies them all.
+            def queue_capacity(memory) = queued?(memory) ? MOST_REQUESTS : HELD_MOST_REQUESTS
+
+            # What a game with no timer needs of the queue (#reserve_held): the stubs the game asks
+            # through, and the routine that applies the queue, which a pass's wait calls first
+            # (Frame#emit_apply_held_requests). +songs+ for a game with songs.
+            def emit_held(asm, memory, songs:, effects:)
+              at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
+              emit_stubs(asm, at, memory, effects: effects.positive?, songs: songs)
+              emit_drain(asm, at)
             end
 
             # Where the music code reads the volume in a game on a timer: the copy a pass's end
@@ -253,8 +279,9 @@ module VBlank
 
             # The game's name for each routine it asks through: it puts the request in the queue.
             # A0 is the routine that applies it; D0 and D1 are what the game handed.
-            def emit_stubs(asm, at, memory, effects:, clock_driver: false)
-              names = MUSIC_ROUTINES + (hold_routines?(memory) ? HOLD_ROUTINES : []) + (effects ? EFFECT_ROUTINES : [])
+            def emit_stubs(asm, at, memory, effects:, clock_driver: false, songs: true)
+              names = songs ? MUSIC_ROUTINES + (hold_routines?(memory) ? HOLD_ROUTINES : []) : []
+              names += EFFECT_ROUTINES if effects
               names.each do |name|
                 asm.label(name)
                 asm.bsr("rt_wakes_effect_number") if name == EFFECT_ROUTINES.first && ClockDriver.plays_songs?
@@ -277,7 +304,7 @@ module VBlank
               end
               asm.label("rt_wakes_ask")
               asm.move(:w, at.call(QUEUED), asm.d(2))
-              asm.cmp(:w, asm.imm(MOST_REQUESTS), asm.d(2))
+              asm.cmp(:w, asm.imm(queue_capacity(memory)), asm.d(2))
               asm.branch(:cc, "rt_wakes_ask_full")
               asm.mulu(asm.imm(ENTRY_BYTES), asm.d(2))
               asm.lea(at.call(QUEUE), asm.a(1))
@@ -373,7 +400,11 @@ module VBlank
                 asm.label("#{LEVEL_ROUTINE}#{APPLIED}")
                 asm.rts
               end
+              emit_drain(asm, at)
+            end
 
+            # rt_wakes_drain: every request in the queue applied, in the order asked.
+            def emit_drain(asm, at)
               asm.label("rt_wakes_drain")
               asm.clr(:w, at.call(APPLYING))
               asm.label("rt_wakes_publish_next")

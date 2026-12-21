@@ -16,6 +16,18 @@ module VBlank
             ].freeze
 
             def emit_sound_statement(node)
+              return emit_sound_statement_unticked(node) unless Runtime::Sound.blank_ticks?(@memory)
+
+              # The blank interrupt moves the sound on while a pass runs
+              # (Runtime::Frame#emit_blank_tick), and leaves it alone for as long as this is set: a
+              # statement is a few calls into the chips and the sound log, and a frame of the player
+              # must not fall between them.
+              @asm.move(:w, @asm.imm(1), runtime_at(Runtime::Sound::STATEMENT_RUNNING))
+              emit_sound_statement_unticked(node)
+              @asm.clr(:w, runtime_at(Runtime::Sound::STATEMENT_RUNNING))
+            end
+
+            def emit_sound_statement_unticked(node)
               case node.kind
               when :enable_sound then emit_enable_sound(node)
               when :beep then emit_beep(node)
@@ -405,7 +417,11 @@ module VBlank
 
             # A routine of the game's own sound: made now, or, in a game whose sound is on a
             # driver's timer, put in the queue to be made as the pass ends (Runtime::Wakes::DEFER).
-            def sound_call(name, args) = runtime_call(sound_on_wakes? ? "#{Runtime::Wakes::DEFER}#{name}" : name, args)
+            def sound_call(name, args) = runtime_call(sound_held? ? "#{Runtime::Wakes::DEFER}#{name}" : name, args)
+
+            # Whether a request waits in the queue for its pass's end: the game's sound is on a
+            # timer, or its blank interrupt moves the sound on (Runtime::Sound.blank_ticks?).
+            def sound_held? = sound_on_wakes? || Runtime::Sound.blank_ticks?(@memory)
 
             # Whether the game's sound plays on a driver's timer: the same games Genesis#build_try
             # gives a wake plan.

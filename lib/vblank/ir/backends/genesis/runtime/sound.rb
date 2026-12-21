@@ -77,6 +77,14 @@ module VBlank
             LOGGED_BY_PASS = "rt sound logged by pass"
             LOGGED_SLOT_BYTES = 4
             TICKS_LEFT = "rt sound ticks left" # Frames still to move the music on by, where a wait ends
+            # In a game whose sound the blank interrupt moves on while a pass runs long
+            # (#blank_ticks?): 1 while the game is part way through a sound statement, which the
+            # interrupt then leaves alone; how many frames the interrupt moved the sound on since
+            # the last wait ended; and that count as the last wait ended, which the wait takes off
+            # the frames the pass took.
+            STATEMENT_RUNNING = "rt sound statement running"
+            TICKED_IN_BLANK = "rt sound ticked in blank"
+            TICKED_BEFORE_WAIT = "rt sound ticked before wait"
 
             # How many times the FM chip is asked if it is ready before it is written anyway.
             PATIENCE = 256
@@ -101,8 +109,15 @@ module VBlank
               end
             end
 
-            def reserve(memory, falls: false, exact_loop: false)
+            # Whether the blank interrupt moves the sound on for each frame a pass is still running
+            # past (see
+            # #emit_tick). Reserved only where nothing else shares the chips with the 68000: no recordings, and no
+            # driver timer (whose wakes already keep time, Wakes).
+            def blank_ticks?(memory) = memory.reserved?(TICKED_IN_BLANK)
+
+            def reserve(memory, falls: false, exact_loop: false, blank_ticks: false)
               [ON, LOGGED, TICKS_LEFT].each { |name| memory.reserve(name, 2) }
+              [STATEMENT_RUNNING, TICKED_IN_BLANK, TICKED_BEFORE_WAIT].each { |name| memory.reserve(name, 2) } if blank_ticks
               [VOLUMES, STEPS, COUNTS].each { |name| memory.reserve(name, VOICES * 2) }
               [FALL_STEPS, FALL_ATTENUATION, FALL_EVERY].each { |name| memory.reserve(name, VOICES * 2) } if falls
               memory.reserve(FALL_WAIT, VOICES * 4) if falls
@@ -561,6 +576,11 @@ module VBlank
                 return emit_pass_logged(asm, memory, at, samples, label: "rt_sound_pass_logged", frame_done: true)
               end
 
+              if blank_ticks?(memory)
+                emit_frame_ticks_left(asm, memory, at, songs)
+                return emit_pass_logged(asm, memory, at, samples)
+              end
+
               asm.move(:w, at.call(Frame::FRAMES_TAKEN), at.call(TICKS_LEFT))
               asm.label("rt_sound_frame_tick")
               asm.jsr(asm.abs_l("rt_recordings_frame")) if samples
@@ -570,6 +590,34 @@ module VBlank
               asm.subq(:w, 1, at.call(TICKS_LEFT))
               asm.branch(:ne, "rt_sound_frame_tick")
               emit_pass_logged(asm, memory, at, samples)
+            end
+
+            # The wait's end where the blank interrupt moves the sound on (#blank_ticks?): the
+            # frames the pass took, less those the interrupt already moved on while the pass ran (in
+            # the order of Reference#advance_frame, since it is the same rt_sound_tick), and the
+            # rest moved on here, as a pass that kept up has always had them.
+            #
+            # Then rt_sound_tick, one frame of the sound: what the interrupt calls too. It keeps no
+            # register. A frame that came while the game was part way through a sound statement was
+            # left to this wait, so a pass that falls behind there plays those frames back to back,
+            # as it did before.
+            def emit_frame_ticks_left(asm, memory, at, songs)
+              asm.move(:w, at.call(Frame::FRAMES_TAKEN), asm.d(0))
+              asm.sub(:w, at.call(TICKED_BEFORE_WAIT), asm.d(0))
+              asm.branch(:le, "rt_sound_frame_ticked")
+              asm.move(:w, asm.d(0), at.call(TICKS_LEFT))
+              asm.label("rt_sound_frame_tick")
+              asm.jsr(asm.abs_l("rt_sound_tick"))
+              asm.subq(:w, 1, at.call(TICKS_LEFT))
+              asm.branch(:ne, "rt_sound_frame_tick")
+              asm.label("rt_sound_frame_ticked")
+              asm.bra("rt_sound_pass_logged_start")
+              asm.label("rt_sound_tick")
+              asm.jsr(asm.abs_l("rt_music_frame")) if songs
+              asm.jsr(asm.abs_l("rt_sound_fades"))
+              asm.jsr(asm.abs_l("rt_sound_falls")) if memory.reserved?(FALL_STEPS)
+              asm.rts
+              asm.label("rt_sound_pass_logged_start")
             end
 
             # What is kept for the pass whose wait ends (rt_sound_pass_logged): which recording

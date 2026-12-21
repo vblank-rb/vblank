@@ -813,6 +813,10 @@ module VBlank
                               # a pass's wait ends, not where a game asks, so `this_frame:` is
                               # refused beside a timer.
                               cycles_a_line: 3420, timer_requests_wait_for_pass_end: true, timer_plays_this_frame: false,
+                              # A game with no timer holds its sound requests in the queue until its
+                              # pass ends too, while the blank interrupt moves the old sound on
+                              # (Genesis::Runtime::Wakes.emit_held).
+                              sound_requests_wait_for_pass_end: true,
                               # Only the Genesis's wakes do not hear the last request alone.
                               timer_hears_last_request_alone: false,
                               # No timer hands the sound chip samples: the sound processor writes a

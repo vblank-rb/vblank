@@ -274,9 +274,10 @@ module VBlank
             # count, and nil for any other. +six_buttons+ for a game that reads X or Y (#emit_pad_now).
             def emit(asm, memory, sound: false, samples: false, count_at: nil, six_buttons: false)
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
-              emit_interrupt(asm, at, samples, counting: !count_at.nil?, wakes: Wakes.queued?(memory),
+              emit_interrupt(asm, at, samples, counting: !count_at.nil?, wakes: Wakes.queued?(memory), ticks: Sound.blank_ticks?(memory),
                                          clock_driver: ClockDriver.wanted? && !samples && Wakes.queued?(memory))
-              emit_wait(asm, at, sound, memory.reserved?(LAST_PASS), wakes: Wakes.queued?(memory))
+              emit_wait(asm, at, sound, memory.reserved?(LAST_PASS), wakes: Wakes.queued?(memory),
+                                    held: Sound.blank_ticks?(memory))
               emit_show_pass(asm, at, count_at && asm.disp(5, Memory.displacement(count_at)), wakes: Wakes.queued?(memory))
               emit_buttons(asm, memory, at, six_buttons)
               emit_stopping(asm, at, memory)
@@ -295,7 +296,15 @@ module VBlank
             # +wakes+ for a game whose sound is on its driver's timer: the blank's work on the sound
             # program (Wakes#emit_boundary). +clock_driver+ for one whose Z80 keeps the clock: the
             # Z80 is told of the blank first thing (ClockDriver.emit_blank_counted).
-            def emit_interrupt(asm, at, samples, counting: false, wakes: false, clock_driver: false)
+            #
+            # +ticks+ for a game whose sound the interrupt moves on while a pass runs past its
+            # frame (Sound#blank_ticks?): a console's own sound driver is run by its blank, never
+            # by where the game's pass ends, so a pass of three frames still has its notes a frame
+            # apart. The interrupt moves one frame of the sound on (Sound's rt_sound_tick) only
+            # while the game is running a pass and is not part way through a sound statement; the
+            # wait takes the rest, as it always did.
+            def emit_interrupt(asm, at, samples, counting: false, wakes: false, clock_driver: false,
+                               ticks: false)
               asm.label("rt_vblank_interrupt")
               if counting
                 asm.tst(:w, at.call(COUNTING))
@@ -316,6 +325,7 @@ module VBlank
                 asm.movem_pop(:l, *Wakes::WAKE_REGISTERS.drop(4))
                 asm.label("rt_vblank_interrupt_no_wakes")
               end
+              emit_blank_tick(asm, at) if ticks
               asm.movem_pop(:l, :d0, :d1, :d2, :d3)
               asm.rte
               if counting
@@ -327,6 +337,29 @@ module VBlank
               asm.rte
             end
 
+            # One frame of the sound moved on by the blank interrupt (+ticks+ of #emit_interrupt),
+            # unless the game is not running, its pass has reached its wait (the wait moves the
+            # frame on, after the picture is copied), or it is part way through a sound statement.
+            #
+            # Not while the first pass runs: setting up often takes several frames, and what it asks
+            # of the sound (a song to play) is only asked at its end, where the interpreter plays
+            # all the frames it took after the request.
+            def emit_blank_tick(asm, at)
+              asm.tst(:w, at.call(STATE))
+              asm.branch(:ne, "rt_vblank_interrupt_no_tick")
+              asm.tst(:l, at.call(PASSES))
+              asm.branch(:eq, "rt_vblank_interrupt_no_tick")
+              asm.tst(:w, at.call(WAITING))
+              asm.branch(:ne, "rt_vblank_interrupt_no_tick")
+              asm.tst(:w, at.call(Sound::STATEMENT_RUNNING))
+              asm.branch(:ne, "rt_vblank_interrupt_no_tick")
+              asm.movem_push(:l, *Wakes::WAKE_REGISTERS.drop(4))
+              asm.jsr(asm.abs_l("rt_sound_tick"))
+              asm.addq(:w, 1, at.call(Sound::TICKED_IN_BLANK))
+              asm.movem_pop(:l, *Wakes::WAKE_REGISTERS.drop(4))
+              asm.label("rt_vblank_interrupt_no_tick")
+            end
+
             # The end of a pass: count it, move on what keeps time by the frame, mark the game as
             # waiting, and wait for the screen. What keeps time by the frame moves on here, before
             # the game is marked as waiting, because that is where the interpreter moves it on: at
@@ -335,8 +368,9 @@ module VBlank
             # +numbered+ for a game whose reader names the last pass it compares by number
             # (LAST_PASS). +wakes+ for a game whose sound is on its driver's timer: the pass is
             # marked as waiting for its blank (Wakes::ENDING).
-            def emit_wait(asm, at, sound, numbered, wakes: false)
+            def emit_wait(asm, at, sound, numbered, wakes: false, held: false)
               asm.label("rt_wait_vblank")
+              emit_apply_held_requests(asm, at) if held
               asm.addq(:l, 1, at.call(PASSES))
               asm.jsr(asm.abs_l("rt_frame_begins_unless_last"))
               asm.jsr(asm.abs_l("rt_tint_prepare"))
@@ -370,6 +404,20 @@ module VBlank
               asm.jsr(asm.abs_l("rt_frame_begins"))
               asm.label("rt_frame_begins_skipped")
               asm.rts
+            end
+
+            # In a game with no timer whose requests wait for their pass's end (Wakes.emit_held):
+            # the queue applied as the pass reaches its wait, before PASSES counts it, so the song
+            # the player is to take up, which a reader of the cartridge sees as the pass is
+            # counted, includes what the pass asked. The blank interrupt leaves the sound alone
+            # meanwhile (Sound::STATEMENT_RUNNING), and the wait's end moves on what it leaves.
+            def emit_apply_held_requests(asm, at)
+              asm.tst(:w, at.call(Wakes::QUEUED))
+              asm.branch(:eq, "rt_wait_vblank_nothing_held")
+              asm.move(:w, asm.imm(1), at.call(Sound::STATEMENT_RUNNING))
+              asm.jsr(asm.abs_l("rt_wakes_drain"))
+              asm.clr(:w, at.call(Sound::STATEMENT_RUNNING))
+              asm.label("rt_wait_vblank_nothing_held")
             end
 
             # Branches to rt_frame_begins_skipped when LAST_PASS is written and the pass that just ended
@@ -775,6 +823,10 @@ module VBlank
                 emit_second_pad_taken(asm, at)
               end
               asm.move(:l, at.call(FRAMES), asm.d(0))
+              if Sound.blank_ticks?(memory) # the frames the interrupt moved the sound on, up to the frames counted here
+                asm.move(:w, at.call(Sound::TICKED_IN_BLANK), at.call(Sound::TICKED_BEFORE_WAIT))
+                asm.clr(:w, at.call(Sound::TICKED_IN_BLANK))
+              end
               asm.move_to_sr(asm.imm(INTERRUPTS_ON))
               asm.move(:l, asm.d(0), asm.d(1))
               asm.sub(:w, at.call(FRAMES_MARK), asm.d(1))

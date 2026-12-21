@@ -1013,7 +1013,7 @@ module VBlank
           end
 
           # Whether the game's sound is on its driver's timer (Runtime::Wakes).
-          def on_timer? = @places.runtime.key?(Runtime::Wakes::QUEUE)
+          def on_timer? = @places.runtime.key?(Runtime::Wakes::NEXT)
 
           # The game halted: its last picture is shown by the blank that marks it, and the moment is
           # the end of the run.

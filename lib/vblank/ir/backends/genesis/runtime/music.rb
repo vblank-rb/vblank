@@ -9,10 +9,13 @@ module VBlank
           # player walks each part's notes (Genesis::Music) a frame at a time, sending each note's group of
           # commands to the sound chips as its frame comes.
           #
-          # Where it runs. Where a pass's wait ends (Sound's rt_sound_frame), once for every frame the pass
-          # took, which is where the interpreter moves its music on too (Reference#advance_frame), after the
-          # pass and by every frame it took. A game that keeps up hears each note on its own frame; one
-          # that falls behind hears the frames it missed at once, as the interpreter logs them.
+          # Where it runs. The blank interrupt moves it on a frame at each blank while the game runs
+          # a pass (Sound's rt_sound_tick), so a pass of several frames keeps its notes a frame
+          # apart, as a console's own driver does. Where a pass's wait ends (Sound's rt_sound_frame)
+          # it moves on the frames the interrupt did not, which is where the interpreter moves its
+          # music on (Reference#advance_frame), after the pass and by every frame it took. A frame
+          # the interrupt left (the game was part way through a sound statement, or setting up) is
+          # played there, with the notes of the frames after it.
           #
           # What it does each frame is Reference::Player#advance's steps, in its order: catch up with the
           # tune the game names (a different one, or a stop, quiets the old and starts the new from its
