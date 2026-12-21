@@ -231,9 +231,10 @@ module VBlank
       # How loud a Color voice played alone may be, in decibels from full scale, and be silent: the
       # level of the pop its chip makes as a voice's sound is switched on, measured in libmgba
       # beside the power-on settling on a voice the game never plays: -68.1737 dB, which is 12.8
-      # samples in 32,768 (SoundMatch's loudness of the pop's 20 ms), held to two places. It is no
-      # louder than the quietest note the chip plays, so a note is over it; only a click as quiet
-      # as that pop is not heard as a note.
+      # samples in 32,768 (SoundMatch's loudness of the pop's 20 ms), held to two places. The
+      # quietest note the chip plays (the wave voice's smallest wave, at a quarter of its volume,
+      # under the lowest main volume that sounds) measures -57.12 dB, 11 dB over it, so a note is
+      # over it (test_gbc_quietest_note.rb); only a click as quiet as that pop is not a note.
       COLOR_UNUSED_VOICE_DB = -68.17
 
       # What a voice played alone is held to beyond the game's settings: on the Color, from power-on
