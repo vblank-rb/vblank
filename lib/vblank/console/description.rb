@@ -895,7 +895,7 @@ module VBlank
                                   # (sotn-decomp, src/main/psxsdk/libsnd/ssstart.c; psx-spx
                                   # "Timers"). The games read chose SS_TICK60, the vertical blank
                                   # (SotN and Tomba call SsSetTickMode(SS_TICK60)), which is once a
-                                  # frame, but A Score ticks 60 times a second
+                                  # frame, but a Score ticks 60 times a second
                                   # (Audio::Score::FRAME_RATE) and a wake walks one tick at most, so
                                   # a wake once a frame could not walk the default Score. Two wakes
                                   # a frame can.
@@ -987,13 +987,12 @@ module VBlank
                           clock_keeps_date: true, clock_always_present: true,
                           # The dots the card counts, and the dots one frame takes: 449 lines of
                           # 800. A plain sound driver wakes 140 a second on the PC's interval timer,
-                          # which a DOS game sets itself: the rate Keen Dreams plays its AdLib music
-                          # at and Wolfenstein 3D its effects at, two wakes in a 70 a second frame
-                          # (id-Software/wolf3d, WOLFSRC/ID_SD.C SDL_SetTimerSpeed; keendreams/keen,
-                          # id_sd.c t0CountTable). The timer chip counts 1,193,182 a second (OSDev
-                          # wiki, "Programmable Interval Timer"), which 140 does not divide, so a
-                          # game's wakes are a little off the rate it names, as they were in those
-                          # games.
+                          # which a DOS game sets itself, as a DOS game's AdLib music driver does:
+                          # two wakes in a 70 a second frame, the rate Keen Dreams plays its music
+                          # at (keendreams/keen, id_sd.c t0CountTable). The timer chip counts
+                          # 1,193,182 a second (OSDev wiki, "Programmable Interval Timer"), which
+                          # 140 does not divide, so a game's wakes are a little off the rate it
+                          # names, as they were in DOS games.
                           sound_timer_rate: Rational(140),
                           cycles_a_second: DOSHardware::DOT_CLOCK,
                           # A driver's timer hears what a pass asked from the first wake after

@@ -64,7 +64,7 @@ Timing": 228 lines, 280,896 cycles, about 59.737 Hz (GBATEK's figure; 16,777,216
 59.7275). 280,896 = 64 x 4,389, so a timer at F/64 with a reload of 4,389 counts exactly one frame.
 64 a second is 262,144 cycles and exact at F/1. 60 a second is 279,620.27 cycles and is not.
 
-**Default for a game with no original:** once a frame, from the vertical blank, at one music tick
+**The retail habit (a plain `sound_driver` wakes at the rate in "What the code wakes at"):** once a frame, from the vertical blank, at one music tick
 per wake.
 
 ## Game Boy Color
@@ -94,7 +94,7 @@ gives 4,096 / 64 = 64 a second, exactly 65,536 cycles of the 4,194,304 clock.
 the fastest timer setting, more than the 256 that `TIMA` counts. No setting counts a frame in one
 interrupt.
 
-**Default for a game with no original:** once a frame from the vertical blank. 64 a second on the
+**The retail habit (a plain `sound_driver` wakes at the rate in "What the code wakes at"):** once a frame from the vertical blank. 64 a second on the
 timer is available and exact, but nothing read shows a retail driver doing it.
 
 ## Super Nintendo
@@ -137,7 +137,7 @@ second. In master-clock cycles there is no exact count, because there is no fixe
 picture frame is 357,366 master cycles (fullsnes, "NTSC frame rate 60.09880627Hz
 (21.477270MHz/(262*1364-4/2))"), and 60 a second is not a whole number of master cycles.
 
-**Default for a game with no original:** timer 0 at a divisor of 16 (500 a second), with the music
+**The retail habit (a plain `sound_driver` wakes at the rate in "What the code wakes at"):** timer 0 at a divisor of 16 (500 a second), with the music
 stepped by a tempo accumulator, as N-SPC does.
 
 ## Sega Genesis
@@ -179,7 +179,7 @@ chip clock is the 68000's (master / 7), Timer B steps 16 x 144 x 7 = 16,128 mast
 is 887,040 against a frame of 896,040. The chip clock ratio is not in the pages read (see "Not
 verified"), so treat that last figure as derived.
 
-**Default for a game with no original:** once a frame from the vertical blank, at the console's
+**The retail habit (a plain `sound_driver` wakes at the rate in "What the code wakes at"):** once a frame from the vertical blank, at the console's
 59.92 a second.
 
 ## DOS
@@ -222,7 +222,7 @@ reached by search only, the page itself refused a direct read). 1,193,182 does n
 a second at the exact divisors, and the real rates are a little different again (above). The VGA
 dot clock (25,175,000) is a separate crystal from the PIT and has no whole ratio to it.
 
-**Default for a game with no original:** 140 a second. It is Keen Dreams' music rate, Wolfenstein
+**The retail habit (a plain `sound_driver` wakes at the rate in "What the code wakes at"):** 140 a second. It is Keen Dreams' music rate, Wolfenstein
 3D's effects rate, and two wakes in each frame of the 70 a second VGA mode (the 70 comes from id's
 `TickBase`, not from a display document read here).
 
@@ -258,11 +258,34 @@ Symphony of the Night links
   [hansbonini/psx_tomba](https://github.com/hansbonini/psx_tomba) (`src/main/audio/sound.c`). Two
   games is not "commonly", and no count across games was made.
 
-**Default for a game with no original:** once a frame from the vertical blank (`SS_TICK60`, the
+**The retail habit (a plain `sound_driver` wakes at the rate in "What the code wakes at"):** once a frame from the vertical blank (`SS_TICK60`, the
 mode both games read here chose). 240 a second is exact on the system clock and a finer tick if a
 game needs one.
 
+## What the code wakes at
+
+A plain `sound_driver` wakes at the rate in `Console::Description#sound_timer_rate`, and that is not
+always the retail habit below. Four consoles wake twice a frame (the PlayStation at 120 a second)
+where their retail drivers woke once a frame. The reason is the music, not the hardware: a score
+ticks 60 times a second (`Audio::Score::FRAME_RATE`) and one wake walks one tick at most, so a wake
+once a frame, a little under 60 a second on the Advance, Color and Genesis, could not walk the
+default score. Two wakes a frame can. The twice-a-frame wakes are exact in the console's own clock.
+
+| Console | What a plain `sound_driver` wakes at | Once a frame, the retail habit |
+|---|---|---|
+| Game Boy Advance | 16,777,216 / 140,448 a second, twice a frame | what the table below records |
+| Game Boy Color | 4,194,304 / 35,112 a second, twice a frame | what the table below records |
+| Super Nintendo | 500 a second (timer 0 at a divisor of 16) | not the habit: the sound unit has no vertical blank |
+| Sega Genesis | 53,693,175 / 448,020 a second, twice a frame | what the table below records |
+| DOS | 140 a second on the PC's interval timer | as below |
+| PlayStation | 120 a second (`SS_TICK120`), twice a frame | the vertical blank, `SS_TICK60` |
+
+A game that matches an original's driver names that rate with `interrupts_per_second:`.
+
 ## Recommended defaults
+
+These are the retail habits, what a game with an original would match. The code's own rates are
+above.
 
 | Console | Default wake rate | Why |
 |---|---|---|
