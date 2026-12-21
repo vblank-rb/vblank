@@ -242,7 +242,9 @@ module VBlank
       # The Advance's mix starts at the display's first line (GBATEK, "LCD Video Controller
       # Timing": 160 lines are drawn, then 68 of blank), which is 160 lines before the next
       # blank, and not in the blank's gap, where the game's own writes to the picture are made
-      # (Backends::GBA#mixes_at_first_line?).
+      # (Backends::GBA#mixes_at_first_line?). A game whose rows are fed to the display by the
+      # screen's per-line interrupt mixes in the blank's handler instead, which the timeline reads
+      # from the program (IR::SoundTimeline.of).
       #
       # +timer_rows_end_with_frame+ marks a console whose timer wakes hear a request at a row of the
       # frame they are in, so a row past the frame's last line is refused, and whose one timer is

@@ -48,8 +48,18 @@ module VBlank
 
       # The timeline of +program+'s sound on +console+: the timer its driver names, or the blank clock.
       def self.of(program, console = program.described_console)
+        console = console.with(mix_lines_before_blank: 0) if mixes_in_blank_handler?(program, console)
         new(console: console, wakes_a_second: Tunes.effect_interrupt_rate(program),
             first_wake_at: Tunes.first_wake_at(program), switching: Tunes.clock_switches?(program) && !Tunes.effect_interrupt_rate(program).nil?)
+      end
+
+      # Whether the console's build mixes this program's sound in the blank's handler, where the
+      # console would otherwise mix at the display's first line
+      # (Console::Description#mix_lines_before_blank). The Advance does so for a game whose rows are
+      # fed to the display by its per-line interrupt: the mix would hold the bend for every line it
+      # lasts (Backends::GBA#mixes_at_first_line?).
+      def self.mixes_in_blank_handler?(program, console)
+        console.mix_lines_before_blank.positive? && Backends::GBA::BendForm.interrupts_rows?(program)
       end
 
       attr_reader :wakes_a_second

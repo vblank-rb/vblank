@@ -98,6 +98,12 @@ module VBlank
             !row_feeds(program).empty? && !rows_precomputed?(program)
           end
 
+          # Whether this program's rows are answered by the display's per-line interrupt: something
+          # is fed a row at a time, and no copying engine does it (#fed_by_dma?). The cartridge then
+          # mixes its sound in the blank's handler and not at the display's first line
+          # (GBA#mixes_at_first_line?), which IR::SoundTimeline reads this for.
+          def interrupts_rows?(program) = !row_feeds(program).empty? && !fed_by_dma?(program)
+
           # Whether this program's tables are fed to the display by a copying engine rather
           # than by a per-line interrupt. All of them or none: the interrupt costs what it
           # costs the moment one table needs it, and feeding one by engine beside it would

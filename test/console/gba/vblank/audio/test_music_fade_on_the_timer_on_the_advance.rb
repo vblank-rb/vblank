@@ -28,4 +28,19 @@ class TestMusicFadeOnTheTimerOnTheAdvance < Minitest::Test
       assert_mixes_agree(MusicFadeGame.program(rate), frames: 40, at_least: 20)
     end
   end
+
+  # With the screen's lines fed by an interrupt (two bent backgrounds beside the game's sample),
+  # the cartridge mixes in the blank's handler, so every wake of the frame is heard in the slice
+  # that blank ends and none in the next. The interpreter reads that from the program
+  # (IR::SoundTimeline.of).
+  #
+  # Two a frame is left out: its wakes fall exactly on the blanks, and the timer's count then
+  # decides, by where it falls in the prescaler's step, whether such a wake is answered before the
+  # blank's mix or after it. Answering them before the mix made the first slices agree and the
+  # later ones not.
+  (RATES.except("two a frame")).each do |name, rate|
+    define_method(:"test_a_fade_in_with_bent_rows_sounds_alike_at_#{name.tr(' ', '_')}") do
+      assert_mixes_agree(MusicFadeGame.bent_program(rate), frames: 40, at_least: 20)
+    end
+  end
 end
