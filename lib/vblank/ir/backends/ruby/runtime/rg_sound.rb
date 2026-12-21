@@ -294,7 +294,11 @@ end
 # --- the noise voice ---
 
 # A hit starts with every bit of the row set, which is where the emulator picks the pattern up.
-def rg_noise_start(step_ticks, bits, volume, fade) = @rg_hiss.start(step_ticks, bits, volume, fade)
+def rg_noise_start(step_ticks, bits, volume, fade)
+  @rg_hiss.start(step_ticks, bits, volume, fade)
+  rg_noise_step # the first state is heard at once; the step after it is a step later
+  @rg_hiss.heard_high = @rg_hiss.high
+end
 
 # One step of the hiss: the bit at the end falls off and marks which way the voice stands, and when
 # it was set it is stirred back into the two places at the other end.

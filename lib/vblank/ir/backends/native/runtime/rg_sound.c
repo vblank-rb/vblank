@@ -390,12 +390,26 @@ typedef struct {
 
 static noise_voice hiss;
 
+/* One step of the hiss: the bit at the end falls off and marks which way the voice stands, and
+ * when it was set it is stirred back into the two places at the other end. That is the whole of
+ * what makes the pattern long: every arrangement of the row comes up before any comes again. */
+static void noise_step(void) {
+  uint32_t fell = hiss.row & 1u;
+  hiss.row >>= 1;
+  if (fell) hiss.row ^= (uint32_t)3 << (hiss.bits - 2);
+  hiss.high = (int32_t)fell;
+}
+
 /* A hit: the row starts with every bit set, and steps from there. No ticks, or no volume, is
  * silence.
  *
  * Where a hit starts in its pattern is the emulator's answer. The pattern is one long loop and
  * the same loop wherever it is picked up, so the start is all there is to choose, and every bit
- * set is where the emulator this sound is checked against picks it up. */
+ * set is where the emulator this sound is checked against picks it up.
+ *
+ * The chip's output is the lowest bit of the row as it stands, so a hit is heard in its first
+ * state at once and in the next a step later (Pan Docs, "Audio details"). The row here marks the
+ * bit that has fallen off, so the first step is taken as the hit starts. */
 static void noise_start(int32_t step_ticks, int32_t bits, int32_t volume, int32_t fade) {
   hiss.step_ticks = step_ticks;
   hiss.bits = bits;
@@ -405,16 +419,8 @@ static void noise_start(int32_t step_ticks, int32_t bits, int32_t volume, int32_
   hiss.loudness = volume_from(volume, fade);
   hiss.row_progress = 0;
   hiss.hand_progress = 0;
-}
-
-/* One step of the hiss: the bit at the end falls off and marks which way the voice stands, and
- * when it was set it is stirred back into the two places at the other end. That is the whole of
- * what makes the pattern long: every arrangement of the row comes up before any comes again. */
-static void noise_step(void) {
-  uint32_t fell = hiss.row & 1u;
-  hiss.row >>= 1;
-  if (fell) hiss.row ^= (uint32_t)3 << (hiss.bits - 2);
-  hiss.high = (int32_t)fell;
+  noise_step(); /* the first state is heard at once; the step after it is a step later */
+  hiss.heard_high = hiss.high;
 }
 
 /* One sample of the voice: high and low either side of nought, half the volume each way.

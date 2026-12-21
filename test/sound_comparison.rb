@@ -246,11 +246,13 @@ module SoundComparison
     # How long the voice stays one way before each of its first +count+ changes, counted from
     # the first: the run of steps it is high for, then low, then high. A step is +step_seconds+
     # long, so this is the pattern of a hiss itself, for one slow enough that every step shows.
+    # The first change is the voice starting up out of silence, a quarter of the way across what
+    # the voice swings (so a hiss that begins high is seen to begin).
     def runs(step_seconds, count)
       edges = []
       at = 0
       while at < samples.length - JUMP_SAMPLES && edges.length <= count
-        if (samples[at + JUMP_SAMPLES - 1] - samples[at]).abs > full_jump / 2
+        if (samples[at + JUMP_SAMPLES - 1] - samples[at]).abs > full_jump / 4
           edges << at
           at += JUMP_SAMPLES
         else
