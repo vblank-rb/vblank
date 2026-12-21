@@ -70,15 +70,15 @@
       "data": 0
     },
     "everywhere": {
-      "code": 3536,
+      "code": 5596,
       "data": 0
     },
     "everywhere@gbc": {
-      "code": 8613,
+      "code": 9410,
       "data": 3280
     },
     "everywhere@genesis": {
-      "code": 4992,
+      "code": 5940,
       "data": 792
     },
     "everywhere@snes": {
@@ -266,7 +266,7 @@
       "data": 555
     },
     "pong": {
-      "code": 45044,
+      "code": 47304,
       "data": 0
     },
     "pong_gbc": {

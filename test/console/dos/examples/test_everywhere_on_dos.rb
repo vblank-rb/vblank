@@ -12,7 +12,7 @@ class TestEverywhereOnDos < Minitest::Test
   # Where each ball is after each pass, [[first_x, first_y, second_x, second_y], ...], and the run.
   private def ball_places_each_pass(player, frames)
     places = []
-    player.each_vblank { places << %i[x0 y0 x1 y1].map { |name| player[name] } }
+    player.each_vblank { places << %i[balls_0_x balls_0_y balls_1_x balls_1_y].map { |name| player[name] } }
     [places, player.run(program, frames: frames)]
   end
 
@@ -38,7 +38,7 @@ class TestEverywhereOnDos < Minitest::Test
     places, run = ball_places_each_pass(game_player, 60)
     # The balls as the run ended, then as each pass before it left them. A sprite is drawn from the
     # pass `framework_drawing_lag` before the last (see "Which frame's numbers" in testing.md).
-    ended = %i[x0 y0 x1 y1].map { |name| run[name] }
+    ended = %i[balls_0_x balls_0_y balls_1_x balls_1_y].map { |name| run[name] }
     drawn_from = (places + [ended])[-1 - framework_drawing_lag]
     sprites = run.sprites.select { |row| row.picture == :ball }
     assert_equal 2, sprites.size, "a sprite for each ball"

@@ -56,6 +56,7 @@ module Everywhere
     # A screen of tiles and sprites, with nothing behind the balls but a dark blue backdrop.
     screen :tiled, backdrop: rgb(0, 0, 8)
     enable_sound
+    sound_driver interrupts_per_second: 8000 / 96r
 
     # --- What this console gets: choices made once, while the game is built ---
     super_nintendo = built_for?(:snes)
