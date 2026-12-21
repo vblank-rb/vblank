@@ -132,7 +132,7 @@ module PackBackdropGames
       scene(:menu) { test.pack_cell_of(self, pack, :menu) }
       game_loop do
         tick += 1
-        level.write_value(instance_exec(level, &step)) if step
+        level = instance_exec(level, &step) if step
         instance_exec(level, &each_pass)
         state = 1 if tick == TITLE_PASS
         state = 2 if tick == MENU_PASS
