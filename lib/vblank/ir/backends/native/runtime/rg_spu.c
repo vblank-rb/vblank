@@ -577,6 +577,10 @@ static void spu_fade_a_frame(fading_volume *fading) {
 static void spu_tell(int32_t n, int32_t sounding, int32_t loop, int32_t pitch, int32_t value, int32_t side) {
   spu_voice *voice = &spu[n];
   int32_t struck = ((spu_struck | spu_struck_waiting) >> n) & 1, waiting = (spu_struck_by_game >> n) & 1;
+  /* The pass made a sound of its own on a voice that is playing: the program hears it where the pass's
+   * wait ends and tells the chip there, in the same wake that starts it, so for this frame the voice
+   * plays on as it was. */
+  if (waiting && voice->keyed && !struck) return;
   if (!sounding) {
     spu_set_volume(voice, 0, 0);
     if (voice->keyed) spu_keys_off |= 1 << n;

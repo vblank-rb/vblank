@@ -614,6 +614,7 @@ static void write_wave(int32_t which) {
 
 static void write_stop_wave(void) {
   wave_switch_off();
+  game_voice_struck(RG_WAVE_VOICE); /* the chip lets it go where the pass's wait ends, as a strike starts it there */
   loaded_waveform = -1;
 }
 
