@@ -13,9 +13,10 @@ class TestSoundMatch < Minitest::Test
   FRAME = 280_896 / 16_777_216.0 # one of the Advance's frames, in seconds
 
   # A square note: when it starts and how long it lasts in seconds, its pitch, its volume (1 to 15)
-  # and how many eighths of its wave are high.
-  Note = Data.define(:start, :length, :hertz, :volume, :eighths) do
-    def initialize(start:, length: 0.3, hertz: 440.0, volume: 12, eighths: 4) = super
+  # and how many eighths of its wave are high. +to_hertz+ is the pitch it slides to by its end, and
+  # +fade_every+ the seconds between steps of volume it loses, down to +floor+.
+  Note = Data.define(:start, :length, :hertz, :volume, :eighths, :to_hertz, :fade_every, :floor) do
+    def initialize(start:, length: 0.3, hertz: 440.0, volume: 12, eighths: 4, to_hertz: nil, fade_every: nil, floor: 0) = super
   end
 
   THREE = [Note.new(start: 0.10, hertz: 440.0), Note.new(start: 0.55, hertz: 660.0), Note.new(start: 1.00, hertz: 330.0)].freeze
@@ -87,11 +88,82 @@ class TestSoundMatch < Minitest::Test
     assert_difference :loudness, heard(THREE), heard(loud)
   end
 
-  def test_a_loudness_a_step_off_matches
-    step = THREE.dup
-    step[0] = Note.new(start: 0.10, hertz: 440.0, volume: 11)
+  # A step of volume is 1.6 dB where the voice is quiet (6 against 5 of 15) and 1.9 dB for 12
+  # against 15: both over the 1.5 dB, half of the 3 dB that is the smallest change of level heard.
+  def test_a_loudness_a_step_off_at_the_quiet_end_does_not_match
+    quiet = Note.new(start: 0.10, hertz: 440.0, volume: 6)
+    step = Note.new(start: 0.10, hertz: 440.0, volume: 5)
 
-    assert_match_of(heard(THREE), heard(step))
+    assert_difference :loudness, heard([quiet, *THREE.drop(1)]), heard([step, *THREE.drop(1)])
+  end
+
+  def test_a_loudness_of_12_against_15_does_not_match
+    loud = Note.new(start: 0.10, hertz: 440.0, volume: 15)
+
+    assert_difference :loudness, heard(THREE), heard([loud, *THREE.drop(1)])
+  end
+
+  def test_a_note_cut_three_frames_short_does_not_match
+    short = THREE.dup
+    short[1] = Note.new(start: 0.55, hertz: 660.0, length: 0.3 - (3 * FRAME))
+
+    assert_difference :offset, heard(THREE), heard(short)
+  end
+
+  def test_a_note_that_ends_a_tenth_of_a_frame_early_matches
+    short = THREE.dup
+    short[1] = Note.new(start: 0.55, hertz: 660.0, length: 0.3 - (FRAME / 10))
+
+    assert_match_of(heard(THREE), heard(short))
+  end
+
+  def test_a_decay_faster_than_the_consoles_does_not_match
+    # Eight steps of volume, a frame each against three in four frames, to a quiet that holds: the
+    # last steps are over 6 dB apiece, where no window is steady.
+    decays = ->(every) { THREE.map { |note| Note.new(start: note.start, hertz: note.hertz, length: 0.4, volume: 8, fade_every: every, floor: 1) } }
+
+    assert_difference :loudness, heard(decays.call(FRAME)), heard(decays.call(0.75 * FRAME))
+  end
+
+  def test_the_same_decay_matches
+    decays = THREE.map { |note| Note.new(start: note.start, hertz: note.hertz, length: 0.4, volume: 8, fade_every: FRAME, floor: 1) }
+
+    assert_match_of(heard(decays), heard(decays))
+  end
+
+  def test_a_slide_at_twice_the_rate_does_not_match
+    slide = ->(to) { [Note.new(start: 0.10, length: 0.4, hertz: 440.0, to_hertz: to)] }
+
+    assert_difference :pitch, heard(slide.call(660.0)), heard(slide.call(880.0))
+  end
+
+  def test_the_same_slide_matches
+    slide = [Note.new(start: 0.10, length: 0.4, hertz: 440.0, to_hertz: 660.0)]
+
+    assert_match_of(heard(slide), heard(slide, shift: FRAME / 10))
+  end
+
+  # Two notes joined, with no gap to show where one ends: only the pitch says the change is a
+  # frame late.
+  def test_a_legato_note_change_a_frame_late_does_not_match
+    joined = ->(change) { [Note.new(start: 0.10, length: change - 0.10, hertz: 440.0), Note.new(start: change, length: 0.4, hertz: 660.0)] }
+
+    assert_difference :pitch, heard(joined.call(0.30)), heard(joined.call(0.30 + FRAME))
+  end
+
+  def test_a_note_half_a_frame_late_does_not_match
+    late = THREE.dup
+    late[1] = Note.new(start: 0.55 + (FRAME / 2), hertz: 660.0)
+
+    assert_difference :onset, heard(THREE), heard(late)
+  end
+
+  # The pop of a voice switched off (ignore_clicks) is a click where a note has just ended. A
+  # short note somewhere else is a note, and the build that drops it is a difference.
+  def test_a_short_note_dropped_does_not_match_even_where_clicks_are_ignored
+    with_short = [*THREE, Note.new(start: 1.60, length: 0.025, hertz: 880.0)]
+
+    assert_difference :missing_note, heard(with_short), heard(THREE), ignore_clicks: true
   end
 
   def test_a_missing_note_does_not_match
@@ -152,10 +224,14 @@ class TestSoundMatch < Minitest::Test
   def render(samples, note, rate, shift)
     first = ((note.start + shift) * rate).round
     length = (note.length * rate).round
-    amplitude = note.volume * 1092
+    turns = 0.0
     length.times do |at|
-      phase = ((at * note.hertz / rate) % 1.0) * 8
-      high = phase < note.eighths
+      seconds = at.fdiv(rate)
+      hertz = note.to_hertz ? note.hertz + ((note.to_hertz - note.hertz) * seconds / note.length) : note.hertz
+      turns += hertz / rate
+      volume = note.fade_every ? [note.volume - (seconds / note.fade_every).floor, note.floor].max : note.volume
+      amplitude = volume * 1092
+      high = ((turns % 1.0) * 8) < note.eighths
       samples[first + at] += high ? amplitude * (8 - note.eighths) / 8 : -amplitude * note.eighths / 8
     end
   end
