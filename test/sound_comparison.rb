@@ -265,7 +265,8 @@ module SoundComparison
   # For the same reason a button reaches the two on different passes of the game, which matters
   # where the game is racing something of its own; "The console starts its game a frame or two
   # after the desktop build" in .claude/testing/native-sound.md says how to hold one so it does not.
-  def assert_native_sounds_like_the_console(program, frames:, buttons: {}, voices: SQUARE_VOICES, side: :left)
+  def assert_native_sounds_like_the_console(program, frames:, buttons: {}, voices: SQUARE_VOICES, side: :left,
+                                            restarted_every_frame: [])
     console = voices.to_h do |voice|
       [voice, console_voice(program, voice, frames: frames + MOST_FRAMES_APART, buttons: buttons, side: side)]
     end
@@ -275,17 +276,22 @@ module SoundComparison
 
     assert_empty differences.first(8), "the desktop build does not sound like the console (#{differences.length} frames differ)"
     voices.select { |voice| kind_of(voice) == :square }.each do |voice|
-      assert waves_broken_within_spare?(waves_broken_while_loud(native[voice]), waves_broken_while_loud(console[voice])),
-             "the desktop build's #{voice} breaks more waves than the console's: it loses its place in its wave"
+      if restarted_every_frame.include?(voice)
+        assert waves_broken_in_a_frame_within_spare?(most_waves_broken_in_a_frame(native[voice]),
+                                                    most_waves_broken_in_a_frame(console[voice])),
+               "the desktop build's #{voice} breaks more waves in a frame than the console's worst frame"
+      else
+        assert waves_broken_within_spare?(waves_broken_while_loud(native[voice]), waves_broken_while_loud(console[voice])),
+               "the desktop build's #{voice} breaks more waves than the console's: it loses its place in its wave"
+      end
     end
   end
 
   # A note that restarts a sounding wave breaks it, and a note that starts from silence breaks
   # nothing (Diagnostics::SoundRecording counts the first and not the second, wherever the frames
-  # are cut), so the desktop build breaks no more waves than the console does, but for two states,
-  # each measured.
+  # are cut), so the desktop build breaks no more waves than the console does, but for one state.
   #
-  # One: a beep that begins over the tail of the one before it, which is still on its last step
+  # The one: a beep that begins over the tail of the one before it, which is still on its last step
   # of volume. The desktop build restarts the tail, which is a break in its recording. The console
   # does too, but its recording of the frame holds the new beep at full volume as well, and the
   # middle the frame's waves are read against (SoundRecording#rising_edges) is then the new beep's,
@@ -293,24 +299,31 @@ module SoundComparison
   # console's own sound timer and at 83, 100 and 140 wakes a second: the console counts 0 at each
   # and the desktop build 1, from the one beep that comes as the one before it dies away, the
   # frames' pitch and loudness equal.
-  # That is WAVES_BROKEN_SPARE.
-  #
-  # Two: a voice restarted every frame by design (a note whose shape changes each frame) breaks a
-  # wave in nearly every frame on both, and which frames show the cut wave is a matter of where the
-  # restart falls against the wave, which the console's drifts through and the desktop build's does
-  # not.
-  # Measured on test_native_tones.rb's shapes game: 94 against the console's 89, in 130 frames. That
-  # is WAVES_BROKEN_SHARE of the console's count, rounded down.
   #
   # A build that loses its place in its wave does so over and over, which is a good deal more than
-  # these (test_native_sound_comparison_spare.rb holds the line one break beyond them).
+  # this (test_native_sound_comparison_spare.rb holds the line one break beyond it).
   WAVES_BROKEN_SPARE = 1
-  WAVES_BROKEN_SHARE = 0.1
 
   # Whether the desktop build's +native+ count of broken waves is no more than the console's
-  # +console+ count, the spare and the share.
-  def waves_broken_within_spare?(native, console)
-    native <= console + WAVES_BROKEN_SPARE + (console * WAVES_BROKEN_SHARE).floor
+  # +console+ count and the spare.
+  def waves_broken_within_spare?(native, console) = native <= console + WAVES_BROKEN_SPARE
+
+  # A voice a game restarts every frame on purpose (a note whose shape changes each frame) breaks a
+  # wave in nearly every frame on both builds, and the total cannot be held to the console's: which
+  # frames show the cut wave is where the restart falls against the wave, and the console writes
+  # the voice at a line of its own each frame, twice in some. Measured on test_native_tones.rb's
+  # shapes game, 130 frames: 94 breaks on the desktop build and 89 on the console, each with a
+  # frame that breaks three waves where a note changes, 19 on the console and 21 on the desktop
+  # build, and the same one break a frame between. So the voice is held to the console's worst
+  # frame, which a build that breaks every wave of a frame goes far past, and its pitch and
+  # loudness frame by frame by the rest of the comparison.
+  def waves_broken_in_a_frame_within_spare?(native, console) = native <= console
+
+  # The most waves a square voice breaks in one frame while it is loud enough to read.
+  def most_waves_broken_in_a_frame(heard)
+    frames = Recording.new(samples: heard.samples, rate: heard.rate, frame_seconds: Rational(FRAME_TICKS, 1 << CLOCK_BITS)).frames
+    loudest = frames.map(&:loudness).max || 0
+    frames.select { |frame| loudest.positive? && frame.loudness >= loudest * READABLE_SHARE }.map(&:waves_broken).max || 0
   end
 
   # The waves themselves, on every frame, a note changing or not: how many waves a square voice
