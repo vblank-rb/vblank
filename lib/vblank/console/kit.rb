@@ -109,6 +109,14 @@ module VBlank
       def title = description.title
       def measured_builds? = false
 
+      # Whether the console's build makes +program+'s mixed sound in the blank's handler, where the
+      # console would otherwise make it at the display's first line
+      # (Description#mix_lines_before_blank): the game's rows are fed to the display by its per-line
+      # interrupt, and a mix at the first line would hold the bend for every line it lasts. The
+      # interpreter asks here (IR::SoundTimeline.of), so its mix is made where the cartridge's is;
+      # a test holds the two to one answer (test_sound_mix_placement.rb).
+      def sound_mixes_in_blank_handler?(_program) = false
+
       # The `effects_at_once:` a game is given where it names none and the console's sound program
       # cannot start all +program+'s effects in one wake of its sound driver's timer, or nil to
       # leave it as it is.
@@ -326,6 +334,10 @@ module VBlank
 
     # The Game Boy Advance's.
     class AdvanceKit < Kit
+      # The Advance's build mixes in the blank's handler for a game whose rows are fed by the
+      # display's per-line interrupt (IR::Backends::GBA#mixes_at_first_line?).
+      def sound_mixes_in_blank_handler?(program) = IR::Backends::GBA::BendForm.interrupts_rows?(program)
+
       # A game laid out for the Game Boy Color's screen, on the Advance.
       #
       # A game written for the Color's 160×144 can be built for the Advance's 240×160 without a

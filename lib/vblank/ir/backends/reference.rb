@@ -770,8 +770,7 @@ module VBlank
         # written, since it is its timer's from power-on (see Nodes::OnTimer.of).
         def collect_definitions(node)
           @timer_handlers = Nodes::OnTimer.of(node)
-          console = @mix_lines_before_blank ? @console.with(mix_lines_before_blank: @mix_lines_before_blank) : @console
-          timeline = @sound_timeline = IR::SoundTimeline.of(node, console)
+          timeline = @sound_timeline = IR::SoundTimeline.of(node, @console, mix_lines_before_blank: @mix_lines_before_blank)
           @sound = SoundProgram.new(player: @player, log: @sound_log, timeline: timeline, keeps_last_request: IR::Tunes.keeps_last_request?(node))
           @sound.move_stamps(@request_stamp_moves, rows: @row_stamp_moves || {}) if @request_stamp_moves
           @sound.move_calls(@sound_call_moves) if @sound_call_moves

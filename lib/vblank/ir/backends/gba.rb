@@ -1361,6 +1361,26 @@ module VBlank
           end
         end
 
+        # Whether the next slice of sound is built as the display starts its first line, not in
+        # the gap between frames (see the handler in #emit_irq_handler). Not for a game that
+        # bends a background a line at a time: an interrupt holds the others off while it runs,
+        # so mixing at the top of the picture would freeze the bend for every line the mixing
+        # lasts, where mixing in the gap reaches only the lines it runs past the gap's end.
+        #
+        # What it costs is room for the mix. Started in the gap, it had until the next gap, a
+        # whole frame. Started at the first line, it has to be done by the time the display
+        # reaches the gap again, two thirds of a frame, because the next hand-over cannot run
+        # until it has finished. A song that takes longer than that to mix leaves the game a
+        # sliver of each frame either way.
+        #
+        # Public for test_sound_mix_placement.rb, which holds the interpreter's place for the mix
+        # (IR::SoundTimeline.of, through Console::Kit#sound_mixes_in_blank_handler?) to this one.
+        # The two agree for a game that plays recordings. A game that plays none has no mix to
+        # place, and this says no for it.
+        def mixes_at_first_line?
+          @mixer.plays_samples? && !interrupts_rows?
+        end
+
         private
 
         # A program that stops finishes what its pass left first, as one that waits for a frame
@@ -1735,10 +1755,6 @@ module VBlank
         # reaches the gap again, two thirds of a frame, because the next hand-over cannot run
         # until it has finished. A song that takes longer than that to mix leaves the game a
         # sliver of each frame either way.
-        def mixes_at_first_line?
-          @mixer.plays_samples? && !interrupts_rows?
-        end
-
         # Whether the mix at the first line waits for the game's writes in the gap to end (see
         # Mixer::GAP_WRITES_RUNNING). Only a game with sprites marks where they end, as its sprite
         # table is written, so a game with none mixes at the first line as before.

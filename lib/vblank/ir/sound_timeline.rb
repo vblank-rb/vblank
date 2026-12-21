@@ -46,20 +46,22 @@ module VBlank
       # wake period and the first wake whole. +first+ is the first wake's moment.
       WakeClock = Data.define(:unit, :wake, :frame, :line, :first, :mix_early)
 
-      # The timeline of +program+'s sound on +console+: the timer its driver names, or the blank clock.
-      def self.of(program, console = program.described_console)
-        console = console.with(mix_lines_before_blank: 0) if mixes_in_blank_handler?(program, console)
+      # The timeline of +program+'s sound on +console+: the timer its driver names, or the blank
+      # clock. The slice of mixed sound is made where the console's build makes it for this program
+      # (Console::Kit#sound_mixes_in_blank_handler?), unless +mix_lines_before_blank+ names where,
+      # as a test that holds a wrong model of the mix to the cartridge does.
+      def self.of(program, console = program.described_console, mix_lines_before_blank: nil)
+        lines = mix_lines_before_blank || (mixes_in_blank_handler?(program, console) ? 0 : console.mix_lines_before_blank)
+        console = console.with(mix_lines_before_blank: lines)
         new(console: console, wakes_a_second: Tunes.effect_interrupt_rate(program),
             first_wake_at: Tunes.first_wake_at(program), switching: Tunes.clock_switches?(program) && !Tunes.effect_interrupt_rate(program).nil?)
       end
 
       # Whether the console's build mixes this program's sound in the blank's handler, where the
       # console would otherwise mix at the display's first line
-      # (Console::Description#mix_lines_before_blank). The Advance does so for a game whose rows are
-      # fed to the display by its per-line interrupt: the mix would hold the bend for every line it
-      # lasts (Backends::GBA#mixes_at_first_line?).
+      # (Console::Description#mix_lines_before_blank).
       def self.mixes_in_blank_handler?(program, console)
-        console.mix_lines_before_blank.positive? && Backends::GBA::BendForm.interrupts_rows?(program)
+        console.mix_lines_before_blank.positive? && Console.for(console.name).sound_mixes_in_blank_handler?(program)
       end
 
       attr_reader :wakes_a_second
