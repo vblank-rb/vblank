@@ -496,15 +496,15 @@ module VBlank
                               changes_cells_while_drawing: true,
                               blends: true, fades_by_brightness: false, mixes_by_half: false, subtracts_behind: false, list_colors: 16, color_bits: 5, painted_pages: 2, clock_keeps_date: true, clock_always_present: false,
                               # 228 lines of 1232 cycles: 160 drawn, and 68 the gap after. A plain
-                              # sound driver wakes once a frame, the Advance's own habit: its common
-                              # driver (MP2K) is called once from the vertical blank interrupt
-                              # (pret/pokeemerald, src/main.c VBlankIntr calling m4aSoundMain), at
-                              # the frame's 59.7275 a second. A timer counts the frame exactly
-                              # (280,896 cycles, GBATEK "GBA Timers"), where a rate of 60 a second
-                              # would not be whole cycles. The timer differs from the blank only in
-                              # being the sound's own clock, so the wake keeps its moment whatever
-                              # the game's pass is doing.
-                              sound_timer_rate: Rational(16_777_216, 280_896), mix_lines_before_blank: 160,
+                              # sound driver wakes twice a frame. The Advance's own habit is once a
+                              # frame: its common driver (MP2K) is called once from the vertical
+                              # blank interrupt (pret/pokeemerald, src/main.c VBlankIntr calling
+                              # m4aSoundMain). The timer wakes twice in each frame instead, 140,448
+                              # cycles apart (GBATEK, "GBA Timers"), because a Score ticks 60 times
+                              # a second (Audio::Score::FRAME_RATE) and a wake walks one tick at
+                              # most, so a wake once a frame, a little under 60 a second, could not
+                              # walk the default Score. Two wakes a frame can.
+                              sound_timer_rate: Rational(16_777_216, 140_448), mix_lines_before_blank: 160,
                               cycles_a_second: 16_777_216, cycles_a_frame: 280_896, cycles_a_line: 1232,
                               # The sound copy moves four 32-bit words at a time: sixteen 8-bit samples.
                               samples_a_copy: 16,
@@ -574,13 +574,16 @@ module VBlank
                             blends: false, fades_by_brightness: false, mixes_by_half: false, subtracts_behind: false, list_colors: 4, color_bits: 5, painted_pages: 1, clock_keeps_date: false, clock_always_present: false,
                             # 154 lines of 456 cycles: the Advance's frame exactly, on a clock a
                             # quarter as fast. Double speed doubles the cycles, not the frames. A
-                            # plain sound driver wakes once a frame, as the Color's own drivers do:
-                            # pret/pokecrystal home/vblank.asm calls _UpdateSound from every
-                            # vertical blank handler, and pret/pokered home/vblank.asm calls its
-                            # Audio update the same way. The timer keeps that pace, 70,224 cycles a
-                            # frame (Pan Docs, "Rendering"), and differs only in being the sound's
-                            # own clock.
-                            sound_timer_rate: Rational(4_194_304, 70_224),
+                            # plain sound driver wakes twice a frame. The Color's own drivers wake
+                            # once a frame: pret/pokecrystal home/vblank.asm calls _UpdateSound from
+                            # every vertical blank handler, and pret/pokered home/vblank.asm calls
+                            # its Audio update the same way. The timer wakes twice in each frame
+                            # instead, 35,112 cycles apart (Pan Docs, "Rendering": 70,224 dots a
+                            # frame), because a Score ticks 60 times a second
+                            # (Audio::Score::FRAME_RATE) and a wake walks one tick at most, so a
+                            # wake once a frame, a little under 60 a second, could not walk the
+                            # default Score. Two wakes a frame can.
+                            sound_timer_rate: Rational(4_194_304, 35_112),
                             cycles_a_second: 4_194_304, cycles_a_frame: 70_224,
                             timer_requests_wait_for_pass_end: true, timer_rows_end_with_frame: true,
                             # A pass's sound words are heard from the blank that ends it, on the
@@ -792,14 +795,16 @@ module VBlank
                               # whole before it is shown, so it holds one picture.
                               painted_pages: 1, clock_keeps_date: false, clock_always_present: false,
                               # 262 lines of 3420 cycles of the console's master clock: sixty frames
-                              # a second and a little under. A plain sound driver wakes once a
-                              # frame, as the Genesis's own Z80 drivers do: the Z80's one interrupt
-                              # is the vertical blank and the driver runs from it
+                              # a second and a little under. A plain sound driver wakes twice a
+                              # frame. The Genesis's own Z80 drivers wake once a frame: the Z80's
+                              # one interrupt is the vertical blank and the driver runs from it
                               # (sonicretro/s2disasm, s2.sounddriver.asm zVInt; sonicretro/skdisasm,
-                              # Sound/Z80 Sound Driver.asm zVInt). A frame is 896,040 master cycles,
-                              # which is whole where 60 a second is not. The timer differs only in
-                              # being the sound's own clock.
-                              sound_timer_rate: Rational(53_693_175, 896_040),
+                              # Sound/Z80 Sound Driver.asm zVInt). The timer wakes twice in each
+                              # frame instead, 448,020 master cycles apart, because a Score ticks 60
+                              # times a second (Audio::Score::FRAME_RATE) and a wake walks one tick
+                              # at most, so a wake once a frame, a little under 60 a second, could
+                              # not walk the default Score. Two wakes a frame can.
+                              sound_timer_rate: Rational(53_693_175, 448_020),
                               cycles_a_second: 53_693_175, cycles_a_frame: 896_040,
                               # The sound program's requests wait for their pass's end in a game on
                               # a sound timer (Genesis::Runtime::Wakes), and its wakes play where
@@ -883,13 +888,16 @@ module VBlank
                                   # The processor's clock, and the cycles of it one NTSC frame
                                   # takes, as measured in Beetle PSX (the sound chip makes a pair of
                                   # samples every 768 cycles: test_ps1_boot.rb). A plain sound
-                                  # driver wakes once a frame, the tick mode PsyQ's libsnd games
-                                  # chose (SS_TICK60 is the vertical blank on NTSC: sotn-decomp,
-                                  # src/main/psxsdk/libsnd/ssstart.c, and its callers in the
-                                  # Castlevania and Tomba decompilations). The timer keeps that
-                                  # pace, a frame of 566,122 cycles, and differs only in being the
-                                  # sound's own clock. 120 and 240 a second are the finer modes.
-                                  sound_timer_rate: Rational(33_868_800, 566_122),
+                                  # driver wakes 120 a second, twice a frame, libsnd's SS_TICK120:
+                                  # root counter 2 at a target of 35,280 of the system clock over 8
+                                  # (sotn-decomp, src/main/psxsdk/libsnd/ssstart.c; psx-spx
+                                  # "Timers"). The games read chose SS_TICK60, the vertical blank
+                                  # (SotN and Tomba call SsSetTickMode(SS_TICK60)), which is once a
+                                  # frame, but A Score ticks 60 times a second
+                                  # (Audio::Score::FRAME_RATE) and a wake walks one tick at most, so
+                                  # a wake once a frame could not walk the default Score. Two wakes
+                                  # a frame can.
+                                  sound_timer_rate: Rational(120),
                                   cycles_a_second: 33_868_800, cycles_a_frame: 566_122,
                                   # A pass's sound requests are applied at the blank that ends it
                                   # (PS1::Runtime::SoundClock).

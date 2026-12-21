@@ -8,11 +8,11 @@ require "test_helper"
 class TestSoundDriverDefaultRate < Minitest::Test
   # Each console's default, written out whole so a change to the description shows here.
   DEFAULTS = {
-    gba: Rational(16_777_216, 280_896),       # once a frame: MP2K, from the vertical blank
-    gbc: Rational(4_194_304, 70_224),         # once a frame: pokecrystal's _UpdateSound from the blank
+    gba: Rational(16_777_216, 140_448),       # twice a frame: a wake walks one 60-a-second tick at most
+    gbc: Rational(4_194_304, 35_112),         # twice a frame
     snes: Rational(8000, 16),                 # 500 a second: N-SPC's timer 0 at a divisor of 16
-    genesis: Rational(53_693_175, 896_040),   # once a frame: the Z80 driver from the blank
-    ps1: Rational(33_868_800, 566_122),       # once a frame: libsnd's SS_TICK60
+    genesis: Rational(53_693_175, 448_020),   # twice a frame
+    ps1: Rational(120),                       # libsnd's SS_TICK120
     dos: Rational(140)                        # 140 a second: id's PIT rate for Keen Dreams music
   }.freeze
 
@@ -36,6 +36,12 @@ class TestSoundDriverDefaultRate < Minitest::Test
 
   def test_a_driver_setting_without_a_rate_keeps_the_default_rate
     assert_equal DEFAULTS.fetch(:snes), wakes_of(:snes, effects_start: :on_next_tick)
+  end
+
+# A Score ticks 60 times a second, and a wake walks one tick at most, so every console's default
+# wakes at least that often.
+  DEFAULTS.each do |console, rate|
+    define_method(:"test_the_#{console}_default_walks_a_score_a_tick_each_wake") { assert_operator rate, :>=, 60 }
   end
 
   def test_a_named_rate_overrides_the_default
