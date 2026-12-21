@@ -47,7 +47,7 @@ class TestGBCIndexesInBanks < Minitest::Test
   # +ships+ of the SHIPS are put on the screens, over +background_lists+ of each screen's lists.
   # With +bare+, the second screen shown is a scene with no background of its own.
   private def many_screens(screens: 30, songs: 64, notes: 64, effect_count: 30, ships: SHIPS,
-                           background_lists: BACKGROUND_LISTS, bare: false)
+                           background_lists: BACKGROUND_LISTS, bare: false, sound_timer: false)
     pitches = PITCHES
     quarters = QUARTERS
     ship_total = SHIPS
@@ -56,6 +56,7 @@ class TestGBCIndexesInBanks < Minitest::Test
     ship_count = ships
     compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
+      sound_driver if sound_timer
       enable_sound
       sfx = sound_effects :sfx, sounds
       songs.times do |s|
@@ -286,5 +287,13 @@ class TestGBCIndexesInBanks < Minitest::Test
   # A song more is its rank alone in view: a byte.
   def test_a_song_more_costs_a_byte_in_view
     assert_operator bytes_in_view(many_screens(songs: 64)) - bytes_in_view(many_screens(songs: 60)), :<=, 4
+  end
+
+  # On the sound driver's timer a song more is its rank and which of the game's few tempos it keeps
+  # (rt_timer_song_classes): two bytes, and not the code that loads a step for each song.
+  def test_a_song_more_on_the_sound_timer_costs_two_bytes_in_view
+    more = bytes_in_view(many_screens(songs: 64, sound_timer: true))
+    fewer = bytes_in_view(many_screens(songs: 60, sound_timer: true))
+    assert_operator more - fewer, :<=, 8
   end
 end

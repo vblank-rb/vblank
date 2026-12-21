@@ -1467,12 +1467,25 @@ module VBlank
               asm.load(:a, [memory[Music::PLAYING]])
               asm.and_a(:a)
               asm.ret(:z)
-              plan.song_steps.each_index do |number|
-                asm.cp_a(number + 1)
-                asm.jump(:z, "rt_timer_song_step_#{number}")
+              # Songs with the same stretches share the code that loads them, and a byte for each
+              # song names which: a tempo more costs its few instructions, a song more a byte.
+              classes = plan.song_steps.uniq
+              if classes.size > 1
+                asm.dec(:a)
+                asm.load(:e, :a)
+                asm.load(:d, 0)
+                asm.load(:hl, "rt_timer_song_classes")
+                asm.add_hl(:de)
+                asm.load(:a, [:hl])
+                classes.each_index do |number|
+                  asm.cp_a(number + 1)
+                  asm.jump(:z, "rt_timer_song_step_#{number}")
+                end
+                asm.ret
+                asm.label("rt_timer_song_classes")
+                asm.data_bytes(plan.song_steps.map { |stretches| classes.index(stretches) + 1 })
               end
-              asm.ret
-              plan.song_steps.each_with_index do |stretches, number|
+              classes.each_with_index do |stretches, number|
                 asm.label("rt_timer_song_step_#{number}")
                 stretches.drop(1).reverse_each do |at, step|
                   asm.load(:a, [memory[WALKED]])
