@@ -1180,16 +1180,23 @@ module VBlank
             # is held off only for the read of TIMA and the write back, since a count that came
             # between them would be lost: the arithmetic before them, and the wait for a safe
             # moment, are long enough to make a bent row late.
+            #
+            # The moment is looked at with the interrupt held off, and one too close to a count
+            # lets it in again before the next look. It asks for DIV's low two bits below two, a
+            # whole step of DIV clear of the last quarter rt_timer_arm_write waits out, so that
+            # wait never runs with the interrupt held off.
             def emit_arm_held(asm, plan, label)
               return asm.call("rt_timer_arm") unless plan.uses_line_interrupt
 
               asm.call("rt_timer_arm_counts")
               asm.label(label)
-              asm.load_high(:a, Console::GBCHardware::DIV)
-              asm.and_a(3)
-              asm.cp_a(3)
-              asm.jump_relative(:z, label)
               asm.di
+              asm.load_high(:a, Console::GBCHardware::DIV)
+              asm.and_a(2)
+              asm.jump_relative(:z, "#{label}_clear")
+              asm.ei
+              asm.jump_relative(label)
+              asm.label("#{label}_clear")
               asm.call("rt_timer_arm_write")
               asm.ei
             end
@@ -1519,7 +1526,7 @@ module VBlank
               asm.ret
 
               emit_publish(asm, memory, plan, level)
-              emit_restamp(asm, memory) unless blank?(memory)
+              emit_restamp(asm, memory, plan) unless blank?(memory)
               emit_pick_up(asm, memory, plan)
             end
 
@@ -1687,14 +1694,31 @@ module VBlank
               asm.ret
             end
 
+            def emit_restamp_hold(asm, memory, plan)
+              return asm.di unless plan.uses_line_interrupt
+              return emit_only_line_interrupt_on(asm) unless LineWakes.any?(memory)
+
+              h = Console::GBCHardware
+              emit_only_line_interrupt_on(asm, h::INT_STAT | h::INT_TIMER)
+              LineWakes.emit_hold_off(asm, memory)
+            end
+
+            def emit_restamp_release(asm, memory, plan)
+              return asm.ei unless plan.uses_line_interrupt
+
+              LineWakes.emit_let_on(asm, memory)
+              emit_interrupts_back_on(asm)
+              asm.ei
+            end
+
             # The timer's and the blank's interrupts held off, and the display's left on, until
             # emit_interrupts_back_on. Listing a request takes about half a line, and a bent
             # row's interrupt held off that long would draw the row late.
-            def emit_only_line_interrupt_on(asm)
+            def emit_only_line_interrupt_on(asm, mask = Console::GBCHardware::INT_STAT)
               h = Console::GBCHardware
               asm.load_high(:a, h::IE)
               asm.push(:af)
-              asm.and_a(h::INT_STAT)
+              asm.and_a(mask)
               asm.load_high(h::IE, :a)
             end
 
@@ -1713,12 +1737,22 @@ module VBlank
             # (Reference::SoundProgram#end_pass), so it must not hear what the pass asked for. The
             # requests stamped with the blank guessed are stamped with the blank that ended the
             # wait, and that is the blank the pass is taken to end at.
-            def emit_restamp(asm, memory)
+            #
+            # A wait that ends in the blank can still be restamping as the screen's first lines are
+            # drawn, so where rows are bent the display's interrupt is left on while the list is
+            # walked, as it is while a pass publishes (emit_only_line_interrupt_on). The blank's
+            # is held off, since it counts the frames read here, and so is the wakes' timer, which
+            # reads the list. Where a recording has the timer, the wakes come on the display's
+            # interrupt instead (Runtime::LineWakes): the samples' timer is let in with the rows,
+            # no wake starts while the walk goes on (BUSY), and one that came due meanwhile is
+            # asked about by the routine the wait goes on to (rt_timer_run_waiting, which ends
+            # with a wake check).
+            def emit_restamp(asm, memory, plan)
               list = memory[LIST]
               published = memory[PUBLISHED]
               end_frame = memory[END_FRAME]
               asm.label("rt_timer_restamp")
-              asm.di
+              emit_restamp_hold(asm, memory, plan)
               asm.load(:a, [memory[Frame::FRAMES]])
               asm.load(:e, :a)
               asm.load(:a, [memory[Frame::FRAMES] + 1])
@@ -1751,7 +1785,7 @@ module VBlank
               asm.load([end_frame], :a)
               asm.load(:a, :d)
               asm.load([end_frame + 1], :a)
-              asm.ei
+              emit_restamp_release(asm, memory, plan)
               asm.ret
             end
 

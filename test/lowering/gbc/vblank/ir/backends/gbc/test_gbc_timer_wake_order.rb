@@ -91,6 +91,44 @@ class TestGBCTimerWakeOrder < Minitest::Test
     assert_includes run.sound_arrivals.map(&:kind), :wake_held
   end
 
+  # A screen line on the emulator's clock, where the processor runs at twice the dots' rate.
+  CYCLES_A_LINE = 912
+
+  # Each arrival at a label of the timer's arming over +frames+ of +game+, as [label, cycle].
+  private def arming_arrivals(game, frames:)
+    rom = GBC::CheckedRun.new.build(game.program(console: :gbc))
+    labels = %w[rt_timer_alarm_piece rt_timer_alarm_next_set rt_timer_arm_clear rt_timer_arm_set]
+             .select { |name| rom.built.code.key?(name) }
+    names = labels.to_h { |name| [rom.built.code.fetch(name).address, name] }
+    VBlank::Diagnostics::Emulator.with_cartridge(rom, file_name: "game.gbc") do |core|
+      core.record_arrivals(names.keys)
+      Array.new(frames) do
+        core.run_frame
+        core.take_arrivals.map { |arrival| [names.fetch(arrival.first), arrival.last] }
+      end.flatten(1)
+    end
+  end
+
+  # The alarm sets the timer with interrupts off only where the moment is already clear of a count:
+  # the wait inside rt_timer_arm_write never goes round, so what is held off is one straight run of
+  # instructions, and a row's interrupt is never late for it. The wait for a clear moment is made
+  # with interrupts let in between looks, and ends inside a line though a row's interrupt lands on
+  # every one.
+  def test_the_alarm_never_waits_for_the_timer_with_interrupts_off
+    arrivals = arming_arrivals(bent_rows_game(450), frames: 200)
+    writes = arrivals.count { |label, _| label == "rt_timer_arm_set" }
+
+    assert_operator writes, :>, 100
+    assert_equal writes, arrivals.count { |label, _| label == "rt_timer_arm_clear" },
+                 "the wait inside the write, with interrupts off, never goes round"
+
+    looks = arrivals.reject { |label, _| label == "rt_timer_arm_clear" }
+                    .slice_after { |label, _| label == "rt_timer_arm_set" }
+                    .map { |arm| arm.reject { |label, _| label == "rt_timer_arm_set" }.map(&:last) + [arm.last.last] }
+    assert_operator looks.map(&:size).max, :>, 2, "a wait was made, so this checks one"
+    assert_operator looks.map { |cycles| cycles.last - cycles.first }.max, :<, CYCLES_A_LINE
+  end
+
   # The nearest-wrong cartridges. The runtime that holds a wake for 60 lines before the blank, where
   # it is written to hold for ten, enters wakes it should have played at once.
   def test_a_cartridge_that_holds_wakes_for_sixty_lines_before_the_blank_is_refused
