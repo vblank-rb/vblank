@@ -38,7 +38,7 @@ class TestGenesisZ80RecordedLoops < Minitest::Test
 
   # +pad+ is a table the game reads, bytes of cartridge ahead of the recording (the recording's place
   # in the cartridge moves with it).
-  private def body_of(score, wakes_a_second: 50, samples: SAMPLES, holds_from: HOLDS_FROM, pad: 0, stop_at: nil)
+  private def body_of(score, wakes_a_second: 50, samples: SAMPLES, holds_from: HOLDS_FROM, pad: 0, stop_at: nil, players: 1)
     pcm = (0...samples).map { |index| ((index * 5) % PERIOD) - 128 }
     proc do
       enable_sound
@@ -48,17 +48,19 @@ class TestGenesisZ80RecordedLoops < Minitest::Test
       tunes = songs :music, [score]
       count = 0
       seen = 0
+      connected = 0
       game_loop do
         tunes.play 0 if count == 2
         stop_music if count == stop_at
         seen = scratch_pad[0] if pad.positive?
+        connected = players_connected if players > 2
         count += 1
         wait_vblank
       end
     end
   end
 
-  private def program_of(*arguments, players: 1, **options) = VBlank.game("RECORDED LOOP", consoles: %i[genesis], players: players, &body_of(*arguments, **options)).program(console: :genesis)
+  private def program_of(*arguments, players: 1, **options) = VBlank.game("RECORDED LOOP", consoles: %i[genesis], players: players, &body_of(*arguments, players: players, **options)).program(console: :genesis)
 
   private def built(score, **options)
     body = body_of(score, **options)
@@ -210,6 +212,12 @@ class TestGenesisZ80RecordedLoops < Minitest::Test
   def test_the_checked_run_agrees_with_a_loop_across_a_bank
     program = program_of(long_note, pad: pad_for_samples_ahead_of_bank_end(5501))
     Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program, frames: 150) }
+  end
+
+  # The game reads how many players are connected, which makes the build read the Team Player at
+  # all: a game that names four players and reads none of them reads no tap.
+  def test_the_game_beside_a_team_player_reads_the_team_player
+    assert Genesis::Runtime::Frame.reads_team_player?(program_of(long_note, players: 4))
   end
 
   # Four players on a Team Player: the controllers are read for several lines of the screen each
