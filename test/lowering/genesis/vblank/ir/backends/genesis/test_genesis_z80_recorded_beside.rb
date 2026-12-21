@@ -345,8 +345,8 @@ class TestGenesisZ80RecordedBeside < Minitest::Test
 
   # --- what stays refused ---
 
-  private def refusal_of(asks)
-    z80_built(asks) { VBlank.build("RECORDED BESIDE", console: :genesis, out: nil, err: nil, &body_of(asks)) }
+  private def refusal_of(asks, wakes: 50)
+    z80_built(asks) { VBlank.build("RECORDED BESIDE", console: :genesis, out: nil, err: nil, &body_of(asks, wakes: wakes)) }
     nil
   rescue Genesis::LoweringError => e
     e
@@ -373,6 +373,31 @@ class TestGenesisZ80RecordedBeside < Minitest::Test
       assert_includes error.message, Genesis::SoundRequestsPerPass::EFFECT_WITH_OWN_SOUND_RECORDED_WAKE_TSTATES.to_s
       assert_includes error.message, Driver::COMPILE_TICK_P95_TSTATES.to_s
     end
+  end
+
+  # At 25 wakes a second a wake takes the requests of two or three passes (the second's batch
+  # waits for the first's wake: SoundRequestsPerPass.batches_waiting), so an effect on one pass and
+  # a beep on the next share a wake of the same length as both in one pass.
+  def test_an_effect_and_a_beep_on_consecutive_passes_are_refused_at_25_wakes_a_second
+    error = refusal_of({ effect: 10, beep: 11, exclusive: true }, wakes: 25)
+
+    assert_kind_of Genesis::LoweringError, error
+    assert_match(/sound effect.*`beep` or a `noise`/m, error.message)
+  end
+
+  def test_an_effect_and_a_beep_on_consecutive_passes_are_not_refused_at_50_wakes_a_second
+    assert_nil refusal_of({ effect: 10, beep: 11, exclusive: true }, wakes: 50)
+  end
+
+  def test_an_effect_alone_is_not_refused_at_25_wakes_a_second
+    assert_nil refusal_of({ effect: 10 }, wakes: 25)
+  end
+
+  # The refusal speaks to a game's author: no processor's clock counts in it.
+  def test_the_refusal_of_an_effect_and_a_beep_says_nothing_of_the_sound_processors_clock
+    error = refusal_of({ effect: 10, beep: 10 })
+
+    refute_match(/T-states/, error.message)
   end
 
   # The nearest wrong refusal is one that also turns away a game whose effect and beep cannot come

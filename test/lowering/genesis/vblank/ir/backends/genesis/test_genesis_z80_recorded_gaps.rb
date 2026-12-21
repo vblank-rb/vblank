@@ -35,11 +35,12 @@ class TestGenesisZ80RecordedGaps < Minitest::Test
   RETAIL_SMALLEST_TICK_GAP_TSTATES = 4_053
   FRAMES = 150
 
-  # What the build measured: the longest gap outside a wake for each way of stopping the Z80.
-  ONE_PAD_PIN_TSTATES = 1_000
-  TEAM_PLAYER_PIN_TSTATES = 1_650
-  PICTURE_PIN_TSTATES = 1_000
-  BIG_PICTURE_PIN_TSTATES = 1_250
+  # What the build measured: the longest gap outside a wake for each way of stopping the Z80, to the
+  # T-state, over FRAMES frames of the emulator.
+  ONE_PAD_PIN_TSTATES = 951
+  TEAM_PLAYER_PIN_TSTATES = 1_584
+  PICTURE_PIN_TSTATES = 951
+  BIG_PICTURE_PIN_TSTATES = 1_201
 
   private def song
     Score.new(tempo: 60, ticks_per_beat: 24, length: 60, plays_once: true,

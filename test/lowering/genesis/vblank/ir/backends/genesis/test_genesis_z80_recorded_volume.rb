@@ -244,6 +244,28 @@ class TestGenesisZ80RecordedVolume < Minitest::Test
     end
   end
 
+  # The longest wake of those two songs over the passes the level can be set on, measured in the
+  # emulator: both are longer than the loading pin of a song with no level
+  # (TestGenesisZ80RecordedParts::LOADING_WAKE_PIN_TSTATES, 33,160), as the comment above says, and
+  # a gap to the retail driver's bound that is tracked. The pin is what they measure now, so a wake
+  # that grows fails.
+  LEVEL_LOADING_WAKE_PIN_TSTATES = 36_931
+  LEVEL_LOADING_WITH_SQUARE_WAKE_PIN_TSTATES = 41_309
+
+  def test_the_wake_that_loads_instruments_beside_the_level_and_a_recorded_note_holds_its_pin
+    longest = (2..12).map { |at| longest_wake({ at => 50 }, score: loading_with_recording) }.max
+
+    assert_operator longest, :<=, LEVEL_LOADING_WAKE_PIN_TSTATES
+    assert_operator longest, :>, LEVEL_LOADING_WAKE_PIN_TSTATES - 100, "the pin is the measured length, so a faster wake is pinned again"
+  end
+
+  def test_the_wake_that_loads_instruments_beside_the_level_a_recorded_note_and_a_square_part_holds_its_pin
+    longest = (2..12).map { |at| longest_wake({ at => 50 }, score: loading_with_recording_and_a_square_part) }.max
+
+    assert_operator longest, :<=, LEVEL_LOADING_WITH_SQUARE_WAKE_PIN_TSTATES
+    assert_operator longest, :>, LEVEL_LOADING_WITH_SQUARE_WAKE_PIN_TSTATES - 100, "the pin is the measured length, so a faster wake is pinned again"
+  end
+
   # The loading wake with a square part added, so a PSG loudness is written beside the FM writes.
   private def loading_with_recording_and_a_square_part
     parts = loading_with_recording.parts

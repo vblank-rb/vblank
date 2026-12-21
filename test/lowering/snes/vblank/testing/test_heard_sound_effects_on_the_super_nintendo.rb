@@ -127,20 +127,47 @@ class TestHeardSoundEffectsOnTheSuperNintendo < Minitest::Test
   # voices change at a frame's boundary. An effect's voice is handed to the tune at a wake part way
   # through the frame after the effect's last sound, so the effect heard alone stops at that
   # boundary and the original's, which has no tune to take the voice, rings on to the wake: measured
-  # 8.0 ms, half a frame, at each of the four strikes. Every other thing the comparison reads (every
-  # note's start, loudness, pitch and tone, and that no note is missing or extra) is held as for any
-  # two cartridges; the end to the wake is held by #assert_effect_ends_on_the_same_wake, from the
-  # chip's own writes. A note ending a frame early (16.6 ms) is past it, and so is one ending late:
-  # the measured state is one-sided, ours stops early and never late.
-  MOST_END_APART_SECONDS = 1 / 120.0
+  # 386 samples of the console's 48,000 a second (8.042 ms, a little under half a frame) at each of
+  # the four strikes, the same at all four. Every other thing the comparison reads (every note's
+  # start, loudness, pitch and tone, and that no note is missing or extra) is held as for any two
+  # cartridges; the end to the wake is held by #assert_effect_ends_on_the_same_wake, from the chip's
+  # own writes. An end any other distance apart is a difference, early or late: an end is placed to
+  # a sample, so one sample either side of the measure is read alike and two are not.
+  MEASURED_END_LATE_SAMPLES = 386
+  SNES_RATE = VBlank::Diagnostics::SoundRecording::CARTRIDGE_RATES.fetch(:snes)
+  MEASURED_END_LATE_SECONDS = MEASURED_END_LATE_SAMPLES.fdiv(SNES_RATE)
+  ONE_SAMPLE_SECONDS = 1.0 / SNES_RATE
+
+  # The differences that are not an end the measured distance after the first's.
+  private def differences_but_the_measured_end(differences)
+    differences.reject do |difference|
+      found = difference.found
+      found.kind == :offset && ((found.got - found.expected) - MEASURED_END_LATE_SECONDS).abs <= ONE_SAMPLE_SECONDS
+    end
+  end
 
   private def assert_alike_but_for_the_ends_within_a_wake(compared, strikes: STRIKES.size)
-    others = compared.differences.reject do |difference|
-      difference.found.kind == :offset && (0..MOST_END_APART_SECONDS).cover?(difference.found.got - difference.found.expected)
-    end
+    others = differences_but_the_measured_end(compared.differences)
 
     assert_empty others.map { |difference| [difference.found.kind, difference.found.at.round(3)] }, VBlank::Testing::HeardAlike.difference_message(compared)
     assert_operator compared.mixed.notes, :>=, strikes, "every strike is heard"
+  end
+
+  # Nearest wrong either way: an end 8.5 ms after the first's, or 7.5 ms, is a difference, as is
+  # one two samples off the measure.
+  [[0.0085, "after"], [0.0075, "before"], [MEASURED_END_LATE_SECONDS + (2 * ONE_SAMPLE_SECONDS), "two samples after"],
+   [MEASURED_END_LATE_SECONDS - (2 * ONE_SAMPLE_SECONDS), "two samples before"], [-MEASURED_END_LATE_SECONDS, "early by the measure"]].each do |apart, name|
+    define_method(:"test_an_effect_end_#{name.tr(' ', '_')}_the_measured_distance_is_a_difference") do
+      end_apart = VBlank::Playthroughs::HeardDifference.new(found: VBlank::Diagnostics::SoundMatch::Difference.new(at: 1.0, kind: :offset, expected: 1.0, got: 1.0 + apart))
+
+      assert_equal [end_apart], differences_but_the_measured_end([end_apart])
+    end
+  end
+
+  def test_an_effect_end_the_measured_distance_after_is_not_a_difference
+    measured = VBlank::Playthroughs::HeardDifference.new(found: VBlank::Diagnostics::SoundMatch::Difference.new(at: 1.0, kind: :offset, expected: 1.0, got: 1.0 + MEASURED_END_LATE_SECONDS))
+
+    assert_empty differences_but_the_measured_end([measured])
   end
 
   private def effects_alone_beside(original, ours: game, presses: listen, **settings)

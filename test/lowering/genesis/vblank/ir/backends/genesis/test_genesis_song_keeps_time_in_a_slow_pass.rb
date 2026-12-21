@@ -43,15 +43,18 @@ class TestGenesisSongKeepsTimeInASlowPass < Minitest::Test
   # song moves on a frame at a time.
   # +ask+ moves the song's request into the slow pass itself: :early, before its busy loop, or :late,
   # after it.
-  private def game(timer:, turns: slow_turns, ask: nil)
+  private def game(timer:, turns: slow_turns, ask: nil, recording: false)
     tune = song(timer || 60)
+    clip_pcm = (0...400).map { |index| ((index * 5) % 60) - 30 }
     proc do
       enable_sound
       sound_driver interrupts_per_second: timer if timer
       music = songs :music, [tune]
+      clip = sample :clip, pcm: clip_pcm, rate: 8000 if recording
       count = var(:count, 0)
       work = var(:work, 0)
       game_loop do
+        clip.play if recording && count == 5
         music.play 0 if count == 1 && ask.nil?
         music.play 0 if count == SLOW_PASS && ask == :early
         repeat(turns) { work += 3 } if count == SLOW_PASS
@@ -62,9 +65,9 @@ class TestGenesisSongKeepsTimeInASlowPass < Minitest::Test
     end
   end
 
-  private def program_of(timer:, ask: nil)
+  private def program_of(timer:, ask: nil, recording: false)
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :genesis))
-    builder.instance_eval(&game(timer: timer, ask: ask))
+    builder.instance_eval(&game(timer: timer, ask: ask, recording: recording))
     builder.finalize_program
     builder.program
   end
@@ -153,5 +156,17 @@ class TestGenesisSongKeepsTimeInASlowPass < Minitest::Test
     run = Genesis::CheckedRun.new.run(program_of(timer: nil, ask: :late), frames: PASSES)
 
     assert_equal PASSES, run[:count]
+  end
+
+  # A game with a recording of its own keeps the old way: the recordings share the sound with the
+  # sound processor, so a request is heard at the blank after the pass starts, not where it ends
+  # (Runtime.reserve holds requests to the pass end only where no recording plays). The interpreter
+  # stamps the request where the cartridge hears it, whichever way a pass of three frames asks.
+  %i[early late].each do |ask|
+    define_method(:"test_a_song_asked_for_#{ask}_in_a_pass_of_three_frames_is_heard_where_the_cartridge_of_a_game_with_a_recording_hears_it") do
+      run = Genesis::CheckedRun.new.run(program_of(timer: nil, ask: ask, recording: true), frames: PASSES)
+
+      assert_equal PASSES, run[:count]
+    end
   end
 end

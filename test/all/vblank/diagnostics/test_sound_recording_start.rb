@@ -29,10 +29,28 @@ class TestSoundRecordingStart < Minitest::Test
     assert_in_delta FRAMES * VBlank::Console.described(:gba).frame_seconds, heard.samples.size.fdiv(RATE), 0.001
   end
 
-  # The shortfall measured on every console is 14 ms or under; 20 ms is a note's start gone.
-  def test_a_shortfall_of_more_than_14_milliseconds_is_refused
-    error = assert_raises(ArgumentError) { SoundRecording.heard_in(reader_short_by(0.020), frames: FRAMES) }
+  # What each console's emulator hands over short of the frames it ran for, in samples at the
+  # console's rate, as measured on a silent game for 30, 60, 120 and 200 frames
+  # (SoundRecording::MOST_SHORT_AT_START_SAMPLES): one sample more is a note's start gone.
+  MEASURED_SHORTFALL_SAMPLES = { gba: 632, gbc: 0, snes: 113, genesis: 1, ps1: 0, dos: 0 }.freeze
 
-    assert_match "start", error.message
+  MEASURED_SHORTFALL_SAMPLES.each do |console, most|
+    define_method(:"test_a_#{console}_shortfall_of_#{most}_samples_is_made_up") do
+      heard = SoundRecording.heard_in(reader_for(console, short_by: most), frames: FRAMES)
+
+      assert_equal Array.new(most, 0), heard.samples.first(most)
+    end
+
+    define_method(:"test_a_#{console}_shortfall_of_#{most + 1}_samples_is_refused") do
+      error = assert_raises(ArgumentError) { SoundRecording.heard_in(reader_for(console, short_by: most + 1), frames: FRAMES) }
+
+      assert_match "start", error.message
+    end
+  end
+
+  private def reader_for(console, short_by:)
+    rate = SoundRecording::CARTRIDGE_RATES.fetch(console)
+    wanted = (FRAMES * VBlank::Console.described(console).frame_seconds * rate).round
+    Emulator.new(console, Array.new((wanted - short_by) * 2, 100))
   end
 end

@@ -14,9 +14,10 @@ class TestSoundMatch < Minitest::Test
 
   # A square note: when it starts and how long it lasts in seconds, its pitch, its volume (1 to 15)
   # and how many eighths of its wave are high. +to_hertz+ is the pitch it slides to by its end, and
-  # +fade_every+ the seconds between steps of volume it loses, down to +floor+.
-  Note = Data.define(:start, :length, :hertz, :volume, :eighths, :to_hertz, :fade_every, :floor) do
-    def initialize(start:, length: 0.3, hertz: 440.0, volume: 12, eighths: 4, to_hertz: nil, fade_every: nil, floor: 0) = super
+  # +fade_every+ the seconds between steps of volume it loses, down to +floor+. A +noise+ note is
+  # a hiss at the note's volume, with no pitch.
+  Note = Data.define(:start, :length, :hertz, :volume, :eighths, :to_hertz, :fade_every, :floor, :noise) do
+    def initialize(start:, length: 0.3, hertz: 440.0, volume: 12, eighths: 4, to_hertz: nil, fade_every: nil, floor: 0, noise: false) = super
   end
 
   THREE = [Note.new(start: 0.10, hertz: 440.0), Note.new(start: 0.55, hertz: 660.0), Note.new(start: 1.00, hertz: 330.0)].freeze
@@ -138,6 +139,40 @@ class TestSoundMatch < Minitest::Test
     assert_difference :pitch, heard(slide.call(660.0)), heard(slide.call(880.0))
   end
 
+  # A slide of an octave in a tenth of a second moves 12,000 cents a second: a stretch of 23 ms
+  # moves by more than 40 cents inside itself, so it has no one pitch to read over the whole of it.
+  # Nearest wrong: the same slide at twice the rate (two octaves in the same time).
+  def test_a_fast_slide_at_twice_the_rate_does_not_match
+    slide = ->(to) { [Note.new(start: 0.10, length: 0.1, hertz: 440.0, to_hertz: to)] }
+
+    assert_difference :pitch, heard(slide.call(880.0)), heard(slide.call(1760.0))
+  end
+
+  def test_the_same_fast_slide_matches
+    slide = [Note.new(start: 0.10, length: 0.1, hertz: 440.0, to_hertz: 880.0)]
+
+    assert_match_of(heard(slide), heard(slide, shift: FRAME / 10))
+  end
+
+  # A note that moves in pitch, played as a hiss: a window where the pitch moves has a pitch to
+  # follow, and a window of a hiss has none, which is a difference of its own.
+  def test_a_slide_played_as_noise_does_not_match
+    slide = [Note.new(start: 0.10, length: 0.4, hertz: 440.0, to_hertz: 880.0)]
+    hiss = [Note.new(start: 0.10, length: 0.4, noise: true)]
+
+    assert_difference :pitch, heard(slide), heard(hiss)
+    assert_difference :pitch, heard(hiss), heard(slide)
+  end
+
+  # The same where the level falls away through every window, so none is steady.
+  def test_a_fading_slide_played_as_noise_does_not_match
+    slide = [Note.new(start: 0.10, length: 0.4, hertz: 440.0, to_hertz: 880.0, volume: 15, fade_every: FRAME / 2, floor: 1)]
+    hiss = [Note.new(start: 0.10, length: 0.4, volume: 15, fade_every: FRAME / 2, floor: 1, noise: true)]
+
+    assert_difference :pitch, heard(slide), heard(hiss)
+    assert_difference :pitch, heard(hiss), heard(slide)
+  end
+
   def test_the_same_slide_matches
     slide = [Note.new(start: 0.10, length: 0.4, hertz: 440.0, to_hertz: 660.0)]
 
@@ -165,17 +200,23 @@ class TestSoundMatch < Minitest::Test
   # to the limit of one at 98 Hz would pass a note 35 cents sharp.
   #
   # The limit is twice the reading's error: 2.2 cents and 0.35 cents a hundred hertz over, as found
-  # by
-  # reading squares of every offset and detune (98 Hz: 5 cents, 440 Hz: 7.5, 1760 Hz: 17.7). Each
-  # pitch has a note two and a half limits sharp, which no reading error can bring under it.
-  PITCHES_OVER = { 98.0 => 13, 440.0 => 19, 1760.0 => 45 }.freeze
-
+  # by reading squares of every offset and detune (98 Hz: 5 cents, 440 Hz: 7.5, 1760 Hz: 16.7).
+  # Each pitch has a note one cent over its limit, and 440 Hz one 10 cents sharp, the nearest
+  # wrong a person could hear.
   def a_note_at(hertz, cents_sharp, start: 0.10)
     [Note.new(start: start, length: 0.5, hertz: hertz * (2**(cents_sharp / 1200.0)))]
   end
 
-  PITCHES_OVER.each do |hertz, over|
-    define_method(:"test_a_note_over_the_pitch_limit_at_#{hertz.to_i}_hz_does_not_match") do
+  PITCHES_OVER = { 98.0 => 1, 440.0 => 1, 1760.0 => 1 }.freeze
+
+  def test_a_note_10_cents_sharp_at_440_hz_does_not_match
+    assert_difference :pitch, heard(a_note_at(440.0, 0)), heard(a_note_at(440.0, 10))
+  end
+
+  PITCHES_OVER.each do |hertz, one_over|
+    define_method(:"test_a_note_just_over_the_pitch_limit_at_#{hertz.to_i}_hz_does_not_match") do
+      over = SoundMatch.pitch_limit_cents(hertz) + one_over
+
       assert_difference :pitch, heard(a_note_at(hertz, 0)), heard(a_note_at(hertz, over))
       assert_difference :pitch, heard(a_note_at(hertz, over)), heard(a_note_at(hertz, 0))
     end
@@ -215,6 +256,12 @@ class TestSoundMatch < Minitest::Test
     assert_difference :pitch, a_wobble(cents: 130), a_wobble(cents: 100)
   end
 
+  # Nearest wrong: 15 cents shallower, which is under the 20 cents a wobble moves a note by in one
+  # half window of reading (SoundMatch::PITCH_WINDOW_SECONDS) but a pitch a person hears.
+  def test_a_wobble_15_cents_shallow_does_not_match
+    assert_difference :pitch, a_wobble(cents: 130), a_wobble(cents: 115)
+  end
+
   def test_a_wobble_of_the_wrong_rate_does_not_match
     assert_difference :pitch, a_wobble(cents: 130), a_wobble(cents: 130, frames: 7)
   end
@@ -247,6 +294,18 @@ class TestSoundMatch < Minitest::Test
 
     assert_difference :missing_note, with_note, without, silent_below_db: -66.0
     assert_match_of(with_note, with_note, silent_below_db: -66.0)
+  end
+
+  # The Color's pop is 12.8 samples of 32,768 (measured, see HeardComparison::COLOR_UNUSED_VOICE_DB).
+  # Nearest wrong: a note a decibel over that is a note, missing from the recording without it, and
+  # the level the comparison holds an unused voice under must not hide it.
+  def test_a_note_just_over_the_colors_pop_is_missing_from_the_recording_without_it
+    pop_db = 20 * Math.log10(12.8 / 32_768)
+    just_over = Note.new(start: 0.9, length: 0.4, hertz: 440.0, volume: 2 * 32_768 * (10**((pop_db + 1) / 20.0)) / 1092)
+    with_note = heard([just_over])
+    without = Heard.new(Array.new(44_100 * 2, 0), 44_100)
+
+    assert_difference :missing_note, with_note, without, silent_below_db: VBlank::Playthroughs::HeardComparison::COLOR_UNUSED_VOICE_DB
   end
 
   # The pop of a voice switched off is a click at a moment the caller names (pops:). A short note
@@ -315,12 +374,18 @@ class TestSoundMatch < Minitest::Test
     first = ((note.start + shift) * rate).round
     length = (note.length * rate).round
     turns = 0.0
+    seed = 1
     length.times do |at|
       seconds = at.fdiv(rate)
       hertz = note.to_hertz ? note.hertz + ((note.to_hertz - note.hertz) * seconds / note.length) : note.hertz
       turns += hertz / rate
       volume = note.fade_every ? [note.volume - (seconds / note.fade_every).floor, note.floor].max : note.volume
       amplitude = volume * 1092
+      if note.noise
+        seed = ((seed * 1_103_515_245) + 12_345) % 2_147_483_648
+        samples[first + at] += seed[16].zero? ? amplitude / 2 : -amplitude / 2
+        next
+      end
       high = ((turns % 1.0) * 8) < note.eighths
       samples[first + at] += high ? amplitude * (8 - note.eighths) / 8 : -amplitude * note.eighths / 8
     end

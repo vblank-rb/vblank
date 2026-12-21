@@ -39,4 +39,44 @@ class TestHeardComparison < Minitest::Test
     assert_match "line_up_within_frames", error.message
     assert_match "max_lag_seconds", error.message
   end
+
+  # A lag past a quarter of a frame is allowed only with the reason beside it, as a pop is.
+  def test_a_max_lag_with_no_reason_is_refused_before_anything_is_played
+    error = assert_raises(ArgumentError) { HeardComparison.play(300, "no.gba", "none.gba", max_lag_seconds: 0.05) }
+
+    assert_match "max_lag_reason", error.message
+  end
+
+  def test_a_max_lag_with_a_blank_reason_is_refused
+    error = assert_raises(ArgumentError) { HeardComparison.play(300, "no.gba", "none.gba", max_lag_seconds: 0.05, max_lag_reason: "  ") }
+
+    assert_match "max_lag_reason", error.message
+  end
+
+  def test_a_reason_with_no_max_lag_is_refused
+    error = assert_raises(ArgumentError) { HeardComparison.play(300, "no.gba", "none.gba", max_lag_reason: "it starts late") }
+
+    assert_match "max_lag_seconds", error.message
+  end
+
+  # A voice the game never plays is held under the Color's pop only when the comparison starts at
+  # power-on, where the first SoundMatch::SETTLING_SECONDS are the chip settling. From a snapshot,
+  # a quiet note in the first 0.1 s is a note.
+  def test_an_unplayed_color_voice_is_held_under_the_pop_from_power_on
+    settings = HeardComparison.silent_voice_settings(console: :gbc, voice_started: false, starting_after: nil)
+
+    assert_in_delta 20 * Math.log10(12.8 / 32_768), settings.fetch(:silent_below_db), 0.01
+  end
+
+  def test_an_unplayed_color_voice_is_not_held_under_the_pop_after_a_start
+    assert_empty HeardComparison.silent_voice_settings(console: :gbc, voice_started: false, starting_after: 4)
+  end
+
+  def test_a_played_color_voice_is_never_held_under_the_pop
+    assert_empty HeardComparison.silent_voice_settings(console: :gbc, voice_started: true, starting_after: nil)
+  end
+
+  def test_no_other_console_holds_a_voice_under_a_pop
+    assert_empty HeardComparison.silent_voice_settings(console: :gba, voice_started: false, starting_after: nil)
+  end
 end

@@ -144,7 +144,7 @@ class TestGenesisZ80SamplePlays < Minitest::Test
     interpreter = VBlank::IR::Backends::Reference.new.run(program, frames: 120).audio
 
     assert_equal [[:sample, :voice], [:stop_sample], [:sample, :voice]], sample_entries(z80)
-    assert_equal interpreter.first(z80.size), z80.first(interpreter.size)
+    assert_equal interpreter, z80
   end
 
   def test_a_play_asked_for_while_the_recording_sounds_is_logged_and_not_heard
@@ -155,7 +155,7 @@ class TestGenesisZ80SamplePlays < Minitest::Test
 
     assert_equal [[:sample, :voice], [:sample, :other]], sample_entries(z80)
     assert_equal 1, played.begins.size, "the second play found the place busy and did not start"
-    assert_equal VBlank::IR::Backends::Reference.new.run(program, frames: 60).audio.first(z80.size), z80.first(z80.size)
+    assert_equal VBlank::IR::Backends::Reference.new.run(program, frames: 60).audio, z80
   end
 
   def test_the_checked_run_agrees_on_which_recording_sounds_at_every_frame
@@ -185,15 +185,15 @@ class TestGenesisZ80SamplePlays < Minitest::Test
       interpreter = VBlank::IR::Backends::Reference.new.recording_calls_heard_at_wake.run(program, frames: 60).audio
 
       assert_equal %i[voice], run.moments.flat_map(&:sounding).uniq, "at #{rate} wakes a second"
-      assert_equal interpreter.first(run.z80_log.entries.size), run.z80_log.entries.first(interpreter.size), "at #{rate} wakes a second"
+      assert_equal interpreter, run.z80_log.entries, "at #{rate} wakes a second"
     end
   end
 
-  def test_the_bound_on_the_passes_behind_is_met_at_each_wake_rate
+  # A play asked for on each of the passes, and stopped twelve passes on, holds the checked run's
+  # bounds at every wake rate, 25 a second included.
+  def test_the_checked_run_holds_a_play_and_a_stop_at_each_wake_rate_on_each_pass
     [25, 40, 50, 100].each do |rate|
       PASSES_TO_ASK_ON.each do |at|
-        next if rate == 25 && at == 9
-
         Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of([[at, :play, :voice], [at + 12, :stop, :voice]], wakes_a_second: rate), frames: 60) }
       end
     end
