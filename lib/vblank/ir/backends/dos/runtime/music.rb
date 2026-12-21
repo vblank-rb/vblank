@@ -455,19 +455,39 @@ module VBlank
             # ago the last interrupt came; one raised and not yet served, with interrupts off here,
             # comes at the retrace itself. The clock is that part of a tick before the first
             # interrupt's, so it is negative.
+            #
+            # ### Interrupts served between the read and the close
+            #
+            # Interrupts are let in between the read and the close, so ticks can be served there:
+            # one raised and waiting at the read, or one raised just after it. TICK_POS is the
+            # clock as the last tick served left it, so the clock is set from the last one served
+            # by now: the last one counted at the read (RETRACE_PHASE before it), and a period on
+            # for each served since (TIMER_TICKS less TICKS_MARK). Those that came after the read
+            # are this frame's first ticks (TICK_COUNT), and one raised before it, waiting, was
+            # the frame before's.
             def self.emit_clock_set_to_retrace(asm, at, memory, timer)
               period = Runtime.timer_count(memory.screen)
               asm.label("rt_music_clock_set") # the clock is set from the counter read at the retrace (DOS::SoundClock)
               asm.push(:edx)
-              asm.mov(:ecx, at.call(RETRACE_PHASE))
+              asm.mov(:ecx, at.call(Frame::TIMER_TICKS))
+              asm.sub(:ecx, at.call(Frame::TICKS_MARK))
               asm.mov(:eax, :ecx)
+              asm.mov(:edx, period)
+              asm.imul(:eax, :edx)
+              asm.mov(:edx, at.call(RETRACE_PHASE))
+              asm.cmp(:edx, period)
+              asm.jl("rt_music_clock_set_counted")
+              asm.dec(:ecx) # the first served since was raised before the read
+              asm.label("rt_music_clock_set_counted")
+              asm.mov(at.call(TICK_COUNT), :ecx)
+              asm.sub(:edx, :eax)
+              asm.mov(:eax, :edx)
               asm.mov(:edx, timer.frame_units / TICKS_A_FRAME)
-              asm.mul(:edx)
+              asm.imul_wide(:edx)
               asm.mov(:ecx, period)
-              asm.div(:ecx)
+              asm.idiv(:ecx)
               asm.neg(:eax)
               asm.mov(at.call(TICK_POS), :eax)
-              asm.mov(at.call(TICK_COUNT), 0)
               asm.pop(:edx)
             end
 
@@ -476,6 +496,19 @@ module VBlank
             # not served, so that the interrupts counted so far and this say the time. Interrupts
             # must be off, and ECX is changed. The counter is latched, read as two bytes, and the
             # interrupt controller asked what it holds raised (OCW3, the port's next read).
+            #
+            # ### Which count a raised interrupt belongs to
+            #
+            # As a rate generator the chip counts down to 1, drops its output for that last count,
+            # and then loads the period again (the OSDev wiki's "Programmable Interval Timer"
+            # page, mode 2; the Intel 8254 datasheet). So the interrupt and the reload are close
+            # together but not at one moment, and DOSBox shows IRQ 0 raised a few counts before the
+            # counter reloads. The raised flag alone cannot say whether the count read is from
+            # before that reload or after it; the count can. A count in the lower half of the
+            # period is the end of the period the raised interrupt closes: the interrupt is still
+            # to come and nothing is taken off. A count in the upper half has reloaded since the
+            # interrupt that is raised, and that interrupt is not counted yet, so a period is
+            # taken off.
             def self.emit_counter_now(asm, period, latched: nil)
               h = Console::DOSHardware
               asm.mov(:al, 0)
@@ -495,6 +528,8 @@ module VBlank
               asm.pop(:eax)
               served = "rt_music_counter_served_#{asm.here}"
               asm.je(served)
+              asm.cmp(:eax, period / 2)
+              asm.jbe(served) # the raised interrupt closes this period, and is still to come
               asm.sub(:eax, period)
               asm.label(served)
             end
@@ -516,13 +551,12 @@ module VBlank
               emit_counter_now(asm, period, latched: "rt_music_retrace_latched")
               emit_frames_taken_raised_to_retraces_seen(asm, at, period)
               asm.mov(at.call(MARK_COUNT), :eax)
-              # How long ago the timer chip's last interrupt came, in counts: a whole period where
-              # one is raised and not served (the count is then at or below nought).
+              # How long before the read the last interrupt counted so far came, in counts: a period
+              # or more where one raised since is not yet served (the count at or below nought).
+              # The pass's close sets the clock from it and from the interrupts served after the
+              # read (#emit_clock_set_to_retrace).
               asm.mov(:ecx, period)
-              asm.test(:eax, :eax)
-              asm.jle("rt_music_retrace_phase_kept")
               asm.sub(:ecx, :eax)
-              asm.label("rt_music_retrace_phase_kept")
               asm.mov(at.call(RETRACE_PHASE), :ecx)
               asm.mov(:eax, at.call(Frame::TIMER_TICKS))
               asm.mov(at.call(Frame::TICKS_MARK), :eax)
