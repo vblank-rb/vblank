@@ -86,7 +86,7 @@ module Corridor
     VBlank.game(name, consoles: %i[gba]) do
       screen :bitmap, tear_free: true # double-buffered: the whole view is repainted each frame
       enable_sound
-      sound_driver interrupts_per_second: 8000 / 96r
+      sound_driver
       define_sound :chime, frequency: 1400, duty: :half, decay: :fast
 
       sin = table :sin, SIN

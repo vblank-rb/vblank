@@ -9,7 +9,9 @@ module VBlank
     # plays its effects on the beats the original did.
     #
     # Every setting left out keeps VBlank's own way, so a game that names none sounds as it always
-    # did.
+    # did. A game that writes `sound_driver` and names no +interrupts_per_second+ gets the console's
+    # own rate (Console::Description#sound_timer_rate, set by Builder#sound_driver), so only a port
+    # matching an original's driver names one.
     #
     # - +interrupts_per_second+: how often the driver wakes, from a timer of the sound chip, as the
     #   original's code names it. On each wake it adds each tempo to a count, and a tick is where the

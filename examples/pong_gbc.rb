@@ -92,7 +92,7 @@ module PongGBC
   GAME = VBlank.game("PONG", consoles: %i[gbc gba], variants: { gba: :color_screen }) do
     screen :bitmap
     enable_sound
-    sound_driver interrupts_per_second: 8000 / 96r
+    sound_driver
 
     # The border round the Color's picture when an Advance plays this game. It is a picture
     # like any other, here in text art: eight pixels square, so it repeats across the whole

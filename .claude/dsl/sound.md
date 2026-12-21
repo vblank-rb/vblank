@@ -26,7 +26,7 @@ repeats, up to 65536 in a game (`super-nintendo.md`, `songs`).
 - `adlib_song :name, writes:, ticks_per_second:` and `adlib_effect :name, instrument:, block:, pitches:, ticks_per_second:` — music and a one-voice effect kept as logs of writes to the AdLib chip (`Audio::OPL2Log`); the card plays them on DOS, a recording of the same writes plays everywhere else.
 - `sample :horn, brr: bytes, brr_loop: 27` (and `instrument`) — a recording in the Super Nintendo sound chip's own format, BRR, by hand or from a data pack slot (`Audio::SNESRecording`).
 - A block in place of the data, on `sample`, `instrument`, `adlib_song`, `adlib_effect`, `songs` and `sound_effects` — `sample(:door, rate: 22_050) { render(...) }`: run only where sound is built, so `--slice silent` skips the work (`slices.md`).
-- `sound_driver interrupts_per_second:, effects_tempo:, effects_start:, …` — how the original's sound driver keeps time, once for the game (`Audio::SoundDriver`); `sent_after_rows:` on a request. The examples that make sound name the timer (`sound_driver interrupts_per_second: 8000 / 96r`: breakout, snake, snake_buffered, pacman, corridor, shmup, piano, pong_gbc, chip_band), so they play on it on every console they name; jukebox keeps the frame's pace.
+- `sound_driver` — puts the game's sound on the console's own sound timer, once for the game (`Audio::SoundDriver`). A game names no rate unless it is a port matching an original's driver (`interrupts_per_second:, effects_tempo:, effects_start:, …` below); `sent_after_rows:` on a request. Every example that makes sound writes a plain `sound_driver` (breakout, snake, snake_buffered, pacman, corridor, shmup, piano, pong_gbc, chip_band, jukebox), so they play on the timer on every console they name.
 
 - `sound_driver_clock :timer, first_wake_after:` / `sound_driver_clock :frames` — change the clock the sound driver wakes on, between the frame's pace and its timer.
 
@@ -34,13 +34,15 @@ repeats, up to 65536 in a game (`super-nintendo.md`, `songs`).
 
 - **A block for the data a sound verb takes.** `sample`, `instrument`, `adlib_song`, `adlib_effect`, `songs` and `sound_effects` take their data as a block, in place of `pcm:` or `from:`, `writes:` or `imf:`, `pitches:`, or the scores. The block is run where the sound is built, and never in a silent build (`vblank run game.rb --slice silent`), so work that only makes sound data, such as rendering an AdLib track to samples, costs a silent build nothing. Given both data and a block, the verb refuses. See `slices.md`.
 
+- **A plain `sound_driver` wakes the sound at the console's own rate.** A game with no original to match names no rate. The rate is what that console's own sound drivers commonly used (`Console::Description#sound_timer_rate`, with its source beside it, and `docs/sound-timer-rates.md` for the research and what is not verified), and the interpreter plays the same rate for the console it plays as. The Advance, the Color, the Genesis and the PlayStation wake once a frame, as MP2K, the Color's drivers, the Z80 drivers and libsnd's `SS_TICK60` do, 59.7275, 59.73, 59.92 and 59.94 a second; the timer keeps that pace and differs only in being the sound's own clock. The Super Nintendo wakes 500 a second, N-SPC's step (timer 0 at a divisor of 16), and DOS 140 a second, the rate Keen Dreams plays its music at. `interrupts_per_second:` still overrides it, for a port that matches an original's driver.
+
 - `sound_driver interrupts_per_second: 8000 / 96r, effects_tempo: :song, tick_count_at_song_start: 255 / 256r,
   effects_start: :on_next_tick, silent_music_stops_ticks: true, cuts_own_notes: true, note_fade_out: 1 / 240r,
   effects_take_voices_from_song: true` —
   **how the original's sound driver keeps time, described once for the whole game**, before its songs and sound
   effects. A port reads each setting from its original, by measuring it in the emulator or reading its sound code,
   and the game's sound then plays on the beats the original did. Every setting left out keeps VBlank's own way, so
-  a game that names none sounds as it always did. **`interrupts_per_second:` puts the game's sound on the driver's
+  a game that names none sounds as it always did, on the console's timer where it writes `sound_driver`. **`interrupts_per_second:` puts the game's sound on the driver's
   timer**: the number is how often the original's driver wakes, as its code names it (8000 counts a second over a
   divider of 0x60 is 83 and a third), a whole number or a fraction: one with a decimal point is not exact, and is
   refused. The game's sound program then wakes on that timer and at nothing else, its

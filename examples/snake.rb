@@ -113,7 +113,7 @@ module Snake
   GAME = VBlank.game("SNAKE", consoles: %i[gba snes dos]) do
     screen :bitmap
     enable_sound
-    sound_driver interrupts_per_second: 8000 / 96r
+    sound_driver
     here = Layout.new(width: screen_width, height: screen_height)
 
     # Where the score's figures start: one gap past the end of the word, whatever the

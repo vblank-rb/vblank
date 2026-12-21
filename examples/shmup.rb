@@ -53,7 +53,7 @@ module Shmup
     layers :enemies, :ship, :ui
     random = Random.new(0xC0DE) # a fixed stream once at boot, so enemy respawns are reproducible
     enable_sound
-    sound_driver interrupts_per_second: 8000 / 96r
+    sound_driver
     uses Blasts # play_enemy_blast and play_ship_blast, from examples/shmup/blasts.rb
     # Place for place: see-through, the hull, then the bright part (the cockpit, the core).
     colors :warm_yellow,       [:transparent, :yellow, :white]

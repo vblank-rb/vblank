@@ -142,7 +142,7 @@ module Pacman
     layers :room, :pellets, :actors, :ui
 
     enable_sound
-    sound_driver interrupts_per_second: 8000 / 96r
+    sound_driver
     define_sound :waka,   frequency: 660, duty: :half, decay: :fast
     define_sound :caught, frequency: 90,  duty: :half, decay: :slow, volume: 12
     random = Random.new(1) # so each eaten pellet reappears somewhere new, the same way every run
