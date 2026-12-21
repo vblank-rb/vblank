@@ -130,12 +130,13 @@ class TestHeardSoundEffectsOnTheSuperNintendo < Minitest::Test
   # 8.0 ms, half a frame, at each of the four strikes. Every other thing the comparison reads (every
   # note's start, loudness, pitch and tone, and that no note is missing or extra) is held as for any
   # two cartridges; the end to the wake is held by #assert_effect_ends_on_the_same_wake, from the
-  # chip's own writes. A note ending a frame early (16.6 ms) is past it.
+  # chip's own writes. A note ending a frame early (16.6 ms) is past it, and so is one ending late:
+  # the measured state is one-sided, ours stops early and never late.
   MOST_END_APART_SECONDS = 1 / 120.0
 
   private def assert_alike_but_for_the_ends_within_a_wake(compared, strikes: STRIKES.size)
     others = compared.differences.reject do |difference|
-      difference.found.kind == :offset && (difference.found.got - difference.found.expected).abs <= MOST_END_APART_SECONDS
+      difference.found.kind == :offset && (0..MOST_END_APART_SECONDS).cover?(difference.found.got - difference.found.expected)
     end
 
     assert_empty others.map { |difference| [difference.found.kind, difference.found.at.round(3)] }, VBlank::Testing::HeardAlike.difference_message(compared)
