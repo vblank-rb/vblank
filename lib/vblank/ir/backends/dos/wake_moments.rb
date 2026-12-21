@@ -314,18 +314,20 @@ module VBlank
             past.zero? ? nil : arrivals[past - 1]
           end
 
-          # The spans of clock a chip write may be made in: the wakes' and the songs started where
-          # the game asked.
+          # The spans of clock a chip write may be made in: the wakes', the songs started where the
+          # game asked, and where the pass's end plays what the pass asked for (among it the game's
+          # own sound, which the interpreter plays at the blank after the pass's wakes,
+          # Reference::SoundProgram#play_own_sound_before).
           def write_spans
-            wakes = @arrivals.each_index.filter_map do |at|
-              arrival = @arrivals[at]
-              next unless WAKE_KINDS.include?(arrival.kind)
+            wakes = @entered_wakes.map { |arrival| [arrival.cycle, span_end(arrival)] }
+            wakes + spans_between(:here, :here_returns) + spans_between(:deliver, :deliver_returns)
+          end
 
-              [arrival.cycle, span_end(arrival)]
-            end
-            starts = @arrivals.select { |arrival| arrival.kind == :here }
-            ends = @arrivals.select { |arrival| arrival.kind == :here_returns }
-            wakes + starts.zip(ends).filter_map { |from, to| [from.cycle, to.cycle] if from && to }
+          # The spans of clock from each arrival of kind +from+ to the next of kind +to+.
+          def spans_between(from, to)
+            starts = @arrivals.select { |arrival| arrival.kind == from }
+            ends = @arrivals.select { |arrival| arrival.kind == to }
+            starts.zip(ends).filter_map { |begins, finishes| [begins.cycle, finishes.cycle] if begins && finishes }
           end
 
           # The clock of a wake's moment, as a Rational, or nil where the run has not got as far as

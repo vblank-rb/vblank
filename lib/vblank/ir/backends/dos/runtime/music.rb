@@ -115,7 +115,7 @@ module VBlank
             # stamps it with the pass's end: LEVEL_HEARD is copied from the game's level as the queue is played.
             # A song that changes its tempo steps by the stretch its WALKED frame is in.
             Timer = Data.define(:wake_units, :frame_units, :first_units, :effect_step, :song_steps,
-                                :effects_at_once)
+                                :effects_at_once, :own_sounds)
             SONG_COUNT = "rt music song count"
             SONG_TICK = "rt music song tick"
             NEXT_WAKE = "rt music next wake"
@@ -148,6 +148,7 @@ module VBlank
             QUEUE_RELEASE = 4
             QUEUE_PLAY_FROM_LIST = 5
             QUEUE_PLAY_EFFECT = 6
+            QUEUE_OWN_SOUND = 7
 
             def self.reserve(memory, effects: 0, level: false, changes: NO_CHANGES, timer: nil)
               if timer
@@ -182,7 +183,7 @@ module VBlank
               Effects.emit(asm, memory, table_at: table_at, timer: timer, level: level) if effects
               emit_requests(asm, at, timer)
               emit_list_request(asm, at, table_at, timer)
-              emit_queue(asm, memory, at, level, effects) if timer
+              emit_queue(asm, memory, at, level, effects, timer.own_sounds) if timer
               timer ? emit_timer_wake_and_close(asm, memory, at, timer) : emit_pass_end(asm, at)
               emit_frame(asm, at, effects, timer, changes, level)
               emit_song_step(asm, at, timer) if timer
@@ -678,7 +679,9 @@ module VBlank
               asm.label("rt_music_pass_close_clock")
               emit_clock_set_to_retrace(asm, at, memory, timer)
               asm.label("rt_music_pass_close_phase_kept")
+              asm.label("rt_music_deliver_begins") # what the pass asked for is played (DOS::SoundClock)
               asm.call("rt_sound_deliver")
+              asm.label("rt_music_deliver_ends")
               asm.mov(:ebx, at.call(Frame::PASSES))
               asm.and(:ebx, Frame::STEPS_KEPT - 1)
               asm.mov(:eax, :ebx)
@@ -719,7 +722,15 @@ module VBlank
             # pushed it, over the caller's) with EAX and ECX as the game left them. Keeps every register.
             # rt_sound_deliver: each request kept, plays into the player in the order they were asked, by calling
             # the routine of the same name and _apply with the registers it was asked with. Keeps every register.
-            def self.emit_queue(asm, memory, at, level, effects)
+            def self.emit_queue(asm, memory, at, level, effects, own_sounds = false)
+              if own_sounds
+                # rt_own_sound_request: EAX = the number of the game's own sound to play where the
+                # pass ends (Lowering::Sound#emit_own_sound).
+                asm.label("rt_own_sound_request")
+                asm.push(:edx)
+                asm.mov(:edx, QUEUE_OWN_SOUND)
+                asm.jmp("rt_sound_enqueue")
+              end
               asm.label("rt_sound_enqueue")
               asm.push(:ebx)
               asm.mov(:ebx, at.call(QUEUE_COUNT))
@@ -763,6 +774,7 @@ module VBlank
               kinds = [[QUEUE_PLAY, "rt_music_play"], [QUEUE_STOP, "rt_music_stop"], [QUEUE_HOLD, "rt_music_hold"],
                        [QUEUE_RELEASE, "rt_music_release"], [QUEUE_PLAY_FROM_LIST, "rt_music_play_from_list"]]
               kinds << [QUEUE_PLAY_EFFECT, "rt_sfx_play"] if effects
+              kinds << [QUEUE_OWN_SOUND, "rt_own_sound"] if own_sounds
               kinds.each do |kind, name|
                 asm.cmp(:edx, kind)
                 asm.jne("#{name}_not_next")

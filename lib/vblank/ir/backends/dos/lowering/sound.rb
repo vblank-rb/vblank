@@ -79,7 +79,8 @@ module VBlank
               Runtime::Music::Timer.new(wake_units: clock.wake, frame_units: clock.frame, first_units: clock.first,
                                         effect_step: IR::Tunes.effect_tempo_step(program) || IR::Tunes::CLOCK_MODULUS,
                                         song_steps: song_steps(program, timeline.wakes_a_second),
-                                        effects_at_once: IR::Tunes.effects_at_once(program))
+                                        effects_at_once: IR::Tunes.effects_at_once(program),
+                                        own_sounds: own_sounds_deferred?(program))
             end
 
             # What each song's count adds a wake, by song number from 1 (IR::Tunes.song_wake_steps): [tick, step]
@@ -149,7 +150,7 @@ module VBlank
             def emit_sound_statement(node)
               case node.kind
               when :enable_sound then emit_enable_sound
-              when :beep then emit_beep(node)
+              when :beep then emit_own_sound { emit_beep(node) }
               when :play_song then emit_play_song(node)
               when :stop_music then emit_runtime_call("rt_music_stop")
               when :hold_music then emit_runtime_call(node.held ? "rt_music_hold" : "rt_music_release")
@@ -157,11 +158,62 @@ module VBlank
               when :play_sound_effect then emit_play_sound_effect(node)
               when :play_sample then emit_play_sample(node)
               when :stop_sample then emit_stop_sample(node)
-              when :wave then emit_wave(node)
-              when :stop_wave then emit_stop_wave
-              when :noise then emit_noise(node)
+              when :wave then emit_own_sound { emit_wave(node) }
+              when :stop_wave then emit_own_sound { emit_stop_wave }
+              when :noise then emit_own_sound { emit_noise(node) }
               else raise LoweringError, "no writer here for #{node.kind.inspect}"
               end
+            end
+
+            # The kinds of statement that make the game's own sound (Reference#exec_beep and the
+            # others that deliver :own_sound).
+            OWN_SOUND_KINDS = %i[beep wave stop_wave noise].freeze
+
+            # Whether +program+'s own sounds are played where the pass ends and not where the game
+            # asks: on a driver's timer, the interpreter plays them after the wakes of the pass
+            # (SoundProgram#play_own_sound_before), so a wake between the game's call and the pass's
+            # end logs its entries before them.
+            def self.own_sounds_deferred?(program)
+              songs?(program) && IR::SoundTimeline.of(program).timer? && program.walk.any? { |node| OWN_SOUND_KINDS.include?(node.kind) }
+            end
+
+            # A statement of the game's own sound. On a driver's timer it is written out of line and
+            # the game asks for it as it asks for a song (Runtime::Music, rt_own_sound_request), so
+            # the pass's end plays it after the wakes (#emit_own_sound_dispatch); otherwise it is
+            # written where the game asks.
+            def emit_own_sound
+              return yield unless Sound.own_sounds_deferred?(@program)
+
+              played = fresh_label("own_sound")
+              after = fresh_label("own_sound_asked")
+              (@own_sound_labels ||= []) << played
+              @asm.jmp(after)
+              @asm.label(played)
+              @asm.push(:esi)
+              @asm.push(:edi)
+              yield
+              @asm.pop(:edi)
+              @asm.pop(:esi)
+              @asm.ret
+              @asm.label(after)
+              @asm.mov(:eax, @own_sound_labels.size - 1)
+              @asm.call("rt_own_sound_request")
+            end
+
+            # rt_own_sound_apply: the pass's end plays the own sound numbered in EAX (the order the
+            # statements were written in), from the queue (Runtime::Music).
+            def emit_own_sound_dispatch
+              return unless Sound.own_sounds_deferred?(@program)
+
+              @asm.label("rt_own_sound_apply")
+              (@own_sound_labels || []).each_with_index do |played, number|
+                skip = fresh_label("own_sound_skip")
+                @asm.cmp(:eax, number)
+                @asm.jne(skip)
+                @asm.jmp(played)
+                @asm.label(skip)
+              end
+              @asm.ret
             end
 
             # Reference#exec_enable_sound.

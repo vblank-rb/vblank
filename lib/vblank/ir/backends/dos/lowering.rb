@@ -166,6 +166,7 @@ module VBlank
             Runtime::Sprites.emit_paint_tile(@asm) if @program.walk.any? { |node| node.kind == :load_sprite_tiles }
             emit_live_bend_routine
             emit_clock_routines
+            emit_own_sound_dispatch
           end
 
           private

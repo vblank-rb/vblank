@@ -50,6 +50,9 @@ module VBlank
             # played.
             "rt_music_start_here" => Watch.new(:here, []),
             "rt_music_play_now_done" => Watch.new(:here_returns, []),
+            # What the pass asked for is played where it ends, among it the game's own sound.
+            "rt_music_deliver_begins" => Watch.new(:deliver, []),
+            "rt_music_deliver_ends" => Watch.new(:deliver_returns, []),
             # The timer chip's counter is read as the pass's wait ends, and the wake clock set from
             # it. Between a retrace beginning and that read only these may be reached: the poll loop
             # that sees it and the routine that reads the counter.
