@@ -115,6 +115,9 @@ module VBlank
 
           # The arrivals allowed between a retrace beginning and the counter's read.
           POLL_AND_READ = %i[retrace_seen read_path].freeze
+          # The arrivals allowed between a retrace beginning and the program's seeing it: a tick the
+          # processor took, the wakes it played and what they logged (#latch_order_difference).
+          TICK_BEFORE_SEEN = %i[tick wake wake_returns entry].freeze
           WAKE_ENDS = { wake: :wake_returns, close_wake: :close_wake_returns }.freeze
 
           # The ordinals (from 0) of the sound log's entries made while wake +number+ (from 1) ran:
@@ -152,8 +155,8 @@ module VBlank
               state[voice] = on
               next if spans.any? { |from, to| clock.between?(from, to) }
 
-              return "voice #{voice} was #{on ? 'started' : 'let go'} at clock #{clock}, #{frame_and_line_of(clock)}, outside every wake and every song " \
-                     "started where the game asked"
+              return "voice #{voice} was #{on ? 'started' : 'let go'} at clock #{clock}, #{frame_and_line_of(clock)}, outside every wake, every song " \
+                     "started where the game asked, and every pass close's delivery of what its pass asked for"
             end
             nil
           end
@@ -217,16 +220,17 @@ module VBlank
           # does: its handler, and the wakes it plays, run before the program can know of the
           # retrace, and nothing the program does can put them after the read. That tick counts
           # toward the frame before the read (the read then finds it served), and its wakes are
-          # still held to their moments by #wakes_difference. A run with no :retrace_seen between
-          # the retrace and the read is held from the retrace.
+          # still held to their moments by #wakes_difference. Only that tick's arrivals are allowed
+          # before the program saw the retrace (TICK_BEFORE_SEEN); anything else there is refused.
+          # A run with no :retrace_seen between the retrace and the read is held from the retrace.
           def latch_order_difference
             @latches.each do |latch|
               retrace = last_at_or_before(@retraces, latch.cycle) or next
               first = @arrival_cycles.bsearch_index { |cycle| cycle > retrace } || @arrivals.size
               past = @arrival_cycles.bsearch_index { |cycle| cycle >= latch.cycle } || @arrivals.size
               seen = (first...past).find { |at| @arrivals[at].kind == :retrace_seen }
-              first = seen + 1 if seen
-              other = @arrivals[first...past].find { |arrival| !POLL_AND_READ.include?(arrival.kind) } or next
+              other = (seen && @arrivals[first...seen].find { |arrival| !TICK_BEFORE_SEEN.include?(arrival.kind) }) ||
+                      @arrivals[(seen ? seen + 1 : first)...past].find { |arrival| !POLL_AND_READ.include?(arrival.kind) } or next
               return "the program reached #{other.kind} at clock #{other.cycle} (#{frame_and_line_of(other.cycle)}) between the retrace at " \
                      "clock #{retrace} and the read of the timer's counter at clock #{latch.cycle}, which sets the wake clock"
             end
@@ -416,11 +420,15 @@ module VBlank
             close.first.cycle < raised && (close.last.nil? || raised <= close.last) && (taken.nil? || taken.cycle > arrival.cycle)
           end
 
-          # Each close of a pass, as [its :close_begins arrival, the clock of its clock set or its
-          # end, whichever comes first], or nil for the end where the run stopped inside it.
+          # Each close of a pass, as [its :close_begins arrival, the clock of its clock set, its
+          # delivery of what the pass asked for or its end, whichever comes first], or nil for the
+          # end where the run stopped inside it. A close whose interrupts played frames beyond the
+          # pass's keeps its clock and goes from its frames straight to the delivery.
+          CLOSE_STRETCH_ENDS = %i[clock_set deliver close_ends].freeze
+
           def closes
             @closes ||= (@positions_of_kind[:close_begins] || []).map do |at|
-              ends = @arrivals[(at + 1)..].find { |other| %i[clock_set close_ends].include?(other.kind) }
+              ends = @arrivals[(at + 1)..].find { |other| CLOSE_STRETCH_ENDS.include?(other.kind) }
               [@arrivals[at], ends&.cycle]
             end
           end

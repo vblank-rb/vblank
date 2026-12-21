@@ -119,6 +119,20 @@ class TestDOSWakeMoments < Minitest::Test
                  close_of_frame_3(begins: 4040, played: 4061, clock_set: 4067))
   end
 
+  # A close whose interrupts played frames beyond the pass's sets no clock: it goes from its
+  # frames to the delivery of what the pass asked for, and the delivery is not its own work.
+  def test_a_close_that_sets_no_clock_is_held_to_its_path_up_to_its_delivery
+    close = [arrival(:close_begins, 4040, 1, 2), arrival(:deliver, 4060), arrival(:deliver_returns, 4300),
+             arrival(:close_ends, 4320)]
+    assert_nil difference([start, *ticks, *close].sort_by(&:cycle), {})
+  end
+
+  def test_a_close_that_sets_no_clock_and_works_long_before_its_delivery_is_refused
+    close = [arrival(:close_begins, 4040, 1, 2), arrival(:deliver, 4100), arrival(:deliver_returns, 4300),
+             arrival(:close_ends, 4320)]
+    assert_match(/the pass's close at clock 4040 .* kept interrupts off for 60 cycles/, difference([start, *ticks, *close].sort_by(&:cycle), {}))
+  end
+
   def test_a_close_that_holds_interrupts_off_longer_than_its_path_takes_is_refused
     assert_match(/the pass's close at clock 4040 .* kept interrupts off for 34 cycles of its own work before it set the clock, more than the 31/,
                  close_of_frame_3(begins: 4040, played: 4052, clock_set: 4078))
@@ -176,6 +190,14 @@ class TestDOSWakeMoments < Minitest::Test
     arrivals = [start, arrival(:tick, 3005, 1, 0), arrival(:wake, 3010), arrival(:wake_returns, 3020),
                 arrival(:retrace_seen, 3030), arrival(:read_path, 3032), arrival(:retrace_latched, 3040)].sort_by(&:cycle)
     assert_nil difference(arrivals, {})
+  end
+
+  # Only that tick's arrivals: anything else the program reached before it saw the retrace is
+  # still work between the retrace and the read.
+  def test_other_work_before_the_program_saw_the_retrace_is_refused
+    arrivals = [start, arrival(:close_wake, 3005), arrival(:close_wake_returns, 3010),
+                arrival(:retrace_seen, 3030), arrival(:read_path, 3032), arrival(:retrace_latched, 3040)].sort_by(&:cycle)
+    assert_match(/reached close_wake at clock 3005 .* between the retrace at clock 3000/, difference(arrivals, {}))
   end
 
   # The read waits for that tick, here the one raised at 3050 and taken at 3060, and the wake it
