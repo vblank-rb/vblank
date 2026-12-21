@@ -30,8 +30,9 @@ class TestGenesisZ80RecordedParts < Minitest::Test
   PERIOD = 251
   DATA = (0...SAMPLES).map { |index| (index * 5) % PERIOD }.freeze
   QUIET = 0x80
-  # The longest wake the player makes, as test_genesis_z80_song_player.rb holds it.
-  LOADING_WAKE_PIN_TSTATES = 33_160
+  # The longest wake of a song that loads instruments beside a recorded part, as measured in the
+  # emulator: exact, so a wake that grows fails and one that shrinks is recorded.
+  LOADING_WAKE_PIN_TSTATES = 28_989
 
   Played = Data.define(:advance, :frames, :dac_writes, :wakes, :wake_returns, :begins, :log_mades, :reshows, :snapshots, :start_place, :ticks_a, :ticks_b)
   Snapshot = Data.define(:place, :fraction, :after_wake, :between_wakes, :register, :unsafe, :wakes_so_far)
@@ -372,7 +373,7 @@ class TestGenesisZ80RecordedParts < Minitest::Test
     longest = played.wakes.zip(played.wake_returns).map { |entered, left| left - entered }.max / Driver::CYCLES_A_TSTATE
 
     assert_operator played.begins.size, :>=, 2
-    assert_operator longest, :<=, LOADING_WAKE_PIN_TSTATES
+    assert_equal LOADING_WAKE_PIN_TSTATES, longest
   end
 
   # The smallest rate a recording can be declared at for its note at the key C4 to be read at +fine+
@@ -560,14 +561,14 @@ class TestGenesisZ80RecordedParts < Minitest::Test
     assert_match(/1 of them at most/, out.string)
   end
 
-  # The wake that loads two instruments and starts a recording is held to the loading wake's pin
-  # (TestGenesisZ80SongPlayer::OUR_LONGEST_LOADING_TICK_TSTATES, never raised).
+  # The wake that loads two instruments and starts a recording is held to its own pin, which is
+  # never raised.
   def test_the_wake_that_loads_instruments_and_starts_a_recording_holds_the_loading_pin
     played = play(loading_with_recording)
     longest = played.wakes.zip(played.wake_returns).map { |entered, left| left - entered }.max / Driver::CYCLES_A_TSTATE
 
     assert_operator played.begins.size, :>=, 2
-    assert_operator longest, :<=, LOADING_WAKE_PIN_TSTATES
+    assert_equal LOADING_WAKE_PIN_TSTATES, longest
   end
 
   # --- a recording that ends inside a note ---

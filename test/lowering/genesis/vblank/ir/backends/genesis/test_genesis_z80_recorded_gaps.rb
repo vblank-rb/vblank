@@ -21,8 +21,8 @@ require "tmpdir"
 # sixty a second. Sega's GEMS driver, which reads ahead through a stop, was not at hand to
 # measure, so this is not a comparison with it.
 #
-# The other bounds are what this build measured when they were written, so a stop that grows
-# fails. Each is in Z80 T-states.
+# The other figures are exactly what this build measures, so a stop that grows fails and one that
+# shrinks is recorded. Each is in Z80 T-states.
 class TestGenesisZ80RecordedGaps < Minitest::Test
   Genesis = VBlank::IR::Backends::Genesis
   Driver = Genesis::Runtime::ClockDriver
@@ -38,9 +38,9 @@ class TestGenesisZ80RecordedGaps < Minitest::Test
   # What the build measured: the longest gap outside a wake for each way of stopping the Z80, to the
   # T-state, over FRAMES frames of the emulator.
   ONE_PAD_PIN_TSTATES = 951
-  TEAM_PLAYER_PIN_TSTATES = 1_584
+  TEAM_PLAYER_PIN_TSTATES = 1_583
   PICTURE_PIN_TSTATES = 951
-  BIG_PICTURE_PIN_TSTATES = 1_201
+  BIG_PICTURE_PIN_TSTATES = 1_196
 
   private def song
     Score.new(tempo: 60, ticks_per_beat: 24, length: 60, plays_once: true,
@@ -129,25 +129,25 @@ class TestGenesisZ80RecordedGaps < Minitest::Test
     longest_gap_outside_a_wake(found.dac, found.wake, found.begin)
   end
 
-  def test_one_pad_holds_the_dac_for_less_than_the_pin
-    assert_operator longest_gap(picture: :none, players: 1), :<=, ONE_PAD_PIN_TSTATES
+  def test_one_pad_holds_the_dac_for_its_pin
+    assert_equal ONE_PAD_PIN_TSTATES, longest_gap(picture: :none, players: 1)
   end
 
-  def test_a_team_player_read_holds_the_dac_for_less_than_the_pin_and_under_a_retail_tick_gap
+  def test_a_team_player_read_holds_the_dac_for_its_pin_and_under_a_retail_tick_gap
     longest = longest_gap(picture: :none, players: 4)
 
-    assert_operator longest, :<=, TEAM_PLAYER_PIN_TSTATES
+    assert_equal TEAM_PLAYER_PIN_TSTATES, longest
     assert_operator longest, :<, RETAIL_SMALLEST_TICK_GAP_TSTATES
   end
 
-  def test_copies_of_a_picture_hold_the_dac_for_less_than_the_pin
-    assert_operator longest_gap(picture: :sprites, players: 1), :<=, PICTURE_PIN_TSTATES
+  def test_copies_of_a_picture_hold_the_dac_for_their_pin
+    assert_equal PICTURE_PIN_TSTATES, longest_gap(picture: :sprites, players: 1)
   end
 
-  def test_a_whole_screen_of_painted_copies_holds_the_dac_for_less_than_the_pin_and_under_a_retail_tick_gap
+  def test_a_whole_screen_of_painted_copies_holds_the_dac_for_its_pin_and_under_a_retail_tick_gap
     longest = longest_gap(picture: :big, players: 1)
 
-    assert_operator longest, :<=, BIG_PICTURE_PIN_TSTATES
+    assert_equal BIG_PICTURE_PIN_TSTATES, longest
     assert_operator longest, :<, RETAIL_SMALLEST_TICK_GAP_TSTATES
   end
 

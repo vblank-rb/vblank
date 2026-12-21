@@ -27,8 +27,9 @@ class TestGenesisZ80SamplePlays < Minitest::Test
   PERIOD = 251
   DATA = (0...SAMPLES).map { |index| (index * 5) % PERIOD }.freeze
   QUIET = 0x80
-  # The longest wake the player makes, as test_genesis_z80_song_player.rb holds it.
-  LOADING_WAKE_PIN_TSTATES = 33_160
+  # The longest wake of a song that loads instruments beside a play, as measured in the emulator:
+  # exact, so a wake that grows fails and one that shrinks is recorded.
+  LOADING_WAKE_PIN_TSTATES = 25_813
   TICK_PIN_TSTATES = 15_640
   FRAMES = 130
   PASSES_TO_ASK_ON = [6, 7, 9].freeze
@@ -281,7 +282,7 @@ class TestGenesisZ80SamplePlays < Minitest::Test
     played = play([[2, :play, :voice]], score: loading_song, frames: 60)
 
     assert_equal 1, played.begins.size
-    assert_operator longest_wake_tstates(played), :<=, LOADING_WAKE_PIN_TSTATES
+    assert_equal LOADING_WAKE_PIN_TSTATES, longest_wake_tstates(played)
   end
 
   def test_every_wake_with_a_play_and_a_stop_holds_the_tick_bound

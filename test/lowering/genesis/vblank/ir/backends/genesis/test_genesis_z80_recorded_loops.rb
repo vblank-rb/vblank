@@ -269,7 +269,9 @@ class TestGenesisZ80RecordedLoops < Minitest::Test
 
   # --- the cost ---
 
-  LOADING_WAKE_PIN_TSTATES = 33_160
+  # The longest wake of loading_with_loop, as measured in the emulator: exact, so a wake
+  # that grows fails and one that shrinks is recorded.
+  LOADING_WAKE_PIN_TSTATES = 29_035
 
   private def bell = VBlank::Audio::FMInstrument.new(algorithm: 4, feedback: 3, operators: [{ multiple: 1, attack: 31, decay: 8, sustain_level: 6, release: 7 },
                                                                                             { multiple: 14, total_level: 30, attack: 31, decay: 12 },
@@ -293,7 +295,7 @@ class TestGenesisZ80RecordedLoops < Minitest::Test
     played = play(loading_with_loop)
     longest = played.wakes.zip(played.wake_returns).map { |entered, left| left - entered }.max / Driver::CYCLES_A_TSTATE
 
-    assert_operator longest, :<=, LOADING_WAKE_PIN_TSTATES
+    assert_equal LOADING_WAKE_PIN_TSTATES, longest
   end
 
   def test_every_wake_with_a_loop_playing_is_under_the_tick_the_driver_is_held_to

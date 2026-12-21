@@ -77,7 +77,13 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
   # alone). A game that can (ClockDriver.holds_voices?, sound effects) claims a voice before each
   # note's write, and its PSG volume write comes later by what that costs: 94,617 measured with
   # the claim built into this song, still under the same bound. The effects' slice pins its own.
-  OUR_LATEST_PSG_VOLUME_CYCLES = 73_356
+  #
+  # Re-recorded at 74,184 (from 73,356): the reset release phase is now independent of the program's
+  # length (the copy to the Z80 takes the same time whatever its length,
+  # #emit_copy_filled_to_room), a measurement fix and not a code cost. No step these writes pass
+  # through changed, and the figure is the same at every length
+  # (test_the_latest_writes_do_not_move_with_the_z80_programs_length).
+  OUR_LATEST_PSG_VOLUME_CYCLES = 74_184
 
   # The latest each kind of write of the FM song below was made after its overflow, in a wake that
   # loaded an instrument and in one that did not (see Z80WakeOrder for what the retail driver
@@ -92,8 +98,12 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
   # five bytes of the ready flag (see above) moved the PSG volume of a wake that loads no
   # instrument. The shorter instrument load (see above) moved the key-on and the total level
   # of a wake that loads no instrument to 92,721 and 79,746, still far under the retail bound.
-  OUR_LATEST_FM = { [:fm_key_on, false] => 92_721, [:fm_key_on, true] => 357_696, [:fm_total_level, false] => 79_746, [:fm_total_level, true] => 344_766,
-                    [:psg_volume, false] => 36_507, [:psg_volume, true] => 388_131 }.freeze
+  # Every figure was then found to hold slack, since the test only asked for no later: work that
+  # made the writes earlier had not been recorded. Each is re-recorded lower, as measured with the
+  # reset release phase independent of the program's length (see above), and the test now asks for
+  # exactly these, so a write made earlier is recorded too.
+  OUR_LATEST_FM = { [:fm_key_on, false] => 86_904, [:fm_key_on, true] => 340_332, [:fm_total_level, false] => 74_184, [:fm_total_level, true] => 327_552,
+                    [:psg_volume, false] => 34_371, [:psg_volume, true] => 365_772 }.freeze
 
   # The latest an FM operator's total level was set after its overflow, by a level change reaching
   # the sounding voices of the FM song below, in a wake that loaded no instrument and in one that
@@ -102,7 +112,8 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
   # the retail bound. The voice records' change of length re-recorded them at 100,932 and
   # 375,678, and the earlier read of each instrument byte at 101,175 and 360,126. The swells and
   # the slide in the voice records moved them to 101,214 and 361,677, still under the retail bound.
-  OUR_LATEST_LEVEL_TOTAL_LEVEL = { false => 101_214, true => 361_677 }.freeze
+  # Re-recorded lower with no slack, for the reason OUR_LATEST_FM was, and held exactly.
+  OUR_LATEST_LEVEL_TOTAL_LEVEL = { false => 97_578, true => 355_929 }.freeze
 
   private def note(at, key, length = 1, **options) = Score::Note.new(at: at, key: key, length: length, **options)
 
@@ -126,7 +137,7 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
   end
 
   # The key writes of the song played for 120 frames, as Z80WakeOrder::KeyWrite.
-  private def key_writes(score = three_part_song, levels: {})
+  private def key_writes(score = three_part_song, levels: {}, program_pad_bytes: 0, phase_fill: true)
     game = VBlank.game("Z80 LATE", consoles: %i[genesis]) do
       enable_sound
       sound_driver interrupts_per_second: 50
@@ -139,7 +150,7 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
         wait_vblank
       end
     end
-    run = Driver.with_clock_driver_built(plays_songs: true) { Genesis::HeadlessRun.new.run(game.program(console: :genesis), frames: 120) }
+    run = Driver.with_clock_driver_built(plays_songs: true, program_pad_bytes: program_pad_bytes, phase_fill: phase_fill) { Genesis::HeadlessRun.new.run(game.program(console: :genesis), frames: 120) }
     log = run.z80_log
     order = Genesis::Z80WakeOrder.new(moments: [], overflows: log.overflows, arrivals: [], blanks: [])
     order.key_write_lateness(run.sound_clock.sound_writes, starts: log.arrivals.first.cycle)
@@ -158,22 +169,44 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
   def test_the_bound_is_the_latest_write_with_no_slack
     assert_equal OUR_LATEST_PSG_VOLUME_CYCLES, key_writes.map(&:late_by).max
   end
-  def test_an_fm_songs_key_writes_are_no_later_after_their_overflow_than_today
+
+  # The chip's phase against the picture is set where the 68000 ends the Z80's reset, so the
+  # program's length (the 68000's time to copy it) must not move it: the same game with a longer
+  # Z80 program has the latest write of each kind at the same figure.
+  def test_the_latest_writes_do_not_move_with_the_z80_programs_length
+    [three_part_song, fm_song].each do |score|
+      assert_equal 1, latest_writes_at_lengths(score).uniq.size
+    end
+  end
+
+  # Nearest wrong: with the 68000's fill of the program's room left out (phase_fill: false), the
+  # copy takes longer for a longer program and the same lengths move the latest writes.
+  def test_without_the_phase_fill_the_latest_writes_move_with_the_length
+    assert_operator latest_writes_at_lengths(three_part_song, phase_fill: false).uniq.size, :>, 1
+  end
+
+  private def latest_writes_at_lengths(score, phase_fill: true)
+    [0, 3, 7, 14, 40, 200].map do |pad|
+      key_writes(score, program_pad_bytes: pad, phase_fill: phase_fill).group_by { |write| [write.kind, write.after_load] }.transform_values { |each| each.map(&:late_by).max }
+    end
+  end
+
+  def test_an_fm_songs_latest_key_writes_after_their_overflow_are_todays_with_no_slack
     latest = key_writes(fm_song).group_by { |write| [write.kind, write.after_load] }.transform_values { |writes| writes.map(&:late_by).max }
 
-    assert_equal OUR_LATEST_FM.keys.sort_by(&:to_s), latest.keys.sort_by(&:to_s)
-    OUR_LATEST_FM.each { |kind, most| assert_operator latest.fetch(kind), :<=, most, "#{kind.inspect} writes" }
+    assert_equal OUR_LATEST_FM, latest
   end
+
   # The retail driver sets an operator's total level only as it loads an instrument, in the most
   # 557,655 cycles after the overflow (Z80WakeOrder::FM_TOTAL_LEVEL_LATE_BY_MOST); the writes of a
   # level change, made at the start of the wake that takes the request, are held to the same figure
-  # and to what they are today.
-  def test_an_fm_songs_level_changes_write_total_levels_no_later_than_today_and_than_retail
+  # and to exactly what they are today.
+  def test_an_fm_songs_level_changes_write_total_levels_as_late_as_today_and_no_later_than_retail
     writes = key_writes(fm_song, levels: { 6 => 50, 10 => 100, 20 => 25 }).select { |write| write.kind == :fm_total_level }
     latest = writes.group_by(&:after_load).transform_values { |each| each.map(&:late_by).max }
 
     assert_operator writes.size, :>=, 12
-    OUR_LATEST_LEVEL_TOTAL_LEVEL.each { |after_load, most| assert_operator latest.fetch(after_load, 0), :<=, most, "after_load #{after_load}" }
+    assert_equal OUR_LATEST_LEVEL_TOTAL_LEVEL, latest
     assert_operator latest.values.max, :<=, Genesis::Z80WakeOrder::FM_TOTAL_LEVEL_LATE_BY_MOST
   end
   # An operator's total level, in either half of the chip, made one cycle later than the retail

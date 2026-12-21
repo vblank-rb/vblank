@@ -255,7 +255,12 @@ class TestGenesisZ80SoundEffects < Minitest::Test
   # The program is 11 bytes longer, which alone moves these, so the proof is at equal length: the
   # parent's build padded by 11 bytes (program_pad_bytes) gives 93,807, 81,693 and 115,308, and
   # these are at or under them (93,807, 81,288, 114,903).
-  OUR_LATEST_PSG_VOLUME_WITH_EFFECTS = { unplayed: 93_807, over_the_songs_note: 81_288, on_both_squares: 114_903 }.freeze
+  #
+  # Re-recorded at 94,179, 86,178 and 119,793 (from 93,807, 81,288 and 114,903): the reset release
+  # phase is now independent of the program's length (the copy to the Z80 takes the same time
+  # whatever its length, #emit_copy_filled_to_room), a measurement fix and not a code cost. No step
+  # these writes pass through changed.
+  OUR_LATEST_PSG_VOLUME_WITH_EFFECTS = { unplayed: 94_179, over_the_songs_note: 86_178, on_both_squares: 119_793 }.freeze
 
   private def three_part_song
     Score.new(tempo: [[0, 60], [4, 120]], ticks_per_beat: 24, length: 8, loop_from: 2,

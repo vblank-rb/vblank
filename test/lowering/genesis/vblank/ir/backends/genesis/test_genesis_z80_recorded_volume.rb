@@ -157,6 +157,34 @@ class TestGenesisZ80RecordedVolume < Minitest::Test
     assert_match(/more than the Genesis sound processor has room for/, error.message)
   end
 
+  # What a build tells the 68000 to do as it starts the Z80: [the bytes of the program it copies,
+  # the bytes it fills after them], read from the counts in the cartridge's own code (the word
+  # before each loop's label, a MOVE.W #count - 1,D0).
+  private def bytes_copied_and_filled(score, levels, pad_bytes)
+    rom = Driver.with_clock_driver_built(plays_songs: true, program_pad_bytes: pad_bytes) { VBlank.build("RECORDED VOLUME", console: :genesis, out: nil, err: nil, &body_of(score, levels)) }
+    %w[rt_clock_driver_copy rt_clock_driver_copy_filled].map do |label|
+      at = rom.built.code[label]
+      at ? rom.bytes.byteslice(at - 2, 2).unpack1("n") + 1 : 0
+    end
+  end
+
+  # The most bytes the same build takes, from what it says of a program too long: its size less how
+  # far over it is.
+  private def room_refused_past(score, levels)
+    error = assert_raises(Genesis::LoweringError) { bytes_copied_and_filled(score, levels, Recording::STATE) }
+    size, over = error.message.scan(/\d+/).first(2).map(&:to_i)
+    size - over
+  end
+
+  # The fill ends where the room the program is refused past ends, in a build with the recordings'
+  # state alone and in one that keeps the mixer's count below it.
+  def test_the_copy_is_filled_to_the_room_the_program_is_refused_past
+    { {} => Recording::STATE, { 10 => 50 } => Recording::GLIDE_STATE }.each do |levels, room|
+      assert_equal room, room_refused_past(song, levels)
+      assert_equal room, bytes_copied_and_filled(song, levels, 0).sum
+    end
+  end
+
   # --- what the DAC receives, and what each wake costs ---
 
   Played = Data.define(:snapshots, :wakes, :wake_returns)
@@ -246,24 +274,27 @@ class TestGenesisZ80RecordedVolume < Minitest::Test
 
   # The longest wake of those two songs over the passes the level can be set on, measured in the
   # emulator: both are longer than the loading pin of a song with no level
-  # (TestGenesisZ80RecordedParts::LOADING_WAKE_PIN_TSTATES, 33,160), as the comment above says, and
-  # a gap to the retail driver's bound that is tracked. The pin is what they measure now, so a wake
-  # that grows fails.
-  LEVEL_LOADING_WAKE_PIN_TSTATES = 36_931
-  LEVEL_LOADING_WITH_SQUARE_WAKE_PIN_TSTATES = 41_309
+  # (TestGenesisZ80RecordedParts::LOADING_WAKE_PIN_TSTATES), as the comment above says, and a gap to
+  # the retail driver's bound that is tracked. The pin is exactly what they measure now, so a wake
+  # that grows fails, and one that shrinks is pinned again.
+  #
+  # Re-recorded at 36,927 and 41,305 (from 36,931 and 41,309): the reset release phase is now
+  # independent of the program's length (the copy to the Z80 takes the same time whatever its
+  # length, #emit_copy_filled_to_room), a measurement fix and not a code cost. The wake's own code
+  # did not change.
+  LEVEL_LOADING_WAKE_PIN_TSTATES = 36_927
+  LEVEL_LOADING_WITH_SQUARE_WAKE_PIN_TSTATES = 41_305
 
   def test_the_wake_that_loads_instruments_beside_the_level_and_a_recorded_note_holds_its_pin
     longest = (2..12).map { |at| longest_wake({ at => 50 }, score: loading_with_recording) }.max
 
-    assert_operator longest, :<=, LEVEL_LOADING_WAKE_PIN_TSTATES
-    assert_operator longest, :>, LEVEL_LOADING_WAKE_PIN_TSTATES - 100, "the pin is the measured length, so a faster wake is pinned again"
+    assert_equal LEVEL_LOADING_WAKE_PIN_TSTATES, longest
   end
 
   def test_the_wake_that_loads_instruments_beside_the_level_a_recorded_note_and_a_square_part_holds_its_pin
     longest = (2..12).map { |at| longest_wake({ at => 50 }, score: loading_with_recording_and_a_square_part) }.max
 
-    assert_operator longest, :<=, LEVEL_LOADING_WITH_SQUARE_WAKE_PIN_TSTATES
-    assert_operator longest, :>, LEVEL_LOADING_WITH_SQUARE_WAKE_PIN_TSTATES - 100, "the pin is the measured length, so a faster wake is pinned again"
+    assert_equal LEVEL_LOADING_WITH_SQUARE_WAKE_PIN_TSTATES, longest
   end
 
   # The loading wake with a square part added, so a PSG loudness is written beside the FM writes.

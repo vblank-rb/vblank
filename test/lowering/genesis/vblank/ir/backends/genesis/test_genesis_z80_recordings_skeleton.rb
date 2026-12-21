@@ -52,8 +52,8 @@ class TestGenesisZ80RecordingsSkeleton < Minitest::Test
   end
 
   # Two FM parts that load their instruments again each time the song comes round, and a square
-  # part: the heaviest wakes the player makes (an instrument loaded,
-  # ClockTestGenesisZ80SongPlayer::OUR_LONGEST_LOADING_TICK_TSTATES).
+  # part: the heaviest wakes the player makes (an instrument loaded, as
+  # TestGenesisZ80SongPlayer::OUR_LONGEST_LOADING_TICK_TSTATES holds with no recording playing).
   private def loading_song
     Score.new(tempo: 60, ticks_per_beat: 24, length: 12, loop_from: 4,
               parts: [Score::Part.new(plays: bell, notes: [note(0, :C4, 3), note(4, :E4, 2, instrument: organ), note(8, :G4, 3, volume: 8)]),
@@ -351,13 +351,17 @@ class TestGenesisZ80RecordingsSkeleton < Minitest::Test
     assert_operator durations.max, :<=, Driver::COMPILE_TICK_P95_TSTATES
   end
 
-  def test_the_wake_that_loads_an_instrument_holds_our_longest_loading_tick_while_a_recording_plays
+  # The longest wake of loading_song while a recording plays, as measured in the emulator: exact,
+  # so a wake that grows fails and one that shrinks is recorded.
+  LOADING_WAKE_PIN_TSTATES = 32_865
+
+  def test_the_wake_that_loads_an_instrument_while_a_recording_plays_holds_the_loading_pin
     wakes = play(loading_song)
     durations = wakes.wakes.zip(wakes.wake_returns).select(&:last).map { |from, to| (to - from) / CYCLES_A_TSTATE.to_f }
 
     assert_operator durations.size, :>=, 80
     assert_operator durations.max, :>, Driver::COMPILE_TICK_P95_TSTATES, "the song loads an instrument, so this is the loading tick"
-    assert_operator durations.max, :<=, TestGenesisZ80SongPlayer::OUR_LONGEST_LOADING_TICK_TSTATES
+    assert_equal LOADING_WAKE_PIN_TSTATES, durations.max
   end
 
   def test_the_position_holds_through_the_loading_wakes_too

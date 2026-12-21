@@ -20,7 +20,9 @@ class TestGenesisZ80RecordedGlides < Minitest::Test
   RATE = 13_317
   PERIOD = 251
   QUIET = 0x80
-  LOADING_WAKE_PIN_TSTATES = 33_160
+  # The longest wake of loading_with_glide, over the lengths tried, as measured in the emulator:
+  # exact, so a wake that grows fails and one that shrinks is recorded.
+  LOADING_WAKE_PIN_TSTATES = 29_583
 
   Snapshot = Data.define(:place, :fraction, :between_wakes, :wakes_so_far, :after_wake, :register)
   Played = Data.define(:snapshots, :wakes, :wake_returns, :glides, :ticks_a, :ticks_b)
@@ -237,8 +239,8 @@ class TestGenesisZ80RecordedGlides < Minitest::Test
   end
 
   # Two FM parts load their instruments on the tick the glide is on, the heaviest wake a glide
-  # can be in. The wake's cost moves with where the program lands in the cartridge, so it is held
-  # to the pin across several lengths of a table ahead of the recording.
+  # can be in. The wake's cost moves with where the program lands in the cartridge, so the
+  # pin is the longest over several lengths of a table ahead of the recording.
   private def loading_with_glide
     bell = VBlank::Audio::FMInstrument.new(algorithm: 4, feedback: 3, operators: [{ multiple: 1, attack: 31, decay: 8, sustain_level: 6, release: 7 },
                                                                                 { multiple: 14, total_level: 30, attack: 31, decay: 12 },
@@ -253,13 +255,14 @@ class TestGenesisZ80RecordedGlides < Minitest::Test
   end
 
   def test_the_wake_that_loads_instruments_and_glides_holds_the_loading_pin_at_every_alignment
-    [0, 3, 13, 34, 77, 150].each do |pad|
+    longest = [0, 3, 13, 34, 77, 150].map do |pad|
       played = play(loading_with_glide, pad: pad, frames: 70)
-      longest = played.wakes.zip(played.wake_returns).map { |entered, left| left - entered }.max / Driver::CYCLES_A_TSTATE
 
       assert_equal 1, played.glides.size, "the glide is made (pad #{pad})"
-      assert_operator longest, :<=, LOADING_WAKE_PIN_TSTATES, "pad #{pad}"
+      played.wakes.zip(played.wake_returns).map { |entered, left| left - entered }.max / Driver::CYCLES_A_TSTATE
     end
+
+    assert_equal LOADING_WAKE_PIN_TSTATES, longest.max
   end
 
   private def program_code(recordings, **built_like)

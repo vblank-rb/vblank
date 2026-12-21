@@ -366,7 +366,9 @@ class TestGenesisZ80SongPlayer < Minitest::Test
   # place, which moved it to 33,019: the price of the chip writes of the later parts coming
   # sooner. The
   # held-tune test at the top of :song_frame and :voices_step moved it to 33,160.
-  OUR_LONGEST_LOADING_TICK_TSTATES = 33_160
+  # Shorter ticks since had not been recorded, as the test only asked for no longer: re-recorded at
+  # 29,844, and held exactly.
+  OUR_LONGEST_LOADING_TICK_TSTATES = 29_844
 
   # The T-states of each wake of the FM song, with whether it loaded an instrument (eight or more
   # of the chip's operator registers written inside it, as Z80WakeOrder::INSTRUMENT_LOAD_WRITES).
@@ -384,12 +386,12 @@ class TestGenesisZ80SongPlayer < Minitest::Test
   end
 
   # A tick that loads no instrument is held to the retail driver's 95th percentile as the PSG song's
-  # are; a tick that loads one is as long as its writes make it, pinned at today's.
+  # are; a tick that loads one is as long as its writes make it, held to exactly today's.
   def test_the_fm_songs_ticks_with_no_instrument_load_cost_no_more_than_the_retail_drivers_95th_percentile
     ticks = fm_ticks
 
     assert_operator ticks.count(&:last), :>=, 6, "the song loads its instruments as it starts and each time round"
     assert_operator ticks.reject(&:last).map(&:first).max, :<=, Driver::COMPILE_TICK_P95_TSTATES
-    assert_operator ticks.select(&:last).map(&:first).max, :<=, OUR_LONGEST_LOADING_TICK_TSTATES
+    assert_equal OUR_LONGEST_LOADING_TICK_TSTATES, ticks.select(&:last).map(&:first).max
   end
 end

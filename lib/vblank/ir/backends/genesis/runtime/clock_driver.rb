@@ -309,13 +309,15 @@ module VBlank
             # +shipped+ is the build a game's cartridge carries: the log and the probe left out and
             # the reader kept, since the songs are read through it. The checked build and the
             # shipped one differ by those parts alone. +program_pad_bytes+ is for a test: that many
-            # NOPs end the Z80 program, moving its length alone. +start_stall_tstates+ is for a
-            # test: the Z80 spends about that many T-states before it says it is ready
-            # (#emit_start_stall), as a program with a longer power-on clearing would, to show the
-            # 68000 waits for it before the game goes on.
+            # NOPs end the Z80 program, moving its length alone. +phase_fill+ false is for a test:
+            # it leaves out the fill that makes the copy take the same time whatever that length.
+            # +start_stall_tstates+ is for a test: the Z80 spends about that many T-states before
+            # it says it is ready (#emit_start_stall), as a program with a longer power-on
+            # clearing would, to show the 68000 waits for it before the game goes on.
             def with_clock_driver_built(begin_pad_nops: 0, sounder_pad_nops: 0, start_delay_cycles: START_DELAY_CYCLES, rom_reader: nil, z80_log: nil,
-                                        z80_probe: nil, shipped: false, plays_songs: false, holds_voices: false, slow_reads: false, start_stall_tstates: 0, program_pad_bytes: 0)
-              keys = %i[genesis_clock_driver_program_pad genesis_clock_driver_stall genesis_clock_driver_slow_reads genesis_clock_driver_built genesis_clock_driver_pad genesis_clock_driver_delay genesis_clock_driver_reader
+                                        z80_probe: nil, shipped: false, plays_songs: false, holds_voices: false, slow_reads: false, start_stall_tstates: 0, program_pad_bytes: 0,
+                                        phase_fill: true)
+              keys = %i[genesis_clock_driver_phase_fill genesis_clock_driver_program_pad genesis_clock_driver_stall genesis_clock_driver_slow_reads genesis_clock_driver_built genesis_clock_driver_pad genesis_clock_driver_delay genesis_clock_driver_reader
                         genesis_clock_driver_logs genesis_clock_driver_probes genesis_clock_driver_plays genesis_clock_driver_holders genesis_clock_driver_sounder_pad]
               rom_reader = plays_songs if rom_reader.nil?
               z80_log = plays_songs if z80_log.nil?
@@ -327,6 +329,7 @@ module VBlank
               Thread.current.thread_variable_set(:genesis_clock_driver_sounder_pad, sounder_pad_nops)
               Thread.current.thread_variable_set(:genesis_clock_driver_stall, start_stall_tstates)
               Thread.current.thread_variable_set(:genesis_clock_driver_program_pad, program_pad_bytes)
+              Thread.current.thread_variable_set(:genesis_clock_driver_phase_fill, phase_fill)
               Thread.current.thread_variable_set(:genesis_clock_driver_delay, start_delay_cycles)
               Thread.current.thread_variable_set(:genesis_clock_driver_reader, rom_reader)
               Thread.current.thread_variable_set(:genesis_clock_driver_logs, z80_log)
@@ -480,6 +483,11 @@ module VBlank
             # The delay the Z80 counts to the timer's start in the build in progress.
             def start_delay_cycles = Thread.current.thread_variable_get(:genesis_clock_driver_delay) || START_DELAY_CYCLES
 
+            # Whether the 68000 fills the rest of the program's room after the copy
+            # (#emit_copy_filled_to_room), so the copy takes as long whatever the program's length.
+            # A test turns it off (#with_clock_driver_built, +phase_fill+) to show what it holds.
+            def phase_fill? = Thread.current.thread_variable_get(:genesis_clock_driver_phase_fill) != false
+
             # The NOPs a test asked to put before the clock starts (#with_clock_driver_built).
             def begin_pad_nops = Thread.current.thread_variable_get(:genesis_clock_driver_pad) || 0
 
@@ -581,12 +589,51 @@ module VBlank
             # A program that would run into the voice records (ClockPlayer::VOICE_STATE) is refused
             # in plain words, never built to play wrong.
             def refuse_oversized_program!(size)
-              over = size - (takes_recordings? ? (tracks_mixer? || takes_loops? ? ClockRecordings::GLIDE_STATE : ClockRecordings::STATE) : ClockPlayer::VOICE_STATE)
+              over = size - program_room
               return unless over.positive?
 
               raise LoweringError, "The sound program of this game is #{size} bytes. That is #{over} more than the Genesis sound " \
                                    "processor has room for. To fix this, take something out of the game's sound: the music volume, " \
                                    "sound effects, `effects_at_once:`, a wave, or notes that glide."
+            end
+
+            # How many bytes of the Z80's memory, from nought, the program may take: up to the
+            # player's records, or below the recordings' state where the game plays recordings.
+            def program_room
+              takes_recordings? ? (tracks_mixer? || takes_loops? ? ClockRecordings::GLIDE_STATE : ClockRecordings::STATE) : ClockPlayer::VOICE_STATE
+            end
+
+            # The rest of +room+ (#program_room, read where the program was built), set to nought
+            # a byte at a time so that the copy and this together are always +room+ turns,
+            # whatever the program's length.
+            #
+            # A turn is MOVE.B #0,(A1)+, which uses the bus as the copy's MOVE.B (A0)+,(A1)+ does:
+            # one read of the cartridge (the nought, which is part of the instruction, for the
+            # copy's byte), one write to the Z80's memory, and the fetch of the next instruction
+            # (the MC68000 user's manual gives both 12 clocks, two reads and one write). A CLR.B
+            # (A1)+ takes the same clocks but reads the byte before it writes it, so each turn
+            # would reach into the Z80's memory twice, where every access waits for the Z80's bus.
+            # Genesis Plus GX leaves that read out, so only a console would show it.
+            #
+            # The sound chip is reset by the Z80's reset line, and the divider that Timer B counts
+            # the wraps of (16 of the chip's samples), and so the phase of every wake against the
+            # chip's samples, starts counting where the 68000 ends the reset. A copy that took
+            # longer for a longer program moved the chip's phase a sample at a time, and every
+            # overflow and write with it. The copy's time cannot be made up for by a wait worked
+            # out from the length: the 68000's access to the Z80's memory waits a little longer
+            # than the manual's figure, by an amount the build cannot know, so the same number of
+            # turns is the one wait that does not depend on it. A retail driver's free-running
+            # timer does not depend on how long its program is either.
+            def emit_copy_filled_to_room(asm, copied_bytes, room)
+              return unless phase_fill?
+
+              rest = room - copied_bytes
+              return unless rest.positive?
+
+              asm.move(:w, asm.imm(rest - 1), asm.d(0))
+              asm.label("rt_clock_driver_copy_filled")
+              asm.move(:b, asm.imm(0), asm.post(1))
+              asm.dbra(asm.d(0), "rt_clock_driver_copy_filled")
             end
 
             # READY set where the Z80 has done with its power-on work: the clearing of its memory
@@ -1060,7 +1107,8 @@ module VBlank
             def emit_start(asm, plan, level: false, own_sounds: false, recordings: false)
               h = Console::GenesisHardware
               recordings ||= takes_recordings?
-              code = with_own_sounds(own_sounds) { with_recordings(recordings) { with_music_volume(level, silent_stops: plan.silent_stops_ticks) { program(plan) } } }
+              # Must read the room where the program is built: it depends on the same settings.
+              code, room = with_own_sounds(own_sounds) { with_recordings(recordings) { with_music_volume(level, silent_stops: plan.silent_stops_ticks) { [program(plan), program_room] } } }
               raise ArgumentError, "the Z80's program is #{code.length} bytes, which runs into the ring of requests at #{RING}" if code.length > RING
               asm.label("rt_clock_driver_start")
               asm.label("rt_clock_driver_plays") if plays_songs?
@@ -1079,6 +1127,7 @@ module VBlank
               asm.label("rt_clock_driver_copy")
               asm.move(:b, asm.post(0), asm.post(1))
               asm.dbra(asm.d(0), "rt_clock_driver_copy")
+              emit_copy_filled_to_room(asm, code.length, room)
               asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + STARTED))
               asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + WRITING))
               [BLANKS, HEAD, TAIL, TAKEN, PUBLISHED, LOST, FRACTION, FRACTION + 1, FIRST_TICKS, READY].each { |place| asm.clr(:b, asm.abs_l(Recordings::Z80_MEMORY + place)) }
