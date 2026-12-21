@@ -25,14 +25,14 @@ module VBlank
       CARTRIDGE_RATES = Ractor.make_shareable({ gba: 44_100, gbc: 44_100, snes: 48_000, genesis: 44_100, ps1: 44_100,
                                                 dos: 44_100 })
 
-      # The most a cartridge's recording may begin short of the frames it ran for, in seconds, and
-      # be
-      # made up with silence (heard_in). Measured on a run with no lead-in: an emulator hands over a
-      # little less than the frames it ran for before anything has sounded: the Advance's 631 or 632
-      # samples (14.3 ms) at every length of run, the Super Nintendo's 113 (2.4 ms), and none on the
-      # Genesis, the Color and the PlayStation, which hand over more than they ran for. A recording
-      # further short has lost the start of a note, which silence would hide from the comparison.
-      MOST_SHORT_AT_START_SECONDS = 0.0144
+      # The most a cartridge's recording may begin short of the frames it ran for, in samples at its
+      # console's rate, and be made up with silence (heard_in). Each is the most that console's
+      # emulator was measured to hand over short on a silent game run for 30, 60, 120 and 200
+      # frames: the Advance's 629 to 632 (14.3 ms), the Super Nintendo's 112 or 113 (2.4 ms), the
+      # Genesis's 0 or 1, and none on the Color, the PlayStation and DOS, which hand over more than
+      # they ran for. A recording further short has lost the start of a note, which silence would
+      # hide from the comparison.
+      MOST_SHORT_AT_START_SAMPLES = Ractor.make_shareable({ gba: 632, gbc: 0, snes: 113, genesis: 1, ps1: 0, dos: 0 })
 
       # The quiet between the two recordings of a pair written one after the other (#write_pair).
       PAIR_GAP_SECONDS = 0.5
@@ -120,10 +120,11 @@ module VBlank
       end
 
       def self.refuse_recording_short_at_start!(console, short, rate)
-        return if short.fdiv(rate) <= MOST_SHORT_AT_START_SECONDS
+        most = MOST_SHORT_AT_START_SAMPLES.fetch(console)
+        return if short <= most
 
         raise ArgumentError, "The #{console} emulator handed over #{format('%.1f', short.fdiv(rate) * 1000)} ms less sound than " \
-                             "the frames it ran for, and #{format('%.1f', MOST_SHORT_AT_START_SECONDS * 1000)} ms is the most it falls " \
+                             "the frames it ran for, and #{format('%.1f', most.fdiv(rate) * 1000)} ms is the most it falls " \
                              "short at the start. A note at the start would be missing, and silence put there would hide it. " \
                              "To fix this, play more frames, or start the sound after the first frames."
       end
