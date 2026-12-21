@@ -243,7 +243,8 @@ module VBlank
                                   part_loops: songs && Music.part_loops?(program), part_exact: songs && Music.part_exact_loops?(program),
                                   short_notes: songs && Music.short_notes?(program), note_ends: songs && Music.note_ends?(program),
                                   takes_voices: songs && Music.effects_take_voices?(program),
-                                  falls: sound && songs && Music.falls?(program), wakes: wakes)
+                                  falls: sound && songs && Music.falls?(program), wakes: wakes,
+                                  blank_ticks: Lowering::Sound.requests_held_by_blank?(program))
           Runtime::Frame.reserve_last_pass(memory) if cache.plan.keeps_last_pass_number?
           lowering = try.made = Lowering.new(program, memory: memory, scene_tiles: scene_tiles, scene_colors: scene_colors,
                                                       streamed: try.settings.streamed,

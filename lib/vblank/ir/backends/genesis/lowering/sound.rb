@@ -86,6 +86,16 @@ module VBlank
               Runtime::ClockDriver.wanted? && Runtime::ClockDriver.plays_songs? && Runtime::ClockDriver.reads_rom? && samples?(program)
             end
 
+            # Whether the blank interrupt moves the sound on as a pass runs, and the sound requests
+            # of a pass wait in a queue for the pass's end (Runtime::Sound.blank_ticks?): a game
+            # with sound, no timer of its driver's, no recording (the 68000 and the sound processor
+            # then share the sound) and no sound processor driver. The one place this is decided:
+            # the build reserves the queue by it (Genesis.build_try), and the interpreter stamps a
+            # request at the pass's end by it (Console::GenesisKit#holds_sound_requests_to_pass_end?).
+            def self.requests_held_by_blank?(program)
+              sounds?(program) && !samples?(program) && !Runtime::Wakes.wanted?(program) && !Runtime::ClockDriver.wanted?
+            end
+
             # Whether the game plays a recording itself (`play_sample`), as the Z80 does in such a
             # game.
             def self.plays_samples?(program) = program.walk.any? { |node| node.kind == :play_sample }

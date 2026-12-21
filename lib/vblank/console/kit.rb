@@ -117,6 +117,13 @@ module VBlank
       # a test holds the two to one answer (test_sound_mix_placement.rb).
       def sound_mixes_in_blank_handler?(_program) = false
 
+      # Whether the console's build hands +program+'s sound requests to its sound program at the
+      # pass's end, on a console whose description says it does so
+      # (Description#sound_requests_wait_for_pass_end). A console whose build keeps another way for
+      # some games answers for each game. The interpreter asks here (IR::SoundTimeline.of), so it
+      # stamps a request where the cartridge hears it.
+      def holds_sound_requests_to_pass_end?(_program) = true
+
       # The `effects_at_once:` a game is given where it names none and the console's sound program
       # cannot start all +program+'s effects in one wake of its sound driver's timer, or nil to
       # leave it as it is.
@@ -556,6 +563,14 @@ module VBlank
       # frames after are a click that falls away. Eight frames cover it with room to spare, measured
       # in Genesis Plus GX, and the number goes to nought once the output is kept with the state.
       def frames_sound_settles_after_load = 8
+
+      # A game with a sound driver timer queues its requests to the pass's end; one with none does
+      # so only where the blank interrupt moves its sound on, and keeps the first blank after the
+      # pass starts where it plays recordings or runs the sound processor's driver
+      # (IR::Backends::Genesis::Lowering::Sound.requests_held_by_blank?).
+      def holds_sound_requests_to_pass_end?(program)
+        IR::Backends::Genesis::Runtime::Wakes.wanted?(program) || IR::Backends::Genesis::Lowering::Sound.requests_held_by_blank?(program)
+      end
 
       # Genesis Plus GX's state (state_save in its core/state.c) holds the work RAM, the Z80's, the
       # video and sound chips, both processors and the cartridge's mapper, and not the battery-backed

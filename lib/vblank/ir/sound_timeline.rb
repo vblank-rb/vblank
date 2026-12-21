@@ -54,7 +54,8 @@ module VBlank
         lines = mix_lines_before_blank || (mixes_in_blank_handler?(program, console) ? 0 : console.mix_lines_before_blank)
         console = console.with(mix_lines_before_blank: lines)
         new(console: console, wakes_a_second: Tunes.effect_interrupt_rate(program),
-            first_wake_at: Tunes.first_wake_at(program), switching: Tunes.clock_switches?(program) && !Tunes.effect_interrupt_rate(program).nil?)
+            first_wake_at: Tunes.first_wake_at(program), switching: Tunes.clock_switches?(program) && !Tunes.effect_interrupt_rate(program).nil?,
+            requests_wait_for_pass_end: console.sound_requests_wait_for_pass_end && Console.for(console.name).holds_sound_requests_to_pass_end?(program))
       end
 
       # Whether the console's build mixes this program's sound in the blank's handler, where the
@@ -72,8 +73,13 @@ module VBlank
       # clock as it plays (`sound_driver_clock`): it starts on the blank clock, and each move to the
       # timer gives the timer's wakes a start of their own (#switched_wake), so no fixed first wake
       # applies.
-      def initialize(console:, wakes_a_second: nil, first_wake_at: nil, switching: false)
+      #
+      # +requests_wait_for_pass_end+ says whether a plain request waits for its pass's end, where the
+      # build holds it so; nil takes the console's description
+      # (Console::Description#sound_requests_wait_for_pass_end).
+      def initialize(console:, wakes_a_second: nil, first_wake_at: nil, switching: false, requests_wait_for_pass_end: nil)
         @console = console
+        @requests_wait_for_pass_end = requests_wait_for_pass_end.nil? ? console.sound_requests_wait_for_pass_end : requests_wait_for_pass_end
         @switching = switching
         @wakes_a_second = wakes_a_second && Rational(wakes_a_second)
         @first_wake_at = first_wake_at && Rational(first_wake_at)
@@ -118,7 +124,7 @@ module VBlank
 
       # Whether a plain request is handed over as its pass ends, on this clock.
       def waits_for_pass_end?
-        @console.sound_requests_wait_for_pass_end || ((timer? || switching?) && @console.timer_requests_wait_for_pass_end)
+        @requests_wait_for_pass_end || ((timer? || switching?) && @console.timer_requests_wait_for_pass_end)
       end
 
       # +rows+ screen lines after the blank that starts frame +frame+.

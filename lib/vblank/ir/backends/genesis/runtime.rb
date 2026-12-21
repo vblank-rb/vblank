@@ -40,6 +40,8 @@ module VBlank
           # places, as much of them as what its songs do asks for (Music), and those of its +effects+ sound
           # effects (Effects).
           # +sprites_over_picture+ for a painted screen that shows sprites over its picture (Paint).
+          # +blank_ticks+ for a game whose blank interrupt moves the sound on
+          # (Lowering::Sound.requests_held_by_blank?, which the interpreter reads too).
           # +counted+ for a game that reads how many frames it has shown since power-on (Frame::SETTING_UP).
           # +second_pad+ for a game that reads the second pad (Frame.reads_second_pad?), and +tap_plugs+ how
           # many of a Team Player's plugs there it reads (Frame.tap_plugs).
@@ -47,10 +49,10 @@ module VBlank
                       holds_music: false, wobbles: false, steps_shapes: false, swells: false, slides: false, fm_slides: false, sides: false, fm_variants: false, samples: false,
                       sprites_over_picture: false, scene_tiles: false, counted: false, glides: false, recorded_sides: false,
                       second_pad: false, tap_plugs: 0, bends: false, effect_clock_step: nil, effect_tempo_step: nil,
-                      effect_tempo_now: false, fm: false, exact_loop: false, takes_voices: false, falls: false, part_loops: false, short_notes: false, part_exact: false, note_ends: false, wakes: nil)
+                      effect_tempo_now: false, fm: false, exact_loop: false, takes_voices: false, falls: false, part_loops: false, short_notes: false, part_exact: false, note_ends: false, wakes: nil,
+                      blank_ticks: false)
             Frame.reserve(memory, counted: counted, second_pad: second_pad, tap_plugs: tap_plugs)
             Picture.reserve(memory, picture: picture, colors: colors, sprites: sprites_over_picture, scene_tiles: scene_tiles, bends: bends)
-            blank_ticks = sound && !samples && wakes.nil? && !ClockDriver.wanted?
             Sound.reserve(memory, falls: falls, exact_loop: exact_loop || part_exact, blank_ticks: blank_ticks) if sound
             Wakes.reserve_held(memory) if blank_ticks
             Recordings.reserve(memory, glides: glides, sides: recorded_sides) if samples

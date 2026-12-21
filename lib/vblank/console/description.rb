@@ -269,7 +269,8 @@ module VBlank
       # (IR::SoundTimeline#plain_stamp_frame). Where it is false the build hands them over at the first blank
       # after the pass starts, whatever the pass is doing then: the same blank for a pass that keeps up,
       # and the first of several for a pass that takes longer. Each console's build turns it on as its sound
-      # program learns to wait for the pass's end.
+      # program learns to wait for the pass's end. A console whose build keeps the first blank for
+      # some games says which (Console::Kit#holds_sound_requests_to_pass_end?).
       #
       # +timer_requests_wait_for_pass_end+ marks a console whose build does the same in a game whose sound
       # driver names a timer, whose wakes come in the middle of a pass.
