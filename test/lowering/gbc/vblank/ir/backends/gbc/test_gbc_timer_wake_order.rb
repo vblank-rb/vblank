@@ -109,6 +109,20 @@ class TestGBCTimerWakeOrder < Minitest::Test
     assert_match(/held for the blank's copies \d+\.\d lines before the blank, where the runtime holds from #{DriverTimer::LINES_HELD_BEFORE_BLANK}/, error.message)
   end
 
+  # The interpreter's wakes are put on the cartridge's clock by the screen's own frame, so a timer
+  # that runs a little fast is told from the screen: a cartridge that counts its timer in 511
+  # dots where the chip counts 512 (a dot in 512 early, 196 cycles a wake, which a mean of the
+  # blanks' arrivals would have hidden as it grew) is refused over a run of a few hundred frames.
+  def test_a_cartridge_whose_timer_runs_a_dot_in_512_fast_is_refused
+    written = DriverTimer::DOTS_A_COUNT
+    DriverTimer.module_eval { remove_const(:DOTS_A_COUNT) && const_set(:DOTS_A_COUNT, 511) }
+    error = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) { played(waiting_game, frames: 300) }
+
+    assert_match(/the Game Boy Color lowering and the interpreter disagree/, error.message)
+  ensure
+    DriverTimer.module_eval { remove_const(:DOTS_A_COUNT) && const_set(:DOTS_A_COUNT, written) }
+  end
+
   # The same cartridge as built, held to the number as written, passes: the two above fail for what
   # they hold and not for the game.
   def test_the_game_the_nearest_wrong_cartridges_are_built_from_passes
