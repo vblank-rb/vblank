@@ -170,6 +170,24 @@ class TestGBCTimerWakeOrder < Minitest::Test
     assert_match(/not at the end of its pass/, order_of(arrivals, [21_400, 40_000]).difference([21_300]))
   end
 
+  # The blank begins on the screen's rhythm (here at 30_800), and its interrupt can be taken later
+  # than a wake that comes due after it: the runtime counts that wake as past the blank.
+  def test_a_wake_due_after_a_blank_whose_interrupt_is_not_yet_taken_may_wait_for_the_pass
+    arrivals = [[:wait_begins, 30_000], [:wake_decided, 30_900], [:wake_waits, 30_920], [:blank, 30_950], [:wait_over, 31_600],
+                [:waiting_run, 31_650], [:timer_wake, 31_700]]
+
+    assert_nil order_of(arrivals, [30_860, 40_000]).difference([30_850])
+  end
+
+  # A pass of several frames: the blank after the wait began ended it, and the next blank comes with
+  # the pass still running, so a wake held for that blank's copies is the pass's own.
+  def test_a_wake_held_for_the_copies_in_a_pass_that_runs_past_the_blank_that_ended_the_wait_is_in_order
+    arrivals = [[:wait_begins, 20_000], [:blank, 30_800], [:wait_over, 30_900], [:blank, 46_200], [:wake_decided, 46_250],
+                [:wake_held, 46_270], [:copies_done, 46_400], [:held_run, 46_450], [:timer_wake, 46_500]]
+
+    assert_nil order_of(arrivals, [46_200, 56_000]).difference([46_100])
+  end
+
   def test_a_wake_held_for_the_pass_and_played_after_a_new_wait_began_is_refused
     arrivals = [[:wait_begins, 30_000], [:blank, 30_800], [:wake_decided, 31_500], [:wake_waits, 31_520], [:wait_over, 31_600],
                 [:wait_begins, 31_650], [:waiting_run, 31_700], [:timer_wake, 31_750]]

@@ -168,7 +168,7 @@ module VBlank
               return "#{where}, was held for the blank's copies #{lines_before_blank(fate)&.round(1).inspect} lines before the blank, " \
                      "where the runtime holds from #{@lines_held}" unless holds_allowed?(fate, holding)
             when :wake_waits
-              return "#{where}, was held for the next pass with the game not at the end of its pass" unless waits_allowed?(fate, pending_at(position, index, :wake_waits))
+              return "#{where}, was held for the next pass with the game not at the end of its pass" unless waits_allowed?(fate, pending_at(position, index, :wake_waits), due)
             else
               return nil
             end
@@ -250,14 +250,21 @@ module VBlank
           # begun and the blank that ends it come, and the wakes waiting for the pass not yet played
           # (the pass is taken up before they are, as its buttons are read), or another wake waits
           # ahead of it.
-          def waits_allowed?(waiting, pending)
+          def waits_allowed?(waiting, pending, due)
             return true if pending.positive?
 
             position = @arrivals.index(waiting)
             began = (0...position).reverse_each.find { |at| @arrivals[at].kind == :wait_begins } or return false
             return false if @arrivals[began...position].any? { |other| other.kind == :waiting_run }
 
-            @arrivals[began...position].any? { |other| other.kind == :blank }
+            @arrivals[began...position].any? { |other| other.kind == :blank } || blank_begun_by?(@arrivals[began].cycle, due)
+          end
+
+          # Whether the screen's rhythm has begun a blank between +from+ and +due+, though its
+          # interrupt may not have been taken yet: a wake due after the blank waits for the next
+          # pass, whether or not the processor has reached the blank's interrupt.
+          def blank_begun_by?(from, due)
+            @frame_start + ((from - @frame_start).quo(@frame_cycles).ceil * @frame_cycles) <= due
           end
         end
       end
