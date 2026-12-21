@@ -407,9 +407,13 @@ module VBlank
       # Describes how the original's sound driver keeps time, once for the whole game, before its songs
       # and sound effects (Audio::SoundDriver says what each setting is). A port reads these from its
       # original, and every build then plays the effects and songs on the beats the original did. Every
-      # setting left out keeps VBlank's own way.
+      # setting left out keeps VBlank's own way, except the timer: a plain `sound_driver` puts the
+      # game's sound on the console's own sound timer, at the rate its description gives
+      # (Console::Description#sound_timer_rate). Name `interrupts_per_second:` only to match an
+      # original's driver.
       #
       # ```ruby
+      # sound_driver   # the console's own timer: the right choice for a new game
       # sound_driver interrupts_per_second: 8000 / 96r, effects_tempo: :song,
       #              tick_count_at_song_start: 255 / 256r, effects_start: :on_next_tick,
       #              silent_music_stops_ticks: true
@@ -421,6 +425,7 @@ module VBlank
                                "description is for all of them. Put `sound_driver` before them."
         end
 
+        settings[:interrupts_per_second] ||= @console.sound_timer_rate
         @sound_driver = VBlank::Audio::SoundDriver.new(**settings)
         nil
       end

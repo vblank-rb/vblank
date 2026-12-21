@@ -217,7 +217,7 @@ module VBlank
                               :background_colour_zero_drawn, :save_snapshots_in_save_memory, :mix_rates, :fm_voices,
                               :sound_requests_wait_for_pass_end, :timer_requests_wait_for_pass_end,
                               :timer_plays_this_frame, :timer_hears_last_request_alone,
-                              :timer_rows_end_with_frame) do
+                              :timer_rows_end_with_frame, :sound_timer_rate) do
       # +timer_plays_this_frame+ marks a console whose build can start a sound where the game asks
       # (`this_frame: true`) in a game whose sound driver wakes on a timer. A build that cannot
       # refuses such a game (Guardrails::Checks::SoundDriverNotMadeYet).
@@ -225,6 +225,14 @@ module VBlank
       # +timer_hears_last_request_alone+ marks a console whose timer wakes can hear the last of several
       # requests alone (`keeps_last_request`). Where it is false the build refuses such a game
       # (Guardrails::Checks::SoundDriverNotMadeYet).
+      #
+      # +sound_timer_rate+ is how many times a second the sound timer wakes the sound program when
+      # a game writes a plain `sound_driver`, as a Rational: the rate that console's own sound
+      # drivers commonly ran their timer at, with its source beside the console's description, and
+      # a rate its timer counts in whole cycles (Guardrails::Checks::SoundDriverRateTooFine). A game
+      # names none unless it is a port matching an original's driver
+      # (`sound_driver interrupts_per_second:`). The interpreter plays the rate the game was built
+      # with, so it wakes as the cartridge does.
       #
       # +timer_rows_end_with_frame+ marks a console whose timer wakes hear a request at a row of the
       # frame they are in, so a row past the frame's last line is refused, and whose one timer is
@@ -345,6 +353,7 @@ module VBlank
                      fm_voices: 0, narrow_list_slots: false, sound_requests_wait_for_pass_end: false,
                      timer_requests_wait_for_pass_end: false, timer_plays_this_frame: true,
                      timer_hears_last_request_alone: true, timer_rows_end_with_frame: false,
+                     sound_timer_rate: nil,
                      **rest) = super
 
       # Whether one sprite can show poses drawn from different lists of colours (see +pose_lists+).
@@ -476,7 +485,12 @@ module VBlank
                               bar_is_a_background: true, bar_shares_display: true,
                               changes_cells_while_drawing: true,
                               blends: true, fades_by_brightness: false, mixes_by_half: false, subtracts_behind: false, list_colors: 16, color_bits: 5, painted_pages: 2, clock_keeps_date: true, clock_always_present: false,
-                              # 228 lines of 1232 cycles: 160 drawn, and 68 the gap after.
+                              # 228 lines of 1232 cycles: 160 drawn, and 68 the gap after. A timer
+                              # of the Advance counts every 1024 cycles (GBATEK, "GBA Timers"), and
+                              # 64 counts make a wake of 131,072 cycles: 128 a second, a little over
+                              # twice the frame's pace. Chosen as a whole-count rate near what a
+                              # timer-woken driver runs at; not yet measured against retail games.
+                              sound_timer_rate: Rational(16_777_216, 131_072),
                               cycles_a_second: 16_777_216, cycles_a_frame: 280_896, cycles_a_line: 1232,
                               # The sound copy moves four 32-bit words at a time: sixteen 8-bit samples.
                               samples_a_copy: 16,
@@ -545,7 +559,11 @@ module VBlank
                             changes_cells_while_drawing: true,
                             blends: false, fades_by_brightness: false, mixes_by_half: false, subtracts_behind: false, list_colors: 4, color_bits: 5, painted_pages: 1, clock_keeps_date: false, clock_always_present: false,
                             # 154 lines of 456 cycles: the Advance's frame exactly, on a clock a
-                            # quarter as fast. Double speed doubles the cycles, not the frames.
+                            # quarter as fast. Double speed doubles the cycles, not the frames. The
+                            # Color's timer counts a 4096 Hz clock to an overflow (Pan Docs, "Timer
+                            # and Divider Registers"), and 32 counts make a wake of 32,768 cycles:
+                            # 128 a second. Chosen, not yet measured against retail games.
+                            sound_timer_rate: Rational(4_194_304, 32_768),
                             cycles_a_second: 4_194_304, cycles_a_frame: 70_224,
                             timer_requests_wait_for_pass_end: true, timer_rows_end_with_frame: true,
                             # A pass's sound words are heard from the blank that ends it, on the
@@ -642,7 +660,12 @@ module VBlank
                                      # is shown, as the Color's is.
                                      painted_pages: 1, clock_keeps_date: false, clock_always_present: false,
                                      # 262 lines of 1364 cycles of the console's master clock, less
-                                     # four cycles every other frame: sixty frames a second and a little.
+                                     # four cycles every other frame: sixty frames a second and a
+                                     # little. The SPC700's timers 0 and 1 count 8 kHz and wake
+                                     # after a divisor of 1 to 256 counts (fullsnes, "SNES APU
+                                     # Timers"). A divisor of 64 is 125 a second. Chosen, not yet
+                                     # measured against retail games.
+                                     sound_timer_rate: Rational(8000, 64),
                                      cycles_a_second: 21_477_270, cycles_a_frame: 357_366, samples_a_copy: nil,
                                      # ...a screen row each, the vertical blank starting at row 225
                                      # (fullsnes, "SNES Timing H/V Counters"); a sound request's row is counted from there.
@@ -746,8 +769,13 @@ module VBlank
                               # A painted screen is kept in work RAM and copied to the console
                               # whole before it is shown, so it holds one picture.
                               painted_pages: 1, clock_keeps_date: false, clock_always_present: false,
-                              # 262 lines of 3420 cycles of the console's master clock: sixty frames a
-                              # second and a little under.
+                              # 262 lines of 3420 cycles of the console's master clock: sixty frames
+                              # a second and a little under. Timer B of the YM2612 ticks every 16 *
+                              # 144 * 7 master cycles
+                              # (Backends::Genesis::TimerBSchedule::TICK_CYCLES; plutiedev, "YM2612
+                              # timers"). 28 ticks make a wake: about 119 a second, with no part of
+                              # a tick left over. Chosen, not yet measured against retail games.
+                              sound_timer_rate: Rational(53_693_175, 28 * 16 * 144 * 7),
                               cycles_a_second: 53_693_175, cycles_a_frame: 896_040,
                               # The sound program's requests wait for their pass's end in a game on
                               # a sound timer (Genesis::Runtime::Wakes), and its wakes play where
@@ -828,9 +856,14 @@ module VBlank
                                   # A tear-free painted screen is two pictures in video RAM, one drawn
                                   # while the other is shown.
                                   painted_pages: 2, clock_keeps_date: false, clock_always_present: false,
-                                  # The processor's clock, and the cycles of it one NTSC frame takes, as
-                                  # measured in Beetle PSX (the sound chip makes a pair of samples every 768
-                                  # cycles: test_ps1_boot.rb).
+                                  # The processor's clock, and the cycles of it one NTSC frame
+                                  # takes, as measured in Beetle PSX (the sound chip makes a pair of
+                                  # samples every 768 cycles: test_ps1_boot.rb). PsyQ's libsnd runs
+                                  # its sequencer at a tick rate the game picks with SsSetTickMode:
+                                  # 60, 120, 240 or 1000 a second. 120 divides the clock into whole
+                                  # cycles. Chosen from that list, not yet measured against retail
+                                  # games.
+                                  sound_timer_rate: Rational(120),
                                   cycles_a_second: 33_868_800, cycles_a_frame: 566_122,
                                   # A pass's sound requests are applied at the blank that ends it
                                   # (PS1::Runtime::SoundClock).
@@ -916,7 +949,12 @@ module VBlank
                           painted_pages: 1,
                           # The PC's clock chip (the CMOS clock) keeps the date and the time.
                           clock_keeps_date: true, clock_always_present: true,
-                          # The dots the card counts, and the dots one frame takes: 449 lines of 800.
+                          # The dots the card counts, and the dots one frame takes: 449 lines of
+                          # 800. The PC's timer chip is set to a divisor of its 1,193,182 Hz clock
+                          # (OSDev wiki, "Programmable Interval Timer"). 100 a second is a rate
+                          # whole in the card's dots too. Chosen, not yet measured against retail
+                          # games.
+                          sound_timer_rate: Rational(100),
                           cycles_a_second: DOSHardware::DOT_CLOCK,
                           # A driver's timer hears what a pass asked from the first wake after
                           # the pass ends: the runtime keeps the requests until the pass's wait
