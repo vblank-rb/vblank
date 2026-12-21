@@ -181,6 +181,10 @@ def rg_timer_numbers_at = RG_EFFECT_ROWS + (rg_effect_count * RG_NUMBERS_PER_EFF
 def rg_wake_units = @rg_game_effects[rg_timer_numbers_at]
 def rg_frame_units = rg_timer_clock? ? @rg_game_effects[rg_timer_numbers_at + 1] : 1
 
+# How many units before a blank the console makes the slice of mixed sound that blank ends
+# (IR::SoundTimeline#mix_moment): nought where it makes it at the blank.
+def rg_mix_early_units = @rg_game_effects[rg_timer_numbers_at + 4]
+
 def rg_first_units
   at = rg_timer_numbers_at
   ((@rg_game_effects[at + 2] & 0xFFFF_FFFF) << 32) | (@rg_game_effects[at + 3] & 0xFFFF_FFFF)
@@ -1006,7 +1010,7 @@ def rg_tempo_stepped(tempo, step)
 end
 
 def rg_song_step
-  stretches = @rg_game_effects[rg_timer_numbers_at + 4 + @rg_playing]
+  stretches = @rg_game_effects[rg_timer_numbers_at + 5 + @rg_playing]
   tick = @rg_walked >= 0 ? @rg_walked : 0
   step = @rg_game_effects[stretches + 2]
   @rg_game_effects[stretches].times do |i|
@@ -1096,8 +1100,12 @@ def rg_music_sound_wakes_before_blank
   rg_deliver_level(@rg_level_variable.call) if @rg_level_variable
   return unless rg_timer_clock?
 
-  frame = rg_frame_units
-  while @rg_next_wake < frame
+  rg_run_wakes_before(rg_frame_units - rg_mix_early_units)
+end
+
+# Every timer wake before +limit+, in units past the blank that started the pass.
+def rg_run_wakes_before(limit)
+  while @rg_next_wake < limit
     rg_sound_log_at_wake(@rg_woken += 1, @rg_next_wake)
     rg_pick_up_before(@rg_next_wake, RG_RANK_TIMER_WAKE, rg_keeps_last_request?)
     rg_timer_wake
@@ -1106,7 +1114,10 @@ def rg_music_sound_wakes_before_blank
 end
 
 def rg_music_sound_frame
-  return if rg_timer_clock?
+  if rg_timer_clock?
+    rg_run_wakes_before(rg_frame_units) # the wakes from the mix to the blank (Reference::SoundProgram#run_wakes_after_mix)
+    return
+  end
 
   rg_pick_up_before(rg_frame_units, RG_RANK_BLANK_WAKE, rg_keeps_last_request?)
   rg_blank_wake

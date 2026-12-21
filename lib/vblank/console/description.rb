@@ -217,7 +217,8 @@ module VBlank
                               :background_colour_zero_drawn, :save_snapshots_in_save_memory, :mix_rates, :fm_voices,
                               :sound_requests_wait_for_pass_end, :timer_requests_wait_for_pass_end,
                               :timer_plays_this_frame, :timer_hears_last_request_alone,
-                              :timer_rows_end_with_frame, :sound_timer_rate) do
+                              :timer_rows_end_with_frame, :sound_timer_rate,
+                              :mix_lines_before_blank) do
       # +timer_plays_this_frame+ marks a console whose build can start a sound where the game asks
       # (`this_frame: true`) in a game whose sound driver wakes on a timer. A build that cannot
       # refuses such a game (Guardrails::Checks::SoundDriverNotMadeYet).
@@ -233,6 +234,15 @@ module VBlank
       # names none unless it is a port matching an original's driver
       # (`sound_driver interrupts_per_second:`). The interpreter plays the rate the game was built
       # with, so it wakes as the cartridge does.
+      #
+      # +mix_lines_before_blank+ is how many screen lines before the blank that ends a picture
+      # the console makes that picture's slice of mixed sound, 0 where it makes it at the blank.
+      # A wake of the sound driver's timer after that line is in the next slice, so the
+      # interpreter runs the wakes before the mix only up to it (IR::SoundTimeline#mix_moment).
+      # The Advance's mix starts at the display's first line (GBATEK, "LCD Video Controller
+      # Timing": 160 lines are drawn, then 68 of blank), which is 160 lines before the next
+      # blank, and not in the blank's gap, where the game's own writes to the picture are made
+      # (Backends::GBA#mixes_at_first_line?).
       #
       # +timer_rows_end_with_frame+ marks a console whose timer wakes hear a request at a row of the
       # frame they are in, so a row past the frame's last line is refused, and whose one timer is
@@ -353,7 +363,7 @@ module VBlank
                      fm_voices: 0, narrow_list_slots: false, sound_requests_wait_for_pass_end: false,
                      timer_requests_wait_for_pass_end: false, timer_plays_this_frame: true,
                      timer_hears_last_request_alone: true, timer_rows_end_with_frame: false,
-                     sound_timer_rate: nil,
+                     sound_timer_rate: nil, mix_lines_before_blank: 0,
                      **rest) = super
 
       # Whether one sprite can show poses drawn from different lists of colours (see +pose_lists+).
@@ -494,7 +504,7 @@ module VBlank
                               # would not be whole cycles. The timer differs from the blank only in
                               # being the sound's own clock, so the wake keeps its moment whatever
                               # the game's pass is doing.
-                              sound_timer_rate: Rational(16_777_216, 280_896),
+                              sound_timer_rate: Rational(16_777_216, 280_896), mix_lines_before_blank: 160,
                               cycles_a_second: 16_777_216, cycles_a_frame: 280_896, cycles_a_line: 1232,
                               # The sound copy moves four 32-bit words at a time: sixteen 8-bit samples.
                               samples_a_copy: 16,

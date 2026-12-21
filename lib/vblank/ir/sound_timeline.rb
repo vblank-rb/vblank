@@ -44,7 +44,7 @@ module VBlank
     class SoundTimeline
       # The timer clock in whole numbers: every length times +unit+, the smallest number that makes the
       # wake period and the first wake whole. +first+ is the first wake's moment.
-      WakeClock = Data.define(:unit, :wake, :frame, :line, :first)
+      WakeClock = Data.define(:unit, :wake, :frame, :line, :first, :mix_early)
 
       # The timeline of +program+'s sound on +console+: the timer its driver names, or the blank clock.
       def self.of(program, console = program.described_console)
@@ -84,6 +84,20 @@ module VBlank
 
       # The vertical blank that ends frame +frame+ - 1 and starts frame +frame+.
       def blank(frame) = frame * @console.cycles_a_frame
+
+      # The moment the slice of mixed sound that blank +frame+ ends a picture of is made, which is
+      # before the blank on a console that mixes at the display's first line
+      # (Console::Description#mix_lines_before_blank). A wake of the timer before it is heard in
+      # that slice, and a wake after it in the next.
+      def mix_moment(frame) = blank(frame) - mix_early_cycles
+
+      # How many master clock cycles before a blank its slice is made.
+      def mix_early_cycles
+        lines = @console.mix_lines_before_blank
+        return 0 if lines.zero?
+
+        lines * (@console.cycles_a_line or raise ArgumentError, "The #{@console.title} does not say how long a screen line lasts.")
+      end
 
       # The frame whose blank stamps a plain request of the pass from blank +started+ to blank +ended+:
       # +ended+ where the console's build hands such requests over as the pass ends
@@ -143,7 +157,8 @@ module VBlank
         first = Rational(first_wake)
         unit = ([period, first] + delays).map(&:denominator).reduce(:lcm)
         WakeClock.new(unit: unit, wake: (period * unit).to_i, frame: @console.cycles_a_frame * unit,
-                      line: @console.cycles_a_line && (@console.cycles_a_line * unit), first: (first * unit).to_i)
+                      line: @console.cycles_a_line && (@console.cycles_a_line * unit), first: (first * unit).to_i,
+                      mix_early: mix_early_cycles * unit)
       end
     end
   end

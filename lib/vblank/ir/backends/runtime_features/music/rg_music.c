@@ -294,6 +294,9 @@ static int32_t level_picked = -1;
 #define FRAME_UNITS (TIMER_CLOCK ? (int64_t)rg_game_effects[TIMER_NUMBERS_AT + 1] : 1)
 #define FIRST_UNITS ((int64_t)(((uint64_t)(uint32_t)rg_game_effects[TIMER_NUMBERS_AT + 2] << 32) | \
                                (uint32_t)rg_game_effects[TIMER_NUMBERS_AT + 3]))
+/* How many units before a blank the console makes the slice of mixed sound that blank ends
+ * (IR::SoundTimeline#mix_moment): nought where it makes it at the blank. */
+#define MIX_EARLY_UNITS ((int64_t)rg_game_effects[TIMER_NUMBERS_AT + 4])
 static int64_t next_wake = -1; /* the next timer wake, in units past the pass's first blank; -1 before the first is counted */
 static int32_t woken;          /* how many timer wakes have run */
 static int32_t walked = -1;    /* the tick of the song the player walked last, or -1 before its first */
@@ -1327,7 +1330,7 @@ static int32_t tempo_stepped(int32_t *count, int32_t *share, int32_t step) {
  * count and then each stretch's first tick and step (IR::Tunes.song_wake_steps), found from the
  * song's place after the timer's numbers. */
 static int32_t song_step(void) {
-  const int32_t *stretches = &rg_game_effects[rg_game_effects[TIMER_NUMBERS_AT + 4 + playing]];
+  const int32_t *stretches = &rg_game_effects[rg_game_effects[TIMER_NUMBERS_AT + 5 + playing]];
   int32_t tick = walked >= 0 ? walked : 0;
   int32_t step = stretches[2];
   for (int32_t i = 0; i < stretches[0]; i++) {
@@ -1419,9 +1422,11 @@ static void timer_wake(void) {
 
 /* --- the hooks of the frame (rg_sound_frame) --- */
 
+static void run_wakes_before(int64_t limit);
+
 /* The pass is over and the blank that ends it is coming: the music volume it left is sent, and on the
- * timer clock every wake before that blank runs, each picking up what is stamped at or before it
- * (Reference::SoundProgram#run_wakes_before). */
+ * timer clock every wake before the mix of the slice that blank ends runs, each picking up what is stamped at
+ * or before it (Reference::SoundProgram#run_wakes_before). */
 static void rg_music_sound_wakes_before_blank(void) {
   if (level < 0) level = FULL_LEVEL;
   refuse_too_many_effects();
@@ -1429,7 +1434,12 @@ static void rg_music_sound_wakes_before_blank(void) {
   if (level_variable) deliver_level(*level_variable);
   if (!TIMER_CLOCK) return;
 
-  while (next_wake < FRAME_UNITS) {
+  run_wakes_before(FRAME_UNITS - MIX_EARLY_UNITS);
+}
+
+/* Every timer wake before +limit+, in units past the blank that started the pass. */
+static void run_wakes_before(int64_t limit) {
+  while (next_wake < limit) {
     rg_sound_log_at_wake(++woken, next_wake);
     pick_up_before(next_wake, RANK_TIMER_WAKE, KEEPS_LAST_REQUEST);
     timer_wake();
@@ -1440,7 +1450,10 @@ static void rg_music_sound_wakes_before_blank(void) {
 /* The blank's wake, on the blank clock, picking up what the pass ending there sent
  * (Reference::SoundProgram#wake_at_blank). After the mixer's slice is made. */
 static void rg_music_sound_frame(void) {
-  if (TIMER_CLOCK) return;
+  if (TIMER_CLOCK) {
+    run_wakes_before(FRAME_UNITS); /* the wakes from the mix to the blank (Reference::SoundProgram#run_wakes_after_mix) */
+    return;
+  }
   pick_up_before(FRAME_UNITS, RANK_BLANK_WAKE, KEEPS_LAST_REQUEST);
   blank_wake();
 }

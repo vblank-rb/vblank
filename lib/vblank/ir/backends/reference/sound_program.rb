@@ -259,13 +259,22 @@ module VBlank
             own.sort_by { |request| [request.stamp, request.order] }.each { |request| pick_up(request) }
           end
 
-          # The timer clock's wakes before blank +frame+, each picking up what is stamped at or
-          # before it.
-          def run_wakes_before(frame)
-            return run_switched_wakes_before(frame) if @timeline.switching?
+          # The timer clock's wakes before the mix of the slice blank +frame+ ends, each picking up
+          # what is stamped at or before it. On a console that mixes before the blank
+          # (IR::SoundTimeline#mix_moment) the wakes from the mix to the blank come after it
+          # (#run_wakes_after_mix).
+          def run_wakes_before(frame) = run_wakes_up_to(frame, @timeline.mix_moment(frame))
+
+          # The timer clock's wakes from the mix to blank +frame+, which are heard in the next
+          # slice. None on a console that mixes at the blank.
+          def run_wakes_after_mix(frame) = run_wakes_up_to(frame, @timeline.blank(frame))
+
+          # The timer clock's wakes before +limit+, a moment at or before blank +frame+.
+          def run_wakes_up_to(frame, limit)
+            return run_switched_wakes_before(limit) if @timeline.switching?
             return unless @timeline.timer?
 
-            last = @timeline.wakes_before(@timeline.blank(frame))
+            last = @timeline.wakes_before(limit)
             while @woken < last
               stamp = Stamp.new(moment: @timeline.timer_wake(@woken += 1), rank: TIMER_WAKE_RANK)
               pick_up_before(stamp)
@@ -312,9 +321,8 @@ module VBlank
           # timer's does (Player#timer_wake), so the song's count stands still between the
           # change and the timer's first wake.
 
-          # The timer's wakes before blank +frame+ of a game that changes its clock.
-          def run_switched_wakes_before(frame)
-            limit = @timeline.blank(frame)
+          # The timer's wakes before +limit+, a moment, of a game that changes its clock.
+          def run_switched_wakes_before(limit)
             while @clock == :timer && (moment = @timeline.switched_wake(@timer_origin, @timer_delay, @timer_wakes_since)) < limit
               stamp = Stamp.new(moment: moment, rank: TIMER_WAKE_RANK)
               @woken += 1

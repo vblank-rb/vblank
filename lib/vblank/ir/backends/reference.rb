@@ -213,6 +213,15 @@ module VBlank
           self
         end
 
+        # Before a run: make the slice of mixed sound +lines+ screen lines before the blank that
+        # ends its picture, in place of where the console does
+        # (Console::Description#mix_lines_before_blank). For a test that holds a wrong model of the
+        # mix to the cartridge and sees it fail.
+        def mix_lines_before_blank(lines)
+          @mix_lines_before_blank = lines
+          self
+        end
+
         # Before a run: the moment each `this_frame: true` call is made at, in the order the game
         # makes them, in frames (SoundProgram#move_calls).
         def move_sound_calls(moments)
@@ -751,7 +760,8 @@ module VBlank
         # written, since it is its timer's from power-on (see Nodes::OnTimer.of).
         def collect_definitions(node)
           @timer_handlers = Nodes::OnTimer.of(node)
-          timeline = @sound_timeline = IR::SoundTimeline.of(node, @console)
+          console = @mix_lines_before_blank ? @console.with(mix_lines_before_blank: @mix_lines_before_blank) : @console
+          timeline = @sound_timeline = IR::SoundTimeline.of(node, console)
           @sound = SoundProgram.new(player: @player, log: @sound_log, timeline: timeline, keeps_last_request: IR::Tunes.keeps_last_request?(node))
           @sound.move_stamps(@request_stamp_moves, rows: @row_stamp_moves || {}) if @request_stamp_moves
           @sound.move_calls(@sound_call_moves) if @sound_call_moves
@@ -1603,15 +1613,17 @@ module VBlank
           level = @vars.fetch(IR::Tunes::LEVEL, nil)
           @sound.deliver(:level, [level]) unless level.nil?
           @sound.end_pass(@screen_frame, @screen_frame + took)
-          # On the timer clock, the wakes inside a frame run before its blank's mix, so a recording
-          # keyed on one is heard from the slice the blank makes. The game's own sound is in that
-          # slice too.
+          # On the timer clock, the wakes inside a frame run before the mix of the slice its blank
+          # ends, so a recording keyed on one is heard from that slice. A console that mixes before
+          # the blank (Console::Description#mix_lines_before_blank) has only the wakes up to the mix
+          # in it, and the rest are heard in the next. The game's own sound is in that slice too.
           (@screen_frame + 1..@screen_frame + took).each do |blank|
             @sound.run_calls_before(blank)
             @sound.run_wakes_before(blank)
             @sound.play_own_sound_before(blank)
             @on_before_mix&.call(blank)
             @mixer.mix
+            @sound.run_wakes_after_mix(blank)
             @sound.wake_at_blank(blank)
             @mixer.step_envelopes
             @sound.time_blank(blank)

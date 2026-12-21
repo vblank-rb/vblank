@@ -610,23 +610,24 @@ module VBlank
           # (rg_music.c's HABIT_KEEPS_LAST_REQUEST).
           KEEPS_LAST_REQUEST_BIT = 16
 
-          # The numbers of the timer clock, written from +at+ in the effects table: a wake and a frame in the
-          # clock's units (IR::SoundTimeline#wake_clock), the first wake in two halves, the high first; then
-          # for each song, by its number, where its stretches are in the table; then each song's stretches, how
-          # many and then each one's first tick and what the song's tempo count adds a wake from there
-          # (IR::Tunes.song_wake_steps).
+          # The numbers of the timer clock, written from +at+ in the effects table: a wake and a
+          # frame in the clock's units (IR::SoundTimeline#wake_clock), the first wake in two halves,
+          # the high first, and how many units before a blank its slice of mixed sound is made
+          # (SoundTimeline#mix_moment); then for each song, by its number, where its stretches are
+          # in the table; then each song's stretches, how many and then each one's first tick and
+          # what the song's tempo count adds a wake from there (IR::Tunes.song_wake_steps).
           def timer_wake_clock_numbers(at)
             clock = timer_wake_clock
             refuse_wake_clock_too_fine!(clock)
             songs = @sound_log.songs
             stretches = songs.map { |song| Tunes.song_wake_steps(song, SoundTimeline.of(@program).wakes_a_second) }
             starts = []
-            place = at + 4 + songs.size
+            place = at + 5 + songs.size
             stretches.each do |each|
               starts << place
               place += 1 + (each.size * 2)
             end
-            [clock.wake, clock.frame, clock.first >> 32, clock.first & 0xFFFF_FFFF, *starts,
+            [clock.wake, clock.frame, clock.first >> 32, clock.first & 0xFFFF_FFFF, clock.mix_early, *starts,
              *stretches.flat_map { |each| [each.size, *each.flatten] }].map { |number| number >= 2**31 ? number - 2**32 : number }
           end
 
