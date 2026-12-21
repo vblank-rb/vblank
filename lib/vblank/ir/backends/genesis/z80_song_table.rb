@@ -185,6 +185,7 @@ module VBlank
           MOST_WAVES = 254 # A request names a row in a byte, and nought is no wave asked
           LEVEL_VOLUMES = IR::Tunes::LOUDEST + 1 # The volumes a voice can sound at, 0 to 15
           LEVEL_CHANNELS = 10 # The channels the song player has parts on: 1 to 4 on the PSG, 5 to 10 on the FM chip
+          MOST_RECORDED_LOUDNESSES = 256 # The loudnesses of a recorded part's notes, a byte's place each (rest included)
 
           # Where each number of a song's record is, in bytes, and how long each part's and each
           # tempo stretch's is.
@@ -454,6 +455,43 @@ module VBlank
             end
             table[LEVELS_PLACE_AT, 2] = words_le([table.size])
             table.concat(words_le(words))
+            table.concat(words_le(recorded_level_words))
+          end
+
+          # The loudnesses (out of IR::Tunes::MIX_FULL) a recorded part's notes are struck at,
+          # the first being nought for a rest, a note too quiet to count (the interpreter holds
+          # none of those under a new level) and the rest in order. A recorded note names its
+          # loudness by its place here, so one byte says it.
+          def recorded_loudnesses
+            @recorded_loudnesses ||= begin
+              parts = @songs.reject { |song| @effect_names.include?(song.name) }.flat_map { |song| song.voices.select { |part| IR::Tunes.part_kind(part) == :recorded } }
+              loud = parts.flat_map { |part| part.events.filter_map { |event| IR::Tunes.mix_loudness(event[3] || part.volume) if event[1].positive? } }.select(&:positive?)
+              [0, *loud.uniq.sort]
+            end
+          end
+
+          def recorded_loudness_index(volume)
+            loudness = IR::Tunes.mix_loudness(volume)
+            loudness.positive? ? recorded_loudnesses.index(loudness) : 0
+          end
+
+          # The sound log's number of each [:loudness, [:mixer, 0], n] entry a recorded note is
+          # logged at: a word for each of the loudnesses (#recorded_loudnesses) at each level of
+          # 0 to FULL_LEVEL, in that order, after the channels' words (LEVEL_CHANNELS of them, so
+          # the Z80 finds them at a channel number of LEVEL_CHANNELS, Runtime::ClockPlayer
+          # :level_lane_entry). A recorded part has one voice in the mixer (the lane 0), as a song
+          # has one recorded part (see #refuse_not_made_yet!).
+          def recorded_level_words
+            return [] unless @songs.any? { |song| !@effect_names.include?(song.name) && song.voices.any? { |part| IR::Tunes.part_kind(part) == :recorded } }
+
+            if recorded_loudnesses.size > MOST_RECORDED_LOUDNESSES
+              raise Lowering::NotMadeYet.new("The songs of this game play recordings at #{recorded_loudnesses.size - 1} different volumes, in a game that sets the music volume. " \
+                                             "The Genesis song player on the sound processor keeps #{MOST_RECORDED_LOUDNESSES - 1}. To fix this, use fewer volumes for the notes that play a recording.",
+                                             part: "many volumes of recorded notes")
+            end
+            recorded_loudnesses.flat_map do |loudness|
+              (0..IR::Tunes::FULL_LEVEL).map { |level| @number_of.call([:loudness, [:mixer, 0], IR::Tunes.scaled_volume(loudness, level)]) }
+            end
           end
 
           # The rows of the waves the game makes, after the levels', their place in the head: for
@@ -738,7 +776,11 @@ module VBlank
             frequency = event[1]
             if frequency.positive?
               glides = IR::Tunes.glides?(event)
-              out.concat([glides ? GLIDE_RECORDED : NOTE_RECORDED, 0, 0])
+              # In a game that sets the music volume the note's loudness (its place in
+              # #recorded_loudnesses) comes first, then the row's place.
+              out << (glides ? GLIDE_RECORDED : NOTE_RECORDED)
+              out << recorded_loudness_index(event[3] || part.volume) if follows_level?
+              out.concat([0, 0])
               # A glide reads on the recording the note sounding plays, at the new pitch's step.
               held.rows << [out.size - 2, row_for(glides ? IR::Tunes.struck_instrument(part, event) : (event[2] || part.instrument), frequency)]
             else
@@ -852,7 +894,12 @@ module VBlank
           # also holds the sample it goes back to (Runtime::ClockDriver.takes_loops?).
           def loops? = self.class.recording_holds?(@program)
 
-          def row_bytes = RECORD_ROW_BYTES + (loops? ? LOOP_FROM_BYTES : 0) + (glides? ? MIXER_FRAME_STEP_BYTES : 0)
+          # Whether each row carries the mixer's frame step: a game with a glide, or one that sets
+          # the music volume with a recording that does not go round, both of which are held to the
+          # interpreter's mixer holding the note (Runtime::ClockDriver.tracks_mixer?).
+          def mixer_rows? = glides? || (follows_level? && !loops?)
+
+          def row_bytes = RECORD_ROW_BYTES + (loops? ? LOOP_FROM_BYTES : 0) + (mixer_rows? ? MIXER_FRAME_STEP_BYTES : 0)
 
           def le_bytes(number, count) = Array.new(count) { |at| (number >> (8 * at)) & 0xFF }
 
@@ -871,7 +918,7 @@ module VBlank
               data = declared_samples.fetch(row.name).bytes.unpack("c*").map { |sample| sample + 128 }
               place = places[data] ||= (bytes_at + bytes.size).tap { bytes.concat(data) }
               [*words_le([place, data.size]), row.step & 0xFF, (row.step >> 8) & 0xFF, row.step >> 16, *advance_bytes(row.step, wake_gap_ticks), *advance_bytes(row.step, wake_gap_ticks + 1),
-               *(words_le([hold_sample(row.name)]) if loops?), *(le_bytes(row.frame_step, MIXER_FRAME_STEP_BYTES) if glides?)]
+               *(words_le([hold_sample(row.name)]) if loops?), *(le_bytes(row.frame_step, MIXER_FRAME_STEP_BYTES) if mixer_rows?)]
             end
             @row_fixups.each { |operand, row| table[operand, 2] = words_le([rows_at + (row * row_bytes)]) }
             table.concat(rows.flatten)

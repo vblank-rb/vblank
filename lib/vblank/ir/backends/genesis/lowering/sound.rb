@@ -186,7 +186,7 @@ module VBlank
               if Runtime::ClockDriver.plays_songs?
                 refuse_unmade_z80_song_parts!
                 refuse_too_many_ring_requests!
-                refuse_effects_with_own_sounds_beside_recordings!
+                refuse_effect_beep_batch_with_recording!
               end
               @samples = @program.walk.select { |node| node.kind == :sample }.to_h { |node| [node.name, node] }
               @plays = [] # each play's row of "recording_plays"
@@ -202,7 +202,6 @@ module VBlank
               recorded = Lowering::Sound.recorded_song_parts?(@program)
               plays = Lowering::Sound.plays_samples?(@program)
               asked = {
-                "a song part that plays a recording, in a game that sets the music volume" => recorded && Genesis::Music.follows_level?(@program),
                 "a song part that plays a recording, in a game that plays recordings of its own (`play_sample`)" => recorded && @program.walk.any? { |node| %i[play_sample stop_sample].include?(node.kind) },
                 "a recording of its own (`play_sample`), in a game with sound effects (the sound processor does not have the time to start an effect and a recording together)" => plays && @music.effects?,
                 "a recording of its own (`play_sample`), in a game that sets the music volume" => plays && Genesis::Music.follows_level?(@program),
@@ -242,7 +241,7 @@ module VBlank
             # song's tick begins a recorded note, and that wake runs past the time a wake is held to
             # (SoundRequestsPerPass::EFFECT_WITH_OWN_SOUND_RECORDED_WAKE_TSTATES). An effect alone,
             # or a beep alone, beside a recorded part is inside it.
-            def refuse_effects_with_own_sounds_beside_recordings!
+            def refuse_effect_beep_batch_with_recording!
               return unless Lowering::Sound.recorded_song_parts?(@program) && @music.effects?
 
               effects = SoundRequestsPerPass.new(@program) { |node| node.kind == :play_sound_effect ? 1 : 0 }.most_asked

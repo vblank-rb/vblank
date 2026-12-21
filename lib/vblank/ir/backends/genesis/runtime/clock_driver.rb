@@ -402,6 +402,14 @@ module VBlank
             # +takes+ is :glides for such a game.
             def takes_glides? = plays_songs? && Thread.current.thread_variable_get(:genesis_clock_driver_recordings) == :glides
 
+            # Whether the Z80 keeps the interpreter's mixer's own count of the note sounding
+            # (ClockRecordings::MIXER_REMAINING), which a glide and the music volume ask the mixer
+            # about: a glide answers only where the mixer still holds the note, and so does a new
+            # level, which the interpreter logs for a recorded note only then
+            # (Reference::Mixer#rescale_music). A recording that goes round is never freed by the
+            # mixer, so the reader's own place says whether it sounds.
+            def tracks_mixer? = takes_glides? || (follows_level? && plays_songs? && Thread.current.thread_variable_get(:genesis_clock_driver_recordings) == true)
+
             # ...and, of those, whether a note of the game's songs plays a recording that goes round
             # again at its end (it has a hold point): the reader goes back to it
             # (ClockRecordings, :recording_enter_index), and each row holds where. +takes+ is :loops
@@ -563,7 +571,7 @@ module VBlank
             # A program that would run into the voice records (ClockPlayer::VOICE_STATE) is refused
             # in plain words, never built to play wrong.
             def refuse_oversized_program!(size)
-              over = size - (takes_recordings? ? (takes_glides? || takes_loops? ? ClockRecordings::GLIDE_STATE : ClockRecordings::STATE) : ClockPlayer::VOICE_STATE)
+              over = size - (takes_recordings? ? (tracks_mixer? || takes_loops? ? ClockRecordings::GLIDE_STATE : ClockRecordings::STATE) : ClockPlayer::VOICE_STATE)
               return unless over.positive?
 
               raise LoweringError, "The sound program of this game is #{size} bytes. That is #{over} more than the Genesis sound " \
@@ -898,7 +906,7 @@ module VBlank
               z.load :a, [DUE_BLANK]
               z.inc :a
               z.load [DUE_BLANK], :a
-              z.call :recording_mixer_frame if takes_glides?
+              z.call :recording_mixer_frame if tracks_mixer?
               z.jump :advance_blank
             end
 

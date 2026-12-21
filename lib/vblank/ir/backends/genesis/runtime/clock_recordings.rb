@@ -192,10 +192,8 @@ module VBlank
                 emit_gap_moves(z, gap_ticks)
                 emit_recorded_note(z)
                 emit_row_read(z)
-                if ClockDriver.takes_glides?
-                  emit_recorded_glide(z)
-                  emit_mixer_frame(z)
-                end
+                emit_recorded_glide(z) if ClockDriver.takes_glides?
+                emit_mixer_frame(z) if ClockDriver.tracks_mixer?
                 emit_stretches(z)
                 emit_own_plays(z) if ClockDriver.takes_plays?
               end
@@ -220,7 +218,7 @@ module VBlank
             # nothing playing (HL' is the reader's place, and no place in the window has the top
             # bit clear).
             def emit_cleared(z)
-              first = ClockDriver.takes_glides? || ClockDriver.takes_loops? ? GLIDE_STATE : STATE
+              first = ClockDriver.tracks_mixer? || ClockDriver.takes_loops? ? GLIDE_STATE : STATE
               z.load :hl, first
               z.load :de, first + 1
               z.load :bc, STATE + STATE_BYTES - first - 1
@@ -365,7 +363,7 @@ module VBlank
               # the first stretch ends at (the window's end, or the recording's last byte where it
               # is all in the window) and what is left to play after it.
               z.label :recording_begin
-              if ClockDriver.takes_glides?
+              if ClockDriver.tracks_mixer?
                 z.load :hl, 0
                 z.load [MIXER_REMAINING], :hl
                 z.load :hl, [ASKED_COUNT]
@@ -413,7 +411,7 @@ module VBlank
               z.load :hl, 0
               z.exx
               z.load :hl, 0
-              if ClockDriver.takes_glides?
+              if ClockDriver.tracks_mixer?
                 z.load [MIXER_REMAINING], :hl
                 z.load [MIXER_REMAINING + 2], :hl
               end
@@ -443,7 +441,7 @@ module VBlank
               z.load :de, ASKED_COUNT
               z.load :bc, row_field_bytes
               z.ldir
-              if ClockDriver.takes_glides?
+              if ClockDriver.tracks_mixer?
                 z.load :de, MIXER_FRAME_STEP
                 z.load :bc, Z80SongTable::MIXER_FRAME_STEP_BYTES
                 z.ldir
@@ -452,7 +450,7 @@ module VBlank
               z.label :recording_row_slow
               z.load :de, ASKED_COUNT
               z.load :a, row_field_bytes
-              if ClockDriver.takes_glides?
+              if ClockDriver.tracks_mixer?
                 z.call :recording_row_bytes
                 z.load :de, MIXER_FRAME_STEP
                 z.load :a, Z80SongTable::MIXER_FRAME_STEP_BYTES

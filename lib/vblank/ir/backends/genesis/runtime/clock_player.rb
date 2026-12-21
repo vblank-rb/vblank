@@ -228,6 +228,13 @@ module VBlank
             # (volume * LEVEL) >> 4 for each volume 0 to 15, rebuilt when the level changes.
             SCALED = SCALARS + 0x60
             LEVEL_CHANNELS = Z80SongTable::LEVEL_CHANNELS
+            # A recorded part's note is held among the sounding voices as a voice of its own, after
+            # the PSG's and the FM chip's: its channel number less one is LEVEL_CHANNELS + 1, which
+            # :channel_index gives for a recorded part (RECORDED_VOICE + 4). Its SOUNDING_VOLUME is
+            # the place of its loudness in the table's list (Z80SongTable#recorded_loudnesses),
+            # nought for a rest. LANE_LOUDNESS holds that place for the note being struck.
+            LANE_CHANNEL = Z80SongTable::RECORDED_PART - IR::Tunes::FM_CHANNEL + 4
+            LANE_LOUDNESS = SCALARS + 1
             # What a square voice whose note swells in keeps under the music volume, SWELL_KEPT
             # bytes in each of the three square voices' records (IR::Tunes::Swell): the step it
             # climbs by (FADE_UP set; nought where the voice has no swell), its volume, the 256ths
@@ -1785,6 +1792,10 @@ module VBlank
                 # A recorded note: the place of its row, then the same as a note of any part, but
                 # the recording is started (ClockRecordings :recording_note), not a chip written.
                 z.label :event_recorded_note
+                if level?
+                  emit_fetch(z)
+                  z.load [LANE_LOUDNESS], :a
+                end
                 emit_fetch(z)
                 z.load [PITCH], :a
                 emit_fetch(z)
@@ -1795,6 +1806,10 @@ module VBlank
                   # A glide names its row as a note does, and is told apart by the carry at
                   # :event_recorded_written (a note's and a rest's is clear there).
                   z.label :event_recorded_glide
+                  if level?
+                    emit_fetch(z)
+                    z.load [LANE_LOUDNESS], :a
+                  end
                   emit_fetch(z)
                   z.load [PITCH], :a
                   emit_fetch(z)
@@ -1806,6 +1821,7 @@ module VBlank
                 z.xor_a :a
                 z.load [PITCH], :a
                 z.load [PITCH + 1], :a
+                z.load [LANE_LOUDNESS], :a if level?
                 z.label :event_recorded_written
                 z.load [:ix, PART_PLACE], :l
                 z.load [:ix, PART_PLACE + 1], :h
@@ -1820,6 +1836,16 @@ module VBlank
                   z.label :event_recorded_done
                 else
                   z.call :recording_note
+                end
+                if level? && ClockDriver.logs_sound?
+                  # The note is held among the sounding voices unless a glide found nothing
+                  # sounding (the interpreter records only a note it heard).
+                  if glides?
+                    z.bit YIELDED_BIT, [:ix, CHANNEL_FLAGS]
+                    z.call :z, :level_lane_kept
+                  else
+                    z.call :level_lane_kept
+                  end
                 end
                 z.set PENDING_BIT, [:ix, PART_INFO]
                 z.load :a, 1
@@ -1889,10 +1915,15 @@ module VBlank
                 z.load :a, [:ix, PART_INFO]
                 z.bit FM_BIT, :a
                 z.jump :z, :effects_voice_entry
-                # A recorded note makes no voice entry.
+                # A recorded note makes no voice entry, only its loudness (a game that sets the
+                # music volume).
                 z.and_a 7
                 z.cp_a RECORDED_VOICE
-                z.ret :z
+                if level?
+                  z.jump :z, :log_lane_loudness
+                else
+                  z.ret :z
+                end
               else
                 z.bit FM_BIT, [:ix, PART_INFO]
                 z.jump :z, :effects_voice_entry
@@ -3284,6 +3315,8 @@ module VBlank
                 z.load :a, :c
                 z.cp_a 4
                 z.jump :c, :level_fm_skip
+                z.cp_a LEVEL_CHANNELS
+                z.jump :nc, :level_fm_skip
                 z.load :a, :d
                 z.load [LEVEL_SCALED], :a
                 z.load :a, :c
@@ -3321,8 +3354,20 @@ module VBlank
               end
               if ClockDriver.logs_sound?
                 emit_level_pass(z, :log) do
+                  z.load :a, :c
+                  z.cp_a LANE_CHANNEL
+                  z.jump :nz, :level_log_plain
+                  # A recorded part's note is reached only while the mixer still holds it
+                  # (Reference::Mixer#rescale_music).
+                  emit_lane_sounding(z, :level_log_skip)
+                  z.load :hl, SOUNDING_VOLUME + LANE_CHANNEL
+                  z.load :a, [:hl]
+                  z.call :level_lane_entry
+                  z.jump :level_log_made
+                  z.label :level_log_plain
                   z.load :a, :d
                   z.call :level_entry
+                  z.label :level_log_made
                   z.call :log_entry
                 end
               end
@@ -3351,6 +3396,7 @@ module VBlank
                 z.load :d, 0
                 z.add_hl :de
                 z.add_hl :hl
+                z.label :level_entry_at
                 z.push :hl
                 z.load :de, Z80SongTable::LEVELS_PLACE_AT
                 z.call :table_open
@@ -3367,7 +3413,68 @@ module VBlank
                 z.call :fetch
                 z.load :d, :a
                 z.ret
+                # :level_lane_entry, A the place of a recorded note's loudness in the table's list
+                # (Z80SongTable#recorded_loudnesses): DE the log's number of its
+                # [:loudness, [:mixer, 0], n] entry at the level now in force. The words follow the
+                # channels' (LEVEL_CHANNELS of 16 volumes), FULL_LEVEL + 1 for each loudness.
+                z.label :level_lane_entry
+                z.load :l, :a
+                z.load :h, 0
+                z.load :e, :a
+                z.load :d, 0
+                4.times { z.add_hl :hl }
+                z.add_hl :de
+                z.load :a, [LEVEL]
+                z.load :e, :a
+                z.load :d, 0
+                z.add_hl :de
+                z.add_hl :hl
+                z.load :de, LEVEL_CHANNELS * Z80SongTable::LEVEL_VOLUMES * 2
+                z.add_hl :de
+                z.jump :level_entry_at
+                # :log_lane_loudness, a recorded note's own entry.
+                z.label :log_lane_loudness
+                z.load :a, [LANE_LOUDNESS]
+                z.call :level_lane_entry
+                z.jump :log_entry
               end
+              if ClockDriver.logs_sound?
+                # :level_lane_kept, a recorded note held among the sounding voices, in the order the
+                # voices first held one, at the place of its loudness.
+                z.label :level_lane_kept
+                z.load :a, [LANE_LOUDNESS]
+                z.load :b, :a
+                z.load :c, LANE_CHANNEL
+                z.push :bc
+                z.call :sounding_insert
+                z.pop :bc
+                z.load :e, :c
+                z.load :d, 0
+                z.load :hl, SOUNDING_VOLUME
+                z.add_hl :de
+                z.load [:hl], :b
+                z.ret
+              end
+            end
+
+            # Jumps to +skip+ where the interpreter's mixer holds no note of the recorded part (a
+            # new level reaches a recorded note only then, Reference::Mixer#rescale_music): the
+            # mixer's own count where the Z80 keeps one (ClockDriver.tracks_mixer?), and the
+            # reader's otherwise, which a recording that goes round never runs out of.
+            def emit_lane_sounding(z, skip)
+              if ClockDriver.tracks_mixer?
+                z.load :hl, [ClockRecordings::MIXER_REMAINING]
+                z.load :de, [ClockRecordings::MIXER_REMAINING + 2]
+                z.load :a, :h
+                z.or_a :l
+                z.or_a :d
+                z.or_a :e
+              else
+                z.load :hl, [ClockRecordings::PLAYING_ROW]
+                z.load :a, :h
+                z.or_a :l
+              end
+              z.jump :z, skip
             end
 
             # One pass over SOUNDING_ORDER: for each voice whose note is not a rest, C the voice

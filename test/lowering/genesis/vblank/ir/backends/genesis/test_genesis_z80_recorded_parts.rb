@@ -538,12 +538,6 @@ class TestGenesisZ80RecordedParts < Minitest::Test
     Driver.with_clock_driver_built(plays_songs: true) { VBlank.build("RECORDED PART", console: :genesis, out: nil, err: nil, &body_of(one_note, **options)) }
   end
 
-  def test_a_recorded_part_beside_the_music_volume_is_refused_in_plain_words
-    error = assert_raises(Genesis::Lowering::NotMadeYet) { refused_build(volume: true) }
-
-    assert_match(/recording.*music volume/, error.message)
-  end
-
   # The chip has one place to play a recording from, so two recorded parts would both start it. The
   # build's own checks refuse such a song first (a Genesis plays one recording at a time); the
   # table is held to it on its own too, for a program that reaches it by another road.
