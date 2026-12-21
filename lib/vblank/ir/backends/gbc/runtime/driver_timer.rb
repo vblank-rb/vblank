@@ -223,8 +223,11 @@ module VBlank
             SONG_SHARE = "rt timer song share"
             EFFECT_COUNT = "rt timer effect count"
             EFFECT_SHARE = "rt timer effect share"
-            SONG_TICK = "rt timer song tick" # Not nought when this wake is a tick of the song's
+            SONG_TICK = "rt timer song tick" # Not nought while the tick being walked is one of the song's
             EFFECT_TICK = "rt timer effect tick" # ...and of the effects'
+            SONG_LEFT = "rt timer song left" # How many of the song's ticks this wake has still to walk
+            EFFECT_LEFT = "rt timer effect left" # ...and of the effects'
+            FIRST_TICK = "rt timer first tick" # 1 while the first tick of the wake is walked
             WALKED = "rt timer walked" # 16 bits: the tick of the song walked last
             STARTED = "rt timer started" # 1 when this wake took up a song
             LEVEL = "rt timer level" # The music volume the program last heard, 0 to 16
@@ -278,7 +281,7 @@ module VBlank
               LineWakes.reserve(memory) if Clips.any?(memory) # a recording's samples have the timer
               { ON => 1, WAITING_WAKES => 1, HELD_FOR_BLANK => 1, COPIES_DONE => 1, END_FRAME => 2, SHOWN => 1, LEFT => 2, SLACK => 4, INTO_FRAME => 4, FRAME => 2,
                 SONG_COUNT => 2, SONG_SHARE => 2, EFFECT_COUNT => 2, EFFECT_SHARE => 2,
-                SONG_TICK => 1, EFFECT_TICK => 1, WALKED => 2, STARTED => 1, LEVEL => 1, LEVEL_SENT => 1,
+                SONG_TICK => 1, EFFECT_TICK => 1, SONG_LEFT => 1, EFFECT_LEFT => 1, FIRST_TICK => 1, WALKED => 2, STARTED => 1, LEVEL => 1, LEVEL_SENT => 1,
                 NAMED_SENT => 1, ROW => 1, ASKED => 1, PUBLISHED => 1,
                 LIST => plan.request_room * REQUEST_BYTES }.merge(plan.switching ? CLOCK_MEMORY : {})
                                                            .each { |name, bytes| memory.reserve(name, bytes) }
@@ -306,9 +309,9 @@ module VBlank
             # Whether the game's sound words go on the request list, on a timer or on the blank.
             def requests?(memory) = any?(memory) || blank?(memory)
 
-            # +plan+ is the game's Plan; +level+ where the game keeps its music's level, or nil; +effects+
-            # whether it has any sound effects; +steps+ the routines that move the voices on at a
-            # wake's end.
+            # +plan+ is the game's Plan; +level+ where the game keeps its music's level, or nil;
+            # +effects+ whether it has any sound effects; +steps+ the routines that move the voices
+            # on at a wake's end.
             def emit(asm, memory, plan, level:, effects:, plays_once:, steps:)
               return emit_blank(asm, memory, plan, level) if plan.blank
 
@@ -1298,6 +1301,17 @@ module VBlank
               asm.label("rt_timer_wake_counted")
               asm.call("rt_sfx_admit") if effects && plan.effects_at_once
               asm.call("rt_music_tune_rank") if effects
+              # The counts stepped are the ticks this wake walks, each in turn with the song's flag
+              # and the effects' set while it is one of theirs (Reference::Player#timer_wake).
+              asm.load(:a, [memory[SONG_TICK]])
+              asm.load([memory[SONG_LEFT]], :a)
+              asm.load(:a, [memory[EFFECT_TICK]])
+              asm.load([memory[EFFECT_LEFT]], :a)
+              asm.load(:a, 1)
+              asm.load([memory[FIRST_TICK]], :a)
+              asm.label("rt_timer_wake_tick")
+              emit_take_tick(asm, memory, SONG_LEFT, SONG_TICK, "rt_timer_song_taken")
+              emit_take_tick(asm, memory, EFFECT_LEFT, EFFECT_TICK, "rt_timer_effect_taken")
               asm.call("rt_sfx_above") if effects
               asm.load(:a, [memory[SONG_TICK]])
               asm.and_a(:a)
@@ -1309,9 +1323,20 @@ module VBlank
               asm.call("rt_music_song_frame")
               asm.jump_relative("rt_timer_wake_song_done")
               asm.label("rt_timer_wake_no_song_tick")
-              asm.call("rt_music_relevel") if level
+              if level
+                asm.load(:a, [memory[FIRST_TICK]])
+                asm.and_a(:a)
+                asm.jump_relative(:z, "rt_timer_wake_song_done")
+                asm.call("rt_music_relevel")
+              end
               asm.label("rt_timer_wake_song_done")
               asm.call("rt_sfx_below") if effects
+              asm.xor_a(:a)
+              asm.load([memory[FIRST_TICK]], :a)
+              asm.load(:a, [memory[SONG_LEFT]])
+              asm.load(:hl, memory[EFFECT_LEFT])
+              asm.or_a([:hl])
+              asm.jump(:nz, "rt_timer_wake_tick")
               steps.each { |step| asm.call(step) }
               asm.ret
 
@@ -1330,8 +1355,21 @@ module VBlank
               asm.ret
             end
 
+            # +flag+ set to 1 and +left+ taken down by one where +left+ is not nought, else +flag+
+            # set to nought: whether the tick about to be walked is one of that count's.
+            def emit_take_tick(asm, memory, left, flag, label)
+              asm.load(:a, [memory[left]])
+              asm.and_a(:a)
+              asm.jump_relative(:z, label)
+              asm.dec(:a)
+              asm.load([memory[left]], :a)
+              asm.load(:a, 1)
+              asm.label(label)
+              asm.load([memory[flag]], :a)
+            end
+
             # rt_timer_step_counts: each tempo count moved on a wake, and SONG_TICK and EFFECT_TICK
-            # set where one came round (Reference::Player#step_tempo_counts).
+            # set to how many times one came round (Reference::Player#step_tempo_counts).
             def emit_counts(asm, memory, plan)
               asm.label("rt_timer_step_counts")
               asm.call("rt_timer_song_step") # DE = the song's step
@@ -1340,18 +1378,25 @@ module VBlank
                 asm.load(:a, [memory[SONG_TICK]])
                 asm.load([memory[EFFECT_TICK]], :a)
                 asm.ret
-              elsif plan.effect_step >= IR::Tunes::CLOCK_MODULUS
-                emit_stepped_whole(asm, memory)
               else
-                asm.load(:de, plan.effect_step)
-                emit_stepped(asm, memory, EFFECT_COUNT, EFFECT_SHARE, EFFECT_TICK, "effect")
-                asm.ret
+                # A step is whole ticks and a fraction of one: the fraction is the 16 bits the count
+                # adds, and the whole ticks are walked on every wake besides.
+                whole, fraction = plan.effect_step.divmod(IR::Tunes::CLOCK_MODULUS)
+                if fraction.zero? && whole >= 1
+                  emit_stepped_whole(asm, memory, whole)
+                else
+                  asm.load(:de, fraction)
+                  asm.load(:c, whole)
+                  emit_stepped(asm, memory, EFFECT_COUNT, EFFECT_SHARE, EFFECT_TICK, "effect")
+                  asm.ret
+                end
               end
               emit_song_step(asm, memory, plan)
             end
 
             # The count at +count+ moved on DE, or on +share+ where a song's start set one, and
-            # +tick+ set where it came round, which spends the share.
+            # +tick+ set to the whole ticks of the step in C, and one more where the count came
+            # round, which spends the share. A share is never a whole tick.
             def emit_stepped(asm, memory, count, share, tick, which)
               asm.load(:a, [memory[share]])
               asm.load(:l, :a)
@@ -1361,7 +1406,10 @@ module VBlank
               asm.jump_relative(:z, "rt_timer_#{which}_add")
               asm.load(:d, :h)
               asm.load(:e, :l)
+              asm.load(:c, 0)
               asm.label("rt_timer_#{which}_add")
+              asm.load(:a, :c)
+              asm.load([memory[tick]], :a)
               asm.load(:a, [memory[count]])
               asm.load(:l, :a)
               asm.load(:a, [memory[count] + 1])
@@ -1372,17 +1420,17 @@ module VBlank
               asm.load(:a, :h)
               asm.load([memory[count] + 1], :a)
               asm.jump_relative(:nc, "rt_timer_#{which}_stepped")
-              asm.load(:a, 1)
-              asm.load([memory[tick]], :a)
+              asm.load(:hl, memory[tick])
+              asm.inc([:hl])
               asm.xor_a(:a)
               asm.load([memory[share]], :a)
               asm.load([memory[share] + 1], :a)
               asm.label("rt_timer_#{which}_stepped")
             end
 
-            # A tick on every wake: the count comes back to where it was, unless a song's start set
-            # a share.
-            def emit_stepped_whole(asm, memory)
+            # +whole+ ticks on every wake: the count comes back to where it was, unless a song's
+            # start set a share.
+            def emit_stepped_whole(asm, memory, whole)
               share = memory[EFFECT_SHARE]
               asm.load(:a, [share])
               asm.load(:e, :a)
@@ -1391,20 +1439,22 @@ module VBlank
               asm.or_a(:e)
               asm.jump_relative(:z, "rt_timer_effect_whole")
               asm.load(:de, 0)
+              asm.load(:c, 0)
               emit_stepped(asm, memory, EFFECT_COUNT, EFFECT_SHARE, EFFECT_TICK, "effect")
               asm.ret
               asm.label("rt_timer_effect_whole")
-              asm.load(:a, 1)
+              asm.load(:a, whole)
               asm.load([memory[EFFECT_TICK]], :a)
               asm.ret
             end
 
-            # rt_timer_song_step: DE = what the playing song's count adds a wake, at the tempo of
-            # the tick it walked last, nought for no song. Each song's stretches are a row of `tick,
-            # step` words, the last first.
+            # rt_timer_song_step: DE = the fraction of a tick that the playing song's count adds a
+            # wake, and C = its whole ticks, at the tempo of the tick it walked last, nought for no
+            # song. Each song's stretches are a row of `tick, step` words, the last first.
             def emit_song_step(asm, memory, plan)
               asm.label("rt_timer_song_step")
               asm.load(:de, 0)
+              asm.load(:c, 0)
               return asm.ret if plan.song_steps.empty?
 
               asm.load(:a, [memory[Music::PLAYING]])
@@ -1422,12 +1472,20 @@ module VBlank
                   asm.sub_a(at & 0xFF)
                   asm.load(:a, [memory[WALKED] + 1])
                   asm.sbc_a(at >> 8)
-                  asm.load(:de, step)
+                  emit_load_step(asm, step)
                   asm.ret(:nc)
                 end
-                asm.load(:de, stretches.first.last)
+                emit_load_step(asm, stretches.first.last)
                 asm.ret
               end
+            end
+
+            # DE and C loaded with a step's fraction of a tick and its whole ticks. A load leaves
+            # the flags.
+            def emit_load_step(asm, step)
+              whole, fraction = step.divmod(IR::Tunes::CLOCK_MODULUS)
+              asm.load(:de, fraction)
+              asm.load(:c, whole)
             end
 
             # The list of requests. rt_timer_send takes a kind in B and what it names in C, with

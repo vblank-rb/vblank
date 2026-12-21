@@ -33,7 +33,6 @@ class TestSongTicksPerWake < Minitest::Test
   # A console whose cartridge still walks one tick a wake refuses a song faster than the wakes
   # (Console::Description#sound_walks_every_due_tick). A console that makes it drops its line.
   private def skip_where_the_cartridge_walks_one_tick_a_wake
-    skip_on_gbc "its sound program walks one tick a wake"
     skip_on_snes "its sound program walks one tick a wake"
     skip_on_genesis "its sound program walks one tick a wake"
     skip_on_ps1 "its sound program walks one tick a wake"

@@ -591,7 +591,7 @@ module VBlank
                             # (Audio::Score::FRAME_RATE) and a wake walks one tick at most, so a
                             # wake once a frame, a little under 60 a second, could not walk the
                             # default Score. Two wakes a frame can.
-                            sound_timer_rate: Rational(4_194_304, 35_112),
+                            sound_timer_rate: Rational(4_194_304, 35_112), sound_walks_every_due_tick: true,
                             cycles_a_second: 4_194_304, cycles_a_frame: 70_224,
                             timer_requests_wait_for_pass_end: true, timer_rows_end_with_frame: true,
                             # A pass's sound words are heard from the blank that ends it, on the
