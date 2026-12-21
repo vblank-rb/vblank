@@ -205,7 +205,14 @@ module VBlank
           def held_for_next_pass?(held, due)
             position = @arrivals.index(held)
             began = (0...position).reverse_each.find { |at| @arrivals[at].kind == :wait_begins } or return false
-            blank = (began...position).find { |at| @arrivals[at].kind == :blank } or return false
+            blanks = (began...position).select { |at| @arrivals[at].kind == :blank }
+            # A second blank since the wait began: the first ended it and the game's pass is
+            # running on, a pass of several frames that has not reached its wait. A wake held then
+            # is held for the copies of the blank it comes due before, and the pass it is the next
+            # of is not known.
+            return false if blanks.size > 1
+
+            blank = blanks.first or return false
             @switching ? @arrivals[blank].cycle < due : @arrivals[blank].cycle <= due
           end
 
