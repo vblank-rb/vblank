@@ -4,9 +4,11 @@ module VBlank
   module Playthroughs
     # One way the two cartridges' heard sound differs: a difference SoundMatch found (+found+, a
     # Diagnostics::SoundMatch::Difference), on one speaker alone (+speaker+, :left or :right) where
-    # the two speakers mixed are alike, or nil for one found in the mixed sound.
-    HeardDifference = Data.define(:found, :speaker) do
-      def initialize(found:, speaker: nil) = super
+    # the two speakers mixed are alike, or nil for one found in the mixed sound; or on one voice
+    # played
+    # alone (+voice+, :square1 say) where the two mixed are alike, a voice the mix hid.
+    HeardDifference = Data.define(:found, :speaker, :voice) do
+      def initialize(found:, speaker: nil, voice: nil) = super
     end
 
     # Two cartridges' heard sound on the same presses, in the same emulator: a port's cartridge
@@ -21,9 +23,14 @@ module VBlank
     #   compared.mixed.lag_seconds # how far the second starts after the first
     #
     # The settings are SoundMatch's, and each is the game's to give with its reason beside it, for
-    # what the two cartridges differ by by their make alone: +gain_db+ (how much louder the second
-    # is than the first), +max_lag_seconds+, +pops+ (the moments a click is expected) and
-    # +harmonics_to_hz+. A setting this once took (heard_above, first_heard_frames_apart,
+    # what the two cartridges differ by by their make alone: +max_lag_seconds+, +pops+ (the moments
+    # a click is expected, each with what makes it) and +harmonics_to_hz+, and +gain_db+ (how much
+    # louder the second is than the first) only for two cartridges of different consoles, whose
+    # emulators do not mix alike. Two cartridges played by one emulator from power-on have no
+    # start-up and no gain between them, so with no settings the two must start within a quarter
+    # of a frame (SoundMatch::ONSET_APART_SECONDS) and be as loud.
+    #
+    # A setting this once took (heard_above, first_heard_frames_apart,
     # level_share_apart, ending_frames_apart, level_stretch_frames, pitch_cents_apart,
     # line_up_within_frames) is refused, naming what replaced it.
     #
@@ -31,13 +38,14 @@ module VBlank
     # speaker alone (+speakers+, :left and :right to a SoundMatch::Result): a sound on the wrong
     # speaker is a difference of its own, naming the speaker.
     #
-    # Each voice. Where the two are not alike and the console's emulator can play one voice alone
-    # (the Advance's and the Color's four, the Genesis's six FM voices and four square and noise
-    # voices, the Super Nintendo's eight), the tape is played again on both once for each voice,
-    # that voice alone, and compared the same way: +voices+ is each voice's name to its own
-    # HeardComparison, so a failure names the voice that differs. It only explains: whether the two
-    # are alike is the mixed sound's answer. Empty where no voice can be played alone; nil where the
-    # two are alike or it was not asked for.
+    # Each voice. Where the console's emulator can play one voice alone (the Advance's and the
+    # Color's four, the Genesis's six FM voices and four square and noise voices, the Super
+    # Nintendo's eight), the tape is played again on both once for each voice, that voice alone, and
+    # compared the same way: +voices+ is each voice's name to its own HeardComparison, so a failure
+    # names the voice that differs. A voice that differs is a difference even where the two mixed
+    # are alike, since a wrong note on a quiet voice under a loud right one is hidden in the mix
+    # (the pitch of the mix is the loud one's). Empty where the two differ and no voice can be
+    # played alone; nil where none can, or the game chose its voices (+hearing+).
     #
     # In a test this is Testing::HeardAlike#assert_heard_alike.
     #
@@ -66,16 +74,31 @@ module VBlank
       # The settings SoundMatch takes, which a comparison passes on.
       MATCH_SETTINGS = %i[gain_db max_lag_seconds pops harmonics_to_hz].freeze
 
+      # How far apart in time two cartridges of one console may start unless a game says more: the
+      # two are played by one emulator from power-on, so nothing in the console starts one later
+      # than the other, and what is left is where in a frame each game's first note falls. A
+      # quarter of a frame, as for a note's start (SoundMatch::ONSET_APART_SECONDS). A tune a frame
+      # late is past it. A game whose two cartridges take different frames to reach the tune says
+      # how many with `max_lag_seconds:`, or plays a lead-in (`lead_ins:`), which is not counted.
+      SAME_CONSOLE_LAG_SECONDS = Diagnostics::SoundMatch::ONSET_APART_SECONDS
+
+      # The most pops a game may name. Each hides every short note within a window of it, so a long
+      # list hides the notes the comparison is there to hold.
+      MOST_POPS = 4
+
       # What a setting this comparison once took is now. Each one let two sounds differ by more than
       # the comparison allows now, and none has a replacement that does the same.
       REMOVED_SETTINGS = {
+        each_voice: "it let a game leave out playing each voice alone. Every voice is now played alone, since a wrong note " \
+                    "on a quiet voice is hidden in the mix",
         heard_above: "it set how quiet a silent frame is. The silence is now read from the recording",
         first_heard_frames_apart: "it let the first sounds start that many frames apart. Every note's start is now held to a " \
                                   "quarter of a frame, after the two are lined up",
         level_share_apart: "it let the loudness differ by a share. The loudness is now held to 1.5 dB in each window",
         ending_frames_apart: "it let the endings differ. Every note's end is now held to a quarter of a frame",
         level_stretch_frames: "it averaged the loudness over frames. The loudness is now compared in each window of 46 ms",
-        pitch_cents_apart: "it let the pitch differ by a number of cents. The pitch is now held to 40 cents",
+        pitch_cents_apart: "it let the pitch differ by a number of cents. The pitch is now held to what reading it can tell " \
+                           "apart (SoundMatch.pitch_limit_cents), 15 cents at 440 Hz",
         line_up_within_frames: "it moved the second sound to line up with the first. The two are now lined up by their " \
                                "loudness, as far apart as `max_lag_seconds:` allows"
       }.freeze
@@ -99,7 +122,7 @@ module VBlank
       # +lead_ins+ is a playthrough for each cartridge to play first, not counted (Playthrough#play),
       # for two cartridges that reach the first screen by different roads. +each_speaker+ false
       # compares the speakers mixed alone, for two that are meant to place their sound differently;
-      # +each_voice+ false plays no voice alone after a difference. The rest, +match+, are SoundMatch's
+      # The rest, +match+, are SoundMatch's
       # (MATCH_SETTINGS).
       #
       # +hearing+ chooses the voices heard on each side, the first cartridge's list and then the
@@ -156,10 +179,11 @@ module VBlank
       # heard nothing and the one a frame ahead from the mixed sound's, and the one ahead plays each
       # frame first from there as it does from power-on. An effect sounding as the start comes is
       # heard from the start, as any sound is.
-      def self.play(presses, first, second, lead_ins: [nil, nil], each_speaker: true, each_voice: true,
+      def self.play(presses, first, second, lead_ins: [nil, nil], each_speaker: true,
                     hearing: nil, starting_after: nil, snapshots: nil, **match)
         refuse_removed_settings!(match)
         refuse_unknown_settings!(match)
+        match = settings_for_match(match, first, second)
         refuse_lead_ins_not_pair!(lead_ins)
         refuse_unusable_presses!(presses, lead_ins)
         refuse_hearing_not_pair!(hearing)
@@ -179,14 +203,44 @@ module VBlank
                   [Side.of(played), Side.of(presses_led_in(tape, lead_ins[1]).play(second, lead_in: lead_ins[1]))]
                 end
         compared = between(sides, match, each_speaker: each_speaker, hiss: noise_only?(hearing)).with(hearing: hearing)
-        return compared if hearing || !each_voice || compared.alike?
+        return compared if hearing
 
-        voices = replays.first.voices.to_h do |voice|
-          alone = replays.map { |replay| replay.side(tape, [voice], start) }
-          [voice, between(alone, match, each_speaker: false, hiss: noise_voice?(voice))]
-        end
-        compared.with(voices: voices)
+        with_each_voice_alone(compared, replays, tape, start, match)
       end
+
+      # +compared+ with each voice played alone beside it. A voice that differs is a difference
+      # of the comparison too: the mix can hide it.
+      def self.with_each_voice_alone(compared, replays, tape, start, match)
+        names = replays.first.voices
+        return compared.alike? ? compared : compared.with(voices: {}) if names.empty?
+
+        voices = names.to_h do |voice|
+          alone = replays.map { |replay| replay.side(tape, [voice], start) }
+          [voice, between(alone, match.merge(unused_voice_settings(replays.first)), each_speaker: false, hiss: noise_voice?(voice))]
+        end
+        hidden = voices.filter_map do |voice, one|
+          found = one.differences.map(&:found).find { |difference| difference.kind != :never_heard }
+          HeardDifference.new(found: found, voice: voice) if found && compared.alike?
+        end
+        compared.with(voices: voices, differences: compared.differences + hidden)
+      end
+
+      private_class_method :with_each_voice_alone
+
+      # How loud a Color's voice may be, in decibels from full scale, and be a voice the game never
+      # plays: the pop its chip makes as its sound is switched on is 12.8 in 32,768 (-68 dB) beside
+      # the power-on settling, and the quietest note, a fifteenth of a square voice's volume, is -38
+      # dB. It is a gap of the desktop build too, which has no pop (the DAC pop,
+      # SoundComparison's +dac_pop+), and the level stands in for nothing there.
+      COLOR_UNUSED_VOICE_DB = -66.0
+
+      # What a voice played alone is held to beyond the game's settings: on the Color, a voice that
+      # is
+      # silent on both sides but for its pop is alike (SoundMatch.compare, +silent_below_db+).
+      def self.unused_voice_settings(replay)
+        replay.cartridge.console == :gbc ? { silent_below_db: COLOR_UNUSED_VOICE_DB } : {}
+      end
+      private_class_method :unused_voice_settings
 
       # The comparison of two Sides by SoundMatch's rules (+match+ are its settings), the speakers
       # mixed and, where the two are alike, each speaker alone.
@@ -237,6 +291,41 @@ module VBlank
                              "when a note starts. To fix this, remove them. A game gives only what its two cartridges differ " \
                              "by by their make: #{MATCH_SETTINGS.map { |setting| "`#{setting}:`" }.join(', ')}."
       end
+
+      # SoundMatch's settings for +match+ (the game's): the lag a game names or the one two
+      # cartridges of a console have, the pops as moments, and a gain only between consoles.
+      def self.settings_for_match(match, first, second)
+        refuse_gain_within_one_console!(match, first, second)
+        pops = match.key?(:pops) ? refuse_unnamed_or_many_pops!(match[:pops]) : nil
+        { max_lag_seconds: SAME_CONSOLE_LAG_SECONDS }.merge(match).merge(pops ? { pops: pops } : {})
+      end
+      private_class_method :settings_for_match
+
+      def self.refuse_gain_within_one_console!(match, first, second)
+        return if match[:gain_db].nil? || match[:gain_db].zero?
+        return if Playthrough.cartridge_from(first).console != Playthrough.cartridge_from(second).console
+
+        raise ArgumentError, "The comparison was given `gain_db: #{match[:gain_db]}`. Both cartridges are played by one " \
+                             "emulator, which mixes them the same way, so one is not louder than the other by its make. " \
+                             "To fix this, remove `gain_db:`. A sound that is louder is a difference."
+      end
+
+      # +pops+ as a list of moments: a Hash of each moment, in seconds, to what makes the click there,
+      # and no more than MOST_POPS of them.
+      def self.refuse_unnamed_or_many_pops!(pops)
+        return [] if pops.respond_to?(:empty?) && pops.empty?
+
+        unless pops.is_a?(Hash) && pops.values.all? { |reason| reason.is_a?(String) && !reason.strip.empty? }
+          raise ArgumentError, "`pops:` was #{pops.inspect}. Name each moment a click is expected with what makes it: " \
+                               "`pops: { 1.34 => \"the bass voice is switched off\" }`."
+        end
+        if pops.size > MOST_POPS
+          raise ArgumentError, "`pops:` names #{pops.size} moments, and at most #{MOST_POPS} are allowed. Each hides every short " \
+                               "note near it from the comparison. To fix this, name only the moments a click is expected."
+        end
+        pops.keys
+      end
+      private_class_method :refuse_gain_within_one_console!, :refuse_unnamed_or_many_pops!
 
       def self.refuse_unknown_settings!(match)
         unknown = match.keys - MATCH_SETTINGS

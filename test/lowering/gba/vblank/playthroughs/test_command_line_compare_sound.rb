@@ -86,18 +86,18 @@ class TestCommandLineCompareSound < Minitest::Test
     end
   end
 
-  # The two are lined up before they are compared, so a tune three frames late is the same sound,
-  # and
-  # --max-lag-seconds says how far apart a start may be: past it the lag is the difference.
-  def test_a_late_one_is_lined_up_unless_the_start_may_be_no_further_apart
+  # Both cartridges are played by one emulator, so a tune three frames late is a difference by
+  # default, and --max-lag-seconds says how far apart a start may be: past it the lag is the
+  # difference, within it the two are lined up before they are compared.
+  def test_a_late_one_is_a_difference_unless_the_start_may_be_that_far_apart
     with_tunes do |dir|
       out, status = cli("compare", "tune.gba", "late.gba", "--tape", tape(dir), *STRICT, dir: dir)
-      too_far, too_far_status = cli("compare", "tune.gba", "late.gba", "--tape", tape(dir), *STRICT, "--max-lag-seconds", "0.02",
+      allowed, allowed_status = cli("compare", "tune.gba", "late.gba", "--tape", tape(dir), *STRICT, "--max-lag-seconds", "0.1",
                                     dir: dir)
 
-      assert_equal AGREED, status.exitstatus, out
-      assert_equal DIFFERED, too_far_status.exitstatus, too_far
-      assert_match(/the second starts 0\.0\d+ s after the first, more than the 0\.020 s they may/, too_far)
+      assert_equal DIFFERED, status.exitstatus, out
+      assert_match(/the second starts 0\.0\d+ s after the first, more than the 0\.004 s they may/, out)
+      assert_equal AGREED, allowed_status.exitstatus, allowed
     end
   end
 

@@ -21,15 +21,16 @@ module VBlank
     # start and end, loudness, pitch and tone compared. Nothing is given for a tolerance. A game
     # gives only what its two cartridges differ by by their make, each with its reason beside it:
     #
-    #   gain_db:           how much louder the second is than the first by its make, in decibels
-    #   max_lag_seconds:   how far apart the two may start, for two whose start-up takes longer on one
-    #   pops:              the moments, in seconds, a click is expected (a voice switched off)
+    #   gain_db:           how much louder the second is than the first by its make, in decibels:
+    #                      only for two cartridges of different consoles; one emulator plays both alike
+    #   max_lag_seconds:   how far apart the two may start; a quarter of a frame unless a game gives
+    #                      more, with its reason
+    #   pops:              a few moments, in seconds, each with what makes the click there
+    #                      (`{ 1.34 => "the bass voice is switched off" }`)
     #   harmonics_to_hz:   where the tone is read up to, for a voice made a sample at a time
     #   lead_ins:          a playthrough for each to play first, not counted (optional)
     #   each_speaker: false  compare the speakers mixed alone, for two that place their sound
     #                      differently on purpose (each speaker is compared too unless set)
-    #   each_voice: false  after a difference, do not play each voice alone to name the one
-    #                      that differs (it plays the tape again twice for each voice)
     #   hearing:           the voices heard on each side, the first cartridge's and then the
     #                      second's, by the names the console's reader gives them
     #                      (`hearing: [[:square2], [:square1]]`), for one sound held to the

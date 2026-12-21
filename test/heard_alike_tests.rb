@@ -335,7 +335,7 @@ module HeardAlikeTests
   def test_a_tune_on_the_other_speaker_fails_naming_the_speaker
     as_a_file(tune_game(speaker: :right, plays: :wave)) do |path|
       ours = tune_game(speaker: :left, plays: :wave)
-      compared = VBlank::Playthroughs::HeardComparison.play(listen, ours, path, **alike_settings, each_voice: false)
+      compared = VBlank::Playthroughs::HeardComparison.play(listen, ours, path, **alike_settings)
 
       assert_equal %i[left right], compared.differences.map(&:speaker).uniq.sort
       message = VBlank::Testing::HeardAlike.difference_message(compared)
@@ -358,11 +358,13 @@ module HeardAlikeTests
     end
   end
 
-  def test_two_alike_play_no_voice_alone
+  def test_two_alike_play_every_voice_alone_and_each_is_alike
     compared = as_a_file(tune_game) { |path| VBlank::Playthroughs::HeardComparison.play(listen, tune_game, path, **alike_settings) }
 
     assert_predicate compared, :alike?
-    assert_nil compared.voices
+    assert_equal voices_heard_alone?, !compared.voices.nil?, "every voice is played alone, and each is alike"
+    # A voice neither cartridge sounds is alike, though a comparison of nothing finds nothing heard.
+    compared.voices&.each_value { |voice| assert_empty voice.differences.map { |found| found.found.kind } - [:never_heard] }
   end
 
   # Where a comparison starts after a frame of the tape (`starting_after:`): after the tune has
@@ -478,7 +480,7 @@ module HeardAlikeTests
 
   def test_two_silent_cartridges_are_not_alike_since_nothing_was_compared
     compared = VBlank::Playthroughs::HeardComparison.play(listen, tune_game(starts: TAPE_FRAMES * 2), tune_game(starts: TAPE_FRAMES * 2),
-                                                          **alike_settings, each_voice: false)
+                                                          **alike_settings)
 
     assert_equal [:never_heard], compared.differences.map { |found| found.found.kind }
     assert_match "nothing to compare", VBlank::Testing::HeardAlike.difference_message(compared)
@@ -523,7 +525,7 @@ module HeardVoiceTests
     ours = two_part_game
     original = two_part_game(lead_first: false, bass_loudness: 7)
     as_a_file(original) do |path|
-      assert_raises(Minitest::Assertion) { assert_heard_alike ours, path, listen, **alike_settings, each_voice: false }
+      assert_raises(Minitest::Assertion) { assert_heard_alike ours, path, listen, **alike_settings }
       assert_heard_alike ours, path, listen, **moved_voice_settings, hearing: [[part_voices.first], [part_voices.last]]
     end
   end

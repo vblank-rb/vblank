@@ -10,7 +10,7 @@ module VBlank
       # chosen and how far the second was lined up, where either was; then, where each voice was
       # played alone, which voices differ and how.
       def self.difference_message(compared)
-        lines = compared.differences.map do |difference|
+        lines = compared.differences.reject(&:voice).map do |difference|
           alone = "On the #{difference.speaker} speaker alone: " if difference.speaker
           "#{alone}#{measure_words(difference.found)}"
         end
