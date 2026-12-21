@@ -111,19 +111,35 @@ module VBlank
           # cartridge's clock by its blanks, as for a blank wake.
           def timer_wakes_difference(blanks)
             timeline = @interpreter_timeline or return nil
-            spacing = Rational(blanks.last - blanks.first, blanks.size - 1)
+            spacing = blank_spacing
+            first_blank = steady_first_blank(blanks, spacing)
             # A wake the interpreter's run did not reach has no log to be held to.
             ran_to = [frames_at(blanks.last, blanks) - 1, frames_through_last_pass].min * @interpreter_frame
             cycles = interpreter_wake_moments(timeline, ran_to).map do |moment|
-              blanks.first + ((Rational(moment, @interpreter_frame) - 1) * spacing)
+              first_blank + ((Rational(moment, @interpreter_frame) - 1) * spacing)
             end
             order = TimerWakeOrder.new(sound_arrivals, sound_raises, line_cycles: spacing / Console::GBCHardware::LINES,
                                                                       lines_held_before_blank: LINES_HELD_BEFORE_BLANK,
-                                                                      frame_start: blanks.first,
+                                                                      frame_start: first_blank,
                                                                       by_raises: !sound_timer_has_recording?,
                                                                       records_missed: sound_records_missed,
                                                                       switching: timeline.switching?)
             order.difference(cycles) || wake_entries_difference(order, cycles.size)
+          end
+
+          # How many of the processor's cycles a frame of the screen is: the cartridge runs the
+          # Color at double speed (Runtime::Boot), so twice the screen's dots a frame (Pan Docs,
+          # "CGB Registers", KEY1; "Timer and Divider Registers" for the timer's counts in the same
+          # cycles). It is the screen's own length and not the mean of the blanks' arrivals: a
+          # blank's interrupt is taken a little late wherever interrupts were held off, and the
+          # first and last of a long run are not late alike, so their mean put the interpreter's
+          # wakes a few cycles more apart than the timer's, a drift that grows with the run.
+          def blank_spacing = Rational(2 * Console.described(:gbc).cycles_a_frame)
+
+          # The clock of the first blank on the screen's rhythm: the earliest blank taken, as
+          # +spacing+ lays the blanks out, is the one least late.
+          def steady_first_blank(blanks, spacing)
+            blanks.each_with_index.map { |cycle, at| cycle - (at * spacing) }.min
           end
 
           # The moment of each wake the interpreter ran before +ran_to+, in order. A game that
