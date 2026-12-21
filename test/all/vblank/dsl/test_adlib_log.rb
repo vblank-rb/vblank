@@ -6,10 +6,11 @@ require "test_helper"
 # once; every console but the PC plays the recording the log makes, which is what the interpreter plays
 # here. The card's own play is held to it in test/lowering/dos/.
 class TestAdlibLog < Minitest::Test
-  # A held tone on channel 0: a quiet modulator, a carrier at full level, then the key down for a second.
+  # A held tone on channel 0: a quiet modulator, a carrier at full level, then the key down for
+  # a seventh of a second.
   SONG = [
     [0x20, 0x21, 0], [0x23, 0x21, 0], [0x40, 0x3f, 0], [0x43, 0x00, 0], [0x60, 0xf0, 0], [0x63, 0xf0, 0],
-    [0x80, 0x0f, 0], [0x83, 0x0f, 0], [0xa0, 0x41, 0], [0xb0, 0x32, 350], [0xb0, 0x12, 0]
+    [0x80, 0x0f, 0], [0x83, 0x0f, 0], [0xa0, 0x41, 0], [0xb0, 0x32, 100], [0xb0, 0x12, 0]
   ].freeze
 
   PING = {
@@ -28,7 +29,7 @@ class TestAdlibLog < Minitest::Test
     end
     sample = b.program.walk.find { |node| node.kind == :sample }
 
-    assert_in_delta 11_025, sample.bytes.bytesize, 2
+    assert_in_delta 3150, sample.bytes.bytesize, 2
     assert_equal 22_050, sample.rate
     assert_equal SONG, sample.chip_log.writes.map(&:to_a)
     i = game_player.run(b.program, max_steps: 2000)
