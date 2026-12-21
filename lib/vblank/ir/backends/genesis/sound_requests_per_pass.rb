@@ -50,6 +50,11 @@ module VBlank
           # slightly shorter than the noise's). The build refuses a game that can ask both in one
           # pass: the wake is held to Runtime::ClockDriver::COMPILE_TICK_P95_TSTATES.
           EFFECT_WITH_OWN_SOUND_RECORDED_WAKE_TSTATES = 16_800
+          # The most passes a wake may take the requests of, and be inside that time when one has an
+          # effect and the next a `beep` or `noise`: measured over every pass the song's recorded
+          # notes start on, a wake of two passes is 15,361 T-states at 50 wakes a second and a wake
+          # of three, at 25, 17,037.
+          MOST_PASSES_FOR_EFFECT_BESIDE_OWN_SOUND = 2
 
           # What a wake takes of a pass that asks +waves+ waves and +effects+ sound effects, with
           # +batches_waiting+ passes' batches waiting for it.

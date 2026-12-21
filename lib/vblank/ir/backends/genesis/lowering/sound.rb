@@ -257,24 +257,33 @@ module VBlank
             end
 
             # A game with a recorded song part, sound effects and a `beep` or `noise` that can ask
-            # an effect and one of those in one pass is refused in plain words. The pass the
-            # effect starts on, the effect's first note, the beep's fades and a recorded note's
+            # an effect and one of those in one wake is refused in plain words. A wake takes the
+            # requests of every pass that waits for it (SoundRequestsPerPass.batches_waiting): one
+            # pass at a wake rate over a frame's, two where the wake is up to two frames long and
+            # three beyond, so an effect on one pass and a beep on the next can share it. The pass
+            # the effect starts on, the effect's first note, the beep's fades and a recorded note's
             # start (its row read, its place found, two chip writes) fall in one wake when the
-            # song's tick begins a recorded note, and that wake runs past the time a wake is held to
-            # (SoundRequestsPerPass::EFFECT_WITH_OWN_SOUND_RECORDED_WAKE_TSTATES). An effect alone,
-            # or a beep alone, beside a recorded part is inside it.
+            # song's tick begins a recorded note, and that wake runs past the time a wake is held
+            # to (SoundRequestsPerPass::EFFECT_WITH_OWN_SOUND_RECORDED_WAKE_TSTATES). It does so
+            # for one pass or for three, and not for two
+            # (SoundRequestsPerPass::MOST_PASSES_FOR_EFFECT_BESIDE_OWN_SOUND, measured). An effect
+            # alone, or a beep alone, beside a recorded part is inside it.
             def refuse_effect_beep_batch_with_recording!
               return unless Lowering::Sound.recorded_song_parts?(@program) && @music.effects?
 
               effects = SoundRequestsPerPass.new(@program) { |node| node.kind == :play_sound_effect ? 1 : 0 }.most_asked
               own = SoundRequestsPerPass.new(@program) { |node| %i[beep noise].include?(node.kind) ? 1 : 0 }.most_asked
               together = SoundRequestsPerPass.new(@program) { |node| node.kind == :play_sound_effect || %i[beep noise].include?(node.kind) ? 1 : 0 }.most_asked
-              return unless effects.positive? && own.positive? && together > [effects, own].max
+              plan = Runtime::Wakes.plan_of(@program)
+              passes_in_a_wake = SoundRequestsPerPass.batches_waiting(plan.wake, Runtime::Wakes.lines_a_frame)
+              return unless effects.positive? && own.positive? && (together > [effects, own].max || passes_in_a_wake > SoundRequestsPerPass::MOST_PASSES_FOR_EFFECT_BESIDE_OWN_SOUND)
 
-              raise LoweringError, "This game can start a sound effect and make a `beep` or a `noise` in one pass, in a song with a recorded part. " \
-                                   "The Genesis sound processor needs about #{SoundRequestsPerPass::EFFECT_WITH_OWN_SOUND_RECORDED_WAKE_TSTATES} T-states to do that " \
-                                   "when the song starts a recorded note on the same pass. It has #{Runtime::ClockDriver::COMPILE_TICK_P95_TSTATES}, so the sounds would come late. " \
-                                   "To fix this, start the sound effect and make the `beep` or `noise` in different passes."
+              raise LoweringError, "This game can start a sound effect and make a `beep` or a `noise` in one pass, or in passes that " \
+                                   "the sound driver handles together, in a song with a recorded part. " \
+                                   "The Genesis sound processor needs more time to do that than it has when the song starts a recorded " \
+                                   "note on the same pass, so the sounds would come late. " \
+                                   "To fix this, wake the sound driver more often (`interrupts_per_second:` of 50 or more) and start the " \
+                                   "sound effect and make the `beep` or `noise` in different passes, or use only one of them."
             end
 
             # A game with waves that can ask more in one pass than a wake can take

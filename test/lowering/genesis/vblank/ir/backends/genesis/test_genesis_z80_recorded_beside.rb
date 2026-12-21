@@ -370,8 +370,6 @@ class TestGenesisZ80RecordedBeside < Minitest::Test
 
       assert_kind_of Genesis::LoweringError, error, asks.inspect
       assert_match(/sound effect.*`beep` or a `noise`/m, error.message)
-      assert_includes error.message, Genesis::SoundRequestsPerPass::EFFECT_WITH_OWN_SOUND_RECORDED_WAKE_TSTATES.to_s
-      assert_includes error.message, Driver::COMPILE_TICK_P95_TSTATES.to_s
     end
   end
 
@@ -385,8 +383,14 @@ class TestGenesisZ80RecordedBeside < Minitest::Test
     assert_match(/sound effect.*`beep` or a `noise`/m, error.message)
   end
 
+  # A wake at 50 a second can take two passes' requests, and every such wake measured inside the
+  # bound (SoundRequestsPerPass::MOST_PASSES_FOR_EFFECT_BESIDE_OWN_SOUND), so it is not refused.
   def test_an_effect_and_a_beep_on_consecutive_passes_are_not_refused_at_50_wakes_a_second
     assert_nil refusal_of({ effect: 10, beep: 11, exclusive: true }, wakes: 50)
+  end
+
+  def test_an_effect_and_a_beep_on_consecutive_passes_are_not_refused_at_100_wakes_a_second
+    assert_nil refusal_of({ effect: 10, beep: 11, exclusive: true }, wakes: 100)
   end
 
   def test_an_effect_alone_is_not_refused_at_25_wakes_a_second
