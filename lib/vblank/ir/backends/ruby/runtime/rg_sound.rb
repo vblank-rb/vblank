@@ -162,6 +162,7 @@ class RgHiss
 
   def initialize
     @held_sample = 0
+    @hand_progress = 0
     start(0, 0, 0, 0, 0)
   end
 
@@ -184,7 +185,6 @@ class RgHiss
     @held_sample = left_on_speaker
     @loudness = RgFading.new(volume, fade, sequencer_left)
     @row_progress = 0
-    @hand_progress = 0
   end
 end
 
@@ -333,11 +333,12 @@ end
 # only so many times a second, and hears whichever way it stood then until the next time.
 def rg_noise_sample
   hiss = @rg_hiss
-  return 0 if hiss.step_ticks == 0 || hiss.loudness.stays_silent?
-
+  sounding = hiss.step_ticks != 0 && !hiss.loudness.stays_silent?
   hiss.hand_progress += rg_output_hz
   while hiss.hand_progress >= RG_SOUND_RATE
     hiss.hand_progress -= RG_SOUND_RATE
+    next unless sounding
+
     step_length = hiss.step_ticks * rg_output_hz
     hiss.row_progress += rg_noise_clock_hz
     while hiss.row_progress >= step_length
@@ -347,6 +348,8 @@ def rg_noise_sample
     end
     hiss.heard_high = hiss.high
   end
+  return 0 unless sounding
+
   sample = hiss.output
   hiss.loudness.fade_one_sample
   sample
@@ -453,6 +456,8 @@ def rg_sound_make_voices_until(upto)
       sample = rg_noise_sample
       on_left += sample if noise_to_left
       on_right += sample if noise_to_right
+    else
+      hiss.hand_progress = (hiss.hand_progress + rg_output_hz) % RG_SOUND_RATE # the beat counts while silent
     end
     frame_voices_left[i] = on_left
     frame_voices_right[i] = on_right
@@ -679,10 +684,14 @@ def rg_sound_finish_run = rg_play_own_sounds
 # "sound": the part of a sample a frame carried, the slide clock, the waveform a tune last put in
 # the wave voice, and which speaker each voice plays from.
 RgSoundFields = Data.define(:sample_carry, :slide_clock, :loaded_waveform, :first_square_side, :second_square_side, :wave_side,
-                           :noise_side, :sound_blank, :own_sounds, :sequencer_left)
+                           :noise_side, :sound_blank, :own_sounds, :sequencer_left,
+                           :frame_samples, :frame_samples_made)
 
 # "sound.own", one a sound of the game's own kept for the sound program.
 RgOwnSoundFields = Data.define(:kind, :which)
+
+# "sound.frame", one a sample of the frame the voices have part made.
+RgMadeSampleFields = Data.define(:left, :right)
 
 # "sound.squares", one a square voice: its wave, the eighth it is in and how far through, its slide,
 # then its loudness (now, the samples a step holds, the samples left, whether it swells).
@@ -717,16 +726,19 @@ def rg_sound_visit_state
   rg_visit_wave_fields
   rg_visit_noise_fields
   rg_visit_own_sound_fields
+  rg_visit_made_frame_fields
   rg_spu_visit_state
   rg_hook_visit_sound_state
 end
 
 def rg_visit_sound_fields
   fields = rg_state_record("sound", RgSoundFields.new(@rg_sample_carry, @rg_slide_clock, @rg_loaded_waveform, *@rg_sides[1..],
-                                                      @rg_sound_blank, @rg_own_sounds.length, @rg_sequencer_left))
+                                                      @rg_sound_blank, @rg_own_sounds.length, @rg_sequencer_left,
+                                                      @rg_frame_samples, @rg_frame_samples == 0 ? 0 : @rg_frame_samples_made))
   unless fields.sample_carry.between?(0, RG_CONSOLE_TICKS_A_SECOND - 1) && fields.slide_clock.between?(0, RG_SLIDE_TICK_SAMPLES - 1) &&
          fields.loaded_waveform.between?(-1, @rg_game_waveforms[0] - 1) && fields.sound_blank >= 0 &&
-         fields.own_sounds >= 0 && fields.sequencer_left.between?(1, RG_SEQUENCER_SAMPLES)
+         fields.own_sounds >= 0 && fields.sequencer_left.between?(1, RG_SEQUENCER_SAMPLES) &&
+         fields.frame_samples.between?(0, RG_SOUND_FRAME_MOST) && fields.frame_samples_made.between?(0, fields.frame_samples)
     rg_state_refuse_damaged("the sound is somewhere it cannot be")
   end
   sides = [fields.first_square_side, fields.second_square_side, fields.wave_side, fields.noise_side]
@@ -736,6 +748,8 @@ def rg_visit_sound_fields
   @rg_sample_carry = fields.sample_carry
   @rg_slide_clock = fields.slide_clock
   @rg_sequencer_left = fields.sequencer_left
+  @rg_frame_samples = fields.frame_samples
+  @rg_frame_samples_made = fields.frame_samples_made
   @rg_loaded_waveform = fields.loaded_waveform
   @rg_sides = [0, *sides]
   @rg_sound_blank = fields.sound_blank
@@ -750,6 +764,18 @@ def rg_visit_own_sound_fields
     rg_state_refuse_damaged("a sound of the game's own is of a kind there is not")
   end
   @rg_own_sounds = kept.map { |own| [own.kind, own.which] }
+end
+
+# A frame whose voices are part made, as the wakes before the blank make them.
+def rg_visit_made_frame_fields
+  made = Array.new(@rg_frame_samples == 0 ? 0 : @rg_frame_samples_made) do |at|
+    RgMadeSampleFields.new(left: @rg_frame_voices_left[at], right: @rg_frame_voices_right[at])
+  end
+  made = rg_state_records("sound.frame", made, RgMadeSampleFields, @rg_frame_samples == 0 ? 0 : @rg_frame_samples_made)
+  made.each_with_index do |sample, at|
+    @rg_frame_voices_left[at] = sample.left
+    @rg_frame_voices_right[at] = sample.right
+  end
 end
 
 def rg_visit_square_fields

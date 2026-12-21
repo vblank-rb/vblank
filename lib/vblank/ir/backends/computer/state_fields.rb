@@ -49,11 +49,11 @@ module VBlank
           BACKGROUND_NUMBERS = 21 # one background in "tiled.backgrounds"
           PLACED_SPRITE_NUMBERS = 12 # one sprite in "sprites.drawing" and "sprites.kept"
           LOUDNESS_NUMBERS = 4 # a voice's loudness: now, samples a step holds, samples left, swelling
-          SOUND_NUMBERS = 3 + 4 + 2 # the sound's carry, slide clock and waveform, a speaker for each of four voices, the blanks so far and the game's own sounds kept
+          SOUND_NUMBERS = 3 + 4 + 5 # the sound's carry, slide clock and waveform, a speaker for each of four voices, the blanks so far, the game's own sounds kept, the samples to the frame sequencer's next tick, and the frame's samples and how many of them the voices have made
           SQUARE_VOICES = 2 # the square voices
           SQUARE_NUMBERS = 7 + LOUDNESS_NUMBERS # one square voice
           WAVE_NUMBERS = 32 + 6 # the wave voice's 32 steps, and six more
-          NOISE_NUMBERS = 7 + LOUDNESS_NUMBERS # the noise voice
+          NOISE_NUMBERS = 8 + LOUDNESS_NUMBERS # the noise voice
           # One voice of the sound chip: its start, loop and whether the loop was written, pitch, two
           # volumes and the two it scales by, where it reads, its block's flags, shift and filter, the two
           # samples decoded last, where the ring is written and read and how much is in it, its wait,
@@ -155,10 +155,11 @@ module VBlank
             # the step it is on and how far through.
             Field.new(name: "sound.wave", count: WAVE_NUMBERS),
             # The noise voice: a step's ticks, the bits in its row, the row, which way it stands and
-            # stood when last heard, how far through a step and to the next hand-over, then its
-            # loudness.
+            # stood when last heard, how far through a step and to the next hand-over, what the last
+            # hit left on the speaker (or -1), then its loudness.
             Field.new(name: "sound.noise", count: NOISE_NUMBERS),
             Field.new(name: "sound.own", count: :own_sounds), # each sound of the game's own kept: its kind and number
+            Field.new(name: "sound.frame", count: :made_samples), # a frame part made: two numbers a sample the voices have made
             # The sound chip of a console whose voices read sound memory (runtime/rg_spu.c), all nought
             # on any other: the voices a song struck, the game struck in this pass and in the pass
             # before, and whose loudness the pass set; those to start and to let go; the chip's

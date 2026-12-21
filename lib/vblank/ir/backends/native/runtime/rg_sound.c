@@ -454,7 +454,6 @@ static void noise_start(int32_t step_ticks, int32_t bits, int32_t volume, int32_
   hiss.held_sample = left_on_speaker;
   hiss.loudness = volume_from(volume, fade);
   hiss.row_progress = 0;
-  hiss.hand_progress = 0;
 }
 
 /* One sample of the voice: the volume when high and silence when low. The channel's digital output
@@ -464,13 +463,17 @@ static void noise_start(int32_t step_ticks, int32_t bits, int32_t volume, int32_
  * The hiss steps on its own clock, however fast, but the speaker is handed it only so many times
  * a second, and hears whichever way it stood then until the next time. A hiss stepping faster
  * than that is heard as those moments and nothing between them — which is the sound the console
- * makes of it, and so the one made here. */
+ * makes of it, and so the one made here.
+ *
+ * The moments the speaker is handed the voice are the console's own, a fixed beat that a hit does
+ * not start again (mGBA gba/audio.c, GBAAudioSample), so the beat keeps counting while the voice
+ * is silent. */
 static int32_t noise_sample(void) {
-  if (hiss.step_ticks == 0 || stays_silent(&hiss.loudness)) return 0;
-
+  int32_t sounding = hiss.step_ticks != 0 && !stays_silent(&hiss.loudness);
   hiss.hand_progress += OUTPUT_HZ;
   while (hiss.hand_progress >= RG_SOUND_RATE) {
     hiss.hand_progress -= RG_SOUND_RATE;
+    if (!sounding) continue;
     int64_t step_length = (int64_t)hiss.step_ticks * OUTPUT_HZ;
     hiss.row_progress += NOISE_CLOCK_HZ;
     while (hiss.row_progress >= step_length) {
@@ -480,6 +483,8 @@ static int32_t noise_sample(void) {
     }
     hiss.heard_high = hiss.high;
   }
+  if (!sounding) return 0;
+
   int32_t sample = noise_output();
   fade_one_sample(&hiss.loudness);
   return sample;
@@ -814,7 +819,7 @@ void rg_sound_print_moment(void) { rg_hook_moment_printed(); }
 /* Where a square's and the noise voice's loudness starts among their numbers, which end with it. */
 enum { LOUDNESS_NUMBERS = 4, SQUARE_LOUDNESS_AT = 7, NOISE_LOUDNESS_AT = 8,
        SQUARE_STATE_NUMBERS = SQUARE_LOUDNESS_AT + LOUDNESS_NUMBERS, WAVE_STATE_NUMBERS = WAVE_STEPS + 6,
-       NOISE_STATE_NUMBERS = NOISE_LOUDNESS_AT + LOUDNESS_NUMBERS, SOUND_STATE_NUMBERS = 3 + RG_NOISE_VOICE + 3 };
+       NOISE_STATE_NUMBERS = NOISE_LOUDNESS_AT + LOUDNESS_NUMBERS, SOUND_STATE_NUMBERS = 3 + RG_NOISE_VOICE + 5 };
 
 /* The highest eighth of a square's wave, and the fewest and most bits the noise's row can hold. */
 enum { EIGHTH_HIGHEST = 7, NOISE_BITS_FEWEST = 2, NOISE_BITS_MOST = 31 };
@@ -835,6 +840,8 @@ void rg_sound_visit_state(void) {
   for (int32_t voice = 1; voice <= RG_NOISE_VOICE; voice++) general[2 + voice] = sides[voice];
   general[3 + RG_NOISE_VOICE] = sound_blank, general[4 + RG_NOISE_VOICE] = own_count;
   general[5 + RG_NOISE_VOICE] = sequencer_left;
+  /* Between frames the count of samples made is left at the last frame's, and means nothing. */
+  general[6 + RG_NOISE_VOICE] = frame_samples, general[7 + RG_NOISE_VOICE] = frame_samples != 0 ? frame_samples_made : 0;
   rg_state_numbers("sound", general, SOUND_STATE_NUMBERS);
   if (general[3 + RG_NOISE_VOICE] < 0 || general[4 + RG_NOISE_VOICE] < 0 || general[4 + RG_NOISE_VOICE] > INT32_MAX / 2)
     rg_state_refuse_damaged("the sound is somewhere it cannot be");
@@ -843,10 +850,13 @@ void rg_sound_visit_state(void) {
   if (rg_state_reading()) at_kind = AT_OWN, at_number = sound_blank + 1, at_printed = 0;
   if (general[0] < 0 || general[0] >= RG_CONSOLE_TICKS_A_SECOND || general[1] < 0 || general[1] >= SLIDE_TICK_SAMPLES ||
       general[2] < -1 || general[2] >= rg_game_waveforms[0] || general[5 + RG_NOISE_VOICE] < 1 ||
-      general[5 + RG_NOISE_VOICE] > SEQUENCER_SAMPLES)
+      general[5 + RG_NOISE_VOICE] > SEQUENCER_SAMPLES || general[6 + RG_NOISE_VOICE] < 0 ||
+      general[6 + RG_NOISE_VOICE] > RG_SOUND_FRAME_MOST || general[7 + RG_NOISE_VOICE] < 0 ||
+      general[7 + RG_NOISE_VOICE] > general[6 + RG_NOISE_VOICE])
     rg_state_refuse_damaged("the sound is somewhere it cannot be");
   sample_carry = (uint64_t)general[0], slide_clock = (int32_t)general[1], loaded_waveform = (int32_t)general[2];
   sequencer_left = (int32_t)general[5 + RG_NOISE_VOICE];
+  frame_samples = (int32_t)general[6 + RG_NOISE_VOICE], frame_samples_made = (int32_t)general[7 + RG_NOISE_VOICE];
   for (int32_t voice = 1; voice <= RG_NOISE_VOICE; voice++) {
     if (general[2 + voice] != 0 && general[2 + voice] != PAN_LEFT && general[2 + voice] != PAN_RIGHT)
       rg_state_refuse_damaged("a voice plays from a speaker there is not");
@@ -898,6 +908,13 @@ void rg_sound_visit_state(void) {
     if (own[2 * i] < OWN_BEEP || own[2 * i] > OWN_NOISE) rg_state_refuse_damaged("a sound of the game's own is of a kind there is not");
     own_kinds[i] = (int32_t)own[2 * i], own_values[i] = (int32_t)own[(2 * i) + 1];
   }
+
+  /* A frame whose voices are part made, as the wakes before the blank make them. */
+  int32_t made_count = frame_samples != 0 ? frame_samples_made : 0;
+  int64_t *made = rg_state_room((int64_t)made_count * 2);
+  for (int32_t i = 0; i < made_count; i++) made[2 * i] = frame_voices_left[i], made[(2 * i) + 1] = frame_voices_right[i];
+  rg_state_numbers("sound.frame", made, made_count * 2);
+  for (int32_t i = 0; i < made_count; i++) frame_voices_left[i] = (int32_t)made[2 * i], frame_voices_right[i] = (int32_t)made[(2 * i) + 1];
   free(own);
 
   rg_spu_visit_state();

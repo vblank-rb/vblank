@@ -2,6 +2,7 @@
 
 require "differential"
 require "native_comparison"
+require "emulator_blip"
 
 # Is the sound the desktop build makes the sound the cartridge makes? For any game:
 #
@@ -286,7 +287,8 @@ module SoundComparison
     gain = native_gain_db
     voices.each do |voice|
       console = console_voice(program, voice, frames: frames + MOST_FRAMES_APART, buttons: buttons, side: side)
-      native = through_the_emulators_output(native_voice(program, voice, frames: frames, buttons: buttons, side: side))
+      native = through_the_emulators_output(native_voice(program, voice, frames: frames, buttons: buttons, side: side),
+                                            hand_hz: voice == :noise ? program.described_console.voice_output_hz : nil)
       response = voice == :noise ? native_hiss_response_db : nil
       match = VBlank::Diagnostics::SoundMatch.compare(console, native, gain_db: gain, hiss_response_db: response,
                                                       ignore_clicks: dac_pop, harmonics_to_hz: ROLLOFF_FROM_HZ)
@@ -387,19 +389,32 @@ module SoundComparison
       heard = [[:console, CONSOLE_RATE], [:native, Native::HeadlessRun::SOUND_RATE]].map do |side, rate|
         samples = side == :console ? console_samples(program, frames: 300, only: :noise) : native_samples(program, frames: 300, only: :noise)
         heard = Heard.new(kind: :noise, samples: samples, rate: rate, full_jump: 1)
-        side == :native ? through_the_emulators_output(heard) : heard
+        side == :native ? through_the_emulators_output(heard, hand_hz: program.described_console.voice_output_hz) : heard
       end
       VBlank::Diagnostics::SoundMatch.hiss_response_db(*heard, from: 0.2, to: 4.8)
     end
   end
 
-  # The desktop build's voice as the emulator hands it over: through the high-pass filter of its
-  # resampler, which takes a 512th of what it holds off each sample at 44,100 a second (blip_buf.c,
-  # bass_shift; ruby-gba-emulator's output rate). It is the emulator's, so the desktop build has not
-  # got it and the console's recording has: the comparison allows for it here. A one-pole filter:
-  # the sound less a level that moves toward it by a share of the gap each sample, the share worked
-  # out for the rate of the samples.
-  def through_the_emulators_output(heard)
+  # The desktop build's voice as the emulator hands it over. The emulator's output is not the
+  # chip's: it drifts back to nought through a high-pass filter, and for the noise voice, which the
+  # Advance hands over +hand_hz+ times a second, it also band-limits each change of level
+  # (EmulatorBlip, which says how). The desktop build has neither, so the comparison plays its voice
+  # through them. +hand_hz+ is given for the noise voice and left out for the others, which the
+  # desktop build makes at its own rate and so cannot be played back through the hand-over.
+  def through_the_emulators_output(heard, hand_hz: nil)
+    return through_the_high_pass(heard) unless hand_hz
+
+    held = (1..(heard.samples.size * hand_hz / heard.rate)).map do |hand_over|
+      heard.samples.fetch([((hand_over * heard.rate) / hand_hz.to_f).ceil - 1, heard.samples.size - 1].min)
+    end
+    heard.with(samples: EmulatorBlip.output(held, hand_hz: hand_hz, out_hz: CONSOLE_RATE), rate: CONSOLE_RATE)
+  end
+
+  # Through the high-pass filter of the emulator's resampler, which takes a 512th of what it holds
+  # off each sample at 44,100 a second (blip_buf.c, bass_shift; ruby-gba-emulator's output rate). A
+  # one-pole filter: the sound less a level that moves toward it by a share of the gap each sample,
+  # the share worked out for the rate of the samples.
+  def through_the_high_pass(heard)
     share = 1 - ((1 - (1 / 512.0))**(CONSOLE_RATE.to_f / heard.rate))
     level = 0.0
     samples = heard.samples.map do |sample|
