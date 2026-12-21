@@ -58,7 +58,8 @@
  * speaker's worth, RG_SOUND_RATE numbers a second, each two bytes with the low byte first. And
  * with --sound-voice N only voice N is in it, by the console's count of its voices (1 and 2 the
  * square voices, 3 the wave voice, 4 the noise voice), which is how a test hears one voice at a
- * time.
+ * time. With --sequencer-first-tick N the sound's frame sequencer first ticks N samples into the run
+ * (see rg_sound_start_sequencer_at), as a check against the console wants.
  *
  * With --picture-out FILE the picture of every moment is written to file, over the one before:
  * every pixel as shown and then every pixel as stored, row by row, each two bytes with the low
@@ -538,6 +539,8 @@ int rg_headless_main(int argc, char **argv) {
       }
     } else if (strcmp(argv[i], "--sound-voice") == 0 && i + 1 < argc) {
       rg_sound_hear_only((int32_t)strtol(argv[++i], NULL, 10));
+    } else if (strcmp(argv[i], "--sequencer-first-tick") == 0 && i + 1 < argc) {
+      rg_sound_start_sequencer_at((int32_t)strtol(argv[++i], NULL, 10));
     } else if (strcmp(argv[i], "--save") == 0 && i + 1 < argc) {
       i++;
       if (rg_save_size() == 0) continue; /* a game with no save memory keeps nothing there */

@@ -273,7 +273,18 @@ module SoundComparison
   end
 
   def native_samples(program, frames:, buttons: {}, only: nil, side: :left)
-    Recording.of(program, on: :native, frames: frames, buttons: buttons, only: only, side: side).samples
+    Recording.of(program, on: :native, frames: frames, buttons: buttons, only: only, side: side,
+                         sequencer_first_tick: console_sequencer_first_tick(program)).samples
+  end
+
+  # Where the console's volume sequencer first ticks in a run of +program+, in the desktop build's
+  # samples: its phase depends on how long the cartridge takes to turn its sound on, so the desktop
+  # run is handed it and the two are compared at the same beat. A Color cartridge's is not read, and
+  # plays at the default.
+  def console_sequencer_first_tick(program)
+    return nil unless program.described_console.name == :gba
+
+    VBlank::Diagnostics::SoundPhase.of(program, sample_rate: Native::HeadlessRun::SOUND_RATE)
   end
 
   # How far the wave jumps on a square note at full volume, on the console or the desktop build:

@@ -169,18 +169,21 @@ static inline void spu_slide_started(int32_t voice);
  * ### Where the ticks fall
  *
  * The emulator the sound is checked against (mGBA, gba/audio.c and gb/audio.c) schedules the
- * sequencer on a grid of 32,768 console clocks counted from reset, and turning the sound on starts
- * the sequencer's eight-step count at its next grid point. The envelope is clocked on the last
- * step, so its ticks are 262,144 clocks apart, the first one 7 grid steps (229,376 clocks) after
- * the grid point the game's turning the sound on falls before. That is 656 samples at 48,000 a
- * second into the run when the game turns the sound on in the last eighth of the first envelope
- * period, which the sweep over the console's hits agrees with: a first tick anywhere from 650 to
- * 690 samples in gives the console's first steps to the 2 ms they are read in, and 620 and 1 do
- * not. When the game turns its sound on is the cartridge's boot time, which this build does not
- * model, so the first tick is that one measured value. */
+ * sequencer on a grid of 32,768 console clocks counted from power-on, and turning the sound on
+ * starts the sequencer's eight-step count at its next grid point. The envelope is clocked on the
+ * last step, so its ticks are 262,144 clocks apart, the first one 7 grid steps (229,376 clocks)
+ * after that grid point. So where the ticks fall against a game's passes depends on how long the
+ * cartridge's setup took before it turned the sound on, and a console's note can last a tick
+ * longer or shorter for it.
+ *
+ * A player has no power-on to match, so the first tick defaults to SEQUENCER_DEFAULT_FIRST_TICK:
+ * 656 samples in, which is the phase of a game that turns its sound on in the last eighth of the
+ * first envelope period, and as good as any boot. A check against the console reads the console's
+ * own phase from its run and hands it over with rg_sound_start_sequencer_at, so the two compare
+ * with no allowance for it. */
 #define SEQUENCER_SAMPLES (RG_SOUND_RATE / 64)
-#define SEQUENCER_FIRST_TICK 656
-static int32_t sequencer_left = SEQUENCER_FIRST_TICK; /* samples until the sequencer's next tick */
+#define SEQUENCER_DEFAULT_FIRST_TICK 656
+static int32_t sequencer_left = SEQUENCER_DEFAULT_FIRST_TICK; /* samples until the sequencer's next tick */
 
 /* The loudness of a square voice or the noise voice: 0 to 15 now, and how it fades — or swells,
  * which is the same counting the other way, one step up each time until it is at full. */
@@ -242,10 +245,16 @@ static uint64_t sample_carry; /* the fraction of a sample left over from the las
  * It is the frame sequencer's own clock (mGBA, gb/audio.c, GBAudioUpdateFrame): the sweep steps on
  * the sequencer's counts 2 and 6, one grid step (an eighth of the envelope's period) before the
  * count 7 that steps the envelope, and every four grid steps from there. So its ticks fall on the
- * envelope ticks' grid, one grid step earlier (SEQUENCER_FIRST_TICK says where those fall). */
+ * envelope ticks' grid, one grid step earlier (the sequencer's first tick says where those fall). */
 #define SLIDE_TICK_SAMPLES (RG_SOUND_RATE / 128)
-#define SLIDE_FIRST_TICK ((SEQUENCER_FIRST_TICK - SEQUENCER_SAMPLES / 8) % SLIDE_TICK_SAMPLES)
-static int32_t slide_clock = SLIDE_TICK_SAMPLES - SLIDE_FIRST_TICK; /* samples since the slide clock last ticked */
+#define SLIDE_FIRST_TICK(sequencer_first) ((((sequencer_first) - SEQUENCER_SAMPLES / 8) % SLIDE_TICK_SAMPLES + SLIDE_TICK_SAMPLES) % SLIDE_TICK_SAMPLES)
+static int32_t slide_clock = SLIDE_TICK_SAMPLES - SLIDE_FIRST_TICK(SEQUENCER_DEFAULT_FIRST_TICK); /* samples since the slide clock last ticked */
+
+/* A run whose first sequencer tick falls +samples+ into it (1 to SEQUENCER_SAMPLES): the slide clock follows it. */
+void rg_sound_start_sequencer_at(int32_t samples) {
+  sequencer_left = samples;
+  slide_clock = SLIDE_TICK_SAMPLES - SLIDE_FIRST_TICK(samples);
+}
 
 /* The ticks between two steps of a slide: so many 128ths of a second. */
 static int32_t slide_step_ticks(int32_t slide) { return (slide >> SLIDE_EVERY_AT) & SLIDE_EVERY_BITS; }

@@ -38,6 +38,26 @@ module RuntimeSounds
     assert_sounds_like_the_native_runtime program, frames: 70
   end
 
+  # The sequencer's first tick is handed to a run (Diagnostics::SoundPhase reads the console's), and
+  # each runtime moves its volume steps with it as the native one does; left out, it plays at a
+  # player's default.
+  def test_a_sequencer_phase_handed_to_the_run_moves_the_steps_as_on_the_native_runtime
+    program = sound_program do
+      enable_sound
+      count = var :count, 0
+      game_loop do
+        count += 1
+        beep 440, duty: :quarter, decay: :medium, volume: 15 if count == 4
+      end
+    end
+
+    [1, 100, 375, 700].each { |tick| assert_sounds_like_the_native_runtime program, frames: 70, sequencer_first_tick: tick }
+    default, moved = [nil, 1].map do |tick|
+      VBlank::Diagnostics::SoundRecording.of(program, on: runtime_under_test, frames: 70, sequencer_first_tick: tick)
+    end
+    refute_nil default.first_difference(moved), "a first tick handed to the run should move where its volume steps fall"
+  end
+
   # The main volume scales the whole mix, a song's note and a beep together.
   def test_a_main_volume_sounds_as_on_the_native_runtime
     program = sound_program do
@@ -390,12 +410,13 @@ module RuntimeSounds
   # A program that names no console is played as the Advance and again as the PlayStation, whose
   # voices are its sound chip's, reading loops out of sound memory (runtime/rg_spu.c), and not the
   # Game Boy family's: each runtime keeps both, so both are held alike.
-  def assert_sounds_like_the_native_runtime(program, frames:, only: nil, buttons: {})
+  def assert_sounds_like_the_native_runtime(program, frames:, only: nil, buttons: {}, sequencer_first_tick: nil)
     played_as = program.console ? [program] : [program, program.copy.tap { |copy| copy.console = :ps1 }]
     played_as.each do |each_program|
       SIDES.each do |side|
         native, under_test = [:native, runtime_under_test].map do |on|
-          VBlank::Diagnostics::SoundRecording.of(each_program, on: on, frames: frames, buttons: buttons, only: only, side: side)
+          VBlank::Diagnostics::SoundRecording.of(each_program, on: on, frames: frames, buttons: buttons, only: only, side: side,
+                                                  sequencer_first_tick: sequencer_first_tick)
         end
 
         console = each_program.console || :gba

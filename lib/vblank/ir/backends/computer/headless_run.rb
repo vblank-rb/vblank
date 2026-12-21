@@ -207,6 +207,15 @@ module VBlank
             self
           end
 
+          # Start the sound's frame sequencer so its first tick falls +samples+ into the run (1 to
+          # 750), where a player's run puts it at 656: the phase the console's own run read, which a
+          # check against the console hands over so a note's volume steps fall where the console's
+          # do. Gives back self.
+          def sequencing_sound_from(samples)
+            @sequencer_first_tick = samples
+            self
+          end
+
           # Hand each frame's sound over as it is played (#last_frame_samples), for a speaker, and keep
           # none of it for the end of the run. Gives back self.
           def sounding_as_played
@@ -570,7 +579,8 @@ module VBlank
           def sound_options(dir)
             return [] unless @records_sound
 
-            ["--sound-out", File.join(dir, "sound"), *(["--sound-voice", @heard_voice.to_s] if @heard_voice)]
+            ["--sound-out", File.join(dir, "sound"), *(["--sound-voice", @heard_voice.to_s] if @heard_voice),
+             *(["--sequencer-first-tick", @sequencer_first_tick.to_s] if @sequencer_first_tick)]
           end
 
           # The picture in the program's file now, which is the picture of the moment it last

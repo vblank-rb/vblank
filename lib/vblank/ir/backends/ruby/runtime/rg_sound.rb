@@ -49,11 +49,11 @@ RG_MIX_STEP = 128
 # struck part way through one has a shorter first step (rg_sound.c says why, and where the first
 # tick falls).
 RG_SEQUENCER_SAMPLES = RG_SOUND_RATE / 64
-RG_SEQUENCER_FIRST_TICK = 656
+RG_SEQUENCER_DEFAULT_FIRST_TICK = 656 # Where a player's run first ticks; a check against the console sets its own (rg_sound_start_sequencer_at)
 
 # The slide clock is the sequencer's own, one grid step (an eighth of its period) before the
 # envelope's tick and every 128th of a second from there (rg_sound.c says why).
-RG_SLIDE_FIRST_TICK = (RG_SEQUENCER_FIRST_TICK - (RG_SEQUENCER_SAMPLES / 8)) % RG_SLIDE_TICK_SAMPLES
+def rg_slide_first_tick(sequencer_first) = (sequencer_first - (RG_SEQUENCER_SAMPLES / 8)) % RG_SLIDE_TICK_SAMPLES
 
 # A loudness that fades, or swells: 0 to 15 now, the samples it holds each step for (0 never
 # fades), the samples left until the next step, and whether it counts up. +fade+ is the voice's
@@ -203,8 +203,8 @@ def rg_sound_setup
   @rg_frame_samples_made = 0    # how many of them the voices have made
   @rg_frame_voices_left = []   # the voices' sum so far, a sample at a time
   @rg_frame_voices_right = []
-  @rg_sequencer_left = RG_SEQUENCER_FIRST_TICK # samples until the frame sequencer's next tick (rg_sound.c's sequencer_left)
-  @rg_slide_clock = RG_SLIDE_TICK_SAMPLES - RG_SLIDE_FIRST_TICK # samples since the slide clock last ticked (rg_sound.c's slide_clock)
+  @rg_sequencer_left = RG_SEQUENCER_DEFAULT_FIRST_TICK # samples until the frame sequencer's next tick (rg_sound.c's sequencer_left)
+  @rg_slide_clock = RG_SLIDE_TICK_SAMPLES - rg_slide_first_tick(RG_SEQUENCER_DEFAULT_FIRST_TICK) # samples since the slide clock last ticked (rg_sound.c's slide_clock)
   @rg_loaded_waveform = -1 # the waveform a song's part put in the wave voice, or -1 when none did
   @rg_sound_blank = 0 # the blanks so far: the first blank of the pass running now (rg_sound.c's sound_blank)
   @rg_sound_at = RgSoundAt.new(RG_AT_OWN, 1, 0, 0, false) # the moment the log's next lines are made at
@@ -363,6 +363,14 @@ end
 
 def rg_sound_hear_only(voice)
   @rg_heard_only = voice
+end
+
+# The frame sequencer's first tick falls +samples+ (1 to RG_SEQUENCER_SAMPLES) into the run, where
+# it would fall RG_SEQUENCER_DEFAULT_FIRST_TICK in: how a check against the console gives this sound
+# the console's own phase (rg_sound.c's rg_sound_start_sequencer_at). The slide clock follows it.
+def rg_sound_start_sequencer_at(samples)
+  @rg_sequencer_left = samples
+  @rg_slide_clock = RG_SLIDE_TICK_SAMPLES - rg_slide_first_tick(samples)
 end
 
 # Which speakers a voice is heard from this frame, as RG_HEARD_LEFT and RG_HEARD_RIGHT added up (0

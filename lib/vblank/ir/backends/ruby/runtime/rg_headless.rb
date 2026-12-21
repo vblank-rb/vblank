@@ -45,6 +45,8 @@
 #                               with the low byte first
 #   --sound-voice N             only voice N is in it (1 and 2 the square voices, 3 the wave voice,
 #                               4 the noise voice), which is how a test hears one voice at a time
+#   --sequencer-first-tick N    the sound's frame sequencer first ticks N samples into the run, as a
+#                               check against the console wants (rg_sound_start_sequencer_at)
 #   --state-out FILE            the whole state (rg_state.rb) written to file at the frame boundary
 #   --state-out-after N         after frame N, before the next frame begins
 #   --state-in FILE             the state file holds is read in at the first frame boundary, so the
@@ -96,6 +98,9 @@ def rg_headless_main(argv)
     when "--sound-voice"
       i += 1
       rg_sound_hear_only(argv[i].to_i)
+    when "--sequencer-first-tick"
+      i += 1
+      rg_sound_start_sequencer_at(argv[i].to_i)
     when "--state-out"
       i += 1
       @rg_state_out_path = argv[i]

@@ -42,8 +42,10 @@ module VBlank
       # +program+ played for +frames+ frames on +on+ — :cartridge, the cartridge of the console it is
       # built for, or one of the runtimes written again from the native one (:native, :js, :ruby) —
       # with +buttons+ (a frame number, from 1, to the buttons held through it), heard from the
-      # speaker on +side+, :left or :right.
-      def self.of(program, on:, frames:, buttons: {}, only: nil, side: :left)
+      # speaker on +side+, :left or :right. A runtime's sound steps its volumes from the sequencer
+      # phase a player gets unless +sequencer_first_tick+ gives the samples into the run its first
+      # tick falls at (SoundPhase.of reads the console's own).
+      def self.of(program, on:, frames:, buttons: {}, only: nil, side: :left, sequencer_first_tick: nil)
         refuse_unknown_side!(side)
         frame_seconds = program.described_console.frame_seconds
         if on == :cartridge
@@ -54,7 +56,8 @@ module VBlank
         run = RUNTIMES.fetch(on) do
           raise ArgumentError, "on: must be :cartridge, #{RUNTIMES.keys.map(&:inspect).join(', ')}, not #{on.inspect}"
         end
-        new(samples: runtime_samples(IR::Backends.const_get(run)::HeadlessRun.new, program, frames, buttons, only, side),
+        new(samples: runtime_samples(IR::Backends.const_get(run)::HeadlessRun.new, program, frames, buttons, only, side,
+                                        sequencer_first_tick),
             rate: IR::Backends::Native::HeadlessRun::SOUND_RATE, frame_seconds: frame_seconds)
       end
 
@@ -202,8 +205,9 @@ module VBlank
           verifier.audio_samples.each_slice(2).map { |left, right| side == :left ? left : right }
         end
 
-        def runtime_samples(run, program, frames, buttons, only, side)
+        def runtime_samples(run, program, frames, buttons, only, side, sequencer_first_tick)
           run.recording_sound(only: only && VOICES.fetch(only))
+          run.sequencing_sound_from(sequencer_first_tick) if sequencer_first_tick
           played = run.input_each_frame { |frame| buttons.fetch(frame, []) }.run(program, frames: frames)
           side == :left ? played.sound : played.sound_right
         end

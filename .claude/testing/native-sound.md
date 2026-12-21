@@ -30,3 +30,13 @@ character for frames 3 to 30 while something chases it, and the chaser is two pa
 in one, catches it a frame apart, and every sound after is a frame out — which reads exactly like
 a fault in the sound. Hold such a button from frame 1 until what it does has stopped mattering
 (the character is against a wall, the menu has moved on; `test_pacman_sounds.rb`).
+
+## Where the volume steps fall: the console's phase is read and handed over
+
+The Advance's frame sequencer counts from power-on, so where a note's volume steps fall depends
+on how long the cartridge's setup took before it turned the sound on. On the Advance the helper
+reads that phase from the cartridge's own run (`Diagnostics::SoundPhase`: the write that turns
+the sound on, and the vertical blank that starts the first pass) and starts the desktop run's
+sequencer there (`--sequencer-first-tick`, `SoundRecording.of(..., sequencer_first_tick:)`), so
+the two compare with no allowance (`test_native_sound_phase.rb`). A player's run keeps its
+default phase. The Color's phase is not read yet, so its recordings play at the default.

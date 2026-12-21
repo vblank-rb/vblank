@@ -106,4 +106,8 @@ void rg_sound_log(const char *format, ...);
  * RG_NOISE_VOICE — or every voice for 0: how a test listens to one voice at a time. */
 void rg_sound_hear_only(int32_t voice);
 
+/* The frame sequencer's first tick falls +samples+ (1 to 750) into the run, where it would fall 656 in: how a check
+ * against the console gives the desktop sound the console's own phase. */
+void rg_sound_start_sequencer_at(int32_t samples);
+
 #endif
