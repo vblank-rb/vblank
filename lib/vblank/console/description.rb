@@ -1009,8 +1009,11 @@ module VBlank
                           # at (keendreams/keen, id_sd.c t0CountTable). The timer chip counts
                           # 1,193,182 a second (OSDev wiki, "Programmable Interval Timer"), which
                           # 140 does not divide, so a game's wakes are a little off the rate it
-                          # names, as they were in DOS games.
-                          sound_timer_rate: Rational(140),
+                          # names, as they were in DOS games. A wake walks up to 8 ticks, measured
+                          # at 60 and 140 wakes a second: 10 or more come late or disagree with
+                          # the interpreter, and 9 held only at 140.
+                          sound_timer_rate: Rational(140), sound_walks_every_due_tick: true,
+                          sound_most_ticks_a_wake: 8,
                           cycles_a_second: DOSHardware::DOT_CLOCK,
                           # A driver's timer hears what a pass asked from the first wake after
                           # the pass ends: the runtime keeps the requests until the pass's wait

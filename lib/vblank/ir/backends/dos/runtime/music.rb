@@ -115,7 +115,15 @@ module VBlank
             # stamps it with the pass's end: LEVEL_HEARD is copied from the game's level as the queue is played.
             # A song that changes its tempo steps by the stretch its WALKED frame is in.
             Timer = Data.define(:wake_units, :frame_units, :first_units, :effect_step, :song_steps,
-                                :effects_at_once, :own_sounds)
+                                :effects_at_once, :own_sounds) do
+              # Can a wake make more than one tick due? Only a tempo faster than the wakes can, and
+              # a game with none keeps the one walk a wake and pays nothing for a loop over the
+              # ticks.
+              def several_ticks_a_wake?
+                effect_step > IR::Tunes::CLOCK_MODULUS ||
+                  song_steps.any? { |stretches| stretches.any? { |_, step| step > IR::Tunes::CLOCK_MODULUS } }
+              end
+            end
             SONG_COUNT = "rt music song count"
             SONG_TICK = "rt music song tick"
             NEXT_WAKE = "rt music next wake"
@@ -876,17 +884,21 @@ module VBlank
                 asm.mov(:eax, at.call(PLAYING))
                 asm.call("rt_music_song_step")
                 asm.add(:eax, at.call(SONG_COUNT))
-                asm.cmp(:eax, 0x10000)
-                asm.jb("rt_music_frame_count_held")
-                asm.sub(:eax, 0x10000)
-                asm.mov(at.call(SONG_TICK), 1)
-                asm.label("rt_music_frame_count_held")
+                # The ticks that came round are the count's whole ticks, the count keeps the rest.
+                asm.mov(:ecx, :eax)
+                asm.shr(:ecx, 16)
+                asm.mov(at.call(SONG_TICK), :ecx)
+                asm.and(:eax, 0xFFFF)
                 asm.mov(at.call(SONG_COUNT), :eax)
                 asm.label("rt_music_frame_counted")
                 asm.call("rt_sfx_clock") if effects
               end
               if effects
                 asm.call("rt_sfx_admit") if timer&.effects_at_once
+              end
+              # Each tick that is due is walked in turn (Reference::Player#timer_wake).
+              asm.label("rt_music_frame_tick")
+              if effects
                 asm.mov(:eax, at.call(Effects::ACTIVE))
                 asm.mov(at.call(Effects::WALKING), :eax)
                 asm.test(:eax, :eax)
@@ -912,6 +924,22 @@ module VBlank
                 asm.je("rt_music_frame_done")
                 asm.call("rt_sfx_below")
                 asm.label("rt_music_frame_done")
+              end
+              if timer&.several_ticks_a_wake?
+                # One tick off the song's count and the effects', and walk again while some is left.
+                asm.cmp(at.call(SONG_TICK), 0)
+                asm.je("rt_music_frame_ticked_song")
+                asm.dec(at.call(SONG_TICK))
+                asm.label("rt_music_frame_ticked_song")
+                if effects
+                  asm.cmp(at.call(Effects::TICKS), 0)
+                  asm.je("rt_music_frame_ticked_effects")
+                  asm.dec(at.call(Effects::TICKS))
+                  asm.label("rt_music_frame_ticked_effects")
+                end
+                asm.mov(:eax, at.call(SONG_TICK))
+                asm.or(:eax, at.call(Effects::TICKS)) if effects
+                asm.jne("rt_music_frame_tick")
               end
               # Every frame ends with the notes that wobble moved on (Reference::Player#finish_frame).
               asm.call("rt_music_changes") if changes.any?

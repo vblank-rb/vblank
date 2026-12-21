@@ -35,15 +35,15 @@ class TestSongTicksPerWake < Minitest::Test
   private def skip_where_the_cartridge_walks_one_tick_a_wake
     skip_on_snes "its sound program walks one tick a wake"
     skip_on_genesis "its sound program walks one tick a wake"
-    skip_on_dos "its sound program walks one tick a wake"
   end
 
-  # The PlayStation walks at most 12 ticks in a wake (Console::Description#sound_most_ticks_a_wake)
-  # and refuses a song with more between two wakes in plain words.
+  # A console whose sound program walks only so many ticks in a wake
+  # (Console::Description#sound_most_ticks_a_wake) refuses a song with more between two wakes in
+  # plain words.
   private def assert_refused_for_ticks_a_wake(rate)
-    error = assert_raises(VBlank::IR::Guardrails::ValidationError) { heard(rate, frames: 70) }
+    error = assert_raises(VBlank::IR::Guardrails::ValidationError) { heard(rate, frames: 90) }
 
-    assert_match(/more than 12 times between two wakes/, error.message)
+    assert_match(/more than \d+ times between two wakes/, error.message)
   end
 
   private def heard(rate, frames:)
@@ -51,15 +51,15 @@ class TestSongTicksPerWake < Minitest::Test
     player_run.audio.select { |entry| entry[0] == :note }.map(&:last)
   end
 
-  # 70 frames is a second and a sixth, the first wake a frame in, so the whole song has played.
+  # 90 frames are over a second on any console, the first wake a frame in, so the whole song
+  # has played.
   [90, 120, 150, 240, 1440].each do |rate|
     define_method(:"test_a_song_at_#{rate}_ticks_a_second_plays_every_note_in_order") do
       skip_where_the_cartridge_walks_one_tick_a_wake
-      if VBlank::Testing.lowering == :ps1 && rate / WAKES > 12
-        return assert_refused_for_ticks_a_wake(rate)
-      end
+      most = VBlank::Console.described(VBlank::Testing.console).sound_most_ticks_a_wake
+      return assert_refused_for_ticks_a_wake(rate) if most && (rate.to_r / WAKES).ceil > most
 
-      notes = heard(rate, frames: 70)
+      notes = heard(rate, frames: 90)
 
       assert_equal Array.new(rate) { |index| FREQUENCIES[index % FREQUENCIES.size] }, notes
     end
@@ -93,7 +93,7 @@ class TestSongTicksPerWake < Minitest::Test
   end
 
   def test_a_song_ticking_slower_than_the_wakes_still_plays_every_note_in_order
-    notes = heard(30, frames: 70)
+    notes = heard(30, frames: 90)
 
     assert_equal Array.new(notes.size) { |index| FREQUENCIES[index % FREQUENCIES.size] }, notes
     assert_operator notes.size, :>=, 30

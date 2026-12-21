@@ -354,18 +354,15 @@ module VBlank
             end
 
             # rt_sfx_clock: the effects' count of ticks added a wake's step
-            # (Reference::Player#step_tempo_counts), and TICKS is 1 where it came round, a tick, and
-            # nought where not. Changes EAX and ECX.
+            # (Reference::Player#step_tempo_counts), and TICKS is how many times it came round, the
+            # ticks of the wake, nought for none. Changes EAX and ECX.
             def self.emit_clock(asm, at, timer)
               asm.label("rt_sfx_clock")
-              asm.xor(:ecx, :ecx)
               asm.mov(:eax, at.call(TEMPO_COUNT))
               asm.add(:eax, timer.effect_step)
-              asm.cmp(:eax, 0x10000)
-              asm.jb("rt_sfx_clock_held")
-              asm.sub(:eax, 0x10000)
-              asm.mov(:ecx, 1)
-              asm.label("rt_sfx_clock_held")
+              asm.mov(:ecx, :eax)
+              asm.shr(:ecx, 16) # the ticks that came round: the count's whole ticks
+              asm.and(:eax, 0xFFFF)
               asm.mov(at.call(TEMPO_COUNT), :eax)
               asm.mov(at.call(TICKS), :ecx)
               asm.ret
