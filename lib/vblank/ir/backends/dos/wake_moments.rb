@@ -38,8 +38,10 @@ module VBlank
         # ### The order of the pass's close
         #
         # The runtime sets its wake clock from the timer chip's counter, read as the retrace begins
-        # (:retrace_latched). No wake may be entered between the retrace's raise and that read,
-        # since a wake there would be played from a clock that the read has not yet set.
+        # (:retrace_latched). No wake may be entered between the program's seeing the retrace and
+        # that read, since a wake there would be played from a clock that the read has not yet set.
+        # A tick taken before the program saw the retrace is the machine's
+        # (#latch_order_difference).
         #
         # ### The rate of the interrupts
         #
@@ -203,11 +205,25 @@ module VBlank
           # between the retrace and the read, which the clock set from the read does not allow for.
           # Where the order holds, the delay from the retrace to the read is the least the program
           # can see the retrace by (it polls the card), and #latch_delay_before is the run's own.
+          #
+          # ### A tick taken before the program saw the retrace
+          #
+          # The stretch that must hold nothing else starts where the program saw the retrace
+          # (:retrace_seen), not at the retrace's raise. The program polls the card, so the
+          # retrace begins a little before the read that sees it, and a tick raised then, or
+          # raised just before the retrace, is taken by the processor at once, as the hardware
+          # does: its handler, and the wakes it plays, run before the program can know of the
+          # retrace, and nothing the program does can put them after the read. That tick counts
+          # toward the frame before the read (the read then finds it served), and its wakes are
+          # still held to their moments by #wakes_difference. A run with no :retrace_seen between
+          # the retrace and the read is held from the retrace.
           def latch_order_difference
             @latches.each do |latch|
               retrace = last_at_or_before(@retraces, latch.cycle) or next
               first = @arrival_cycles.bsearch_index { |cycle| cycle > retrace } || @arrivals.size
               past = @arrival_cycles.bsearch_index { |cycle| cycle >= latch.cycle } || @arrivals.size
+              seen = (first...past).find { |at| @arrivals[at].kind == :retrace_seen }
+              first = seen + 1 if seen
               other = @arrivals[first...past].find { |arrival| !POLL_AND_READ.include?(arrival.kind) } or next
               return "the program reached #{other.kind} at clock #{other.cycle} (#{frame_and_line_of(other.cycle)}) between the retrace at " \
                      "clock #{retrace} and the read of the timer's counter at clock #{latch.cycle}, which sets the wake clock"

@@ -136,6 +136,33 @@ class TestDOSWakeMoments < Minitest::Test
     assert_match(/reached tick at clock 3100/, difference(arrivals, {}))
   end
 
+  # A tick the processor takes after the retrace has begun and before the program has seen it
+  # (the poll reads the card a little after the retrace begins) is the machine's, not the program's
+  # work between the retrace and the read.
+  def test_an_interrupt_handler_reached_before_the_program_saw_the_retrace_is_in_order
+    arrivals = [start, arrival(:tick, 3005, 1, 0), arrival(:wake, 3010), arrival(:wake_returns, 3020),
+                arrival(:retrace_seen, 3030), arrival(:read_path, 3032), arrival(:retrace_latched, 3040)].sort_by(&:cycle)
+    assert_nil difference(arrivals, {})
+  end
+
+  # The read waits for that tick, here the one raised at 3050 and taken at 3060, and the wake it
+  # plays is held to its moment all the same: one at 3040 (frame 3, 0.04 in) is the tick's to play.
+  EARLY_IN_FRAME_3 = WakeAt.new(frame: 3, into: Rational(4, 100))
+
+  private def read_after_the_tick_at_3060(wake_at)
+    read = [arrival(:retrace_seen, 3070), arrival(:read_path, 3072), arrival(:retrace_latched, 3080)]
+    (ticks + [start, arrival(:wake, wake_at), arrival(:wake_returns, wake_at + 5)] + read).sort_by(&:cycle)
+  end
+
+  def test_a_wake_played_by_a_tick_before_the_program_saw_the_retrace_is_in_order
+    assert_nil difference(read_after_the_tick_at_3060(3061), { 1 => EARLY_IN_FRAME_3 })
+  end
+
+  def test_a_wake_left_to_the_tick_after_the_read_is_still_late
+    assert_match(/after the next interrupt was taken at clock 3185, though the interrupt that could play it was raised at clock 3050/,
+                 difference(read_after_the_tick_at_3060(3186), { 1 => EARLY_IN_FRAME_3 }))
+  end
+
   def test_a_wake_after_a_tick_found_held_is_late_when_entered_a_tick_after_its_own_interrupt
     held = ticks.map { |tick| tick.cycle == 3310 ? arrival(:tick, 3310, 0, 1) : tick }
     # Wake 2 is half way into frame 3 (3500): its interrupt is raised at 3550, taken 3560.
