@@ -260,7 +260,11 @@ class TestGenesisZ80SoundEffects < Minitest::Test
   # phase is now independent of the program's length (the copy to the Z80 takes the same time
   # whatever its length, #emit_copy_filled_to_room), a measurement fix and not a code cost. No step
   # these writes pass through changed.
-  OUR_LATEST_PSG_VOLUME_WITH_EFFECTS = { unplayed: 94_179, over_the_songs_note: 86_178, on_both_squares: 119_793 }.freeze
+  #
+  # Re-recorded at 92,799, 85,413 and 119,028: a game that names only its driver's rate has its
+  # effects laid
+  # out on the wakes now, one tick each, and all three writes are earlier.
+  OUR_LATEST_PSG_VOLUME_WITH_EFFECTS = { unplayed: 92_799, over_the_songs_note: 85_413, on_both_squares: 119_028 }.freeze
 
   private def three_part_song
     Score.new(tempo: [[0, 60], [4, 120]], ticks_per_beat: 24, length: 8, loop_from: 2,
