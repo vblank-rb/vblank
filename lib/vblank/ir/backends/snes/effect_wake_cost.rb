@@ -532,7 +532,8 @@ module VBlank
               lanes = song.voices.select { |part| IR::Tunes.part_kind(part) == :recorded }
               next [] if lanes.empty?
 
-              total = song.total_frames
+              # A song shorter than a frame is priced as one frame: a part plays one note a frame.
+              total = [song.total_frames, 1].max
               frames = lanes.map { |part| part.events.map(&:first).select { |frame| frame < total }.to_set }
               played = ->(frame) { frames.count { |at| at.include?(frame) } }
               ahead = ->(frame) { IR::Tunes.plays_once?(song) && frame + 1 >= total ? 0 : played.call((frame + 1) % total) }
