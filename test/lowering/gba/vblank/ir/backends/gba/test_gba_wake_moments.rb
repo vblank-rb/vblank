@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "sound_moments_game"
 
 # Each wake of an Advance cartridge's sound driver held to the console's own clock
 # (GBA::WakeMoments): the interrupts the hardware raised and the places the processor reached,
@@ -694,6 +695,94 @@ class TestGBAWakeMoments < Minitest::Test
     moments, = hand_made([chip_write(wake_at + 200)])
 
     refute_match(/outside every wake/, moments.voice_write_difference.to_s)
+  end
+
+  # A game that stops its tune and starts another in one pass, so one wake silences the first
+  # voice and starts a note on it, and the writes of its run.
+  private def stop_and_play_recording
+    @stop_and_play_recording ||= begin
+      once_a_frame_rate = FRAME_RATE
+      built = VBlank.build("GBASTOPPLAY", console: :gba, out: nil, err: nil) do
+        screen :bitmap
+        enable_sound
+        sound_driver interrupts_per_second: once_a_frame_rate
+        music = songs :music, [SoundMomentsGame.tune, SoundMomentsGame.tune]
+        count = var(:count, 0)
+        game_loop do
+          music.play 0 if count == 2
+          if count == 9
+            stop_music
+            music.play 1
+          end
+          count = count + 1
+        end
+      end
+      player = VBlank::IR::Backends::Reference.new.run(built.source_program, frames: FRAMES)
+      [GBA::SoundClock.play(built, frames: FRAMES), player]
+    end
+  end
+
+  # What the voice check says of that run with its writes replaced by what the block makes of
+  # them. It is given them, the write that silences the first voice in the wake that stops the
+  # tune, and the write that starts the next note on it.
+  private def stop_and_play_difference
+    clock, player = stop_and_play_recording
+    voice = GBA::SoundClock::TRIGGERS.fetch(1)
+    silence, note = clock.writes.select { |write| write.address == voice }.each_cons(2).find do |first, second|
+      first.value == GBA::SoundClock::TRIGGER_BIT && second.cycle - first.cycle < 5_000
+    end
+    refute_nil note, "one wake silences the voice and starts a note on it"
+    writes = yield(clock.writes, silence, note)
+    altered = Clock.new(clock.arrivals, clock.raises, writes, clock.clock_raise_kind)
+    GBA::WakeMoments.new(altered, player.sound_timeline, player.timed_audio, Console).voice_write_difference
+  end
+
+  # +writes+ with +write+ made a second time straight after.
+  private def written_twice(writes, write)
+    writes.flat_map { |each| each.equal?(write) ? [each, GBA::SoundClock::ChipWrite.new(address: each.address, value: each.value, cycle: each.cycle + 2)] : [each] }
+  end
+
+  def test_the_silence_a_stopped_tune_writes_is_not_a_voice_started
+    assert_nil(stop_and_play_difference { |writes| writes })
+  end
+
+  def test_a_second_start_in_the_wake_that_stops_a_tune_is_refused
+    said = stop_and_play_difference { |writes, _, note| written_twice(writes, note) }
+
+    assert_match(/meant voices started/, said.to_s)
+  end
+
+  def test_a_second_silence_in_the_wake_that_stops_a_tune_is_refused
+    said = stop_and_play_difference { |writes, silence, _| written_twice(writes, silence) }
+
+    assert_match(/meant voices started/, said.to_s)
+  end
+
+  def test_a_stopped_tunes_silence_does_not_stand_for_the_note_after_it
+    said = stop_and_play_difference { |writes, _, note| writes.reject { |each| each.equal?(note) } }
+
+    assert_match(/meant voices started/, said.to_s)
+  end
+
+  # A tune stopped with nothing after it: the silence is all its wake writes.
+  def test_a_tune_stopped_with_nothing_after_it_starts_no_voice
+    [420, FRAME_RATE].each do |rate|
+      built = VBlank.build("GBASTOPONLY", console: :gba, out: nil, err: nil) do
+        screen :bitmap
+        enable_sound
+        sound_driver interrupts_per_second: rate
+        music = songs :music, [SoundMomentsGame.tune]
+        count = var(:count, 0)
+        game_loop do
+          music.play 0 if count == 2
+          stop_music if count == 9
+          count = count + 1
+        end
+      end
+      moments, = moments_of(built)
+
+      assert_nil moments.voice_write_difference, "at #{rate.to_f.round(1)} wakes a second"
+    end
   end
 
   # A note written where the game waits and not in a wake.

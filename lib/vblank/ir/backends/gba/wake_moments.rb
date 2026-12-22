@@ -54,6 +54,10 @@ module VBlank
         #   interrupt plays it, so a wake is entered after that blank is raised and before the
         #   interrupt routine that answered it leaves. The blanks are found by number, as below.
         class WakeMoments
+          # Each voice's control register, whose value nought is silence.
+          CONTROL_REGISTERS = { 1 => Console::Hardware::REG_SOUND1CNT_H, 2 => Console::Hardware::REG_SOUND2CNT_L,
+                                4 => Console::Hardware::REG_SOUND4CNT_L }.freeze
+
           Wake = Data.define(:number, :moment)
 
           # The kinds of the game's own sounds in the sound log.
@@ -116,6 +120,10 @@ module VBlank
           # A sentence about the first write that started a voice outside every wake and every sound
           # played where the game reached it, or about the first wake whose voices were started in a
           # number other than the interpreter's, or nil.
+          #
+          # A tune that stops writes a silence to each voice it held, which the interpreter logs as
+          # the stop alone. In the wake that stops it, one such write a voice is left out of the
+          # count (#silences_left_out).
           def voice_write_difference
             spans = spans_of(:wake, :wake_returns) + spans_of(:here, :here_returns) + spans_of(:own_sounds, :own_sounds_returns)
             started = @clock.writes.select { |write| started_voice(write) }
@@ -126,7 +134,9 @@ module VBlank
             settled_wakes.each do |wake|
               span = wake_spans[wake.number - 1] or next
               meant = voices_meant(wake.number)
-              got = started.select { |write| span.cover?(write.cycle) }.map { |write| voice_of(write) }.tally
+              inside = started.select { |write| span.cover?(write.cycle) }
+              got = inside.map { |write| voice_of(write) }.tally
+              silences_left_out(wake.number, inside).each { |voice| got[voice] == 1 ? got.delete(voice) : got[voice] -= 1 }
               next if meant == got
 
               return "#{name_of(wake)} meant voices started #{meant.sort.to_h}, and the writes to the sound chip inside the wake started #{got.sort.to_h}"
@@ -589,6 +599,29 @@ module VBlank
           def voice_of(write) = SoundClock::TRIGGERS.key(write.address)
 
           def started_voice(write) = voice_of(write) && write.value.anybits?(SoundClock::TRIGGER_BIT)
+
+          # The voices whose silencing write in wake +number+, among +inside+, is the stop of a tune
+          # and not a start: one a voice at most, past the silences the interpreter itself logs on
+          # it there (a voice at pitch and volume nought, as a sound effect's end writes).
+          private def silences_left_out(number, inside)
+            entries = @timed_audio.select { |timed| timed.wake&.timer? && timed.wake.number == number }.map(&:entry)
+            return [] unless entries.include?([:stop_music])
+
+            logged = entries.select { |kind, _, _, pitch| kind == :voice && pitch.zero? }.map { |entry| entry[1] }.tally
+            inside.select { |write| silence?(write) }.map { |write| voice_of(write) }.tally
+                  .filter_map { |voice, written| voice if written > logged.fetch(voice, 0) }
+          end
+
+          # Whether +write+ is the silence a voice is given: the trigger bit with no pitch, on a
+          # voice whose control register was last written nought. The wave voice's silence has no
+          # trigger bit, so it is never counted as a start.
+          private def silence?(write)
+            return false unless write.value == SoundClock::TRIGGER_BIT
+
+            control = CONTROL_REGISTERS.fetch(voice_of(write), nil) or return false
+            last = @clock.writes.reverse_each.find { |each| each.address == control && each.cycle <= write.cycle }
+            !last.nil? && last.value.zero?
+          end
 
           # How many voices of each channel the interpreter's wake starts or retriggers.
           def voices_meant(number)
