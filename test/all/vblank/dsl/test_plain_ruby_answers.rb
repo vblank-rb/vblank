@@ -662,7 +662,7 @@ class TestPlainRubyAnswers < Minitest::Test
         n = sizes.counts[1]
       end
     end
-    refused("c = sizes.counts.rotate; c[0] += 5", /`rotate` on Array cannot run on the console yet/) do
+    refused("c = sizes.counts.rotate; c[0] += 5", /An Array that no local of setup holds, and changed, cannot run/) do
       sizes = AnswerNamedSizes.new
       n = 0
       game_loop do
