@@ -317,6 +317,49 @@ class TestGBCThisFrameOnTheTimer < Minitest::Test
     end
   end
 
+  # A game whose sound clock changes, +changes+ naming the pass of each change, and which starts a
+  # song or plays an effect `this_frame: true` at pass +call+.
+  private def clock_changing_game(what, call:, changes:, wakes:)
+    rate = frame_rate * wakes
+    chime = noise_effect(:A5)
+    VBlank.game("CLOCK CALLS", consoles: %i[gbc]) do
+      enable_sound
+      sound_driver interrupts_per_second: rate
+      song(:tune) do
+        tempo 150
+        voice(:lead) { |v| 8.times { v.note :C5, :eighth } }
+      end
+      sfx = sound_effects :sfx, { chime: chime }
+      count = var(:count, 0)
+      game_loop do
+        changes.each { |pass, to| sound_driver_clock(to) if count == pass }
+        play_song :tune, this_frame: true if what == :song && count == call
+        sfx.play :chime, this_frame: true if what == :effect && count == call
+        count += 1
+        wait_vblank
+      end
+    end.program(console: :gbc)
+  end
+
+  # A request of a game that changes its clock waits on the list for the next wake, the frame's
+  # pace's or the timer's, so a call is stamped where it is made on either: before the change to the
+  # timer, and after the change back.
+  def test_a_call_in_a_game_that_changes_its_clock_is_heard_as_the_interpreter_hears_it
+    # A song carried across a change to the timer is played a wake apart by the cartridge and the
+    # interpreter, asked for plainly or not, which is a fault of its own: so a song is asked for
+    # here only where the clock has changed back.
+    before = [[{ 20 => :timer }, 5, %i[effect]], [{ 20 => :timer }, 9, %i[effect]]]
+    after = [[{ 2 => :timer, 12 => :frames }, 17, %i[song effect]]]
+    [1, 2, Rational(30, 7)].each do |wakes|
+      (before + after).each do |changes, call, kinds|
+        kinds.each do |what|
+          game = clock_changing_game(what, call: call, changes: changes, wakes: wakes)
+          assert GBC::CheckedRun.new.run(game, frames: 40), "#{what} at #{call}, #{wakes} wakes a frame, #{changes}"
+        end
+      end
+    end
+  end
+
   # A checked run that answers whether its cartridge holds a routine.
   class Built < GBC::CheckedRun
     def holds?(program, routine)

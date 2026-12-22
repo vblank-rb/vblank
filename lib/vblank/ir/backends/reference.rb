@@ -1490,8 +1490,13 @@ module VBlank
         end
 
         # Whether a request with `this_frame: true` is stamped at its call and taken up by the
-        # timer's next wake, rather than played where the game asks.
-        def stamped_at_call? = @sound_timeline.timer? && !@console.timer_this_frame_plays_at_call
+        # timer's next wake, rather than played where the game asks. In a game that changes its
+        # clock, a build that holds a timer's requests to the pass's end lists them on either
+        # clock, so a call there is stamped for a wake of the blank too.
+        def stamped_at_call?
+          listed = @sound_timeline.switching? && @console.timer_requests_wait_for_pass_end
+          (@sound_timeline.timer? || listed) && !@console.timer_this_frame_plays_at_call
+        end
 
         # The moment a request sent at a row (`sent_after_rows:`) is stamped with: that many screen
         # lines after the blank that started this pass (IR::SoundTimeline#row). Nil for a plain
