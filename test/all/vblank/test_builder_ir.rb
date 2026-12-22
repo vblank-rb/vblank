@@ -69,7 +69,7 @@ class TestBuilderIR < Minitest::Test
       ball_x = var :ball_x, 70
       draw_rect_at :ball_x, 40, 4, 4, :white # a variable x position
     }).screen
-    color = ->(name) { VBlank::Graphics::Color.resolve(name) }
+    color = ->(name) { VBlank::Testing.shown(name) } # as the console shows it
 
     assert_equal color.call(:black), picture.pixel(0, 0)
     assert_equal color.call(:red), picture.pixel(10, 20)
