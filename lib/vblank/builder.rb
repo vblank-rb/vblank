@@ -804,7 +804,7 @@ module VBlank
       check_saves_keep_everything!
       lay_out_save_records
       emit_bodies(emitted, default_screen_mode)
-      lay_effects_on_wakes_if_tempos_differ # every sound effect list is declared by now
+      lay_effects_on_wakes_unless_count_named # every sound effect list is declared by now
       complete_late_scene_names # `call` of a Symbol in a body walked after the scene dispatches
       refuse_loop_gates_unmet! # ...and a game loop walked late picks the scenes it was given gates for
       refuse_scene_without_screen_line! # every scene's body is built by now

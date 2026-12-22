@@ -151,7 +151,7 @@ module PackScoresAtStartTests
     end
   end
 
-  # Effects of different tempos in a game that names no rate for the timer: each effect is laid
+  # Effects of different tempos in a game that names no count for them: each effect is laid
   # out on the timer's wakes, the pack's notes as they are written by hand.
   def test_effects_of_different_tempos_read_as_the_game_starts_play_as_written_by_hand
     skip_on_cartridge_builds("sound on the sound driver's timer") # Guardrails::Checks::SoundDriverNotMadeYet

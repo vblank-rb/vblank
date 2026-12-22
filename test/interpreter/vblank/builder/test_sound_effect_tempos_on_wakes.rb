@@ -18,6 +18,16 @@ class TestSoundEffectTemposOnWakes < Minitest::Test
   LENGTH = 4
   TICKS_A_BEAT = 24
 
+  # The wakes each first note lasted before effects of one tempo were laid out on the wakes, for
+  # each habit of the count a game can name.
+  WAKES_OF_A_NAMED_COUNT = {
+    { interrupts_per_second: RATE } => [10, 8, 6, 4, 1, 19, 17, 15, 12, 10, 8],
+    { interrupts_per_second: RATE, effects_take_voices_from_song: true } => [10, 8, 6, 4, 1, 19, 17, 15, 12, 10, 8],
+    { effects_tempo: :song } => [11, 9, 7, 5, 2, 20, 18, 16, 13, 11, 9],
+    { tick_count_at_song_start: 1 / 2r } => [12, 10, 8, 6, 3, 1, 19, 17, 14, 12, 10],
+    { effects_start: :on_next_tick } => [20, 20, 20, 20, 20, 20, 20, 19, 20, 20, 20],
+  }.freeze
+
   private def score(tempo, count: 6, key: :C4)
     notes = Array.new(count) { |n| Note.new(at: n * SPACING, key: key, length: LENGTH) }
     Score.new(tempo: tempo, ticks_per_beat: TICKS_A_BEAT, plays_once: true, parts: [Part.new(notes: notes)])
@@ -96,14 +106,39 @@ class TestSoundEffectTemposOnWakes < Minitest::Test
     assert_equal nearest_wakes(ticks_of(6), [[0, ticks_a_second(100)]]), wakes_from_start(player, :"first.slow")
   end
 
-  # One tempo keeps the one count, whether it is one list or two that declare it: the game plays as
-  # it does with the console's rate named.
-  def test_effects_of_one_tempo_in_two_lists_play_as_with_the_rate_named
-    lists = { first: { a: score(100) }, second: { b: score(100) } }
-    plain = heard(program(lists))
-    named = heard(program(lists, driver: { interrupts_per_second: RATE }))
+  # A count of the game's own is its driver's habit, kept as it is: it runs free of the effects, so
+  # an effect's first note lasts as long as is left of the tick it is asked for in.
+  private def first_note_wakes(**driver)
+    tune = Score.new(tempo: 90, ticks_per_beat: 4, parts: [Part.new(plays: :noise, notes: [Note.new(at: 0, key: :C3, length: 4)])])
+    one = Score.new(tempo: 90, ticks_per_beat: 4, plays_once: true, parts: [Part.new(notes: [Note.new(at: 0, key: :A5, length: 1)])])
+    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
+    b.instance_eval do
+      enable_sound
+      sound_driver(**driver)
+      music = songs :music, [tune]
+      sfx = sound_effects :sfx, { a: one }
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        music.play 0
+        sfx.play :a if pass % 31 == 5
+      end
+    end
+    b.finalize_program
+    notes = heard(b.program, frames: 340).timed_audio.select { |timed| timed.entry[0] == :note && timed.entry[1] == :"sfx.a" }
+    notes.each_cons(2).filter_map { |from, to| to.wake.number - from.wake.number if from.entry[2].positive? && to.entry[2].zero? }
+  end
 
-    assert_equal named.timed_audio, plain.timed_audio
+  def test_a_driver_that_names_its_count_keeps_the_count_running_free
+    WAKES_OF_A_NAMED_COUNT.each do |driver, wakes|
+      assert_equal wakes, first_note_wakes(**driver), driver.inspect
+    end
+  end
+
+  def test_a_game_that_names_no_count_holds_each_first_note_a_whole_tick
+    wakes = first_note_wakes
+
+    assert_equal Array.new(wakes.size, 20), wakes
   end
 
   private def refusal(effects, **driver)

@@ -325,7 +325,7 @@ module VBlank
       end
 
       # A sound effect's song node on the driver's timer, kept until every effect is declared
-      # (#lay_effects_on_wakes_if_tempos_differ).
+      # (#lay_effects_on_wakes_unless_count_named).
       EffectLayout = Data.define(:node, :member, :score)
 
       # Whether the game leaves its effects' count to the framework: it names no rate of its own, no
@@ -367,16 +367,25 @@ module VBlank
         "`tick_count_at_song_start:`"
       end
 
-      # Effects of one tempo keep the one count the driver adds that tempo to. Where the game leaves
-      # the count to the framework and its effects' tempos differ, or one changes, every effect is
-      # laid out on the wakes and ticks once on each.
-      private def lay_effects_on_wakes_if_tempos_differ
+      # ### Why effects are laid out on the wakes
+      #
+      # A count the effects share runs free: it is not set back as an effect starts, so the first
+      # note of an effect lasts only what is left of the tick it is asked for in. Where the game
+      # leaves the count to the framework, every effect is laid out on the wakes and ticks once on
+      # each, and every note holds its own length. A driver that counts that way is a habit a game
+      # names, and keeps. A game that keys effects only on a tick (`effects_start: :on_next_tick`)
+      # is one, while its effects have one tempo to tick at.
+      private def lay_effects_on_wakes_unless_count_named
         return if @effect_layouts.nil? || !effects_free_of_one_count?
-
-        rates = @effect_layouts.map { |effect| effect.score.tick_rate }.uniq
-        return if rates.size == 1 && rates.first
+        return if @sound_driver.starts_on_tick? && effects_of_one_tempo?
 
         lay_effects_on_wakes(Rational(driver_interrupts))
+      end
+
+      # Whether every effect ticks at one tempo, and none changes its tempo.
+      private def effects_of_one_tempo?
+        rates = @effect_layouts.map { |effect| effect.score.tick_rate }.uniq
+        rates.size == 1 && !rates.first.nil?
       end
 
       # Every effect's song node laid out again for a timer of +wakes_a_second+ (Audio::Score#tick_once_per_wake),
