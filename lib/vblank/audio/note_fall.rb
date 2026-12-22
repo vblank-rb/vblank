@@ -17,15 +17,19 @@ module VBlank
     # Here the two times are in 256ths of a frame, worked out from the song's tempo when the note
     # is struck, so a build counts a frame at a time with whole numbers.
     #
-    # A drop falls on the frame nearest its time, counting from the frame the note is struck on (the
-    # note's own frame being frame 0): it is on frame n once n frames and half a frame have
-    # passed it. Its time is the note's exact time in the song plus the waits, as every tick's frame is
-    # worked out, so a drop lands on the frame its own tick does, even where a tick is not a whole
-    # number of frames and the note itself was struck on a frame a little away from its exact time.
-    # The first wait is the time from the note's frame, not its exact time, so it can be a little less
-    # than nought (by half a frame at most).
+    # On a sound timer that does not wake once a frame, a drop falls on the wake nearest its time
+    # instead, counted in time from the strike (#attenuation_after_wakes).
+    #
+    # Otherwise a drop falls on the frame nearest its time, counting from the frame the note is
+    # struck on (the note's own frame being frame 0): it is on frame n once n frames and half a
+    # frame have passed it. Its time is the note's exact time in the song plus the waits, as every
+    # tick's frame is worked out, so a drop lands on the frame its own tick does, even where a tick
+    # is not a whole number of frames and the note itself was struck on a frame a little away from
+    # its exact time. The first wait is the time from the note's frame, not its exact time, so it
+    # can be a little less than nought (by half a frame at most).
     #--
-    # The interpreter's answer, #attenuation_at, is the one each console's player is held to.
+    # A player is held to #attenuation_at, a frame at a time, or on such a timer to
+    # #attenuation_after_wakes, a wake at a time. The interpreter logs a fall and does not step it.
     #++
     #
     # It also carries the chip's own attenuation a note starts at (a Score::Note's `attenuation:`), in +attenuation+:
@@ -144,8 +148,51 @@ module VBlank
       end
 
       # How many drops have come due by +frames+ frames after the note's own frame.
-      def drops_by(frames)
-        due = (frames * PRECISION) + HALF_FRAME - after
+      def drops_by(frames) = drops_within((frames * PRECISION) + HALF_FRAME)
+
+      # The attenuation of a note struck at +start+, +wakes+ wakes after the wake that struck it, on
+      # a sound timer: a fall is counted in time from the note's own strike, and each step is on the
+      # wake nearest its time, the earlier of two that are as near. +frames_a_wake+ (a Rational) is
+      # a wake's length in the frames a fall's times are kept in, 60 a second (Score::FRAME_RATE
+      # over the wakes a second). At 1 this is #attenuation_at.
+      def attenuation_after_wakes(start, wakes, frames_a_wake)
+        reach = ((wakes * frames_a_wake) + (frames_a_wake / 2r)) * PRECISION
+        [start + (steps * drops_within(reach)), SILENT].min
+      end
+
+      # A wake of +frames_a_wake+ frames in 256ths of a frame, as whole numbers a player can count
+      # with: +whole+ and +part+ of +parts+, and half a wake, +half_whole+ and +half_part+ of the
+      # same +parts+. A player keeps a wait as a whole number of 256ths and what is short of it, and
+      # counts a wake off it exactly where the wake's fraction fits (MOST_PARTS).
+      #
+      # ### Where it does not fit
+      #
+      # The fraction is then the nearest one of MOST_PARTS parts, so half a wake is out by at most
+      # one part of two times MOST_PARTS, and a whole wake by at most one part of MOST_PARTS, of a
+      # 256th. A fall is over within its first wait and fourteen waits more, each at most
+      # MOST_TIME, which is under 2**20 256ths; a wake lasts at least a 256th at any rate under
+      # fifteen thousand wakes a second, far past what a driver's timer serves, so a fall is
+      # counted over fewer than 2**20 wakes. All of them together are out by under one part of
+      # 2**11 of a 256th: a step can move to another wake only where its time is that near to half
+      # way between two.
+      WakeCount = Data.define(:whole, :part, :parts, :half_whole, :half_part)
+
+      # A player adds a part and what is left over, each less than the parts, before it compares the
+      # sum with the parts, in 32 bits with no sign. Must stay half of what 32 bits hold.
+      MOST_PARTS = 2**31
+
+      def self.wake_count(frames_a_wake)
+        half = Rational(frames_a_wake) * HALF_FRAME
+        half = Rational((half * MOST_PARTS).round, MOST_PARTS) if half.denominator > MOST_PARTS
+        parts = half.denominator
+        whole, part = (half.numerator * 2).divmod(parts)
+        half_whole, half_part = half.numerator.divmod(parts)
+        WakeCount.new(whole: whole, part: part, parts: parts, half_whole: half_whole, half_part: half_part)
+      end
+
+      # The drops due within +reach+ 256ths of a frame of the strike.
+      private def drops_within(reach)
+        due = reach - after
         due.negative? ? 0 : due.div(every) + 1
       end
 

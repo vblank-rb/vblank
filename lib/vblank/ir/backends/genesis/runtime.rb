@@ -54,7 +54,10 @@ module VBlank
                       blank_ticks: false)
             Frame.reserve(memory, counted: counted, second_pad: second_pad, tap_plugs: tap_plugs)
             Picture.reserve(memory, picture: picture, colors: colors, sprites: sprites_over_picture, scene_tiles: scene_tiles, bends: bends)
-            Sound.reserve(memory, falls: falls, exact_loop: exact_loop || part_exact, blank_ticks: blank_ticks) if sound
+            if sound
+              Sound.reserve(memory, falls: falls, exact_loop: exact_loop || part_exact, blank_ticks: blank_ticks,
+                                    falls_on_wakes: !wakes.nil? && !Wakes.fall_count(wakes).nil?)
+            end
             Wakes.reserve_held(memory) if blank_ticks
             Recordings.reserve(memory, glides: glides, sides: recorded_sides) if samples
             return unless songs
@@ -120,7 +123,10 @@ module VBlank
             Collide.emit(asm, memory) if collision
             Saving.emit(asm, memory, list_moves: list_moves) if saves
             clock_driver = ClockDriver.wanted? && !(wakes.nil? || music.nil? || !plays.nil?)
-            Sound.emit(asm, memory, songs: !music.nil?, samples: !plays.nil?, clock_driver: clock_driver) if sound
+            if sound
+              Sound.emit(asm, memory, songs: !music.nil?, samples: !plays.nil?, clock_driver: clock_driver,
+                                      fall_count: (Wakes.fall_count(wakes) if wakes && music))
+            end
             Music.emit(asm, memory, level_at: music_level_at, effects: effects, recorded: recorded_parts,
                                     effect_clock_step: effect_clock_step, effect_tempo_step: effect_tempo_step,
                                     count_at_song_start: effect_count_at_song_start, tune_tempo_steps: tune_tempo_steps,

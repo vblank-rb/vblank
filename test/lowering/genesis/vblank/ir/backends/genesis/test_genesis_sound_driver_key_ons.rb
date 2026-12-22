@@ -196,8 +196,8 @@ class TestGenesisSoundDriverKeyOns < Minitest::Test
       memory.reserve(TestGenesisSoundDriverKeyOns::INSIDE, 2)
       memory.reserve(TestGenesisSoundDriverKeyOns::LOG, TestGenesisSoundDriverKeyOns::ENTRIES * 8)
     end
-    watching_wakes = lambda do |asm, at, memory, plan, effects:, level:|
-      __real_emit_wake(TestGenesisSoundDriverKeyOns::WatchingWake.new(asm, at), at, memory, plan, effects: effects, level: level)
+    watching_wakes = lambda do |asm, at, memory, plan, effects:, level:, falls:|
+      __real_emit_wake(TestGenesisSoundDriverKeyOns::WatchingWake.new(asm, at), at, memory, plan, effects: effects, level: level, falls: falls)
     end
     watching_voices = lambda do |asm, at, samples|
       __real_emit_chip_writes(TestGenesisSoundDriverKeyOns::WatchingVoices.new(asm, at), at, samples)

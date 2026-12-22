@@ -81,6 +81,64 @@ class TestNoteFall < Minitest::Test
     assert_equal [0, 0, 0, 1, 2, 2, 3], (0..6).map { |frames| fall.attenuation_at(0, frames) }
   end
 
+  # A wake of 3/5 of a frame, and drops due at 1, 2 and 3 frames: the wakes nearest are 2 (6/5 of a
+  # frame), 3 (9/5) and 5 (3).
+  def test_on_a_sound_timer_each_step_is_on_the_wake_nearest_its_time
+    fall = NoteFall.new(steps: 4, after: 256, every: 256)
+
+    assert_equal [0, 0, 4, 8, 8, 12], (0..5).map { |wakes| fall.attenuation_after_wakes(0, wakes, Rational(3, 5)) }
+  end
+
+  # A drop due at a frame and a half, half way between two wakes a frame apart.
+  def test_a_step_half_way_between_two_wakes_is_on_the_earlier
+    fall = NoteFall.new(steps: 4, after: 384, every: 256)
+
+    assert_equal [0, 4], (0..1).map { |wakes| fall.attenuation_after_wakes(0, wakes, 1r) }
+  end
+
+  def test_at_a_wake_a_frame_the_wakes_are_the_frames
+    fall = NoteFall.new(steps: 1, after: 853, every: 569)
+
+    assert_equal((0..40).map { |frames| fall.attenuation_at(3, frames) }, (0..40).map { |wakes| fall.attenuation_after_wakes(3, wakes, 1r) })
+  end
+
+  # A player that takes a wake at a time off a wait, keeping what is short of a 256th, stands where
+  # the rule does after any number of wakes: no step is lost or moved by rounding.
+  def test_a_wake_counted_in_whole_numbers_does_not_drift
+    frames = Rational(715_909, 1_194_720)
+    count = NoteFall.wake_count(frames)
+    wait = -count.half_whole
+    under = count.half_part
+
+    1000.times do |wakes|
+      assert_equal(-((wakes * frames) + (frames / 2)) * 256, wait - Rational(under, count.parts), "after #{wakes} wakes")
+      under += count.part
+      if under >= count.parts
+        under -= count.parts
+        wait -= 1
+      end
+      wait -= count.whole
+    end
+  end
+
+  # The wake of a timer at 997/7 or 2997/50 wakes a second on the Genesis, in 60ths of a second:
+  # the driver's wake is a whole number of 65535ths of a screen line there, so the fraction of a
+  # 256th it takes needs more than 32 bits. A player adds a part and what is left over before it
+  # compares them, so both together must stay inside 32 bits, and each wake stays within 2**-31
+  # of a 256th of the exact one.
+  def test_a_wake_whose_exact_count_does_not_fit_is_counted_by_the_nearest_that_does
+    [Rational(6_588_157_584, 15_639_032_105), Rational(15_654_687_024, 15_639_032_105)].each do |frames|
+      count = NoteFall.wake_count(frames)
+      counted = count.whole + Rational(count.part, count.parts)
+      half = count.half_whole + Rational(count.half_part, count.parts)
+
+      assert_operator count.part + (count.parts - 1), :<, 2**32, "a part and what is left over fit for #{frames}"
+      assert_operator count.half_part, :<, count.parts
+      assert_operator (counted - (frames * 256)).abs, :<=, Rational(1, 2**31), "the wake of #{frames}"
+      assert_equal counted, half * 2
+    end
+  end
+
   def test_a_fall_starts_from_the_attenuation_the_note_was_struck_at
     fall = NoteFall.new(steps: 4, after: 256, every: 256)
 

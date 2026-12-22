@@ -56,6 +56,10 @@ module VBlank
             FALL_ATTENUATION = "rt sound fall attenuation"
             FALL_EVERY = "rt sound fall every"
             FALL_WAIT = "rt sound fall wait"
+            # ...and, where a fall is counted a wake at a time (Wakes.fall_count), a long for each
+            # voice: how much less than FALL_WAIT the wait is, in parts of a 256th of a frame
+            # (Audio::NoteFall::WakeCount).
+            FALL_UNDER = "rt sound fall under"
             # ...and, in a game with a song that keeps the fraction of a frame its loop has, how many 256ths of a frame later the
             # first drop of the note being struck falls than on the song's first time round (IR::Tunes.fall_shift), set by the
             # music for the length of the note's commands and nought otherwise.
@@ -115,27 +119,31 @@ module VBlank
             # driver timer (whose wakes already keep time, Wakes).
             def blank_ticks?(memory) = memory.reserved?(TICKED_IN_BLANK)
 
-            def reserve(memory, falls: false, exact_loop: false, blank_ticks: false)
+            def reserve(memory, falls: false, exact_loop: false, blank_ticks: false, falls_on_wakes: false)
               [ON, LOGGED, TICKS_LEFT].each { |name| memory.reserve(name, 2) }
               [STATEMENT_RUNNING, TICKED_IN_BLANK, TICKED_BEFORE_WAIT].each { |name| memory.reserve(name, 2) } if blank_ticks
               [VOLUMES, STEPS, COUNTS].each { |name| memory.reserve(name, VOICES * 2) }
               [FALL_STEPS, FALL_ATTENUATION, FALL_EVERY].each { |name| memory.reserve(name, VOICES * 2) } if falls
               memory.reserve(FALL_WAIT, VOICES * 4) if falls
+              memory.reserve(FALL_UNDER, VOICES * 4) if falls && falls_on_wakes
               memory.reserve(FALL_SHIFT, 2) if falls && exact_loop
               memory.reserve(LOG_SHIFT, LOG_LENGTH * 2) if falls && exact_loop
               memory.reserve(LOG, LOG_LENGTH * 2)
               memory.reserve(LOGGED_BY_PASS, Frame::STEPS_KEPT * LOGGED_SLOT_BYTES)
             end
 
-            # +songs+ for a game with songs, whose player (Music) runs where each wait ends; +samples+ for one
-            # that plays recordings (Recordings), whose count moves on there and whose Z80 shares the FM chip.
-            def emit(asm, memory, songs: false, samples: false, clock_driver: false)
+            # +songs+ for a game with songs, whose player (Music) runs where each wait ends;
+            # +samples+ for one that plays recordings (Recordings), whose count moves on there and
+            # whose Z80 shares the FM chip. +fall_count+ (Audio::NoteFall::WakeCount) for a game
+            # whose falls are counted a wake at a time, or nil for one that counts them a frame at a
+            # time.
+            def emit(asm, memory, songs: false, samples: false, clock_driver: false, fall_count: nil)
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
               emit_log(asm, at, samples, memory)
               clock_driver ? emit_chip_writes(asm, at, samples, clock_driver: true) : emit_chip_writes(asm, at, samples)
               emit_loudness(asm, at, fm: memory.reserved?(Music::FM_MARK), falls: memory.reserved?(FALL_STEPS))
               emit_fades(asm, at)
-              emit_falls(asm, at, memory) if memory.reserved?(FALL_STEPS)
+              emit_falls(asm, at, memory, fall_count) if memory.reserved?(FALL_STEPS)
               emit_frame(asm, memory, at, songs, samples)
             end
 
@@ -406,14 +414,18 @@ module VBlank
               asm.rts
             end
 
-            # rt_sound_fall(voice and steps, every): the voice, set to a volume by the [:loud ...] before it, dropping
-            # that many steps of attenuation every so many 256ths of a frame from now on.
-            # rt_sound_fall_after(voice, wait): its first drop that many 256ths of a frame on, the bias
-            # ChipWrites added to keep it from being negative (Audio::NoteFall::FIRST_WAIT_BIAS) and the half of a frame that
-            # rounds a drop to the frame nearest it (Audio::NoteFall#wait_to_first_drop), plus FALL_SHIFT.
-            # rt_sound_falls: every falling voice, a frame on. A drop is due while its wait is nought or less, and
-            # a wait that has run out counts the next from the one before, so no drop is lost to a frame's length.
-            def emit_falls(asm, at, memory)
+            # rt_sound_fall(voice and steps, every): the voice, set to a volume by the [:loud ...]
+            # before it, dropping that many steps of attenuation every so many 256ths of a frame
+            # from now on. rt_sound_fall_after(voice, wait): its first drop that many 256ths of a
+            # frame on, the bias ChipWrites added to keep it from being negative
+            # (Audio::NoteFall::FIRST_WAIT_BIAS) and the half of a frame that rounds a drop to the
+            # frame nearest it (Audio::NoteFall#wait_to_first_drop), plus FALL_SHIFT.
+            # rt_sound_falls: every falling voice, a frame on, or a wake on where +count+ is given
+            # (Wakes, after each wake's song and effects, so a note's first wake is the one that
+            # struck it). A drop is due while its wait is nought or less, and a wait that has run
+            # out counts the next from the one before, so no drop is lost to a frame's length.
+            def emit_falls(asm, at, memory, count)
+              half = count ? count.half_whole : VBlank::Audio::NoteFall::HALF_FRAME
               asm.label("rt_sound_fall")
               asm.tst(:w, at.call(ON))
               asm.branch(:eq, "rt_sound_fall_done")
@@ -457,7 +469,7 @@ module VBlank
               asm.add(:w, asm.d(2), asm.d(2)) # four bytes a voice
               asm.moveq(0, asm.d(3))
               asm.move(:w, asm.d(1), asm.d(3))
-              asm.sub(:l, asm.imm(VBlank::Audio::NoteFall::FIRST_WAIT_BIAS + VBlank::Audio::NoteFall::HALF_FRAME), asm.d(3)) # what ChipWrites added, then the half that rounds
+              asm.sub(:l, asm.imm(VBlank::Audio::NoteFall::FIRST_WAIT_BIAS + half), asm.d(3)) # what ChipWrites added, then the half that rounds
               if memory.reserved?(FALL_SHIFT)
                 asm.move(:w, at.call(FALL_SHIFT), asm.d(0))
                 asm.ext(:l, asm.d(0))
@@ -465,11 +477,21 @@ module VBlank
               end
               asm.lea(at.call(FALL_WAIT), asm.a(1))
               asm.move(:l, asm.d(3), asm.idx(1, 0, 2, :w))
+              if count
+                asm.lea(at.call(FALL_UNDER), asm.a(1))
+                asm.move(:l, asm.imm(count.half_part), asm.idx(1, 0, 2, :w))
+              end
               asm.rts
 
               asm.label("rt_sound_falls")
+              # A held tune's falls stand still: with no voice an effect's too, that is all of them.
+              if count && Music.holds?(memory) && !Music.shares_voices?(memory)
+                asm.tst(:w, at.call(Music::TUNE_HELD))
+                asm.branch(:ne, "rt_sound_falls_held")
+              end
               asm.moveq(6, asm.d(4)) # the voices from the last, two bytes a voice
               asm.label("rt_sound_falls_voice")
+              emit_skip_effectless_fall(asm, at, memory) if count && Music.holds?(memory) && Music.shares_voices?(memory)
               asm.lea(at.call(FALL_STEPS), asm.a(2))
               asm.move(:w, asm.idx(2, 0, 4, :w), asm.d(1))
               asm.branch(:eq, "rt_sound_falls_next")
@@ -497,7 +519,11 @@ module VBlank
               asm.add(:l, asm.d(3), asm.d(5))
               asm.bra("rt_sound_falls_due")
               asm.label("rt_sound_falls_counted")
-              asm.sub(:l, asm.imm(VBlank::Audio::NoteFall::PRECISION), asm.d(5))
+              if count
+                emit_count_wake(asm, memory, count)
+              else
+                asm.sub(:l, asm.imm(VBlank::Audio::NoteFall::PRECISION), asm.d(5))
+              end
               asm.label("rt_sound_falls_written")
               asm.move(:l, asm.d(5), asm.ind(3))
               asm.tst(:w, asm.d(6))
@@ -508,7 +534,34 @@ module VBlank
               asm.label("rt_sound_falls_next")
               asm.subq(:w, 2, asm.d(4))
               asm.branch(:pl, "rt_sound_falls_voice")
+              asm.label("rt_sound_falls_held")
               asm.rts
+            end
+
+            # A wake taken off the wait in D5 of the voice whose FALL_WAIT is at A3
+            # (Audio::NoteFall::WakeCount). The part of a 256th that is not yet taken is that
+            # voice's FALL_UNDER, the same distance along for each voice. D3 is used for it.
+            def emit_count_wake(asm, memory, count)
+              under = asm.disp(3, memory.displacement(FALL_UNDER) - memory.displacement(FALL_WAIT))
+              asm.move(:l, under, asm.d(3))
+              asm.add(:l, asm.imm(count.part), asm.d(3))
+              asm.cmp(:l, asm.imm(count.parts), asm.d(3))
+              asm.branch(:cs, "rt_sound_falls_parted")
+              asm.sub(:l, asm.imm(count.parts), asm.d(3))
+              asm.subq(:l, 1, asm.d(5))
+              asm.label("rt_sound_falls_parted")
+              asm.move(:l, asm.d(3), under)
+              asm.sub(:l, asm.imm(count.whole), asm.d(5))
+            end
+
+            # A held tune's fall stands still, and a sound effect's on the same voices goes on.
+            # Goes to "rt_sound_falls_next" where the voice in D4 is the held tune's.
+            def emit_skip_effectless_fall(asm, at, memory)
+              asm.tst(:w, at.call(Music::TUNE_HELD))
+              asm.branch(:eq, "rt_sound_falls_moving")
+              asm.jsr(asm.abs_l("rt_sfx_effect_holds"))
+              asm.branch(:eq, "rt_sound_falls_next")
+              asm.label("rt_sound_falls_moving")
             end
 
             # rt_sound_fades: every PSG voice moving its own loudness, a frame on. A step's count in 256ths

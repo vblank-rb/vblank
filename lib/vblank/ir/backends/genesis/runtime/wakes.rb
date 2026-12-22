@@ -225,7 +225,19 @@ module VBlank
               emit_begin(asm, at, plan, clock_driver: clock_driver)
               emit_stopping(asm, at, clock_driver: clock_driver)
               emit_song_step(asm, at, plan)
-              emit_wake(asm, at, memory, plan, effects: effects, level: level)
+              emit_wake(asm, at, memory, plan, effects: effects, level: level, falls: falls && !fall_count(plan).nil?)
+            end
+
+            # How long a wake of this game's timer is, for the falls to count
+            # (Audio::NoteFall::WakeCount), or nil where it wakes once a frame and a fall is counted
+            # a frame at a time. It is counted in the 60ths of a second a fall's times are kept in
+            # (Audio::Score::FRAME_RATE), not in the console's own frames.
+            def fall_count(plan)
+              return if wake_units(plan) == frame_units(plan)
+
+              genesis = VBlank::Console.described(:genesis)
+              seconds = Rational(wake_units(plan) * genesis.cycles_a_line, plan.units * genesis.cycles_a_second)
+              VBlank::Audio::NoteFall.wake_count(seconds * VBlank::Audio::Score::FRAME_RATE)
             end
 
             # rt_wakes_start: the music volume at full (a game that never sets one plays at full, as
@@ -477,7 +489,7 @@ module VBlank
               asm.label("rt_wakes_on_blank_done")
               asm.jsr(asm.abs_l("rt_recordings_frame")) if samples
               asm.jsr(asm.abs_l("rt_sound_fades"))
-              asm.jsr(asm.abs_l("rt_sound_falls")) if falls
+              asm.jsr(asm.abs_l("rt_sound_falls")) if falls && !fall_count(plan)
               asm.tst(:w, asm.ind(M68000::SP))
               asm.branch(:eq, "rt_wakes_not_logged")
               asm.jsr(asm.abs_l("rt_sound_pass_logged"))
@@ -698,7 +710,7 @@ module VBlank
             # song picked up starts, then the tempo counts each add their step, the effects asked
             # for start and move on, the song walks a tick where its count came round, and the
             # voices step.
-            def emit_wake(asm, at, memory, plan, effects:, level:)
+            def emit_wake(asm, at, memory, plan, effects:, level:, falls:)
               asm.label("rt_music_wake")
               # Where the Z80 plays the songs (ClockPlayer), the 68000's wake does nothing.
               if ClockDriver.plays_songs?
@@ -738,6 +750,7 @@ module VBlank
               asm.jsr(asm.abs_l("rt_music_slides")) if Music.slides?(memory)
               asm.jsr(asm.abs_l("rt_music_wobbles")) if Music.wobbles?(memory)
               asm.jsr(asm.abs_l("rt_music_shapes")) if Music.steps_shapes?(memory)
+              asm.jsr(asm.abs_l("rt_sound_falls")) if falls
               # Where the wake is about to return: the emulator reads when the processor reaches it
               # (SoundClock). A label costs no bytes.
               asm.label("rt_music_wake_done")
