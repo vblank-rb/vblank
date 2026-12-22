@@ -206,6 +206,54 @@ class TestCore < Minitest::Test
     end
   end
 
+  # POLLS_TIMER_0, with a read of port 0 after each tick: mov a,$F4.
+  LOOKS_AFTER_TIMER_0 = [
+    0x8F, 0x04, 0xFA, 0x8F, 0x01, 0xF1,
+    0xE4, 0xFD, # L: mov a,$FD
+    0xF0, 0xFC, #    beq L
+    0xE4, 0xF4, #    mov a,$F4   the look
+    0x2F, 0xF8  #    bra L
+  ].freeze
+
+  # Port 0 holds the same byte from the upload's last word on, so the log of port reads lists it
+  # once; the look after each tick is listed all the same, with the byte and the tick it followed.
+  def test_the_first_read_of_port_0_after_each_tick_is_listed_though_the_byte_is_unchanged
+    Dir.mktmpdir do |dir|
+      core = RubySNESEmulator::Core.new(HandMadeCartridge.write(dir, uploads_to_the_sound_unit(LOOKS_AFTER_TIMER_0)))
+      assert_equal [0, []], core.take_timer_looks, "the first ask starts the log"
+      core.take_timer_ticks
+      core.take_port_reads
+
+      10.times { core.run_frame }
+      _, ticks = core.take_timer_ticks
+      _, reads = core.take_port_reads
+      dropped, looks = core.take_timer_looks
+
+      assert_equal 0, dropped
+      assert_operator looks.size, :>, 100
+      assert_equal [LOOKS_AFTER_TIMER_0.size + 2], looks.map(&:value).uniq
+      assert_equal ticks.first(looks.size).map(&:dsp_clocks), looks.map(&:tick_dsp_clocks)
+      assert_operator reads.count { |read| read.port.zero? }, :<, 20, "the port read log keeps changed bytes alone"
+    ensure
+      core&.destroy
+    end
+  end
+
+  def test_a_tick_with_no_read_of_port_0_before_the_next_is_listed_as_not_looked
+    Dir.mktmpdir do |dir|
+      core = RubySNESEmulator::Core.new(HandMadeCartridge.write(dir, uploads_to_the_sound_unit(POLLS_TIMER_0)))
+      core.take_timer_looks
+
+      10.times { core.run_frame }
+      _, looks = core.take_timer_looks
+
+      assert_operator looks.size, :>, 100
+      assert_equal [nil], looks.map(&:value).uniq
+    ensure
+      core&.destroy
+    end
+  end
+
   def setup
     @dir = Dir.mktmpdir
     @core = RubySNESEmulator::Core.new(HandMadeCartridge.write(@dir, RED_BACKDROP))

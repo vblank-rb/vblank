@@ -933,3 +933,119 @@ index fffe0ae..50e19a9 100644
  	vblank_memory(id, size);
  	return size;
  }
+diff --git a/bsnes/sfc/dsp/dsp.cpp b/bsnes/sfc/dsp/dsp.cpp
+index f11ac60..03e0c57 100644
+--- a/bsnes/sfc/dsp/dsp.cpp
++++ b/bsnes/sfc/dsp/dsp.cpp
+@@ -57,7 +57,34 @@ static uint32 vblankReadDropped = 0;
+ static uint8* vblankReadTaken = nullptr;
+ static int vblankReadLast[4] = {-1, -1, -1, -1};
+ 
++//VBLANK PROBE: what mailbox 0 held at the sound unit's first read of it after each tick, changed or not
++//(vblankTimerLooksTake). The log of port reads keeps a read only where the byte changed, so a program
++//that looked after a tick and found the old byte leaves nothing there. Sixteen bytes an entry: whether
++//it looked (0 where the next tick came with no read between), the byte, two bytes unused, the S-DSP's
++//clocks at the tick's read as a little-endian word of 32 bits (as the tick's own entry holds them), and
++//the 65816's master clocks at the look as one of 64. The take is the count of entries not kept (past a
++//million) as a word of 32 bits, then the entries, and from the first ask on it is never empty.
++static uint8* vblankLookLog = nullptr;
++static uint vblankLookCount = 0;
++static uint32 vblankLookDropped = 0;
++static uint8* vblankLookTaken = nullptr;
++static bool vblankLookOwed = false;
++static uint32 vblankLookTick = 0;
++
++static auto vblankLookAdd(uint8 looked, uint8 value) -> void {
++  vblankLookOwed = false;
++  if(vblankLookCount >= vblankSoundEntries) { vblankLookDropped++; return; }
++  uint8* entry = vblankLookLog + vblankLookCount++ * 16;
++  entry[0] = looked;
++  entry[1] = value;
++  entry[2] = 0;
++  entry[3] = 0;
++  for(uint byte : range(4)) entry[4 + byte] = vblankLookTick >> (byte * 8);
++  for(uint byte : range(8)) entry[8 + byte] = vblankClocks >> (byte * 8);
++}
++
+ auto vblankPortRead(uint8 port, uint8 value) -> void {
++  if(port == 0 && vblankLookOwed) vblankLookAdd(1, value);
+   if(!vblankReadLog) return;
+   if(vblankReadLast[port] == value) return;
+   vblankReadLast[port] = value;
+@@ -83,7 +110,23 @@ static uint vblankTickCount = 0;
+ static uint32 vblankTickDropped = 0;
+ static uint8* vblankTickTaken = nullptr;
+ 
++auto vblankTimerLooksTake(uint& size) -> uint8* {
++  if(!vblankLookLog) vblankLookLog = (uint8*)malloc(vblankSoundEntries * 16);
++  size = 4 + vblankLookCount * 16;
++  vblankLookTaken = (uint8*)realloc(vblankLookTaken, size);
++  for(uint byte : range(4)) vblankLookTaken[byte] = vblankLookDropped >> (byte * 8);
++  memcpy(vblankLookTaken + 4, vblankLookLog, vblankLookCount * 16);
++  vblankLookCount = 0;
++  vblankLookDropped = 0;
++  return vblankLookTaken;
++}
++
+ auto vblankTimerTick(uint8 timer, uint8 count) -> void {
++  if(vblankLookLog) {
++    if(vblankLookOwed) vblankLookAdd(0, 0);
++    vblankLookOwed = true;
++    vblankLookTick = vblankDspClocks;
++  }
+   if(!vblankTickLog) return;
+   if(vblankTickCount >= vblankSoundEntries) { vblankTickDropped++; return; }
+   uint8* entry = vblankTickLog + vblankTickCount++ * 16;
+@@ -192,6 +235,7 @@ auto DSP::power(bool reset) -> void {
+   if(!reset) vblankVoicesSilent = 0;
+   //VBLANK PROBE: every port word is new to a console just switched on (vblankPortRead).
+   if(!reset) for(uint port : range(4)) vblankReadLast[port] = -1;
++  if(!reset) vblankLookOwed = false;
+ 
+   if(!reset) {
+     if(!configuration.hacks.dsp.echoShadow) {
+diff --git a/bsnes/target-libretro/libretro.cpp b/bsnes/target-libretro/libretro.cpp
+index 8bb715e..8aebbdf 100644
+--- a/bsnes/target-libretro/libretro.cpp
++++ b/bsnes/target-libretro/libretro.cpp
+@@ -828,6 +828,8 @@ RETRO_API unsigned retro_get_region()
+ // Sixty-four bytes, live and written by the harness: the sixteen addresses the arrivals are logged at (4 bytes each,
+ // little-endian; 0xffffffff for none).
+ #define RETRO_MEMORY_VBLANK_ARRIVAL_WATCH 0x800F
++// What mailbox 0 held at the first read of it after each tick (SuperFamicom::vblankTimerLooksTake in sfc/dsp/dsp.cpp).
++#define RETRO_MEMORY_VBLANK_TIMER_LOOKS 0x8010
+ 
+ namespace SuperFamicom {
+ auto vblankArrivalsTake(uint& size) -> uint8*;
+@@ -836,6 +838,7 @@ auto vblankProfileTake(uint& size) -> uint8*;
+ auto vblankSoundWritesTake(uint& size) -> uint8*;
+ auto vblankPortReadsTake(uint& size) -> uint8*;
+ auto vblankTimerTicksTake(uint& size) -> uint8*;
++auto vblankTimerLooksTake(uint& size) -> uint8*;
+ extern uint8 vblankVoicesSilent;
+ }
+ 
+@@ -844,6 +847,7 @@ static uint8 *vblank_profile = nullptr;
+ static uint8 *vblank_sound_writes = nullptr;
+ static uint8 *vblank_port_reads = nullptr;
+ static uint8 *vblank_timer_ticks = nullptr;
++static uint8 *vblank_timer_looks = nullptr;
+ static uint8 *vblank_arrivals = nullptr;
+ 
+ static uint8 *vblank_memory(unsigned id, uint &size)
+@@ -877,6 +881,7 @@ RETRO_API void *retro_get_memory_data(unsigned id)
+ 	if (id == RETRO_MEMORY_VBLANK_SOUND_WRITES) return vblank_sound_writes;
+ 	if (id == RETRO_MEMORY_VBLANK_PORT_READS) return vblank_port_reads;
+ 	if (id == RETRO_MEMORY_VBLANK_TIMER_TICKS) return vblank_timer_ticks;
++	if (id == RETRO_MEMORY_VBLANK_TIMER_LOOKS) return vblank_timer_looks;
+ 	if (id == RETRO_MEMORY_VBLANK_WATCH) return vblank_watch_bytes;
+ 	if (id == RETRO_MEMORY_VBLANK_ARRIVALS) return vblank_arrivals;
+ 	if (id == RETRO_MEMORY_VBLANK_ARRIVAL_WATCH) return vblank_arrival_watch_bytes;
+@@ -890,6 +895,7 @@ RETRO_API size_t retro_get_memory_size(unsigned id)
+ 	if (id == RETRO_MEMORY_VBLANK_SOUND_WRITES) { vblank_sound_writes = SuperFamicom::vblankSoundWritesTake(size); return size; }
+ 	if (id == RETRO_MEMORY_VBLANK_PORT_READS) { vblank_port_reads = SuperFamicom::vblankPortReadsTake(size); return size; }
+ 	if (id == RETRO_MEMORY_VBLANK_TIMER_TICKS) { vblank_timer_ticks = SuperFamicom::vblankTimerTicksTake(size); return size; }
++	if (id == RETRO_MEMORY_VBLANK_TIMER_LOOKS) { vblank_timer_looks = SuperFamicom::vblankTimerLooksTake(size); return size; }
+ 	if (id == RETRO_MEMORY_VBLANK_WATCH) return sizeof(vblank_watch_bytes);
+ 	if (id == RETRO_MEMORY_VBLANK_ARRIVALS) { vblank_arrivals = SuperFamicom::vblankArrivalsTake(size); return size; }
+ 	if (id == RETRO_MEMORY_VBLANK_ARRIVAL_WATCH) return sizeof(vblank_arrival_watch_bytes);

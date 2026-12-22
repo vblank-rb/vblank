@@ -54,6 +54,7 @@ module RubySNESEmulator
     WATCH = 0x800D
     ARRIVALS = 0x800E
     ARRIVAL_WATCH = 0x800F
+    TIMER_LOOKS = 0x8010
 
     # The S-DSP's eight voices, numbered as its registers are ($x0 to $xF for voice x).
     VOICES = (0..7)
@@ -315,6 +316,35 @@ module RubySNESEmulator
         TimerTick.new(timer: timer, count: count, dsp_clocks: dsp, master_clocks: master)
       end
       [dropped, ticks]
+    end
+
+    # What the sound unit's program found in mailbox 0 (port 0) at its first read of it after a tick
+    # (#take_timer_looks): +value+, or nil where the next tick came with no read between, the tick's
+    # +tick_dsp_clocks+ (the dsp_clocks of its TimerTick) and the 65816's +master_clocks+ at the
+    # read.
+    TimerLook = Data.define(:value, :tick_dsp_clocks, :master_clocks)
+
+    # THE FIRST READ OF MAILBOX 0 AFTER EACH TICK since this was last asked, oldest first: [dropped,
+    # looks], looks an Array of TimerLooks. The log of port reads (#take_port_reads) keeps a read
+    # only where the word changed, so a program that looked and found the old word shows here alone.
+    # The order of a tick, this read and any other read of a port is the sound unit's own. The first
+    # ask starts the log and answers nothing. A tick whose read has not come yet is listed once it
+    # has.
+    def take_timer_looks
+      bytes = memory(TIMER_LOOKS)
+      refuse_core_without_timer_looks! if bytes.empty?
+
+      dropped = bytes.unpack1("L<")
+      looks = bytes.byteslice(4..).unpack("CCxxL<Q<" * ((bytes.bytesize - 4) / 16)).each_slice(4).map do |looked, value, dsp, master|
+        TimerLook.new(value: looked.zero? ? nil : value, tick_dsp_clocks: dsp, master_clocks: master)
+      end
+      [dropped, looks]
+    end
+
+    # A core built from the probe patch before it logged the look after a tick.
+    private def refuse_core_without_timer_looks!
+      raise LoadError, "#{CoreLibrary.path} was built from an older probe patch, which cannot log what the sound " \
+                       "unit reads after a timer tick. Build it again with `rake compile_core` in ruby-snes-emulator/."
     end
 
     # Makes the core log each time the 65816 is about to start an instruction at one of +addresses+, sixteen at
