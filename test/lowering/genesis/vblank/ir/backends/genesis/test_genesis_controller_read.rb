@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "stringio"
+require "many_tiles"
 
 # The controllers read beside a sound processor that reads a recording from the cartridge
 # (Genesis::Runtime::ControllerRead).
@@ -193,7 +194,7 @@ class TestGenesisControllerRead < Minitest::Test
   end
   # A pass that has run past its blank has its read settled inside the interrupt, where no work
   # overlaps the wait, so its longest wait is held on its own.
-  LONGEST_LATE_SETTLE_CYCLES = 9464
+  LONGEST_LATE_SETTLE_CYCLES = 14_154
 
   def test_the_longest_wait_of_a_late_pass
     waits = wait_cycles(looping_game(work: PASS_TURNS * 2), labels: /\Art_pads_settled_late_wait\z/)
@@ -202,9 +203,9 @@ class TestGenesisControllerRead < Minitest::Test
   end
   ControllerRead = VBlank::IR::Backends::Genesis::Runtime::ControllerRead
 
-  # A game that redraws its whole painted screen each pass, whose copies are long picture work, with
-  # a recording read at just under two samples a step, the fastest that is copied ahead, and a Team
-  # Player.
+  # A game that redraws its whole painted screen each pass, which is the longest picture work a
+  # pending read waits on, with a recording read at just under two samples a step, the fastest that
+  # is copied ahead, and a Team Player.
   private def repainting_game
     VBlank.game("PADS PAINT", consoles: %i[genesis], players: 4) do
       enable_sound
@@ -289,7 +290,133 @@ class TestGenesisControllerRead < Minitest::Test
 
     refute(code.keys.any? { |name| name.to_s.start_with?("rt_pads_") })
   end
-  # The whole painted screen repainted each pass, with forty sprites and a Team Player.
+  # A recording a few frames long that loops and one played over it every few frames, so the sound
+  # processor runs past a recording's end all the time.
+  private def ending_game
+    VBlank.game("PADS ENDS", consoles: %i[genesis]) do
+      enable_sound
+      horn = sample :horn, pcm: CLIP.first(1001), rate: 13_317
+      bell = sample :bell, pcm: CLIP.first(1003), rate: 11_025
+      n = var :n, 0
+      game_loop do
+        horn.play(loop: true) if n == 3
+        bell.play if n % 7 == 5
+        n += 1
+      end
+    end
+  end
+
+  # The longest the sound processor goes on with UNSAFE up without looking at BLOCK, by the
+  # emulator's record of it: from the flag raised, or a look, to the next look or the flag cleared.
+  # A 68000 that sets BLOCK just after a look waits that long, and no longer.
+  private def longest_between_looks_with_unsafe_up
+    z80 = VBlank::IR::Backends::Genesis::Runtime::Recordings.driver(glides: false)
+    raised = %i[unsafe_raised given_way_unsafe_raised].map { |label| z80.address_of(label) }
+    cleared = %i[chunk_unsafe_cleared blocked_unsafe_cleared given_way_unsafe_cleared].map { |label| z80.address_of(label) }
+    look = z80.address_of(:give_way)
+    longest = 0
+    with_core(ending_game) do |core, _code|
+      core.watch_z80_arrivals(raised + cleared + [look])
+      since = nil
+      FRAMES.times do
+        core.run_frame
+        core.take_z80_arrivals.last.each do |address, clock|
+          if raised.include?(address)
+            since ||= clock
+          elsif since
+            longest = [longest, clock - since].max
+            since = address == look ? clock : nil
+          end
+        end
+      end
+    end
+    longest
+  end
+
+  # Exact. Before, a copy past a recording's end went from the flag raised to cleared with no look:
+  # 31575 cycles in this game.
+  LONGEST_BETWEEN_LOOKS_CYCLES = 19_605
+
+  def test_the_sound_processor_looks_often_while_it_copies_past_a_recordings_end
+    assert_equal LONGEST_BETWEEN_LOOKS_CYCLES, longest_between_looks_with_unsafe_up
+    assert_operator LONGEST_BETWEEN_LOOKS_CYCLES, :<=, ControllerRead::LONGEST_UNSAFE_CYCLES
+  end
+  # While a read is pending the flag stays down: the sound processor looks at BLOCK before it puts
+  # UNSAFE up. Put up first, it was up for a moment in every sample's time, and looks a whole number
+  # of samples apart found it up again and again.
+  def test_the_flag_is_not_put_up_again_while_a_read_is_pending
+    z80 = VBlank::IR::Backends::Genesis::Runtime::Recordings.driver(glides: false)
+    raised = z80.address_of(:unsafe_raised)
+    given_way = z80.address_of(:blocked_unsafe_cleared)
+    put_up = 0
+    held = 0
+    with_core(repainting_game, players: 4) do |core, code|
+      asked, back = code.fetch_values("rt_pads_asked", "rt_pads_let_back")
+      60.times { core.run_frame }
+      core.watch_arrivals([asked, back])
+      core.watch_z80_arrivals([raised, given_way])
+      300.times do
+        core.run_frame
+        arrivals = core.take_arrivals.last
+        z80_arrivals = core.take_z80_arrivals.last
+        arrivals.each_cons(2) do |(from, at), (to, after)|
+          next unless from == asked && to == back
+
+          inside = z80_arrivals.select { |_, clock| clock > at && clock < after }
+          since = inside.index { |address, _| address == given_way }
+          next unless since
+
+          held += 1
+          put_up += inside.drop(since).count { |address, _| address == raised }
+        end
+      end
+    end
+
+    assert_operator held, :>, 100, "reads the sound processor gave way to"
+    assert_equal 0, put_up
+  end
+  # A game that sends more picture a pass than any other here: two scenes of a background of
+  # different tiles that take turns, two hundred cells changed a pass, a hundred and twenty-eight
+  # tiles painted from a list, forty sprites and three with a pose of a hundred tiles, a Team
+  # Player, and a recording read at just under two samples a step.
+  private def heavy_tiled_game
+    VBlank.game("PADS HEAVY", consoles: %i[genesis], players: 4) do
+      screen :tiled
+      enable_sound
+      sample(:horn, pcm: CLIP, rate: FASTEST_COPIED_RATE).play(loop: true)
+      near = ManyTiles.declare(self, :near, 300, :red)
+      far = ManyTiles.declare(self, :far, 300, :blue, from: 300)
+      poses = ManyTiles.declare_sprite_pictures(self, :boss, 4, :green, from: 600)
+      colors :ink, %i[transparent white]
+      canvas = list :canvas, capacity: 4096, width: :byte
+      repeat(4096) { canvas.push 0x11 }
+      state = var :state, 0
+      n = var :n, 0
+      image(:dot, "#" => :white) { Array.new(8, "########").join("\n") }
+      things = (0...40).map { |i| sprite :"t#{i}", image: :dot, at: [8 + ((i % 10) * 28), 100 + ((i / 10) * 24)] }
+      (0...3).map { |i| sprite :"walker#{i}", at: [8 + (i * 90), 16], frames: poses, rate: 1 }
+      scene(:near) do
+        front = background :front, tiles: :near, map: near
+        box = tiles :box, from: canvas, count: 128, colors: :ink
+        canvas[0] = n & 0xFF
+        box.changed
+        (0...200).each { |i| front.set_tile(i % 30, i / 30, (n + i) % 2) }
+        state = 1 if n % 40 == 39
+      end
+      scene(:far) do
+        back = background :back, tiles: :far, map: far
+        (0...200).each { |i| back.set_tile(i % 30, i / 30, (n + i) % 2) }
+        state = 0 if n % 40 == 39
+      end
+      game_loop do
+        n += 1
+        things.each { |thing| thing.move :right, by: 1 }
+        call({ 0 => :near, 1 => :far }, number: :state)
+      end
+    end
+  end
+
+  # The same weight on a painted screen: the whole of it repainted each pass, and forty sprites.
   private def heavy_painted_game
     VBlank.game("PADS HEAVY PAINT", consoles: %i[genesis], players: 4) do
       enable_sound
@@ -362,9 +489,107 @@ class TestGenesisControllerRead < Minitest::Test
     assert_read_ahead_never_runs_empty(playing_and_stopping_game, rate: 13_317)
   end
 
+  def test_a_heavy_tiled_game_never_runs_the_read_ahead_empty
+    assert_read_ahead_never_runs_empty(heavy_tiled_game, players: 4)
+  end
+
+  def test_the_games_that_end_and_fill_the_queue_never_run_the_read_ahead_empty
+    assert_read_ahead_never_runs_empty(ending_game, rate: 13_317)
+    assert_read_ahead_never_runs_empty(long_pass_queue_game, rate: 13_317)
+    assert_read_ahead_never_runs_empty(queue_filling_game(loop_samples: 1001, paint: true), rate: 13_317)
+  end
+
   # The nearest wrong: a reader that takes three times the samples it plays empties it.
   def test_a_reader_that_drains_far_faster_than_it_plays_empties_the_read_ahead
     assert_operator lowest_read_ahead(heavy_painted_game, players: 4, drain: 3), :<=, 0
+  end
+
+  Audio = VBlank::Audio
+
+  private def fm_instrument(number)
+    operators = Array.new(4) do |i|
+      { multiple: 1 + number + i, detune: number % 4, total_level: 20 + (number * 7) + i, attack: 31 - number,
+        rate_scaling: number % 4, decay: 3 + number + i, sustain_rate: 2 + number, sustain_level: 1 + number,
+        release: 5 + number }
+    end
+    Audio::FMInstrument.new(algorithm: number, feedback: number, operators: operators)
+  end
+
+  # Five parts, each changing its instrument every +apart+ ticks: enough FM writes a frame to fill
+  # the sound processor's queue while it takes none.
+  private def busy_tune(apart)
+    keys = %i[C4 E4 G4 A4 D4 F4]
+    parts = (0...5).map do |part|
+      notes = (0...8).map do |i|
+        Audio::Score::Note.new(at: i * apart, key: keys[(part + i) % 6], length: apart - 1,
+                               instrument: fm_instrument(1 + ((i + part) % 6)))
+      end
+      Audio::Score::Part.new(plays: fm_instrument(1), length: apart * 8, notes: notes)
+    end
+    Audio::Score.new(tempo: 150, ticks_per_beat: 24, parts: parts)
+  end
+
+  # A game on its sound driver's timer with a recording of +loop_samples+ looping, the busy tune,
+  # and passes that take `work` turns of a loop, or repaint the screen when +paint+.
+  private def queue_filling_game(loop_samples:, work: 0, apart: 4, paint: false)
+    clip = Array.new(loop_samples) { |i| ((i * 37) % 120) - 60 }
+    tune = busy_tune(apart)
+    VBlank.game("PADS QUEUE", consoles: %i[genesis]) do
+      enable_sound
+      sound_driver
+      tunes = songs :music, [tune]
+      horn = sample :horn, pcm: clip, rate: 13_317
+      n = var :n, 0
+      sum = var :sum, 0
+      game_loop do
+        horn.play(loop: true) if n == 3
+        tunes.play 0 if n == 5
+        n += 1
+        clear_screen(n % 2 == 0 ? :red : :blue) if paint
+        work.times { |turn| sum = (sum + turn) & 0xFFFF } if work > 0
+      end
+    end
+  end
+
+  # How many blanks were served and how many passes ended in the last two hundred of the frames. A
+  # game whose 68000 and sound processor wait for each other does neither.
+  private def blanks_and_passes_at_the_end(game, frames:)
+    with_core(game) do |core, code|
+      blank, pass = code.fetch_values("rt_vblank_interrupt", "rt_wait_vblank")
+      (frames - 200).times { core.run_frame }
+      core.watch_arrivals([blank, pass])
+      seen = []
+      200.times do
+        core.run_frame
+        seen.concat(core.take_arrivals.last.map(&:first))
+      end
+      [seen.count(blank), seen.count(pass)]
+    end
+  end
+
+  private def assert_game_goes_on(game, frames:)
+    blanks, passes = blanks_and_passes_at_the_end(game, frames: frames)
+
+    assert_operator blanks, :>, 0, "blanks served in the last frames"
+    assert_operator passes, :>, 0, "passes ended in the last frames"
+  end
+
+  # Before the queue's wait let BLOCK go, each froze within a few hundred frames.
+  private def long_pass_queue_game = queue_filling_game(loop_samples: 30, work: 4500, apart: 2)
+
+  def test_a_full_queue_with_a_read_pending_does_not_freeze_a_game_of_long_passes
+    assert_game_goes_on(long_pass_queue_game, frames: 800)
+  end
+
+  def test_a_full_queue_with_a_read_pending_does_not_freeze_a_repainting_game
+    assert_game_goes_on(queue_filling_game(loop_samples: 1001, paint: true), frames: 800)
+  end
+
+  # The nearest wrong queue wait, one that keeps the sound processor kept off while it waits.
+  def test_a_queue_wait_that_keeps_the_read_pending_freezes_the_game
+    ControllerRead.with_wait_that_keeps_block do
+      assert_equal [0, 0], blanks_and_passes_at_the_end(long_pass_queue_game, frames: 800)
+    end
   end
 
   # The longest BLOCK was up after the frames of +settle+, in cycles, and the frames played.

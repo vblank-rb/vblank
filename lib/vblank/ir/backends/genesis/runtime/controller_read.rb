@@ -41,6 +41,26 @@ module VBlank
           # would not do: one left over from before the game's first sleep makes a blank in the
           # setup look like one a pass is asleep for.
           #
+          # ### The loops in which the 68000 waits for the sound processor
+          #
+          # While BLOCK is set, the sound processor gets off the cartridge and takes nothing from
+          # its queue. So no loop that waits for it to do something may run with BLOCK set, or each
+          # waits for the other for good. Every such loop is made by #emit_wait_for_z80, which
+          # clears BLOCK before it waits and leaves a pending read pending:
+          #
+          # * rt_z80_queued, a place in the sound processor's queue: every write to the FM chip and
+          #   every recording's play, stop and glide, from the interrupt, a pass's wait and the
+          #   game's code.
+          # * rt_fm_write_claim, the song player's write of the FM chip left whole (Sound): in that
+          #   build the read is made at once and BLOCK is never left set.
+          #
+          # The loops that wait with BLOCK set are the read's own (rt_pads_settled and its two
+          # others, rt_z80_kept_off_for_pad): they wait for UNSAFE to clear, which is what BLOCK
+          # asks for, and nothing else is needed of the 68000 for it.
+          # Also waited for, with no BLOCK to clear: the Z80's bus (the hardware gives it, whatever
+          # the program runs), the FM chip's busy flag (a bounded count), and the song player's
+          # ready flag as the game starts, before the first blank is read.
+          #
           # A game with nothing to keep off the cartridge builds none of this.
           module ControllerRead
             PENDING = "rt pads pending" # 1 from a blank that found the Z80 in until its read is made
@@ -61,8 +81,10 @@ module VBlank
             # then, and plays on from what it has read ahead. These are what that must fit in, in
             # cycles of the console's master clock.
 
-            # The longest the Z80 keeps UNSAFE up once BLOCK is set: a chunk past a recording's end
-            # with a picture's copy stopping it in the middle. Measured, to be counted.
+            # The longest the Z80 runs with UNSAFE up once BLOCK is set. Measured, to be counted:
+            # it was seen with no look between the steps past a recording's end, where the Z80 now
+            # looks, so it is on the high side. A picture's copy that stops the Z80 counts with the
+            # picture, below.
             LONGEST_UNSAFE_CYCLES = 36_405
             # ### The longest part of a picture a read waits on
             #
@@ -108,9 +130,48 @@ module VBlank
 
             def never_looks? = Thread.current.thread_variable_get(:genesis_settle_never_looks) == true
 
+            # Runs the block with a wait on the sound processor that leaves BLOCK as it was, which a
+            # test builds to show that a game then freezes.
+            def with_wait_that_keeps_block
+              before = Thread.current.thread_variable_get(:genesis_wait_keeps_block)
+              Thread.current.thread_variable_set(:genesis_wait_keeps_block, true)
+              yield
+            ensure
+              Thread.current.thread_variable_set(:genesis_wait_keeps_block, before)
+            end
+
+            def wait_keeps_block? = Thread.current.thread_variable_get(:genesis_wait_keeps_block) == true
+
             def reserve(memory)
               memory.reserve(PENDING, 2)
               memory.reserve(ASLEEP, 2)
+            end
+
+            # A loop in which the 68000 waits for the sound processor to do something, at +label+.
+            # The block looks, with the bus held, and branches to +ready+ when what is waited for is
+            # so. Otherwise BLOCK at +block+ is cleared, the bus let go of for a while (+pause+
+            # waits, where there is one), and the look made again. +block+ is nil for a build in
+            # which a read is never left pending. With +reask+ the bus is asked for again after the
+            # wait, for a look that expects it held.
+            #
+            # A read left pending stays so (PENDING), and the next look sets BLOCK again. Clearing
+            # it here, where the bus is held already, is one write that waits for nothing. Settling
+            # the read first would be a second wait, inside a routine that holds interrupts off,
+            # before the sound processor could take anything.
+            #
+            # The sound processor does not empty its queue while it gives way instead. An entry
+            # takes it longer than a tick, so a queue emptied there would lengthen the longest it
+            # is on the cartridge and the time between samples, and it would grow a program that has
+            # to end below its read-ahead. Nor would it cover its other waits on BLOCK.
+            def emit_wait_for_z80(asm, label:, ready:, block: nil, pause: nil, reask: true)
+              asm.label(label)
+              yield ready
+              asm.clr(:b, block) unless block.nil? || wait_keeps_block?
+              Recordings.emit_bus_released(asm)
+              pause&.call
+              Recordings.emit_bus_requested(asm) if reask
+              asm.bra(label)
+              asm.label(ready)
             end
 
             # How long the lowest read-ahead lasts at the fastest step that is copied ahead, just

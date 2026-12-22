@@ -343,18 +343,18 @@ module VBlank
             # an entry is taken (ENTRY_CALL).
             def emit_queued(asm, entry_ats)
               mail = ->(field) { asm.abs_l(Z80_MEMORY + MAILBOX + field) }
-              asm.label("rt_z80_queued")
-              asm.move(:b, mail.call(QUEUE_READ), asm.d(2))
-              asm.sub(:b, mail.call(QUEUE_WRITTEN), asm.d(2))
-              asm.subq(:b, 1, asm.d(2))
-              asm.branch(:ne, "rt_z80_queued_room") # the places free, less the one kept empty
-              emit_bus_released(asm)
-              asm.move(:w, asm.imm(QUEUE_FULL_WAIT), asm.d(2))
-              asm.label("rt_z80_queued_full")
-              asm.dbra(asm.d(2), "rt_z80_queued_full")
-              emit_bus_requested(asm)
-              asm.bra("rt_z80_queued")
-              asm.label("rt_z80_queued_room")
+              pause = lambda do
+                asm.move(:w, asm.imm(QUEUE_FULL_WAIT), asm.d(2))
+                asm.label("rt_z80_queued_full")
+                asm.dbra(asm.d(2), "rt_z80_queued_full")
+              end
+              ControllerRead.emit_wait_for_z80(asm, label: "rt_z80_queued", ready: "rt_z80_queued_room",
+                                                    block: mail.call(BLOCK), pause: pause) do |ready|
+                asm.move(:b, mail.call(QUEUE_READ), asm.d(2))
+                asm.sub(:b, mail.call(QUEUE_WRITTEN), asm.d(2))
+                asm.subq(:b, 1, asm.d(2))
+                asm.branch(:ne, ready) # the places free, less the one kept empty
+              end
               asm.moveq(0, asm.d(2))
               asm.move(:b, mail.call(QUEUE_WRITTEN), asm.d(2))
               asm.lea(asm.abs_l(Z80_MEMORY + QUEUE), asm.a(1))
@@ -750,6 +750,11 @@ module VBlank
             # UNSAFE before looking leaves no moment where the 68000 could set BLOCK and find UNSAFE clear
             # while a chunk is under way. UNSAFE is cleared after each chunk.
             #
+            # A chunk that runs past the recording's end, its loop or a bank's end has more to do
+            # than a copy, so it looks at BLOCK again between its steps (:give_way). And once BLOCK
+            # has been seen, a tick's way back to the copy looks at BLOCK before it puts UNSAFE up
+            # (#emit_tick_fill_target).
+            #
             # The reader steps through FIFO by the play's step, a whole part and a fraction in 256ths, so a
             # recording plays at any pitch from the one copy. A copy that runs past the end of the window
             # onto the cartridge, or past the end of the recording, is taken back to that end, and the next
@@ -810,6 +815,7 @@ module VBlank
                 emit_fm_set(z)
                 emit_bank_shown(z)
                 emit_copy_past_end(z)
+                emit_give_way(z)
                 emit_direct_play(z)
                 emit_glide_entry(z) if glides
               end.assembled.tap do |program|
@@ -1146,6 +1152,7 @@ module VBlank
               z.exx
               z.load :a, UNSAFE_COPYING
               z.load [mailbox_at(UNSAFE)], :a
+              z.label(:unsafe_raised)
               z.load :a, [mailbox_at(BLOCK)]
               z.or_a :a
               z.jump :nz, :blocked
@@ -1163,13 +1170,16 @@ module VBlank
               z.load :d, FIFO >> 8 # the chunk that ends it moves DE off FIFO's page
               z.xor_a :a
               z.load [mailbox_at(UNSAFE)], :a
+              z.label(:chunk_unsafe_cleared)
               z.exx
               z.jump :fill_poll, at: :chunk_copied_then # :fill_poll, or the first chunks' own jump
 
               z.label(:blocked)
               z.xor_a :a
               z.load [mailbox_at(UNSAFE)], :a
+              z.label(:blocked_unsafe_cleared)
               z.exx
+              emit_tick_fill_target(z, :fill_unless_blocked)
               z.label(:blocked_wait)
               z.load :a, [:de]
               z.rrca
@@ -1177,6 +1187,12 @@ module VBlank
               z.load :a, [mailbox_at(BLOCK)]
               z.or_a :a
               z.jump :nz, :blocked_wait
+              # Through here, so a tick's way back to the copy is the plain one again.
+              z.label(:fill_unless_blocked)
+              z.load :a, [mailbox_at(BLOCK)]
+              z.or_a :a
+              z.jump :nz, :blocked_wait
+              emit_tick_fill_target(z, :fill)
               z.jump :fill
 
               # :chunk_tick, called in the second set with A the chip's status turned right once: the tick
@@ -1205,6 +1221,18 @@ module VBlank
               z.load :a, [:de]
               z.rrca
               z.jump :nc, :full
+            end
+
+            # Where a tick's way back to the copy goes (:tick_fill). While BLOCK is set it goes to
+            # :fill_unless_blocked, which looks at BLOCK before :fill puts UNSAFE up: put up first,
+            # it is up for a moment in every sample's time while the 68000 waits for it to come
+            # down. Written into the jump, so a copy with nothing asked of it costs the same as
+            # ever. In the first set.
+            def emit_tick_fill_target(z, target)
+              z.push :hl
+              z.load :hl, target
+              z.load [:tick_fill], :hl
+              z.pop :hl
             end
 
             # Where in a chunk the tick is looked for: after this many bytes of it. A tick that comes while
@@ -1275,7 +1303,7 @@ module VBlank
               emit_fill_looked_at(z)
               z.label(:entry_looked_for)
               z.data_bytes(ENTRY_NONE) # a NOP, or the call the 68000 writes over it
-              z.jump :c, :fill
+              z.jump :c, :fill, at: :tick_fill
               z.label(:owed_looked_for)
               z.data_bytes(ENTRY_NONE) # likewise
               z.jump :full
@@ -1433,6 +1461,30 @@ module VBlank
               z.load [:direct_end_high], :a
             end
 
+            # :give_way, in the second set inside a chunk that has more to do than a copy: if BLOCK
+            # is set, UNSAFE is cleared and the ticks sounded until it is clear, then the order of a
+            # chunk's start again, UNSAFE first and then BLOCK. A copy past an end takes a bank
+            # shown and a second copy, the longest the Z80 is on the cartridge, so it looks between
+            # them. A is lost.
+            def emit_give_way(z)
+              z.label(:give_way)
+              z.load :a, [mailbox_at(BLOCK)]
+              z.or_a :a
+              z.ret :z
+              z.xor_a :a
+              z.load [mailbox_at(UNSAFE)], :a
+              z.label(:given_way_unsafe_cleared)
+              z.label(:give_way_wait)
+              emit_chunk_tick_looked_for(z)
+              z.load :a, [mailbox_at(BLOCK)]
+              z.or_a :a
+              z.jump :nz, :give_way_wait
+              z.load :a, UNSAFE_COPYING
+              z.load [mailbox_at(UNSAFE)], :a
+              z.label(:given_way_unsafe_raised)
+              z.jump :give_way
+            end
+
             # :copy_past_end, in the second set, called from a chunk that ran past its end: the bytes past
             # it taken back off FIFO, HL moved to where the copy goes on, and as many copied from there, so
             # the chunk is whole. Past the window's end, the next bank from the window's start; past the
@@ -1446,6 +1498,7 @@ module VBlank
             def emit_copy_past_end(z)
               z.label(:copy_past_end)
               z.load :d, FIFO >> 8 # FIFO's page
+              z.call :give_way
               emit_chunk_tick_looked_for(z)
               z.load :a, [:end_low]
               z.load :b, :a
@@ -1477,6 +1530,7 @@ module VBlank
               z.load [playing_at(PLAYING_LOOPED)], :a
               z.load :hl, [playing_at(PLAYING_LOOP_AT)]
               z.label(:copy_moved_on)
+              z.call :give_way
               emit_chunk_tick_looked_for(z)
               z.load :a, :c
               z.or_a :a

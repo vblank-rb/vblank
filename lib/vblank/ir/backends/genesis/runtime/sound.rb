@@ -236,13 +236,12 @@ module VBlank
             def emit_fm_write_claimed_open(asm)
               asm.move_from_sr(asm.pre(M68000::SP))
               asm.ori_to_sr(Frame::INTERRUPTS_OFF_BITS)
-              asm.label("rt_fm_write_claim")
-              Recordings.emit_bus_requested(asm)
-              asm.tst(:b, asm.abs_l(Recordings::Z80_MEMORY + ClockDriver::WRITING))
-              asm.branch(:eq, "rt_fm_write_claimed")
-              Recordings.emit_bus_released(asm)
-              asm.bra("rt_fm_write_claim")
-              asm.label("rt_fm_write_claimed")
+              claim = { label: "rt_fm_write_claim", ready: "rt_fm_write_claimed", reask: false }
+              ControllerRead.emit_wait_for_z80(asm, **claim) do |ready|
+                Recordings.emit_bus_requested(asm)
+                asm.tst(:b, asm.abs_l(Recordings::Z80_MEMORY + ClockDriver::WRITING))
+                asm.branch(:eq, ready)
+              end
             end
 
             # A write (D0, D1) of the FM chip that changes nothing dropped, inline: to rt_fm_write_done when
