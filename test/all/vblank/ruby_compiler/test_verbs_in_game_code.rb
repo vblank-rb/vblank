@@ -260,8 +260,10 @@ class TestVerbsInGameCode < Minitest::Test
   end
 
   # A number the block adds to is added to once for each row it is asked, as the game plays.
+  # The block is asked for every row of the screen on every frame, so how far the dot has gone
+  # after a number of passes is the console's screen height times that number, a hundredth of it.
   def test_scroll_each_row_counts_the_rows_it_is_asked
-    plays_alike(spots: [[0, 142], [4, 142], [10, 142], [20, 142], [30, 142], [50, 142], [90, 142]], passes: 40) do
+    game = proc do
       screen :tiled
       image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
       tiles :stripes, "#" => :bar
@@ -275,6 +277,15 @@ class TestVerbsInGameCode < Minitest::Test
       end
       game_loop { dot.x = asked / 100 % 200 }
     end
+    white = VBlank::Testing.shown(:white)
+    left_edges = []
+    player = game_player
+    player.each_vblank { left_edges << (0...120).find { |x| player.screen.pixel(x, 142) == white } }
+    player.run(built_program(:compiled, &game), frames: 40)
+
+    rows = VBlank::Console.described(game_console).screen_height
+    expected = (1...40).map { |pass| rows * (pass - framework_drawing_lag) / 100 }
+    assert_equal expected, left_edges.drop(1)
   end
 
   # Ruby's `break` would leave the verb, which runs for every row as the game plays.
