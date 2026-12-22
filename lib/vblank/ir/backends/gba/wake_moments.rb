@@ -45,6 +45,11 @@ module VBlank
         #   (DriverTimer's LOOK, marked :asks) and the wake is entered in that part. That is the
         #   runtime's own rule for a wake whose interrupt was held off, and it restarts the timer,
         #   so the interrupt that was to come for it never does.
+        # - A wake whose moment is a vertical blank itself is entered in the dispatch that answers
+        #   that blank, which can be before the timer overflows within its step. The driver does
+        #   its sound work from the blank then, so a note the wake starts is in the slice that
+        #   blank mixes, as MusicPlayer2000 does its work from the blank (pokeemerald,
+        #   src/m4a.c, m4aSoundMain). Only that dispatch, and only that wake.
         class WakeMoments
           Wake = Data.define(:number, :moment)
 
@@ -175,7 +180,7 @@ module VBlank
             name = name_of(wake)
             return "#{name} was not entered, though its interrupt was answered by clock #{span.end}" unless entry
             return "#{name} was entered at #{where(entry.cycle)} (clock #{entry.cycle}), before its moment" if entry.cycle < wake.moment - phase_at(entry.cycle)
-            return "#{name} was entered at #{where(entry.cycle)} (clock #{entry.cycle}), before its interrupt was raised at clock #{span.begin}" if span && entry.cycle < span.begin && !asked_in_part?(entry)
+            return "#{name} was entered at #{where(entry.cycle)} (clock #{entry.cycle}), before its interrupt was raised at clock #{span.begin}" if span && entry.cycle < span.begin && !asked_in_part?(entry) && !entered_on_its_blank?(wake, entry)
             return nil if span.nil? || entry.cycle <= span.end
 
             "#{name} was entered at #{where(entry.cycle)} (clock #{entry.cycle}), after the part of the interrupt routine that answered its interrupt finished at clock #{span.end}"
@@ -222,6 +227,28 @@ module VBlank
           def asked_in_part?(entry)
             began = @arrivals.reverse_each.find { |arrival| arrival.kind == :enters && arrival.cycle < entry.cycle }
             began && arrivals_of(:asks).any? { |asked| asked.cycle > began.cycle && asked.cycle < entry.cycle }
+          end
+
+          # Whether +wake+'s moment is a blank and +entry+ is in the dispatch that answered that
+          # blank: the first one entered once it was raised, not yet left.
+          def entered_on_its_blank?(wake, entry)
+            blank = blank_raised_for(wake) or return false
+            answered = arrivals_of(:enters).find { |arrival| arrival.cycle >= blank.cycle } or return false
+
+            answered.cycle < entry.cycle && @arrivals.none? { |arrival| arrival.kind == :leaves && arrival.cycle > answered.cycle && arrival.cycle < entry.cycle }
+          end
+
+          # The raise of the blank +wake+'s moment is, or nil for a wake off the blanks. It is found
+          # by number, counting the blanks recorded from the one the driver's clock started in: the
+          # emulator's frames can run a few cycles long, more with each one, where the console's
+          # are fixed (GBATEK, "LCD Dimensions and Timings"), so its clock does not say which.
+          def blank_raised_for(wake)
+            frame = @timeline.timer_wake(wake.number) / @console.cycles_a_frame
+            return unless frame.denominator == 1
+
+            blanks = @clock.raises.select { |raised| raised.kind == :vblank }
+            nought = blanks.index { |raised| raised.cycle == @nought } or return nil
+            blanks[nought + frame.to_i - 1]
           end
 
           # The first place a blank asked the routine to look after the wake's moment, the blank

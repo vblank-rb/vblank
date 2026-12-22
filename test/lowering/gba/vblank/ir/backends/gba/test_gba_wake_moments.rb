@@ -19,6 +19,7 @@ class TestGBAWakeMoments < Minitest::Test
 
   ASKED_ON = [20, 33, 46, 59, 72].freeze
   FRAMES = 90
+  FRAME_RATE = Rational(Console.cycles_a_second, FRAME)
 
   # What the nearest-wrong builds change while a cartridge is made, switched on per thread so the
   # interpreter and every other build in the process are left as they are.
@@ -520,6 +521,115 @@ class TestGBAWakeMoments < Minitest::Test
 
   def test_the_overflow_after_a_period_that_began_where_a_wake_could_write_the_reload_is_refused
     assert_match(/within a count of no wake's moment/, an_overflow_after_the_hold(period_began: :after_hold).timing_difference.to_s)
+  end
+
+  # A tune with a voice whose notes are shaped, so the screen's interrupt leaves its shape step
+  # and mix until after the wake due on its blank (GBA#splits_blank_round_wake?). +rows+ bends two
+  # backgrounds, which has the mix in the blank too.
+  private def shaped_game(rate:, rows: false)
+    VBlank.build("GBASHAPED", console: :gba, out: nil, err: nil) do
+      screen(rows ? :tiled : :bitmap)
+      enable_sound
+      sound_driver interrupts_per_second: rate if rate
+      instrument :tone, pcm: (0...4000).map { |n| ((n % 23) * 9) - 100 }, rate: 8000, note: :C4
+      song(:tune) do
+        tempo 150
+        voice(:keys, plays: :tone, envelope: { attack: 0.05, release: 0.2 }) { |v| 8.times { |i| v.note(i.even? ? :C4 : :E4, :eighth) } }
+        voice(:lead) { |v| 8.times { v.note :C5, :eighth } }
+      end
+      play_song :tune
+      timer :clock, per_second: 10
+      if rows
+        image(:back_bar, "." => :blue, "#" => :red) { (["##......"] * 8).join("\n") }
+        image(:front_bar, "." => :transparent, "#" => :white) { (["....##.."] * 8).join("\n") }
+        tiles :back_set, "#" => :back_bar
+        tiles :front_set, "#" => :front_bar
+        back = background :back, tiles: :back_set, map: Array.new(20) { "#" * 30 }
+        front = background :front, tiles: :front_set, map: Array.new(20) { "#" * 30 }
+        back.scroll_each_row { |row| row % 8 }
+        front.scroll_each_row { |row| -(row % 8) }
+      end
+      game_loop {}
+    end
+  end
+
+  def test_a_shaped_songs_wakes_played_on_the_blank_are_in_order
+    [FRAME_RATE, FRAME_RATE / 2, FRAME_RATE * 2, FRAME_RATE * 8].each do |rate|
+      [false, true].each { |rows| assert_in_order(shaped_game(rate: rate, rows: rows)) }
+    end
+  end
+
+  # Arrivals where the first wake's moment is the second blank (a wake a frame), and a timer's
+  # raise a little after it.
+  private def on_blank_moments(arrivals, raise_after: 900, blanks: [FRAME, FRAME * 2])
+    timeline = VBlank::IR::SoundTimeline.new(console: Console, wakes_a_second: FRAME_RATE)
+    started = [arrival(:enters, FRAME + 34), arrival(:clock_started, FRAME + 60), arrival(:leaves, FRAME + 100)]
+    raises = blanks.map { |cycle| GBA::SoundClock::Raised.new(kind: :vblank, cycle: cycle) }
+    clock = Clock.new(started + arrivals, raises + [raised((FRAME * 2) + raise_after)], [], :timer0)
+    GBA::WakeMoments.new(clock, timeline, [], Console)
+  end
+
+  private def the_raises_own_part = a_part_with_no_wake((FRAME * 2) + 1200)
+
+  def test_a_wake_on_the_blank_played_in_that_blanks_dispatch_before_the_timer_raises_is_in_order
+    moments = on_blank_moments(a_wake_part((FRAME * 2) + 30) + the_raises_own_part)
+
+    assert_nil moments.timing_difference
+  end
+
+  # The emulator's blanks fall further off the frame's grid with each frame, so the wake's blank
+  # is found by counting blanks and not by its clock.
+  def test_a_wake_on_a_blank_the_emulator_raised_late_is_in_order
+    late = (FRAME * 2) + 100
+    moments = on_blank_moments(a_wake_part(late + 30) + the_raises_own_part, blanks: [FRAME, late])
+
+    assert_nil moments.timing_difference
+  end
+
+  # Past the wake's moment on the grid, but before its blank is raised.
+  def test_a_wake_on_the_blank_played_before_that_blank_is_raised_late_is_refused
+    late = (FRAME * 2) + 500
+    moments = on_blank_moments(a_wake_part((FRAME * 2) + 100) + the_raises_own_part, blanks: [FRAME, late])
+
+    assert_match(/wake 1 .*before its interrupt was raised/, moments.timing_difference.to_s)
+  end
+
+  def test_a_wake_on_a_blank_that_was_never_raised_is_not_matched_to_the_blank_before
+    moments = on_blank_moments(a_wake_part((FRAME * 2) + 30) + the_raises_own_part, blanks: [FRAME])
+
+    assert_match(/wake 1 .*before its interrupt was raised/, moments.timing_difference.to_s)
+  end
+
+  def test_a_wake_on_the_blank_played_before_the_raise_in_a_later_dispatch_is_refused
+    arrivals = a_part_with_no_wake((FRAME * 2) + 30) + a_wake_part((FRAME * 2) + 200) + the_raises_own_part
+
+    assert_match(/wake 1 .*before its interrupt was raised/, on_blank_moments(arrivals).timing_difference.to_s)
+  end
+
+  def test_a_wake_on_the_blank_played_before_that_blank_is_refused
+    arrivals = a_wake_part((FRAME * 2) - 700) + the_raises_own_part
+
+    assert_match(/wake 1 .*before its/, on_blank_moments(arrivals).timing_difference.to_s)
+  end
+
+  def test_a_wake_on_the_blank_played_twice_is_refused
+    arrivals = a_wake_part((FRAME * 2) + 30) + a_wake_part((FRAME * 2) + 1200)
+
+    assert_match(/more wakes were entered/, on_blank_moments(arrivals).timing_difference.to_s)
+  end
+
+  def test_a_wake_on_the_blank_not_played_is_refused
+    arrivals = a_part_with_no_wake((FRAME * 2) + 30) + the_raises_own_part
+
+    assert_match(/wake 1 .*was not entered/, on_blank_moments(arrivals).timing_difference.to_s)
+  end
+
+  # Off a blank there is no such state: entered after its moment and before its raise is early.
+  def test_a_wake_off_the_blank_played_before_its_raise_is_refused
+    at = first_wake_at
+    moments = moments_over(a_wake_part(at + 30) + a_part_with_no_wake(at + 1200), [raised(at + 900)])
+
+    assert_match(/wake 1 .*before its interrupt was raised/, moments.timing_difference.to_s)
   end
 
   # On the line match, the first line at or after the wake's moment raises no interrupt of its own
