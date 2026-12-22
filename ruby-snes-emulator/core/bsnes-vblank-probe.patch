@@ -1049,3 +1049,118 @@ index 8bb715e..8aebbdf 100644
  	if (id == RETRO_MEMORY_VBLANK_WATCH) return sizeof(vblank_watch_bytes);
  	if (id == RETRO_MEMORY_VBLANK_ARRIVALS) { vblank_arrivals = SuperFamicom::vblankArrivalsTake(size); return size; }
  	if (id == RETRO_MEMORY_VBLANK_ARRIVAL_WATCH) return sizeof(vblank_arrival_watch_bytes);
+diff --git a/bsnes/sfc/dsp/dsp.cpp b/bsnes/sfc/dsp/dsp.cpp
+index 03e0c57..5093cb1 100644
+--- a/bsnes/sfc/dsp/dsp.cpp
++++ b/bsnes/sfc/dsp/dsp.cpp
+@@ -30,18 +30,38 @@ static uint vblankSoundCount = 0;
+ static uint32 vblankSoundDropped = 0;
+ static uint8* vblankSoundTaken = nullptr;
+ 
+-auto vblankSoundWrite(uint8 kind, uint8 address, uint8 value) -> void {
++static auto vblankSoundEntry(uint8 kind, uint8 address, uint8 value, uint8 high) -> void {
+   if(!vblankSoundLog) return;
+   if(vblankSoundCount >= vblankSoundEntries) { vblankSoundDropped++; return; }
+   uint8* entry = vblankSoundLog + vblankSoundCount++ * 16;
+   entry[0] = kind;
+   entry[1] = address;
+   entry[2] = value;
+-  entry[3] = 0;
++  entry[3] = high;
+   for(uint byte : range(4)) entry[4 + byte] = vblankDspClocks >> (byte * 8);
+   for(uint byte : range(8)) entry[8 + byte] = vblankClocks >> (byte * 8);
+ }
+ 
++auto vblankSoundWrite(uint8 kind, uint8 address, uint8 value) -> void {
++  vblankSoundEntry(kind, address, value, 0);
++}
++
++//VBLANK PROBE: the sound unit's program writing the sound RAM addresses the harness names (four at most),
++//kept in the same log as its S-DSP writes, in the order it makes them, so a harness can tell which writes
++//came before the program's own mark of a piece of its work. An entry of kind 2: the address's low byte,
++//the value, the address's high byte, then the clocks as for every write. With none named nothing is kept,
++//and the check is one flag.
++uint32 vblankRamWatch[4] = {0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff};
++bool vblankRamWatched = false;
++
++auto vblankRamWrite(uint16 address, uint8 value) -> void {
++  for(uint watch : range(4)) {
++    if(vblankRamWatch[watch] != address) continue;
++    vblankSoundEntry(2, address, value, address >> 8);
++    return;
++  }
++}
++
+ //VBLANK PROBE: when the sound unit's program first sees each word the 65816 wrote to an APU port: an
+ //entry for a read of $F4-$F7 that finds a value other than the last one that port gave it (the first
+ //read of a port counts), so a program polling a port in a loop leaves one entry for each word and not one
+diff --git a/bsnes/sfc/smp/memory.cpp b/bsnes/sfc/smp/memory.cpp
+index 32af649..512ab58 100644
+--- a/bsnes/sfc/smp/memory.cpp
++++ b/bsnes/sfc/smp/memory.cpp
+@@ -30,9 +30,13 @@ auto SMP::read(uint16 address) -> uint8 {
+   }
+ }
+ 
++extern bool vblankRamWatched;  //VBLANK PROBE: sfc/dsp/dsp.cpp
++auto vblankRamWrite(uint16 address, uint8 value) -> void;  //VBLANK PROBE: sfc/dsp/dsp.cpp
++
+ auto SMP::write(uint16 address, uint8 data) -> void {
+   wait(address);
+   writeRAM(address, data);  //even IO writes affect underlying RAM
++  if(vblankRamWatched) vblankRamWrite(address, data);  //VBLANK PROBE: a named address is logged
+   if((address & 0xfff0) == 0x00f0) writeIO(address, data);
+ }
+ 
+diff --git a/bsnes/target-libretro/libretro.cpp b/bsnes/target-libretro/libretro.cpp
+index 8aebbdf..25ff598 100644
+--- a/bsnes/target-libretro/libretro.cpp
++++ b/bsnes/target-libretro/libretro.cpp
+@@ -26,6 +26,9 @@ namespace SuperFamicom { extern uint32_t vblankWatch[2]; extern uint8_t vblankWa
+ static uint8_t vblank_watch_bytes[9] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0};
+ // The addresses the 65816's arrivals are logged at (RETRO_MEMORY_VBLANK_ARRIVAL_WATCH, SuperFamicom::vblankArrivalWatch in sfc/cpu/cpu.cpp).
+ namespace SuperFamicom { extern uint32_t vblankArrivalWatch[16]; }
++// The sound RAM addresses whose writes are logged (RETRO_MEMORY_VBLANK_RAM_WATCH, SuperFamicom::vblankRamWatch in sfc/dsp/dsp.cpp).
++namespace SuperFamicom { extern uint32_t vblankRamWatch[4]; extern bool vblankRamWatched; }
++static uint8_t vblank_ram_watch_bytes[16] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+ static uint8_t vblank_arrival_watch_bytes[64] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+ 
+ static int run_ahead_frames = 0;
+@@ -649,6 +652,12 @@ RETRO_API void retro_run()
+ 	for (unsigned watch = 0; watch < 16; watch++)
+ 		SuperFamicom::vblankArrivalWatch[watch] = vblank_arrival_watch_bytes[watch * 4] | (vblank_arrival_watch_bytes[watch * 4 + 1] << 8)
+ 			| (vblank_arrival_watch_bytes[watch * 4 + 2] << 16) | ((uint32_t)vblank_arrival_watch_bytes[watch * 4 + 3] << 24);
++	SuperFamicom::vblankRamWatched = false;
++	for (unsigned watch = 0; watch < 4; watch++) {
++		SuperFamicom::vblankRamWatch[watch] = vblank_ram_watch_bytes[watch * 4] | (vblank_ram_watch_bytes[watch * 4 + 1] << 8)
++			| (vblank_ram_watch_bytes[watch * 4 + 2] << 16) | ((uint32_t)vblank_ram_watch_bytes[watch * 4 + 3] << 24);
++		if (SuperFamicom::vblankRamWatch[watch] != 0xffffffff) SuperFamicom::vblankRamWatched = true;
++	}
+ 	bool is_fast_forwarding = false;
+ 	environ_cb(RETRO_ENVIRONMENT_GET_FASTFORWARDING, &is_fast_forwarding);
+ 	if (is_fast_forwarding || run_ahead_frames == 0)
+@@ -830,6 +839,8 @@ RETRO_API unsigned retro_get_region()
+ #define RETRO_MEMORY_VBLANK_ARRIVAL_WATCH 0x800F
+ // What mailbox 0 held at the first read of it after each tick (SuperFamicom::vblankTimerLooksTake in sfc/dsp/dsp.cpp).
+ #define RETRO_MEMORY_VBLANK_TIMER_LOOKS 0x8010
++// Sixteen bytes, live and written by the harness: the four sound RAM addresses whose writes are logged (4 bytes each).
++#define RETRO_MEMORY_VBLANK_RAM_WATCH 0x8011
+ 
+ namespace SuperFamicom {
+ auto vblankArrivalsTake(uint& size) -> uint8*;
+@@ -885,6 +896,7 @@ RETRO_API void *retro_get_memory_data(unsigned id)
+ 	if (id == RETRO_MEMORY_VBLANK_WATCH) return vblank_watch_bytes;
+ 	if (id == RETRO_MEMORY_VBLANK_ARRIVALS) return vblank_arrivals;
+ 	if (id == RETRO_MEMORY_VBLANK_ARRIVAL_WATCH) return vblank_arrival_watch_bytes;
++	if (id == RETRO_MEMORY_VBLANK_RAM_WATCH) return vblank_ram_watch_bytes;
+ 	return vblank_memory(id, size);
+ }
+ 
+@@ -899,6 +911,7 @@ RETRO_API size_t retro_get_memory_size(unsigned id)
+ 	if (id == RETRO_MEMORY_VBLANK_WATCH) return sizeof(vblank_watch_bytes);
+ 	if (id == RETRO_MEMORY_VBLANK_ARRIVALS) { vblank_arrivals = SuperFamicom::vblankArrivalsTake(size); return size; }
+ 	if (id == RETRO_MEMORY_VBLANK_ARRIVAL_WATCH) return sizeof(vblank_arrival_watch_bytes);
++	if (id == RETRO_MEMORY_VBLANK_RAM_WATCH) return sizeof(vblank_ram_watch_bytes);
+ 	vblank_memory(id, size);
+ 	return size;
+ }

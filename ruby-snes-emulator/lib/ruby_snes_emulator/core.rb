@@ -55,6 +55,7 @@ module RubySNESEmulator
     ARRIVALS = 0x800E
     ARRIVAL_WATCH = 0x800F
     TIMER_LOOKS = 0x8010
+    RAM_WATCH = 0x8011
 
     # The S-DSP's eight voices, numbered as its registers are ($x0 to $xF for voice x).
     VOICES = (0..7)
@@ -253,26 +254,51 @@ module RubySNESEmulator
     end
 
     # One write to the sound unit (#take_sound_writes): +to+ is :port, the 65816 writing one of the four
-    # APU ports ($2140 to $2143, +address+ 0 to 3), or :dsp, the sound unit's program writing an S-DSP
-    # register (+address+ 0 to 0x7F; KON is 0x4C, KOFF 0x5C). +dsp_clocks+ is the S-DSP's clocks since the
+    # APU ports ($2140 to $2143, +address+ 0 to 3); :dsp, the sound unit's program writing an S-DSP
+    # register (+address+ 0 to 0x7F; KON is 0x4C, KOFF 0x5C); or :ram, the program writing one of the
+    # sound RAM addresses named (#log_ram_writes_at). +dsp_clocks+ is the S-DSP's clocks since the
     # core was switched on, 32 a sample at 32000 samples a second, and +master_clocks+ the 65816's master
     # clocks (a scanline is 1364). A port write's S-DSP clocks are exact, the sound unit being brought up
-    # to the 65816 before it; an S-DSP write's master clocks are as far as the 65816 had run, which the
-    # sound unit runs ahead of by up to its slice.
+    # to the 65816 before it; an S-DSP or RAM write's master clocks are as far as the 65816 had run, which
+    # the sound unit runs ahead of by up to its slice.
     SoundWrite = Data.define(:to, :address, :value, :dsp_clocks, :master_clocks)
+    SOUND_WRITE_TARGETS = %i[port dsp ram].freeze
 
     # EVERY WRITE TO THE SOUND UNIT since this was last asked, oldest first: [dropped, writes], writes an
     # Array of SoundWrites and dropped how many more than a million came in one take, counted and not
-    # kept. The first ask starts the log and answers nothing.
+    # kept. The first ask starts the log and answers nothing. Where RAM addresses are logged, a take that
+    # dropped any raises: a log with a write missing cannot be read as what the program did.
     def take_sound_writes
       bytes = memory(SOUND_WRITES)
       return [0, []] if bytes.empty?
 
       dropped = bytes.unpack1("L<")
-      writes = bytes.byteslice(4..).unpack("CCCxL<Q<" * ((bytes.bytesize - 4) / 16)).each_slice(5).map do |to, address, value, dsp, master|
-        SoundWrite.new(to: to.zero? ? :port : :dsp, address: address, value: value, dsp_clocks: dsp, master_clocks: master)
+      raise "#{dropped} writes to the sound unit were not kept: the log is full. Take it more often." if dropped.positive? && @ram_watched
+
+      writes = bytes.byteslice(4..).unpack("CCCCL<Q<" * ((bytes.bytesize - 4) / 16)).each_slice(6).map do |to, address, value, high, dsp, master|
+        SoundWrite.new(to: SOUND_WRITE_TARGETS.fetch(to), address: address | (high << 8), value: value, dsp_clocks: dsp, master_clocks: master)
       end
       [dropped, writes]
+    end
+
+    # Makes the core log the sound unit program's writes to the sound RAM +addresses+, four at most, in the
+    # log of sound writes (#take_sound_writes), in the order of its other writes. None logs nothing, which is
+    # how a core starts.
+    def log_ram_writes_at(*addresses)
+      raise ArgumentError, "at most four addresses can be logged" if addresses.size > 4
+
+      refuse_core_without_ram_watch!
+      @ram_watched = !addresses.empty?
+      @frontend.memory_write(RAM_WATCH, 0, (addresses + [0xFFFFFFFF] * (4 - addresses.size)).pack("V4"))
+      self
+    end
+
+    # A core built from the probe patch before it could log RAM writes.
+    private def refuse_core_without_ram_watch!
+      return if @frontend.memory_size(RAM_WATCH) == 16
+
+      raise LoadError, "#{CoreLibrary.path} was built from an older probe patch, which cannot log the sound unit's " \
+                       "writes to its memory. Build it again with `rake compile_core` in ruby-snes-emulator/."
     end
 
     # One word the 65816 wrote to an APU port as the sound unit's program first saw it (#take_port_reads):

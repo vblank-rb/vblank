@@ -215,6 +215,42 @@ class TestCore < Minitest::Test
     0x2F, 0xF8  #    bra L
   ].freeze
 
+  # The sound unit's program: a DSP register written, then $20 and $21 stepped, over and over.
+  WRITES_REGISTERS_AND_RAM = [
+    0x8F, 0x0C, 0xF2, # L: mov $F2,#$0C   the DSP's address: the left main volume
+    0x8F, 0x30, 0xF3, #    mov $F3,#$30
+    0xAB, 0x20,       #    inc $20
+    0xAB, 0x21,       #    inc $21
+    0x2F, 0xF4        #    bra L
+  ].freeze
+
+  def test_the_writes_to_a_logged_ram_address_are_listed_among_the_dsp_writes
+    Dir.mktmpdir do |dir|
+      core = RubySNESEmulator::Core.new(HandMadeCartridge.write(dir, uploads_to_the_sound_unit(WRITES_REGISTERS_AND_RAM)))
+      core.log_ram_writes_at(0x20)
+      core.take_sound_writes
+      5.times { core.run_frame }
+      dropped, writes = core.take_sound_writes
+      unit = writes.reject { |write| write.to == :port }
+
+      assert_equal 0, dropped
+      ram = unit.select { |write| write.to == :ram }
+      assert_operator ram.size, :>, 100
+      assert_equal [0x20], ram.map(&:address).uniq, "the address not named is not listed"
+      assert_equal ram.each_index.map { |at| (ram.first.value + at) & 0xFF }, ram.map(&:value)
+      after_first = unit.drop_while { |write| write.to != :dsp }
+      assert(after_first.each_slice(2).to_a[0..-2].all? { |dsp, mark| dsp.to == :dsp && mark.to == :ram }, "in the program's order")
+      assert_equal unit.map(&:dsp_clocks).sort, unit.map(&:dsp_clocks)
+
+      core.log_ram_writes_at
+      core.take_sound_writes
+      2.times { core.run_frame }
+      assert_empty core.take_sound_writes.last.select { |write| write.to == :ram }
+    ensure
+      core&.destroy
+    end
+  end
+
   # Port 0 holds the same byte from the upload's last word on, so the log of port reads lists it
   # once; the look after each tick is listed all the same, with the byte and the tick it followed.
   def test_the_first_read_of_port_0_after_each_tick_is_listed_though_the_byte_is_unchanged
