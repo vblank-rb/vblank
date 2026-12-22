@@ -313,6 +313,7 @@ module VBlank
             # +effects+ whether it has any sound effects; +steps+ the routines that move the voices
             # on at a wake's end.
             def emit(asm, memory, plan, level:, effects:, plays_once:, steps:)
+              emit_level_start(asm, memory)
               return emit_blank(asm, memory, plan, level) if plan.blank
 
               if LineWakes.any?(memory)
@@ -328,16 +329,22 @@ module VBlank
               emit_clock_changes(asm, memory, plan) if plan.switching
             end
 
+            # rt_level_start, as the program starts: the music volume heard and sent is full. Set
+            # here and not as the clock starts, which is after the first pass's end has sent what
+            # the game set before its loop.
+            def emit_level_start(asm, memory)
+              asm.label("rt_level_start")
+              asm.load(:a, IR::Tunes::FULL_LEVEL)
+              asm.load([memory[LEVEL]], :a)
+              asm.load([memory[LEVEL_SENT]], :a)
+              asm.ret
+            end
+
             # rt_blank_wake: the wake of a blank, A = how many blanks are owed counting this one (1
             # where it is the blank just counted). It hears the requests stamped at or before its
             # blank, then plays the music's frame as the player always has
             # (Reference::Player#blank_wake).
             def emit_blank(asm, memory, plan, level)
-              asm.label("rt_blank_start")
-              asm.load(:a, IR::Tunes::FULL_LEVEL)
-              asm.load([memory[LEVEL]], :a)
-              asm.load([memory[LEVEL_SENT]], :a)
-              asm.ret
               asm.label("rt_blank_wake")
               asm.load(:c, :a)
               asm.load(:a, [memory[Frame::FRAMES]])
@@ -437,9 +444,6 @@ module VBlank
                 emit_store32(asm, memory[ALARM_INTO], 0)
               end
               emit_store16(asm, memory[LEFT], counts)
-              asm.load(:a, IR::Tunes::FULL_LEVEL)
-              asm.load([memory[LEVEL]], :a)
-              asm.load([memory[LEVEL_SENT]], :a)
               asm.xor_a(:a)
               asm.load_high(h::DIV, :a) # so the first count is a whole one
               asm.load_high(h::TMA, :a)

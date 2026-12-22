@@ -181,7 +181,7 @@ module VBlank
           # its lists' headers, and the buttons held from power-on.
           def emit_start(asm, memory)
             asm.label("rt_start")
-            asm.call("rt_blank_start") if DriverTimer.blank?(memory)
+            asm.call("rt_level_start") if DriverTimer.requests?(memory)
             asm.load(:hl, "game_starts")
             asm.label("rt_start_next")
             asm.load(:a, [:hli])
