@@ -49,10 +49,12 @@ module VBlank
           # ([:stop_music, name], SongTable.stop_entry), which the writes the stop means depend on.
           def audio_as_logged = @logged_entries.dup
 
-          # What the sound chip's registers held each time the game was found waiting at a pass's end, each
-          # with how many entries the sound log held then: [entries, registers by their distance from
-          # 1F801C00h], oldest first. A checked run holds them to the interpreter's sound log as far as those
-          # entries (SPUWrites.after). Empty for a game that makes no sound.
+          # What the sound chip's registers held each time the game was found waiting at a pass's
+          # end, each with how many entries the sound log held then: [entries, registers by their
+          # distance from 1F801C00h], oldest first, and once more as the run ended for a game on a
+          # driver's timer (#read_end_of_timer_run). A checked run holds them to the interpreter's
+          # sound log as far as those entries (SPUWrites.after). Empty for a game that makes no
+          # sound.
           attr_reader :spu_reads
 
           # What was heard: the loudest sample in each frame from power-on, left or right, as a number from 0
@@ -293,6 +295,7 @@ module VBlank
 
           def start_run(_program)
             @sound_clock = nil
+            @stopped_pass_frames = nil
             @setting_up = nil
             @frames_played = 0
             @frame_one_handed = false
@@ -412,6 +415,7 @@ module VBlank
           # boundary after it.
           def record_moment(frame, variables, lists, picture, sounds)
             read_setting_up
+            sounds = read_end_of_timer_run if frame == :end && waited_on_timer?(frame)
             @vars = variables
             @lists = lists
             @screen = picture
@@ -427,6 +431,23 @@ module VBlank
                                    sounds: @sounds, sprites: @sprites, collections: game_state.except(:vars),
                                    sounding: HeadlessRun.sounding_voices(self))
             @on_vblank&.call(frame) unless frame == :end
+          end
+
+          # The end of a run on a driver's timer, read at one moment: the game held at the end of
+          # the pass the interpreter stops in, with that pass's wakes played. The log and the chip
+          # are read again, since wakes have come since the game was found waiting, and the
+          # recordings are read as they stand. Keeps how many blanks that pass took, by the
+          # console's own count (Runtime::Frame::FRAMES since FRAMES_MARK), so the interpreter can
+          # be played on to the same moment, and the count itself, which a checked run holds to
+          # the blank interrupts the emulator saw. Gives how many entries the log holds, having
+          # read them all.
+          #
+          # What a test reads (#audio) still ends where the interpreter's run does.
+          def read_end_of_timer_run
+            frame = Runtime::Frame
+            @blanks_counted = read32(runtime_place(frame::FRAMES))
+            @stopped_pass_frames = @blanks_counted - read32(runtime_place(frame::FRAMES_MARK))
+            read_sounds
           end
 
           # How many entries the sound log holds at the moment of +frame+, where it held +sounds+

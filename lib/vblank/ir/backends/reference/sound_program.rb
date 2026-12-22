@@ -253,11 +253,11 @@ module VBlank
           end
 
           # The run stopped in the pass that started at blank +frame+, at a halt, a limit or a
-          # fault. Its requests are stamped as its end would stamp them, and the game's own sound it
-          # made is played: no wake comes after it.
-          def finish_run(frame)
+          # fault, and its end is taken to be at blank +ended+. Its requests are stamped as its end
+          # would stamp them, and the game's own sound it made is played: no wake comes after it.
+          def finish_run(frame, ended = frame + 1)
             flush_calls
-            end_pass(frame, frame + 1)
+            end_pass(frame, ended)
             own, @requests = @requests.partition { |request| request.kind == :own_sound }
             own.sort_by { |request| [request.stamp, request.order] }.each { |request| pick_up(request) }
           end
@@ -277,7 +277,20 @@ module VBlank
             return run_switched_wakes_before(limit) if @timeline.switching?
             return unless @timeline.timer?
 
-            last = limit == @timeline.blank(frame) ? @timeline.wakes_through(limit) : @timeline.wakes_before(limit)
+            through = limit == @timeline.blank(frame)
+            run_timer_wakes(through ? @timeline.wakes_through(limit) : @timeline.wakes_before(limit))
+          end
+
+          # The wakes before blank +frame+, leaving one that falls on it.
+          def run_wakes_short_of(frame)
+            limit = @timeline.blank(frame)
+            return run_switched_wakes_before(limit) if @timeline.switching?
+
+            run_timer_wakes(@timeline.wakes_before(limit)) if @timeline.timer?
+          end
+
+          # The timer's wakes up to the one numbered +last+.
+          def run_timer_wakes(last)
             while @woken < last
               stamp = Stamp.new(moment: @timeline.timer_wake(@woken += 1), rank: TIMER_WAKE_RANK)
               pick_up_before(stamp)

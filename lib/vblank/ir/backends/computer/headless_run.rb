@@ -420,6 +420,9 @@ module VBlank
           def frame = refuse_unanswered!(:frame)
           def frames_each_pass(&) = raise(RunComparison::AsksTheInterpreter, "for a pass to take several frames (`frames_each_pass`)")
           def frames_setting_up(*) = raise(RunComparison::AsksTheInterpreter, "how many frames setting up takes (`frames_setting_up`)")
+          def play_sound_through_stopped_pass(*)
+            raise RunComparison::AsksTheInterpreter, "to play the sound on through the pass it stops in (`play_sound_through_stopped_pass`)"
+          end
           def fill_faces_with(*) = raise(RunComparison::AsksTheInterpreter, "to fill faces by a console chip's rules (`fill_faces_with`)")
           def mix_see_through_with(*) = raise(RunComparison::AsksTheInterpreter,
                                               "to mix a see-through layer by a console chip's rules (`mix_see_through_with`)")

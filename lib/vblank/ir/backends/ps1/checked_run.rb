@@ -41,12 +41,15 @@ module VBlank
 
           private
 
-          # The faces filled the chip's way, and a see-through layer mixed the chip's way, besides the frames
-          # setting up took (CartridgeCheck).
+          # The faces filled the chip's way, and a see-through layer mixed the chip's way, besides
+          # the frames setting up took (CartridgeCheck). And for a game on a driver's timer, the
+          # sound played on to where the console is read at the end
+          # (HeadlessRun#read_end_of_timer_run).
           def prepare_interpreter(interpreter)
             super
             interpreter.fill_faces_with(@faces)
             interpreter.mix_see_through_with(SemiTransparency)
+            interpreter.play_sound_through_stopped_pass(@stopped_pass_frames) if @stopped_pass_frames
           end
 
           # The recordings sounding at a moment, each with its level and its loudness, as both sides keep
@@ -59,21 +62,54 @@ module VBlank
           # (SPUWrites.after). The log agreeing is not enough: a write dropped on the way or sent to the wrong
           # register would leave the log right and the sound wrong.
           def further_difference(_program, _before)
-            self.class.sounds_difference(@interpreter_sounds, audio_played) || wake_moments_difference || spu_difference
+            unless @stopped_pass_frames
+              return self.class.sounds_difference(@interpreter_sounds, audio_played) || wake_moments_difference || spu_difference
+            end
+
+            # How far to play on, then up to where the run ends, then each wake, then every entry
+            # at the moment the console is read, to which the interpreter has been played on.
+            blank_count_difference || self.class.sounds_difference(@interpreter_sounds.take(audio_played.size), audio_played) || wake_moments_difference ||
+              self.class.sounds_difference(@interpreter_sounds, in_interpreter_words(audio_as_logged)) || spu_difference
+          end
+
+          # The length of the stopped pass comes from the program's own count of blanks, so a count
+          # that lost or gained one would play the interpreter to the wrong moment. It is held to
+          # the blank interrupts the emulator saw run.
+          def blank_count_difference
+            came = WakeOrder.new(sound_clock.arrivals).last_blank
+            return if came == @blanks_counted
+
+            "the end of the run: the program counted #{@blanks_counted} blanks and #{came} blank interrupts ran"
+          end
+
+          # An interpreter played on past the end of the run has logged more than the run's own log
+          # holds, so the end's count of entries is not compared here. #further_difference compares
+          # every entry of both as they stand at that moment.
+          def moments_difference(interpreted)
+            return super unless @stopped_pass_frames
+
+            logged = moments.last.sounds
+            super(interpreted.map { |moment| moment.frame == :end ? moment.with(sounds: logged) : moment })
           end
 
           # Each wake of the interpreter's timer held to the order the program's routines were
           # reached in (WakeOrder), whether it logged an entry or not: entered by the first look at
           # the wake clock at or after its line, with the blanks before its frame served, and every
           # entry the interpreter's wake made is made while the program's wake of that number runs.
-          # The wakes asked of the program are those before the last blank it came to, less one
-          # frame, and before where the interpreter's run ends.
+          # The wakes asked of the program are those before the blank ending the pass it is held at,
+          # where the interpreter is played on to that. Otherwise they are those before the last
+          # blank it came to, less one frame, and before where the interpreter's run ends.
           def wake_moments_difference
             clock = sound_clock or return nil
             order = WakeOrder.new(clock.arrivals)
             nought = order.clock_nought_blank or return nil
             timeline = @interpreter_timeline or return nil
-            ran_to = [order.last_blank - 1, frames_through_last_pass].min * @interpreter_frame
+            frames = if @stopped_pass_frames
+                       frames_through_last_pass + @stopped_pass_frames
+                     else
+                       [order.last_blank - 1, frames_through_last_pass].min
+                     end
+            ran_to = frames * @interpreter_frame
             wakes = (1..timeline.wakes_before(ran_to)).to_h { |number| [number, wake_at(timeline.timer_wake(number), nought)] }
             order.wake_order_difference(wakes) || console_clock_wake_difference(clock, nought, wakes) ||
               wake_entries_difference(order, wakes.keys) || wake_key_writes_difference(clock, order, wakes.keys)
@@ -117,7 +153,7 @@ module VBlank
           def wake_entries_difference(order, numbers)
             made = in_interpreter_words(audio_as_logged)
             if order.entry_count < made.size
-              raise CannotAnswer, "the program logged #{made.size} entries and the emulator saw #{order.entry_count} reach the sound log"
+              return "the program logged #{made.size} entries and the emulator saw #{order.entry_count} reach the sound log"
             end
 
             numbers.each do |number|
@@ -142,7 +178,10 @@ module VBlank
                 got = registers.fetch(register)
                 format("register %<register>03Xh holds %<got>04Xh, the log says %<value>04Xh", register: register, got: got, value: value) if got != value
               end
-              return "the wait at the end of pass #{i + 1}: the sound chip: #{wrong.join(', ')}" unless wrong.empty?
+              next if wrong.empty?
+
+              where = @stopped_pass_frames && i == spu_reads.size - 1 ? "the end of the run" : "the wait at the end of pass #{i + 1}"
+              return "#{where}: the sound chip: #{wrong.join(', ')}"
             end
             nil
           end

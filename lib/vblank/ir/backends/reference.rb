@@ -461,8 +461,22 @@ module VBlank
           catch(:halt) { exec(node) }
           self
         ensure
-          @sound&.finish_run(@screen_frame) # what the last pass sent is stamped, and the game's own sound played
+          finish_sound
           @save.restore_power # a cut is for one run, so the next run turns the console on again
+        end
+
+        # What the last pass sent is stamped and the game's own sound played, after the blanks and
+        # wakes of that pass where the run was told its length (#play_sound_through_stopped_pass).
+        def finish_sound
+          return unless @sound
+          unless @stopped_pass_frames && @frames_limit && @frame >= @frames_limit
+            return @sound.finish_run(@screen_frame)
+          end
+
+          ending = @screen_frame + @stopped_pass_frames
+          (@screen_frame + 1...ending).each { |blank| play_blank_sound(blank) }
+          @sound.run_wakes_short_of(ending)
+          @sound.finish_run(@screen_frame, ending)
         end
 
         # The screen is the one the program was built for (Program#described_console): a game laid
@@ -489,7 +503,7 @@ module VBlank
 
         # A picture the size of the screen, for painting part of the scene onto by itself.
         def framebuffer_like_screen(fill:) = Framebuffer.new(width: @screen.width, height: @screen.height, fill: fill)
-        private :size_screen_for, :framebuffer_like_screen
+        private :size_screen_for, :framebuffer_like_screen, :finish_sound
 
         # The picture, painted up to date first if a repaint is owed (see #request_repaint).
         # A light that shows nothing outside it shows the backdrop there as it stands when the
@@ -604,6 +618,18 @@ module VBlank
         def mix_see_through_with(mixer)
           @see_through_mixer = mixer
           @screen.see_through_mixer = mixer
+          self
+        end
+
+        # Play the sound on after a run stops at its frame limit, through the pass it stops in,
+        # which is +frames+ long. No game code runs. A console whose sound is woken while the game
+        # waits has played that pass's wakes by the time it is read, so its checked run says how
+        # long the pass was, by the console's own count of blanks (PS1::CheckedRun). Every blank
+        # before the one ending the pass does its work, and so does every timer wake before that
+        # blank. Nothing of that blank is played: its wake is the first to hear what the pass
+        # asked for. Returns self.
+        def play_sound_through_stopped_pass(frames)
+          @stopped_pass_frames = frames
           self
         end
 
