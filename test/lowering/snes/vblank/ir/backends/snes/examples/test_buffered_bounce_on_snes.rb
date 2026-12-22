@@ -11,6 +11,6 @@ class TestBufferedBounceOnSNES < Minitest::Test
   def test_the_balls_bounce_like_the_interpreter
     run = game_player.run(BufferedBounce::GAME.program(console: game_console), frames: 120)
 
-    assert_equal 2, run[:bdy], "the second ball has bounced off the top wall and is heading down"
+    assert_equal 2, run[:balls_1_dy], "the second ball has bounced off the top wall and is heading down"
   end
 end

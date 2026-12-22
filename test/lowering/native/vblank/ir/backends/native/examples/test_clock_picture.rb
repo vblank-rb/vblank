@@ -16,6 +16,6 @@ class TestClockPicture < Minitest::Test
   def test_clock_matches_the_interpreter_into_a_new_year
     player = game_player.clock_at(Time.new(2026, 12, 31, 23, 59, 58)).run(ClockFace.program, frames: 130)
 
-    assert_equal 0, player[:shown], "the face last painted the first second of the new year"
+    assert_equal 0, player[:shown_here], "the face last painted the first second of the new year"
   end
 end

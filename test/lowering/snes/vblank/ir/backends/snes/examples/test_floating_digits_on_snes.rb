@@ -11,7 +11,7 @@ class TestFloatingDigitsOnSNES < Minitest::Test
   def test_the_digits_drift_and_bounce_like_the_interpreter
     run = game_player.run(FloatingDigits::GAME.program(console: game_console), frames: 120)
 
-    bounced = (0...10).count { |d| run[:"dy#{d}"] != [1, 2, -1, -2, 1][(d + 2) % 5] }
+    bounced = (0...10).count { |d| run[:"movers_#{d}_dy"] != [1, 2, -1, -2, 1][(d + 2) % 5] }
     assert_operator bounced, :>, 0, "a digit has bounced off a wall"
   end
 end

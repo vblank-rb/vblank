@@ -47,6 +47,10 @@ class TestBreakoutPicture < Minitest::Test
     again = CheckedPlayer.new(save: store).input_each_frame { |frame| RUN.fetch(frame, []) }.run(program, frames: 60)
 
     assert_equal 170, again[:high_score]
-    assert_equal [10, 9], [again[:score], again[:_best_bar]], "one brick down: ten points of 170, along a bar of 160"
+    assert_equal 10, again[:score], "one brick down"
+    # Ten points of 170, along a bar of 160: nine pixels of it.
+    green = Color.resolve(:green)
+    assert_equal green, again.screen.pixel(Breakout::BEST_BAR_X + 8, Breakout::BEST_BAR_Y)
+    refute_equal green, again.screen.pixel(Breakout::BEST_BAR_X + 9, Breakout::BEST_BAR_Y)
   end
 end
