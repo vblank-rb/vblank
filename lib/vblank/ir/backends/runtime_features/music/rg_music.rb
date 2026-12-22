@@ -181,7 +181,7 @@ def rg_timer_clock? = @rg_game_effects[2] == 1
 def rg_driver_on_blank? = @rg_game_effects[2] == 2
 def rg_timer_numbers_at = RG_EFFECT_ROWS + (rg_effect_count * RG_NUMBERS_PER_EFFECT) + rg_effect_count
 def rg_wake_units = @rg_game_effects[rg_timer_numbers_at]
-def rg_frame_units = rg_timer_clock? ? @rg_game_effects[rg_timer_numbers_at + 1] : 1
+def rg_frame_units = rg_timer_clock? || rg_driver_on_blank? ? @rg_game_effects[rg_timer_numbers_at + 1] : 1
 
 # How many units before a blank the console makes the slice of mixed sound that blank ends
 # (IR::SoundTimeline#mix_moment): nought where it makes it at the blank.
@@ -207,7 +207,7 @@ RG_RANK_TIMER_WAKE = 4
 # its rank and order, and its stamp in units past the pass's first blank.
 RgRequest = Struct.new(:kind, :value, :rank, :order, :at)
 
-def rg_requests_wait? = rg_timer_clock? || rg_keeps_last_request?
+def rg_requests_wait? = rg_timer_clock? || rg_driver_on_blank? || rg_keeps_last_request?
 
 def rg_pick_up(request)
   case request.kind

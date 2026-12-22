@@ -95,6 +95,18 @@ module VBlank
                        stamps_calls: stamps_calls_in?(program), driver: true, counts: true)
             end
 
+            # What a driver on the blank keeps for requests with a moment inside a frame, at a row
+            # or in their own frame: the rows asked at, and the clock their moments are counted on.
+            # Every wake is at its frame's blank, so INTO_FRAME stays nought.
+            def self.moments_of(program)
+              rows = rows_of(program)
+              stamps = stamps_calls_in?(program)
+              return {} if rows.empty? && !stamps
+
+              { rows: rows, stamps_calls: stamps, uses_line_interrupt: stamps && line_interrupt_used_by?(program),
+                clock: IR::SoundTimeline.of(program).wake_clock }
+            end
+
             # The habits the game's driver has, as the Plan names them.
             def self.habits_of(program)
               { on_song_tempo: IR::Tunes.effects_on_tune_tempo?(program),
@@ -111,7 +123,8 @@ module VBlank
             def self.driver_on_blank_plan(program, timeline, songs)
               wakes = timeline.wakes_a_second
               habits = habits_of(program)
-              plan = blank_plan_of(program).with(driver: true, request_room: request_room_for(program, timeline), **habits)
+              plan = blank_plan_of(program).with(driver: true, request_room: request_room_for(program, timeline),
+                                                 **habits, **moments_of(program))
               return plan if habits.values.none? && IR::Tunes.ticks_once_per_wake?(program, Rational(wakes))
 
               plan.with(counts: true, song_steps: songs.map { |song| IR::Tunes.song_wake_steps(song, wakes, on_blank: true) },
@@ -376,9 +389,13 @@ module VBlank
             # keeps, with no timer.
             def reserve_blank(memory, plan)
               EffectsAtOnce.reserve(memory) if plan.effects_at_once
+              ROW_MEMORY.each { |name, bytes| memory.reserve(name, bytes) } if rows_apart?(plan)
               { BLANK_CLOCK => 1, END_DECIDED => 1, END_FRAME => 2, FRAME => 2, LEVEL => 1, LEVEL_SENT => 1, NAMED_SENT => 1,
                 ROW => 1, ASKED => 1, PUBLISHED => 1, NEWLY_PUBLISHED => 1,
-                LIST => plan.request_room * REQUEST_BYTES }
+                LIST => (plan.request_room + (rows_apart?(plan) ? ROW_ROOM : 0)) * REQUEST_BYTES }
+                .merge(plan.clock ? { INTO_FRAME => 4 } : {})
+                .merge(plan.stamps_calls ? { CALL_STAMP => 3 } : {})
+                .merge(plan.stamps_calls && plan.uses_line_interrupt ? { CALL_BESIDE_ROWS => 1 } : {})
                 .merge(plan.driver ? { STARTED => 1, WALKED => 2 } : {})
                 .merge(plan.counts ? COUNT_MEMORY : {})
                 .each { |name, bytes| memory.reserve(name, bytes) }
@@ -415,6 +432,7 @@ module VBlank
               emit_level_start(asm, memory)
               if plan.blank
                 emit_blank(asm, memory, plan, level)
+                emit_call_made(asm, memory, plan, level) if plan.stamps_calls
                 if plan.counts
                   emit_wake(asm, memory, plan, level: level, effects: effects, plays_once: plays_once, steps: steps)
                   emit_counts(asm, memory, plan)

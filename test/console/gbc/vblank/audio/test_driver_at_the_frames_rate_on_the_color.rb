@@ -214,4 +214,50 @@ class TestDriverAtTheFramesRateOnTheColor < Minitest::Test
   def test_a_number_of_effects_at_once_wakes_with_the_blank = assert_habit_heard_with_the_blank_waking(effects_at_once: 1)
 
   def test_keeping_the_last_request_wakes_with_the_blank = assert_habit_heard_with_the_blank_waking(keeps_last_request: true)
+
+  # ### A request at a row, or played in its own frame
+  #
+  # Both are heard by the first wake after their moment, which on the blank is the next one, and
+  # before a pass of several frames that asks for them is over.
+
+  private def moment_program(chime_asked = nil, **asked)
+    chime_asked ||= asked
+    music = [looping_tune(30)]
+    hit = chime
+    VBlank.game("MOMENTS", consoles: %i[gbc]) do
+      screen :bitmap
+      sound_driver interrupts_per_second: RATE
+      enable_sound
+      tunes = songs :music, music
+      effects = sound_effects :sfx, { chime: hit }
+      passes = var :passes, 0
+      busy = var :busy, 0
+      game_loop do
+        tunes.play 0, **asked if passes == 2
+        effects.play :chime, **chime_asked if passes == 9 || passes == 20
+        repeat(3000) { busy = busy + 1 } if passes == 2 || passes == 20 # a pass of several frames
+        passes = passes + 1
+      end
+    end.program(console: :gbc)
+  end
+
+  private def assert_heard_with_the_blank_waking(**asked)
+    game = moment_program(**asked)
+
+    assert_predicate VBlank::IR::SoundTimeline.of(game), :driver_on_blank?
+    assert_operator note_frames(game, frames: 150).size, :>, 8, "the tune and the chime are heard"
+  end
+
+  def test_a_request_at_a_row_wakes_with_the_blank = assert_heard_with_the_blank_waking(sent_after_rows: 40)
+
+  def test_a_request_at_the_frames_blank_wakes_with_the_blank = assert_heard_with_the_blank_waking(sent_after_rows: 0)
+
+  def test_a_request_in_its_own_frame_wakes_with_the_blank = assert_heard_with_the_blank_waking(this_frame: true)
+
+  def test_a_game_with_requests_at_a_row_and_in_their_own_frame_wakes_with_the_blank
+    game = moment_program({ this_frame: true }, sent_after_rows: 40)
+
+    assert_predicate VBlank::IR::SoundTimeline.of(game), :driver_on_blank?
+    assert_operator note_frames(game, frames: 150).size, :>, 8
+  end
 end

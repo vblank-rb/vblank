@@ -95,12 +95,12 @@ module VBlank
           end
 
           # Whether a request is sent stamped with a moment of its pass: at a row, or with
-          # `this_frame: true` on a timer, which is row 0 here, the moment of the call to a build
-          # with no time inside a pass.
+          # `this_frame: true` on a driver's clock, which is row 0 here, the moment of the call to a
+          # build with no time inside a pass.
           def sent_with_moment?(node)
             return true if node.sent_after_rows
 
-            node.this_frame && !!timer_wake_clock && !@program.described_console.timer_this_frame_plays_at_call
+            node.this_frame && !!driver_wake_clock && !@program.described_console.timer_this_frame_plays_at_call
           end
 
           # The request +routine+ sends with its moment. One asked `this_frame: true` takes with it
@@ -113,19 +113,20 @@ module VBlank
           # past the blank that starts the pass, in units of the sound program's clock
           # (IR::SoundTimeline#wake_clock), worked out here, since the build knows its console.
           def row_moment(node)
-            line = timer_wake_clock.line or
+            line = driver_wake_clock.line or
               raise LoweringError, "The #{@program.described_console.title} does not say how long a screen line lasts, so a request at a row has no moment."
 
             Statements::Int.new((Rational(node.sent_after_rows || 0) * line).to_i)
           end
 
-          # The sound program's timer clock in whole numbers (SoundTimeline#wake_clock), or nil on the blank
-          # clock. Worked out once a build, the nil of a blank-clock game too.
-          def timer_wake_clock
-            return @timer_wake_clock if defined?(@timer_wake_clock)
+          # A sound driver's clock in whole numbers (SoundTimeline#wake_clock), on its timer or
+          # woken by the blank, or nil for a game with no driver. Worked out once a build, the nil
+          # too.
+          def driver_wake_clock
+            return @driver_wake_clock if defined?(@driver_wake_clock)
 
             timeline = SoundTimeline.of(@program)
-            @timer_wake_clock = (timeline.wake_clock if timeline.timer?)
+            @driver_wake_clock = (timeline.wake_clock if timeline.timer? || timeline.driver_on_blank?)
           end
 
           def lower_stop_music(_node) = [eval_call("rg_music_stop")]
@@ -597,7 +598,7 @@ module VBlank
           # then each one's song, where its notes are, rank, group,
           # priority and whether it keeps its voices; and then the effects again, highest rank
           # first, which is the order a frame plays them in. On the timer clock, the clock's numbers after
-          # them (#timer_wake_clock_numbers).
+          # them (#driver_wake_clock_numbers).
           def effects_table
             songs = @sound_log.sound_effects.map { |name| @sound_log.song(name) }
             groups = songs.filter_map(&:group).uniq
@@ -612,7 +613,7 @@ module VBlank
             plays_wave = songs.any? { |song| Tunes.parts_on(song, :wave).positive? } || !@sound_log.note_waves.empty? ||
                          !@sound_log.waves_of_records.empty?
             on_blank = SoundTimeline.of(@program).driver_on_blank?
-            clock = timer_wake_clock || (BLANK_WAKE_CLOCK if on_blank)
+            clock = driver_wake_clock
             driver = if on_blank then DRIVER_ON_BLANK
                      elsif clock then DRIVER_ON_TIMER
                      else NO_DRIVER
@@ -623,7 +624,7 @@ module VBlank
                      (Tunes.effects_at_once(@program).to_i << 8) # the cap, above the habits' bits
             counts = [Tunes.effect_count_at_song_start(@program) || -1, habits]
             sound_table("effects", [rows.size, plays_wave ? 1 : 0, driver, effect_step, cuts, *counts, *rows.flatten, *by_rank,
-                                    *(timer_wake_clock_numbers(clock, 7 + rows.flatten.size + by_rank.size) if clock)])
+                                    *(driver_wake_clock_numbers(clock, 7 + rows.flatten.size + by_rank.size) if clock)])
           end
 
           # The sound driver's habit of hearing only the last effect and the last song asked before a wake
@@ -638,20 +639,14 @@ module VBlank
           DRIVER_ON_TIMER = 1
           DRIVER_ON_BLANK = 2
 
-          # The numbers a driver on the blank has for the timer clock: a wake, a frame and the first
-          # wake are one unit each, and the mix is made at the blank, so only its songs' steps
-          # are read.
-          BLANK_WAKE_CLOCK =
-            SoundTimeline::WakeClock.new(unit: 1, wake: 1, frame: 1, line: nil, first: 1, mix_early: 0)
-
           # The numbers of the timer clock, written from +at+ in the effects table: a wake and a
           # frame in the clock's units (IR::SoundTimeline#wake_clock), the first wake in two halves,
           # the high first, and how many units before a blank its slice of mixed sound is made
           # (SoundTimeline#mix_moment); then for each song, by its number, where its stretches are
           # in the table; then each song's stretches, how many and then each one's first tick and
           # what the song's tempo count adds a wake from there (IR::Tunes.song_wake_steps).
-          def timer_wake_clock_numbers(clock, at)
-            refuse_wake_clock_too_fine!(clock) if timer_wake_clock
+          def driver_wake_clock_numbers(clock, at)
+            refuse_wake_clock_too_fine!(clock) if SoundTimeline.of(@program).timer?
             songs = @sound_log.songs
             timeline = SoundTimeline.of(@program)
             stretches = songs.map do |song|

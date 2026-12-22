@@ -295,8 +295,8 @@ module VBlank
         fade_music_out: works,
         legacy_sound: works,
         sound_driver: works("a driver at the screen's own rate (`interrupts_per_second: 4_194_304 / 70_224r`) is woken by " \
-                            "the vertical blank and takes no timer, at any tempo and with its habits. One that names " \
-                            "`first_wake_at:`, changes its clock, or asks with `sent_after_rows:` or `this_frame:` takes the timer. " \
+                            "the vertical blank and takes no timer, at any tempo, with its habits, `sent_after_rows:` and " \
+                            "`this_frame:`. One that names `first_wake_at:` or changes its clock takes the timer. " \
                             "`effects_start: :on_next_tick`, `silent_music_stops_ticks: true`, `effects_at_once:`, a request's " \
                             "`sent_after_rows:` and its `this_frame: true` work. A `this_frame: true` song or effect is stamped with " \
                             "the screen line the call is on, and the first wake after that line takes it up. A timer in a game with " \

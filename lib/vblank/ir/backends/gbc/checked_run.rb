@@ -185,7 +185,9 @@ module VBlank
             timeline = IR::SoundTimeline.of(program)
             @blank_clock = blank_clock = blanks.size >= 2 && !timeline.timer? && !timeline.switching?
             @call_stamp_difference = nil
-            @sound_call_frames = if blank_clock then sound_calls_made.map { |cycles| frames_at(cycles, blanks) }
+            # A driver stamps its calls' lines, on the blank as on a timer; with no driver a call is
+            # played where the cartridge reached it.
+            @sound_call_frames = if blank_clock && !timeline.driver_on_blank? then sound_calls_made.map { |cycles| frames_at(cycles, blanks) }
                                  else stamped_call_moments(blanks)
                                  end
             @recording_call_frames = (recordings_called.map { |cycles| frames_at(cycles, blanks) } if blank_clock)

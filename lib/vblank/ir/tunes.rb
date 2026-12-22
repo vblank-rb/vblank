@@ -733,26 +733,21 @@ module VBlank
 
       # Is the sound driver's wake on +console+ raised by the vertical blank, not by a timer? It is
       # where the console allows it, the driver wakes exactly once a frame, and the game asks
-      # nothing that only a timer does: a first wake of its own
-      # (`first_wake_at:`) or a change of clock (`sound_driver_clock`). A tempo of any speed is
-      # counted by the wake, and the driver's habits are the wake's own. For now it also asks that
-      # no request be sent at a row or played in its own frame: those stay on the timer.
+      # nothing that only a timer does: a first wake of its own (`first_wake_at:`) or a change of
+      # clock (`sound_driver_clock`). A tempo of any speed is counted by the wake, the driver's
+      # habits are the wake's own, and a request at a row or in its own frame is heard by the first
+      # wake after its moment, on either clock.
       def blank_wakes_driver?(program, console)
         rate = effect_interrupt_rate(program) or return false
 
         console.frame_rate_wake_from_blank && Rational(rate) == Rational(console.cycles_a_second, console.cycles_a_frame) &&
-          !clock_switches?(program) && first_wake_at(program).nil? && !requests_within_a_frame?(program)
+          !clock_switches?(program) && first_wake_at(program).nil?
       end
 
       # Do every song and sound effect of +program+ tick +rate+ times a second, once per wake?
       def ticks_once_per_wake?(program, rate)
         declared_songs(program).all? { |song| song.laid_in_ticks && song.tick_rates.all? { |_, ticks| ticks == rate } } &&
           [nil, CLOCK_MODULUS].include?(effect_tempo_step(program))
-      end
-
-      # Does the game send a request at a screen row, or play one in its own frame?
-      def requests_within_a_frame?(program)
-        requests_at_rows?(program) || program.walk.any? { |node| ROW_REQUESTS.include?(node.kind) && node.this_frame }
       end
 
       # Where the driver's timer first wakes, in seconds from the start of the first pass, or nil for one

@@ -35,8 +35,8 @@
  * its notes, its rank (IR::Tunes.effect_rank), its group (-1 for none, else which of the game's groups),
  * its priority (IR::Tunes.priority_of) and whether it keeps its voices — then every effect's number
  * again, highest rank first (IR::Tunes.effects_by_rank). An effect plays its parts' notes once each as
- * written, so only the first list of each part of its entry is walked. On the timer clock, the clock's
- * numbers follow (Computer::Sound#timer_wake_clock_numbers): a wake and a frame in its units, the first wake
+ * written, so only the first list of each part of its entry is walked. For a driver, on the timer or woken by the blank, the clock's
+ * numbers follow (Computer::Sound#driver_wake_clock_numbers): a wake and a frame in its units, the first wake
  * in two halves, the high first, then for each song where its tempo's stretches are, and the stretches.
  *
  * rg_game_music:
@@ -294,8 +294,9 @@ static int32_t level_picked = -1;
 #define DRIVER_ON_BLANK (rg_game_effects[2] == 2)
 #define TIMER_NUMBERS_AT (EFFECT_ROWS + (EFFECT_COUNT * NUMBERS_PER_EFFECT) + EFFECT_COUNT)
 #define WAKE_UNITS ((int64_t)rg_game_effects[TIMER_NUMBERS_AT])
-/* On the blank clock a frame is one unit, so the stamp of a request a pass sends is the next blank. */
-#define FRAME_UNITS (TIMER_CLOCK ? (int64_t)rg_game_effects[TIMER_NUMBERS_AT + 1] : 1)
+/* With no driver a frame is one unit, so the stamp of a request a pass sends is the next blank. A
+ * driver woken by the blank counts units as the timer's does, so a request at a row has a moment. */
+#define FRAME_UNITS (TIMER_CLOCK || DRIVER_ON_BLANK ? (int64_t)rg_game_effects[TIMER_NUMBERS_AT + 1] : 1)
 #define FIRST_UNITS ((int64_t)(((uint64_t)(uint32_t)rg_game_effects[TIMER_NUMBERS_AT + 2] << 32) | \
                                (uint32_t)rg_game_effects[TIMER_NUMBERS_AT + 3]))
 /* How many units before a blank the console makes the slice of mixed sound that blank ends
@@ -345,7 +346,7 @@ static void make_request_room(int32_t count) {
 
 static void request_effect(int32_t effect);
 
-static int requests_wait(void) { return TIMER_CLOCK || KEEPS_LAST_REQUEST; }
+static int requests_wait(void) { return TIMER_CLOCK || DRIVER_ON_BLANK || KEEPS_LAST_REQUEST; }
 
 /* Act on +request+ as the game asked it (Reference::SoundProgram#pick_up). */
 static void pick_up(const sound_request *request) {

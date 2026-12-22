@@ -1497,7 +1497,7 @@ module VBlank
         # clock, so a call there is stamped for a wake of the blank too.
         def stamped_at_call?
           listed = @sound_timeline.switching? && @console.timer_requests_wait_for_pass_end
-          (@sound_timeline.timer? || listed) && !@console.timer_this_frame_plays_at_call
+          (@sound_timeline.timer? || @sound_timeline.driver_on_blank? || listed) && !@console.timer_this_frame_plays_at_call
         end
 
         # The moment a request sent at a row (`sent_after_rows:`) is stamped with: that many screen
