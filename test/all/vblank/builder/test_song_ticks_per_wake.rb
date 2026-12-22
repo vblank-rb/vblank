@@ -8,12 +8,15 @@ require "test_helper"
 # the game and is held to the interpreter, which is the answer key, frame by frame.
 class TestSongTicksPerWake < Minitest::Test
   WAKES = 60
+  # A rate that every console's timer makes: the Super Nintendo's divides the 8000
+  # counts a second of its sound unit by a whole number.
+  WAKES_EVERY_TIMER_MAKES = Rational(8000, 160)
   KEYS = %i[C4 E4 G4].freeze
   FREQUENCIES = KEYS.map { |key| VBlank::Audio::Music::NOTE_FREQUENCIES.fetch(key) }.freeze
 
   # A song with a note on each of its ticks (a tick is a sixtieth of a beat), ticking +rate+ times a
   # second for one second, the three keys in turn, played once.
-  private def game(rate)
+  private def game(rate, wakes: WAKES)
     ticks = rate
     score = VBlank::Audio::Score.new(
       tempo: rate, ticks_per_beat: 60, length: ticks, plays_once: true,
@@ -24,7 +27,7 @@ class TestSongTicksPerWake < Minitest::Test
     VBlank.game("TICKSWAKE", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
       enable_sound
-      sound_driver interrupts_per_second: WAKES
+      sound_driver interrupts_per_second: wakes
       music = songs :music, { tune: score }
       game_loop { music.play :tune }
     end
@@ -38,15 +41,17 @@ class TestSongTicksPerWake < Minitest::Test
 
   # A console whose sound program walks only so many ticks in a wake
   # (Console::Description#sound_most_ticks_a_wake) refuses a song with more between two wakes in
-  # plain words.
+  # plain words. It is a check of the builds that make a cartridge, so only a run that plays the
+  # cartridge meets it: the computer builds play such a song whole, whatever console they play as.
   private def assert_refused_for_ticks_a_wake(rate)
     error = assert_raises(VBlank::IR::Guardrails::ValidationError) { heard(rate, frames: 90) }
 
     assert_match(/more than \d+ times between two wakes/, error.message)
   end
 
-  private def heard(rate, frames:)
-    player_run = game_player.run(game(rate).program(console: VBlank::Testing.console), frames: frames)
+  private def heard(rate, frames:, wakes: WAKES)
+    program = game(rate, wakes: wakes).program(console: VBlank::Testing.console)
+    player_run = game_player.run(program, frames: frames)
     player_run.audio.select { |entry| entry[0] == :note }.map(&:last)
   end
 
@@ -56,7 +61,8 @@ class TestSongTicksPerWake < Minitest::Test
     define_method(:"test_a_song_at_#{rate}_ticks_a_second_plays_every_note_in_order") do
       skip_where_the_cartridge_walks_one_tick_a_wake
       most = VBlank::Console.described(VBlank::Testing.console).sound_most_ticks_a_wake
-      return assert_refused_for_ticks_a_wake(rate) if most && (rate.to_r / WAKES).ceil > most
+      refused = most && (rate.to_r / WAKES).ceil > most && game_player.is_a?(VBlank::Testing::CartridgeCheckedPlayer)
+      return assert_refused_for_ticks_a_wake(rate) if refused
 
       notes = heard(rate, frames: 90)
 
@@ -92,7 +98,7 @@ class TestSongTicksPerWake < Minitest::Test
   end
 
   def test_a_song_ticking_slower_than_the_wakes_still_plays_every_note_in_order
-    notes = heard(30, frames: 90)
+    notes = heard(30, frames: 90, wakes: WAKES_EVERY_TIMER_MAKES)
 
     assert_equal Array.new(notes.size) { |index| FREQUENCIES[index % FREQUENCIES.size] }, notes
     assert_operator notes.size, :>=, 30
