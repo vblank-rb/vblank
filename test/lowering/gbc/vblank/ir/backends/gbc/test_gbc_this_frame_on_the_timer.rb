@@ -155,6 +155,18 @@ class TestGBCThisFrameOnTheTimer < Minitest::Test
     end
   end
 
+  # The same beside a status bar that covers sprites, whose line has an interrupt of its own, with
+  # the volume changed by the same pass. A call holds off no line's interrupt while it lists,
+  # stamps and publishes.
+  def test_a_call_beside_a_covering_bar_does_not_draw_a_bent_row_late
+    %i[chime song].each do |what|
+      0.step(300, 25) do |turns|
+        game = bent_game(what, turns, volume: true, bar: true, wakes: 2)
+        assert GBC::CheckedRun.new.run(game, frames: 30), "#{what} after #{turns} turns"
+      end
+    end
+  end
+
   # Each call can send the music volume as well as what it asks for, and a wake a long way off
   # must keep every one.
   def test_calls_that_each_change_the_volume_are_all_kept
@@ -197,8 +209,8 @@ class TestGBCThisFrameOnTheTimer < Minitest::Test
   end
 
   # A game that bends its background's rows and makes a call every other pass, +turns+ of work in.
-  private def bent_game(what, turns, volume: false)
-    rate = frame_rate
+  private def bent_game(what, turns, volume: false, bar: false, wakes: 1)
+    rate = frame_rate * wakes
     chime = noise_effect(:A5)
     VBlank.game("BENT CALLS", consoles: %i[gbc]) do
       screen :tiled
@@ -206,12 +218,14 @@ class TestGBCThisFrameOnTheTimer < Minitest::Test
       tiles :stripes, "#" => :stripe
       water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
       water.scroll_each_row { |row| row & 7 }
+      cover = status_bar :cover, tiles: :stripes, map: ["#" * 20] * 2, top: 128 if bar
       enable_sound
       sound_driver interrupts_per_second: rate
       song(:tune) { voice(:lead) { |v| 8.times { v.note :C5, :eighth } } }
       sfx = sound_effects :sfx, { chime: chime }
       count = var(:count, 0)
       busy = var(:busy, 0)
+      cover.covers_sprites = true if bar
       game_loop do
         if count & 1 == 1
           repeat(turns) { busy += 1 } if turns.positive?

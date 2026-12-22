@@ -74,14 +74,14 @@ module VBlank
             # One asked for `this_frame: true` where calls are stamped (DriverTimer#emit_call_made):
             # it goes on the list, with the volume before it, and is heard from the moment of the
             # call. A wake starts it, as it does one asked for plainly.
-            def emit_timer_effect_call(asm, number)
-              asm.di
-              asm.call("rt_timer_call_level")
-              asm.load(:c, number)
-              asm.load(:b, DriverTimer::EFFECT)
-              asm.call("rt_timer_send")
-              asm.call(:z, "rt_timer_call_made")
-              asm.reti
+            def emit_timer_effect_call(asm, memory, number)
+              DriverTimer.emit_call(asm, memory) do
+                asm.call("rt_timer_call_level")
+                asm.load(:c, number)
+                asm.load(:b, DriverTimer::EFFECT)
+                asm.call(DriverTimer.call_send_of(memory))
+                asm.call(:z, "rt_timer_call_made")
+              end
             end
 
             # With a request list (a driver's timer, or the blank's wake) the game's asking goes on
@@ -94,7 +94,7 @@ module VBlank
                 %w[ask now].each do |word|
                   asm.label("rt_sfx_#{word}_#{n}")
                   if word == "now" && DriverTimer.stamps_calls?(memory)
-                    emit_timer_effect_call(asm, n)
+                    emit_timer_effect_call(asm, memory, n)
                     next
                   end
                   asm.di

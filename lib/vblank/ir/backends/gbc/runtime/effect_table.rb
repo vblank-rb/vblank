@@ -705,8 +705,12 @@ module VBlank
 
               asm.label("rt_sfx_now")
               asm.load(:c, :a)
-              asm.di
-              DriverTimer.stamps_calls?(memory) ? emit_timer_effect_call(asm) : emit_timer_effect_here(asm, memory)
+              if DriverTimer.stamps_calls?(memory)
+                emit_timer_effect_call(asm, memory)
+              else
+                asm.di
+                emit_timer_effect_here(asm, memory)
+              end
 
               asm.label("rt_sfx_ask_apply")
               asm.load(:a, :e)
@@ -715,12 +719,13 @@ module VBlank
 
             # rt_sfx_now where calls are stamped (DriverTimer#emit_call_made), C the effect: heard
             # from the moment of the call, and started by a wake.
-            def emit_timer_effect_call(asm)
-              asm.call("rt_timer_call_level")
-              asm.load(:b, DriverTimer::EFFECT)
-              asm.call("rt_timer_send")
-              asm.call(:z, "rt_timer_call_made")
-              asm.reti
+            def emit_timer_effect_call(asm, memory)
+              DriverTimer.emit_call(asm, memory) do
+                asm.call("rt_timer_call_level")
+                asm.load(:b, DriverTimer::EFFECT)
+                asm.call(DriverTimer.call_send_of(memory))
+                asm.call(:z, "rt_timer_call_made")
+              end
             end
 
             # rt_sfx_now where the effect starts at the call, the list acted on first.

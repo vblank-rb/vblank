@@ -916,18 +916,19 @@ module VBlank
             # the tune and one: it goes on the list, with the volume before it, and is heard from
             # the moment of the call. A wake starts it, as it does a tune named plainly.
             def emit_timer_song_call(asm, memory, sent)
-              asm.di
-              asm.call("rt_timer_call_level")
-              asm.load(:b, DriverTimer::SONG)
-              asm.call("rt_timer_send")
-              asm.jump_relative(:nz, "rt_music_play_now_full")
-              # The call is heard among the rows by its moment (DriverTimer#emit_call_publish), so
-              # no song is taken as the last heard: the next one named is sent, whichever it is.
-              asm.xor_a(:a)
-              asm.load([sent], :a)
-              asm.call("rt_timer_call_made")
-              asm.label("rt_music_play_now_full")
-              asm.reti
+              DriverTimer.emit_call(asm, memory) do
+                asm.call("rt_timer_call_level")
+                asm.load(:b, DriverTimer::SONG)
+                asm.call(DriverTimer.call_send_of(memory))
+                asm.jump_relative(:nz, "rt_music_play_now_full")
+                # The call is heard among the rows by its moment (DriverTimer#emit_call_publish),
+                # so no song is taken as the last heard: the next one named is sent, whichever it
+                # is.
+                asm.xor_a(:a)
+                asm.load([sent], :a)
+                asm.call("rt_timer_call_made")
+                asm.label("rt_music_play_now_full")
+              end
             end
 
             # rt_music_play(song): start it at the next frame, unless it is the one named

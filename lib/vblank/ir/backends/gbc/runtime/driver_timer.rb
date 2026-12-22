@@ -292,6 +292,9 @@ module VBlank
 
             # The frame, then the line, of the call being stamped (rt_timer_call_made).
             CALL_STAMP = "rt timer call stamp"
+            # Kept only where a call is made in a game whose rows the display's interrupt draws:
+            # what asks has the memory and not the plan.
+            CALL_BESIDE_ROWS = "rt timer call beside rows"
             CALL_STASH = "rt timer call stash" # a row held while a call's requests move ahead of it
 
             # A request's kind.
@@ -316,6 +319,7 @@ module VBlank
                 NAMED_SENT => 1, ROW => 1, ASKED => 1, PUBLISHED => 1,
                 NEWLY_PUBLISHED => 1,
                 LIST => plan.request_room * REQUEST_BYTES }.merge(plan.switching ? CLOCK_MEMORY : {})
+                                                           .merge(plan.stamps_calls && plan.uses_line_interrupt ? { CALL_BESIDE_ROWS => 1 } : {})
                                                            .merge(plan.stamps_calls ? { CALL_STAMP => 3, CALL_STASH => REQUEST_BYTES } : {})
                                                            .each { |name, bytes| memory.reserve(name, bytes) }
             end
@@ -2245,27 +2249,16 @@ module VBlank
             # requests being published. No such request has a row (`sent_after_rows:`), which the
             # build refuses beside `this_frame:`.
             def emit_call_made(asm, memory, plan, level)
-              h = Console::GBCHardware
               stamp = memory[CALL_STAMP]
               asm.label("rt_timer_call_level") # the volume the call takes with it; keeps BC
               if level
                 asm.push(:bc)
-                # Working the volume out is long enough, on top of the send, to make a bent row
-                # late, so the row's interrupt is let in over it.
-                if plan.uses_line_interrupt
-                  emit_only_line_interrupt_on(asm)
-                  asm.ei
-                end
                 asm.call("rt_music_level_of_game")
-                if plan.uses_line_interrupt
-                  asm.di
-                  emit_interrupts_back_on(asm)
-                end
                 asm.load(:a, [memory[LEVEL_SENT]])
                 asm.cp_a(:c)
                 asm.jump_relative(:z, "rt_timer_call_level_said")
                 asm.load(:b, VOLUME)
-                asm.call("rt_timer_send")
+                asm.call(call_send(plan))
                 asm.jump_relative(:nz, "rt_timer_call_level_said")
                 asm.load(:a, :c)
                 asm.load([memory[LEVEL_SENT]], :a)
@@ -2275,16 +2268,11 @@ module VBlank
               asm.ret
 
               asm.label("rt_timer_call_made")
-              if plan.uses_line_interrupt
-                # A bent row's interrupt that came due while the request was listed is taken
-                # here, or the reading and stamping would make it later still.
-                emit_only_line_interrupt_on(asm)
-                asm.ei
-                asm.nop
-                asm.di
-                emit_interrupts_back_on(asm)
-              end
+              # The line is read with every interrupt held off, so that nothing runs between the
+              # counter and the mode that tells what it means.
+              asm.di if plan.uses_line_interrupt
               emit_read_call_moment(asm, memory)
+              asm.ei if plan.uses_line_interrupt
               asm.label("rt_timer_called") # B = the line from the frame's blank, DE = the frame
               asm.load(:a, :e)
               asm.load([stamp], :a)
@@ -2292,18 +2280,47 @@ module VBlank
               asm.load([stamp + 1], :a)
               asm.load(:a, :b)
               asm.load([stamp + 2], :a)
-              return emit_call_publish(asm, memory, plan) unless plan.uses_line_interrupt
-
-              # The list's walk is let in on by a bent row's interrupt, as a send is.
-              emit_only_line_interrupt_on(asm)
-              asm.ei
-              asm.call("rt_timer_call_publish")
-              asm.di
-              emit_interrupts_back_on(asm)
-              asm.call("rt_wake_check") if LineWakes.any?(memory)
-              asm.ret
-              asm.label("rt_timer_call_publish")
               emit_call_publish(asm, memory, plan)
+            end
+
+            # The routine a call lists a request with. Where rows are bent the call already lets
+            # their interrupt in (#emit_call), so the list is written as it is.
+            def call_send(plan) = plan.uses_line_interrupt ? "rt_timer_send_listed" : "rt_timer_send"
+
+            # ...the same, asked of what the build has reserved.
+            def call_send_of(memory) = rows_let_in?(memory) ? "rt_timer_send_listed" : "rt_timer_send"
+
+            # Whether the display's interrupt draws this game's rows, which a call lets in.
+            def rows_let_in?(memory) = memory.reserved?(CALL_BESIDE_ROWS)
+
+            # +block+, which lists and publishes what one `this_frame: true` asks, and the return
+            # from it. Entered with interrupts on.
+            #
+            # A call is long enough to make a bent row late, so where the display's interrupt
+            # draws rows the call runs with that one let in and only what would play a wake or
+            # count a frame masked: the wakes' timer and the blank. Where a recording has the
+            # timer, its samples go on and the wakes come on the display's interrupt instead, so
+            # they are held off by name (LineWakes) and asked about once the call is over.
+            # Elsewhere everything is held off, which costs less.
+            def emit_call(asm, memory)
+              unless rows_let_in?(memory)
+                asm.di
+                yield
+                return asm.reti
+              end
+
+              h = Console::GBCHardware
+              masked = LineWakes.any?(memory) ? h::INT_VBLANK : h::INT_VBLANK | h::INT_TIMER
+              emit_mask_interrupts(asm, masked)
+              LineWakes.emit_hold_off(asm, memory)
+              yield
+              LineWakes.emit_let_on(asm, memory)
+              emit_unmask_interrupts(asm, masked)
+              if LineWakes.any?(memory)
+                asm.di
+                asm.call("rt_wake_check") # one that came due meanwhile
+              end
+              asm.reti
             end
 
             # DE = the frame the screen is on, B = the line, counted from the blank that started the
