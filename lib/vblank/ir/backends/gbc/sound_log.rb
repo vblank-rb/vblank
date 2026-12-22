@@ -57,7 +57,7 @@ module VBlank
                          rt_clip_play rt_clip_stop rt_blank_wake rt_shown_is_passes rt_music_owed_next rt_vblank_music_done
                          rt_wait_vblank rt_timer_alarm_decided rt_wake_decided rt_timer_alarm_holds rt_wake_holds
                          rt_timer_alarm_waits rt_wake_waits rt_timer_wake rt_timer_run_held_for_blank
-                         rt_timer_run_waiting] +
+                         rt_timer_run_waiting rt_stop_with_state] +
                       RELEVELS.keys + WOBBLE_TURNS.keys + SHAPE_CHANGES.keys +
                       SWELLS_HELD.keys + SWELLS_ON.keys).freeze
 
@@ -167,7 +167,7 @@ module VBlank
             "rt_sound_writes" => :words_written, # the game's word logged
             "rt_wait_vblank" => :wait_begins, # the game's pass reaches its wait
             "rt_wait_vblank_buttons" => :wait_over, # the wait is over, the next pass begins
-            "rt_sfx_ask_apply" => :other,
+            "rt_sfx_ask_apply" => :other, "rt_stop_with_state" => :other,
             "rt_timer_alarm_decided" => :wake_decided, "rt_wake_decided" => :wake_decided, # a timer wake is due
             "rt_timer_alarm_holds" => :wake_held, "rt_wake_holds" => :wake_held, # ...and waits for the blank's copies
             "rt_timer_alarm_waits" => :wake_waits, "rt_wake_waits" => :wake_waits, # ...and waits for the next pass
@@ -267,15 +267,9 @@ module VBlank
               when "rt_sfx_ask_apply" then @ask_cycles << cycle
               when "rt_timer_wake" then note_wake_played
               when "rt_wait_vblank_buttons"
-                at = own_sounds_at
-                @entries.concat(@music[...at], @own, @music[at..])
-                @entry_cycles.concat(@music_cycles[...at], @own_cycles, @music_cycles[at..])
-                @wake_on_blank = nil
-                @music.clear
-                @music_cycles.clear
-                @own.clear
-                @own_cycles.clear
+                log_held_entries
                 @passes << @entries.size
+              when "rt_stop_with_state" then log_held_entries # a game that stops ends its pass
               when *RELEVELS.keys then @music << [:loudness, RELEVELS.fetch(@routines[pc]), bc >> 8]
               when *WOBBLE_TURNS.keys
                 steps = af >> 8
@@ -294,9 +288,9 @@ module VBlank
               when :table_voice_let_go then voice_let_go(@effect_names.fetch(bc >> 8), bc & 0xFF)
               end
               @arrivals << Arrival.new(ARRIVAL_KINDS.fetch(@routines[pc], :made), cycle)
-              @entry_cycles.concat([cycle] * (@entries.size - entries_before)) unless @routines[pc] == "rt_wait_vblank_buttons"
-              @music_cycles.concat([cycle] * (@music.size - music_before)) unless @routines[pc] == "rt_wait_vblank_buttons"
-              @own_cycles.concat([cycle] * (@own.size - own_before)) unless @routines[pc] == "rt_wait_vblank_buttons"
+              @entry_cycles.concat([cycle] * (@entries.size - entries_before)) unless logs_held_entries?(pc)
+              @music_cycles.concat([cycle] * (@music.size - music_before)) unless logs_held_entries?(pc)
+              @own_cycles.concat([cycle] * (@own.size - own_before)) unless logs_held_entries?(pc)
             end
             self
           end
@@ -308,6 +302,23 @@ module VBlank
             @wakes_played += 1
             blank = @blank_of_wake&.call(@wakes_played)
             @wake_on_blank = [blank, @music.size] if blank
+          end
+
+          # Where the pass ends, at its wait or where the game stops, what it held back is logged;
+          # those entries keep the clocks they were made at.
+          def logs_held_entries?(pc) = %w[rt_wait_vblank_buttons rt_stop_with_state].include?(@routines[pc])
+
+          # What the pass's music and the game's own sounds are held back as, into the log, as the
+          # pass ends.
+          def log_held_entries
+            at = own_sounds_at
+            @entries.concat(@music[...at], @own, @music[at..])
+            @entry_cycles.concat(@music_cycles[...at], @own_cycles, @music_cycles[at..])
+            @wake_on_blank = nil
+            @music.clear
+            @music_cycles.clear
+            @own.clear
+            @own_cycles.clear
           end
 
           # Where in the pass's music the game's own sounds go: at the end, unless a wake is due on

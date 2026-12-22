@@ -924,6 +924,16 @@ module VBlank
           @setting_up_spans[Placement::SETUP_ROUTINE] ||= 0...@emit.pos
         end
 
+        # A program that runs off its end is over, as after a `halt`: without one, the processor
+        # goes on into the routines written after it and can come round to run the end of the game
+        # again. A `loop` or a `halt` among the program's own statements never lets the program get
+        # that far.
+        def emit_halt_at_end(program)
+          return if program.children.any? { |stmt| %i[loop halt].include?(stmt.kind) }
+
+          emit_halt(program)
+        end
+
         # Where one routine's first instruction really is. The moved block is copied whole and
         # in order, so a routine's place inside it is its place in the emitted code — which
         # func_ranges already gives, and which the routines nobody wrote have as much as the
@@ -1232,6 +1242,7 @@ module VBlank
           @lowering.in_mode(@modes.default_mode) do
             @drawing.emit_default_screen(program) # a game with no `screen` line is on a bitmap one
             emit_top_level(program)
+            emit_halt_at_end(program)
           end
           refuse_variables_past_quick_memory!
           emit_top_level_stops

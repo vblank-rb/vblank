@@ -379,7 +379,7 @@ module VBlank
             # marked as waiting for its blank (Wakes::ENDING).
             def emit_wait(asm, at, sound, numbered, wakes: false, held: false, samples: false)
               asm.label("rt_wait_vblank")
-              emit_apply_held_requests(asm, at) if held
+              emit_apply_held_requests(asm, at, "rt_wait_vblank_nothing_held") if held
               asm.addq(:l, 1, at.call(PASSES))
               asm.jsr(asm.abs_l("rt_frame_begins_unless_last"))
               asm.jsr(asm.abs_l("rt_tint_prepare"))
@@ -421,13 +421,13 @@ module VBlank
             # the player is to take up, which a reader of the cartridge sees as the pass is
             # counted, includes what the pass asked. The blank interrupt leaves the sound alone
             # meanwhile (Sound::STATEMENT_RUNNING), and the wait's end moves on what it leaves.
-            def emit_apply_held_requests(asm, at)
+            def emit_apply_held_requests(asm, at, nothing_held)
               asm.tst(:w, at.call(Wakes::QUEUED))
-              asm.branch(:eq, "rt_wait_vblank_nothing_held")
+              asm.branch(:eq, nothing_held)
               asm.move(:w, asm.imm(1), at.call(Sound::STATEMENT_RUNNING))
               asm.jsr(asm.abs_l("rt_wakes_drain"))
               asm.clr(:w, at.call(Sound::STATEMENT_RUNNING))
-              asm.label("rt_wait_vblank_nothing_held")
+              asm.label(nothing_held)
             end
 
             # Branches to rt_frame_begins_skipped when LAST_PASS is written and the pass that just ended
@@ -902,6 +902,9 @@ module VBlank
               asm.label("rt_stop_with_state")
               asm.move(:w, asm.d(0), at.call(STATE))
               asm.jsr(asm.abs_l("rt_wakes_stopping")) if Wakes.queued?(memory)
+              # A game that stops ends its pass, so what it asked of its sound is made now, as its
+              # wait would make it.
+              emit_apply_held_requests(asm, at, "rt_stop_nothing_held") if Sound.blank_ticks?(memory) && !Wakes.queued?(memory)
               asm.jsr(asm.abs_l("rt_tint_prepare"))
               asm.jsr(asm.abs_l("rt_picture_prepare"))
               asm.jsr(asm.abs_l("rt_show_pass"))
