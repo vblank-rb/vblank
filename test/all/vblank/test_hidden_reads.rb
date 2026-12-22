@@ -27,6 +27,8 @@ class TestHiddenReads < Minitest::Test
       "how the Color's lowering folds its clock's day count is the test",
     "test/lowering/gba/vblank/dsl/test_background_draws_with_cartridge.rb" =>
       "the Advance's build writing its tint note and a layer's list address at power-on is the test",
+    "test/lowering/gba/vblank/ir/backends/gba/test_gba_own_sound_pass_end.rb" =>
+      "power-on junk written where the Advance's build counts its waiting handlers is the test",
     "test/all/vblank/ruby_compiler/test_local_slots.rb" =>
       "hand-built trees name the compiler's kept copies, which are what SharedSlots renames",
     "test/all/vblank/ir/test_shared_slots.rb" =>
