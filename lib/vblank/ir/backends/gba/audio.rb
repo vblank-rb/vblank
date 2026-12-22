@@ -653,7 +653,7 @@ module VBlank
             # Can a wake make more than one tick due? Only a tempo faster than the wakes can, and a
             # game with none keeps the one walk a wake and pays nothing for the loop
             # (#emit_wake_ticks).
-            def several_ticks_a_wake?
+            def multiple_ticks_per_wake?
               effect_step > IR::Tunes::CLOCK_MODULUS ||
                 song_steps.each_value.any? do |stretches|
                   stretches.any? { |_, step| step > IR::Tunes::CLOCK_MODULUS }
@@ -1301,7 +1301,7 @@ module VBlank
           # count it leaves is not nought. A wake with no tick of either walks once, for the
           # effects asked for and the music volume.
           def emit_wake_ticks
-            return emit_wake_player unless @driver_facts.several_ticks_a_wake?
+            return emit_wake_player unless @driver_facts.multiple_ticks_per_wake?
 
             e = @emitter
             again = e.gensym

@@ -68,11 +68,11 @@ module VBlank
           def place_sections
             total = @sections.sum(&:size)
             refuse_too_big!(total) if total > MOST_BYTES
-            @sections.each { |section| refuse_longer_than_a_bank!(section) if stays_in_a_bank?(section) }
+            @sections.each { |section| refuse_longer_than_bank!(section) if within_one_bank?(section) }
             end_at = ORIGIN
             holes = []
             placed = @sections.map do |section|
-              address = take_from_a_hole(holes, section)
+              address = place_in_hole(holes, section)
               unless address
                 address = start_after(end_at, section)
                 holes << [end_at, address] if address > end_at
@@ -84,28 +84,28 @@ module VBlank
             placed
           end
 
-          def stays_in_a_bank?(section) = section.home == WITHIN_BANK
+          def within_one_bank?(section) = section.home == WITHIN_BANK
 
           # Whether +size+ bytes from +address+ reach into a second bank.
-          def crosses_a_bank?(address, size)
+          def crosses_bank_end?(address, size)
             size.positive? && (address / BANK_BYTES) != ((address + size - 1) / BANK_BYTES)
           end
 
           # Where +section+ goes when it follows what ends at +end_at+: there, or at the next bank's
           # start when it stays in a bank and would cross.
           def start_after(end_at, section)
-            return end_at unless stays_in_a_bank?(section) && crosses_a_bank?(end_at, section.size)
+            return end_at unless within_one_bank?(section) && crosses_bank_end?(end_at, section.size)
 
             (end_at / BANK_BYTES.to_f).ceil * BANK_BYTES
           end
 
           # The start of the first hole that holds +section+, which is taken out of it; nil when
           # none does. A section of no bytes is never put in a hole.
-          def take_from_a_hole(holes, section)
+          def place_in_hole(holes, section)
             return nil if section.size.zero?
 
             at = holes.index do |first, last|
-              first + section.size <= last && !(stays_in_a_bank?(section) && crosses_a_bank?(first, section.size))
+              first + section.size <= last && !(within_one_bank?(section) && crosses_bank_end?(first, section.size))
             end
             return nil unless at
 
@@ -116,7 +116,7 @@ module VBlank
             end
           end
 
-          def refuse_longer_than_a_bank!(section)
+          def refuse_longer_than_bank!(section)
             return if section.size <= BANK_BYTES
 
             raise TooBig, "#{section.name} takes #{section.size} bytes. The sound processor reads a song or an effect through " \

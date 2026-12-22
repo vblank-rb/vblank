@@ -644,7 +644,7 @@ module VBlank
                 emit_stepped(asm, at, EFFECT_COUNT, EFFECT_SHARE, EFFECT_TICK, "effect")
               end
               asm.label("rt_timer_wake_counted")
-              asm.label("rt_timer_wake_tick") if plan.several_ticks_a_wake?
+              asm.label("rt_timer_wake_tick") if plan.multiple_ticks_per_wake?
               emit_effect_side(asm, at, plan, "rt_sfx_above") if effects.positive?
               asm.lw(:t0, at.call(SONG_TICK), :gp)
               asm.beq(:t0, :zero, "rt_timer_wake_no_song_tick")
@@ -663,7 +663,7 @@ module VBlank
               asm.jal("rt_music_relevel") if level
               asm.label("rt_timer_wake_song_done")
               emit_effect_side(asm, at, plan, "rt_sfx_below") if effects.positive?
-              emit_next_tick(asm, at) if plan.several_ticks_a_wake?
+              emit_next_tick(asm, at) if plan.multiple_ticks_per_wake?
               asm.jal("rt_music_swells") if Music.swells?(memory)
               asm.jal("rt_music_wobbles") if Music.wobbles?(memory)
               asm.jal("rt_music_shapes") if Music.steps_shapes?(memory)

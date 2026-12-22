@@ -664,12 +664,12 @@ module VBlank
       # (the node's ticks a second over +interrupt_rate+)? A sound
       # program that walks one tick a wake plays it wrong
       # (Console::Description#sound_walks_every_due_tick).
-      def ticks_faster_than_wakes?(song) = ticks_a_wake(song) > 1
+      def ticks_faster_than_wakes?(song) = most_ticks_per_wake(song) > 1
 
       # The most ticks a wake of the timer can make due for the song node +song+: its fastest
       # tempo over the wakes, rounded up, and 1 for a tempo no faster (a `song` block walks a tick
       # a wake at most, #song_wake_steps).
-      def ticks_a_wake(song)
+      def most_ticks_per_wake(song)
         wakes = Rational(song.interrupt_rate)
         rates = if song.timer_rate then [song.timer_rate]
                 elsif song.laid_in_ticks then song.tick_rates.map(&:last)

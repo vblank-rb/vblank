@@ -119,7 +119,7 @@ module VBlank
               # Can a wake make more than one tick due? Only a tempo faster than the wakes can, and
               # a game with none keeps the one walk a wake and pays nothing for a loop over the
               # ticks.
-              def several_ticks_a_wake?
+              def multiple_ticks_per_wake?
                 effect_step > IR::Tunes::CLOCK_MODULUS ||
                   song_steps.any? { |stretches| stretches.any? { |_, step| step > IR::Tunes::CLOCK_MODULUS } }
               end
@@ -925,7 +925,7 @@ module VBlank
                 asm.call("rt_sfx_below")
                 asm.label("rt_music_frame_done")
               end
-              if timer&.several_ticks_a_wake?
+              if timer&.multiple_ticks_per_wake?
                 # One tick off the song's count and the effects', and walk again while some is left.
                 asm.cmp(at.call(SONG_TICK), 0)
                 asm.je("rt_music_frame_ticked_song")

@@ -26,7 +26,7 @@ module VBlank
                            :keeps_last_request, :effects_at_once) do
           # Can a wake make more than one tick due? Only a tempo faster than the wakes can, and a
           # game with none keeps the one walk a wake and pays nothing for a loop over the ticks.
-          def several_ticks_a_wake?
+          def multiple_ticks_per_wake?
             effect_step > IR::Tunes::CLOCK_MODULUS ||
               song_steps.any? { |stretches| stretches.any? { |_, step| step > IR::Tunes::CLOCK_MODULUS } }
           end
