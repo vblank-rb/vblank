@@ -43,11 +43,15 @@ module VBlank
           #
           # ### The loops in which the 68000 waits for the sound processor
           #
-          # While BLOCK is set, the sound processor gets off the cartridge and takes nothing from
-          # its queue. So no loop that waits for it to do something may run with BLOCK set, or each
-          # waits for the other for good. Every such loop is made by #emit_wait_for_z80, which
-          # clears BLOCK before it waits and leaves a pending read pending. At the queue that is the
-          # second line of defence: the read is made before the queue is looked at.
+          # While BLOCK is set, the sound processor gets off the cartridge and copies nothing from
+          # it. It goes on sounding what it has read ahead, and between two chunks it goes on
+          # making the writes of its queue. Inside a chunk that has more to do than copy
+          # (Recordings#emit_give_way) it takes nothing from its queue until BLOCK is clear, and
+          # what it is asked for that needs the cartridge waits too. So no loop that waits for it
+          # to do something may run with BLOCK set, or each can wait for the other for good. Every
+          # such loop is made by #emit_wait_for_z80, which clears BLOCK before it waits and leaves
+          # a pending read pending. At the queue that is the second line of defence: the read is
+          # made before the queue is looked at.
           #
           # * rt_z80_queued, a place in the sound processor's queue: every write to the FM chip and
           #   every recording's play, stop and glide, from the interrupt, a pass's wait and the
@@ -85,11 +89,19 @@ module VBlank
             # then, and plays on from what it has read ahead. These are what that must fit in, in
             # cycles of the console's master clock.
 
-            # The longest the Z80 runs with UNSAFE up once BLOCK is set. Measured, to be counted:
-            # it was seen with no look between the steps past a recording's end, where the Z80 now
-            # looks, so it is on the high side. A picture's copy that stops the Z80 counts with the
-            # picture, below.
-            LONGEST_UNSAFE_CYCLES = 36_405
+            # The longest the Z80 runs with UNSAFE up once BLOCK is set, in its own running time:
+            # counted from the instructions of its program (a test walks them), the longest way
+            # from one look at BLOCK to UNSAFE cleared, and the ticks that fall in it, one of them
+            # the second timer's. A picture's copy that stops the Z80 adds to the time on the
+            # clock and not to this: a stopped Z80 sounds nothing.
+            LONGEST_UNSAFE_CYCLES = 32_250
+            # The longest the controllers' read itself takes, from the look that finds the Z80 out
+            # to BLOCK cleared. The longest is five players, the most a game takes: a pad in the
+            # first port and a Team Player of four six-button pads in the second, in a game that
+            # reads X or Y, with every button held. The waits on the adapter are the hardware's, so
+            # this is what the emulator takes over it (a test tries what can be plugged in and held,
+            # and holds this to the longest).
+            LONGEST_READ_CYCLES = 28_084
             # ### The longest part of a picture a read waits on
             #
             # A look comes between the parts of a picture's sending, so BLOCK is held through one
@@ -100,9 +112,16 @@ module VBlank
             #
             # A painted screen's copies are not held to that. Each is the video chip's own copy,
             # and the Z80 is stopped for it (Picture#emit_dma_started): a stopped Z80 sounds nothing
-            # from its read-ahead, so however long a copy takes, it drains none of it. The Z80 runs
-            # between the copies, where a look comes. (Paint::TILES_A_BLANK aims each blank's copies
-            # at fitting in the blank, so that the picture is whole; nothing here depends on it.)
+            # from its read-ahead, so a copy drains none of it while it lasts. It lasts no longer
+            # than LONGEST_COPY_CYCLES, and a look comes between one copy and the next.
+            #
+            # ### What a stop of many ticks costs when the Z80 comes back
+            #
+            # The timer's flag keeps one tick, sounded late. The rest are not sounded. The second
+            # timer finds them short and the Z80 owes them: it moves the reader a step on for one
+            # tick in OWED_PAID_EVERY, and only on a tick that finds FIFO_FULL bytes read ahead
+            # (Recordings#emit_missed_passed_over). So what is owed comes out of a full read-ahead,
+            # one step before the copy makes it up again, and never out of what a read lives on.
 
             # The most bytes a part writes into video memory with a read still pending.
             LONGEST_UNSETTLED_BYTES = 768
@@ -113,10 +132,21 @@ module VBlank
             # A line of the screen in cycles of the master clock.
             LINE_CYCLES = 3420
             LONGEST_STAGE_CYCLES = LONGEST_UNSETTLED_BYTES * LINE_CYCLES / DRAWN_LINE_BYTES
+            # The longest one of a painted screen's copies lasts: a blank's tiles
+            # (Paint::TILES_A_BLANK) at what the video chip takes in the blank, in whole lines.
+            LONGEST_COPY_CYCLES = (Paint::TILES_A_BLANK * Paint::TILE_BYTES).fdiv(BLANK_LINE_BYTES).ceil * LINE_CYCLES
+            # The longest BLOCK stays set, on the clock: the Z80 getting out and a part of a
+            # picture. A copy that falls while the Z80 gets out is shorter than a part, so it
+            # is within this.
+            LONGEST_BLOCK_CYCLES = LONGEST_UNSAFE_CYCLES + LONGEST_STAGE_CYCLES
             # One tick of the Z80's sample timer: it sounds a sample a tick.
             TICK_CYCLES = 269 * 15
-            # The fewest samples read ahead as BLOCK goes up. The Z80 copies until it holds
-            # FIFO_FULL, and the chunk it then needs is sounded down to before it has copied it.
+            # The fewest samples read ahead as BLOCK goes up, once a play has built its read-ahead
+            # up to this. The Z80 copies until it holds FIFO_FULL, and the chunk it then needs is
+            # sounded down to before it has copied it. A play starts with less, FIFO_FIRST_CHUNKS
+            # chunks (32 bytes), and at the fastest step a chunk gains little over what is sounded
+            # while it is copied, so it can be many chunks before it holds this many. A read in
+            # that time is not covered by the bound below.
             LOWEST_READ_AHEAD = Recordings::FIFO_FULL - (2 * Recordings::FIFO_CHUNK)
 
             module_function
@@ -194,10 +224,13 @@ module VBlank
             # under DIRECT_STEP samples a tick.
             def read_ahead_cycles = LOWEST_READ_AHEAD * TICK_CYCLES / Recordings::DIRECT_STEP
 
-            # Raises LoweringError if the sound processor can be kept off the cartridge for longer
-            # than what it has read ahead lasts.
-            def refuse_bound_past_read_ahead!(unsafe_cycles: LONGEST_UNSAFE_CYCLES, stage_cycles: LONGEST_STAGE_CYCLES)
-              held = unsafe_cycles + stage_cycles
+            # Raises LoweringError if the sound processor can sound for longer with BLOCK up than
+            # what it has read ahead lasts: while it gets out, while a part of a picture is sent and
+            # while the controllers are read. It holds from the moment a play's read-ahead first
+            # holds LOWEST_READ_AHEAD, not from the play's start.
+            def refuse_bound_past_read_ahead!(unsafe_cycles: LONGEST_UNSAFE_CYCLES, stage_cycles: LONGEST_STAGE_CYCLES,
+                                              read_cycles: LONGEST_READ_CYCLES)
+              held = unsafe_cycles + stage_cycles + read_cycles
               return if held <= read_ahead_cycles
 
               raise LoweringError, "The sound processor can be kept off the cartridge for #{held} cycles. A recording " \

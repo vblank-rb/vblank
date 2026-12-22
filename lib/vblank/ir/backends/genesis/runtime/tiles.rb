@@ -700,6 +700,14 @@ module VBlank
               asm.lsl(:l, 3, asm.d(0))
             end
 
+            # The most bytes the sprite table and the scroll write together: the planes' two
+            # sideways distances and two downward ones, or in a game that bends, the table of
+            # every line's and the two downward ones.
+            def table_and_scroll_bytes(bends)
+              scroll = bends ? (LINES * LINE_BYTES) + 4 : 8
+              (MOST_SPRITES * SPRITE_BYTES) + scroll
+            end
+
             # rt_upload (and rt_upload_whole, which is the same, the screen being off): the colours, the
             # sprite table and the scroll, then the maps noted copied onto their planes and the cells
             # changed after them. The maps are last, being the longest: a whole map's copy runs past the
@@ -714,14 +722,7 @@ module VBlank
             # the sprite table that shows it (Lowering::PoseRooms#pose_rooms_section), so the frame
             # that first shows the pose draws it from its own tiles. The copy is the video chip's,
             # from the cartridge, and the rooms together are held to what it moves in the blank
-            # (Lowering::PoseRooms#most_room_tiles). The most bytes the sprite table and the scroll
-            # write together: the planes' two sideways distances and two downward ones, or in a game
-            # that bends, the table of every line's and the two downward ones.
-            def table_and_scroll_bytes(bends)
-              scroll = bends ? (LINES * LINE_BYTES) + 4 : 8
-              (MOST_SPRITES * SPRITE_BYTES) + scroll
-            end
-
+            # (Lowering::PoseRooms#most_room_tiles).
             def emit_upload(asm, memory, at, columns, colors: false, scene_tiles: false, samples: false, runs: false, poses: false,
                             blocks: false, bends: false)
               asm.label("rt_upload")

@@ -3,6 +3,7 @@
 require "test_helper"
 require "stringio"
 require "many_tiles"
+require "lowering/genesis/vblank/ir/backends/genesis/z80_longest_path"
 
 # The controllers read beside a sound processor that reads a recording from the cartridge
 # (Genesis::Runtime::ControllerRead).
@@ -261,7 +262,7 @@ class TestGenesisControllerRead < Minitest::Test
 
     assert_operator held.size, :>, 250
     assert_operator held.max, :>, 50_000, "the read waited on the picture"
-    assert_operator held.max, :<=, ControllerRead::LONGEST_UNSAFE_CYCLES + ControllerRead::LONGEST_STAGE_CYCLES
+    assert_operator held.max, :<=, ControllerRead::LONGEST_BLOCK_CYCLES
     assert_operator held.max, :<, ControllerRead.read_ahead_cycles
   end
 
@@ -277,6 +278,15 @@ class TestGenesisControllerRead < Minitest::Test
     end
 
     assert_match(/kept off the cartridge/, error.message)
+  end
+
+  # The controllers' read counts with the rest: a cycle of it past what is left is refused.
+  def test_the_bound_counts_the_controllers_read
+    left = ControllerRead.read_ahead_cycles - ControllerRead::LONGEST_BLOCK_CYCLES
+
+    assert_operator ControllerRead::LONGEST_READ_CYCLES, :<=, left
+    ControllerRead.refuse_bound_past_read_ahead!(read_cycles: left)
+    assert_raises(VBlank::BuildError) { ControllerRead.refuse_bound_past_read_ahead!(read_cycles: left + 1) }
   end
 
   # A game that plays no recording has nothing to keep off the cartridge and builds none of this.
@@ -379,11 +389,11 @@ class TestGenesisControllerRead < Minitest::Test
   # different tiles that take turns, two hundred cells changed a pass, a hundred and twenty-eight
   # tiles painted from a list, forty sprites and three with a pose of a hundred tiles, a Team
   # Player, and a recording read at just under two samples a step.
-  private def heavy_tiled_game
+  private def heavy_tiled_game(pcm: CLIP, rate: FASTEST_COPIED_RATE)
     VBlank.game("PADS HEAVY", consoles: %i[genesis], players: 4) do
       screen :tiled
       enable_sound
-      sample(:horn, pcm: CLIP, rate: FASTEST_COPIED_RATE).play(loop: true)
+      sample(:horn, pcm: pcm, rate: rate).play(loop: true)
       near = ManyTiles.declare(self, :near, 300, :red)
       far = ManyTiles.declare(self, :far, 300, :blue, from: 300)
       poses = ManyTiles.declare_sprite_pictures(self, :boss, 4, :green, from: 600)
@@ -417,10 +427,10 @@ class TestGenesisControllerRead < Minitest::Test
   end
 
   # The same weight on a painted screen: the whole of it repainted each pass, and forty sprites.
-  private def heavy_painted_game
+  private def heavy_painted_game(pcm: CLIP, rate: FASTEST_COPIED_RATE)
     VBlank.game("PADS HEAVY PAINT", consoles: %i[genesis], players: 4) do
       enable_sound
-      sample(:horn, pcm: CLIP, rate: FASTEST_COPIED_RATE).play(loop: true)
+      sample(:horn, pcm: pcm, rate: rate).play(loop: true)
       n = var :n, 0
       image(:dot, "#" => :white) { Array.new(8, "########").join("\n") }
       things = (0...40).map { |i| sprite :"t#{i}", image: :dot, at: [8 + ((i % 10) * 28), 100 + ((i / 10) * 24)] }
@@ -502,6 +512,299 @@ class TestGenesisControllerRead < Minitest::Test
   # The nearest wrong: a reader that takes three times the samples it plays empties it.
   def test_a_reader_that_drains_far_faster_than_it_plays_empties_the_read_ahead
     assert_operator lowest_read_ahead(heavy_painted_game, players: 4, drain: 3), :<=, 0
+  end
+
+  ### Each read on its own
+  #
+  # The same two heavy games at six rates up to the fastest copied, their recording a ramp, so the
+  # byte the DAC is written says where in the recording the reader is.
+
+  RAMP_WAVE = 251
+  # A whole number of waves, so the reader going round to the start does not show as a jump.
+  RAMP = Array.new(RAMP_WAVE * 72) { |i| (i % RAMP_WAVE) - 125 }.freeze
+  RATES = [26_500, 26_300, 26_100, 25_900, 25_500, 25_000].freeze
+
+  # One read of the controllers: the samples read ahead as it was asked for and the fewest until
+  # the first chunk after it was whole, how many ends of a recording that chunk ran past, the
+  # sample timer's overflows while BLOCK was up, and between the first write of the DAC in the
+  # read and the last, its writes, the overflows, the samples passed over and how far the reader
+  # went (all nought in a read with fewer than two writes).
+  Read = Data.define(:at_ask, :lowest, :chunk_ends, :overflows_held, :writes, :overflows, :passed, :advance)
+
+  private def reads_of(game, step, frames: 300)
+    recordings = VBlank::IR::Backends::Genesis::Runtime::Recordings
+    z80 = recordings.driver(glides: false)
+    named = %i[tick chunk_tick full copy_past_end chunk_unsafe_cleared].to_h { |name| [z80.address_of(name), name] }
+    copies = z80.code.each_cons(2).with_index.filter_map { |pair, at| at if pair == [0xED, 0xA0] }
+    # The instruction after :owed has moved the reader on: it reads what is still owed.
+    owed = recordings::PLAYING + recordings::PLAYING_OWED
+    passed = (z80.address_of(:owed)...z80.address_of(:owed_paid)).find { |at| z80.code[at, 3] == [0x3A, owed & 0xFF, owed >> 8] }
+    events = []
+    with_core(game, players: 4) do |core, code|
+      asked, back = code.fetch_values("rt_pads_asked", "rt_pads_let_back")
+      30.times { core.run_frame }
+      core.list_dac_writes
+      core.watch_arrivals([asked, back])
+      core.watch_z80_arrivals(named.keys + copies + [passed])
+      core.take_timer_overflows
+      core.take_sound_writes(timed: true)
+      frames.times do
+        core.run_frame
+        core.take_arrivals.last.each { |address, clock| events << [clock, address == asked ? :ask : :back] }
+        core.take_z80_arrivals.last.each { |address, clock| events << [clock, address == passed ? :passed : named.fetch(address, :copy)] }
+        core.take_timer_overflows.last.each { |timer, clock| events << [clock, :overflow] if timer == :a }
+        core.take_sound_writes(timed: true).last.each do |chip, register, byte, clock|
+          events << [clock, :write, byte] if chip == :fm && register == VBlank::IR::Backends::Genesis::ChipWrites::DAC_SAMPLE
+        end
+      end
+    end
+    reads_in(events.sort_by(&:first), step)
+  end
+
+  # The reads among `events`, the read-ahead counted along the way as #lowest_read_ahead counts it.
+  private def reads_in(events, step)
+    recordings = VBlank::IR::Backends::Genesis::Runtime::Recordings
+    level = recordings::FIFO_FULL.to_f
+    reads = []
+    open = nil
+    events.each do |event|
+      kind = event[1]
+      case kind
+      when :ask then open ||= { at_ask: level, lowest: level, ends: 0, held: 0, back: false, inside: [] }
+      when :back then open[:back] = true if open
+      when :tick, :chunk_tick, :passed then level -= step
+      when :copy then level = [level + 1, recordings::FIFO_FULL + recordings::FIFO_CHUNK - 1.0].min
+      when :full then level = [level, recordings::FIFO_FULL.to_f].max
+      when :overflow then open[:held] += 1 if open && !open[:back]
+      when :copy_past_end then open[:ends] += 1 if open
+      when :chunk_unsafe_cleared
+        if open&.fetch(:back)
+          reads << read_of(open)
+          open = nil
+        elsif open
+          open[:ends] = 0
+        end
+      end
+      next unless open
+
+      open[:lowest] = [open[:lowest], level].min
+      open[:inside] << event if %i[write overflow passed].include?(kind)
+    end
+    reads
+  end
+
+  private def read_of(open)
+    inside = open[:inside]
+    first = inside.index { |_, kind| kind == :write }
+    span = first ? inside[first..inside.rindex { |_, kind| kind == :write }] : []
+    writes = span.select { |_, kind| kind == :write }
+    Read.new(at_ask: open[:at_ask], lowest: open[:lowest], chunk_ends: open[:ends], overflows_held: open[:held],
+             writes: writes.size, overflows: span.count { |_, kind| kind == :overflow },
+             passed: span.count { |_, kind| kind == :passed },
+             advance: writes.size > 1 ? (writes.last[2] - writes.first[2]) % RAMP_WAVE : 0)
+  end
+
+  # The step of a recording of `rate`, in samples a tick.
+  private def step_of(rate)
+    VBlank::IR::Backends::Genesis::Runtime::Recordings.z80_step(rate * 65_536 / 13_000r, 13_000) / 256.0
+  end
+
+  # The reads in which the reader did not go a step for each write of the DAC and each sample
+  # passed over, to the fraction it carries, or wrote more often than the timer overflowed. A
+  # write can follow its overflow late, so one more than the overflows between is right. +drain+
+  # is how many times its step the reader takes: one is the run as played.
+  private def speed_faults(reads, step, drain: 1)
+    reads.reject do |read|
+      next true if read.writes < 2
+
+      moved = (((read.writes - 1) + read.passed) * step).floor
+      (moved..(moved + 1)).cover?(read.advance * drain) && read.writes - 1 <= read.overflows + 1
+    end
+  end
+
+  # The ends of a recording one chunk can run past: a bank's, and the recording's on its edge.
+  CHUNK_ENDS = (0..2)
+
+  # The most ticks the sound processor can sound from BLOCK cleared to a chunk whole, for a chunk
+  # that runs past `ends` ends of a recording: counted from its program, from the wait that finds
+  # BLOCK clear, with the tick that can come just before the look, the second timer's turn and a
+  # queued write in it, then the chunk and the ticks that fall in that time. A chunk that gave way
+  # to BLOCK part way through is counted from the wait it gave way in.
+  private def chunk_start_ticks(ends)
+    z80 = VBlank::IR::Backends::Genesis::Runtime::Recordings.driver(glides: false) # as these games' is
+    walk = Z80LongestPath.new(z80)
+    whole = z80.address_of(:chunk_unsafe_cleared)
+    to_whole = lambda do |from, **state|
+      walk.longest(from: from, ends: ->(pc, _) { pc == whole }, reads: :clear, **state)
+    end
+    paths = [to_whole.call(z80.address_of(:blocked_wait), tick_fill: z80.address_of(:fill_unless_blocked),
+                                                          passed: { copy_past_end: CHUNK_ENDS.max - ends })]
+    if ends.positive?
+      give_way = z80.address_of(:give_way)
+      calls = (0...(z80.code.size - 2)).select { |at| z80.code[at, 3] == [0xCD, give_way & 0xFF, give_way >> 8] }
+      paths += calls.map do |at|
+        to_whole.call(z80.address_of(:give_way_wait), stack: [at + 3], passed: { copy_past_end: CHUNK_ENDS.max - ends + 1 })
+      end
+    end
+    a_tick = ControllerRead::TICK_CYCLES / Z80_CYCLE_CLOCKS
+    paths.max.fdiv(a_tick - walk.chunk_tick(second_timer: false)).ceil
+  end
+
+  private def chunk_start_ticks_by_ends = CHUNK_ENDS.to_h { |ends| [ends, chunk_start_ticks(ends)] }
+
+  # The reads whose fall is more than the timer sounds while BLOCK is up and in the chunk's start
+  # after it (`start_ticks`, by how many ends the chunk ran past), or which were asked for with
+  # less read ahead than the fewest the guard counts.
+  private def fall_faults(reads, step, start_ticks)
+    reads.select do |read|
+      read.at_ask - read.lowest > (read.overflows_held + start_ticks.fetch(read.chunk_ends)) * step ||
+        read.at_ask < ControllerRead::LOWEST_READ_AHEAD
+    end
+  end
+
+  RATES.each do |rate|
+    define_method(:"test_each_read_at_#{rate}_moves_at_its_step_and_falls_no_further_than_it_is_held") do
+      step = step_of(rate)
+      start_ticks = chunk_start_ticks_by_ends
+      { tiled: heavy_tiled_game(pcm: RAMP, rate: rate), painted: heavy_painted_game(pcm: RAMP, rate: rate) }.each do |name, game|
+        reads = reads_of(game, step)
+
+        assert_operator reads.size, :>, 250, name
+        assert_operator reads.count { |read| read.writes > 3 }, :>, 100, "#{name}: reads the reader is timed in"
+        assert_empty speed_faults(reads, step), "#{name}: reads the reader did not go at its step in"
+        assert_empty fall_faults(reads, step, start_ticks), "#{name}: reads that fell further than they were held"
+        refute_empty speed_faults(reads, step, drain: 1.25), "#{name}: a reader a quarter fast passes"
+      end
+    end
+  end
+
+  # The nearest wrong: one sample past what that chunk can take to start.
+  def test_a_fall_a_sample_past_its_chunks_start_is_caught
+    step = step_of(RATES.first)
+    start_ticks = chunk_start_ticks_by_ends
+
+    assert_operator start_ticks[0], :<, start_ticks[1], "an end past takes longer"
+    assert_operator start_ticks[1], :<, start_ticks[2]
+    start_ticks.each do |ends, ticks|
+      most = (20 + ticks) * step
+      read = Read.new(at_ask: 126.0, lowest: 126.0 - most, chunk_ends: ends, overflows_held: 20,
+                      writes: 0, overflows: 0, passed: 0, advance: 0)
+
+      assert_empty fall_faults([read], step, start_ticks), "#{ends} ends"
+      assert_equal 1, fall_faults([read.with(lowest: read.lowest - 1)], step, start_ticks).size, "#{ends} ends"
+    end
+  end
+
+  ### The guard's own figures
+
+  # The longest the sound processor goes on with UNSAFE up once BLOCK is set, in its own cycles:
+  # from a look that found BLOCK clear to UNSAFE cleared, BLOCK set just after it, with the ticks
+  # that fall in that time, one of them the second timer's.
+  private def longest_unsafe_cycles_counted(glides:)
+    z80 = VBlank::IR::Backends::Genesis::Runtime::Recordings.driver(glides: glides)
+    walk = Z80LongestPath.new(z80)
+    look = z80.address_of(:give_way)
+    calls = (0...(z80.code.size - 2)).select { |at| z80.code[at, 3] == [0xCD, look & 0xFF, look >> 8] }
+    looks = [[z80.address_of(:unsafe_raised), []], *calls.map { |at| [look, [at + 3]] }]
+    path = looks.map do |at, stack|
+      walk.longest(from: at + 3, ends: ->(*) { false }, reads: :set, ends_at_unsafe: true, stack: stack, a_block: :clear)
+    end.max
+    tick = walk.chunk_tick(second_timer: false)
+    first = path + walk.chunk_tick(second_timer: true) - tick
+    a_tick = ControllerRead::TICK_CYCLES / Z80_CYCLE_CLOCKS
+    ticks = (first.fdiv(a_tick - tick)).ceil
+    (first + (ticks * tick)) * Z80_CYCLE_CLOCKS
+  end
+
+  # One cycle of the sound processor's, in the master clock's.
+  Z80_CYCLE_CLOCKS = 15
+
+  def test_the_longest_the_sound_processor_stays_on_the_cartridge_is_counted_from_its_program
+    assert_equal ControllerRead::LONGEST_UNSAFE_CYCLES,
+                 [false, true].map { |glides| longest_unsafe_cycles_counted(glides: glides) }.max
+  end
+
+  # One way the controllers' read can be made: how many the game takes, whether it reads X (and so
+  # reads six buttons), and which pads are six-button ones, in the first port and in the Team
+  # Player in the second.
+  ReadSetup = Data.define(:players, :button, :first_six, :tap_six)
+
+  READ_SETUPS = [2, 4, 5].product(%i[b x], [false, true], [false, true])
+                         .map { |players, button, first_six, tap_six| ReadSetup.new(players, button, first_six, tap_six) }
+                         .reject { |setup| setup.players == 2 && setup.tap_six } # no Team Player to fill
+                         .freeze
+
+  # What every controller holds down in turn: nothing, everything, each button alone and all but
+  # each one. Each stays down for FRAMES_PER_HOLD frames, so a read finds it newly pressed and
+  # then held.
+  FRAMES_PER_HOLD = 3
+
+  private def held_in_turn
+    buttons = RubyGenesisEmulator::Core::BUTTONS.keys
+    [[], buttons, *buttons.map { |button| [button] }, *buttons.map { |button| buttons - [button] }]
+  end
+
+  # The longest read of the controllers of +setup+ over everything held in turn, and what was held.
+  private def longest_read(game, setup)
+    longest = [0, nil]
+    with_core(game, players: 2) do |core, code|
+      core.plug_in_team_player(six_buttons: setup.tap_six) if setup.players > 2
+      core.plug_in_pad(six_buttons: setup.first_six)
+      read, back = code.fetch_values("rt_pads_asked_read", "rt_pads_let_back")
+      core.watch_arrivals([read, back])
+      from = nil
+      held_in_turn.each do |held|
+        (0..4).each { |port| core.set_buttons(held, port: port) }
+        FRAMES_PER_HOLD.times do
+          core.run_frame
+          core.take_arrivals.last.each do |address, clock|
+            next from = clock if address == read
+
+            longest = [clock - from, held.size] if from && clock - from > longest.first
+            from = nil
+          end
+        end
+      end
+    end
+    longest
+  end
+
+  # The controllers' read at its longest, of all that can be plugged in and held down.
+  def test_the_longest_controllers_read_is_the_one_the_guard_counts
+    games = READ_SETUPS.map { |setup| [setup.players, setup.button] }.uniq
+                       .to_h { |players, button| [[players, button], counting_game(players: players, button: button)] }
+    reads = READ_SETUPS.to_h { |setup| [setup, longest_read(games.fetch([setup.players, setup.button]), setup)] }
+    longest, held = reads.values.max_by(&:first)
+
+    assert_equal ControllerRead::LONGEST_READ_CYCLES, longest
+    assert_equal RubyGenesisEmulator::Core::BUTTONS.size, held, "buttons held on each controller at the longest"
+    assert_equal [[5, :x, true]], reads.select { |_, read| read.first == longest }.keys.map { |s| [s.players, s.button, s.tap_six] }.uniq
+  end
+
+  # A painted screen's copy stops the sound processor, so the longest time between two writes of
+  # the DAC in such a game is a copy and the ticks either side of it.
+  def test_the_longest_stop_of_a_painted_copy_is_within_a_blanks_tiles
+    longest = 0
+    with_core(heavy_painted_game(pcm: RAMP), players: 4) do |core, _code|
+      30.times { core.run_frame }
+      core.list_dac_writes
+      core.take_sound_writes(timed: true)
+      before = nil
+      120.times do
+        core.run_frame
+        core.take_sound_writes(timed: true).last.each do |chip, register, _, clock|
+          next unless chip == :fm && register == VBlank::IR::Backends::Genesis::ChipWrites::DAC_SAMPLE
+
+          longest = [longest, clock - before].max if before
+          before = clock
+        end
+      end
+    end
+
+    assert_operator longest, :>, ControllerRead::LONGEST_COPY_CYCLES / 2, "a whole blank's copy was made"
+    assert_operator longest, :<=, ControllerRead::LONGEST_COPY_CYCLES + (2 * ControllerRead::TICK_CYCLES)
+    assert_operator ControllerRead::LONGEST_UNSAFE_CYCLES + ControllerRead::LONGEST_COPY_CYCLES, :<=,
+                    ControllerRead::LONGEST_BLOCK_CYCLES
   end
 
   Audio = VBlank::Audio
@@ -643,7 +946,7 @@ class TestGenesisControllerRead < Minitest::Test
 
   # The longest BLOCK may be up: what the Z80 takes to get off the cartridge and the longest part of
   # a picture a read waits on.
-  MOST_HOLD_CYCLES = ControllerRead::LONGEST_UNSAFE_CYCLES + ControllerRead::LONGEST_STAGE_CYCLES
+  MOST_HOLD_CYCLES = ControllerRead::LONGEST_BLOCK_CYCLES
 
   # A recording started in a long setup, with a game that reads how many frames it has shown since
   # power-on, so the blanks of the setup are counted and the first real one comes in the setup too.
@@ -871,7 +1174,7 @@ class TestGenesisControllerRead < Minitest::Test
   # A read is pending for no longer than any BLOCK may be up (MOST_HOLD_CYCLES), which the code
   # works out: in a pass, the longest part of a picture a read waits on (LONGEST_STAGE_CYCLES, 768
   # bytes at 18 a line of 3,420 cycles, 145,920) and what the Z80 takes to leave the cartridge
-  # (LONGEST_UNSAFE_CYCLES, 36,405), 182,325 cycles in all. In an interrupt nothing that grows with
+  # (LONGEST_UNSAFE_CYCLES, 32,250), 178,170 cycles in all. In an interrupt nothing that grows with
   # the game comes between the asking and the read, since a song's tick and each write of the queue
   # make the read first, so the wait there is for the Z80 alone.
   def test_a_read_among_a_flood_of_writes_is_pending_no_longer_than_any_other

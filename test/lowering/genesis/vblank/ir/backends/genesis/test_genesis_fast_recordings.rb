@@ -160,6 +160,26 @@ class TestGenesisFastRecordings < Minitest::Test
     assert_caught(:bytes) { |played, _, _| [played.with(writes: smoothed.call(played.writes)), {}] }
   end
 
+  # The second timer's turn moves the reader once more for each sample a stop covered, so a gap
+  # there can hold more than one step with nothing wrong. A write dropped there is still a step
+  # with no write and none passed over.
+  def test_a_write_dropped_as_the_second_timer_comes_round_is_caught
+    RATES.each do |half, rate|
+      played = played(half: half, rate: rate)
+      rounds = played.marks.filter_map { |mark, clock| clock if mark == :round }.first(ROUNDS_TRIED)
+      uncaught = rounds.reject do |round|
+        at = played.writes.index { |write| write.clock > round }
+        dropped = played.with(writes: played.writes.reject.with_index { |_, i| i == at })
+        steps_wrong?(gaps(dropped))
+      end
+
+      assert_equal ROUNDS_TRIED, rounds.size, "#{rate}"
+      assert_empty uncaught, "#{rate}: a write dropped at these rounds passes"
+    end
+  end
+
+  ROUNDS_TRIED = 20
+
   def test_a_write_five_ticks_late_is_caught
     assert_caught(:late) { |played, _, _| [held_up(played, from: 9_000, by: 5 * TICK), {}] }
   end
@@ -235,7 +255,7 @@ class TestGenesisFastRecordings < Minitest::Test
   def played(half:, rate:, frames: FRAMES)
     rom = fast_game(half: half, rate: rate).build_rom(console: :genesis, out: StringIO.new, err: StringIO.new, profile: false)
     driver = Recordings.driver(glides: false)
-    places = { move: :direct_moved_on, bank: :set_bank, round: :direct_second_timer }
+    places = { move: :direct_moved_on, bank: :set_bank, round: :direct_second_timer, passed: :direct_missed }
              .to_h { |mark, label| [driver.address_of(label), mark] }
     asked, back = rom.built.code.fetch_values("rt_pads_asked", "rt_pads_let_back")
     writes = []
@@ -290,11 +310,14 @@ class TestGenesisFastRecordings < Minitest::Test
     [
       (:bytes if wrong_bytes(played, ([228] * half) + ([28] * half), step).any?),
       (:rate unless ((ticks.last - ticks.first).fdiv(ticks.size - 1) - TICK).abs < TICK / 1000.0),
-      (:steps if gaps.any? { |gap| !gap.causes.include?(:round) && gap.steps != 1 }),
+      (:steps if steps_wrong?(gaps)),
       (:late if late_writes(gaps).any?),
       (:behind unless TICKS_BEHIND.include?(behind))
     ].compact
   end
+
+  # One step of the reader from each write to the next, and one more for each sample passed over.
+  def steps_wrong?(gaps) = gaps.any? { |gap| gap.steps != 1 + gap.passed }
 
   # +played+ with everything from write +from+ on happening +by+ cycles later.
   def held_up(played, from:, by:)
@@ -332,14 +355,17 @@ class TestGenesisFastRecordings < Minitest::Test
     end
   end
 
-  # The time from one write to the next, the steps the reader took in it, and what stood in the way:
-  # :stop, :round, and a :bank for each the window was shown.
-  Gap = Data.define(:cycles, :steps, :causes)
+  # The time from one write to the next, the steps the reader took in it, how many of them passed
+  # over a sample a stop covered, and what stood in the way: :stop, :round, and a :bank for each
+  # the window was shown.
+  Gap = Data.define(:cycles, :steps, :passed, :causes)
 
   def gaps(played)
     moved = 0
     marked = 0
     stopped = 0
+    skips = played.marks.filter_map { |mark, clock| clock if mark == :passed }
+    skipped = 0
     played.writes.each_cons(3).map do |before, from, to|
       moved += 1 while moved < played.moves.size && played.moves[moved] <= from.clock
       steps = 0
@@ -348,7 +374,10 @@ class TestGenesisFastRecordings < Minitest::Test
       causes = played.marks.drop(marked).take_while { |_, clock| clock < to.clock }.map(&:first)
       stopped += 1 while stopped < played.stops.size && played.stops[stopped].last <= from.clock
       causes += [:stop] if stopped < played.stops.size && played.stops[stopped].first < to.clock
-      Gap.new(cycles: to.clock - from.clock, steps: steps, causes: causes)
+      skipped += 1 while skipped < skips.size && skips[skipped] <= from.clock
+      passed = 0
+      passed += 1 while skipped + passed < skips.size && skips[skipped + passed] <= to.clock
+      Gap.new(cycles: to.clock - from.clock, steps: steps, passed: passed, causes: causes)
     end
   end
 
