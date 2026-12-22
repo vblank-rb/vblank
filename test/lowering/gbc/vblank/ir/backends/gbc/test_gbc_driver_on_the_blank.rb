@@ -82,7 +82,10 @@ class TestGBCDriverOnTheBlank < Minitest::Test
   end
 
   # Effects kept in the banks and played from rows (Runtime::EffectTable), which move on only on a
-  # wake that ticks the effects: forty of them, at 50 ticks a second on the blank's 59.7 wakes.
+  # wake that ticks the effects: forty of them, at 50 ticks a second on the blank's 59.7 wakes. The
+  # game names
+  # a count (`tick_count_at_song_start: 0`, with no song to set it): a rate alone lays effects on
+  # the wakes.
   TABLE_EFFECTS = 40
   TABLE_KEYS = %i[C5 E5 G5 B5].freeze
 
@@ -93,7 +96,7 @@ class TestGBCDriverOnTheBlank < Minitest::Test
     end.to_h
     proc do
       enable_sound
-      sound_driver interrupts_per_second: RATE
+      sound_driver interrupts_per_second: RATE, tick_count_at_song_start: 0
       list = sound_effects :sfx, effects
       count = var(:count, 0)
       game_loop do
