@@ -355,6 +355,17 @@ module PackScoresAtStartTests
     end
   end
 
+  # Effects of different tempos in a game that names no rate for the timer: each effect is laid
+  # out on the timer's wakes, the pack's notes as they are written by hand.
+  def test_effects_of_different_tempos_read_as_the_game_starts_play_as_written_by_hand
+    skip_on_cartridge_builds("sound on the sound driver's timer") # Guardrails::Checks::SoundDriverNotMadeYet
+    assert_plays_as_written({ strikes: STRIKES }, frames: 90, buttons: %i[b], driver: {}) do |notes_of|
+      { songs: [Score.new(parts: [Part.new(notes: [Note.new(at: 0, key: 60)])], tempo: 150, length: 96)],
+        effects: [Score.new(parts: [Part.new(notes: notes_of.(:strikes))], tempo: [[0, 125], [4, 171]], ticks_per_beat: 24, length: 20),
+                  Score.new(parts: [Part.new(notes: notes_of.(:strikes))], tempo: 100, ticks_per_beat: 24, length: 20)] }
+    end
+  end
+
   # A note's speaker and its noise clock, as a sound driver sets them for each note it strikes. A
   # square part takes each record's speaker (0 both, 1 the left, 2 the right) over its own, and one
   # that is no speaker is the part's; a part on the noise voice takes each record's clock (the

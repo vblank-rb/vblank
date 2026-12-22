@@ -18,6 +18,8 @@ module VBlank
     #   count comes round, so every note of the songs and the effects falls on a wake. Naming it puts the
     #   game's sound on that timer (IR::SoundTimeline), and lays every Score out in its own ticks, each stretch of
     #   its tempo walked at that tempo.
+    #   With no rate, +tick_count_at_song_start+ or `:song` tempo named, effects of different tempos, or of a
+    #   tempo that changes, are laid out on the wakes (Audio::Score#tick_once_per_wake); else they share one count.
     # - +effects_tempo+: `:own`, the effects at their own Scores' tempo, or `:song`, every effect at the
     #   tempo of the song playing, and not at all while none plays.
     # - +tick_count_at_song_start+: where a song's start sets the count the effects tick on, a share of a

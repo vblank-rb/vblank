@@ -170,6 +170,13 @@ module VBlank
       # own tempo (+fall_tempo+).
       def one_tick_a_frame = with(tempo: Rational(FRAME_RATE * 60, ticks_per_beat), fall_tempo: fall_tempo || tempo)
 
+      # The Score laid out for a sound driver's timer that wakes +wakes_a_second+ times a second and
+      # ticks on every wake: each note on the wake nearest its exact time from the start, worked out
+      # from the start and rounded once, so a long Score does not drift. That is how effects of
+      # different tempos, or of a tempo that changes, share a timer. A fall keeps the Score's own
+      # tempo, as in #one_tick_a_frame.
+      def tick_once_per_wake(wakes_a_second) = frame_timing(wakes_a_second).with(fall_tempo: fall_tempo || tempo)
+
       # The parts, with +note_fade_out+, with no release in the shape each note or part gives, since the
       # note falls away within a frame of its end. A shape a recording was declared with keeps its
       # release. A chip's own bytes (SNESEnvelope) are already played elsewhere with none, and fade on

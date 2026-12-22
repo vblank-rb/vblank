@@ -322,17 +322,28 @@ module VBlank
                              "effect, or remove it from all."
       end
 
-      # On the driver's timer a game's sound effects tick at one tempo that does not change, since
-      # the driver keeps one tempo count for them all (IR::Tunes.effect_tempo_step). So an effect
-      # whose tempo changes is refused, and the first effect a game declares sets the rate for
-      # every effect after it. A rate faster than the wakes is allowed: a wake walks every tick
-      # that is due.
+      # A sound effect's song node on the driver's timer, kept until every effect is declared
+      # (#lay_effects_on_wakes_if_tempos_differ).
+      EffectLayout = Data.define(:node, :member, :score)
+
+      # Whether the game leaves its effects' count to the framework: it names no rate of its own, no
+      # `effects_tempo: :song` and no `tick_count_at_song_start:`, each of which asks for one count
+      # that ticks at the effects' tempo.
+      private def effects_free_of_one_count?
+        !@sound_rate_named && @sound_driver.effects_tempo == :own && @sound_driver.tick_count_at_song_start.nil?
+      end
+
+      # Where the game asks for one count, its driver keeps one tempo for every effect
+      # (IR::Tunes.effect_tempo_step), so an effect whose tempo changes is refused, and the first
+      # effect a game declares sets the rate for every effect after it. A rate faster than the wakes
+      # is allowed: a wake walks every tick that is due.
       private def refuse_effect_tempo_on_timer!(effect, score)
         return unless driver_interrupts
+        return if effects_free_of_one_count?
 
         rate = score.tick_rate or
-          raise ArgumentError, "#{effect} has a tempo that changes, and the game's sound driver has a timer. A timer " \
-                               "ticks at one rate. Give `tempo:` one number."
+          raise ArgumentError, "#{effect} has a tempo that changes, and #{one_count_setting} gives all sound " \
+                               "effects one tempo. Give `tempo:` one number, or remove #{one_count_setting}."
         unless defined?(@effect_tick_rate)
           @effect_tick_rate = rate
           @first_effect = effect
@@ -341,8 +352,45 @@ module VBlank
         return if rate == @effect_tick_rate
 
         raise ArgumentError, "#{effect} ticks #{IR::Tunes.timer_rate_words(rate)}, and #{@first_effect} ticks " \
-                             "#{IR::Tunes.timer_rate_words(@effect_tick_rate)}. The sound effects of a game are on one " \
-                             "timer, and it ticks at one rate. Give every sound effect the same `tempo:` and `ticks_per_beat:`."
+                             "#{IR::Tunes.timer_rate_words(@effect_tick_rate)}. With #{one_count_setting}, the sound effects " \
+                             "are on one timer, and it ticks at one rate. Give every sound effect the same `tempo:` and " \
+                             "`ticks_per_beat:`, or remove #{one_count_setting}."
+      end
+
+      # The setting of `sound_driver` that gives all effects one count, as the game wrote it.
+      private def one_count_setting
+        return "`interrupts_per_second:`" if @sound_rate_named
+        return "`effects_tempo: :song`" if @sound_driver.effects_tempo == :song
+
+        "`tick_count_at_song_start:`"
+      end
+
+      # Effects of one tempo keep the one count the driver adds that tempo to. Where the game leaves
+      # the count to the framework and its effects' tempos differ, or one changes, every effect is
+      # laid out on the wakes and ticks once on each.
+      private def lay_effects_on_wakes_if_tempos_differ
+        return if @effect_layouts.nil? || !effects_free_of_one_count?
+
+        rates = @effect_layouts.map { |effect| effect.score.tick_rate }.uniq
+        return if rates.size == 1 && rates.first
+
+        lay_effects_on_wakes(Rational(driver_interrupts))
+      end
+
+      # Every effect's song node laid out again for a timer of +wakes_a_second+ (Audio::Score#tick_once_per_wake),
+      # in ticks of one wake each.
+      private def lay_effects_on_wakes(wakes_a_second)
+        @effect_layouts.each do |effect|
+          song = laid_song(effect.score, effect.score.tick_once_per_wake(wakes_a_second), effect.member)
+          node = effect.node
+          node.voices = song.fetch(:voices)
+          node.total_frames = song.fetch(:total_frames)
+          node.length_from_file = song[:length_from_file]
+          node.loop_start = song[:loop_start]
+          node.loop_length = song[:loop_length]
+          node.timer_rate = node.tick_rate = wakes_a_second
+          node.tick_rates = [[0, wakes_a_second]]
+        end
       end
 
       private def refuse_unknown_driver_clock!(clock)
@@ -409,6 +457,7 @@ module VBlank
                                "description is for all of them. Put `sound_driver` before them."
         end
 
+        @sound_rate_named = !settings[:interrupts_per_second].nil?
         settings[:interrupts_per_second] ||= @console.sound_timer_rate
         @sound_driver = VBlank::Audio::SoundDriver.new(**settings)
         @sound_driver_by_default = false
@@ -558,12 +607,17 @@ module VBlank
       # timer (#driver_fields): a sound effect's as an effect's.
       def record_score(member:, score:, effect: false)
         @songs[member] = score
-        laid = score_laid_out(score)
+        node = Build.song(member, **laid_song(score, score_laid_out(score), member), **driver_fields(score, effect: effect))
+        record(node)
+        (@effect_layouts ||= []) << EffectLayout.new(node, member, score) if effect && driver_interrupts
+        member
+      end
+
+      # The song data of +laid+, which is +score+ laid out in frames.
+      private def laid_song(score, laid, member)
         # A part that reads its notes from the data pack as the game starts keeps its handle until here (PackScores).
         reads_at_start = score.parts.any? { |part| part.notes.is_a?(DSL::PackNotes) }
-        song = reads_at_start ? song_reading_notes_at_start(laid, member) : laid.to_song
-        record(Build.song(member, **song, **driver_fields(score, effect: effect)))
-        member
+        reads_at_start ? song_reading_notes_at_start(laid, member) : laid.to_song
       end
 
       # What +score+'s song node carries of the sound driver's timer, where the game names one: the driver's
