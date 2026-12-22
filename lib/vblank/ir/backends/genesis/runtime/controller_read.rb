@@ -46,11 +46,15 @@ module VBlank
           # While BLOCK is set, the sound processor gets off the cartridge and takes nothing from
           # its queue. So no loop that waits for it to do something may run with BLOCK set, or each
           # waits for the other for good. Every such loop is made by #emit_wait_for_z80, which
-          # clears BLOCK before it waits and leaves a pending read pending:
+          # clears BLOCK before it waits and leaves a pending read pending. At the queue that is the
+          # second line of defence: the read is made before the queue is looked at.
           #
           # * rt_z80_queued, a place in the sound processor's queue: every write to the FM chip and
           #   every recording's play, stop and glide, from the interrupt, a pass's wait and the
-          #   game's code.
+          #   game's code. It makes a pending read before it looks (Recordings#emit_read_before_write),
+          #   so it waits for a place with BLOCK down already, and BLOCK is never up while writes
+          #   are made. A song's tick makes the read too, before it is walked, so that the work of a
+          #   tick is not done with a read pending.
           # * rt_fm_write_claim, the song player's write of the FM chip left whole (Sound): in that
           #   build the read is made at once and BLOCK is never left set.
           #
@@ -142,6 +146,18 @@ module VBlank
 
             def wait_keeps_block? = Thread.current.thread_variable_get(:genesis_wait_keeps_block) == true
 
+            # Runs the block with writes to the sound processor that leave a pending read pending,
+            # which a test builds to show that its checks catch writes made with BLOCK up.
+            def with_writes_over_pending_read
+              before = Thread.current.thread_variable_get(:genesis_writes_over_pending_read)
+              Thread.current.thread_variable_set(:genesis_writes_over_pending_read, true)
+              yield
+            ensure
+              Thread.current.thread_variable_set(:genesis_writes_over_pending_read, before)
+            end
+
+            def writes_over_pending_read? = Thread.current.thread_variable_get(:genesis_writes_over_pending_read) == true
+
             def reserve(memory)
               memory.reserve(PENDING, 2)
               memory.reserve(ASLEEP, 2)
@@ -198,6 +214,7 @@ module VBlank
               emit_polled(asm, at)
               emit_settled(asm, at)
               emit_settled_late(asm, at)
+              emit_settled_masked(asm, at)
             end
 
             # rt_pads_asked: one look. Z is set if the controllers were read and clear if the read
@@ -315,6 +332,35 @@ module VBlank
               asm.clr(:w, at.call(PENDING))
               asm.label("rt_pads_settled_done")
               asm.movem_pop(:l, :d0, :d1, :d2, :d3)
+              asm.rts
+            end
+
+            # A pending read made before the sound processor is given something to do: before the
+            # first write of its queue (Recordings#emit_queued), and before a song's tick is walked,
+            # so that the work of a tick is not done with a read pending. Two instructions where
+            # nothing is pending.
+            def emit_settle_before_writes(asm, at)
+              return if writes_over_pending_read?
+
+              emit_unless_pending(asm, at, "rt_pads_settled_masked", nil)
+            end
+
+            # rt_pads_settled_masked: a pending read made with interrupts held off from the first
+            # look to the last, from the game's own code or from inside an interrupt alike: the mask
+            # is never lowered, so no interrupt nests in another. Each look asks for the bus and
+            # lets it go, so a caller that held the bus asks for it again. Every register and the
+            # status register are left alone.
+            def emit_settled_masked(asm, at)
+              asm.label("rt_pads_settled_masked")
+              asm.move_from_sr(asm.pre(M68000::SP))
+              asm.ori_to_sr(Frame::INTERRUPTS_OFF_BITS)
+              asm.tst(:w, at.call(PENDING))
+              asm.branch(:eq, "rt_pads_settled_masked_done")
+              asm.movem_push(:l, :d0, :d1, :d2, :d3)
+              asm.jsr(asm.abs_l("rt_pads_settled_late"))
+              asm.movem_pop(:l, :d0, :d1, :d2, :d3)
+              asm.label("rt_pads_settled_masked_done")
+              asm.move_to_sr(asm.post(M68000::SP))
               asm.rts
             end
 

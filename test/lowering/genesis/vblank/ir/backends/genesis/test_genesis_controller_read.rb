@@ -585,10 +585,36 @@ class TestGenesisControllerRead < Minitest::Test
     assert_game_goes_on(queue_filling_game(loop_samples: 1001, paint: true), frames: 800)
   end
 
-  # The nearest wrong queue wait, one that keeps the sound processor kept off while it waits.
-  def test_a_queue_wait_that_keeps_the_read_pending_freezes_the_game
+  # Two guards keep the queue's wait from freezing a game, and the freeze takes both of them out.
+  #
+  # * A pending read is made before anything is put in the queue (Recordings#emit_read_before_write).
+  # * The wait for a place clears BLOCK before it waits (ControllerRead#emit_wait_for_z80).
+  #
+  # The second is the second line of defence: nothing reaches it with a read pending today. Every
+  # way into the queue is rt_z80_queued, which makes the read first: a write of the FM chip from a
+  # wake, a song's start, an effect, the game's own code, the setup, a scene's load and a game that
+  # stops (rt_fm_write), and a recording's stop, play and glide (rt_recordings_free, _send and
+  # _glide). Each of the four holds interrupts off from before the call until after the wait, and
+  # only the blank's interrupt and the read's own loops set BLOCK, so no read is asked for between
+  # the read made and the place found. So there is no case where the second guard alone, taken out,
+  # freezes a game.
+  def test_the_queue_with_both_guards_taken_out_freezes_the_game
+    ControllerRead.with_writes_over_pending_read do
+      ControllerRead.with_wait_that_keeps_block do
+        assert_equal [0, 0], blanks_and_passes_at_the_end(long_pass_queue_game, frames: 800)
+      end
+    end
+  end
+
+  def test_the_read_made_before_a_write_alone_keeps_the_game_going
     ControllerRead.with_wait_that_keeps_block do
-      assert_equal [0, 0], blanks_and_passes_at_the_end(long_pass_queue_game, frames: 800)
+      assert_game_goes_on(long_pass_queue_game, frames: 800)
+    end
+  end
+
+  def test_the_wait_that_lets_block_go_alone_keeps_the_game_going
+    ControllerRead.with_writes_over_pending_read do
+      assert_game_goes_on(long_pass_queue_game, frames: 800)
     end
   end
 
@@ -746,5 +772,158 @@ class TestGenesisControllerRead < Minitest::Test
 
     assert_equal 0, spoiled
     assert_operator longest_hold(playing_and_stopping_game, frames: 300), :<=, MOST_HOLD_CYCLES
+  end
+  # ### A wake's writes and a pending read
+  #
+  # Every write the 68000 makes for the sound processor goes into its queue
+  # (Recordings#emit_queued), and a pending read is made before the first one, so the processor is
+  # never kept off the cartridge while the writes are made.
+
+  # An instrument that differs from its neighbour in every register, so a change of instrument
+  # writes all of them.
+  private def far_instrument(number)
+    odd = number % 2
+    operators = Array.new(4) do |i|
+      { multiple: 1 + (odd * 4) + i, detune: (odd * 2) + 1, total_level: 20 + (odd * 30) + i, attack: 31 - (odd * 9) - i,
+        rate_scaling: 1 + odd, decay: 3 + (odd * 7) + i, sustain_rate: 2 + (odd * 5), sustain_level: 1 + (odd * 6),
+        release: 5 + (odd * 4) }
+    end
+    Audio::FMInstrument.new(algorithm: 2 + odd, feedback: 3 + odd, operators: operators)
+  end
+
+  # Five parts, each changing every register of its voice each +apart+ ticks.
+  private def changing_tune(apart)
+    keys = %i[C4 E4 G4 A4 D4 F4]
+    parts = (0...5).map do |part|
+      notes = (0...8).map do |i|
+        Audio::Score::Note.new(at: i * apart, key: keys[i % 6], length: apart, instrument: far_instrument(part + i))
+      end
+      Audio::Score::Part.new(plays: far_instrument(part), length: apart * 8, notes: notes)
+    end
+    Audio::Score.new(tempo: 150, ticks_per_beat: 24, parts: parts)
+  end
+
+  # A painted screen redrawn each pass, a recording looping and the changing tune.
+  private def changing_game(apart)
+    tune = changing_tune(apart)
+    VBlank.game("PADS CHANGE", consoles: %i[genesis]) do
+      enable_sound
+      sound_driver
+      tunes = songs :music, [tune]
+      horn = sample :horn, pcm: CLIP, rate: 25_500
+      n = var :n, 0
+      horn.play(loop: true)
+      tunes.play 0
+      game_loop do
+        n += 1
+        clear_screen(n % 2 == 0 ? :red : :blue)
+      end
+    end
+  end
+
+  # Games whose wakes and passes fill the queue while a read can be pending.
+  private def flood_games
+    { "long passes" => long_pass_queue_game,
+      "repainting" => queue_filling_game(loop_samples: 1001, paint: true),
+      "every register, every 8 ticks" => changing_game(8) }
+  end
+
+  # What `frames` of +game+ did with its reads of the controllers: the writes queued while a read
+  # was pending, the writes queued in all, and the longest a read was pending, in cycles.
+  Reads = Data.define(:writes_while_pending, :writes, :longest)
+
+  private def reads_among_writes(game, frames: 300)
+    under = 0
+    writes = 0
+    longest = 0
+    with_core(game) do |core, code|
+      asked, back, queued = code.fetch_values("rt_pads_asked", "rt_pads_let_back", "rt_z80_queued_room")
+      30.times { core.run_frame }
+      core.watch_arrivals([asked, back, queued])
+      asked_at = nil
+      frames.times do
+        core.run_frame
+        core.take_arrivals.last.each do |address, clock|
+          case address
+          when asked then asked_at ||= clock
+          when back
+            longest = [longest, clock - asked_at].max if asked_at
+            asked_at = nil
+          when queued
+            writes += 1
+            under += 1 if asked_at
+          end
+        end
+      end
+    end
+    Reads.new(writes_while_pending: under, writes: writes, longest: longest)
+  end
+
+  def test_no_write_is_queued_while_a_read_of_the_controllers_is_pending
+    flood_games.each do |name, game|
+      reads = reads_among_writes(game)
+
+      assert_operator reads.writes, :>, 500, name
+      assert_equal 0, reads.writes_while_pending, "writes queued with a read pending: #{name}"
+    end
+  end
+
+  # A read is pending for no longer than any BLOCK may be up (MOST_HOLD_CYCLES), which the code
+  # works out: in a pass, the longest part of a picture a read waits on (LONGEST_STAGE_CYCLES, 768
+  # bytes at 18 a line of 3,420 cycles, 145,920) and what the Z80 takes to leave the cartridge
+  # (LONGEST_UNSAFE_CYCLES, 36,405), 182,325 cycles in all. In an interrupt nothing that grows with
+  # the game comes between the asking and the read, since a song's tick and each write of the queue
+  # make the read first, so the wait there is for the Z80 alone.
+  def test_a_read_among_a_flood_of_writes_is_pending_no_longer_than_any_other
+    flood_games.each do |name, game|
+      assert_operator reads_among_writes(game).longest, :<=, MOST_HOLD_CYCLES, "cycles a read was pending: #{name}"
+    end
+  end
+
+  # A button down for one frame is heard if that frame's blank reads the controllers at once: a
+  # read put off behind a wake's writes comes after the button is up. A is pressed for one frame in
+  # three, so presses fall at every place against the writes, and a press is lost where a blank was
+  # served in its frame and no read came within the time a read may be pending. The frame's end can
+  # fall between a blank and its read, so the read is looked for in the frames after too.
+  private def one_frame_presses(game, frames: 300)
+    seen = []
+    with_core(game) do |core, code|
+      blank, read = code.fetch_values("rt_vblank_interrupt", "rt_pad_read")
+      30.times { core.run_frame }
+      core.watch_arrivals([blank, read])
+      frames.times do |frame|
+        pressed = (frame % 3).zero?
+        core.set_buttons(pressed ? [:a] : [])
+        core.run_frame
+        core.take_arrivals.last.each { |address, clock| seen << [address == blank, clock, pressed] }
+      end
+    end
+    presses = seen.each_index.select { |i| seen[i][0] && seen[i][2] }
+    lost = presses.count do |i|
+      read = seen[(i + 1)..].find { |blank_served, _, _| !blank_served }
+      read && read[1] - seen[i][1] > MOST_HOLD_CYCLES
+    end
+    [presses.size, lost]
+  end
+
+  def test_a_press_of_one_frame_among_a_flood_of_writes_is_read_in_time
+    flood_games.each do |name, game|
+      served, lost = one_frame_presses(game)
+
+      assert_operator served, :>, 20, name
+      assert_equal 0, lost, "presses read too late: #{name}"
+    end
+  end
+
+  # The nearest wrong: the writes made with the read left pending, as they were.
+  def test_writes_that_leave_a_read_pending_are_caught
+    ControllerRead.with_writes_over_pending_read do
+      reads = reads_among_writes(changing_game(8))
+
+      assert_operator reads.writes_while_pending, :>, 0
+      assert_operator reads.longest, :>, MOST_HOLD_CYCLES
+      _served, lost = one_frame_presses(changing_game(8))
+      assert_operator lost, :>, 0
+    end
   end
 end

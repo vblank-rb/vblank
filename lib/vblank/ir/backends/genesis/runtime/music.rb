@@ -1133,6 +1133,7 @@ module VBlank
             def emit_song_frame(asm, at, memory, level_at, sharing, recorded, entry)
               m = Genesis::Music
               asm.label("rt_music_song_frame")
+              ControllerRead.emit_settle_before_writes(asm, at) if memory.reserved?(ControllerRead::PENDING)
               asm.movea(:l, at.call(SONG), asm.a(0))
               asm.move(:w, asm.disp(0, m::PART_COUNT), at.call(PARTS_IN))
               asm.jsr(asm.abs_l("rt_music_relevel")) if level_at

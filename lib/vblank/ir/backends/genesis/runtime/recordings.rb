@@ -341,14 +341,15 @@ module VBlank
             # meanwhile, until there is a place. The Z80's program is then told there is an entry: the
             # instruction at each of +entry_ats+ in it, where its sample loops look, is made a call to where
             # an entry is taken (ENTRY_CALL).
-            def emit_queued(asm, entry_ats)
+            def emit_queued(asm, at, entry_ats)
               mail = ->(field) { asm.abs_l(Z80_MEMORY + MAILBOX + field) }
+              emit_read_before_write(asm, at)
               pause = lambda do
                 asm.move(:w, asm.imm(QUEUE_FULL_WAIT), asm.d(2))
                 asm.label("rt_z80_queued_full")
                 asm.dbra(asm.d(2), "rt_z80_queued_full")
               end
-              ControllerRead.emit_wait_for_z80(asm, label: "rt_z80_queued", ready: "rt_z80_queued_room",
+              ControllerRead.emit_wait_for_z80(asm, label: "rt_z80_queued_looked", ready: "rt_z80_queued_room",
                                                     block: mail.call(BLOCK), pause: pause) do |ready|
                 asm.move(:b, mail.call(QUEUE_READ), asm.d(2))
                 asm.sub(:b, mail.call(QUEUE_WRITTEN), asm.d(2))
@@ -366,6 +367,20 @@ module VBlank
               asm.move(:b, asm.d(2), mail.call(QUEUE_WRITTEN))
               entry_ats.each { |entry_at| asm.move(:b, asm.imm(ENTRY_CALL), asm.abs_l(Z80_MEMORY + entry_at)) }
               asm.rts
+            end
+
+            # The start of rt_z80_queued: a pending read of the controllers made before anything is
+            # put in the queue, so BLOCK is never up while writes are made. It is here because every
+            # write of the queue comes through here. The read asks for the bus and lets it go, so
+            # the bus is asked for again after it.
+            def emit_read_before_write(asm, at)
+              asm.label("rt_z80_queued")
+              return if ControllerRead.writes_over_pending_read?
+
+              asm.tst(:w, at.call(ControllerRead::PENDING))
+              asm.branch(:eq, "rt_z80_queued_looked")
+              asm.jsr(asm.abs_l("rt_pads_settled_masked"))
+              emit_bus_requested(asm)
             end
 
             # rt_recordings_start, as the game starts: the Z80's program copied into its memory and started,
@@ -405,7 +420,7 @@ module VBlank
               asm.label("rt_z80_program")
               asm.data_bytes(program.code)
               asm.data_bytes(0) if program.length.odd?
-              emit_queued(asm, %i[entry_looked_for direct_entry_looked_for].map { |label| program.address_of(label) })
+              emit_queued(asm, at, %i[entry_looked_for direct_entry_looked_for].map { |label| program.address_of(label) })
             end
 
             # A routine game code calls with what it takes in registers, run with the interrupts
