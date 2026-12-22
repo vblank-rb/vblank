@@ -668,7 +668,7 @@ class TestMenu < Minitest::Test
   def test_a_tiled_row_costs_one_sprite_per_character_not_two
     rows = sprite_limit / 14
     program = long_menu(rows_of: rows)
-    characters = rows * "LONGOPTION0".length
+    characters = (0...rows).sum { |i| "LONGOPTION#{i}".length } # the tenth row on is a letter longer
     cursors = rows
 
     assert_equal characters + cursors, sprites_in(program),
