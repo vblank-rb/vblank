@@ -68,6 +68,82 @@ module VBlank
       # The Advance's frame in clocks: 280,896 (GBATEK, "LCD Timing").
       ADVANCE_FRAME_CLOCKS = 280_896
 
+      # The first note a cartridge sounds: the +voice+ (:square1, :square2 or :noise) and the
+      # samples from the start of the game's first pass to the write that strikes it.
+      FirstNote = Data.define(:voice, :samples)
+
+      # The registers that strike a note on one of the Advance's voices with a volume envelope: the
+      # one holding the volume it starts at (bits 12 to 15), and the one whose top bit strikes
+      # (GBATEK, "GBA Sound Channel 1", 2 and 4).
+      Struck = Data.define(:voice, :volume_register, :strike_register)
+      ADVANCE_STRIKES = [
+        Struck.new(voice: :square1, volume_register: 0x0400_0062, strike_register: 0x0400_0064),
+        Struck.new(voice: :square2, volume_register: 0x0400_0068, strike_register: 0x0400_006C),
+        Struck.new(voice: :noise, volume_register: 0x0400_0078, strike_register: 0x0400_007C)
+      ].freeze
+      STRIKE_BIT = 0x8000
+      # In a volume register: the envelope's step time, and whether it steps the volume up.
+      STEP_TIME_BITS = 0x0700
+      STEPS_UP_BIT = 0x0800
+      VOLUME_SHIFT = 12
+
+      # The first note the Advance's cartridge of +program+ strikes with a volume, on any voice with
+      # an envelope, in +frames+ frames, holding +buttons+ (a game's frame, from 1, to the buttons
+      # held), at +sample_rate+; nil where it strikes none, or for another console. A voice whose
+      # first note swells up from silence is passed over: it is first heard at an envelope step, so
+      # the write that struck it does not say where its sound starts.
+      def self.first_note(program, frames:, sample_rate:, buttons: {})
+        return nil unless program.described_console.name == :gba
+
+        with_core(program) do |core, cartridge|
+          core.record_arrivals([first_pass_address(cartridge)])
+          core.watch_raises
+          ADVANCE_STRIKES.each do |strike|
+            core.watch(strike.volume_register, true)
+            core.watch(strike.strike_register, true)
+          end
+          struck_first(core, cartridge, frames, sample_rate, buttons)
+        end
+      end
+
+      def self.struck_first(core, cartridge, frames, sample_rate, buttons)
+        count_at = cartridge.var_addresses.fetch(IR::Frames::COUNT)
+        volumes = Hash.new(0) # each voice's volume register, as last written
+        swells = []
+        blanks = []
+        reached = nil
+        frames.times do
+          core.set_keys(IR::Buttons.mask(buttons.fetch(core.bus_read32(count_at) + 1, [])))
+          core.run_frame
+          blanks.concat(core.take_raises.select { |kind, _| kind == :vblank }.map(&:last))
+          reached ||= core.take_arrivals.first&.last
+          core.take_changes.each do |change|
+            ADVANCE_STRIKES.each do |each|
+              volumes[each.voice] = change[:now] & 0xFFFF if change[:address] == each.volume_register
+            end
+            strike = ADVANCE_STRIKES.find { |each| each.strike_register == change[:address] }
+            next unless strike && change[:now].anybits?(STRIKE_BIT) && !swells.include?(strike.voice)
+
+            volume = volumes[strike.voice]
+            if (volume >> VOLUME_SHIFT).zero?
+              swells << strike.voice if volume.anybits?(STEPS_UP_BIT) && volume.anybits?(STEP_TIME_BITS)
+              next
+            end
+
+            clocks = change[:cycle] - first_pass_clock(blanks, reached)
+            return FirstNote.new(voice: strike.voice, samples: (clocks * sample_rate).fdiv(ADVANCE.units_a_second).round)
+          end
+        end
+        nil
+      end
+      private_class_method :struck_first
+
+      # The samples of one envelope period, at +sample_rate+.
+      def self.period_samples(program, sample_rate:)
+        beat = program.described_console.name == :gbc ? COLOR : ADVANCE
+        (beat.period * sample_rate).fdiv(beat.units_a_second).round
+      end
+
       # Samples into a run, at +sample_rate+ a second, of the first envelope tick: +envelope_clock+
       # is a clock at which one falls, +pass_clock+ the clock the first pass starts at.
       def self.first_tick_samples(envelope_clock:, pass_clock:, beat:, sample_rate:)
@@ -110,7 +186,14 @@ module VBlank
         name = program.described_console.name
         return nil unless %i[gba gbc].include?(name)
 
-        kit = Console.for(name)
+        with_core(program) do |core, cartridge|
+          name == :gba ? read_advance(core, cartridge, sample_rate) : read_color(core, cartridge, sample_rate)
+        end
+      end
+
+      # The block with a fresh emulator on +program+'s cartridge, and the cartridge.
+      def self.with_core(program)
+        kit = Console.for(program.described_console.name)
         kit.load_emulator!
         cartridge = kit.builder.cartridge_for(program, title: "PHASE")
         Dir.mktmpdir do |dir|
@@ -118,20 +201,34 @@ module VBlank
           cartridge.write(path)
           core = RubyGBAEmulator::Core.new(path)
           begin
-            name == :gba ? read_advance(core, cartridge, sample_rate) : read_color(core, cartridge, sample_rate)
+            yield core, cartridge
           ensure
             core.destroy
           end
         end
       end
+      private_class_method :with_core
+
+      # Where the Advance's cartridge arrives as its first pass starts.
+      def self.first_pass_address(cartridge)
+        span = cartridge.built.routines[Cartridge::BuildRecord::FRAME_ROUTINE] or refuse_unread!("has no game loop")
+        cartridge.built.frame_in_quick_memory? ? span.begin : span.end
+      end
+      private_class_method :first_pass_address
+
+      # The clock the first pass starts at, from the blanks seen and the clock +reached+ it arrived:
+      # the blank before it, or, where setup is short and the pass starts before the first blank,
+      # where that blank would have been a frame earlier.
+      def self.first_pass_clock(blanks, reached)
+        blanks.select { |clock| clock <= reached.to_i }.max || ((blanks.min or refuse_unread!("shows no frame")) - ADVANCE_FRAME_CLOCKS)
+      end
+      private_class_method :first_pass_clock
 
       # The game loop is reached when the first pass starts, and sound is switched on before it or
-      # in it: the frames are played until both have happened. The first pass starts at the blank
-      # before it, or, where setup is short and the pass starts before the first blank, where that
-      # blank would have been a frame earlier (the pass the desktop build starts its run with).
+      # in it: the frames are played until both have happened. The first pass is the one the desktop
+      # build starts its run with (#first_pass_clock).
       def self.read_advance(core, cartridge, sample_rate)
-        span = cartridge.built.routines[Cartridge::BuildRecord::FRAME_ROUTINE] or refuse_unread!("has no game loop")
-        core.record_arrivals([cartridge.built.frame_in_quick_memory? ? span.begin : span.end])
+        core.record_arrivals([first_pass_address(cartridge)])
         core.watch_raises
         core.watch(Console::Hardware::REG_SOUNDCNT_X, true)
         writes = []
@@ -146,8 +243,7 @@ module VBlank
         end
         refuse_unread!("never reaches its game loop in #{MOST_SETUP_FRAMES} frames") unless reached
         turned_on = turn_on_write(writes) or refuse_unread!("never switches its sound on in #{MOST_SETUP_FRAMES} frames")
-        pass_clock = blanks.select { |clock| clock <= reached.to_i }.max || ((blanks.min or refuse_unread!("shows no frame")) - ADVANCE_FRAME_CLOCKS)
-        first_tick_samples(envelope_clock: advance_envelope_clock(turned_on[:cycle]), pass_clock: pass_clock,
+        first_tick_samples(envelope_clock: advance_envelope_clock(turned_on[:cycle]), pass_clock: first_pass_clock(blanks, reached),
                            beat: ADVANCE, sample_rate: sample_rate)
       end
       private_class_method :read_advance

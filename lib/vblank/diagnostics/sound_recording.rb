@@ -50,7 +50,8 @@ module VBlank
 
       # +program+ played for +frames+ frames on +on+ — :cartridge, the cartridge of the console it is
       # built for, or one of the runtimes written again from the native one (:native, :js, :ruby) —
-      # with +buttons+ (a frame number, from 1, to the buttons held through it), heard from the
+      # with +buttons+ (a frame number, from 1, to the buttons held through it: the game's frames,
+      # as a run of the game counts them), heard from the
       # speaker on +side+, :left or :right. A runtime's sound steps its volumes from the sequencer
       # phase a player gets unless +sequencer_first_tick+ gives the samples into the run its first
       # tick falls at (SoundPhase.of reads the console's own).
@@ -230,12 +231,24 @@ module VBlank
         def cartridge_samples(program, frames, buttons, only, side)
           kit = Console.for(program.described_console.name)
           kit.load_emulator!
-          keys = ->(frame) { IR::Buttons.mask(buttons.fetch(frame + 1, [])) }
           cartridge = kit.builder.cartridge_for(program, title: "HEARD")
+          verifier = nil
+          keys = ->(frame) { IR::Buttons.mask(buttons.fetch(game_frame(verifier, cartridge, frame), [])) }
           verifier = Verifier.new(cartridge, frames: 0, keys: keys)
           verifier.hearing(only: only) if only
           verifier.step(frames)
           verifier.audio_samples.each_slice(2).map { |left, right| side == :left ? left : right }
+        end
+
+        # The number, from 1, of the game's frame that reads the buttons held on the emulator's
+        # frame +played+. A cartridge takes some frames to reach its first, so the two counts
+        # differ: the buttons go by the runtime's own count of frames, as a checked run sends them
+        # (CartridgeHeadlessRun#decide_buttons), where the build's record says where that is. A
+        # build that keeps no such record is pressed by the emulator's count.
+        def game_frame(verifier, cartridge, played)
+          return played + 1 unless cartridge.var_addresses&.key?(IR::Frames::COUNT)
+
+          verifier.raw_var(IR::Frames::COUNT) + 1
         end
 
         def runtime_samples(run, program, frames, buttons, only, side, sequencer_first_tick)

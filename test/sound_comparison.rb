@@ -273,16 +273,49 @@ module SoundComparison
   end
 
   def native_samples(program, frames:, buttons: {}, only: nil, side: :left)
-    Recording.of(program, on: :native, frames: frames, buttons: buttons, only: only, side: side,
-                         sequencer_first_tick: console_sequencer_first_tick(program)).samples
+    desktop_samples(program, frames: frames, buttons: buttons, only: only, side: side,
+                             first_tick: console_sequencer_first_tick(program, frames: frames, buttons: buttons))
   end
 
-  # Where the console's volume sequencer first ticks in a run of +program+, in the desktop build's
-  # samples: its phase depends on how long the cartridge takes to turn its sound on, so the desktop
-  # run is handed it and the two are compared at the same beat. A console whose phase is not read
-  # (the Super Nintendo, the Genesis, the PlayStation) plays at the default.
-  def console_sequencer_first_tick(program)
-    VBlank::Diagnostics::SoundPhase.of(program, sample_rate: Native::HeadlessRun::SOUND_RATE)
+  def desktop_samples(program, frames:, buttons:, only:, side:, first_tick:)
+    Recording.of(program, on: :native, frames: frames, buttons: buttons, only: only, side: side,
+                         sequencer_first_tick: first_tick).samples
+  end
+
+  # Where the console's volume sequencer first ticks against the notes of a run of +program+, in
+  # the desktop build's samples, so the desktop run is handed it and the two are compared at the
+  # same beat. A console whose phase is not read (the Super Nintendo, the Genesis, the
+  # PlayStation) plays at the default.
+  #
+  # ### Counted from the first note
+  #
+  # What a player hears is where the sequencer's ticks fall against the notes. SoundPhase.of gives
+  # the tick against the game's first pass, which is how long the cartridge took to turn its sound
+  # on, and a note does not fall the same way against that pass on both. So the tick is moved on by
+  # how much later the desktop's first note falls than the cartridge's, each read from its own
+  # run: the cartridge's from the register write that strikes it, the desktop's from the first
+  # sample of that voice. It is read, never fitted to what the recordings sound like.
+  #
+  # One sequencer steps every voice, on the console and on the desktop, so there is one move for
+  # the whole run: every voice is held to the beat of the first note of the first voice that
+  # sounds, and a later note a sequencer step out against it still fails.
+  #
+  # A note's own start is compared apart from this (Diagnostics::SoundMatch), so a desktop note
+  # that is late is still late, though its envelope goes with it.
+  def console_sequencer_first_tick(program, frames:, buttons:)
+    rate = Native::HeadlessRun::SOUND_RATE
+    tick = VBlank::Diagnostics::SoundPhase.of(program, sample_rate: rate)
+    first = VBlank::Diagnostics::SoundPhase.first_note(program, frames: frames + MOST_FRAMES_APART, sample_rate: rate,
+                                                                buttons: buttons)
+    return tick unless first
+
+    onset = desktop_samples(program, frames: frames, buttons: buttons, only: first.voice, side: :left, first_tick: nil)
+              .index { |sample| !sample.zero? }
+    return tick unless onset
+
+    period = VBlank::Diagnostics::SoundPhase.period_samples(program, sample_rate: rate)
+    moved = (tick + onset - first.samples) % period
+    moved.zero? ? period : moved
   end
 
   # How far the wave jumps on a square note at full volume, on the console or the desktop build:
