@@ -657,7 +657,7 @@ module VBlank
             # tempo are in rt_wakes_steps: a word for each song number, where its list is, and each
             # list its stretches' count then, for each, the tick it starts at and its step.
             def emit_song_step(asm, at, plan)
-              wide = plan.multiple_ticks_per_wake?
+              wide = plan.wide_steps?
               asm.label("rt_wakes_song_step")
               asm.moveq(0, asm.d(0))
               asm.tst(:w, at.call(Music::PLAYING))
@@ -715,7 +715,7 @@ module VBlank
               # Each tick that is due is walked in turn: the effects above the song, the song, the
               # effects below it (Reference::Player#timer_wake). SONG_TICK and EFFECT_TICKED are
               # how many ticks are left, so a pass sees nought for a tick it is not.
-              asm.label("rt_wake_tick") if plan.multiple_ticks_per_wake?
+              asm.label("rt_wake_tick") if plan.wide_steps?
               asm.jsr(asm.abs_l("rt_sfx_above")) if effects.positive?
               asm.tst(:w, at.call(SONG_TICK))
               asm.branch(:eq, "rt_wake_no_walk")
@@ -733,7 +733,7 @@ module VBlank
               asm.jsr(asm.abs_l("rt_music_relevel")) if level
               asm.label("rt_wake_walked")
               asm.jsr(asm.abs_l("rt_sfx_below")) if effects.positive?
-              emit_next_tick(asm, at, effects: effects.positive?) if plan.multiple_ticks_per_wake?
+              emit_next_tick(asm, at, effects: effects.positive?) if plan.wide_steps?
               asm.jsr(asm.abs_l("rt_music_swells")) if Music.swells?(memory)
               asm.jsr(asm.abs_l("rt_music_slides")) if Music.slides?(memory)
               asm.jsr(asm.abs_l("rt_music_wobbles")) if Music.wobbles?(memory)
@@ -748,7 +748,7 @@ module VBlank
             # what the song's start left to add until the count comes round, added; a carry past
             # 65536ths is a tick.
             def emit_song_count(asm, at, plan)
-              return emit_song_count_of_ticks(asm, at) if plan.multiple_ticks_per_wake?
+              return emit_song_count_of_ticks(asm, at) if plan.wide_steps?
 
               asm.clr(:w, at.call(SONG_TICK))
               asm.jsr(asm.abs_l("rt_wakes_song_step"))
@@ -770,8 +770,8 @@ module VBlank
               asm.label("rt_wake_song_counted")
             end
 
-            # ...for a game with a tempo faster than its wakes: the step is a long, a whole tick or
-            # more, and SONG_TICK is how many times the count came round, the high word of the sum.
+            # ...for a game with a song step of a whole tick or more (Plan#wide_steps?): the step is
+            # a long, and SONG_TICK is how many times the count came round (the sum's high word).
             def emit_song_count_of_ticks(asm, at)
               asm.jsr(asm.abs_l("rt_wakes_song_step"))
               asm.move(:w, at.call(SONG_SHARE), asm.d(1))
@@ -814,7 +814,7 @@ module VBlank
                 return
               end
 
-              if plan.multiple_ticks_per_wake?
+              if plan.wide_steps?
                 # rt_sfx_tempo_step leaves the ticks that came round in D0.
                 asm.jsr(asm.abs_l("rt_sfx_tempo_step"))
                 asm.move(:w, asm.d(0), at.call(Music::EFFECT_TICKED))
