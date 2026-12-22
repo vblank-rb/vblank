@@ -2263,7 +2263,7 @@ module VBlank
         operands name: :name, voices: :score, total_frames: :int, loop_frame: :int, priority: :int,
                  group: :name, low_notes_intended: :flag, plays_once: :flag, keeps_voices: :flag,
                  length_from_file: :file_song_length, timer_rate: :rate, interrupt_rate: :rate,
-                 cuts_own_notes: :flag, note_fade_out: :rate, tick_count_at_song_start: :rate,
+                 cuts_own_notes: :flag, note_fade_out: :rate, tick_count_at_song_start: :share,
                  on_tune_tempo: :flag, tick_rate: :rate, starts_on_tick: :flag, silent_music_stops_ticks: :flag,
                  loop_start: :frames, loop_length: :frames, effects_take_voices: :flag, laid_in_ticks: :flag,
                  tick_rates: :tempo_table, first_wake_at: :rate, keeps_last_request: :flag, effects_at_once: :int

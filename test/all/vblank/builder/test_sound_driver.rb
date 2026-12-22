@@ -69,6 +69,20 @@ class TestSoundDriver < Minitest::Test
     assert_match(/from 0 up to 1/, error.message)
   end
 
+  # A count of nought at a song's start is a count: the driver starts each song with none of a tick.
+  def test_a_tick_count_of_nought_at_a_songs_start_builds
+    tunes = [tune]
+    builder = Builder.new
+    builder.instance_eval do
+      enable_sound
+      sound_driver interrupts_per_second: WAKES, tick_count_at_song_start: 0
+      songs(:music, tunes).play 0
+    end
+    builder.finalize_program
+
+    VBlank::IR::Verifier.verify!(builder.program)
+  end
+
   def test_a_timer_of_no_rate_is_refused
     error = assert_raises(ArgumentError) { VBlank::Audio::SoundDriver.new(interrupts_per_second: 0) }
 
