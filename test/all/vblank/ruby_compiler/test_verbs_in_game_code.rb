@@ -485,16 +485,6 @@ class TestVerbsInGameCode < Minitest::Test
     two_pages ? { 6 => 21, 12 => 41, 19 => 57 } : { 6 => 25, 12 => 45, 19 => 65 }
   end
 
-  # What the menu test below shows. A pass of this game takes more than one frame once on the
-  # Color, and the keys are held by frame, so its passes see each press one pass sooner than the
-  # other consoles' do: a press at frame 4 moves the pick in the picture after 3 frames there and
-  # after 4 elsewhere.
-  private def menu_widths
-    game_console == :gbc ? { 2 => 10, 7 => 20, 14 => 30, 22 => 20 } : { 3 => 10, 8 => 20, 16 => 30, 24 => 20 }
-  end
-
-  private def menu_moved_at = game_console == :gbc ? [3, 11, 18] : [4, 12, 20]
-
   # The drawing is a routine of its own, which the game's per-frame code asks to be drawn again.
   def test_redraw_on_change_draws_its_block_after_a_change
     game = proc do
@@ -531,25 +521,36 @@ class TestVerbsInGameCode < Minitest::Test
         fill_rect 0, 110, 8, 4, :green if rows.moved
       end
     end
-    keys = { 4 => %i[down], 12 => %i[down], 20 => %i[up] }
+    presses = { 4 => %i[down], 12 => %i[down], 20 => %i[up] }
+    # The bar is as wide as the row the cursor is on: before the first press, then after each.
+    widths = [10, 20, 30, 20]
     red = VBlank::Testing.shown(:red)
-    # Each bar is as wide as the row the cursor is on, and one more wide than the row's number.
-    menu_widths.each do |frames, width|
-      player = game_player.input_each_frame { |frame| keys.fetch(frame, []) }
-      player.run(built_program(:compiled, &game), frames: frames)
-
-      assert_equal red, player.screen.pixel(width - 1, 101), "at pass #{frames} the bar reaches #{width}"
-      refute_equal red, player.screen.pixel(width, 101), "at pass #{frames} the bar stops at #{width}"
-    end
-    # The green bar is up on the passes the cursor moved: where a button went down.
     green = VBlank::Testing.shown(:green)
-    moved_at = menu_moved_at
-    [3, 4, 5, 11, 12, 13, 18, 19, 20, 21].each do |frames|
-      player = game_player.input_each_frame { |frame| keys.fetch(frame, []) }
-      player.run(built_program(:compiled, &game), frames: frames)
+    # The keys are held by frame, and a cartridge's pass can take more than one, so the frame each
+    # pass reached is read off the frames the player asked keys for. A press shows from the first
+    # pass that reaches its frame, and the green bar is up on that pass alone.
+    seen_before = 0
+    asked_ahead = nil
+    (1..26).each do |passes|
+      asked = 0
+      player = game_player.input_each_frame do |frame|
+        asked = [asked, frame].max
+        presses.fetch(frame, [])
+      end
+      player.run(built_program(:compiled, &game), frames: passes)
+      # Some players ask for the frame after the last pass too. The first pass takes one frame, so
+      # a run of it alone says how many are asked past the frame reached.
+      asked_ahead ||= asked - 1
+      reached = asked - asked_ahead
+      seen = presses.keys.count { |frame| frame <= reached }
+      width = widths.fetch(seen)
 
-      assert_equal moved_at.include?(frames), player.screen.pixel(3, 111) == green, "the green bar at pass #{frames}"
+      assert_equal red, player.screen.pixel(width - 1, 101), "at pass #{passes} the bar reaches #{width}"
+      refute_equal red, player.screen.pixel(width, 101), "at pass #{passes} the bar stops at #{width}"
+      assert_equal seen > seen_before, player.screen.pixel(3, 111) == green, "the green bar at pass #{passes}"
+      seen_before = seen
     end
+    assert_equal presses.size, seen_before, "every press is reached"
   end
 
   # A menu row's block is game code, walked where it is written: what it does not build is refused as it is outside a menu.
