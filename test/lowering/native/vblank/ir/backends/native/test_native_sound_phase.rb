@@ -102,4 +102,39 @@ class TestNativeSoundPhase < Minitest::Test
       samples[0...(silence - cut)] + Array.new(cut, 0) + samples[silence..]
     end
   end
+
+  # ### A beep against the song
+  #
+  # On a sound timer the console strikes a pass's beep at the blank that ends the pass, and a
+  # wake's note where the wake falls. The two voices are compared apart, each with its own lag, so
+  # the lags are held to each other: a desktop beep a frame early against the song is the
+  # same beep and the same song.
+  def test_a_beep_falls_against_the_song_as_on_the_console
+    tune = VBlank::Audio::Score.new(tempo: 150, length: 64, parts: [VBlank::Audio::Score::Part.new(
+      notes: (0...4).map { |n| VBlank::Audio::Score::Note.new(at: n * 16, key: :C4, length: 4) }
+    )])
+    program = program_of do
+      enable_sound
+      sound_driver
+      music = songs :music, [tune]
+      count = var :count, 0
+      game_loop do
+        count += 1
+        music.play 0 if count == 4
+        beep 880, duty: :quarter, decay: :fast, volume: 15 if [30, 60].include?(count)
+      end
+    end
+
+    song, beep = %i[square1 square2].map { |voice| voice_lag(program, voice, frames: 100) }
+
+    assert_in_delta song, beep, VBlank::Diagnostics::SoundMatch::ONSET_APART_SECONDS,
+                    "the beep and the song are not as far apart as on the console"
+  end
+
+  private def voice_lag(program, voice, frames:)
+    console = console_voice(program, voice, frames: frames + SoundComparison::MOST_FRAMES_APART)
+    native = through_the_emulators_output(native_voice(program, voice, frames: frames),
+                                          hand_hz: program.described_console.voice_output_hz)
+    VBlank::Diagnostics::SoundMatch.compare(console, native, gain_db: native_gain_db).lag_seconds
+  end
 end

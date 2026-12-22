@@ -585,6 +585,7 @@ RG_OWN_BEEP = 0
 RG_OWN_WAVE = 1
 RG_OWN_STOP_WAVE = 2
 RG_OWN_NOISE = 3
+RG_OWN_HEARD = 4 # added to a kept sound's kind once it is heard and its voice waits
 
 def rg_write_beep(which)
   beep = 1 + (which * RG_NUMBERS_PER_BEEP)
@@ -647,10 +648,14 @@ def rg_sound_noise(which)
   rg_make_own(RG_OWN_NOISE, which)
 end
 
+# What the sound program hears of the game's own sound not yet heard. On the timer clock each is
+# kept, with RG_OWN_HEARD added to its kind, till its voice is written (rg_sound.c says when).
 def rg_play_own_sounds
   late = rg_hook_own_voices_late != 0
-  @rg_own_sounds.each do |kind, which|
-    rg_write_own_voice(kind, which) if late
+  @rg_own_sounds.each do |own|
+    kind, which = own
+    next if kind >= RG_OWN_HEARD
+
     case kind
     when RG_OWN_BEEP
       rg_sound_log("beep #{which}")
@@ -663,8 +668,15 @@ def rg_play_own_sounds
       rg_hook_voice_taken_by_game(RG_WAVE_VOICE)
     else rg_sound_log("noise #{which}")
     end
+    own[0] += RG_OWN_HEARD if late
   end
-  @rg_own_sounds.clear
+  @rg_own_sounds.clear unless late
+end
+
+# Each voice that waits is written now, and its sound is done with.
+def rg_write_heard_sounds
+  @rg_own_sounds.each { |kind, which| rg_write_own_voice(kind - RG_OWN_HEARD, which) if kind >= RG_OWN_HEARD }
+  @rg_own_sounds.reject! { |kind, _which| kind >= RG_OWN_HEARD }
 end
 
 # The frame's sound work, in the interpreter's order (rg_sound.c's rg_sound_frame): the sound program's
@@ -672,6 +684,7 @@ end
 # tune), then what follows the tune (the mixer's shapes, and the slice where the console mixes in the
 # blank).
 def rg_sound_frame
+  rg_write_heard_sounds # the last blank's, where this frame's samples start
   rg_hook_sound_wakes_before_blank
   rg_sound_log_at(RG_AT_OWN, @rg_sound_blank + 1)
   rg_play_own_sounds
@@ -685,6 +698,7 @@ end
 def rg_sound_play_own_for_here
   rg_sound_log_at(RG_AT_HERE_OWN, @rg_sound_blank)
   rg_play_own_sounds
+  rg_write_heard_sounds
   rg_sound_log_at(RG_AT_HERE, @rg_sound_blank)
 end
 
@@ -693,11 +707,15 @@ end
 def rg_sound_play_own_at_blank
   rg_sound_log_at(RG_AT_OWN, @rg_sound_blank + 1)
   rg_play_own_sounds
+  rg_write_heard_sounds
 end
 
 def rg_sound_log_at_pass_end = rg_sound_log_at(RG_AT_OWN, @rg_sound_blank + 1)
 
-def rg_sound_finish_run = rg_play_own_sounds
+def rg_sound_finish_run
+  rg_play_own_sounds
+  rg_write_heard_sounds
+end
 
 # --- the state image (rg_sound.c says what each field holds) ---
 
@@ -780,7 +798,7 @@ end
 def rg_visit_own_sound_fields
   kept = @rg_own_sounds.map { |kind, which| RgOwnSoundFields.new(kind: kind, which: which) }
   kept = rg_state_records("sound.own", kept, RgOwnSoundFields, @rg_own_count)
-  unless kept.all? { |own| own.kind.between?(RG_OWN_BEEP, RG_OWN_NOISE) }
+  unless kept.all? { |own| own.kind.between?(RG_OWN_BEEP, RG_OWN_NOISE + RG_OWN_HEARD) }
     rg_state_refuse_damaged("a sound of the game's own is of a kind there is not")
   end
   @rg_own_sounds = kept.map { |own| [own.kind, own.which] }

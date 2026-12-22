@@ -25,6 +25,25 @@ module RuntimeSounds
 
   SIDES = %i[left right].freeze # the speakers, each compared on its own
 
+  # A beep struck at the blank beside a song woken by the sound timer: where each falls in the
+  # frame's sound is the native runtime's, which is held to the cartridge (test_native_sound_phase).
+  def test_a_beep_beside_a_song_on_the_sound_timer_sounds_as_on_the_native_runtime
+    tune = SoundMomentsGame.tune
+    program = sound_program do
+      enable_sound
+      sound_driver
+      music = songs :music, [tune]
+      count = var :count, 0
+      game_loop do
+        count += 1
+        music.play 0 if count == 4
+        beep 880, duty: :quarter, decay: :fast, volume: 15 if [30, 33, 60].include?(count)
+      end
+    end
+
+    assert_sounds_like_the_native_runtime program, frames: 100
+  end
+
   def test_a_beep_sounds_as_on_the_native_runtime
     program = sound_program do
       enable_sound

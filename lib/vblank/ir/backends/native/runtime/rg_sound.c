@@ -687,11 +687,15 @@ void rg_sound_enabled(void) {
  * after any timer wake in the pass (Reference::SoundProgram#play_own_sound_before), or where the game
  * asks for something to be played at once. Each is kept here till then, in the order made.
  *
- * On the timer clock the voice waits too (rg_hook_own_voices_late). The wakes inside a pass run as it
- * ends, so a sound the game wrote at once would be under any note a wake keyed on its voice, where the
- * interpreter hears the game's own sound after those wakes. Written as the pass ends, it is on its voice
- * after them, as the interpreter has it. */
+ * On the timer clock the voice waits too (rg_hook_own_voices_late), and longer than the log. The console
+ * strikes it at the blank that ends the pass, after every wake due before that blank. A frame's samples
+ * stand for the frame that has just ended and hold each of its wakes at its own moment, so the blank is
+ * where the next frame's samples start: the voice is written as that frame's sound starts, before its
+ * wakes. So the whole of the sound is a buffer behind the picture, every part of it alike. A wake
+ * exactly on the blank hears the sound first, and has it written before it runs. */
 enum { OWN_BEEP, OWN_WAVE, OWN_STOP_WAVE, OWN_NOISE };
+/* Added to a kept sound's kind once the sound program has heard it and its voice waits. */
+enum { OWN_HEARD = 4 };
 static int32_t *own_kinds, *own_values;
 static int32_t own_count, own_room;
 
@@ -771,11 +775,12 @@ void rg_sound_noise(int32_t which) {
   make_own(OWN_NOISE, which);
 }
 
-/* What the sound program hears of the game's own sound kept so far, in the order made: on the timer clock
- * each written on its voice first. */
+/* What the sound program hears of the game's own sound not yet heard, in the order made. On the timer
+ * clock each is kept till its voice is written; on any other it was written where it was made. */
 static void play_own_sounds(void) {
+  int32_t late = rg_hook_own_voices_late();
   for (int32_t i = 0; i < own_count; i++) {
-    if (rg_hook_own_voices_late()) write_own_voice(own_kinds[i], own_values[i]);
+    if (own_kinds[i] & OWN_HEARD) continue;
     switch (own_kinds[i]) {
     case OWN_BEEP:
       rg_sound_log("beep %d", (int)own_values[i]);
@@ -791,8 +796,23 @@ static void play_own_sounds(void) {
       break;
     default: rg_sound_log("noise %d", (int)own_values[i]); break;
     }
+    if (late) own_kinds[i] += OWN_HEARD;
   }
-  own_count = 0;
+  if (!late) own_count = 0;
+}
+
+/* Each voice that waits is written now, and its sound is done with. */
+static void write_heard_sounds(void) {
+  int32_t kept = 0;
+  for (int32_t i = 0; i < own_count; i++) {
+    if (own_kinds[i] & OWN_HEARD) {
+      write_own_voice(own_kinds[i] - OWN_HEARD, own_values[i]);
+    } else {
+      own_kinds[kept] = own_kinds[i], own_values[kept] = own_values[i];
+      kept++;
+    }
+  }
+  own_count = kept;
 }
 
 /* --- the sound features' share of the frame --- */
@@ -804,6 +824,7 @@ static void play_own_sounds(void) {
  * wake starts is in it. The features' hook for the first is sound_wakes_before_blank, for the mix and
  * the blank's wake sound_frame, and for the shapes and the later mix sound_frame_ended. */
 void rg_sound_frame(void) {
+  write_heard_sounds(); /* the last blank's, where this frame's samples start */
   rg_hook_sound_wakes_before_blank();
   sound_log_at(AT_OWN, sound_blank + 1);
   play_own_sounds();
@@ -819,6 +840,7 @@ void rg_sound_frame(void) {
 void rg_sound_play_own_for_here(void) {
   sound_log_at(AT_HERE_OWN, sound_blank);
   play_own_sounds();
+  write_heard_sounds();
   sound_log_at(AT_HERE, sound_blank);
 }
 
@@ -827,13 +849,17 @@ void rg_sound_play_own_for_here(void) {
 void rg_sound_play_own_at_blank(void) {
   sound_log_at(AT_OWN, sound_blank + 1);
   play_own_sounds();
+  write_heard_sounds();
 }
 
 void rg_sound_log_at_pass_end(void) { sound_log_at(AT_OWN, sound_blank + 1); }
 
 /* The run stops in a pass, at a halt or the frames it was asked for: the game's own sound it made is
  * played, as its end would play it (Reference::SoundProgram#finish_run). */
-void rg_sound_finish_run(void) { play_own_sounds(); }
+void rg_sound_finish_run(void) {
+  play_own_sounds();
+  write_heard_sounds();
+}
 
 void rg_sound_print_moment(void) { rg_hook_moment_printed(); }
 
@@ -929,7 +955,7 @@ void rg_sound_visit_state(void) {
   for (int32_t i = 0; i < own_count; i++) own[2 * i] = own_kinds[i], own[(2 * i) + 1] = own_values[i];
   rg_state_numbers("sound.own", own, own_count * 2);
   for (int32_t i = 0; i < own_count; i++) {
-    if (own[2 * i] < OWN_BEEP || own[2 * i] > OWN_NOISE) rg_state_refuse_damaged("a sound of the game's own is of a kind there is not");
+    if (own[2 * i] < OWN_BEEP || own[2 * i] > OWN_NOISE + OWN_HEARD) rg_state_refuse_damaged("a sound of the game's own is of a kind there is not");
     own_kinds[i] = (int32_t)own[2 * i], own_values[i] = (int32_t)own[(2 * i) + 1];
   }
 
