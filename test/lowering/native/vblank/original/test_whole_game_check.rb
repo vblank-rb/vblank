@@ -53,8 +53,9 @@ class TestWholeGameCheck < Minitest::Test
   end
 
   # A port whose game takes another way as it is built when no copy is in reach (as a shell is
-  # built), seen only on LATE_PASS: past the stretch the shell check plays, so that check passes
-  # it, and this one names the pass.
+  # built), seen only on LATE_PASS: past the stretch of play the shell check looks at, so only a
+  # check that plays the whole tape can name the pass. The shell check refuses such a game too, from
+  # the shape of its program and before any play (its own tests hold that).
   private def late_difference_port(from)
     VBlank.game("MADE UP", consoles: %i[gba]) do
       late = from.copy_if_set ? :white : :red
@@ -71,9 +72,7 @@ class TestWholeGameCheck < Minitest::Test
 
   def test_a_difference_past_the_shell_checks_stretch_fails_naming_its_pass
     Dir.mktmpdir do |folder|
-      game = late_difference_port(original(folder))
-      VBlank::Live::ShellCheck.new(game, tape: TAPE, say: ->(_line) {}).run
-      failed = assert_raises(WholeGameCheck::Failed) { check(game) }
+      failed = assert_raises(WholeGameCheck::Failed) { check(late_difference_port(original(folder))) }
 
       assert_match "different picture", failed.message
       assert_match "after pass #{LATE_PASS},", failed.message
