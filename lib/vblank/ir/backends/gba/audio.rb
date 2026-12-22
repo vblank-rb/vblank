@@ -779,12 +779,14 @@ module VBlank
           # the cartridge, the variables set as it starts, a pass's requests published, and the
           # published ones picked up in the screen's interrupt.
           def emit_request_routines
-            @requests&.emit_routines
+            @requests&.emit_routines(asked_in_waiting_handlers: counts_waiting_handlers?)
             @own_sounds&.emit_routines
             @driver&.emit_routines
           end
 
           def emit_request_setup
+            emit_game_waiting(0)
+            emit_waiting_handlers_under_way(0) if counts_waiting_handlers?
             @requests&.emit_setup
             @own_sounds&.emit_setup
             @driver&.emit_setup
@@ -794,12 +796,14 @@ module VBlank
           # clock; on a driver whose wakes fall on blanks, the wakes due on this one; and on a
           # driver's timer only the blank counted.
           def emit_sound_blank
+            emit_publish_while_waiting
             return emit_driver_blank if @driver
 
             emit_pick_up_requests
             emit_music_tick
           end
-          def emit_own_sounds_pass_begun = @own_sounds&.emit_pass_begun
+          # The game's wait has come back.
+          def emit_sound_pass_begun = emit_game_waiting(0)
 
           # The blank on a driver's clock. Where every wake falls on a blank none can be left
           # over from before it, so the game's own sounds are struck and the wakes played after.
@@ -817,18 +821,97 @@ module VBlank
 
           # A game that stops in the middle of a pass ends it there for its own sounds, as a halt
           # does: they are struck at the next blank.
-          def emit_own_sounds_pass_ended = @own_sounds&.emit_pass_ended
+          def emit_own_sounds_pass_ended = @own_sounds&.emit_publish
 
-          # The block, which runs a timer's handler in its interrupt
-          # (OwnSounds#emit_in_interrupt_handler).
-          def emit_interrupt_handler_run(&run) = @own_sounds ? @own_sounds.emit_in_interrupt_handler(&run) : run.call
+          # How many timers' handlers that wait are under way: while one is, what the game asks of
+          # the sound is asked from the blank just gone, as the interpreter runs such a handler
+          # before the pass its blank starts. Zeroed round an interrupt's handler, whose asks are
+          # held for its pass's end, whatever it has interrupted.
+          IN_WAITING_HANDLER = :__sound_in_waiting_handler
 
-          # The block, which runs the timers' handlers that wait (OwnSounds#emit_in_handler).
-          def emit_waiting_handlers_run(&run) = @own_sounds ? @own_sounds.emit_in_handler(&run) : run.call
+          # The block, which runs a timer's handler in its interrupt.
+          def emit_interrupt_handler_run
+            return yield unless counts_waiting_handlers?
 
+            @primitives.load_var(ACC, IN_WAITING_HANDLER)
+            @emitter.emit(ASM.push(ACC))
+            emit_waiting_handlers_under_way(0)
+            yield
+            @emitter.emit(ASM.pop(ACC))
+            @primitives.store_var(ACC, IN_WAITING_HANDLER)
+          end
+
+          # The block, which runs the timers' handlers that wait.
+          def emit_waiting_handlers_run
+            return yield unless counts_waiting_handlers?
+
+            emit_count_waiting_handlers(1)
+            yield
+            emit_count_waiting_handlers(-1)
+          end
+
+          # Does the game keep IN_WAITING_HANDLER: a handler of its waits, and something it can ask
+          # for is held for a pass's end. The old sound's requests are not: its clock has no way to
+          # hear one from a blank already gone.
+          private def counts_waiting_handlers?
+            (@own_sounds || (@requests && @driver)) && @boundary_calls.handlers_wait?
+          end
+
+          private def emit_waiting_handlers_under_way(number)
+            @emitter.emit(ASM.load_immediate(ACC, number))
+            @primitives.store_var(ACC, IN_WAITING_HANDLER)
+          end
+
+          private def emit_count_waiting_handlers(change)
+            @primitives.load_var(ACC, IN_WAITING_HANDLER)
+            @emitter.emit(change.positive? ? ASM.add_imm(ACC, ACC, change) : ASM.sub_imm(ACC, ACC, -change))
+            @primitives.store_var(ACC, IN_WAITING_HANDLER)
+          end
+
+          # The pass is over, and what it asked of the sound may be picked up: written where the
+          # game waits, ahead of the sleep.
           def emit_requests_published
+            emit_publish_asked
+            emit_game_waiting(1)
+          end
+
+          # The game stops: what it asked for is published, and nothing a handler asks after is.
+          def emit_requests_published_at_stop
+            emit_publish_asked
+            emit_game_waiting(0)
+          end
+
+          # A game with a timer's handler can ask for sounds while it sleeps; no other can.
+          def prepare_sleep_publishing(program) = @handlers_run_in_sleep = IR::Nodes::OnTimer.of(program).any?
+
+          # 1 while the game sleeps at the end of a pass. A timer's handler runs through the sleep,
+          # and what it asks then is part of that pass, so the blank that ends it publishes it too.
+          GAME_WAITING = :__sound_game_waiting
+          private_constant :GAME_WAITING
+
+          private def emit_publish_asked
             @requests&.emit_pass_ended
-            @own_sounds&.emit_pass_ended
+            @own_sounds&.emit_publish
+          end
+
+          private def emit_publish_while_waiting
+            return unless publishes_in_sleep?
+
+            awake = @emitter.gensym
+            @primitives.load_var(ACC, GAME_WAITING)
+            @emitter.emit(ASM.cmp_imm(ACC, 0))
+            @emitter.emit_branch(:bcond, awake, cond: :eq)
+            emit_publish_asked
+            @emitter.place_label(awake)
+          end
+
+          private def publishes_in_sleep? = @handlers_run_in_sleep && (@requests || @own_sounds)
+
+          private def emit_game_waiting(waiting)
+            return unless publishes_in_sleep?
+
+            @emitter.emit(ASM.load_immediate(ACC, waiting))
+            @primitives.store_var(ACC, GAME_WAITING)
           end
           def emit_pick_up_requests = @requests&.emit_pick_up_published
 
@@ -2466,7 +2549,7 @@ module VBlank
             @emitter.emit(ASM.swi(SWI_VBLANK_INTR_WAIT << 16))
             @emitter.place_label(shown_late)
             @placement.emit_palette_pass_begun
-            emit_own_sounds_pass_begun
+            emit_sound_pass_begun
             # The gap's writes start, and the mix at the first line waits for them (see
             # Mixer::GAP_WRITES_RUNNING).
             @mixer.emit_gap_writes_started if @mix_waits_for_gap.call

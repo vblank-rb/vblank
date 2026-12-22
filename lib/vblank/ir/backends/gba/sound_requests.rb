@@ -141,7 +141,10 @@ module VBlank
           # The routines, kept in the cartridge. The list is claimed here, after everything that is
           # claimed as the program is prepared, so it moves none of those, and its address is
           # loaded in a fixed number of instructions, so where it lands costs nothing different.
-          def emit_routines
+          # +asked_in_waiting_handlers+: the game keeps Audio::IN_WAITING_HANDLER, and a request made
+          # while it is above nought is published as it is made.
+          def emit_routines(asked_in_waiting_handlers: false)
+            @asked_in_waiting_handlers = asked_in_waiting_handlers
             @list = @memory.alloc_roomy(BYTES, Memory::Purpose.framework("the sound program's requests"))
             emit_send_routine
             emit_send_at_row_routine if @clock
@@ -184,11 +187,13 @@ module VBlank
             e.emit(ASM.store_halfword(2, TMP))
           end
 
-          # SEND: the request in ACC added to the end of the list. Keeps r4 and up.
+          # SEND: the request in ACC added to the end of the list. Keeps r4 and up. In a handler
+          # that waits, it goes in by SEND_AT_ROW with no rows: due from the pass's own blank.
           def emit_send_routine
             e = @emitter
             room = e.gensym
             e.place_label(SEND)
+            emit_send_from_waiting_handler if @asked_in_waiting_handlers
             e.emit(ASM.push(4, LR))
             e.emit(ASM.mov_reg(4, ACC))
             emit_hold_off_interrupts
@@ -205,6 +210,17 @@ module VBlank
             @primitives.store_var(ACC, ASKED)
             emit_let_interrupts_back
             e.emit(ASM.pop(4, PC))
+          end
+
+          def emit_send_from_waiting_handler
+            e = @emitter
+            held = e.gensym
+            @primitives.load_var(TMP, Audio::IN_WAITING_HANDLER)
+            e.emit(ASM.cmp_imm(TMP, 0))
+            e.emit_branch(:bcond, held, cond: :eq)
+            e.emit(ASM.load_immediate(TMP, 0))
+            e.emit_branch(:b, SEND_AT_ROW)
+            e.place_label(held)
           end
 
           # PUBLISH: the music volume added where the pass moved it, and everything on the list

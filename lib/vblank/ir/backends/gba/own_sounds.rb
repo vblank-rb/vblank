@@ -31,11 +31,7 @@ module VBlank
           # interrupt takes it from. The order is the order they are struck in.
           Slot = Data.define(:voice, :asked, :due)
           SLOTS = %i[square noise wave].map { |voice| Slot.new(voice, :"__own_#{voice}_asked", :"__own_#{voice}_due") }.freeze
-          # 1 while the game sleeps at the end of a pass: what has been asked by then is part of
-          # that pass, and is struck at the blank that ends it.
-          WAITING = :__own_sounds_waiting
           # Not nought while a timer's handler that waits is running.
-          IN_HANDLER = :__own_sounds_in_handler
           # 1 where the blank left its sounds to be struck after a wake of the driver's clock.
           STRIKE_OWED = :__own_sounds_strike_owed
 
@@ -57,7 +53,7 @@ module VBlank
 
           # The variables to set as the game starts.
           def emit_setup
-            [*SLOTS.flat_map { |slot| [slot.asked, slot.due] }, WAITING, IN_HANDLER, STRIKE_OWED].each { |name| emit_store(name, 0) }
+            [*SLOTS.flat_map { |slot| [slot.asked, slot.due] }, STRIKE_OWED].each { |name| emit_store(name, 0) }
           end
 
           # A statement's sound on +voice+ (one of SLOTS), +sound+ saying what it is: two
@@ -69,46 +65,11 @@ module VBlank
             @placement.emit_call_cold_routine(ASK)
           end
 
-          # The pass is over: what it asked for is struck at the next blank. Written where the game
-          # waits, ahead of the sleep.
-          def emit_pass_ended
-            emit_publish
-            emit_store(WAITING, 1)
-          end
-
-          # The wait is over.
-          def emit_pass_begun = emit_store(WAITING, 0)
-
           # What has been asked for is struck at the next blank.
           def emit_publish = @placement.emit_call_cold_routine(PUBLISH)
 
-          # The block, which runs the timers' handlers that wait, with what they ask for written
-          # at the call.
-          def emit_in_handler
-            emit_handlers_under_way(1)
-            yield
-            emit_handlers_under_way(-1)
-          end
-
-          # The block, which runs a timer's handler in its interrupt. What it asks is held for
-          # the pass's end, whatever it has interrupted.
-          def emit_in_interrupt_handler
-            @primitives.load_var(ACC, IN_HANDLER)
-            @emitter.emit(ASM.push(ACC))
-            emit_store(IN_HANDLER, 0)
-            yield
-            @emitter.emit(ASM.pop(ACC))
-            @primitives.store_var(ACC, IN_HANDLER)
-          end
-
           # In the screen's interrupt: strike what is published, if anything is.
           def emit_strike_published
-            awake = @emitter.gensym
-            @primitives.load_var(ACC, WAITING)
-            @emitter.emit(ASM.cmp_imm(ACC, 0))
-            @emitter.emit_branch(:bcond, awake, cond: :eq)
-            emit_publish
-            @emitter.place_label(awake)
             none = @emitter.gensym
             SLOTS.each_with_index do |slot, at|
               @primitives.load_var(at.zero? ? ACC : TMP, slot.due)
@@ -174,19 +135,13 @@ module VBlank
             @primitives.store_var(ACC, name)
           end
 
-          def emit_handlers_under_way(change)
-            @primitives.load_var(ACC, IN_HANDLER)
-            @emitter.emit(change.positive? ? ASM.add_imm(ACC, ACC, change) : ASM.sub_imm(ACC, ACC, -change))
-            @primitives.store_var(ACC, IN_HANDLER)
-          end
-
           # ASK: after a statement's sound is in its slot.
           def emit_ask_routine
             e = @emitter
             held = e.gensym
             e.place_label(ASK)
             e.emit(ASM.push(LR))
-            @primitives.load_var(ACC, IN_HANDLER)
+            @primitives.load_var(ACC, Audio::IN_WAITING_HANDLER)
             e.emit(ASM.cmp_imm(ACC, 0))
             e.emit_branch(:bcond, held, cond: :eq)
             e.emit_branch(:bl, STRIKE_ALL)

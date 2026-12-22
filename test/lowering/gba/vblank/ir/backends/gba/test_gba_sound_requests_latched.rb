@@ -7,6 +7,9 @@ require "sound_moments_game"
 # ends, so a request made early in a pass that takes several frames is heard from the blank that
 # ends it, as the interpreter says (IR::SoundTimeline#plain_stamp_frame).
 class TestGBASoundRequestsLatched < Minitest::Test
+  Hardware = VBlank::Console::Hardware
+  FRAMES = 40
+
   # The pass whose requests are made before a loop that makes it a long one.
   SLOW_PASS = 5
 
@@ -60,6 +63,114 @@ class TestGBASoundRequestsLatched < Minitest::Test
       return [heard, took] if took >= 3
     end
     flunk "no loop made a pass of three frames"
+  end
+
+  # A timer's handler runs in the middle of whatever the game is doing, its sleep for the next
+  # blank too. What it asks then is part of the pass under way, so that pass's blank hears it.
+  # +frames_on+ is how many blanks past that one the first note comes.
+  private def assert_handler_request_heard_at_its_blank(asks, driver:, frames_on: 0, waits: nil)
+    built = handler_game(asks, driver: driver, waits: waits)
+    ticks, blanks, started = record(built, asks == :song ? Hardware::REG_SOUND1CNT_X : Hardware::REG_SOUND4CNT_H)
+    ticks = ticks.take(1) if asks == :song # a song asked for again starts over, so the first is read
+    heard = ticks.filter_map { |tick| started.find { |cycle| cycle > tick } }
+    wanted = ticks.first(heard.size).map { |tick| blanks.index { |blank| blank > tick } + frames_on }
+
+    refute_empty heard, "the handler's request is heard"
+    assert_equal wanted, heard.map { |cycle| blanks.rindex { |blank| blank <= cycle } }
+  end
+
+  private def handler_game(asks, driver:, waits:)
+    chime = SoundMomentsGame.chime
+    tune = SoundMomentsGame.tune
+    VBlank.build("HANDLERASK", console: :gba, out: nil, err: nil) do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: 420 if driver
+      sfx = sound_effects :sfx, { chime: chime }
+      music = songs :music, [tune]
+      tick = timer :tick, per_second: 7
+      tick.on_tick do
+        wait_vblank if waits == :before
+        asks == :song ? music.play(0) : sfx.play(:chime)
+        wait_vblank if waits == :after
+      end
+      count = var(:count, 0)
+      game_loop { count = count + 1 }
+    end
+  end
+
+  # The clocks of the game's timer's ticks, of the blanks, and of the writes that start a voice at
+  # +trigger+.
+  private def record(built, trigger)
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "handler.gba")
+      built.write(path)
+      core = RubyGBAEmulator::Core.new(path)
+      core.watch_raises
+      core.watch(trigger, true)
+      raises = []
+      started = []
+      FRAMES.times do
+        core.run_frame
+        raises.concat(core.take_raises)
+        started.concat(core.take_changes.filter_map { |change| change[:cycle] if change[:now].anybits?(0x8000) })
+      end
+      ticks, blanks = %i[timer0 vblank].map { |kind| raises.filter_map { |raised, cycle| cycle if raised == kind } }
+      [ticks, blanks, started]
+    ensure
+      core&.destroy
+    end
+  end
+
+  %i[effect song].each do |asks|
+    define_method(:"test_a_handlers_#{asks}_asked_while_the_game_sleeps_is_heard_at_that_blank") do
+      assert_handler_request_heard_at_its_blank(asks, driver: false)
+    end
+
+    # A driver's clock takes a song up at that blank and plays its first note a tick of the
+    # song later, a frame and a quarter at this tune's tempo.
+    define_method(:"test_a_handlers_#{asks}_on_a_driver_asked_while_the_game_sleeps_is_heard_at_that_blank") do
+      assert_handler_request_heard_at_its_blank(asks, driver: true, frames_on: asks == :song ? 1 : 0)
+    end
+  end
+
+  # A handler that waits runs as the game wakes, and what it asks then is heard from that blank:
+  # or from the next, where the handler waits a frame first. Old sound's clock has no such path.
+  %i[effect song].each do |asks|
+    %i[before after].each do |waits|
+      define_method(:"test_a_waiting_handlers_#{asks}_asked_#{waits}_its_wait_is_heard_at_that_blank") do
+        frames_on = (asks == :song ? 1 : 0) + (waits == :before ? 1 : 0)
+        assert_handler_request_heard_at_its_blank(asks, driver: true, frames_on: frames_on, waits: waits)
+      end
+    end
+  end
+
+  def test_nothing_a_handler_asks_is_heard_after_the_game_halts
+    chime = SoundMomentsGame.chime
+    built = VBlank.build("HALTASK", console: :gba, out: nil, err: nil) do
+      screen :bitmap
+      enable_sound
+      sfx = sound_effects :sfx, { chime: chime }
+      tick = timer :tick, per_second: 7
+      tick.on_tick { sfx.play(:chime) }
+      count = var(:count, 0)
+      game_loop do
+        halt if count == 3
+        count = count + 1
+      end
+    end
+    _, blanks, started = record(built, Hardware::REG_SOUND4CNT_H)
+
+    assert_empty started.select { |cycle| cycle > blanks.fetch(5) }, "sounds started after the halt"
+  end
+
+  # A game with no timer's handler has nothing that asks while it sleeps, and carries nothing
+  # for it: the flag that a handler's requests are published by is not among its variables.
+  def test_a_game_with_no_timer_handler_carries_nothing_for_one
+    names = ->(built) { built.var_addresses.keys.grep(/__sound_(game_waiting|in_waiting)/) }
+
+    assert_empty names.call(slow_game(1, :effect))
+    refute_empty names.call(handler_game(:effect, driver: true, waits: :after))
   end
 
   def test_an_effect_asked_early_in_a_long_pass_starts_at_the_blank_that_ends_it

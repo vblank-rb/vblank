@@ -1039,6 +1039,7 @@ module VBlank
           @audio.prepare_driver_clock(timers: @timers, mixes: -> { mixes_at_first_line? },
                                       splits_blank: -> { splits_blank_round_wake? })
           @audio.prepare_own_sounds(program, blanks: @uses_vblank)
+          @audio.prepare_sleep_publishing(program)
           @boundary_calls.prepare(program) # Which handlers wait, and what bends and ticks save
           prepare_pixel_masks(program) # solid-pixel tables for any per-pixel collision test
           # `screen :rotozoom` is tile hardware too — a different pair of layers (BG2/BG3,
@@ -1393,7 +1394,7 @@ module VBlank
           @save.emit_chip_end_of_pass if @uses_save
           @rumble.emit_stop
           @palette_shadow.emit_pass_ended_for_stop # the pass is over: the interrupt copies what it drew
-          @audio.emit_requests_published # ...and the sound program hears what it asked for
+          @audio.emit_requests_published_at_stop # ...and the sound program hears what it asked for
           return @bookkeeping.emit_halt if @bookkeeping
 
           @sprite_drawing.emit_game_rows_back_at_stop(wait: @uses_vblank)
