@@ -116,4 +116,20 @@ class TestGBCDriverOnTheBlank < Minitest::Test
     assert built.built.code.key?("rt_timer_step_counts"), "the counts of the tempos"
     GBC::CheckedRun.new.run(program, frames: 200) # raises where the two part
   end
+
+  def test_a_loop_asking_for_more_effects_than_the_driver_keeps_is_refused_without_naming_a_timer
+    effect = chime
+    error = assert_raises(VBlank::BuildError) do
+      VBlank.build("ASKS", console: :gbc, out: nil, err: nil) do
+        enable_sound
+        sound_driver interrupts_per_second: RATE
+        sfx = sound_effects :sfx, { chime: effect }
+        game_loop { repeat(129) { sfx.play :chime } }
+      end
+    end
+
+    assert_match(/129 sound effects in one pass/, error.message)
+    assert_match(/the sound driver keeps 128/, error.message)
+    refute_match(/timer/, error.message)
+  end
 end

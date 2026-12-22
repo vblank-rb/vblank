@@ -218,8 +218,8 @@ module VBlank
 
             def self.too_many_requests_message(asks, loop)
               where = loop.source ? "#{loop.source}: " : ""
-              "#{where}This loop asks for #{asks} sound effects in one pass. On the Game Boy Color, a " \
-                "sound driver's timer keeps #{MOST_REQUESTS} sound effects until it wakes, so the others " \
+              "#{where}This loop asks for #{asks} sound effects in one pass. On the Game Boy Color, the " \
+                "sound driver keeps #{MOST_REQUESTS} sound effects until it wakes, so the others " \
                 "will not play. Ask for #{MOST_REQUESTS} or fewer in one pass."
             end
 

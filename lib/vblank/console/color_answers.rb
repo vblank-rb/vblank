@@ -300,7 +300,7 @@ module VBlank
                             "`sent_after_rows:` and its `this_frame: true` work. A `this_frame: true` song or effect is stamped with " \
                             "the screen line the call is on, and the first wake after that line takes it up. A timer in a game with " \
                             "recorded sound and `scroll_each_row` is refused: this build does not make that yet. A loop of a written " \
-                            "count that asks for more than 128 sound effects in one pass is refused: the timer keeps 128 until it wakes."),
+                            "count that asks for more than 128 sound effects in one pass is refused: the driver keeps 128 until it wakes."),
         sound_driver_clock: works("the clock changes between the frame's pace and the timer. A game that also plays recorded sound " \
                                   "(`play_sample`) is refused: the recording's samples have the one timer, and this build does not make that yet."),
         songs: works("a part played on a recording is refused, as `song` says, so a recorded note with " \
