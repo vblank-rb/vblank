@@ -143,7 +143,8 @@ module VBlank
           #
           # Each is struck inside the interrupt of the blank that starts its frame, after any wake
           # that falls before that blank and ahead of any on it or after, whose notes come over
-          # it.
+          # it. A sound that a waiting handler asks is written at its call, which is outside a
+          # blank's interrupt, and is not held here.
           def own_sound_difference
             strikes = own_strikes
             meant = seen_through(last_on_each_voice(own_sounds_meant))
@@ -174,7 +175,7 @@ module VBlank
               entered.each_with_index do |entry, index|
                 before = entry.cycle < strike.span.end
                 next if before == (@timeline.timer_wake(index + 1) < blank)
-                next if before && entry.cycle < strike.blank_cycle
+                next if before && raised_within_a_count?(entry, index, strike)
 
                 return "the game's own sound #{name_write(strike.writes.first)} was struck " \
                        "#{before ? "after" : "before"} wake #{index + 1}, which falls " \
@@ -182,6 +183,16 @@ module VBlank
               end
             end
             nil
+          end
+
+          # Whether the wake +index+ entered at +entry+, ahead of the blank of +strike+, is one a
+          # timer raised early: up to one count, 1,024 cycles, before the moment asked for, by
+          # mGBA's rule for the prescaler, which GBATEK does not settle. A blank clock has no
+          # timer, so it has no such wake.
+          private def raised_within_a_count?(entry, index, strike)
+            return false if @on_blank || entry.cycle >= strike.blank_cycle
+
+            clock_of(index + 1) - entry.cycle <= DriverTimer::CYCLES_A_COUNT
           end
 
           # The writes of the last sound each voice got in each frame, from +sounds+, each the

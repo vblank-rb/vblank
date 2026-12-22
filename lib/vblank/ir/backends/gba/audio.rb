@@ -733,7 +733,8 @@ module VBlank
           # blank, which has no blank to strike them at.
           def prepare_own_sounds(program, blanks:)
             held = @driver && blanks && program.walk.any? { |node| OWN_SOUND_KINDS.include?(node.kind) }
-            @own_sounds = (OwnSounds.new(emitter: @emitter, primitives: @primitives, placement: @placement) if held)
+            @own_sounds = (OwnSounds.new(emitter: @emitter, primitives: @primitives, placement: @placement,
+                                         handlers_wait: -> { @boundary_calls.handlers_wait? }) if held)
           end
 
           def emit_own_sound_interrupt_routine = @own_sounds&.emit_interrupt_routine
@@ -785,6 +786,7 @@ module VBlank
           end
 
           def emit_request_setup
+            emit_waiting_handlers_under_way(0) if counts_waiting_handlers?
             emit_game_waiting(0)
             emit_waiting_handlers_under_way(0) if counts_waiting_handlers?
             @requests&.emit_setup

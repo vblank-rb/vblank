@@ -70,7 +70,7 @@
       "data": 0
     },
     "everywhere": {
-      "code": 6080,
+      "code": 6024,
       "data": 0
     },
     "everywhere@gbc": {
@@ -158,7 +158,7 @@
       "data": 13831
     },
     "jukebox": {
-      "code": 77674,
+      "code": 77654,
       "data": 0
     },
     "lake": {
@@ -266,11 +266,11 @@
       "data": 555
     },
     "pong": {
-      "code": 47872,
+      "code": 47812,
       "data": 0
     },
     "pong_gbc": {
-      "code": 47256,
+      "code": 47172,
       "data": 0
     },
     "pong_gbc@gbc": {

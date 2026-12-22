@@ -25,26 +25,29 @@ module VBlank
         # ### When a sound is struck by the game itself
         #
         # A timer's handler that waits runs as the game wakes, after that blank's sounds were
-        # struck, and the interpreter hears what it asks at once: so it is written at the call.
+        # struck, and the interpreter hears what it asks at once: so that one sound is written at
+        # the call, and every other stays in its slot for its own pass's end.
         class OwnSounds
           # The voices, each with the variable a statement puts its routine in and the one the
           # interrupt takes it from. The order is the order they are struck in.
           Slot = Data.define(:voice, :asked, :due)
           SLOTS = %i[square noise wave].map { |voice| Slot.new(voice, :"__own_#{voice}_asked", :"__own_#{voice}_due") }.freeze
-          # Not nought while a timer's handler that waits is running.
           # 1 where the blank left its sounds to be struck after a wake of the driver's clock.
           STRIKE_OWED = :__own_sounds_strike_owed
 
-          ASK = :__own_sounds_ask
           PUBLISH = :__own_sounds_publish
           STRIKE = :__own_sounds_strike      # in the interrupt routine, past its return
           STRIKE_EACH = :__own_sounds_each
-          STRIKE_ALL = :__own_sounds_all
+          STRIKE_ONE = :__own_sounds_one      # in the interrupt routine, past its return
+          STRIKE_NOW = :__own_sounds_now
 
           PC = 15
           LR = 14
 
-          def initialize(emitter:, primitives:, placement:)
+          # +handlers_wait+ answers whether a timer's handler of the game's waits, which keeps
+          # Audio::IN_WAITING_HANDLER. Asked as each statement is written, once that is known.
+          def initialize(emitter:, primitives:, placement:, handlers_wait:)
+            @handlers_wait = handlers_wait
             @emitter = emitter
             @primitives = primitives
             @placement = placement
@@ -60,9 +63,20 @@ module VBlank
           # statements that make the same one share a routine. The block writes it.
           def emit_ask(voice, sound, &writes)
             label, = @sounds[sound] ||= [:"__own_sound_#{@sounds.size}", writes]
+            asked = SLOTS.find { |slot| slot.voice == voice }.asked
             @emitter.emit_load_label_address(ACC, label)
-            @primitives.store_var(ACC, SLOTS.find { |slot| slot.voice == voice }.asked)
-            @placement.emit_call_cold_routine(ASK)
+            return @primitives.store_var(ACC, asked) unless @handlers_wait.call
+
+            now = @emitter.gensym
+            done = @emitter.gensym
+            @primitives.load_var(TMP, Audio::IN_WAITING_HANDLER)
+            @emitter.emit(ASM.cmp_imm(TMP, 0))
+            @emitter.emit_branch(:bcond, now, cond: :ne)
+            @primitives.store_var(ACC, asked)
+            @emitter.emit_branch(:b, done)
+            @emitter.place_label(now)
+            @placement.emit_call_cold_routine(STRIKE_NOW)
+            @emitter.place_label(done)
           end
 
           # What has been asked for is struck at the next blank.
@@ -117,13 +131,13 @@ module VBlank
             @placement.emit_call_cold_routine(STRIKE_EACH)
             e.mark(:own_sounds_returns)
             e.emit(ASM.pop(PC))
+            emit_one_routine
           end
 
           # The routines kept in the cartridge, after every statement has said its sound.
           def emit_routines
-            emit_ask_routine
             emit_publish_routine
-            emit_strike_all_routine
+            emit_strike_now_routine
             emit_each_routine
             @sounds.each_value { |label, writes| emit_sound_routine(label, writes) }
           end
@@ -133,20 +147,6 @@ module VBlank
           def emit_store(name, number)
             @emitter.emit(ASM.load_immediate(ACC, number))
             @primitives.store_var(ACC, name)
-          end
-
-          # ASK: after a statement's sound is in its slot.
-          def emit_ask_routine
-            e = @emitter
-            held = e.gensym
-            e.place_label(ASK)
-            e.emit(ASM.push(LR))
-            @primitives.load_var(ACC, Audio::IN_WAITING_HANDLER)
-            e.emit(ASM.cmp_imm(ACC, 0))
-            e.emit_branch(:bcond, held, cond: :eq)
-            e.emit_branch(:bl, STRIKE_ALL)
-            e.place_label(held)
-            e.emit(ASM.pop(PC))
           end
 
           # PUBLISH: each sound asked for moved to be struck. Interrupts are held off for all of
@@ -169,15 +169,29 @@ module VBlank
             e.emit(ASM.pop(PC))
           end
 
-          # STRIKE_ALL, from the game's own code: publish everything and strike it, interrupts
-          # held off so the blank does not strike it too. Gives back everything the game may hold.
-          def emit_strike_all_routine
+          # STRIKE_ONE: the sound routine in ACC played once, marked as the strikes are.
+          def emit_one_routine
             e = @emitter
-            e.place_label(STRIKE_ALL)
+            e.place_label(STRIKE_ONE)
+            e.emit(ASM.push(4, LR))
+            e.emit(ASM.mov_reg(4, ACC))
+            e.mark(:own_sounds)
+            e.emit_call_through(4)
+            e.mark(:own_sounds_returns)
+            e.emit(ASM.pop(4, PC))
+          end
+
+          # STRIKE_NOW, from a waiting handler's code: the sound routine in ACC played here,
+          # interrupts held off so the blank's strike does not come between its writes. Gives
+          # back everything the game may hold.
+          def emit_strike_now_routine
+            e = @emitter
+            e.place_label(STRIKE_NOW)
             e.emit(ASM.push(*Audio::GAME_CALL_KEEPS))
+            e.emit(ASM.mov_reg(4, ACC))
             emit_hold_off_interrupts
-            emit_publish
-            @placement.emit_call_irq_routine(STRIKE)
+            e.emit(ASM.mov_reg(ACC, 4))
+            @placement.emit_call_irq_routine(STRIKE_ONE)
             emit_let_interrupts_back
             keeps = Audio::GAME_CALL_KEEPS - [LR]
             e.emit(ASM.pop(*keeps, PC))

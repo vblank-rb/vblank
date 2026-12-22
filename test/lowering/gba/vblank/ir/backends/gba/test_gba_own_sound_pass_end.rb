@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "sound_moments_game"
+require "tmpdir"
 
 # On a sound driver's timer, the game's own beep, noise, wave and stop_wave are heard at the
 # blank that ends the pass which asked for them (Reference::SoundProgram#play_own_sound_before).
@@ -488,6 +489,111 @@ class TestGBAOwnSoundPassEnd < Minitest::Test
 
     assert_nil difference.(clock)
     assert_match(/after wake/, difference.(moved.with(arrivals: arrivals.sort_by(&:cycle))).to_s)
+  end
+
+  # Every write of the beep's voice on the chip, over a run that starts with +junk+ written where
+  # the game keeps its count of waiting handlers (where it keeps one), falls inside the interrupt
+  # that answered a blank.
+  private def assert_beeps_struck_at_blanks(built, junk: nil)
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "beeps.gba")
+      built.write(path)
+      core = RubyGBAEmulator::Core.new(path)
+      begin
+        at = built.built.var_addresses[:__sound_in_waiting_handler]
+        core.bus_write32(at, junk) if junk && at
+        clock = GBA::SoundClock.new(built.built.sound_clock_places).tap { |recording| recording.record(core, FRAMES) }
+        blanks = clock.raises.select { |raised| raised.kind == :vblank }.map(&:cycle)
+        beeps = clock.writes.select { |write| write.address == Hardware::REG_SOUND2CNT_H }
+        outside = beeps.reject do |write|
+          blank = blanks.reverse_each.find { |raised| raised <= write.cycle }
+          left = blank && clock.arrivals.find { |arrival| arrival.kind == :leaves && arrival.cycle >= blank }
+          left && write.cycle <= left.cycle
+        end
+
+        assert_operator beeps.size, :>=, 1, "the beep is heard"
+        assert_empty outside.map(&:cycle), "beeps written outside a blank's interrupt"
+      ensure
+        core.destroy
+      end
+    end
+  end
+
+  # A handler that waits writes what it asks at the call. A plain handler's beep asked while it
+  # works waits for its pass's end, and the waiting handler's noise does not take it along.
+  def test_a_waiting_handlers_noise_does_not_strike_a_plain_handlers_beep
+    built = game do |count|
+      define_sound :hit, frequency: 700, duty: :half
+      work = var(:work, 0)
+      waits = timer :waits, per_second: 7
+      plain = timer :plain, per_second: 50
+      waits.on_tick do
+        repeat(6000) { work = work + 1 }
+        noise :hit
+        wait_vblank
+      end
+      plain.on_tick { beep :ping }
+      game_loop do
+        count = count + 1
+        wait_vblank
+      end
+    end
+
+    assert_beeps_struck_at_blanks(built)
+  end
+
+  def test_memory_that_holds_junk_at_power_on_writes_no_beep_at_the_call
+    plain = loop_game { |count| beep :ping if count == 4 }
+    waiting = game do |count|
+      waits = timer :waits, per_second: 7
+      waits.on_tick { wait_vblank }
+      game_loop do
+        beep :ping if count == 4
+        count = count + 1
+        wait_vblank
+      end
+    end
+
+    [plain, waiting].each { |built| assert_beeps_struck_at_blanks(built, junk: 0xA5A5A5A5) }
+  end
+
+  # A game whose wakes come twice a frame, so a wake falls on every blank, with a beep, and the
+  # same recording with the wake of the beep's blank entered +cycles+ before that blank.
+  private def beep_over_a_wake_entered_early(cycles, rate: Rational(16_777_216, 140_448))
+    built = VBlank.build("GBAOWNEARLY", console: :gba, out: nil, err: nil) do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: rate
+      define_sound :ping, frequency: 1500, duty: :half, decay: :none, volume: 15
+      music = songs :music, [SoundMomentsGame.long_two_part_tune]
+      music.play 0
+      count = var(:count, 0)
+      game_loop do
+        beep :ping if count == 5
+        count = count + 1
+        wait_vblank
+      end
+    end
+    player = VBlank::IR::Backends::Reference.new.run(built.source_program, frames: 16)
+    clock = GBA::SoundClock.play(built, frames: 16)
+    ping = ping_writes(frame: 0).last.value
+    write = clock.writes.find { |each| each.address == Hardware::REG_SOUND2CNT_H && each.value == ping }
+    blank = clock.raises.reverse_each.find { |raised| raised.kind == :vblank && raised.cycle <= write.cycle }.cycle
+    entry = clock.arrivals.find { |arrival| arrival.kind == :wake && arrival.cycle >= blank }
+    arrivals = clock.arrivals.map { |each| each.equal?(entry) ? each.with(cycle: blank - cycles) : each }
+    recording = Recording.new(arrivals.sort_by.with_index { |each, at| [each.cycle, at] }, clock.raises, clock.writes,
+                              clock.clock_raise_kind)
+    GBA::WakeMoments.new(recording, player.sound_timeline, player.timed_audio, Console).own_sound_difference
+  end
+
+  # A timer can be raised up to one count, 1,024 cycles, before the moment asked for, by mGBA's
+  # rule for its prescaler, which GBATEK does not settle: the wake it enters before the blank it
+  # falls on is not held to have played ahead of that blank's beep. One raised more than a count
+  # early is, and so is any wake on a blank clock, which the blank's own interrupt plays.
+  def test_a_wake_entered_more_than_a_count_before_its_blank_is_over_the_blanks_beep
+    assert_nil beep_over_a_wake_entered_early(1000)
+    assert_match(/after wake/, beep_over_a_wake_entered_early(1100).to_s)
+    assert_match(/after wake/, beep_over_a_wake_entered_early(1000, rate: Rational(16_777_216, 280_896)).to_s)
   end
 
   # An earlier sound left standing where the last asked should be.
