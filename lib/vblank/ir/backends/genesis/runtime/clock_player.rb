@@ -439,7 +439,7 @@ module VBlank
               emit_song_tick(z)
               emit_switch(z)
               emit_load(z)
-              emit_count(z)
+              emit_count(z, whole_tick: plan ? whole_tick_step?(plan) : false)
               emit_frame(z)
               emit_part_step(z)
               emit_part_finish(z)
@@ -1026,9 +1026,17 @@ module VBlank
               emit_load_block_stubs(z)
             end
 
+            # Does a song of the game gain a whole tick a wake (a tempo equal to the wake rate)?
+            # Only a game that does has the check in its count, so every other game's player is
+            # the bytes and costs what it was. The table keeps that step as 0
+            # (Z80SongTable::WHOLE_TICK_STEP).
+            def whole_tick_step?(plan)
+              plan.song_steps.any? { |stretches| stretches.any? { |_, step| step == Z80SongTable::WHOLE_TICK_STEP } }
+            end
+
             # :song_count: the tempo count moved on a wake (Reference::Player::TempoCount#stepped):
             # the step of the stretch the song is in added, and a carry out of 65536ths is a tick.
-            def emit_count(z)
+            def emit_count(z, whole_tick: false)
               z.label :song_count
               z.xor_a :a
               z.load [TICK], :a
@@ -1047,7 +1055,18 @@ module VBlank
               z.load :hl, [COUNT]
               z.add_hl :de
               z.load [COUNT], :hl
-              z.ret :nc
+              if whole_tick
+                # A step of 0 stands for a whole tick (Z80SongTable::WHOLE_TICK_STEP): the count
+                # gains nothing and every wake is a tick. A wake that carries is a tick as before,
+                # so the check costs the wake that makes a tick only the jump.
+                z.jump :c, :song_count_tick
+                z.load :a, :d
+                z.or_a :e
+                z.ret :nz
+              else
+                z.ret :nc
+              end
+              z.label :song_count_tick
               z.load :a, 1
               z.load [TICK], :a
               z.ret

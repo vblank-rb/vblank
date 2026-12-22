@@ -143,6 +143,10 @@ module VBlank
         class Z80SongTable < SongTable
           LoweringError = Genesis::LoweringError
 
+          # A song, an effect or the table as a whole too big for the numbers the table keeps in
+          # 16 bits.
+          class FieldTooBig < LoweringError; end
+
           FORMAT = 1
           NO_PATCH = 0xFF
 
@@ -216,6 +220,16 @@ module VBlank
           SONG_PARTS_LOOP = 2 # The parts come round each on its own, so the song as a whole does not
           PART_BYTES = 14
           STRETCH_BYTES = 4
+
+          # What the tempo count adds in a wake, in 65536ths of a tick, is a 16-bit word, so a whole
+          # tick (a tempo equal to the wake rate) does not fit it. It is kept as 0, which no other
+          # step can be: the count has no fraction to add and every wake is a tick.
+          WHOLE_TICK_STEP = 65_536
+
+          # A place in the table is a 16-bit count of bytes from its start, so the table holds at
+          # most this many, and a song's length in ticks is a 16-bit word too.
+          MOST_TABLE_BYTES = 65_536
+          MOST_SONG_TICKS = 65_535
 
           # Where each number of a part's record is: its first wait (worked out by the build), the
           # place of its stream (the player turns it into a window place), the bank (the player
@@ -428,12 +442,12 @@ module VBlank
             list_places = bodies.map { |body| cursor.tap { cursor += body.size } }
             patches_at = cursor
             records_at = patches_at + (@patches.size * PATCH_BYTES)
-            places, laid = lay_out_records(records, records_at)
+            places, laid = lay_out_records(records, records_at, @songs)
             effects = effects_by_rank
             refuse_effects_beyond_player_limits!(effects)
             effect_records = effects.map { |song, rank| effect_record(song, rank) }
             effects_first_at = records_at + laid.size
-            effect_places, effect_laid = lay_out_records(effect_records, effects_first_at)
+            effect_places, effect_laid = lay_out_records(effect_records, effects_first_at, effects.map(&:first))
             effects_at = effects.empty? ? 0 : effects_first_at + effect_laid.size
             effect_entries = effects.each_with_index.flat_map { |(song, rank), number| effect_entry(song, rank, effects, number, effect_places.fetch(number), effect_laid.slice(effect_places.fetch(number) - effects_first_at, song.voices.size * EFFECT_PART_BYTES)) }
             effect_entries.concat([EFFECT_LAST_GROUP] + ([0] * (EFFECT_ENTRY_BYTES - 1))) unless effects.empty?
@@ -553,20 +567,42 @@ module VBlank
           end
 
           # Each song's place, and all the records' bytes, the first starting at +at+.
-          def lay_out_records(records, at)
+          def lay_out_records(records, at, owners)
             cursor = at
             places = []
             out = []
-            records.each do |record|
+            records.zip(owners).each do |record, owner|
               places << (cursor if record)
               next unless record
 
               chunk = record_bytes(record, cursor)
+              refuse_beyond_table!(owner, cursor + chunk.size)
               out.concat(chunk)
               cursor += chunk.size
             end
             [places, out]
           end
+
+          # Stops the build in plain words when the record of +song+ would end past the last byte a
+          # place in the table can name (MOST_TABLE_BYTES): the songs and effects laid out before it
+          # filled the table.
+          def refuse_beyond_table!(song, ends_at)
+            return if ends_at <= MOST_TABLE_BYTES
+
+            raise FieldTooBig, "The #{kind_of_song(song)} \"#{song.name}\" does not fit in the sound processor's table. " \
+                               "The songs and sound effects of this game are together too big. The table holds #{MOST_TABLE_BYTES} bytes at most. " \
+                               "Make some songs or sound effects shorter, or use fewer of them."
+          end
+
+          # Stops the build in plain words when +song+ has more ticks than a 16-bit length holds.
+          def refuse_too_long!(song)
+            return if song.total_frames <= MOST_SONG_TICKS
+
+            raise FieldTooBig, "The #{kind_of_song(song)} \"#{song.name}\" is too long for the sound processor. " \
+                               "It has #{song.total_frames} ticks. The most is #{MOST_SONG_TICKS} ticks. Make the #{kind_of_song(song)} shorter."
+          end
+
+          def kind_of_song(song) = @effect_names.include?(song.name) ? "sound effect" : "song"
 
           # A record placed at +at+ in the table: its head, then each stream, with the streams'
           # places and LOOP targets filled in.
@@ -627,6 +663,7 @@ module VBlank
           # +rank+ is the song's own for a song, or the effect's: the rank byte of the head says,
           # above the place, how many effects outrank it (an effect's own head says none).
           def song_record(song, rank: IR::Tunes.song_rank(song))
+            refuse_too_long!(song)
             channels = channels_of(song)
             above = @effect_names.include?(song.name) ? 0 : effects_by_rank.count { |_, other| other > rank }
             total = song.total_frames
@@ -636,7 +673,7 @@ module VBlank
               own = part.own_loop
               part_stream(song, channels.fetch(number).last, part, passes.fetch(number), own ? own.end_frame : total, own ? own.from_frame : from)
             end
-            stretches = IR::Tunes.song_wake_steps(song, @wakes_a_second)
+            stretches = tempo_stretches(song)
             stop = @number_of.call(Music.stop_entry(song.name))
             infos = channels.map { |part, channel| part_info(part, channel == RECORDED_CHANNEL ? RECORDED_PART : channel) }
             head = [*words_le([total, from]), rank_place(rank) | (above << RANK_ABOVE_SHIFT), channels.size, stretches.size, song_flags(song), *words_le([stop]),
@@ -645,7 +682,7 @@ module VBlank
             channels.each_with_index do |(part, channel), number|
               head.concat([*words_le([waits.fetch(number).first + 1]), 0, 0, 0, 0, infos.fetch(number), part.volume, part_start_patch(part), NO_PATCH, *words_le([part_start_entry(channel, part)]), rank_place(rank), 0])
             end
-            stretches.each { |at, step| head.concat(words_le([at, step])) }
+            stretches.each { |at, step| head.concat(words_le([at, stretch_step_word(song, step)])) }
             Record.new(head: head, streams: streams, place_slots: channels.each_index.map { |number| [SONG_HEAD_BYTES + (number * PART_BYTES) + PART_STREAM_AT, waits.fetch(number).last] })
           end
 
@@ -682,6 +719,7 @@ module VBlank
           # the stream says, where its stream goes on past that wait, its voice and its volume),
           # then the streams. Nothing else of a song's head is read.
           def effect_record(song, rank)
+            refuse_too_long!(song)
             channels = channels_of(song)
             total = song.total_frames
             from = IR::Tunes.loop_frame(song)
@@ -1170,7 +1208,33 @@ module VBlank
             end
           end
 
-          def words_le(words) = words.flat_map { |word| [word & 0xFF, (word >> 8) & 0xFF] }
+          # [tick, step] for each stretch of the song's tempo (IR::Tunes.song_wake_steps).
+          def tempo_stretches(song) = IR::Tunes.song_wake_steps(song, @wakes_a_second)
+
+          # A tempo stretch's step as the table keeps it: the whole tick as 0 (WHOLE_TICK_STEP), and
+          # anything outside one wake's tick as a build error, never cut to size.
+          def stretch_step_word(song, step)
+            return 0 if step == WHOLE_TICK_STEP
+            return step if step.between?(1, WHOLE_TICK_STEP - 1)
+
+            if step < 1
+              slowest = (Rational(@wakes_a_second) / WHOLE_TICK_STEP).to_f.round(4)
+              raise FieldTooBig, "The #{kind_of_song(song)} \"#{song.name}\" has a tempo that is too slow for the sound processor. " \
+                                 "The slowest tempo is #{slowest} ticks a second at #{@wakes_a_second} wakes a second. Make the tempo faster."
+            end
+
+            raise_not_made_yet(song, "a tempo faster than one tick in a wake", "Give the song a tempo of no more than one tick in a wake.")
+          end
+
+          # Little-endian 16-bit words. A number that does not fit stops the build: the table's
+          # fields are fixed in size, so it is never cut to size.
+          def words_le(words)
+            words.flat_map do |word|
+              raise FieldTooBig, "The songs and sound effects of this game are together too big for the sound processor's table. Make some of them shorter, or use fewer of them." unless word.between?(0, 0xFFFF)
+
+              [word & 0xFF, (word >> 8) & 0xFF]
+            end
+          end
 
           # The part of a song's notes the table does not carry yet, in plain words. A part's
           # +places+ are not here: they move an event only in a loop that keeps its fraction of a
