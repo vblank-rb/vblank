@@ -309,6 +309,16 @@ class TestNativeHeadlessRun < Minitest::Test
     assert_match(/interpreter_tests/, error.message)
   end
 
+  # The sound program's own: one a test would read and one it would tell (InterpreterSoundQuestions,
+  # which TestCartridgeHeadlessRun asks one by one).
+  def test_the_sound_programs_own_questions_say_only_the_interpreter_has_them
+    [-> { HeadlessRun.new.sound_timeline }, -> { HeadlessRun.new.move_sound_calls([]) }].each do |ask|
+      error = assert_raises(VBlank::IR::Backends::RunComparison::AsksTheInterpreter, &ask)
+
+      assert_match(/only the interpreter has that/, error.message)
+    end
+  end
+
   # Every question a test can ask the interpreter is one the headless run has a method for, an
   # answer or a refusal by name, so none of them meets a bare NoMethodError.
   def test_every_question_the_interpreter_answers_has_a_method_here

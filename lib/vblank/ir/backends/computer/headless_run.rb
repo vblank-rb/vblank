@@ -181,6 +181,7 @@ module VBlank
           # #list, #pool and #game_state, answered from what the program printed as the
           # interpreter answers them from what it holds.
           include Reference::ReadingBack
+          include InterpreterSoundQuestions
 
           # Buttons held down for the whole run, replacing any held before. An input script
           # (#input_each_frame) decides instead when there is one. A part pull is a keyword

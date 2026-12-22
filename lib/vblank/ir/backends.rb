@@ -13,6 +13,7 @@ require_relative "backends/sprite_lines"
 require_relative "backends/game_boy_sound"
 require_relative "backends/reference"
 require_relative "backends/run_comparison"
+require_relative "backends/interpreter_sound_questions" # What only the interpreter answers of its sound program
 require_relative "backends/sprite_names"
 require_relative "backends/loop_form"
 require_relative "backends/row_bends"

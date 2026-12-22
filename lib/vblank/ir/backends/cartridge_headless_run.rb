@@ -68,17 +68,6 @@ module VBlank
           end
         end
 
-        # As .refuses, for what only the interpreter will ever have: each name in +questions+ fails
-        # the test that asks it, with the words given for what it asks.
-        def self.refuses_as_interpreter_only(questions)
-          questions.each do |name, words|
-            question = "#{words} (`#{name}`)".dump
-            class_eval("def #{name}(*, **, &) = raise(RunComparison::AsksTheInterpreter, #{question})",
-                       __FILE__, __LINE__)
-          end
-        end
-        private_class_method :refuses_as_interpreter_only
-
         attr_reader :vars, :moments, :rom, :save
 
         def initialize(save: SaveImage.new)
@@ -96,6 +85,7 @@ module VBlank
         end
 
         include Reference::ReadingBack
+        include InterpreterSoundQuestions
 
         # A part pull is a keyword (`hold(l2: 40)`), held from IR::Buttons::HELD_FROM: a console's pad
         # is all or nothing.
@@ -226,23 +216,6 @@ module VBlank
           raise RunComparison::AsksTheInterpreter, "for the game to be handed a file as it starts (`hand_file`), " \
                                                    "which a cartridge never is"
         end
-
-        # The sound program's own, which the checked runs set on and read from their interpreter. A
-        # cartridge keeps no record of where its blanks and wakes fell or of what each wake took in,
-        # and nothing tells it when to do a thing.
-        refuses_as_interpreter_only(
-          before_each_mix: "to watch each mix of sound as it is made",
-          mix_lines_before_blank: "to move where the mix of sound is made",
-          move_request_stamps: "to move the moments its sound requests are stamped at",
-          move_sound_calls: "to move the moments its `this_frame:` calls are made at",
-          move_recording_calls: "to move the moments its recordings are played and stopped at",
-          recording_calls_heard_at_wake: "for a recording to start at the wake that hears its call",
-          sound_timeline: "where each blank and sound wake of the game falls",
-          sound_wake_moments: "for the moment of each sound wake",
-          row_request_stamps: "for the moments its requests sent at a row are stamped at",
-          heard_effects: "which sound effects each wake took in",
-          effect_tick_wakes: "which wakes the effects' count came round on"
-        )
 
         private
 
