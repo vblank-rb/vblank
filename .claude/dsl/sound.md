@@ -56,7 +56,10 @@ repeats, up to 65536 in a game (`super-nintendo.md`, `songs`).
   divider of 0x60 is 83 and a third), a whole number or a fraction: one with a decimal point is not exact, and is
   refused. The game's sound program then wakes on that timer and at nothing else, its
   wakes on a grid of exact moments from the first frame shown (on the Super Nintendo the timer runs off the sound
-  unit's 32040 a second, not the 32000 named, so it wakes that much faster). Songs and sound effects both walk on
+  unit's 32040 a second, not the 32000 named, so it wakes that much faster). On the Advance, a rate and a
+  `first_wake_at:` that put every wake on a blank (once a frame, or once every few, as the game never moves its
+  clock) claim no timer: the screen's interrupt plays each wake before the rest of the frame's sound, so the note
+  shapes and the mix wait for it, and the game's next frame starts that much later. Songs and sound effects both walk on
   those wakes: every Score is laid out in its own ticks, and each wake adds each tempo to a count, a
   tick where the count comes round, so a song's note and an effect's due on one tick sound on one wake however long
   the game runs. A Score whose tempo changes walks each stretch at that stretch's tempo, and a `song` block walks a frame a tick,

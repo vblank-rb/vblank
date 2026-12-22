@@ -10,6 +10,8 @@ require "test_helper"
 class TestGBAWakeMoments < Minitest::Test
   runs_on_the_main_ractor! # the nearest-wrong builds stand in for methods of the lowering while they build
 
+  include VBlank::Testing::Pictures
+
   GBA = VBlank::IR::Backends::GBA
   Score = VBlank::Audio::Score
   Part = Score::Part
@@ -72,8 +74,9 @@ class TestGBAWakeMoments < Minitest::Test
   # A game that asks for a sound effect now and then on a driver of +rate+ wakes a second, with
   # +timers+ timers of its own (all four of them, so the driver takes the line match instead),
   # +hold+ turns of work in a timer's handler and +turns+ of work in each pass.
-  private def game(rate: 420, timers: 1, hold: nil, hold_rate: 7, holds: 30, turns: nil, wrong: nil)
+  private def game(rate: 420, timers: 1, hold: nil, hold_rate: 7, holds: 30, turns: nil, wrong: nil, rows: nil)
     hit = effect
+    stamp = rows ? { sent_after_rows: rows } : {}
     asked_on = ASKED_ON
     Thread.current[:gba_wrong] = wrong
     VBlank.build("GBAWAKES", console: :gba, out: nil, err: nil) do
@@ -95,7 +98,7 @@ class TestGBAWakeMoments < Minitest::Test
       count = var(:count, 0)
       work = var(:work, 0)
       game_loop do
-        asked_on.each { |pass| sfx.play :hit if count == pass }
+        asked_on.each { |pass| sfx.play :hit, **stamp if count == pass }
         count = count + 1
         repeat(turns) { work = work + 1 } if turns
       end
@@ -322,6 +325,258 @@ class TestGBAWakeMoments < Minitest::Test
 
   def test_a_line_match_clock_with_a_handler_running_27000_turns_at_8_a_second_is_in_order
     assert_in_order_with_timers(timers: 3, hold: 27_000, hold_rate: 8, rate: 211)
+  end
+
+  # Every wake a whole frame apart and on a blank: no timer is claimed (GBA::DriverBlankClock),
+  # and the screen's interrupt plays each wake.
+
+  private def blank_game(rate: FRAME_RATE, **options) = game(rate: rate, **options)
+
+  def test_a_game_whose_wakes_all_fall_on_blanks_claims_no_timer
+    [blank_game, blank_game(rate: FRAME_RATE / 3), blank_game(timers: 4)].each do |built|
+      assert_equal :vblank, GBA::SoundClock.play(built, frames: 4).clock_raise_kind
+    end
+    assert_equal 0, timer_enables(blank_game(timers: 0), frames: 30)
+  end
+
+  def test_wakes_on_the_blank_are_each_played_in_their_own_blanks_interrupt
+    [FRAME_RATE, FRAME_RATE / 2, FRAME_RATE / 3].each { |rate| assert_in_order(blank_game(rate: rate)) }
+  end
+
+  def test_wakes_on_the_blank_are_played_in_them_while_passes_take_three_frames
+    built = blank_game(turns: three_frame_turns)
+    took = frames_each_pass_of(built)
+    assert_includes 3..4, took.take(10).sum.fdiv(10).round, "a pass takes about three frames"
+    assert_in_order(built, frames_a_pass: took)
+  end
+
+  # A wake off the blanks is a timer's, whatever its rate.
+  def test_a_first_wake_in_mid_frame_is_the_timers
+    built = VBlank.build("GBAMIDWAKE", console: :gba, out: nil, err: nil) do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: Rational(16_777_216, 280_896), first_wake_at: Rational(3, 100)
+      sfx = sound_effects :sfx, { hit: Score.new(tempo: 75, length: 4, plays_once: true, parts: [Part.new(notes: [Note.new(at: 0, key: :A5, length: 2)])]) }
+      game_loop { sfx.play :hit }
+    end
+
+    refute_equal :vblank, GBA::SoundClock.play(built, frames: 4).clock_raise_kind
+  end
+
+  # A timer's reload holds 4.01 seconds at most, and no timer is claimed here.
+  def test_a_rate_or_first_wake_too_slow_for_a_timer_builds_when_every_wake_is_on_a_blank
+    [blank_game(rate: FRAME_RATE / 300), blank_game_first_wake(360)].each do |built|
+      assert_equal :vblank, GBA::SoundClock.play(built, frames: 4).clock_raise_kind
+    end
+  end
+
+  # The clock that plays each wake on its blank answers what the timer's clock is asked, apart
+  # from what only an interrupt of its own is asked (GBA#emit_irq_handler calls these where the
+  # driver is on a timer or the line match).
+  TIMER_ONLY_QUESTIONS = %i[emit_interrupt emit_blank_rest_wanted emit_blank_rest emit_blank_counted].freeze
+
+  def test_the_blank_clock_answers_every_question_the_timer_clock_does
+    asked = GBA::DriverTimer.public_instance_methods(false) - TIMER_ONLY_QUESTIONS
+
+    assert_empty asked - GBA::DriverBlankClock.public_instance_methods(false)
+  end
+
+  def test_requests_at_a_row_on_the_blank_clock_are_in_order
+    [0, 100].each { |rows| assert_in_order(blank_game(rows: rows)) }
+  end
+
+  def test_requests_at_a_row_in_three_frame_passes_on_the_blank_clock_are_in_order
+    built = blank_game(rows: 100, turns: three_frame_turns)
+
+    assert_in_order(built, frames_a_pass: frames_each_pass_of(built))
+  end
+
+  def test_a_scene_change_on_the_blank_clock_is_in_order
+    hit = effect
+    tune = Score.new(tempo: 150, length: 8, parts: [Part.new(notes: (0...8).map { |at| Note.new(at: at, key: :C4, length: 1) })])
+    built = VBlank.build("GBAWAKES", console: :gba, out: nil, err: nil) do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: Rational(16_777_216, 280_896)
+      sfx = sound_effects :sfx, { hit: hit }
+      music = songs :music, [tune]
+      count = var(:count, 0)
+      mode = var(:mode, 0)
+      scene(:title) { music.play 0 if count == 2 }
+      scene(:play) { sfx.play :hit if count % 9 == 4 }
+      game_loop do
+        case mode
+        when 0 then call :title
+        when 1 then call :play
+        end
+        count += 1
+        mode = 1 if count == 20
+      end
+    end
+
+    assert_in_order(built)
+  end
+
+  def test_a_recording_mixing_beside_the_blank_clock_is_in_order
+    hit = effect
+    built = VBlank.build("GBAWAKES", console: :gba, out: nil, err: nil) do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: Rational(16_777_216, 280_896)
+      buzz = sample :buzz, pcm: Array.new(4096) { |n| ((n % 32) * 4) - 64 }, rate: 8192
+      sfx = sound_effects :sfx, { hit: hit }
+      count = var(:count, 0)
+      game_loop do
+        buzz.play(loop: true) if count == 1
+        sfx.play :hit if count % 9 == 4
+        count += 1
+      end
+    end
+
+    assert_in_order(built)
+  end
+
+  # What a game cannot ask of a driver on a timer is refused on a blank clock in the same words.
+  def test_what_a_timer_refuses_is_refused_on_the_blank_clock_too
+    { "this_frame" => -> { build_blank_clock_refused { |music, _| music.play 0, this_frame: true } },
+      "effects_at_once" => -> { build_blank_clock_refused(effects_at_once: 4) { |_, sfx| sfx.play :hit } },
+      "sound_driver_clock" => -> { build_blank_clock_refused { |_, _| sound_driver_clock :frames } } }.each do |word, build|
+      assert_match(/#{word}/, build.call, word)
+    end
+  end
+
+  # What the build says as it refuses a game that does what the block does.
+  private def build_blank_clock_refused(**driver, &does)
+    said = StringIO.new
+    hit = effect
+    assert_raises(VBlank::BuildError) do
+      VBlank.build("GBAREFUSE", console: :gba, out: nil, err: said) do
+        screen :bitmap
+        enable_sound
+        sound_driver(interrupts_per_second: Rational(16_777_216, 280_896), **driver)
+        sfx = sound_effects :sfx, { hit: hit }
+        music = songs :music, [hit]
+        game_loop { instance_exec(music, sfx, &does) }
+      end
+    end
+    said.string
+  end
+
+  # The routine that answers a blank can be entered just before the blank is raised, by another
+  # interrupt, and read the blank's flag when it gets there: the recording is moved so, and a
+  # wake a tenth of a frame late in it is still refused.
+  def test_a_routine_entered_before_its_blank_is_the_one_that_answered_it
+    built = blank_game
+    clock = GBA::SoundClock.play(built, frames: FRAMES)
+    player = VBlank::IR::Backends::Reference.new.run(built.source_program, frames: FRAMES)
+    wakes = clock.arrivals.select { |arrival| arrival.kind == :wake }
+    returns = clock.arrivals.select { |arrival| arrival.kind == :wake_returns }
+    number = 8
+    span = wakes[number].cycle..returns[number].cycle
+    entered = clock.arrivals.reverse_each.find { |arrival| arrival.kind == :enters && arrival.cycle < span.begin }
+    raised = clock.raises.reverse_each.find { |raise| raise.kind == :vblank && raise.cycle <= span.begin }
+    early = clock.arrivals.map { |arrival| arrival.equal?(entered) ? arrival.with(cycle: raised.cycle - 3) : arrival }
+
+    assert_nil timing_over(clock, early, clock.writes, player)
+
+    move = ->(event) { span.cover?(event.cycle) ? event.with(cycle: event.cycle + (FRAME / 10)) : event }
+    late = early.map { |arrival| %i[wake wake_returns].include?(arrival.kind) ? move.call(arrival) : arrival }
+    assert_match(/outside the interrupt that answered its blank/, timing_over(clock, late, clock.writes.map(&move), player).to_s)
+  end
+
+  private def timing_over(clock, arrivals, writes, player)
+    recording = Clock.new(arrivals.sort_by.with_index { |a, at| [a.cycle, at] }, clock.raises, writes.sort_by(&:cycle), :vblank)
+    GBA::WakeMoments.new(recording, player.sound_timeline, player.timed_audio, Console).timing_difference
+  end
+
+  # The nearest wrong: the clock starts its wakes a blank late, held to the right game's timeline.
+  def test_a_blank_clock_a_blank_late_is_refused
+    right = blank_game
+    late = blank_game_first_wake(2)
+    player = VBlank::IR::Backends::Reference.new.run(right.source_program, frames: FRAMES)
+    moments = GBA::WakeMoments.new(GBA::SoundClock.play(late, frames: FRAMES), player.sound_timeline, player.timed_audio, Console)
+
+    assert_match(/was not entered|outside the interrupt that answered its blank/, moments.timing_difference.to_s)
+  end
+
+  # The same game with its first wake +blanks+ blanks after the default, the second blank.
+  private def blank_game_first_wake(blanks)
+    hit = effect
+    asked_on = ASKED_ON
+    first = Rational((2 + blanks) * FRAME, Console.cycles_a_second)
+    VBlank.build("GBAWAKES", console: :gba, out: nil, err: nil) do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: Rational(Console.cycles_a_second, FRAME), first_wake_at: first
+      sfx = sound_effects :sfx, { hit: hit }
+      timer :clock0, per_second: 10
+      count = var(:count, 0)
+      work = var(:work, 0)
+      game_loop do
+        asked_on.each { |pass| sfx.play :hit if count == pass }
+        count = count + 1
+      end
+    end
+  end
+
+  # How often the program starts any of the four timers in +frames+ frames.
+  private def timer_enables(built, frames:)
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "timers.gba")
+      built.write(path)
+      core = RubyGBAEmulator::Core.new(path)
+      begin
+        controls = (0..3).map { |timer| VBlank::Console::Hardware::REG_TM0CNT_L + 2 + (4 * timer) }
+        controls.each { |address| core.watch(address, true) }
+        frames.times.sum do
+          core.run_frame
+          core.take_changes.count { |change| change[:now].anybits?(GBA::DriverTimer::ENABLED) }
+        end
+      ensure
+        core.destroy
+      end
+    end
+  end
+
+  # A background bent a line at a time, a sprite on the first rows and a fade that changes each
+  # frame, with three voices of shaped notes, a recording and effects to play on the blank: every
+  # row of the picture, the first one too, is the interpreter's.
+  def test_the_wake_on_the_blank_leaves_the_bent_first_row_as_the_interpreter_shows_it
+    program = bent_shaped_program
+    assert_backends_agree(program, frames: 20)
+  end
+
+  private def bent_shaped_program
+    VBlank.game("BENTWAKE", consoles: %i[gba]) do
+      screen :tiled
+      enable_sound
+      sound_driver interrupts_per_second: Rational(16_777_216, 280_896)
+      instrument :tone, pcm: (0...4000).map { |n| ((n % 23) * 9) - 100 }, rate: 8000, note: :C4
+      song(:tune) do
+        tempo 150
+        voice(:keys, plays: :tone, envelope: { attack: 0.05, release: 0.2 }) { |v| 8.times { |i| v.note(i.even? ? :C4 : :E4, :eighth) } }
+        voice(:lead) { |v| 8.times { v.note :C5, :eighth } }
+        voice(:bass) { |v| 8.times { v.note :C3, :eighth } }
+      end
+      play_song :tune
+      buzz = sample :buzz, pcm: Array.new(4096) { |n| ((n % 32) * 4) - 64 }, rate: 8192
+      sfx = sound_effects :sfx, { hit: Score.new(tempo: 75, length: 4, plays_once: true,
+                                                 parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: :A5, length: 2)])]) }
+      image(:bar, "." => :blue, "#" => :red) { (["##......"] * 8).join("\n") }
+      image(:ship, "#" => :white) { (["########"] * 8).join("\n") }
+      tiles :set, "#" => :bar
+      water = background :water, tiles: :set, map: Array.new(20) { "#" * 30 }
+      pass = var(:pass, 0)
+      water.scroll_each_row { |row| (row + pass) % 8 }
+      ship = sprite(:ship, at: [40, 0])
+      game_loop do
+        buzz.play(loop: true) if pass == 1
+        sfx.play :hit if pass % 7 == 2
+        ship.x = 40 + pass
+        fade :black, pass % 20
+        pass += 1
+      end
+    end.program
   end
 
   # The turns of the busy loop that make a pass of two and a half frames, so it ends in the middle

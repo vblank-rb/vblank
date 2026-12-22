@@ -681,17 +681,21 @@ module VBlank
 
           # Give a game whose sound driver names a timer its clock: a hardware timer nothing else
           # has (DriverTimer, which raises the wakes), asked for once the game's own timers and the
-          # mixer's have theirs. A handler of the game's on a timer lets the screen's interrupt
-          # and the clock's in while it runs (GBA#emit_nested_timer_handler), so it needs no
-          # timer of its own to count frames. Where none is left, the clock is the display's line
-          # match (DriverLineClock). +mixes+ answers whether the mix of recordings shares it, and
-          # +splits_blank+ whether the blank's work waits for a wake due on it.
+          # mixer's have theirs. Where every wake falls on a blank no timer is claimed, and the
+          # blank plays them (DriverBlankClock). A handler of the game's on a timer lets the
+          # screen's interrupt and the clock's in while it runs (GBA#emit_nested_timer_handler),
+          # so it needs no timer of its own to count frames. Where none is left, the clock is the
+          # display's line match (DriverLineClock). +mixes+ answers whether the mix of recordings
+          # shares it, and +splits_blank+ whether the blank's work waits for a wake due on it.
           def prepare_driver_clock(timers:, mixes:, splits_blank:)
             return unless @driver_facts && needs_sound_player?
 
             parts = { program: @driver_program, emitter: @emitter, primitives: @primitives, placement: @placement,
                       splits_blank: splits_blank }
-            if timers.spare_count >= 1
+            if DriverBlankClock.covers?(@driver_program)
+              @driver = DriverBlankClock.new(program: @driver_program, emitter: @emitter,
+                                             primitives: @primitives)
+            elsif timers.spare_count >= 1
               @driver = DriverTimer.new(timer: timers.claim_spare, **parts)
             else
               @driver = DriverLineClock.new(mixes: mixes, **parts)
@@ -702,7 +706,8 @@ module VBlank
           attr_reader :driver
 
           def driver_on_line_match? = @driver.is_a?(DriverLineClock)
-          def driver_on_timer? = !@driver.nil? && !driver_on_line_match?
+          def driver_on_timer? = !@driver.nil? && !driver_on_line_match? && !driver_on_blank?
+          def driver_on_blank? = @driver.is_a?(DriverBlankClock)
 
           def emit_driver_timer_interrupt = @driver.emit_interrupt(wake: -> { emit_driver_wake })
 
@@ -741,8 +746,10 @@ module VBlank
           end
 
           # The sound program's part of the screen's interrupt: the program's frame on the blank
-          # clock, and on a driver's timer only the blank counted.
+          # clock; on a driver whose wakes fall on blanks, the wakes due on this one; and on a
+          # driver's timer only the blank counted.
           def emit_sound_blank
+            return @driver.emit_blank { emit_driver_wake } if driver_on_blank?
             return @driver.emit_blank if @driver
 
             emit_pick_up_requests

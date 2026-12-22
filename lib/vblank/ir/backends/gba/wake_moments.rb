@@ -50,6 +50,9 @@ module VBlank
         #   its sound work from the blank then, so a note the wake starts is in the slice that
         #   blank mixes, as MusicPlayer2000 does its work from the blank (pokeemerald,
         #   src/m4a.c, m4aSoundMain). Only that dispatch, and only that wake.
+        # - On a blank clock (DriverBlankClock) every wake's moment is a blank and the blank's own
+        #   interrupt plays it, so a wake is entered after that blank is raised and before the
+        #   interrupt routine that answered it leaves. The blanks are found by number, as below.
         class WakeMoments
           Wake = Data.define(:number, :moment)
 
@@ -64,9 +67,10 @@ module VBlank
             @arrivals = clock.arrivals
             @frame = console.cycles_a_frame
             @line = console.cycles_a_line
+            @on_blank = clock.clock_raise_kind == :vblank
             @step = clock.clock_raise_kind == :vcount ? @line : DriverTimer::CYCLES_A_COUNT
             @raises = clock.raises.select { |raised| raised.kind == clock.clock_raise_kind }
-            @enables = clock.writes.select { |write| write.address == timer_control_address && write.value.anybits?(DriverTimer::ENABLED) }
+            @enables = @on_blank ? [] : clock.writes.select { |write| write.address == timer_control_address && write.value.anybits?(DriverTimer::ENABLED) }
             @nought = nought_clock
           end
 
@@ -146,7 +150,11 @@ module VBlank
           end
 
           # Where the interpreter's wake +number+ falls on the console's clock.
-          def clock_of(number) = @nought + @timeline.timer_wake(number) - @timeline.blank(1)
+          def clock_of(number)
+            return @nought + @timeline.timer_wake(number) - @timeline.blank(1) unless @on_blank
+
+            blank_raised_for(Wake.new(number, nil))&.cycle
+          end
 
           # The last moment the program is known to have run to: the last place the processor was
           # seen to reach. A run ends wherever the frames end, which can be inside a wake, so a
@@ -156,12 +164,16 @@ module VBlank
 
           # Every wake of the interpreter whose moment the run reached.
           def due_wakes
-            @due_wakes ||= (1..).lazy.map { |number| Wake.new(number, clock_of(number)) }.take_while { |wake| wake.moment <= horizon }.to_a
+            @due_wakes ||= (1..).lazy.map { |number| Wake.new(number, clock_of(number)) }.take_while { |wake| wake.moment && wake.moment <= horizon }.to_a
           end
 
           # The wakes whose interrupt had come by the end of the run, so the program had its answer
           # to give.
-          def settled_wakes = due_wakes.select { |wake| wake.moment + @step <= horizon }
+          def settled_wakes
+            return due_wakes.select { |wake| blank_dispatch(wake.moment) } if @on_blank
+
+            due_wakes.select { |wake| wake.moment + @step <= horizon }
+          end
 
           # Where in the run +clock+ is, the way the interpreter and the display count it: the
           # frame (the driver's clock starts in frame 1) and the line.
@@ -173,6 +185,8 @@ module VBlank
           def name_of(wake) = "wake #{wake.number} (moment at #{where(wake.moment)})"
 
           def wake_difference(wake, entry)
+            return blank_wake_difference(wake, entry) if @on_blank
+
             span = deadline_span(wake, entry)
             return span if span.is_a?(String)
             return nil if span.nil? && entry.nil?
@@ -184,6 +198,29 @@ module VBlank
             return nil if span.nil? || entry.cycle <= span.end
 
             "#{name} was entered at #{where(entry.cycle)} (clock #{entry.cycle}), after the part of the interrupt routine that answered its interrupt finished at clock #{span.end}"
+          end
+
+          def blank_wake_difference(wake, entry)
+            dispatch = blank_dispatch(wake.moment) or return nil
+            return "#{name_of(wake)} was not entered in the interrupt that answered its blank" unless entry
+            return nil if dispatch.cover?(entry.cycle)
+
+            "#{name_of(wake)} was entered at #{where(entry.cycle)} (clock #{entry.cycle}), outside the interrupt that answered its blank (clocks #{dispatch.begin} to #{dispatch.end})"
+          end
+
+          # From the blank raised at +blank+ to where the interrupt routine that answered it left,
+          # or nil where the run ended before. That routine is the one that reached the blank's
+          # part (:blank_answered) after the raise, and it can have been entered before the raise:
+          # a routine entered for another interrupt reads the blank's flag when it gets there
+          # (GBATEK, "GBA Interrupt Control": the flags wait in IF for whoever reads them). Where
+          # the next blank is raised first, no routine answered this one, and no cycle is in it.
+          def blank_dispatch(blank)
+            answered = arrivals_of(:blank_answered).find { |arrival| arrival.cycle >= blank } or return nil
+            following = @clock.raises.find { |raised| raised.kind == :vblank && raised.cycle > blank }
+            return blank...blank if following && following.cycle <= answered.cycle
+
+            left = arrivals_of(:leaves).find { |arrival| arrival.cycle >= answered.cycle } or return nil
+            blank..left.cycle
           end
 
           # The clock's span in which the wake has to be entered: from the interrupt that serves
@@ -369,7 +406,7 @@ module VBlank
           # An interrupt of a timer at a time no wake's step holds is a timer running at a rate of
           # its own.
           def stray_raise_difference
-            return nil if @clock.clock_raise_kind == :vcount
+            return nil if @on_blank || @clock.clock_raise_kind == :vcount
 
             @raises.each_with_index do |raised, at|
               next if raised.cycle < due_wakes.first&.moment.to_i || raised.cycle > horizon

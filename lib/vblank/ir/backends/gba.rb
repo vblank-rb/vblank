@@ -50,6 +50,7 @@ require_relative "gba/effect_strikes" # sound effects on a timer, written to the
 require_relative "gba/sound_requests" # what a game asks of its sound program, until it is picked up
 require_relative "gba/driver_timer"   # the clock of a sound program that wakes on a driver's timer
 require_relative "gba/driver_line_clock" # ...and that clock where the game holds every timer
+require_relative "gba/driver_blank_clock" # ...and where every wake falls on a blank, the blank's
 require_relative "gba/sound_clock"      # what the driver did on the console's clock, read back from the emulator
 require_relative "gba/wake_moments"     # each wake of the driver held to that clock
 require_relative "gba/audio"
@@ -1776,7 +1777,7 @@ module VBlank
         # A game on a sound driver's timer whose blank steps note shapes or mixes, so a wake due on
         # the blank has to play ahead of that (see DriverTimer).
         def splits_blank_round_wake?
-          @uses_vblank && !@audio.driver.nil? && (@mixer.shapes_notes? || (@mixer.plays_samples? && !mixes_at_first_line?))
+          @uses_vblank && !@audio.driver.nil? && !@audio.driver_on_blank? && (@mixer.shapes_notes? || (@mixer.plays_samples? && !mixes_at_first_line?))
         end
 
         # A frame of every sounding note's shape, and the mix where it is made in the blank.
