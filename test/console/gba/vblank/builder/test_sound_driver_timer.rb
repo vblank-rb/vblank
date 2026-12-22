@@ -15,6 +15,8 @@ require "sound_moments_game"
 # ends its pass, and the first wake after the stamp picks it up. The game loop's pass numbered c starts
 # at blank c + 1 and ends at blank c + 2, the pass that sets the game up coming first.
 #
+# The games whose notes are counted here name a count (`tick_count_at_song_start: 0`, no song to
+# set it), so their effects stay on the driver's one count and are not laid out on the wakes.
 # The effects' tempo count adds its step on every wake from power-on, the effect's ticks a second over the
 # wakes', in 65536ths, rounded down as a driver adds a whole number: a tick is a wake where it comes
 # round. An effect starts on the wake that picks it up (`effects_start: :at_once`), its first note keyed
@@ -35,11 +37,11 @@ class TestSoundDriverTimer < Minitest::Test
 
   # A game on the Advance whose driver wakes +wakes+ times a second, asking for +effect+ on each pass of
   # +asked_on+, and naming +tune+ (if any) as it sets up.
-  private def game(effect:, wakes:, asked_on:, tune: nil)
+  private def game(effect:, wakes:, asked_on:, tune: nil, **driver)
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
     b.instance_eval do
       enable_sound
-      sound_driver interrupts_per_second: wakes
+      sound_driver interrupts_per_second: wakes, **driver
       effects = sound_effects :sfx, { chime: effect }
       songs(:music, [tune]).play 0 if tune
       count = var(:count, 0)
@@ -62,7 +64,7 @@ class TestSoundDriverTimer < Minitest::Test
   # next notes are on the ticks of wakes 6, 8 and 10 (700,326.4, 840,136.5 and 979,946.7). Wakes 5 to 8
   # are in frame 2 (561,792 to 842,688), so three of its notes sound in one frame.
   def test_several_ticks_in_one_frame_each_play_on_their_wake
-    player = game_player.run(game(effect: run_of_four, wakes: 240, asked_on: [0]), frames: 12)
+    player = game_player.run(game(effect: run_of_four, wakes: 240, asked_on: [0], tick_count_at_song_start: 0), frames: 12)
     notes = SoundMomentsGame.notes_of(player, :"sfx.chime")
 
     assert_equal [5, 6, 8, 10], notes.map { |timed| timed.wake.number }
@@ -89,7 +91,7 @@ class TestSoundDriverTimer < Minitest::Test
   def test_a_one_tick_first_note_is_alone_on_its_wake_on_every_ask
     step = Score.new(tempo: 150, ticks_per_beat: 48, length: 14, plays_once: true,
                      parts: [Part.new(notes: [Note.new(at: 0, key: :E5, length: 1), Note.new(at: 1, key: :B5, length: 2)])])
-    player = game_player.run(game(effect: step, wakes: 240, asked_on: [0, 3]), frames: 12)
+    player = game_player.run(game(effect: step, wakes: 240, asked_on: [0, 3], tick_count_at_song_start: 0), frames: 12)
     by_wake = notes_of(player, :"sfx.chime").group_by(&:first).transform_values { |notes| notes.map(&:last) }
 
     assert_equal({ 5 => [659], 6 => [988], 17 => [659], 18 => [988] }, by_wake.slice(5, 6, 17, 18))
@@ -162,7 +164,7 @@ class TestSoundDriverTimer < Minitest::Test
   # and 146,508, where exact shares of 0.48 would put them on 146,505, 146,507 and 146,509: the count a
   # driver keeps in whole numbers drifts from the exact tempo, and the notes follow the count.
   def test_on_their_own_tempo_the_effects_walk_the_drivers_count_over_a_long_run
-    player = game_player.run(game(effect: run_of_four, wakes: 250, asked_on: [35_000]), frames: 35_010)
+    player = game_player.run(game(effect: run_of_four, wakes: 250, asked_on: [35_000], tick_count_at_song_start: 0), frames: 35_010)
 
     assert_equal [146_503, 146_504, 146_506, 146_508], wakes_of(player, :"sfx.chime")
   end

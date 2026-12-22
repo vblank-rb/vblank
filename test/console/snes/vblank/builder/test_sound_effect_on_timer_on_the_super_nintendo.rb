@@ -32,7 +32,7 @@ class TestSoundEffectOnTimerOnTheSuperNintendo < Minitest::Test
     b.instance_eval do
       screen :bitmap
       enable_sound
-      sound_driver interrupts_per_second: NOMINAL
+      sound_driver interrupts_per_second: NOMINAL, tick_count_at_song_start: 0 # the effects stay on the driver's count
       list = sound_effects :sfx, { chime: effect }
       count = var(:count, 0)
       game_loop do
@@ -61,23 +61,23 @@ class TestSoundEffectOnTimerOnTheSuperNintendo < Minitest::Test
 # at the first frame's blank plus k over the rate (IR::SoundTimeline#first_wake), each in the frame its
 # time falls in. An ask sent with no row is stamped where its pass ends, a frame past the one it starts
 # in, and starts on the first wake past that; a tick on that same wake does not move it on.
-private def predicted(rate)
-  frame_seconds = VBlank::Console::SUPER_NINTENDO.frame_seconds
-  step = (Rational(TICK_RATE) / NOMINAL * 65_536).floor # the driver's own tempo add, read from it
-  count = 0
-  wakes = (1..).lazy.map { |k| frame_seconds + (Rational(k) / rate) }.take_while { |time| time <= FRAMES * frame_seconds }.map do |time|
-    count += step
-    ticked = count >= 65_536
-    count -= 65_536 if ticked
-    [time, ticked]
-  end.to_a
-  (ASKED_ON...FRAMES).step(ASKED_EVERY).flat_map do |asked|
-    stamped = (asked + 2) * frame_seconds
-    start = wakes.index { |time, _| time > stamped } or next []
-    own = [wakes[start].first] + wakes.drop(start + 1).select(&:last).map(&:first)
-    NOTE_TICKS.filter_map { |tick| own[tick] && (own[tick] / frame_seconds).ceil }
+  private def predicted(rate)
+    frame_seconds = VBlank::Console::SUPER_NINTENDO.frame_seconds
+    step = (Rational(TICK_RATE) / NOMINAL * 65_536).floor # the driver's own tempo add, read from it
+    count = 0
+    wakes = (1..).lazy.map { |k| frame_seconds + (Rational(k) / rate) }.take_while { |time| time <= FRAMES * frame_seconds }.map do |time|
+      count += step
+      ticked = count >= 65_536
+      count -= 65_536 if ticked
+      [time, ticked]
+    end.to_a
+    (ASKED_ON...FRAMES).step(ASKED_EVERY).flat_map do |asked|
+      stamped = (asked + 2) * frame_seconds
+      start = wakes.index { |time, _| time > stamped } or next []
+      own = [wakes[start].first] + wakes.drop(start + 1).select(&:last).map(&:first)
+      NOTE_TICKS.filter_map { |tick| own[tick] && (own[tick] / frame_seconds).ceil }
+    end
   end
-end
 
   def test_the_effects_notes_fall_where_the_sound_units_own_clock_puts_them
     program = game
