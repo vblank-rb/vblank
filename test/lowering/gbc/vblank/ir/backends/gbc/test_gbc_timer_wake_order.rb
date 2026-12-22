@@ -272,6 +272,78 @@ class TestGBCTimerWakeOrder < Minitest::Test
                  held_past_a_blank(copies: 46_400, play: %i[wait_over held_run timer_wake timer_wake]))
   end
 
+  # The second wake here is due on the second blank itself, and held once that blank has begun,
+  # before the processor has taken its interrupt. +copies+ is when the copies are done.
+  private def held_as_a_second_blank_begins(copies:)
+    arrivals = [[:wait_begins, 29_000], [:blank, 30_850], [:wake_decided, 31_000], [:wake_held, 31_020],
+                [:wake_decided, 46_250], [:wake_held, 46_300], [:blank, 46_400], [:copies_done, copies], [:held_run, copies + 50],
+                [:timer_wake, copies + 150], [:timer_wake, copies + 250], [:wait_over, copies + 350]]
+    order_of(arrivals.sort_by(&:last), [30_950, 46_220, 90_000]).difference([30_900, 46_200])
+  end
+
+  def test_a_wake_held_as_a_second_blank_begins_is_played_after_the_copies_that_run_past_it
+    assert_nil held_as_a_second_blank_begins(copies: 46_900)
+  end
+
+  def test_copies_that_run_past_a_third_blank_do_not_admit_a_wake_held_as_the_second_begins
+    assert_match(/held for the next pass, was played by something else/, held_as_a_second_blank_begins(copies: 61_800))
+  end
+
+  # The second wake here is due 200 cycles after the second blank, so it is not one of the pass's
+  # wakes, though its copies are still going.
+  def test_a_wake_due_after_the_second_blank_and_played_with_the_copies_is_refused
+    arrivals = [[:wait_begins, 29_000], [:blank, 30_850], [:wake_decided, 31_000], [:wake_held, 31_020],
+                [:wake_decided, 46_450], [:wake_held, 46_500], [:blank, 46_600], [:copies_done, 46_900], [:held_run, 46_950],
+                [:timer_wake, 47_050], [:timer_wake, 47_150], [:wait_over, 47_250]]
+
+    assert_match(/held for the next pass, was played by something else/,
+                 order_of(arrivals, [30_950, 46_420, 90_000]).difference([30_900, 46_400]))
+  end
+
+  # A title screen of tiles and then a game screen that is painted, so the first painted pass
+  # has every tile of the screen to copy, more than a frame has time for. A song plays on the
+  # timer at the Color's own rate, two wakes a frame, so one is due as the second blank begins.
+  private def title_then_play_game
+    VBlank.game("TITLE THEN PLAY", consoles: %i[gbc]) do
+      screen :bitmap
+      enable_sound
+      sound_driver
+      song(:gameplay) do
+        tempo 140
+        note :C4, :eighth
+        note :E4, :eighth
+      end
+      state = :title
+      scene :title do
+        screen :tiled
+        image(:dark, "#" => :black) { "########\n" * 8 }
+        image(:light, "#" => rgb(2, 2, 2)) { "########\n" * 8 }
+        tiles :backdrop, "#" => :dark, "$" => :light
+        checks = (0...32).map { |row| (0...32).map { |column| (row + column).even? ? "#" : "$" }.join }
+        background :board, tiles: :backdrop, map: checks
+        draw_text "TITLE", :center, 40, :white
+        state = :playing
+      end
+      scene :playing do
+        clear_screen :black
+        8.times { |dash| fill_rect 79, (dash * 20) + 2, 2, 12, :gray }
+        play_song :gameplay
+      end
+      game_loop do
+        case state
+        when :title then call :title
+        when :playing then call :playing
+        end
+      end
+    end
+  end
+
+  def test_a_game_whose_first_painted_screen_is_copied_past_a_second_blank_enters_each_wake_by_its_raise
+    run = played(title_then_play_game.program(console: :gbc), frames: 30)
+
+    assert_includes run.sound_arrivals.map(&:kind), :wake_held
+  end
+
   # A wake held behind one still being played after the copies, and due after the pass's blank,
   # waits for the next pass: its own copies are made already, and those of the next pass, a blank
   # later, do not make it a wake of this one.

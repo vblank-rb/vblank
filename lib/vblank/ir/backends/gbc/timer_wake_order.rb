@@ -211,19 +211,23 @@ module VBlank
             return false if blanks.size > 1
 
             blank = blanks.first or return false
-            @arrivals[blank].cycle < due && !copies_end_past_blank?(position)
+            @arrivals[blank].cycle < due && !copies_end_past_blank?(position, blank, due)
           end
 
           # Whether the copies that the wake held at place +position+ waits for ended only after
-          # one more blank had begun, on the screen's rhythm: the pass had more to copy than a
-          # frame has time for. The runtime then plays every wake it holds as the copies end, one
-          # due after the pass's blank with them. Two blanks or more are not admitted.
-          def copies_end_past_blank?(position)
+          # one more blank had begun after the one at place +ending+, which ended the pass, on the
+          # screen's rhythm: the pass had more to copy than a frame has time for. The runtime then
+          # plays every wake it holds as the copies end, one due after the pass's blank with them.
+          # The hold can be before that one more blank begins, or after it has begun and before
+          # its interrupt is taken. Two blanks or more are not admitted, nor a wake due after that
+          # one more blank.
+          def copies_end_past_blank?(position, ending, due)
             done = @arrivals[position..].find { |arrival| %i[copies_done wait_over].include?(arrival.kind) }
             return false unless done&.kind == :copies_done
 
-            blank = blank_after(@arrivals[position].cycle)
-            blank <= done.cycle && done.cycle < blank + @frame_cycles
+            # A blank's interrupt is taken on the blank or after it, so one cycle on is past it.
+            blank = blank_after(@arrivals[ending].cycle + 1)
+            due <= blank && blank <= done.cycle && done.cycle < blank + @frame_cycles
           end
 
           # Whether a hold is as the runtime's rule has it: within the lines before the blank, in
