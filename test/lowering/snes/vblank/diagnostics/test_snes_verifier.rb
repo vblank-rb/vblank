@@ -157,8 +157,9 @@ class TestSNESVerifier < Minitest::Test
     heard = VBlank::Diagnostics::SoundRecording.of(beeper.source_program, on: :cartridge, frames: 40)
 
     assert_equal 48_000, heard.rate
-    assert_in_delta 40, heard.frames.size, 1
-    assert_operator heard.frames.last.loudest, :>, 0
+    frame = heard.rate * heard.frame_seconds
+    assert_in_delta 40, heard.samples.size / frame, 1
+    assert_operator heard.samples.last(frame.round).map(&:abs).max, :>, 0
   end
 
   # The eight voices are not the other consoles' four, so a voice named as another console names
