@@ -3,7 +3,7 @@
 require "test_helper"
 
 # A sound effect's first note lasts as long as the old sound holds it, whatever moment the game
-# asks for it, on a sound timer the game leaves to the framework.
+# asks for it, on a sound timer whose count the game leaves to the framework.
 class TestSoundEffectFirstNote < Minitest::Test
   Score = VBlank::Audio::Score
   Note = Score::Note
@@ -32,10 +32,15 @@ class TestSoundEffectFirstNote < Minitest::Test
   # A game that plays effect +name+ on each pass of ASKS, and +under+ a few passes before it.
   private def program(effects, name, sound:, under: nil)
     builder = AtPlayableRate.new(options: VBlank::Cartridge::Options.new(console: game_console))
+    rate = builder.console.sound_timer_rate
     builder.instance_eval do
       screen :bitmap
       enable_sound
-      sound == :old ? legacy_sound : sound_driver
+      case sound
+      when :old then legacy_sound
+      when :timer then sound_driver
+      else sound_driver interrupts_per_second: rate
+      end
       sfx = sound_effects :sfx, effects
       pass = var :pass, 0
       game_loop do
@@ -72,6 +77,13 @@ class TestSoundEffectFirstNote < Minitest::Test
 
     assert_equal Array.new(ASKS.size, 10), old
     assert_equal old, timer
+  end
+
+  def test_the_note_lasts_as_long_in_a_game_that_names_its_rate
+    effects = { one: score([0]) }
+    named = first_note_lengths(program(effects, :one, sound: :named_rate), :one)
+
+    assert_equal Array.new(ASKS.size, 10), named
   end
 
   def test_an_effect_asked_for_while_another_plays_holds_its_first_note_as_long

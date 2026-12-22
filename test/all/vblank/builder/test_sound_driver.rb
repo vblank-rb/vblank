@@ -17,12 +17,13 @@ class TestSoundDriver < Minitest::Test
   # An effect of 50 ticks a second (tempo 125, 24 ticks a beat), or as +settings+ say.
   private def chime(**settings) = Score.new(tempo: 125, plays_once: true, parts: [Score::Part.new(notes: notes)], **settings)
 
-  # The ArgumentError a game on the driver's +wakes+ with sound effects +effects+ raises as it is written.
+  # The ArgumentError a game with sound effects +effects+ raises as it is written, its driver
+  # keeping one count for them all.
   private def refusal(effects, wakes: WAKES)
     assert_raises(ArgumentError) do
       Builder.new.instance_eval do
         enable_sound
-        sound_driver interrupts_per_second: wakes
+        sound_driver interrupts_per_second: wakes, tick_count_at_song_start: 0
         sound_effects :sfx, effects
       end
     end

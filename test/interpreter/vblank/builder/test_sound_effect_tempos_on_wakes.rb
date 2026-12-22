@@ -21,8 +21,7 @@ class TestSoundEffectTemposOnWakes < Minitest::Test
   # The wakes each first note lasted before effects of one tempo were laid out on the wakes, for
   # each habit of the count a game can name.
   WAKES_OF_A_NAMED_COUNT = {
-    { interrupts_per_second: RATE } => [10, 8, 6, 4, 1, 19, 17, 15, 12, 10, 8],
-    { interrupts_per_second: RATE, effects_take_voices_from_song: true } => [10, 8, 6, 4, 1, 19, 17, 15, 12, 10, 8],
+    { silent_music_stops_ticks: true } => [10, 8, 6, 4, 1, 19, 17, 15, 12, 10, 8],
     { effects_tempo: :song } => [11, 9, 7, 5, 2, 20, 18, 16, 13, 11, 9],
     { tick_count_at_song_start: 1 / 2r } => [12, 10, 8, 6, 3, 1, 19, 17, 14, 12, 10],
     { effects_start: :on_next_tick } => [20, 20, 20, 20, 20, 20, 20, 19, 20, 20, 20],
@@ -135,6 +134,26 @@ class TestSoundEffectTemposOnWakes < Minitest::Test
     end
   end
 
+  # A rate says how often the driver wakes, and nothing about how effects count.
+  def test_a_game_that_names_only_its_rate_holds_each_first_note_a_whole_tick
+    [{ interrupts_per_second: RATE }, { interrupts_per_second: RATE, effects_take_voices_from_song: true }].each do |driver|
+      wakes = first_note_wakes(**driver)
+
+      assert_equal Array.new(wakes.size, 20), wakes, driver.inspect
+    end
+    wakes = first_note_wakes(interrupts_per_second: 120)
+
+    assert_equal Array.new(wakes.size, 20), wakes
+  end
+
+  def test_effects_of_different_tempos_beside_a_named_rate_are_on_the_nearest_wakes
+    player = heard(program({ sfx: { slow: score(100), quick: score(150) } }, driver: { interrupts_per_second: RATE }))
+
+    { slow: 100, quick: 150 }.each do |name, tempo|
+      assert_equal nearest_wakes(ticks_of(6), [[0, ticks_a_second(tempo)]]), wakes_from_start(player, :"sfx.#{name}"), name.to_s
+    end
+  end
+
   def test_a_game_that_names_no_count_holds_each_first_note_a_whole_tick
     wakes = first_note_wakes
 
@@ -150,9 +169,9 @@ class TestSoundEffectTemposOnWakes < Minitest::Test
   def test_a_driver_with_a_count_of_its_own_still_refuses_two_tempos
     two = { a: score(100), b: score(150) }
 
-    assert_match(/remove `interrupts_per_second:`/, refusal(two, interrupts_per_second: 100))
     assert_match(/remove `effects_tempo: :song`/, refusal(two, effects_tempo: :song))
     assert_match(/remove `tick_count_at_song_start:`/, refusal(two, tick_count_at_song_start: 1 / 2r))
+    assert_match(/remove `silent_music_stops_ticks:`/, refusal(two, silent_music_stops_ticks: true))
     assert_match(/`effects_tempo: :song` gives all/, refusal({ a: score([[0, 100], [6, 150]]) }, effects_tempo: :song))
   end
 end

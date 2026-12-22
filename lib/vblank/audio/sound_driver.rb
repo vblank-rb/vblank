@@ -18,9 +18,9 @@ module VBlank
     #   count comes round, so every note of the songs and the effects falls on a wake. Naming it puts the
     #   game's sound on that timer (IR::SoundTimeline), and lays every Score out in its own ticks, each stretch of
     #   its tempo walked at that tempo.
-    #   With no rate, +tick_count_at_song_start+ or `:song` tempo named, the effects are laid out on the wakes
-    #   (Audio::Score#tick_once_per_wake), so each first note lasts its whole length; a named one of those keeps
-    #   the one count, running free. So does +effects_start+ `:on_next_tick`, while the effects have one tempo.
+    #   The effects are laid out on the wakes (Audio::Score#tick_once_per_wake), so each first note lasts its
+    #   whole length, whatever rate is named, unless a setting names a count (#names_effect_count?, where they
+    #   are listed): the one count then runs free.
     # - +effects_tempo+: `:own`, the effects at their own Scores' tempo, or `:song`, every effect at the
     #   tempo of the song playing, and not at all while none plays.
     # - +tick_count_at_song_start+: where a song's start sets the count the effects tick on, a share of a
@@ -120,6 +120,21 @@ module VBlank
         settings[:effects_take_voices] = true if effects_take_voices_from_song
         settings
       end
+
+      # ### The settings that name a count
+      #
+      # A game's effects are laid out on the wakes, unless it names a setting that says how the
+      # original's driver counts. Such a driver adds one count for its effects, so they stay on
+      # that count. A rate alone is not one: it says only how often the driver wakes.
+      #
+      # - `effects_tempo: :song`: the effects count at the song's tempo.
+      # - `tick_count_at_song_start:`: a song's start sets the count.
+      # - `silent_music_stops_ticks: true`: silent music stops the count, and the effects with it.
+      # - `effects_start: :on_next_tick`: an effect waits for the count to come round. This one
+      #   holds only while the effects have one tempo, which the count can tick at.
+      #
+      # This answers for the first three. The builder knows the effects' tempos, and adds the last.
+      def names_effect_count? = effects_tempo == :song || !tick_count_at_song_start.nil? || silent_music_stops_ticks
 
       # Whether the driver keys an effect only on a tick (+effects_start+ `:on_next_tick`).
       def starts_on_tick? = effects_start == :on_next_tick

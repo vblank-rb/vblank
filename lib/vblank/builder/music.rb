@@ -328,20 +328,13 @@ module VBlank
       # (#lay_effects_on_wakes_unless_count_named).
       EffectLayout = Data.define(:node, :member, :score)
 
-      # Whether the game leaves its effects' count to the framework: it names no rate of its own, no
-      # `effects_tempo: :song` and no `tick_count_at_song_start:`, each of which asks for one count
-      # that ticks at the effects' tempo.
-      private def effects_free_of_one_count?
-        !@sound_rate_named && @sound_driver.effects_tempo == :own && @sound_driver.tick_count_at_song_start.nil?
-      end
-
       # Where the game asks for one count, its driver keeps one tempo for every effect
       # (IR::Tunes.effect_tempo_step), so an effect whose tempo changes is refused, and the first
       # effect a game declares sets the rate for every effect after it. A rate faster than the wakes
       # is allowed: a wake walks every tick that is due.
       private def refuse_effect_tempo_on_timer!(effect, score)
         return unless driver_interrupts
-        return if effects_free_of_one_count?
+        return unless @sound_driver.names_effect_count?
 
         rate = score.tick_rate or
           raise ArgumentError, "#{effect} has a tempo that changes, and #{one_count_setting} gives all sound " \
@@ -361,8 +354,8 @@ module VBlank
 
       # The setting of `sound_driver` that gives all effects one count, as the game wrote it.
       private def one_count_setting
-        return "`interrupts_per_second:`" if @sound_rate_named
         return "`effects_tempo: :song`" if @sound_driver.effects_tempo == :song
+        return "`silent_music_stops_ticks:`" if @sound_driver.silent_music_stops_ticks
 
         "`tick_count_at_song_start:`"
       end
@@ -371,12 +364,11 @@ module VBlank
       #
       # A count the effects share runs free: it is not set back as an effect starts, so the first
       # note of an effect lasts only what is left of the tick it is asked for in. Where the game
-      # leaves the count to the framework, every effect is laid out on the wakes and ticks once on
-      # each, and every note holds its own length. A driver that counts that way is a habit a game
-      # names, and keeps. A game that keys effects only on a tick (`effects_start: :on_next_tick`)
-      # is one, while its effects have one tempo to tick at.
+      # names no count (Audio::SoundDriver#names_effect_count?, where the habits that do are
+      # listed), every effect is laid out on the wakes and ticks once on each, and every note
+      # holds its own length.
       private def lay_effects_on_wakes_unless_count_named
-        return if @effect_layouts.nil? || !effects_free_of_one_count?
+        return if @effect_layouts.nil? || @sound_driver.names_effect_count?
         return if @sound_driver.starts_on_tick? && effects_of_one_tempo?
 
         lay_effects_on_wakes(Rational(driver_interrupts))
@@ -468,7 +460,6 @@ module VBlank
                                "description is for all of them. Put `sound_driver` before them."
         end
 
-        @sound_rate_named = !settings[:interrupts_per_second].nil?
         settings[:interrupts_per_second] ||= @console.sound_timer_rate
         @sound_driver = VBlank::Audio::SoundDriver.new(**settings)
         @sound_driver_by_default = false
