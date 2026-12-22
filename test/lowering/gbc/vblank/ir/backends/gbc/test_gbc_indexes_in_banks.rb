@@ -47,7 +47,7 @@ class TestGBCIndexesInBanks < Minitest::Test
   # +ships+ of the SHIPS are put on the screens, over +background_lists+ of each screen's lists.
   # With +bare+, the second screen shown is a scene with no background of its own.
   private def many_screens(screens: 30, songs: 64, notes: 64, effect_count: 30, ships: SHIPS,
-                           background_lists: BACKGROUND_LISTS, bare: false, sound_timer: false)
+                           background_lists: BACKGROUND_LISTS, bare: false)
     pitches = PITCHES
     quarters = QUARTERS
     ship_total = SHIPS
@@ -56,7 +56,6 @@ class TestGBCIndexesInBanks < Minitest::Test
     ship_count = ships
     compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
-      sound_driver if sound_timer
       enable_sound
       sfx = sound_effects :sfx, sounds
       songs.times do |s|
@@ -289,11 +288,34 @@ class TestGBCIndexesInBanks < Minitest::Test
     assert_operator bytes_in_view(many_screens(songs: 64)) - bytes_in_view(many_screens(songs: 60)), :<=, 4
   end
 
-  # On the sound driver's timer a song more is its rank and which of the game's few tempos it keeps
-  # (rt_timer_song_classes): two bytes, and not the code that loads a step for each song.
-  def test_a_song_more_on_the_sound_timer_costs_two_bytes_in_view
-    more = bytes_in_view(many_screens(songs: 64, sound_timer: true))
-    fewer = bytes_in_view(many_screens(songs: 60, sound_timer: true))
-    assert_operator more - fewer, :<=, 8
+  # A game of +count+ songs of four tempos, on the sound driver's timer where +timer+.
+  private def songs_of_several_tempos(count, timer:)
+    score = VBlank::Audio::Score
+    tunes = (0...count).map do |n|
+      notes = [score::Note.new(at: 0, key: :C4, length: 6), score::Note.new(at: 12, key: PITCHES[n % 12], length: 6)]
+      score.new(tempo: [90, 120, 150, 180][n % 4], parts: [score::Part.new(notes: notes)])
+    end
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
+      screen :tiled
+      sound_driver if timer
+      enable_sound
+      music = songs :music, tunes
+      which = var(:which, 0)
+      game_loop do
+        music.play which
+        which += 1
+      end
+    end
+  end
+
+  # What four songs more add to the part always in view.
+  private def bytes_four_songs_add(timer:)
+    bytes_in_view(songs_of_several_tempos(64, timer: timer)) - bytes_in_view(songs_of_several_tempos(60, timer: timer))
+  end
+
+  # On the sound driver's timer a song more costs one byte besides what it costs without: which of
+  # the game's few tempos it keeps (rt_timer_song_classes), and not the code that loads its step.
+  def test_a_song_more_on_the_sound_timer_costs_its_tempos_class_in_view
+    assert_equal 4, bytes_four_songs_add(timer: true) - bytes_four_songs_add(timer: false)
   end
 end
