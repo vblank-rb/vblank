@@ -62,6 +62,10 @@ module VBlank
             # 1 while the game holds the tune where it is, in a game that asks for it
             # (Reference::Player#hold). One byte, which the player clears as the tune changes.
             TUNE_HELD = "rt music tune held"
+            # 16 bits: the ticks from here with no note to start and no loop to take, so each is
+            # counted off without walking the parts. A game whose songs walk several ticks in a wake
+            # keeps it (DriverTimer.walks_several?).
+            QUIET_TICKS = "rt music quiet ticks"
 
             # A square part's first register, by voice.
             SQUARE_REGISTERS = { 1 => Console::GBCHardware::NR11, 2 => Console::GBCHardware::NR21 }.freeze
@@ -350,6 +354,124 @@ module VBlank
             # HL = HL × +bytes+, the bytes a note takes (GBC::Music.note_bytes), with DE its number too:
             # a doubling for each of the number's bits after its first and an adding of DE for each
             # that is set — five a note is twice, twice and add. Spends DE's number into HL.
+            # A part's note played or passed: HL = the low byte of its next note's number, just
+            # counted on (Z where it went round). The note after it brings the quiet ticks down.
+            def emit_quiet_next_note(asm, memory, bytes)
+              part = memory[PART]
+              asm.jump_relative(:nz, "rt_music_part_peek")
+              asm.inc(:hl)
+              asm.inc([:hl])
+              asm.dec(:hl)
+              asm.label("rt_music_part_peek")
+              asm.load(:a, [:hli])
+              asm.load(:e, :a)
+              asm.load(:d, [:hl])
+              asm.load(:a, [part + 2])
+              asm.cp_a(:e)
+              asm.jump_relative(:nz, "rt_music_part_peek_more")
+              asm.load(:a, [part + 3])
+              asm.cp_a(:d)
+              asm.ret(:z) # no more notes this time round
+              asm.label("rt_music_part_peek_more")
+              asm.load(:h, :d)
+              asm.load(:l, :e)
+              emit_times_note_bytes(asm, bytes)
+              asm.load(:a, [part + 4])
+              asm.load(:e, :a)
+              asm.load(:a, [part + 5])
+              asm.load(:d, :a)
+              asm.add_hl(:de)
+              asm.jump("rt_music_quiet_note")
+            end
+
+            def counts_quiet_ticks?(memory) = memory.reserved?(QUIET_TICKS)
+
+            # A tick with nothing due: one off the quiet ticks, and the song a tick on.
+            def emit_quiet_tick(asm, memory)
+              quiet = memory[QUIET_TICKS]
+              asm.load(:hl, quiet)
+              asm.load(:a, [:hli])
+              asm.or_a([:hl])
+              asm.jump_relative(:z, "rt_music_tick_walked")
+              asm.load(:a, [quiet])
+              asm.sub_a(1)
+              asm.load([quiet], :a)
+              asm.load(:a, [quiet + 1])
+              asm.sbc_a(0)
+              asm.load([quiet + 1], :a)
+              asm.load(:hl, memory[FRAME])
+              asm.inc([:hl])
+              asm.ret(:nz)
+              asm.inc(:hl)
+              asm.inc([:hl])
+              asm.ret
+              asm.label("rt_music_tick_walked")
+            end
+
+            # rt_music_quiet_reset, before the parts are walked: the quiet ticks after this one run
+            # to the song's last but one (the last takes the loop), and each part brings the number
+            # down to its next note (rt_music_quiet_note).
+            def emit_quiet_routines(asm, memory)
+              quiet = memory[QUIET_TICKS]
+              frame = memory[FRAME]
+              asm.label("rt_music_quiet_reset")
+              asm.call("rt_music_song") # its length first
+              asm.load(:a, [:hli])
+              asm.sub_a(2)
+              asm.load(:e, :a)
+              asm.load(:a, [:hl])
+              asm.sbc_a(0)
+              asm.load(:d, :a)
+              asm.load(:hl, frame)
+              asm.load(:a, :e)
+              asm.sub_a([:hl])
+              asm.load(:e, :a)
+              asm.inc(:hl)
+              asm.load(:a, :d)
+              asm.sbc_a([:hl])
+              asm.load(:d, :a)
+              asm.jump_relative(:nc, "rt_music_quiet_store")
+              asm.load(:de, 0)
+              asm.label("rt_music_quiet_store")
+              asm.load(:a, :e)
+              asm.load([quiet], :a)
+              asm.load(:a, :d)
+              asm.load([quiet + 1], :a)
+              asm.ret
+
+              # HL = a part's next note, its frame first. A note ahead brings the quiet ticks down
+              # to the ticks before it; one at or behind this tick never plays, and holds its part.
+              asm.label("rt_music_quiet_note")
+              asm.load(:a, [:hli])
+              asm.load(:d, :a)
+              asm.load(:e, [:hl])
+              asm.load(:hl, frame)
+              asm.load(:a, :d)
+              asm.sub_a([:hl])
+              asm.load(:d, :a)
+              asm.inc(:hl)
+              asm.load(:a, :e)
+              asm.sbc_a([:hl])
+              asm.load(:e, :d)
+              asm.load(:d, :a)
+              asm.ret(:c)
+              asm.or_a(:e)
+              asm.ret(:z)
+              asm.dec(:de)
+              asm.load(:hl, quiet)
+              asm.load(:a, :e)
+              asm.sub_a([:hl])
+              asm.inc(:hl)
+              asm.load(:a, :d)
+              asm.sbc_a([:hl])
+              asm.ret(:nc)
+              asm.load(:a, :e)
+              asm.load([quiet], :a)
+              asm.load(:a, :d)
+              asm.load([quiet + 1], :a)
+              asm.ret
+            end
+
             def emit_times_note_bytes(asm, bytes)
               bytes.to_s(2).chars.drop(1).each do |bit|
                 asm.add_hl(:hl)
@@ -1329,6 +1451,10 @@ module VBlank
                 asm.and_a(:a)
                 asm.ret(:nz)
               end
+              if counts_quiet_ticks?(memory)
+                emit_quiet_tick(asm, memory)
+                asm.call("rt_music_quiet_reset")
+              end
               # Every part: each note whose frame this is.
               asm.call("rt_music_song")
               asm.inc(:hl)
@@ -1421,7 +1547,13 @@ module VBlank
               asm.xor_a(:a)
               asm.load(:hl, memory[NEXT])
               (PARTS * 2).times { asm.load([:hli], :a) }
+              if counts_quiet_ticks?(memory) # the walk that looped counted for the old place
+                asm.load([memory[QUIET_TICKS]], :a)
+                asm.load([memory[QUIET_TICKS] + 1], :a)
+              end
               asm.ret
+
+              emit_quiet_routines(asm, memory) if counts_quiet_ticks?(memory)
 
               # The wave part's waveform into the wave voice, with the voice off while it is written.
               asm.label("rt_music_waveform")
@@ -1603,13 +1735,14 @@ module VBlank
               asm.load(:d, :a)
               asm.add_hl(:de)
               # Its frame not come yet: done for this frame.
+              quiet = counts_quiet_ticks?(memory)
               asm.load(:a, [memory[FRAME]])
               asm.cp_a([:hl])
-              asm.jump_relative(:nz, "rt_music_part_later")
+              quiet ? asm.jump(:nz, "rt_music_part_later") : asm.jump_relative(:nz, "rt_music_part_later")
               asm.inc(:hl)
               asm.load(:a, [memory[FRAME] + 1])
               asm.cp_a([:hl])
-              asm.jump_relative(:nz, "rt_music_part_later")
+              quiet ? asm.jump(:nz, "rt_music_part_later_high") : asm.jump_relative(:nz, "rt_music_part_later")
               asm.inc(:hl)
               if sharing
                 asm.load(:a, [memory[Effects::TUNE_RANK]])
@@ -1627,11 +1760,20 @@ module VBlank
               asm.label("rt_music_part_passed")
               asm.pop(:hl)
               asm.inc([:hl])
-              asm.ret(:nz)
-              asm.inc(:hl)
-              asm.inc([:hl])
-              asm.ret
+              if quiet
+                emit_quiet_next_note(asm, memory, bytes)
+              else
+                asm.ret(:nz)
+                asm.inc(:hl)
+                asm.inc([:hl])
+                asm.ret
+              end
+              if quiet
+                asm.label("rt_music_part_later_high")
+                asm.dec(:hl)
+              end
               asm.label("rt_music_part_later")
+              asm.call("rt_music_quiet_note") if quiet
               asm.pop(:hl)
               asm.ret
 

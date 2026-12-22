@@ -260,4 +260,44 @@ class TestDriverAtTheFramesRateOnTheColor < Minitest::Test
     assert_predicate VBlank::IR::SoundTimeline.of(game), :driver_on_blank?
     assert_operator note_frames(game, frames: 150).size, :>, 8
   end
+
+  # ### A song of several ticks a wake
+  #
+  # A tick with no note and no loop may be counted off without walking the parts, so every way a
+  # note or the loop comes round is heard here: two notes on one tick (the second never plays, and
+  # holds its part), a loop from part way, a rest before the end, a hold and its release, a song
+  # that plays once, and one started over.
+
+  private def awkward_tune(plays_once: false)
+    lead = [[0, :C4], [13, :E4], [13, :G4], [20, :C5]]
+    bass = [[5, :C3], [6, :E3], [31, :G3]]
+    parts = [lead, bass].map { |notes| Score::Part.new(notes: notes.map { |at, key| Score::Note.new(at: at, key: key, length: 2) }) }
+    Score.new(tempo: 400, ticks_per_beat: 60, length: 60, parts: parts, plays_once: plays_once,
+              **(plays_once ? {} : { loop_from: 6 }))
+  end
+
+  private def awkward_program
+    music = [awkward_tune, awkward_tune(plays_once: true)]
+    VBlank.game("AWKWARD", consoles: %i[gbc]) do
+      screen :bitmap
+      sound_driver interrupts_per_second: RATE
+      enable_sound
+      tunes = songs :music, music
+      passes = var :passes, 0
+      game_loop do
+        tunes.play 0 if passes == 2
+        hold_music if passes == 30
+        release_music if passes == 40
+        stop_music if passes == 70
+        tunes.play 0 if passes == 71
+        tunes.play 1 if passes == 90
+        tunes.play 0 if passes == 120
+        passes += 1
+      end
+    end.program(console: :gbc)
+  end
+
+  def test_a_fast_song_of_awkward_notes_is_heard_as_the_interpreter_hears_it
+    assert_operator note_frames(awkward_program, frames: 200).size, :>, 60
+  end
 end

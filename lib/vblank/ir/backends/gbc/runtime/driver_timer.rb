@@ -70,7 +70,7 @@ module VBlank
                                :starts_on_tick, :silent_stops_ticks, :effects_at_once,
                                :keeps_last_request, :rows, :request_room,
                                :uses_line_interrupt, :sends_beside_rows, :blank, :switching, :delays,
-                               :stamps_calls, :driver, :counts)
+                               :stamps_calls, :driver, :counts, :walks_several)
 
             # The plan of a program whose driver names a timer, or nil.
             def self.plan_of(program, songs)
@@ -92,7 +92,8 @@ module VBlank
                        sends_beside_rows: line_interrupt_used_by?(program), blank: false,
                        switching: timeline.switching?,
                        delays: delay_cycles.map { |cycles| (cycles * clock.unit).to_i },
-                       stamps_calls: stamps_calls_in?(program), driver: true, counts: true)
+                       stamps_calls: stamps_calls_in?(program), driver: true, counts: true,
+                       walks_several: walks_several?(program, songs, wakes))
             end
 
             # What a driver on the blank keeps for requests with a moment inside a frame, at a row
@@ -105,6 +106,16 @@ module VBlank
 
               { rows: rows, stamps_calls: stamps, uses_line_interrupt: stamps && line_interrupt_used_by?(program),
                 clock: IR::SoundTimeline.of(program).wake_clock }
+            end
+
+            # Whether a wake can walk more than one tick of a tune, whose quiet ticks are then
+            # counted off (Music::QUIET_TICKS). A sound effect walks no tune's parts, so its tempo
+            # counts for nothing here. One tick a wake needs none of it.
+            def self.walks_several?(program, songs, wakes)
+              effects = IR::Tunes.effects(program)
+              songs.any? do |song|
+                !effects.include?(song.name) && IR::Tunes.song_wake_steps(song, wakes).any? { |_, step| step > IR::Tunes::CLOCK_MODULUS }
+              end
             end
 
             # The habits the game's driver has, as the Plan names them.
@@ -127,7 +138,8 @@ module VBlank
                                                  **habits, **moments_of(program))
               return plan if habits.values.none? && IR::Tunes.ticks_once_per_wake?(program, Rational(wakes))
 
-              plan.with(counts: true, song_steps: songs.map { |song| IR::Tunes.song_wake_steps(song, wakes, on_blank: true) },
+              plan.with(counts: true, walks_several: walks_several?(program, songs, wakes),
+                        song_steps: songs.map { |song| IR::Tunes.song_wake_steps(song, wakes, on_blank: true) },
                         effect_step: IR::Tunes.effect_tempo_step(program) || IR::Tunes::CLOCK_MODULUS)
             end
 
@@ -171,7 +183,8 @@ module VBlank
                        starts_on_tick: false, silent_stops_ticks: false, effects_at_once: false, keeps_last_request: false,
                        rows: [], request_room: ((sites + 1) * 2).clamp(LEAST_REQUESTS, MOST_REQUESTS),
                        uses_line_interrupt: false, sends_beside_rows: line_interrupt_used_by?(program), blank: true,
-                       switching: false, delays: [], stamps_calls: false, driver: false, counts: false)
+                       switching: false, delays: [], stamps_calls: false, driver: false, counts: false,
+                       walks_several: false)
             end
 
             # Whether the game bends a background's rows or has a status bar cover its sprites,
@@ -371,6 +384,7 @@ module VBlank
                 NEWLY_PUBLISHED => 1,
                 LIST => (plan.request_room + (rows_apart?(plan) ? ROW_ROOM : 0)) * REQUEST_BYTES }
                 .merge(plan.switching ? CLOCK_MEMORY : {})
+                .merge(plan.walks_several ? { Music::QUIET_TICKS => 2 } : {})
                 .merge(rows_apart?(plan) ? ROW_MEMORY : {})
                                                            .merge(plan.stamps_calls && plan.uses_line_interrupt ? { CALL_BESIDE_ROWS => 1 } : {})
                                                            .merge(plan.stamps_calls ? { CALL_STAMP => 3 } : {})
@@ -398,6 +412,7 @@ module VBlank
                 .merge(plan.stamps_calls && plan.uses_line_interrupt ? { CALL_BESIDE_ROWS => 1 } : {})
                 .merge(plan.driver ? { STARTED => 1, WALKED => 2 } : {})
                 .merge(plan.counts ? COUNT_MEMORY : {})
+                .merge(plan.walks_several ? { Music::QUIET_TICKS => 2 } : {})
                 .each { |name, bytes| memory.reserve(name, bytes) }
             end
 
