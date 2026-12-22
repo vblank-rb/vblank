@@ -28,14 +28,15 @@ class TestCheckedPlayer < Minitest::Test
 
   # A program built for one console and played on the run of another plays that console's loop order
   # against the other's cartridge, so hidden numbers and sprites are a pass apart and the test fails
-  # far from its cause. The Advance's run is the answer key and plays any.
+  # far from its cause. The interpreter's run is the answer key and plays any; a computer build's
+  # run as the Advance refuses another console's program like any other.
   def test_a_game_built_for_another_console_is_refused_naming_the_test
     other = game_console == :gba ? :gbc : :gba
     program = VBlank.game("OTHER", consoles: [other]) do
       screen :bitmap
       game_loop { wait_vblank }
     end.program(console: other)
-    return game_player.run(program, frames: 2) if game_console == :gba
+    return game_player.run(program, frames: 2) if game_player.is_a?(VBlank::Testing::InterpreterPlayer)
 
     error = assert_raises(VBlank::Testing::BuildChecks::BuiltForAnotherConsole) { game_player.run(program, frames: 2) }
 

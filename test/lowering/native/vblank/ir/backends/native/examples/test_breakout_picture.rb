@@ -38,13 +38,15 @@ class TestBreakoutPicture < Minitest::Test
   # The same game played from a new cartridge, and then the cartridge switched on again: the
   # best score comes back out of save memory, and a new game draws how near it is to that score
   # as a bar, which a game with no best score never draws.
+  # The native run's player with no check of the console: the game is built for the Advance, as
+  # the recorded game above is, and its numbers are the Advance's screen's on every run.
   def test_the_best_score_is_still_there_when_the_game_is_switched_on_again
     store = SaveImage.new
-    played = CheckedPlayer.new(save: store).input_each_frame { |frame| RUN.fetch(frame, []) }
+    played = Native::CheckedRun.new(save: store).input_each_frame { |frame| RUN.fetch(frame, []) }
                              .run(program, frames: GAME_OVER_BY)
     assert_equal [GAME_OVER, 170], [played[:state], played[:high_score]]
 
-    again = CheckedPlayer.new(save: store).input_each_frame { |frame| RUN.fetch(frame, []) }.run(program, frames: 60)
+    again = Native::CheckedRun.new(save: store).input_each_frame { |frame| RUN.fetch(frame, []) }.run(program, frames: 60)
 
     assert_equal 170, again[:high_score]
     assert_equal 10, again[:score], "one brick down"
