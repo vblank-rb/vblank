@@ -104,17 +104,34 @@ class TestGenesisZ80SongTable < Minitest::Test
     ReadSong.new(length: length, loop_to: loop_to, plays_once: bytes[at + Table::SONG_FLAGS_AT] == Table::SONG_PLAYS_ONCE, parts: parts, stretches: stretches)
   end
 
+  # The channel the interpreter numbers a part by, from the info byte the player keeps (the voice,
+  # and whether it is FM or noise).
+  private def channel_of_info(info)
+    player = Genesis::Runtime::ClockPlayer
+    if info.anybits?(1 << player::FM_BIT)
+      VBlank::IR::Tunes::FM_CHANNEL + (info & 7)
+    elsif info.anybits?(1 << player::NOISE_BIT)
+      NOISE_CHANNEL
+    else
+      (info & 3) + 1
+    end
+  end
+
   private def read_part(bytes, at, length, loop_to)
-    channel = bytes[at + Table::PART_CHANNEL_AT]
+    info = bytes[at + Table::PART_INFO_AT]
+    channel = channel_of_info(info)
     volume = bytes[at + Table::PART_VOLUME_AT]
     patch = bytes[at + Table::PART_PATCH_AT]
-    flags = bytes[at + Table::PART_FLAGS_AT]
-    first_wait, events_at = read_wait(bytes, u16(bytes, at + Table::PART_STREAM_AT))
+    metallic = info.anybits?(1 << Genesis::Runtime::ClockPlayer::RATTLE_BIT)
+    # The first wait is kept one more than the stream says (the player counts it down before it
+    # looks), and the stream's place is past it.
+    first_wait = u16(bytes, at) - 1
+    events_at = u16(bytes, at + Table::PART_STREAM_AT)
     # A noise part's patch byte is the step its hits fade by, not an instrument.
     held = { volume: volume, patch: (patch == 0xFF || channel < VBlank::IR::Tunes::FM_CHANNEL ? nil : patch) }
     first, ending, last_wait = read_events(bytes, events_at, first_wait, held, channel)
     again = read_again(bytes, first, ending, last_wait, held, length, loop_to, channel)
-    ReadPart.new(channel: channel, volume: volume, patch: patch, metallic: flags == Table::PART_METALLIC, first: first.map { |event, _| event }, again: again)
+    ReadPart.new(channel: channel, volume: volume, patch: patch, metallic: metallic, first: first.map { |event, _| event }, again: again)
   end
 
   # Events from +at+ up to the LOOP or END that ends the stream: each with where its bytes began
@@ -233,6 +250,25 @@ class TestGenesisZ80SongTable < Minitest::Test
       end
     end
     [program, table]
+  end
+
+  # The song's head is copied to the player's memory in blocks, so each number sits in the table at
+  # the same distance from its block's first byte as in the player's memory; and a part's record
+  # is the channel record's own bytes.
+  def test_the_songs_layout_is_the_players_memory_layout
+    player = Genesis::Runtime::ClockPlayer
+
+    assert_equal player::LOOP_TO - player::LENGTH, Table::SONG_LOOP_TO_AT - Table::SONG_LENGTH_AT
+    assert_equal player::STRETCH_COUNT - player::PART_COUNT, Table::SONG_STRETCHES_AT - Table::SONG_PARTS_AT
+    assert_equal player::PLAYS_ONCE - player::PART_COUNT, Table::SONG_FLAGS_AT - Table::SONG_PARTS_AT
+    assert_equal player::STOP_ENTRY - player::PART_COUNT, Table::SONG_STOP_ENTRY_AT - Table::SONG_PARTS_AT
+    assert_equal player::VOICES - player::PART_COUNT, Table::SONG_VOICES_AT - Table::SONG_PARTS_AT
+    assert_equal Table::SONG_VOICES_AT + 1, Table::SONG_HEAD_BYTES - 1
+    assert_equal player::PART_PLACE - player::PART_WAIT, Table::PART_STREAM_AT
+    assert_equal player::PART_INFO - player::PART_WAIT, Table::PART_INFO_AT
+    assert_equal player::PART_VOLUME - player::PART_WAIT, Table::PART_VOLUME_AT
+    assert_equal player::PART_PATCH - player::PART_WAIT, Table::PART_PATCH_AT
+    assert_equal Table::PART_BYTES, player::CHANNEL_FLAGS - player::PART_WAIT + 1
   end
 
   def test_squares_and_noise_with_a_tempo_change_and_a_loop_read_back_as_the_interpreter_plays_them

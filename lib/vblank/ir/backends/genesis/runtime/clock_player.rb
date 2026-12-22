@@ -451,11 +451,6 @@ module VBlank
               emit_table_reading(z)
               z.label :attenuation
               z.data_bytes(ChipWrites::ATTENUATION, (0..15).to_a) # then each attenuation as it is named (NAMED_ATTENUATION)
-              z.label :voice_bits
-              z.data_bytes(1, 2, 4, 8)
-              z.label :fm_voice_bits
-              z.data_bytes(1, 2, 4, 8, 16, 32)
-              z.data_bytes(0, 0) if recordings? # the seventh voice, which a recorded part is, keys nothing
               if ClockDriver.takes_wave?
                 z.label :wave_voice_setup
                 ChipWrites.wave_voice_setup.each { |write| z.data_bytes(write[1], write[2]) }
@@ -486,7 +481,7 @@ module VBlank
             def spare_program_bytes? = !(recordings? || holds_voices? || level?)
 
             # A read in a song's load: in line where there are bytes to spare (18 T-states fewer for
-            # each read, of which a switch of the song makes some thirty).
+            # each read, of which a switch of the song makes three).
             def emit_load_fetch(z)
               if spare_program_bytes?
                 emit_fetch_in_line(z)
@@ -891,12 +886,11 @@ module VBlank
               emit_load_fetch(z)
               z.load :d, :a
               z.call :table_open
-              [[LENGTH, 2], [LOOP_TO, 2], [PLAYS_ONCE, 1], [PART_COUNT, 1], [STRETCH_COUNT, 1]].each do |place, bytes|
-                bytes.times do |byte|
-                  emit_load_fetch(z)
-                  z.load [place + byte], :a
-                end
-              end
+              # The head is copied in blocks, in the order the song's memory holds it (see
+              # Z80SongTable): the length and the tick it comes round to, the rank, then the counts,
+              # the flags, the stop's entry and the voices the parts play.
+              z.load :de, LENGTH
+              emit_load_block(z, :load_head_times)
               z.call :fetch # the song's rank
               if holds_voices?
                 # Its place in the low bits, and in the top three how many sound effects outrank it.
@@ -909,17 +903,17 @@ module VBlank
                 z.and_a 7
                 z.load [EFFECTS_ABOVE], :a
               end
-              2.times do |byte|
-                emit_load_fetch(z)
-                z.load [STOP_ENTRY + byte], :a
-              end
+              z.load :de, PART_COUNT
+              emit_load_block(z, :load_head_counts)
+              emit_load_fetch(z)
+              z.load [FM_VOICES], :a
               emit_load_parts(z)
               emit_load_stretches(z)
               emit_load_streams(z)
             end
 
-            # Each part's head read: its voice and volume, and its stream's place kept where its
-            # place will go.
+            # Each part's record copied as one block from the song's table (Z80SongTable#song_record
+            # lays it out as the channel record is), its stream's place kept where the place goes.
             def emit_load_parts(z)
               z.load :ix, CHANNEL_BASE
               z.load :a, [PART_COUNT]
@@ -930,54 +924,11 @@ module VBlank
               z.jump :z, :load_parts_done
               z.dec :a
               z.load [LOOP_COUNT], :a
-              emit_load_fetch(z)
-              z.load :d, :a # the channel
-              emit_load_fetch(z)
-              z.load [:ix, PART_VOLUME], :a
-              emit_load_fetch(z) # the patch, an FM part's
-              z.load [:ix, PART_PATCH], :a
-              z.load [:ix, PART_LOADED], 0xFF
-              if holds_voices?
-                z.load :a, [LOAD_RANK]
-                z.load [:ix, CHANNEL_RANK], :a
-                z.load [:ix, CHANNEL_FLAGS], 0
-              end
-              emit_load_fetch(z)
-              z.load :e, :a # the flags
-              emit_load_fetch(z)
-              z.load [:ix, PART_PLACE], :a
-              emit_load_fetch(z)
-              z.load [:ix, PART_PLACE + 1], :a
-              emit_load_fetch(z) # the number of the entry the first patch's load makes
-              z.load [:ix, PART_PATCH_ENTRY], :a
-              emit_load_fetch(z)
-              z.load [:ix, PART_PATCH_ENTRY + 1], :a
-              z.load :a, :d
-              z.cp_a IR::Tunes::FM_CHANNEL
-              z.jump :c, :load_part_not_fm
-              z.sub_a IR::Tunes::FM_CHANNEL
-              z.or_a 1 << FM_BIT
-              z.load [:ix, PART_INFO], :a
-              z.jump :load_part_info_done
-              z.label :load_part_not_fm
-              z.load :a, :d
-              z.cp_a ChipWrites::NOISE_VOICE + 1 # the noise part's channel
-              z.jump :z, :load_noise_part
-              z.dec :a
-              z.load [:ix, PART_INFO], :a
-              z.jump :load_part_info_done
-              z.label :load_noise_part
-              z.load :a, (1 << NOISE_BIT) | ChipWrites::NOISE_VOICE
-              z.bit 0, :e
-              z.jump :z, :load_part_not_rattling
-              z.or_a 1 << RATTLE_BIT
-              z.label :load_part_not_rattling
-              z.load [:ix, PART_INFO], :a
-              z.label :load_part_info_done
-              z.push :de unless spare_program_bytes?
-              z.load :de, CHANNEL_BYTES # with bytes to spare D and E, read again from the stream, need no keeping
+              z.push :ix
+              z.pop :de
+              emit_load_block(z, :load_part_record)
+              z.load :de, CHANNEL_BYTES
               z.add_index :ix, :de
-              z.pop :de unless spare_program_bytes?
               z.jump :load_part
               z.label :load_parts_done
             end
@@ -992,59 +943,77 @@ module VBlank
               z.jump :z, :load_stretches_done
               z.dec :a
               z.load [LOOP_COUNT], :a
-              4.times do
-                emit_load_fetch(z)
-                z.load [:de], :a
-                z.inc :de
-              end
+              emit_load_block(z, :load_stretch_record)
               z.jump :load_stretch
               z.label :load_stretches_done
             end
 
-            # Each part's stream opened at its first byte: the first wait read, kept one more (the
-            # wait is counted down before it is looked at), and the voices of the song worked out.
+            # The blocks the song's load copies, by name, and how many bytes each is.
+            LOAD_BLOCKS = { load_head_times: 4, load_head_counts: 6, load_part_record: Z80SongTable::PART_BYTES, load_stretch_record: Z80SongTable::STRETCH_BYTES }.freeze
+
+            # +bytes+ from the table at HL (the window) to DE, one LDI each, the bank kept. A block
+            # that reaches past the window's last byte is copied a byte at a time instead
+            # (:load_block_slow, from a stub after the song's load), as :fetch passes into the next
+            # bank there. The look is one test of the high byte, where reading each byte in line
+            # looked at every one.
+            def emit_load_block(z, name)
+              z.load :a, :h
+              z.inc :a
+              z.jump :z, :"#{name}_edge"
+              z.label :"#{name}_fast"
+              z.push :bc
+              LOAD_BLOCKS.fetch(name).times { z.ldi }
+              z.pop :bc
+              z.label :"#{name}_copied"
+            end
+
+            # The out-of-line halves of every :emit_load_block, and the routine they call.
+            def emit_load_block_stubs(z)
+              LOAD_BLOCKS.each do |name, bytes|
+                # On the last page: a block that reaches the window's last byte or past it is read
+                # through :fetch, which steps into the next bank once that byte is read (LDI would
+                # leave HL at nought, not at the next bank's first byte).
+                z.label :"#{name}_edge"
+                z.load :a, :l
+                z.add_a bytes
+                z.jump :nc, :"#{name}_fast"
+                z.load :a, bytes
+                z.call :load_block_slow
+                z.jump :"#{name}_copied"
+              end
+              # A = how many bytes, HL the table, DE where they go: through :fetch, which steps into
+              # the next bank at the window's end.
+              z.label :load_block_slow
+              z.push :af
+              z.call :fetch
+              z.load [:de], :a
+              z.inc :de
+              z.pop :af
+              z.dec :a
+              z.jump :nz, :load_block_slow
+              z.ret
+            end
+
+            # Each part's stream place and bank worked out (the table says where in the cartridge it
+            # is, not where in the window and which bank). The part's first wait, kept one more (the
+            # wait is counted down before it is looked at), is in its record already, and the
+            # place is past it. The song's voices are in its head.
             def emit_load_streams(z)
               z.load :ix, CHANNEL_BASE
               z.load :a, [PART_COUNT]
               z.load [LOOP_COUNT], :a
-              z.xor_a :a
-              z.load [VOICES], :a
-              z.load [FM_VOICES], :a
               z.label :load_stream
               z.load :a, [LOOP_COUNT]
               z.or_a :a
-              z.ret :z
+              z.jump :z, :load_stream_done
               z.dec :a
               z.load [LOOP_COUNT], :a
-              z.load :a, [:ix, PART_INFO]
-              z.bit FM_BIT, :a
-              z.jump :nz, :load_stream_fm_voice
-              z.and_a 3
-              z.load :e, :a
-              z.load :d, 0
-              z.load :hl, :voice_bits
-              z.add_hl :de
-              z.load :a, [VOICES]
-              z.or_a [:hl]
-              z.load [VOICES], :a
-              z.jump :load_stream_voice_kept
-              z.label :load_stream_fm_voice
-              z.and_a 7
-              z.load :e, :a
-              z.load :d, 0
-              z.load :hl, :fm_voice_bits
-              z.add_hl :de
-              z.load :a, [FM_VOICES]
-              z.or_a [:hl]
-              z.load [FM_VOICES], :a
-              z.label :load_stream_voice_kept
               z.load :e, [:ix, PART_PLACE]
               z.load :d, [:ix, PART_PLACE + 1]
-              z.call :table_open
-              z.call :fetch_wait
-              z.inc :de
-              z.load [:ix, PART_WAIT], :e
-              z.load [:ix, PART_WAIT + 1], :d
+              # A build with bytes to spare keeps the bank memo (:rom_show_bank is called only
+              # where the bank changes); the others show it with each place, as their song load
+              # always has.
+              z.call(spare_program_bytes? ? :table_at : :table_open)
               z.load [:ix, PART_PLACE], :l
               z.load [:ix, PART_PLACE + 1], :h
               z.load [:ix, PART_BANK], :c
@@ -1052,6 +1021,9 @@ module VBlank
               z.load :de, CHANNEL_BYTES
               z.add_index :ix, :de
               z.jump :load_stream
+              z.label :load_stream_done
+              z.ret
+              emit_load_block_stubs(z)
             end
 
             # :song_count: the tempo count moved on a wake (Reference::Player::TempoCount#stepped):
@@ -3213,7 +3185,7 @@ module VBlank
                 z.call :table_at
               else
                 # :table_open is :table_at then :bank_shown, written out in one routine: a song's
-                # load calls it four times, and the calls and returns between the two cost more
+                # load calls it twice, and the calls and returns between the two cost more
                 # than the bank compare they lead to. A bank shown already is two byte compares.
                 z.label :table_open
                 z.load :hl, [ClockDriver::TABLE_PLACE]

@@ -412,13 +412,19 @@ class TestGenesisZ80RecordedBeside < Minitest::Test
     end
   end
 
-  # Effects with the game's own sounds and a glide do not fit the sound processor's room: the
-  # refusal says how many bytes it is and how many are over. (Effects and a wave are refused for the
-  # time a wave takes before the room is counted, test above.)
-  def test_effects_and_a_beep_beside_a_glide_are_refused_with_the_figures
-    error = refusal_of({ effect: 12, beep: 8, glide: true, exclusive: true })
+  # A game whose sound program is over the sound processor's room is refused: the refusal says how
+  # many bytes it is and how many are over. The game is the one with the most in it that fits
+  # (effects, the game's own sounds and a glide, with the recordings); +program_pad_bytes+ makes
+  # the program longer.
+  # (Effects and a wave are refused for the time a wave takes before the room is counted, above.)
+  def test_effects_and_a_beep_beside_a_glide_are_refused_with_the_figures_when_the_program_is_too_long
+    asks = { effect: 12, beep: 8, noise: 9, glide: true, exclusive: true }
+    error = assert_raises(Genesis::LoweringError) do
+      Driver.with_clock_driver_built(plays_songs: true, holds_voices: true, program_pad_bytes: 400) do
+        VBlank.build("RECORDED BESIDE", console: :genesis, out: nil, err: nil, &body_of(asks))
+      end
+    end
 
-    assert_kind_of Genesis::LoweringError, error
     assert_match(/sound program of this game is \d+ bytes\. That is \d+ more/, error.message)
   end
 

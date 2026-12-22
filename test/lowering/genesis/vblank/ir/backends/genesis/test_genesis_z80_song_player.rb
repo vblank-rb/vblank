@@ -86,10 +86,10 @@ class TestGenesisZ80SongPlayer < Minitest::Test
     [run.z80_log.entries, interpreter.audio]
   end
 
-  private def assert_logs_what_the_interpreter_logs(program, frames, least:)
+  private def assert_logs_what_the_interpreter_logs(program, frames, least:, because: "")
     z80, interpreter = played(program, frames)
 
-    assert_operator z80.size, :>=, least, "the Z80 logged the song's entries"
+    assert_operator z80.size, :>=, least, "the Z80 logged the song's entries #{because}"
     # The run ends part way through a frame the interpreter had not reached, so only what both
     # logged is held.
     at = [z80.size, interpreter.size].min.times.find { |number| z80[number] != interpreter[number] }
@@ -194,10 +194,10 @@ class TestGenesisZ80SongPlayer < Minitest::Test
 
   # --- A table that crosses a bank of the window ---
 
-  # The game with +filler+ bytes of table ahead of the songs, which puts the songs' table that far
-  # on in the cartridge.
-  private def program_after(filler, scores)
-    game = VBlank.game("Z80 FILLER", consoles: %i[genesis]) do
+  # The body of the game with +filler+ bytes of table ahead of the songs, which puts the songs'
+  # table that far on in the cartridge.
+  private def filler_body(filler, scores)
+    proc do
       enable_sound
       sound_driver interrupts_per_second: WAKES
       tunes = songs :music, scores
@@ -211,26 +211,16 @@ class TestGenesisZ80SongPlayer < Minitest::Test
         wait_vblank
       end
     end
-    game.program(console: :genesis)
   end
 
-  # Where the songs' table is in a cartridge built with +filler+ bytes of table ahead of it.
+  private def program_after(filler, scores)
+    VBlank.game("Z80 FILLER", consoles: %i[genesis], &filler_body(filler, scores)).program(console: :genesis)
+  end
+
+  # Where the songs' table is in the cartridge of that same game.
   private def table_address_after(filler, scores)
     rom = Driver.with_clock_driver_built(plays_songs: true) do
-      VBlank.build("Z80 FILLER", console: :genesis, out: StringIO.new, err: StringIO.new) do
-        enable_sound
-        sound_driver interrupts_per_second: WAKES
-        tunes = songs :music, scores
-        padding = table :padding, Array.new(filler) { |at| at & 0x7F }, width: :byte
-        count = var(:count, 0)
-        seen = var(:seen, 0)
-        game_loop do
-          tunes.play 0 if count == 2
-          seen = padding[count & 7]
-          count = count + 1
-          wait_vblank
-        end
-      end
+      VBlank.build("Z80 FILLER", console: :genesis, out: StringIO.new, err: StringIO.new, &filler_body(filler, scores))
     end
     rom.built.code.fetch("z80_music_data")
   end
@@ -247,6 +237,71 @@ class TestGenesisZ80SongPlayer < Minitest::Test
     assert_equal 0x8000 - 40, address
     assert_operator address + Genesis::Z80SongTable.new(program_of(*scores)).data.size, :>, 0x8000
     assert_logs_what_the_interpreter_logs(program_after(filler, scores), 90, least: 20)
+  end
+
+  # A song's load copies its head, each part's record and each tempo stretch as blocks, with one
+  # look at the window's last page: a block that reaches the window's last byte, or runs past it, is
+  # copied a byte at a time instead, as the read passes into the next bank. The song's record is at
+  # SONG_AT in this game's table, after the lists. The table starts +before_edge+ bytes before the
+  # end of the window, so that the edge falls inside each kind of block and exactly at the end of
+  # each kind of block: the head's times, its counts, a part's record and a tempo stretch's
+  # (squares_and_noise has three parts and two tempo stretches). The table starts at an even
+  # address, so the counts' own end, which is odd, is not one of the edges.
+  SONG_AT = 22
+
+  def test_the_z80_loads_a_song_whose_blocks_run_to_or_past_the_end_of_the_window
+    scores = [squares_and_noise]
+    table = Genesis::Z80SongTable.new(program_of(*scores))
+    parts_at = SONG_AT + Genesis::Z80SongTable::SONG_HEAD_BYTES
+    stretches_at = parts_at + (3 * Genesis::Z80SongTable::PART_BYTES)
+
+    assert_equal [3, 2], [table.data.fetch(SONG_AT + Genesis::Z80SongTable::SONG_PARTS_AT), table.data.fetch(SONG_AT + Genesis::Z80SongTable::SONG_STRETCHES_AT)]
+
+    first = table_address_after(1000, scores)
+    { head_times_inside: SONG_AT + 2, head_times_end: SONG_AT + 4, head_counts_inside: SONG_AT + 8,
+      part_record_inside: parts_at + 6, part_record_end: parts_at + Genesis::Z80SongTable::PART_BYTES,
+      part_record_last_end: stretches_at,
+      stretch_record_inside: stretches_at + 2, stretch_record_end: stretches_at + Genesis::Z80SongTable::STRETCH_BYTES }.each do |block, before_edge|
+      filler = 1000 + 0x8000 - before_edge - first
+
+      assert_equal 0x8000 - before_edge, table_address_after(filler, scores), block.to_s
+      assert_logs_what_the_interpreter_logs(program_after(filler, scores), 90, least: 20, because: block.to_s)
+    end
+  end
+
+  # --- The room the Z80's memory is filled to ---
+
+  # What a songs-only build tells the 68000 to do as it starts the Z80: [the bytes of the program it
+  # copies, the bytes it fills after them], read from the counts in the cartridge's own code (the
+  # word before each loop's label, a MOVE.W #count - 1,D0).
+  private def bytes_copied_and_filled(pad_bytes)
+    score = squares_and_noise
+    body = proc do
+      enable_sound
+      sound_driver interrupts_per_second: 50
+      tunes = songs :music, [score]
+      count = var(:count, 0)
+      game_loop do
+        tunes.play 0 if count == 2
+        count = count + 1
+        wait_vblank
+      end
+    end
+    rom = Driver.with_clock_driver_built(plays_songs: true, program_pad_bytes: pad_bytes) { VBlank.build("SONGS ONLY ROOM", console: :genesis, out: nil, err: nil, &body) }
+    %w[rt_clock_driver_copy rt_clock_driver_copy_filled].map do |label|
+      at = rom.built.code[label]
+      at ? rom.bytes.byteslice(at - 2, 2).unpack1("n") + 1 : 0
+    end
+  end
+
+  # Without recordings or levels the room is the voices' state, and the fill ends there, as the
+  # program is refused past it.
+  def test_the_copy_is_filled_to_the_voice_state_the_program_is_refused_past_in_a_songs_only_build
+    assert_equal Runtime::ClockPlayer::VOICE_STATE, bytes_copied_and_filled(0).sum
+    error = assert_raises(Genesis::LoweringError) { bytes_copied_and_filled(Runtime::ClockPlayer::VOICE_STATE) }
+    size, over = error.message.scan(/\d+/).first(2).map(&:to_i)
+
+    assert_equal Runtime::ClockPlayer::VOICE_STATE, size - over
   end
 
   # --- The writes to the PSG ---

@@ -28,8 +28,12 @@ class TestGenesisZ80SamplePlays < Minitest::Test
   DATA = (0...SAMPLES).map { |index| (index * 5) % PERIOD }.freeze
   QUIET = 0x80
   # The longest wake of a song that loads instruments beside a play, as measured in the emulator:
-  # exact, so a wake that grows fails and one that shrinks is recorded.
-  LOADING_WAKE_PIN_TSTATES = 25_813
+  # exact, so a wake that grows fails and one that shrinks is recorded. The wake is a song
+  # tick that loads FM instruments. Its time is more than the work in it, because the chip is
+  # polled while it is busy: a shorter load before this wake moves where the chip's busy time ends
+  # in the wake, and so how long the polling lasts. The work in the wake is the same as with any
+  # other length of load before it.
+  LOADING_WAKE_PIN_TSTATES = 25_941
   TICK_PIN_TSTATES = 15_640
   FRAMES = 130
   PASSES_TO_ASK_ON = [6, 7, 9].freeze

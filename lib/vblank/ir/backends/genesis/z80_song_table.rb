@@ -35,17 +35,24 @@ module VBlank
         #   the lists      a place for each song list; each is a count and the songs' numbers
         #                  (from 1)
         #   the patches    PATCH_BYTES for each FM instrument
-        #   a song         its length in ticks (u16), the tick it comes round to (u16), flags, the
-        #                  number of parts, the number of tempo stretches, the song's rank (its
-        #                  place among the game's ranks, #ranks, and in the top three bits how many
-        #                  sound effects outrank it); then PART_BYTES for each part; then 4 bytes
+        #   a song         its length in ticks (u16), the tick it comes round to (u16), the song's
+        #                  rank (its place among the game's ranks, #ranks, and in the top three
+        #                  bits how many sound effects outrank it), the number of parts, the number
+        #                  of tempo stretches, flags, the number of the sound log entry of its stop
+        #                  (u16), the PSG voices and the FM voices its parts play (a bit each); then
+        #                  PART_BYTES for each part; then 4 bytes
         #                  for each stretch (the tick it starts at, and what the song's tempo count
         #                  adds a wake in 65536ths of a tick, as the interpreter's
         #                  IR::Tunes.song_wake_steps)
-        #   a part         its channel (as the interpreter numbers a voice), its volume, its first
-        #                  FM patch (NO_PATCH for another voice), flags (METALLIC for a noise
-        #                  part), the place of its stream (u16), and the number of the sound log
-        #                  entry that loading its first patch makes (u16)
+        #   a part         the bytes of the player's channel record from its first wait on, as
+        #                  they are when the part starts: the first wait (kept one more than
+        #                  the stream says, worked out by the build), the bank of its stream (filled
+        #                  in as the song loads) and the place of its stream (u16, which the load
+        #                  turns into a window place, as it fills in the bank),
+        #                  its info byte (the voice, and whether it is FM or noise), its volume, its
+        #                  first FM patch (NO_PATCH for another voice), the patch loaded (none), the
+        #                  number of the sound log entry that loading its first patch makes (u16),
+        #                  and its channel's rank and flags
         #   a stream       the ticks before the first event, then events, ended by LOOP or END
         #   an event       its commands, the tag NOTE (and the voice's two chip bytes) or REST, the
         #                  numbers the sound log keeps the entries it makes as (two words, or three
@@ -189,24 +196,37 @@ module VBlank
 
           # Where each number of a song's record is, in bytes, and how long each part's and each
           # tempo stretch's is.
+          #
+          # A song's head and each part's record are laid out in the order the player's memory holds
+          # what they become (Runtime::ClockPlayer :song_load), so the player copies each as one
+          # block and works nothing out: the length and the tick it comes round to, then the rank
+          # (the byte before the part count), then the counts, the flags, the stop's log entry and
+          # the voices the parts play (the PSG's, then the FM chip's). A part's record is the
+          # channel record's own bytes from its first wait on, with the numbers the player would
+          # work out already worked out.
           SONG_LENGTH_AT = 0
           SONG_LOOP_TO_AT = 2
-          SONG_FLAGS_AT = 4
           SONG_PARTS_AT = 5
           SONG_STRETCHES_AT = 6
+          SONG_FLAGS_AT = 7
           SONG_STOP_ENTRY_AT = 8
-          SONG_HEAD_BYTES = 10
+          SONG_VOICES_AT = 10 # The PSG voices, then (at the next byte) the FM voices
+          SONG_HEAD_BYTES = 12
           SONG_PLAYS_ONCE = 1
           SONG_PARTS_LOOP = 2 # The parts come round each on its own, so the song as a whole does not
-          PART_BYTES = 8
+          PART_BYTES = 14
           STRETCH_BYTES = 4
 
-          # Where each number of a part's record is.
-          PART_CHANNEL_AT = 0
-          PART_VOLUME_AT = 1
-          PART_PATCH_AT = 2
-          PART_FLAGS_AT = 3
-          PART_STREAM_AT = 4
+          # Where each number of a part's record is: its first wait (worked out by the build), the
+          # place of its stream (the player turns it into a window place), the bank (the player
+          # fills it in), the part's info byte as the
+          # player keeps it (Runtime::ClockPlayer::PART_INFO: the voice, and whether it is FM or
+          # noise), its volume, its first patch, the instrument loaded (none), the number of the
+          # log entry its first patch's load makes, and the rank and flags of its channel.
+          PART_STREAM_AT = 2
+          PART_INFO_AT = 6
+          PART_VOLUME_AT = 7
+          PART_PATCH_AT = 8
           PART_METALLIC = 1
 
           # A recorded part's channel byte, and what a recording's row is: its bytes' place in the
@@ -618,10 +638,43 @@ module VBlank
             end
             stretches = IR::Tunes.song_wake_steps(song, @wakes_a_second)
             stop = @number_of.call(Music.stop_entry(song.name))
-            head = [*words_le([total, from]), song_flags(song), channels.size, stretches.size, rank_place(rank) | (above << RANK_ABOVE_SHIFT), *words_le([stop])]
-            channels.each { |part, channel| head.concat([channel == RECORDED_CHANNEL ? RECORDED_PART : channel, part.volume, part_start_patch(part), part_flags(part), 0, 0, *words_le([part_start_entry(channel, part)])]) }
+            infos = channels.map { |part, channel| part_info(part, channel == RECORDED_CHANNEL ? RECORDED_PART : channel) }
+            head = [*words_le([total, from]), rank_place(rank) | (above << RANK_ABOVE_SHIFT), channels.size, stretches.size, song_flags(song), *words_le([stop]),
+                    voice_bits(infos, fm: false), voice_bits(infos, fm: true)]
+            waits = streams.map { |stream| first_wait_of(stream.body) }
+            channels.each_with_index do |(part, channel), number|
+              head.concat([*words_le([waits.fetch(number).first + 1]), 0, 0, 0, 0, infos.fetch(number), part.volume, part_start_patch(part), NO_PATCH, *words_le([part_start_entry(channel, part)]), rank_place(rank), 0])
+            end
             stretches.each { |at, step| head.concat(words_le([at, step])) }
-            Record.new(head: head, streams: streams, place_slots: channels.each_index.map { |number| [SONG_HEAD_BYTES + (number * PART_BYTES) + PART_STREAM_AT, 0] })
+            Record.new(head: head, streams: streams, place_slots: channels.each_index.map { |number| [SONG_HEAD_BYTES + (number * PART_BYTES) + PART_STREAM_AT, waits.fetch(number).last] })
+          end
+
+          # A stream's first wait in ticks, and how many bytes it takes (one, or two if long).
+          def first_wait_of(body) = body.first < 0x80 ? [body.first, 1] : [((body.first & 0x7F) << 8) | body.fetch(1), 2]
+
+          # A part's info byte as the player keeps it (Runtime::ClockPlayer::PART_INFO): an FM part
+          # (a recorded one is the seventh FM voice, which no chip has) its voice and FM_BIT, the
+          # noise part the noise voice with NOISE_BIT and, for a metallic one, RATTLE_BIT, any other
+          # its PSG voice.
+          def part_info(part, channel)
+            player = Runtime::ClockPlayer
+            if channel >= IR::Tunes::FM_CHANNEL
+              (channel - IR::Tunes::FM_CHANNEL) | (1 << player::FM_BIT)
+            elsif channel == ChipWrites::NOISE_VOICE + 1
+              (1 << player::NOISE_BIT) | ChipWrites::NOISE_VOICE | (part_flags(part) == PART_METALLIC ? 1 << player::RATTLE_BIT : 0)
+            else
+              channel - 1
+            end
+          end
+
+          # The voices a song's parts play, a bit each: the PSG's, or (with +fm+) the FM chip's.
+          def voice_bits(infos, fm:)
+            player = Runtime::ClockPlayer
+            infos.reduce(0) do |bits, info|
+              next bits if info.anybits?(1 << player::FM_BIT) != fm
+
+              bits | (fm ? ((info & 7) < 6 ? 1 << (info & 7) : 0) : 1 << (info & 3))
+            end
           end
 
           # An effect as the Z80 starts it: for each part, EFFECT_PART_BYTES that are what the
@@ -638,7 +691,7 @@ module VBlank
             past = []
             channels.each_with_index do |(part, channel), number|
               body = streams.fetch(number).body
-              wait, bytes = body.first < 0x80 ? [body.first, 1] : [((body.first & 0x7F) << 8) | body.fetch(1), 2]
+              wait, bytes = first_wait_of(body)
               past << bytes
               info = if IR::Tunes.part_kind(part) == :noise
                        0x80 | ChipWrites::NOISE_VOICE | (part_flags(part) == PART_METALLIC ? 1 << Runtime::ClockPlayer::RATTLE_BIT : 0)

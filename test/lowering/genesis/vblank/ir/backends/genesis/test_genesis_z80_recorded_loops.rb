@@ -271,7 +271,7 @@ class TestGenesisZ80RecordedLoops < Minitest::Test
 
   # The longest wake of loading_with_loop, as measured in the emulator: exact, so a wake
   # that grows fails and one that shrinks is recorded.
-  LOADING_WAKE_PIN_TSTATES = 29_035
+  LOADING_WAKE_PIN_TSTATES = 29_034
 
   private def bell = VBlank::Audio::FMInstrument.new(algorithm: 4, feedback: 3, operators: [{ multiple: 1, attack: 31, decay: 8, sustain_level: 6, release: 7 },
                                                                                             { multiple: 14, total_level: 30, attack: 31, decay: 12 },
