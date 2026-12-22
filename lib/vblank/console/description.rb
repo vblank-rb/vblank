@@ -225,8 +225,8 @@ module VBlank
       #
       # +timer_this_frame_plays_at_call+ marks a console whose build plays such a request where the
       # call is, as a game with no timer does. Everywhere else a request with `this_frame: true` on
-      # a timer is stamped at the moment of the call, and the first wake after it takes it up. The
-      # Color and DOS are the ones left on the old way, and an effect cannot be asked for so on
+      # a timer is stamped at the moment of the call, and the first wake after it takes it up. DOS
+      # is the one left on the old way, and an effect cannot be asked for so on
       # them.
       #
       # +timer_hears_last_request_alone+ marks a console whose timer wakes can hear the last of
@@ -618,7 +618,6 @@ module VBlank
                             sound_timer_rate: Rational(4_194_304, 35_112), sound_walks_every_due_tick: true,
                             cycles_a_second: 4_194_304, cycles_a_frame: 70_224,
                             timer_requests_wait_for_pass_end: true, timer_rows_end_with_frame: true,
-                            timer_this_frame_plays_at_call: true,
                             # A pass's sound words are heard from the blank that ends it, on the
                             # blank's clock too (Runtime::DriverTimer's request list, published as
                             # the pass ends).
@@ -1042,7 +1041,7 @@ module VBlank
                           # the pass ends: the runtime keeps the requests until the pass's wait
                           # ends (Runtime::Music, rt_music_pass_close).
                           timer_requests_wait_for_pass_end: true,
-                          # The only console besides the Color still to play the old way.
+                          # The only console still to play the old way.
                           timer_this_frame_plays_at_call: true,
                           cycles_a_frame: DOSHardware::LINES_A_FRAME.fetch(:mode_13h) * DOSHardware::DOTS_A_LINE,
                           # The processor mixes recordings into one stream the Sound Blaster plays by DMA,

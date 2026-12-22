@@ -68,6 +68,9 @@ module VBlank
           # (GBC::SoundLog#call_cycles).
           def sound_calls_made = @sound_log.call_cycles
 
+          # Each call a game on a driver's timer stamped (GBC::SoundLog#call_stamps).
+          def sound_calls_stamped = @sound_log.call_stamps
+
           # The console's clock as the game played or stopped a recording, in the order made
           # (GBC::SoundLog#recording_cycles).
           def recordings_called = @sound_log.recording_cycles

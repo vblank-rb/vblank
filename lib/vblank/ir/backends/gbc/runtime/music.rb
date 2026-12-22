@@ -320,7 +320,8 @@ module VBlank
                      timer: nil, blank: nil)
               sharing = !effects.empty?
               if timer || blank
-                emit_timer_game_side(asm, memory, sharing, level, rows_bent: rows_bent && songs, blank: !blank.nil?)
+                emit_timer_game_side(asm, memory, sharing, level, rows_bent: rows_bent && songs, blank: !blank.nil?,
+                                                                  sends_at_rows: timer ? timer.rows.any? : false)
               else
                 emit_game_side(asm, memory, sharing, rows_bent && songs)
               end
@@ -761,7 +762,7 @@ module VBlank
             # (Runtime::DriverTimer), and the apply routines are what a wake does with it, with the
             # number named in E. A tune named `this_frame: true` has the whole list acted on first
             # and takes its first tick here (Reference::SoundProgram#play_here).
-            def emit_timer_game_side(asm, memory, sharing, level, rows_bent: false, blank: false)
+            def emit_timer_game_side(asm, memory, sharing, level, rows_bent: false, blank: false, sends_at_rows: false)
               timer = DriverTimer
               sent = memory[timer::NAMED_SENT]
               %w[rt_music_play rt_music_play_now].each do |name|
@@ -770,11 +771,25 @@ module VBlank
                 asm.load(:a, [:hl])
                 asm.inc(:a)
                 if name == "rt_music_play"
+                  # A song already sent is not sent again, save at a row: a call made after it
+                  # can change the song before the row comes, which the row then changes back.
+                  if sends_at_rows
+                    asm.load(:b, :a)
+                    asm.load(:a, [memory[timer::ROW]])
+                    asm.and_a(:a)
+                    asm.load(:a, :b)
+                    asm.jump_relative(:nz, "rt_music_play_unsent")
+                  end
                   asm.load(:hl, sent)
                   asm.cp_a([:hl])
                   asm.ret(:z)
+                  asm.label("rt_music_play_unsent") if sends_at_rows
                 end
                 asm.load(:c, :a)
+                if name == "rt_music_play_now" && DriverTimer.stamps_calls?(memory)
+                  emit_timer_song_call(asm, memory, sent)
+                  next
+                end
                 if blank && name == "rt_music_play_now"
                   # The whole of it runs with only the display's interrupt let in, as the first
                   # frame does: the list is not touched by the blank's interrupt, and a bent row is
@@ -895,6 +910,24 @@ module VBlank
 
               asm.label("rt_sfx_ask_apply")
               asm.ret
+            end
+
+            # The rest of rt_music_play_now where calls are stamped (DriverTimer#emit_call_made), C
+            # the tune and one: it goes on the list, with the volume before it, and is heard from
+            # the moment of the call. A wake starts it, as it does a tune named plainly.
+            def emit_timer_song_call(asm, memory, sent)
+              asm.di
+              asm.call("rt_timer_call_level")
+              asm.load(:b, DriverTimer::SONG)
+              asm.call("rt_timer_send")
+              asm.jump_relative(:nz, "rt_music_play_now_full")
+              # The call is heard among the rows by its moment (DriverTimer#emit_call_publish), so
+              # no song is taken as the last heard: the next one named is sent, whichever it is.
+              asm.xor_a(:a)
+              asm.load([sent], :a)
+              asm.call("rt_timer_call_made")
+              asm.label("rt_music_play_now_full")
+              asm.reti
             end
 
             # rt_music_play(song): start it at the next frame, unless it is the one named

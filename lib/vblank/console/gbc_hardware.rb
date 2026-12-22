@@ -215,6 +215,9 @@ module VBlank
       SCREEN_WIDTH = 160
       SCREEN_HEIGHT = 144
       LINES = 154
+      # The processor's cycles from an interrupt being taken to its first instruction: five of its
+      # machine cycles (Pan Docs, "Interrupts", "Interrupt Handling").
+      INTERRUPT_DISPATCH_CYCLES = 20
       SPRITES = 40
       SPRITES_ON_A_LINE = 10
       # Every entry of the sprite table is drawn 8×8, or every one 8×16 (LCDC_TALL_SPRITES): one

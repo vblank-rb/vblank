@@ -183,9 +183,52 @@ module VBlank
           def play_on_interpreter(program, frames, width, height, save)
             blanks = blank_cycles
             @blank_clock = blank_clock = blanks.size >= 2 && IR::Tunes.effect_interrupt_rate(program).nil?
-            @sound_call_frames = blank_clock ? sound_calls_made.map { |cycles| frames_at(cycles, blanks) } : []
+            @call_stamp_difference = nil
+            @sound_call_frames = if blank_clock then sound_calls_made.map { |cycles| frames_at(cycles, blanks) }
+                                 else stamped_call_moments(blanks)
+                                 end
             @recording_call_frames = (recordings_called.map { |cycles| frames_at(cycles, blanks) } if blank_clock)
             super
+          end
+
+          # A call stamped on a line the console's clock does not bear out is reported ahead of what
+          # follows from it, since the interpreter is played to the stamp.
+          def late_moments_difference = @call_stamp_difference || super
+
+          # The moment each call a timer game stamped was made at, in the order made and in the
+          # interpreter's frames: the start of the line stamped. Nil for one made before the first
+          # blank, which the interpreter makes at the blank that starts its pass. A stamp on a line
+          # the screen was not on as it was read is kept to fail the run with.
+          def stamped_call_moments(blanks)
+            return [] if blanks.size < 2
+
+            sound_calls_stamped.map.with_index(1) do |stamp, number|
+              next nil if stamp.reading_from < blanks.first
+
+              line = (stamp.frame * Console::GBCHardware::LINES) + stamp.line
+              check_call_line(line, stamp, number, blanks)
+              call_moment(Rational(line, Console::GBCHardware::LINES))
+            end
+          end
+
+          def call_moment(frames) = frames
+
+          def check_call_line(line, stamp, number, blanks)
+            read_between = line_at(stamp.reading_from, blanks)..line_at(stamp.reading_to, blanks)
+            return if read_between.cover?(line)
+
+            @call_stamp_difference ||= "request #{number} made this frame was stamped as made on line #{line} of the screen's " \
+                                       "clock, which was on line #{read_between.to_a.join(' or ')} as it was read"
+          end
+
+          # The screen line at +cycle+, counted from the line the first frame's blank started. A
+          # blank's interrupt is taken no sooner than its dispatch after its line starts, so that
+          # much comes off the clock of the earliest one.
+          def line_at(cycle, blanks)
+            spacing = blank_spacing
+            line_cycles = spacing / Console::GBCHardware::LINES
+            start = steady_first_blank(blanks, spacing) - Console::GBCHardware::INTERRUPT_DISPATCH_CYCLES
+            Console::GBCHardware::LINES + ((cycle - start) / line_cycles).floor
           end
 
           # The same clock on both sides, started at the same moment (#clock_at): the Color's chip,

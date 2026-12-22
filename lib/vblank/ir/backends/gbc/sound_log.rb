@@ -57,7 +57,8 @@ module VBlank
                          rt_clip_play rt_clip_stop rt_blank_wake rt_shown_is_passes rt_music_owed_next rt_vblank_music_done
                          rt_wait_vblank rt_timer_alarm_decided rt_wake_decided rt_timer_alarm_holds rt_wake_holds
                          rt_timer_alarm_waits rt_wake_waits rt_timer_wake rt_timer_run_held_for_blank
-                         rt_timer_run_waiting rt_stop_with_state] +
+                         rt_timer_run_waiting rt_stop_with_state rt_timer_calling rt_timer_line_read
+                         rt_timer_line_told rt_timer_called] +
                       RELEVELS.keys + WOBBLE_TURNS.keys + SHAPE_CHANGES.keys +
                       SWELLS_HELD.keys + SWELLS_ON.keys).freeze
 
@@ -122,6 +123,8 @@ module VBlank
             @own = [] # the game's own sounds on a timer, since the last wait ended: logged after the pass's wakes
             @own_cycles = [] # the same for @own
             @call_cycles = [] # the console's clock as the game made each call to start a song or effect this frame
+            @call_stamps = [] # each such call a timer game stamped (CallStamp)
+            @calling_cycle = @line_read_cycle = nil
             @recording_cycles = [] # the console's clock as the game played or stopped a recording
             @clip_routine_reached = false # a recording's play or stop routine ran, and its log entry follows
             @arrivals = [] # every arrival the log reads, in the order the processor made them (Arrival)
@@ -144,6 +147,15 @@ module VBlank
           # The console's clock as the game called rt_music_play_now or an effect's rt_sfx_now, one
           # for each `this_frame: true` it wrote, in the order it reached them.
           attr_reader :call_cycles
+
+          # One call a game on a driver's timer stamped (Runtime::DriverTimer's rt_timer_call_made):
+          # the console's clock either side of the one instruction that read the screen's line, the
+          # frame and
+          # the line it stamped, the line counted from that frame's blank.
+          CallStamp = Data.define(:reading_from, :reading_to, :frame, :line)
+
+          # Each call stamped, in the order made.
+          attr_reader :call_stamps
 
           # The console's clock as the game logged a play or stop of a recording (the entry is made
           # as the call is), one for each it wrote, in the order it reached them.
@@ -168,6 +180,7 @@ module VBlank
             "rt_wait_vblank" => :wait_begins, # the game's pass reaches its wait
             "rt_wait_vblank_buttons" => :wait_over, # the wait is over, the next pass begins
             "rt_sfx_ask_apply" => :other, "rt_stop_with_state" => :other,
+            "rt_timer_calling" => :other, "rt_timer_line_read" => :other, "rt_timer_line_told" => :other, "rt_timer_called" => :other, # a call stamped
             "rt_timer_alarm_decided" => :wake_decided, "rt_wake_decided" => :wake_decided, # a timer wake is due
             "rt_timer_alarm_holds" => :wake_held, "rt_wake_holds" => :wake_held, # ...and waits for the blank's copies
             "rt_timer_alarm_waits" => :wake_waits, "rt_wake_waits" => :wake_waits, # ...and waits for the next pass
@@ -229,7 +242,7 @@ module VBlank
 
           # Reads +arrivals+ (Core#take_arrivals), oldest first, into the log.
           def read(arrivals)
-            arrivals.each do |pc, af, bc, _de, hl, _sp, back, handed, cycle|
+            arrivals.each do |pc, af, bc, de, hl, _sp, back, handed, cycle|
               @blank_cycles << cycle if pc == Console::GBCHardware::VBLANK_VECTOR
               @arrivals << Arrival.new(pc == Console::GBCHardware::VBLANK_VECTOR ? :blank : :interrupt, cycle) if INTERRUPT_VECTORS.include?(pc)
               next unless record_new_arrival!(pc, back)
@@ -264,6 +277,10 @@ module VBlank
                 @recording_cycles << cycle
                 @clip_routine_reached = true
               when "rt_music_play_now", "rt_sfx_now" then @call_cycles << cycle
+              when "rt_timer_calling" then @calling_cycle = cycle
+              when "rt_timer_line_read", "rt_timer_line_told" then @line_read_cycle = cycle
+              when "rt_timer_called"
+                @call_stamps << CallStamp.new(reading_from: @calling_cycle, reading_to: @line_read_cycle, frame: de, line: bc >> 8)
               when "rt_sfx_ask_apply" then @ask_cycles << cycle
               when "rt_timer_wake" then note_wake_played
               when "rt_wait_vblank_buttons"

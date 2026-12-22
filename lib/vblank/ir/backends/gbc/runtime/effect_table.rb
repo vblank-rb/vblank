@@ -706,6 +706,25 @@ module VBlank
               asm.label("rt_sfx_now")
               asm.load(:c, :a)
               asm.di
+              DriverTimer.stamps_calls?(memory) ? emit_timer_effect_call(asm) : emit_timer_effect_here(asm, memory)
+
+              asm.label("rt_sfx_ask_apply")
+              asm.load(:a, :e)
+              asm.jump("rt_sfx_decide")
+            end
+
+            # rt_sfx_now where calls are stamped (DriverTimer#emit_call_made), C the effect: heard
+            # from the moment of the call, and started by a wake.
+            def emit_timer_effect_call(asm)
+              asm.call("rt_timer_call_level")
+              asm.load(:b, DriverTimer::EFFECT)
+              asm.call("rt_timer_send")
+              asm.call(:z, "rt_timer_call_made")
+              asm.reti
+            end
+
+            # rt_sfx_now where the effect starts at the call, the list acted on first.
+            def emit_timer_effect_here(asm, memory)
               asm.push(:bc)
               asm.call("rt_timer_drain_all") # makes room for it
               asm.pop(:bc)
@@ -725,10 +744,6 @@ module VBlank
                 asm.call("rt_sfx_start_here")
               end
               asm.reti
-
-              asm.label("rt_sfx_ask_apply")
-              asm.load(:a, :e)
-              asm.jump("rt_sfx_decide")
             end
 
             # The one of its group sounding is asked for or running, so it is awake: the walk is over

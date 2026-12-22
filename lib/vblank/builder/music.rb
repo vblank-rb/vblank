@@ -110,8 +110,8 @@ module VBlank
       # * `name` - the song's name, from `song`.
       # * `this_frame:` - `true` to start it here, and play its second frame on the next frame,
       #   instead of starting on the next frame. In a game whose sound driver has a timer, the song
-      #   is sent at the moment of the call instead, and the first wake after it takes it up (the
-      #   Color and DOS still start it at the call).
+      #   is sent at the moment of the call instead, and the first wake after it takes it up (DOS
+      #   still starts it at the call).
       # * `sent_after_rows:` - the screen row the request is sent at, counted from the start of the
       #   vertical blank, in the pass that asks. The sound driver picks it up on its next wake, and where
       #   a song's start sets the effects' count, the count is set there (`sound_driver`).

@@ -56,7 +56,8 @@ module VBlank
             Plan = Data.define(:clock, :song_steps, :effect_step, :on_song_tempo, :count_at_song_start,
                                :starts_on_tick, :silent_stops_ticks, :effects_at_once,
                                :keeps_last_request, :rows, :request_room,
-                               :uses_line_interrupt, :sends_beside_rows, :blank, :switching, :delays)
+                               :uses_line_interrupt, :sends_beside_rows, :blank, :switching, :delays,
+                               :stamps_calls)
 
             # The plan of a program whose driver names a timer, or nil.
             def self.plan_of(program, songs)
@@ -80,7 +81,15 @@ module VBlank
                        uses_line_interrupt: line_interrupt_used_by?(program),
                        sends_beside_rows: line_interrupt_used_by?(program), blank: false,
                        switching: timeline.switching?,
-                       delays: delay_cycles.map { |cycles| (cycles * clock.unit).to_i })
+                       delays: delay_cycles.map { |cycles| (cycles * clock.unit).to_i },
+                       stamps_calls: stamps_calls_in?(program))
+            end
+
+            # Whether the game asks for a song or an effect `this_frame: true`, which on a timer is
+            # stamped at the moment of the call (rt_timer_call_made). Only such a game carries the
+            # routine and the table of line times.
+            def self.stamps_calls_in?(program)
+              program.walk.any? { |node| (node.kind == :play_song || node.kind == :play_from_list || node.kind == :play_sound_effect) && node.this_frame }
             end
 
             # The delays a game's changes to the timer name (`first_wake_after:`, nil for one wake's
@@ -116,7 +125,7 @@ module VBlank
                        starts_on_tick: false, silent_stops_ticks: false, effects_at_once: false, keeps_last_request: false,
                        rows: [], request_room: ((sites + 1) * 2).clamp(LEAST_REQUESTS, MOST_REQUESTS),
                        uses_line_interrupt: false, sends_beside_rows: line_interrupt_used_by?(program), blank: true,
-                       switching: false, delays: [])
+                       switching: false, delays: [], stamps_calls: false)
             end
 
             # Whether the game bends a background's rows or has a status bar cover its sprites,
@@ -139,7 +148,8 @@ module VBlank
               looped = false
               visit = lambda do |node, loops|
                 if REQUEST_KINDS.include?(node.kind)
-                  sites += 1
+                  # A call asked `this_frame: true` can send the music volume ahead of itself.
+                  sites += node.attrs[:this_frame] ? 2 : 1
                   looped ||= loops > 1
                 end
                 inside = case node.kind
@@ -164,7 +174,7 @@ module VBlank
                 next unless loop.kind == :repeat && loop.count.kind == :int && never?(loop.stop_when)
                 next if loop.walk.any? { |node| MAY_NOT_ASK_EVERY_TURN.include?(node.kind) }
 
-                asks = loop.count.value * loop.children.count { |node| plain_effect_request?(node) }
+                asks = loop.count.value * loop.children.count { |node| listed_effect_request?(node) }
                 raise GBC::LoweringError, too_many_requests_message(asks, loop) if asks > MOST_REQUESTS
               end
             end
@@ -175,8 +185,8 @@ module VBlank
 
             def self.never?(condition) = condition.nil? || (condition.kind == :int && condition.value.zero?)
 
-            def self.plain_effect_request?(node)
-              %i[play_sound_effect play_from_list].include?(node.kind) && !node.this_frame && node.sent_after_rows.nil?
+            def self.listed_effect_request?(node)
+              %i[play_sound_effect play_from_list].include?(node.kind) && node.sent_after_rows.nil?
             end
 
             def self.too_many_requests_message(asks, loop)
@@ -271,6 +281,18 @@ module VBlank
             REQUEST_BYTES = 8 # Must be 8: a request's place is found by doubling three times
             FRAME_AT = 2
             ROW_AT = 4
+            LINE_AT = 5 # A call's line, counted from its frame's blank
+
+            # ROW_AT of a request made where the game asked (`this_frame: true`); a row is its place
+            # in Plan#rows and one, and 0 is the frame's blank.
+            CALL_ROW = 255
+            # The row of a plain request in a game that stamps calls, until the pass's end or a
+            # call stamps what follows it: it is heard with the next request on the list.
+            WITH_NEXT = 254
+
+            # The frame, then the line, of the call being stamped (rt_timer_call_made).
+            CALL_STAMP = "rt timer call stamp"
+            CALL_STASH = "rt timer call stash" # a row held while a call's requests move ahead of it
 
             # A request's kind.
             SONG = 1
@@ -294,6 +316,7 @@ module VBlank
                 NAMED_SENT => 1, ROW => 1, ASKED => 1, PUBLISHED => 1,
                 NEWLY_PUBLISHED => 1,
                 LIST => plan.request_room * REQUEST_BYTES }.merge(plan.switching ? CLOCK_MEMORY : {})
+                                                           .merge(plan.stamps_calls ? { CALL_STAMP => 3, CALL_STASH => REQUEST_BYTES } : {})
                                                            .each { |name, bytes| memory.reserve(name, bytes) }
             end
 
@@ -310,6 +333,9 @@ module VBlank
             end
 
             def any?(memory) = memory.reserved?(ON)
+
+            # Whether the game stamps a call at its moment (Plan#stamps_calls).
+            def stamps_calls?(memory) = memory.reserved?(CALL_STAMP)
 
             # Whether the game changes its sound driver's clock (Plan#switching).
             def changes_clock?(memory) = memory.reserved?(CLOCK_MODE)
@@ -336,6 +362,7 @@ module VBlank
               emit_wake(asm, memory, plan, level: level, effects: effects, plays_once: plays_once, steps: steps)
               emit_counts(asm, memory, plan)
               emit_requests(asm, memory, plan, level)
+              emit_call_made(asm, memory, plan, level) if plan.stamps_calls
               emit_may_start(asm, memory, plan)
               emit_clock_changes(asm, memory, plan) if plan.switching
             end
@@ -1584,8 +1611,9 @@ module VBlank
 
             # The list of requests. rt_timer_send takes a kind in B and what it names in C, with
             # interrupts held off. It answers Z where it took the request, and NZ where the list is
-            # full and it did not, keeping C either way: a caller that remembers what it last sent
-            # remembers it only on Z, so it sends it again.
+            # full and it did not, keeping C either way (save for a song sent at a row, which comes
+            # back nought): a caller that remembers what it last sent remembers it only on Z, so it
+            # sends it again.
             def emit_requests(asm, memory, plan, level)
               list = memory[LIST]
               asked = memory[ASKED]
@@ -1604,7 +1632,7 @@ module VBlank
               asm.load([:hli], :a)
               asm.inc(:hl)
               asm.inc(:hl)
-              asm.load([:hl], 0)
+              asm.load([:hl], stamps_calls?(memory) ? WITH_NEXT : 0)
               asm.load(:hl, asked)
               asm.inc([:hl])
               asm.xor_a(:a)
@@ -1671,6 +1699,16 @@ module VBlank
               asm.jump_relative(:z, "rt_timer_send_placed")
               asm.dec(:a)
               emit_request_address(asm, list + FRAME_AT)
+              if stamps_calls?(memory)
+                # One heard with the request after it, which the row has just gone ahead of.
+                asm.inc(:hl)
+                asm.inc(:hl)
+                asm.load(:a, [:hl])
+                asm.dec(:hl)
+                asm.dec(:hl)
+                asm.cp_a(WITH_NEXT)
+                asm.jump_relative(:z, "rt_timer_send_back")
+              end
               asm.load(:a, [memory[END_FRAME]])
               asm.cp_a([:hl])
               asm.jump_relative(:nz, "rt_timer_send_placed")
@@ -1679,9 +1717,11 @@ module VBlank
               asm.cp_a([:hl])
               asm.jump_relative(:nz, "rt_timer_send_placed")
               asm.inc(:hl)
+              emit_send_place_past_call(asm, row) if stamps_calls?(memory)
               asm.load(:a, [row])
               asm.cp_a([:hl])
               asm.jump_relative(:nc, "rt_timer_send_placed")
+              asm.label("rt_timer_send_back") if stamps_calls?(memory)
               asm.dec(:b)
               asm.jump_relative("rt_timer_send_place")
               asm.label("rt_timer_send_placed")
@@ -1726,9 +1766,37 @@ module VBlank
               asm.inc([:hl])
               asm.load(:hl, published)
               asm.inc([:hl])
+              # A song sent at a row is heard before what was sent earlier and waits for a later
+              # moment, so which song the game asked for last is not the one heard last: C comes
+              # back nought, which the caller keeps as the song it last sent, so the next one is
+              # sent.
+              asm.load(:a, :b)
+              asm.cp_a(SONG)
+              asm.jump_relative(:nz, "rt_timer_send_at_row_done")
+              asm.load(:c, 0)
+              asm.label("rt_timer_send_at_row_done")
               asm.xor_a(:a)
               asm.ret
               asm.label("rt_timer_send_plain")
+            end
+
+            # In rt_timer_send_place, HL at a published request's row: a call made earlier in this
+            # frame stays ahead of the row being sent where the row is on a later line, and goes
+            # after it where the row is that line or an earlier one.
+            def emit_send_place_past_call(asm, row)
+              asm.load(:a, [:hl])
+              asm.cp_a(CALL_ROW)
+              asm.jump_relative(:nz, "rt_timer_send_not_call")
+              asm.inc(:hl)
+              asm.load(:c, [:hl]) # the call's line
+              asm.load(:a, [row])
+              asm.call("rt_timer_row_lines")
+              asm.load(:d, :a)
+              asm.load(:a, :c)
+              asm.cp_a(:d)
+              asm.jump_relative(:c, "rt_timer_send_placed")
+              asm.jump_relative("rt_timer_send_back")
+              asm.label("rt_timer_send_not_call")
             end
 
             # rt_timer_publish: the pass is over, so what it sent is heard from the blank that ends
@@ -1795,6 +1863,7 @@ module VBlank
               asm.load([:hli], :a)
               asm.load(:a, :d)
               asm.load([:hli], :a)
+              asm.load([:hl], 0) if stamps_calls?(memory) # heard from the blank, not with the next
               (REQUEST_BYTES - 2).times { asm.inc(:hl) }
               asm.dec(:b)
               asm.jump_relative(:nz, "rt_timer_publish_each")
@@ -2014,6 +2083,17 @@ module VBlank
               asm.jump_relative(:z, "rt_timer_pick_up_counted")
               asm.load(:a, :b)
               emit_request_address(asm, list + FRAME_AT)
+              if plan.stamps_calls
+                # One heard with the next is counted, and taken off again below where the next
+                # is not due.
+                asm.inc(:hl)
+                asm.inc(:hl)
+                asm.load(:a, [:hl])
+                asm.dec(:hl)
+                asm.dec(:hl)
+                asm.cp_a(WITH_NEXT)
+                asm.jump_relative(:z, "rt_timer_pick_up_due")
+              end
               # Due while the wake's frame, less the request's, is not below nought.
               asm.load(:a, [frame])
               asm.sub_a([:hl])
@@ -2023,22 +2103,36 @@ module VBlank
               asm.sbc_a([:hl])
               asm.bit(7, :a)
               asm.jump_relative(:nz, "rt_timer_pick_up_counted")
-              unless plan.rows.empty?
-                # ...and in the request's own frame, once the wake is as far in as its row.
+              if plan.rows.any? || plan.stamps_calls
+                # ...and in the request's own frame, once the wake is as far in as its row, or the
+                # line its call was made on.
                 asm.or_a(:e)
                 asm.jump_relative(:nz, "rt_timer_pick_up_due")
                 asm.inc(:hl)
                 asm.load(:a, [:hl])
-                asm.call("rt_timer_before_row")
-                asm.jump(:c, "rt_timer_pick_up_counted")
-                asm.label("rt_timer_pick_up_due")
+                emit_pick_up_call(asm) if plan.stamps_calls
+                unless plan.rows.empty?
+                  asm.call("rt_timer_before_row")
+                  asm.jump(:c, "rt_timer_pick_up_counted")
+                end
               end
+              asm.label("rt_timer_pick_up_due") if plan.rows.any? || plan.stamps_calls
               asm.inc(:b)
               asm.jump_relative("rt_timer_pick_up_count")
               asm.label("rt_timer_pick_up_counted")
               asm.load(:a, :b)
               asm.and_a(:a)
               asm.ret(:z)
+              if plan.stamps_calls
+                asm.dec(:a)
+                emit_request_address(asm, list + ROW_AT)
+                asm.load(:a, [:hl])
+                asm.cp_a(WITH_NEXT)
+                asm.jump_relative(:nz, "rt_timer_act_counted")
+                asm.dec(:b)
+                asm.jump_relative("rt_timer_pick_up_counted")
+                asm.label("rt_timer_act_counted")
+              end
               asm.jump("rt_timer_act")
 
               asm.label("rt_timer_drain_all")
@@ -2100,6 +2194,393 @@ module VBlank
 
               emit_replaced(asm, memory) if plan.keeps_last_request
               emit_before_row(asm, memory, plan) unless plan.rows.empty?
+              emit_before_call(asm, memory, plan) if plan.stamps_calls
+            end
+
+            # In rt_timer_pick_up_count, A = a request's row and HL at it: a call's is held to the
+            # line it was made on, and goes to the place a row's compare would.
+            def emit_pick_up_call(asm)
+              asm.cp_a(CALL_ROW)
+              asm.jump_relative(:nz, "rt_timer_pick_up_row")
+              asm.inc(:hl)
+              asm.load(:a, [:hl])
+              asm.call("rt_timer_before_call")
+              asm.jump(:c, "rt_timer_pick_up_counted")
+              asm.jump_relative("rt_timer_pick_up_due")
+              asm.label("rt_timer_pick_up_row")
+            end
+
+            # rt_timer_before_call: A = the line a call was made on, counted from its frame's blank.
+            # Carry set while the wake's moment is not past the start of that line. The table holds,
+            # for each line, one unit past its start, so a wake exactly on the start does not hear
+            # the call: the call comes after it on that line.
+            def emit_before_call(asm, memory, plan)
+              into = memory[INTO_FRAME]
+              asm.label("rt_timer_before_call")
+              asm.load(:l, :a)
+              asm.load(:h, 0)
+              asm.add_hl(:hl)
+              asm.add_hl(:hl)
+              asm.load(:de, "rt_timer_call_times")
+              asm.add_hl(:de)
+              4.times do |byte|
+                asm.load(:a, [into + byte])
+                byte.zero? ? asm.sub_a([:hl]) : asm.sbc_a([:hl])
+                asm.inc(:hl)
+              end
+              asm.ret
+              asm.label("rt_timer_call_times")
+              Console::GBCHardware::LINES.times do |line|
+                units = (line * plan.clock.line).floor + 1
+                asm.data_bytes((0..3).map { |byte| (units >> (8 * byte)) & 0xFF })
+              end
+            end
+
+            # ### A call the game makes where it asks (`this_frame: true`)
+            #
+            # The request just sent, and what the pass sent plainly before it, are heard from this
+            # moment: they are published now, stamped with this frame and the line the screen is on,
+            # in the order sent. A change of the clock is left for the blank that ends the pass.
+            # Called with interrupts off, so no wake runs between the line being read and the
+            # requests being published. No such request has a row (`sent_after_rows:`), which the
+            # build refuses beside `this_frame:`.
+            def emit_call_made(asm, memory, plan, level)
+              h = Console::GBCHardware
+              stamp = memory[CALL_STAMP]
+              asm.label("rt_timer_call_level") # the volume the call takes with it; keeps BC
+              if level
+                asm.push(:bc)
+                # Working the volume out is long enough, on top of the send, to make a bent row
+                # late, so the row's interrupt is let in over it.
+                if plan.uses_line_interrupt
+                  emit_only_line_interrupt_on(asm)
+                  asm.ei
+                end
+                asm.call("rt_music_level_of_game")
+                if plan.uses_line_interrupt
+                  asm.di
+                  emit_interrupts_back_on(asm)
+                end
+                asm.load(:a, [memory[LEVEL_SENT]])
+                asm.cp_a(:c)
+                asm.jump_relative(:z, "rt_timer_call_level_said")
+                asm.load(:b, VOLUME)
+                asm.call("rt_timer_send")
+                asm.jump_relative(:nz, "rt_timer_call_level_said")
+                asm.load(:a, :c)
+                asm.load([memory[LEVEL_SENT]], :a)
+                asm.label("rt_timer_call_level_said")
+                asm.pop(:bc)
+              end
+              asm.ret
+
+              asm.label("rt_timer_call_made")
+              if plan.uses_line_interrupt
+                # A bent row's interrupt that came due while the request was listed is taken
+                # here, or the reading and stamping would make it later still.
+                emit_only_line_interrupt_on(asm)
+                asm.ei
+                asm.nop
+                asm.di
+                emit_interrupts_back_on(asm)
+              end
+              emit_read_call_moment(asm, memory)
+              asm.label("rt_timer_called") # B = the line from the frame's blank, DE = the frame
+              asm.load(:a, :e)
+              asm.load([stamp], :a)
+              asm.load(:a, :d)
+              asm.load([stamp + 1], :a)
+              asm.load(:a, :b)
+              asm.load([stamp + 2], :a)
+              return emit_call_publish(asm, memory, plan) unless plan.uses_line_interrupt
+
+              # The list's walk is let in on by a bent row's interrupt, as a send is.
+              emit_only_line_interrupt_on(asm)
+              asm.ei
+              asm.call("rt_timer_call_publish")
+              asm.di
+              emit_interrupts_back_on(asm)
+              asm.call("rt_wake_check") if LineWakes.any?(memory)
+              asm.ret
+              asm.label("rt_timer_call_publish")
+              emit_call_publish(asm, memory, plan)
+            end
+
+            # DE = the frame the screen is on, B = the line, counted from the blank that started the
+            # frame. LY reads 0 for most of line 153 (Pan Docs, "LY"), told from line 0 by the mode
+            # still being the blank's (STAT). A blank that came while interrupts were off is not yet
+            # counted in FRAMES, and its interrupt is waiting.
+            def emit_read_call_moment(asm, memory)
+              h = Console::GBCHardware
+              asm.load(:a, [memory[Frame::FRAMES]])
+              asm.load(:e, :a)
+              asm.load(:a, [memory[Frame::FRAMES] + 1])
+              asm.load(:d, :a)
+              asm.label("rt_timer_calling") # a checked run holds the line to what it was here...
+              asm.load_high(:a, h::LY)
+              asm.label("rt_timer_line_read") # ...to here
+              asm.load(:b, :a)
+              asm.and_a(:a)
+              asm.jump_relative(:nz, "rt_timer_call_lined")
+              # With the screen off, which it is before the game loop, the line stays nought: the
+              # call is at the start of the frame.
+              asm.load_high(:a, h::LCDC)
+              asm.bit(7, :a)
+              asm.jump_relative(:z, "rt_timer_call_frame_read")
+              asm.load_high(:a, h::STAT)
+              # ...or to here where the counter read nought, which the mode alone tells apart from
+              # line 153: the line is the one the screen was on as that was read.
+              asm.label("rt_timer_line_told")
+              asm.and_a(3)
+              asm.cp_a(1)
+              asm.jump_relative(:nz, "rt_timer_call_lined")
+              asm.load(:b, h::LINES - 1)
+              asm.label("rt_timer_call_lined")
+              asm.load(:a, :b)
+              asm.cp_a(h::SCREEN_HEIGHT)
+              asm.jump_relative(:c, "rt_timer_call_after_top")
+              asm.sub_a(h::SCREEN_HEIGHT)
+              asm.jump_relative("rt_timer_call_counted")
+              asm.label("rt_timer_call_after_top")
+              asm.add_a(h::LINES - h::SCREEN_HEIGHT)
+              asm.label("rt_timer_call_counted")
+              asm.load(:b, :a)
+              asm.cp_a(h::LINES - h::SCREEN_HEIGHT)
+              asm.jump_relative(:nc, "rt_timer_call_frame_read")
+              asm.load_high(:a, h::IF)
+              asm.and_a(h::INT_VBLANK)
+              asm.jump_relative(:z, "rt_timer_call_frame_read")
+              asm.inc(:de)
+              asm.label("rt_timer_call_frame_read")
+            end
+
+            # rt_timer_call_made's walk of the requests not yet published: each but a change of the
+            # clock is stamped and published. The published requests are in the order they are
+            # heard, so it goes behind them, save the rows of this frame on lines after the call's
+            # (`sent_after_rows:`), which are heard after it.
+            def emit_call_publish(asm, memory, plan)
+              list = memory[LIST]
+              asked = memory[ASKED]
+              published = memory[PUBLISHED]
+              stamp = memory[CALL_STAMP]
+              return emit_call_publish_at_once(asm, memory, plan) unless plan.switching
+
+              asm.load(:a, [published])
+              asm.load(:b, :a)
+              asm.label("rt_timer_call_each")
+              asm.load(:a, [asked])
+              asm.cp_a(:b)
+              asm.ret(:z)
+              asm.load(:a, :b)
+              emit_request_address(asm, list)
+              if plan.switching
+                asm.load(:a, [:hl])
+                asm.cp_a(CLOCK)
+                asm.jump(:z, "rt_timer_call_next")
+              end
+              FRAME_AT.times { asm.inc(:hl) }
+              asm.load(:a, [stamp])
+              asm.load([:hli], :a)
+              asm.load(:a, [stamp + 1])
+              asm.load([:hli], :a)
+              asm.load([:hl], CALL_ROW)
+              asm.inc(:hl)
+              asm.load(:a, [stamp + 2])
+              asm.load([:hl], :a)
+              emit_call_place(asm, memory, plan)
+              asm.load(:hl, published)
+              asm.inc([:hl])
+              asm.label("rt_timer_call_next")
+              asm.inc(:b)
+              asm.jump("rt_timer_call_each")
+              emit_row_lines(asm, plan) unless plan.rows.empty?
+            end
+
+            # The call's own request, the last on the list, stamped, and all before it published
+            # with it: what the pass sent plainly is heard with it (WITH_NEXT), so none of them is
+            # gone through, however many. A published row of this frame on a later line is heard
+            # after all of them: it is taken out and put back behind them. A game whose list may
+            # hold a change of the clock not published goes through them one by one instead.
+            def emit_call_publish_at_once(asm, memory, plan)
+              list = memory[LIST]
+              asked = memory[ASKED]
+              published = memory[PUBLISHED]
+              stamp = memory[CALL_STAMP]
+              asm.load(:a, [asked])
+              asm.dec(:a)
+              emit_request_address(asm, list + FRAME_AT)
+              asm.load(:a, [stamp])
+              asm.load([:hli], :a)
+              asm.load(:a, [stamp + 1])
+              asm.load([:hli], :a)
+              asm.load([:hl], CALL_ROW)
+              asm.inc(:hl)
+              asm.load(:a, [stamp + 2])
+              asm.load([:hl], :a)
+              emit_move_later_rows(asm, memory) unless plan.rows.empty?
+              asm.load(:a, [asked])
+              asm.load([published], :a)
+              asm.ret
+              emit_row_lines(asm, plan) unless plan.rows.empty?
+            end
+
+            # While the last published request is a row of this frame on a line after the call's,
+            # it goes behind the call's requests: held aside, those moved down a place, and put at
+            # the list's end.
+            def emit_move_later_rows(asm, memory)
+              list = memory[LIST]
+              asked = memory[ASKED]
+              published = memory[PUBLISHED]
+              stamp = memory[CALL_STAMP]
+              stash = memory[CALL_STASH]
+              asm.label("rt_timer_call_rows")
+              asm.load(:a, [published])
+              asm.and_a(:a)
+              asm.jump(:z, "rt_timer_call_rows_done")
+              asm.dec(:a)
+              emit_request_address(asm, list + FRAME_AT)
+              asm.load(:a, [stamp])
+              asm.cp_a([:hl])
+              asm.jump(:nz, "rt_timer_call_rows_done")
+              asm.inc(:hl)
+              asm.load(:a, [stamp + 1])
+              asm.cp_a([:hl])
+              asm.jump(:nz, "rt_timer_call_rows_done")
+              asm.inc(:hl)
+              asm.load(:a, [:hl])
+              asm.and_a(:a)
+              asm.jump(:z, "rt_timer_call_rows_done") # heard from the frame's blank
+              asm.cp_a(CALL_ROW)
+              asm.jump(:z, "rt_timer_call_rows_done") # an earlier call
+              asm.call("rt_timer_row_lines")
+              asm.load(:d, :a)
+              asm.load(:a, [stamp + 2])
+              asm.cp_a(:d)
+              asm.jump(:nc, "rt_timer_call_rows_done")
+              asm.load(:a, [published])
+              asm.dec(:a)
+              asm.load([published], :a)
+              emit_request_address(asm, list)
+              asm.load(:de, stash)
+              REQUEST_BYTES.times do
+                asm.load(:a, [:hli])
+                asm.load([:de], :a)
+                asm.inc(:de)
+              end
+              # HL is at the request after it and DE is to be where it was: B requests move down.
+              asm.load(:a, :l)
+              asm.sub_a(REQUEST_BYTES)
+              asm.load(:e, :a)
+              asm.load(:a, :h)
+              asm.sbc_a(0)
+              asm.load(:d, :a)
+              asm.load(:a, [published])
+              asm.load(:b, :a)
+              asm.load(:a, [asked])
+              asm.sub_a(:b)
+              asm.dec(:a)
+              asm.load(:b, :a)
+              asm.label("rt_timer_call_shift")
+              REQUEST_BYTES.times do
+                asm.load(:a, [:hli])
+                asm.load([:de], :a)
+                asm.inc(:de)
+              end
+              asm.dec(:b)
+              asm.jump_relative(:nz, "rt_timer_call_shift")
+              asm.load(:hl, stash)
+              REQUEST_BYTES.times do
+                asm.load(:a, [:hli])
+                asm.load([:de], :a)
+                asm.inc(:de)
+              end
+              asm.jump("rt_timer_call_rows")
+              asm.label("rt_timer_call_rows_done")
+            end
+
+            # The request just stamped, at place B, swapped down to where it is heard: past the
+            # changes of the clock not published (none but those sit between it and the published),
+            # and past each published row of this frame on a later line.
+            def emit_call_place(asm, memory, plan)
+              list = memory[LIST]
+              published = memory[PUBLISHED]
+              stamp = memory[CALL_STAMP]
+              asm.load(:c, :b)
+              asm.label("rt_timer_call_down")
+              asm.load(:a, :c)
+              asm.and_a(:a)
+              asm.jump(:z, "rt_timer_call_placed")
+              asm.load(:a, [published])
+              asm.cp_a(:c)
+              asm.jump_relative(:c, "rt_timer_call_swap") # the one before it is not published
+              if plan.rows.empty?
+                asm.jump("rt_timer_call_placed")
+              else
+                asm.load(:a, :c)
+                asm.dec(:a)
+                emit_request_address(asm, list + FRAME_AT)
+                asm.load(:a, [stamp])
+                asm.cp_a([:hl])
+                asm.jump(:nz, "rt_timer_call_placed")
+                asm.inc(:hl)
+                asm.load(:a, [stamp + 1])
+                asm.cp_a([:hl])
+                asm.jump(:nz, "rt_timer_call_placed")
+                asm.inc(:hl)
+                asm.load(:a, [:hl])
+                asm.and_a(:a)
+                asm.jump(:z, "rt_timer_call_placed") # heard from the frame's blank
+                asm.cp_a(CALL_ROW)
+                asm.jump(:z, "rt_timer_call_placed") # an earlier call
+                asm.call("rt_timer_row_lines")
+                asm.load(:d, :a)
+                asm.load(:a, [stamp + 2])
+                asm.cp_a(:d)
+                asm.jump(:nc, "rt_timer_call_placed")
+              end
+              asm.label("rt_timer_call_swap")
+              asm.dec(:c)
+              emit_swap_with_next(asm, list)
+              asm.jump("rt_timer_call_down")
+              asm.label("rt_timer_call_placed")
+            end
+
+            # rt_timer_row_lines: A = a request's row as LIST has it, a place in Plan#rows and one.
+            # Returns that row's line, counted from the frame's blank. Spends HL and DE.
+            def emit_row_lines(asm, plan)
+              asm.label("rt_timer_row_lines")
+              asm.dec(:a)
+              asm.load(:e, :a)
+              asm.load(:d, 0)
+              asm.load(:hl, "rt_timer_row_line_table")
+              asm.add_hl(:de)
+              asm.load(:a, [:hl])
+              asm.ret
+              asm.label("rt_timer_row_line_table")
+              asm.data_bytes(plan.rows.map { |row| row.ceil.clamp(0, 255) })
+            end
+
+            # Request C and the one after it swapped. Keeps BC.
+            def emit_swap_with_next(asm, list)
+              asm.load(:a, :c)
+              emit_request_address(asm, list)
+              asm.load(:d, :h)
+              asm.load(:e, :l)
+              asm.load(:a, :e)
+              asm.add_a(REQUEST_BYTES)
+              asm.load(:e, :a)
+              asm.load(:a, :d)
+              asm.adc_a(0)
+              asm.load(:d, :a)
+              REQUEST_BYTES.times do
+                asm.load(:a, [:de])
+                asm.push(:af)
+                asm.load(:a, [:hl])
+                asm.load([:de], :a)
+                asm.pop(:af)
+                asm.load([:hli], :a)
+                asm.inc(:de)
+              end
             end
 
             # rt_timer_remove: the first B requests off the front of the list.
