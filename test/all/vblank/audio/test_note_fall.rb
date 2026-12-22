@@ -146,4 +146,38 @@ class TestNoteFall < Minitest::Test
 
     assert_match(/frames/, error.message)
   end
+
+  # What a player that counts the ticks as written holds a note to (the Genesis's checked run):
+  # the interpreter's frames, at tempos where a tick is longer and shorter than a frame, agree
+  # with it, and a fall a tick early or late, a step short or 5% fast does not.
+  [30, 54, 60, 100, 130, 140].each do |ticks_a_second|
+    define_method(:"test_counted_in_ticks_at_#{ticks_a_second}_a_second_a_wrong_fall_is_told_apart") do
+      frames_per_tick = Rational(60, ticks_a_second)
+      fall = NoteFall.in_frames({ steps: 1, every: 7, after: 9 }, at: 0, timing: timing_at(ticks_a_second), where: "a note")
+      ticks = 0..120
+      right = ticks.map { |tick| fall.attenuation_at_tick(0, tick) }
+
+      # The interpreter makes each drop on the frame the drop's tick comes on.
+      (1..15).each do |drop|
+        frame = (0..).find { |at| fall.attenuation_at(0, at) >= drop }
+
+        assert_in_delta((9 + ((drop - 1) * 7)) * frames_per_tick, frame, 1, "drop #{drop}")
+      end
+      counted = ->(tick) { fall.attenuation_at_tick(0, tick) }
+      wrong = { "a tick early" => ->(tick) { counted.call(tick + 1) }, "a tick late" => ->(tick) { counted.call(tick - 1) },
+                "a step short" => ->(tick) { [counted.call(tick) - 1, 0].max }, "5% fast" => ->(tick) { counted.call((tick * 21) / 20) } }
+      wrong.each { |name, played| refute_equal right, ticks.map(&played), name }
+    end
+  end
+
+  # The timing of a Score at +ticks_a_second+ laid out a tick a frame, as its falls are timed.
+  private def timing_at(ticks_a_second)
+    Score::Timing.new(Score.new(tempo: ticks_a_second * 60, ticks_per_beat: 1, parts: [Score::Part.new(notes: [])]).one_tick_a_frame).falls
+  end
+
+  def test_a_float_tempo_is_one_fraction_to_every_reader
+    score = Score.new(tempo: 204.8, ticks_per_beat: 24, parts: [Score::Part.new(notes: [])])
+
+    assert_equal Rational(375, 512), Score::Timing.new(score).exactly_at(1)
+  end
 end

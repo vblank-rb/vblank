@@ -80,7 +80,9 @@ class TestGenesisZ80StackDepth < Minitest::Test
   private def organ = FMInstrument.new(algorithm: 7, lfo_speed: 3, operators: [{ multiple: 1 }, { multiple: 2, total_level: 10 },
                                                                                { multiple: 4, total_level: 20 }, { multiple: 8, total_level: 30 }])
 
-  FALL = { steps: 4, every: 2, after: 3 }.freeze
+  # Both falls are over before the tempo changes at tick 6, since the player does not make one
+  # that runs across a change.
+  FALL = { steps: 8, every: 2, after: 3 }.freeze
 
   # Two FM parts (one changing instrument in the middle of the song), two square parts (one of them
   # falling, one swelling in from nothing), a falling noise hit, a tempo change and a loop.
@@ -88,7 +90,7 @@ class TestGenesisZ80StackDepth < Minitest::Test
     Score.new(tempo: [[0, 60], [6, 120]], ticks_per_beat: 24, length: 12, loop_from: 4,
               parts: [Score::Part.new(plays: bell, notes: [note(0, :C4, 3), note(4, :E4, 2, instrument: organ), note(8, :G4, 3, volume: 8)]),
                       Score::Part.new(plays: organ, notes: [note(0, :C3, 6, volume: 8), note(6, :G3, 3, volume: 0), note(9, :A3, 3)]),
-                      Score::Part.new(notes: [note(1, :A4, 8, volume: 15, fall: { steps: 4, every: 2, after: 3 })]),
+                      Score::Part.new(notes: [note(1, :A4, 8, volume: 15, fall: { steps: 8, every: 2, after: 3 })]),
                       Score::Part.new(notes: [note(2, :G4, 3, swell: :fast, volume: 0), note(7, :A4, 1)]),
                       Score::Part.new(plays: :noise, decay: :none, notes: [note(1, :A5, 6, volume: 15, fall: FALL), note(8, :A5, 1, volume: 9)])])
   end

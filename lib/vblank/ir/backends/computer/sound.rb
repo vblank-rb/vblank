@@ -1044,12 +1044,17 @@ module VBlank
              *hz_note_rules(where, kind, part)]
           end
 
-          # What a voiced record's fall comes to on this part: the first row of note_sounds the notes that fall
-          # are written into (one for each record, made here as room, steps nought until used), and how many
-          # 256ths of a frame a tick lasts as a fraction (StartFile::Notes#fall_ratio; 0 over 1 where it has none, so no
-          # fall is read). [-1, 0, 0] for a part that takes neither a fall nor an attenuation. The row's number is held to what a note's flags keep (HAS_FALL).
+          # What a voiced record's fall comes to on this part: the first row of note_sounds the
+          # notes that fall are written into (one for each record, made here as room, steps nought
+          # until used), 1 where a fall counts from its note's own tick
+          # (StartFile::Notes#falls_from_their_tick?) and 0 where from its frame, then the
+          # denominator, how many stretches of one tempo there are, and each one's first tick and
+          # numerator (StartFile::FallPace), none where no fall is read. [-1, 0, 1, 0] for a part
+          # that takes neither a fall nor an attenuation. The row's number is held to what a
+          # note's flags keep (HAS_FALL).
           def fall_note_rules(where)
-            return [-1, 0, 0] unless where.takes.include?(:fall) || where.takes.include?(:attenuation)
+            takes = where.takes
+            return [-1, 0, 1, 0] unless takes.include?(:fall) || takes.include?(:attenuation)
 
             first = note_sounds.size
             if first + where.count > MOST_FALL_ROWS
@@ -1057,8 +1062,9 @@ module VBlank
                                    "#{build_name} does not make that yet. To fix this, give a part fewer notes.", part: "so many falls")
             end
             where.count.times { note_sounds << ([0] * NOTE_SOUND_NUMBERS) }
-            ratio = where.fall_ratio
-            [first, ratio&.numerator || 0, ratio&.denominator || 1]
+            pace = where.fall_pace
+            stretches = pace ? pace.stretches : []
+            [first, where.falls_from_their_tick? ? 1 : 0, pace ? pace.denominator : 1, stretches.size, *stretches.flatten]
           end
 
           # What a pitch between keys comes to on this part (`hz:`, Original::PackNote's hz), which no

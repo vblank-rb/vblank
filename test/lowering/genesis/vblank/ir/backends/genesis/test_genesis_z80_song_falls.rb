@@ -140,6 +140,114 @@ class TestGenesisZ80SongFalls < Minitest::Test
     assert_equal [0, 4, 8, 12, 15], voices[2].first(5)
   end
 
+  # A note struck after the tempo has changed falls at the new tempo's ticks, and one struck before
+  # it at the old: the checked run holds the chip to the interpreter's frames for both.
+  def test_a_fall_after_a_tempo_change_drops_at_the_new_tempos_ticks
+    notes = [note(1, :A4, 8, volume: 15, fall: FALL), note(16, :C5, 8, volume: 15, fall: FALL)]
+    score = Score.new(tempo: [[0, 60], [12, 90]], ticks_per_beat: 24, length: 28, plays_once: true,
+                      parts: [Score::Part.new(notes: notes)])
+
+    Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(score), frames: 90) }
+  end
+
+  # A song that opens with silence and strikes first after its tempo has changed.
+  def test_a_song_that_opens_with_a_rest_past_a_tempo_change_falls_at_the_new_tempo
+    score = Score.new(tempo: [[0, 60], [12, 90]], ticks_per_beat: 24, length: 28, plays_once: true,
+                      parts: [Score::Part.new(notes: [note(16, :A4, 8, volume: 15, fall: FALL)])])
+
+    Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(score), frames: 90) }
+  end
+
+  # The Z80 counts a fall on the song's ticks, so one still falling where the tempo changes would
+  # take the new tempo's pace. It is refused; one that has dropped as far as it goes, or ended,
+  # before the change is played.
+  def test_a_fall_still_running_where_the_tempo_changes_is_refused
+    crossing = Score.new(tempo: [[0, 60], [6, 90]], ticks_per_beat: 24, length: 28, plays_once: true,
+                         parts: [Score::Part.new(notes: [note(1, :A4, 16, volume: 15, fall: FALL)])])
+    error = assert_raises(Genesis::Lowering::NotMadeYet) do
+      Driver.with_clock_driver_built(plays_songs: true) { Genesis.new.build(program_of(crossing)) }
+    end
+
+    assert_match(/The song .* has a note still falling where the tempo changes/, error.message)
+  end
+
+  def test_a_fall_that_loops_into_another_tempo_is_refused
+    looping = Score.new(tempo: [[0, 60], [6, 90]], ticks_per_beat: 24, length: 12,
+                        parts: [Score::Part.new(notes: [note(8, :A4, 2, volume: 15, fall: FALL)])])
+    ended = Score.new(tempo: [[0, 60], [6, 90]], ticks_per_beat: 24, length: 12,
+                      parts: [Score::Part.new(notes: [note(1, :A4, 4, volume: 15, fall: FALL), note(7, :C5, 4, volume: 15, fall: FALL)])])
+    Driver.with_clock_driver_built(plays_songs: true) do
+      assert_raises(Genesis::Lowering::NotMadeYet) do
+        Genesis.new.build(program_of(Score.new(tempo: [[0, 60], [6, 90]], ticks_per_beat: 24, length: 12,
+                                               parts: [Score::Part.new(notes: [note(8, :A4, 16, volume: 15, fall: FALL)])])))
+      end
+      Genesis.new.build(program_of(looping))
+      Genesis.new.build(program_of(ended))
+    end
+  end
+
+  # 16 ticks a second, then 48 from tick 12: a wait converted to frames at the new tempo and back
+  # at the old one is a third of itself.
+  QUICKENS = [[0, 960], [12, 2880]].freeze
+  private_constant :QUICKENS
+
+  # A note at tick 8 of the song that quickens, lasting +length+ ticks.
+  private def across_the_change(fall, length: 16)
+    Score.new(tempo: QUICKENS, ticks_per_beat: 1, length: 28, plays_once: true,
+              parts: [Score::Part.new(notes: [note(8, :A4, length, volume: 15, fall: fall)])])
+  end
+
+  private def assert_refused_where_the_tempo_changes(score)
+    error = assert_raises(Genesis::Lowering::NotMadeYet) do
+      Driver.with_clock_driver_built(plays_songs: true) { Genesis.new.build(program_of(score)) }
+    end
+
+    assert_match(/has a note still falling where the tempo changes/, error.message)
+  end
+
+  # The drops are at the ticks written, 11 and then 13 and on, which the change lies between,
+  # whatever the second wait comes to in frames.
+  def test_a_fall_whose_second_drop_is_past_the_change_is_refused
+    assert_refused_where_the_tempo_changes(across_the_change({ steps: 4, every: 2, after: 3 }))
+  end
+
+  def test_a_fall_of_one_tick_waits_from_the_change_on_is_refused
+    assert_refused_where_the_tempo_changes(across_the_change({ steps: 4, every: 1, after: 4 }))
+  end
+
+  # The one drop, to silence, is on the change's own tick, and the note goes on past it with no
+  # drop left.
+  def test_a_note_that_outlasts_a_tempo_change_with_its_fall_done_is_played
+    writes = loudness_writes(across_the_change({ steps: 15, every: 1, after: 4 }), 0)
+
+    assert_equal [0, 15], writes.first(2).map(&:value)
+  end
+
+  # A sound effect played over the song leaves the song's ticks counted from the song's own start.
+  def test_a_fall_after_a_sound_effect_is_held_to_the_songs_own_ticks
+    score = Score.new(tempo: [[0, 1800], [12, 2700]], ticks_per_beat: 1, length: 40, plays_once: true,
+                      parts: [Score::Part.new(notes: [note(0, :C4, 4), note(20, :A4, 8, volume: 15, fall: FALL)])])
+    chime = Score.new(tempo: 60, ticks_per_beat: 24, length: 2, plays_once: true,
+                      parts: [Score::Part.new(plays: :noise, decay: :none, notes: [note(0, :A5, 2, volume: 9)])])
+    game = VBlank.game("Z80 FALLS", consoles: %i[genesis]) do
+      enable_sound
+      sound_driver interrupts_per_second: WAKES
+      tunes = songs :music, [score]
+      effects = sound_effects :chimes, [chime]
+      count = 0
+      game_loop do
+        tunes.play 0 if count == 2
+        effects.play 0 if count == 14
+        count += 1
+        wait_vblank
+      end
+    end
+
+    Driver.with_clock_driver_built(plays_songs: true, holds_voices: true) do
+      Genesis::CheckedRun.new.run(game.program(console: :genesis), frames: 90)
+    end
+  end
+
   def test_a_noise_hit_falls
     ruler = (0...24).map { |tick| note(tick, tick.even? ? :C5 : :D5, 1, volume: 5) }
     score = Score.new(tempo: 60, ticks_per_beat: 24, length: 24, plays_once: true,
@@ -193,6 +301,24 @@ class TestGenesisZ80SongFalls < Minitest::Test
 
   # The checked run played over the falling song, with the chips' registers it reads at the games'
   # waits changed by +change+ (given each read's [entries, [psg registers, fm registers]]).
+  # A song that comes round, so its second time round strikes each note again, held to the
+  # checked run for some three times round.
+  private def checked_loop(parts, length: 26)
+    score = Score.new(tempo: 1800, ticks_per_beat: 1, length: length, parts: parts)
+
+    Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(score), frames: 170) }
+  end
+
+  private def falling_notes(*spans) = spans.map { |at, length| note(at, :A4, length, volume: 15, fall: FALL) }
+
+  def test_a_loop_that_opens_with_a_rest_has_its_falls_held
+    checked_loop([Score::Part.new(notes: falling_notes([3, 10], [18, 8]))])
+  end
+
+  def test_a_part_with_a_loop_of_its_own_has_its_falls_held
+    checked_loop([Score::Part.new(notes: [note(0, :C4, 4)], length: 26), Score::Part.new(notes: falling_notes([3, 5]), length: 10)], length: nil)
+  end
+
   private def checked_run_with_chip_reads_changed(&change)
     run = Class.new(Genesis::CheckedRun) { define_method(:chip_reads) { super().map(&change) } }
     Driver.with_clock_driver_built(plays_songs: true) { run.new.run(program_of(falling_and_ruler(fall: FALL)), frames: 90) }

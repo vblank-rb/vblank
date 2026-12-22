@@ -1831,7 +1831,7 @@ enum {
   RG_NAMES_ATTENUATION = 4096,
   RG_NOTE_MOST_ATTENUATION = 15,
   RG_NOTE_MOST_FALL_STEPS = 15,
-  RG_FALL_RULES = 3, /* a voiced part's rules for a fall: the first row of note_sounds, then a tick's 256ths of a frame as a fraction */
+  RG_FALL_RULES = 4, /* a voiced part's fixed rules for a fall (Computer::Sound#fall_note_rules), then two for each stretch */
   RG_NOTE_MOST_METALLIC = 1,
   RG_NOTE_MOST_HZ = 524288 * 16, /* in 16ths of a hertz */
   RG_HZ_NONE = 0,                /* how a part works a pitch between keys out (Computer::Sound#hz_note_rules) */
@@ -1899,7 +1899,8 @@ static const int32_t *start_file_wave_rules(const int32_t *rules) {
 /* ...and for a pitch between keys (Computer::Sound#hz_note_rules), after those. */
 static const int32_t *start_file_hz_rules(const int32_t *rules) {
   const int32_t *waves = start_file_wave_rules(rules);
-  return waves + 1 + waves[0] + 2 + RG_FALL_RULES;
+  const int32_t *fall = waves + 1 + waves[0] + 2;
+  return fall + RG_FALL_RULES + (2 * fall[3]);
 }
 
 /* ...and for a fall (Computer::Sound#fall_note_rules), before those. */
@@ -2015,6 +2016,24 @@ static void start_file_event_voice(start_file_event *event, const uint8_t *recor
 /* The nearest linear volume to each attenuation (Audio::NoteFall::NEAREST_VOLUME). */
 static const int32_t start_file_nearest_volume[16] = {15, 12, 9, 8, 6, 5, 4, 3, 2, 2, 2, 1, 1, 1, 1, 0};
 
+/* The 256ths of a frame from tick 0 to +tick+, over the rules' denominator: each stretch of one
+ * tempo's ticks before it, at its numerator. */
+static int64_t start_file_fall_time(const int32_t *fall, int64_t tick) {
+  const int32_t *stretch = fall + RG_FALL_RULES;
+  int64_t time = 0;
+  for (int32_t i = 0; i < fall[3]; i++) {
+    int64_t from = stretch[2 * i];
+    int64_t to = (i + 1 < fall[3] && stretch[2 * (i + 1)] < tick) ? stretch[2 * (i + 1)] : tick;
+    if (to > from) time += (to - from) * stretch[(2 * i) + 1];
+  }
+  return time;
+}
+
+/* +time+ over +denominator+, to the nearest whole 256th. */
+static int32_t start_file_fall_round(int64_t time, int64_t denominator) {
+  return (int32_t)(((2 * time) + denominator) / (2 * denominator));
+}
+
 static void start_file_event_fall(start_file_event *event, const uint8_t *record, int32_t takes, const int32_t *rules) {
   int32_t names = (record[20] | (record[21] << 8)) & takes;
   int32_t steps = record[27], every = record[28] | (record[29] << 8), after = record[30] | (record[31] << 8);
@@ -2025,11 +2044,13 @@ static void start_file_event_fall(start_file_event *event, const uint8_t *record
   }
   if ((names & RG_NAMES_FALL) && steps >= 1 && steps <= RG_NOTE_MOST_FALL_STEPS && every >= 1) {
     const int32_t *fall = start_file_fall_rules(rules);
-    int64_t numerator = fall[1], denominator = fall[2];
+    int64_t tick = record[0] | (record[1] << 8), denominator = fall[2];
+    int64_t first = start_file_fall_time(fall, tick + after);
+    int32_t from_tick = fall[1];
     event->fall_steps = steps;
-    int64_t tick = record[0] | (record[1] << 8);
-    event->fall_after = (int32_t)((((2 * (tick + after) * numerator) + denominator) / (2 * denominator)) - (256 * (int64_t)event->frame));
-    event->fall_every = (int32_t)(((2 * every * numerator) + denominator) / (2 * denominator));
+    event->fall_after = from_tick ? start_file_fall_round(first - start_file_fall_time(fall, tick), denominator)
+                                  : start_file_fall_round(first, denominator) - (256 * event->frame);
+    event->fall_every = start_file_fall_round(start_file_fall_time(fall, tick + after + every) - first, denominator);
   }
 }
 

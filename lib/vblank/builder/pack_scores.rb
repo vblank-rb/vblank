@@ -196,7 +196,7 @@ module VBlank
       #
       # A song whose length or loop is a number of the pack is made as one +longest+ ticks long that
       # comes round to its start, and keeps where those numbers are (an IR::StartFile::SongLength).
-      def song_reading_notes_at_start(score)
+      def song_reading_notes_at_start(score, member)
         emptied = score.with(parts: score.parts.map { |part| part.notes.is_a?(DSL::PackNotes) ? part.with(notes: []) : part },
                              length: score.length.is_a?(DSL::PackNumber) ? score.longest : score.length,
                              loop_from: (score.loop_from unless score.loop_from.is_a?(DSL::PackNumber)))
@@ -209,7 +209,7 @@ module VBlank
           next voice unless handle.is_a?(DSL::PackNotes)
 
           voice.with(from_file: pack_notes_in_start_file(handle, emptied, number, timing, recorded: !voice.instrument.nil?, fm: !voice.fm.nil?,
-                                                                                  takes_slide: number == sliding))
+                                                                                  takes_slide: number == sliding, member: member))
         end
         song = song.merge(voices: voices)
         return song unless pack_timing?(score)
@@ -221,7 +221,7 @@ module VBlank
 
       # Where part +number+ of +score+ reads its notes in the start file. Only a part that plays
       # a recording picks an instrument for a note, so any other part names none.
-      def pack_notes_in_start_file(handle, score, number, timing, recorded:, fm:, takes_slide:)
+      def pack_notes_in_start_file(handle, score, number, timing, recorded:, fm:, takes_slide:, member:)
         slot = handle.slot.layout
         instruments = if recorded then handle.instruments.map { |named| named.is_a?(Symbol) ? named : named.name }
                       elsif fm then handle.instruments.map { |named| named.is_a?(DSL::PackFMInstrument) ? pack_fm_patch_in_start_file(named, "A song") : named }
@@ -231,11 +231,24 @@ module VBlank
         waves = handle.waves.map { |wave| wave.is_a?(DSL::PackWave) ? pack_wave_in_start_file(wave, "A song") : written_wave(wave) }
         notes = IR::StartFile::Notes.new(at: @pack_slot_starts.fetch(slot.name), count: slot.count, instruments: instruments.freeze,
                                          part: score.parts[number], tempo: timing.tempo, ticks_per_beat: timing.ticks_per_beat,
-                                         who: "Part #{number} of a Score", recorded: recorded,
+                                         fall_tempo: timing.fall_tempo, who: "Part #{number} of a Score", recorded: recorded,
                                          voiced: slot.shape == :voiced_notes, takes_slide: takes_slide, waves: waves.freeze,
                                          falls: handle.falls)
         refuse_keys_part_cannot_play!(notes, slot)
+        refuse_unkeepable_fall_pace!(notes, slot, member)
         notes
+      end
+
+      # A part that falls counts its ticks' length as the game runs. A part whose tempo changes
+      # with no sound driver's timer takes no fall at all (IR::StartFile::Notes#fall_pace).
+      def refuse_unkeepable_fall_pace!(notes, slot, member)
+        return unless notes.falls && %i[square noise].include?(notes.kind)
+        return if notes.tempo.is_a?(Array) && notes.fall_tempo.nil?
+        return if notes.fall_pace
+
+        raise ArgumentError, "The song #{member.inspect} reads falling notes from slot :#{slot.name} as the game starts. The tempos " \
+                             "of the Score give its ticks lengths that the game cannot keep exactly. To fix this, use " \
+                             "tempos that are whole numbers, or fewer tempo changes."
       end
 
       # The build works out what every key comes to on the part's voice, since any of them may be
@@ -432,7 +445,6 @@ module VBlank
         IR::StartFile::Number.new(at: @pack_slot_starts.fetch(slot.name) + (value.index * slot.item_bytes),
                                   width: slot.width, signed: slot.signed, format: slot.format)
       end
-
     end
   end
 end

@@ -32,10 +32,22 @@ module VBlank
     # the level a note struck at from 0 (loudest) to 15 (silent) before any drop, where a note's `volume:` can only name
     # the 16 linear volumes, which skip some of the chip's levels. A note that names an attenuation and no fall has
     # steps of 0, and drops nothing.
-    NoteFall = Data.define(:steps, :after, :every, :attenuation)
+    #
+    # +ticks+ is [every, after] as the Score wrote them, in song ticks, for a player that counts
+    # ticks. A build that rebuilds a fall from its own tables has only the frames and leaves it
+    # nil, so a fall without ticks equals one that has them.
+    NoteFall = Data.define(:steps, :after, :every, :attenuation, :ticks)
 
     class NoteFall
-      def initialize(steps:, after:, every:, attenuation: nil) = super
+      def initialize(steps:, after:, every:, attenuation: nil, ticks: nil) = super
+
+      def ==(other)
+        other.instance_of?(self.class) && steps == other.steps && after == other.after && every == other.every &&
+          attenuation == other.attenuation && (ticks.nil? || other.ticks.nil? || ticks == other.ticks)
+      end
+      alias eql? ==
+
+      def hash = [self.class, steps, after, every, attenuation].hash
 
       # The most an attenuation can be named, one past the loudest the chip has a step for: 15 is silent.
       MOST_ATTENUATION = 15
@@ -100,15 +112,18 @@ module VBlank
       private_class_method :refuse_bad_steps!
 
       # The fall a note struck at tick +at+ makes, as +fall+ (a Hash, see .check!) names it, with its
-      # times counted in 256ths of a frame by +timing+ (an Audio::Score::Timing).
+      # times counted in 256ths of a frame by +timing+ (an Audio::Score::Timing). Every drop after
+      # the first waits as long as the second does after the first: the pace of the stretch the
+      # first drop is in, as in the old sound, whatever tempo changes come later.
       def self.in_frames(fall, at:, timing:, where:)
         every = fall.fetch(:every)
         after = fall.fetch(:after, every)
-        # The first drop's time from the note's own frame, rounded as a whole: a drop's frame is the nearest one
-        # to its exact time, whichever frame the note itself rounds to.
-        first = ((timing.exactly_at(at + after) * PRECISION) + Rational(1, 2)).floor - (timing.at(at) * PRECISION)
+        # The first drop's time from the strike, rounded once: a drop's frame is the nearest one to
+        # its exact time, whichever frame the note itself rounds to.
+        first = (((timing.exactly_at(at + after) - timing.struck(at)) * PRECISION) + Rational(1, 2)).floor
         wait = timing.exactly_at(at + after + every) - timing.exactly_at(at + after)
-        made = new(steps: fall.fetch(:steps), after: first, every: (wait * PRECISION).round)
+        made = new(steps: fall.fetch(:steps), after: first, every: (wait * PRECISION).round,
+                   ticks: [every, after].freeze)
         made.refuse_out_of_reach!(where)
         made
       end
@@ -131,7 +146,16 @@ module VBlank
       # How many drops have come due by +frames+ frames after the note's own frame.
       def drops_by(frames)
         due = (frames * PRECISION) + HALF_FRAME - after
-        due.negative? ? 0 : (due / every) + 1
+        due.negative? ? 0 : due.div(every) + 1
+      end
+
+      # The attenuation of the note +since+ song ticks after its own, to a player that counts
+      # #ticks: the first drop its +after+ ticks into the note, and one every +every+ from there.
+      def attenuation_at_tick(start, since)
+        every, after = ticks
+        return start if since < after
+
+        [start + (steps * ((since - after).div(every) + 1)), SILENT].min
       end
 
       # The time to the first drop as a player counts it down, one frame's 256ths at a time, dropping

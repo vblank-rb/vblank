@@ -1140,15 +1140,64 @@ module VBlank
             end
           end
 
-          # A fall's +every+ and +after+ as whole ticks (a song of a clock-driven game is laid out a
-          # tick a frame, so each is a whole number of 256ths), a byte each.
+          # The +every+ and +after+ of +fall+, in ticks as its Score wrote them, which the Z80
+          # counts.
           def fall_ticks(fall)
-            [fall.every, fall.after].map { |time| time / Audio::NoteFall::PRECISION }.tap do |ticks|
+            fall.ticks.tap do |ticks|
               if ticks.last.zero? || ticks.any? { |count| count > 0xFF }
                 raise Lowering::NotMadeYet.new("A song note falls with `after:` of 0 ticks, or `after:` or `every:` of more than 255 ticks. " \
                                                "The Genesis song player on the sound processor does not make that yet. To fix this, give `after:` from 1 to 255 ticks and `every:` from 1 to 255.", part: "a fall")
               end
             end
+          end
+
+          def tick_rate_at(song, tick) = song.tick_rates.take_while { |from, _| from <= tick }.last.last
+
+          # Whether a note of +song+ is still falling where the tempo changes: at a tick after the
+          # one it is struck on and before its last drop, or its end where that comes first. The Z80
+          # counts the fall on the song's ticks, so it would follow the new tempo, where the
+          # interpreter keeps the pace the note was struck at.
+          #
+          # This refuses more than it must: the interpreter's pace is the one where the first drop
+          # is, so a change before that drop, or one tick before the last, can be one the Z80
+          # would play right. Refusing is safe there.
+          def fall_crosses_tempo_change?(song)
+            return false unless song.laid_in_ticks && song.tick_rates.map(&:last).uniq.size > 1
+
+            song.voices.any? do |part|
+              part.events.each_with_index.any? do |event, index|
+                fall = IR::Tunes.said_fall(event)
+                next false unless fall&.steps&.positive? && event[1].positive?
+
+                struck = event.first
+                every, after = fall_ticks(fall)
+                drops = (ChipWrites::SILENT - (fall.attenuation || ChipWrites::ATTENUATION.fetch(event[3] || part.volume))).fdiv(fall.steps).ceil
+                next false unless drops.positive?
+
+                stop = [struck + after + ((drops - 1) * every), note_end(song, part, index)].compact.min
+                (struck + 1...stop).any? { |tick| tick_rate_at(song, looped_tick(song, tick)) != tick_rate_at(song, struck) }
+              end
+            end
+          end
+
+          # The tick the note at event +index+ of +part+ gives up its voice on, or nil for one that
+          # holds it for good: the next event's, round the loop after the last.
+          def note_end(song, part, index)
+            following = part.events[index + 1]
+            return following.first if following
+            return song.total_frames if song.plays_once
+
+            from = song.loop_frame.to_i
+            again = part.events.find { |event| event.first >= from }
+            again && (song.total_frames + again.first - from)
+          end
+
+          # The tick of the song +tick+ ticks from its start plays, gone round its loop.
+          def looped_tick(song, tick)
+            return tick if song.plays_once || tick < song.total_frames
+
+            from = song.loop_frame.to_i
+            from + ((tick - from) % (song.total_frames - from))
           end
 
           def refuse_fall_on_fm!(kind)
@@ -1250,6 +1299,9 @@ module VBlank
             raise_not_made_yet(song, "a song that keeps the fraction of a frame its loop has", "Leave out `exact_loop:`.") if IR::Tunes.exact_loop(song) || IR::Tunes.part_exact_loops?(song)
             if song.laid_in_ticks && song.tick_rates.size > Runtime::ClockPlayer::MOST_STRETCHES
               raise_not_made_yet(song, "a song with more than #{Runtime::ClockPlayer::MOST_STRETCHES} tempo changes", "Give the song fewer tempo changes.")
+            end
+            if fall_crosses_tempo_change?(song)
+              raise_not_made_yet(song, "a note still falling where the tempo changes", "End the note or its fall before the change.")
             end
             raise_not_made_yet(song, "a song with more than #{MOST_PARTS} parts", "Remove the extra parts.") if song.voices.size > MOST_PARTS
             # The chip has one place a recording plays from, and a second recorded part would

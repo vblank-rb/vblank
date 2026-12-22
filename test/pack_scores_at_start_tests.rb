@@ -1158,13 +1158,14 @@ module PackScoresAtStartTests
 
   # A game of a song of a square part and a drum, for the Genesis, their notes read from voiced slots with the pack left
   # out (+folder+ given), or written by hand.
-  private def falling_game(folder: nil, falls: true)
+  private def falling_game(folder: nil, falls: true, tempo: FALL_TEMPO, wakes: nil, ticks_per_beat: 1)
     test = self
     options = VBlank::Cartridge::Options.new(console: :genesis, for_computer: !folder.nil?, pack_at_start: !folder.nil?)
     b = VBlank::Builder.new(options: options)
     from = folder && original_nowhere(folder)
     b.instance_eval do
       screen :bitmap
+      sound_driver interrupts_per_second: wakes if wakes
       enable_sound
       pack = from && data_pack(from: from, version: "1") do |slots|
         slots.voiced_notes :lead, at: 0, count: MOST
@@ -1173,7 +1174,7 @@ module PackScoresAtStartTests
       lead = pack ? pack[:lead].notes(falls: falls) : test.voiced_notes_by_hand(FALLING_LEAD)
       drum = pack ? pack[:drum].notes(falls: falls) : test.voiced_notes_by_hand(FALLING_DRUM)
       music = songs :music, [Score.new(parts: [Part.new(notes: lead), Part.new(notes: drum, plays: :noise)],
-                                       tempo: FALL_TEMPO, ticks_per_beat: 1, length: 40, plays_once: true)]
+                                       tempo: tempo, ticks_per_beat: ticks_per_beat, length: 40, plays_once: true)]
       game_loop do
         wait_vblank
         music.play 0 if pressed(:a)
@@ -1209,6 +1210,60 @@ module PackScoresAtStartTests
       assert_equal 3, falls.compact.size, "three of the notes fall"
       assert_equal wanted.audio, played.audio
     end
+  end
+
+  # On a sound driver's timer a song is laid out a tick a frame, and its falls keep the Score's
+  # tempo: one tempo, then one that changes inside the first note's fall and before the others'.
+  # Each fall is [steps, after, every], in 256ths of a frame as the tempo of its note's stretch
+  # gives them: at 54 ticks a second a tick is 284 of them, at 30 it is 512. The drum's first drop
+  # is on the tick the tempo changes at, so it waits in the new stretch from then on.
+  FALLS_AT_TEMPO = {
+    FALL_TEMPO => [[2, 853, 569], [3, 569, 284], [4, 284, 284]],
+    [[0, FALL_TEMPO], [2, 1800], [20, 2400]] => [[2, 1536, 1024], [3, 569, 512], [4, 284, 284]]
+  }.freeze
+
+  def test_notes_that_fall_on_the_sound_timer_read_as_the_game_starts_log_their_fall_as_written_by_hand
+    once = ->(frame) { frame == 1 ? [:a] : [] }
+    file = VBlank::Original::Pack.holding({ lead: voiced_records(FALLING_LEAD), drum: voiced_records(FALLING_DRUM) },
+                                          sha1: Digest::SHA1.hexdigest("made up"), build_version: "1").to_bytes
+    FALLS_AT_TEMPO.each do |tempo, expected|
+      Dir.mktmpdir do |folder|
+        wanted = game_player.input_each_frame(&once).run(falling_game(tempo: tempo, wakes: 100), frames: 60)
+        played = game_player.hand_file(file).input_each_frame(&once)
+                            .run(falling_game(folder: folder, tempo: tempo, wakes: 100), frames: 60)
+
+        falls = wanted.audio.select { |entry| entry.first == :voice && entry[3].positive? }.filter_map { |voice| voice[10] }
+        assert_equal expected, falls.map { |fall| [fall.steps, fall.after, fall.every] }.sort, "at tempo #{tempo}"
+        assert_equal wanted.audio, played.audio, "at tempo #{tempo}"
+      end
+    end
+  end
+
+  # A Float tempo is one fraction to the build and to the game reading the pack: at 204.8 a beat of
+  # 24 ticks, a tick is 187.5 of the 256ths of a frame a fall counts in, where rounding the Float's
+  # own value and rounding the fraction it stands for differ.
+  def test_notes_that_fall_at_a_float_tempo_read_as_the_game_starts_log_their_fall_as_written_by_hand
+    once = ->(frame) { frame == 1 ? [:a] : [] }
+    file = VBlank::Original::Pack.holding({ lead: voiced_records(FALLING_LEAD), drum: voiced_records(FALLING_DRUM) },
+                                          sha1: Digest::SHA1.hexdigest("made up"), build_version: "1").to_bytes
+    Dir.mktmpdir do |folder|
+      game = { tempo: 204.8, ticks_per_beat: 24, wakes: 100 }
+      wanted = game_player.input_each_frame(&once).run(falling_game(**game), frames: 60)
+      played = game_player.hand_file(file).input_each_frame(&once).run(falling_game(folder: folder, **game), frames: 60)
+
+      assert_equal wanted.audio, played.audio
+    end
+  end
+
+  # A tick's length the game keeps as whole numbers: tempos whose lengths need a larger
+  # denominator than it holds are refused as the game is built, never played with no fall.
+  def test_tempos_too_fine_to_keep_refuse_a_part_that_falls
+    tempos = (113..120).to_a.reverse.each_with_index.map { |bpm, at| [at, bpm] }
+    error = assert_raises(ArgumentError) do
+      Dir.mktmpdir { |folder| falling_game(folder: folder, tempo: tempos, wakes: 100) }
+    end
+
+    assert_match(/The song :"music\.0" reads falling notes from slot :lead .* cannot keep exactly/, error.message)
   end
 
   # Notes that name the chip's own attenuation (Original::PackNote's byte 11, names bit 4096), read as the game starts, one

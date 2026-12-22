@@ -249,17 +249,18 @@ module VBlank
           end
 
           # A sentence for each voice still falling (ChipWrites.falling_after) whose loudness
-          # register is not what its fall says by now. The fall is counted in the song ticks the
-          # Z80 had walked (+song_ticks+) since the tick that struck it: a song laid out a tick a
-          # frame drops a tick at a time. +psg+ are the PSG's registers. Nothing is held for a game
-          # the 68000 plays, whose drops are not counted in ticks.
+          # register is not what its fall says by now. The Z80 counts a fall in the song ticks it
+          # has walked (+song_ticks+) since the tick that struck it, so it is held to the ticks
+          # the Score wrote, which the logged fall carries (Audio::NoteFall#ticks). +psg+ are the
+          # PSG's registers. Nothing is held for a game the 68000 plays, whose drops are not
+          # counted in ticks.
           def falling_difference(entries, voicing, psg, song_ticks)
             return [] unless song_ticks
 
             struck_in = z80_song_ticks_at_entries
             ChipWrites.falling_after(entries, voicing).filter_map do |voice, falling|
               since = song_ticks - struck_in.fetch(falling.entry)
-              expected = falling.fall.attenuation_at(falling.start, since)
+              expected = falling.fall.attenuation_at_tick(falling.start, since)
               got = psg.fetch(ChipWrites.psg_volume_register(voice))
               next if got == expected
 

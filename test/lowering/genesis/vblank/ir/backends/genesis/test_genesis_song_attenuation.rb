@@ -56,7 +56,7 @@ class TestGenesisSongAttenuation < Minitest::Test
 
   def test_a_note_falls_from_its_attenuation
     note = Score::Note.new(at: 0, key: :A4, attenuation: 5, fall: { steps: 2, every: 1 })
-    fall = Score::Part.new(notes: [note]).to_voice(Score::Timing.new(Score.new(tempo: TEMPO, ticks_per_beat: 1, length: 30, parts: [])), 30, "A part").events.first.last
+    fall = Score::Part.new(notes: [note]).to_voice(Score::Timing.new(Score.new(tempo: TEMPO, ticks_per_beat: 1, length: 30, parts: [])), 30, "A part").events.first[VBlank::Audio::Music::Part::FALL_SLOT]
     heard = attenuations([Score::Part.new(notes: [note])], 0)
 
     assert_equal (0...FRAMES).map { |frames| fall.attenuation_at(5, frames) }.first(8), heard.first(8)

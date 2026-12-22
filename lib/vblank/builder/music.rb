@@ -512,7 +512,7 @@ module VBlank
         laid = score_laid_out(score)
         # A part that reads its notes from the data pack as the game starts keeps its handle until here (PackScores).
         reads_at_start = score.parts.any? { |part| part.notes.is_a?(DSL::PackNotes) }
-        song = reads_at_start ? song_reading_notes_at_start(laid) : laid.to_song
+        song = reads_at_start ? song_reading_notes_at_start(laid, member) : laid.to_song
         record(Build.song(member, **song, **driver_fields(score, effect: effect)))
         member
       end

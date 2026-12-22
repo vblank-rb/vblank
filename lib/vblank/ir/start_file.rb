@@ -496,6 +496,20 @@ module VBlank
       RECORDING_STAND_IN_HOLD = 0
       def self.recording_stand_in_envelope = Audio::Envelope.new(attack: 0, decay: 0, sustain: 0, release: 0)
 
+      # The 256ths of a frame a tick lasts in each stretch of one tempo: +stretches+ as [first
+      # tick, numerator], each numerator over +denominator+.
+      FallPace = Data.define(:denominator, :stretches) do
+        # +ticks+ as [first tick, frames a tick lasts] (Audio::Score::Timing#tick_stretches), or
+        # nil where the numbers do not fit the 32 bits a runtime keeps them in, which the build
+        # refuses (Builder::PackScores).
+        def self.of(ticks)
+          lengths = ticks.map { |from, frames| [from, frames * Audio::NoteFall::PRECISION] }
+          denominator = lengths.map { |_, length| length.denominator }.reduce(1, :lcm)
+          stretches = lengths.map { |from, length| [from, (length * denominator).to_i] }
+          new(denominator, stretches) unless [denominator, *stretches.map(&:last)].any? { |number| number >= 1 << 30 }
+        end
+      end
+
       # A part's notes in the file (Audio::Music::Part#from_file): +count+ records of twelve bytes
       # from +at+ on, each an Original::PackNote, ended early by a note that ends its part.
       # +instruments+ are the recordings a note's instrument number picks from, in order. The
@@ -538,8 +552,8 @@ module VBlank
       # on the wave voice is one of +waves+, the part's (DSL::PackSlot#notes): a shape, 32 steps, or a
       # Wave of this file. A wave number the part does not name is the part's own.
       Notes = Data.define(:at, :count, :instruments, :part, :tempo, :ticks_per_beat, :who, :recorded, :voiced, :takes_slide,
-                          :waves, :falls) do
-        def initialize(voiced: false, takes_slide: false, waves: [].freeze, falls: false, **) = super
+                          :waves, :falls, :fall_tempo) do
+        def initialize(voiced: false, takes_slide: false, waves: [].freeze, falls: false, fall_tempo: nil, **) = super
 
         # The frame each tick falls on (an Audio::Score::Timing).
         def timing = Audio::Score::Timing.new(self)
@@ -547,15 +561,20 @@ module VBlank
         # How many bytes each record is.
         def record_bytes = voiced ? Original::PackNote::VOICED_BYTES : Original::PackNote::BYTES
 
-        # How many 256ths of a frame a tick lasts (a Rational), for a fall counted in ticks (Audio::NoteFall), or
-        # nil where the part's tempo changes, so that a tick's length depends on where it is, or its numbers would
-        # not fit the 32 bits a runtime keeps them in.
-        def fall_ratio
-          return nil if tempo.is_a?(Array)
+        # How long a tick lasts in each stretch of one tempo, for a fall counted in ticks
+        # (Audio::NoteFall), as a FallPace. Nil where the part's tempo changes and its ticks are not
+        # laid out a tick a frame, or where the numbers do not fit the 32 bits a runtime keeps them
+        # in.
+        def fall_pace
+          return if !fall_tempo && tempo.is_a?(Array)
 
-          ratio = (timing.exactly_at(1) - timing.exactly_at(0)) * Audio::NoteFall::PRECISION
-          ratio unless [ratio.numerator, ratio.denominator].any? { |number| number >= 1 << 30 }
+          FallPace.of(timing.falls.tick_stretches)
         end
+
+        # Whether a fall counts from its note's own tick, the part being laid out a tick a frame and
+        # its falls at another tempo (Audio::Score#one_tick_a_frame), rather than from the note's
+        # frame.
+        def falls_from_their_tick? = !fall_tempo.nil?
 
         # The kind of voice the part plays (Audio::Music.kind_played).
         def kind = Audio::Music.kind_played(Audio::Music.resolve_plays(part.plays))
@@ -573,7 +592,7 @@ module VBlank
           taken.push(:glides) if kind == :recorded
           taken.push(:metallic) if kind == :noise
           # A part that takes them is given a row of the songs' tables for every record, so only a part told it falls takes them.
-          taken.push(:fall) if falls && %i[square noise].include?(kind) && fall_ratio
+          taken.push(:fall) if falls && %i[square noise].include?(kind) && fall_pace
           taken.push(:attenuation) if falls && %i[square noise].include?(kind)
           taken.push(:wave) if kind == :wave && !waves.empty?
           taken
@@ -646,6 +665,7 @@ module VBlank
       # reads it the same way (Builder::PackScores#score_with_pack_notes).
       SongLength = Data.define(:length, :loop_from, :tempo, :ticks_per_beat) do
         def timing = Audio::Score::Timing.new(self)
+        def fall_tempo = nil # A length has no falls
 
         # The SongFrames the numbers in +bytes+ come to in a song +longest+ frames at most: a length
         # below a frame is one frame, and one past +longest+ is +longest+; a loop tick on or past the
@@ -701,6 +721,7 @@ module VBlank
       # A timing that puts each tick on the frame of its own number (Notes#key_events).
       module TicksAsFrames
         def self.at(tick) = tick
+        def self.falls = self # its probes make no fall
       end
 
       # The notes +where+ (a Notes) names in +bytes+, the file, in the records' order, with what

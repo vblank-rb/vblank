@@ -111,7 +111,7 @@ module VBlank
     Score = Data.define(:parts, :tempo, :ticks_per_beat, :length, :loop_from, :plays_once, :priority, :group,
                         :low_notes_intended, :keeps_voices, :longest, :cuts_own_notes,
                         :note_fade_out, :exact_loop,
-                        :effects_take_voices)
+                        :effects_take_voices, :fall_tempo)
 
     class Score
       # Frames a second, the rate the music is played at — the same round figure a song block's
@@ -129,7 +129,7 @@ module VBlank
       def initialize(parts:, tempo: 120, ticks_per_beat: 24, length: nil, loop_from: nil, plays_once: false,
                      priority: 0, group: nil, low_notes_intended: false, keeps_voices: false, longest: nil,
                      cuts_own_notes: false, note_fade_out: nil, exact_loop: false,
-                     effects_take_voices: false)
+                     effects_take_voices: false, fall_tempo: nil)
         super
       end
 
@@ -140,23 +140,35 @@ module VBlank
         return self if frame_rate == FRAME_RATE
 
         scale = Rational(FRAME_RATE) / frame_rate
-        with(tempo: tempo.is_a?(Array) ? tempo.map { |at, bpm| [at, bpm * scale] } : tempo * scale)
+        with(tempo: scaled_tempo(tempo, scale), fall_tempo: fall_tempo && scaled_tempo(fall_tempo, scale))
+      end
+
+      # The tempo +bpm+ as every reader of a Score counts it: a Float is taken as the simplest
+      # fraction that writes back to it (204.8 is 1024/5), so no two readers round it differently.
+      def self.exact_tempo(bpm) = bpm.is_a?(Float) ? bpm.rationalize : bpm.to_r
+
+      private def scaled_tempo(tempo, scale)
+        return tempo.map { |at, bpm| [at, Score.exact_tempo(bpm) * scale] } if tempo.is_a?(Array)
+
+        Score.exact_tempo(tempo) * scale
       end
 
       # How many times a second the Score ticks at its tempo, or nil for one whose tempo changes.
-      def tick_rate = (Rational(tempo) * ticks_per_beat / 60 unless tempo.is_a?(Array))
+      def tick_rate = (Score.exact_tempo(tempo) * ticks_per_beat / 60 unless tempo.is_a?(Array))
 
       # ...and from each tick its tempo changes at, as [tick, ticks a second], first tick first: what a
       # sound driver's tempo count adds for it on each wake, a stretch at a time (IR::Tunes.song_wake_steps).
       def tick_rates
         changes = tempo.is_a?(Array) ? tempo.sort_by(&:first) : [[0, tempo]]
-        changes.map { |at, bpm| [at, Rational(bpm) * ticks_per_beat / 60] }
+        changes.map { |at, bpm| [at, Score.exact_tempo(bpm) * ticks_per_beat / 60] }
       end
 
       # The Score laid out a tick a frame: its tempo made FRAME_RATE ticks a second, so Timing puts its
       # tick t on frame t. A Score on a sound driver's timer is laid out so, since the driver walks a tick
       # each time its tempo count comes round, at the tempo #tick_rates keeps.
-      def one_tick_a_frame = with(tempo: Rational(FRAME_RATE * 60, ticks_per_beat))
+      # A fall's times are not notes' places but how long its drops take, so they keep the Score's
+      # own tempo (+fall_tempo+).
+      def one_tick_a_frame = with(tempo: Rational(FRAME_RATE * 60, ticks_per_beat), fall_tempo: fall_tempo || tempo)
 
       # The parts, with +note_fade_out+, with no release in the shape each note or part gives, since the
       # note falls away within a frame of its end. A shape a recording was declared with keeps its
@@ -440,12 +452,31 @@ module VBlank
       # the song with exact fractions and rounded once, so rounding never builds up over a long
       # song the way adding up rounded note lengths would.
       class Timing
-        def initialize(score)
+        # +score+ is a Score, or what has its +tempo+, +ticks_per_beat+ and +fall_tempo+.
+        # +strikes_on_tick+ is for a fall's own timing (#falls).
+        def initialize(score, strikes_on_tick: false)
+          @strikes_on_tick = strikes_on_tick
           @per_beat = score.ticks_per_beat
-          @changes = score.tempo.is_a?(Array) ? score.tempo.sort_by(&:first) : [[0, score.tempo]]
+          changes = score.tempo.is_a?(Array) ? score.tempo.sort_by(&:first) : [[0, score.tempo]]
+          @changes = changes.map { |from, bpm| [from, Score.exact_tempo(bpm)] }
+          @falls = score.fall_tempo && Timing.new(score.with(tempo: score.fall_tempo, fall_tempo: nil), strikes_on_tick: true)
         end
 
         def at(tick) = exactly_at(tick).round
+
+        # The timing a fall's ticks are turned into frames by: this one, or for a Score laid out a
+        # tick a frame, the one of its own tempo.
+        def falls = @falls || self
+
+        # The frame a note at +tick+ is struck on, as a fall counts from it: the frame it rounds to,
+        # or in a fall's own timing its exact time, since the driver strikes it when its tick comes.
+        def struck(tick) = @strikes_on_tick ? exactly_at(tick) : at(tick)
+
+        # Each stretch of one tempo as [its first tick, the frames a tick lasts in it], first tick
+        # first, for a player that turns ticks into frames as the game runs.
+        def tick_stretches
+          @changes.map { |from, bpm| [from, Rational(FRAME_RATE * 60) / (@per_beat * bpm)] }
+        end
 
         # The frame +tick+ falls on, not yet rounded: a Rational.
         def exactly_at(tick)
@@ -454,11 +485,11 @@ module VBlank
           @changes.drop(1).each do |change_at, next_bpm|
             break if change_at > tick
 
-            seconds += Rational(change_at - from) * 60 / (@per_beat * bpm.to_r)
+            seconds += Rational(change_at - from) * 60 / (@per_beat * bpm)
             from = change_at
             bpm = next_bpm
           end
-          seconds += Rational(tick - from) * 60 / (@per_beat * bpm.to_r)
+          seconds += Rational(tick - from) * 60 / (@per_beat * bpm)
           seconds * FRAME_RATE
         end
       end
@@ -487,7 +518,7 @@ module VBlank
             said = Music.without_trailing_nils([note.fade(who), note.slide(who), note.wobble(who), note.side(who),
                                                 note.shape(who), note.noise_clock, note.glides || nil,
                                                 SNESEnvelope.chip_envelope_of(note.envelope), note.metallic,
-                                                note.own_wave, note.falling(frames, who)])
+                                                note.own_wave, note.falling(frames.falls, who)])
             on = [frames.at(note.at), note.frequency(kind), note.instrument_name, note.sounding_volume,
                   SNESEnvelope.nearest_shape(note.envelope, "a note"), *said]
             exact_times[on.object_id] = frames.exactly_at(note.at) if loop_start

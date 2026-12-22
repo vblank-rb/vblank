@@ -44,7 +44,7 @@ class TestGenesisSongFalls < Minitest::Test
 
   private def expected(fall, start) = (0...FRAMES).map { |frames| fall.attenuation_at(start, frames) }
 
-  private def fall_of(note) = Score::Part.new(notes: [note]).to_voice(Score::Timing.new(Score.new(tempo: TEMPO, ticks_per_beat: 1, length: 30, parts: [])), 30, "A part").events.first.last
+  private def fall_of(note) = Score::Part.new(notes: [note]).to_voice(Score::Timing.new(Score.new(tempo: TEMPO, ticks_per_beat: 1, length: 30, parts: [])), 30, "A part").events.first[VBlank::Audio::Music::Part::FALL_SLOT]
 
   def test_a_square_note_drops_four_steps_every_tick
     note = Score::Note.new(at: 0, key: :A4, volume: 15, fall: { steps: 4, every: 1 })

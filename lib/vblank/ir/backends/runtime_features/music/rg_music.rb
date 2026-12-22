@@ -1507,7 +1507,7 @@ RG_NOTE_MOST_FALL_STEPS = 15
 RG_NOTE_MOST_METALLIC = 1
 
 # rg_music.c's start_file_wave_rules: where a voiced part's rules for its notes' waves start.
-RG_FALL_RULES = 3
+RG_FALL_RULES = 4
 
 def rg_start_file_wave_rules(rules)
   instruments = rules[RG_NOTES_INSTRUMENTS]
@@ -1520,15 +1520,28 @@ end
 # rg_music.c's start_file_hz_rules: where a voiced part's rules for a pitch between keys start.
 def rg_start_file_hz_rules(rules)
   waves = rg_start_file_wave_rules(rules)
-  waves + 1 + rules[waves] + 2 + RG_FALL_RULES
+  fall = waves + 1 + rules[waves] + 2
+  fall + RG_FALL_RULES + (2 * rules[fall + 3])
 end
 
-# rg_music.c's start_file_fall_rules: where a voiced part's rules for a fall start, the three numbers
-# of RG_FALL_RULES: the first row of note_sounds its falling notes are written into, and the
-# 256ths of a frame a tick lasts as a numerator and a denominator.
+# rg_music.c's start_file_fall_rules: where a voiced part's rules for a fall start: the first row of
+# note_sounds its falling notes are written into, whether a fall counts from its note's own tick,
+# the denominator, how many stretches of one tempo there are, and each one's first tick and
+# numerator.
 def rg_start_file_fall_rules(rules)
   waves = rg_start_file_wave_rules(rules)
   waves + 1 + rules[waves] + 2
+end
+
+# rg_music.c's start_file_fall_time.
+def rg_start_file_fall_time(rules, at, tick)
+  count = rules[at + 3]
+  stretch = at + RG_FALL_RULES
+  (0...count).sum do |i|
+    from = rules[stretch + (2 * i)]
+    to = i + 1 < count && rules[stretch + (2 * (i + 1))] < tick ? rules[stretch + (2 * (i + 1))] : tick
+    to > from ? (to - from) * rules[stretch + (2 * i) + 1] : 0
+  end
 end
 
 # rg_music.c's start_file_noise_hz_ticks.
@@ -1640,9 +1653,12 @@ def rg_start_file_event_fall(event, record, takes, rules)
   steps, every, after = record.byteslice(27, 5).unpack("Cvv")
   if names.anybits?(RG_NAMES_FALL) && steps.between?(1, RG_NOTE_MOST_FALL_STEPS) && every.positive?
     at = rg_start_file_fall_rules(rules)
-    per_tick = ->(ticks) { ((2 * ticks * rules[at + 1]) + rules[at + 2]) / (2 * rules[at + 2]) }
     tick = record.byteslice(0, 2).unpack1("v")
-    event.fall = [steps, per_tick.call(tick + after) - (256 * event.frame), per_tick.call(every)]
+    denominator = rules[at + 2]
+    round = ->(time) { ((2 * time) + denominator) / (2 * denominator) }
+    first = rg_start_file_fall_time(rules, at, tick + after)
+    to_first = rules[at + 1].zero? ? round.call(first) - (256 * event.frame) : round.call(first - rg_start_file_fall_time(rules, at, tick))
+    event.fall = [steps, to_first, round.call(rg_start_file_fall_time(rules, at, tick + after + every) - first)]
   end
   event.fall ||= [0, 0, 1] if event.attenuation
 end
