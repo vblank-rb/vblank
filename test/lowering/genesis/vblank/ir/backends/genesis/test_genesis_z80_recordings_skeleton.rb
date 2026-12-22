@@ -319,7 +319,7 @@ class TestGenesisZ80RecordingsSkeleton < Minitest::Test
     steady = gaps.select { |gap| gap < 1.5 * TICK_TSTATES }
     assert_in_delta TICK_TSTATES, steady.sum / steady.size, 2
     # The longest stop measured in this run is 562 T-states: the 68000 stops the Z80 for its read of
-    # the controllers once a frame (rt_z80_kept_off_for_pad, its stopped path), a little over two
+    # the controllers once a frame (rt_pads_look, its stopped path), a little over two
     # ticks.
     assert_operator gaps.max, :<=, 2.5 * TICK_TSTATES
   end

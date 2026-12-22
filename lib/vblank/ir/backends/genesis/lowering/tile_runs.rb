@@ -51,6 +51,8 @@ module VBlank
                 asm.tst(:w, asm.abs_l(owed))
                 asm.branch(:eq, past)
                 asm.clr(:w, asm.abs_l(owed))
+                written = run.tiles.sum { |tile| @art.run_tile_numbers(tile).size } * Art::TILE_BYTES
+                emit_read_before_stage(asm, bytes: written, skip: "#{past} pads")
                 run.tiles.each_with_index do |tile, at|
                   @art.run_tile_numbers(tile).each do |number|
                     asm.move(:l, asm.imm(number * Art::TILE_BYTES), asm.d(0))

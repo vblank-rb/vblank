@@ -147,6 +147,8 @@ module VBlank
                 asm.movea(:l, asm.idx(1, 0, 0), asm.a(0))
                 asm.move(:l, asm.idx(1, 4, 0), asm.d(1))
                 asm.move(:l, asm.imm(room.first * Art::TILE_BYTES), asm.d(0))
+                longest = room.poses.uniq.map { |pose| @art.cut_tiles(pose).length * Art::TILE_BYTES }.max
+                emit_read_before_stage(asm, bytes: longest, skip: "#{past} pads")
                 asm.jsr(asm.abs_l("rt_vram_run_copied"))
                 asm.label(past)
               end

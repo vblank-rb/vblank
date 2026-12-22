@@ -153,7 +153,9 @@ it, and nothing read says what it guards against, so it is left until a source d
 ## The pad read
 
 **The controllers are read with the Z80 kept off the cartridge** (S3), in a game that plays
-recordings, and the Z80 is not stopped for it (`Recordings#emit_z80_kept_off_for_pad`). Until
+recordings, and the Z80 is not stopped for it (`Runtime::ControllerRead`). The blank's interrupt asks
+first, and a read the Z80 is not yet out of the cartridge for is made later: after the pass has sent
+its picture, or at the end of the interrupt for a pass that ran past its blank. Until
 2026-11-22 the blank's interrupt held the bus for the whole read, which was a few instructions for
 one pad but several lines of the screen for a Team Player; see "Four players" below. The version
 register, also at `$A100xx`, is still read with the Z80 stopped (`rt_recordings_send`).

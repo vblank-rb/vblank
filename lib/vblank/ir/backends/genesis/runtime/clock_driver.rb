@@ -93,7 +93,7 @@ module VBlank
             # 68000 sets ROM_BLOCK while it reads the controllers and the Z80 sets ROM_UNSAFE while
             # it may be reading the cartridge: Sega's rule that the controllers are not read just
             # before a Z80 read of the cartridge, kept as Sega's GEMS driver kept it
-            # (Recordings#emit_z80_kept_off_for_pad, which has the handshake in full).
+            # (ControllerRead, which has the handshake in full).
             READER = 0x1D00
             ROM_BLOCK = READER
             ROM_UNSAFE = READER + 1
@@ -1140,7 +1140,10 @@ module VBlank
               asm.clr(:w, asm.abs_l(h::Z80_BUS_REQUEST))
               emit_wait_for_ready(asm)
               asm.rts
-              Recordings.emit_z80_kept_off_for_pad(asm, block_at: ROM_BLOCK, unsafe_at: ROM_UNSAFE) if reads_rom?
+              if reads_rom?
+                ControllerRead.emit_waiting(asm, block: Recordings::Z80_MEMORY + ROM_BLOCK, unsafe: Recordings::Z80_MEMORY + ROM_UNSAFE,
+                                                 wait: Recordings::UNSAFE_WAIT)
+              end
               asm.label("rt_clock_driver_program")
               asm.data_bytes(code.code)
               asm.data_bytes(0) if code.length.odd?

@@ -538,6 +538,18 @@ module VBlank
           # A runtime place by name, as an operand.
           def runtime_at(name, plus = 0) = at(@memory[name], plus)
 
+          # In a routine the blank's copying calls, before a part that writes +bytes+ into video
+          # memory: the read of the controllers left pending settled or looked at
+          # (Runtime::ControllerRead).
+          # +asm+ is the routine's own, and +skip+ a label of its own. Nothing in a game with no
+          # recording.
+          def emit_read_before_stage(asm, bytes:, skip:)
+            return unless @memory.reserved?(Runtime::ControllerRead::PENDING)
+
+            place = ->(name, plus = 0) { asm.disp(5, Memory.displacement(@memory[name]) + plus) }
+            Runtime::ControllerRead.emit_before_stage(asm, place, bytes: bytes, skip: skip)
+          end
+
           # A routine of the game's, or the runtime's, called wherever it is.
           def call_routine(label) = @asm.jsr(@asm.abs_l(label))
 

@@ -93,9 +93,9 @@ module VBlank
             LOOP_BANK = 12
             Z80_STEP = 14 # 256ths, two bytes
             LOOPS = 16
-            # The two flags that keep the Z80 off the cartridge while the 68000 reads the controllers
-            # (#emit_z80_kept_off_for_pad): set by the 68000 while it reads, and set by the Z80 while it
-            # may be reading the cartridge.
+            # The two flags that keep the Z80 off the cartridge while the 68000 reads the
+            # controllers (ControllerRead): set by the 68000 while it reads, and set by the Z80
+            # while it may be reading the cartridge.
             BLOCK = 17
             UNSAFE = 18
 
@@ -256,6 +256,7 @@ module VBlank
               memory.reserve(SIDES, 2) if sides
               memory.reserve(PLACE, PLACE_BYTES)
               memory.reserve(KEPT_BY_PASS, Frame::STEPS_KEPT * 2)
+              ControllerRead.reserve(memory)
               [DROPS, DROPS_MUSIC, OWNER_ASKING].each { |name| memory.reserve(name, 2) }
               memory.reserve(FM_KEPT, FM_REGISTERS * 2)
             end
@@ -285,18 +286,19 @@ module VBlank
               emit_frame(asm, at)
               emit_mail(asm, at)
               emit_kept_for_pass(asm, memory, at)
-              emit_z80_kept_off_for_pad(asm)
+              ControllerRead.emit_deferred(asm, at, block: Z80_MEMORY + MAILBOX + BLOCK, unsafe: Z80_MEMORY + MAILBOX + UNSAFE)
             end
 
-            # Stopping the Z80. The 68000 stops it for two things: a copy by the video chip, and a write into
-            # the Z80's memory. A read of the controllers' ports, which the console's maker says must not
-            # come just before a Z80 read of the cartridge (S3 in docs/genesis/dma-and-the-sound-processor.md),
-            # does not stop it: the Z80 is asked to keep off the cartridge for the read, and plays on from
-            # what it has read ahead (rt_z80_kept_off_for_pad). The controllers are read in the blank's
-            # interrupt, which asks for the bus to ask that, and the same bulletins say a request made in
-            # an interrupt breaks one the main program has made (S4). So the main program holds
-            # interrupts off from asking for the bus until it lets go: the interrupt never comes inside one
-            # of its stops, and a stop of the interrupt's own is over before the main program runs again.
+            # Stopping the Z80. The 68000 stops it for two things: a copy by the video chip, and a
+            # write into the Z80's memory. A read of the controllers' ports, which the console's
+            # maker says must not come just before a Z80 read of the cartridge (S3 in
+            # docs/genesis/dma-and-the-sound-processor.md), does not stop it: the Z80 is asked to
+            # keep off the cartridge for the read, and plays on from what it has read ahead
+            # (ControllerRead). The controllers are read in the blank's interrupt, which asks for
+            # the bus to ask that, and the same bulletins say a request made in an interrupt breaks
+            # one the main program has made (S4). So the main program holds interrupts off from
+            # asking for the bus until it lets go: the interrupt never comes inside one of its
+            # stops, and a stop of the interrupt's own is over before the main program runs again.
             #
             # A stop for each, not one for the whole blank. The plainest way to keep Sega's two rules, a bus
             # request round every copy and round every read of the ports (S1 and S3 in
@@ -333,53 +335,6 @@ module VBlank
 
             # The Z80 let go, there and then.
             def emit_bus_released(asm) = asm.clr(:w, asm.abs_l(Console::GenesisHardware::Z80_BUS_REQUEST))
-
-            # rt_z80_kept_off_for_pad: in the blank's interrupt, the controllers read (Frame's rt_pad_read)
-            # with the Z80 kept off the cartridge but still playing. D0 is used.
-            #
-            # A read of the Team Player takes several lines of the screen. Stopping the Z80 for all of it,
-            # as for the one pad, held the DAC still and then passed over what the stop covered, which was
-            # heard as a wobble in a recording. So the Z80 is not stopped. It keeps a few hundred samples
-            # of the recording in its own memory (#driver), and the 68000 asks it to read no more from the
-            # cartridge while the ports are read. That is how Sega's GEMS sound driver kept its samples
-            # playing (GEMS.A, _gemsdmastart and _gemsdmaend; its Z80 side is XFER68K), and how the X-Band
-            # modem's GameLib reads a Team Player (controls.c, _ControllerVBL).
-            #
-            # The handshake, in GEMS's order. With the bus held for a moment, the 68000 sets BLOCK and reads
-            # UNSAFE, which the Z80 sets before it looks at BLOCK and copies a chunk, and clears after. If
-            # UNSAFE was set, the Z80 may be in the middle of a chunk, so the 68000 lets go, waits a little
-            # longer than a chunk takes, and asks again. Once it reads UNSAFE clear, the Z80 will see BLOCK
-            # before it reads the cartridge again, so the ports are read. Then BLOCK is cleared.
-            #
-            # A play stepping DIRECT_STEP samples or more is read from the cartridge on every tick and not
-            # copied ahead (#driver), and its UNSAFE is UNSAFE_STOPPED: the Z80 is kept stopped through the
-            # read instead, as before it read ahead.
-            def emit_z80_kept_off_for_pad(asm, block_at: MAILBOX + BLOCK, unsafe_at: MAILBOX + UNSAFE)
-              block = asm.abs_l(Z80_MEMORY + block_at)
-              asm.label("rt_z80_kept_off_for_pad")
-              emit_bus_requested(asm)
-              asm.move(:b, asm.imm(1), block)
-              asm.move(:b, asm.abs_l(Z80_MEMORY + unsafe_at), asm.d(0))
-              asm.cmp(:b, asm.imm(UNSAFE_STOPPED), asm.d(0))
-              asm.branch(:eq, "rt_z80_kept_off_for_pad_stopped")
-              emit_bus_released(asm)
-              asm.tst(:b, asm.d(0))
-              asm.branch(:eq, "rt_z80_kept_off_for_pad_read")
-              asm.move(:w, asm.imm(UNSAFE_WAIT), asm.d(0))
-              asm.label("rt_z80_kept_off_for_pad_wait")
-              asm.dbra(asm.d(0), "rt_z80_kept_off_for_pad_wait")
-              asm.bra("rt_z80_kept_off_for_pad")
-              asm.label("rt_z80_kept_off_for_pad_read")
-              asm.jsr(asm.abs_l("rt_pad_read"))
-              emit_bus_requested(asm)
-              asm.label("rt_z80_kept_off_for_pad_let_back")
-              asm.clr(:b, block)
-              emit_bus_released(asm)
-              asm.rts
-              asm.label("rt_z80_kept_off_for_pad_stopped")
-              asm.jsr(asm.abs_l("rt_pad_read"))
-              asm.bra("rt_z80_kept_off_for_pad_let_back")
-            end
 
             # rt_z80_queued(register, value, part in D3): an entry put in the Z80's queue, the bus held.
             # D2 and A1 are used. A full queue is let go of for a little while, the Z80 taking entries
@@ -780,14 +735,15 @@ module VBlank
             #
             # ### The recording read ahead
             #
-            # The Z80 does not read each sample from the cartridge as it sounds it. It copies the recording
-            # as it is into 256 bytes of its own memory (FIFO), a chunk of FIFO_CHUNK bytes at a time, while
-            # it waits for the next tick; and a sample is read from there. This is how Sega's GEMS driver
-            # plays a sample (its Z80.ASM: FILLDACFIFO keeps a FIFO of 256 bytes in two halves, XFER68K
-            # copies into it in short bursts, and DACME sends the next byte on each tick of timer A). Its
-            # use is that the Z80 can be asked to keep off the cartridge for a while and still play: the
-            # 68000 does that while it reads the controllers (#emit_z80_kept_off_for_pad), which on a Team
-            # Player takes several lines of the screen.
+            # The Z80 does not read each sample from the cartridge as it sounds it. It copies the
+            # recording as it is into 256 bytes of its own memory (FIFO), a chunk of FIFO_CHUNK
+            # bytes at a time, while it waits for the next tick; and a sample is read from there.
+            # This is how Sega's GEMS driver plays a sample (its Z80.ASM: FILLDACFIFO keeps a FIFO
+            # of 256 bytes in two halves, XFER68K copies into it in short bursts, and DACME sends
+            # the next byte on each tick of timer A). Its use is that the Z80 can be asked to keep
+            # off the cartridge for a while and still play: the 68000 does that while it reads the
+            # controllers (ControllerRead), which on a Team Player takes several lines of the
+            # screen.
             #
             # Before each chunk the Z80 sets UNSAFE, then looks at BLOCK. If BLOCK is set, it clears UNSAFE
             # and copies nothing until BLOCK is clear again, sounding samples from FIFO meanwhile. Setting

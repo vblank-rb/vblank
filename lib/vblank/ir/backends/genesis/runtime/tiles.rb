@@ -130,7 +130,7 @@ module VBlank
               emit_scroll_lines_worked_out(asm, memory, at) if bends
               emit_maps(asm, memory, at, columns, blocks: blocks)
               emit_sprites(asm, memory, at)
-              emit_scene_tiles(asm, at) if scene_tiles
+              emit_scene_tiles(asm, at, samples: samples) if scene_tiles
               emit_upload(asm, memory, at, columns, colors: colors, scene_tiles: scene_tiles, samples: samples, runs: runs,
                                                     poses: poses, blocks: blocks, bends: bends)
             end
@@ -151,7 +151,7 @@ module VBlank
             #
             # A scene that takes over before the screen first comes on finds it off already, and its tiles
             # go in with everything else copied then (Frame's rt_show_pass).
-            def emit_scene_tiles(asm, at)
+            def emit_scene_tiles(asm, at, samples: false)
               h = Console::GenesisHardware
               asm.label("rt_scene_tiles")
               asm.move(:l, asm.d(0), at.call(SCENE_TILES))
@@ -164,6 +164,9 @@ module VBlank
               asm.movea(:l, asm.d(0), asm.a(2))
               asm.tst(:l, asm.disp(2, SCENE_TILES_COUNT))
               asm.branch(:eq, "rt_scene_tiles_copied_done") # a scene with no tiles of its own
+              # A scene's tiles can take frames to write, longer than the read-ahead of a recording
+              # lasts with the sound processor kept off the cartridge.
+              ControllerRead.emit_before_stage(asm, at, bytes: nil) if samples
               asm.tst(:w, at.call(Frame::DISPLAY_ON))
               asm.branch(:eq, "rt_scene_tiles_copy")
               asm.move(:w, asm.imm(h::VDP_REGISTER | (h::REG_MODE2 << 8) | h::MODE2_SCREEN_OFF | h::MODE2_VBLANK_INTERRUPT | h::MODE2_DMA),
@@ -707,22 +710,38 @@ module VBlank
             # screen switched off (#emit_scene_tiles), and the screen comes back on in the blank after
             # everything else is in.
             #
-            # A sprite kept to one pose in video memory has the pose it changed to copied in before the
-            # sprite table that shows it (Lowering::PoseRooms#pose_rooms_section), so the frame that first
-            # shows the pose draws it from its own tiles. The copy is the video chip's, from the cartridge,
-            # and the rooms together are held to what it moves in the blank (Lowering::PoseRooms#most_room_tiles).
+            # A sprite kept to one pose in video memory has the pose it changed to copied in before
+            # the sprite table that shows it (Lowering::PoseRooms#pose_rooms_section), so the frame
+            # that first shows the pose draws it from its own tiles. The copy is the video chip's,
+            # from the cartridge, and the rooms together are held to what it moves in the blank
+            # (Lowering::PoseRooms#most_room_tiles). The most bytes the sprite table and the scroll
+            # write together: the planes' two sideways distances and two downward ones, or in a game
+            # that bends, the table of every line's and the two downward ones.
+            def table_and_scroll_bytes(bends)
+              scroll = bends ? (LINES * LINE_BYTES) + 4 : 8
+              (MOST_SPRITES * SPRITE_BYTES) + scroll
+            end
+
             def emit_upload(asm, memory, at, columns, colors: false, scene_tiles: false, samples: false, runs: false, poses: false,
                             blocks: false, bends: false)
               asm.label("rt_upload")
               asm.label("rt_upload_whole")
               asm.jsr(asm.abs_l("rt_scene_tiles_copied")) if scene_tiles
               asm.jsr(asm.abs_l("art runs uploaded")) if runs # Lowering::TileRuns#tile_runs_section, after a scene's own tiles
-              asm.jsr(asm.abs_l("rt_colors_written")) if colors
+              if colors
+                # A look, so the colours do not add to the painted tiles before them
+                # (ControllerRead).
+                ControllerRead.emit_poll(asm, at) if samples
+                asm.jsr(asm.abs_l("rt_colors_written"))
+              end
               asm.jsr(asm.abs_l("art poses sent")) if poses
+              # The sprite table and the scroll are one part to a read left pending: short, unless a
+              # game bends a background, whose scroll goes a line at a time.
+              ControllerRead.emit_before_stage(asm, at, bytes: table_and_scroll_bytes(bends)) if samples
               emit_sprite_table_written(asm, memory, at)
               emit_scroll_written(asm, memory, bends: bends)
               asm.jsr(asm.abs_l("rt_maps_and_cells_written"))
-              emit_screen_back_on(asm, at) if scene_tiles
+              emit_screen_back_on(asm, at, samples: samples) if scene_tiles
               asm.rts
 
               # The maps noted and the cells changed after them, the part of the blank a full queue
@@ -732,17 +751,18 @@ module VBlank
                 asm.moveq(plane, asm.d(0))
                 asm.jsr(asm.abs_l("rt_plane_map_copied"))
               end
-              emit_cells_written(asm, memory, at, columns, blocks: blocks)
+              emit_cells_written(asm, memory, at, columns, blocks: blocks, samples: samples)
               asm.rts
-              emit_plane_map_copied(asm, memory, columns)
+              emit_plane_map_copied(asm, memory, columns, at: at, samples: samples)
               emit_vram_run_copied(asm, samples: samples)
             end
 
             # The screen, switched off for a scene's tiles, on again in the next blank.
-            def emit_screen_back_on(asm, at)
+            def emit_screen_back_on(asm, at, samples: false)
               asm.tst(:w, at.call(SCREEN_OFF_FOR_TILES))
               asm.branch(:eq, "rt_upload_screen_was_on")
               asm.clr(:w, at.call(SCREEN_OFF_FOR_TILES))
+              ControllerRead.emit_settle(asm, at) if samples # not left across a second sleep
               asm.jsr(asm.abs_l("rt_sleep_until_vblank"))
               asm.jsr(asm.abs_l("rt_screen_on"))
               asm.label("rt_upload_screen_was_on")
@@ -767,7 +787,7 @@ module VBlank
             #
             # rt_plane_map_copied: D0 is the plane, 0 for A and 1 for B, a long. Plane B's map is 8K past
             # plane A's, its notes four bytes past A's. D0 to D7, A0 to A3 are used.
-            def emit_plane_map_copied(asm, memory, columns)
+            def emit_plane_map_copied(asm, memory, columns, at:, samples: false)
               shift = columns == 64 ? 6 : 5
               done = "rt_plane_map_done"
               asm.label("rt_plane_map_copied")
@@ -776,6 +796,8 @@ module VBlank
               asm.lsl(:l, 2, asm.d(4)) # the plane's notes, four bytes a plane
               asm.move(:l, asm.idx(2, 0, 4, :w), asm.d(1))
               asm.branch(:eq, done)
+              # A map is longer than a part a read waits on (ControllerRead).
+              ControllerRead.emit_before_stage(asm, at, bytes: columns * columns * 2) if samples
               asm.clr(:l, asm.idx(2, 0, 4, :w))
               asm.movea(:l, asm.d(1), asm.a(2))
               asm.movea(:l, asm.post(2), asm.a(1)) # the grid's cells
@@ -893,10 +915,15 @@ module VBlank
             # The cells noted written one at a time, each with its place in the plane it is on, and
             # each block a row at a time (#emit_block_noted). +columns+ is how many cells across the
             # planes are, so how far the chip's address moves from one row to the next.
-            def emit_cells_written(asm, memory, at, columns, blocks: false)
+            def emit_cells_written(asm, memory, at, columns, blocks: false, samples: false)
               h = Console::GenesisHardware
               asm.move(:w, at.call(CELL_COUNT), asm.d(7))
               asm.branch(:eq, "rt_upload_cells_done")
+              # A block's note is many cells, how many only the running game knows; the single cells
+              # of a full queue are few (ControllerRead).
+              if samples
+                ControllerRead.emit_before_stage(asm, at, bytes: blocks ? nil : MOST_CELLS * 2)
+              end
               asm.clr(:w, at.call(CELL_COUNT))
               asm.lea(asm.abs_l(memory[CELLS]), asm.a(1))
               asm.lea(asm.abs_l(h::VDP_CONTROL), asm.a(3))

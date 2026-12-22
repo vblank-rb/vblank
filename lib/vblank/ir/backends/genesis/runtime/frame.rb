@@ -267,9 +267,9 @@ module VBlank
             def reserve_last_pass(memory) = memory.reserve(LAST_PASS, 4)
 
             # The routines that end a pass and start the next: the interrupt, the wait, the buttons,
-            # stopping and going wrong. +sound+ for a game that makes sound, whose wait ends in Sound's
-            # rt_sound_frame; +samples+ for one that plays recordings, whose interrupt reads the buttons
-            # with the Z80 kept off the cartridge (Recordings#emit_z80_kept_off_for_pad).
+            # stopping and going wrong. +sound+ for a game that makes sound, whose wait ends in
+            # Sound's rt_sound_frame; +samples+ for one that plays recordings, whose interrupt reads
+            # the buttons with the Z80 kept off the cartridge (ControllerRead).
             # +count_at+ is where a game that reads how many frames it has shown since power-on keeps that
             # count, and nil for any other. +six_buttons+ for a game that reads X or Y (#emit_pad_now).
             def emit(asm, memory, sound: false, samples: false, count_at: nil, six_buttons: false)
@@ -277,10 +277,18 @@ module VBlank
               emit_interrupt(asm, at, samples, counting: !count_at.nil?, wakes: Wakes.queued?(memory), ticks: Sound.blank_ticks?(memory),
                                          clock_driver: ClockDriver.wanted? && !samples && Wakes.queued?(memory))
               emit_wait(asm, at, sound, memory.reserved?(LAST_PASS), wakes: Wakes.queued?(memory),
-                                    held: Sound.blank_ticks?(memory))
-              emit_show_pass(asm, at, count_at && asm.disp(5, Memory.displacement(count_at)), wakes: Wakes.queued?(memory))
-              emit_buttons(asm, memory, at, six_buttons)
-              emit_stopping(asm, at, memory)
+                                    held: Sound.blank_ticks?(memory), samples: samples)
+              emit_show_pass(asm, at, count_at && asm.disp(5, Memory.displacement(count_at)), wakes: Wakes.queued?(memory), samples: samples)
+              emit_buttons(asm, memory, at, six_buttons, samples: samples)
+              emit_stopping(asm, at, memory, samples: samples)
+            end
+
+            # The routine the interrupt reads the controllers with: the asking of a game whose blank
+            # asks first (ControllerRead), the song player's waiting read, or the plain one.
+            def pad_read_routine(samples, clock_driver)
+              return "rt_pads_asked" if samples
+
+              clock_driver && ClockDriver.reads_rom? ? "rt_z80_kept_off_for_pad" : "rt_pad_read"
             end
 
             # The interrupt that signals a frame has been drawn. It keeps every register it touches,
@@ -312,7 +320,7 @@ module VBlank
               end
               ClockDriver.emit_blank_counted(asm, at) if clock_driver
               asm.movem_push(:l, :d0, :d1, :d2, :d3)
-              asm.jsr(asm.abs_l(samples || (clock_driver && ClockDriver.reads_rom?) ? "rt_z80_kept_off_for_pad" : "rt_pad_read"))
+              asm.jsr(asm.abs_l(pad_read_routine(samples, clock_driver)))
               asm.addq(:l, 1, at.call(FRAMES))
               asm.move(:w, asm.imm(1), at.call(VBLANK))
               if wakes
@@ -326,6 +334,7 @@ module VBlank
                 asm.label("rt_vblank_interrupt_no_wakes")
               end
               emit_blank_tick(asm, at) if ticks
+              ControllerRead.emit_settle_late(asm, at) if samples
               asm.movem_pop(:l, :d0, :d1, :d2, :d3)
               asm.rte
               if counting
@@ -368,7 +377,7 @@ module VBlank
             # +numbered+ for a game whose reader names the last pass it compares by number
             # (LAST_PASS). +wakes+ for a game whose sound is on its driver's timer: the pass is
             # marked as waiting for its blank (Wakes::ENDING).
-            def emit_wait(asm, at, sound, numbered, wakes: false, held: false)
+            def emit_wait(asm, at, sound, numbered, wakes: false, held: false, samples: false)
               asm.label("rt_wait_vblank")
               emit_apply_held_requests(asm, at) if held
               asm.addq(:l, 1, at.call(PASSES))
@@ -385,6 +394,7 @@ module VBlank
               asm.jsr(asm.abs_l("rt_show_pass"))
               asm.tst(:l, at.call(HOLD))
               asm.branch(:eq, "rt_wait_vblank_buttons")
+              ControllerRead.emit_settle(asm, at) if samples
               asm.jmp(asm.abs_l("rt_stopped"))
               asm.label("rt_wait_vblank_buttons")
               asm.jsr(asm.abs_l("rt_read_buttons"))
@@ -446,7 +456,7 @@ module VBlank
             #
             # +wakes+ for a game whose sound is on its driver's timer: its clock starts as the first
             # pass is shown (Wakes#emit_begin).
-            def emit_show_pass(asm, at, count, wakes: false)
+            def emit_show_pass(asm, at, count, wakes: false, samples: false)
               asm.label("rt_show_pass")
               asm.tst(:w, at.call(DISPLAY_ON))
               asm.branch(:ne, "rt_show_pass_on")
@@ -471,6 +481,8 @@ module VBlank
               # and be waited a whole frame for; stop lets the pending one in as it sleeps.
               asm.label("rt_sleep_until_vblank")
               asm.ori_to_sr(INTERRUPTS_OFF_BITS)
+              # The pass settles a read the blank it sleeps for leaves pending (ControllerRead).
+              asm.move(:w, asm.imm(1), at.call(ControllerRead::ASLEEP)) if samples
               asm.clr(:w, at.call(VBLANK))
               asm.label("rt_sleep_until_vblank_wait")
               asm.ori_to_sr(INTERRUPTS_OFF_BITS)
@@ -479,6 +491,7 @@ module VBlank
               asm.stop(INTERRUPTS_ON)
               asm.bra("rt_sleep_until_vblank_wait")
               asm.label("rt_sleep_until_vblank_done")
+              asm.clr(:w, at.call(ControllerRead::ASLEEP)) if samples
               asm.move_to_sr(asm.imm(INTERRUPTS_ON))
               asm.rts
             end
@@ -506,7 +519,7 @@ module VBlank
             # The second pad is read the same way through the next port along ($A10005), in a game that
             # reads it (#reads_second_pad?). A port with nothing plugged in reads every line high, so no
             # button of it is down.
-            def emit_buttons(asm, memory, at, six_buttons = false)
+            def emit_buttons(asm, memory, at, six_buttons = false, samples: false)
               h = Console::GenesisHardware
               second = second_pad?(memory)
               # rt_buttons_now: D0 = the first pad's buttons held now, a bit each in IR::Buttons's order;
@@ -531,9 +544,10 @@ module VBlank
                 asm.jsr(asm.abs_l("rt_second_buttons_now"))
                 emit_pad_noted(asm, at, SECOND_SEEN, SECOND_PAD_PRESSED, SECOND_PAD_HELD)
               end
+              asm.label("rt_pad_read_done")
               asm.rts
 
-              emit_read_buttons(asm, memory, at)
+              emit_read_buttons(asm, memory, at, samples: samples)
               return unless team_player?(memory)
 
               tapped = other_controllers(memory)
@@ -811,9 +825,13 @@ module VBlank
             # last one took, and how many frames that was. The interrupt is held off while they are
             # taken, so a press it reads cannot fall between the two; one that came while it was held
             # off is taken as soon as it is allowed again.
-            def emit_read_buttons(asm, memory, at)
+            def emit_read_buttons(asm, memory, at, samples: false)
               asm.label("rt_read_buttons")
-              asm.ori_to_sr(INTERRUPTS_OFF_BITS)
+              if samples
+                ControllerRead.emit_settle_holding(asm, at) # interrupts held off from here
+              else
+                asm.ori_to_sr(INTERRUPTS_OFF_BITS)
+              end
               asm.move(:w, at.call(PAD_PRESSED), at.call(PRESSED))
               asm.clr(:w, at.call(PAD_PRESSED))
               asm.move(:w, at.call(PAD_HELD), at.call(HELD))
@@ -878,7 +896,7 @@ module VBlank
             # that never got as far as a frame), SHOWN marks that the end is on the screen, and the
             # processor sleeps from then on. Going wrong is the same, with what went wrong written
             # down first (rt_fault, D0 = what went wrong, the list and the numbers already in FAULT).
-            def emit_stopping(asm, at, memory)
+            def emit_stopping(asm, at, memory, samples: false)
               asm.label("rt_halt")
               asm.moveq(HALTED, asm.d(0))
               asm.label("rt_stop_with_state")
@@ -887,6 +905,9 @@ module VBlank
               asm.jsr(asm.abs_l("rt_tint_prepare"))
               asm.jsr(asm.abs_l("rt_picture_prepare"))
               asm.jsr(asm.abs_l("rt_show_pass"))
+              # The stopped game never sleeps for a blank again, so a read left pending by the one
+              # just slept for is made now.
+              ControllerRead.emit_settle(asm, at) if samples
               asm.move(:l, asm.imm(END_SHOWN), at.call(SHOWN))
               asm.label("rt_stopped")
               asm.stop(INTERRUPTS_ON)

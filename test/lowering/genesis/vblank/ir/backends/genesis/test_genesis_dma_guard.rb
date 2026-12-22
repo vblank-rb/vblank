@@ -68,7 +68,7 @@ class TestGenesisDmaGuard < Minitest::Test
   end
 
   # move.b #1,(BLOCK).l, then move.b (UNSAFE).l,d0: the Z80 asked to keep off the cartridge, and
-  # whether it may be reading it now (Recordings#emit_z80_kept_off_for_pad).
+  # whether it may be reading it now (ControllerRead#emit_asked).
   BLOCK = format("%08x", VBlank::IR::Backends::Genesis::Runtime::Recordings::Z80_MEMORY +
                          VBlank::IR::Backends::Genesis::Runtime::Recordings::MAILBOX +
                          VBlank::IR::Backends::Genesis::Runtime::Recordings::BLOCK)

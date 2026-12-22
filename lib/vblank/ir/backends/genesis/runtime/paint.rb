@@ -320,6 +320,8 @@ module VBlank
               asm.lea(asm.abs_l(h::VDP_CONTROL), asm.a(2))
               asm.subq(:w, 1, asm.d(0))
               asm.label("rt_upload_queue_run")
+              # A look at a read left pending, between one copy and the next (ControllerRead).
+              ControllerRead.emit_poll(asm, at) if samples
               QUEUED_REGISTERS.times { asm.move(:w, asm.post(0), asm.ind(2)) }
               asm.move(:l, asm.post(0), asm.d(1))
               Picture.emit_dma_started(asm, asm.d(1), asm.ind(2), samples: samples)
@@ -327,6 +329,9 @@ module VBlank
               asm.clr(:w, at.call(QUEUED))
               asm.tst(:w, at.call(ANY_DIRTY))
               asm.branch(:eq, "rt_upload_done")
+              # Looking through a whole screen's marks and waiting for the next blank are longer
+              # than a read waits.
+              ControllerRead.emit_settle(asm, at) if samples
               asm.jsr(asm.abs_l("rt_upload_find")) # more changed than one blank takes: the next lot, found while the picture is drawn
               asm.tst(:w, at.call(QUEUED))
               asm.branch(:eq, "rt_upload_done")
