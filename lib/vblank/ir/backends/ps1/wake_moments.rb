@@ -87,6 +87,40 @@ module VBlank
             nil
           end
 
+          # A sentence about the first write that starts a voice of the game's no entry is waiting
+          # on, or the first write of the keys that leaves a waiting one unstarted, or nil.
+          # +entry_writes+ is each sound log entry's SPUWrites, in the order logged, and +writes+
+          # the chip's, as [register, value, clock].
+          #
+          # What is asked of the voices is gathered, and written once as a wake ends, or as the
+          # game stops (Runtime::Sound#emit_key). So an entry logged where the game asked, outside
+          # any wake, has its voice started by the next of those writes, unless a later entry lets
+          # the voice go first. It pays for one start of its own voice. The voices past the game's
+          # four play recordings, and a song's recorded note starts one with no entry in the log,
+          # so a start of theirs that nothing asked for is not caught here.
+          def key_on_entry_difference(entry_writes, writes)
+            waiting = { on: 0, off: 0 }
+            key_events(entry_writes, writes).each do |clock, kind, what|
+              case kind
+              when :entry then waiting = voices_asked(what, waiting)
+              when :start
+                unasked = what & GAME_VOICES & ~waiting[:on]
+                if unasked.positive?
+                  return "the sound chip was told at clock #{clock} to start voices #{format('%04b', unasked)} that no entry " \
+                         "was waiting to start"
+                end
+                waiting[:on] &= ~what
+              when :written
+                late = waiting[:on] & GAME_VOICES
+                next if late.zero?
+
+                return "the keys were written by clock #{clock} without starting voices #{format('%04b', late)}, which an " \
+                       "entry was waiting to start"
+              end
+            end
+            nil
+          end
+
           # A sentence about the first blank the interrupt left to the pass's wait while the pass
           # was not ending, or nil. The interrupt that finds a blank without its wake serves it,
           # unless the pass is ending, which the runtime says by its ENDING (Runtime::SoundClock).
@@ -106,13 +140,27 @@ module VBlank
 
           private
 
+          # The routines that write the keys before they return (#key_on_entry_difference).
+          KEY_WRITERS_RETURN = %i[wake_returns blank_wake_returns stopping_returns].freeze
+
+          # The log's entries, the writes that start voices, and the returns of the routines that
+          # write the keys, each as [clock, kind, its writes or voices], in the clock's order.
+          def key_events(entry_writes, writes)
+            logged = @arrivals.select { |arrival| arrival.kind == :entry }.zip(entry_writes)
+            events = logged.map { |arrival, asked| [arrival.cycle, :entry, asked || []] }
+            events += writes.filter_map { |register, value, clock| [clock, :start, value] if register == KEY_ON_REGISTER }
+            returns = @arrivals.select { |arrival| KEY_WRITERS_RETURN.include?(arrival.kind) }
+            events += returns.map { |arrival| [arrival.cycle, :written, nil] }
+            events.sort_by.with_index { |(clock, _), at| [clock, at] }
+          end
+
           KEY_ON_REGISTER = Console::PS1Hardware::SPU_KEY_ON
           KEY_OFF_REGISTER = Console::PS1Hardware::SPU_KEY_OFF
+          GAME_VOICES = (1 << SPUWrites::VOICES) - 1 # The voices the log's entries name, a bit each
 
           # The voices (a bit each) a wake's writes leave asked to start (:on) and to let go (:off):
-          # the last ask wins.
-          def voices_asked(meant)
-            asked = { on: 0, off: 0 }
+          # the last ask wins, over what was asked before them (+asked+).
+          def voices_asked(meant, asked = { on: 0, off: 0 })
             meant.each do |write|
               case write.first
               when :key_on then ask(asked, :on, 1 << write[1])

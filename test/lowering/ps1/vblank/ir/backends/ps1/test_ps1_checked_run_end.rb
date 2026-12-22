@@ -10,19 +10,23 @@ class TestPS1CheckedRunEnd < Minitest::Test
 
   # Turns of an empty loop that make a pass take four frames.
   LONG = 130_000
+  STORE_HALF = 0x29 # The opcode of the R3000's store of a half word
 
   # A checked run whose cartridge is broken as it plays: +fault+ is handed the run, to write to
-  # the console's memory, the first +times+ frames that end with pass +pass+ ended and its end
-  # served.
+  # the console's memory, once, at the first frame boundary with +pass+ passes ended that finds
+  # the game in its code, or with +waiting+ finds it waiting for the blank that ends the next
+  # one. +skip+ such boundaries are let go by first.
   class Broken < PS1::CheckedRun
-    def initialize(pass:, skip: 0, &fault)
+    def initialize(pass:, skip: 0, waiting: false, &fault)
       super()
+      @waiting = waiting
       @pass = pass
       @skip = skip
       @fault = fault
     end
 
     def place(name) = runtime_place(name)
+    def code_place(label) = @places.code.fetch(label)
     def peek(address) = read32(address)
     def poke(address, value) = write32(address, value)
     def add(name, amount) = poke(place(name), peek(place(name)) + amount)
@@ -31,7 +35,7 @@ class TestPS1CheckedRunEnd < Minitest::Test
 
     def play_frame
       super
-      return unless @fault && passes == @pass && !waiting?
+      return unless @fault && passes == @pass && waiting? == @waiting
       return @skip -= 1 if @skip.positive?
 
       @fault.call(self)
@@ -208,6 +212,45 @@ class TestPS1CheckedRunEnd < Minitest::Test
     run = Broken.new(pass: 20, skip: 2) { |r| r.add(PS1::Runtime::Frame::FRAMES, -1) }
 
     assert_disagrees(run, game, 20, /counted \d+ blanks and \d+ blank interrupts ran/)
+  end
+
+  # The third voice, which the song never plays, added to the voices the next wake starts: a
+  # strike on the chip with no entry in the log. Its volume is nought, so no register or recording
+  # shows it.
+  def test_a_voice_struck_with_no_entry_is_refused_at_each_rate
+    [1, Rational(3, 2), 2].each do |wakes|
+      run = Broken.new(pass: 5) { |r| r.add(PS1::Runtime::Sound::KEYS_ON, 1 << 2) }
+
+      assert_disagrees(run, game(wakes: wakes), 20, /start voices 0100 that no entry was waiting to start/)
+    end
+  end
+
+  # The game's tenth pass asks for a beep, which is logged at the blank that ends it (pass 11
+  # ended, by the run's count) and waits for the next write of the keys. This fault is written
+  # at the boundary of that blank, before the interrupt has run, so one write starts both.
+  def test_a_voice_struck_beside_a_beep_that_waits_is_refused
+    run = Broken.new(pass: 11, waiting: true) { |r| r.add(PS1::Runtime::Sound::KEYS_ON, 1 << 2) }
+
+    assert_disagrees(run, game(ask: :beep, asked_in: 10), 20, /start voices 0100 that no entry was waiting to start/)
+  end
+
+  # The beep's own voice, struck again in the write after the one that started it.
+  def test_a_beep_struck_twice_for_its_one_entry_is_refused
+    run = Broken.new(pass: 11) { |r| r.add(PS1::Runtime::Sound::KEYS_ON, 1 << 1) }
+
+    assert_disagrees(run, game(ask: :beep, asked_in: 10), 20, /start voices 0010 that no entry was waiting to start/)
+  end
+
+  # The write that starts the voices of the first half of the register turned into no
+  # instruction, so the beep waits through the next write of the keys.
+  def test_a_beep_not_started_by_the_next_write_of_the_keys_is_refused
+    run = Broken.new(pass: 11, waiting: true) do |r|
+      from, to = %w[rt_sound_keys_on rt_sound_keys_done].map { |label| r.code_place(label) }
+      store = (from...to).step(4).find { |at| r.peek(at) >> 26 == STORE_HALF }
+      r.poke(store, 0)
+    end
+
+    assert_disagrees(run, game(extras: false, ask: :beep, asked_in: 10), 20, /without starting voices 0010/)
   end
 
   private def skip_next_wake(run, wakes)

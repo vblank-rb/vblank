@@ -124,8 +124,9 @@ module VBlank
               [number, order.entry_ordinals(number).filter_map { |ordinal| meant[ordinal] }.flat_map { |_, writes| writes }]
             end
             started = clock.arrivals.find { |arrival| arrival.kind == :clock_starts }
-            WakeMoments.new(clock.arrivals, LineClock.new(clock.raises, started.cycle), clock.raises, order.clock_nought_blank)
-                       .key_entry_difference(by_wake, clock.spu_writes)
+            moments = WakeMoments.new(clock.arrivals, LineClock.new(clock.raises, started.cycle), clock.raises, order.clock_nought_blank)
+            moments.key_entry_difference(by_wake, clock.spu_writes) ||
+              moments.key_on_entry_difference(meant.map(&:last), clock.spu_writes)
           end
 
           # The wakes held to the console's own lines (LineClock), the blanks left to the wait held
