@@ -1495,12 +1495,17 @@ module VBlank
         def moves_color_table? = @palette_tint.moves_color_table?
         def emit_tint_state_init = @palette_tint.emit_tint_state_init
 
-        # Does the program need any interrupt at all — VBlank (for wait_vblank) or a timer
+        # Does the program need any interrupt at all — VBlank (#answers_blank?) or a timer
         # (for an on_tick handler)? The mixer adds none of its own: a game that plays recorded
         # sound has a game loop, and so already waits for the screen.
         def uses_irq?
-          @uses_vblank || irq_timers.any? || interrupts_rows?
+          answers_blank? || irq_timers.any? || interrupts_rows?
         end
+
+        # Whether the screen's interrupt is armed: for a game that waits for the screen, and for one
+        # with songs or sound effects, whose player is run from it. A program can be over before it
+        # ever waits, and what it asked for must still be heard.
+        def answers_blank? = @uses_vblank || @audio.needs_sound_player?
 
         # Playing samples means the mixer, and the mixer refills once per frame right after
         # wait_vblank — so a program that plays sound without a game loop would fill its
@@ -1554,7 +1559,7 @@ module VBlank
 
         def emit_irq_setup
           enabled = 0
-          enabled |= IRQ_VBLANK if @uses_vblank
+          enabled |= IRQ_VBLANK if answers_blank?
           enabled |= IRQ_HBLANK if interrupts_rows?
           enabled |= IRQ_VCOUNT if mixes_at_first_line?
           irq_timers.each { |_, timer| enabled |= timer_irq_bit(timer.rate) }
@@ -1567,7 +1572,7 @@ module VBlank
           # copier needs neither — the engine acts on the line-end by itself, with nobody
           # to tell.
           announce = 0
-          announce |= DISPSTAT_VBLANK_IRQ if @uses_vblank
+          announce |= DISPSTAT_VBLANK_IRQ if answers_blank?
           announce |= DISPSTAT_HBLANK_IRQ if interrupts_rows?
           announce |= DISPSTAT_VCOUNT_IRQ if mixes_at_first_line? # line 0, so bits 8-15 stay clear
           announce |= @audio.strikes.display_announces if @audio.striking?
@@ -1693,7 +1698,7 @@ module VBlank
             else
               emit_shapes_and_blank_mix
             end
-          end if @uses_vblank
+          end if answers_blank?
           # Building the sound waits for the picture. The gap between frames is the only time
           # the sprite table and the scroll registers can be written without the screen catching
           # them half done, and the game only wakes to write them once this handler returns.
@@ -1811,7 +1816,7 @@ module VBlank
         # A game on a sound driver's timer whose blank steps note shapes or mixes, so a wake due on
         # the blank has to play ahead of that (see DriverTimer).
         def splits_blank_round_wake?
-          @uses_vblank && !@audio.driver.nil? && !@audio.driver_on_blank? && (@mixer.shapes_notes? || (@mixer.plays_samples? && !mixes_at_first_line?))
+          answers_blank? && !@audio.driver.nil? && !@audio.driver_on_blank? && (@mixer.shapes_notes? || (@mixer.plays_samples? && !mixes_at_first_line?))
         end
 
         # A frame of every sounding note's shape, and the mix where it is made in the blank.
