@@ -217,7 +217,7 @@ module VBlank
                               :background_colour_zero_drawn, :save_snapshots_in_save_memory, :mix_rates, :fm_voices,
                               :sound_requests_wait_for_pass_end, :timer_requests_wait_for_pass_end,
                               :timer_plays_this_frame, :timer_hears_last_request_alone,
-                              :timer_rows_end_with_frame, :sound_timer_rate,
+                              :timer_rows_end_with_frame, :sound_timer_rate, :sound_timer_by_default,
                               :mix_lines_before_blank, :sound_walks_every_due_tick, :sound_most_ticks_a_wake) do
       # +timer_plays_this_frame+ marks a console whose build can start a sound where the game asks
       # (`this_frame: true`) in a game whose sound driver wakes on a timer. A build that cannot
@@ -244,6 +244,12 @@ module VBlank
       # names none unless it is a port matching an original's driver
       # (`sound_driver interrupts_per_second:`). The interpreter plays the rate the game was built
       # with, so it wakes as the cartridge does.
+      #
+      # +sound_timer_by_default+ marks a console where a game with sound that names no
+      # `sound_driver` gets one, so its sound runs on the console's sound timer, unless the game
+      # asks for `legacy_sound`. Where it is false the game's sound is walked once a frame, and
+      # `legacy_sound` changes nothing. The timer runs with songs and sound effects, so a game that
+      # only beeps keeps the once-a-frame sound either way.
       #
       # +mix_lines_before_blank+ is how many screen lines before the blank that ends a picture
       # the console makes that picture's slice of mixed sound, 0 where it makes it at the blank.
@@ -376,7 +382,7 @@ module VBlank
                      fm_voices: 0, narrow_list_slots: false, sound_requests_wait_for_pass_end: false,
                      timer_requests_wait_for_pass_end: false, timer_plays_this_frame: true,
                      timer_hears_last_request_alone: true, timer_rows_end_with_frame: false,
-                     sound_timer_rate: nil, mix_lines_before_blank: 0, sound_walks_every_due_tick: false,
+                     sound_timer_rate: nil, sound_timer_by_default: false, mix_lines_before_blank: 0, sound_walks_every_due_tick: false,
                      sound_most_ticks_a_wake: nil,
                      **rest) = super
 

@@ -90,6 +90,7 @@ module VBlank
       def sample(name, pcm: nil, from: nil, rate: nil, note: :C4, envelope: nil, holds_from: nil, length: nil,
                  brr: nil, brr_loop: 0, bits: nil, &data_block)
         pcm = data_made_by_block(:sample, name, data_block, given: [pcm, from]) || pcm
+        use_default_sound_driver
         raise ArgumentError, "A sample name must be a Symbol. You gave #{name.inspect}." unless name.is_a?(Symbol)
         if VBlank::Audio::Music::CONSOLE_VOICE_NAMES.include?(name)
           raise ArgumentError, "The recording #{name.inspect} has the name of one of the console's own " \
@@ -285,6 +286,7 @@ module VBlank
       end
 
       def declare_adlib_log(name, log, rate)
+        use_default_sound_driver
         raise ArgumentError, "A sample name must be a Symbol. You gave #{name.inspect}." unless name.is_a?(Symbol)
 
         bytes = log.render(rate: rate)

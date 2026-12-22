@@ -43,9 +43,11 @@ class TestExamplesUseEveryVerb < Minitest::Test
   # shmup, wanderers), and that builds the same. test/all/vblank/builder/test_random.rb plays the verb on every run.
   # `var` is no longer written in an example: they keep their numbers as plain Ruby, and the verb
   # is on its way out of game code.
+  # `legacy_sound` keeps a game's sound as it was before the sound timer, and is going away, so no
+  # example asks for it. test/all/vblank/builder/test_legacy_sound.rb builds with it on every run.
   NOT_FOR_AN_EXAMPLE = %i[debug_halt dump_func entry data_pack shell_screen colors_name_of built_for_computer?
                           pulled pool sound_driver_clock table_groups hold_frame adlib_song adlib_effect seed
-                          var].freeze
+                          var legacy_sound].freeze
 
   def test_every_verb_is_called_in_an_example
     called = Dir[VBlank.root.join("examples/**/*.rb").to_s].each_with_object(Set.new) do |path, names|

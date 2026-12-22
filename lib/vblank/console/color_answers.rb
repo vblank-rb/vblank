@@ -293,6 +293,7 @@ module VBlank
         music_volume: works,
         fade_music_in: works,
         fade_music_out: works,
+        legacy_sound: works,
         sound_driver: works("`effects_start: :on_next_tick`, `silent_music_stops_ticks: true`, `effects_at_once:` and a request's " \
                             "`sent_after_rows:` work. A timer in a game with recorded sound and `scroll_each_row` is refused: this build " \
                             "does not make that yet. A loop of a written count that asks for more than 128 sound effects " \

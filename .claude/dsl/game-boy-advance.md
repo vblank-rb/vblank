@@ -65,4 +65,4 @@ These work as their group files say:
 `start_over`, `list`, `func`, `call`, `scene`, `max_players`, `seed`, `randomize`, `roll`,
 `rand`, `chance`, `random_numbers`, `define_sound`, `beep`, `noise`, `wave`, `stop_wave`,
 `play_song`, `stop_music`, `hold_music`, `release_music`, `music_volume`, `fade_music_in`,
-`fade_music_out`, `sample`, `instrument`.
+`fade_music_out`, `legacy_sound`, `sample`, `instrument`.

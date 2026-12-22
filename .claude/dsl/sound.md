@@ -28,11 +28,20 @@ repeats, up to 65536 in a game (`super-nintendo.md`, `songs`).
 - A block in place of the data, on `sample`, `instrument`, `adlib_song`, `adlib_effect`, `songs` and `sound_effects` — `sample(:door, rate: 22_050) { render(...) }`: run only where sound is built, so `--slice silent` skips the work (`slices.md`).
 - `sound_driver` — puts the game's sound on the console's own sound timer, once for the game (`Audio::SoundDriver`). A game names no rate unless it is a port matching an original's driver (`interrupts_per_second:, effects_tempo:, effects_start:, …` below); `sent_after_rows:` on a request. Every example that makes sound writes a plain `sound_driver` (breakout, snake, snake_buffered, pacman, corridor, shmup, piano, pong_gbc, chip_band, jukebox), so they play on the timer on every console they name.
 
+- `legacy_sound` — keeps the game's sound walked once a frame, for a game that must sound as it did. It will go away.
 - `sound_driver_clock :timer, first_wake_after:` / `sound_driver_clock :frames` — change the clock the sound driver wakes on, between the frame's pace and its timer.
 
 ## In full
 
 - **A block for the data a sound verb takes.** `sample`, `instrument`, `adlib_song`, `adlib_effect`, `songs` and `sound_effects` take their data as a block, in place of `pcm:` or `from:`, `writes:` or `imf:`, `pitches:`, or the scores. The block is run where the sound is built, and never in a silent build (`vblank run game.rb --slice silent`), so work that only makes sound data, such as rendering an AdLib track to samples, costs a silent build nothing. Given both data and a block, the verb refuses. See `slices.md`.
+
+- **`legacy_sound` keeps the old sound.** A console can put a game's sound on its sound timer by default
+  (`Console::Description#sound_timer_by_default`): a game with songs or sound effects and no `sound_driver` then plays
+  as if it wrote a plain one. `legacy_sound` is for a game that must sound as it did before that: it walks every
+  song and effect once a frame, with no timer. It will go away, so a new game does not write it. Write it before the
+  first song, sound effect, beep, noise, wave or recording, and not with `sound_driver`; the build refuses either.
+  A game that only beeps has nothing on the timer, so it sounds the same with or without it. On a console that does
+  not have the default, it changes nothing.
 
 - **A plain `sound_driver` wakes the sound at the console's own rate.** A game with no original to match names no rate. The rate is what that console's own sound drivers commonly used (`Console::Description#sound_timer_rate`, with its source beside it, and `docs/sound-timer-rates.md` for the research and what is not verified), and the interpreter plays the same rate for the console it plays as. The Advance, the Color and the Genesis wake twice a frame (119.46, 119.46 and 119.85 a second) and the PlayStation 120 (libsnd's `SS_TICK120`). Their own drivers wake once a frame, from the vertical blank, but a Score ticks 60 times a second and a wake walks one tick at most on those cartridges, so a wake once a frame, a little under 60, could not walk it. The Super Nintendo wakes 500 a second, N-SPC's step (timer 0 at a divisor of 16), and DOS 140 a second, the rate Keen Dreams plays its music at. `interrupts_per_second:` still overrides it, for a port that matches an original's driver.
 

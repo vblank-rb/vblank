@@ -154,6 +154,7 @@ a test fails when the two differ. The Advance's answers are in `.claude/dsl/game
 - `fade_music_out` — works: the same as on the Advance.
 - `songs` — works: the same as on the Advance.
 - `sound_effects` — works: see `song`.
+- `legacy_sound` — works: the same as on the Advance.
 - `sound_driver` — works: `effects_at_once:` works. `effects_start: :on_next_tick`, `silent_music_stops_ticks: true` and a request's `sent_after_rows:` are refused: they set the sound driver of the Game Boy Advance, which a PC does not have.
 - `sample` — works: the processor mixes recordings, up to eight at a time, each with its own loudness, and the Sound Blaster plays the mix.
 - `instrument` — works: see `sample`.

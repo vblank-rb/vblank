@@ -78,6 +78,8 @@ module VBlank
       def song(name, &block)
         raise ArgumentError, "The song :#{name} is already defined. Use a different name." if @songs.key?(name)
 
+        use_default_sound_driver
+
         # Fully qualified: VBlank::Audio::Music is the note/tempo DSL the block is written
         # in — a bare `Music` here would mean this Builder::Music concern instead.
         ctx = VBlank::Audio::Music::SongContext.new
@@ -263,6 +265,7 @@ module VBlank
       def songs(name, scores = nil, &data_block)
         scores = data_made_by_block(:songs, name, data_block, given: [scores]) || scores
         turn_sound_on
+        use_default_sound_driver
         scores = scores_with_pack_notes(scores, "songs :#{name}")
         keys, members = record_scores(name: name, scores: scores, verb: :songs, entry: "Song") do |key, score|
           refuse_song_keeping_voices!(name, key, score)
@@ -395,15 +398,65 @@ module VBlank
       #              silent_music_stops_ticks: true
       # ```
       def sound_driver(**settings)
-        raise ArgumentError, "The game describes its sound driver twice. Describe it once." if @sound_driver
-        unless @song_lists.empty?
+        refuse_sound_driver_with_legacy_sound! if @legacy_sound
+        if @sound_driver && !@sound_driver_by_default
+          raise ArgumentError, "The game describes its sound driver twice. Describe it once."
+        end
+        # A driver given only by default is replaced by this one, unless a song or effect is
+        # already laid out for it.
+        if !@song_lists.empty? || (@sound_driver_by_default && !@songs.empty?)
           raise ArgumentError, "The game describes its sound driver after its songs or sound effects. The " \
                                "description is for all of them. Put `sound_driver` before them."
         end
 
         settings[:interrupts_per_second] ||= @console.sound_timer_rate
         @sound_driver = VBlank::Audio::SoundDriver.new(**settings)
+        @sound_driver_by_default = false
         nil
+      end
+
+      # Keeps the game's sound walked once a frame, in step with the picture, with no timer of the
+      # sound chip. It is for a game that must sound as it did before its console put a game's
+      # sound on the sound timer by default (Console::Description#sound_timer_by_default), and it
+      # will go away. It goes before the game's first sound, and not with `sound_driver`. On a
+      # console that has no such default yet it changes nothing.
+      #
+      # ```ruby
+      # legacy_sound
+      # music = songs :music, { title: TITLE }
+      # ```
+      def legacy_sound
+        raise ArgumentError, "The game has `legacy_sound` two times. Write it one time." if @legacy_sound
+
+        refuse_sound_driver_with_legacy_sound! if @sound_driver && !@sound_driver_by_default
+        if @sound_made
+          raise ArgumentError, "`legacy_sound` comes after the game's first sound. Put it before the first song, " \
+                               "sound effect, beep, noise, wave or recording."
+        end
+
+        @legacy_sound = true
+        nil
+      end
+
+      private def refuse_sound_driver_with_legacy_sound!
+        raise ArgumentError, "The game has `legacy_sound` and `sound_driver`. Each asks for a different way to play " \
+                             "sound. Remove one of them."
+      end
+
+      # Whether this game gets a sound driver with its first sound when it describes none. A
+      # method of its own so that test_legacy_sound.rb can build as a console with the default on
+      # before one has it.
+      private def sound_timer_by_default? = @console.sound_timer_by_default
+
+      # Called at each sound a game makes: a game with sound that described no `sound_driver` gets
+      # the console's own sound timer, as a plain `sound_driver` gives it, where the console has
+      # that default and the game has no `legacy_sound`.
+      private def use_default_sound_driver
+        @sound_made = true
+        return if @sound_driver || @legacy_sound || !sound_timer_by_default?
+
+        @sound_driver = VBlank::Audio::SoundDriver.new(interrupts_per_second: @console.sound_timer_rate)
+        @sound_driver_by_default = true
       end
 
       # Hands over sound effects as data, and returns a list to play them from.
@@ -426,6 +479,7 @@ module VBlank
       def sound_effects(name, scores = nil, &data_block)
         scores = data_made_by_block(:sound_effects, name, data_block, given: [scores]) || scores
         turn_sound_on
+        use_default_sound_driver
         scores = scores_with_pack_notes(scores, "sound_effects :#{name}")
         keys, members = record_scores(name: name, scores: scores, verb: :sound_effects,
                                       entry: "Sound effect") do |key, score|

@@ -269,6 +269,7 @@ module VBlank
         music_volume: works,
         fade_music_in: works,
         fade_music_out: works,
+        legacy_sound: works,
         sound_driver: works("the timer (`interrupts_per_second:`) works, with `effects_start: :on_next_tick`, " \
                             "`silent_music_stops_ticks: true`, `effects_at_once:` and a request's `sent_after_rows:`."),
         sound_driver_clock: works("a game that changes its sound driver's clock is refused: this build does not make it yet."),

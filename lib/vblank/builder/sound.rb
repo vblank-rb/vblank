@@ -178,6 +178,7 @@ module VBlank
       def beep(tone, duty: nil, decay: nil, volume: nil)
         raise ArgumentError, "Sound is off. Call enable_sound before beep." unless @sound_enabled
 
+        use_default_sound_driver
         record(Build.beep(tone, duty: duty, decay: decay, volume: volume))
       end
 
@@ -201,6 +202,7 @@ module VBlank
       def noise(preset = nil, pitch: nil, decay: nil, volume: nil, metallic: nil)
         raise ArgumentError, "Sound is off. Call enable_sound before noise." unless @sound_enabled
 
+        use_default_sound_driver
         record(Build.noise(preset, pitch: pitch, decay: decay, volume: volume, metallic: metallic))
       end
 
@@ -223,6 +225,7 @@ module VBlank
       # Plays on the wave voice (channel 3).
       #++
       def wave(shape, pitch, volume: :full)
+        use_default_sound_driver
         raise ArgumentError, "Sound is off. Call enable_sound before wave." unless @sound_enabled
 
         # ...checked here so a bad waveform is said at the line that wrote it. Spelled out

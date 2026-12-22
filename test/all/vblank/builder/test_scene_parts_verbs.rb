@@ -49,6 +49,7 @@ class TestScenePartsVerbs < Minitest::Test
     built_for?: -> { built_for?(:gba) },
     change_picture: -> { place(:room, pictures: %i[block inked], &TestScenePartsVerbs.room); change_picture :room, slot: 0, to: :inked },
     feature?: -> { feature?(:bat) },
+    legacy_sound: -> { legacy_sound },
     max_players: -> { max_players },
     place: -> { place(:room, &TestScenePartsVerbs.room) },
     redraw_on_change: -> { redraw_on_change(:panel) { wait_vblank } },
