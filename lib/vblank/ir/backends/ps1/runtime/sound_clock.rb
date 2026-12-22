@@ -402,11 +402,8 @@ module VBlank
             # The wake exactly on the blank s0 counts to, played ahead of that blank's work, so a
             # note it starts is mixed and takes its shape's first step at that blank
             # (Reference#advance_frame: the wakes through a blank, the mix, then the shapes).
-            def emit_wake_on_blank(asm, at)
-              asm.li(:t0, 1)
-              asm.sw(:t0, at.call(DriverTimer::ON_BLANK), :gp)
-              asm.jal("rt_timer_run") { asm.move(:a0, :s0) }
-              asm.sw(:zero, at.call(DriverTimer::ON_BLANK), :gp)
+            def emit_wake_on_blank(asm, _at)
+              asm.jal("rt_timer_run_on_blank") { asm.move(:a0, :s0) }
             end
 
             # rt_sound_frame for a game on a timer: as the other, with the timer's wakes of the

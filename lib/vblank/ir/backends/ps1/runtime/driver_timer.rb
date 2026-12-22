@@ -291,7 +291,8 @@ module VBlank
             # rt_timer_run(a0 = a frame), with interrupts off: every wake that is due and in a frame
             # before a0. rt_timer_run_unbroken the same from the game's own code, interrupts off a
             # wake at a time.
-            def emit_runs(asm, _at)
+            def emit_runs(asm, at)
+              emit_run_on_blank(asm, at)
               asm.label("rt_timer_run")
               Music.enter(asm, %i[s0])
               asm.move(:s0, :a0)
@@ -309,6 +310,34 @@ module VBlank
               emit_interrupts_on(asm)
               asm.bne(:v0, :zero, "rt_timer_run_unbroken_next")
               Music.leave(asm, %i[s0])
+            end
+
+            # rt_timer_run_on_blank(a0 = a blank), with interrupts off: the wake exactly on that
+            # blank, where the next wake is one. Most blanks have none, and then only the wake's
+            # kept moment is read: rt_timer_run costs several times that.
+            #
+            # Must come after a run of the timer up to this same blank (rt_timer_run or
+            # rt_timer_run_unbroken with this a0): that has played every wake of an earlier frame,
+            # so only the next wake can be the one on this blank.
+            def emit_run_on_blank(asm, at)
+              asm.label("rt_timer_run_on_blank")
+              asm.lw(:t0, at.call(FRAME), :gp)
+              asm.lw(:t1, at.call(FRACTION), :gp)
+              asm.bne(:t0, :a0, "rt_timer_run_on_blank_none")
+              asm.bne(:t1, :zero, "rt_timer_run_on_blank_none")
+              asm.lw(:t0, at.call(FRAME_END), :gp)
+              asm.lw(:t1, at.call(LINE), :gp)
+              asm.subu(:t0, :t0, :t1)
+              asm.li(:t1, lines_a_frame)
+              asm.bne(:t0, :t1, "rt_timer_run_on_blank_none")
+              Music.enter(asm)
+              asm.li(:t0, 1)
+              asm.sw(:t0, at.call(ON_BLANK), :gp)
+              asm.jal("rt_timer_run")
+              asm.sw(:zero, at.call(ON_BLANK), :gp)
+              Music.leave(asm)
+              asm.label("rt_timer_run_on_blank_none")
+              asm.jr(:ra)
             end
 
             # t9 = gp plus the place in the queue of the request whose number is in +index+. Uses

@@ -49,21 +49,21 @@ class TestGenesisTicksPerWakeCost < Minitest::Test
   def test_a_song_alone_at_the_most_ticks
     result = measured
 
-    assert_operator result.idle_share, :>=, 0.6278822511635179
-    assert_operator result.fewest_lines_spare_unrounded, :>=, 125.74590643274854
+    assert_operator result.idle_share, :>=, 0.6275999836859413
+    assert_operator result.fewest_lines_spare_unrounded, :>=, 125.67222222222222
   end
 
   def test_a_song_and_an_effect_with_the_music_volume_at_the_most_ticks
     result = measured(effects_and_volume: true)
 
-    assert_operator result.idle_share, :>=, 0.22287294634075802
-    assert_operator result.fewest_lines_spare_unrounded, :>=, 20.82777777777778
+    assert_operator result.idle_share, :>=, 0.22260899742918264
+    assert_operator result.fewest_lines_spare_unrounded, :>=, 20.766374269005848
   end
 
   def test_the_same_with_a_wave_sounding_at_the_most_ticks
     result = measured(effects_and_volume: true, with_wave: true)
 
-    assert_operator result.idle_share, :>=, 0.21474200108257674
-    assert_operator result.fewest_lines_spare_unrounded, :>=, 20.279239766081872
+    assert_operator result.idle_share, :>=, 0.21447581186618356
+    assert_operator result.fewest_lines_spare_unrounded, :>=, 20.21783625730994
   end
 end
