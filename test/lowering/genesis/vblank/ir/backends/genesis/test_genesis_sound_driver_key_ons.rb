@@ -240,6 +240,28 @@ class TestGenesisSoundDriverKeyOns < Minitest::Test
   # Where each entry fell, in lines from the blank that began frame 0: the blank's interrupt (level
   # 6) reads the counter in the blank, from $E0; the line interrupt's wakes (held at level 7) read
   # it in the picture, after the 38 lines of the blank.
+  # An entry as the cartridge keeps it, at +line+ of the frame the count gives as +frame+.
+  private def kept(frame, line, kind = WAKE_STARTS)
+    counter = line < Wakes::BLANK_LINES ? Wakes::BLANK_COUNTER + line : line - Wakes::BLANK_LINES
+    [frame, counter, 7, kind]
+  end
+
+  private def lines_read(*entries) = lines_of(entries).map(&:first)
+
+  private def line_of(frame, line) = (frame * Wakes::LINES_A_FRAME) + line
+
+  def test_a_wake_that_starts_as_the_blank_does_before_the_frame_is_counted_is_read_in_its_own_frame
+    assert_equal [line_of(105, 78), line_of(106, 0), line_of(106, 190)],
+                 lines_read(kept(105, 78), kept(105, 0), kept(106, 190))
+  end
+
+  def test_wakes_a_frame_early_or_far_apart_are_read_where_they_were_kept
+    late = line_of(105, 78) + 452
+    assert_equal [line_of(105, 78), late], lines_read(kept(105, 78), kept(107, late - line_of(107, 0)))
+    assert_equal [line_of(104, 0), line_of(104, 188), line_of(105, 114)], lines_read(kept(104, 0), kept(104, 188), kept(105, 114))
+    assert_equal [line_of(105, 200), line_of(105, 90)], lines_read(kept(105, 200), kept(105, 90)), "in the picture the count is right"
+  end
+
   private def lines_of(entries)
     started = 0
     entries.map do |frame, counter, level, kind|
@@ -247,8 +269,11 @@ class TestGenesisSoundDriverKeyOns < Minitest::Test
       at = (frame * Wakes::LINES_A_FRAME) + line
       # A wake that runs past the picture's end holds the blank's interrupt off, so the frame count
       # it reads is still the old one when the beam is in the blank: what it does then is a frame on
-      # from where the count says.
-      at += Wakes::LINES_A_FRAME if kind != WAKE_STARTS && at < started
+      # from where the count says. The next wake can start there too, with the old count still, and
+      # is then read as starting before the wake before it, which no wake does. Such a start is
+      # moved on only where it is read in the blank, the one place the count can be old.
+      stale = at < started && (kind != WAKE_STARTS || line < Wakes::BLANK_LINES)
+      at += Wakes::LINES_A_FRAME if stale
       started = at if kind == WAKE_STARTS
       [at, level, kind]
     end
