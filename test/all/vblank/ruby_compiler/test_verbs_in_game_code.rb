@@ -478,18 +478,22 @@ class TestVerbsInGameCode < Minitest::Test
     assert_equal 100, volume.call(34), "full when the fade in is over"
   end
 
-  # What the pictures of the two tests below show, per console, as the old front end showed
-  # them (the same on the compiler). The Advance holds a tear-free picture on two pages, so its bar
-  # lags the Color's by a pass, and its frames count a press one pass later than the Color's:
-  # a press at frame 4 moves the pick in the picture after 4 frames on the Advance, after 3 on the
-  # Color; one at frame 20 after 20 and 18.
-  private def redraw_widths = framework_drawing_lag.zero? ? { 6 => 25, 12 => 45, 19 => 65 } : { 6 => 21, 12 => 41, 19 => 57 }
-
-  private def menu_widths
-    framework_drawing_lag.zero? ? { 2 => 10, 7 => 20, 14 => 30, 22 => 20 } : { 3 => 10, 8 => 20, 16 => 30, 24 => 20 }
+  # What the bar of the redraw test below shows. A console that holds a tear-free picture on two
+  # pages shows the page drawn the pass before at some passes, so its bar lags by a pass there.
+  private def redraw_widths
+    two_pages = VBlank::Console.described(game_console).painted_pages == 2
+    two_pages ? { 6 => 21, 12 => 41, 19 => 57 } : { 6 => 25, 12 => 45, 19 => 65 }
   end
 
-  private def menu_moved_at = framework_drawing_lag.zero? ? [3, 11, 18] : [4, 12, 20]
+  # What the menu test below shows. A pass of this game takes more than one frame once on the
+  # Color, and the keys are held by frame, so its passes see each press one pass sooner than the
+  # other consoles' do: a press at frame 4 moves the pick in the picture after 3 frames there and
+  # after 4 elsewhere.
+  private def menu_widths
+    game_console == :gbc ? { 2 => 10, 7 => 20, 14 => 30, 22 => 20 } : { 3 => 10, 8 => 20, 16 => 30, 24 => 20 }
+  end
+
+  private def menu_moved_at = game_console == :gbc ? [3, 11, 18] : [4, 12, 20]
 
   # The drawing is a routine of its own, which the game's per-frame code asks to be drawn again.
   def test_redraw_on_change_draws_its_block_after_a_change
