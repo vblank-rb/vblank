@@ -43,4 +43,22 @@ class TestCartridgeHeadlessRun < Minitest::Test
       assert_match(/interpreter_tests/, error.message)
     end
   end
+
+  # What the checked runs set on and read from their interpreter's sound program.
+  def test_the_sound_programs_own_questions_are_the_interpreters_alone
+    RUNS.each do |run|
+      console = run.new
+      asked = [-> { console.before_each_mix {} }, -> { console.mix_lines_before_blank(160) },
+               -> { console.move_request_stamps({}, rows: {}) }, -> { console.move_sound_calls([]) },
+               -> { console.move_recording_calls([]) }, -> { console.recording_calls_heard_at_wake },
+               -> { console.sound_timeline }, -> { console.sound_wake_moments }, -> { console.row_request_stamps },
+               -> { console.heard_effects }, -> { console.effect_tick_wakes }]
+
+      asked.each do |ask|
+        error = assert_raises(VBlank::IR::Backends::RunComparison::AsksTheInterpreter, &ask)
+
+        assert_match(/only the interpreter has that/, error.message)
+      end
+    end
+  end
 end
