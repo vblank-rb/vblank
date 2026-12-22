@@ -260,6 +260,51 @@ module VBlank
         found.first.call
       end
 
+      # The calls that, given no block, hand back an Enumerator over their receiver, so a block
+      # called on one is handed what the receiver holds, or a count.
+      ENUMERATING = %i[each each_with_index each_with_object each_slice each_cons reverse_each map collect flat_map times upto step with_index].freeze
+
+      # The values +node+ goes over, where it is a call that hands back an Enumerator
+      # (ENUMERATING): its receiver and arguments. Nil for any other node, and for one handed
+      # arguments by `*`, `**` or `&`.
+      def enumerated_parts(node)
+        return nil unless node.is_a?(Prism::CallNode) && node.receiver && node.block.nil? && ENUMERATING.include?(node.name)
+
+        arguments = node.arguments&.arguments || []
+        spread = [Prism::SplatNode, Prism::KeywordHashNode, Prism::ForwardingArgumentsNode]
+        return nil if arguments.any? { |argument| spread.any? { |kind| argument.is_a?(kind) } }
+
+        [node.receiver, *arguments]
+      end
+
+      # Is +call+ Ruby's own `Array.new`, written inside the modules +nesting+ (innermost first)?
+      # A subclass of Array, or a constant of the game's own named Array, is not. Neither is a
+      # path that starts at a local or a call, which is not looked up.
+      def array_new?(call, nesting)
+        receiver = call.receiver
+        return false unless call.name == :new && constants_alone?(receiver)
+
+        RefusalRewrite.resolve_constant(receiver.slice, nesting, Object).equal?(::Array)
+      end
+
+      # Is +node+ a path of constants alone (`Array`, `::Array`, `Own::Array`)?
+      def constants_alone?(node)
+        return true if node.is_a?(Prism::ConstantReadNode)
+
+        node.is_a?(Prism::ConstantPathNode) && (node.parent.nil? || constants_alone?(node.parent))
+      end
+
+      # Is +node+ a value made of its parts and nothing else: an Array, a Range, or Ruby's
+      # operators on numbers?
+      def made_of_parts?(node)
+        return CoreEffects::NUMBER_OPERATORS.include?(node.name) && node.block.nil? if node.is_a?(Prism::CallNode)
+
+        PARTS_HOLDERS.any? { |kind| node.is_a?(kind) }
+      end
+
+      PARTS_HOLDERS = [Prism::ArrayNode, Prism::RangeNode, Prism::SplatNode, Prism::ParenthesesNode, Prism::StatementsNode,
+                       Prism::ArgumentsNode, Prism::KeywordHashNode, Prism::AssocNode].freeze
+
       # The node kinds a plain working-out holds besides calls and locals.
       PLAIN_PARTS = [*LITERALS, Prism::ArgumentsNode, Prism::ParenthesesNode, Prism::StatementsNode].freeze
 
@@ -435,7 +480,7 @@ module VBlank
           played ||= ReadingVerbs.locals_read(node).any? do |depth, local|
             depth >= setup_depth && @ruby_compiler_places.played?(Places.key(file, site.scopes[depth], local))
           end
-          played ||= (0...setup_depth).any? { |at| played_block_input?(site, file, at, setup_depth) }
+          played ||= played_block_inputs?(site, file, setup_depth)
           return unless played
 
           raise Refused.at(place, "`#{name}` given a local of a block inside setup, where the number can change as the game plays,",
@@ -443,20 +488,106 @@ module VBlank
                            fix: "To fix this, write a line of its own for each number, outside the block.")
         end
 
-        # Can what the block +at+ scopes out from +site+ is handed change as the game plays: a lambda's, or one handed a
-        # value the game works out?
-        def played_block_input?(site, file, at, setup_depth)
+        # The call the block +at+ scopes out from +site+ is handed to (+call+), where it is written
+        # (+site+), and the values it goes over (+inputs+).
+        BlockCall = Data.define(:at, :call, :site, :inputs)
+
+        # Can what a block around +site+ is handed change as the game plays: a lambda's, or one
+        # handed a value the game works out?
+        #
+        # `Array.new` hands its block the count's own numbers, whatever the constant is, and an
+        # Enumerator hands on what it goes over, so neither is a value the game works out. They
+        # are passed over only where no value of any block around reads a number the game changes
+        # (#passed_over_inputs?), which is asked only there.
+        def played_block_inputs?(site, file, setup_depth)
+          calls = (0...setup_depth).map { |at| block_call(site, file, at) }
+          return true unless calls.all?
+
+          first = nil
+          calls.any? do |block_call|
+            input = block_call.inputs.find { |each| changing_input?(block_call, file, each, setup_depth) }
+            first = [block_call, input] if input
+          end
+          return false unless first
+
+          !(passed_over?(*first) && passed_over_inputs?(site, file, calls, setup_depth))
+        end
+
+        # Is every value the blocks of +calls+ go over sure to read no number the game changes?
+        # Not asked past a block that names its argument `it`, which the walk cannot read.
+        def passed_over_inputs?(site, file, calls, setup_depth)
+          return false if site.scopes.first(setup_depth).any? { |block| block.parameters.is_a?(Prism::ItParametersNode) }
+
+          calls.all? do |block_call|
+            inputs = block_call.inputs.reject { |input| array_constant?(block_call, input) }
+            inputs.all? { |input| fixed_input?(block_call, file, input, setup_depth) }
+          end
+        rescue Stopped
+          false
+        end
+
+        # The call of the block +at+ scopes out from +site+, or nil for a lambda.
+        def block_call(site, file, at)
           block = site.scopes[at]
           call = block.is_a?(Prism::BlockNode) && ReadingVerbs.owner_call(file, block)
-          return true unless call
+          return nil unless call
 
-          inputs = [call.receiver, *call.arguments&.arguments].compact
           # The call is written in the scope around the block.
           outer = site.with(call: call, scopes: site.scopes.drop(at + 1))
-          inputs.any? do |input|
-            next !ReadingVerbs.plain_working_out?(input) if ReadingVerbs.locals_read(input).any? { |depth, _local| depth + at + 1 < setup_depth }
+          BlockCall.new(at: at, call: call, site: outer, inputs: [call.receiver, *call.arguments&.arguments].compact)
+        end
 
-            played_input?(outer, file, input)
+        # Can +input+, a value +block_call+ goes over, change as the game plays, as far as the
+        # outer blocks' locals and the walk of the input say?
+        def changing_input?(block_call, file, input, setup_depth)
+          if ReadingVerbs.locals_read(input).any? { |depth, _local| depth + block_call.at + 1 < setup_depth }
+            !ReadingVerbs.plain_working_out?(input)
+          else
+            played_input?(block_call.site, file, input)
+          end
+        end
+
+        # Is +input+ the `Array` of an `Array.new`, or an Enumerator to look through?
+        def passed_over?(block_call, input) = array_constant?(block_call, input) || !ReadingVerbs.enumerated_parts(input).nil?
+
+        def array_constant?(block_call, input)
+          nesting = block_call.site.nesting.filter_map { |path| Source.module_named(path) }
+          input.equal?(block_call.call.receiver) && ReadingVerbs.array_new?(block_call.call, nesting)
+        end
+
+        # Is +node+, a value of +block_call+ or a part of one, sure to read no number the game
+        # changes? A part it cannot tell of is not. +seen+ holds the block locals already asked.
+        def fixed_input?(block_call, file, node, setup_depth, seen = [])
+          parts = ReadingVerbs.enumerated_parts(node)
+          parts ||= node.compact_child_nodes if ReadingVerbs.made_of_parts?(node)
+          return parts.all? { |part| fixed_input?(block_call, file, part, setup_depth, seen) } if parts
+          # A constant can hold an Array the game changes, so the walk is asked of it.
+          return true if ReadingVerbs.literal?(node) && !ReadingVerbs.constants_alone?(node)
+          return fixed_block_local?(block_call, file, node, setup_depth, seen) if block_local?(block_call, node, setup_depth)
+          return false if ReadingVerbs.locals_read(node).any? { |depth, _local| depth + block_call.at + 1 < setup_depth }
+
+          !SetupWatch.asks_its_frame?(node) && !played_input?(block_call.site, file, node)
+        end
+
+        def block_local?(block_call, node, setup_depth)
+          node.is_a?(Prism::LocalVariableReadNode) && node.depth + block_call.at + 1 < setup_depth
+        end
+
+        # Is the block local +node+ reads fixed: each line that sets it a line of the block's own,
+        # run each time (not under a test or in a loop), of a fixed value? A parameter with no
+        # such line is what the block's call hands it, which is asked at that call.
+        def fixed_block_local?(block_call, file, node, setup_depth, seen)
+          level = block_call.at + 1 + node.depth
+          return true if seen.include?([level, node.name])
+
+          seen += [[level, node.name]]
+          scope = block_call.site.scopes[node.depth]
+          writes = ReadingVerbs.written_locals(scope).select { |write| write.name == node.name }
+          own = scope.body.is_a?(Prism::StatementsNode) ? scope.body.body : []
+          # A value the block's own line sets is written in that block.
+          inside = block_call.with(at: level - 1, site: block_call.site.with(scopes: block_call.site.scopes.drop(node.depth)))
+          writes.all? do |write|
+            own.any? { |line| line.equal?(write) } && write.respond_to?(:value) && fixed_input?(inside, file, write.value, setup_depth, seen)
           end
         end
 

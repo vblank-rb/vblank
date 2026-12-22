@@ -32,6 +32,8 @@ building (`numbers.zip(answers).each { |number, (x, y)| ... }`): the pairs are R
 for the pairs it has no item for. `zip` of an Array the game changes is refused
 (`ArrayCalls#known_array_call`, test: `test_array_zip.rb`).
 
+Setup can make its lines in a loop, such as `Array.new(3) { |i| draw_number i, 8 + (i * 24), 8, :white }` or `names.map.with_index { |name, i| ... }`. Some lines read a number again on each frame, for example a number on the HUD of a tiled screen, or the `rate:` of a sprite. In a loop, such a line can use the number of the loop. It can also use values that the game never changes. Do not set a local in the loop from a number that the game changes, such as `n = score`. The local keeps its first value, and the line shows that value on each frame. To show the number as it changes, give the line the number itself: `draw_number score, 8, 8, :white` (`ReadingVerbs#array_new?` and `#enumerated_parts`, test: `test_reading_verbs.rb`).
+
 ## Game variables
 
 A name that game code changes is a number the game keeps. It can start as a whole number, a Float, `true`

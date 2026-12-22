@@ -18,6 +18,8 @@ Numbers, `if`, `while` and `each` loops, `case`, Arrays, Hashes, Structs and sma
 
 `zip` of Arrays that setup makes and the game never changes is built: `names.zip(spots).each { |name, spot| ... }` walks two Arrays side by side, as Ruby does, and an Array that is shorter gives nil for the pairs it has no item for. `zip` of an Array the game changes is refused.
 
+Setup can make its lines in a loop, such as `Array.new(3) { |i| draw_number i, 8 + (i * 24), 8, :white }` or `names.map.with_index { |name, i| ... }`. Some lines read a number again on each frame, for example a number on the HUD of a tiled screen, or the `rate:` of a sprite. In a loop, such a line can use the number of the loop. It can also use values that the game never changes. Do not set a local in the loop from a number that the game changes, such as `n = score`. The local keeps its first value, and the line shows that value on each frame. To show the number as it changes, give the line the number itself: `draw_number score, 8, 8, :white`.
+
 ## Refused
 
 Each row below stops the build at that line, before anything is built. The message names the file and the line, which this page leaves out. A test (`test/all/vblank/test_plain_ruby_guide.rb`) builds each example and fails if a refused one builds, or if its message is not the one quoted.

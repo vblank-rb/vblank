@@ -80,6 +80,11 @@ end
 # A number setup hands a verb that goes on showing it (RubyCompiler::ReadingVerbs): on the compiler it follows the
 # place the game changes, as today's front end does, or the build is refused naming the line. Today's front end on
 # the interpreter is the answer, since Ruby has no verb that goes on reading.
+# A constant of a game's own that is Ruby's Array, for a path to it that holds more than constants.
+class AliasedArrayPath
+  Alias = ::Array
+end
+
 class TestReadingVerbs < Minitest::Test
   include RubyAnswers
   include ReadingVerbsPictures
@@ -601,6 +606,262 @@ class TestReadingVerbs < Minitest::Test
       game_loop { shown += 1 }
     end
     shows_alike([8, 20, 16, 8], game, game, changes: false)
+  end
+
+  # `Array.new` hands its block the count's own numbers, so the constant it is called on is no input
+  # of the game's.
+  def test_an_array_new_block_in_setup_shows_its_own_numbers
+    answer = proc do
+      screen :tiled
+      score = 0
+      draw_number 0, 8, 8, :white
+      draw_number 1, 32, 8, :white
+      draw_number 2, 56, 8, :white
+      game_loop { score += 1 }
+    end
+    written = proc do
+      screen :tiled
+      score = 0
+      Array.new(3) { |i| draw_number i, 8 + (i * 24), 8, :white }
+      game_loop { score += 1 }
+    end
+    held = proc do
+      screen :tiled
+      score = 0
+      count = 3
+      ::Array.new(count) { |i| draw_number i, 8 + (i * 24), 8, :white }
+      game_loop { score += 1 }
+    end
+    [written, held, array_new_in_a_method(3)].each { |game| shows_alike([8, 8, 56, 8], answer, game, changes: false) }
+  end
+
+  # The sprites stand where each line puts them, and each steps its frames at its own rate.
+  def test_sprites_made_by_array_new_take_their_own_rate
+    answer = proc do
+      screen :tiled
+      image(:red_art, "#" => :red) { SOLID_TILE }
+      image(:blue_art, "#" => :blue) { SOLID_TILE }
+      sprite :walker_0, at: [8, 16], frames: %i[red_art blue_art], rate: 2
+      sprite :walker_1, at: [32, 16], frames: %i[red_art blue_art], rate: 3
+      ticks = 0
+      game_loop { ticks += 1 }
+    end
+    shows_alike([8, 16, 32, 8], answer, sprites_by_array_new(2, 2))
+  end
+
+  # An Enumerator a block's method is called on is walked through to what it goes over.
+  def test_a_block_of_an_enumerator_in_setup_shows_its_own_numbers
+    answer = proc do
+      screen :tiled
+      score = 0
+      draw_number 0, 8, 8, :white
+      draw_number 1, 32, 8, :white
+      game_loop { score += 1 }
+    end
+    mapped = proc do
+      screen :tiled
+      score = 0
+      [7, 9].map.with_index { |_item, at| draw_number at, 8 + (at * 24), 8, :white }
+      game_loop { score += 1 }
+    end
+    counted = proc do
+      screen :tiled
+      score = 0
+      [7, 9].each.with_index(0) { |_item, at| draw_number at, 8 + (at * 24), 8, :white }
+      game_loop { score += 1 }
+    end
+    [mapped, counted].each { |game| shows_alike([8, 8, 32, 8], answer, game, changes: false) }
+  end
+
+  def test_a_local_a_block_in_setup_sets_from_fixed_values_is_shown
+    answer = proc do
+      screen :tiled
+      score = 0
+      draw_number 10, 8, 8, :white
+      draw_number 21, 40, 8, :white
+      draw_text "P0", 8, 24, :white
+      draw_text "P1", 40, 24, :white
+      game_loop { score += 1 }
+    end
+    game = proc do
+      screen :tiled
+      score = 0
+      base = 10
+      Array.new(2) do |i|
+        number = base + (i * 11)
+        draw_number number, 8 + (i * 32), 8, :white
+        label = "P#{i}"
+        draw_text label, 8 + (i * 32), 24, :white
+      end
+      game_loop { score += 1 }
+    end
+    shows_alike([8, 8, 56, 24], answer, game, changes: false)
+  end
+
+  # An `Array.new` reached through a local or a call is not seen to be Ruby's own.
+  def test_array_new_on_a_path_that_holds_more_than_constants_is_refused
+    words = /given a local of a block inside setup, where the number can change/
+    refused("a path from a local", words, on: :compiled) do
+      screen :tiled
+      score = 1
+      own = AliasedArrayPath
+      own::Alias.new(2) { |i| draw_number i, 8 + (i * 24), 8, :white }
+      game_loop { score += 1 }
+    end
+    refused("a path from a call", words, on: :compiled) do
+      screen :tiled
+      score = 1
+      holder = AliasedArrayPath.new
+      holder.class::Alias.new(2) { |i| draw_number i, 8 + (i * 24), 8, :white }
+      game_loop { score += 1 }
+    end
+  end
+
+  # A block of setup inside another one: the inner call goes over a number the game changes.
+  def test_a_number_the_game_changes_beside_the_outer_blocks_local_is_refused
+    words = /given a local of a block inside setup, where the number can change/
+    refused("Array.new(i + score)", words, on: :compiled) do
+      screen :tiled
+      score = 1
+      1.times { |i| Array.new(i + score) { |k| draw_number k, 8 + (k * 24), 8, :white } }
+      game_loop { score += 1 }
+    end
+    refused("[i, score].each.with_index", words, on: :compiled) do
+      screen :tiled
+      score = 1
+      1.times { |i| [i, score].each.with_index { |v, k| draw_number v, 8 + (k * 24), 8, :white } }
+      game_loop { score += 1 }
+    end
+    refused("i.step(i + score).with_index", words, on: :compiled) do
+      screen :tiled
+      score = 1
+      1.times { |i| i.step(i + score).with_index { |v, k| draw_number v, 8 + (k * 24), 8, :white } }
+      game_loop { score += 1 }
+    end
+  end
+
+  def test_a_count_a_block_in_setup_works_out_from_the_games_numbers_is_refused
+    words = /given a local of a block inside setup, where the number can change/
+    refused("a local set from the game's number", words, on: :compiled) do
+      screen :tiled
+      score = 1
+      1.times do
+        count = score
+        Array.new(count) { |k| draw_number k, 8 + (k * 24), 8, :white }
+      end
+      game_loop { score += 1 }
+    end
+    refused("a local set under a test of it", words, on: :compiled) do
+      screen :tiled
+      score = 1
+      1.times do
+        count = 1
+        count = 2 if score > 3
+        Array.new(count) { |k| draw_number k, 8 + (k * 24), 8, :white }
+      end
+      game_loop { score += 1 }
+    end
+    refused("an item of a list the game changes", words, on: :compiled) do
+      screen :tiled
+      list = [1, 2]
+      1.times { |i| Array.new(i + list[0]) { |k| draw_number k, 8 + (k * 24), 8, :white } }
+      game_loop { list[0] += 1 }
+    end
+  end
+
+  # The walk cannot read `it`, so a line in such a block keeps its refusal rather than crash.
+  def test_an_array_new_in_a_block_that_names_its_argument_it_is_refused
+    refused("Array.new under a test of it", /given a local of a block inside setup/, on: :compiled) do
+      screen :tiled
+      score = 1
+      2.times { Array.new(3) { |k| draw_number k, 8 + (k * 24), 8, :white } if it > 0 }
+      game_loop { score += 1 }
+    end
+  end
+
+  def test_a_count_a_block_in_setup_works_out_from_fixed_values_is_shown
+    answer = proc do
+      screen :tiled
+      score = 0
+      draw_number 0, 8, 8, :white
+      draw_number 1, 32, 8, :white
+      game_loop { score += 1 }
+    end
+    game = proc do
+      screen :tiled
+      score = 0
+      base = 1
+      1.times do |i|
+        count = base + i
+        count += 1
+        Array.new(count) { |k| draw_number k, 8 + (k * 24), 8, :white }
+      end
+      game_loop { score += 1 }
+    end
+    shows_alike([8, 8, 32, 8], answer, game, changes: false)
+  end
+
+  def test_a_block_handed_the_games_numbers_is_refused_in_each_shape
+    words = /given a local of a block inside setup, where the number can change/
+    refused("Array.new(count) the game changes", words, on: :compiled) do
+      screen :tiled
+      count = 2
+      Array.new(count) { |i| draw_number i, 8 + (i * 24), 8, :white }
+      game_loop { count += 1 }
+    end
+    refused("i + score", words, on: :compiled) do
+      screen :tiled
+      score = 0
+      Array.new(2) { |i| draw_number i + score, 8 + (i * 24), 8, :white }
+      game_loop { score += 1 }
+    end
+    refused("times on a number the game changes", words, on: :compiled) do
+      screen :tiled
+      count = 2
+      count.times { |i| draw_number i, 8 + (i * 24), 8, :white }
+      game_loop { count += 1 }
+    end
+    refused("step by a number the game changes", words, on: :compiled) do
+      screen :tiled
+      stride = 1
+      0.step(4, stride).with_index { |number, i| draw_number number, 8 + (i * 24), 8, :white }
+      game_loop { stride += 1 }
+    end
+    refused("each_slice of a number the game changes", words, on: :compiled) do
+      screen :tiled
+      size = 2
+      [1, 2, 3, 4].each_slice(size).with_index { |_slice, i| draw_number i, 8 + (i * 24), 8, :white }
+      game_loop { size += 1 }
+    end
+    refused("list.each.with_index", words, on: :compiled) do
+      screen :tiled
+      list = [4, 5]
+      list.each.with_index { |number, i| draw_number number, 8 + (i * 24), 8, :white }
+      game_loop { list[0] += 1 }
+    end
+  end
+
+  # +count+ lines of numbers, the count handed by the method around the game.
+  private def array_new_in_a_method(count)
+    proc do
+      screen :tiled
+      score = 0
+      Array.new(count) { |i| draw_number i, 8 + (i * 24), 8, :white }
+      game_loop { score += 1 }
+    end
+  end
+
+  # +walkers+ sprites, each stepping its frames a frame slower than the last, the first every +rate+ frames.
+  private def sprites_by_array_new(walkers, rate)
+    proc do
+      screen :tiled
+      image(:red_art, "#" => :red) { SOLID_TILE }
+      image(:blue_art, "#" => :blue) { SOLID_TILE }
+      frames = %i[red_art blue_art]
+      Array.new(walkers) { |i| sprite :"walker_#{i}", at: [8 + (i * 24), 16], frames: frames, rate: rate + i }
+      ticks = 0
+      game_loop { ticks += 1 }
+    end
   end
 
   def test_a_local_of_a_block_in_setup_is_refused
