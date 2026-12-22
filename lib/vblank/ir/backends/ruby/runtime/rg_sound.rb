@@ -578,8 +578,9 @@ def rg_sound_enabled
   @rg_sides.fill(0)
 end
 
-# Kept for the sound program, which hears each as the pass ends; on its voice at once, or on the timer
-# clock as the pass ends too, after the wakes inside it (rg_sound.c's keep_own and rg_hook_own_voices_late).
+# Kept for the sound program, which hears each as the pass ends. It is on its voice at once, or on the
+# timer clock as the next frame's sound starts, ahead of that frame's wakes (rg_sound.c's keep_own and
+# rg_hook_own_voices_late).
 # A pass keeps as many as it makes, as the interpreter does.
 RG_OWN_BEEP = 0
 RG_OWN_WAVE = 1

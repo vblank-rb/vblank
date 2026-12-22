@@ -151,9 +151,9 @@ module VBlank
           # a tune's note there no longer wobbles or steps its shapes. Never asked for `noise`.
           Hook.new(name: :voice_taken_by_game, way: :each, params: %i[voice], joins: :sound,
                    c_signature: "static void rg_hook_voice_taken_by_game(int32_t voice)"),
-          # Whether the game's own beep, wave, stop_wave or noise is written on its voice as the pass ends,
-          # after the sound program's wakes inside it, rather than at once: 1 on the timer clock, 0 with
-          # no taker. Asked once a sound the game makes.
+          # Whether the game's own beep, wave, stop_wave or noise reaches its voice as the next
+          # frame's sound starts, after the wakes inside its pass and ahead of that frame's, rather
+          # than at once: 1 on the timer clock, 0 with no taker. Asked once a sound the game makes.
           Hook.new(name: :own_voices_late, way: :one, default: 0, joins: :sound,
                    c_signature: "static int32_t rg_hook_own_voices_late(void)"),
           # The newest slice of mixed recordings, handed to the render of a frame: how many samples it
