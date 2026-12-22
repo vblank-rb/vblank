@@ -218,7 +218,8 @@ module VBlank
         songs: works,
         sound_effects: works("see `song`."),
         legacy_sound: works,
-        sound_driver: works("`effects_at_once:` works. `effects_start: :on_next_tick`, `silent_music_stops_ticks: true` and a request's " \
+        sound_driver: works("#{Answers::DRIVER_RATE} " \
+                            "`effects_at_once:` works. `effects_start: :on_next_tick`, `silent_music_stops_ticks: true` and a request's " \
                             "`sent_after_rows:` are refused: they set the sound driver of the Game Boy Advance, which a PC does not have."),
         sample: works("the processor mixes recordings, up to eight at a time, each with its own loudness, and the " \
                       "Sound Blaster plays the mix."),

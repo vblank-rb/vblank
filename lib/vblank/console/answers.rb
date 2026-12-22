@@ -68,6 +68,9 @@ module VBlank
       RECORDINGS_WHERE_PANNED = "A part that plays a recording is heard where `pan` puts it: each voice " \
                                 "of the sound chip has a volume for the left speaker and one for the right."
 
+      # What the rate of a `sound_driver` sets, on every console.
+      DRIVER_RATE = "A rate it names says how often the driver wakes, not how sound effects count (`sound.md`)."
+
       # What a recorded note that glides does, on a console whose build makes it.
       GLIDES_CARRY_ON = "A recorded note with `glides: true` carries on the note sounding at a new pitch, " \
                         "loudness and side: it goes on from where it has got to, and the voice is not struck again."

@@ -237,9 +237,6 @@ class TestGenesisSoundDriverKeyOns < Minitest::Test
     end
   end
 
-  # Where each entry fell, in lines from the blank that began frame 0: the blank's interrupt (level
-  # 6) reads the counter in the blank, from $E0; the line interrupt's wakes (held at level 7) read
-  # it in the picture, after the 38 lines of the blank.
   # An entry as the cartridge keeps it, at +line+ of the frame the count gives as +frame+.
   private def kept(frame, line, kind = WAKE_STARTS)
     counter = line < Wakes::BLANK_LINES ? Wakes::BLANK_COUNTER + line : line - Wakes::BLANK_LINES
@@ -262,6 +259,9 @@ class TestGenesisSoundDriverKeyOns < Minitest::Test
     assert_equal [line_of(105, 200), line_of(105, 90)], lines_read(kept(105, 200), kept(105, 90)), "in the picture the count is right"
   end
 
+  # Where each entry fell, in lines from the blank that began frame 0: the blank's interrupt (level
+  # 6) reads the counter in the blank, from $E0; the line interrupt's wakes (held at level 7) read
+  # it in the picture, after the 38 lines of the blank.
   private def lines_of(entries)
     started = 0
     entries.map do |frame, counter, level, kind|
