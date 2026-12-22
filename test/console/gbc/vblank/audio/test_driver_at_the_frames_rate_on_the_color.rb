@@ -164,4 +164,54 @@ class TestDriverAtTheFramesRateOnTheColor < Minitest::Test
     assert_equal 6, heard.size, "three notes, twice"
     assert_operator heard[2].first - heard[0].first, :<=, 17, "40 ticks at 150 a second is 16 frames"
   end
+
+  # ### A driver's habits
+  #
+  # Each habit is the walk's or the pick-up's, so a driver that names one is woken by the blank
+  # as well. The effects tick twenty times a second here, slow enough for each habit to be heard.
+
+  private def habit_program(**habit)
+    music = [looping_tune(30)]
+    hits = %i[A5 E5].each_with_index.to_h do |key, k|
+      notes = [0, 8, 16].map { |at| Score::Note.new(at: at, key: key, length: 5) }
+      [:"hit#{k}", Score.new(tempo: 20, ticks_per_beat: 60, plays_once: true, parts: [Score::Part.new(plays: k.zero? ? :noise : nil, notes: notes)])]
+    end
+    VBlank.game("HABITS", consoles: %i[gbc]) do
+      screen :bitmap
+      sound_driver interrupts_per_second: RATE, **habit
+      enable_sound
+      tunes = songs :music, music
+      effects = sound_effects :sfx, hits
+      passes = var :passes, 0
+      game_loop do
+        tunes.play 0 if passes == 2
+        if passes == 9 || passes == 60
+          effects.play :hit0
+          effects.play :hit1
+        end
+        music_volume 0 if passes == 62
+        music_volume 100 if passes == 100
+        passes = passes + 1
+      end
+    end.program(console: :gbc)
+  end
+
+  private def assert_habit_heard_with_the_blank_waking(**habit)
+    game = habit_program(**habit)
+
+    assert_predicate VBlank::IR::SoundTimeline.of(game), :driver_on_blank?
+    refute_equal note_frames(habit_program, frames: 150), note_frames(game, frames: 150), "the habit is heard"
+  end
+
+  def test_effects_on_the_songs_tempo_wake_with_the_blank = assert_habit_heard_with_the_blank_waking(effects_tempo: :song)
+
+  def test_a_count_set_as_a_song_starts_wakes_with_the_blank = assert_habit_heard_with_the_blank_waking(tick_count_at_song_start: 1 / 2r)
+
+  def test_effects_starting_on_a_tick_wake_with_the_blank = assert_habit_heard_with_the_blank_waking(effects_start: :on_next_tick)
+
+  def test_silent_music_stopping_the_ticks_wakes_with_the_blank = assert_habit_heard_with_the_blank_waking(silent_music_stops_ticks: true)
+
+  def test_a_number_of_effects_at_once_wakes_with_the_blank = assert_habit_heard_with_the_blank_waking(effects_at_once: 1)
+
+  def test_keeping_the_last_request_wakes_with_the_blank = assert_habit_heard_with_the_blank_waking(keeps_last_request: true)
 end

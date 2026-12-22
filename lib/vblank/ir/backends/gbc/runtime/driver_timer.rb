@@ -86,12 +86,7 @@ module VBlank
               Plan.new(clock: clock,
                        song_steps: songs.map { |song| IR::Tunes.song_wake_steps(song, wakes) },
                        effect_step: IR::Tunes.effect_tempo_step(program) || IR::Tunes::CLOCK_MODULUS,
-                       on_song_tempo: IR::Tunes.effects_on_tune_tempo?(program),
-                       count_at_song_start: IR::Tunes.effect_count_at_song_start(program),
-                       starts_on_tick: IR::Tunes.effects_start_on_tick?(program),
-                       silent_stops_ticks: IR::Tunes.silent_music_stops_ticks?(program),
-                       effects_at_once: IR::Tunes.effects_at_once(program),
-                       keeps_last_request: IR::Tunes.keeps_last_request?(program),
+                       **habits_of(program),
                        rows: rows_of(program), request_room: request_room_for(program, timeline),
                        uses_line_interrupt: line_interrupt_used_by?(program),
                        sends_beside_rows: line_interrupt_used_by?(program), blank: false,
@@ -100,13 +95,24 @@ module VBlank
                        stamps_calls: stamps_calls_in?(program), driver: true, counts: true)
             end
 
+            # The habits the game's driver has, as the Plan names them.
+            def self.habits_of(program)
+              { on_song_tempo: IR::Tunes.effects_on_tune_tempo?(program),
+                count_at_song_start: IR::Tunes.effect_count_at_song_start(program),
+                starts_on_tick: IR::Tunes.effects_start_on_tick?(program),
+                silent_stops_ticks: IR::Tunes.silent_music_stops_ticks?(program),
+                effects_at_once: IR::Tunes.effects_at_once(program),
+                keeps_last_request: IR::Tunes.keeps_last_request?(program) }
+            end
+
             # The plan of a driver woken by the blank: the request list of #blank_plan_of, sized for
             # what the game writes, and the driver's own wake, which counts where a tempo is not
-            # the wakes' own.
+            # the wakes' own or the driver has a habit.
             def self.driver_on_blank_plan(program, timeline, songs)
               wakes = timeline.wakes_a_second
-              plan = blank_plan_of(program).with(driver: true, request_room: request_room_for(program, timeline))
-              return plan if IR::Tunes.ticks_once_per_wake?(program, Rational(wakes))
+              habits = habits_of(program)
+              plan = blank_plan_of(program).with(driver: true, request_room: request_room_for(program, timeline), **habits)
+              return plan if habits.values.none? && IR::Tunes.ticks_once_per_wake?(program, Rational(wakes))
 
               plan.with(counts: true, song_steps: songs.map { |song| IR::Tunes.song_wake_steps(song, wakes, on_blank: true) },
                         effect_step: IR::Tunes.effect_tempo_step(program) || IR::Tunes::CLOCK_MODULUS)
@@ -369,6 +375,7 @@ module VBlank
             # The part of the timer's memory the blank's wake needs: the request list and what it
             # keeps, with no timer.
             def reserve_blank(memory, plan)
+              EffectsAtOnce.reserve(memory) if plan.effects_at_once
               { BLANK_CLOCK => 1, END_DECIDED => 1, END_FRAME => 2, FRAME => 2, LEVEL => 1, LEVEL_SENT => 1, NAMED_SENT => 1,
                 ROW => 1, ASKED => 1, PUBLISHED => 1, NEWLY_PUBLISHED => 1,
                 LIST => plan.request_room * REQUEST_BYTES }

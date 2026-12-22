@@ -735,13 +735,13 @@ module VBlank
       # where the console allows it, the driver wakes exactly once a frame, and the game asks
       # nothing that only a timer does: a first wake of its own
       # (`first_wake_at:`) or a change of clock (`sound_driver_clock`). A tempo of any speed is
-      # counted by the wake. For now it also asks that the game name none of the driver's habits:
-      # those stay on the timer.
+      # counted by the wake, and the driver's habits are the wake's own. For now it also asks that
+      # no request be sent at a row or played in its own frame: those stay on the timer.
       def blank_wakes_driver?(program, console)
         rate = effect_interrupt_rate(program) or return false
 
         console.frame_rate_wake_from_blank && Rational(rate) == Rational(console.cycles_a_second, console.cycles_a_frame) &&
-          !clock_switches?(program) && first_wake_at(program).nil? && !driver_habits?(program)
+          !clock_switches?(program) && first_wake_at(program).nil? && !requests_within_a_frame?(program)
       end
 
       # Do every song and sound effect of +program+ tick +rate+ times a second, once per wake?
@@ -750,12 +750,9 @@ module VBlank
           [nil, CLOCK_MODULUS].include?(effect_tempo_step(program))
       end
 
-      # Does the game name a habit of its sound driver's, or ask for a request at a row or in its
-      # own frame?
-      def driver_habits?(program)
-        effects_start_on_tick?(program) || effects_on_tune_tempo?(program) || !effect_count_at_song_start(program).nil? ||
-          silent_music_stops_ticks?(program) || !effects_at_once(program).nil? || keeps_last_request?(program) ||
-          requests_at_rows?(program) || program.walk.any? { |node| ROW_REQUESTS.include?(node.kind) && node.this_frame }
+      # Does the game send a request at a screen row, or play one in its own frame?
+      def requests_within_a_frame?(program)
+        requests_at_rows?(program) || program.walk.any? { |node| ROW_REQUESTS.include?(node.kind) && node.this_frame }
       end
 
       # Where the driver's timer first wakes, in seconds from the start of the first pass, or nil for one
