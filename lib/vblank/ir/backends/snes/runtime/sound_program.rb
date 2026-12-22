@@ -1058,7 +1058,7 @@ module VBlank
             # a frame), nothing more is sent: what is not sent stays for the next mark, and the code
             # goes on at +late+ with the mark still owed.
             def emit_mark_sent(asm, memory, named, late)
-              return emit_mark_counted(asm, memory, named, late) if SoundProgram.counts_blanks?(memory)
+              return emit_mark_counted(asm, memory, named) if SoundProgram.counts_blanks?(memory)
 
               h = Console::SNESHardware
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
@@ -1098,17 +1098,33 @@ module VBlank
               asm.stz(at.call(SoundRows::PLAIN_SONG)) if memory.reserved?(SoundRows::PLAIN_SONG)
             end
 
-            # The blank's mark in a game whose program wakes on its timer ("### The blank counter"), A and X 16 bits
-            # wide before and after, X and Y lost: each turn the pass before published, sent (rt_spc_ring_sent). The
-            # blank's counter was stored before, at the blank itself. A turn the sound unit is not ready for in
-            # Sound::PATIENCE looks is left, with the others after it, for the next blank (+late+).
-            def emit_mark_counted(asm, memory, named, late)
+            # A blank the interrupt left owed, in a game whose program wakes on its timer ("### The
+            # blank counter"), A and X 16 bits wide before and after, X and Y lost. Its counter is
+            # stepped here, in SENT, so the first turn's number carries it (rt_spc_ring_sent), as at
+            # a blank that finds the mailboxes free: no wake falls between the two. With nothing in
+            # the ring the counter is stored alone. A turn the sound unit is not ready for in
+            # Sound::PATIENCE looks is left, with the others after it, for the next blank, and the
+            # counter is stored alone, so the blank is owed no longer.
+            def emit_mark_counted(asm, memory, named)
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
+              asm.sep(0x20)
+              asm.lda(at.call(Sound::SENT))
+              asm.clc
+              asm.adc(0x10) # the counter's nibble, which wraps by itself
+              asm.sta(at.call(Sound::SENT))
+              asm.rep(0x20)
+              asm.inc(at.call(MARKS))
               asm.ldx(at.call(ASK_RING_HEAD))
               asm.cpx(at.call(ASK_RING_TAIL))
-              asm.beq("#{named}_counted")
+              asm.beq("#{named}_alone")
               asm.jsr(asm.abs("rt_spc_ring_sent"))
-              asm.branch_long(:bcs, late)
+              asm.bcc("#{named}_counted")
+              asm.inc(at.call(MARKS_LATE))
+              asm.label("#{named}_alone")
+              asm.sep(0x20)
+              asm.lda(at.call(Sound::SENT))
+              asm.sta(asm.abs(Console::SNESHardware::APUIO0))
+              asm.rep(0x20)
               asm.label("#{named}_counted")
               asm.widths(a16: true, xy16: true)
             end
@@ -1152,8 +1168,7 @@ module VBlank
               asm.inc(at.call(MARKS_LATE))
               asm.rts
               asm.label("rt_spc_frame_mark_held")
-              SoundProgram.emit_blank_stored(asm, memory)
-              asm.inc(at.call(OWED))
+              asm.inc(at.call(OWED)) # its counter goes with its turns (#emit_mark_counted)
               asm.rts
               asm.label("rt_spc_frame_mark_alone")
               SoundProgram.emit_blank_stored(asm, memory)

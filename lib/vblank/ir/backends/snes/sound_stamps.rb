@@ -294,10 +294,12 @@ module VBlank
           private
 
           # The words blank +number+ sent, +counter+ the index of the word that moved the counter:
-          # that word where it was a turn too, and those after it up to the next blank's.
+          # that word where it was a turn too, and those after it up to the next blank's, but for a
+          # row's (#written_in_row_send?). A row's word can come before the counter of a blank that
+          # found the mailboxes held by it, so it is no blank's.
           def turns_of(number, counter)
             upto = @marks[number] ? @marks[number] - 1 : @words.size - 1
-            @words[(@words[counter].turn? ? counter : counter + 1)..upto]
+            @words[(@words[counter].turn? ? counter : counter + 1)..upto].reject { |word| written_in_row_send?(word) }
           end
 
           # The first word of a request sent at a row written at or after +moment+
@@ -312,7 +314,7 @@ module VBlank
           # blank sent (not a row's word), as [run, word], or nil where there is none.
           def blank_run_and_last_turn(number)
             counter = @marks[number - 1] or return nil
-            last = turns_of(number, counter).reject { |word| written_in_row_send?(word) }.last or return nil
+            last = turns_of(number, counter).last or return nil
             run = run_around(:blank, @words[counter].written_master) or return nil
 
             [run, last]

@@ -189,6 +189,15 @@ class TestSNESOwedSends < Minitest::Test
     assert(blanks.all? { |blank| stamps.words_sent_within_blank_work?(blank) }, "every blank's turns were sent by the runtime's own paths")
   end
 
+  # A counter written alone, its turns a send later, is one a wake can fall between.
+  def test_a_held_blanks_counter_goes_with_its_turns
+    stamps, blanks = played
+    owed = blanks.select { |blank| stamps.words_sent_by_owed_mark?(blank) }
+
+    refute_empty owed
+    assert(owed.all? { |blank| stamps.counter_written_with_turn?(blank) })
+  end
+
   def test_the_owed_send_moved_past_the_end_of_the_held_section_is_refused
     right, right_blanks = played
     owed = right_blanks.select { |blank| right.words_sent_by_owed_mark?(blank) }
