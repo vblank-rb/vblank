@@ -57,7 +57,7 @@ module VBlank
             NEXT = "rt wakes next" # The next wake's place past the current frame's blank, in units of a line (a long)
             NEXT_LINE = "rt wakes next line" # The line of the picture the next wake is due on, or NEVER
             STARTED = "rt wakes started" # 1 once the first pass is shown, and until the game stops
-            ENDING = "rt wakes ending" # 1 from when a pass reaches its wait until the wait ends and its sound work is done
+            ENDING = "rt wakes ending" # 1 from when a pass goes to sleep until its sound work is done
             DIRECT = "rt wakes direct" # 1 while game code logs a sound (a recording played or stopped): the entry is marked
             PENDING = "rt wakes pending" # How many blanks came while ENDING, whose work the wait's end does
             APPLY = "rt wakes apply" # 1 while the next blank's work is to apply the queue: the blank that ends a pass
@@ -220,6 +220,7 @@ module VBlank
               ClockDriver.emit_publish(asm, at, request_routines(memory, effects: effects.positive?)) if clock_driver
               emit_boundary(asm, at, plan, samples: samples, falls: falls)
               emit_pass_ends(asm, at)
+              emit_copy_release(asm, at) if memory.reserved?(Tiles::SCENE_TILES)
               emit_line(asm, at, plan)
               emit_set_line(asm, at, plan)
               emit_begin(asm, at, plan, clock_driver: clock_driver)
@@ -517,6 +518,8 @@ module VBlank
               asm.label("rt_wakes_pass_ends")
               asm.movem_push(:l, *WAKE_REGISTERS)
               asm.move(:w, asm.imm(1), at.call(APPLY))
+              # The same, from where APPLY is as the caller left it (rt_wakes_copy_serves).
+              asm.label("rt_wakes_deferred_blanks")
               asm.label("rt_wakes_pass_ends_next")
               asm.tst(:w, at.call(PENDING))
               asm.branch(:eq, "rt_wakes_pass_ends_last")
@@ -537,6 +540,31 @@ module VBlank
               asm.jsr(asm.abs_l("rt_wakes_serve_due"))
               asm.move_to_sr(asm.imm(Frame::INTERRUPTS_ON))
               asm.movem_pop(:l, *WAKE_REGISTERS)
+              asm.rts
+            end
+
+            # A wait that copies a scene's tiles takes frames (Tiles' rt_scene_tiles_copied), longer
+            # than a wake may be late. So the wait lets the wakes go on through the copy.
+            #
+            # rt_wakes_copy_serves, before the copy: the work of the blanks that came while the pass
+            # waited, as rt_wakes_pass_ends does it, but with the game's requests left in the queue,
+            # and the pass no longer marked as waiting, so each interrupt serves its own wakes.
+            #
+            # rt_wakes_copy_ends, after the copy and before its last sleep: the pass is marked as
+            # waiting again, so the blank that ends the sleep is left to rt_wakes_pass_ends. That
+            # blank ends the pass: the requests are applied after the wakes before it, as the
+            # interpreter has a pass of several frames, and the log's count for the pass is kept.
+            # The interrupts are off from before the mark until the sleep lets them in, as at a
+            # pass's own wait (Frame's rt_sleep_until_vblank_marked): a blank taken between the
+            # two would be left to the wait and then slept past.
+            def emit_copy_release(asm, at)
+              asm.label("rt_wakes_copy_serves")
+              asm.movem_push(:l, *WAKE_REGISTERS)
+              asm.bra("rt_wakes_deferred_blanks") # which pops them and returns
+              asm.label("rt_wakes_copy_ends")
+              asm.ori_to_sr(Frame::INTERRUPTS_OFF_BITS) # the sleep that follows lets them in
+              asm.label("rt_wakes_copy_marks")
+              asm.move(:w, asm.imm(1), at.call(ENDING))
               asm.rts
             end
 

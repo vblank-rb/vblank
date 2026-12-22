@@ -41,6 +41,8 @@ module VBlank
             "rt_wakes_line_defers" => :tick_defers, # the line interrupt leaves what is due to the wait
             "rt_wakes_boundary_defers" => :blank_defers, # the vertical interrupt leaves what is due to the wait
             "rt_wakes_pass_ends" => :wait_serves, # the wait plays the wakes the interrupts left it
+            "rt_wakes_copy_serves" => :wait_serves, # ...the same, before a scene's tiles are copied
+            "rt_wakes_copy_marks" => :wait_marked, # the pass is about to be marked as waiting again, after that copy
             "rt_wait_vblank" => :wait_begins, # the game's pass reaches its wait
             "rt_wait_vblank_ending" => :wait_marked, # the pass is about to be marked as waiting for its blank
             "rt_wakes_ending_clears" => :wait_unmarked, # the wait is about to stop being marked as waiting
