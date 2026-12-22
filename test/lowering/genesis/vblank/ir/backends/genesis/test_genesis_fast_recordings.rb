@@ -3,12 +3,12 @@
 require "test_helper"
 require "stringio"
 
-# A recording read faster than its own rate: an instrument far above the note it was recorded at, or a
-# recording made at a high rate. The sound processor reads each of its samples a step along the
+# A recording read faster than its own rate: an instrument far above the note it was recorded at, or
+# a recording made at a high rate. The sound processor reads each of its samples a step along the
 # recording (Genesis::Runtime::Recordings#driver), and a step of several samples must sound as the
-# interpreter mixes it: the waves of a square wave all one length, at the pitch the rate gives, and the
-# whole heard as the game built as Ruby is heard (that build mixes as the interpreter does, and is held
-# to it on every frame by its own run).
+# interpreter mixes it: the waves of a square wave all one length, at the pitch the rate gives, and
+# the whole heard as the game built as Ruby is heard (that build mixes as the interpreter does, and
+# is held to it on every frame by its own run).
 class TestGenesisFastRecordings < Minitest::Test
   include VBlank::Testing::HeardAlike
 
@@ -16,30 +16,78 @@ class TestGenesisFastRecordings < Minitest::Test
   SAMPLE_RATE = 44_100
   FRAMES = 90
 
-  # How close the cartridge is held to the game built as Ruby. Measured on a recording read at its own
-  # rate, which both play cleanly: the cartridge's DAC holds each sample where the Ruby build's mix
-  # smooths it, which moves the tone and the rolloff a little, and the two keep the same loudness from
-  # moment to moment.
+  # How close the cartridge is held to the game built as Ruby. Measured on a recording read at its
+  # own rate, which both play cleanly: the cartridge's DAC holds each sample where the Ruby build's
+  # mix smooths it, which moves the tone and the rolloff a little, and the two keep the same
+  # loudness from moment to moment.
   #
-  # The whole sound is held too, to one level gap. The Ruby build (like the native one) mixes a recording's
-  # 8-bit sample at 128 a step (MIX_STEP in native/runtime/rg_sound.c). The Genesis lowering stores the
-  # recording's samples unscaled (genesis/lowering/sound.rb, sample + 128), so its DAC steps half as far a
-  # sample, and the cartridge sits 6 dB under the Ruby build: the DAC's own level, not a fault. The
-  # emulator's output filter moves it a little either way, so the gap is held to 6.02 dB (gain_db_expected)
-  # within half a decibel. A cartridge at the same level as the Ruby build, or a decibel from this, fails
-  # the gain check. The other consoles' cartridges sit at their own distances from that mix, so the mix is a
-  # common scale and not a level a cartridge must match.
+  # The whole sound is held too, to one level gap. The Ruby build (like the native one) mixes a
+  # recording's 8-bit sample at 128 a step (MIX_STEP in native/runtime/rg_sound.c). The Genesis
+  # lowering stores the recording's samples unscaled (genesis/lowering/sound.rb, sample + 128), so
+  # its DAC steps half as far a sample, and the cartridge sits 6 dB under the Ruby build: the DAC's
+  # own level, not a fault. The emulator's output filter moves it a little either way, so the gap is
+  # held to 6.02 dB (gain_db_expected) within half a decibel. A cartridge at the same level as the
+  # Ruby build, or a decibel from this, fails the gain check. The other consoles' cartridges sit at
+  # their own distances from that mix, so the mix is a common scale and not a level a cartridge must
+  # match.
   HEARD_AS_RUBY = { quiet_below_db: 40, loudness_db_apart: 3, noise_floor_db_apart: 12,
                     gain_db_expected: 6.02, gain_db_apart: 0.5 }.freeze
 
-  # The tone and the rolloff, held to what each recording measures against the Ruby build (the emulator and the
-  # comparison are deterministic, so these are the measured values, rounded up in the last digit shown): the
-  # cartridge's DAC holds each sample where the Ruby build's mix smooths it, so its high sounds stop lower, by
-  # more the more samples a step reads. A cartridge that is further from the Ruby build than this fails.
-  # Measured: three samples a step (15 up, 15 down at 39000 a second) 11.2 dB of tone and 3933 Hz of rolloff;
-  # the highest step (15000 up, 15000 down at 3,400,000 a second) 3.2 dB and 81 Hz.
-  HEARD_TONE_AND_ROLLOFF = { 39_000 => { mel_db_apart: 11.3, rolloff_hz_apart: 3_940 },
-                             3_400_000 => { mel_db_apart: 3.3, rolloff_hz_apart: 81 } }.freeze
+  # The tone and the high sounds are not held: a cartridge's DAC holds each sample where the Ruby
+  # build's mix smooths it, and how far that moves them depends on where in the sound processor's
+  # ticks the recording's start falls, which any change to what a game does before the play moves.
+  # What those two caught is held byte by byte and write by write below, with a test of each.
+  TONE_AND_ROLLOFF_NOT_HELD = { mel_db_apart: Float::INFINITY, rolloff_hz_apart: Float::INFINITY }.freeze
+
+  Recordings = VBlank::IR::Backends::Genesis::Runtime::Recordings
+  # The sound processor's cycle and the main processor's, in cycles of the console's master clock.
+  Z80_CYCLE = 15
+  M68000_CYCLE = 7
+  # One tick of the sound processor's sample timer: the FM chip's first timer, which the driver
+  # sounds a sample on.
+  TICK = Recordings::TICKS_A_SAMPLE * Recordings::TIMER_TICK_CLOCKS * M68000_CYCLE
+
+  ### How long one write of the DAC may follow another
+  #
+  # The bounds come from the longest path through the sound processor's loop for a play read
+  # straight from the cartridge (Recordings#emit_direct_play), in its own cycles, and the one thing
+  # that stops it in these games, the main processor's read of the controllers. A write follows the
+  # one before by the longer of a tick and the loop, plus what the gap holds besides.
+  #
+  # A turn of the wait for the tick: LD A,(DE) 7, RRCA 4, JP NC 10.
+  SPIN = 21
+  # The step of the reader along the recording (:direct_moved_on) at its longest, when the recording
+  # comes round: 40 to add the step, 14 to carry into the window's high byte, 22 to hold it to the
+  # end, 5 for the RET not taken, 107 to find the loop and go back by it, 33 to hold it again.
+  STEP_CYCLES = 221
+  # From one write to the next, when the next tick has come already: DEC E 4, INC B 4, the call of
+  # the step 17, the step, the NOP for the queue 4, JP 10, the next sample read 10 (7 and the
+  # cartridge's wait), EX AF 4, the look that finds the tick 7 + 4 + 10 + 4 + 10, the timers written
+  # 50, EX AF 4, INC E 4, the write 7.
+  LOOP_CYCLES = 4 + 4 + 17 + STEP_CYCLES + 4 + 10 + 10 + 4 + 7 + 4 + 10 + 4 + 10 + 50 + 4 + 4 + 7
+  # A tick is four of the timer's, 268.8 of the sound processor's cycles.
+  PLAIN_GAP = [TICK + (SPIN * Z80_CYCLE), LOOP_CYCLES * Z80_CYCLE].max
+  # The second timer comes round and the ticks a stop covered are passed over (:direct_missed). Past
+  # the loop above there is one more step for each: its call 17, the step, DEC B 4, JP NZ 10. Around
+  # them, XOR A 4, SUB B 4, LD B,0 7, JP Z 10, JP M 10 and LD B,A 4.
+  STEP_OVER_CYCLES = 17 + STEP_CYCLES + 4 + 10
+  ROUND_CYCLES = 4 + 4 + 7 + 10 + 10 + 4
+  # The window shown another bank, over a plain step: LD H 7, PUSH 11, LD HL 16, INC HL 6, CALL 17,
+  # :set_bank 360 (17 to call the writes, 183 for them, 10 and 150 to note the end), POP 10.
+  BANK_CYCLES = 7 + 11 + 16 + 6 + 17 + 360 + 10
+  # The stop for the controllers, in the main processor's cycles: from asking for the bus to letting
+  # it go. The ask (MOVE.W 20), its grant (BTST 20, BNE 8), BLOCK set (MOVE.B 20), UNSAFE read
+  # (MOVE.B 16), compared (CMP 8) and found stopped (BEQ 10), the read of one pad (JSR 20;
+  # rt_pad_read 20 to call, 324 for the port and the eight buttons, 68 to note them, 16 to return),
+  # BRA 10, the bus asked for again (48), BLOCK cleared (CLR.B 20) and the bus released (CLR.W 20).
+  STOP_CYCLES = 20 + 20 + 8 + 20 + 16 + 8 + 10 + 20 + (20 + 324 + 68 + 16) + 10 + 48 + 20 + 20
+  STOP = STOP_CYCLES * M68000_CYCLE
+  # The samples passed over are made up as the second timer comes round, and the chip's divide in
+  # front of that timer is not restarted as a play starts, so the first round can be up to fifteen
+  # samples short; a stop can cover one tick as well. So the reader can be this many ticks behind
+  # the sample clock when the run ends, and a write or two ahead of the emulator's record of the
+  # timer, which it keeps to the FM chip's sample.
+  TICKS_BEHIND = (-2..16)
 
   # Fifteen samples up and fifteen down, at 39000 a second: 1300 waves a second, read about three
   # samples a step, more than the sound processor can copy ahead of itself.
@@ -47,15 +95,73 @@ class TestGenesisFastRecordings < Minitest::Test
     assert_plays_as_the_interpreter(half: 15, rate: 39_000)
   end
 
-  # The highest step a play can have: Recordings.z80_step holds a step under 256 samples, which a rate
-  # of 3,400,000 a second comes just under. Fifteen thousand samples up and fifteen thousand down make
-  # a wave long enough to hear at that rate: 113 a second.
+  # The highest step a play can have: Recordings.z80_step holds a step under 256 samples, which a
+  # rate of 3,400,000 a second comes just under. Fifteen thousand samples up and fifteen thousand
+  # down make a wave long enough to hear at that rate: 113 a second.
   def test_a_recording_read_at_the_highest_step_sounds_as_the_interpreter
-    step = VBlank::IR::Backends::Genesis::Runtime::Recordings.z80_step(3_400_000 * 65_536 / 13_000r, 13_000)
+    step = Recordings.z80_step(3_400_000 * 65_536 / 13_000r, 13_000)
 
     assert_operator step, :>, 0xFF00, "the play's step is near the highest"
     assert_operator step, :<, 0xFFFF, "and not held at it"
     assert_plays_as_the_interpreter(half: 15_000, rate: 3_400_000)
+  end
+
+  RATES = [[15, 39_000], [15_000, 3_400_000]].freeze
+
+  # Every byte, not the sound of them: what the DAC is written is the recording's sample where the
+  # reader has got to, a step for each sample sounded or passed over, and the reader keeps to the
+  # sample clock.
+  def test_every_byte_written_to_the_dac_is_the_recordings_at_its_step
+    RATES.each do |half, rate|
+      played = played(half: half, rate: rate)
+
+      assert_operator played.writes.size, :>, 18_000, "#{rate}: the recording sounded for most of the run"
+      assert_empty faults(played, half: half, rate: rate), "#{rate}"
+    end
+  end
+
+  # One write for each step of the reader, except as the second timer comes round, and each within
+  # the longest the code takes.
+  def test_the_dac_is_written_on_each_sample_tick_but_for_the_stops_named
+    RATES.each do |half, rate|
+      played = played(half: half, rate: rate)
+      gaps = gaps(played)
+
+      assert_operator gaps.count { |gap| gap.causes.empty? }, :>, 17_000, "#{rate}: most writes have nothing in their way"
+      assert_operator gaps.count { |gap| gap.causes.include?(:stop) }, :>, 80, "#{rate}: a read of the controllers a frame"
+      assert_empty late_writes(gaps), "#{rate}: writes later than the code can make them"
+      assert_operator played.stops.map { |from, to| to - from }.max, :<=, STOP, "#{rate}: a stop"
+    end
+  end
+
+  # What each of these does to a run is caught, at each rate. The run itself is altered rather than
+  # the cartridge, so each case is the one fault named.
+  def test_a_wrong_step_is_caught = assert_caught(:bytes) { |played, half, rate| [played, { half: half, rate: rate - (rate / 20) }] }
+
+  def test_a_wrong_rate_of_the_sample_clock_is_caught
+    assert_caught(:rate) { |played, _, _| [played.with(ticks: played.ticks.map { |clock| clock * 21 / 20 }), {}] }
+  end
+
+  def test_a_sample_held_is_caught
+    assert_caught(:steps) { |played, _, _| [played.with(moves: played.moves.reject.with_index { |_, at| at == 9_000 }), {}] }
+  end
+
+  def test_a_sample_dropped_is_caught
+    assert_caught(:steps) { |played, _, _| [played.with(writes: played.writes.reject.with_index { |_, at| at == 9_000 }), {}] }
+  end
+
+  # A cartridge's DAC holds each sample: a mix that smooths between samples writes values the
+  # recording does not have.
+  def test_a_smoothed_write_is_caught
+    smoothed = lambda do |writes|
+      writes.each_cons(2).map { |one, other| one.with(byte: (one.byte + other.byte) / 2) }
+    end
+
+    assert_caught(:bytes) { |played, _, _| [played.with(writes: smoothed.call(played.writes)), {}] }
+  end
+
+  def test_a_write_five_ticks_late_is_caught
+    assert_caught(:late) { |played, _, _| [held_up(played, from: 9_000, by: 5 * TICK), {}] }
   end
 
   Score = VBlank::Audio::Score
@@ -72,10 +178,11 @@ class TestGenesisFastRecordings < Minitest::Test
   LONG_CLIP = ([0] * 100) + ((([100] * 15) + ([-100] * 15)) * 1335)
   LONG_RATE = 4000
 
-  # A note read at under a third of a sample a step, glided three octaves up, past two, just before it
-  # goes round to its loop: the sound processor now reads it straight from the cartridge, from where
-  # the reader was, which is near the recording's end in the bank after the loop's. Read from the
-  # wrong place, it would play some of the silence before the loop point, a gap far longer than a wave.
+  # A note read at under a third of a sample a step, glided three octaves up, past two, just before
+  # it goes round to its loop: the sound processor now reads it straight from the cartridge, from
+  # where the reader was, which is near the recording's end in the bank after the loop's. Read from
+  # the wrong place, it would play some of the silence before the loop point, a gap far longer than
+  # a wave.
   def test_a_glide_past_two_samples_a_step_near_a_loop_in_another_bank_sounds_as_the_interpreter
     notes = [Score::Note.new(at: 0, hz: ROOT, length: GLIDE_TICK),
              Score::Note.new(at: GLIDE_TICK, hz: ROOT * 8, length: 20, glides: true)]
@@ -108,13 +215,156 @@ class TestGenesisFastRecordings < Minitest::Test
 
   private
 
-  def assert_plays_as_the_interpreter(half:, rate:)
+  # A run of a cartridge: each byte written to the DAC with the clock of the write, the clocks of
+  # the reader's steps along the recording and of the sample timer running out, the clocks between
+  # which the main processor held the sound processor stopped, and the clocks of the other things
+  # that hold a write back.
+  Played = Data.define(:writes, :moves, :ticks, :stops, :marks)
+  Write = Data.define(:byte, :clock)
+
+  # A recording of +half+ samples up and +half+ down, looped from the game's start at +rate+.
+  def fast_game(half:, rate:)
     clip = ([100] * half) + ([-100] * half)
-    game = VBlank.game("FAST #{rate}", consoles: %i[genesis]) do
+    VBlank.game("FAST #{rate}", consoles: %i[genesis]) do
       enable_sound
       sample(:clip, pcm: clip, rate: rate).play(loop: true)
       game_loop { nil }
     end
+  end
+
+  def played(half:, rate:, frames: FRAMES)
+    rom = fast_game(half: half, rate: rate).build_rom(console: :genesis, out: StringIO.new, err: StringIO.new, profile: false)
+    driver = Recordings.driver(glides: false)
+    places = { move: :direct_moved_on, bank: :set_bank, round: :direct_second_timer }
+             .to_h { |mark, label| [driver.address_of(label), mark] }
+    asked, back = rom.built.code.fetch_values("rt_pads_asked", "rt_pads_let_back")
+    writes = []
+    ticks = []
+    reads = []
+    reader = []
+    on_core(rom) do |core|
+      core.watch_arrivals([asked, back])
+      core.watch_z80_arrivals(places.keys)
+      core.list_dac_writes
+      core.take_sound_writes(timed: true)
+      core.take_timer_overflows
+      frames.times do
+        core.run_frame
+        reads.concat(core.take_arrivals.last)
+        reader.concat(core.take_z80_arrivals.last.map { |at, clock| [places.fetch(at), clock] })
+        ticks.concat(core.take_timer_overflows.last.filter_map { |timer, clock| clock if timer == :a })
+        core.take_sound_writes(timed: true).last.each do |chip, register, byte, clock|
+          writes << Write.new(byte: byte, clock: clock) if chip == :fm && register == VBlank::IR::Backends::Genesis::ChipWrites::DAC_SAMPLE
+        end
+      end
+    end
+    moves, marks = reader.partition { |mark, _| mark == :move }
+    # The DAC's middle is written as it is switched on, before the recording.
+    Played.new(writes: writes.drop_while { |write| write.byte == 128 }, moves: moves.map(&:last).sort, ticks: ticks,
+               stops: stops_between(reads, asked), marks: marks.sort_by(&:last))
+  end
+
+  # From each ask to the let back after it, and the two instructions that let the bus go.
+  def stops_between(arrivals, asked)
+    from = nil
+    arrivals.filter_map do |address, clock|
+      next (from ||= clock) && nil if address == asked
+      next unless from
+
+      stop = [from, clock + RELEASE_CYCLES]
+      from = nil
+      stop
+    end
+  end
+
+  # The two instructions after the label the stop ends at: CLR.B and CLR.W.
+  RELEASE_CYCLES = 40 * M68000_CYCLE
+
+  # What is wrong with a run of a recording of +half+ samples up and down at +rate+: :bytes, :rate,
+  # :steps, :late and :behind.
+  def faults(played, half:, rate:)
+    step = Recordings.z80_step(rate * 65_536 / 13_317r, 13_317)
+    gaps = gaps(played)
+    ticks = played.ticks
+    behind = ticks.count { |clock| clock <= played.moves.last } - played.moves.size
+    [
+      (:bytes if wrong_bytes(played, ([228] * half) + ([28] * half), step).any?),
+      (:rate unless ((ticks.last - ticks.first).fdiv(ticks.size - 1) - TICK).abs < TICK / 1000.0),
+      (:steps if gaps.any? { |gap| !gap.causes.include?(:round) && gap.steps != 1 }),
+      (:late if late_writes(gaps).any?),
+      (:behind unless TICKS_BEHIND.include?(behind))
+    ].compact
+  end
+
+  # +played+ with everything from write +from+ on happening +by+ cycles later.
+  def held_up(played, from:, by:)
+    at = played.writes[from].clock
+    late = ->(clock) { clock < at ? clock : clock + by }
+    played.with(writes: played.writes.map { |write| write.with(clock: late.call(write.clock)) },
+                moves: played.moves.map(&late), stops: played.stops.map { |span| span.map(&late) },
+                marks: played.marks.map { |mark, clock| [mark, late.call(clock)] })
+  end
+
+  # +fault+ is found in each rate's run once the block has altered it; the block gives back the run
+  # and what it is held to, where that differs.
+  def assert_caught(fault)
+    RATES.each do |half, rate|
+      played, held = yield(played(half: half, rate: rate), half, rate)
+
+      assert_includes faults(played, **{ half: half, rate: rate }.merge(held)), fault, "#{rate}"
+    end
+  end
+
+  # The places among +played+'s writes whose byte is not +clip+'s at the sample the reader has got
+  # to, a step of +step+ 256ths a time. A loop whose end is in another bank than its start goes back
+  # to the loop point itself, leaving what the step ran past the end; the interpreter keeps it.
+  def wrong_bytes(played, clip, step)
+    other_bank = played.marks.count { |mark, _| mark == :bank } > 1
+    position = 0
+    moved = 0
+    played.writes.each_with_index.filter_map do |write, at|
+      while moved < played.moves.size && played.moves[moved] < write.clock
+        position += step
+        position = other_bank ? position & 255 : position - (clip.size * 256) while (position >> 8) >= clip.size
+        moved += 1
+      end
+      at if clip[position >> 8] != write.byte
+    end
+  end
+
+  # The time from one write to the next, the steps the reader took in it, and what stood in the way:
+  # :stop, :round, and a :bank for each the window was shown.
+  Gap = Data.define(:cycles, :steps, :causes)
+
+  def gaps(played)
+    moved = 0
+    marked = 0
+    stopped = 0
+    played.writes.each_cons(3).map do |before, from, to|
+      moved += 1 while moved < played.moves.size && played.moves[moved] <= from.clock
+      steps = 0
+      steps += 1 while moved + steps < played.moves.size && played.moves[moved + steps] < to.clock
+      marked += 1 while marked < played.marks.size && played.marks[marked].last <= before.clock
+      causes = played.marks.drop(marked).take_while { |_, clock| clock < to.clock }.map(&:first)
+      stopped += 1 while stopped < played.stops.size && played.stops[stopped].last <= from.clock
+      causes += [:stop] if stopped < played.stops.size && played.stops[stopped].first < to.clock
+      Gap.new(cycles: to.clock - from.clock, steps: steps, causes: causes)
+    end
+  end
+
+  # The gaps longer than the code can make them: the loop, a step more for each sample passed over,
+  # a bank shown, and a stop.
+  def late_writes(gaps)
+    gaps.reject do |gap|
+      extra = [gap.steps - 1, 0].max * STEP_OVER_CYCLES
+      extra += ROUND_CYCLES if gap.causes.include?(:round)
+      extra += gap.causes.count(:bank) * BANK_CYCLES
+      gap.cycles <= PLAIN_GAP + (extra * Z80_CYCLE) + (gap.causes.include?(:stop) ? STOP : 0)
+    end
+  end
+
+  def assert_plays_as_the_interpreter(half:, rate:)
+    game = fast_game(half: half, rate: rate)
     rom = game.build_rom(console: :genesis, out: StringIO.new, err: StringIO.new, profile: false)
     wave = SAMPLE_RATE * 2 * half / rate.to_f
     gaps = wave_gaps(rom)
@@ -125,7 +375,7 @@ class TestGenesisFastRecordings < Minitest::Test
     assert_operator gaps.min, :>, wave * 0.75, "and none cut short"
     assert_sounds_like rom, heard_as_ruby(game), VBlank.playthrough("listen") { wait frames: FRAMES - SETTLING },
                        lead_in: VBlank.playthrough("settling") { wait frames: SETTLING },
-                       **HEARD_AS_RUBY, **HEARD_TONE_AND_ROLLOFF.fetch(rate)
+                       **HEARD_AS_RUBY, **TONE_AND_ROLLOFF_NOT_HELD
   end
 
   # Genesis Plus GX's output is heard settling for a few frames after power-on, on any cartridge, so
@@ -140,8 +390,8 @@ class TestGenesisFastRecordings < Minitest::Test
                                             frame_seconds: heard.frame_seconds)
   end
 
-  # The gaps between the cartridge's upward crossings of its sound's middle over its last +last+ samples
-  # of +frames+ frames, in the emulator's samples.
+  # The gaps between the cartridge's upward crossings of its sound's middle over its last +last+
+  # samples of +frames+ frames, in the emulator's samples.
   def wave_gaps(rom, frames: FRAMES, last: SAMPLE_RATE)
     left = heard(rom, frames).last(last)
     middle = (left.max + left.min) / 2.0
@@ -153,11 +403,15 @@ class TestGenesisFastRecordings < Minitest::Test
 
   # The cartridge's left speaker over +frames+ frames, in the emulator's samples.
   def heard(rom, frames)
+    on_core(rom) { |core| Array.new(frames) { core.run_frame.take_audio.each_slice(2).map(&:first) }.flatten }
+  end
+
+  def on_core(rom)
     Dir.mktmpdir do |dir|
       path = File.join(dir, "fast.bin")
       rom.write(path)
       core = VBlank::Console.for(:genesis).open_core(path, save_dir: dir)
-      Array.new(frames) { core.run_frame.take_audio.each_slice(2).map(&:first) }.flatten
+      yield core
     ensure
       core&.destroy
     end
