@@ -83,12 +83,13 @@ class TestGBCSoundDriverPassEnd < Minitest::Test
     guess
   end
 
-  # Where the blank falls after a long pass's publish: the middle one of those of a game whose loop
-  # turns +spin+ times. Every fourth pass is the long one.
+  # Where the blank falls after a long pass's publish: the commonest of those of a game whose loop
+  # turns +spin+ times. Every fourth pass is the long one. A run holds four or five of them, one or
+  # two of another length (a pass that changes the clock), so the middle one by size can be theirs.
   private def long_pass_blank(clock:, spin:, changes:)
     program = pass_game(clock: clock, spin: spin, steps: 0, marks: 0, changes: changes)
-    long_ones = blanks_after_publishing(program).drop(4).each_slice(4).filter_map { |passes| passes[2] }.sort
-    long_ones.fetch(long_ones.size / 2)
+    long_ones = blanks_after_publishing(program).drop(4).each_slice(4).filter_map { |passes| passes[2] }
+    long_ones.tally.max_by(&:last).first
   end
 
   # Where each blank fell after rt_timer_publish was entered as a pass ended, in cycles. A publish
