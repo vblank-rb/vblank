@@ -371,6 +371,7 @@ class TestDOSSoundEffects < Minitest::Test
     error = assert_raises(VBlank::BuildError) { DOS::HeadlessRun.new.run(program, frames: 20) }
 
     assert_match(/this_frame/, error.message)
+    refute_match(/timer|interrupts_per_second/, error.message)
   end
 
   def test_an_effect_whose_tempo_count_a_song_start_sets_is_refused_naming_it

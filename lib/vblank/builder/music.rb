@@ -379,8 +379,8 @@ module VBlank
       private def refuse_this_frame_on_timer!(name, this_frame)
         return unless this_frame && driver_interrupts
 
-        raise ArgumentError, "Sound effect list :#{name} is played with `this_frame: true`, and the game's sound " \
-                             "driver has a timer. An effect on the timer starts on the driver's next wake. Remove `this_frame:`."
+        raise ArgumentError, "Sound effect list :#{name} is played with `this_frame: true`. This game cannot start a " \
+                             "sound effect that way yet. Remove `this_frame:`. The effect then starts a moment later."
       end
 
       # Describes how the original's sound driver keeps time, once for the whole game, before its songs

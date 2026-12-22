@@ -121,7 +121,8 @@ class TestSoundDriver < Minitest::Test
         sound_effects(:sfx, { a: effect }).play(:a, this_frame: true)
       end
     end
-    assert_match(/next wake/, error.message)
+    assert_match(/this_frame: true/, error.message)
+    refute_match(/timer|interrupts_per_second/, error.message)
   end
 
   def test_a_row_is_a_number_from_nought_and_not_this_frame_too

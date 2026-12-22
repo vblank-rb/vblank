@@ -50,7 +50,7 @@ module VBlank
           CLOCK_WITH_RECORDING = "a clock that changes (`sound_driver_clock`) and recorded sound (`play_sample`) " \
                                  "at the same time"
           FAST_TICKS = "a song or sound effect that ticks faster than the timer wakes"
-          THIS_FRAME = "a timer and a request with `this_frame: true`"
+          THIS_FRAME = "a request with `this_frame: true`"
           TIMER_WITH_RECORDED_ROWS = "a timer, recorded sound (`play_sample`) and rows scrolled apart (`scroll_each_row`)"
 
           # The habits a console's cartridge makes, by the console's name.
@@ -78,6 +78,7 @@ module VBlank
             made += [FAST_TICKS] if console.sound_walks_every_due_tick
             found = habits(program).except(*made)
             found = found.merge(excess_ticks_per_wake(program, console)) if console.sound_most_ticks_a_wake
+            found = this_frame_alone(program, found) if console.name == SUPER_NINTENDO
             found.map do |what, node|
               Finding.new(check: NAME, severity: :error, node: node, message: message(what, console, program))
             end
@@ -107,6 +108,18 @@ module VBlank
             Backends::SNES::Lowering::Sound.sound_program?(program)
           end
 
+          # On the Super Nintendo a request with `this_frame: true` keeps a game off the sound
+          # program, which leaves its other habits unmade too. The request is what the author
+          # wrote, so it is the one thing to report.
+          def this_frame_alone(program, found)
+            asked = found.key?(TIMER) && this_frame_request(program)
+            asked ? { THIS_FRAME => asked } : found
+          end
+
+          def this_frame_request(program)
+            program.walk.find { |node| Tunes::ROW_REQUESTS.include?(node.kind) && node.this_frame }
+          end
+
           # Each habit the program names, with the node that names it first.
           def habits(program)
             found = {}
@@ -134,7 +147,7 @@ module VBlank
           def this_frame_habit(program, found)
             return unless found.key?(TIMER) && !program.described_console.timer_plays_this_frame
 
-            asked = program.walk.find { |node| Tunes::ROW_REQUESTS.include?(node.kind) && node.this_frame }
+            asked = this_frame_request(program)
             found[THIS_FRAME] = asked if asked
           end
 
@@ -175,11 +188,19 @@ module VBlank
           # (Backends::SNES::SoundProgramRefusal.reasons_for), and not for the habit.
           def message(what, console, program)
             return too_long_wait_message(what, console) if what.is_a?(TooLongWait)
+            return this_frame_message(console) if what == THIS_FRAME
             return not_played_message(what, console, program) if console.name == SUPER_NINTENDO
 
             "This game is built for the #{console.title}. Its sound driver has #{what}, and the #{console.title}'s " \
               "build does not make that yet. To fix this, remove it from the game, or build the game for a console " \
               "that makes it."
+          end
+
+          # A game need not name a timer to have one, so this names only what the author wrote.
+          def this_frame_message(console)
+            "This game is built for the #{console.title}. It has a request with `this_frame: true`, and the " \
+              "#{console.title}'s build does not make that yet. To fix this, remove `this_frame:`, or build the game " \
+              "for a console that makes it."
           end
 
           def not_played_message(what, console, program)

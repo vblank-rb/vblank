@@ -20,7 +20,8 @@ class TestEffectOnTimerThisFrameGuardrail < Minitest::Test
 
     assert_equal 1, findings.length
     assert findings.first.error?
-    assert_match(/next wake/, findings.first.message)
+    assert_match(/this_frame: true/, findings.first.message)
+    refute_match(/timer|interrupts_per_second/, findings.first.message)
   end
 
   def test_an_effect_on_a_timer_started_at_its_tick_is_quiet

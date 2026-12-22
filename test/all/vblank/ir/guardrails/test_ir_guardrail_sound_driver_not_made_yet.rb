@@ -101,6 +101,20 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
     assert_match(/this_frame: true/, messages(now).join("\n"))
   end
 
+  # A game need not name a timer to have one, so the refusal names what the author wrote,
+  # `this_frame:`, and no timer. On the Super Nintendo the request takes the game off the sound
+  # program, and it is the one thing to say.
+  def test_a_request_where_the_game_asks_is_refused_by_name_and_names_no_timer
+    %i[gba genesis snes].each do |name|
+      now = game(name).tap { |made| made.children << play_sound_effect(:sfx, which: 0, this_frame: true) }
+      said = messages(now)
+
+      assert_equal 1, said.length, name.to_s
+      assert_match(/this_frame: true/, said.first)
+      refute_match(/timer|interrupts_per_second/, said.first)
+    end
+  end
+
   # The DOS build plays the timer's wakes and the cap on effects at once: its other habits are still
   # refused.
   def test_dos_makes_the_timer_and_the_cap_and_not_the_other_habits

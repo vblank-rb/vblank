@@ -265,7 +265,7 @@ module VBlank
             def refuse_this_frame_on_timer!(node, what)
               return unless node.this_frame && Sound.driver_timer(@program)
 
-              raise NotMadeYet.new("#{what} that starts this frame (`this_frame: true`) on a sound driver's timer is something the DOS build does not make yet.",
+              raise NotMadeYet.new("#{what} that starts this frame (`this_frame: true`) is something the DOS build does not make yet.",
                                    part: Music::PART)
             end
 

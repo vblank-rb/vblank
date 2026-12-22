@@ -6,8 +6,8 @@ module VBlank
       module Checks
         # An error about a sound effect on a timer asked to start on the frame it is asked for:
         #
-        # > Sound effect list :<list> is played with `this_frame: true`, and the game's sound driver has a
-        # > timer. An effect on the timer starts on the driver's next wake. Remove `this_frame:`.
+        # > Sound effect list :<list> is played with `this_frame: true`. This game cannot start a sound
+        # > effect that way yet. Remove `this_frame:`. The effect then starts a moment later.
         #
         # An effect on the driver's timer starts on the first wake after it is asked for, so it has no
         # first frame to play where it is asked. The build stops at the line that asks.
@@ -38,8 +38,8 @@ module VBlank
           private
 
           def message(list)
-            "Sound effect list :#{list} is played with `this_frame: true`, and the game's sound driver has a timer. " \
-              "An effect on the timer starts on the driver's next wake. Remove `this_frame:`."
+            "Sound effect list :#{list} is played with `this_frame: true`. This game cannot start a sound effect " \
+              "that way yet. Remove `this_frame:`. The effect then starts a moment later."
           end
         end
       end
