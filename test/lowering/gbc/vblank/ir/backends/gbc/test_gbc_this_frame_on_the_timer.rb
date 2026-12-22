@@ -279,6 +279,44 @@ class TestGBCThisFrameOnTheTimer < Minitest::Test
     end.program(console: :gbc)
   end
 
+  # Two requests sent at rows, in the order +rows+ names them, and then a call, in every eighth
+  # pass. The rows are on lines after the call's, so both are heard after what the call asks, and
+  # the earlier row first.
+  private def two_rows_game(rows, call:, wakes:)
+    rate = frame_rate * wakes
+    chime, bell, gong = %i[A5 C5 E5].map { |key| noise_effect(key) }
+    VBlank.game("TWO ROWS", consoles: %i[gbc]) do
+      enable_sound
+      sound_driver interrupts_per_second: rate
+      song(:tune) { voice(:lead) { |v| 8.times { v.note :C5, :eighth } } }
+      sfx = sound_effects :sfx, { chime: chime, bell: bell, gong: gong }
+      count = var(:count, 0)
+      game_loop do
+        if count & 7 == 5
+          rows.each do |row|
+            sfx.play :bell, sent_after_rows: row if row == 100
+            sfx.play :gong, sent_after_rows: row if row == 140
+          end
+          sfx.play :chime, this_frame: true if call == :effect
+          play_song :tune, this_frame: true if call == :song
+        end
+        count += 1
+        wait_vblank
+      end
+    end.program(console: :gbc)
+  end
+
+  def test_two_rows_waiting_keep_their_order_past_a_call
+    [[100, 140], [140, 100]].each do |rows|
+      %i[effect song].each do |call|
+        [1, Rational(30, 7)].each do |wakes|
+          game = two_rows_game(rows, call: call, wakes: wakes)
+          assert GBC::CheckedRun.new.run(game, frames: 30), "rows #{rows}, #{call}, #{wakes} wakes a frame"
+        end
+      end
+    end
+  end
+
   # A checked run that answers whether its cartridge holds a routine.
   class Built < GBC::CheckedRun
     def holds?(program, routine)
