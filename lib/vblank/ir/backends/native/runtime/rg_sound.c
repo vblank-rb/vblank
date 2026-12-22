@@ -820,6 +820,13 @@ void rg_sound_play_own_for_here(void) {
   sound_log_at(AT_HERE, sound_blank);
 }
 
+/* The game's own sound of the pass the blank ends, played ahead of the timer's wake on that
+ * blank, which hears it. */
+void rg_sound_play_own_at_blank(void) {
+  sound_log_at(AT_OWN, sound_blank + 1);
+  play_own_sounds();
+}
+
 void rg_sound_log_at_pass_end(void) { sound_log_at(AT_OWN, sound_blank + 1); }
 
 /* The run stops in a pass, at a halt or the frames it was asked for: the game's own sound it made is

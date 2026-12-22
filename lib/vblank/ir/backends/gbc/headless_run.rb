@@ -123,13 +123,25 @@ module VBlank
             Array.new(asked) { |n| [byte(list + (n * Runtime::DriverTimer::REQUEST_BYTES)), byte(list + (n * Runtime::DriverTimer::REQUEST_BYTES) + 1)] }
           end
 
-          def start_run(_program)
-            @sound_log = SoundLog.new(@places)
+          def start_run(program)
+            @sound_log = SoundLog.new(@places, blank_of_wake: blank_of_wake(program))
             @sounds = 0
             @audio = []
             @audio_handed = 0
             @dark_frames = nil
             @motor = false
+          end
+
+          # For a game on its sound driver's timer, the number of the blank each wake is due exactly
+          # on, or nil, by the wake's number (SoundLog#initialize). nil for any other game.
+          def blank_of_wake(program)
+            timeline = IR::SoundTimeline.of(program)
+            return unless timeline.timer?
+
+            lambda do |number|
+              blank = Rational(timeline.timer_wake(number), timeline.blank(1))
+              blank.to_i if blank.denominator == 1
+            end
           end
 
           def power_on

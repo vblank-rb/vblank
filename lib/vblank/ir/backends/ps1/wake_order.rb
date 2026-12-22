@@ -36,9 +36,10 @@ module VBlank
           # of the
           # clock at or after its moment, from the clock's nought, which is when the line timer can
           # serve it,
-          # and +frame+ the interpreter's frame its moment is in, which is the blank whose wake it
-          # follows.
-          WakeAt = Data.define(:line, :frame)
+          # and +frame+ the interpreter's frame its moment is in. +on_blank+ is true for a wake
+          # exactly on the blank that starts its frame: the interpreter plays it ahead of that
+          # blank's work (Reference#advance_frame), where every other wake of the frame follows it.
+          WakeAt = Data.define(:line, :frame, :on_blank)
 
           # The arrivals that mark where a routine ends or whether a blank waits (WakeMoments reads
           # them) and are no part of the order of the looks, the wakes and the interrupts.
@@ -90,18 +91,21 @@ module VBlank
           def wake_order_difference(wakes)
             number = 1
             blanks_served = 0
+            blanks_come = nil # the last blank whose interrupt came, once the clock has started
             @arrivals.each_with_index do |arrival, at|
               following = @arrivals[at + 1]
               case arrival.kind
               when :blank_wake then blanks_served += 1
+              when :clock_starts then blanks_come = arrival.words.first
               when :look
-                difference = look_difference(number, wakes[number], arrival, following, blanks_served) if wakes.key?(number)
+                difference = look_difference(number, wakes[number], arrival, following, blanks_served, blanks_come) if wakes.key?(number)
                 return difference if difference
 
                 number += 1 if wakes.key?(number) && following&.kind == :wake
               when :wake
                 return "a wake was entered with no look at the wake clock before it" unless @arrivals[at - 1]&.kind == :look
               when :timer_irq, :blank_irq
+                blanks_come += 1 if blanks_come && arrival.kind == :blank_irq
                 return unanswered_interrupt(arrival, number, wakes[number]) if answers_without_look?(arrival, following)
               end
             end
@@ -128,7 +132,7 @@ module VBlank
           # What a look at the wake clock found, said against the wake it could serve: nil when the
           # look
           # served it exactly when it should.
-          def look_difference(number, wake, look, following, blanks_served)
+          def look_difference(number, wake, look, following, blanks_served, blanks_come)
             line = wake.line
             frame = wake.frame
             now = look.words.first
@@ -136,9 +140,22 @@ module VBlank
             served = due && blanks_served >= frame
             entered = following&.kind == :wake
             where = "wake #{number}#{place_of(wake)}"
+            if entered && wake.on_blank && blanks_served >= frame
+              return "#{where} is exactly on the blank of frame #{frame} and was entered after that blank's work, " \
+                     "which it comes ahead of"
+            end
+            if entered && wake.on_blank && !(blanks_come && blanks_come >= frame)
+              return "#{where} is exactly on the blank of frame #{frame} and was entered before that blank's interrupt came"
+            end
             return "#{where} was due at a look at line #{now} of the clock and not entered by it" if served && !entered
             return "#{where} was entered by a look at line #{now} of the clock, before its line" if entered && !due
-            return "#{where} was entered while only #{blanks_served} blanks were served, before the blank that starts frame #{frame}" if entered && !served
+            # A wake on the blank is entered before that blank's work, never before the work of
+            # the blank before it.
+            early = blanks_served < (wake.on_blank ? frame - 1 : frame)
+            if entered && early
+              return "#{where} was entered while only #{blanks_served} blanks were served, before the blank " \
+                     "that starts frame #{frame}"
+            end
 
             nil
           end

@@ -639,18 +639,19 @@ module VBlank
 
           # How many entries the Z80 made that the interpreter holds as the blank that ends pass
           # +frame+ comes (or, for the moment the run ended on, as its last blank comes): those of a
-          # wake whose moment on the plan is before the blank, however late the Z80 entered it (how
-          # late is held apart, by Z80WakeOrder), and those of a request in a batch of that blank or
-          # before it, which the 68000 logs where it applies its queue at the blank. Pass n ends at
-          # the n-th blank the wakes' clock counts, and the plan's moments are lines from the first
-          # of them.
+          # wake whose moment on the plan is at or before the blank, however late the Z80 entered
+          # it (how late is held apart, by Z80WakeOrder), and those of a request in a batch of that
+          # blank or before it, which the 68000 logs where it applies its queue at the blank. A
+          # wake exactly on the blank is in the pass that ends there, as it is in the interpreter
+          # (IR::SoundTimeline#wakes_through). Pass n ends at the n-th blank the wakes' clock
+          # counts, and the plan's moments are lines from the first of them.
           def z80_entries_by_moment(frame)
             blanks = @sound_clock&.blank_cycles or return @z80_entries.size
             pass = frame == :end ? blanks.size : frame
             plan = Runtime::Wakes.plan_of(@rom.built.source_program)
             blank_lines = (pass - 1) * Runtime::Wakes.lines_a_frame
             z80_entry_origins.count do |kind, number, _clock|
-              kind == :wake ? plan.first + ((number - 1) * plan.wake) < blank_lines : number <= pass
+              kind == :wake ? plan.first + ((number - 1) * plan.wake) <= blank_lines : number <= pass
             end
           end
 

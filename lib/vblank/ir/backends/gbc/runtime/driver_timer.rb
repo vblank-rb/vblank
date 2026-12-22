@@ -552,6 +552,17 @@ module VBlank
             # with interrupts held off.
             def emit_run_held_for_blank(asm, memory, plan)
               asm.label("rt_timer_run_held_for_blank")
+              # The wait is over, so the blank that ended the pass is known: what the pass asked for
+              # is stamped with it before a held wake is played, or a wake of an earlier blank, in a
+              # pass that took several frames, would hear it (rt_timer_restamp).
+              # Only where a wake is held to play: a bent row cannot always spare the restamp.
+              unless blank?(memory)
+                asm.load(:a, [memory[HELD_FOR_BLANK]])
+                asm.and_a(:a)
+                asm.jump_relative(:z, "rt_timer_held_restamped")
+                emit_restamp_if_waited_on(asm, memory)
+                asm.label("rt_timer_held_restamped")
+              end
               asm.di
               emit_wakes_played(asm, plan, "rt_timer_run_held") do |again, done|
                 emit_held_turn(asm, memory, plan, again, done)
@@ -561,31 +572,45 @@ module VBlank
               asm.ret
             end
 
-            # A jump to +target+ where the wake at the place FRAME, INTO_FRAME is at or after the
-            # blank END_FRAME, the one that ends the pass. In a game that changes its clock, a wake
-            # on the frame's pace is exactly at a blank (INTO_FRAME is nought), and belongs to the
-            # pass that blank ends: it waits only when it is past that blank. +name+ makes the
-            # labels.
+            # rt_timer_restamp where the wait went on past the blank guessed (FRAMES is not
+            # END_FRAME). Comes back with interrupts on.
+            def emit_restamp_if_waited_on(asm, memory)
+              asm.load(:a, [memory[Frame::FRAMES]])
+              asm.load(:hl, memory[END_FRAME])
+              asm.cp_a([:hl])
+              asm.jump_relative(:nz, "rt_timer_held_restamp")
+              asm.load(:a, [memory[Frame::FRAMES] + 1])
+              asm.inc(:hl)
+              asm.cp_a([:hl])
+              asm.jump_relative(:z, "rt_timer_held_waited_no_further")
+              asm.label("rt_timer_held_restamp")
+              asm.call("rt_timer_restamp")
+              asm.label("rt_timer_held_waited_no_further")
+            end
+
+            # A jump to +target+ where the wake at the place FRAME, INTO_FRAME is after the blank
+            # END_FRAME, the one that ends the pass. A wake exactly at that blank (INTO_FRAME is
+            # nought) belongs to the pass the blank ends and hears what the pass sent, as a driver
+            # in the blank's interrupt does: it waits only when it is past that blank. +name+ makes
+            # the labels.
             def emit_jump_if_after_end_blank(asm, memory, plan, target, name)
-              if plan.switching
-                asm.load(:hl, memory[INTO_FRAME])
-                asm.load(:a, [:hli])
-                asm.or_a([:hl])
-                asm.inc(:hl)
-                asm.or_a([:hl])
-                asm.inc(:hl)
-                asm.or_a([:hl])
-                asm.jump_relative(:nz, "#{name}_end_timer")
-                asm.load(:a, [memory[END_FRAME]])
-                asm.load(:hl, memory[FRAME])
-                asm.sub_a([:hl])
-                asm.inc(:hl)
-                asm.load(:a, [memory[END_FRAME] + 1])
-                asm.sbc_a([:hl])
-                asm.jump(:c, target)
-                asm.jump_relative("#{name}_end_checked")
-                asm.label("#{name}_end_timer")
-              end
+              asm.load(:hl, memory[INTO_FRAME])
+              asm.load(:a, [:hli])
+              asm.or_a([:hl])
+              asm.inc(:hl)
+              asm.or_a([:hl])
+              asm.inc(:hl)
+              asm.or_a([:hl])
+              asm.jump_relative(:nz, "#{name}_end_timer")
+              asm.load(:a, [memory[END_FRAME]])
+              asm.load(:hl, memory[FRAME])
+              asm.sub_a([:hl])
+              asm.inc(:hl)
+              asm.load(:a, [memory[END_FRAME] + 1])
+              asm.sbc_a([:hl])
+              asm.jump(:c, target)
+              asm.jump_relative("#{name}_end_checked")
+              asm.label("#{name}_end_timer")
               asm.load(:hl, memory[END_FRAME])
               asm.load(:a, [memory[FRAME]])
               asm.sub_a([:hl])
@@ -593,8 +618,8 @@ module VBlank
               asm.load(:a, [memory[FRAME] + 1])
               asm.sbc_a([:hl])
               asm.bit(7, :a)
-              plan.switching ? asm.jump(:z, target) : asm.jump_relative(:z, target)
-              asm.label("#{name}_end_checked") if plan.switching
+              asm.jump(:z, target)
+              asm.label("#{name}_end_checked")
             end
 
             # One turn of the loop that plays the wakes held for the blank's copies.

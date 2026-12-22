@@ -1034,7 +1034,8 @@ module VBlank
           register_timers(program) # assign each named timer its hardware timer index(es)
           # ...and a spare one for the sound effects' strikes, in a game whose effects are on a timer
           @audio.prepare_effect_strikes(timers: @timers, line_free: -> { !mixes_at_first_line? })
-          @audio.prepare_driver_clock(timers: @timers, mixes: -> { mixes_at_first_line? })
+          @audio.prepare_driver_clock(timers: @timers, mixes: -> { mixes_at_first_line? },
+                                      splits_blank: -> { splits_blank_round_wake? })
           @boundary_calls.prepare(program) # Which handlers wait, and what bends and ticks save
           prepare_pixel_masks(program) # solid-pixel tables for any per-pixel collision test
           # `screen :rotozoom` is tile hardware too — a different pair of layers (BG2/BG3,
@@ -1655,8 +1656,15 @@ module VBlank
             # ...and between the two, a frame of every sounding note's shape, so a note that has
             # just started has climbed and one that has just ended is on its way down before the
             # slice they are both in is built (see Mixer#emit_envelope_step).
-            @mixer.emit_envelope_step if @mixer.shapes_notes?
-            emit_mixer_fill if @mixer.plays_samples? && !mixes_at_first_line?
+            #
+            # On a sound driver's timer, a wake due on this blank plays before the step and the mix,
+            # so a note it starts has its first step in the slice this blank mixes, as the retail
+            # driver's does. So they wait for the clock's part below (#splits_blank_round_wake?).
+            if splits_blank_round_wake?
+              @audio.driver.emit_blank_rest_wanted
+            else
+              emit_shapes_and_blank_mix
+            end
           end if @uses_vblank
           # Building the sound waits for the picture. The gap between frames is the only time
           # the sprite table and the scroll registers can be written without the screen catching
@@ -1676,6 +1684,7 @@ module VBlank
               mix_waits_for_gap? ? @mixer.emit_mixer_fill_after_gap_writes : emit_mixer_fill
             end
           end
+          @audio.driver.emit_blank_rest { emit_shapes_and_blank_mix } if splits_blank_round_wake?
           # The sound effects' strike list's alarm: a timer, or the line match where every timer is
           # the game's (EffectStrikes).
           emit_irq_source(@audio.strikes.interrupt_bit) { @audio.strikes.emit_alarm_answered } if @audio.striking?
@@ -1759,6 +1768,18 @@ module VBlank
         # Mixer::GAP_WRITES_RUNNING). Only a game with sprites marks where they end, as its sprite
         # table is written, so a game with none mixes at the first line as before.
         def mix_waits_for_gap? = mixes_at_first_line? && @has_objects
+
+        # A game on a sound driver's timer whose blank steps note shapes or mixes, so a wake due on
+        # the blank has to play ahead of that (see DriverTimer).
+        def splits_blank_round_wake?
+          @uses_vblank && !@audio.driver.nil? && (@mixer.shapes_notes? || (@mixer.plays_samples? && !mixes_at_first_line?))
+        end
+
+        # A frame of every sounding note's shape, and the mix where it is made in the blank.
+        def emit_shapes_and_blank_mix
+          @mixer.emit_envelope_step if @mixer.shapes_notes?
+          emit_mixer_fill if @mixer.plays_samples? && !mixes_at_first_line?
+        end
 
         SYSTEM_MODE_INTERRUPTS_ON = 0x1F      # CPSR control byte: system mode, IRQ and FIQ enabled
         IRQ_MODE_INTERRUPTS_OFF = 0x92        # CPSR control byte: IRQ mode, IRQ disabled

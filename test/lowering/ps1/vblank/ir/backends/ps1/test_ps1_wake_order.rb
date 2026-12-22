@@ -37,34 +37,53 @@ class TestPS1WakeOrder < Minitest::Test
 
   def test_a_wake_entered_at_the_first_look_at_its_line_is_in_order
     arrivals = start + [arrival(:look, 3), arrival(:look, 5), arrival(:wake), arrival(:wake_returns)]
-    assert_nil difference(arrivals, { 1 => WakeAt.new(line: 5, frame: 1) })
+    assert_nil difference(arrivals, { 1 => WakeAt.new(line: 5, frame: 1, on_blank: false) })
   end
 
   def test_a_wake_that_a_look_could_serve_and_the_next_one_did_is_late
     arrivals = start + [arrival(:look, 5), arrival(:look, 6), arrival(:wake), arrival(:wake_returns)]
-    message = difference(arrivals, { 1 => WakeAt.new(line: 5, frame: 1) })
+    message = difference(arrivals, { 1 => WakeAt.new(line: 5, frame: 1, on_blank: false) })
     assert_match(/wake 1, at line 5 of the clock, in frame 1 was due at a look at line 5/, message)
   end
 
   def test_a_wake_entered_at_a_look_before_its_line_is_early
     arrivals = start + [arrival(:look, 4), arrival(:wake), arrival(:wake_returns)]
-    assert_match(/entered by a look at line 4 of the clock, before its line/, difference(arrivals, { 1 => WakeAt.new(line: 5, frame: 1) }))
+    assert_match(/entered by a look at line 4 of the clock, before its line/, difference(arrivals, { 1 => WakeAt.new(line: 5, frame: 1, on_blank: false) }))
   end
 
   def test_a_wake_entered_before_the_blank_of_its_frame_has_had_its_wake_is_played_too_soon
     arrivals = start + [arrival(:look, 300), arrival(:wake), arrival(:wake_returns)]
     assert_match(/while only 1 blanks were served, before the blank that starts frame 2/,
-                 difference(arrivals, { 1 => WakeAt.new(line: 300, frame: 2) }))
+                 difference(arrivals, { 1 => WakeAt.new(line: 300, frame: 2, on_blank: false) }))
+  end
+
+  # A wake exactly on a blank is ahead of that blank's work: entered before it, and late after.
+  def test_a_wake_on_the_blank_is_entered_before_that_blanks_work
+    on_blank = { 1 => WakeAt.new(line: 263, frame: 2, on_blank: true) }
+    irq = arrival(:blank_irq, 0, 1)
+    before_work = [irq, arrival(:look, 263), arrival(:wake), arrival(:wake_returns), arrival(:blank_wake)]
+    assert_nil difference(start + before_work, on_blank)
+
+    after = start + [irq, arrival(:look, 260), arrival(:blank_wake), arrival(:look, 263), arrival(:wake), arrival(:wake_returns)]
+    assert_match(/exactly on the blank of frame 2 and was entered after that blank's work/, difference(after, on_blank))
+  end
+
+  # The line timer can reach the blank's line before the blank's own interrupt comes. A wake on the
+  # blank entered then has not had the blank it is heard by.
+  def test_a_wake_on_the_blank_entered_before_that_blanks_interrupt_is_refused
+    early = start + [arrival(:timer_irq, 0, 1), arrival(:look, 263), arrival(:wake), arrival(:wake_returns)]
+    assert_match(/exactly on the blank of frame 2 and was entered before that blank's interrupt came/,
+                 difference(early, { 1 => WakeAt.new(line: 263, frame: 2, on_blank: true) }))
   end
 
   def test_a_wake_held_for_its_blank_is_entered_at_the_first_look_after_that_blank
     arrivals = start + [arrival(:look, 300), arrival(:blank_wake), arrival(:look, 300), arrival(:wake), arrival(:wake_returns)]
-    assert_nil difference(arrivals, { 1 => WakeAt.new(line: 300, frame: 2) })
+    assert_nil difference(arrivals, { 1 => WakeAt.new(line: 300, frame: 2, on_blank: false) })
   end
 
   def test_a_wake_held_past_the_look_after_its_blank_is_late
     arrivals = start + [arrival(:blank_wake), arrival(:look, 300), arrival(:look, 301), arrival(:wake), arrival(:wake_returns)]
-    assert_match(/was due at a look at line 300/, difference(arrivals, { 1 => WakeAt.new(line: 300, frame: 2) }))
+    assert_match(/was due at a look at line 300/, difference(arrivals, { 1 => WakeAt.new(line: 300, frame: 2, on_blank: false) }))
   end
 
   def test_an_interrupt_that_leaves_its_wakes_to_the_wait_is_a_wake_batched_there
@@ -206,6 +225,19 @@ class TestPS1WakeOrder < Minitest::Test
     def addiu(rt, rs, immediate)
       __getobj__.addiu(rt, rs, immediate)
       __getobj__.addiu(rt, rs, immediate) if [rt, rs, immediate] == [:s0, :s0, 1]
+    end
+  end
+
+  # Answers the blank some screen lines late, as a game's long stretch with interrupts off does.
+  class AnsweredLate < SimpleDelegator
+    def label(name)
+      __getobj__.label(name)
+      return unless name == "rt_sound_blank"
+
+      __getobj__.li(:t8, 8_000)
+      __getobj__.label("answered_late")
+      __getobj__.addiu(:t8, :t8, -1)
+      __getobj__.bne(:t8, :zero, "answered_late")
     end
   end
 
@@ -367,10 +399,15 @@ class TestPS1WakeOrder < Minitest::Test
     assert_match(/was due at a look at line \d+ of the clock and not entered by it/, message)
   end
 
+  # The wakes come a few lines after each blank, and the blank is answered later than that, so
+  # a wake of the blank's frame is due when its work is done: taking it first is one blank ahead.
   def test_a_cartridge_that_serves_a_wake_before_the_blank_that_starts_its_frame_is_refused
-    ahead = ->(asm, at) { __real_emit_timer_blank(OneBlankAhead.new(asm), at) }
+    late = ->(asm, at) { __real_emit_timer_blank(AnsweredLate.new(asm), at) }
+    while_swapped(Runtime::SoundClock, :emit_timer_blank, late) { played(game(wake_after_the_blank(5))) }
+
+    ahead = ->(asm, at) { __real_emit_timer_blank(OneBlankAhead.new(AnsweredLate.new(asm)), at) }
     message = nil
-    while_swapped(Runtime::SoundClock, :emit_timer_blank, ahead) { message = disagreement_of(game(wake_after_the_blank(0))) }
+    while_swapped(Runtime::SoundClock, :emit_timer_blank, ahead) { message = disagreement_of(game(wake_after_the_blank(5))) }
     assert_match(/was entered while only \d+ blanks were served, before the blank that starts frame \d+/, message)
   end
 end

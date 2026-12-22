@@ -353,7 +353,7 @@ class TestGenesisZ80RecordingsSkeleton < Minitest::Test
 
   # The longest wake of loading_song while a recording plays, as measured in the emulator: exact,
   # so a wake that grows fails and one that shrinks is recorded.
-  LOADING_WAKE_PIN_TSTATES = 32_865
+  LOADING_WAKE_PIN_TSTATES = 33_007
 
   def test_the_wake_that_loads_an_instrument_while_a_recording_plays_holds_the_loading_pin
     wakes = play(loading_song)

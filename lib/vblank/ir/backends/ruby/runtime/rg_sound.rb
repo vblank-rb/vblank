@@ -687,6 +687,13 @@ def rg_sound_play_own_for_here
   rg_sound_log_at(RG_AT_HERE, @rg_sound_blank)
 end
 
+# The game's own sound of the pass the blank ends, played ahead of the timer's wake on that blank,
+# which hears it.
+def rg_sound_play_own_at_blank
+  rg_sound_log_at(RG_AT_OWN, @rg_sound_blank + 1)
+  rg_play_own_sounds
+end
+
 def rg_sound_log_at_pass_end = rg_sound_log_at(RG_AT_OWN, @rg_sound_blank + 1)
 
 def rg_sound_finish_run = rg_play_own_sounds

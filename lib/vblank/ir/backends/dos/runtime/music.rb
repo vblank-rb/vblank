@@ -722,6 +722,7 @@ module VBlank
                 asm.call("rt_sound_frames")
               end
               asm.label("rt_music_deliver_ends")
+              emit_wake_on_blank(asm, at, timer)
               asm.mov(:ebx, at.call(Frame::PASSES))
               asm.and(:ebx, Frame::STEPS_KEPT - 1)
               asm.mov(:eax, :ebx)
@@ -756,6 +757,22 @@ module VBlank
               asm.pop(:eax)
               asm.popf
               asm.ret
+            end
+
+            # The wake due exactly on the retrace that ended the pass, played once what the pass
+            # asked for is in the player, so it hears it, as a driver in the retrace's interrupt
+            # does (IR::SoundTimeline#wakes_through). A close that kept the clock, with frames of
+            # the next pass already played, has no such wake.
+            def self.emit_wake_on_blank(asm, at, timer)
+              asm.cmp(at.call(FRAMES_DONE), 0)
+              asm.jne("rt_music_pass_close_blank_done")
+              asm.cmp(at.call(NEXT_WAKE), 0)
+              asm.jne("rt_music_pass_close_blank_done")
+              asm.mov(at.call(NEXT_WAKE), timer.wake_units)
+              asm.label("rt_music_pass_close_blank_frame") # the wake on the pass's retrace begins (DOS::SoundClock)
+              asm.call("rt_music_frame")
+              asm.label("rt_music_pass_close_blank_framed")
+              asm.label("rt_music_pass_close_blank_done")
             end
 
             # rt_sound_enqueue: the request a routine kept, its kind in EDX (on the stack, as the routine

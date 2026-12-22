@@ -46,7 +46,7 @@
       "data": 0
     },
     "chip_band@gbc": {
-      "code": 14855,
+      "code": 14938,
       "data": 13656
     },
     "clock": {
@@ -74,11 +74,11 @@
       "data": 0
     },
     "everywhere@gbc": {
-      "code": 9481,
+      "code": 9564,
       "data": 3280
     },
     "everywhere@genesis": {
-      "code": 5940,
+      "code": 5966,
       "data": 792
     },
     "everywhere@snes": {
@@ -274,7 +274,7 @@
       "data": 0
     },
     "pong_gbc@gbc": {
-      "code": 15534,
+      "code": 15617,
       "data": 25252
     },
     "raycaster": {

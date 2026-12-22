@@ -49,13 +49,11 @@ module VBlank
           # its line instead (Runtime::LineWakes): not decided before the start of the first line at
           # or after its moment, and not a whole frame after it. +records_missed+ is how many
           # arrivals or raises the emulator had no room to keep: the order cannot be read then.
-          # +switching+ is true for a game that changes its sound driver's clock: its frame-pace wake
-          # sits at the blank that ends a pass and belongs to that pass, where a wake due exactly on
-          # that blank is the next pass's on a timer that never changes clock.
+          # A wake due exactly on the blank that ends a pass belongs to that pass: it is held for
+          # the copies or played, never made to wait for the next pass.
           def initialize(arrivals, raises, line_cycles:, lines_held_before_blank:, frame_start:, by_raises: true,
-                         records_missed: 0, switching: false)
+                         records_missed: 0)
             @records_missed = records_missed
-            @switching = switching
             @frame_start = frame_start
             @frame_cycles = line_cycles * Console::GBCHardware::LINES
             @by_raises = by_raises
@@ -213,7 +211,7 @@ module VBlank
             return false if blanks.size > 1
 
             blank = blanks.first or return false
-            @switching ? @arrivals[blank].cycle < due : @arrivals[blank].cycle <= due
+            @arrivals[blank].cycle < due
           end
 
           # Whether a hold is as the runtime's rule has it: within the lines before the blank, in
@@ -236,26 +234,29 @@ module VBlank
           end
 
           # Whether +arrival+ is in the blank, the lines after the screen's drawn ones (Pan Docs,
-          # "LCD Status Registers"), with the copies it makes not yet done: the runtime's copies end
-          # the wait's turn (rt_shown_is_passes). The blank begins on the screen's rhythm, and its
-          # interrupt can be taken later.
+          # "LCD Status Registers"), with the held wakes not yet played: the runtime plays them as
+          # copies end the wait's turn (rt_timer_run_held_for_blank), and sets the flag that stops a
+          # hold there, so a wake decided after the copies' last line and before that flag is still
+          # held. The blank begins on the screen's rhythm, and its interrupt can be taken later.
           def in_blank_before_copies?(arrival)
             return false unless lines_before_blank(arrival) > Console::GBCHardware::SCREEN_HEIGHT
 
             began = arrival.cycle - ((Console::GBCHardware::LINES - lines_before_blank(arrival)) * @line_cycles)
-            @arrivals.none? { |other| other.kind == :copies_done && other.cycle >= began && other.cycle < arrival.cycle }
+            @arrivals.none? { |other| other.kind == :held_run && other.cycle >= began && other.cycle < arrival.cycle }
           end
 
           # Whether a wake may wait for the next pass: the game is at the end of its pass, its wait
           # begun and the blank that ends it come, and the wakes waiting for the pass not yet played
           # (the pass is taken up before they are, as its buttons are read), or another wake waits
-          # ahead of it.
+          # ahead of it. A wake due exactly on a blank of the wait, the one that ends it or one the
+          # wait went past, is the pass's own and never waits.
           def waits_allowed?(waiting, pending, due)
             return true if pending.positive?
 
             position = @arrivals.index(waiting)
             began = (0...position).reverse_each.find { |at| @arrivals[at].kind == :wait_begins } or return false
             return false if @arrivals[began...position].any? { |other| other.kind == :waiting_run }
+            return false if due_on_blank_of_wait?(began, due)
 
             @arrivals[began...position].any? { |other| other.kind == :blank } || blank_begun_by?(@arrivals[began].cycle, due)
           end
@@ -263,9 +264,19 @@ module VBlank
           # Whether the screen's rhythm has begun a blank between +from+ and +due+, though its
           # interrupt may not have been taken yet: a wake due after the blank waits for the next
           # pass, whether or not the processor has reached the blank's interrupt.
-          def blank_begun_by?(from, due)
-            @frame_start + ((from - @frame_start).quo(@frame_cycles).ceil * @frame_cycles) <= due
+          def blank_begun_by?(from, due) = blank_after(from) <= due
+
+          # Whether +due+ is exactly a blank, at or after the wait begun at place +began+ and no
+          # later than the blank that ends it: the last one taken before the wait was over.
+          def due_on_blank_of_wait?(began, due)
+            waited = @arrivals[began..].take_while { |arrival| arrival.kind != :wait_over }
+            taken = waited.reverse.find { |arrival| arrival.kind == :blank }
+            from = @arrivals[began].cycle
+            due == blank_after(due) && due >= from && due <= [blank_after(from), taken&.cycle].compact.max
           end
+
+          # The clock of the first blank at or after +from+, on the screen's rhythm.
+          def blank_after(from) = @frame_start + ((from - @frame_start).quo(@frame_cycles).ceil * @frame_cycles)
         end
       end
     end

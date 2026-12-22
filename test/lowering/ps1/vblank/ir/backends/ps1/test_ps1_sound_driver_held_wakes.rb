@@ -108,7 +108,7 @@ class TestPS1SoundDriverHeldWakes < Minitest::Test
     assert_plays_as_the_interpreter(game(wake_after_the_blank(100)))
   end
 
-  def test_wakes_on_the_blank_itself_come_after_the_blanks_wake_in_a_long_pass
+  def test_wakes_on_the_blank_itself_come_ahead_of_the_blanks_work_in_a_long_pass
     turns = PS1PassWork.turns_ending_within(800..1000)
     assert_plays_as_the_interpreter(game(wake_after_the_blank(0), turns: turns))
   end

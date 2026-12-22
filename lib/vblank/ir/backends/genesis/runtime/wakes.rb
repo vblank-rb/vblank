@@ -467,7 +467,14 @@ module VBlank
               asm.tst(:w, at.call(APPLY))
               asm.branch(:eq, "rt_wakes_blank_steps")
               asm.jsr(asm.abs_l("rt_wakes_apply"))
+              # A wake exactly on the blank hears what the pass ending there asked for, as a driver
+              # in the blank's interrupt does, and is in the pass's sound log.
               asm.label("rt_wakes_blank_steps")
+              asm.cmp(:l, asm.imm(frame_units(plan)), at.call(NEXT))
+              asm.branch(:ne, "rt_wakes_on_blank_done")
+              asm.jsr(asm.abs_l("rt_music_wake"))
+              asm.add(:l, asm.imm(wake_units(plan)), at.call(NEXT))
+              asm.label("rt_wakes_on_blank_done")
               asm.jsr(asm.abs_l("rt_recordings_frame")) if samples
               asm.jsr(asm.abs_l("rt_sound_fades"))
               asm.jsr(asm.abs_l("rt_sound_falls")) if falls

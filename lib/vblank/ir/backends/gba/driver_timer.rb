@@ -37,6 +37,16 @@ module VBlank
         # interrupt and the clock's in while it runs (GBA#emit_nested_timer_handler), as the
         # console's own games do, and no blank is lost.
         #
+        # ### A wake due on the blank
+        #
+        # At the default rate, one wake a frame, every wake falls on a blank, so the screen's
+        # interrupt and the timer's want the same moment. The retail driver starts notes before it
+        # mixes (MP2K: m4aSoundMain runs MPlayMain, then SoundMainRAM), so where the blank steps
+        # note shapes or mixes, the wake runs inside the blank, ahead of that work
+        # (GBA#emit_irq_handler), and not after it. The blank finds the wake due (BLANK_DUE) and
+        # the clock's part plays it before the timer has overflowed; the overflow that follows only
+        # writes the reload after next (PLAYED_EARLY), as a wake it raised would have.
+        #
         # ### When the clock starts
         #
         # Blank 1 is the blank that ends the pass that sets the game up, so the timer is started by
@@ -65,9 +75,15 @@ module VBlank
           EFFECT_TICK = :__driver_effect_tick    # ...and of the effects'
           WALKED = :__driver_walked              # The tick of the song walked last
           LOOK = :__driver_timer_look            # Not nought when the clock's interrupt is to ask what is due
+          BLANK_REST = :__driver_blank_rest      # Not nought when the blank's work after the wake is to run
+          BLANK_DUE = :__driver_blank_due        # Not nought when the wake the blank found due is to play
+          PLAYED_EARLY = :__driver_played_early  # Not nought when the next overflow's wake is played
 
           VARIABLES = [ON, PASS_PUBLISHED, VBLANKS, START_FRAME, WAKE_FRAME, INTO, SLACK, SONG_COUNT, SONG_SHARE,
                        EFFECT_COUNT, EFFECT_SHARE, SONG_TICK, EFFECT_TICK, WALKED, LOOK].freeze
+
+          # The variables of a clock whose blank's work waits for a wake (+splits_blank+).
+          BLANK_VARIABLES = [BLANK_REST, BLANK_DUE, PLAYED_EARLY].freeze
 
           # The places a checked run watches the processor reach (Emit#mark), by what each is. They
           # take no bytes. The wake clock starts at the blank that reaches CLOCK_STARTED; a LOOKS
@@ -110,8 +126,10 @@ module VBlank
 
           attr_reader :line_units, :lines_a_frame
 
-          # +timer+ is the hardware timer the clock has, 0 to 3.
-          def initialize(program:, emitter:, primitives:, placement:, timer:)
+          # +timer+ is the hardware timer the clock has, 0 to 3. +splits_blank+ answers whether the
+          # blank's work waits for a wake due on it (see the class's own note).
+          def initialize(program:, emitter:, primitives:, placement:, timer:, splits_blank:)
+            @splits_blank = splits_blank
             @emitter = emitter
             @primitives = primitives
             @placement = placement
@@ -131,6 +149,23 @@ module VBlank
           def emit_setup
             @emitter.emit(ASM.load_immediate(ACC, 0))
             VARIABLES.each { |name| @primitives.store_var(ACC, name) }
+            BLANK_VARIABLES.each { |name| @primitives.store_var(ACC, name) } if @splits_blank.call
+          end
+
+          # In the screen's interrupt: the work after the wake is to run, after the clock's part.
+          def emit_blank_rest_wanted = store_number(BLANK_REST, 1)
+
+          # After the clock's part of the dispatcher: the block, the rest of the blank's work, run
+          # once for each blank that asked for it.
+          def emit_blank_rest
+            e = @emitter
+            none = e.gensym
+            @primitives.load_var(ACC, BLANK_REST)
+            e.emit(ASM.cmp_imm(ACC, 0))
+            e.emit_branch(:bcond, none, cond: :eq)
+            store_number(BLANK_REST, 0)
+            yield
+            e.place_label(none)
           end
 
           # In the screen's interrupt: the blank counted, or the clock started at blank 1, and the
@@ -147,6 +182,7 @@ module VBlank
             @primitives.load_var(ACC, ON)
             @primitives.store_var(ACC, LOOK)
             e.place_label(kept_up)
+            emit_find_wake_on_blank if @splits_blank.call
           end
 
           # The timer's part of the dispatcher, after the screen's own, whose blank can ask it to
@@ -158,7 +194,8 @@ module VBlank
           # have its own overflow come after), so only a wake's moment has it played.
           def emit_interrupt(wake:)
             e = @emitter
-            top, play, unraised, asked, done, next_due = Array.new(6) { e.gensym }
+            top, play, after, unraised, asked, done, next_due, reload = Array.new(8) { e.gensym }
+            splits = @splits_blank.call
             e.place_label(top)
             e.mark(:looks)
             e.emit(ASM.load_immediate(TMP, REG_IF))
@@ -170,10 +207,17 @@ module VBlank
             @primitives.load_var(ACC, LOOK)
             e.emit(ASM.cmp_imm(ACC, 0))
             e.emit_branch(:bcond, asked, cond: :ne)
+            if splits
+              @primitives.load_var(ACC, PLAYED_EARLY)
+              e.emit(ASM.cmp_imm(ACC, 0))
+              e.emit_branch(:bcond, reload, cond: :ne)
+              store_number(BLANK_DUE, 0)
+            end
             e.place_label(play)
             e.mark(:wake)
             wake.call
             e.mark(:wake_returns)
+            e.place_label(after)
             @primitives.load_var(ACC, LOOK)
             e.emit(ASM.cmp_imm(ACC, 0))
             e.emit_branch(:bcond, top, cond: :ne)
@@ -186,8 +230,24 @@ module VBlank
             e.place_label(unraised)
             @primitives.load_var(ACC, LOOK)
             e.emit(ASM.cmp_imm(ACC, 0))
-            e.emit_branch(:bcond, done, cond: :eq)
+            if splits
+              e.emit_branch(:bcond, asked, cond: :ne)
+              @primitives.load_var(ACC, BLANK_DUE)
+              e.emit(ASM.cmp_imm(ACC, 0))
+              e.emit_branch(:bcond, done, cond: :eq)
+              store_number(BLANK_DUE, 0)
+              store_number(PLAYED_EARLY, 1)
+              e.emit_branch(:b, play)
+              # The overflow of a wake the blank played: its reload written, and no wake.
+              e.place_label(reload)
+              store_number(PLAYED_EARLY, 0)
+              @placement.emit_call_cold_routine(NEXT_PERIOD)
+              e.emit_branch(:b, after)
+            else
+              e.emit_branch(:bcond, done, cond: :eq)
+            end
             e.place_label(asked)
+            store_number(BLANK_DUE, 0) if splits
             emit_branch_if_wake_due(play)
             @placement.emit_call_cold_routine(RESTART)
             e.emit(ASM.cmp_imm(ACC, 0))
@@ -223,7 +283,19 @@ module VBlank
             @primitives.store_var(ACC, START_FRAME)
           end
 
-          def emit_next_period = @placement.emit_call_cold_routine(NEXT_PERIOD)
+          # The wake's own write of the reload after next, left to its overflow where the blank
+          # plays it before that (see the class's own note).
+          def emit_next_period
+            return @placement.emit_call_cold_routine(NEXT_PERIOD) unless @splits_blank.call
+
+            e = @emitter
+            early = e.gensym
+            @primitives.load_var(ACC, PLAYED_EARLY)
+            e.emit(ASM.cmp_imm(ACC, 0))
+            e.emit_branch(:bcond, early, cond: :ne)
+            @placement.emit_call_cold_routine(NEXT_PERIOD)
+            e.place_label(early)
+          end
 
           def emit_move_on = @placement.emit_call_cold_routine(MOVE_ON)
 
@@ -236,6 +308,24 @@ module VBlank
           end
 
           private
+
+          # BLANK_DUE set where the next wake's moment is this blank itself.
+          def emit_find_wake_on_blank
+            e = @emitter
+            none = e.gensym
+            @primitives.load_var(ACC, ON)
+            e.emit(ASM.cmp_imm(ACC, 0))
+            e.emit_branch(:bcond, none, cond: :eq)
+            @primitives.load_var(ACC, WAKE_FRAME)
+            @primitives.load_var(TMP, VBLANKS)
+            e.emit(ASM.cmp_reg(ACC, TMP))
+            e.emit_branch(:bcond, none, cond: :ne)
+            @primitives.load_var(ACC, INTO)
+            e.emit(ASM.cmp_imm(ACC, 0))
+            e.emit_branch(:bcond, none, cond: :ne)
+            store_number(BLANK_DUE, 1)
+            e.place_label(none)
+          end
 
           def emit_branch_if_wake_due(label)
             @placement.emit_call_cold_routine(WAKE_DUE)
@@ -441,6 +531,8 @@ module VBlank
             e.emit(ASM.store_halfword(ACC, TMP))
             e.emit(ASM.load_immediate(ACC, 0))
             @primitives.store_var(ACC, LOOK)
+            # The stopped timer's overflow is not coming, so no wake is left to reload for.
+            @primitives.store_var(ACC, PLAYED_EARLY) if @splits_blank.call
             emit_wait_for_line(6)
             e.emit(ASM.store_halfword_offset(4, 5, 2))
             e.emit_branch(:bl, NEXT_PERIOD)

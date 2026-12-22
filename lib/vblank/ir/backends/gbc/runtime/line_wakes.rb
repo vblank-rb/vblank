@@ -425,6 +425,11 @@ module VBlank
               # Checked first, so a wake due before the blank is with the held ones however late
               # its interrupt is.
               asm.label("rt_timer_run_held_for_blank")
+              # The wait is over, so the blank that ended the pass is known: what the pass asked for
+              # is stamped with it before a held wake is played, or a wake of an earlier blank, in a
+              # pass that took several, would hear it (rt_timer_restamp). The check below needs it
+              # too, to tell this pass's wakes from the next one's.
+              timer.emit_restamp_if_waited_on(asm, memory)
               asm.di
               asm.call("rt_wake_check")
               asm.load(:a, 1)

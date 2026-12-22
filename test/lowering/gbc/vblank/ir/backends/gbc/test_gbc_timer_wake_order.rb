@@ -270,22 +270,61 @@ class TestGBCTimerWakeOrder < Minitest::Test
     assert_nil order_of(arrivals, [29_900, 60_000]).difference([29_800])
   end
 
-  # A wake due exactly on the blank that ends the pass is the next pass's where the timer's wakes
-  # follow the clock they were set on, and the pass's own where the frame's pace gives them
-  # (a game that changes its clock): a frame-pace wake sits at the blank it ends.
+  # A wake due exactly on the blank that ends the pass is the pass's own, as a driver in the blank's
+  # interrupt hears what the pass sent: it is played with the held wakes after the copies, before
+  # the game's next pass is taken up, so the pass's sound log holds it.
   private def wake_on_the_blank_held_in_the_blank
     [[:wait_begins, 29_000], [:blank, 30_800], [:wake_decided, 30_850], [:wake_held, 30_860], [:copies_done, 30_900],
-     [:wait_over, 31_000], [:waiting_run, 31_050], [:timer_wake, 31_100]]
+     [:held_run, 30_950], [:timer_wake, 31_000], [:wait_over, 31_100]]
   end
 
-  def test_a_wake_due_exactly_on_the_blank_is_the_next_passs_on_a_timer_that_never_changes_clock
+  def test_a_wake_due_exactly_on_the_blank_is_the_passs_own
     assert_nil order_of(wake_on_the_blank_held_in_the_blank, [30_800, 40_000]).difference([30_800])
   end
 
-  def test_a_wake_due_exactly_on_the_blank_is_the_passs_own_where_the_clock_changes
-    order = order_of(wake_on_the_blank_held_in_the_blank, [30_800, 40_000], switching: true)
+  # The nearest wrong cartridge: the wake due on the blank is left for the next pass, played as
+  # the wait is over, after the pass's log is read.
+  def test_a_wake_due_exactly_on_the_blank_that_waits_for_the_next_pass_is_refused
+    arrivals = [[:wait_begins, 29_000], [:blank, 30_800], [:wake_decided, 30_850], [:wake_held, 30_860], [:copies_done, 30_900],
+                [:wait_over, 31_000], [:waiting_run, 31_050], [:timer_wake, 31_100]]
 
-    assert_match(/was played by something else than the routine that plays held wakes/, order.difference([30_800]))
+    assert_match(/was played by something else than the routine that plays held wakes/,
+                 order_of(arrivals, [30_800, 40_000]).difference([30_800]))
+  end
+
+  # ...and nor is it left to the next pass with the routine that plays the waiting wakes.
+  def test_a_wake_due_exactly_on_the_blank_marked_to_wait_for_the_next_pass_is_refused
+    arrivals = [[:wait_begins, 29_000], [:blank, 30_800], [:copies_done, 30_900], [:wake_decided, 30_920], [:wake_waits, 30_930],
+                [:wait_over, 31_000], [:waiting_run, 31_050], [:timer_wake, 31_100]]
+
+    assert_match(/not at the end of its pass/, order_of(arrivals, [30_800, 40_000]).difference([30_800]))
+  end
+
+  def test_a_wake_due_exactly_on_the_second_blank_of_a_long_wait_marked_to_wait_is_refused
+    arrivals = [[:wait_begins, 30_000], [:blank, 30_800], [:blank, 46_200], [:wake_decided, 46_300], [:wake_waits, 46_320],
+                [:wait_over, 46_500], [:waiting_run, 46_550], [:timer_wake, 46_600]]
+
+    assert_match(/not at the end of its pass/, order_of(arrivals, [46_200, 60_000]).difference([46_200]))
+  end
+
+  # The hold's window is the blank before the held wakes are played. A wake decided after they were
+  # played, with the copies done, is played at once and never held: a hold there is the runtime
+  # running a wake after the pass's copies are done, and it is refused.
+  def test_a_wake_held_after_the_held_wakes_were_played_is_refused
+    arrivals = [[:wait_begins, 29_000], [:blank, 30_800], [:copies_done, 30_900], [:held_run, 30_950],
+                [:wake_decided, 31_000], [:wake_held, 31_020], [:wait_over, 31_100]]
+
+    assert_match(/held for the blank's copies .* lines before the blank, where the runtime holds from 10/,
+                 order_of(arrivals, [30_900, 40_000]).difference([30_800]))
+  end
+
+  # ...and a wake decided between the copies' end and the held wakes' play is still the blank's
+  # to hold: the flag that stops a hold is set by the routine that plays them.
+  def test_a_wake_held_between_the_copies_and_the_held_wakes_play_is_in_order
+    arrivals = [[:wait_begins, 29_000], [:blank, 30_800], [:copies_done, 30_900], [:wake_decided, 30_920],
+                [:wake_held, 30_930], [:held_run, 30_950], [:timer_wake, 31_000], [:wait_over, 31_100]]
+
+    assert_nil order_of(arrivals, [30_800, 40_000]).difference([30_800])
   end
 
   def test_a_wake_never_decided_with_two_raises_gone_by_is_refused

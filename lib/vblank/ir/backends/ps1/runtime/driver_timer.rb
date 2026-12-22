@@ -75,9 +75,11 @@ module VBlank
             HERE_LOGGED = "rt timer here logged"
             HERE_PASS = "rt timer here pass"
 
+            ON_BLANK = "rt timer on blank" # 1 while the wake due on a blank is played ahead of its work
+
             PLACES = [ON, NOW, COUNT_READ, LINE, FRACTION, FRAME, FRAME_END, END_FRAME, SONG_COUNT, SONG_SHARE, EFFECT_COUNT,
                       EFFECT_SHARE, SONG_TICK, EFFECT_TICK, WALKED, PUBLISHED, ROW, ROW_FRACTION, LEVEL_SENT,
-                      HERE_LOGGED, HERE_PASS].freeze
+                      HERE_LOGGED, HERE_PASS, ON_BLANK].freeze
 
             # The most requests that wait before they are applied early. One applied early is heard
             # before its pass ends, so the queue holds more than a plain game's; past this the game
@@ -217,8 +219,21 @@ module VBlank
               asm.label("rt_timer_step_due_as_set")
               asm.label("rt_timer_step_due")
               asm.lw(:t0, at.call(FRAME), :gp)
-              asm.slt(:t0, :t0, :s0)
-              asm.beq(:t0, :zero, "rt_timer_step_none")
+              asm.slt(:t1, :t0, :s0)
+              asm.bne(:t1, :zero, "rt_timer_step_play")
+              # In the frame the blank ends is the wake exactly on that blank, which plays ahead of
+              # that blank's work, and at a pass's end once its requests are given (ON_BLANK).
+              asm.lw(:t1, at.call(ON_BLANK), :gp)
+              asm.beq(:t1, :zero, "rt_timer_step_none")
+              asm.bne(:t0, :s0, "rt_timer_step_none")
+              asm.lw(:t1, at.call(FRACTION), :gp)
+              asm.bne(:t1, :zero, "rt_timer_step_none")
+              asm.lw(:t0, at.call(FRAME_END), :gp)
+              asm.lw(:t1, at.call(LINE), :gp)
+              asm.subu(:t0, :t0, :t1)
+              asm.li(:t1, lines_a_frame)
+              asm.bne(:t0, :t1, "rt_timer_step_none")
+              asm.label("rt_timer_step_play")
               asm.jal("rt_timer_wake")
               asm.lw(:t0, at.call(LINE), :gp)
               asm.lw(:t1, at.call(FRACTION), :gp)

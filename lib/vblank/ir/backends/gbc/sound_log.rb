@@ -66,8 +66,13 @@ module VBlank
                                Console::GBCHardware::TIMER_VECTOR, Console::GBCHardware::SERIAL_VECTOR,
                                Console::GBCHardware::JOYPAD_VECTOR].freeze
 
-          # +places+ is the build record (GBC::Places).
-          def initialize(places)
+          # +places+ is the build record (GBC::Places). +blank_of_wake+ is called with a timer wake's
+          # number and gives the number of the blank it is due exactly on, or nil for a wake between
+          # blanks (GBC::SoundLog#own_sounds_at).
+          def initialize(places, blank_of_wake: nil)
+            @blank_of_wake = blank_of_wake
+            @wakes_played = 0
+            @wake_on_blank = nil # [the blank, where its entries start in @music] of the last wake on one
             code = places.code
             @tables = places.sound_tables.to_h { |label, entry| [code.fetch(label).address, entry] }
             bytes = Music.note_bytes(Music.slides_in?(places.notes), Music.pans_in?(places.notes),
@@ -260,9 +265,12 @@ module VBlank
                 @clip_routine_reached = true
               when "rt_music_play_now", "rt_sfx_now" then @call_cycles << cycle
               when "rt_sfx_ask_apply" then @ask_cycles << cycle
+              when "rt_timer_wake" then note_wake_played
               when "rt_wait_vblank_buttons"
-                @entries.concat(@music, @own)
-                @entry_cycles.concat(@music_cycles, @own_cycles)
+                at = own_sounds_at
+                @entries.concat(@music[...at], @own, @music[at..])
+                @entry_cycles.concat(@music_cycles[...at], @own_cycles, @music_cycles[at..])
+                @wake_on_blank = nil
                 @music.clear
                 @music_cycles.clear
                 @own.clear
@@ -294,6 +302,30 @@ module VBlank
           end
 
           private
+
+          # Keeps where the entries of a timer wake due on a blank start.
+          def note_wake_played
+            @wakes_played += 1
+            blank = @blank_of_wake&.call(@wakes_played)
+            @wake_on_blank = [blank, @music.size] if blank
+          end
+
+          # Where in the pass's music the game's own sounds go: at the end, unless a wake is due on
+          # the blank that ended the pass. That wake hears the pass's sounds (IR::SoundTimeline
+          # #wakes_through), so they go ahead of its entries. The pass's blank is the last one taken.
+          def own_sounds_at
+            blank, at = @wake_on_blank
+            return @music.size unless blank && blank == last_blank_number
+
+            at
+          end
+
+          # The number of the last blank taken, the first being 1: a blank's interrupt can be taken
+          # late, so it is the nearest on the screen's rhythm.
+          def last_blank_number
+            frame = 2 * Console.described(:gbc).cycles_a_frame
+            Rational(@blank_cycles.last - @blank_cycles.first, frame).round + 1
+          end
 
           # An interrupt taken just as the processor reaches an instruction comes back to it, and the
           # emulator records it reached twice, with one run of it. The interrupt shows it itself:

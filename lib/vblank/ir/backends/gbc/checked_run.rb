@@ -122,8 +122,7 @@ module VBlank
                                                                       lines_held_before_blank: LINES_HELD_BEFORE_BLANK,
                                                                       frame_start: first_blank,
                                                                       by_raises: !sound_timer_has_recording?,
-                                                                      records_missed: sound_records_missed,
-                                                                      switching: timeline.switching?)
+                                                                      records_missed: sound_records_missed)
             order.difference(cycles) || wake_entries_difference(order, cycles.size)
           end
 

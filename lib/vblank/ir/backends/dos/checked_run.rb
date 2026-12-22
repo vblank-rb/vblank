@@ -87,7 +87,7 @@ module VBlank
           # number from 1.
           def wakes_asked(moments)
             ran_to = [moments.last_frame - 1, frames_through_last_pass].min * @interpreter_frame
-            (1..@interpreter_timeline.wakes_before(ran_to)).to_h { |number| [number, wake_at(@interpreter_timeline.timer_wake(number))] }
+            (1..@interpreter_timeline.wakes_through(ran_to)).to_h { |number| [number, wake_at(@interpreter_timeline.timer_wake(number))] }
           end
 
           # Where +moment+ of the interpreter falls: the frame it is in and how far into it.

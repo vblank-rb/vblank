@@ -298,6 +298,7 @@ module VBlank
               # the next: what it decoded is the next pass's (Pads).
               asm.jal("rt_read_buttons")
               asm.sw(:zero, at.call(WAITING), :gp)
+              # The pages have traded places above: the pass's sound work follows the swap.
               asm.jal("rt_sound_frame") if sound # the fades of the frames the pass took, and its voices started (Sound)
               asm.label("rt_wait_return")
               asm.lw(:ra, 0, :sp)

@@ -155,6 +155,15 @@ module VBlank
         ((moment - first_wake) / wake_period).ceil
       end
 
+      # How many of the timer's wakes come at or before +moment+, a blank. A wake exactly on a blank
+      # is heard by the blank's slice and picks up what the pass ending there sent, as a driver in
+      # the blank's interrupt does (GBATEK "LCD I/O Interrupts and Status").
+      def wakes_through(moment)
+        return 0 if moment < first_wake
+
+        ((moment - first_wake) / wake_period).floor + 1
+      end
+
       # Where on the sound unit's own clock +moment+ falls, in its samples, or nil on a console whose
       # sound unit keeps no clock of its own.
       def sample(moment)

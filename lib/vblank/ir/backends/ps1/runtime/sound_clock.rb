@@ -386,6 +386,7 @@ module VBlank
               asm.label("rt_sound_blank_serving") # a blank waits for its wake and the pass is not ending (PS1::SoundClock)
               asm.bne(:t1, :zero, "rt_sound_blank_run") # the game's code serves it
               asm.jal("rt_timer_run") { asm.move(:a0, :s0) }
+              emit_wake_on_blank(asm, at)
               asm.jal("rt_sound_wake")
               asm.lw(:t0, at.call(DONE), :gp)
               asm.addiu(:t0, :t0, 1)
@@ -396,6 +397,16 @@ module VBlank
               Music.leave(asm, %i[s0])
               asm.label("rt_sound_blank_leave")
               asm.jr(:ra)
+            end
+
+            # The wake exactly on the blank s0 counts to, played ahead of that blank's work, so a
+            # note it starts is mixed and takes its shape's first step at that blank
+            # (Reference#advance_frame: the wakes through a blank, the mix, then the shapes).
+            def emit_wake_on_blank(asm, at)
+              asm.li(:t0, 1)
+              asm.sw(:t0, at.call(DriverTimer::ON_BLANK), :gp)
+              asm.jal("rt_timer_run") { asm.move(:a0, :s0) }
+              asm.sw(:zero, at.call(DriverTimer::ON_BLANK), :gp)
             end
 
             # rt_sound_frame for a game on a timer: as the other, with the timer's wakes of the
@@ -415,6 +426,11 @@ module VBlank
               asm.addu(:a0, :a0, :t1)
               asm.jal("rt_timer_run_unbroken") { asm.addiu(:a0, :a0, 1) }
               DriverTimer.emit_interrupts_off(asm)
+              asm.lw(:s0, at.call(DriverTimer::END_FRAME), :gp)
+              asm.lw(:t0, at.call(DONE), :gp)
+              asm.addu(:s0, :s0, :t0)
+              asm.addiu(:s0, :s0, 1) # this blank
+              emit_wake_on_blank(asm, at)
               asm.jal("rt_sound_wake")
               asm.lw(:t0, at.call(DONE), :gp)
               asm.addiu(:t0, :t0, 1)
@@ -435,6 +451,10 @@ module VBlank
               DriverTimer.emit_interrupts_off(asm)
               asm.sw(:s0, at.call(DriverTimer::END_FRAME), :gp)
               asm.jal("rt_timer_publish")
+              # Ahead of the blank's work, and in the pass's sound log: a wake exactly on the blank
+              # that ended the pass hears what the pass asked for, as a driver in the blank's
+              # interrupt does.
+              emit_wake_on_blank(asm, at)
               asm.jal("rt_sound_wake")
               emit_pass_kept(asm, at, samples)
               asm.jal("rt_timer_song_kept")

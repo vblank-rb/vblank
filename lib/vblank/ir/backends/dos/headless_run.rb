@@ -453,9 +453,12 @@ module VBlank
           # the interpreter's no more).
           def sounds_at_moment(frame, found)
             return found unless on_timer?
-            return read32(runtime_place(Runtime::Music::LOGGED_CLOSED)) if frame == :end
 
-            read32(slot_of(frame) + Runtime::Music::SLOT_LOGGED)
+            count = read32(frame == :end ? runtime_place(Runtime::Music::LOGGED_CLOSED) : slot_of(frame) + Runtime::Music::SLOT_LOGGED)
+            # The pass can be found before its close has logged what it asked for and the retrace's
+            # wake, so the entries counted here may not have been read yet.
+            read_sounds if count > @logged_entries.size
+            count
           end
 
           # The song playing as pass +pass+'s retrace ended, by its name, or nil for none.

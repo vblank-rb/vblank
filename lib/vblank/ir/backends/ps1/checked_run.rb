@@ -106,7 +106,8 @@ module VBlank
           # or after it, and the frame it is in.
           def wake_at(moment, nought_blank)
             exact_line = (moment - (nought_blank * @interpreter_frame)) * WakeOrder::LINES_A_FRAME / @interpreter_frame
-            WakeOrder::WakeAt.new(line: exact_line.ceil, frame: nought_blank + exact_line.floor.div(WakeOrder::LINES_A_FRAME))
+            WakeOrder::WakeAt.new(line: exact_line.ceil, frame: nought_blank + exact_line.floor.div(WakeOrder::LINES_A_FRAME),
+                                  on_blank: (exact_line % WakeOrder::LINES_A_FRAME).zero?)
           end
 
           # The first wake whose entries the interpreter logged and the program's wake of the same

@@ -684,11 +684,13 @@ module VBlank
           # mixer's have theirs. A handler of the game's on a timer lets the screen's interrupt
           # and the clock's in while it runs (GBA#emit_nested_timer_handler), so it needs no
           # timer of its own to count frames. Where none is left, the clock is the display's line
-          # match (DriverLineClock). +mixes+ answers whether the mix of recordings shares it.
-          def prepare_driver_clock(timers:, mixes:)
+          # match (DriverLineClock). +mixes+ answers whether the mix of recordings shares it, and
+          # +splits_blank+ whether the blank's work waits for a wake due on it.
+          def prepare_driver_clock(timers:, mixes:, splits_blank:)
             return unless @driver_facts && needs_sound_player?
 
-            parts = { program: @driver_program, emitter: @emitter, primitives: @primitives, placement: @placement }
+            parts = { program: @driver_program, emitter: @emitter, primitives: @primitives, placement: @placement,
+                      splits_blank: splits_blank }
             if timers.spare_count >= 1
               @driver = DriverTimer.new(timer: timers.claim_spare, **parts)
             else

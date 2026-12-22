@@ -277,7 +277,7 @@ module VBlank
             return run_switched_wakes_before(limit) if @timeline.switching?
             return unless @timeline.timer?
 
-            last = @timeline.wakes_before(limit)
+            last = limit == @timeline.blank(frame) ? @timeline.wakes_through(limit) : @timeline.wakes_before(limit)
             while @woken < last
               stamp = Stamp.new(moment: @timeline.timer_wake(@woken += 1), rank: TIMER_WAKE_RANK)
               pick_up_before(stamp)

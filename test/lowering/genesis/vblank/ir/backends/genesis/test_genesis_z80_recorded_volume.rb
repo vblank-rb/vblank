@@ -282,7 +282,7 @@ class TestGenesisZ80RecordedVolume < Minitest::Test
   # independent of the program's length (the copy to the Z80 takes the same time whatever its
   # length, #emit_copy_filled_to_room), a measurement fix and not a code cost. The wake's own code
   # did not change.
-  LEVEL_LOADING_WAKE_PIN_TSTATES = 36_927
+  LEVEL_LOADING_WAKE_PIN_TSTATES = 36_897
   LEVEL_LOADING_WITH_SQUARE_WAKE_PIN_TSTATES = 41_305
 
   def test_the_wake_that_loads_instruments_beside_the_level_and_a_recorded_note_holds_its_pin
