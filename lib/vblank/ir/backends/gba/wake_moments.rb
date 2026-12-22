@@ -608,16 +608,39 @@ module VBlank
 
           def started_voice(write) = voice_of(write) && write.value.anybits?(SoundClock::TRIGGER_BIT)
 
-          # The voices whose silencing write in wake +number+, among +inside+, is the stop of a tune
-          # and not a start: one a voice at most, past the silences the interpreter itself logs on
-          # it there (a voice at pitch and volume nought, as a sound effect's end writes).
+          # The voices whose silencing write in wake +number+, among +inside+ (in the order made),
+          # is the stop of a tune and not a start. A stop silences before anything starts, and only
+          # the voices the tune it ends holds, so it is the wake's first start on such a voice, past
+          # the silences the interpreter itself logs there (a voice at pitch and volume nought, as
+          # a sound effect's end writes).
           private def silences_left_out(number, inside)
-            entries = @timed_audio.select { |timed| timed.wake&.timer? && timed.wake.number == number }.map(&:entry)
-            return [] unless entries.include?([:stop_music])
+            of_wake = @timed_audio.each_index.select { |at| @timed_audio[at].wake&.timer? && @timed_audio[at].wake.number == number }
+            stop = of_wake.find { |at| @timed_audio[at].entry == [:stop_music] } or return []
+            held = voices_held_at(stop)
+            logged = of_wake.filter_map { |at| silent_voice_of(@timed_audio[at].entry) }.tally
+            inside.group_by { |write| voice_of(write) }.filter_map do |voice, writes|
+              next unless held.include?(voice) && silence?(writes.first)
 
-            logged = entries.select { |kind, _, _, pitch| kind == :voice && pitch.zero? }.map { |entry| entry[1] }.tally
-            inside.select { |write| silence?(write) }.map { |write| voice_of(write) }.tally
-                  .filter_map { |voice, written| voice if written > logged.fetch(voice, 0) }
+              voice if writes.count { |write| silence?(write) } > logged.fetch(voice, 0)
+            end
+          end
+
+          # The voice a sound log entry writes a silence to, a pitch of nought, or nil.
+          private def silent_voice_of((kind, voice, _, pitch))
+            voice if kind == :voice && pitch.zero?
+          end
+
+          # The voices the tune ended by the stop at +stop+ (its place in the sound log) holds:
+          # those written for a tune since the stop before it, less any a sound effect wrote a
+          # pitch on last and so still holds.
+          private def voices_held_at(stop)
+            before = @timed_audio.first(stop).map(&:entry)
+            effects = before.filter_map { |kind, name| name if kind == :sound_effect }
+            written = before.select { |kind, *| kind == :voice }
+            since = before.reverse.take_while { |entry| entry != [:stop_music] }
+            of_the_tune = since.filter_map { |kind, voice, who| voice if kind == :voice && !effects.include?(who) }
+            of_effects = written.to_h { |_, voice, who, pitch| [voice, effects.include?(who) && pitch.positive?] }
+            of_the_tune.uniq.reject { |voice| of_effects[voice] }
           end
 
           # Whether +write+ is the silence a voice is given: the trigger bit with no pitch, on a

@@ -764,6 +764,66 @@ class TestGBAWakeMoments < Minitest::Test
     assert_match(/meant voices started/, said.to_s)
   end
 
+  # The hardware's own writes to silence a square voice: its control register nought, then the
+  # trigger bit with no pitch, the first at +cycle+.
+  private def silencing_writes(voice, cycle)
+    control = GBA::WakeMoments::CONTROL_REGISTERS.fetch(voice)
+    [GBA::SoundClock::ChipWrite.new(address: control, value: 0, cycle: cycle),
+     GBA::SoundClock::ChipWrite.new(address: GBA::SoundClock::TRIGGERS.fetch(voice), value: GBA::SoundClock::TRIGGER_BIT, cycle: cycle + 1)]
+  end
+
+  def test_a_stopped_tunes_silence_after_the_note_on_its_voice_is_refused
+    said = stop_and_play_difference do |writes, silence, note|
+      (writes.reject { |each| each.equal?(silence) } + silencing_writes(1, note.cycle + 2)).sort_by(&:cycle)
+    end
+
+    assert_match(/meant voices started/, said.to_s)
+  end
+
+  def test_a_silence_on_a_voice_the_stopped_tune_never_used_is_refused
+    said = stop_and_play_difference do |writes, silence, _|
+      (writes + silencing_writes(2, silence.cycle + 2)).sort_by(&:cycle)
+    end
+
+    assert_match(/meant voices started/, said.to_s)
+  end
+
+  # A tune of two square parts stopped while a sound effect holds one of its two voices: the
+  # effect's voice is not the tune's to silence.
+  def test_a_silence_on_a_voice_a_sound_effect_holds_is_refused
+    once_a_frame_rate = FRAME_RATE
+    hit = Score.new(tempo: 75, ticks_per_beat: 48, length: 100, plays_once: true,
+                    parts: [Part.new(notes: [Note.new(at: 0, key: :A5, length: 100)])])
+    built = VBlank.build("GBASTOPHELD", console: :gba, out: nil, err: nil) do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: once_a_frame_rate
+      sfx = sound_effects :sfx, { hit: hit }
+      music = songs :music, [SoundMomentsGame.long_two_part_tune]
+      count = var(:count, 0)
+      game_loop do
+        music.play 0 if count == 2
+        sfx.play :hit if count == 5
+        stop_music if count == 9
+        count = count + 1
+      end
+    end
+    player = VBlank::IR::Backends::Reference.new.run(built.source_program, frames: FRAMES)
+    clock = GBA::SoundClock.play(built, frames: FRAMES)
+    stop = player.timed_audio.find { |timed| timed.entry == [:stop_music] }
+    effect_voice = player.timed_audio.find { |timed| timed.entry[0] == :voice && timed.entry[2] == :"sfx.hit" }&.entry&.at(1)
+    check = ->(writes) { GBA::WakeMoments.new(Clock.new(clock.arrivals, clock.raises, writes, clock.clock_raise_kind), player.sound_timeline, player.timed_audio, Console).voice_write_difference }
+
+    assert_nil check.call(clock.writes)
+    silence = clock.writes.find { |write| write.value == GBA::SoundClock::TRIGGER_BIT && GBA::SoundClock::TRIGGERS.value?(write.address) && write.cycle > clock.writes.first.cycle + (8 * FRAME) }
+    refute_nil stop
+    refute_nil silence, "the stop silences the voice the tune still holds"
+    refute_equal GBA::SoundClock::TRIGGERS.fetch(effect_voice), silence.address
+    added = silencing_writes(effect_voice, silence.cycle + 2)
+
+    assert_match(/meant voices started/, check.call((clock.writes + added).sort_by(&:cycle)).to_s)
+  end
+
   # A tune stopped with nothing after it: the silence is all its wake writes.
   def test_a_tune_stopped_with_nothing_after_it_starts_no_voice
     [420, FRAME_RATE].each do |rate|
