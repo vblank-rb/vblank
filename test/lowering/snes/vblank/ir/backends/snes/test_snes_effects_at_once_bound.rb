@@ -69,6 +69,58 @@ class TestSNESEffectsAtOnceBound < Minitest::Test
     refute SNES::EffectWakeCost.from_program(program, at_once: most + 1).fits?
   end
 
+  # The bound, with each cap it is asked to sum kept in the order asked.
+  private def counted_bound
+    Class.new(SNES::EffectWakeCost) do
+      def self.asked = @asked ||= []
+
+      def self.from_program(program, **options)
+        asked << options[:at_once]
+        super
+      end
+    end
+  end
+
+  # A sum of a cap tries every set of that many effects, so the sets to try grow fast with the cap
+  # until about half the effects run. The search asks the whole list first, for a game that fits
+  # with no cap, then counts up and stops at the first cap that does not fit.
+  def test_the_search_sums_no_cap_above_the_first_that_does_not_fit
+    program = program([1] * 10)
+    bound = counted_bound
+    most = bound.most_at_once_that_fits(program)
+
+    assert_operator most, :<, 9, "the game has caps that do not fit"
+    assert_equal [10, *1..(most + 1)], bound.asked
+  end
+
+  def test_the_search_stops_after_one_effect_where_not_even_one_fits
+    program = SNES::EffectWakeCost.passing_over { program([8] * 10) }
+    bound = counted_bound
+
+    assert_nil bound.most_at_once_that_fits(program)
+    assert_equal [10, 1], bound.asked
+  end
+
+  # Counting up finds the same cap as counting down from the whole list, for each game here.
+  def test_the_search_finds_the_cap_a_search_down_from_the_whole_list_finds
+    games = SNES::EffectWakeCost.passing_over do
+      twenty = Array.new(20) { |number| 1 + (number * 7 % 3) }
+      [program([1] * 6), program([1] * 10), program([8] * 10), mixed_program, mixed_program(twenty)]
+    end
+
+    caps = games.map do |game|
+      effects = game.walk.find { |node| node.kind == :sound_effect_list }.effects.size
+      downward = effects.downto(1).find do |count|
+        SNES::EffectWakeCost.from_program(game, at_once: count).fits?
+      end
+
+      assert_equal downward.inspect, SNES::EffectWakeCost.most_at_once_that_fits(game).inspect
+      downward
+    end
+    assert_includes caps, nil, "a game where not even one effect fits"
+    assert_operator caps.compact.uniq.size, :>, 1, "and games with different caps"
+  end
+
   # Effects of one, two and three recorded parts, some on the square voices, playing different notes: a game whose effects differ in
   # more than their part count, so what a set of them costs is not the sum of one number each.
   private def mixed_program(counts = [1, 1, 2, 2, 1, 3, 2, 1, 1, 2])

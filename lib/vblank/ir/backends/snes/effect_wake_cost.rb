@@ -371,12 +371,26 @@ module VBlank
             end.uniq.size
           end
 
-          # The most effects of no group a game can have running at once and still fit its timer's tick, or nil where even one
-          # does not: the cap the game gets where it names none (Audio::SoundDriver's +effects_at_once+).
+          # The most effects of no group a game can have running at once and still fit its timer's
+          # tick, or nil where even one does not: the cap the game gets where it names none
+          # (Audio::SoundDriver's +effects_at_once+).
+          #
+          # A cap's sum tries the sets of that many effects, and they grow fast in number until
+          # about half the effects run. So the search asks the whole list first, which is one set,
+          # and then counts up from one to the first cap that does not fit: one effect more running
+          # only adds to what a wake does. The estimate over many sets (#dearest_free_numbers) can
+          # fall where it changes method, well past any tick, so no cap above the first that does
+          # not fit is asked.
           def self.most_at_once_that_fits(program, timer: Runtime::SoundProgram.timer_clock(program))
-            free = EffectPlan.new(IR::Tunes.declared_songs(program), program.walk.select { |node| node.kind == :sound_effect_list }.uniq(&:name))
-                             .effects.count { |effect| effect.group.zero? }
-            free.downto(1).find { |count| from_program(program, timer: timer, at_once: count).fits? }
+            lists = program.walk.select { |node| node.kind == :sound_effect_list }.uniq(&:name)
+            plan = EffectPlan.new(IR::Tunes.declared_songs(program), lists)
+            free = plan.effects.count { |effect| effect.group.zero? }
+            return if free.zero?
+
+            fits = ->(count) { from_program(program, timer: timer, at_once: count).fits? }
+            return free if fits.call(free)
+
+            (1...free).take_while { |count| fits.call(count) }.last
           end
 
           # +levels+ for a game that sets the music volume (Music.follows_level?), +enveloped+ for one
