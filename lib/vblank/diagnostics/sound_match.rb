@@ -688,7 +688,9 @@ module VBlank
               after = levels[at, QUIET_BLOCKS].max # the stretch of the envelope the note's first sound is spread over
               # A hiss's steps rise and fall by themselves, so a note of a hiss starts only out of
               # quiet.
-              rises = levels[at] > floor && (before <= floor || (!@about_zero && after - before >= ONSET_RISE_DB))
+              # The rise is in the block itself: a block no louder than the ones before it only sees
+              # one coming, over the tail of the note before, which is still sinking.
+              rises = levels[at] > floor && levels[at] > before && (before <= floor || (!@about_zero && after - before >= ONSET_RISE_DB))
               rises && (@about_zero || !pop?(levels, at))
             end
             # A note's first block is often half empty, so the next block is louder by as much

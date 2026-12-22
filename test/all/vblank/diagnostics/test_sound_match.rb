@@ -21,6 +21,11 @@ class TestSoundMatch < Minitest::Test
 
   THREE = [Note.new(start: 0.10, hertz: 440.0), Note.new(start: 0.55, hertz: 660.0), Note.new(start: 1.00, hertz: 330.0)].freeze
 
+  TAIL_STEP = 0.0183
+  TAIL_SECONDS = 0.0116
+  # [seconds after the first note falls silent that the second is struck, [their volumes]].
+  TAIL_GAPS = [[15, 6], [12, 12], [6, 15]].flat_map { |volumes| (20..60).map { |ms| [ms / 1000.0, volumes] } }.freeze
+
   def test_a_recording_matches_itself
     assert_match_of(heard(THREE), heard(THREE))
   end
@@ -313,7 +318,56 @@ class TestSoundMatch < Minitest::Test
     assert_difference :loudness, heard(THREE), heard(louder), gain_db: 6.02
   end
 
+  # A note that steps down and falls to silence leaves a tail that dies away. A second note struck
+  # while the tail is still over silence starts where it is struck, as it does with no tail: not
+  # where the stretches of loudness before it first see it coming.
+  def test_a_note_struck_over_the_tail_of_another_is_read_where_it_is_struck
+    early = TAIL_GAPS.flat_map do |gap, volumes|
+      result = SoundMatch.compare(struck_over_tail(gap, volumes, tail: nil), struck_over_tail(gap, volumes))
+      # A note read where it was struck, that the recording with no tail does not read, is no fault.
+      strikes = [0.3, 0.3 + (2 * TAIL_STEP) + gap]
+      wrong = result.differences.select do |difference|
+        difference.kind == :onset || (difference.kind == :extra_note && strikes.none? { |at| (difference.at - at).abs < SoundMatch::ONSET_APART_SECONDS })
+      end
+      wrong.empty? ? [] : ["#{(gap * 1000).round} ms, volumes #{volumes}: #{result.report}"]
+    end
+
+    assert_empty early
+  end
+
+  def test_a_note_struck_half_a_frame_late_over_a_tail_does_not_match
+    matched = TAIL_GAPS.select do |gap, volumes|
+      SoundMatch.compare(struck_over_tail(gap, volumes), struck_over_tail(gap + (FRAME / 2), volumes)).match?
+    end
+
+    assert_empty matched
+  end
+
   private
+
+  # A square struck, stepped down 8 dB after TAIL_STEP seconds and silenced as long after, and then
+  # the same again +gap+ seconds after the first falls silent; +volumes+ are each one's, of 15. The
+  # wave runs from nought up, as a sound chip's square does, and the recording passes no steady
+  # level (a one-pole high-pass), so each note leaves a tail that dies away.
+  def struck_over_tail(gap, volumes, tail: TAIL_SECONDS, rate: 44_100)
+    first = 0.3
+    second = first + (2 * TAIL_STEP) + gap
+    notes = [first, second].zip(volumes)
+    keep = tail ? Math.exp(-1.0 / (rate * tail)) : 0.0
+    held = last = 0.0
+    samples = Array.new(((second + 0.3) * rate).to_i) do |i|
+      seconds = i.fdiv(rate)
+      start, volume = notes.reverse_each.find { |at, _| at <= seconds }
+      value = 0.0
+      if start && seconds - start < 2 * TAIL_STEP && ((seconds - start) * 990) % 1 < 0.5
+        value = volume * 800 * (seconds - start < TAIL_STEP ? 1.0 : 0.4)
+      end
+      held = tail ? keep * (held + value - last) : value
+      last = value
+      held.round
+    end
+    Heard.new(samples, rate)
+  end
 
   # A recording of +notes+ at +rate+, +shift+ seconds late.
   def heard(notes, rate: 44_100, shift: 0.0)
