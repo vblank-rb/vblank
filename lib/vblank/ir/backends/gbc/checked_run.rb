@@ -182,7 +182,8 @@ module VBlank
           # after some of them, and the blanks' wakes before it do not hear the song or effect.
           def play_on_interpreter(program, frames, width, height, save)
             blanks = blank_cycles
-            @blank_clock = blank_clock = blanks.size >= 2 && IR::Tunes.effect_interrupt_rate(program).nil?
+            timeline = IR::SoundTimeline.of(program)
+            @blank_clock = blank_clock = blanks.size >= 2 && !timeline.timer? && !timeline.switching?
             @call_stamp_difference = nil
             @sound_call_frames = if blank_clock then sound_calls_made.map { |cycles| frames_at(cycles, blanks) }
                                  else stamped_call_moments(blanks)

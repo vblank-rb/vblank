@@ -217,7 +217,7 @@ module VBlank
                               :background_colour_zero_drawn, :save_snapshots_in_save_memory, :mix_rates, :fm_voices,
                               :sound_requests_wait_for_pass_end, :timer_requests_wait_for_pass_end,
                               :timer_plays_this_frame, :timer_this_frame_plays_at_call, :timer_hears_last_request_alone,
-                              :timer_rows_end_with_frame, :sound_timer_rate, :sound_timer_by_default,
+                              :timer_rows_end_with_frame, :sound_timer_rate, :sound_timer_by_default, :frame_rate_wake_from_blank,
                               :mix_lines_before_blank, :sound_walks_every_due_tick, :sound_most_ticks_a_wake) do
       # +timer_plays_this_frame+ marks a console whose build can start a sound where the game asks
       # (`this_frame: true`) in a game whose sound driver wakes on a timer. A build that cannot
@@ -242,6 +242,9 @@ module VBlank
       # +sound_most_ticks_a_wake+ is the most ticks one wake of the sound program can walk, where it
       # walks every tick that is due, or nil for no limit measured. A song or sound effect that has
       # more ticks between two wakes is refused (Guardrails::Checks::SoundDriverNotMadeYet).
+      #
+      # +frame_rate_wake_from_blank+ marks a console whose build has a sound driver that wakes exactly
+      # once a frame woken by the vertical blank and by no timer (IR::SoundTimeline#driver_on_blank?).
       #
       # +sound_timer_rate+ is how many times a second the sound timer wakes the sound program when
       # a game writes a plain `sound_driver`, as a Rational: the rate that console's own sound
@@ -389,7 +392,7 @@ module VBlank
                      timer_requests_wait_for_pass_end: false, timer_plays_this_frame: true,
                      timer_this_frame_plays_at_call: false,
                      timer_hears_last_request_alone: true, timer_rows_end_with_frame: false,
-                     sound_timer_rate: nil, sound_timer_by_default: false, mix_lines_before_blank: 0, sound_walks_every_due_tick: false,
+                     sound_timer_rate: nil, sound_timer_by_default: false, frame_rate_wake_from_blank: false, mix_lines_before_blank: 0, sound_walks_every_due_tick: false,
                      sound_most_ticks_a_wake: nil,
                      **rest) = super
 
@@ -618,6 +621,7 @@ module VBlank
                             sound_timer_rate: Rational(4_194_304, 35_112), sound_walks_every_due_tick: true,
                             cycles_a_second: 4_194_304, cycles_a_frame: 70_224,
                             timer_requests_wait_for_pass_end: true, timer_rows_end_with_frame: true,
+                            frame_rate_wake_from_blank: true,
                             # A pass's sound words are heard from the blank that ends it, on the
                             # blank's clock too (Runtime::DriverTimer's request list, published as
                             # the pass ends).

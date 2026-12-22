@@ -46,6 +46,14 @@ module VBlank
           # due just before a blank the game is waiting for is played after them instead
           # (rt_timer_run_held_for_blank), still in its own pass. Its notes come that much late;
           # the wakes after it stay on their moments.
+          #
+          # ### A driver that wakes once a frame
+          #
+          # One that wakes exactly once a frame is woken by the vertical blank, not the timer
+          # (IR::SoundTimeline#driver_on_blank?). The blank's interrupt, and the wait that plays the
+          # frames a long pass owes, call rt_blank_wake, which plays the same rt_timer_wake. None
+          # of what only a timer needs is in the cartridge: no alarm, no place for the next wake, no
+          # restamp.
           module DriverTimer
             # How the driver counts, worked out from the program (GBC::Music). +clock+ is the timer
             # in whole numbers (IR::SoundTimeline::WakeClock); +song_steps+ is, for each song as it
@@ -53,11 +61,14 @@ module VBlank
             # what the effects' count adds a wake, Tunes::CLOCK_MODULUS for a tick on every wake.
             # +sends_beside_rows+ is whether listing a request lets a bent row's interrupt in.
             # +uses_line_interrupt+ is whether the driver's wakes let it in too; the blank's do not.
+            # +blank+ is whether the blank raises the wakes, and +driver+ whether they are the
+            # driver's own, which counts its tempos (rt_timer_wake); without it the blank plays
+            # the music a frame at a time (rt_music_tick).
             Plan = Data.define(:clock, :song_steps, :effect_step, :on_song_tempo, :count_at_song_start,
                                :starts_on_tick, :silent_stops_ticks, :effects_at_once,
                                :keeps_last_request, :rows, :request_room,
                                :uses_line_interrupt, :sends_beside_rows, :blank, :switching, :delays,
-                               :stamps_calls)
+                               :stamps_calls, :driver)
 
             # The plan of a program whose driver names a timer, or nil.
             def self.plan_of(program, songs)
@@ -65,6 +76,8 @@ module VBlank
 
               refuse_loops_past_request_room!(program)
               timeline = IR::SoundTimeline.of(program)
+              return driver_on_blank_plan(program, timeline) if timeline.driver_on_blank?
+
               wakes = timeline.wakes_a_second
               delay_cycles = clock_delays_of(program).map { |delay| timeline.switched_delay_cycles(delay) }
               clock = timeline.wake_clock(delays: delay_cycles)
@@ -82,7 +95,13 @@ module VBlank
                        sends_beside_rows: line_interrupt_used_by?(program), blank: false,
                        switching: timeline.switching?,
                        delays: delay_cycles.map { |cycles| (cycles * clock.unit).to_i },
-                       stamps_calls: stamps_calls_in?(program))
+                       stamps_calls: stamps_calls_in?(program), driver: true)
+            end
+
+            # The plan of a driver woken by the blank: the request list of #blank_plan_of, sized for
+            # what the game writes, and the driver's own wake.
+            def self.driver_on_blank_plan(program, timeline)
+              blank_plan_of(program).with(driver: true, request_room: request_room_for(program, timeline))
             end
 
             # Whether the game asks for a song or an effect `this_frame: true`, which on a timer is
@@ -125,7 +144,7 @@ module VBlank
                        starts_on_tick: false, silent_stops_ticks: false, effects_at_once: false, keeps_last_request: false,
                        rows: [], request_room: ((sites + 1) * 2).clamp(LEAST_REQUESTS, MOST_REQUESTS),
                        uses_line_interrupt: false, sends_beside_rows: line_interrupt_used_by?(program), blank: true,
-                       switching: false, delays: [], stamps_calls: false)
+                       switching: false, delays: [], stamps_calls: false, driver: false)
             end
 
             # Whether the game bends a background's rows or has a status bar cover its sprites,
@@ -341,7 +360,9 @@ module VBlank
             def reserve_blank(memory, plan)
               { BLANK_CLOCK => 1, END_DECIDED => 1, END_FRAME => 2, FRAME => 2, LEVEL => 1, LEVEL_SENT => 1, NAMED_SENT => 1,
                 ROW => 1, ASKED => 1, PUBLISHED => 1, NEWLY_PUBLISHED => 1,
-                LIST => plan.request_room * REQUEST_BYTES }.each { |name, bytes| memory.reserve(name, bytes) }
+                LIST => plan.request_room * REQUEST_BYTES }
+                .merge(plan.driver ? { STARTED => 1, WALKED => 2 } : {})
+                .each { |name, bytes| memory.reserve(name, bytes) }
             end
 
             def any?(memory) = memory.reserved?(ON)
@@ -369,7 +390,11 @@ module VBlank
             # on at a wake's end.
             def emit(asm, memory, plan, level:, effects:, plays_once:, steps:)
               emit_level_start(asm, memory)
-              return emit_blank(asm, memory, plan, level) if plan.blank
+              if plan.blank
+                emit_blank(asm, memory, plan, level)
+                emit_single_tick_wake(asm, memory, level: level, effects: effects, plays_once: plays_once, steps: steps) if plan.driver
+                return
+              end
 
               if LineWakes.any?(memory)
                 LineWakes.emit(asm, memory, plan)
@@ -398,7 +423,8 @@ module VBlank
 
             # rt_blank_wake: the wake of a blank, A = how many blanks are owed counting this one (1
             # where it is the blank just counted). It hears the requests stamped at or before its
-            # blank, then plays the music's frame as the player always has
+            # blank, then plays the driver's wake (rt_timer_wake, which hears them itself), or for
+            # a game with no driver the music's frame as the player always has
             # (Reference::Player#blank_wake).
             def emit_blank(asm, memory, plan, level)
               asm.label("rt_blank_wake")
@@ -415,12 +441,37 @@ module VBlank
               asm.load(:a, :d)
               asm.sbc_a(0)
               asm.load([memory[FRAME] + 1], :a)
-              asm.call("rt_timer_pick_up")
+              asm.call("rt_timer_pick_up") unless plan.driver
               asm.call("rt_clip_frame") if Clips.any?(memory)
-              asm.call("rt_music_tick")
+              asm.call(plan.driver ? "rt_timer_wake" : "rt_music_tick")
               asm.call("rt_rumble_tick") if Rumble.any?(memory)
               asm.ret
               emit_requests(asm, memory, plan, level)
+            end
+
+            # rt_timer_wake for a driver whose every song and effect ticks once a wake: the same
+            # order as #emit_wake's, with no count to step, so each wake walks its one tick
+            # (Reference::Player#timer_wake).
+            def emit_single_tick_wake(asm, memory, level:, effects:, plays_once:, steps:)
+              asm.label("rt_timer_wake")
+              asm.call("rt_timer_pick_up")
+              asm.call("rt_music_switch")
+              asm.call("rt_music_end") if plays_once
+              if effects
+                asm.call("rt_music_tune_rank")
+                asm.call("rt_sfx_above")
+              end
+              if level # a wake with no tune still reaches the notes sounding with a new volume
+                asm.load(:a, [memory[Music::PLAYING]])
+                asm.and_a(:a)
+                asm.call(:z, "rt_music_relevel")
+              end
+              asm.call("rt_music_song_frame") # returns at once with no tune
+              last = [*("rt_sfx_below" if effects), *steps]
+              return asm.ret if last.empty?
+
+              last[0...-1].each { |step| asm.call(step) }
+              asm.jump(last.last)
             end
 
             # rt_timer_may_start: NZ where an effect asked for can start on this wake: any wake, or

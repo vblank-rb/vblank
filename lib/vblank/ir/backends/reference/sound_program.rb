@@ -333,9 +333,19 @@ module VBlank
           def wake_at_blank(frame)
             return wake_switched_at_blank(frame) if @timeline.switching?
             return if @timeline.timer?
+            return wake_driver_at_blank(frame) if @timeline.driver_on_blank?
 
             pick_up_before(Stamp.new(moment: @timeline.blank(frame), rank: BLANK_WAKE_RANK))
             @player.blank_wake(level: @level)
+          end
+
+          # The driver's own wake (Player#timer_wake) at blank +frame+, which counts it as a timer's
+          # would.
+          def wake_driver_at_blank(frame)
+            @woken += 1
+            pick_up_before(Stamp.new(moment: @timeline.blank(frame), rank: BLANK_WAKE_RANK))
+            @player.timer_wake(level: @level)
+            @effect_tick_wakes << @woken if @player.effects_ticked?
           end
 
           # What the frame's steps at blank +frame+ logged that no timer wake did, the mix's and the

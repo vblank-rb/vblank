@@ -56,7 +56,8 @@ module VBlank
         console = console.with(mix_lines_before_blank: lines)
         new(console: console, mixes_in_blank: mixes_in_blank, wakes_a_second: Tunes.effect_interrupt_rate(program),
             first_wake_at: Tunes.first_wake_at(program), switching: Tunes.clock_switches?(program) && !Tunes.effect_interrupt_rate(program).nil?,
-            requests_wait_for_pass_end: console.sound_requests_wait_for_pass_end && Console.for(console.name).holds_sound_requests_to_pass_end?(program))
+            requests_wait_for_pass_end: console.sound_requests_wait_for_pass_end && Console.for(console.name).holds_sound_requests_to_pass_end?(program),
+            driver_on_blank: Tunes.blank_wakes_driver?(program, console))
       end
 
       # Whether the console's build mixes this program's sound in the blank's handler, where the
@@ -75,12 +76,16 @@ module VBlank
       # timer gives the timer's wakes a start of their own (#switched_wake), so no fixed first wake
       # applies.
       #
+      # +driver_on_blank+ marks a driver that wakes once a frame and is woken by the blank
+      # (Tunes.blank_wakes_driver?): its wake is the timer's, raised by no timer.
+      #
       # +requests_wait_for_pass_end+ says whether a plain request waits for its pass's end, where the
       # build holds it so; nil takes the console's description
       # (Console::Description#sound_requests_wait_for_pass_end).
       def initialize(console:, wakes_a_second: nil, first_wake_at: nil, switching: false, requests_wait_for_pass_end: nil,
-                     mixes_in_blank: false)
+                     mixes_in_blank: false, driver_on_blank: false)
         @console = console
+        @driver_on_blank = driver_on_blank
         @mixes_in_blank = mixes_in_blank
         @requests_wait_for_pass_end = requests_wait_for_pass_end.nil? ? console.sound_requests_wait_for_pass_end : requests_wait_for_pass_end
         @switching = switching
@@ -89,7 +94,15 @@ module VBlank
       end
 
       # Whether the sound program wakes on a timer of the driver's, rather than at every blank.
-      def timer? = !@wakes_a_second.nil? && !@switching
+      def timer? = !@wakes_a_second.nil? && !@switching && !@driver_on_blank
+
+      # Whether the driver's own wake, counting its tempos, is raised by every blank and by no
+      # timer.
+      def driver_on_blank? = @driver_on_blank
+
+      # Whether the game's sound driver ever wakes the sound program, on a timer or on the blank,
+      # which is what counts its tempos.
+      def driver_wakes? = !@wakes_a_second.nil?
 
       # Whether a console that would mix at the display's first line mixes this program's sound in
       # the blank's handler instead. That handler runs the blank's wake, then steps the note shapes,

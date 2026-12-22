@@ -724,6 +724,34 @@ module VBlank
       # (Audio::SoundDriver's +keeps_last_request+)?
       def keeps_last_request?(program) = program.walk.any? { |node| node.kind == :song && node.keeps_last_request }
 
+      # Is the sound driver's wake on +console+ raised by the vertical blank, not by a timer? It is
+      # where the console allows it, the driver wakes exactly once a frame, and the game asks
+      # nothing that only a timer does: a first wake of its own
+      # (`first_wake_at:`) or a change of clock (`sound_driver_clock`). For now it also asks that
+      # every song and effect walk one tick a wake and that the game name none of the driver's
+      # habits: the others stay on the timer.
+      def blank_wakes_driver?(program, console)
+        rate = effect_interrupt_rate(program) or return false
+
+        console.frame_rate_wake_from_blank && Rational(rate) == Rational(console.cycles_a_second, console.cycles_a_frame) &&
+          !clock_switches?(program) && first_wake_at(program).nil? && ticks_once_per_wake?(program, Rational(rate)) &&
+          !driver_habits?(program)
+      end
+
+      # Do every song and sound effect of +program+ tick +rate+ times a second, once per wake?
+      def ticks_once_per_wake?(program, rate)
+        declared_songs(program).all? { |song| song.laid_in_ticks && song.tick_rates.all? { |_, ticks| ticks == rate } } &&
+          [nil, CLOCK_MODULUS].include?(effect_tempo_step(program))
+      end
+
+      # Does the game name a habit of its sound driver's, or ask for a request at a row or in its
+      # own frame?
+      def driver_habits?(program)
+        effects_start_on_tick?(program) || effects_on_tune_tempo?(program) || !effect_count_at_song_start(program).nil? ||
+          silent_music_stops_ticks?(program) || !effects_at_once(program).nil? || keeps_last_request?(program) ||
+          requests_at_rows?(program) || program.walk.any? { |node| ROW_REQUESTS.include?(node.kind) && node.this_frame }
+      end
+
       # Where the driver's timer first wakes, in seconds from the start of the first pass, or nil for one
       # wake after the first frame is shown (Audio::SoundDriver's +first_wake_at+).
       def first_wake_at(program) = program.walk.find { |node| node.kind == :song && node.first_wake_at }&.first_wake_at

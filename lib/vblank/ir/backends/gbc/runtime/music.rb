@@ -320,8 +320,8 @@ module VBlank
                      timer: nil, blank: nil)
               sharing = !effects.empty?
               if timer || blank
-                emit_timer_game_side(asm, memory, sharing, level, rows_bent: rows_bent && songs, blank: !blank.nil?,
-                                                                  sends_at_rows: timer ? timer.rows.any? : false)
+                emit_timer_game_side(asm, memory, sharing, level, rows_bent: rows_bent && songs, blank: (timer || blank).blank,
+                                                                  driver: !timer.nil?, sends_at_rows: timer ? timer.rows.any? : false)
               else
                 emit_game_side(asm, memory, sharing, rows_bent && songs)
               end
@@ -762,7 +762,7 @@ module VBlank
             # (Runtime::DriverTimer), and the apply routines are what a wake does with it, with the
             # number named in E. A tune named `this_frame: true` has the whole list acted on first
             # and takes its first tick here (Reference::SoundProgram#play_here).
-            def emit_timer_game_side(asm, memory, sharing, level, rows_bent: false, blank: false, sends_at_rows: false)
+            def emit_timer_game_side(asm, memory, sharing, level, rows_bent: false, blank: false, driver: false, sends_at_rows: false)
               timer = DriverTimer
               sent = memory[timer::NAMED_SENT]
               %w[rt_music_play rt_music_play_now].each do |name|
@@ -813,7 +813,7 @@ module VBlank
                       asm.load(:a, [memory[START]])
                       asm.and_a(:a)
                       asm.jump_relative(:z, tune_plays_once?(memory) ? "rt_music_play_now_named" : "rt_music_play_now_done")
-                      emit_first_frame_here(asm, memory, sharing)
+                      emit_first_frame_here(asm, memory, sharing, driver)
                       if tune_plays_once?(memory)
                         asm.jump_relative("rt_music_play_now_done")
                         # Naming the tune that ended quiets it here, where the interpreter's player
@@ -963,7 +963,7 @@ module VBlank
               asm.ret(:z)
               asm.di
               Clips.emit_timer_let_in_around(asm, memory) do
-                emit_line_interrupt_let_in(asm, memory, rows_bent) { emit_first_frame_here(asm, memory, sharing) }
+                emit_line_interrupt_let_in(asm, memory, rows_bent) { emit_first_frame_here(asm, memory, sharing, false) }
               end
               asm.ei
               asm.ret
@@ -972,11 +972,11 @@ module VBlank
             end
 
             # A tune's first frame, played by rt_music_play_now.
-            def emit_first_frame_here(asm, memory, sharing)
-              if sharing
+            def emit_first_frame_here(asm, memory, sharing, driver)
+              if sharing || driver # a driver's rt_music_tick plays nothing: its wake does
                 asm.call("rt_music_switch")
                 asm.call("rt_music_end") if tune_plays_once?(memory)
-                asm.call("rt_music_tune_rank")
+                asm.call("rt_music_tune_rank") if sharing
                 asm.call("rt_music_song_frame")
               else
                 asm.call(steps_each_frame?(memory) ? "rt_music_tick_body" : "rt_music_tick") # no wobble or shape moves here

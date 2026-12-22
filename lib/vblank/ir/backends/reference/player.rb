@@ -40,10 +40,15 @@ module VBlank
           # effect keyed only on a tick, and silent music stopping the ticks.
           TimerCounting = Data.define(:effect_step, :song_steps, :count_at_song_start, :effects_on_song_tempo,
                                       :starts_on_tick, :silent_stops_ticks, :effects_at_once) do
-            # ...for +program+, whose driver wakes +wakes_a_second+ times a second.
-            def self.of(program, wakes_a_second)
+            # ...for +program+, whose driver wakes +wakes_a_second+ times a second. +single_tick+ is
+            # for a driver whose every song and effect ticks once a wake
+            # (IR::Tunes.blank_wakes_driver?): each count comes round on every wake, the first one
+            # too.
+            def self.of(program, wakes_a_second, single_tick: false)
               new(effect_step: IR::Tunes.effect_tempo_step(program) || IR::Tunes::CLOCK_MODULUS,
-                  song_steps: IR::Tunes.declared_songs(program).to_h { |song| [song.name, IR::Tunes.song_wake_steps(song, wakes_a_second)] },
+                  song_steps: IR::Tunes.declared_songs(program).to_h do |song|
+                    [song.name, single_tick ? [[0, IR::Tunes::CLOCK_MODULUS]] : IR::Tunes.song_wake_steps(song, wakes_a_second)]
+                  end,
                   count_at_song_start: IR::Tunes.effect_count_at_song_start(program),
                   effects_on_song_tempo: IR::Tunes.effects_on_tune_tempo?(program),
                   starts_on_tick: IR::Tunes.effects_start_on_tick?(program),
