@@ -53,7 +53,8 @@ module VBlank
           # (IR::SoundTimeline#driver_on_blank?). The blank's interrupt, and the wait that plays the
           # frames a long pass owes, call rt_blank_wake, which plays the same rt_timer_wake. None
           # of what only a timer needs is in the cartridge: no alarm, no place for the next wake, no
-          # restamp.
+          # restamp. Where every song and effect ticks once a wake, the counting of tempos is not
+          # there either (#emit_single_tick_wake).
           module DriverTimer
             # How the driver counts, worked out from the program (GBC::Music). +clock+ is the timer
             # in whole numbers (IR::SoundTimeline::WakeClock); +song_steps+ is, for each song as it
@@ -62,13 +63,14 @@ module VBlank
             # +sends_beside_rows+ is whether listing a request lets a bent row's interrupt in.
             # +uses_line_interrupt+ is whether the driver's wakes let it in too; the blank's do not.
             # +blank+ is whether the blank raises the wakes, and +driver+ whether they are the
-            # driver's own, which counts its tempos (rt_timer_wake); without it the blank plays
-            # the music a frame at a time (rt_music_tick).
+            # driver's own (rt_timer_wake); without it the blank plays the music a frame at a
+            # time (rt_music_tick). +counts+ is whether the driver's wake steps the tempo counts:
+            # a driver on the blank whose tempos all tick once a wake walks one tick without them.
             Plan = Data.define(:clock, :song_steps, :effect_step, :on_song_tempo, :count_at_song_start,
                                :starts_on_tick, :silent_stops_ticks, :effects_at_once,
                                :keeps_last_request, :rows, :request_room,
                                :uses_line_interrupt, :sends_beside_rows, :blank, :switching, :delays,
-                               :stamps_calls, :driver)
+                               :stamps_calls, :driver, :counts)
 
             # The plan of a program whose driver names a timer, or nil.
             def self.plan_of(program, songs)
@@ -76,7 +78,7 @@ module VBlank
 
               refuse_loops_past_request_room!(program)
               timeline = IR::SoundTimeline.of(program)
-              return driver_on_blank_plan(program, timeline) if timeline.driver_on_blank?
+              return driver_on_blank_plan(program, timeline, songs) if timeline.driver_on_blank?
 
               wakes = timeline.wakes_a_second
               delay_cycles = clock_delays_of(program).map { |delay| timeline.switched_delay_cycles(delay) }
@@ -95,13 +97,19 @@ module VBlank
                        sends_beside_rows: line_interrupt_used_by?(program), blank: false,
                        switching: timeline.switching?,
                        delays: delay_cycles.map { |cycles| (cycles * clock.unit).to_i },
-                       stamps_calls: stamps_calls_in?(program), driver: true)
+                       stamps_calls: stamps_calls_in?(program), driver: true, counts: true)
             end
 
             # The plan of a driver woken by the blank: the request list of #blank_plan_of, sized for
-            # what the game writes, and the driver's own wake.
-            def self.driver_on_blank_plan(program, timeline)
-              blank_plan_of(program).with(driver: true, request_room: request_room_for(program, timeline))
+            # what the game writes, and the driver's own wake, which counts where a tempo is not
+            # the wakes' own.
+            def self.driver_on_blank_plan(program, timeline, songs)
+              wakes = timeline.wakes_a_second
+              plan = blank_plan_of(program).with(driver: true, request_room: request_room_for(program, timeline))
+              return plan if IR::Tunes.ticks_once_per_wake?(program, Rational(wakes))
+
+              plan.with(counts: true, song_steps: songs.map { |song| IR::Tunes.song_wake_steps(song, wakes, on_blank: true) },
+                        effect_step: IR::Tunes.effect_tempo_step(program) || IR::Tunes::CLOCK_MODULUS)
             end
 
             # Whether the game asks for a song or an effect `this_frame: true`, which on a timer is
@@ -144,7 +152,7 @@ module VBlank
                        starts_on_tick: false, silent_stops_ticks: false, effects_at_once: false, keeps_last_request: false,
                        rows: [], request_room: ((sites + 1) * 2).clamp(LEAST_REQUESTS, MOST_REQUESTS),
                        uses_line_interrupt: false, sends_beside_rows: line_interrupt_used_by?(program), blank: true,
-                       switching: false, delays: [], stamps_calls: false, driver: false)
+                       switching: false, delays: [], stamps_calls: false, driver: false, counts: false)
             end
 
             # Whether the game bends a background's rows or has a status bar cover its sprites,
@@ -339,8 +347,7 @@ module VBlank
               EffectsAtOnce.reserve(memory) if plan.effects_at_once
               LineWakes.reserve(memory) if Clips.any?(memory) # a recording's samples have the timer
               { ON => 1, WAITING_WAKES => 1, HELD_FOR_BLANK => 1, COPIES_DONE => 1, END_DECIDED => 1, END_FRAME => 2, SHOWN => 1, LEFT => 2, SLACK => 4, INTO_FRAME => 4, FRAME => 2,
-                SONG_COUNT => 2, SONG_SHARE => 2, EFFECT_COUNT => 2, EFFECT_SHARE => 2,
-                SONG_TICK => 1, EFFECT_TICK => 1, SONG_LEFT => 1, EFFECT_LEFT => 1, FIRST_TICK => 1, WALKED => 2, STARTED => 1, LEVEL => 1, LEVEL_SENT => 1,
+                **COUNT_MEMORY, WALKED => 2, STARTED => 1, LEVEL => 1, LEVEL_SENT => 1,
                 NAMED_SENT => 1, ROW => 1, ASKED => 1, PUBLISHED => 1,
                 NEWLY_PUBLISHED => 1,
                 LIST => (plan.request_room + (rows_apart?(plan) ? ROW_ROOM : 0)) * REQUEST_BYTES }
@@ -350,6 +357,10 @@ module VBlank
                                                            .merge(plan.stamps_calls ? { CALL_STAMP => 3 } : {})
                                                            .each { |name, bytes| memory.reserve(name, bytes) }
             end
+
+            # What counting tempos keeps (rt_timer_wake, rt_timer_step_counts).
+            COUNT_MEMORY = { SONG_COUNT => 2, SONG_SHARE => 2, EFFECT_COUNT => 2, EFFECT_SHARE => 2,
+                             SONG_TICK => 1, EFFECT_TICK => 1, SONG_LEFT => 1, EFFECT_LEFT => 1, FIRST_TICK => 1 }.freeze
 
             CLOCK_MEMORY = { CLOCK_MODE => 1, CLOCK_SKIP => 1, ALARM_MODE => 1, ALARM_FRAME => 2, ALARM_INTO => 4,
                              CLOCK_DELAY => 4, CLOCK_FRAME => 2, CLOCK_ORIGIN => 2, CLOCK_NAME => 1,
@@ -362,6 +373,7 @@ module VBlank
                 ROW => 1, ASKED => 1, PUBLISHED => 1, NEWLY_PUBLISHED => 1,
                 LIST => plan.request_room * REQUEST_BYTES }
                 .merge(plan.driver ? { STARTED => 1, WALKED => 2 } : {})
+                .merge(plan.counts ? COUNT_MEMORY : {})
                 .each { |name, bytes| memory.reserve(name, bytes) }
             end
 
@@ -369,6 +381,10 @@ module VBlank
 
             ROW_MEMORY = { ROW_LIST => ROW_ROOM * REQUEST_BYTES, ROWS_KEPT => 1,
                            ROW_HELD => REQUEST_BYTES }.freeze
+
+            # Whether the game's wakes count tempos, and so tell a wake that ticks the effects from
+            # one that does not.
+            def counts?(memory) = memory.reserved?(SONG_COUNT)
 
             # Whether requests sent at a row are kept apart from the rest until a wake hears them.
             def rows_apart?(plan) = plan.stamps_calls && plan.rows.any?
@@ -392,7 +408,13 @@ module VBlank
               emit_level_start(asm, memory)
               if plan.blank
                 emit_blank(asm, memory, plan, level)
-                emit_single_tick_wake(asm, memory, level: level, effects: effects, plays_once: plays_once, steps: steps) if plan.driver
+                if plan.counts
+                  emit_wake(asm, memory, plan, level: level, effects: effects, plays_once: plays_once, steps: steps)
+                  emit_counts(asm, memory, plan)
+                  emit_may_start(asm, memory, plan)
+                elsif plan.driver
+                  emit_single_tick_wake(asm, memory, level: level, effects: effects, plays_once: plays_once, steps: steps)
+                end
                 return
               end
 

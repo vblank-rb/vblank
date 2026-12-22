@@ -67,4 +67,101 @@ class TestDriverAtTheFramesRateOnTheColor < Minitest::Test
     assert_operator once_a_frame.size, :>, 8, "the tune and the chime are heard"
     assert_equal once_a_frame, heard(driver: true)
   end
+
+  # ### Songs at other tempos
+  #
+  # A driver counts its tempo: each wake adds the song's ticks a second over the wakes a second,
+  # in 65536ths of a tick, and each time the count comes round the song walks a tick (as a
+  # sound driver's tempo count does: pret's pokered, audio/engine_1.asm, Audio1_UpdateMusic).
+
+  LONG = 1500
+  LOOP_TICKS = 40
+  NOTE_TICKS = [0, 10, 20, 30].freeze
+
+  private def looping_tune(tempo)
+    notes = NOTE_TICKS.zip(%i[C4 E4 G4 C5]).map { |at, key| Score::Note.new(at: at, key: key, length: 4) }
+    Score.new(tempo: tempo, ticks_per_beat: 60, length: LOOP_TICKS, parts: [Score::Part.new(notes: notes)])
+  end
+
+  # A game that starts the tune +plays+ (by number, among +tempos+) on its third pass, and
+  # an effect at +chime_tempo+ where one is named.
+  private def tempo_program(tempos, plays: 0, driver: true, chime_tempo: nil, long_pass: false)
+    music = tempos.map { |tempo| looping_tune(tempo) }
+    hit = chime_tempo && Score.new(tempo: chime_tempo, ticks_per_beat: 60, plays_once: true,
+                                   parts: [Score::Part.new(plays: :noise, notes: [0, 20, 40].map { |at| Score::Note.new(at: at, key: :A5, length: 9) })])
+    VBlank.game("TEMPOS", consoles: %i[gbc]) do
+      screen :bitmap
+      legacy_sound unless driver
+      sound_driver interrupts_per_second: RATE if driver
+      enable_sound
+      tunes = songs :music, music
+      effects = sound_effects :sfx, { chime: hit } if hit
+      passes = var :passes, 0
+      busy = var :busy, 0
+      game_loop do
+        tunes.play plays if passes == 2
+        repeat(3000) { busy = busy + 1 } if long_pass && passes == 20
+        effects.play :chime if effects && passes == 9
+        effects.play :chime if effects && passes == 100
+        passes = passes + 1
+      end
+    end.program(console: :gbc)
+  end
+
+  private def note_frames(program, frames: LONG, voice: nil)
+    player = game_player
+    notes = []
+    logged = 0
+    player.each_vblank do |frame|
+      player.audio.drop(logged).each { |entry| notes << [frame, entry] if entry[0] == :note && entry[2].positive? && (voice.nil? || entry[1] == voice) }
+      logged = player.audio.size
+    end
+    player.run(program, frames: frames)
+    notes
+  end
+
+  # The frames the notes of a tune of +ticks_a_second+ sound on, where it starts on the wake of
+  # frame +start+: tick T is walked on the first wake, counting the start's as wake 1, at which the
+  # count has come round T + 1 times.
+  private def counted_frames(ticks_a_second, start)
+    step = (ticks_a_second / RATE * 65_536).floor
+    ticks = (0..).lazy.flat_map { |loop_at| NOTE_TICKS.map { |at| (loop_at * LOOP_TICKS) + at } }
+    ticks.map { |tick| start + ((((tick + 1) * 65_536) + step - 1) / step) - 1 }.take_while { |frame| frame <= LONG }.to_a
+  end
+
+  # The frame the game's pass ends on where the tune is asked for, which is where a tune starts
+  # with no driver.
+  private def start_frame = note_frames(tempo_program([RATE], driver: false), frames: 40).first.first
+
+  private def assert_plays_at(tempo)
+    heard = note_frames(tempo_program([tempo])).map(&:first)
+
+    assert_operator heard.size, :>, 100, "the tune loops many times"
+    assert_equal counted_frames(Rational(tempo), start_frame), heard
+  end
+
+  def test_a_song_of_sixty_beats_plays_at_its_speed_over_a_long_run = assert_plays_at(60)
+
+  def test_a_song_of_a_hundred_and_fifty_beats_walks_more_than_a_tick_a_wake = assert_plays_at(150)
+
+  def test_a_song_slower_than_the_frames_waits_for_its_count = assert_plays_at(45)
+
+  def test_a_song_at_the_frames_rate_ticks_on_every_wake_beside_one_at_another_tempo
+    assert_equal counted_frames(RATE, start_frame), note_frames(tempo_program([RATE, 150])).map(&:first)
+  end
+
+  # A pass of several frames has a wake on every blank, so the tune is heard on the frames it is
+  # with no driver, after the pass as before it.
+  def test_a_counting_wake_comes_on_every_blank_through_a_pass_of_several_frames
+    once_a_frame = note_frames(tempo_program([RATE], driver: false, long_pass: true), frames: 200)
+
+    assert_equal once_a_frame, note_frames(tempo_program([RATE, 150], long_pass: true), frames: 200)
+  end
+
+  def test_an_effect_of_another_tempo_is_heard_beside_the_song
+    heard = note_frames(tempo_program([RATE], chime_tempo: 150), frames: 160, voice: :"sfx.chime")
+
+    assert_equal 6, heard.size, "three notes, twice"
+    assert_operator heard[2].first - heard[0].first, :<=, 17, "40 ticks at 150 a second is 16 frames"
+  end
 end

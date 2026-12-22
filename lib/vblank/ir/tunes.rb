@@ -685,8 +685,15 @@ module VBlank
       # A Score in a game on the timer is
       # laid out in its own ticks (+laid_in_ticks+) and counts at its tempo (+tick_rates+); a `song` block,
       # laid out in frames, at Audio::Score::FRAME_RATE, a frame a tick.
-      def song_wake_steps(song, wakes_a_second)
-        return song.tick_rates.map { |at, rate| [at, count_step(Rational(rate), wakes_a_second)] } if song.laid_in_ticks
+      def song_wake_steps(song, wakes_a_second, on_blank: false)
+        if song.laid_in_ticks
+          return song.tick_rates.map do |at, rate|
+            # The blank is the wake: a tempo equal to it is a tick on every blank, the first too.
+            next [at, CLOCK_MODULUS] if on_blank && Rational(rate) == Rational(wakes_a_second)
+
+            [at, count_step(Rational(rate), wakes_a_second)]
+          end
+        end
 
         # A `song` block keeps the step it has always had: a tick a wake at most.
         [[0, [count_step(Rational(Audio::Score::FRAME_RATE), wakes_a_second), CLOCK_MODULUS - 1].min]]
@@ -727,15 +734,14 @@ module VBlank
       # Is the sound driver's wake on +console+ raised by the vertical blank, not by a timer? It is
       # where the console allows it, the driver wakes exactly once a frame, and the game asks
       # nothing that only a timer does: a first wake of its own
-      # (`first_wake_at:`) or a change of clock (`sound_driver_clock`). For now it also asks that
-      # every song and effect walk one tick a wake and that the game name none of the driver's
-      # habits: the others stay on the timer.
+      # (`first_wake_at:`) or a change of clock (`sound_driver_clock`). A tempo of any speed is
+      # counted by the wake. For now it also asks that the game name none of the driver's habits:
+      # those stay on the timer.
       def blank_wakes_driver?(program, console)
         rate = effect_interrupt_rate(program) or return false
 
         console.frame_rate_wake_from_blank && Rational(rate) == Rational(console.cycles_a_second, console.cycles_a_frame) &&
-          !clock_switches?(program) && first_wake_at(program).nil? && ticks_once_per_wake?(program, Rational(rate)) &&
-          !driver_habits?(program)
+          !clock_switches?(program) && first_wake_at(program).nil? && !driver_habits?(program)
       end
 
       # Do every song and sound effect of +program+ tick +rate+ times a second, once per wake?

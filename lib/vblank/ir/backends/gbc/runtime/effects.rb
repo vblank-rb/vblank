@@ -262,7 +262,7 @@ module VBlank
               at = memory[effect_state_place(effect)]
               frame = at + FRAME
               timed = memory.reserved?(Music::EFFECTS_STARTING)
-              on_timer = DriverTimer.any?(memory)
+              counted = DriverTimer.counts?(memory)
               asm.label("rt_sfx_frame_#{n}")
               asm.load(:a, [at + STOPPING])
               asm.and_a(:a)
@@ -274,7 +274,7 @@ module VBlank
               asm.load(:a, [at + ASKED])
               EffectsAtOnce.emit_test_to_start(asm, memory)
               asm.jump(:z, "rt_sfx_#{n}_sounding")
-              if on_timer
+              if counted
                 asm.call("rt_timer_may_start")
                 asm.jump(:z, "rt_sfx_#{n}_sounding")
               end
@@ -288,7 +288,7 @@ module VBlank
               asm.label("rt_sfx_started_#{n}")
               asm.jump("rt_sfx_#{n}_play")
               asm.label("rt_sfx_#{n}_sounding")
-              if on_timer
+              if counted
                 asm.load(:a, [memory[DriverTimer::EFFECT_TICK]])
                 asm.and_a(:a)
                 asm.ret(:z)

@@ -316,7 +316,7 @@ module VBlank
               asm.load(:a, [:hl]) # ASKED
               EffectsAtOnce.emit_test_to_start(asm, memory)
               asm.jump_relative(:z, "rt_sfx_frame_sounding")
-              if DriverTimer.any?(memory)
+              if DriverTimer.counts?(memory)
                 asm.call("rt_timer_may_start")
                 asm.jump_relative(:nz, "rt_sfx_frame_starts")
                 asm.call("rt_sfx_state_now")
@@ -336,7 +336,7 @@ module VBlank
               asm.label("rt_sfx_started")
               asm.jump("rt_sfx_frame_play")
               asm.label("rt_sfx_frame_sounding")
-              if DriverTimer.any?(memory)
+              if DriverTimer.counts?(memory)
                 asm.load(:a, [memory[DriverTimer::EFFECT_TICK]])
                 asm.and_a(:a)
                 asm.ret(:z)
@@ -424,7 +424,7 @@ module VBlank
               asm.or_a([:hl]) # STOPPING
               asm.jump(:nz, "rt_sfx_frame_loaded")
               asm.inc(:hl)
-              if DriverTimer.any?(memory)
+              if DriverTimer.counts?(memory)
                 asm.load(:a, [memory[DriverTimer::EFFECT_TICK]])
                 asm.and_a(:a)
                 asm.ret(:z)

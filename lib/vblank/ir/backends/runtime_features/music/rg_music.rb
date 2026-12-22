@@ -176,7 +176,9 @@ def rg_keeps_last_request? = @rg_game_effects[6].anybits?(RG_HABIT_KEEPS_LAST_RE
 
 # --- the program's clock and the requests (rg_music.c says how each is kept) ---
 
-def rg_timer_clock? = @rg_game_effects[2] != 0
+def rg_timer_clock? = @rg_game_effects[2] == 1
+# A driver woken by the vertical blank (rg_music.c's DRIVER_ON_BLANK).
+def rg_driver_on_blank? = @rg_game_effects[2] == 2
 def rg_timer_numbers_at = RG_EFFECT_ROWS + (rg_effect_count * RG_NUMBERS_PER_EFFECT) + rg_effect_count
 def rg_wake_units = @rg_game_effects[rg_timer_numbers_at]
 def rg_frame_units = rg_timer_clock? ? @rg_game_effects[rg_timer_numbers_at + 1] : 1
@@ -1147,6 +1149,11 @@ def rg_music_sound_frame
   end
 
   rg_pick_up_before(rg_frame_units, RG_RANK_BLANK_WAKE, rg_keeps_last_request?)
+  if rg_driver_on_blank?
+    rg_timer_wake
+    return
+  end
+
   rg_blank_wake
 end
 

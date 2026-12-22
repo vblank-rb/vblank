@@ -611,14 +611,19 @@ module VBlank
             # note names a waveform of its own.
             plays_wave = songs.any? { |song| Tunes.parts_on(song, :wave).positive? } || !@sound_log.note_waves.empty? ||
                          !@sound_log.waves_of_records.empty?
-            timer = timer_wake_clock ? 1 : 0
-            effect_step = timer_wake_clock ? Tunes.effect_tempo_step(@program) || Tunes::CLOCK_MODULUS : 0
+            on_blank = SoundTimeline.of(@program).driver_on_blank?
+            clock = timer_wake_clock || (BLANK_WAKE_CLOCK if on_blank)
+            driver = if on_blank then DRIVER_ON_BLANK
+                     elsif clock then DRIVER_ON_TIMER
+                     else NO_DRIVER
+                     end
+            effect_step = clock ? Tunes.effect_tempo_step(@program) || Tunes::CLOCK_MODULUS : 0
             cuts = Tunes.effects_cut_notes?(@program) ? 1 : 0
             habits = Tunes.driver_habit_bits(@program) | (Tunes.keeps_last_request?(@program) ? KEEPS_LAST_REQUEST_BIT : 0) |
                      (Tunes.effects_at_once(@program).to_i << 8) # the cap, above the habits' bits
             counts = [Tunes.effect_count_at_song_start(@program) || -1, habits]
-            sound_table("effects", [rows.size, plays_wave ? 1 : 0, timer, effect_step, cuts, *counts, *rows.flatten, *by_rank,
-                                    *(timer_wake_clock_numbers(7 + rows.flatten.size + by_rank.size) if timer_wake_clock)])
+            sound_table("effects", [rows.size, plays_wave ? 1 : 0, driver, effect_step, cuts, *counts, *rows.flatten, *by_rank,
+                                    *(timer_wake_clock_numbers(clock, 7 + rows.flatten.size + by_rank.size) if clock)])
           end
 
           # The sound driver's habit of hearing only the last effect and the last song asked before a wake
@@ -626,17 +631,32 @@ module VBlank
           # (rg_music.c's HABIT_KEEPS_LAST_REQUEST).
           KEEPS_LAST_REQUEST_BIT = 16
 
+          # Which wake the effects table names: none (the player plays a frame at each blank), the
+          # driver's timer, or the driver's wake at each blank (rg_music.c's TIMER_CLOCK and
+          # DRIVER_ON_BLANK).
+          NO_DRIVER = 0
+          DRIVER_ON_TIMER = 1
+          DRIVER_ON_BLANK = 2
+
+          # The numbers a driver on the blank has for the timer clock: a wake, a frame and the first
+          # wake are one unit each, and the mix is made at the blank, so only its songs' steps
+          # are read.
+          BLANK_WAKE_CLOCK =
+            SoundTimeline::WakeClock.new(unit: 1, wake: 1, frame: 1, line: nil, first: 1, mix_early: 0)
+
           # The numbers of the timer clock, written from +at+ in the effects table: a wake and a
           # frame in the clock's units (IR::SoundTimeline#wake_clock), the first wake in two halves,
           # the high first, and how many units before a blank its slice of mixed sound is made
           # (SoundTimeline#mix_moment); then for each song, by its number, where its stretches are
           # in the table; then each song's stretches, how many and then each one's first tick and
           # what the song's tempo count adds a wake from there (IR::Tunes.song_wake_steps).
-          def timer_wake_clock_numbers(at)
-            clock = timer_wake_clock
-            refuse_wake_clock_too_fine!(clock)
+          def timer_wake_clock_numbers(clock, at)
+            refuse_wake_clock_too_fine!(clock) if timer_wake_clock
             songs = @sound_log.songs
-            stretches = songs.map { |song| Tunes.song_wake_steps(song, SoundTimeline.of(@program).wakes_a_second) }
+            timeline = SoundTimeline.of(@program)
+            stretches = songs.map do |song|
+              Tunes.song_wake_steps(song, timeline.wakes_a_second, on_blank: timeline.driver_on_blank?)
+            end
             starts = []
             place = at + 5 + songs.size
             stretches.each do |each|

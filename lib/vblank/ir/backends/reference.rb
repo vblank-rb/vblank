@@ -801,7 +801,7 @@ module VBlank
           @sound.move_stamps(@request_stamp_moves, rows: @row_stamp_moves || {}) if @request_stamp_moves
           @sound.move_calls(@sound_call_moves) if @sound_call_moves
           if timeline.driver_wakes?
-            @player.count_on_timer(Player::TimerCounting.of(node, timeline.wakes_a_second, single_tick: timeline.driver_on_blank?))
+            @player.count_on_timer(Player::TimerCounting.of(node, timeline.wakes_a_second, on_blank: timeline.driver_on_blank?))
           end
           node.walk do |n|
             case n.kind

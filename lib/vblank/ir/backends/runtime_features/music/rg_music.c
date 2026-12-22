@@ -26,8 +26,9 @@
  *
  * rg_game_effects: how many sound effects there are, 1 if each wave note puts its waveform in — any
  * effect plays the wave voice, or a note names a waveform of its own (see wave_put_in) — 1 for the
- * sound program's timer clock, else 0 (TIMER_CLOCK) — what the effects' tempo count adds a wake there,
- * 0 on the blank clock (EFFECT_STEP) — 1 where the effects cut their own notes
+ * sound program's timer clock, 2 for a driver woken by the blank, else 0 (TIMER_CLOCK,
+ * DRIVER_ON_BLANK) — what the effects' tempo count adds a wake of a driver, 0 with none
+ * (EFFECT_STEP) — 1 where the effects cut their own notes
  * (rg_mix_start_music_note's +cuts+), else 0 — where a song's start sets the tempo count, -1 for nowhere,
  * and the sound driver's habits as bits (see EFFECT_DRIVER_HABITS) — then six numbers each, in the order
  * they were declared — the song it plays (by which the log names it), which entry of rg_game_music holds
@@ -287,7 +288,10 @@ static int32_t level_picked = -1;
  * WAKE_UNITS, a frame FRAME_UNITS, and the first wake is FIRST_UNITS from the start of pass 0. The
  * program keeps the next wake's distance past the blank that started the pass running now, adds a wake
  * each wake and takes a frame off at each blank, so it never divides, never rounds and never drifts. */
-#define TIMER_CLOCK (rg_game_effects[2])
+#define TIMER_CLOCK (rg_game_effects[2] == 1)
+/* A driver woken by the vertical blank (IR::SoundTimeline#driver_on_blank?): the blank clock, with the
+ * timer wake's counts and order (Reference::SoundProgram#wake_driver_at_blank). */
+#define DRIVER_ON_BLANK (rg_game_effects[2] == 2)
 #define TIMER_NUMBERS_AT (EFFECT_ROWS + (EFFECT_COUNT * NUMBERS_PER_EFFECT) + EFFECT_COUNT)
 #define WAKE_UNITS ((int64_t)rg_game_effects[TIMER_NUMBERS_AT])
 /* On the blank clock a frame is one unit, so the stamp of a request a pass sends is the next blank. */
@@ -1483,6 +1487,10 @@ static void rg_music_sound_frame(void) {
     return;
   }
   pick_up_before(FRAME_UNITS, RANK_BLANK_WAKE, KEEPS_LAST_REQUEST);
+  if (DRIVER_ON_BLANK) {
+    timer_wake();
+    return;
+  }
   blank_wake();
 }
 
