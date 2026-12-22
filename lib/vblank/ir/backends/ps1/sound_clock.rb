@@ -37,8 +37,12 @@ module VBlank
             "rt_timer_wake_done" => Watch.new(:wake_returns, []), # ...and is about to return
             "rt_sound_wake" => Watch.new(:blank_wake, []), # the wake of one blank begins
             "rt_sound_wake_done" => Watch.new(:blank_wake_returns, []),
-            "rt_sound_play_here" => Watch.new(:here, []), # a routine of the game's is played where it was reached...
-            "rt_sound_play_here_done" => Watch.new(:here_returns, []), # ...and has run
+            # A request with `this_frame: true` is being stamped, and has been: the row stamped,
+            # and the blank the row is counted from.
+            "rt_sound_send_now" => Watch.new(:calling, []),
+            "rt_sound_send_now_reading" => Watch.new(:count_reading, []), # ...the line counter read
+            "rt_sound_send_now_read" => Watch.new(:count_read, []),
+            "rt_sound_send_now_stamped" => Watch.new(:called, [Runtime::DriverTimer::CALL_ROW, Runtime::DriverTimer::END_FRAME]),
             "rt_sound_stopping" => Watch.new(:stopping, []), # the last pass's requests are played as the game stops...
             "rt_sound_stopping_done" => Watch.new(:stopping_returns, []),
             # The blank's wakes are about to be looked for, with whether the pass is ending, and

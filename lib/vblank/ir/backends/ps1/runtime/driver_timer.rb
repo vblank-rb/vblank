@@ -48,7 +48,16 @@ module VBlank
             MOST_UNITS = 1 << 30
 
             # The plan of a program whose driver names a timer, or nil.
-            def self.plan_of(program) = SoundWakePlan.of(program, most_units: MOST_UNITS)
+            #
+            # A game that stamps calls (`this_frame: true`) counts a line in twice as many units.
+            # A call is one unit past the start of its line, and a row part way down that line
+            # (`sent_after_rows: 48.5`) is after it, so the unit between the two must exist.
+            def self.plan_of(program)
+              return SoundWakePlan.of(program, most_units: MOST_UNITS) unless Lowering::Sound.asks_this_frame?(program)
+
+              plan = SoundWakePlan.of(program, most_units: MOST_UNITS / 2)
+              plan&.with(units: plan.units * 2)
+            end
 
             ON = "rt timer on" # 1 once the first pass's end has started the clock
             NOW = "rt timer now" # Lines counted since the blank that ended the first pass
@@ -67,19 +76,18 @@ module VBlank
             WALKED = "rt timer walked" # The tick of the song walked last
             PUBLISHED = "rt timer published" # How many requests of the queue have their moment
             ROW = "rt timer row" # The row of the request being sent, plus one; nought for none
+            CALL_FRAME_BYTES = 20 # What rt_sound_send_now keeps on the stack
+            ROW_OF_NOW = -1 # ...or this, for a request stamped with the line it is sent on (`this_frame: true`)
+            # The row stamped on the last request with `this_frame: true`, for a checked run.
+            CALL_ROW = "rt timer call row"
             ROW_FRACTION = "rt timer row fraction" # ...and the units of a line past it
             LEVEL_SENT = "rt timer level sent" # The music volume the game last sent
             SONG_BY_PASS = "rt timer song by pass" # The song playing as each pass's end was served, a half each
-            # For a checked run that ends before a pass's end is served: the sound log's count as
-            # the last request with `this_frame: true` was played, and the passes ended by then.
-            HERE_LOGGED = "rt timer here logged"
-            HERE_PASS = "rt timer here pass"
-
             ON_BLANK = "rt timer on blank" # 1 while the wake due on a blank is played ahead of its work
 
             PLACES = [ON, NOW, COUNT_READ, LINE, FRACTION, FRAME, FRAME_END, END_FRAME, SONG_COUNT, SONG_SHARE, EFFECT_COUNT,
                       EFFECT_SHARE, SONG_TICK, EFFECT_TICK, WALKED, PUBLISHED, ROW, ROW_FRACTION, LEVEL_SENT,
-                      HERE_LOGGED, HERE_PASS, ON_BLANK].freeze
+                      ON_BLANK].freeze
 
             # The most requests that wait before they are applied early. One applied early is heard
             # before its pass ends, so the queue holds more than a plain game's; past this the game
@@ -99,20 +107,25 @@ module VBlank
 
             def lines_a_frame = h::LINES_A_FRAME
 
-            def reserve(memory)
+            # +stamps_calls+ for a game that asks for a sound with `this_frame: true`, which keeps
+            # the row it stamped last (CALL_ROW) and takes in what such a request needs.
+            def reserve(memory, stamps_calls: false)
               PLACES.each { |name| memory.reserve(name, 4) }
+              memory.reserve(CALL_ROW, 4) if stamps_calls
               memory.reserve(SONG_BY_PASS, Frame::STEPS_KEPT * 2)
             end
 
             def any?(memory) = memory.reserved?(ON)
 
+            def stamps_calls?(memory) = memory.reserved?(CALL_ROW)
+
             def emit(asm, memory, plan, songs:, effects:, level_from:)
               at = ->(name) { Runtime.at(memory, name) }
-              emit_start(asm, at, plan)
+              emit_start(asm, at, plan, stamps_calls: stamps_calls?(memory))
               emit_now(asm, at)
               emit_step(asm, at, plan)
               emit_runs(asm, at)
-              emit_requests(asm, at, plan, songs, effects, level_from)
+              emit_requests(asm, at, plan, songs, effects, level_from, stamps_calls: stamps_calls?(memory))
               emit_wake(asm, at, memory, plan, songs: songs, effects: effects, level: !level_from.nil?)
               emit_song_kept(asm, at, songs)
             end
@@ -132,15 +145,6 @@ module VBlank
               asm.jr(:ra)
             end
 
-            # A request with `this_frame: true` has just been played: what it logged, kept for the
-            # pass it was asked in.
-            def emit_here_kept(asm, at)
-              asm.lw(:t0, at.call(Sound::LOGGED), :gp)
-              asm.lw(:t1, at.call(Frame::PASSES), :gp)
-              asm.sw(:t0, at.call(HERE_LOGGED), :gp)
-              asm.sw(:t1, at.call(HERE_PASS), :gp)
-            end
-
             def emit_interrupts_off(asm) = asm.mtc0(:zero, R3000::COP0_STATUS)
 
             def emit_interrupts_on(asm)
@@ -150,7 +154,7 @@ module VBlank
 
             # rt_timer_start, as the first pass's end is served, with interrupts off: the clock set
             # from the blank that ended the pass, which is blank FRAMES_TAKEN.
-            def emit_start(asm, at, plan)
+            def emit_start(asm, at, plan, stamps_calls:)
               whole = plan.first.floor
               asm.label("rt_timer_start")
               asm.sw(:zero, at.call(NOW), :gp)
@@ -174,7 +178,9 @@ module VBlank
               asm.sw(:t1, at.call(FRACTION), :gp)
               asm.li(:t0, IR::Tunes::FULL_LEVEL)
               asm.sw(:t0, at.call(SoundClock::LEVEL), :gp)
-              asm.sw(:t0, at.call(LEVEL_SENT), :gp)
+              # Where calls are stamped, a call before the clock started may have sent the volume
+              # already, so what was sent is set to full as the program starts, not here.
+              asm.sw(:t0, at.call(LEVEL_SENT), :gp) unless stamps_calls
               asm.li(:t0, 1)
               asm.sw(:t0, at.call(ON), :gp)
               asm.j("rt_timer_find_frame")
@@ -184,15 +190,24 @@ module VBlank
             # since it was last read. Called with interrupts off, and at least once a frame.
             def emit_now(asm, at)
               asm.label("rt_timer_now")
+              emit_count_read(asm, at, nil)
+              asm.jr(:ra) { asm.sw(:v0, at.call(NOW), :gp) }
+            end
+
+            # v0 = the lines since the clock's nought, for the caller to keep in NOW. +name+, where
+            # given, labels the instruction that reads the count and the one after it, for a
+            # checked run.
+            def emit_count_read(asm, at, name)
               asm.lui(:t1, h::IO >> 16)
+              asm.label("#{name}_reading") if name
               asm.lhu(:t0, h::TIMER1_COUNT & 0xFFFF, :t1)
+              asm.label("#{name}_read") if name
               asm.lw(:t2, at.call(COUNT_READ), :gp)
               asm.lw(:v0, at.call(NOW), :gp)
               asm.subu(:t2, :t0, :t2)
               asm.andi(:t2, :t2, 0xFFFF)
               asm.addu(:v0, :v0, :t2)
               asm.sw(:t0, at.call(COUNT_READ), :gp)
-              asm.jr(:ra) { asm.sw(:v0, at.call(NOW), :gp) }
             end
 
             # rt_timer_step(a0 = a frame), with interrupts off: the next wake played if its moment
@@ -357,11 +372,12 @@ module VBlank
               end
             end
 
-            def emit_requests(asm, at, plan, songs, effects, level_from)
-              emit_send(asm, at)
+            def emit_requests(asm, at, plan, songs, effects, level_from, stamps_calls:)
+              emit_send(asm, at, stamps_calls)
               emit_act(asm, at, plan, songs, effects)
-              emit_pick_up(asm, at, plan)
+              emit_pick_up(asm, at, stamps_calls)
               emit_publish(asm, at, level_from)
+              emit_send_level(asm, at, level_from) if stamps_calls && level_from
               asm.label("rt_timer_level")
               asm.jr(:ra) { asm.sw(:a0, at.call(SoundClock::LEVEL), :gp) }
             end
@@ -375,7 +391,7 @@ module VBlank
             # back as they were: the end of a pass sends with them off already. The two
             # instructions after they go off are for the processor, which can still take an
             # interrupt for that long (psx-spx, "COP0 - Exception Handling").
-            def emit_send(asm, at)
+            def emit_send(asm, at, stamps_calls)
               queue = at.call(SoundClock::QUEUE)
               asm.label("rt_sound_send")
               asm.mfc0(:v1, R3000::COP0_STATUS)
@@ -402,36 +418,49 @@ module VBlank
               # take before its pass ends.
               asm.label("rt_sound_send_at_row")
               asm.sw(:zero, at.call(ROW), :gp)
+              asm.bltz(:t2, "rt_sound_send_now") if stamps_calls
               asm.addiu(:t2, :t2, -1) # the row
               asm.lw(:t3, at.call(ROW_FRACTION), :gp)
               asm.sw(:zero, at.call(ROW_FRACTION), :gp)
               asm.lw(:t4, at.call(END_FRAME), :gp) # the blank this pass started at
+              emit_insert(asm, at, "rt_sound_send", appends: true)
+              asm.jr(:ra) { asm.mtc0(:v1, R3000::COP0_STATUS) }
+              emit_send_now(asm, at) if stamps_calls
+            end
+
+            # A request put in its place among those with a moment: t0, a0 and a1 its words, t2,
+            # t3 and t4 its row, fraction and frame, and t1 the place every request up to it moves
+            # up into, which is the end of the queue for a new one (+appends+). +name+ is the
+            # start of its labels.
+            def emit_insert(asm, at, name, appends:)
+              queue = at.call(SoundClock::QUEUE)
+              asm.label("#{name}_dated")
               asm.lw(:t5, at.call(PUBLISHED), :gp) # its place, from the end of those with a moment
-              asm.label("rt_sound_send_place")
-              asm.beq(:t5, :zero, "rt_sound_send_placed")
+              asm.label("#{name}_place")
+              asm.beq(:t5, :zero, "#{name}_placed")
               asm.addiu(:t6, :t5, -1)
               emit_request_at(asm, :t6)
               asm.lw(:t7, queue + FRAME_AT, :t9)
-              asm.bne(:t7, :t4, "rt_sound_send_placed")
+              asm.bne(:t7, :t4, "#{name}_placed")
               asm.lw(:t7, queue + ROW_AT, :t9)
               asm.slt(:t8, :t2, :t7)
-              asm.bne(:t8, :zero, "rt_sound_send_earlier")
-              asm.bne(:t2, :t7, "rt_sound_send_placed")
+              asm.bne(:t8, :zero, "#{name}_earlier")
+              asm.bne(:t2, :t7, "#{name}_placed")
               asm.lw(:t7, queue + ROW_FRACTION_AT, :t9)
               asm.slt(:t7, :t3, :t7)
-              asm.beq(:t7, :zero, "rt_sound_send_placed")
-              asm.label("rt_sound_send_earlier")
-              asm.b("rt_sound_send_place") { asm.move(:t5, :t6) }
-              asm.label("rt_sound_send_placed")
+              asm.beq(:t7, :zero, "#{name}_placed")
+              asm.label("#{name}_earlier")
+              asm.b("#{name}_place") { asm.move(:t5, :t6) }
+              asm.label("#{name}_placed")
               asm.move(:v0, :t3) # the copies below use t3
               asm.move(:t6, :t1) # every request from there on moves up one, the last first
-              asm.label("rt_sound_send_up")
-              asm.beq(:t6, :t5, "rt_sound_send_write")
+              asm.label("#{name}_up")
+              asm.beq(:t6, :t5, "#{name}_write")
               emit_request_at(asm, :t6)
               asm.addiu(:t3, :t9, -REQUEST_BYTES)
               emit_copy_request(asm, at, :t3, :t9)
-              asm.b("rt_sound_send_up") { asm.addiu(:t6, :t6, -1) }
-              asm.label("rt_sound_send_write")
+              asm.b("#{name}_up") { asm.addiu(:t6, :t6, -1) }
+              asm.label("#{name}_write")
               emit_request_at(asm, :t5)
               asm.sw(:t0, queue, :t9)
               asm.sw(:a0, queue + 4, :t9)
@@ -439,12 +468,107 @@ module VBlank
               asm.sw(:t4, queue + FRAME_AT, :t9)
               asm.sw(:t2, queue + ROW_AT, :t9)
               asm.sw(:v0, queue + ROW_FRACTION_AT, :t9)
-              asm.addiu(:t1, :t1, 1)
-              asm.sw(:t1, at.call(SoundClock::QUEUED), :gp)
+              if appends
+                asm.addiu(:t1, :t1, 1)
+                asm.sw(:t1, at.call(SoundClock::QUEUED), :gp)
+              end
               asm.lw(:t1, at.call(PUBLISHED), :gp)
               asm.addiu(:t1, :t1, 1)
               asm.sw(:t1, at.call(PUBLISHED), :gp)
-              asm.jr(:ra) { asm.mtc0(:v1, R3000::COP0_STATUS) }
+            end
+
+            # rt_sound_send_now, from rt_sound_send with interrupts off: the row is the line the
+            # call is on, counted from the blank this pass started at, however many frames on, and
+            # one unit of a line past its start. So a wake due part way through that line, which
+            # runs at the next line's tick, takes the request, and one due at its start, which has
+            # run, does not. Before the clock runs the row is nought, and the unit still puts the
+            # call behind a request at row nought.
+            #
+            # What the pass sent before with no moment goes first, at the call's moment and in the
+            # order sent (Reference::SoundProgram#deliver_at_call). The game's own sound stays for
+            # the pass's end, which plays it.
+            def emit_send_now(asm, at)
+              queue = at.call(SoundClock::QUEUE)
+              asm.label("rt_sound_send_now")
+              asm.addiu(:sp, :sp, -CALL_FRAME_BYTES)
+              asm.sw(:ra, 0, :sp)
+              asm.sw(:t0, 4, :sp)
+              asm.sw(:v1, 8, :sp)
+              asm.sw(:a0, 12, :sp)
+              asm.sw(:a1, 16, :sp)
+              asm.lw(:t3, at.call(ON), :gp)
+              asm.move(:v0, :zero)
+              asm.beq(:t3, :zero, "rt_sound_send_now_found")
+              emit_count_read(asm, at, "rt_sound_send_now") # its own copy, so a checked run sees the read
+              asm.sw(:v0, at.call(NOW), :gp)
+              asm.lw(:t3, at.call(FRAME_END), :gp)
+              asm.addiu(:t3, :t3, -lines_a_frame) # the line the next wake's frame started on
+              asm.subu(:v0, :v0, :t3)
+              asm.lw(:t3, at.call(FRAME), :gp)
+              asm.lw(:t4, at.call(END_FRAME), :gp)
+              asm.subu(:t3, :t3, :t4) # the frames from the pass's blank to that one
+              asm.label("rt_sound_send_now_on")
+              asm.blez(:t3, "rt_sound_send_now_back")
+              asm.addiu(:t3, :t3, -1)
+              asm.b("rt_sound_send_now_on") { asm.addiu(:v0, :v0, lines_a_frame) }
+              asm.label("rt_sound_send_now_back")
+              asm.bgez(:t3, "rt_sound_send_now_found")
+              asm.addiu(:t3, :t3, 1)
+              asm.b("rt_sound_send_now_back") { asm.addiu(:v0, :v0, -lines_a_frame) }
+              asm.label("rt_sound_send_now_found")
+              asm.sw(:v0, at.call(CALL_ROW), :gp)
+              asm.label("rt_sound_send_now_stamped") # (PS1::SoundClock)
+              asm.lw(:a2, at.call(PUBLISHED), :gp) # the next request with no moment to look at
+              asm.label("rt_sound_send_now_waiting")
+              asm.lw(:t0, at.call(SoundClock::QUEUED), :gp)
+              asm.beq(:a2, :t0, "rt_sound_send_now_call")
+              emit_request_at(asm, :a2)
+              asm.lw(:t0, queue, :t9)
+              asm.la(:t1, "rt_own_sound")
+              asm.beq(:t0, :t1, "rt_sound_send_now_waits")
+              asm.lw(:a0, queue + 4, :t9)
+              asm.lw(:a1, queue + 8, :t9)
+              asm.move(:t1, :a2)
+              emit_call_stamp(asm, at)
+              emit_insert(asm, at, "rt_sound_send_now", appends: false)
+              asm.label("rt_sound_send_now_waits")
+              asm.b("rt_sound_send_now_waiting") { asm.addiu(:a2, :a2, 1) }
+              asm.label("rt_sound_send_now_call")
+              asm.lw(:ra, 0, :sp)
+              asm.lw(:t0, 4, :sp)
+              asm.lw(:v1, 8, :sp)
+              asm.lw(:a0, 12, :sp)
+              asm.lw(:a1, 16, :sp)
+              asm.addiu(:sp, :sp, CALL_FRAME_BYTES)
+              asm.lw(:t1, at.call(SoundClock::QUEUED), :gp)
+              emit_call_stamp(asm, at)
+              asm.b("rt_sound_send_dated")
+            end
+
+            # The stamp of the call being sent: t2, t3 and t4 its row, fraction and frame.
+            def emit_call_stamp(asm, at)
+              asm.lw(:t2, at.call(CALL_ROW), :gp)
+              asm.li(:t3, 1) # the unit past the line's start
+              asm.lw(:t4, at.call(END_FRAME), :gp)
+            end
+
+            # rt_timer_send_level, before a request with `this_frame: true`: the music volume, where
+            # it moved, sent as a plain request, so the call takes it with it.
+            def emit_send_level(asm, at, level_from)
+              asm.label("rt_timer_send_level")
+              asm.addiu(:sp, :sp, -4)
+              asm.sw(:ra, 0, :sp)
+              asm.li(:t0, level_from)
+              asm.lw(:a0, 0, :t0)
+              asm.lw(:t1, at.call(LEVEL_SENT), :gp)
+              asm.beq(:a0, :t1, "rt_timer_send_level_sent")
+              asm.sw(:a0, at.call(LEVEL_SENT), :gp)
+              asm.la(:t0, "rt_timer_level")
+              asm.jal("rt_sound_send")
+              asm.label("rt_timer_send_level_sent")
+              asm.lw(:ra, 0, :sp)
+              asm.addiu(:sp, :sp, 4)
+              asm.jr(:ra)
             end
 
             # The queue applied to make room, with interrupts as the sender had them, then the send
@@ -570,7 +694,7 @@ module VBlank
             end
 
             # rt_timer_pick_up: the requests whose moment is not after the next wake's, acted on.
-            def emit_pick_up(asm, at, _plan)
+            def emit_pick_up(asm, at, stamps_calls)
               queue = at.call(SoundClock::QUEUE)
               asm.label("rt_timer_pick_up")
               asm.move(:a0, :zero)
@@ -584,6 +708,23 @@ module VBlank
               asm.label("rt_timer_pick_up_next")
               asm.beq(:a0, :t0, "rt_timer_act")
               emit_request_at(asm, :a0)
+              if stamps_calls
+                emit_row_compare_across_frames(asm, queue)
+              else
+                emit_row_compare(asm, queue)
+              end
+              asm.lw(:t3, queue + ROW_FRACTION_AT, :t9)
+              asm.lw(:t4, at.call(FRACTION), :gp)
+              asm.slt(:t4, :t4, :t3)
+              asm.bne(:t4, :zero, "rt_timer_act")
+              asm.label("rt_timer_pick_up_due")
+              asm.b("rt_timer_pick_up_next") { asm.addiu(:a0, :a0, 1) }
+            end
+
+            # The request whose place is in t9 held to the wake, on to rt_timer_act where it is not
+            # due and to rt_timer_pick_up_due where its row is past. A request at a row is at a row
+            # of its own frame, so one of an earlier frame is due.
+            def emit_row_compare(asm, queue)
               asm.lw(:t3, queue + FRAME_AT, :t9)
               asm.slt(:t4, :t3, :t1)
               asm.bne(:t4, :zero, "rt_timer_pick_up_due")
@@ -592,12 +733,25 @@ module VBlank
               asm.slt(:t4, :t2, :t3)
               asm.bne(:t4, :zero, "rt_timer_act")
               asm.bne(:t2, :t3, "rt_timer_pick_up_due")
-              asm.lw(:t3, queue + ROW_FRACTION_AT, :t9)
-              asm.lw(:t4, at.call(FRACTION), :gp)
-              asm.slt(:t4, :t4, :t3)
+            end
+
+            # The same in a game that stamps calls: a request sent frames into a long pass has a row
+            # past the frame, so t5 is the wake's line counted from the blank the row is counted
+            # from.
+            def emit_row_compare_across_frames(asm, queue)
+              asm.lw(:t3, queue + FRAME_AT, :t9)
+              asm.subu(:t4, :t1, :t3)
+              asm.bltz(:t4, "rt_timer_act")
+              asm.move(:t5, :t2)
+              asm.label("rt_timer_pick_up_frame")
+              asm.blez(:t4, "rt_timer_pick_up_row")
+              asm.addiu(:t4, :t4, -1)
+              asm.b("rt_timer_pick_up_frame") { asm.addiu(:t5, :t5, lines_a_frame) }
+              asm.label("rt_timer_pick_up_row")
+              asm.lw(:t3, queue + ROW_AT, :t9)
+              asm.slt(:t4, :t5, :t3)
               asm.bne(:t4, :zero, "rt_timer_act")
-              asm.label("rt_timer_pick_up_due")
-              asm.b("rt_timer_pick_up_next") { asm.addiu(:a0, :a0, 1) }
+              asm.bne(:t5, :t3, "rt_timer_pick_up_due")
             end
 
             # rt_timer_publish: the pass is over and END_FRAME is the blank that ended it. The music

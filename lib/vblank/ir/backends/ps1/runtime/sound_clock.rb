@@ -19,10 +19,11 @@ module VBlank
           # A sound request is not acted on where the game makes it. It is kept in a queue
           # (rt_sound_send), and the queue is applied at the blank that ends the pass, before that
           # blank's wake, as the interpreter stamps a pass's requests
-          # (IR::SoundTimeline#plain_stamp_frame). So the wakes of a long pass's earlier blanks hear
-          # nothing of it. A request with `this_frame: true` applies the queue and plays at once
-          # (rt_sound_play_here), where the game's code reaches it: one reached after frames of a
-          # pass's work is late by them, and is heard and logged after the wakes of those frames.
+          # (IR::SoundTimeline#plain_stamp_frame). So the wakes of a long pass's earlier blanks
+          # hear nothing of it. A request with `this_frame: true` in a game with no timer applies
+          # the queue and plays at once (rt_sound_play_here), where the game's code reaches it. On
+          # a timer it joins the queue with the line it was sent on (DriverTimer's
+          # rt_sound_send_now).
           #
           # ### Who may run it
           #
@@ -62,10 +63,10 @@ module VBlank
 
             # +timer+ for a game whose sound driver names one, whose requests carry their moment
             # (DriverTimer).
-            def reserve(memory, timer: false)
+            def reserve(memory, timer: false, stamps_calls: false)
               [QUEUED, LOCK, ENDING, STARTED, DONE, LEVEL, OWN_STATE].each { |name| memory.reserve(name, 4) }
               memory.reserve(QUEUE, timer ? DriverTimer::MOST_REQUESTS * DriverTimer::REQUEST_BYTES : MOST_REQUESTS * REQUEST_BYTES)
-              DriverTimer.reserve(memory) if timer
+              DriverTimer.reserve(memory, stamps_calls: stamps_calls) if timer
             end
 
             def emit(asm, memory, songs:, samples:, effects:, level_from: nil, timer: nil)
@@ -81,7 +82,7 @@ module VBlank
                 emit_blank(asm, at)
                 emit_frame(asm, at, samples)
               end
-              emit_play_here(asm, at, songs, effects, timer)
+              emit_play_here(asm, at, songs, effects) unless timer
               emit_unbroken(asm, samples)
               emit_own_sound(asm, memory, songs)
               emit_wake(asm, songs, samples)
@@ -176,7 +177,7 @@ module VBlank
 
             # rt_sound_play_here(t0 = a routine, a0 and a1 what it is handed): what was kept
             # applied, and the routine run now, with the interrupt held off the player.
-            def emit_play_here(asm, at, songs, effects, timer)
+            def emit_play_here(asm, at, songs, effects)
               HERE.each do |routine|
                 next unless routine_made?(routine, songs, false, effects)
 
@@ -196,14 +197,7 @@ module VBlank
               asm.move(:a0, :s1)
               asm.move(:a1, :s2)
               asm.jalr(:s0)
-              asm.label("rt_sound_play_here_done") # the routine has run (PS1::SoundClock)
-              DriverTimer.emit_here_kept(asm, at) if timer
               asm.sw(:zero, at.call(LOCK), :gp)
-              if timer # the wakes that came due meanwhile, and any blank's ahead of them
-                DriverTimer.emit_interrupts_off(asm)
-                asm.jal("rt_sound_blank")
-                DriverTimer.emit_interrupts_on(asm)
-              end
               Music.leave(asm, %i[s0 s1 s2])
             end
 

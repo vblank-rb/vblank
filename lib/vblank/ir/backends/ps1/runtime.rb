@@ -54,7 +54,7 @@ module VBlank
           # the pads it reads (+pads+, Pads.pads_read).
           def reserve(memory, faces:, sound: false, songs: false, follows_level: false, effects: 0, holds_music: false, notes: {},
                       samples: false, recorded_pans: false, glides: false, tiles: false, colors: false, by_number: false,
-                      over_picture: false, counted: false, pads: 1, timer: false, effects_at_once: nil)
+                      over_picture: false, counted: false, pads: 1, timer: false, effects_at_once: nil, stamps_calls: false)
             Faces.reserve(memory) if faces
             Frame.reserve(memory, counted: counted)
             Pads.reserve(memory, pads: pads)
@@ -63,7 +63,7 @@ module VBlank
             Tiles.reserve_sprites(memory) if over_picture
             Colors.reserve(memory) if colors
             Sound.reserve(memory) if sound
-            SoundClock.reserve(memory, timer: timer) if sound
+            SoundClock.reserve(memory, timer: timer, stamps_calls: stamps_calls) if sound
             Recordings.reserve(memory, sides: recorded_pans, glides: glides) if samples
             Music.reserve(memory, follows_level: follows_level, effects: effects, holds: holds_music, timer: timer, **notes) if songs
             EffectsAtOnce.reserve(memory) if effects_at_once && effects.positive?

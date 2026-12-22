@@ -148,7 +148,7 @@ a test fails when the two differ. The Advance's answers are in `.claude/dsl/game
 - `fade_music_in` — works: the same as on the Advance.
 - `fade_music_out` — works: the same as on the Advance.
 - `legacy_sound` — works: the same as on the Advance.
-- `sound_driver` — works: the timer (`interrupts_per_second:`) works, with `effects_start: :on_next_tick`, `silent_music_stops_ticks: true`, `effects_at_once:` and a request's `sent_after_rows:`.
+- `sound_driver` — works: the timer (`interrupts_per_second:`) works, with `effects_start: :on_next_tick`, `silent_music_stops_ticks: true`, `effects_at_once:`, a request's `sent_after_rows:`, and `this_frame: true` on a song or a sound effect, which the first wake after the call takes up.
 - `sound_driver_clock` — works: a game that changes its sound driver's clock is refused: this build does not make it yet.
 - `songs` — works: see `song`. A recorded note with `glides: true` carries on the note sounding at a new pitch, loudness and side: it goes on from where it has got to, and the voice is not struck again. A note on the noise voice can have its own `metallic:`, and a note on the wave voice can have its own `wave:`. The note sets them when it starts. If the game sets its music volume, such a note is refused: this build does not make it yet.
 - `sound_effects` — works: see `song`. A recorded note of a Score with `note_fade_out:` falls to silence over the frame after it ends, the nearest the mixer can come to a shorter fade.

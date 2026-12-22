@@ -198,7 +198,8 @@ RG_REQUEST_LEVEL = 4
 RG_RANK_PASS_END = 0
 RG_RANK_BLANK_WAKE = 1
 RG_RANK_ROW = 2
-RG_RANK_TIMER_WAKE = 3
+RG_RANK_CALL = 3
+RG_RANK_TIMER_WAKE = 4
 
 # A request kept for a wake: its kind, the effect or song (-1 naming none), whether held or the level,
 # its rank and order, and its stamp in units past the pass's first blank.
@@ -290,6 +291,20 @@ def rg_music_row_request_one_of(songs, count, which, at)
 end
 
 def rg_music_stop = rg_deliver_plain(RG_REQUEST_STOP, 0)
+
+# A `this_frame:` request on the timer has just been sent, at row 0 (rg_music.c's
+# rg_music_call_made).
+def rg_music_call_made
+  call = @rg_requests.last
+  rg_deliver_level(@rg_level_variable.call) if @rg_level_variable
+  call.rank = RG_RANK_CALL
+  @rg_requests.each do |request|
+    next unless request.rank == RG_RANK_PASS_END && request.at == rg_frame_units
+
+    request.at = 0
+    request.rank = RG_RANK_CALL
+  end
+end
 
 def rg_music_hold(held) = rg_deliver_plain(RG_REQUEST_HOLD, held != 0 ? 1 : 0)
 
@@ -1334,7 +1349,7 @@ end
 def rg_visit_requests(count)
   kept = @rg_requests.map { |r| RgRequestFields.new(kind: r.kind, value: r.value, rank: r.rank, order: r.order, at: r.at) }
   kept = rg_state_records("music.requests", kept, RgRequestFields, count)
-  unless kept.all? { |r| r.kind.between?(RG_REQUEST_EFFECT, RG_REQUEST_LEVEL) && r.rank.between?(RG_RANK_PASS_END, RG_RANK_ROW) }
+  unless kept.all? { |r| r.kind.between?(RG_REQUEST_EFFECT, RG_REQUEST_LEVEL) && r.rank.between?(RG_RANK_PASS_END, RG_RANK_CALL) }
     rg_state_refuse_damaged("a sound request is of a kind there is not")
   end
   @rg_requests = kept.map { |r| RgRequest.new(r.kind, r.value, r.rank, r.order, r.at) }

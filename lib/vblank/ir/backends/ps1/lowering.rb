@@ -421,6 +421,11 @@ module VBlank
             asm = R3000.new("game data", holds: TABLES_HOLDING)
             asm.label("game_starts")
             @starts.each { |address, value| asm.data_words(address, value) }
+            # Where calls are stamped, the volume the game last sent is full from the program's
+            # start (Runtime::DriverTimer#emit_start).
+            if Runtime::DriverTimer.stamps_calls?(@memory)
+              asm.data_words(@memory[Runtime::DriverTimer::LEVEL_SENT], IR::Tunes::FULL_LEVEL)
+            end
             asm.data_words(0)
             asm.label("game_lists")
             @lists.each_value do |list|

@@ -6,8 +6,8 @@ require "ps1_pass_work"
 require "ractor_workers"
 require "delegate"
 
-# A wake of the sound driver's timer that cannot be played when its moment comes: the game's own
-# code is in the player, interrupts are off, or the blank before it has not been served. Each is
+# A wake of the sound driver's timer that cannot be played when its moment comes: interrupts are
+# off, or the blank before it has not been served. Each is
 # played once it can be, in its place among the blanks' wakes.
 #
 # The game plays a looping recording too short to last a frame, which every blank's wake logs as it
@@ -24,24 +24,23 @@ class TestPS1SoundDriverHeldWakes < Minitest::Test
   # Turns of the loop below that take about +frames+ frames: it is three instructions a turn.
   def self.turns_for(frames) = (frames * 190_000).round
 
-  # An assembler that puts a loop in after every call of the routine in a register +register+,
-  # with interrupts off for it where +held+.
-  class DelayedAfterCall < SimpleDelegator
-    def initialize(asm, register, turns)
+  # An assembler that puts a loop in after every call of the routine at +label+.
+  class DelayedAfterJump < SimpleDelegator
+    def initialize(asm, label, turns)
       super(asm)
-      @register = register
+      @label = label
       @turns = turns
     end
 
-    def jalr(register, &)
-      __getobj__.jalr(register, &)
-      return unless register == @register
+    def jal(label, &)
+      __getobj__.jal(label, &)
+      return unless label == @label
 
       asm = __getobj__
       asm.li(:t8, @turns)
-      asm.label("delayed_after_call")
+      asm.label("delayed_after_jump")
       asm.addiu(:t8, :t8, -1)
-      asm.bne(:t8, :zero, "delayed_after_call")
+      asm.bne(:t8, :zero, "delayed_after_jump")
     end
   end
 
@@ -113,20 +112,45 @@ class TestPS1SoundDriverHeldWakes < Minitest::Test
     assert_plays_as_the_interpreter(game(wake_after_the_blank(0), turns: turns))
   end
 
-  # The blank comes while a request played where it was asked has the player, so its wake waits
-  # for the player. So must the timer's wake a line after it.
-  def test_a_blank_that_comes_while_the_game_has_the_player_is_served_before_the_wakes_after_it
-    delayed = lambda do |asm, at, songs, effects, timer|
-      __real_emit_play_here(DelayedAfterCall.new(asm, :s0, TestPS1SoundDriverHeldWakes.turns_for(1.5)), at, songs, effects, timer)
+  # More requests in one pass than the queue holds: it is applied to make room, with a wake kept
+  # off the player meanwhile. The blank that comes while it is has its wake once the player is
+  # free, and so does the timer's wake a line after it. Stops of a song that was never started
+  # are heard nowhere, so applying them early shows in nothing.
+  def test_a_blank_that_comes_while_a_full_queue_has_the_player_is_served_before_the_wakes_after_it
+    delayed = lambda do |asm, at|
+      turns = TestPS1SoundDriverHeldWakes.turns_for(1.5)
+      __real_emit_apply_full_queue(DelayedAfterJump.new(asm, "rt_sound_apply", turns), at)
     end
-    program = game(wake_after_the_blank(20), this_frame: true)
-    while_swapped(SoundClock, :emit_play_here, delayed) { assert_plays_as_the_interpreter(program) }
+    program = full_queue_game(wake_after_the_blank(20))
+    while_swapped(PS1::Runtime::DriverTimer, :emit_apply_full_queue, delayed) { assert_plays_as_the_interpreter(program) }
   end
 
-  # A request with `this_frame: true` is played as the game's code reaches it. A pass that works
-  # for frames first reaches it late, after the wakes of those frames, and it is heard there: it
-  # is not put back ahead of them. So it is logged after what those wakes logged. The interpreter's
-  # passes take no time, so this is held to the same game with no work, not to the interpreter.
+  private def full_queue_game(driver)
+    tune = Game.tune
+    requests = PS1::Runtime::DriverTimer::MOST_REQUESTS + 1
+    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
+    builder.instance_eval do
+      enable_sound
+      sound_driver(**driver)
+      clip = sample :clip, pcm: (([100] * 15) + ([-100] * 15)).pack("c*"), rate: 13_000
+      songs :music, [tune]
+      count = var(:count, 0)
+      game_loop do
+        clip.play loop: true if count == 0
+        repeat(requests) { stop_music } if count == 14
+        count = count + 1
+        wait_vblank
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+
+  # A request with `this_frame: true` is stamped as the game's code reaches it. A pass that works
+  # for frames first reaches it late, after the wakes of those frames, and it is heard after them:
+  # it is not put back ahead of them. So it is logged after what those wakes logged. The
+  # interpreter's passes take no time, so this is held to the same game with no work, not to the
+  # interpreter.
   def test_a_request_reached_after_frames_of_work_is_heard_after_the_wakes_of_those_frames
     turns = PS1PassWork.turns_ending_within(800..1000)
     at_once = blanks_logged_before_the_song(0)

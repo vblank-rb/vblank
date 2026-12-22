@@ -314,12 +314,12 @@ static int32_t walked = -1;    /* the tick of the song the player walked last, o
  * would pick every one up in the order sent, and nothing between reads what they change, so the two
  * are the same. */
 enum { REQUEST_EFFECT, REQUEST_SONG, REQUEST_STOP, REQUEST_HOLD, REQUEST_LEVEL };
-enum { RANK_PASS_END = 0, RANK_BLANK_WAKE = 1, RANK_ROW = 2, RANK_TIMER_WAKE = 3 };
+enum { RANK_PASS_END = 0, RANK_BLANK_WAKE = 1, RANK_ROW = 2, RANK_CALL = 3, RANK_TIMER_WAKE = 4 };
 
 typedef struct {
   int32_t kind;  /* REQUEST_ */
   int32_t value; /* the effect or song (-1 for a number naming none), whether held, or the level */
-  int32_t rank;  /* RANK_PASS_END or RANK_ROW */
+  int32_t rank;  /* RANK_PASS_END, RANK_ROW or RANK_CALL */
   int32_t order; /* the order the game sent it in */
   int64_t at;    /* its stamp, in units past the pass's first blank */
 } sound_request;
@@ -457,6 +457,20 @@ void rg_music_row_request_one_of(const int32_t *songs, int32_t count, int32_t wh
 }
 
 void rg_music_stop(void) { deliver_plain(REQUEST_STOP, 0); }
+
+/* A `this_frame:` request on the timer has just been sent, at row 0 (Reference::SoundProgram#deliver_at_call):
+ * it comes after what is sent at that row, and what the pass sent before it with no row goes with it, at its
+ * moment and in the order sent, the music volume as it is now among them. */
+void rg_music_call_made(void) {
+  int32_t call = request_count - 1;
+  if (level_variable) deliver_level(*level_variable);
+  requests[call].rank = RANK_CALL;
+  for (int32_t i = 0; i < request_count; i++) {
+    if (requests[i].rank != RANK_PASS_END || requests[i].at != FRAME_UNITS) continue;
+    requests[i].at = 0;
+    requests[i].rank = RANK_CALL;
+  }
+}
 
 /* The tune stays where it is, or carries on (Reference::Player#hold). */
 void rg_music_hold(int32_t held) { deliver_plain(REQUEST_HOLD, held != 0); }
@@ -1778,7 +1792,7 @@ static void rg_music_visit_sound_state(void) {
   rg_state_numbers("music.requests", kept, request_count * REQUEST_STATE_NUMBERS);
   for (int32_t i = 0; reading && i < request_count; i++) {
     const int64_t *n = kept + (int64_t)i * REQUEST_STATE_NUMBERS;
-    if (n[0] < REQUEST_EFFECT || n[0] > REQUEST_LEVEL || n[2] < RANK_PASS_END || n[2] > RANK_ROW) rg_state_refuse_damaged("a sound request is of a kind there is not");
+    if (n[0] < REQUEST_EFFECT || n[0] > REQUEST_LEVEL || n[2] < RANK_PASS_END || n[2] > RANK_CALL) rg_state_refuse_damaged("a sound request is of a kind there is not");
     requests[i] = (sound_request){(int32_t)n[0], (int32_t)n[1], (int32_t)n[2], (int32_t)n[3], n[4]};
   }
   free(kept);

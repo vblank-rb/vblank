@@ -120,11 +120,6 @@ class TestPS1WakeOrder < Minitest::Test
     assert_match(/started or let go at clock 250/, moments(arrivals).key_write_difference([[PS1::WakeMoments::KEY_REGISTERS.first, 1, 250]]))
   end
 
-  def test_a_voice_let_go_inside_a_sound_played_where_it_was_reached_is_in_its_place
-    arrivals = [timed(:here, 100), timed(:here_returns, 200)]
-    assert_nil moments(arrivals).key_write_difference([[PS1::WakeMoments::KEY_REGISTERS.last, 1, 199]])
-  end
-
   def test_a_blank_found_waiting_while_the_pass_is_not_ending_must_be_served_before_the_next_interrupt
     left = [timed(:blank_irq, 10, 0, 1), timed(:blank_serving, 20, 0), timed(:blank_wake, 30), timed(:blank_irq, 40, 0, 1)]
     assert_nil moments(left).deferral_difference
@@ -353,7 +348,7 @@ class TestPS1WakeOrder < Minitest::Test
   end
 
   def test_a_cartridge_whose_wake_clock_starts_twenty_lines_off_is_refused
-    off = ->(asm, at, plan) { __real_emit_start(NoughtOff.new(asm, 20), at, plan) }
+    off = ->(asm, at, plan, **how) { __real_emit_start(NoughtOff.new(asm, 20), at, plan, **how) }
     assert_match(/was entered at clock \d+, before its line began/, played_with(Runtime::DriverTimer, :emit_start, off, game({ interrupts_per_second: 120 })))
   end
 

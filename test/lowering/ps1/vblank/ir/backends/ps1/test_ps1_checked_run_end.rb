@@ -10,7 +10,6 @@ class TestPS1CheckedRunEnd < Minitest::Test
 
   # Turns of an empty loop that make a pass take four frames.
   LONG = 130_000
-  STORE_HALF = 0x29 # The opcode of the R3000's store of a half word
 
   # A checked run whose cartridge is broken as it plays: +fault+ is handed the run, to write to
   # the console's memory, once, at the first frame boundary with +pass+ passes ended that finds
@@ -241,14 +240,12 @@ class TestPS1CheckedRunEnd < Minitest::Test
     assert_disagrees(run, game(ask: :beep, asked_in: 10), 20, /start voices 0010 that no entry was waiting to start/)
   end
 
-  # The write that starts the voices of the first half of the register turned into no
-  # instruction, so the beep waits through the next write of the keys.
+  # The runtime's switch for writing the chip turned off before the beep is asked of its voice, so
+  # the beep is logged, its voice is never marked to start, and the next write of the keys goes by
+  # without it. The fault is in memory the program reads: code written over while it runs may
+  # still be in the processor's cache, so whether it took would depend on where the code lies.
   def test_a_beep_not_started_by_the_next_write_of_the_keys_is_refused
-    run = Broken.new(pass: 11, waiting: true) do |r|
-      from, to = %w[rt_sound_keys_on rt_sound_keys_done].map { |label| r.code_place(label) }
-      store = (from...to).step(4).find { |at| r.peek(at) >> 26 == STORE_HALF }
-      r.poke(store, 0)
-    end
+    run = Broken.new(pass: 11, waiting: true) { |r| r.poke(r.place(PS1::Runtime::Sound::ON), 0) }
 
     assert_disagrees(run, game(extras: false, ask: :beep, asked_in: 10), 20, /without starting voices 0010/)
   end

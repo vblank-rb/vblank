@@ -1461,6 +1461,7 @@ module VBlank
         # or here when the game set `this_frame: true`.
         def exec_play_song(node)
           return @sound.deliver(:song, [node.name], at_row: row_stamp(node)) unless node.this_frame
+          return deliver_at_call(:song, [node.name]) if stamped_at_call?
 
           @sound.play_here(@screen_frame) do
             @player.request_song(node.name)
@@ -1473,6 +1474,7 @@ module VBlank
         def exec_play_from_list(node)
           which = eval_value(node.which)
           return @sound.deliver(:song_in_list, [node.name, which], at_row: row_stamp(node)) unless node.this_frame
+          return deliver_at_call(:song_in_list, [node.name, which]) if stamped_at_call?
 
           @sound.play_here(@screen_frame) { start_song_here if @player.request_song_at(node.name, which) }
         end
@@ -1482,9 +1484,14 @@ module VBlank
         def exec_play_sound_effect(node)
           which = eval_value(node.which)
           return @sound.deliver(:effect, [node.name, which], at_row: row_stamp(node)) unless node.this_frame
+          return deliver_at_call(:effect, [node.name, which]) if stamped_at_call?
 
           @sound.play_here(@screen_frame) { @player.request_effect(node.name, which, this_frame: true) }
         end
+
+        # Whether a request with `this_frame: true` is stamped at its call and taken up by the
+        # timer's next wake, rather than played where the game asks.
+        def stamped_at_call? = @sound_timeline.timer? && !@console.timer_this_frame_plays_at_call
 
         # The moment a request sent at a row (`sent_after_rows:`) is stamped with: that many screen
         # lines after the blank that started this pass (IR::SoundTimeline#row). Nil for a plain
@@ -1533,6 +1540,20 @@ module VBlank
         # Whether the game's play and stop of a recording are heard at a wake
         # (#recording_calls_heard_at_wake) in a game whose sound driver names a timer.
         def recording_calls_wait_for_wake? = @recording_calls_at_wake && @sound_timeline.timer?
+
+        # A request with `this_frame: true` on the timer. The music volume goes first, as it is now,
+        # so one the pass set before the call is heard with it (SoundProgram#deliver_at_call).
+        def deliver_at_call(kind, details)
+          send_music_level
+          @sound.deliver_at_call(@screen_frame, kind, details)
+        end
+
+        # The game's music volume sent to the sound program. A program that never called
+        # `music_volume` has no level, rather than a level of 0.
+        def send_music_level
+          level = @vars.fetch(IR::Tunes::LEVEL, nil)
+          @sound.deliver(:level, [level]) unless level.nil?
+        end
 
         # +play+, a recording's start or stop, handed to the sound program to run at the wake that
         # hears it (SoundProgram#deliver, :recording).
@@ -1657,10 +1678,8 @@ module VBlank
           # before it is heard too (Mixer#start).
           #
           # The sound program runs lazily, here, through every blank the pass spanned, with every
-          # request the pass sent stamped (SoundProgram), the music volume it left among them. A
-          # program that never called `music_volume` has no level, rather than a level of 0.
-          level = @vars.fetch(IR::Tunes::LEVEL, nil)
-          @sound.deliver(:level, [level]) unless level.nil?
+          # request the pass sent stamped (SoundProgram), the music volume it left among them.
+          send_music_level
           @sound.end_pass(@screen_frame, @screen_frame + took)
           (@screen_frame + 1..@screen_frame + took).each do |blank|
             play_blank_sound(blank)

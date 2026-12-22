@@ -23,6 +23,8 @@ module VBlank
           PLAIN_NAME = "a sound effect on a timer started where it is asked"
 
           def detect(program)
+            return [] if stamped_at_call?(program)
+
             timed = program.walk.select { |node| node.kind == :song && node.timer_rate }.to_set(&:name)
             return [] if timed.empty?
 
@@ -36,6 +38,13 @@ module VBlank
           end
 
           private
+
+          # Whether the request is stamped with the moment of the call: on a sound driver's timer,
+          # on a console whose build does that. An effect with a tick of its own and no driver's
+          # timer has no wake to take such a request.
+          def stamped_at_call?(program)
+            program.described_console.takes_effects_this_frame_on_timer? && !IR::Tunes.effect_interrupt_rate(program).nil?
+          end
 
           def message(list)
             "Sound effect list :#{list} is played with `this_frame: true`. This game cannot start a sound effect " \

@@ -409,13 +409,13 @@ class TestPS1SoundDriverTimer < Minitest::Test
     end
   end
 
-  def test_requests_played_where_they_are_asked_and_a_tune_held
+  def test_a_request_this_frame_and_a_tune_held
     assert_game_plays_as_the_interpreter(frames: 90, &this_frame_game)
   end
 
-  # Wherever the run ends, the last pass included: a request played where it was asked is in the
-  # log before its pass is over, and a run ending as that pass waits has to count it.
-  def test_a_request_played_where_it_was_asked_is_counted_in_a_run_that_ends_on_its_pass
+  # Wherever the run ends, the last pass included: a wake of that pass's frame may take up the
+  # request or not by the time the run ends, and both sides must log the same.
+  def test_a_request_this_frame_is_logged_as_the_interpreter_logs_it_wherever_the_run_ends
     (9..12).each do |frames|
       interpreter = Reference.new.run(program_of(&this_frame_game), frames: frames)
       played = VBlank::IR::Backends::PS1::HeadlessRun.new.run(program_of(&this_frame_game), frames: frames).audio_played

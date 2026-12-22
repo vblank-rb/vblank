@@ -48,8 +48,8 @@ class TestPS1SoundSendInterrupted < Minitest::Test
   private def assert_plays_as_the_interpreter_with_a_wake_in_every_send(**settings)
     program = Game.program(console: :ps1, **settings)
     queued = VBlank::IR::Backends::PS1::Runtime::SoundClock::QUEUED
-    delayed = lambda do |asm, at|
-      __real_emit_send(DelayedAfterLoad.new(asm, at.call(queued)), at)
+    delayed = lambda do |asm, at, stamps_calls|
+      __real_emit_send(DelayedAfterLoad.new(asm, at.call(queued)), at, stamps_calls)
     end
     while_swapped(DriverTimer, :emit_send, delayed) do
       VBlank::IR::Backends::PS1::CheckedRun.new.run(program, frames: 60) # raises where the two part

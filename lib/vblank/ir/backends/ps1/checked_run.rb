@@ -50,10 +50,61 @@ module VBlank
             interpreter.fill_faces_with(@faces)
             interpreter.mix_see_through_with(SemiTransparency)
             interpreter.play_sound_through_stopped_pass(@stopped_pass_frames) if @stopped_pass_frames
+            calls = call_moments
+            interpreter.move_sound_calls(calls) unless calls.empty?
           end
 
-          # The recordings sounding at a moment, each with its level and its loudness, as both sides keep
-          # them (HeadlessRun.sounding_voices).
+          # A call stamped on a line the console's clock does not bear out is reported ahead of what
+          # follows from it, since the interpreter is played to the stamp.
+          def late_moments_difference = @call_stamp_difference || super
+
+          # The moment each request with `this_frame: true` on the timer was made at, in the order
+          # made and in the interpreter's frames: the start of the line the program stamped, which
+          # is the call's own. Nil for one made before the timer's clock started, which the
+          # interpreter makes at the blank that starts its pass, as the program does. A stamp the
+          # console's clock does not bear out is kept to fail the run with
+          # (#call_stamp_difference).
+          def call_moments
+            @call_stamp_difference = @unstamped_calls = nil
+            clock = sound_clock or return []
+            entries = clock.arrivals.select { |arrival| arrival.kind == :calling }
+            stamps = clock.arrivals.select { |arrival| arrival.kind == :called }
+            reads = clock.arrivals.select { |arrival| %i[count_reading count_read].include?(arrival.kind) }
+            started = clock.arrivals.find { |arrival| arrival.kind == :clock_starts }
+            nought = WakeOrder.new(clock.arrivals).clock_nought_blank
+            unless entries.size == stamps.size
+              @unstamped_calls = "#{entries.size} requests made this frame, of which #{stamps.size} were stamped"
+            end
+            return entries.map { nil } unless started && nought
+
+            lines = LineClock.new(clock.raises, started.cycle)
+            entries.zip(stamps).map.with_index(1) do |(entry, stamp), number|
+              next nil unless stamp && entry.cycle >= started.cycle
+
+              read = reads.select { |arrival| arrival.cycle.between?(entry.cycle, stamp.cycle) }
+              call_moment(stamped_call_line(lines, read, stamp, number, nought), nought)
+            end
+          end
+
+          # The line since the nought that call +number+ was on, as the program stamped it: the row
+          # it stored is the call's own line, counted from the blank it stored beside it. +read+ is
+          # the two arrivals either side of the program's read of the line counter, so the line must
+          # be the one the clock was in then.
+          def stamped_call_line(lines, read, stamp, number, nought_blank)
+            row, blank = stamp.words
+            line = ((blank - nought_blank) * LineClock::LINES_A_FRAME) + row
+            read_between = read.map { |arrival| lines.line_at(arrival.cycle) }
+            unless read.size == 2 && line.between?(*read_between)
+              @call_stamp_difference ||= "request #{number} made this frame was stamped as made on line #{line} of the clock, " \
+                                         "which was on line #{read_between.uniq.join(' or ')} as it was read"
+            end
+            line
+          end
+
+          def call_moment(line, nought_blank) = line ? nought_blank + Rational(line, LineClock::LINES_A_FRAME) : nil
+
+          # The recordings sounding at a moment, each with its level and its loudness, as both
+          # sides keep them (HeadlessRun.sounding_voices).
           def sounding_levels(run) = HeadlessRun.sounding_voices(run)
 
           # The sound log and the sound chip itself, past the moments: every entry of the log, and the first
@@ -63,13 +114,13 @@ module VBlank
           # register would leave the log right and the sound wrong.
           def further_difference(_program, _before)
             unless @stopped_pass_frames
-              return self.class.sounds_difference(@interpreter_sounds, audio_played) || wake_moments_difference || spu_difference
+              return self.class.sounds_difference(@interpreter_sounds, audio_played) || wake_moments_difference || spu_difference || @unstamped_calls
             end
 
             # How far to play on, then up to where the run ends, then each wake, then every entry
             # at the moment the console is read, to which the interpreter has been played on.
             blank_count_difference || self.class.sounds_difference(@interpreter_sounds.take(audio_played.size), audio_played) || wake_moments_difference ||
-              self.class.sounds_difference(@interpreter_sounds, in_interpreter_words(audio_as_logged)) || spu_difference
+              self.class.sounds_difference(@interpreter_sounds, in_interpreter_words(audio_as_logged)) || spu_difference || @unstamped_calls
           end
 
           # The length of the stopped pass comes from the program's own count of blanks, so a count
@@ -131,7 +182,7 @@ module VBlank
 
           # The wakes held to the console's own lines (LineClock), the blanks left to the wait held
           # to the runtime's rule, and every write that starts or lets go a voice held to a wake or
-          # a sound played where it was reached (WakeMoments).
+          # the game stopping its sound (WakeMoments).
           def console_clock_wake_difference(clock, nought_blank, wakes)
             started = clock.arrivals.find { |arrival| arrival.kind == :clock_starts }
             moments = WakeMoments.new(clock.arrivals, LineClock.new(clock.raises, started.cycle), clock.raises, nought_blank)

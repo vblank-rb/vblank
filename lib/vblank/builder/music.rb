@@ -109,7 +109,9 @@ module VBlank
       #
       # * `name` - the song's name, from `song`.
       # * `this_frame:` - `true` to start it here, and play its second frame on the next frame,
-      #   instead of starting on the next frame.
+      #   instead of starting on the next frame. In a game whose sound driver has a timer, the song
+      #   is sent at the moment of the call instead, and the first wake after it takes it up (the
+      #   Color and DOS still start it at the call).
       # * `sent_after_rows:` - the screen row the request is sent at, counted from the start of the
       #   vertical blank, in the pass that asks. The sound driver picks it up on its next wake, and where
       #   a song's start sets the effects' count, the count is set there (`sound_driver`).
@@ -422,10 +424,10 @@ module VBlank
                              "number or a fraction like `195 / 4096r`. A decimal point makes a number that is not exact."
       end
 
-      # `this_frame:` starts an effect where it is asked for, and on the driver's timer an effect starts on
-      # the first wake after it is asked for.
+      # On the driver's timer `this_frame:` sends an effect stamped at the moment of the call,
+      # which not every console's build does yet.
       private def refuse_this_frame_on_timer!(name, this_frame)
-        return unless this_frame && driver_interrupts
+        return unless this_frame && driver_interrupts && !@console.takes_effects_this_frame_on_timer?
 
         raise ArgumentError, "Sound effect list :#{name} is played with `this_frame: true`. This game cannot start a " \
                              "sound effect that way yet. Remove `this_frame:`. The effect then starts a moment later."

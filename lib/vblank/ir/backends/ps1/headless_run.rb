@@ -453,18 +453,13 @@ module VBlank
           # How many entries the sound log holds at the moment of +frame+, where it held +sounds+
           # as it was read. A sound driver's timer wakes the program while the game waits, so a
           # run that ends with the game waiting ends at the last pass's count: the interpreter
-          # has not played the wakes after that pass's blank. What a request with
-          # `this_frame: true` logged in the pass that is waiting is counted past that.
+          # has not played the wakes after that pass's blank.
           def sounds_at_moment(frame, sounds)
             return sounds unless sound?
             return logged_by_pass(frame) unless frame == :end
             return sounds unless waited_on_timer?(frame)
 
-            served = logged_by_pass(passes - 1)
-            here = Runtime::DriverTimer
-            return served unless read32(runtime_place(here::HERE_PASS)) == passes - 1
-
-            [served, read32(runtime_place(here::HERE_LOGGED))].max
+            logged_by_pass(passes - 1)
           end
 
           def waited_on_timer?(frame)

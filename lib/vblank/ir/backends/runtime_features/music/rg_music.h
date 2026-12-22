@@ -36,6 +36,8 @@ void rg_music_request_one_of(const int32_t *songs, int32_t count, int32_t which)
 /* ...either one sent at a screen row (`sent_after_rows:`), +at+ units of the program's clock past the
  * blank that started the pass (IR::SoundTimeline#wake_clock): the first wake at or after it picks it up. */
 void rg_music_request_at_row(int32_t song, int32_t at);
+/* The request just sent at row 0 was asked `this_frame:`. */
+void rg_music_call_made(void);
 void rg_music_row_request_one_of(const int32_t *songs, int32_t count, int32_t which, int32_t at);
 /* `this_frame: true`: what the game asked before is picked up, and the tune named starts here and its
  * first frame is played, so the next frame plays its second. After rg_music_request; the list's own

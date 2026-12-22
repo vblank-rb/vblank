@@ -73,6 +73,12 @@ module VBlank
             # Whether +program+ holds its music, so its player looks (Runtime::Music::TUNE_HELD).
             def self.holds_music?(program) = program.walk.any? { |node| node.kind == :hold_music }
 
+            # Whether +program+ asks for a song or a sound effect with `this_frame: true`, which on
+            # a sound driver's timer the runtime stamps at the call (Runtime::DriverTimer).
+            def self.asks_this_frame?(program)
+              program.walk.any? { |node| IR::Tunes::ROW_REQUESTS.include?(node.kind) && node.this_frame }
+            end
+
             # Every entry of the sound log the program can write, by the number it writes.
             def sound_entries = @sound_entries.dup
 
@@ -251,7 +257,8 @@ module VBlank
             # from here.
             def emit_play_song(node)
               emit_request_row(node)
-              runtime_call(node.this_frame ? "rt_music_play_now_here" : "rt_music_play_sent", [Build.int(@music.number(node.name))])
+              routine = plays_at_call?(node) ? "rt_music_play_now_here" : "rt_music_play_sent"
+              runtime_call(routine, [Build.int(@music.number(node.name))])
             end
 
             def emit_stop_music(_node) = runtime_call("rt_music_stop_sent", [])
@@ -260,14 +267,15 @@ module VBlank
             # Reference#exec_play_from_list: the song at the place the game works out, of the list.
             def emit_play_from_list(node)
               emit_request_row(node)
-              routine = node.this_frame ? "rt_music_play_from_list_now_here" : "rt_music_play_from_list_sent"
+              routine = plays_at_call?(node) ? "rt_music_play_from_list_now_here" : "rt_music_play_from_list_sent"
               runtime_call(routine, [node.which, Build.int(@music.list_number(node.name))])
             end
 
             # Reference#exec_play_sound_effect: the effect at the place the game works out, of the list.
             def emit_play_sound_effect(node)
               emit_request_row(node)
-              runtime_call(node.this_frame ? "rt_sfx_play_now_here" : "rt_sfx_play_sent", [node.which, Build.int(@music.effect_list_number(node.name))])
+              routine = plays_at_call?(node) ? "rt_sfx_play_now_here" : "rt_sfx_play_sent"
+              runtime_call(routine, [node.which, Build.int(@music.effect_list_number(node.name))])
             end
 
             # A request sent at a screen row carries that row to the queue (Runtime::DriverTimer's
@@ -275,7 +283,9 @@ module VBlank
             # it, in the units the driver's wakes count a line in. Only a driver's timer hears
             # anything between blanks, so no other game is told.
             def emit_request_row(node)
-              return if node.this_frame || node.sent_after_rows.nil? || !IR::Tunes.effect_interrupt_rate(@program)
+              return unless IR::Tunes.effect_interrupt_rate(@program)
+              return emit_request_now if node.this_frame
+              return if node.sent_after_rows.nil?
 
               whole = node.sent_after_rows.floor
               store_request_word(Runtime::DriverTimer::ROW, whole + 1)
@@ -283,8 +293,23 @@ module VBlank
               return if fraction.zero?
 
               units = Runtime::DriverTimer.plan_of(@program).units
-              store_request_word(Runtime::DriverTimer::ROW_FRACTION, (fraction * units).ceil)
+              units_past = (fraction * units).ceil
+              # A call on the same line is one unit past its start, and this row is after it
+              # (Runtime::DriverTimer.plan_of).
+              units_past = [units_past, 2].max if Lowering::Sound.asks_this_frame?(@program)
+              store_request_word(Runtime::DriverTimer::ROW_FRACTION, units_past)
             end
+
+            # A request with `this_frame: true` on the timer: the music volume first, for a game
+            # that sets one, then the row that has the queue stamp it with the call's line.
+            def emit_request_now
+              @asm.jal("rt_timer_send_level") if Music.follows_level?(@program) && Sound.songs?(@program)
+              store_request_word(Runtime::DriverTimer::ROW, Runtime::DriverTimer::ROW_OF_NOW)
+            end
+
+            # Whether +node+ is played where the game asks: `this_frame: true` with no timer, since
+            # on a timer it is sent stamped with the moment of the call.
+            def plays_at_call?(node) = node.this_frame && !IR::Tunes.effect_interrupt_rate(@program)
 
             def store_request_word(place, value)
               @asm.li(:t0, value)

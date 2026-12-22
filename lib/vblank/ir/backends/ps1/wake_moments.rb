@@ -20,9 +20,9 @@ module VBlank
           KEY_REGISTERS = [Console::PS1Hardware::SPU_KEY_ON, Console::PS1Hardware::SPU_KEY_ON + 2, Console::PS1Hardware::SPU_KEY_OFF,
                            Console::PS1Hardware::SPU_KEY_OFF + 2].freeze
 
-          # The pairs of arrivals that a routine that writes the keys runs between: where it begins,
-          # where it returns.
-          SPANS = { wake: :wake_returns, blank_wake: :blank_wake_returns, here: :here_returns, stopping: :stopping_returns }.freeze
+          # The pairs of arrivals that a routine that writes the keys runs between: where it
+          # begins, where it returns.
+          SPANS = { wake: :wake_returns, blank_wake: :blank_wake_returns, stopping: :stopping_returns }.freeze
 
           # +arrivals+ are the SoundClock::Arrival of a run, +line_clock+ its LineClock, +raises+ the console's
           # interrupts, and +nought_frame+ the interpreter's frame the clock's nought is at.
@@ -46,7 +46,7 @@ module VBlank
           end
 
           # A sentence about the first write that started or let go a voice outside every wake of
-          # the program's and every routine of the game's played where it was reached, or nil.
+          # the program's, and outside the stopping routine, or nil.
           # +writes+ are [register, value, clock].
           def key_write_difference(writes)
             spans = key_spans
@@ -54,7 +54,7 @@ module VBlank
               next unless KEY_REGISTERS.include?(register)
               next if spans.any? { |from, to| clock.between?(from, to) }
 
-              return "a voice was started or let go at clock #{clock} (register #{format('%03Xh', register)}) outside every wake and every sound played where the game reached it"
+              return "a voice was started or let go at clock #{clock} (register #{format('%03Xh', register)}) outside every wake"
             end
             nil
           end

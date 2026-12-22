@@ -89,19 +89,34 @@ module VBlank
           # Named `this_frame: true`, the tune starts where it is named (rg_music_start_here).
           def lower_play_song(node)
             number = Statements::Int.new(@sound_log.song_number(node.name))
-            return [eval_call("rg_music_request_at_row", number, row_moment(node))] if node.sent_after_rows
+            return sent_at_moment(node, "rg_music_request_at_row", number) if sent_with_moment?(node)
 
             [eval_call("rg_music_request", number), *(eval_call("rg_music_start_here") if node.this_frame)]
           end
 
-          # Where a request sent at a screen row (`sent_after_rows:`) is stamped: that many lines past the blank
-          # that starts the pass, in units of the sound program's clock (IR::SoundTimeline#wake_clock), worked
-          # out here, since the build knows its console.
+          # Whether a request is sent stamped with a moment of its pass: at a row, or with
+          # `this_frame: true` on a timer, which is row 0 here, the moment of the call to a build
+          # with no time inside a pass.
+          def sent_with_moment?(node)
+            return true if node.sent_after_rows
+
+            node.this_frame && !!timer_wake_clock && !@program.described_console.timer_this_frame_plays_at_call
+          end
+
+          # The request +routine+ sends with its moment. One asked `this_frame: true` takes with it
+          # what its pass sent before it (rg_music_call_made).
+          def sent_at_moment(node, routine, *handed)
+            [eval_call(routine, *handed, row_moment(node)), *(eval_call("rg_music_call_made") unless node.sent_after_rows)]
+          end
+
+          # Where a request sent at a screen row (`sent_after_rows:`) is stamped: that many lines
+          # past the blank that starts the pass, in units of the sound program's clock
+          # (IR::SoundTimeline#wake_clock), worked out here, since the build knows its console.
           def row_moment(node)
             line = timer_wake_clock.line or
               raise LoweringError, "The #{@program.described_console.title} does not say how long a screen line lasts, so a request at a row has no moment."
 
-            Statements::Int.new((Rational(node.sent_after_rows) * line).to_i)
+            Statements::Int.new((Rational(node.sent_after_rows || 0) * line).to_i)
           end
 
           # The sound program's timer clock in whole numbers (SoundTimeline#wake_clock), or nil on the blank
@@ -121,7 +136,7 @@ module VBlank
           # number naming none.
           def lower_play_from_list(node)
             list = [song_list_name(node.name), Statements::Int.new(song_lists.fetch(node.name).songs.size), value(node.which)]
-            return [eval_call("rg_music_row_request_one_of", *list, row_moment(node))] if node.sent_after_rows
+            return sent_at_moment(node, "rg_music_row_request_one_of", *list) if sent_with_moment?(node)
 
             [eval_call(node.this_frame ? "rg_music_start_here_one_of" : "rg_music_request_one_of", *list)]
           end
@@ -133,7 +148,7 @@ module VBlank
           # list is written as the numbers of its effects (SoundLog#effect_number).
           def lower_play_sound_effect(node)
             list = [effect_list_name(node.name), Statements::Int.new(effect_lists.fetch(node.name).effects.size), value(node.which)]
-            return [eval_call("rg_effect_row_request_one_of", *list, row_moment(node))] if node.sent_after_rows
+            return sent_at_moment(node, "rg_effect_row_request_one_of", *list) if sent_with_moment?(node)
 
             [eval_call(node.this_frame ? "rg_effect_start_here_one_of" : "rg_effect_request_one_of", *list)]
           end

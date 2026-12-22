@@ -43,6 +43,16 @@ module VBlank
             anchor.line_tick + (Rational(following.line_tick - anchor.line_tick, LINES_A_FRAME) * into)
           end
 
+          # The line since the nought that the clock +clock+ is in, or nil before the nought. Past
+          # the last blank the run raised, its lines are as long as the frame before's.
+          def line_at(clock)
+            frame = @blanks.rindex { |blank| blank.line_tick <= clock } or return nil
+            anchor = @blanks[frame]
+            following = @blanks[frame + 1]
+            span = following ? following.line_tick - anchor.line_tick : anchor.line_tick - @blanks[frame - 1].line_tick
+            (frame * LINES_A_FRAME) + ((clock - anchor.line_tick) * LINES_A_FRAME / span).floor
+          end
+
           # The line an interrupt came at: for a line timer's, the tick that raised it; for a
           # blank's, the tick before it. Nil for an interrupt before the nought.
           def line_of(raised)

@@ -21,12 +21,11 @@ class TestPS1EffectsAtOnce < Minitest::Test
   end
 
   # Room for one: the first effect sounds, the second is asked for and held back, and then asked
-  # for again `this_frame: true`. A build refuses that on a timer
-  # (Guardrails::Checks::EffectOnTimerThisFrame), so the tree is asked for it after it is made.
+  # for again `this_frame: true`.
   private def held_then_this_frame
     effects = { e0: effect(12, priority: 1), e1: effect(3) }
     rate = WAKES
-    program = program_of do
+    program_of do
       enable_sound
       sound_driver interrupts_per_second: rate, effects_at_once: 1
       list = sound_effects :sfx, effects
@@ -34,16 +33,14 @@ class TestPS1EffectsAtOnce < Minitest::Test
       game_loop do
         list.play 0 if count == 3
         list.play 1 if count == 5
-        list.play 1 if count == 9
+        list.play 1, this_frame: true if count == 9
         count = count + 1
         wait_vblank
       end
     end
-    program.walk.select { |node| node.kind == :play_sound_effect }.last.this_frame = true
-    program
   end
 
-  def test_a_held_effect_asked_for_this_frame_starts_at_once_and_only_once
+  def test_a_held_effect_asked_for_this_frame_starts_and_only_once
     run = VBlank::IR::Backends::PS1::CheckedRun.new.run(held_then_this_frame, frames: 90)
     begun = run.audio.filter_map { |entry| entry.last if entry.first == :sound_effect }
 

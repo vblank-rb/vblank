@@ -216,16 +216,22 @@ module VBlank
                               :screen_of_its_own, :largest_list_bytes, :sound_unit_hz, :cycles_a_line,
                               :background_colour_zero_drawn, :save_snapshots_in_save_memory, :mix_rates, :fm_voices,
                               :sound_requests_wait_for_pass_end, :timer_requests_wait_for_pass_end,
-                              :timer_plays_this_frame, :timer_hears_last_request_alone,
+                              :timer_plays_this_frame, :timer_this_frame_plays_at_call, :timer_hears_last_request_alone,
                               :timer_rows_end_with_frame, :sound_timer_rate, :sound_timer_by_default,
                               :mix_lines_before_blank, :sound_walks_every_due_tick, :sound_most_ticks_a_wake) do
       # +timer_plays_this_frame+ marks a console whose build can start a sound where the game asks
       # (`this_frame: true`) in a game whose sound driver wakes on a timer. A build that cannot
       # refuses such a game (Guardrails::Checks::SoundDriverNotMadeYet).
       #
-      # +timer_hears_last_request_alone+ marks a console whose timer wakes can hear the last of several
-      # requests alone (`keeps_last_request`). Where it is false the build refuses such a game
-      # (Guardrails::Checks::SoundDriverNotMadeYet).
+      # +timer_this_frame_plays_at_call+ marks a console whose build plays such a request where the
+      # call is, as a game with no timer does. Everywhere else a request with `this_frame: true` on
+      # a timer is stamped at the moment of the call, and the first wake after it takes it up. The
+      # Color and DOS are the ones left on the old way, and an effect cannot be asked for so on
+      # them.
+      #
+      # +timer_hears_last_request_alone+ marks a console whose timer wakes can hear the last of
+      # several requests alone (`keeps_last_request`). Where it is false the build refuses such a
+      # game (Guardrails::Checks::SoundDriverNotMadeYet).
       #
       # +sound_walks_every_due_tick+ marks a console whose cartridge's sound program walks every
       # tick of a song or effect that a wake makes due, so a tempo faster than the timer's wakes
@@ -381,10 +387,15 @@ module VBlank
                      cycles_a_line: nil, background_colour_zero_drawn: false, save_snapshots_in_save_memory: false, mix_rates: nil,
                      fm_voices: 0, narrow_list_slots: false, sound_requests_wait_for_pass_end: false,
                      timer_requests_wait_for_pass_end: false, timer_plays_this_frame: true,
+                     timer_this_frame_plays_at_call: false,
                      timer_hears_last_request_alone: true, timer_rows_end_with_frame: false,
                      sound_timer_rate: nil, sound_timer_by_default: false, mix_lines_before_blank: 0, sound_walks_every_due_tick: false,
                      sound_most_ticks_a_wake: nil,
                      **rest) = super
+
+      # Whether a game whose sound driver has a timer can ask for a sound effect with `this_frame:
+      # true`.
+      def takes_effects_this_frame_on_timer? = timer_plays_this_frame && !timer_this_frame_plays_at_call
 
       # Whether one sprite can show poses drawn from different lists of colours (see +pose_lists+).
       def poses_keep_own_lists? = pose_lists != :one
@@ -607,6 +618,7 @@ module VBlank
                             sound_timer_rate: Rational(4_194_304, 35_112), sound_walks_every_due_tick: true,
                             cycles_a_second: 4_194_304, cycles_a_frame: 70_224,
                             timer_requests_wait_for_pass_end: true, timer_rows_end_with_frame: true,
+                            timer_this_frame_plays_at_call: true,
                             # A pass's sound words are heard from the blank that ends it, on the
                             # blank's clock too (Runtime::DriverTimer's request list, published as
                             # the pass ends).
@@ -735,8 +747,10 @@ module VBlank
                                      # takes a long pass's at its first frame; the sound program is
                                      # replacing it.
                                      sound_requests_wait_for_pass_end: true,
-                                     # Lists and pools go in the 120K of work RAM past the first 8K,
-                                     # 64K of it to one.
+                                     # Its sound program takes no request with `this_frame: true`.
+                                     timer_plays_this_frame: false,
+                                     # Lists and pools go in the 120K of work RAM past the first
+                                     # 8K, 64K of it to one.
                                      largest_memory_bytes: 64 * 1024,
                                      # The first 8K of work RAM is in view from the cartridge's code, so
                                      # the variables go there first; the stack and the runtime's own
@@ -1028,6 +1042,8 @@ module VBlank
                           # the pass ends: the runtime keeps the requests until the pass's wait
                           # ends (Runtime::Music, rt_music_pass_close).
                           timer_requests_wait_for_pass_end: true,
+                          # The only console besides the Color still to play the old way.
+                          timer_this_frame_plays_at_call: true,
                           cycles_a_frame: DOSHardware::LINES_A_FRAME.fetch(:mode_13h) * DOSHardware::DOTS_A_LINE,
                           # The processor mixes recordings into one stream the Sound Blaster plays by DMA,
                           # so a recording can be shaped, and no sound chip's timer hands out samples.

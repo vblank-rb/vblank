@@ -100,7 +100,10 @@ module VBlank
           PASS_END_RANK = 0
           BLANK_WAKE_RANK = 1
           ROW_RANK = 2
-          TIMER_WAKE_RANK = 3
+          CALL_RANK = 3 # A `this_frame: true` call with no measured moment
+          TIMER_WAKE_RANK = 4
+          # A call measured on a console (#move_calls) is made after a wake of its moment has run.
+          MEASURED_CALL_RANK = 5
 
           # The one place a driver that keeps the last request (`keeps_last_request: true`) has for
           # each kind of request, so a later request of a kind replaces an earlier one before a wake
@@ -188,11 +191,29 @@ module VBlank
             @requests << SoundRequest.new(**sent.to_h, stamp: Stamp.new(moment: @row_moves.fetch(at_row) { at_row }, rank: ROW_RANK))
           end
 
-          # The moments the game's `this_frame: true` calls were made at, in the order it made them,
-          # each in frames (1 is the first blank, a fraction is a moment between two). For a checker
-          # that holds a console to the interpreter where a pass spans several blanks and the
-          # console's call comes after some of them. A call with no moment here is made at the blank
-          # that starts its pass.
+          # A request with `this_frame: true` on the timer, sent in the pass that started at blank
+          # +frame+: stamped at the moment of its call (#move_calls, the blank that starts the pass
+          # for a call with none), so the first wake after that moment picks it up. A measured
+          # moment is the start of the line the console's call was on, and a wake at that very
+          # moment has run already.
+          #
+          # What the pass sent before it with no `this_frame:` or row goes with it, at the same
+          # moment and in the order sent, so a stop before a new song cannot end that song. A change
+          # of the driver's clock stays for the blank that ends the pass (#play_here), and so does
+          # the game's own sound, which the game writes to the chip itself.
+          def deliver_at_call(frame, kind, details, moved = @call_moves.shift)
+            sent = SentRequest.new(kind: kind, order: @sent += 1, details: details)
+            moment = [@timeline.blank(moved || frame), @timeline.blank(frame)].max
+            stamp = Stamp.new(moment: moment, rank: moved ? MEASURED_CALL_RANK : CALL_RANK)
+            @plain, taken = @plain.partition { |plain| %i[clock own_sound].include?(plain.kind) }
+            @requests.concat([*taken, sent].map { |request| SoundRequest.new(**request.to_h, stamp: stamp) })
+          end
+
+          # The moments the game's `this_frame: true` calls were made at, in the order it made
+          # them, each in frames (1 is the first blank, a fraction is a moment between two). For a
+          # checker that holds a console to the interpreter where a pass spans several blanks and
+          # the console's call comes after some of them. A call with no moment here is made at the
+          # blank that starts its pass.
           def move_calls(moments) = @call_moves = moments.dup
 
           # A request the game wants played where it asks (`this_frame: true`), in the pass that

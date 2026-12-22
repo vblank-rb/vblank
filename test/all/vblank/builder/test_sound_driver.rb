@@ -125,6 +125,18 @@ class TestSoundDriver < Minitest::Test
     refute_match(/timer|interrupts_per_second/, error.message)
   end
 
+  def test_a_console_that_stamps_the_call_takes_an_effect_this_frame_on_the_timer
+    effect = chime
+    builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
+    builder.instance_eval do
+      enable_sound
+      sound_driver interrupts_per_second: WAKES
+      sound_effects(:sfx, { a: effect }).play(:a, this_frame: true)
+    end
+
+    assert_equal [true], builder.program.walk.select { |node| node.kind == :play_sound_effect }.map(&:this_frame)
+  end
+
   def test_a_row_is_a_number_from_nought_and_not_this_frame_too
     chime = Score.new(parts: [Score::Part.new(notes: notes)], plays_once: true)
     [[-1, false], [2, true]].each do |row, this_frame|
