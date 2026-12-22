@@ -43,7 +43,7 @@ class TestGenesisEffectStrikesInFrame < Minitest::Test
   # often as the effect ticks, or 479 times a second where that is more than a frame can play
   # (EffectStrikesHeard#driver_wakes).
   private def game_code(rate:, apart:, lasting:, notes: NOTES, work: 0, recording: false, plays: nil, played_on: PLAYED_ON, work_on: nil,
-                        lead_in: false)
+                        lead_in: false, **driver)
     first = lead_in ? apart * 2 : 0
     struck = (0...notes).map { |n| Note.new(at: first + (n * apart), key: :E5, length: lasting) }
     struck.unshift(Note.new(at: 0, key: :E5, length: lasting)) if lead_in
@@ -52,7 +52,7 @@ class TestGenesisEffectStrikesInFrame < Minitest::Test
     wakes = driver_wakes(:genesis, rate)
     proc do
       enable_sound
-      sound_driver interrupts_per_second: wakes
+      sound_driver interrupts_per_second: wakes, **driver
       sfx = sound_effects :sfx, { chime: effect }
       pass = var :pass, 0
       busy = var :busy, 0
@@ -127,7 +127,10 @@ class TestGenesisEffectStrikesInFrame < Minitest::Test
   # NEAR_SPREAD_SECONDS here is the old model's, a timer at the tick rate; the Genesis's slice works it out
   # again for ticks falling on wakes of 479 a second.
   def test_notes_on_later_ticks_of_a_frame_are_struck_at_their_own_ticks
-    assert_struck_apart(rate: 240, apart: 10, lasting: 3)
+    # Counted effects: each note on the wake its tick falls on. Laid on the wakes it is on the
+    # nearest wake, and
+    # these fourteen then spread past NEAR_SPREAD_SECONDS.
+    assert_struck_apart(rate: 240, apart: 10, lasting: 3, tick_count_at_song_start: 0)
   end
 
   # On the FM chip's voice, which a note keys on and off through its key register.

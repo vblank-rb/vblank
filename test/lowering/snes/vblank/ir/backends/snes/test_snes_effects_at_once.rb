@@ -20,14 +20,16 @@ class TestSNESEffectsAtOnce < Minitest::Test
   ASKED_AT = 35       # The pass every effect is asked in
 
   # +count+ effects of no group, each a recorded part of two notes, all asked in one pass on the driver's timer, which starts
-  # with at most +limit+ of them running where it is given.
-  private def game(count: 10, limit: nil, starts_on_tick: false, asked_at: ASKED_AT, every: nil)
+  # with at most +limit+ of them running where it is given. +counted+ keeps the effects on one
+  # count, by naming a habit of
+  # the count that changes nothing here: this game never silences its music.
+  private def game(count: 10, limit: nil, starts_on_tick: false, asked_at: ASKED_AT, every: nil, counted: false)
     keys = %i[C4 D4 E4 F4 G4 A4 B4 C5 D5 E5]
     effects = count.times.to_h do |number|
       notes = Array.new(2) { |note| Score::Note.new(at: note * 12, key: keys[number % keys.size], length: 6) }
       [:"e#{number}", Score.new(tempo: 150, ticks_per_beat: 24, length: 24, plays_once: true, parts: [Score::Part.new(plays: :click, notes: notes)])]
     end
-    driver = { interrupts_per_second: WAKES, effects_at_once: limit, effects_start: (:on_next_tick if starts_on_tick) }.compact
+    driver = { interrupts_per_second: WAKES, effects_at_once: limit, effects_start: (:on_next_tick if starts_on_tick), silent_music_stops_ticks: (true if counted) }.compact
     VBlank.game("AT ONCE", consoles: %i[snes]) do
       screen :bitmap
       enable_sound
@@ -128,7 +130,9 @@ class TestSNESEffectsAtOnce < Minitest::Test
   # margin (12048), so eight effects asked at once do not fit and the build gives such a game a cap
   # of fewer. The build's sum is above the measured wake, and no more than a tenth over it.
   def test_eight_effects_asked_again_every_second_pass_take_a_wake_past_the_tick_and_the_sum_holds_it
-    built = game(count: 8, limit: nil, every: 2)
+    # Counted effects: the wake that runs past its tick is one they make; laid on the wakes, these
+    # end inside it.
+    built = game(count: 8, limit: nil, every: 2, counted: true)
     program = built.program(console: :snes)
     tick = SNES::Runtime::SoundProgram.timer_clock(program).target * SNES::EffectWakeCost::CYCLES_A_COUNT
     longest = SNES::EffectWakeCost.passing_over { wake_lengths_from_tick(built, frames: 140) }.max
@@ -229,8 +233,10 @@ class TestSNESEffectsAtOnce < Minitest::Test
   # counting cost (EffectWakeCost's CAP terms) is in it, no less and no more. One effect at a time
   # and five are the two ends of what fits.
   def test_the_dearest_wake_is_within_the_sum_the_cap_is_checked_against
+    # Counted effects: the sum is near the wake they take. Over laid ones it is further above it, on
+    # the safe side.
     [1, 5].each do |cap|
-      built = game(limit: cap)
+      built = game(limit: cap, counted: true)
       bound = SNES::EffectWakeCost.from_program(built.program(console: :snes)).wake
       real = wake_lengths(built).max
 

@@ -308,14 +308,14 @@ class TestSNESTimerWakes < Minitest::Test
   # next tick, so that tick is found some samples late. A game with no recorded parts is held to the timer's own few
   # samples of lateness (CheckedRun::TICK_FOUND_LATE_SAMPLES), which that is over. +envelope+ gives a recorded song
   # part its shape, which makes the blank's work on its places dearest.
-  private def overrun_program(recorded: false, envelope: nil, effects_asked: 40)
+  private def overrun_program(recorded: false, envelope: nil, effects_asked: 40, **driver)
     effects = (0...effects_asked).to_h { |n| [:"e#{n}", chime(:C5, length: 4)] }
     part = Score::Part.new(plays: :pluck, envelope: envelope, notes: (0...6).map { |i| Score::Note.new(at: i * 16, key: :C4, length: 12) })
     song = Score.new(tempo: 120, ticks_per_beat: 24, length: 96, plays_once: false, priority: 5, parts: [part])
     VBlank.game("OVERRUN", consoles: %i[snes]) do
       screen :bitmap
       enable_sound
-      sound_driver interrupts_per_second: WAKES
+      sound_driver interrupts_per_second: WAKES, **driver
       instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4
       sfx = sound_effects :sfx, effects
       music = songs :music, [song] if recorded
@@ -357,7 +357,9 @@ class TestSNESTimerWakes < Minitest::Test
     clock_unchecked = Class.new(SNES::CheckedRun) do
       private def off_clock_ticks_difference(_program) = nil
     end
-    program = overrun_program(recorded: true, envelope: { decay: 0.1, sustain: 0.5, release: 0.05 }, effects_asked: 30)
+    # Counted effects: 30 of them overrun by the one pass this needs, where 30 laid on the wakes
+    # leave none unread.
+    program = overrun_program(recorded: true, envelope: { decay: 0.1, sustain: 0.5, release: 0.05 }, effects_asked: 30, tick_count_at_song_start: 0)
 
     failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
       SNES::EffectWakeCost.passing_over { clock_unchecked.new.run(program, frames: 60) }
