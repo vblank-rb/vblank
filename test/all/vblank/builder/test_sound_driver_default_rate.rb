@@ -12,7 +12,7 @@ class TestSoundDriverDefaultRate < Minitest::Test
     gbc: Rational(4_194_304, 35_112),         # twice a frame
     snes: Rational(8000, 16),                 # 500 a second: N-SPC's timer 0 at a divisor of 16
     genesis: Rational(53_693_175, 448_020),   # twice a frame
-    ps1: Rational(120),                       # libsnd's SS_TICK120
+    ps1: Rational(33_868_800, 566_122),       # once a frame, as games on libsnd's SS_TICK60 wake
     dos: Rational(140)                        # 140 a second: id's PIT rate for Keen Dreams music
   }.freeze
 
@@ -38,10 +38,23 @@ class TestSoundDriverDefaultRate < Minitest::Test
     assert_equal DEFAULTS.fetch(:snes), wakes_of(:snes, effects_start: :on_next_tick)
   end
 
-# A Score ticks 60 times a second, and a wake walks one tick at most, so every console's default
-# wakes at least that often.
+  # A Score ticks 60 times a second. A default that wakes less often can keep its time only on a
+  # console whose wake walks every tick that is due (Console::Description#sound_walks_every_due_tick),
+  # as the PlayStation's, at once a frame.
   DEFAULTS.each do |console, rate|
-    define_method(:"test_the_#{console}_default_walks_a_score_a_tick_each_wake") { assert_operator rate, :>=, 60 }
+    define_method(:"test_the_#{console}_default_keeps_a_scores_time") do
+      assert keeps_score_time?(VBlank::Console.described(console), rate)
+    end
+  end
+
+  def test_a_wake_a_frame_cannot_keep_a_scores_time_where_a_wake_walks_one_tick
+    one_tick = VBlank::Console.described(:ps1).with(sound_walks_every_due_tick: false)
+
+    refute keeps_score_time?(one_tick, DEFAULTS.fetch(:ps1))
+  end
+
+  private def keeps_score_time?(console, wakes_a_second)
+    wakes_a_second >= VBlank::Audio::Score::FRAME_RATE || console.sound_walks_every_due_tick
   end
 
   def test_a_named_rate_overrides_the_default

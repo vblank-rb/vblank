@@ -265,11 +265,12 @@ game needs one.
 ## What the code wakes at
 
 A plain `sound_driver` wakes at the rate in `Console::Description#sound_timer_rate`, and that is not
-always the retail habit below. Four consoles wake twice a frame (the PlayStation at 120 a second)
-where their retail drivers woke once a frame. The reason is the music, not the hardware: a score
-ticks 60 times a second (`Audio::Score::FRAME_RATE`) and one wake walks one tick at most on a cartridge whose sound program has not yet learned to walk every due tick (`Console::Description#sound_walks_every_due_tick`), so a wake
-once a frame, a little under 60 a second on the Advance, Color and Genesis, could not walk the
-default score. Two wakes a frame can. The twice-a-frame wakes are exact in the console's own clock.
+always the retail habit below. The PlayStation wakes once a frame, as its retail drivers did. Three
+consoles still wake twice a frame: a score ticks 60 times a second (`Audio::Score::FRAME_RATE`), a
+frame comes a little under 60 times, and their default is the rate it had when one wake walked one
+tick at most. A wake that walks every due tick (`Console::Description#sound_walks_every_due_tick`)
+keeps a score's time at once a frame, and steps a wobble, a swell and a shape as often as the old
+once-a-frame sound did.
 
 | Console | What a plain `sound_driver` wakes at | Once a frame, the retail habit |
 |---|---|---|
@@ -278,7 +279,7 @@ default score. Two wakes a frame can. The twice-a-frame wakes are exact in the c
 | Super Nintendo | 500 a second (timer 0 at a divisor of 16) | not the habit: the sound unit has no vertical blank |
 | Sega Genesis | 53,693,175 / 448,020 a second, twice a frame | what the table below records |
 | DOS | 140 a second on the PC's interval timer | as below |
-| PlayStation | 120 a second (`SS_TICK120`), twice a frame | the vertical blank, `SS_TICK60` |
+| PlayStation | once a frame, 33,868,800 / 566,122 a second (`SS_TICK60`) | the same |
 
 A game that matches an original's driver names that rate with `interrupts_per_second:`.
 
