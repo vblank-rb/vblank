@@ -452,6 +452,7 @@ module VBlank
                   and_ :a, imm(0xF0)
                   mov direct(SoundProgram::BLANK_LAST), :a
                   mov direct(SoundProgram::BLANK_OWED), imm(0)
+                  mov direct(SoundProgram::TICK_HELD), imm(0)
                 end
               end
               SoundProgram.emit_log_start(spc, ends: !player.ends.nil?) if player
@@ -460,18 +461,20 @@ module VBlank
               spc.instance_eval do
                 label "wait"
                 if player&.timer
-                  # The timer is read before the mailbox, so a tick is found within one turn of this loop of
-                  # when it fell (SoundProgram, "The sound unit's own timer"), and not after what the
-                  # mailbox brought.
+                  # The timer is read before the mailbox, so a tick is found within one turn of this
+                  # loop of when it fell (SoundProgram, "The sound unit's own timer"). Its wake
+                  # comes after one look at mailbox 0 (SoundProgram.emit_turn_taken, "turn_wake").
                   mov :a, direct(Strikes::TIMER_0_COUNTER) # read, and so cleared
                   beq "wait_timer_idle"
-                  jmp "timer_wake"
+                  mov direct(SoundProgram::TICK_HELD), :a
+                  jmp "turn_wake"
                   label "wait_timer_idle"
                   unless player.lanes.nil? # no tick is due: the blank's work, after the words it brought
                     SoundProgram.emit_phase_mark(self, :blank_owing)
                     call "blank_mixed_owed"
                     SoundProgram.emit_phase_mark(self, :blank_owed)
                   end
+                  label "wait_mailbox_read"
                   mov :a, direct(ports[0])
                   cmp :a, direct(LAST_ANSWERED)
                   beq "wait"
@@ -541,7 +544,7 @@ module VBlank
                 else
                   mov :a, direct(LAST_ANSWERED)
                   mov direct(ports[0]), :a
-                  player&.timer ? (jmp "wait") : (bra "wait")
+                  player&.timer ? (jmp "turn_done") : (bra "wait") # a tick held while the turn came in wakes now
                 end
                 if scene_sources_from
                   label "scene_loads"

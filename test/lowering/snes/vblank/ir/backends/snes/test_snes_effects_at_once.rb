@@ -87,40 +87,56 @@ class TestSNESEffectsAtOnce < Minitest::Test
 
   # Each wake of +built+ over +frames+ frames, as the sound unit's cycles from where it starts on
   # its tick (the check for the blank's owed work, which comes before the asks are decided) to
-  # the end of the wake.
+  # the end of the wake. Where the tick is already held as a blank's work starts, ahead of the
+  # turn, the wake is measured from there.
   private def wake_lengths_from_tick(built, frames: 100)
     phases = SNES::Runtime::SoundProgram::PHASES.invert
     rom = SNES::Runtime::SoundProgram.marking_phases { built.build_rom(console: :snes, out: StringIO.new, err: StringIO.new, profile: false, from_cache: false) }
     VBlank::Playthroughs::Probe.open(rom) do |probe|
       probe.watch_sound
       writes = Array.new(frames) { probe.step.sound_writes }.drop(SETTLED_FRAMES).flatten
-      began = nil
+      began = held = nil
       writes.select { |write| write.chip == :dsp && write.address == PHASE_MARK }.filter_map do |mark|
         phase = phases.fetch(mark.value)
-        began = mark.sample if phase == :blank_owing
+        held ||= mark.sample if phase == :held_mixing
+        began = held || mark.sample if phase == :blank_owing
         next unless phase == :wake_ended && began
 
-        ((mark.sample - began) * SNES::EffectWakeCost::CYCLES_A_SAMPLE).tap { began = nil }
+        ((mark.sample - began) * SNES::EffectWakeCost::CYCLES_A_SAMPLE).tap { began = held = nil }
       end
     end
   end
 
-  # Eight effects asked in one pass, at each of eighteen passes (the frame and the timer's tick
-  # come round together every eighteen frames, so each alignment of the ask's blank with the tick
-  # is played), end every wake inside the tick when it is measured from the tick, so the blank's
-  # owed work that comes before the asks are decided is in it. Measured 2026-12-16: the longest
-  # is about 11980, against a tick of about 12290 less its margin.
+  # Eight effects asked in one pass, at each of eighteen passes (the frame and the timer's tick come
+  # round together every eighteen frames, so each alignment of the ask's blank with the tick is
+  # played), in the game as built: the build holds it to the cap its estimate allows, and every wake
+  # ends inside the tick when it is measured from the tick, so the blank's owed work that comes
+  # before the asks are decided is in it.
   def test_eight_effects_asked_at_every_alignment_with_the_blank_end_every_wake_inside_the_tick
     program = game(count: 8, limit: nil).program(console: :snes)
-    clock = SNES::Runtime::SoundProgram.timer_clock(program)
-    tick = clock.target * SNES::EffectWakeCost::CYCLES_A_COUNT
-    longest = (ASKED_AT...(ASKED_AT + 18)).map do |at|
-      built = game(count: 8, limit: nil, asked_at: at)
-      SNES::EffectWakeCost.passing_over { wake_lengths_from_tick(built) }.max
-    end.max
+    tick = tick_cycles(program)
+    longest = longest_wake_at_each_alignment(limit: nil)
 
+    assert_equal 6, VBlank::IR::Tunes.effects_at_once(program), "the cap the build gave it"
     assert_operator longest, :<=, tick - SNES::EffectWakeCost::WAKE_MARGIN,
                     "the longest wake from its tick, in cycles, against its tick"
+  end
+
+  # The same asks with no cap, which the build never makes for this game: the longest wake, a tick
+  # due as the blank comes among them, is under the build's own sum, which is what the cap is worked
+  # out from.
+  def test_eight_effects_asked_at_every_alignment_with_no_cap_stay_under_the_builds_sum
+    sum = SNES::EffectWakeCost.from_program(game(count: 8, limit: nil).program(console: :snes), at_once: nil).wake
+    longest = SNES::EffectWakeCost.passing_over { longest_wake_at_each_alignment(limit: nil) }
+
+    assert_operator sum, :>=, longest, "the sum is never under the wake bsnes takes"
+  end
+
+  private def tick_cycles(program) = SNES::Runtime::SoundProgram.timer_clock(program).target * SNES::EffectWakeCost::CYCLES_A_COUNT
+
+  # The longest wake from its tick over the eighteen passes the eight effects can be asked at.
+  private def longest_wake_at_each_alignment(limit:)
+    (ASKED_AT...(ASKED_AT + 18)).map { |at| wake_lengths_from_tick(game(count: 8, limit: limit, asked_at: at)).max }.max
   end
 
   # The dearest wake there is for eight effects: they are asked again every second pass, so a wake

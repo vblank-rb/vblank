@@ -366,4 +366,24 @@ class TestSNESTimerWakes < Minitest::Test
     end
     assert_match(/was not read/, failure.message)
   end
+
+  # A song of 30 notes a second on a driver waking at 8000/133: a tick falls just as the blank that
+  # asks for the song comes, where the sound program once took the blank without the song.
+  def test_a_song_asked_as_a_tick_falls_at_the_blank_agrees
+    ticks = 30
+    score = VBlank::Audio::Score.new(
+      tempo: ticks, ticks_per_beat: 60, length: ticks, plays_once: true,
+      parts: [VBlank::Audio::Score::Part.new(notes: Array.new(ticks) { |at| VBlank::Audio::Score::Note.new(at: at, key: %i[C4 E4 G4][at % 3], length: 1) })]
+    )
+    game = VBlank.game("TICKSWAKE", consoles: %i[snes]) do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: Rational(8000, 133)
+      music = songs :music, { tune: score }
+      game_loop { music.play :tune }
+    end
+    run = SNES::CheckedRun.new.run(game.program(console: :snes), frames: 90)
+
+    assert_equal ticks, run.audio.count { |entry| entry[0] == :note }
+  end
 end

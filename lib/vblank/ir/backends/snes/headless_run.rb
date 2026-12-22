@@ -289,7 +289,7 @@ module VBlank
             set_buttons(@held)
             return unless sound_program?
 
-            @stamps = SoundStamps.new(@rom.built.source_program.described_console)
+            @stamps = SoundStamps.new(@rom.built.source_program.described_console, counts_blanks: @timeline.timer?)
             blank = SoundStamps::Interrupt.new(start: @places.code.fetch("rt_vblank_interrupt"),
                                                done: @places.code.fetch("rt_vblank_work_done"))
             @stamps.start(@core, blank_interrupt: blank, row_send: row_send_places, holds: hold_places)

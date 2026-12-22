@@ -36,9 +36,11 @@ module VBlank
           # until it is read). +written_master+ is the write in the 65816's master clocks, which an
           # arrival of the 65816 at an address is in too, so the order of a write and an arrival
           # is read off them with no scale between.
-          Word = Data.define(:command, :number, :written, :seen, :mark, :written_master) do
-            # Whether this write of port 0 was a blank's, which is a write of port 0 alone.
+          Word = Data.define(:command, :number, :written, :seen, :mark, :turn, :written_master) do
+            # Whether this write of port 0 moved the blank counter, and whether it sent a turn: a
+            # blank with nothing to send is the first alone, a blank's first turn is both.
             def mark? = mark
+            def turn? = turn
 
             # A word of a request sent at a screen row: an effect's bit (the command holds EFFECT_BITS and a place) or
             # a song (ROW_SONG). A blank's asks are words of the first kind too, which only their moment tells apart.
@@ -60,8 +62,10 @@ module VBlank
           CLOCKS_A_SAMPLE = 32
 
           # +console+ is the Console::Description of the game's console, whose frame and sound unit give the axis.
-          def initialize(console)
+          def initialize(console, counts_blanks: true)
             @console = console
+            @counts_blanks = counts_blanks # whether mailbox 0 holds the blank counter in its high nibble
+            @counter = nil # ...and that nibble, as the last word left it
             @words = []
             @mark_offset = nil # the least a mark's moment has fallen after its blank's number of frames, master clocks
             @marks = [] # the index into @words of each blank's mark, blank 1 first
@@ -152,8 +156,7 @@ module VBlank
           # blank sent no turn, or the sound unit has not read the last yet.
           def words_span(number)
             counter = @marks[number - 1] or return nil
-            upto = @marks[number] ? @marks[number] - 1 : @words.size - 1
-            turns = @words[(counter + 1)..upto]
+            turns = turns_of(number, counter)
             return nil if turns.empty? || turns.last.seen.nil?
 
             seen = turns.filter_map(&:seen)
@@ -167,6 +170,15 @@ module VBlank
             seen = @words[index].seen or return nil
 
             moment_of(seen)
+          end
+
+          # Whether blank +number+'s counter went in the write of a turn, so the sound unit can not
+          # see the blank without what it asks. Asked by the tests that hold the runtime to that one
+          # write.
+          def counter_written_with_turn?(number)
+            counter = @marks[number - 1] or return false
+
+            @words[counter].turn?
           end
 
           # Whether wake +wake+ started before the sound unit read the counter blank +blank+ wrote.
@@ -232,6 +244,13 @@ module VBlank
 
           private
 
+          # The words blank +number+ sent, +counter+ the index of the word that moved the counter:
+          # that word where it was a turn too, and those after it up to the next blank's.
+          def turns_of(number, counter)
+            upto = @marks[number] ? @marks[number] - 1 : @words.size - 1
+            @words[(@words[counter].turn? ? counter : counter + 1)..upto]
+          end
+
           # The first word of a request sent at a row written at or after +moment+
           # (see #row_word_seen).
           def row_word_written(moment)
@@ -244,8 +263,7 @@ module VBlank
           # blank sent (not a row's word), as [run, word], or nil where there is none.
           def blank_run_and_last_turn(number)
             counter = @marks[number - 1] or return nil
-            upto = @marks[number] ? @marks[number] - 1 : @words.size - 1
-            last = @words[(counter + 1)..upto].reject { |word| written_in_row_send?(word) }.last or return nil
+            last = turns_of(number, counter).reject { |word| written_in_row_send?(word) }.last or return nil
             run = run_around(:blank, @words[counter].written_master) or return nil
 
             [run, last]
@@ -313,12 +331,20 @@ module VBlank
             blank = addresses == [0]
             return unless blank || addresses == [2, 3, 1, 0] || (addresses == [2, 1, 0] && held[1].value == Runtime::SoundProgram::ROW_SONG)
 
-            word = Word.new(command: blank ? Runtime::SoundProgram::FRAME_MARK : held[-2].value, number: write.value, written: write.dsp_clocks,
-                            seen: nil, mark: blank, written_master: write.master_clocks)
+            command = blank ? Runtime::SoundProgram::FRAME_MARK : held[-2].value
+            word = Word.new(command: command, number: write.value, written: write.dsp_clocks,
+                            seen: nil, mark: blank || counter_moved?(command, write.value), turn: !blank, written_master: write.master_clocks)
+            @counter = write.value & 0xF0
             mark_stamped(write) if word.mark?
             @words << word
             @unseen << @words.size - 1
           end
+
+          # Whether the number +value+ carries a counter the last word did not: a turn that carries
+          # a blank. A command of nought is the sound unit's built-in program told to run the one
+          # just sent (fullsnes, "SNES APU Main CPU Communication Port"): its number is where the
+          # counter starts, and no blank.
+          def counter_moved?(command, value) = @counts_blanks && !command.zero? && !@counter.nil? && (value & 0xF0) != @counter
 
           # Notes mark number +@marks.size+ was written at +write+, for where the blanks fall.
           def mark_stamped(write)

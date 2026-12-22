@@ -137,6 +137,16 @@ class TestSNESTimerRecordedParts < Minitest::Test
     assert_operator run.audio.size, :>, 0
   end
 
+  # A song asked at pass 17 goes to the sound program at blank 19. The blank's counter and the turn
+  # that asks for the song are one write of one mailbox: with two writes, a wake between them took
+  # the blank without the song.
+  def test_a_blanks_counter_goes_in_the_write_of_its_first_turn
+    run = Class.new(SNES::CheckedRun) { def stamps_of_the_run = stamps }.new
+    run.run(game(start: 17, effect: false), frames: 40)
+
+    assert run.stamps_of_the_run.counter_written_with_turn?(19)
+  end
+
   # The song asked on every early pass, so the ask meets every place a tick can fall beside the blank. At 17 the
   # ask was read after a tick that fell while the blank's work on the places ran, so the first note came a wake late.
   def test_a_song_started_on_any_early_pass_agrees
