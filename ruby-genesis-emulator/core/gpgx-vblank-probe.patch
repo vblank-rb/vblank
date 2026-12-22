@@ -386,11 +386,12 @@
  
    ym2612.OPN.SL3.key_csm  = 0;
  
-@@ -1954,10 +2023,69 @@ void YM2612ResetChip(void)
+@@ -1954,10 +2023,71 @@ void YM2612ResetChip(void)
  /* n = number  */
  /* a = address */
  /* v = value   */
 +unsigned char probe_fm_registers[0x200]; /* THE PROBE PATCH: what each register was last told */
++unsigned char probe_dac_listed = 0; /* THE PROBE PATCH: 1 has the DAC's samples listed in the log of writes too */
 +
 +/* THE PROBE PATCH: every write to the sound chips, for a probe that lists them. Nothing is logged until the
 +   log is first taken (probe_sound_writes_take), so a run that never watches pays nothing. An entry is twelve
@@ -449,14 +450,15 @@
    v &= 0xff;  /* adjust to 8 bit bus */
  
 +  if (a & 1) probe_fm_registers[ym2612.OPN.ST.address & 0x1ff] = v;
-+  /* the DAC's sample (0x2A) and the timers (0x24 to 0x27) start no note, and a recording writes them every sample */
-+  if ((a & 1) && ym2612.OPN.ST.address != 0x2a && (ym2612.OPN.ST.address < 0x24 || ym2612.OPN.ST.address > 0x27))
++  /* the DAC's sample (0x2A) and the timers (0x24 to 0x27) start no note, and a recording writes them every sample;
++     a probe that wants the samples asks for them (probe_dac_listed) */
++  if ((a & 1) && (ym2612.OPN.ST.address != 0x2a || probe_dac_listed) && (ym2612.OPN.ST.address < 0x24 || ym2612.OPN.ST.address > 0x27))
 +    probe_sound_write(1, ym2612.OPN.ST.address & 0x1ff, v, probe_write_cycles);
 +
    switch( a )
    {
      case 0:  /* address port 0 */
-@@ -2149,7 +2277,7 @@ void YM2612Update(int *buffer, int length)
+@@ -2149,7 +2279,7 @@ void YM2612Update(int *buffer, int length)
      ym2612.OPN.SL3.key_csm <<= 1;
  
      /* timer A control */
@@ -543,7 +545,7 @@
    }
 --- a/libretro/libretro.c
 +++ b/libretro/libretro.c
-@@ -3743,10 +3743,75 @@ void retro_unload_game(void)
+@@ -3743,10 +3743,78 @@ void retro_unload_game(void)
  
  unsigned retro_get_region(void) { return vdp_pal ? RETRO_REGION_PAL : RETRO_REGION_NTSC; }
  
@@ -566,9 +568,11 @@
 +#define PROBE_Z80_WATCH 0x800E
 +#define PROBE_Z80_ARRIVALS 0x800F
 +#define PROBE_Z80_RAM   0x8010
++#define PROBE_DAC_LISTED 0x8011
 +
 +extern int *probe_psg_registers(void);
 +extern unsigned char probe_fm_registers[0x200];
++extern unsigned char probe_dac_listed;
 +extern unsigned char *probe_profile_bytes;
 +extern unsigned int probe_profile_take(void);
 +extern unsigned char *probe_sound_writes_bytes;
@@ -616,10 +620,11 @@
 +      case PROBE_Z80_WATCH: return probe_z80_watched_bitmap();
 +      case PROBE_Z80_ARRIVALS: return probe_z80_arrival_bytes;
 +      case PROBE_Z80_RAM:   return zram;
++      case PROBE_DAC_LISTED: return &probe_dac_listed;
        case RETRO_MEMORY_SAVE_RAM:
           return sram.on ? sram.sram : NULL;
        case RETRO_MEMORY_SYSTEM_RAM:
-@@ -3762,6 +3827,22 @@ size_t retro_get_memory_size(unsigned id)
+@@ -3762,6 +3830,23 @@ size_t retro_get_memory_size(unsigned id)
  
     switch (id)
     {
@@ -639,6 +644,7 @@
 +      case PROBE_Z80_WATCH: return 1 << 13;
 +      case PROBE_Z80_ARRIVALS: return probe_z80_arrivals_take();
 +      case PROBE_Z80_RAM:   return 0x2000;
++      case PROBE_DAC_LISTED: return 1;
        case RETRO_MEMORY_SAVE_RAM:
        {
           /* return 0 if SRAM is disabled */

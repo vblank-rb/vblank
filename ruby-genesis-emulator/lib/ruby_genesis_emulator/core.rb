@@ -56,6 +56,7 @@ module RubyGenesisEmulator
     WATCHED_Z80_ADDRESSES = 0x800E
     Z80_ARRIVALS = 0x800F
     Z80_RAM = 0x8010
+    DAC_LISTED = 0x8011
     # How many bytes the Z80's RAM is: 8K, at $0000 to $1FFF as the Z80 sees it and $A00000 as the 68000 does.
     Z80_RAM_BYTES = 0x2000
 
@@ -276,11 +277,23 @@ module RubyGenesisEmulator
       bytes.unpack("L<Q<" * (bytes.bytesize / 12)).each_slice(2).to_h
     end
 
+    # Has the DAC's samples (FM register 0x2A) listed by #take_sound_writes too, for a probe that checks a
+    # recording sample by sample. A core built from a patch without this raises a LoadError.
+    def list_dac_writes
+      unless @frontend.memory_size(DAC_LISTED) == 1
+        raise LoadError, "This Genesis Plus GX core cannot list the DAC's samples. It was built from an older probe " \
+                         "patch. Build it again with `rake compile_core` in ruby-genesis-emulator/."
+      end
+
+      @frontend.memory_write(DAC_LISTED, 0, "\x01".b)
+      self
+    end
+
     # Every write to the sound chips since this was last asked, oldest first: [dropped, writes], where writes is
     # an Array of [chip, register, value], the chip :psg (its one byte, register 0) or :fm (register 0 to
     # 0x1FF, the second part from 0x100), and dropped is how many more than a million came and were counted, not
     # kept. The DAC's sample (0x2A) and the timers (0x24 to 0x27) are left out: the sound processor writes them
-    # every sample of a recording, and they start no note. The first ask starts the log and answers nothing.
+    # every sample of a recording, and they start no note (#list_dac_writes has the DAC's listed). The first ask starts the log and answers nothing.
     # +timed+ adds the console's clock (#take_arrivals says what it counts) as each write was made, as a
     # fourth item.
     def take_sound_writes(timed: false)
