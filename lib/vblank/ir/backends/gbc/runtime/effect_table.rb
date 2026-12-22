@@ -130,15 +130,7 @@ module VBlank
               asm.label("rt_sfx_state") # A = an effect: HL at what it keeps
               raise "rt_sfx_state turns the nibbles of the number, which is a shift of four" unless STATE_SHIFT == 4
 
-              asm.swap(:a)
-              asm.load(:h, :a)
-              asm.and_a(0xF0)
-              asm.load(:l, :a)
-              asm.load(:a, :h)
-              asm.and_a(0x0F)
-              asm.load(:h, :a)
-              asm.load(:de, memory[STATES])
-              asm.add_hl(:de)
+              emit_state_address(asm, memory)
               asm.ret
 
               # rt_sfx_asleep(A = an effect): Z when it is not asked for, stopping or running, and
@@ -213,6 +205,20 @@ module VBlank
               asm.load(:a, [memory[Music::BANK_NOTED]])
               asm.select_rom_bank_unnoted
               asm.ret
+            end
+
+            # HL at what effect A keeps. It is rt_sfx_state's work, and written in line where a
+            # call to it would cost more than the sound of one effect can spare (emit_quiet_frame).
+            def emit_state_address(asm, memory)
+              asm.swap(:a)
+              asm.load(:h, :a)
+              asm.and_a(0xF0)
+              asm.load(:l, :a)
+              asm.load(:a, :h)
+              asm.and_a(0x0F)
+              asm.load(:h, :a)
+              asm.load(:de, memory[STATES])
+              asm.add_hl(:de)
             end
 
             # rt_sfx_above and rt_sfx_below, as Runtime::Effects says them, a walk over AWAKE. The
@@ -419,7 +425,7 @@ module VBlank
             def emit_quiet_frame(asm, memory)
               now = memory[NOW]
               asm.load([now + NUMBER], :a)
-              asm.call("rt_sfx_state")
+              emit_state_address(asm, memory)
               asm.load(:a, [:hli]) # ASKED
               asm.or_a([:hl]) # STOPPING
               asm.jump(:nz, "rt_sfx_frame_loaded")
