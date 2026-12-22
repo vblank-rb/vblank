@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "native_comparison"
+require "named_console_runs"
 ShareableConstants.require_file(VBlank.root.join("examples/snake").to_s)
 
 # examples/snake.rb built for the desktop shows the interpreter's picture pixel for pixel, frame
@@ -37,15 +38,15 @@ class TestSnakePicture < Minitest::Test
   end
 
   # The same game played from a new cartridge, and then the cartridge switched on again.
-  # The native run's player with no check of the console: the game is built for the Advance, as
-  # the recorded game above is, and its numbers are the Advance's screen's on every run.
+  # The game is built for the Advance, as the recorded game above is, and its numbers are the
+  # Advance's screen's on every run (NamedConsoleRuns).
   def test_the_best_score_is_still_there_when_the_game_is_switched_on_again
     store = SaveImage.new
-    played = Native::CheckedRun.new(save: store).input_each_frame { |frame| RUN.fetch(frame, []) }
+    played = NamedConsoleRuns::Native.new(save: store).input_each_frame { |frame| RUN.fetch(frame, []) }
                              .run(program, frames: GAME_OVER_BY)
     assert_equal [GAME_OVER, 2], [played[:state], played[:high_score]]
 
-    again = Native::CheckedRun.new(save: store).run(program, frames: 3)
+    again = NamedConsoleRuns::Native.new(save: store).run(program, frames: 3)
 
     assert_equal 2, again[:high_score]
   end
