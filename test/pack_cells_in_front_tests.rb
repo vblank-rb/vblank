@@ -91,7 +91,7 @@ module PackCellsInFrontGames
       sprite :walker, at: SPRITE_AT
       passes = var :passes, 0
       game_loop do
-        passes.write_value(passes + 1)
+        passes += 1
         machine.set_cell WRITTEN_AT % ACROSS, WRITTEN_AT / ACROSS, 0 if passes == NEAR_WRITTEN_PASS
         machine.show_map :far if passes == FAR_WALK_PASS
         machine.set_cell WRITTEN_AT % ACROSS, WRITTEN_AT / ACROSS, 0 if passes == FAR_WRITTEN_PASS
@@ -197,7 +197,7 @@ module PackCellsInFrontGames
       passes = var :passes, 0
       game_loop do
         machine.set_cell WRITTEN_AT % ACROSS, WRITTEN_AT / ACROSS, word if written && passes == WRITTEN_PASS
-        passes.write_value(passes + 1)
+        passes += 1
         wait_vblank
       end
     end

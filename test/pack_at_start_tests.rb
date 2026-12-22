@@ -211,7 +211,7 @@ module PackAtStartPictures
         draw_text "BA", 10, 30, %i[green white], showing: (pass % 2) == 1, font: :lettering
         draw_text "ABBA", :center, 50, :yellow, font: :lettering
         draw_number 21, 10, 70, :white, digits: 3, font: :lettering
-        pass.write_value(pass + 1)
+        pass += 1
       end
     end
     b.finalize_program
@@ -243,7 +243,7 @@ module PackAtStartPictures
           clear_screen :blue
           instance_exec(&numbers)
         end
-        shown.write_value(shown + 37)
+        shown += 37
       end
     end
     b.finalize_program

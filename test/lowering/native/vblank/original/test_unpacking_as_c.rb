@@ -129,18 +129,22 @@ class TestUnpackingAsC < Minitest::Test
   # Built with the pack left out, so the build does not play the routine itself and the test can.
   private def unpacking_of(folder, copy: "\0".b * COPY_SIZE, &routine)
     from = original(folder)
-    unpacking = Builder.new(options: PACK_AT_START).instance_eval do
+    builder = Builder.new(options: PACK_AT_START)
+    builder.instance_eval do
       data_pack(from: from, version: "1") do |slots|
         slots.tiles :walls, count: 2
         slots.fill_from_copy(&routine)
       end
-    end.unpacking(release: VBlank::Original::Release.from("Test", { "sha1" => SHA1, "size" => COPY_SIZE }))
+    end
+    unpacking = builder.declared_data_pack.unpacking(release: VBlank::Original::Release.from("Test", { "sha1" => SHA1, "size" => COPY_SIZE }))
     unpacking.with(copy_bytes: copy)
   end
 
   private def copying_unpacking(folder)
+    # A local, since the routine's block is game code and the constant is another file's.
+    size = TILE_BYTES.bytesize
     unpacking_of(folder, copy: COPY) do |copy, pack|
-      repeat(TILE_BYTES.bytesize) do |at|
+      repeat(size) do |at|
         pack[:walls][at] = copy.byte(TILES_AT + at)
         copy.count_written 1
       end

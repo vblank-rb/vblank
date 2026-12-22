@@ -403,7 +403,7 @@ module PackGames
           draw_number shown, 10, 30, digits: 4, leading_zeros: true, font: :numerals
           draw_number 905, 10, 50, digits: 3, font: :numerals
           draw_text "31 20", 60, 50, font: :numerals
-          shown.write_value(shown + 148)
+          shown += 148
         end
       end
       b.finalize_program
@@ -593,7 +593,7 @@ module PackGames
           flowers.show 1 if step == 2
           ARENA_WRITTEN.each_with_index { |cell, at| arena.set_cell at, 1, cell } if step == 3
           wait_vblank
-          step.write_value(step + 1)
+          step += 1
         end
       end
       b.finalize_program
@@ -663,7 +663,7 @@ module PackGames
           game_loop do
             world.draw_with({ palette_0: %i[other_0 other_1], palette_1: %i[other_2 other_3] }, showing: step)
             wait_vblank
-            step.write_value(step + 1)
+            step += 1
           end
         end
       end,
@@ -677,7 +677,7 @@ module PackGames
           game_loop do
             world.draw_with({ palette_0: %i[other_0 other_1], palette_1: %i[other_0 other_1] }, showing: step)
             wait_vblank
-            step.write_value(step + 1)
+            step += 1
           end
         end
       end,
@@ -699,7 +699,7 @@ module PackGames
           game_loop do
             world.draw_with(walks, showing: step)
             wait_vblank
-            step.write_value(step + 1)
+            step += 1
           end
         end
       end,
@@ -711,7 +711,7 @@ module PackGames
           game_loop do
             world.draw_with color_walk(:palette_1, from: :white, steps: WALK_STEPS), showing: step
             wait_vblank
-            step.write_value(step + 1)
+            step += 1
           end
         end
       end,
@@ -728,7 +728,7 @@ module PackGames
           game_loop do
             world.draw_with(walks, showing: step)
             wait_vblank
-            step.write_value(step + 1)
+            step += 1
           end
         end
       end,
@@ -808,7 +808,7 @@ module PackGames
           game_loop do
             rays.draw_with({ palette_1: shimmers }, showing: step)
             wait_vblank
-            step.write_value(step + 1)
+            step += 1
           end
         end
       end,
@@ -819,7 +819,7 @@ module PackGames
           game_loop do
             fade :black, level
             wait_vblank
-            level.write_value(level + 15)
+            level += 15
           end
         end
       end,
@@ -1137,7 +1137,7 @@ module PackGames
           game_loop do
             wait_vblank
             world.set_tile 0, 0, which
-            which.write_value((which + 1) & 1)
+            which = (which + 1) & 1
           end
         end
       end

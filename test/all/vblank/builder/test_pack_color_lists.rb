@@ -110,7 +110,7 @@ module PackColorListGames
       step = var :step, 0
       game_loop do
         recolor :shown, walk, showing: step
-        step.write_value(step + 1)
+        step += 1
       end
     end
     [game.program, game.made_data_pack_file]

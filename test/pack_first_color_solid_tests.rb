@@ -73,7 +73,7 @@ module PackFirstColorSolidGames
       game_loop do
         world.draw_with(steps, showing: step)
         wait_vblank
-        step.write_value(step + 1)
+        step += 1
       end
     end
   end
