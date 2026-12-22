@@ -2514,9 +2514,8 @@ module VBlank
               asm.load(:e, :a)
               asm.load(:a, [memory[Frame::FRAMES] + 1])
               asm.load(:d, :a)
-              asm.label("rt_timer_calling") # a checked run holds the line to what it was here...
               asm.load_high(:a, h::LY)
-              asm.label("rt_timer_line_read") # ...to here
+              asm.label("rt_timer_line_read") # a checked run takes the line the counter read from A here
               asm.load(:b, :a)
               asm.and_a(:a)
               asm.jump_relative(:nz, "rt_timer_call_lined")
@@ -2526,8 +2525,8 @@ module VBlank
               asm.bit(7, :a)
               asm.jump_relative(:z, "rt_timer_call_frame_read")
               asm.load_high(:a, h::STAT)
-              # ...or to here where the counter read nought, which the mode alone tells apart from
-              # line 153: the line is the one the screen was on as that was read.
+              # ...and the mode from A here, where the counter read nought, which the mode alone
+              # tells apart from line 153.
               asm.label("rt_timer_line_told")
               asm.and_a(3)
               asm.cp_a(1)

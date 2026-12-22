@@ -57,8 +57,8 @@ module VBlank
                          rt_clip_play rt_clip_stop rt_blank_wake rt_shown_is_passes rt_music_owed_next rt_vblank_music_done
                          rt_wait_vblank rt_timer_alarm_decided rt_wake_decided rt_timer_alarm_holds rt_wake_holds
                          rt_timer_alarm_waits rt_wake_waits rt_timer_wake rt_timer_run_held_for_blank
-                         rt_timer_run_waiting rt_stop_with_state rt_timer_calling rt_timer_line_read
-                         rt_timer_line_told rt_timer_called] +
+                         rt_timer_run_waiting rt_stop_with_state rt_timer_line_read rt_timer_line_told
+                         rt_timer_called] +
                       RELEVELS.keys + WOBBLE_TURNS.keys + SHAPE_CHANGES.keys +
                       SWELLS_HELD.keys + SWELLS_ON.keys).freeze
 
@@ -124,7 +124,7 @@ module VBlank
             @own_cycles = [] # the same for @own
             @call_cycles = [] # the console's clock as the game made each call to start a song or effect this frame
             @call_stamps = [] # each such call a timer game stamped (CallStamp)
-            @calling_cycle = @line_read_cycle = nil
+            @line_read = @mode_read = nil
             @recording_cycles = [] # the console's clock as the game played or stopped a recording
             @clip_routine_reached = false # a recording's play or stop routine ran, and its log entry follows
             @arrivals = [] # every arrival the log reads, in the order the processor made them (Arrival)
@@ -149,10 +149,30 @@ module VBlank
           attr_reader :call_cycles
 
           # One call a game on a driver's timer stamped (Runtime::DriverTimer's rt_timer_call_made):
-          # the console's clock either side of the one instruction that read the screen's line, the
-          # frame and
-          # the line it stamped, the line counted from that frame's blank.
-          CallStamp = Data.define(:reading_from, :reading_to, :frame, :line)
+          # the console's clock as the processor finished reading the screen's line counter (LY),
+          # what it read there (+ly+), and, where that was nought, what it read of the mode after it
+          # (+stat+, nil otherwise); then the frame and the line it stamped, the line counted from
+          # that frame's blank. The two readings are the processor's own registers, as the emulator
+          # saw them.
+          CallStamp = Data.define(:read_at, :ly, :stat, :frame, :line) do
+            # The line of its frame the call was made on, counted from the blank. The counter
+            # reads nought on line 0 and on most of line 153 (Pan Docs, "LY"), and the mode
+            # tells the two apart: it is still the blank's on 153. With the screen off no mode is
+            # read, and the call is at the start of the frame.
+            def line_read
+              ((ly.zero? ? line_of_nought : ly) - Console::GBCHardware::SCREEN_HEIGHT) % Console::GBCHardware::LINES
+            end
+
+            private
+
+            # The screen's line where the counter read nought. With the screen off no mode is read,
+            # and the call is taken to be at the start of the frame, the blank's first line.
+            def line_of_nought
+              return Console::GBCHardware::SCREEN_HEIGHT unless stat
+
+              (stat & 3) == 1 ? Console::GBCHardware::LINES - 1 : 0
+            end
+          end
 
           # Each call stamped, in the order made.
           attr_reader :call_stamps
@@ -180,7 +200,7 @@ module VBlank
             "rt_wait_vblank" => :wait_begins, # the game's pass reaches its wait
             "rt_wait_vblank_buttons" => :wait_over, # the wait is over, the next pass begins
             "rt_sfx_ask_apply" => :other, "rt_stop_with_state" => :other,
-            "rt_timer_calling" => :other, "rt_timer_line_read" => :other, "rt_timer_line_told" => :other, "rt_timer_called" => :other, # a call stamped
+            "rt_timer_line_read" => :other, "rt_timer_line_told" => :other, "rt_timer_called" => :other, # a call stamped
             "rt_timer_alarm_decided" => :wake_decided, "rt_wake_decided" => :wake_decided, # a timer wake is due
             "rt_timer_alarm_holds" => :wake_held, "rt_wake_holds" => :wake_held, # ...and waits for the blank's copies
             "rt_timer_alarm_waits" => :wake_waits, "rt_wake_waits" => :wake_waits, # ...and waits for the next pass
@@ -277,10 +297,13 @@ module VBlank
                 @recording_cycles << cycle
                 @clip_routine_reached = true
               when "rt_music_play_now", "rt_sfx_now" then @call_cycles << cycle
-              when "rt_timer_calling" then @calling_cycle = cycle
-              when "rt_timer_line_read", "rt_timer_line_told" then @line_read_cycle = cycle
+              when "rt_timer_line_read"
+                @line_read = [cycle, af >> 8]
+                @mode_read = nil
+              when "rt_timer_line_told" then @mode_read = af >> 8
               when "rt_timer_called"
-                @call_stamps << CallStamp.new(reading_from: @calling_cycle, reading_to: @line_read_cycle, frame: de, line: bc >> 8)
+                read_at, ly = @line_read
+                @call_stamps << CallStamp.new(read_at: read_at, ly: ly, stat: @mode_read, frame: de, line: bc >> 8)
               when "rt_sfx_ask_apply" then @ask_cycles << cycle
               when "rt_timer_wake" then note_wake_played
               when "rt_wait_vblank_buttons"

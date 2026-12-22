@@ -203,7 +203,7 @@ module VBlank
             return [] if blanks.size < 2
 
             sound_calls_stamped.map.with_index(1) do |stamp, number|
-              next nil if stamp.reading_from < blanks.first
+              next nil if stamp.read_at < blanks.first
 
               line = (stamp.frame * Console::GBCHardware::LINES) + stamp.line
               check_call_line(line, stamp, number, blanks)
@@ -213,12 +213,18 @@ module VBlank
 
           def call_moment(frames) = frames
 
+          # The stamp is held to the one line the processor read (SoundLog::CallStamp#line_read).
+          # The console's clock only says which frame that was: a blank's interrupt can be taken
+          # late, so a line worked out from the blanks can be out by part of a line, and never by
+          # half a frame.
           def check_call_line(line, stamp, number, blanks)
-            read_between = line_at(stamp.reading_from, blanks)..line_at(stamp.reading_to, blanks)
-            return if read_between.cover?(line)
+            lines = Console::GBCHardware::LINES
+            near = line_at(stamp.read_at, blanks)
+            read = near + ((stamp.line_read - near + (lines / 2)) % lines) - (lines / 2)
+            return if line == read
 
             @call_stamp_difference ||= "request #{number} made this frame was stamped as made on line #{line} of the screen's " \
-                                       "clock, which was on line #{read_between.to_a.join(' or ')} as it was read"
+                                       "clock, which was on line #{read} as it was read"
           end
 
           # The screen line at +cycle+, counted from the line the first frame's blank started. A

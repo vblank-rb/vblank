@@ -94,16 +94,38 @@ class TestGBCThisFrameOnTheTimer < Minitest::Test
     assert_includes lines, LINE_153, "no call was made on line 153"
   end
 
-  # The line check allows a call the line, or lines, the screen was on as the program read it. The
-  # read is one instruction, so that is one line, save where a line ends inside it.
-  def test_each_call_is_held_to_the_lines_of_its_read_of_the_line
+  def test_the_mode_is_read_only_where_the_counter_reads_nought
     run = GBC::CheckedRun.new
     run.run(many_calls_game, frames: 60)
 
-    # Where the counter reads nought the mode is read as well, which tells line 0 from 153.
     nought, counted = run.sound_calls_stamped.partition { |stamp| [LINE_153, FIRST_PICTURE_LINE].include?(stamp.line) }
-    assert_operator counted.map { |stamp| stamp.reading_to - stamp.reading_from }.max, :<, 20
-    assert_operator nought.map { |stamp| stamp.reading_to - stamp.reading_from }.max || 0, :<, 80
+    assert counted.all? { |stamp| stamp.ly.positive? && stamp.stat.nil? }, "the counter alone places these"
+    assert nought.all? { |stamp| stamp.ly.zero? && stamp.stat }, "where it read nought, the mode was read too"
+  end
+
+  # The line a call is held to is the one the counter itself read, which the emulator saw in the
+  # processor: where it read nought, the mode read after it says line 0 or 153.
+  def test_a_stamp_is_held_to_the_one_line_the_counter_read
+    line = ->(ly, stat) { GBC::SoundLog::CallStamp.new(read_at: 0, ly: ly, stat: stat, frame: 0, line: 0).line_read }
+
+    assert_equal 10, line.call(0, 0x82)  # line 0, the screen being set up for it
+    assert_equal 9, line.call(0, 0x81)   # nought read on 153, still the blank
+    assert_equal 9, line.call(153, nil)
+    assert_equal 0, line.call(144, nil)  # the blank's first line
+    assert_equal 56, line.call(46, nil)
+  end
+
+  # A game whose blank is taken late in every frame, as one with a recording and bent rows: its
+  # blanks cannot place a line to better than the lateness.
+  def test_a_call_in_a_game_whose_blanks_are_all_late_is_held_to_the_line_read
+    said = begin
+      GBC::CheckedRun.new.run(late_blank_game, frames: 30)
+      ""
+    rescue VBlank::IR::Backends::RunComparison::Disagreement => e
+      e.message
+    end
+
+    refute_match(/stamped as made on line/, said)
   end
 
   def test_a_call_in_the_blank_stamped_a_line_late_or_early_is_refused
@@ -252,6 +274,31 @@ class TestGBCThisFrameOnTheTimer < Minitest::Test
           music_volume(((i & 1) * 50) + 10 + i)
           sfx.play :chime, this_frame: true
         end
+        wait_vblank
+      end
+    end.program(console: :gbc)
+  end
+
+  private def late_blank_game
+    chime = noise_effect(:A5)
+    rate = frame_rate * Rational(30, 7)
+    VBlank.game("LATE BLANKS", consoles: %i[gbc]) do
+      screen :tiled
+      image(:stripe, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
+      tiles :stripes, "#" => :stripe
+      water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
+      bar = status_bar :bar, tiles: :stripes, map: ["#" * 20] * 2, top: 128
+      water.scroll_each_row { |row| row & 7 }
+      enable_sound
+      sound_driver interrupts_per_second: rate
+      sfx = sound_effects :sfx, { chime: chime }
+      hum = sample :hum, pcm: ([80] * 16 + [-80] * 16) * 40
+      count = var(:count, 0)
+      bar.covers_sprites = true
+      game_loop do
+        hum.play(loop: true) if count == 0
+        sfx.play :chime, this_frame: true if count & 1 == 1 && count > 4
+        count += 1
         wait_vblank
       end
     end.program(console: :gbc)
