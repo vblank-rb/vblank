@@ -157,6 +157,17 @@ a test fails when the two differ. The Advance's answers are in `.claude/dsl/game
 - `adlib_song` — works: it plays as the recording the log's writes make (see `sample`), since the console has no AdLib card.
 - `adlib_effect` — works: see `adlib_song`.
 
+## Sound with nothing written
+
+A game with songs or sound effects that writes no `sound_driver` plays on the PlayStation's sound
+timer, woken once a frame (59.83 a second), so the music keeps time however long the game's passes
+are. `legacy_sound`, written before the first sound, is the way back: the sound is then walked once
+a frame by the game, as it was before the timer. A game that only beeps sounds the same either way.
+
+With `this_frame: true` a request is heard at the next wake, which can be up to a frame after the
+call. A faster `sound_driver interrupts_per_second:` hears it sooner, and steps each wobble, swell
+and shape that much faster.
+
 ## Not made yet
 
 An answer above is what the PlayStation does with a verb. The build for it is still growing,

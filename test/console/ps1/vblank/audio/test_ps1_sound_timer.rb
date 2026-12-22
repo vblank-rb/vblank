@@ -15,6 +15,22 @@ class TestPS1SoundTimer < Minitest::Test
     assert_in_delta old, wobble_steps(on_timer: true), 1
   end
 
+  def test_a_song_with_no_sound_driver_plays_on_the_sound_timer
+    game = VBlank.game("NOTHING WRITTEN", consoles: [game_console]) do
+      screen :bitmap
+      enable_sound
+      song(:tune) { note :C4, :quarter }
+      play_song :tune
+      game_loop { wait_vblank }
+    end
+    program = game.program(console: game_console, for_computer: computer_run?)
+    player = game_player
+    player.run(program, frames: FRAMES)
+
+    assert_equal VBlank::Console.described(game_console).sound_timer_rate, VBlank::IR::Tunes.effect_interrupt_rate(program)
+    assert(player.audio.any? { |entry| entry.first == :note }, "the song plays")
+  end
+
   # How many times the pitch moved in FRAMES frames of one wobbling note.
   private def wobble_steps(on_timer:)
     game = VBlank.game("WOBBLE", consoles: [game_console]) do

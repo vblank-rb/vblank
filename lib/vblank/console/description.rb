@@ -941,6 +941,7 @@ module VBlank
                                   # a swell and a shape are stepped once a wake, so they move as
                                   # fast as they did when the sound was walked once a frame.
                                   sound_timer_rate: Rational(33_868_800, 566_122), sound_walks_every_due_tick: true,
+                                  sound_timer_by_default: true,
                                   sound_most_ticks_a_wake: 12,
                                   cycles_a_second: 33_868_800, cycles_a_frame: 566_122,
                                   # A pass's sound requests are applied at the blank that ends it

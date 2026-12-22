@@ -189,14 +189,17 @@ class TestLegacySound < Minitest::Test
     assert_match(/after its songs or sound effects/, error.message)
   end
 
-  # ...and without it the block stays off the timer.
+  # ...and without it the block stays off the timer. The verbs are called on the builder itself:
+  # a block of a test file is built first on a plain builder, which has the run's console's own
+  # default rather than TimerOff's.
   def test_a_sound_driver_after_a_song_block_leaves_the_block_off_the_timer_without_the_default
-    program = built(TimerOff) do
-      song(:tune) { note :C4, :quarter }
-      sound_driver interrupts_per_second: 100
-      sound_effects :sfx, { chime: CHIME }
-    end
-    songs = program.walk.select { |node| node.kind == :song }
+    builder = TimerOff.new(options: VBlank::Cartridge::Options.new(console: VBlank::Testing.console))
+    builder.enable_sound
+    builder.song(:tune) { note :C4, :quarter }
+    builder.sound_driver interrupts_per_second: 100
+    builder.sound_effects :sfx, { chime: CHIME }
+    builder.finalize_program
+    songs = builder.program.walk.select { |node| node.kind == :song }
 
     assert_equal [nil, 100], songs.map(&:interrupt_rate)
   end
