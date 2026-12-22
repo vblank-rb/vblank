@@ -690,7 +690,7 @@ module VBlank
           def lower_loop(node)
             order = console_loop(node)
             running = loops_ending_passes.any? ? [Statements::Assign.new(running_loop_variable, Statements::Int.new((loops_ending_passes.index(node) || -1) + 1))] : []
-            [*statements_of(order.before), *running,
+            [*statements_of(order.before), *running, *loop_begun_calls,
              Statements::While.new(condition: Statements::Int.new(1), body: statements_of(order.each_time, order: order))]
           end
 

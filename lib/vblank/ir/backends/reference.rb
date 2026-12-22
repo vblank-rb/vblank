@@ -1462,7 +1462,7 @@ module VBlank
         # Names the tune; the sound program picks it up at the wake after its stamp (SoundProgram),
         # or here when the game set `this_frame: true`.
         def exec_play_song(node)
-          return @sound.deliver(:song, [node.name], at_row: row_stamp(node)) unless node.this_frame
+          return @sound.deliver(:song, [node.name], at_row: row_stamp(node)) unless starts_here?(node)
           return deliver_at_call(:song, [node.name]) if stamped_at_call?
 
           @sound.play_here(@screen_frame) do
@@ -1475,20 +1475,32 @@ module VBlank
         # expression, and evaluating one is the interpreter's business, not the player's.
         def exec_play_from_list(node)
           which = eval_value(node.which)
-          return @sound.deliver(:song_in_list, [node.name, which], at_row: row_stamp(node)) unless node.this_frame
+          return @sound.deliver(:song_in_list, [node.name, which], at_row: row_stamp(node)) unless starts_here?(node)
           return deliver_at_call(:song_in_list, [node.name, which]) if stamped_at_call?
 
           @sound.play_here(@screen_frame) { start_song_here if @player.request_song_at(node.name, which) }
         end
 
-        def start_song_here = @player.start_song_here(level: @vars.fetch(IR::Tunes::LEVEL, nil))
+        def start_song_here
+          @player.start_song_here(level: @vars.fetch(IR::Tunes::LEVEL, nil),
+                                  rounds_ticks: @console.blank_wake_plays_this_frame)
+        end
 
         def exec_play_sound_effect(node)
           which = eval_value(node.which)
-          return @sound.deliver(:effect, [node.name, which], at_row: row_stamp(node)) unless node.this_frame
+          return @sound.deliver(:effect, [node.name, which], at_row: row_stamp(node)) unless starts_here?(node)
           return deliver_at_call(:effect, [node.name, which]) if stamped_at_call?
 
           @sound.play_here(@screen_frame) { @player.request_effect(node.name, which, this_frame: true) }
+        end
+
+        # Whether +node+'s sound is asked `this_frame: true` and is started so. Before the game loop
+        # a driver the blank wakes has no wake to move it on, so there it waits for the first one,
+        # as a request with no `this_frame:` does.
+        def starts_here?(node)
+          return false unless node.this_frame
+
+          !(@console.blank_wake_plays_this_frame && @sound_timeline.timer? && @loops_running.empty?)
         end
 
         # Whether a request with `this_frame: true` is stamped at its call and taken up by the

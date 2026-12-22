@@ -146,6 +146,7 @@ module VBlank
           # every build does beside a program that wakes on a timer.
           def this_frame_habit(program, found)
             return unless found.key?(TIMER) && !program.described_console.timer_plays_this_frame
+            return if IR::Tunes.blank_wake_takes_this_frame?(program)
 
             asked = this_frame_request(program)
             found[THIS_FRAME] = asked if asked

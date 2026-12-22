@@ -216,18 +216,22 @@ module VBlank
                               :screen_of_its_own, :largest_list_bytes, :sound_unit_hz, :cycles_a_line,
                               :background_colour_zero_drawn, :save_snapshots_in_save_memory, :mix_rates, :fm_voices,
                               :sound_requests_wait_for_pass_end, :timer_requests_wait_for_pass_end,
-                              :timer_plays_this_frame, :timer_this_frame_plays_at_call, :timer_hears_last_request_alone,
+                              :timer_plays_this_frame, :blank_wake_plays_this_frame, :timer_this_frame_plays_at_call, :timer_hears_last_request_alone,
                               :timer_rows_end_with_frame, :sound_timer_rate, :sound_timer_by_default, :frame_rate_wake_from_blank,
                               :mix_lines_before_blank, :sound_walks_every_due_tick, :sound_most_ticks_a_wake) do
       # +timer_plays_this_frame+ marks a console whose build can start a sound where the game asks
       # (`this_frame: true`) in a game whose sound driver wakes on a timer. A build that cannot
       # refuses such a game (Guardrails::Checks::SoundDriverNotMadeYet).
       #
+      # +blank_wake_plays_this_frame+ marks a console whose build takes such a request on a driver
+      # that wakes once a frame on the screen's blank, where +timer_plays_this_frame+ is false. It
+      # plays it at the call (+timer_this_frame_plays_at_call+), and the blank's wake goes on from
+      # the second step.
+      #
       # +timer_this_frame_plays_at_call+ marks a console whose build plays such a request where the
       # call is, as a game with no timer does. Everywhere else a request with `this_frame: true` on
       # a timer is stamped at the moment of the call, and the first wake after it takes it up. DOS
-      # is the one left on the old way, and an effect cannot be asked for so on
-      # them.
+      # plays it at the call too, and an effect cannot be asked for so there.
       #
       # +timer_hears_last_request_alone+ marks a console whose timer wakes can hear the last of
       # several requests alone (`keeps_last_request`). Where it is false the build refuses such a
@@ -390,7 +394,7 @@ module VBlank
                      cycles_a_line: nil, background_colour_zero_drawn: false, save_snapshots_in_save_memory: false, mix_rates: nil,
                      fm_voices: 0, narrow_list_slots: false, sound_requests_wait_for_pass_end: false,
                      timer_requests_wait_for_pass_end: false, timer_plays_this_frame: true,
-                     timer_this_frame_plays_at_call: false,
+                     blank_wake_plays_this_frame: false, timer_this_frame_plays_at_call: false,
                      timer_hears_last_request_alone: true, timer_rows_end_with_frame: false,
                      sound_timer_rate: nil, sound_timer_by_default: false, frame_rate_wake_from_blank: false, mix_lines_before_blank: 0, sound_walks_every_due_tick: false,
                      sound_most_ticks_a_wake: nil,
@@ -512,6 +516,8 @@ module VBlank
                               # What a pass asks of its sound waits in a list until the pass ends
                               # (IR::Backends::GBA::SoundRequests).
                               sound_requests_wait_for_pass_end: true, timer_plays_this_frame: false,
+                              blank_wake_plays_this_frame: true,
+                              timer_this_frame_plays_at_call: true,
                               buttons: %i[a b select start right left up down r l].freeze, controllers: 1,
                               holds_background_above_row: false, background_box: :shared_windows, glides_recordings: true, sets_main_volume: true, sprites: 128,
                               # Each shape is clipped against the area's edges as the ARM is

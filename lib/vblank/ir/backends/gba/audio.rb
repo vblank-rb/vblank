@@ -773,13 +773,14 @@ module VBlank
           # published ones picked up in the screen's interrupt.
           def emit_request_routines
             @requests&.emit_routines(asked_in_waiting_handlers: counts_waiting_handlers?)
-            @own_sounds&.emit_routines
+            @own_sounds&.emit_routines(starts_here: @starts_songs_here || @starts_effects_here)
             @driver&.emit_routines
           end
 
           def emit_request_setup
             emit_game_waiting(0)
             emit_waiting_handlers_under_way(0) if counts_waiting_handlers?
+            emit_loop_begun_is(0)
             @requests&.emit_setup
             @own_sounds&.emit_setup
             @driver&.emit_setup
@@ -985,9 +986,11 @@ module VBlank
               @requests.emit_send_at(SoundRequests::EFFECT, slots[fixed], node.sent_after_rows)
               return unless node.this_frame
 
-              @requests.emit_drain_to_start_here
-              @emitter.emit(ASM.load_immediate(ACC, @effect_table + (slots[fixed] * @effect_slot_bytes)))
-              return emit_call_start_effect_here
+              return emit_start_at_call do
+                emit_drain_to_start_here
+                @emitter.emit(ASM.load_immediate(ACC, @effect_table + (slots[fixed] * @effect_slot_bytes)))
+                emit_call_start_effect_here
+              end
             end
 
             none = @emitter.gensym
@@ -1004,10 +1007,14 @@ module VBlank
             @emitter.emit(ASM.push(ACC)) if node.this_frame
             @requests.emit_send_worked_out_at(SoundRequests::EFFECT, node.sent_after_rows)
             if node.this_frame
-              @requests.emit_drain_to_start_here
               @emitter.emit(ASM.pop(ACC))
-              emit_effect_slot_address(ACC, ACC, table: TMP)
-              emit_call_start_effect_here
+              emit_start_at_call do
+                @emitter.emit(ASM.push(ACC))
+                emit_drain_to_start_here
+                @emitter.emit(ASM.pop(ACC))
+                emit_effect_slot_address(ACC, ACC, table: TMP)
+                emit_call_start_effect_here
+              end
             end
             @emitter.place_label(none)
           end
@@ -1022,6 +1029,46 @@ module VBlank
             @emitter.emit(ASM.load_immediate(ACC, EFFECT_ASKED))
             @emitter.emit(ASM.str_offset(ACC, TMP, EFFECT_STATE))
             @primitives.store_var(ACC, EFFECTS_BUSY)
+          end
+
+          # On a driver the blank wakes, 1 from the game loop's start. The driver's clock starts
+          # as the loop's first pass ends, so a sound started before the loop would be moved on by
+          # no wake until then. One asked there waits for the first wake, as one with no
+          # `this_frame:` does.
+          LOOP_BEGUN = :__sound_loop_begun
+
+          def emit_loop_begun = emit_loop_begun_is(1)
+
+          private def emit_loop_begun_is(value)
+            return unless calls_wait_for_loop?
+
+            @emitter.emit(ASM.load_immediate(ACC, value))
+            @primitives.store_var(ACC, LOOP_BEGUN)
+          end
+
+          private def calls_wait_for_loop? = driver_on_blank? && (@starts_songs_here || @starts_effects_here)
+
+          # The block's start of a sound at its call. On a driver the blank wakes it is passed over
+          # before the game loop, and the blank's interrupt is held off until the sound has
+          # started: a wake between the drain and the start would pick the sound up itself and
+          # move it on a wake late. Uses TMP and ADDR.
+          private def emit_start_at_call
+            return yield unless calls_wait_for_loop?
+
+            before = @emitter.gensym
+            @primitives.load_var(TMP, LOOP_BEGUN)
+            @emitter.emit(ASM.cmp_imm(TMP, 0))
+            @emitter.emit_branch(:bcond, before, cond: :eq)
+            @requests.emit_with_interrupts_held_off { yield }
+            @emitter.place_label(before)
+          end
+
+          # Everything the pass asked of its sound so far, acted on where the game starts a sound
+          # (`this_frame: true`). On a driver's clock the game's own sounds are held for the
+          # pass's end (OwnSounds), so those asked before the call are struck first.
+          def emit_drain_to_start_here
+            @own_sounds&.emit_strike_asked
+            @requests.emit_drain_to_start_here
           end
 
           # Is any sound effect asked for `this_frame: true` (START_EFFECT_HERE)?
@@ -1069,6 +1116,7 @@ module VBlank
               end
               e.emit_branch(:b, out)
               e.place_label(waiting)
+              emit_count_call_as_effect_tick
               e.emit_load_data_address(2, MUSIC_SCORE)
               e.emit(ASM.load_immediate(EFFECT_OUTRANKS, 0))
               emit_point_at_first_effect
@@ -1092,6 +1140,16 @@ module VBlank
               e.emit_branch(:b, walk)
               e.place_label(out)
             end
+          end
+
+          # A driver whose effects start on a tick of theirs holds one asked for until a wake that
+          # is one (#emit_skip_effect_until_its_wake). The call starts it all the same, so it
+          # counts as that tick here; the next wake counts its own.
+          def emit_count_call_as_effect_tick
+            return unless @driver && @driver_facts.starts_on_tick
+
+            @emitter.emit(ASM.load_immediate(ACC, 1))
+            @primitives.store_var(ACC, DriverTimer::EFFECT_TICK)
           end
 
           # What a routine the game's own code calls gives back: everything the game may hold
@@ -1255,8 +1313,10 @@ module VBlank
           # `this_frame: true`: everything asked for is acted on, and the tune just named starts
           # here (see #emit_start_song_here_routine).
           def emit_call_start_song_here
-            @requests.emit_drain_to_start_here
-            @placement.emit_call_irq_routine(START_SONG_HERE)
+            emit_start_at_call do
+              emit_drain_to_start_here
+              @placement.emit_call_irq_routine(START_SONG_HERE)
+            end
           end
 
           # Name song +which+ of a list as the tune playing now: the list's first number plus
@@ -1406,7 +1466,9 @@ module VBlank
             else
               emit_tune_start(no_tune: done)
             end
-            emit_tick_count_set unless in_interrupt # the interrupt's music frame set it before its clock moved on
+            unless in_interrupt # the interrupt's music frame set it before its clock moved on
+              @driver ? emit_driver_call_began_song : emit_tick_count_set
+            end
 
             @emitter.place_label(play)
             if effects # ...the effects that outrank the tune
@@ -2198,6 +2260,37 @@ module VBlank
             @mixer.calling_voice_routines_through(@call_interrupt_routine, &)
           ensure
             @call_interrupt_routine = nil
+          end
+
+          # A song the game started at its call, on a driver's clock: its first tick is walked, and
+          # no wake took it up. The count is put half a step on, so each later tick comes on the
+          # wake nearest its moment, as a game with no driver lays its frames, and whatever an
+          # earlier song left in the count does not move it. A driver that names where a song's
+          # start sets the effects' own count sets it here as a wake's start does. Uses r0 and TMP.
+          def emit_driver_call_began_song
+            e = @emitter
+            e.emit(ASM.load_immediate(ACC, 0))
+            @primitives.store_var(ACC, DriverTimer::WALKED)
+            done = e.gensym
+            @driver_facts.song_steps.each do |number, stretches|
+              other = e.gensym
+              @primitives.load_var(ACC, MUSIC_PLAYING)
+              e.emit(ASM.load_immediate(TMP, number))
+              e.emit(ASM.cmp_reg(ACC, TMP))
+              e.emit_branch(:bcond, other, cond: :ne)
+              e.emit(ASM.load_immediate(ACC, IR::Tunes.call_start_count(stretches.first.last)))
+              @primitives.store_var(ACC, DriverTimer::SONG_COUNT)
+              e.emit(ASM.load_immediate(ACC, 0))
+              @primitives.store_var(ACC, DriverTimer::SONG_SHARE)
+              e.emit_branch(:b, done)
+              e.place_label(other)
+            end
+            e.place_label(done)
+            count = @driver_facts.count_at_song_start
+            return unless count && !@driver_facts.on_song_tempo
+
+            e.emit(ASM.load_immediate(ACC, count))
+            [DriverTimer::EFFECT_COUNT, DriverTimer::EFFECT_SHARE].each { |name| @primitives.store_var(ACC, name) }
           end
 
           def emit_call_interrupt_routine(label)

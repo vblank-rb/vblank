@@ -370,11 +370,14 @@ module VBlank
         # screen's interrupt counts frames at all. The buttons start here too: a tap made while
         # the game was setting up, with the screen still off, is not one the game should act on.
         def emit_start_counting_frames
+          emit_loop_begun
           return unless @uses_vblank
 
           @frames.emit_reset_frame_mark
           @expressions.emit_forget_presses if @uses_pressed
         end
+
+        def emit_loop_begun = @audio.emit_loop_begun
 
         def mix_buf0 = @mixer.mix_buf0
         def mix_buf1 = @mixer.mix_buf1

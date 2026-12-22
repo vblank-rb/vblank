@@ -425,10 +425,18 @@ module VBlank
                              "number or a fraction like `195 / 4096r`. A decimal point makes a number that is not exact."
       end
 
+      # Whether the console takes such a request on the driver named: one woken once a frame. A
+      # change of its clock, which no verb has asked for yet, is left to the build's checks.
+      private def blank_wake_may_take_this_frame?
+        @console.blank_wake_plays_this_frame && @sound_driver.first_wake_at.nil? &&
+          Rational(driver_interrupts) == Rational(@console.cycles_a_second, @console.cycles_a_frame)
+      end
+
       # On the driver's timer `this_frame:` sends an effect stamped at the moment of the call,
       # which not every console's build does yet.
       private def refuse_this_frame_on_timer!(name, this_frame)
         return unless this_frame && driver_interrupts && !@console.takes_effects_this_frame_on_timer?
+        return if blank_wake_may_take_this_frame?
 
         raise ArgumentError, "Sound effect list :#{name} is played with `this_frame: true`. This game cannot start a " \
                              "sound effect that way yet. Remove `this_frame:`. The effect then starts a moment later."

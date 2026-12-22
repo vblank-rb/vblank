@@ -248,6 +248,7 @@ module VBlank
           # Only the program's first loop is the frame routine the quick memory may hold, so this
           # one is never a call to that routine, whose body is another loop's.
           def emit_loop_in_routine(node)
+            @placement.emit_loop_begun
             top = @emitter.gensym
             @emitter.place_label(top)
             node.children.each { |stmt| @lowering.statement(stmt) }

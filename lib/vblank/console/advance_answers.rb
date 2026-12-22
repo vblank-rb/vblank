@@ -146,8 +146,11 @@ module VBlank
         legacy_sound: works,
         sound_driver: works("#{Answers::DRIVER_RATE} " \
                             "The timer (`interrupts_per_second:`) works, with `effects_start: :on_next_tick`, " \
-                            "`silent_music_stops_ticks: true` and a request's `sent_after_rows:`. `effects_at_once:`, and a " \
-                            "request with `this_frame: true` beside a timer, are refused: this build does not make them yet."),
+                            "`silent_music_stops_ticks: true` and a request's `sent_after_rows:`. A request with " \
+                            "`this_frame: true` works where the driver wakes once a frame at the screen's own rate " \
+                            "(`interrupts_per_second: 16_777_216 / 280_896r`, with no `first_wake_at:` and no change of " \
+                            "clock): it starts at the call. At another rate it is refused, and so is " \
+                            "`effects_at_once:`: this build does not make them yet."),
         sound_driver_clock: works("a game that changes its sound driver's clock is refused: this build does not make it yet."),
         songs: works("#{Answers::GLIDES_CARRY_ON} #{Answers::NOTE_VOICES}"),
         sound_effects: works(Answers::NOTE_FADE_MIXED), sample: works, instrument: works,

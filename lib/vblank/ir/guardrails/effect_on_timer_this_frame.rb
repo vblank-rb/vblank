@@ -43,6 +43,8 @@ module VBlank
           # on a console whose build does that. An effect with a tick of its own and no driver's
           # timer has no wake to take such a request.
           def stamped_at_call?(program)
+            return true if IR::Tunes.blank_wake_takes_this_frame?(program)
+
             program.described_console.takes_effects_this_frame_on_timer? && !IR::Tunes.effect_interrupt_rate(program).nil?
           end
 

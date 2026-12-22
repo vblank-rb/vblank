@@ -155,6 +155,13 @@ module VBlank
             emit_act_routines
           end
 
+          # The block's code with interrupts off, whether they were on kept on the stack.
+          def emit_with_interrupts_held_off
+            emit_hold_off_interrupts
+            yield
+            emit_let_interrupts_back
+          end
+
           private
 
           def call_send = @placement.emit_call_cold_routine(SEND)

@@ -154,11 +154,13 @@
 #define HABIT_EFFECTS_TAKE_VOICES 8 /* a voice an effect sounded on stays silent for the song until a song starts */
 #define EFFECTS_TAKE_VOICES (EFFECT_DRIVER_HABITS & HABIT_EFFECTS_TAKE_VOICES)
 #define HABIT_KEEPS_LAST_REQUEST 16 /* a wake hears only the last effect and the last song asked before it */
+#define HABIT_CALL_ROUNDS_TICKS 32 /* a call rounds ticks to the nearest wake, and waits before the game loop */
 #define EFFECTS_ON_TUNE_TEMPO (EFFECT_DRIVER_HABITS & HABIT_TUNE_TEMPO)
 #define EFFECTS_START_ON_TICK (EFFECT_DRIVER_HABITS & HABIT_STARTS_ON_TICK)
 #define EFFECTS_AT_ONCE (EFFECT_DRIVER_HABITS >> 8) /* the most effects of no group running at once, nought for no cap */
 #define SILENT_MUSIC_STOPS_TICKS (EFFECT_DRIVER_HABITS & HABIT_SILENT_STOPS_TICKS)
 #define KEEPS_LAST_REQUEST (EFFECT_DRIVER_HABITS & HABIT_KEEPS_LAST_REQUEST)
+#define CALL_ROUNDS_TICKS (EFFECT_DRIVER_HABITS & HABIT_CALL_ROUNDS_TICKS)
 #define EFFECT_ROWS 7
 #define NUMBERS_PER_EFFECT 6
 /* Each effect's numbers in rg_game_effects, by where they are in its row. */
@@ -304,6 +306,7 @@ static int32_t level_picked = -1;
 #define MIX_EARLY_UNITS ((int64_t)rg_game_effects[TIMER_NUMBERS_AT + 4])
 static int64_t next_wake = -1; /* the next timer wake, in units past the pass's first blank; -1 before the first is counted */
 static int32_t woken;          /* how many timer wakes have run */
+static int32_t loop_begun; /* 1 from the game loop's start */
 static int32_t walked = -1;    /* the tick of the song the player walked last, or -1 before its first */
 
 /* --- the requests ---
@@ -1503,14 +1506,33 @@ static void rg_music_sound_frame_ended(void) {
   for (int32_t i = 0; i < request_count; i++) requests[i].at -= FRAME_UNITS;
 }
 
+/* A sound asked `this_frame: true` before the game loop, on a driver the blank wakes, waits for
+ * the first wake (Reference#starts_here?). */
+static int call_waits(void) { return CALL_ROUNDS_TICKS && TIMER_CLOCK && !loop_begun; }
+
+void rg_music_loop_begun(void) { loop_begun = 1; }
+
+/* The wanted tune taken up and its first frame played, at the call. No wake took it up, so its
+ * count is put half a step on, and the effects' own count set where a song's start sets it
+ * (Reference::Player#set_counts_at_call). */
+static void start_wanted_song_here(void) {
+  if (!switch_to_wanted_song() || playing < 0) return;
+  play_song_frame(level_variable ? *level_variable : -1);
+  if (!(CALL_ROUNDS_TICKS && TIMER_CLOCK)) return;
+  int32_t half = song_step() / 2;
+  song_count = half < CLOCK_MODULUS ? half : CLOCK_MODULUS - 1, song_share = 0;
+  if (EFFECT_COUNT_AT_SONG_START >= 0 && !EFFECTS_ON_TUNE_TEMPO) effect_count = effect_share = EFFECT_COUNT_AT_SONG_START;
+}
+
 /* A tune named `this_frame: true`, started where the game names it rather than at the next frame
  * (Reference::Player#start_song_here): what was asked before it picked up, then the catching up and
  * the tune's first frame, here, so the next frame plays its second. The sound effects are not moved
  * on — they had this frame already. */
 void rg_music_start_here(void) {
+  if (call_waits()) return;
   if (level < 0) level = FULL_LEVEL;
   pick_up_requests_here();
-  if (switch_to_wanted_song() && playing >= 0) play_song_frame(level_variable ? *level_variable : -1);
+  start_wanted_song_here();
   rg_sound_log_at_pass_end();
 }
 
@@ -1519,6 +1541,10 @@ void rg_music_start_here(void) {
  * off is cut off, and this one plays its first frame. Nothing sounding is moved on. One not played
  * because another of its group outranks it is not asked for, and nothing happens. */
 void rg_effect_start_here_one_of(const int32_t *effects, int32_t count, int32_t which) {
+  if (call_waits()) {
+    rg_effect_request_one_of(effects, count, which);
+    return;
+  }
   pick_up_requests_here();
   if (which >= 0 && which < count) {
     int32_t asked = effects[which];
@@ -1544,12 +1570,16 @@ void rg_effect_start_here_one_of(const int32_t *effects, int32_t count, int32_t 
 }
 
 void rg_music_start_here_one_of(const int32_t *songs, int32_t count, int32_t which) {
+  if (call_waits()) {
+    rg_music_request_one_of(songs, count, which);
+    return;
+  }
   if (level < 0) level = FULL_LEVEL;
   pick_up_requests_here();
   if (which >= 0 && which < count) {
     refuse_unknown_song(songs[which]);
     wanted = songs[which];
-    if (switch_to_wanted_song() && playing >= 0) play_song_frame(level_variable ? *level_variable : -1);
+    start_wanted_song_here();
   }
   rg_sound_log_at_pass_end();
 }

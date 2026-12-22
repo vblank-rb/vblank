@@ -41,6 +41,7 @@ module VBlank
           STRIKE_EACH = :__own_sounds_each
           STRIKE_ONE = :__own_sounds_one      # in the interrupt routine, past its return
           STRIKE_NOW = :__own_sounds_now
+          STRIKE_ASKED = :__own_sounds_strike_asked
 
           PC = 15
           LR = 14
@@ -84,6 +85,9 @@ module VBlank
 
           # What has been asked for is struck at the next blank.
           def emit_publish = @placement.emit_call_cold_routine(PUBLISH)
+
+          # The game's own code, where it starts a sound: what it has asked for so far struck now.
+          def emit_strike_asked = @placement.emit_call_cold_routine(STRIKE_ASKED)
 
           # In the screen's interrupt: strike what is published, if anything is.
           def emit_strike_published
@@ -138,9 +142,11 @@ module VBlank
           end
 
           # The routines kept in the cartridge, after every statement has said its sound.
-          def emit_routines
+          # +starts_here+: the game starts a sound where it asks, which strikes these first.
+          def emit_routines(starts_here:)
             emit_publish_routine
             emit_strike_now_routine
+            emit_strike_asked_routine if starts_here
             emit_each_routine
             @sounds.each_value { |label, writes| emit_sound_routine(label, writes) }
           end
@@ -182,6 +188,20 @@ module VBlank
             e.emit_call_through(4)
             e.mark(:own_sounds_returns)
             e.emit(ASM.pop(4, PC))
+          end
+
+          # STRIKE_ASKED, from the game's code: what it has asked for moved to be struck and
+          # struck at once, interrupts held off. Gives back everything the game may hold.
+          def emit_strike_asked_routine
+            e = @emitter
+            e.place_label(STRIKE_ASKED)
+            e.emit(ASM.push(*Audio::GAME_CALL_KEEPS))
+            emit_hold_off_interrupts
+            e.emit_branch(:bl, PUBLISH)
+            emit_strike_published
+            emit_let_interrupts_back
+            keeps = Audio::GAME_CALL_KEEPS - [LR]
+            e.emit(ASM.pop(*keeps, PC))
           end
 
           # STRIKE_NOW, from a waiting handler's code: the sound routine in ACC played here,

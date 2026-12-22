@@ -439,9 +439,10 @@ class TestGBAWakeMoments < Minitest::Test
   end
 
   # What a game cannot ask of a driver on a timer is refused on a blank clock in the same words.
+  # `this_frame: true` is not among them: a driver the blank wakes once a frame takes it
+  # (test_gba_this_frame_on_a_blank_woken_driver.rb).
   def test_what_a_timer_refuses_is_refused_on_the_blank_clock_too
-    { "this_frame" => -> { build_blank_clock_refused { |music, _| music.play 0, this_frame: true } },
-      "effects_at_once" => -> { build_blank_clock_refused(effects_at_once: 4) { |_, sfx| sfx.play :hit } },
+    { "effects_at_once" => -> { build_blank_clock_refused(effects_at_once: 4) { |_, sfx| sfx.play :hit } },
       "sound_driver_clock" => -> { build_blank_clock_refused { |_, _| sound_driver_clock :frames } } }.each do |word, build|
       assert_match(/#{word}/, build.call, word)
     end

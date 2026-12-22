@@ -187,8 +187,14 @@ module VBlank
           # its second. Sound effects are not moved on — they had this frame already. Naming the
           # tune already playing changes nothing, as it does at a frame. +level+ is the music
           # volume, as #blank_wake is given it.
-          def start_song_here(level:)
-            play_song_frame(level) if switch_to_wanted_song && @playing
+          #
+          # Where +rounds_ticks+ is true, on a driver's clock, the counts are set as
+          # #set_counts_at_call says.
+          def start_song_here(level:, rounds_ticks: false)
+            return unless switch_to_wanted_song && @playing
+
+            play_song_frame(level)
+            set_counts_at_call if rounds_ticks && @timer
           end
 
           # The game's own sound took +channel+ — a `beep`, the game's `wave` or `stop_wave` — so it
@@ -303,6 +309,15 @@ module VBlank
           end
 
           private
+
+          # A song started at its call was taken up by no wake. Its count is put half a step on
+          # (IR::Tunes.call_start_count), and the effects' own count where a song's start sets it.
+          def set_counts_at_call
+            step = @timer.song_steps.fetch(@playing).first.last
+            @song_count = TempoCount.new(count: IR::Tunes.call_start_count(step), share: 0)
+            at_start = @timer.count_at_song_start
+            @effect_count = TempoCount.new(count: at_start, share: at_start) if at_start && !@timer.effects_on_song_tempo
+          end
 
           # Steps 1 and 2 of a timer wake: the song picked up started, and the two counts stepped.
           # How many times the song's count came round, and the effects'.

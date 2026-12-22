@@ -42,6 +42,7 @@ void rg_music_row_request_one_of(const int32_t *songs, int32_t count, int32_t wh
 /* `this_frame: true`: what the game asked before is picked up, and the tune named starts here and its
  * first frame is played, so the next frame plays its second. After rg_music_request; the list's own
  * does both, for a number naming a song, and only the first otherwise. */
+void rg_music_loop_begun(void);
 void rg_music_start_here(void);
 void rg_music_start_here_one_of(const int32_t *songs, int32_t count, int32_t which);
 /* Start the sound effect number +which+ of a list (`sound_effects`) names, from the +count+ effect

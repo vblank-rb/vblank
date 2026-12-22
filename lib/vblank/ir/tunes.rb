@@ -651,6 +651,11 @@ module VBlank
         count_step(song.tick_rate, effect_interrupt_rate(program))
       end
 
+      # What a tempo count holds after a song is started at its call (`this_frame: true`), where
+      # +step+ is what each wake adds: half a step, so each later tick comes on the wake nearest
+      # its moment, never more than the count can hold.
+      def call_start_count(step) = [step / 2, CLOCK_MODULUS - 1].min
+
       # What a tempo count adds on each wake for a tempo of +rate+ ticks a second on
       # +wakes_a_second+ wakes, in 65536ths of a tick, floored as a driver adds a whole number.
       # A tempo no faster than the wakes adds at most a whole tick less one, as it always has; a
@@ -740,7 +745,22 @@ module VBlank
       def blank_wakes_driver?(program, console)
         rate = effect_interrupt_rate(program) or return false
 
-        console.frame_rate_wake_from_blank && Rational(rate) == Rational(console.cycles_a_second, console.cycles_a_frame) &&
+        console.frame_rate_wake_from_blank && woken_once_a_frame?(program, console, rate)
+      end
+
+      # Does +program+'s console take a `this_frame: true` request on a driver the blank wakes
+      # once a frame, and is this such a driver?
+      def blank_wake_takes_this_frame?(program)
+        console = program.described_console
+        rate = effect_interrupt_rate(program) or return false
+
+        console.blank_wake_plays_this_frame && woken_once_a_frame?(program, console, rate)
+      end
+
+      # A driver of +rate+ wakes a second with every wake on a blank, one a frame, and nothing
+      # asked that only a timer does.
+      def woken_once_a_frame?(program, console, rate)
+        Rational(rate) == Rational(console.cycles_a_second, console.cycles_a_frame) &&
           !clock_switches?(program) && first_wake_at(program).nil?
       end
 

@@ -87,6 +87,16 @@ module VBlank
           def lower_stop_wave(_node) = [eval_call("rg_sound_stop_wave")]
           def lower_noise(node) = [eval_call("rg_sound_noise", Statements::Int.new(@sound_log.noise_number(node)))]
           # Named `this_frame: true`, the tune starts where it is named (rg_music_start_here).
+          # What a game loop's start tells the player, in a game that starts a sound at its call.
+          def loop_begun_calls
+            @loop_begun_calls ||=
+              if @program.described_console.blank_wake_plays_this_frame && @program.walk.any? { |node| Tunes::ROW_REQUESTS.include?(node.kind) && node.this_frame }
+                [eval_call("rg_music_loop_begun")]
+              else
+                []
+              end
+          end
+
           def lower_play_song(node)
             number = Statements::Int.new(@sound_log.song_number(node.name))
             return sent_at_moment(node, "rg_music_request_at_row", number) if sent_with_moment?(node)
@@ -621,6 +631,7 @@ module VBlank
             effect_step = clock ? Tunes.effect_tempo_step(@program) || Tunes::CLOCK_MODULUS : 0
             cuts = Tunes.effects_cut_notes?(@program) ? 1 : 0
             habits = Tunes.driver_habit_bits(@program) | (Tunes.keeps_last_request?(@program) ? KEEPS_LAST_REQUEST_BIT : 0) |
+                     (@program.described_console.blank_wake_plays_this_frame ? CALL_ROUNDS_TICKS_BIT : 0) |
                      (Tunes.effects_at_once(@program).to_i << 8) # the cap, above the habits' bits
             counts = [Tunes.effect_count_at_song_start(@program) || -1, habits]
             sound_table("effects", [rows.size, plays_wave ? 1 : 0, driver, effect_step, cuts, *counts, *rows.flatten, *by_rank,
@@ -631,6 +642,10 @@ module VBlank
           # (Audio::SoundDriver's +keeps_last_request+), the bit above IR::Tunes.driver_habit_bits'
           # (rg_music.c's HABIT_KEEPS_LAST_REQUEST).
           KEEPS_LAST_REQUEST_BIT = 16
+          # ...and one a console: a sound started at its call rounds its later ticks to the nearest
+          # wake, and one asked before the game loop waits for the first wake
+          # (rg_music.c's HABIT_CALL_ROUNDS_TICKS).
+          CALL_ROUNDS_TICKS_BIT = 32
 
           # Which wake the effects table names: none (the player plays a frame at each blank), the
           # driver's timer, or the driver's wake at each blank (rg_music.c's TIMER_CLOCK and
