@@ -80,7 +80,7 @@ module VBlank
           end
 
           # One call of the routine that strikes the held sounds.
-          OwnStrike = Data.define(:writes, :span, :blank_cycle, :in_interrupt)
+          OwnStrike = Data.define(:writes, :span, :blank_cycle, :in_interrupt, :by_waiting_handler)
 
           # +clock+ is a SoundClock, +timeline+ the interpreter's IR::SoundTimeline, +timed_audio+
           # the interpreter's timed sounds (Reference#timed_audio) and +console+ the console's
@@ -153,8 +153,8 @@ module VBlank
           #
           # Each is struck inside the interrupt of the blank that starts its frame, after any wake
           # that falls before that blank and ahead of any on it or after, whose notes come over
-          # it. Every strike is held to a blank's interrupt, so this is no check for a game whose
-          # waiting handler asks a sound: that one is written at its call, and is refused here.
+          # it. The one write outside it is a waiting handler's, made at its call: the game's code
+          # calls it while it runs the handlers that wait, and in no interrupt.
           def own_sound_difference
             strikes = own_strikes
             meant = seen_through(last_on_each_voice(own_sounds_meant))
@@ -165,7 +165,7 @@ module VBlank
                      "and the cartridge #{name_write(made[at])}"
             end
 
-            outside_difference(strikes.reject(&:in_interrupt)) ||
+            outside_difference(strikes.reject { |strike| strike.in_interrupt || strike.by_waiting_handler }) ||
               order_difference(strikes.select(&:in_interrupt))
           end
 
@@ -272,8 +272,16 @@ module VBlank
 
                 OwnWrite.new(blank - nought + 1, write.address, write.value)
               end
-              OwnStrike.new(writes, span, blanks[blank], in_interrupt_of?(blanks[blank], span))
+              OwnStrike.new(writes, span, blanks[blank], in_interrupt_of?(blanks[blank], span), by_waiting_handler?(span))
             end
+          end
+
+          # Whether +span+ is a waiting handler's write: made while the game ran the handlers that
+          # wait, and in no interrupt, so a handler that interrupted the game's work is not one.
+          private def by_waiting_handler?(span)
+            reached = ->(kind) { arrivals_of(kind).count { |arrival| arrival.cycle <= span.begin } }
+            # A run of the handlers may still be under way where the recording ends.
+            reached.call(:waiting_handlers) > reached.call(:waiting_handlers_returns) && reached.call(:enters) == reached.call(:leaves)
           end
 
           # Whether +span+ lies in the interrupt routine that answered the interrupt raised at

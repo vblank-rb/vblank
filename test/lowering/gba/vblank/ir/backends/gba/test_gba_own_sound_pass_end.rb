@@ -628,6 +628,64 @@ class TestGBAOwnSoundPassEnd < Minitest::Test
     assert_match(/own sound/, difference_of(writes: writes).to_s)
   end
 
+  # Long enough for the first tick of a timer of seven a second, and no second.
+  ONE_TICK = 14
+
+  # A handler that waits writes its beep at the call, outside any interrupt: the one write a strike
+  # outside a blank's interrupt is admitted for.
+  private def waiting_recorded
+    @waiting_recorded ||= begin
+      built = game do |count|
+        tick = timer :tick, per_second: 7
+        tick.on_tick do
+          beep :ping
+          wait_vblank
+        end
+        game_loop do
+          count = count + 1
+          wait_vblank
+        end
+      end
+      player = VBlank::IR::Backends::Reference.new.run(built.source_program, frames: ONE_TICK)
+      [GBA::SoundClock.play(built, frames: ONE_TICK), player]
+    end
+  end
+
+  private def waiting_difference_of(arrivals)
+    clock, player = waiting_recorded
+    altered = Recording.new(arrivals, clock.raises, clock.writes, clock.clock_raise_kind)
+    # The interpreter counts a timer's ticks at 60 frames a second and from before setting up,
+    # so the first tick of this timer is a frame ahead of the console's: its beep is moved on that
+    # frame, to the frame the cartridge's own tick falls in. Later ticks drift apart, so the run
+    # holds one.
+    frame = Rational(Console.cycles_a_frame)
+    heard = player.timed_audio.map { |timed| timed.entry.first == :beep ? timed.with(moment: timed.moment + frame) : timed }
+    GBA::WakeMoments.new(altered, player.sound_timeline, heard, Console).own_sound_difference
+  end
+
+  def test_a_waiting_handlers_beep_written_at_its_call_is_admitted
+    clock, = waiting_recorded
+
+    assert_nil waiting_difference_of(clock.arrivals)
+  end
+
+  # The same write from a handler that ran while the game worked must wait for its pass's end: one
+  # run in its interrupt, and one not run by the game's wait.
+  def test_the_same_write_from_a_handler_that_ran_while_the_game_worked_is_refused
+    clock, = waiting_recorded
+    struck = clock.arrivals.select { |arrival| arrival.kind == :own_sounds }
+    assert_operator struck.size, :>=, 1, "the handler beeps"
+    in_interrupt = clock.arrivals.flat_map do |arrival|
+      next [arrival] unless arrival.kind == :own_sounds
+
+      [arrival.with(kind: :enters), arrival]
+    end
+    not_waiting = clock.arrivals.reject { |arrival| %i[waiting_handlers waiting_handlers_returns].include?(arrival.kind) }
+
+    assert_match(/outside a blank's interrupt/, waiting_difference_of(in_interrupt).to_s)
+    assert_match(/outside a blank's interrupt/, waiting_difference_of(not_waiting).to_s)
+  end
+
   def test_a_beep_from_once_a_frame_is_struck_at_a_pass_end
     built = loop_game { |count| once_a_frame { beep :ping if count == 4 } }
     assert_struck_at_pass_ends(built)

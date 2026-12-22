@@ -786,16 +786,29 @@ module VBlank
           @timer_handlers.to_h { |name, info| [name, { hz: info[:hz], at: irq.begin + info[:at] }] }
         end
 
+        # Where the code at byte +offset+ of what was emitted runs from: in its routine where that
+        # is one kept in the quick memory, and in the cartridge otherwise.
+        def address_of_code(offset)
+          name, span = func_ranges.find { |_, range| range.cover?(offset) }
+          return ROM_START + VBlank::Cartridge::ROM::ENTRY_OFFSET + offset unless span
+
+          runtime_base(name, span) + (offset - span.begin)
+        end
+
         # Where the processor reaches each place the sound driver's clock is checked by
-        # (Emit#mark), by name, as the address the console runs it from. They sit inside the
+        # (Emit#mark), by name, as the address the console runs it from. Most sit inside the
         # interrupt routine, so each is its offset in that routine added to where the routine
-        # runs, which already accounts for its being copied into the quick memory.
+        # runs, which already accounts for its being copied into the quick memory. A place in the
+        # game's own code (the handlers that wait) is found by the routine that holds it.
         def sound_clock_addresses
           irq = routine_addresses[Placement::IRQ_ROUTINE]
           return nil unless irq && @audio.driver
 
           start = func_ranges.fetch(Placement::IRQ_ROUTINE).begin
-          marks = @emit.marks.transform_values { |offsets| offsets.map { |offset| irq.begin + (offset - start) } }
+          in_interrupt = func_ranges.fetch(Placement::IRQ_ROUTINE)
+          marks = @emit.marks.transform_values do |offsets|
+            offsets.map { |offset| in_interrupt.cover?(offset) ? irq.begin + (offset - start) : address_of_code(offset) }
+          end
           VBlank::Cartridge::BuildRecord::SoundClockPlaces.new(marks: marks, enters: irq.begin, raise_kind: @audio.driver.raise_kind)
         end
 

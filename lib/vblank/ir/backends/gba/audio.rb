@@ -834,12 +834,14 @@ module VBlank
             @primitives.store_var(ACC, IN_WAITING_HANDLER)
           end
 
-          # The block, which runs the timers' handlers that wait.
+          # The block, which runs the timers' handlers that wait, marked where it runs (GBA::WakeMoments).
           def emit_waiting_handlers_run
             return yield unless counts_waiting_handlers?
 
             emit_count_waiting_handlers(1)
+            @emitter.mark(:waiting_handlers)
             yield
+            @emitter.mark(:waiting_handlers_returns)
             emit_count_waiting_handlers(-1)
           end
 
