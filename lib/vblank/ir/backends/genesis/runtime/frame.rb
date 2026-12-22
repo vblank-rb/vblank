@@ -276,8 +276,7 @@ module VBlank
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
               emit_interrupt(asm, at, samples, counting: !count_at.nil?, wakes: Wakes.queued?(memory), ticks: Sound.blank_ticks?(memory),
                                          clock_driver: ClockDriver.wanted? && !samples && Wakes.queued?(memory))
-              emit_wait(asm, at, sound, memory.reserved?(LAST_PASS), wakes: Wakes.queued?(memory),
-                                    held: Sound.blank_ticks?(memory), samples: samples)
+              emit_wait(asm, at, sound, memory.reserved?(LAST_PASS), held: Sound.blank_ticks?(memory), samples: samples)
               emit_show_pass(asm, at, count_at && asm.disp(5, Memory.displacement(count_at)), wakes: Wakes.queued?(memory), samples: samples)
               emit_buttons(asm, memory, at, six_buttons, samples: samples)
               emit_stopping(asm, at, memory, samples: samples)
@@ -375,21 +374,14 @@ module VBlank
             # the frame boundary, before anything is read of the frame (Reference#advance_frame).
             #
             # +numbered+ for a game whose reader names the last pass it compares by number
-            # (LAST_PASS). +wakes+ for a game whose sound is on its driver's timer: the pass is
-            # marked as waiting for its blank (Wakes::ENDING).
-            def emit_wait(asm, at, sound, numbered, wakes: false, held: false, samples: false)
+            # (LAST_PASS).
+            def emit_wait(asm, at, sound, numbered, held: false, samples: false)
               asm.label("rt_wait_vblank")
               emit_apply_held_requests(asm, at, "rt_wait_vblank_nothing_held") if held
               asm.addq(:l, 1, at.call(PASSES))
               asm.jsr(asm.abs_l("rt_frame_begins_unless_last"))
               asm.jsr(asm.abs_l("rt_tint_prepare"))
               asm.jsr(asm.abs_l("rt_picture_prepare"))
-              if wakes
-                # Where the pass is marked as waiting: on the write, so an interrupt before it finds
-                # the pass busy and one after it finds it waiting (SoundClock).
-                asm.label("rt_wait_vblank_ending")
-                asm.move(:w, asm.imm(1), at.call(Wakes::ENDING))
-              end
               asm.move(:w, asm.imm(1), at.call(WAITING))
               asm.jsr(asm.abs_l("rt_show_pass"))
               asm.tst(:l, at.call(HOLD))
@@ -441,6 +433,25 @@ module VBlank
               asm.label("rt_frame_begins_not_past")
             end
 
+            # rt_sleep_until_vblank_marked, the sleep for a pass's blank in a game whose sound is on
+            # its driver's timer: the pass is marked as waiting (Wakes::ENDING), so the blank that
+            # comes leaves its work to the wait, and then the sleep below. The interrupts are off
+            # from before the mark until the sleep lets them in. A blank taken between the two
+            # would be left to the wait and then slept past: the pass would end a frame late, with
+            # no wake meanwhile. One taken before the mark is an ordinary blank, and the pass ends
+            # at the next. Before the first pass is shown and after the game stops no wake is made,
+            # and nothing is marked.
+            def emit_sleep_marked(asm, at)
+              asm.label("rt_sleep_until_vblank_marked")
+              asm.ori_to_sr(INTERRUPTS_OFF_BITS)
+              asm.tst(:w, at.call(Wakes::STARTED))
+              asm.branch(:eq, "rt_sleep_until_vblank")
+              # Where the pass is marked as waiting: on the write (SoundClock).
+              asm.label("rt_wait_vblank_ending")
+              asm.move(:w, asm.imm(1), at.call(Wakes::ENDING))
+              # Falls into the sleep, which must be emitted straight after.
+            end
+
             # rt_show_pass: what the pass drew, on the screen, and SHOWN saying so. The first time,
             # the screen is still off, so everything set up so far is copied while nothing is drawn,
             # and the screen comes on in the blank after, showing it; after that, the pass's changes
@@ -470,11 +481,12 @@ module VBlank
               asm.move(:w, asm.imm(1), at.call(DISPLAY_ON))
               asm.bra("rt_show_pass_shown")
               asm.label("rt_show_pass_on")
-              asm.jsr(asm.abs_l("rt_sleep_until_vblank"))
+              asm.jsr(asm.abs_l(wakes ? "rt_sleep_until_vblank_marked" : "rt_sleep_until_vblank"))
               asm.jsr(asm.abs_l("rt_upload"))
               asm.label("rt_show_pass_shown")
               asm.move(:l, at.call(PASSES), at.call(SHOWN))
               asm.rts
+              emit_sleep_marked(asm, at) if wakes
 
               # Sleep until the blank's interrupt has come since this was called. The interrupt is
               # held off while the flag is looked at, so one cannot come between the look and the sleep
