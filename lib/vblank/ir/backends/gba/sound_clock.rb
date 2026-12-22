@@ -33,7 +33,10 @@ module VBlank
           TRIGGERS = { 1 => H::REG_SOUND1CNT_X, 2 => H::REG_SOUND2CNT_H, 3 => H::REG_SOUND3CNT_X, 4 => H::REG_SOUND4CNT_H }.freeze
           TRIGGER_BIT = 0x8000
 
-          WATCHED = H.constants.grep(/\AREG_SOUND\d?CNT_[LHX]\z/).map { |name| H.const_get(name) }.freeze
+          # The chip's registers and the wave voice's memory, whose contents say which waveform a
+          # `wave` loaded.
+          WATCHED = [*H.constants.grep(/\AREG_SOUND\d?CNT_[LHX]\z/).map { |name| H.const_get(name) },
+                     *(0...GameBoySound::WAVE_WORDS).map { |word| H::REG_WAVE_RAM + (word * 2) }].freeze
 
           # Plays +rom+ (a Cartridge::ROM built for the Advance, with its build record) for +frames+
           # frames and gives back what was recorded.

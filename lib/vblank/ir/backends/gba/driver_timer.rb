@@ -256,6 +256,15 @@ module VBlank
             e.mark(:looks_end)
           end
 
+          # After #emit_blank: to +label+ where the next wake's frame is already over, so it was due
+          # before this blank and has not played.
+          def emit_branch_if_wake_overdue(label)
+            @primitives.load_var(ACC, WAKE_FRAME)
+            @primitives.load_var(TMP, VBLANKS)
+            @emitter.emit(ASM.cmp_reg(ACC, TMP))
+            @emitter.emit_branch(:bcond, label, cond: :lt)
+          end
+
           # A blank has come: VBLANKS says which frame it is.
           def emit_blank_counted
             e = @emitter

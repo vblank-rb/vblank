@@ -128,6 +128,16 @@ module VBlank
           def emit_beep(node)
             effect = VBlank::Audio::Sound.resolve_effect(node.tone, duty: node.duty, decay: node.decay,
                                                        volume: node.volume, defined: @defined_sounds)
+            emit_own_sound(:square, [:beep, effect]) { emit_beep_writes(effect) }
+          end
+
+          private def emit_own_sound(voice, sound, &writes)
+            return yield unless @own_sounds
+
+            @own_sounds.emit_ask(voice, sound, &writes)
+          end
+
+          private def emit_beep_writes(effect)
             emit_stop_wobble(Lane.new(:square, BEEP_CHANNEL))
             emit_end_shapes(Lane.new(:square, BEEP_CHANNEL))
             emit_end_swell(Lane.new(:square, BEEP_CHANNEL))
@@ -145,6 +155,10 @@ module VBlank
           def emit_noise(node)
             hit = VBlank::Audio::Sound.resolve_noise(node.preset, pitch: node.pitch, decay: node.decay,
                                                      volume: node.volume, metallic: node.metallic)
+            emit_own_sound(:noise, [:noise, hit]) { emit_noise_writes(hit) }
+          end
+
+          private def emit_noise_writes(hit)
             emit_drop_listed_voice(NOISE_CHANNEL)
             emit_speakers_both(NOISE_CHANNEL)
             emit_chip_writes(GameBoySound.noise_hit_writes(**hit))
@@ -153,6 +167,10 @@ module VBlank
           # Play a sustained wavetable tone on channel 3. Resolve the shape to its
           # sample table, then write the wave-RAM upload and channel-3 control.
           def emit_wave(node)
+            emit_own_sound(:wave, [:wave, node.shape, node.frequency, node.volume]) { emit_wave_writes(node) }
+          end
+
+          private def emit_wave_writes(node)
             samples = VBlank::Audio::Sound.wavetable(node.shape)
             emit_stop_wobble(Lane.new(:wave, WAVE_CHANNEL))
             emit_drop_listed_voice(WAVE_CHANNEL)
@@ -163,6 +181,10 @@ module VBlank
 
           # Silence the wave voice.
           def emit_stop_wave(_node = nil)
+            emit_own_sound(:wave, [:stop_wave]) { emit_stop_wave_writes }
+          end
+
+          private def emit_stop_wave_writes
             emit_stop_wobble(Lane.new(:wave, WAVE_CHANNEL))
             emit_drop_listed_voice(WAVE_CHANNEL)
             emit_chip_writes(GameBoySound.wave_stop)
@@ -703,6 +725,19 @@ module VBlank
             @requests.clock = @driver
           end
 
+          # The statements that make the game's own sound (Reference#exec_beep and the others).
+          OWN_SOUND_KINDS = %i[beep noise wave stop_wave].freeze
+
+          # A game on a driver's timer holds its own sounds to the end of the pass (OwnSounds). One
+          # with no timer writes them where it makes them, and so does one that never waits for a
+          # blank, which has no blank to strike them at.
+          def prepare_own_sounds(program, blanks:)
+            held = @driver && blanks && program.walk.any? { |node| OWN_SOUND_KINDS.include?(node.kind) }
+            @own_sounds = (OwnSounds.new(emitter: @emitter, primitives: @primitives, placement: @placement) if held)
+          end
+
+          def emit_own_sound_interrupt_routine = @own_sounds&.emit_interrupt_routine
+
           attr_reader :driver
 
           def driver_on_line_match? = @driver.is_a?(DriverLineClock)
@@ -726,6 +761,14 @@ module VBlank
                                           keeps_last: @driver_facts&.keeps_last_request || false, &ask)
           end
 
+          # What was asked before is heard before the sound the game starts here. A game whose
+          # sound driver has a timer cannot start one here (SoundDriverNotMadeYet), so no sound of
+          # its own can be waiting.
+          def emit_drain_to_start_here
+            @requests.emit_drain_to_start_here
+          end
+          private :emit_drain_to_start_here
+
           def method_of_effect_requests
             return unless plays_sound_effects?
 
@@ -737,11 +780,13 @@ module VBlank
           # published ones picked up in the screen's interrupt.
           def emit_request_routines
             @requests&.emit_routines
+            @own_sounds&.emit_routines
             @driver&.emit_routines
           end
 
           def emit_request_setup
             @requests&.emit_setup
+            @own_sounds&.emit_setup
             @driver&.emit_setup
           end
 
@@ -749,13 +794,42 @@ module VBlank
           # clock; on a driver whose wakes fall on blanks, the wakes due on this one; and on a
           # driver's timer only the blank counted.
           def emit_sound_blank
-            return @driver.emit_blank { emit_driver_wake } if driver_on_blank?
-            return @driver.emit_blank if @driver
+            return emit_driver_blank if @driver
 
             emit_pick_up_requests
             emit_music_tick
           end
-          def emit_requests_published = @requests&.emit_pass_ended
+          def emit_own_sounds_pass_begun = @own_sounds&.emit_pass_begun
+
+          # The blank on a driver's clock. Where every wake falls on a blank none can be left
+          # over from before it, so the game's own sounds are struck and the wakes played after.
+          private def emit_driver_blank
+            if driver_on_blank?
+              @own_sounds&.emit_strike_published # before the wake due on this blank
+              @driver.emit_blank { emit_driver_wake }
+            else
+              @driver.emit_blank
+              @own_sounds&.emit_strike_at_blank(@driver) # before the blank's mix and its wake hear the voices
+            end
+          end
+
+          def emit_own_sounds_owed = (@own_sounds&.emit_strike_owed unless driver_on_blank?)
+
+          # A game that stops in the middle of a pass ends it there for its own sounds, as a halt
+          # does: they are struck at the next blank.
+          def emit_own_sounds_pass_ended = @own_sounds&.emit_pass_ended
+
+          # The block, which runs a timer's handler in its interrupt
+          # (OwnSounds#emit_in_interrupt_handler).
+          def emit_interrupt_handler_run(&run) = @own_sounds ? @own_sounds.emit_in_interrupt_handler(&run) : run.call
+
+          # The block, which runs the timers' handlers that wait (OwnSounds#emit_in_handler).
+          def emit_waiting_handlers_run(&run) = @own_sounds ? @own_sounds.emit_in_handler(&run) : run.call
+
+          def emit_requests_published
+            @requests&.emit_pass_ended
+            @own_sounds&.emit_pass_ended
+          end
           def emit_pick_up_requests = @requests&.emit_pick_up_published
 
           # What #prepare_music reads off the program in its one walk: what plays a tune or an
@@ -833,7 +907,7 @@ module VBlank
               @requests.emit_send_at(SoundRequests::EFFECT, slots[fixed], node.sent_after_rows)
               return unless node.this_frame
 
-              @requests.emit_drain_to_start_here
+              emit_drain_to_start_here
               @emitter.emit(ASM.load_immediate(ACC, @effect_table + (slots[fixed] * @effect_slot_bytes)))
               return emit_call_start_effect_here
             end
@@ -852,7 +926,7 @@ module VBlank
             @emitter.emit(ASM.push(ACC)) if node.this_frame
             @requests.emit_send_worked_out_at(SoundRequests::EFFECT, node.sent_after_rows)
             if node.this_frame
-              @requests.emit_drain_to_start_here
+              emit_drain_to_start_here
               @emitter.emit(ASM.pop(ACC))
               emit_effect_slot_address(ACC, ACC, table: TMP)
               emit_call_start_effect_here
@@ -1103,7 +1177,7 @@ module VBlank
           # `this_frame: true`: everything asked for is acted on, and the tune just named starts
           # here (see #emit_start_song_here_routine).
           def emit_call_start_song_here
-            @requests.emit_drain_to_start_here
+            emit_drain_to_start_here
             @placement.emit_call_irq_routine(START_SONG_HERE)
           end
 
@@ -2392,6 +2466,7 @@ module VBlank
             @emitter.emit(ASM.swi(SWI_VBLANK_INTR_WAIT << 16))
             @emitter.place_label(shown_late)
             @placement.emit_palette_pass_begun
+            emit_own_sounds_pass_begun
             # The gap's writes start, and the mix at the first line waits for them (see
             # Mixer::GAP_WRITES_RUNNING).
             @mixer.emit_gap_writes_started if @mix_waits_for_gap.call
@@ -2440,7 +2515,7 @@ module VBlank
             # A timer's handler that waits runs first, as the interpreter runs the timers' handlers
             # before it works the bends out (Reference#advance_frame). Each saves the state of the
             # routines it can call while the game is inside them (see FrameBoundaryCalls).
-            @boundary_calls.emit_waiting_handlers
+            emit_waiting_handlers_run { @boundary_calls.emit_waiting_handlers }
             @boundary_calls.with_bend_state_saved { @raster.emit_fill_row_bend_tables } if @raster.row_bend_tables?
 
             # The cartridge's clock is to be read again by the pass to come, if it asks (see ClockChip).

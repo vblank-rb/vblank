@@ -106,7 +106,7 @@ module VBlank
           # The routines every stop jumps to, written once at the end of the program, where a
           # program with no stop writes nothing. Each puts its numbers where the record keeps them
           # (r0 what went wrong, r1 the list's place, r2 and r3 how), and they end alike.
-          def emit_fault_routine(&sprites_back)
+          def emit_fault_routine(before:, &sprites_back)
             return unless @wanted
 
             raise LoweringError, "a stop was left unwritten after its routine" if pending?
@@ -121,6 +121,7 @@ module VBlank
             @emitter.place_label(done)
             @emitter.emit_number(ADDR, fault_at)
             [ACC, 1, 2, 3].each_with_index { |reg, k| @emitter.emit(ASM.str_offset(reg, ADDR, k * 4)) }
+            before.call # ...what every stopping game does, a checked build's too
             return @bookkeeping.emit_went_wrong if @bookkeeping
 
             sprites_back&.call

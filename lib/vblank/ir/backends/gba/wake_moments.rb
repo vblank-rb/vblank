@@ -56,6 +56,28 @@ module VBlank
         class WakeMoments
           Wake = Data.define(:number, :moment)
 
+          # The kinds of the game's own sounds in the sound log.
+          OWN_SOUND_KINDS = %i[beep noise wave stop_wave].freeze
+
+          # The registers those sounds write: the voices they take, without the speakers'.
+          OWN_SOUND_REGISTERS = SoundRegisters::ADDRESSES.except(:square1_sweep, :square1_control, :square1_trigger,
+                                                                 :sound_power, :speakers).values.freeze
+
+          # One write of one of the game's own sounds, and the frame it was made in.
+          OwnWrite = Data.define(:frame, :address, :value) do
+            # The voice of the chip the register belongs to.
+            def voice
+              case address
+              when Console::Hardware::REG_SOUND2CNT_L, Console::Hardware::REG_SOUND2CNT_H then :square
+              when Console::Hardware::REG_SOUND4CNT_L, Console::Hardware::REG_SOUND4CNT_H then :noise
+              else :wave
+              end
+            end
+          end
+
+          # One call of the routine that strikes the held sounds.
+          OwnStrike = Data.define(:writes, :span, :blank_cycle, :in_interrupt)
+
           # +clock+ is a SoundClock, +timeline+ the interpreter's IR::SoundTimeline, +timed_audio+
           # the interpreter's timed sounds (Reference#timed_audio) and +console+ the console's
           # Console::Description.
@@ -95,7 +117,7 @@ module VBlank
           # played where the game reached it, or about the first wake whose voices were started in a
           # number other than the interpreter's, or nil.
           def voice_write_difference
-            spans = spans_of(:wake, :wake_returns) + spans_of(:here, :here_returns)
+            spans = spans_of(:wake, :wake_returns) + spans_of(:here, :here_returns) + spans_of(:own_sounds, :own_sounds_returns)
             started = @clock.writes.select { |write| started_voice(write) }
             stray = started.find { |write| spans.none? { |span| span.cover?(write.cycle) } }
             return "a voice was started at #{where(stray.cycle)} (clock #{stray.cycle}), outside every wake and every sound played where the game reached it" if stray
@@ -111,6 +133,140 @@ module VBlank
             end
             nil
           end
+
+          # A sentence about the game's own sounds where the cartridge did not write what the
+          # interpreter heard, or nil.
+          #
+          # On each voice the sounds of one frame are written at one moment, so only the last of
+          # them can be heard, and that is the one compared: every register write of the last
+          # sound each voice was asked in a frame, against the last the cartridge wrote there.
+          #
+          # Each is struck inside the interrupt of the blank that starts its frame, after any wake
+          # that falls before that blank and ahead of any on it or after, whose notes come over
+          # it.
+          def own_sound_difference
+            strikes = own_strikes
+            meant = seen_through(last_on_each_voice(own_sounds_meant))
+            made = seen_through(last_on_each_voice(strikes.map(&:writes)))
+            if meant != made
+              at = (0...[meant.size, made.size].max).find { |index| meant[index] != made[index] }
+              return "the game's own sound, write #{at + 1}: the interpreter has #{name_write(meant[at])}, " \
+                     "and the cartridge #{name_write(made[at])}"
+            end
+
+            outside_difference(strikes.reject(&:in_interrupt)) ||
+              order_difference(strikes.select(&:in_interrupt))
+          end
+
+          private def outside_difference(outside)
+            late = outside.find { |strike| !seen_through(strike.writes).empty? }
+            return unless late
+
+            "the game's own sound #{name_write(late.writes.first)} was struck outside a blank's interrupt"
+          end
+
+          private def order_difference(strikes)
+            entered = arrivals_of(:wake)
+            strikes.each do |strike|
+              next if strike.writes.empty?
+
+              blank = @timeline.blank(strike.writes.first.frame)
+              entered.each_with_index do |entry, index|
+                before = entry.cycle < strike.span.end
+                next if before == (@timeline.timer_wake(index + 1) < blank)
+                next if before && entry.cycle < strike.blank_cycle
+
+                return "the game's own sound #{name_write(strike.writes.first)} was struck " \
+                       "#{before ? "after" : "before"} wake #{index + 1}, which falls " \
+                       "#{before ? "on that blank or after it" : "before that blank"}"
+              end
+            end
+            nil
+          end
+
+          # The writes of the last sound each voice got in each frame, from +sounds+, each the
+          # writes of one sound, in the order made.
+          private def last_on_each_voice(sounds)
+            last = {}
+            sounds.each do |writes|
+              writes.group_by { |write| [write.frame, write.voice] }.each { |key, of_voice| last[key] = of_voice }
+            end
+            last.sort_by { |(frame, voice), _| [frame, voice] }.flat_map(&:last)
+          end
+
+          private def name_write(write)
+            return "none" unless write
+
+            "#{format('%#06x', write.value)} to #{format('%#010x', write.address)} at the blank starting frame #{write.frame}"
+          end
+
+          # The writes of the frames whose blank the run saw answered, on both sides alike.
+          private def seen_through(writes) = writes.select { |write| write.frame <= last_answered_frame }
+
+          # The last frame whose blank's interrupt routine was entered and left before the run
+          # ended, or nought.
+          private def last_answered_frame
+            @last_answered_frame ||= begin
+              blanks = @clock.raises.select { |raised| raised.kind == :vblank }.map(&:cycle)
+              entered = arrivals_of(:enters).map(&:cycle)
+              answered = blanks.rindex do |raised|
+                first = entered.bsearch { |cycle| cycle >= raised }
+                first && arrivals_of(:leaves).any? { |left| left.cycle >= first }
+              end
+              answered ? answered - blanks.index(@nought) + 1 : 0
+            end
+          end
+
+          # What each of the interpreter's own sounds writes, frame 1 being the one the driver's
+          # clock starts in.
+          private def own_sounds_meant
+            @timed_audio.select { |timed| timed.wake.nil? && OWN_SOUND_KINDS.include?(timed.entry.first) }.map do |timed|
+              frame = (timed.moment / @frame).to_i
+              SoundRegisters.at_addresses(chip_writes(*timed.entry)).filter_map do |address, value|
+                OwnWrite.new(frame, address, value) if OWN_SOUND_REGISTERS.include?(address)
+              end
+            end
+          end
+
+          private def chip_writes(kind, sound = nil)
+            case kind
+            when :beep then GameBoySound.beep_writes(**sound.to_h)
+            when :noise then GameBoySound.noise_hit_writes(**sound)
+            when :wave
+              GameBoySound.wave_start_writes(VBlank::Audio::Sound.wavetable(sound[:shape]),
+                                             frequency: sound[:frequency], volume: sound[:volume])
+            when :stop_wave then GameBoySound.wave_stop
+            end
+          end
+
+          # Each call of the routine that strikes the held sounds: what it wrote, the frame
+          # numbered by the blank raised before it, and whether it was in that blank's interrupt.
+          private def own_strikes
+            blanks = @clock.raises.select { |raised| raised.kind == :vblank }.map(&:cycle)
+            nought = blanks.index(@nought)
+            spans_of(:own_sounds, :own_sounds_returns).map do |span|
+              blank = blanks.rindex { |raised| raised <= span.begin }
+              writes = @clock.writes.filter_map do |write|
+                next unless span.cover?(write.cycle) && OWN_SOUND_REGISTERS.include?(write.address)
+
+                OwnWrite.new(blank - nought + 1, write.address, write.value)
+              end
+              OwnStrike.new(writes, span, blanks[blank], in_interrupt_of?(blanks[blank], span))
+            end
+          end
+
+          # Whether +span+ lies in the interrupt routine that answered the interrupt raised at
+          # +raised+: the one already running then, which serves what has come meanwhile before it
+          # leaves, or the first entered after.
+          private def in_interrupt_of?(raised, span)
+            entered = @arrivals.reverse_each.find { |arrival| arrival.kind == :enters && arrival.cycle <= span.begin } or return false
+            return false if left_between?(entered.cycle, span.end)
+
+            after = arrivals_of(:enters).count { |arrival| arrival.cycle >= raised && arrival.cycle <= span.begin }
+            after == 1 || (after.zero? && !left_between?(raised, span.begin))
+          end
+
+          private def left_between?(from, to) = arrivals_of(:leaves).any? { |arrival| arrival.cycle >= from && arrival.cycle <= to }
 
           # A sentence about the first interrupt of the driver's clock that the processor left
           # unanswered until the clock raised its next, though no routine was running to hold it

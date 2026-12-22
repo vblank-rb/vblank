@@ -48,6 +48,7 @@ require_relative "gba/sound_registers"
 require_relative "gba/main_volume" # the main volume a game names, as SOUNDCNT's three settings
 require_relative "gba/effect_strikes" # sound effects on a timer, written to the chip as each tick comes
 require_relative "gba/sound_requests" # what a game asks of its sound program, until it is picked up
+require_relative "gba/own_sounds"     # the game's own sounds, held to the end of the pass
 require_relative "gba/driver_timer"   # the clock of a sound program that wakes on a driver's timer
 require_relative "gba/driver_line_clock" # ...and that clock where the game holds every timer
 require_relative "gba/driver_blank_clock" # ...and where every wake falls on a blank, the blank's
@@ -1037,6 +1038,7 @@ module VBlank
           @audio.prepare_effect_strikes(timers: @timers, line_free: -> { !mixes_at_first_line? })
           @audio.prepare_driver_clock(timers: @timers, mixes: -> { mixes_at_first_line? },
                                       splits_blank: -> { splits_blank_round_wake? })
+          @audio.prepare_own_sounds(program, blanks: @uses_vblank)
           @boundary_calls.prepare(program) # Which handlers wait, and what bends and ticks save
           prepare_pixel_masks(program) # solid-pixel tables for any per-pixel collision test
           # `screen :rotozoom` is tile hardware too — a different pair of layers (BG2/BG3,
@@ -1243,7 +1245,7 @@ module VBlank
             @sprite_drawing.emit_game_rows_back_at_stop(wait: false)
           end
           # Where a push onto a full list stops the game, from any memory.
-          @fault_stops.emit_fault_routine do
+          @fault_stops.emit_fault_routine(before: -> { @audio.emit_own_sounds_pass_ended }) do
             @palette_shadow.emit_pass_ended_for_stop
             @rumble.emit_stop
             @sprite_drawing.emit_game_rows_back_at_stop(wait: @uses_vblank)
@@ -1677,6 +1679,9 @@ module VBlank
           # hand-over by most of a frame. And where the game's gap runs on into the picture, the
           # mix waits for it to end (see Mixer::GAP_WRITES_RUNNING).
           @audio.emit_driver_timer_interrupt if @audio.driver_on_timer?
+          # The game's own sounds a blank left to be struck after a wake of the clock's: here,
+          # ahead of the mix, and for a line-match clock after its part below.
+          @audio.emit_own_sounds_owed unless @audio.driver_on_line_match?
           # The rest of the blank's work, after its wake and ahead of the mix at the first line: a
           # blank answered in the picture finds that line's mix waiting in the same interrupt. A
           # line-match clock mixes inside its own part, so it takes the rest into it.
@@ -1685,6 +1690,7 @@ module VBlank
           if @audio.driver_on_line_match?
             mix = -> { emit_mixer_fill } if mixes_at_first_line?
             @audio.emit_driver_line_match(mix: mix, rest: rest, waits_for_gap: mix_waits_for_gap?)
+            @audio.emit_own_sounds_owed
           elsif mixes_at_first_line?
             emit_irq_source(IRQ_VCOUNT) do
               mix_waits_for_gap? ? @mixer.emit_mixer_fill_after_gap_writes : emit_mixer_fill
@@ -1717,10 +1723,12 @@ module VBlank
                   timer.handler.children.each { |child| @lowering.statement(child) }
                 end
               end
-              if nests_this
-                emit_nested_timer_handler(&body)
-              else
-                body.call
+              @audio.emit_interrupt_handler_run do
+                if nests_this
+                  emit_nested_timer_handler(&body)
+                else
+                  body.call
+                end
               end
             end
           end
@@ -1736,6 +1744,7 @@ module VBlank
           @audio.emit_sound_effects_routine if @audio.plays_sound_effects?
           @audio.emit_strike_routines if @audio.striking?
           @audio.emit_note_wave_routine
+          @audio.emit_own_sound_interrupt_routine
           # ...and, in a game that asks for a tune `this_frame: true`, the player's big steps as
           # routines the music step above calls too (see Audio#emit_tune_routines), and the
           # routine the game's own code calls to start a tune (Audio#emit_start_song_here_routine).

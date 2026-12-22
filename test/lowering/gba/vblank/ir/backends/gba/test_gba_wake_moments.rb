@@ -373,7 +373,8 @@ class TestGBAWakeMoments < Minitest::Test
   # The clock that plays each wake on its blank answers what the timer's clock is asked, apart
   # from what only an interrupt of its own is asked (GBA#emit_irq_handler calls these where the
   # driver is on a timer or the line match).
-  TIMER_ONLY_QUESTIONS = %i[emit_interrupt emit_blank_rest_wanted emit_blank_rest emit_blank_counted].freeze
+  TIMER_ONLY_QUESTIONS = %i[emit_interrupt emit_blank_rest_wanted emit_blank_rest emit_blank_counted
+                            emit_branch_if_wake_overdue].freeze
 
   def test_the_blank_clock_answers_every_question_the_timer_clock_does
     asked = GBA::DriverTimer.public_instance_methods(false) - TIMER_ONLY_QUESTIONS
