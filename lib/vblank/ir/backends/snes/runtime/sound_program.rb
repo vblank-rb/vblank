@@ -221,6 +221,7 @@ module VBlank
             PUBLISHED = "rt spc published"             # What the next blank's mark sends
             PUBLISHED_LEVEL = "rt spc published level" # The music volume the next mark sends, in a game that sets it
             MARKS = "rt spc marks"                     # Marks sent, counted
+            FIRST_BLANK_TOLD = "rt spc first blank told" # 1 once a counter was sent
             BUSY = "rt spc busy"                       # 1 while a command of the game's is set out in the mailboxes
             OWED = "rt spc owed"                       # Blanks that came while BUSY, their marks not sent yet
             LOG_MARKS = "rt spc log marks"             # Marks sent as each sound log entry was written
@@ -687,7 +688,7 @@ module VBlank
             # them on its own direct page. Must run before Frame.reserve and Sound.reserve, which would place them
             # by the plain rule.
             def reserve_blank_path(memory)
-              [Frame::SETTING_UP, Sound::SENT, MARKS, BUSY, ASK_RING_HEAD, ASK_RING_TAIL].each do |name|
+              [Frame::SETTING_UP, Sound::SENT, MARKS, FIRST_BLANK_TOLD, BUSY, ASK_RING_HEAD, ASK_RING_TAIL].each do |name|
                 memory.reserve_interrupt_page(name, 2)
               end
             end
@@ -1150,6 +1151,8 @@ module VBlank
               asm.beq("rt_spc_frame_mark_alone")
               asm.lda(near.call(BUSY))
               asm.bne("rt_spc_frame_mark_held")
+              asm.lda(near.call(FIRST_BLANK_TOLD))
+              asm.beq("rt_spc_frame_mark_first")
               asm.sep(0x20)
               asm.lda(near.call(Sound::SENT))
               asm.clc
@@ -1167,10 +1170,25 @@ module VBlank
               asm.rep(0x20)
               asm.inc(at.call(MARKS_LATE))
               asm.rts
+              # The first blank the program hears of starts its timer, so its counter goes at once,
+              # its turns after it: waiting for a turn to be set out would start every wake late.
+              # No timer runs yet, so no wake can fall between the two.
+              asm.label("rt_spc_frame_mark_first")
+              asm.lda(1)
+              asm.sta(near.call(FIRST_BLANK_TOLD))
+              SoundProgram.emit_blank_stored(asm, memory)
+              asm.jsr(asm.abs("rt_spc_ring_sent"))
+              asm.bcs("rt_spc_frame_mark_first_late")
+              asm.rts
+              asm.label("rt_spc_frame_mark_first_late")
+              asm.inc(at.call(MARKS_LATE))
+              asm.rts
               asm.label("rt_spc_frame_mark_held")
               asm.inc(at.call(OWED)) # its counter goes with its turns (#emit_mark_counted)
               asm.rts
               asm.label("rt_spc_frame_mark_alone")
+              asm.lda(1)
+              asm.sta(near.call(FIRST_BLANK_TOLD))
               SoundProgram.emit_blank_stored(asm, memory)
               asm.label("rt_spc_frame_mark_done")
               asm.rts
