@@ -240,6 +240,49 @@ class TestGBCTimerWakeOrder < Minitest::Test
     assert_nil order_of(arrivals, [46_200, 56_000]).difference([46_100])
   end
 
+  # A pass whose copies take more than a frame: the blank at 30_800 ends the wait, one wake is
+  # held in that blank and the next, due after it, behind the first; the copies go on past the
+  # blank at 46_200. Both are played after the copies, the second though it is due after the
+  # blank that ended the pass. +copies+ is when they are done, +play+ what follows.
+  private def held_past_a_blank(copies:, play: %i[held_run timer_wake timer_wake wait_over], blank: 46_200)
+    after = play.each_with_index.map { |kind, at| [kind, copies + 50 + (at * 100)] }
+    arrivals = [[:wait_begins, 29_000], [:blank, 30_800], [:wake_decided, 31_000], [:wake_held, 31_020],
+                [:wake_decided, 35_200], [:wake_held, 35_250], [:blank, blank], [:copies_done, copies], *after]
+    order_of(arrivals.sort_by(&:last), [30_950, 35_100, 70_000]).difference([30_900, 35_000])
+  end
+
+  def test_wakes_held_for_copies_that_run_past_a_second_blank_are_played_after_the_copies
+    assert_nil held_past_a_blank(copies: 46_400)
+  end
+
+  def test_a_wake_due_after_the_blank_played_after_copies_done_before_the_next_blank_is_refused
+    assert_match(/held for the next pass, was played by something else/, held_past_a_blank(copies: 36_000))
+  end
+
+  def test_copies_done_just_before_the_second_blank_do_not_count_it
+    assert_match(/held for the next pass, was played by something else/, held_past_a_blank(copies: 46_190))
+  end
+
+  def test_copies_that_run_past_two_more_blanks_are_refused
+    assert_match(/held for the next pass, was played by something else/, held_past_a_blank(copies: 61_800))
+  end
+
+  def test_a_wake_held_past_a_second_blank_and_played_after_the_wait_is_over_is_refused
+    assert_match(/after the game's own code \(wait_over\)/,
+                 held_past_a_blank(copies: 46_400, play: %i[wait_over held_run timer_wake timer_wake]))
+  end
+
+  # A wake held behind one still being played after the copies, and due after the pass's blank,
+  # waits for the next pass: its own copies are made already, and those of the next pass, a blank
+  # later, do not make it a wake of this one.
+  def test_a_wake_held_after_the_waits_copies_is_not_admitted_by_the_next_passs_copies
+    arrivals = [[:wait_begins, 29_000], [:wake_decided, 30_000], [:wake_held, 30_020], [:blank, 30_800], [:copies_done, 31_000],
+                [:held_run, 31_050], [:wake_decided, 31_100], [:wake_held, 31_120], [:timer_wake, 31_200], [:wait_over, 31_400],
+                [:waiting_run, 31_500], [:timer_wake, 31_600], [:wait_begins, 40_000], [:blank, 46_200], [:copies_done, 46_400]]
+
+    assert_nil order_of(arrivals, [29_900, 31_050, 70_000]).difference([29_800, 31_000])
+  end
+
   def test_a_wake_held_for_the_pass_and_played_after_a_new_wait_began_is_refused
     arrivals = [[:wait_begins, 30_000], [:blank, 30_800], [:wake_decided, 31_500], [:wake_waits, 31_520], [:wait_over, 31_600],
                 [:wait_begins, 31_650], [:waiting_run, 31_700], [:timer_wake, 31_750]]
