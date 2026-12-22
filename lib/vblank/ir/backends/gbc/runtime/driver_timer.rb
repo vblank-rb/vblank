@@ -61,7 +61,8 @@ module VBlank
             # is numbered, what its count adds a wake from each tick of its own; +effect_step+ is
             # what the effects' count adds a wake, Tunes::CLOCK_MODULUS for a tick on every wake.
             # +sends_beside_rows+ is whether listing a request lets a bent row's interrupt in.
-            # +uses_line_interrupt+ is whether the driver's wakes let it in too; the blank's do not.
+            # +uses_line_interrupt+ is whether the driver's wakes let it in too; the blank's do
+            # only where the lines of the game's calls are kept (+stamps_calls+).
             # +blank+ is whether the blank raises the wakes, and +driver+ whether they are the
             # driver's own (rt_timer_wake); without it the blank plays the music a frame at a
             # time (rt_music_tick). +counts+ is whether the driver's wake steps the tempo counts:
