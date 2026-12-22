@@ -651,9 +651,9 @@ class TestGBAOwnSoundPassEnd < Minitest::Test
     end
   end
 
-  private def waiting_difference_of(arrivals)
+  private def waiting_difference_of(arrivals, writes: nil)
     clock, player = waiting_recorded
-    altered = Recording.new(arrivals, clock.raises, clock.writes, clock.clock_raise_kind)
+    altered = Recording.new(arrivals, clock.raises, writes || clock.writes, clock.clock_raise_kind)
     # The interpreter counts a timer's ticks at 60 frames a second and from before setting up,
     # so the first tick of this timer is a frame ahead of the console's: its beep is moved on that
     # frame, to the frame the cartridge's own tick falls in. Later ticks drift apart, so the run
@@ -684,6 +684,44 @@ class TestGBAOwnSoundPassEnd < Minitest::Test
 
     assert_match(/outside a blank's interrupt/, waiting_difference_of(in_interrupt).to_s)
     assert_match(/outside a blank's interrupt/, waiting_difference_of(not_waiting).to_s)
+  end
+
+  # The waiting handler's recording with the arrivals of +kinds+ in its one call of a beep, and
+  # the writes made in that call, +after+ cycles later: in place of them, or as well as them.
+  private def waiting_strike_moved(after, kinds:, as_well: false)
+    clock, = waiting_recorded
+    from = clock.arrivals.find { |arrival| arrival.kind == :own_sounds }.cycle
+    to = clock.arrivals.find { |arrival| arrival.kind == :own_sounds_returns && arrival.cycle >= from }.cycle
+    call = clock.arrivals.reverse_each.find { |arrival| arrival.kind == :own_sound_now && arrival.cycle <= from }&.cycle || from
+    back = clock.arrivals.find { |arrival| arrival.kind == :own_sound_now_returns && arrival.cycle >= to }&.cycle || to
+    move = lambda do |events, moved|
+      later = events.select(&moved).map { |event| event.with(cycle: event.cycle + after) }
+      ((as_well ? events : events.reject(&moved)) + later).sort_by(&:cycle)
+    end
+    arrivals = move.call(clock.arrivals, ->(arrival) { kinds.include?(arrival.kind) && (call..back).cover?(arrival.cycle) })
+    writes = move.call(clock.writes, ->(write) { (from..to).cover?(write.cycle) })
+    waiting_difference_of(arrivals, writes: writes)
+  end
+
+  STRIKE_ARRIVALS = %i[own_sounds own_sounds_returns].freeze
+  CALL_ARRIVALS = %i[own_sound_now own_sounds own_sounds_returns own_sound_now_returns].freeze
+
+  def test_a_waiting_handlers_beep_struck_twice_for_one_call_is_refused
+    said = waiting_strike_moved(40 * Console.cycles_a_line, kinds: STRIKE_ARRIVALS, as_well: true)
+
+    assert_match(/outside a blank's interrupt/, said.to_s)
+  end
+
+  def test_a_waiting_handlers_beep_struck_half_a_frame_after_its_call_is_refused
+    said = waiting_strike_moved(Console.cycles_a_frame / 2, kinds: STRIKE_ARRIVALS)
+
+    assert_match(/outside a blank's interrupt/, said.to_s)
+  end
+
+  def test_a_waiting_handlers_call_made_twice_for_one_beep_heard_is_refused
+    said = waiting_strike_moved(40 * Console.cycles_a_line, kinds: CALL_ARRIVALS, as_well: true)
+
+    assert_match(/waiting handler/, said.to_s)
   end
 
   def test_a_beep_from_once_a_frame_is_struck_at_a_pass_end

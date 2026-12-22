@@ -26,7 +26,8 @@ module VBlank
         #
         # A timer's handler that waits runs as the game wakes, after that blank's sounds were
         # struck, and the interpreter hears what it asks at once: so that one sound is written at
-        # the call, and every other stays in its slot for its own pass's end.
+        # the call, and every other stays in its slot for its own pass's end. That call is marked,
+        # so a checked run can hold each sound written there to the call (GBA::WakeMoments).
         class OwnSounds
           # The voices, each with the variable a statement puts its routine in and the one the
           # interrupt takes it from. The order is the order they are struck in.
@@ -75,7 +76,9 @@ module VBlank
             @primitives.store_var(ACC, asked)
             @emitter.emit_branch(:b, done)
             @emitter.place_label(now)
+            @emitter.mark(:own_sound_now)
             @placement.emit_call_cold_routine(STRIKE_NOW)
+            @emitter.mark(:own_sound_now_returns)
             @emitter.place_label(done)
           end
 

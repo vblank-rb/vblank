@@ -154,7 +154,8 @@ module VBlank
           # Each is struck inside the interrupt of the blank that starts its frame, after any wake
           # that falls before that blank and ahead of any on it or after, whose notes come over
           # it. The one write outside it is a waiting handler's, made at its call: the game's code
-          # calls it while it runs the handlers that wait, and in no interrupt.
+          # calls it while it runs the handlers that wait, and in no interrupt. Each call writes
+          # its sound once, and every one of them counts (#waiting_count_difference).
           def own_sound_difference
             strikes = own_strikes
             meant = seen_through(last_on_each_voice(own_sounds_meant))
@@ -166,6 +167,7 @@ module VBlank
             end
 
             outside_difference(strikes.reject { |strike| strike.in_interrupt || strike.by_waiting_handler }) ||
+              waiting_count_difference(strikes) ||
               order_difference(strikes.select(&:in_interrupt))
           end
 
@@ -173,7 +175,29 @@ module VBlank
             late = outside.find { |strike| !seen_through(strike.writes).empty? }
             return unless late
 
-            "the game's own sound #{name_write(late.writes.first)} was struck outside a blank's interrupt"
+            "the game's own sound #{name_write(late.writes.first)} was struck outside a blank's interrupt and outside the call that asked for it"
+          end
+
+          # A sentence about the first frame and voice where a waiting handler's writes are not one
+          # for each sound the interpreter heard there, or nil. A blank's strike writes one sound a
+          # voice, the last of its pass, and stands for one or more of those heard beside the
+          # handler's. With no such strike, the handler's writes are all of them.
+          private def waiting_count_difference(strikes)
+            called, struck = strikes.partition(&:by_waiting_handler)
+            heard = sounds_by_frame_and_voice(own_sounds_meant)
+            at_blank = sounds_by_frame_and_voice(struck.map(&:writes))
+            sounds_by_frame_and_voice(called.map(&:writes)).each do |(frame, voice), count|
+              all = heard.fetch([frame, voice], 0)
+              next if frame > last_answered_frame || (at_blank.key?([frame, voice]) ? count < all : count == all)
+
+              return "the #{voice} voice in frame #{frame}: a waiting handler wrote #{count} sounds, and the interpreter heard #{all} there"
+            end
+            nil
+          end
+
+          # How many of +sounds+, each the writes of one sound, wrote each frame and voice.
+          private def sounds_by_frame_and_voice(sounds)
+            sounds.flat_map { |writes| writes.map { |write| [write.frame, write.voice] }.uniq }.tally
           end
 
           private def order_difference(strikes)
@@ -265,20 +289,27 @@ module VBlank
           private def own_strikes
             blanks = @clock.raises.select { |raised| raised.kind == :vblank }.map(&:cycle)
             nought = blanks.index(@nought)
-            spans_of(:own_sounds, :own_sounds_returns).map do |span|
+            struck = spans_of(:own_sounds, :own_sounds_returns)
+            of_calls = spans_of(:own_sound_now, :own_sound_now_returns).filter_map do |call|
+              struck.find { |span| call.cover?(span.begin) }
+            end
+            struck.map do |span|
               blank = blanks.rindex { |raised| raised <= span.begin }
               writes = @clock.writes.filter_map do |write|
                 next unless span.cover?(write.cycle) && OWN_SOUND_REGISTERS.include?(write.address)
 
                 OwnWrite.new(blank - nought + 1, write.address, write.value)
               end
-              OwnStrike.new(writes, span, blanks[blank], in_interrupt_of?(blanks[blank], span), by_waiting_handler?(span))
+              OwnStrike.new(writes, span, blanks[blank], in_interrupt_of?(blanks[blank], span), by_waiting_handler?(span, of_calls))
             end
           end
 
-          # Whether +span+ is a waiting handler's write: made while the game ran the handlers that
-          # wait, and in no interrupt, so a handler that interrupted the game's work is not one.
-          private def by_waiting_handler?(span)
+          # Whether +span+ is a waiting handler's write: the first made in one of its calls
+          # (+of_calls+, one a call), while the game ran the handlers that wait and in no interrupt,
+          # so a handler that interrupted the game's work is not one.
+          private def by_waiting_handler?(span, of_calls)
+            return false unless of_calls.include?(span)
+
             reached = ->(kind) { arrivals_of(kind).count { |arrival| arrival.cycle <= span.begin } }
             # A run of the handlers may still be under way where the recording ends.
             reached.call(:waiting_handlers) > reached.call(:waiting_handlers_returns) && reached.call(:enters) == reached.call(:leaves)
