@@ -24,7 +24,8 @@ module VBlank
         # it must go, in the words of the console's linker. +holds+ is what of the GAME's it keeps (a
         # Holding), so a cartridge too full for the game can say which of the game's parts is too big
         # and how to make it smaller; nil for the framework's own code, which is not the author's to
-        # change.
+        # change. A Genesis section whose +home+ is :within_bank (a song or an effect) is placed so
+        # that it never crosses the end of a 32,768-byte bank (Genesis::Linker).
         Section = Data.define(:name, :bytes, :labels, :fixups, :home, :holds) do
           def size = bytes.bytesize
         end

@@ -167,6 +167,25 @@ module VBlank
             end
           end
 
+          # Where each label is in the window the sound processor reads the cartridge through,
+          # as two bytes, low first: the label's address in its bank with the top bit set
+          # (Linker, kind :window_place16).
+          def data_window_places(*labels)
+            labels.flatten.each do |label|
+              fixup(:window_place16, label)
+              @bytes << "\0\0".b
+            end
+          end
+
+          # The bank each label is in, a byte each, as the window's bank register takes it (Linker,
+          # kind :bank8).
+          def data_banks(*labels)
+            labels.flatten.each do |label|
+              fixup(:bank8, label)
+              @bytes << "\0".b
+            end
+          end
+
           # --- moving numbers ---
 
           def move(size, source, destination)
