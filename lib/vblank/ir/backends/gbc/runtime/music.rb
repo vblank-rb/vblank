@@ -787,7 +787,9 @@ module VBlank
                       asm.call("rt_timer_drain_all") # which makes room for it
                       asm.pop(:bc)
                       asm.load(:b, timer::SONG)
-                      asm.call("rt_timer_send")
+                      # Listed as it is: rt_timer_send would return with interrupts off where rows
+                      # are bent, for all that follows.
+                      asm.call("rt_timer_send_listed")
                       asm.jump_relative(:nz, "rt_music_play_now_full")
                       asm.load(:a, :c)
                       asm.load([sent], :a)

@@ -51,10 +51,12 @@ module VBlank
             # in whole numbers (IR::SoundTimeline::WakeClock); +song_steps+ is, for each song as it
             # is numbered, what its count adds a wake from each tick of its own; +effect_step+ is
             # what the effects' count adds a wake, Tunes::CLOCK_MODULUS for a tick on every wake.
+            # +sends_beside_rows+ is whether listing a request lets a bent row's interrupt in.
+            # +uses_line_interrupt+ is whether the driver's wakes let it in too; the blank's do not.
             Plan = Data.define(:clock, :song_steps, :effect_step, :on_song_tempo, :count_at_song_start,
                                :starts_on_tick, :silent_stops_ticks, :effects_at_once,
                                :keeps_last_request, :rows, :request_room,
-                               :uses_line_interrupt, :blank, :switching, :delays)
+                               :uses_line_interrupt, :sends_beside_rows, :blank, :switching, :delays)
 
             # The plan of a program whose driver names a timer, or nil.
             def self.plan_of(program, songs)
@@ -75,7 +77,8 @@ module VBlank
                        effects_at_once: IR::Tunes.effects_at_once(program),
                        keeps_last_request: IR::Tunes.keeps_last_request?(program),
                        rows: rows_of(program), request_room: request_room_for(program, timeline),
-                       uses_line_interrupt: line_interrupt_used_by?(program), blank: false,
+                       uses_line_interrupt: line_interrupt_used_by?(program),
+                       sends_beside_rows: line_interrupt_used_by?(program), blank: false,
                        switching: timeline.switching?,
                        delays: delay_cycles.map { |cycles| (cycles * clock.unit).to_i })
             end
@@ -112,7 +115,8 @@ module VBlank
               Plan.new(clock: nil, song_steps: [], effect_step: nil, on_song_tempo: false, count_at_song_start: nil,
                        starts_on_tick: false, silent_stops_ticks: false, effects_at_once: false, keeps_last_request: false,
                        rows: [], request_room: ((sites + 1) * 2).clamp(LEAST_REQUESTS, MOST_REQUESTS),
-                       uses_line_interrupt: false, blank: true, switching: false, delays: [])
+                       uses_line_interrupt: false, sends_beside_rows: line_interrupt_used_by?(program), blank: true,
+                       switching: false, delays: [])
             end
 
             # Whether the game bends a background's rows or has a status bar cover its sprites,
@@ -240,6 +244,7 @@ module VBlank
             ROW = "rt timer row" # The row of the request being sent, as LIST has it
             ASKED = "rt timer asked" # How many the list holds
             PUBLISHED = "rt timer published" # ...and how many of those have their frame
+            NEWLY_PUBLISHED = "rt timer newly published" # How many the last publish gave their frame
 
             # A game that changes its sound driver's clock keeps, besides, where its wakes are
             # on the frame's pace or the timer, which the player and the alarm each follow
@@ -254,6 +259,10 @@ module VBlank
             CLOCK_ORIGIN = "rt timer clock origin" # ...and the one the alarm keeps of the last it heard
             CLOCK_NAME = "rt timer clock name" # What the change names (see clock_name_of)
             CLOCK_CHANGE = "rt timer clock change" # What the alarm heard for its wake: 0 none, 1 the timer, 2 the frame's pace
+            # 1 from the step that stamps a pass's end blank until the wait is over. A wake before
+            # that is one in the middle of the pass; after it, a timer's wake past that blank waits
+            # for the next pass, and on the blank's clock a blank owes its frame to the wait.
+            END_DECIDED = "rt timer end decided"
             REMOVE_TOTAL = "rt timer remove total" # How many requests the list held when it was walked to remove some
             CLOCK_TARGET = "rt timer clock target" # 32 bits: the distance the alarm waits for its next wake, in units
 
@@ -279,10 +288,11 @@ module VBlank
 
               EffectsAtOnce.reserve(memory) if plan.effects_at_once
               LineWakes.reserve(memory) if Clips.any?(memory) # a recording's samples have the timer
-              { ON => 1, WAITING_WAKES => 1, HELD_FOR_BLANK => 1, COPIES_DONE => 1, END_FRAME => 2, SHOWN => 1, LEFT => 2, SLACK => 4, INTO_FRAME => 4, FRAME => 2,
+              { ON => 1, WAITING_WAKES => 1, HELD_FOR_BLANK => 1, COPIES_DONE => 1, END_DECIDED => 1, END_FRAME => 2, SHOWN => 1, LEFT => 2, SLACK => 4, INTO_FRAME => 4, FRAME => 2,
                 SONG_COUNT => 2, SONG_SHARE => 2, EFFECT_COUNT => 2, EFFECT_SHARE => 2,
                 SONG_TICK => 1, EFFECT_TICK => 1, SONG_LEFT => 1, EFFECT_LEFT => 1, FIRST_TICK => 1, WALKED => 2, STARTED => 1, LEVEL => 1, LEVEL_SENT => 1,
                 NAMED_SENT => 1, ROW => 1, ASKED => 1, PUBLISHED => 1,
+                NEWLY_PUBLISHED => 1,
                 LIST => plan.request_room * REQUEST_BYTES }.merge(plan.switching ? CLOCK_MEMORY : {})
                                                            .each { |name, bytes| memory.reserve(name, bytes) }
             end
@@ -294,8 +304,9 @@ module VBlank
             # The part of the timer's memory the blank's wake needs: the request list and what it
             # keeps, with no timer.
             def reserve_blank(memory, plan)
-              { BLANK_CLOCK => 1, END_FRAME => 2, FRAME => 2, LEVEL => 1, LEVEL_SENT => 1, NAMED_SENT => 1,
-                ROW => 1, ASKED => 1, PUBLISHED => 1, LIST => plan.request_room * REQUEST_BYTES }.each { |name, bytes| memory.reserve(name, bytes) }
+              { BLANK_CLOCK => 1, END_DECIDED => 1, END_FRAME => 2, FRAME => 2, LEVEL => 1, LEVEL_SENT => 1, NAMED_SENT => 1,
+                ROW => 1, ASKED => 1, PUBLISHED => 1, NEWLY_PUBLISHED => 1,
+                LIST => plan.request_room * REQUEST_BYTES }.each { |name, bytes| memory.reserve(name, bytes) }
             end
 
             def any?(memory) = memory.reserved?(ON)
@@ -1143,10 +1154,11 @@ module VBlank
               asm.load(:a, [:hl])
               asm.and_a(:a)
               asm.jump_relative(:nz, "#{name}_waits")
-              asm.load(:a, [memory[Frame::WAITING]])
+              asm.load(:a, [memory[END_DECIDED]])
               asm.and_a(:a)
               asm.jump_relative(:z, "#{name}_plays")
-              # The game is at the end of its pass: a wake at or after the blank that ends it waits.
+              # The blank that ends the pass is known: a wake at or after the blank that ends it
+              # waits.
               emit_jump_if_after_end_blank(asm, memory, plan, "#{name}_waits", name)
               # ...and one before it can have to wait for that blank's copies, which it would
               # otherwise hold back past the blank, and then plays after them
@@ -1578,7 +1590,8 @@ module VBlank
               list = memory[LIST]
               asked = memory[ASKED]
               asm.label("rt_timer_send")
-              emit_send_beside_rows(asm, memory) if plan.uses_line_interrupt && !blank?(memory)
+              emit_send_beside_rows(asm, memory) if plan.sends_beside_rows
+              asm.label("rt_timer_send_listed") # for a caller that has the row's interrupt let in
               asm.load(:a, [asked])
               asm.cp_a(plan.request_room)
               asm.jump(:nc, "rt_timer_send_full")
@@ -1608,8 +1621,8 @@ module VBlank
 
             # Listing a request takes long enough to make a bent row late, and a game asks with
             # everything held off: the row's interrupt is let in while the request is listed, as
-            # while a pass publishes (emit_only_line_interrupt_on). Called and returning with
-            # interrupts off; A and the flags say whether the list was full, and B is spent.
+            # while the restamp walks the list (emit_only_line_interrupt_on). Called and returning
+            # with interrupts off; A and the flags say whether the list was full, and B is spent.
             def emit_send_beside_rows(asm, memory)
               emit_only_line_interrupt_on(asm)
               asm.ei
@@ -1623,7 +1636,6 @@ module VBlank
               asm.load(:a, :b)
               asm.and_a(:a)
               asm.ret
-              asm.label("rt_timer_send_listed")
             end
 
             # HL = +list+ and A requests on.
@@ -1720,58 +1732,64 @@ module VBlank
             end
 
             # rt_timer_publish: the pass is over, so what it sent is heard from the blank that ends
-            # it: the frames counted so far and one. The music volume it left is sent first, where
-            # it moved.
+            # it. The music volume it left is sent first, where it moved.
+            #
+            # ### Which blank ends the pass
+            #
+            # The wait that follows (rt_sleep_until_pass_blank) ends on the first blank after the
+            # blank's flag is forgotten, and every request must be stamped with that blank, so one
+            # step does both, with the blank's interrupt masked and the others let in. A blank
+            # before the mask has been counted and is forgotten, so the step names the one after
+            # it. A blank raised inside the mask is not counted yet, so the step names it, and it
+            # is taken as the mask is lifted and ends the wait.
+            #
+            # The stamps are written after that step, since a long list takes lines to walk and a
+            # blank held off that long would start the pass's copies late. Nothing hears them
+            # before the walk counts them published. A wake takes requests off the list, which
+            # would move the entries being walked, so the timer's interrupt is masked meanwhile.
+            # On the blank's clock a blank owes its frame from the step on, and takes nothing.
+            #
+            # ### Where the walk runs past that blank
+            #
+            # A wake can run long enough between the step and the sleep for the named blank to have
+            # begun, too late for the pass's copies. rt_timer_publish_again then takes back the
+            # frames this walk gave, and names the blank after it.
             def emit_publish(asm, memory, plan, level)
               list = memory[LIST]
               asked = memory[ASKED]
               published = memory[PUBLISHED]
+              newly = memory[NEWLY_PUBLISHED]
+              emit_publish_again(asm, memory)
               asm.label("rt_timer_publish")
-              line_let_in = plan.uses_line_interrupt && !blank?(memory)
-              emit_only_line_interrupt_on(asm) if line_let_in
+              emit_publish_decide(asm, memory)
+              emit_publish_hold(asm, memory)
               if level
                 asm.call("rt_music_level_of_game")
                 asm.load(:a, [memory[LEVEL_SENT]])
                 asm.cp_a(:c)
                 asm.jump_relative(:z, "rt_timer_publish_level_said")
                 asm.load(:b, VOLUME)
-                asm.di unless line_let_in
-                # Where the rows' interrupts are already let in, the request is listed as it is:
-                # rt_timer_send would return with interrupts off and the walk below would run so.
-                asm.call(line_let_in ? "rt_timer_send_listed" : "rt_timer_send")
+                # Listed as it is: rt_timer_send would return with interrupts off where rows are
+                # bent.
+                asm.call(plan.sends_beside_rows ? "rt_timer_send_listed" : "rt_timer_send")
                 asm.jump_relative(:nz, "rt_timer_publish_level_said")
                 asm.load(:a, :c)
                 asm.load([memory[LEVEL_SENT]], :a)
                 asm.label("rt_timer_publish_level_said")
               end
-              asm.di unless blank?(memory) || line_let_in # a blank game's interrupt only owes its frame while this runs
-              # The blank's frame count is taken once, into DE: the interrupt raises its two
-              # bytes one after the other, so a blank between two reads would give a low byte
-              # from before it and a high byte from after (256 frames ahead where the low byte
-              # wraps), or a count a blank old. A blank game has interrupts on here, so the
-              # four instructions that read the count are held off, which a bent row cannot
-              # feel.
-              asm.di if blank?(memory)
-              asm.load(:a, [memory[Frame::FRAMES]])
-              asm.add_a(1)
+              asm.load(:a, [memory[END_FRAME]])
               asm.load(:e, :a)
-              asm.load(:a, [memory[Frame::FRAMES] + 1])
-              asm.adc_a(0)
+              asm.load(:a, [memory[END_FRAME] + 1])
               asm.load(:d, :a)
-              asm.ei if blank?(memory)
-              asm.load(:a, :e)
-              asm.load([memory[END_FRAME]], :a)
-              asm.load(:a, :d)
-              asm.load([memory[END_FRAME] + 1], :a)
               asm.load(:a, [published])
-              asm.load(:hl, asked)
-              asm.cp_a([:hl])
-              asm.jump_relative(:z, "rt_timer_publish_done")
               asm.load(:c, :a)
-              emit_request_address(asm, list + FRAME_AT)
               asm.load(:a, [asked])
               asm.sub_a(:c)
+              asm.load([newly], :a)
+              asm.jump_relative(:z, "rt_timer_publish_done")
               asm.load(:b, :a)
+              asm.load(:a, :c)
+              emit_request_address(asm, list + FRAME_AT)
               asm.label("rt_timer_publish_each")
               asm.load(:a, :e)
               asm.load([:hli], :a)
@@ -1783,13 +1801,106 @@ module VBlank
               asm.load(:a, [asked])
               asm.load([published], :a)
               asm.label("rt_timer_publish_done")
+              emit_publish_release(asm, memory)
+              asm.ret
+            end
+
+            # rt_timer_publish_again: the requests the last publish gave their frame are
+            # unpublished, so no wake takes them, and published once more. Falls into
+            # rt_timer_publish.
+            def emit_publish_again(asm, memory)
+              asm.label("rt_timer_publish_again")
+              asm.di
+              asm.load(:a, [memory[NEWLY_PUBLISHED]])
+              asm.load(:b, :a)
+              asm.load(:a, [memory[PUBLISHED]])
+              asm.sub_a(:b)
+              asm.jump_relative(:nc, "rt_timer_publish_unpublished")
+              asm.xor_a(:a)
+              asm.label("rt_timer_publish_unpublished")
+              asm.load([memory[PUBLISHED]], :a)
+              asm.ei
+            end
+
+            # The step that decides which blank ends the pass (#emit_publish): END_FRAME is that
+            # blank from here, and END_DECIDED has it read.
+            def emit_publish_decide(asm, memory)
+              h = Console::GBCHardware
+              emit_mask_interrupts(asm, h::INT_VBLANK)
+              asm.label("rt_timer_publish_decide")
+              asm.call("rt_blank_forget")
+              # The blank is masked, so its count cannot move between the two bytes; interrupts are
+              # held off for the read all the same, which costs two instructions.
+              asm.di
+              asm.load(:a, [memory[Frame::FRAMES]])
+              asm.add_a(1)
+              asm.load(:e, :a)
+              asm.load(:a, [memory[Frame::FRAMES] + 1])
+              asm.adc_a(0)
+              asm.load(:d, :a)
+              asm.ei
+              asm.load(:a, :e)
+              asm.load([memory[END_FRAME]], :a)
+              asm.load(:a, :d)
+              asm.load([memory[END_FRAME] + 1], :a)
               unless blank?(memory)
                 asm.xor_a(:a)
                 asm.load([memory[COPIES_DONE]], :a)
-                emit_interrupts_back_on(asm) if line_let_in
-                asm.ei
               end
-              asm.ret
+              asm.load(:a, 1) # last: a wake reads the two above only once this is set
+              asm.load([memory[END_DECIDED]], :a)
+              asm.label("rt_timer_publish_decided")
+              emit_unmask_interrupts(asm, h::INT_VBLANK)
+            end
+
+            # No wake takes a request off the list from here to #emit_publish_release. On the
+            # timer that is the timer's interrupt held off; where a recording has the timer and
+            # the display wakes (LineWakes), no wake may start. On the blank's clock the blank
+            # takes nothing once the pass's end is decided.
+            def emit_publish_hold(asm, memory)
+              return if blank?(memory)
+              return LineWakes.emit_hold_off(asm, memory) if LineWakes.any?(memory)
+
+              emit_mask_interrupts(asm, Console::GBCHardware::INT_TIMER)
+            end
+
+            def emit_publish_release(asm, memory)
+              return if blank?(memory)
+
+              unless LineWakes.any?(memory)
+                return emit_unmask_interrupts(asm, Console::GBCHardware::INT_TIMER)
+              end
+
+              asm.di
+              LineWakes.emit_let_on(asm, memory)
+              asm.call("rt_wake_check") # one that came due meanwhile
+              asm.ei
+            end
+
+            # The interrupts of +bits+ held off until #emit_unmask_interrupts, the others let in.
+            # What IE was is left on the stack. Entered and left with interrupts on.
+            def emit_mask_interrupts(asm, bits)
+              h = Console::GBCHardware
+              asm.di
+              asm.load_high(:a, h::IE)
+              asm.push(:af)
+              asm.and_a(~bits & 0xFF)
+              asm.load_high(h::IE, :a)
+              asm.ei
+            end
+
+            # ...and on again, by setting back only the bits of +bits+ that were set, so that a
+            # switch an interrupt changed meanwhile is left as it changed it. Spends A and B.
+            def emit_unmask_interrupts(asm, bits)
+              h = Console::GBCHardware
+              asm.pop(:af)
+              asm.and_a(bits)
+              asm.load(:b, :a)
+              asm.di
+              asm.load_high(:a, h::IE)
+              asm.or_a(:b)
+              asm.load_high(h::IE, :a)
+              asm.ei
             end
 
             def emit_restamp_hold(asm, memory, plan)
@@ -1838,13 +1949,12 @@ module VBlank
             #
             # A wait that ends in the blank can still be restamping as the screen's first lines are
             # drawn, so where rows are bent the display's interrupt is left on while the list is
-            # walked, as it is while a pass publishes (emit_only_line_interrupt_on). The blank's
-            # is held off, since it counts the frames read here, and so is the wakes' timer, which
-            # reads the list. Where a recording has the timer, the wakes come on the display's
-            # interrupt instead (Runtime::LineWakes): the samples' timer is let in with the rows,
-            # no wake starts while the walk goes on (BUSY), and one that came due meanwhile is
-            # asked about by the routine the wait goes on to (rt_timer_run_waiting, which ends
-            # with a wake check).
+            # walked, and no other (emit_only_line_interrupt_on). The blank's is held off, since it
+            # counts the frames read here, and so is the wakes' timer, which reads the list. Where a
+            # recording has the timer, the wakes come on the display's interrupt instead
+            # (Runtime::LineWakes): the samples' timer is let in with the rows, no wake starts while
+            # the walk goes on (BUSY), and one that came due meanwhile is asked about by the routine
+            # the wait goes on to (rt_timer_run_waiting, which ends with a wake check).
             def emit_restamp(asm, memory, plan)
               list = memory[LIST]
               published = memory[PUBLISHED]

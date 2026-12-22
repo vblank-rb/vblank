@@ -220,8 +220,10 @@ class TestGBCSoundDriverTimerBentRows < Minitest::Test
     end.program(console: :gbc)
   end
 
+  # A spin of 100 ends a pass with the blank among the last instructions before its wait, where the
+  # blank that ends the pass is decided (TestGBCSoundDriverPassEnd), so it covers that too.
   def test_a_wake_leaves_a_bent_row_on_its_line_beside_ten_sprites
-    [0, 160, 200].each do |spin|
+    [0, 100, 160, 200].each do |spin|
       VBlank::IR::Backends::GBC::CheckedRun.new.run(crowded_bent_game(spin: spin), frames: 40) # raises where the two part
     end
   end
@@ -264,10 +266,12 @@ class TestGBCSoundDriverTimerBentRows < Minitest::Test
     Taken.new(rows_before_mask: rows, blanks_before_mask: blanks, nested: nested, changed: changed, deepest_stack: deepest)
   end
 
-  # The timer's interrupt lets the display's in from its first instruction, so a row's interrupt
-  # and a blank can both come before it has masked any. It is never entered inside itself (the
-  # mask holds the timer off before it is set again), it hands back the registers and the stack as
-  # it found them, and the stack stays in its own room.
+  # The timer's interrupt lets the display's in from its first instruction, so a row's interrupt and
+  # a blank can both come before it has masked any. An interrupt that lets them in only once it has
+  # masked the rest draws every picture here alike, being a little later on a row that still has
+  # time to spare, so what was taken before the mask is what tells the two apart, here and below. It
+  # is never entered inside itself (the mask holds the timer off before it is set again), it hands
+  # back the registers and the stack as it found them, and the stack stays in its own room.
   def test_the_timer_interrupt_takes_a_row_before_it_masks_any_and_never_enters_itself
     taken = taken_inside_the_timer_interrupt(crowded_bent_game, frames: 200)
 

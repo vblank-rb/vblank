@@ -224,13 +224,13 @@ module VBlank
               end
               if songs && blank
                 # The blank's wake plays where the blank comes while the game is mid-pass, hearing
-                # the requests the passes before it published (Runtime::DriverTimer). A game waiting
-                # for this blank owes the frame: the wait plays it after the blank's copies, which
-                # the game makes and an interrupt cannot, so a song's first frame does not tear the
-                # picture (#emit_wait_with_songs).
+                # the requests the passes before it published (Runtime::DriverTimer). Once a pass is
+                # over and this is the blank that ends it, the game owes the frame instead: the wait
+                # plays it after the blank's copies, which the game makes and an interrupt cannot,
+                # so a song's first frame does not tear the picture (#emit_wait_with_songs).
                 asm.load(:hl, memory[FRAMES])
                 asm.call("rt_increment32")
-                asm.load(:a, [memory[WAITING]])
+                asm.load(:a, [memory[DriverTimer::END_DECIDED]])
                 asm.and_a(:a)
                 asm.jump_relative(:nz, "rt_vblank_music_owe")
                 asm.load(:a, 1)
@@ -310,16 +310,9 @@ module VBlank
               asm.call("rt_frame_begins_unless_last")
               asm.call("rt_tint_owed") # the colours the pass changed, walked once (Picture#emit_tint)
               asm.call("rt_paint_scan")
-              if blank
-                # Waiting from here: a blank that comes now owes its frame to the wait, so the list
-                # is not touched by an interrupt while it is published, and publishing holds no
-                # interrupt off.
-                asm.load(:a, 1)
-                asm.load([memory[WAITING]], :a)
-              end
-              asm.call("rt_timer_publish") if DriverTimer.requests?(memory)
+              pass_sleep = DriverTimer.requests?(memory) ? "rt_sleep_until_pass_blank" : "rt_sleep_until_vblank"
               if songs
-                emit_wait_with_songs(asm, memory, count_at)
+                emit_wait_with_songs(asm, memory, count_at, pass_sleep)
               else
                 # Waiting from here, and the music owed by the frames the pass spanned played first,
                 # with the interrupt held off so a frame drawn now is played after them. In a game that
@@ -360,7 +353,7 @@ module VBlank
                 # copied while nothing is being drawn, and the screen comes on showing it.
                 asm.call("rt_upload_whole")
                 emit_display_on_first(asm, memory)
-                asm.call("rt_sleep_until_vblank")
+                asm.call(pass_sleep)
                 emit_add_dark_frames(asm, memory, count_at) if dark?(memory)
                 # A wake on the frame's pace at the first blank belongs to the pass that blank ends,
                 # which has no copies of its own to wait for.
@@ -368,7 +361,7 @@ module VBlank
                 asm.di
                 asm.jump_relative("rt_wait_vblank_buttons")
                 asm.label("rt_wait_vblank_sleep")
-                asm.call("rt_sleep_until_vblank")
+                asm.call(pass_sleep)
                 asm.call("rt_upload_whole")
                 asm.call("rt_shown_is_passes")
               end
@@ -385,6 +378,10 @@ module VBlank
               if blank && songs # no longer waiting before a blank can be taken, so it plays its own wake
                 asm.xor_a(:a)
                 asm.load([memory[WAITING]], :a)
+              end
+              if DriverTimer.requests?(memory) # the next pass's end is not decided yet
+                asm.xor_a(:a)
+                asm.load([memory[DriverTimer::END_DECIDED]], :a)
               end
               asm.load(:a, [memory[HOLD]])
               asm.ei
@@ -414,7 +411,7 @@ module VBlank
               asm.di
               asm.xor_a(:a)
               asm.load_high(vblank, :a)
-              if DriverTimer.any?(memory)
+              if DriverTimer.requests?(memory)
                 emit_sleep_beside_timer(asm, vblank)
               else
                 asm.ei
@@ -427,6 +424,8 @@ module VBlank
               asm.xor_a(:a)
               asm.load_high(vblank, :a)
               asm.ret
+
+              emit_sleep_until_pass_blank(asm, vblank, DriverTimer.blank?(memory)) if DriverTimer.requests?(memory)
 
               # What keeps time by the frame, moved on — unless the reader has taken the last pass it
               # compares, after which the interpreter moves nothing on (LAST_PASS_TAKEN).
@@ -481,8 +480,32 @@ module VBlank
               asm.jump_relative("rt_wait_vblank_settle")
             end
 
-            # The sleep in a game on its sound driver's timer, entered with interrupts off. There
-            # the timer interrupts too, and a wake of it can end with the blank's interrupt
+            # rt_sleep_until_pass_blank: the sleep that ends a pass in a game whose sounds go on a
+            # request list. rt_timer_publish stamps them and forgets the blank in one step, so the
+            # sleep is entered past the forgetting and ends on the blank they name. Where that blank
+            # has begun already by now, the pass's copies are too late for it: the requests are
+            # stamped again with the blank after it (rt_timer_publish_again), and the sleep ends on
+            # that one. Once only, so a pass end that always takes longer than a frame goes on. On
+            # the blank's clock (+blank+) no wake runs there, so the named blank stands.
+            # rt_blank_forget is the publish's half of rt_sleep_until_vblank.
+            def emit_sleep_until_pass_blank(asm, vblank, blank)
+              asm.label("rt_sleep_until_pass_blank")
+              asm.call("rt_timer_publish")
+              unless blank
+                asm.load_high(:a, vblank)
+                asm.and_a(:a)
+                asm.jump(:z, "rt_sleep_until_vblank_look")
+                asm.call("rt_timer_publish_again")
+              end
+              asm.jump("rt_sleep_until_vblank_look")
+              asm.label("rt_blank_forget")
+              asm.xor_a(:a)
+              asm.load_high(vblank, :a)
+              asm.ret
+            end
+
+            # The sleep in a game whose sounds go on a request list, entered with interrupts off.
+            # There the timer interrupts too, and a wake of it can end with the blank's interrupt
             # pending: taken between the look at the flag and the HALT, it would set the flag and
             # the HALT would sleep on to the next wake, many lines into the frame, with the blank's
             # copies still to make. So the look and the HALT are made with interrupts off. A HALT
@@ -514,7 +537,7 @@ module VBlank
             # voice's waveform, which takes longer than the blank leaves, and played first it pushed
             # the colours and the sprites the pass changed past the blank, part way down the frame:
             # the frame a song starts on showed torn, or without the change at all.
-            def emit_wait_with_songs(asm, memory, count_at)
+            def emit_wait_with_songs(asm, memory, count_at, pass_sleep)
               asm.load(:a, 1)
               asm.load([memory[WAITING]], :a)
               asm.call("rt_music_owed")
@@ -525,7 +548,7 @@ module VBlank
               # copied while nothing is being drawn, and the screen comes on showing it.
               asm.call("rt_upload_whole")
               emit_display_on_first(asm, memory)
-              asm.call("rt_sleep_until_vblank")
+              asm.call(pass_sleep)
               emit_add_dark_frames(asm, memory, count_at) if dark?(memory)
               asm.call("rt_music_owed")
               if DriverTimer.blank?(memory)
@@ -538,7 +561,7 @@ module VBlank
                 asm.jump_relative("rt_wait_vblank_buttons")
               end
               asm.label("rt_wait_vblank_sleep")
-              asm.call("rt_sleep_until_vblank")
+              asm.call(pass_sleep)
               asm.call("rt_upload_whole")
               asm.call("rt_shown_is_passes")
               if LineWakes.any?(memory)
