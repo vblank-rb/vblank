@@ -54,16 +54,62 @@ class TestSNESTimerRecordedParts < Minitest::Test
     assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"
   end
 
+  # Where each pass left unread had its wake begin, in samples from the blank that ends its frame.
+  class UnreadPasses < SNES::CheckedRun
+    attr_reader :unread_from_frame_end
+
+    def initialize(...)
+      super
+      @unread_from_frame_end = []
+    end
+
+    private def wake_delayed_by_blank_work?(frame, work)
+      super.tap { |excused| @unread_from_frame_end << from_frame_end(frame) if excused }
+    end
+
+    private def from_frame_end(frame)
+      began = stamps.tick_moment(@wakes_by_pass[frame])
+      @timeline.sample(began - @timeline.blank((began / @timeline.blank(1)).round))
+    end
+  end
+
+  # Wakes here are nearly in step with the blanks, so now and then a pass's tick falls at the blank
+  # that ends its frame, and the wake is still running as the frame ends: its registers cannot be
+  # read apart from the next wake's. The console reaches that by itself, its timer and its picture
+  # having clocks of their own: the same game reads one such pass by its 800th frame with the sound
+  # turns all sent in the blank too. That is the one way a pass may go unread.
+  AT_THE_FRAMES_END = 2 # samples either side of the blank
+
+  private def unread_any_other_way(run) = run.unread_from_frame_end.reject { |from| from.abs <= AT_THE_FRAMES_END }
+
   # A song's recorded notes and a recorded effect beside them, the music volume lowered part way: the
   # recordings sounding, and what each voice of the sound chip is told, agree after every pass.
   def test_the_cartridge_agrees_with_the_interpreter_for_a_whole_song
-    # Counted effects: every pass is read. With the effect laid on the wakes, two passes of 600 are
-    # read with the
-    # next wake, a fault of its own.
-    run = SNES::CheckedRun.new.run(game(tick_count_at_song_start: 0), frames: 600)
+    run = UnreadPasses.new.run(game, frames: 800)
 
     assert_operator run.audio.size, :>, 0
-    assert_equal 0, run.passes_read_with_the_next_wake, "no pass of a game with no shape goes unread"
+    assert_empty unread_any_other_way(run), "a pass goes unread only for a wake begun at its frame's end"
+  end
+
+  # The nearest wrong: a wake begun earlier, a few samples before its blank, and still running as
+  # the frame ends. It is stood in for by not reading the registers of the first such pass,
+  # which the checker excuses, being beside a blank.
+  class EarlierWakeUnread < UnreadPasses
+    def dsp_registers_after_pass(pass)
+      return super if @unread_pass && @unread_pass != pass
+
+      wake = @wakes_by_pass[pass]
+      return super unless wake && stamps.tick_moment(wake) && from_frame_end(pass).then { |from| from < -3 && from > -8 }
+
+      @unread_pass = pass
+      nil
+    end
+  end
+
+  def test_a_wake_begun_earlier_and_left_unread_is_not_the_allowed_state
+    run = EarlierWakeUnread.new.run(game, frames: 800)
+
+    refute_empty unread_any_other_way(run)
   end
 
   # A wake every 16.625 ms, about a frame, so ticks fall beside the blanks, on either side, for
