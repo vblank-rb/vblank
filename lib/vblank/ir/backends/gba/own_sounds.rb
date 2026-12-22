@@ -33,7 +33,7 @@ module VBlank
           Slot = Data.define(:voice, :asked, :due)
           SLOTS = %i[square noise wave].map { |voice| Slot.new(voice, :"__own_#{voice}_asked", :"__own_#{voice}_due") }.freeze
           # 1 where the blank left its sounds to be struck after a wake of the driver's clock.
-          STRIKE_OWED = :__own_sounds_strike_owed
+          STRIKE_AFTER_WAKE = :__own_sounds_strike_after_wake
 
           PUBLISH = :__own_sounds_publish
           STRIKE = :__own_sounds_strike      # in the interrupt routine, past its return
@@ -56,7 +56,7 @@ module VBlank
 
           # The variables to set as the game starts.
           def emit_setup
-            [*SLOTS.flat_map { |slot| [slot.asked, slot.due] }, STRIKE_OWED].each { |name| emit_store(name, 0) }
+            [*SLOTS.flat_map { |slot| [slot.asked, slot.due] }, STRIKE_AFTER_WAKE].each { |name| emit_store(name, 0) }
           end
 
           # A statement's sound on +voice+ (one of SLOTS), +sound+ saying what it is: two
@@ -98,7 +98,7 @@ module VBlank
           # In the screen's interrupt, on a game whose sound wakes on +driver+, a DriverTimer: the
           # blank's sounds come after every wake due before the blank, whose notes they play over.
           # One still waiting is played by the clock's part of this interrupt, so the strike is
-          # left for #emit_strike_owed, after it.
+          # left for #emit_strike_after_wake, after it.
           def emit_strike_at_blank(driver)
             waiting = @emitter.gensym
             done = @emitter.gensym
@@ -106,17 +106,17 @@ module VBlank
             emit_strike_published
             @emitter.emit_branch(:b, done)
             @emitter.place_label(waiting)
-            emit_store(STRIKE_OWED, 1)
+            emit_store(STRIKE_AFTER_WAKE, 1)
             @emitter.place_label(done)
           end
 
           # After the clock's part of the interrupt routine: the strike a blank left.
-          def emit_strike_owed
+          def emit_strike_after_wake
             none = @emitter.gensym
-            @primitives.load_var(ACC, STRIKE_OWED)
+            @primitives.load_var(ACC, STRIKE_AFTER_WAKE)
             @emitter.emit(ASM.cmp_imm(ACC, 0))
             @emitter.emit_branch(:bcond, none, cond: :eq)
-            emit_store(STRIKE_OWED, 0)
+            emit_store(STRIKE_AFTER_WAKE, 0)
             emit_strike_published
             @emitter.place_label(none)
           end

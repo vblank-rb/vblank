@@ -762,14 +762,6 @@ module VBlank
                                           keeps_last: @driver_facts&.keeps_last_request || false, &ask)
           end
 
-          # What was asked before is heard before the sound the game starts here. A game whose
-          # sound driver has a timer cannot start one here (SoundDriverNotMadeYet), so no sound of
-          # its own can be waiting.
-          def emit_drain_to_start_here
-            @requests.emit_drain_to_start_here
-          end
-          private :emit_drain_to_start_here
-
           def method_of_effect_requests
             return unless plays_sound_effects?
 
@@ -786,7 +778,6 @@ module VBlank
           end
 
           def emit_request_setup
-            emit_waiting_handlers_under_way(0) if counts_waiting_handlers?
             emit_game_waiting(0)
             emit_waiting_handlers_under_way(0) if counts_waiting_handlers?
             @requests&.emit_setup
@@ -819,7 +810,7 @@ module VBlank
             end
           end
 
-          def emit_own_sounds_owed = (@own_sounds&.emit_strike_owed unless driver_on_blank?)
+          def emit_own_sounds_after_wake = (@own_sounds&.emit_strike_after_wake unless driver_on_blank?)
 
           # A game that stops in the middle of a pass ends it there for its own sounds, as a halt
           # does: they are struck at the next blank.
@@ -992,7 +983,7 @@ module VBlank
               @requests.emit_send_at(SoundRequests::EFFECT, slots[fixed], node.sent_after_rows)
               return unless node.this_frame
 
-              emit_drain_to_start_here
+              @requests.emit_drain_to_start_here
               @emitter.emit(ASM.load_immediate(ACC, @effect_table + (slots[fixed] * @effect_slot_bytes)))
               return emit_call_start_effect_here
             end
@@ -1011,7 +1002,7 @@ module VBlank
             @emitter.emit(ASM.push(ACC)) if node.this_frame
             @requests.emit_send_worked_out_at(SoundRequests::EFFECT, node.sent_after_rows)
             if node.this_frame
-              emit_drain_to_start_here
+              @requests.emit_drain_to_start_here
               @emitter.emit(ASM.pop(ACC))
               emit_effect_slot_address(ACC, ACC, table: TMP)
               emit_call_start_effect_here
@@ -1262,7 +1253,7 @@ module VBlank
           # `this_frame: true`: everything asked for is acted on, and the tune just named starts
           # here (see #emit_start_song_here_routine).
           def emit_call_start_song_here
-            emit_drain_to_start_here
+            @requests.emit_drain_to_start_here
             @placement.emit_call_irq_routine(START_SONG_HERE)
           end
 

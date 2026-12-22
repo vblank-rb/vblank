@@ -143,8 +143,8 @@ module VBlank
           #
           # Each is struck inside the interrupt of the blank that starts its frame, after any wake
           # that falls before that blank and ahead of any on it or after, whose notes come over
-          # it. A sound that a waiting handler asks is written at its call, which is outside a
-          # blank's interrupt, and is not held here.
+          # it. Every strike is held to a blank's interrupt, so this is no check for a game whose
+          # waiting handler asks a sound: that one is written at its call, and is refused here.
           def own_sound_difference
             strikes = own_strikes
             meant = seen_through(last_on_each_voice(own_sounds_meant))

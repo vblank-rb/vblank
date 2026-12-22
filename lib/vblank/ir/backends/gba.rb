@@ -1682,7 +1682,7 @@ module VBlank
           @audio.emit_driver_timer_interrupt if @audio.driver_on_timer?
           # The game's own sounds a blank left to be struck after a wake of the clock's: here,
           # ahead of the mix, and for a line-match clock after its part below.
-          @audio.emit_own_sounds_owed unless @audio.driver_on_line_match?
+          @audio.emit_own_sounds_after_wake unless @audio.driver_on_line_match?
           # The rest of the blank's work, after its wake and ahead of the mix at the first line: a
           # blank answered in the picture finds that line's mix waiting in the same interrupt. A
           # line-match clock mixes inside its own part, so it takes the rest into it.
@@ -1691,7 +1691,7 @@ module VBlank
           if @audio.driver_on_line_match?
             mix = -> { emit_mixer_fill } if mixes_at_first_line?
             @audio.emit_driver_line_match(mix: mix, rest: rest, waits_for_gap: mix_waits_for_gap?)
-            @audio.emit_own_sounds_owed
+            @audio.emit_own_sounds_after_wake
           elsif mixes_at_first_line?
             emit_irq_source(IRQ_VCOUNT) do
               mix_waits_for_gap? ? @mixer.emit_mixer_fill_after_gap_writes : emit_mixer_fill
