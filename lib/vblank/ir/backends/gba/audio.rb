@@ -706,8 +706,8 @@ module VBlank
 
           def emit_driver_timer_interrupt = @driver.emit_interrupt(wake: -> { emit_driver_wake })
 
-          def emit_driver_line_match(mix:, waits_for_gap:)
-            @driver.emit_interrupt(wake: -> { emit_driver_wake }, mix: mix, waits_for_gap: waits_for_gap)
+          def emit_driver_line_match(mix:, rest:, waits_for_gap:)
+            @driver.emit_interrupt(wake: -> { emit_driver_wake }, mix: mix, rest: rest, waits_for_gap: waits_for_gap)
           end
 
           # The list the game's requests wait in, for a game that plays anything (SoundRequests).

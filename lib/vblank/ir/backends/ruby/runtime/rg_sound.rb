@@ -669,7 +669,8 @@ end
 
 # The frame's sound work, in the interpreter's order (rg_sound.c's rg_sound_frame): the sound program's
 # wakes before the blank, the game's own sound, each sound feature's frame (the mix's slice, then the
-# tune), then what follows the tune (the mixer's shapes).
+# tune), then what follows the tune (the mixer's shapes, and the slice where the console mixes in the
+# blank).
 def rg_sound_frame
   rg_hook_sound_wakes_before_blank
   rg_sound_log_at(RG_AT_OWN, @rg_sound_blank + 1)

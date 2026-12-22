@@ -408,8 +408,9 @@ void rg_runtime_visit_state(void) {
   motor_on = (int32_t)motor[2];
 }
 
-/* The end of Reference#advance_frame's middle, in the interpreter's order: the mix, then the tune,
- * then every sounding note's shape (the sound features', in that order), and then the frame is
+/* The end of Reference#advance_frame's middle, in the interpreter's order: the sound features' frame
+ * (rg_sound_frame: the mix, the tune and every sounding note's shape, or with the mix after the
+ * shapes where the console mixes in the blank), and then the frame is
  * counted, which moves a clock started at a test's moment. */
 static void frame_ends(void) {
   rg_sound_frame();

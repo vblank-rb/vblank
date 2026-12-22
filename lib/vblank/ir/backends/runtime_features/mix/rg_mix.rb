@@ -98,6 +98,8 @@ def rg_shape_scale = @rg_game_mix[10]
 def rg_loudness_to_gain = @rg_game_mix[11]
 def rg_whole_gain_shift = @rg_game_mix[12]
 def rg_mix_full_depth_shift = @rg_game_mix[13]
+# rg_mix.c's MIXES_IN_BLANK.
+def rg_mixes_in_blank = @rg_game_mix[14]
 
 # Where recording number +recording+'s numbers start in @rg_game_recordings.
 def rg_recording_numbers(recording)
@@ -350,6 +352,11 @@ def rg_mix_voice_into(voice, totals)
 end
 
 def rg_mix_sound_frame
+  rg_mix_slice if rg_mixes_in_blank == 0
+end
+
+# rg_mix.c's mix_slice: one frame's slice of sound.
+def rg_mix_slice
   return if rg_mixes == 0
 
   # The voices are added up in one Array and the slice kept in another, both the same two every
@@ -417,6 +424,7 @@ def rg_mix_sound_frame_ended
     voice.phase = RG_SHAPE_DONE if voice.level == 0 && voice.phase == RG_SHAPE_FALLING
     rg_mix_slide_gain(voice, first)
   end
+  rg_mix_slice if rg_mixes_in_blank != 0
 end
 
 # --- what a driver reads back ---

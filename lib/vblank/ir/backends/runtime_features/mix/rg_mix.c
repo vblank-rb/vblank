@@ -35,7 +35,8 @@
  * fraction, the slide's split, a shape's full level and the shift it scales by, how far a
  * loudness (out of 512) is shifted up to be its gain, how far a loudness times a level is
  * shifted down to the whole 256ths a shaped note's gain aims at, and how far a byte is shifted up
- * in a game that mixes at sixteen bits (IR::Mixing::FULL_DEPTH_SHIFT), nought in any other.
+ * in a game that mixes at sixteen bits (IR::Mixing::FULL_DEPTH_SHIFT), nought in any other; and 1 if
+ * the frame's slice is mixed after its wake and shapes (MIXES_IN_BLANK).
  *
  * rg_game_recordings: how many recordings, then seven numbers each — where its samples start in
  * rg_game_recording_samples, how many there are, 1 if it has a shape, and the shape's four
@@ -77,6 +78,9 @@
 #define LOUDNESS_TO_GAIN (rg_game_mix[11])
 #define WHOLE_GAIN_SHIFT (rg_game_mix[12])
 #define FULL_DEPTH_SHIFT (rg_game_mix[13])
+/* Whether the slice is mixed after the frame's wake and shapes, as a blank's handler mixes it
+ * (IR::SoundTimeline#mixes_in_blank?), rather than before them. */
+#define MIXES_IN_BLANK (rg_game_mix[14])
 
 /* Which part of its shape a note is in, and the frame after it has fallen to nothing, which the
  * voice is held for so it comes free on the same frame the console's does. */
@@ -381,7 +385,7 @@ static int32_t mix_voice_into(mix_voice *voice, int32_t *totals) {
   return 1;
 }
 
-static void rg_mix_sound_frame(void) {
+static void mix_slice(void) {
   if (!MIXES) return;
   if (!slice) slice = malloc((size_t)SLICE_SAMPLES * sizeof *slice);
   if (!slice) rg_fault("no memory for a slice of %d samples", (int)SLICE_SAMPLES);
@@ -396,6 +400,10 @@ static void rg_mix_sound_frame(void) {
     if (slice[at] < -highest - 1) slice[at] = -highest - 1;
   }
   slices_made++;
+}
+
+static void rg_mix_sound_frame(void) {
+  if (!MIXES_IN_BLANK) mix_slice();
 }
 
 /* --- shapes --- */
@@ -460,6 +468,7 @@ static void rg_mix_sound_frame_ended(void) {
     if (voice->level == 0 && voice->phase == FALLING) voice->phase = DONE;
     slide_gain(voice, first);
   }
+  if (MIXES_IN_BLANK) mix_slice();
 }
 
 /* Whether +voice+ stopped because its recording, played once through, ran out: not stopped by the

@@ -1676,15 +1676,19 @@ module VBlank
           # hand-over by most of a frame. And where the game's gap runs on into the picture, the
           # mix waits for it to end (see Mixer::GAP_WRITES_RUNNING).
           @audio.emit_driver_timer_interrupt if @audio.driver_on_timer?
+          # The rest of the blank's work, after its wake and ahead of the mix at the first line: a
+          # blank answered in the picture finds that line's mix waiting in the same interrupt. A
+          # line-match clock mixes inside its own part, so it takes the rest into it.
+          rest = -> { emit_shapes_and_blank_mix } if splits_blank_round_wake?
+          @audio.driver.emit_blank_rest(&rest) if rest && !@audio.driver_on_line_match?
           if @audio.driver_on_line_match?
             mix = -> { emit_mixer_fill } if mixes_at_first_line?
-            @audio.emit_driver_line_match(mix: mix, waits_for_gap: mix_waits_for_gap?)
+            @audio.emit_driver_line_match(mix: mix, rest: rest, waits_for_gap: mix_waits_for_gap?)
           elsif mixes_at_first_line?
             emit_irq_source(IRQ_VCOUNT) do
               mix_waits_for_gap? ? @mixer.emit_mixer_fill_after_gap_writes : emit_mixer_fill
             end
           end
-          @audio.driver.emit_blank_rest { emit_shapes_and_blank_mix } if splits_blank_round_wake?
           # The sound effects' strike list's alarm: a timer, or the line match where every timer is
           # the game's (EffectStrikes).
           emit_irq_source(@audio.strikes.interrupt_bit) { @audio.strikes.emit_alarm_answered } if @audio.striking?

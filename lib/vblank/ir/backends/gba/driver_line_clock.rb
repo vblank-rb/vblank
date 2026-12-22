@@ -75,10 +75,12 @@ module VBlank
           # The line match's part of the dispatcher, after the screen's own. The block named +wake+
           # writes one wake of the program, and +mix+ the mix of a frame's recordings, or nil in a
           # game with none at the first line. +waits_for_gap+ is as Mixer::GAP_WRITES_RUNNING says.
+          # +rest+ writes what the blank left for after its wake (DriverTimer#emit_blank_rest), or
+          # is nil: while it is waiting, the wakes that are due play first, then it, then the mix.
           #
           # The match is acknowledged before it is answered, not after: a match for the line set
           # here can come before the end, and an acknowledgement after that would drop it.
-          def emit_interrupt(wake:, mix:, waits_for_gap:)
+          def emit_interrupt(wake:, mix:, rest:, waits_for_gap:)
             e = @emitter
             answer, top, wakes, set, done = Array.new(5) { e.gensym }
             unmatched = e.gensym
@@ -98,7 +100,10 @@ module VBlank
             e.place_label(answer)
             store_number(LOOK, 0)
             e.place_label(top)
-            emit_mix_if_wanted(mix, waits_for_gap, wakes) if mix
+            if mix
+              emit_branch_if_blank_rest_waits(wakes) if rest
+              emit_mix_if_wanted(mix, waits_for_gap, wakes)
+            end
             e.place_label(wakes)
             @primitives.load_var(ACC, ON)
             e.emit(ASM.cmp_imm(ACC, 0))
@@ -110,6 +115,12 @@ module VBlank
             e.emit_branch(:b, top)
 
             e.place_label(set)
+            if rest
+              emit_blank_rest do
+                rest.call
+                e.emit_branch(:b, top)
+              end
+            end
             @placement.emit_call_cold_routine(SET_MATCH)
             emit_look_again(top, done, mix)
             e.place_label(done)
@@ -117,6 +128,12 @@ module VBlank
           end
 
           private
+
+          def emit_branch_if_blank_rest_waits(label)
+            @primitives.load_var(ACC, BLANK_REST)
+            @emitter.emit(ASM.cmp_imm(ACC, 0))
+            @emitter.emit_branch(:bcond, label, cond: :ne)
+          end
 
           # The clock has no 16-bit period to fit a wake or a first wake in.
           def refuse_rate_too_slow!(_console, _timeline); end

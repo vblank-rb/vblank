@@ -433,7 +433,8 @@ module VBlank
                                 sound::VOL_SHIFT,
                                 sound::STEP_SHIFT, sound::GAIN_FRACTION, sound::RAMP_SPLIT, envelope::FULL, envelope::SCALE,
                                 sound::LOUDNESS_TO_GAIN, envelope::WHOLE_GAIN_SHIFT,
-                                full_depth? ? Mixing::FULL_DEPTH_SHIFT : 0])
+                                full_depth? ? Mixing::FULL_DEPTH_SHIFT : 0,
+                                SoundTimeline.of(@program).mixes_in_blank? ? 1 : 0])
           end
 
           # Whether the game mixes at sixteen bits (IR::Mixing.full_depth?).

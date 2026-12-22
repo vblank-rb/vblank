@@ -798,9 +798,11 @@ static void play_own_sounds(void) {
 /* --- the sound features' share of the frame --- */
 
 /* The interpreter's order (Reference#advance_frame): the sound program's wakes before the blank, the
- * game's own sound, then the mixer makes the frame's slice, the blank's wake plays the tune, and every
- * sounding note's shape moves on. The features' hook for the first is sound_wakes_before_blank, for the
- * mix and the blank's wake sound_frame, the mix before the music, and for the last sound_frame_ended. */
+ * game's own sound, the frame's slice of sound, the blank's wake, which plays the tune, and every
+ * sounding note's shape moving on. Where the console mixes in the blank and not at the first line
+ * (the mix feature's MIXES_IN_BLANK), the slice comes last, after the shapes, so a note the blank's
+ * wake starts is in it. The features' hook for the first is sound_wakes_before_blank, for the mix and
+ * the blank's wake sound_frame, and for the shapes and the later mix sound_frame_ended. */
 void rg_sound_frame(void) {
   rg_hook_sound_wakes_before_blank();
   sound_log_at(AT_OWN, sound_blank + 1);

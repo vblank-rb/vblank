@@ -1640,15 +1640,29 @@ module VBlank
           # ends, so a recording keyed on one is heard from that slice. A console that mixes before
           # the blank (Console::Description#mix_lines_before_blank) has only the wakes up to the mix
           # in it, and the rest are heard in the next. The game's own sound is in that slice too.
+          #
+          # Where the mix is in the blank's handler itself (SoundTimeline#mixes_in_blank?), the
+          # blank's wake and then the shapes come before it, as the retail driver has them: it
+          # starts notes before it mixes, and takes a note's first envelope step in the same call
+          # that mixes it (MP2K: m4aSoundMain runs MPlayMain, then SoundMainRAM, whose loop adds
+          # the attack; pokeemerald's src/m4a.c and src/m4a_1.s). So a note a wake on the blank
+          # starts is heard from that slice.
           (@screen_frame + 1..@screen_frame + took).each do |blank|
             @sound.run_calls_before(blank)
             @sound.run_wakes_before(blank)
             @sound.play_own_sound_before(blank)
-            @on_before_mix&.call(blank)
-            @mixer.mix
-            @sound.run_wakes_after_mix(blank)
-            @sound.wake_at_blank(blank)
-            @mixer.step_envelopes
+            if @sound_timeline.mixes_in_blank?
+              @sound.wake_at_blank(blank)
+              @mixer.step_envelopes
+              @on_before_mix&.call(blank)
+              @mixer.mix
+            else
+              @on_before_mix&.call(blank)
+              @mixer.mix
+              @sound.run_wakes_after_mix(blank)
+              @sound.wake_at_blank(blank)
+              @mixer.step_envelopes
+            end
             @sound.time_blank(blank)
             step_motor
           end
