@@ -1516,6 +1516,7 @@ module VBlank
               list = memory[LIST]
               asked = memory[ASKED]
               asm.label("rt_timer_send")
+              emit_send_beside_rows(asm, memory) if plan.uses_line_interrupt && !blank?(memory)
               asm.load(:a, [asked])
               asm.cp_a(plan.request_room)
               asm.jump(:nc, "rt_timer_send_full")
@@ -1541,6 +1542,26 @@ module VBlank
               emit_publish(asm, memory, plan, level)
               emit_restamp(asm, memory, plan) unless blank?(memory)
               emit_pick_up(asm, memory, plan)
+            end
+
+            # Listing a request takes long enough to make a bent row late, and a game asks with
+            # everything held off: the row's interrupt is let in while the request is listed, as
+            # while a pass publishes (emit_only_line_interrupt_on). Called and returning with
+            # interrupts off; A and the flags say whether the list was full, and B is spent.
+            def emit_send_beside_rows(asm, memory)
+              emit_only_line_interrupt_on(asm)
+              asm.ei
+              asm.call("rt_timer_send_listed")
+              asm.di
+              asm.load(:b, :a)
+              emit_interrupts_back_on(asm)
+              # With the timer's interrupt off, a wake whose line came meanwhile was passed over
+              # (Picture#emit_line_interrupt_shared), and nothing asks again before the blank.
+              asm.call("rt_wake_check") if LineWakes.any?(memory)
+              asm.load(:a, :b)
+              asm.and_a(:a)
+              asm.ret
+              asm.label("rt_timer_send_listed")
             end
 
             # HL = +list+ and A requests on.
@@ -1653,7 +1674,9 @@ module VBlank
                 asm.jump_relative(:z, "rt_timer_publish_level_said")
                 asm.load(:b, VOLUME)
                 asm.di unless line_let_in
-                asm.call("rt_timer_send")
+                # Where the rows' interrupts are already let in, the request is listed as it is:
+                # rt_timer_send would return with interrupts off and the walk below would run so.
+                asm.call(line_let_in ? "rt_timer_send_listed" : "rt_timer_send")
                 asm.jump_relative(:nz, "rt_timer_publish_level_said")
                 asm.load(:a, :c)
                 asm.load([memory[LEVEL_SENT]], :a)
