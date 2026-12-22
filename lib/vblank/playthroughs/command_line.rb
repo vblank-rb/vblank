@@ -571,7 +571,7 @@ module VBlank
       def say_sound_alike_or_different(compared)
         if compared.alike?
           say "The two cartridges sound alike. #{format('%.1f', compared.first.samples.size.fdiv(compared.first.rate))} seconds were heard."
-          HeardReport.lag_lines(compared).each { |line| say line }
+          (HeardReport.lag_lines(compared) + HeardReport.not_compared_lines(compared)).each { |line| say line }
         else
           say "The two cartridges sound different."
           HeardReport.difference_message(compared).each_line { |line| say "  #{line.chomp}" }

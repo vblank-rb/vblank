@@ -14,7 +14,17 @@ module VBlank
           alone = "On the #{difference.speaker} speaker alone: " if difference.speaker
           "#{alone}#{measure_words(difference.found)}"
         end
-        (hearing_lines(compared.hearing) + lag_lines(compared) + lines + voice_lines(compared.voices)).join("\n")
+        (hearing_lines(compared.hearing) + lag_lines(compared) + lines + voice_lines(compared.voices) +
+          not_compared_lines(compared)).join("\n")
+      end
+
+      # A line for each stretch of a recording that no pitch could be read from, with the voice it
+      # was on. Public for `vblank compare --sound`, which says them of two that sound alike too.
+      def self.not_compared_lines(compared)
+        heard = compared.voices ? compared.voices.to_a : [[nil, compared]]
+        heard.flat_map do |voice, one|
+          one.mixed.not_compared.map { |stretch| voice ? "On the #{voice} voice alone. #{stretch.words}" : stretch.words }
+        end
       end
 
       # How far after the first the second cartridge's sound starts, where it starts later or
@@ -54,9 +64,13 @@ module VBlank
           return ["Played a voice at a time, every voice is alike: the difference is in how they sound together."]
         end
 
-        differing.map { |voice, compared| "Played alone, the #{voice} voice differs:\n  #{difference_message(compared).gsub("\n", "\n  ")}" } +
+        differing.map { |voice, compared| "Played alone, the #{voice} voice differs:\n  #{voice_message(compared).gsub("\n", "\n  ")}" } +
           (alike.empty? ? [] : ["Played alone, these voices are alike: #{alike.map(&:first).join(', ')}."])
       end
+
+      # One voice's differences; its stretches not compared are listed once, at the end of the whole
+      # message.
+      def self.voice_message(compared) = compared.differences.map { |difference| measure_words(difference.found) }.join("\n")
 
       def self.differs_when_heard?(compared)
         compared.differences.any? { |difference| difference.found.kind != :never_heard }
@@ -64,10 +78,14 @@ module VBlank
 
       def self.measure_words(found)
         return "Neither cartridge is heard, so there is nothing to compare." if found.kind == :never_heard
+        if found.kind == :not_judged
+          return "No pitch could be read from any sound of this voice: each is too short, so it was not judged. To accept " \
+                 "that, name the voice with why: `not_judged: { #{found.got.first}: \"its one sound is a click\" }`."
+        end
 
         "At #{format('%.3f', found.at)} s #{Diagnostics::SoundMatch.describe(found)}."
       end
-      private_class_method :hearing_lines, :voice_list_words, :voice_lines, :differs_when_heard?, :measure_words
+      private_class_method :hearing_lines, :voice_list_words, :voice_lines, :voice_message, :differs_when_heard?, :measure_words
     end
   end
 end

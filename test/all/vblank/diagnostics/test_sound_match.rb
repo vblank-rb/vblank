@@ -343,6 +343,73 @@ class TestSoundMatch < Minitest::Test
     assert_empty matched
   end
 
+  # --- A voice that plays recordings (+recorded:+) ---
+
+  def test_a_recording_played_a_quarter_tone_low_fails_naming_the_cents
+    assert_transposed 50, recorded(three_of_a_recording), recorded(three_of_a_recording(cents: -50))
+  end
+
+  # Played slower, as a recording given to the sound chip at the wrong rate is: lower, and longer.
+  def test_a_recording_played_at_a_rate_a_quarter_tone_slow_fails_naming_the_cents
+    assert_transposed 50, recorded(three_of_a_recording), recorded(three_of_a_recording(slow_cents: 50))
+  end
+
+  def test_a_recording_three_semitones_low_fails_naming_the_cents
+    assert_transposed 300, recorded(three_of_a_recording), recorded(three_of_a_recording(cents: -300))
+  end
+
+  def test_a_recording_an_octave_low_fails_naming_the_cents
+    assert_transposed 1200, recorded(three_of_a_recording), recorded(three_of_a_recording(cents: -1200))
+  end
+
+  def test_a_recording_of_noise_played_a_quarter_tone_low_fails_naming_the_cents
+    assert_transposed 50, recorded(three_of_a_recording(pulse: false)), recorded(three_of_a_recording(pulse: false, cents: -50))
+  end
+
+  def test_the_same_recording_at_another_output_rate_is_at_the_same_pitch
+    assert_match_of recorded(three_of_a_recording), recorded(three_of_a_recording, rate: 22_050), recorded: true
+  end
+
+  def test_the_same_recording_at_another_volume_is_at_the_same_pitch
+    assert_match_of recorded(three_of_a_recording), recorded(three_of_a_recording, volume: 0.5), recorded: true, gain_db: -6.02
+  end
+
+  def test_the_same_recording_cut_off_early_is_at_the_same_pitch
+    whole = recorded(three_of_a_recording)
+    cut = recorded(three_of_a_recording(length: 0.2))
+
+    assert_match_of cut, cut, recorded: true
+    refute_includes SoundMatch.compare(whole, cut, recorded: true).differences.map(&:kind), :transposed
+  end
+
+  def test_the_same_looped_recording_is_at_the_same_pitch
+    looped = recorded(three_of_a_recording(length: 1.2, start_apart: 1.5))
+    again = recorded(three_of_a_recording(length: 1.2, start_apart: 1.5), rate: 22_050)
+
+    assert_match_of looped, again, recorded: true
+  end
+
+  # A recording too short to read a pitch from is listed with where it is, and passes as nothing.
+  def test_a_recording_too_short_to_read_is_listed_as_not_compared
+    short = recorded(three_of_a_recording(length: 0.05))
+    result = SoundMatch.compare(short, short, recorded: true)
+
+    assert_predicate result, :match?, result.report
+    assert_equal 0, result.judged
+    assert_equal 3, result.not_compared.size
+    assert_in_delta 0.1, result.not_compared.first.at, 0.02
+    assert_match(/Not compared: the sound at 0\.\d+ s is too short/, result.report)
+    refute_match(/same pitch/, result.report)
+  end
+
+  def test_the_report_of_recordings_that_pass_says_the_pitch_is_the_same
+    result = SoundMatch.compare(recorded(three_of_a_recording), recorded(three_of_a_recording), recorded: true)
+
+    assert_equal 3, result.judged
+    assert_match "at the same pitch", result.report
+    refute_match(/same recording/, result.report)
+  end
+
   private
 
   # A square struck, stepped down 8 dB after TAIL_STEP seconds and silenced as long after, and then
@@ -390,6 +457,70 @@ class TestSoundMatch < Minitest::Test
       high = ((turns % 1.0) * 8) < note.eighths
       samples[first + at] += high ? amplitude * (8 - note.eighths) / 8 : -amplitude * note.eighths / 8
     end
+  end
+
+  # A stretch of a made voice: a pulse and breath through three resonators, or the breath alone
+  # (+pulse:+ false), which has no one pitch for a window to read, as many recordings have none.
+  # +cents+ moves every frequency and keeps the length; +slow_cents+ plays the same thing slower,
+  # lower and longer; +length+ cuts it, or holds it longer. Made at 44,100 samples a second, its
+  # loudest at 12,000.
+  def a_recording(cents: 0, slow_cents: 0, length: 0.35, pulse: true)
+    rate = 44_100
+    times = 2.0**(cents / 1200.0)
+    slow = 2.0**(-slow_cents / 1200.0)
+    seconds = length / slow
+    noise = Random.new(7)
+    breath = Array.new(16_384) { (noise.rand * 2) - 1 }
+    formants = [730.0, 1190.0, 2640.0]
+    states = formants.map { [0.0, 0.0] }
+    phase = 0.0
+    made = Array.new((seconds * rate).round) do |i|
+      at = i.fdiv(rate)
+      phase += 150.0 * times * slow / rate
+      source = 0.35 * breath[(at * slow * times * 26_758).floor % breath.size]
+      source += (phase % 1.0) < 0.12 ? 1.0 : -0.12 if pulse
+      sum = 0.0
+      formants.each_with_index do |hz, n|
+        r = Math.exp(-Math::PI * 120.0 * times * slow / rate)
+        a = 2 * r * Math.cos(2 * Math::PI * hz * times * slow / rate)
+        first, second = states[n]
+        value = (source * (1 - r)) + (a * first) - (r * r * second)
+        states[n] = [value, first]
+        sum += value / (n + 1)
+      end
+      sum * [at / 0.02, 1.0, (seconds - at) / 0.03].min
+    end
+    loudest = made.map(&:abs).max
+    made.map { _1 * 12_000 / loudest }
+  end
+
+  # Three of them, struck +start_apart+ seconds apart from 0.1 s.
+  def three_of_a_recording(start_apart: 0.6, **shape)
+    one = a_recording(**shape)
+    starts = [0, 1, 2].map { ((0.1 + (_1 * start_apart)) * 44_100).round }
+    samples = Array.new(starts.last + one.size + 8_820, 0.0)
+    starts.each { |from| one.each_with_index { |value, i| samples[from + i] = value } }
+    samples
+  end
+
+  # +samples+ (made at 44,100 a second) as an output at +rate+ and +volume+ hands them over.
+  def recorded(samples, rate: 44_100, volume: 1.0)
+    out = Array.new((samples.size * rate / 44_100.0).floor) do |i|
+      at = i * 44_100.0 / rate
+      low = at.floor
+      high = samples[low + 1] || samples[low]
+      ((samples[low] + ((high - samples[low]) * (at - low))) * volume).round
+    end
+    Heard.new(out, rate)
+  end
+
+  def assert_transposed(cents, first, second)
+    result = SoundMatch.compare(first, second, recorded: true)
+    found = result.differences.select { _1.kind == :transposed }
+
+    assert_equal 3, found.size, "every one of the three: #{result.report}"
+    found.each { assert_in_delta cents, _1.got, cents * 0.06 + 12 }
+    assert_match(/cents under the first/, SoundMatch.describe(found.first))
   end
 
   # Half a second of a shift register's hiss stepping +step_hz+ times a second, held between steps.

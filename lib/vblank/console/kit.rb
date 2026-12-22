@@ -134,6 +134,11 @@ module VBlank
       # #refuse_unreadable_sprites!, so a test or a caller asks here first and the two never disagree.
       def reads_back_sprites? = true
 
+      # The voices its emulator can play alone that play recordings (Playthroughs::HeardComparison
+      # reads each of their sounds' pitch from its whole course). None where no recording is on a
+      # voice of its own.
+      def voices_playing_recordings = []
+
       # A plain refusal of a question about sprites, for a console whose reader cannot answer it.
       def refuse_unreadable_sprites!
         return if reads_back_sprites?
@@ -394,6 +399,7 @@ module VBlank
       def refuse_unusable_settings!(said) = Cartridge::AdvanceBuild.refuse_unusable_settings!(said)
       def cartridge = Cartridge::ROM
       def reading = Diagnostics::AdvanceReading
+      def voices_playing_recordings = %i[sample_a sample_b] # The two outputs its mixer's recordings come out of
       def dumps_ir? = true
       def measured_builds? = true
       def compared_side_by_side? = true
@@ -493,6 +499,7 @@ module VBlank
       def lowering = IR::Backends::SNES
       def cartridge = Cartridge::SNESROM
       def reading = Diagnostics::SNESReading
+      def voices_playing_recordings = Diagnostics::SNESProbe::VOICE_NAMES # Its sound chip plays nothing but recordings
       def open_core(path, save_dir:) = Diagnostics::Emulator.open_snes(path, save_dir: save_dir)
       def open_probe(_cartridge, path, save_dir:, multitap: false) = Diagnostics::SNESProbe.new(path, save_dir: save_dir, multitap: multitap)
       def multitap_name = "Super Multitap"
@@ -553,6 +560,7 @@ module VBlank
       def lowering = IR::Backends::Genesis
       def cartridge = Cartridge::GenesisROM
       def reading = Diagnostics::GenesisReading
+      def voices_playing_recordings = %i[fm6] # The FM chip's sixth voice, which gives way to the recordings
       def open_core(path, save_dir:) = Diagnostics::Emulator.open_genesis(path, save_dir: save_dir)
       def open_probe(_cartridge, path, save_dir:, multitap: false) = Diagnostics::GenesisProbe.new(path, save_dir: save_dir, multitap: multitap)
       def multitap_name = "Team Player"

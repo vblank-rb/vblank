@@ -49,6 +49,14 @@ module VBlank
     #
     # In a test this is Testing::HeardAlike#assert_heard_alike.
     #
+    # Voices that play recordings. A recording played at a wrong rate is often a sound with no one
+    # pitch that a window reads, so where such a voice is played alone each of its notes' pitch is
+    # read from its whole course too (SoundMatch.compare, +recorded:+; the console says which voices
+    # those are, Console::Kit#voices_playing_recordings). A stretch too short to read is not
+    # compared, and is listed. A voice of which nothing could be read is a difference unless the
+    # game names it (+not_judged:+). Where a mixer puts two recordings out of one voice at once, the
+    # louder of them is what its pitch is read from.
+    #
     # Chosen voices. +hearing+ is the voices heard on each side where the game chose them (the first
     # cartridge's list, then the second's), and nil where every voice was heard.
     #
@@ -180,10 +188,11 @@ module VBlank
       # frame first from there as it does from power-on. An effect sounding as the start comes is
       # heard from the start, as any sound is.
       def self.play(presses, first, second, lead_ins: [nil, nil], each_speaker: true,
-                    hearing: nil, starting_after: nil, snapshots: nil, **match)
+                    hearing: nil, starting_after: nil, snapshots: nil, not_judged: {}, **match)
         refuse_removed_settings!(match)
         refuse_unknown_settings!(match)
         match = settings_for_match(match, first, second)
+        refuse_unnamed_not_judged!(not_judged)
         refuse_lead_ins_not_pair!(lead_ins)
         refuse_unusable_presses!(presses, lead_ins)
         refuse_hearing_not_pair!(hearing)
@@ -202,22 +211,59 @@ module VBlank
                 else
                   [Side.of(played), Side.of(presses_led_in(tape, lead_ins[1]).play(second, lead_in: lead_ins[1]))]
                 end
-        compared = between(sides, match, each_speaker: each_speaker, hiss: noise_only?(hearing)).with(hearing: hearing)
-        return compared if hearing
+        chosen = chosen_recording_voices(hearing, replays)
+        settings = chosen.empty? ? match : match.merge(recorded_settings(match, start))
+        compared = between(sides, settings, each_speaker: each_speaker, hiss: noise_only?(hearing)).with(hearing: hearing)
+        return with_unjudged(compared, chosen, not_judged) if hearing
 
-        with_each_voice_alone(compared, replays, tape, start, match)
+        with_each_voice_alone(compared, replays, tape, start, match, not_judged)
       end
+
+      # The first cartridge's chosen voices where every voice chosen on both sides plays recordings,
+      # else none.
+      def self.chosen_recording_voices(hearing, replays)
+        return [] if hearing.nil?
+
+        all_recorded = hearing.zip(replays).all? do |voices, replay|
+          voices.is_a?(Array) && voices.all? { |voice| replay.voice_plays_recordings?(voice) }
+        end
+        all_recorded ? hearing.first : []
+      end
+
+      # What a comparison of voices that play recordings is held to beyond the game's settings. From
+      # power-on, the click a console makes as its sound switches on is a pop there, and so no note
+      # of the voice.
+      def self.recorded_settings(match, starting_after)
+        return { recorded: true } unless starting_after.nil? || starting_after.zero?
+
+        { recorded: true, pops: [*match[:pops], 0.0] }
+      end
+
+      # +compared+, of the recording voices +voices+, with a difference of its own where no stretch of them could be
+      # judged and the game did not name every one of them as such.
+      def self.with_unjudged(compared, voices, not_judged)
+        mixed = compared.mixed
+        return compared if voices.empty? || mixed.judged.positive? || mixed.not_compared.empty?
+        return compared if voices.all? { |voice| not_judged.key?(voice) }
+
+        found = Diagnostics::SoundMatch::Difference.new(at: mixed.not_compared.first.at, kind: :not_judged, expected: nil, got: voices)
+        compared.with(differences: compared.differences + [HeardDifference.new(found: found)])
+      end
+      private_class_method :chosen_recording_voices, :recorded_settings, :with_unjudged
 
       # +compared+ with each voice played alone beside it. A voice that differs is a difference
       # of the comparison too: the mix can hide it.
-      def self.with_each_voice_alone(compared, replays, tape, start, match)
+      def self.with_each_voice_alone(compared, replays, tape, start, match, not_judged)
         names = replays.first.voices
         return compared.alike? ? compared : compared.with(voices: {}) if names.empty?
 
         voices = names.to_h do |voice|
           alone = replays.map { |replay| replay.side(tape, [voice], start) }
           silent = silent_voice_settings(console: replays.first.cartridge.console, starting_after: start)
-          [voice, between(alone, match.merge(silent), each_speaker: false, hiss: noise_voice?(voice))]
+          recorded = replays.all? { |replay| replay.voice_plays_recordings?(voice) }
+          settings = recorded ? match.merge(silent, recorded_settings(match, start)) : match.merge(silent)
+          one = between(alone, settings, each_speaker: false, hiss: noise_voice?(voice))
+          [voice, recorded ? with_unjudged(one, [voice], not_judged) : one]
         end
         hidden = voices.filter_map do |voice, one|
           found = one.differences.map(&:found).find { |difference| difference.kind != :never_heard }
@@ -353,6 +399,14 @@ module VBlank
       end
       private_class_method :refuse_removed_settings!, :refuse_unknown_settings!
 
+      def self.refuse_unnamed_not_judged!(not_judged)
+        return if not_judged.is_a?(Hash) && not_judged.values.all? { |reason| reason.is_a?(String) && !reason.strip.empty? }
+
+        raise ArgumentError, "`not_judged:` was #{not_judged.inspect}. Name each voice that cannot be judged with why: " \
+                             "`not_judged: { sample_a: \"its one sound is a click\" }`."
+      end
+      private_class_method :refuse_unnamed_not_judged!
+
       def alike? = differences.empty?
 
       # The first difference, or nil where the two are alike.
@@ -458,6 +512,11 @@ module VBlank
           reader.respond_to?(:channels) ? reader.channels : []
         ensure
           reader&.close
+        end
+
+        # Whether +voice+ is one this cartridge's console plays recordings on.
+        def voice_plays_recordings?(voice)
+          Console.for(Playthrough.cartridge_from(@cartridge).console).voices_playing_recordings.include?(voice)
         end
 
         # +voices+ refused before anything is played where this cartridge's console has no voice by one

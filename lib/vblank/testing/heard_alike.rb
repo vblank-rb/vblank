@@ -28,6 +28,8 @@ module VBlank
     #   pops:              a few moments, in seconds, each with what makes the click there
     #                      (`{ 1.34 => "the bass voice is switched off" }`)
     #   harmonics_to_hz:   where the tone is read up to, for a voice made a sample at a time
+    #   not_judged:        voices that play recordings of which nothing is long enough to read a pitch from, each with
+    #                      why (`{ sample_a: "its one sound is a click" }`); without it such a voice is a difference
     #   lead_ins:          a playthrough for each to play first, not counted (optional)
     #   each_speaker: false  compare the speakers mixed alone, for two that place their sound
     #                      differently on purpose (each speaker is compared too unless set)

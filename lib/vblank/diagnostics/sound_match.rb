@@ -17,6 +17,15 @@ module VBlank
     # a caller can pass widens a tolerance: the numbers are below, each with what it comes from, and
     # a test of this module (test_sound_match.rb) fails each one a step past it.
     #
+    # ### A voice that plays recordings
+    #
+    # A recorded sound often has no one pitch for a window to read, so a recording played at a wrong
+    # rate would pass the windows. With +recorded:+ each note's pitch is read from its whole course
+    # as well (PitchFit), and a note more than RECORDED_CENTS under or over is a difference. That is
+    # all it is judged by. Another recording is failed where the fit puts it further off than that,
+    # and can pass where it does not: the comparison does not claim to know one recording from
+    # another. What the game asked the sound chip for tells which was played.
+    #
     # ### Lining up
     #
     # The two are not made on the same clock: a console spends frames starting up that a desktop
@@ -201,7 +210,26 @@ module VBlank
       # not, and one for where in the frame the first note of each lands.
       MAX_LAG_SECONDS = 0.067
 
+      # How far under or over the first's a recording's note may sound in the second, in cents. Two
+      # right builds of one recording read well inside it, and a recording a quarter tone off reads
+      # past it; a semitone is 100.
+      RECORDED_CENTS = 25.0
+
+      # A long note of a recording is read in stretches of this length, so a wrong one later in it
+      # is found too.
+      RECORDED_STRETCH_SECONDS = 0.5
+
+      # A note of a recording is read up to where it has last been this far under the loudest of its
+      # recording.
+      RECORDED_TAIL_DB = 30.0
+
       Difference = Data.define(:at, :kind, :expected, :got)
+
+      # A stretch of a recording's note that no pitch could be read from: where it starts and how
+      # long it is, in seconds. It is neither alike nor different.
+      NotCompared = Data.define(:at, :seconds) do
+        def words = "Not compared: the sound at #{format('%.3f', at)} s is too short to read a pitch from (#{format('%.0f', seconds * 1000)} ms)."
+      end
 
       # A pitch read over a stretch, and how far it moves between the stretch's two halves.
       PitchReading = Data.define(:hertz, :moving_cents)
@@ -213,12 +241,23 @@ module VBlank
       # What the comparison found: how far the second is after the first and every difference, in
       # order of time. +notes+ is how many notes the first has and +windows+ how many stretches were
       # compared by loudness, pitch and tone: a test that wants the comparison to have looked at
-      # something says so of these.
-      Result = Data.define(:lag_seconds, :differences, :notes, :windows) do
+      # something says so of these. With +recorded:+, +judged+ is how many stretches of notes had
+      # their pitch read and +not_compared+ the ones that had none.
+      Result = Data.define(:lag_seconds, :differences, :notes, :windows, :judged, :not_compared) do
+        def initialize(lag_seconds:, differences:, notes:, windows:, judged: 0, not_compared: []) = super
+
         def match? = differences.empty?
 
-        # The first difference in a sentence a person can act on, or nil where the two match.
+        # The first difference in a sentence a person can act on, and with +recorded:+ what was read
+        # of the recordings; nil where the two match and there is nothing to say of them.
         def report
+          words = [difference_words, *not_compared.map(&:words)]
+          words.unshift("Each recording compared sounds at the same pitch.") if match? && judged.positive?
+          words.compact!
+          words.join(" ") unless words.empty?
+        end
+
+        private def difference_words
           first = differences.first or return nil
           what = SoundMatch.describe(first)
           more = differences.size > 1 ? " (#{differences.size - 1} more)" : ""
@@ -243,9 +282,12 @@ module VBlank
       # is the loudest thing in the recording. Where every block of both, after the first
       # SETTLING_SECONDS (the power-on settling), is under that level in decibels from full scale,
       # the two are silent and alike. A note over it on either side is compared as ever.
+      #
+      # +recorded:+ says the recordings are of a voice that plays recordings, heard alone. Each note's pitch is then
+      # read from its whole course too (#compare_recorded_pitch).
       def self.compare(expected, got, max_lag_seconds: MAX_LAG_SECONDS, gain_db: 0.0, hiss: false,
-                      pops: [], harmonics_to_hz: nil, silent_below_db: nil)
-        new(expected, got, max_lag_seconds, Allowances.new(gain_db, hiss, pops, harmonics_to_hz, silent_below_db)).result
+                      pops: [], harmonics_to_hz: nil, silent_below_db: nil, recorded: false)
+        new(expected, got, max_lag_seconds, Allowances.new(gain_db, hiss, pops, harmonics_to_hz, silent_below_db, recorded)).result
       end
 
       # How loud a stretch of +recording+ is, in decibels from full scale: the standard deviation of
@@ -263,6 +305,7 @@ module VBlank
         when :offset then "a note ends #{format('%.1f', difference.expected * 1000)} ms in the first and #{format('%.1f', difference.got * 1000)} ms in the second, after lining up"
         when :onset then "a note starts #{format('%.1f', difference.expected * 1000)} ms in the first and #{format('%.1f', difference.got * 1000)} ms in the second, after lining up"
         when :loudness then "the loudness is #{format('%.1f', difference.expected)} dB in the first and #{format('%.1f', difference.got)} dB in the second"
+        when :transposed then "the second plays this sound #{difference.got.abs.round} cents #{difference.got.positive? ? 'under' : 'over'} the first"
         when :pitch then "the pitch is #{format('%.1f', difference.expected)} Hz in the first and #{format('%.1f', difference.got)} Hz in the second"
         when :tone then "the tone differs by #{format('%.1f', difference.got)} (#{format('%.1f', difference.expected)} allowed)"
         else difference.kind.to_s
@@ -277,6 +320,9 @@ module VBlank
         @hiss = allowances.hiss
         @harmonics_to_hz = allowances.harmonics_to_hz
         @windows = 0
+        @judged = 0
+        @not_compared = []
+        @note_pairs = []
         return (@result = silent_result) if allowances.silent_below_db && @sides.all? { |side| side.quiet_after_settling?(allowances.silent_below_db) }
         # The loudness over time lines the two up roughly (within a few blocks of the most they
         # may be apart), and the notes' starts then place the lag to a sample. A rough lag past the
@@ -296,8 +342,9 @@ module VBlank
         end
         differences.concat(compare_onsets)
         differences.concat(compare_windows)
+        differences.concat(compare_recorded_pitch) if allowances.recorded
         @result = Result.new(lag_seconds: @lag, differences: differences.sort_by(&:at), notes: @sides[0].onsets.size,
-                             windows: @windows)
+                             windows: @windows, judged: @judged, not_compared: @not_compared)
       end
 
       private
@@ -388,6 +435,7 @@ module VBlank
           end
 
           taken[near] = true
+          @note_pairs << [span, heard[near].with(start: heard[near].start + @lag)]
           other = heard[near]
           differences << Difference.new(at: at, kind: :onset, expected: at, got: other.start) if (other.start - at).abs > ONSET_APART_SECONDS
           if span.stop && other.stop && (other.stop - span.stop).abs > OFFSET_APART_SECONDS
@@ -400,10 +448,40 @@ module VBlank
         differences
       end
 
-      # Loudness, pitch and tone in each window where both are sounding and neither has a note
-      # start in it. Where both are steady the pitch and tone are read; where the loudness moves
-      # (a decay) or the pitch does (a slide, a change of note in the window) the loudness or the
-      # track of the pitch is compared instead, so no stretch of a note goes unheard.
+      # Loudness, pitch and tone in each window where both are sounding and neither has a note start
+      # in it. Where both are steady the pitch and tone are read; where the loudness moves (a decay)
+      # or the pitch does (a slide, a change of note in the window) the loudness or the track of the
+      # pitch is compared instead, so no stretch of a note goes unheard. The pitch of each note of a
+      # recording, against the same note of the other (PitchFit): parted at the notes' starts, each
+      # running to the next start. The windows above read a pitch only where there is one, and a
+      # recorded voice or a drum often has none, so a recording played at a wrong rate would pass
+      # them.
+      def compare_recorded_pitch
+        @note_pairs.flat_map do |first, second|
+          notes = [@sides[0].note_samples(first), @sides[1].note_samples(second)]
+          seconds = notes.zip(@sides).map { |samples, side| samples.size.fdiv(side.rate) }
+          count = [(seconds.min / RECORDED_STRETCH_SECONDS).floor, 1].max
+          Array.new(count) { |at| compare_stretch(first.start, notes, at, count) }.compact
+        end
+      end
+
+      # Stretch +at+ of +count+ of a note, the last running to each recording's end of it.
+      def compare_stretch(start, notes, at, count)
+        parts = notes.zip(@sides).map do |samples, side|
+          length = (RECORDED_STRETCH_SECONDS * side.rate).round
+          at == count - 1 ? samples.drop(at * length) : samples[at * length, length]
+        end
+        moment = start + (at * RECORDED_STRETCH_SECONDS)
+        cents = PitchFit.cents(parts[0], @sides[0].rate, parts[1], @sides[1].rate)
+        if cents.nil?
+          @not_compared << NotCompared.new(at: moment, seconds: parts[0].size.fdiv(@sides[0].rate))
+          return nil
+        end
+
+        @judged += 1
+        Difference.new(at: moment, kind: :transposed, expected: RECORDED_CENTS, got: cents) if cents.abs > RECORDED_CENTS
+      end
+
       def compare_windows
         differences = []
         hisses = []
@@ -576,7 +654,7 @@ module VBlank
       # What a caller that knows the console says differs between its two recordings by the make of
       # what played them and not by the sound (SoundMatch.compare says each). Nothing here is
       # assumed.
-      Allowances = Data.define(:gain_db, :hiss, :pops, :harmonics_to_hz, :silent_below_db)
+      Allowances = Data.define(:gain_db, :hiss, :pops, :harmonics_to_hz, :silent_below_db, :recorded)
       private_constant :Allowances
 
       # One recording, read: its envelope, its note starts and the windows of it.
@@ -605,6 +683,18 @@ module VBlank
 
           mean = first.sum / first.size
           decibels(Math.sqrt(first.sum { |sample| (sample - mean)**2 } / first.size)) > silence_level
+        end
+
+        # The samples of the note +span+ starts: to where it falls silent or the next note starts,
+        # and no further than where it was last within RECORDED_TAIL_DB of the recording's loudest.
+        def note_samples(span)
+          following = note_spans.find { |other| other.start > span.start }
+          part = samples_between(span.start, span.stop || following&.start || seconds)
+          least = (envelope.max || 0.0) * (10**(-RECORDED_TAIL_DB / 20.0))
+          last = part.each_slice(@hop).with_index.reduce(0) do |found, (block, at)|
+            Math.sqrt(block.sum { |sample| sample * sample } / block.size) > least ? at + 1 : found
+          end
+          part.first(last * @hop)
         end
 
         # The loudness at each point: the standard deviation of the ENVELOPE_LENGTH_SECONDS of
