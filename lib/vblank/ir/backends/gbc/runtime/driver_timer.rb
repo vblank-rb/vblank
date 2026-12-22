@@ -510,17 +510,7 @@ module VBlank
               # rt_timer_alarm: a wait in pieces goes on, or a wake is due: the next one is set
               # going first, so the wake's own work takes nothing off it, and then the wake is
               # played.
-              asm.label("rt_timer_alarm")
-              %i[af bc de hl].each { |pair| asm.push(pair) }
-              asm.load_high(:a, h::SVBK)
-              asm.push(:af)
-              asm.load(:a, 1)
-              asm.load_high(h::SVBK, :a)
-              emit_line_interrupt_let_in(asm, plan) { emit_alarm_answered(asm, memory, plan) }
-              asm.pop(:af)
-              asm.load_high(h::SVBK, :a)
-              %i[hl de bc af].each { |pair| asm.pop(pair) }
-              asm.reti
+              emit_alarm_interrupt(asm, memory, plan)
 
               # rt_timer_play_now: a wake, with the bank of the cartridge it found in view put back
               # after it, and the place of the wake after it.
@@ -1228,6 +1218,49 @@ module VBlank
               asm.label("#{label}_clear")
               asm.call("rt_timer_arm_write")
               asm.ei
+            end
+
+            # rt_timer_alarm, the timer's interrupt. The processor takes no interrupt inside one
+            # until it says so (Pan Docs, "Interrupts"), and saving the registers and writing the
+            # mask is long enough to make a bent row late, so where rows are bent or a bar covers
+            # sprites it says so first (`ei`).
+            #
+            # Until IE is written below, the blank's interrupt can be taken too: it is one that came
+            # before the wake, which has read nothing yet. The timer's own cannot come again
+            # here, since it has only just gone past 255 and the next is 256 counts on; once IE is
+            # written it is held off, before rt_timer_arm can make it due at once.
+            def emit_alarm_interrupt(asm, memory, plan)
+              asm.label("rt_timer_alarm")
+              if plan.uses_line_interrupt
+                asm.ei
+                asm.push(:af)
+                emit_interrupts_let_in(asm, Console::GBCHardware::INT_STAT) do
+                  asm.label("rt_timer_alarm_masked") # zero bytes: only the display's can be taken from here
+                  %i[bc de hl].each { |pair| asm.push(pair) }
+                  emit_alarm_body(asm, memory, plan)
+                  %i[hl de bc].each { |pair| asm.pop(pair) }
+                end
+                asm.pop(:af)
+              else
+                %i[af bc de hl].each { |pair| asm.push(pair) }
+                emit_alarm_body(asm, memory, plan)
+                %i[hl de bc af].each { |pair| asm.pop(pair) }
+              end
+              asm.label("rt_timer_alarm_return")
+              asm.reti
+            end
+
+            # The timer's interrupt past its saved registers, with work memory's bank 1 in view and
+            # the bank it found put back.
+            def emit_alarm_body(asm, memory, plan)
+              h = Console::GBCHardware
+              asm.load_high(:a, h::SVBK)
+              asm.push(:af)
+              asm.load(:a, 1)
+              asm.load_high(h::SVBK, :a)
+              emit_alarm_answered(asm, memory, plan)
+              asm.pop(:af)
+              asm.load_high(h::SVBK, :a)
             end
 
             def emit_next(asm, memory, plan)
