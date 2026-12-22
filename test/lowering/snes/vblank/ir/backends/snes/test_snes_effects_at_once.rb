@@ -181,11 +181,13 @@ class TestSNESEffectsAtOnce < Minitest::Test
     assert_operator lengths.max, :<=, tick - SNES::EffectWakeCost::WAKE_MARGIN, "the longest wake, in cycles, against its tick"
   end
 
-  def test_a_cap_above_what_fits_is_refused_with_the_number_that_does
-    error = assert_raises(SNES::LoweringError) { game(limit: 9).program(console: :snes).then { |program| SNES.new.build(program) } }
+  def test_a_cap_above_what_fits_is_warned_about_with_the_number_that_does
+    backend = SNES.new
+    backend.build(game(limit: 9).program(console: :snes))
+    said = backend.findings.map(&:message).join
 
-    assert_match(/effects_at_once: 9/, error.message)
-    assert_match(/most it can run is 5/, error.message, "the number that fits")
+    assert_match(/`effects_at_once: 5` can hold that/, said)
+    assert_match(/About 5 at once/, said, "the number that fits")
   end
 
   # A driver that starts effects on a tick keeps the asks waiting until the effects' count comes

@@ -7,7 +7,8 @@ module VBlank
         # Whether the sound program (Runtime::SoundProgram) can do the dearest wake a game's sound
         # effects can ask of it, worked out before the game is built, in the SPC700's cycles
         # (#fits?). A game that does not fit stays on the console's own player
-        # (Lowering::Sound.sound_program?).
+        # (Lowering::Sound.sound_program?), or, on a driver's timer, which only the sound program
+        # follows, plays on it with a warning (SNES#slow_wake_findings).
         #
         # ### Two sums
         #

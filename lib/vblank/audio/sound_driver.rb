@@ -55,7 +55,7 @@ module VBlank
     #   their later notes on the same one, and a later note costs nearly what a start does. Nothing sets it by default
     #   except on a console whose sound program cannot work every effect in one wake of its timer; there it is the
     #   most the program can be shown to work in one wake (Backends::SNES::EffectWakeCost), and a game that names more
-    #   than that is refused.
+    #   than that builds with a warning that its sound can fall behind.
     #
     # A request can also say at which screen row it is sent (`sfx.play :step, sent_after_rows: 32`),
     # counted from the start of the console's vertical blank, which is where the pass asking for it

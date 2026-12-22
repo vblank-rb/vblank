@@ -206,14 +206,17 @@ module VBlank
                                      plays_once timer_rate interrupt_rate laid_in_ticks tick_rates starts_on_tick tick_count_at_song_start first_wake_at keeps_last_request silent_music_stops_ticks on_tune_tempo effects_at_once].freeze
 
             # Whether +program+'s sound effects, each in one list, all have room in the sound program
-            # (EffectPlan#fits?), and every one of them asked in one pass still leaves each wake inside
-            # its frame and each key-on within the budget of its blank (EffectWakeCost#fits?). The cost grows
-            # with the effects' parts and voices, not their count alone.
+            # (EffectPlan#fits?), and, on the blank clock, every one of them asked in one pass still
+            # leaves each wake inside its frame and each key-on within the budget of its blank
+            # (EffectWakeCost#fits?). The cost grows with the effects' parts and voices, not their
+            # count alone. A game on a driver's timer has no other player to go to, so
+            # its cost keeps it nowhere: the build warns instead (SNES#slow_wake_findings).
             def self.effects_fit?(program)
               lists = program.walk.select { |node| node.kind == :sound_effect_list }.uniq(&:name)
               names = lists.flat_map(&:effects)
               names.uniq.size == names.size && EffectPlan.new(IR::Tunes.declared_songs(program), lists).fits? &&
-                (EffectWakeCost.passed_over? || EffectWakeCost.from_program(program).fits?)
+                (IR::SoundTimeline.of(program, program.described_console).timer? || EffectWakeCost.passed_over? ||
+                 EffectWakeCost.from_program(program).fits?)
             end
 
             # Whether a game's sound driver is one the program plays: none that names a timer, or one whose

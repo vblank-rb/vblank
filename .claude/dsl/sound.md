@@ -79,8 +79,8 @@ repeats, up to 65536 in a game (`super-nintendo.md`, `songs`).
   again. `effects_at_once: 6` is the most sound effects of no group running at once: an effect asked while that many
   run waits, highest rank first, and starts on the first wake after one ends. An effect asked while it runs starts over
   and takes no room, and an effect of a group is never held back. Nothing sets it by default except on the Super Nintendo,
-  which sets it as high as one wake of its sound CPU allows, and refuses a game that names more than that, saying the
-  number that fits. On a timer that starts effects on a tick (`effects_start: :on_next_tick`) the Super Nintendo does not
+  which sets it as high as one wake of its sound CPU allows, and warns, but builds, a game that names more than that, saying
+  about the number that stays in time. On a timer that starts effects on a tick (`effects_start: :on_next_tick`) the Super Nintendo does not
   make the cap yet.
   `cuts_own_notes:` and `note_fade_out:` are the Score settings of those names, for every effect and every
   Score. `first_wake_at: 1/2r` says where the timer first wakes, in seconds from the start of the first pass (a whole

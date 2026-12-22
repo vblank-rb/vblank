@@ -9,8 +9,10 @@ module VBlank
         #
         # The console's own player keeps the blank's beat and cannot follow a timer. A game on that
         # player would play its sound on other beats than the interpreter does, and nothing would say so.
-        # So the build stops, and the message names each check that failed, with the figures the check
-        # measured. A game that names no timer is not looked at here: it builds on either player as before.
+        # So the build stops, and the message names each check that failed. What a wake costs is not
+        # one of them: a game whose wakes can run long builds, and the build warns
+        # (SNES#slow_wake_findings). A game that names no timer is not looked at here: it builds on
+        # either player as before.
         module SoundProgramRefusal
           # Raises the refusal where +program+ names a timer, plays sound, and the sound program cannot play it.
           # +chip+ is whether the board has a Super FX.
@@ -45,33 +47,7 @@ module VBlank
             unless names.uniq.size == names.size && EffectPlan.new(IR::Tunes.declared_songs(program), lists).fits?
               return ["The sound effects do not fit in the sound program. It has room for a set number of effects, groups and parts."]
             end
-            return [] if EffectWakeCost.passed_over?
-
-            cost = EffectWakeCost.from_program(program)
-            return [] if cost.fits? || cost.tick_cycles.nil?
-
-            wake_cost_reasons(cost) + at_once_reasons(program)
-          end
-
-          # Where the game names `effects_at_once:`, the number that fits in its place (EffectWakeCost.most_at_once_that_fits).
-          def self.at_once_reasons(program)
-            named = IR::Tunes.effects_at_once(program) or return []
-            most = EffectWakeCost.most_at_once_that_fits(program)
-            if most.nil?
-              ["The sound driver names `effects_at_once: #{named}`. Not even one effect at a time fits in one tick. Make the effects simpler."]
-            else
-              ["The sound driver names `effects_at_once: #{named}`. The sound program cannot run that many effects at once inside one tick. " \
-               "The most it can run is #{most}. Use `effects_at_once: #{most}` or a lower number, or leave it out."]
-            end
-          end
-
-          def self.wake_cost_reasons(cost)
-            limit = cost.tick_cycles - EffectWakeCost::WAKE_MARGIN
-            found = []
-            found << "The dearest wake takes #{cost.wake} cycles. It must end within #{limit} cycles, which is one tick of #{cost.tick_cycles} cycles " \
-                     "less a margin of #{EffectWakeCost::WAKE_MARGIN}." if cost.wake > limit
-            found << "The dearest key-on takes #{cost.key_on} cycles. It must come within one tick of #{cost.tick_cycles} cycles." if cost.key_on > cost.tick_cycles
-            found
+            []
           end
 
           def self.timer_reasons(program)

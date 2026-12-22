@@ -40,13 +40,13 @@ class TestSNESSoundProgramRefused < Minitest::Test
     assert runtime.key?(SNES::Runtime::SoundProgram::MARKS)
   end
 
-  def test_a_wake_too_dear_for_its_tick_is_refused_with_its_cycles_and_the_tick
-    fast = game(rate: Rational(8000, 8))
-    cost = SNES::EffectWakeCost.from_program(fast)
-    error = assert_raises(VBlank::BuildError) { SNES.new.build(fast) }
+  # Late is all a dear wake is (test_snes_slow_sound_wakes.rb): a warning, not a refusal.
+  def test_a_wake_too_dear_for_its_tick_builds_with_a_warning
+    backend = SNES.new
+    runtime = backend.build(game(rate: Rational(8000, 8))).built.runtime
 
-    assert_match(/#{cost.wake} cycles/, error.message)
-    assert_match(/#{cost.tick_cycles} cycles/, error.message)
+    assert runtime.key?(SNES::Runtime::SoundProgram::MARKS)
+    assert_equal [:snes_slow_sound_wake], backend.findings.map(&:check)
   end
 
   # With no driver the game is not refused: the sound program plays its recorded song on the blank's beat.

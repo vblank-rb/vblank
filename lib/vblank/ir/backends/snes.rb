@@ -222,8 +222,42 @@ module VBlank
           end
           findings << small_pieces_finding unless fit.settings.sprite_squares
           findings.concat(fit.findings)
+          findings.concat(slow_wake_findings(program, fit.lowering))
           program.record_sprite_pieces_built(Lowering::CONSOLE.name, fit.sprite_pieces)
           fit.cartridge
+        end
+
+        # A warning where the sound of a game on a driver's timer can fall behind: its dearest
+        # wake, by the build's sum (EffectWakeCost), does not end inside one tick. The sound is
+        # late and nothing freezes, so the game builds. An effect asked again before the program
+        # has taken the first ask up starts once. The sum is well above what a game's play takes,
+        # so the words say what can happen and not what will.
+        def slow_wake_findings(program, lowering)
+          return [] unless lowering.sound_program? && lowering.timer_driver? && !EffectWakeCost.passed_over?
+          return [] if EffectWakeCost.from_program(program).fits?
+
+          [Guardrails::Finding.new(check: :snes_slow_sound_wake, severity: :warning, node: :program,
+                                   message: slow_wake_message(program))]
+        end
+        private :slow_wake_findings
+
+        private def slow_wake_message(program)
+          return slow_song_message(program) if program.walk.none? { |node| node.kind == :sound_effect_list }
+
+          most = EffectWakeCost.most_at_once_that_fits(program)
+          return "By a high estimate, the sound can fall behind when much plays at once." unless most
+
+          "The sound can fall behind when many sound effects are asked at once. About #{most} at once " \
+            "#{most == 1 ? 'stays' : 'stay'} in time. `effects_at_once: #{most}` can hold that."
+        end
+
+        # Songs alone can be too dear for a fast rate all the time they play: the words name it.
+        private def slow_song_message(program)
+          rate = IR::Tunes.effect_interrupt_rate(program)
+          rate = rate.denominator == 1 ? rate.to_i : rate.to_f.round(1)
+          "At `interrupts_per_second:` #{rate}, the songs can fall behind. By a high estimate, the sound " \
+            "cannot finish one step before the next one. A slower rate, or songs with fewer parts, can " \
+            "keep them in time."
         end
 
         # How many times the last #build lowered the game: one for a game that fits as it first tries.
