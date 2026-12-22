@@ -817,13 +817,15 @@ module VBlank
           # blank +blank+'s mix. That is the last wake before the blank, on the interpreter's grid.
           # A wake that started before the sound program read the blank's counter does the blank's
           # work after its own ("timer_wake" starts with the work owed, and the counter is read
-          # after that), so the work lands in that wake's row, the next. The stamps say which
-          # (SoundStamps#mark_seen), as they do for a request a wake heard (RequestStampMoves).
+          # after that), so the work lands in that wake's row, the next. But where the look after
+          # its tick found the blank's counter, the program counted the blank and did its work
+          # first. The stamps say which (SoundStamps#mark_seen, #looked_and_took_blank?).
           def wake_keeping_blank_work(blank)
             before = wakes_expected(blank)
             return before unless @timeline.timer? && @stamps
 
-            @stamps.tick_before_counter_read?(before + 1, blank) ? before + 1 : before
+            work_after = @stamps.tick_before_counter_read?(before + 1, blank) && !@stamps.looked_and_took_blank?(before + 1, blank)
+            work_after ? before + 1 : before
           end
 
           # Whose each held place is now, in the interpreter's words (#sound_owners), from each place's

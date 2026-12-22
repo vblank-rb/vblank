@@ -4,20 +4,29 @@ module VBlank
   module IR
     module Backends
       class SNES
-        # Where to stamp the requests the cartridge took in by the wake next to the one the interpreter did
-        # (CheckedRun#play_on_interpreter), as two tables: blank frame => moment for the plain requests, and row
-        # stamp => moment for the requests sent at a row (the nth sound effect started on one is the nth on the other).
-        # The interpreter stamps a plain request at its blank and a row's at its row, and takes either at the first
-        # wake after; the cartridge takes it at the first tick the sound unit finds after it has read the words
-        # (SoundStamps). Where the two wakes differ by one, the stamps say whether the cartridge was right to: a wake
-        # earlier needs its tick to have come after the first word was read, a wake later needs the tick before the
-        # last word was read, and, for a plain request, the last word written before the 65816 had
-        # done the blank's interrupt (SoundStamps#words_sent_within_blank_work?): words written
-        # after that were sent by something other than the blank, which no tick explains. A row's
-        # word is held to the same order against the runtime's row send
-        # (SoundStamps#row_word_sent_within_work?), which the pass and the timed interrupt both
-        # send through. A request the stamps do not bear out is left, to be reported as a
-        # difference.
+        # Where to stamp the requests the cartridge took in by the wake next to the one the
+        # interpreter did (CheckedRun#play_on_interpreter), as two tables: blank frame => moment for
+        # the plain requests, and row stamp => moment for the requests sent at a row (the nth sound
+        # effect started on one is the nth on the other). The interpreter stamps a plain request at
+        # its blank and a row's at its row, and takes either at the first wake after; the cartridge
+        # takes it at the first tick the sound unit finds after the words are in the mailboxes
+        # (SoundStamps). Where the two wakes differ by one, the stamps say whether the cartridge was
+        # right to.
+        #
+        # A wake earlier needs its tick to have come after the first word was read, or its look
+        # after the tick to have found the write that carried the request
+        # (SoundStamps#looked_after_requests?): a tick can fall just before the blank's write, and
+        # the look just after it. A plain request heard a wake later is excused by one state alone:
+        # at its look after the tick, the program found mailbox 0 as it was before the write that
+        # carried the request (SoundStamps#looked_before_requests?). The blank's interrupt takes a
+        # while to reach that write, so a tick in between leaves the request to the next wake: to a
+        # player, a song or an effect that now and then starts one wake later. A program that found
+        # the words and woke without them is reported, and so is a request whose turn went by any
+        # path but the blank's.
+        #
+        # A row's word is held to the runtime's row send (SoundStamps#row_word_sent_within_work?),
+        # which the pass and the timed interrupt both send through, and to the moment the sound unit
+        # read it. A request the stamps do not bear out is left, to be reported as a difference.
         #
         # ### The move is on the hearing
         #
@@ -71,7 +80,9 @@ module VBlank
                 by_row[row] = moved_stamp(took, wake) if row_word_bears_out?(row, took, wake, from_start)
                 next
               end
-              next if lag.positive? || songs_heard.include?(wake) # a plain song's start is not moved
+              # A song's start is moved only where the cartridge was late, on the evidence of the
+              # blank's write.
+              next if took < wake && (lag.positive? || songs_heard.include?(wake))
 
               frame = (@timeline.timer_wake(wake) / @timeline.blank(1)).floor
               next unless @timeline.blank(frame) > @timeline.timer_wake(wake - 1)
@@ -120,15 +131,27 @@ module VBlank
           # Whether the words of blank +frame+ were read as the cartridge's wake +took+ (not the interpreter's
           # +wake+) needs: before the tick that started it, or after the tick that started the wake before it.
           #
-          # +from_start+ is a hearing worked out from a start: the cartridge's later start gives no sign that it
-          # heard the request only one wake late, so the later wake must also have started after the last word was
-          # read. A request heard two wakes late fails that, and is left to be reported.
+          # +from_start+ is a hearing worked out from a start: the cartridge's later start gives no
+          # sign that it heard the request only one wake late, so the later wake must also have
+          # started after the last word was read. A request heard two wakes late fails that, and is
+          # left to be reported. A wake earlier than the interpreter's needs its tick after the
+          # first word was read, or its look to have found the blank's write. A wake later needs the
+          # program's look after its tick to have found the mailbox as before that write
+          # (SoundStamps#looked_before_requests?).
           def words_bear_out?(frame, took, wake, from_start)
             span = @stamps.words_span(frame) or return false
+            return @stamps.looked_after_requests?(took, frame) || bears_out?(took, wake, span.first, span.last, from_start) if took < wake
 
-            bears_out?(took, wake, span.first, span.last, from_start) do
-              @stamps.words_sent_within_blank_work?(frame)
-            end
+            return false unless @stamps.looked_before_requests?(wake, frame)
+
+            !from_start || heard_one_wake_late?(took, span.last)
+          end
+
+          # Whether wake +took+ started after +last+ was read: for a hearing worked out from a
+          # start, what says the request was heard one wake late and not two.
+          def heard_one_wake_late?(took, last)
+            later = @stamps.tick_moment(took)
+            !later.nil? && later > last
           end
 
           # The same for the word of the request sent at +row+, the moment of a row stamp.
@@ -150,10 +173,7 @@ module VBlank
             return false unless tick <= last
             return false if block_given? && !yield
 
-            return true unless from_start
-
-            later = @stamps.tick_moment(took)
-            !later.nil? && later > last
+            !from_start || heard_one_wake_late?(took, last)
           end
         end
       end

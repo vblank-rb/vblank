@@ -70,6 +70,7 @@ module VBlank
             @mark_offset = nil # the least a mark's moment has fallen after its blank's number of frames, master clocks
             @marks = [] # the index into @words of each blank's mark, blank 1 first
             @ticks = [] # the sound unit's clock at each timer tick, wake 1 first
+            @looks = {} # mailbox 0 at the look after each tick, by the tick's sound unit clock
             @held = [] # the writes of a word begun and not finished
             @unseen = [] # the words written and not yet read, oldest first
             @key_ons = [] # every value written to the S-DSP's KON that keys a voice, oldest first
@@ -99,6 +100,7 @@ module VBlank
             probe.take_sound_writes
             probe.take_port_reads
             probe.take_timer_ticks
+            probe.take_timer_looks
             places = { blank_start: blank_interrupt.start, blank_done: blank_interrupt.done }
             places.merge!(row_start: row_send.start, row_done: row_send.done) if row_send
             holds.each_with_index do |hold, at|
@@ -114,8 +116,9 @@ module VBlank
             dropped_writes, writes = probe.take_sound_writes
             dropped_reads, reads = probe.take_port_reads
             dropped_ticks, ticks = probe.take_timer_ticks
+            dropped_looks, looks = probe.take_timer_looks
             dropped_arrivals, arrivals = probe.take_arrivals
-            if (dropped_writes + dropped_reads + dropped_ticks + dropped_arrivals).positive?
+            if (dropped_writes + dropped_reads + dropped_ticks + dropped_looks + dropped_arrivals).positive?
               raise ArgumentError, "More than a million stamps of the sound unit came in one frame, so some are not listed."
             end
 
@@ -124,6 +127,7 @@ module VBlank
             writes.each { |write| @key_ons << write.value if key_on?(write) }
             reads.each { |read| read_stamped(read) if read.port.zero? }
             ticks.each { |tick| @ticks << tick.dsp_clocks }
+            looks.each { |look| @looks[look.tick_dsp_clocks] = look.value }
             self
           end
 
@@ -181,7 +185,52 @@ module VBlank
             @words[counter].turn?
           end
 
-          # Whether wake +wake+ started before the sound unit read the counter blank +blank+ wrote.
+          # Whether blank +number+'s requests went to the sound unit by the blank's own paths: the
+          # write of the turn that carried its counter was made inside that blank's interrupt, or
+          # at the owed send of a hold the interrupt came inside (#owed_send_after?). False where
+          # the counter went alone or the arrivals are not logged.
+          def requests_sent_in_blank?(number)
+            counter = @marks[number - 1] or return false
+            word = @words[counter]
+            run = word.turn? && run_around(:blank, word.written_master)
+            return false unless run
+
+            word.written_master < run.last || owed_send_after?(run, word.written_master)
+          end
+
+          # Whether wake +wake+ started without blank +number+'s requests because they were not in
+          # the mailboxes when its tick was found: the program looks at mailbox 0 once after each
+          # tick, and that look returned the byte from before the write that carried them
+          # (Core#take_timer_looks). The hardware can not hand the sound unit a request before that
+          # write. The tick, the look and the program's other reads are all the sound unit's own, so
+          # no clock of one processor is held to the other's.
+          def looked_before_requests?(wake, number)
+            counter = @marks[number - 1] or return false
+            return false unless counter.positive? && requests_sent_in_blank?(number)
+
+            tick = @ticks[wake - 1] or return false
+
+            @looks[tick] == @words[counter - 1].number
+          end
+
+          # Whether the look after wake +wake+'s tick found blank +number+'s counter, so the program
+          # took that blank in before the wake and did its work first (Runtime::SoundProgram,
+          # "turn_wake").
+          def looked_and_took_blank?(wake, number)
+            counter = @marks[number - 1] or return false
+            tick = @ticks[wake - 1] or return false
+            look = @looks[tick] or return false
+
+            (look & 0xF0) == (@words[counter].number & 0xF0)
+          end
+
+          # Whether wake +wake+ took in blank +number+'s requests because its look found them there:
+          # the same look, returning the byte of the write that carried them. The wake then heard
+          # them even where its tick fell before that write, between the tick and the look.
+          def looked_after_requests?(wake, number)
+            requests_sent_in_blank?(number) && looked_and_took_blank?(wake, number)
+          end
+
           # The wake then comes before that blank's work, in the program's order, whatever the
           # interpreter's grid says. False where the tick or the read is not stamped yet.
           def tick_before_counter_read?(wake, blank)

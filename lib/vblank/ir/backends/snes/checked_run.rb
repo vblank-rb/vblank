@@ -245,16 +245,30 @@ module VBlank
           # is making little of the registers it was written to hold.
           UNREAD_PASSES_SHARE = Rational(1, 100)
 
-          # Whether the wake ending pass +frame+ was kept from being read by the blank's work on the places (Runtime::SoundProgram,
-          # "blank_mixed"), in a build that does that work (+work+, EffectWakeCost#blank_work_samples above nought): a wake that
-          # began within +work+ samples of a blank does that work first, and with its own it makes most of the tick's period, so
-          # the frame ended before the little between it and the next wake, and its registers are never seen apart from the next
-          # wake's. That is so only where the next wake's were read; any other wake that goes unread, a wake that began far from a
-          # blank and overran, fails the run. The wake's clock is still held to the driver's (#off_clock_ticks_difference).
+          # Whether the wake ending pass +frame+ was kept from being read by the blank's work on the
+          # places (Runtime::SoundProgram, "blank_mixed"), in a build that does that work (+work+,
+          # EffectWakeCost#blank_work_samples above nought): a wake that began within +work+ samples
+          # of a blank does that work first, and with its own it makes most of the tick's period, so
+          # the frame ended before the little between it and the next wake, and its registers are
+          # never seen apart from the next wake's. Where the timer and the blanks are nearly in
+          # step, several wakes running begin beside one, so the wakes after it may go unread the
+          # same way, up to one that was read. Any other wake that goes unread, a wake that began
+          # far from a blank and overran, fails the run. The wake's clock is still held to the
+          # driver's (#off_clock_ticks_difference).
           def wake_delayed_by_blank_work?(frame, work)
-            return false unless work.positive? && @timeline.timer? && @dsp_by_wake.key?(@wakes_by_pass[frame] + 1)
+            return false unless work.positive? && @timeline.timer?
 
-            began = stamps.tick_moment(@wakes_by_pass[frame]) or return false
+            wake = @wakes_by_pass[frame]
+            while wake_began_beside_blank?(wake, work)
+              wake += 1
+              return true if @dsp_by_wake.key?(wake)
+            end
+            false
+          end
+
+          # Whether wake +number+ began within +work+ samples of a blank.
+          def wake_began_beside_blank?(number, work)
+            began = stamps.tick_moment(number) or return false
             blank = @timeline.blank((began / @timeline.blank(1)).round)
             @timeline.sample(began - blank).abs <= work
           end

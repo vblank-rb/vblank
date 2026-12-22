@@ -66,6 +66,31 @@ class TestSNESTimerRecordedParts < Minitest::Test
     assert_equal 0, run.passes_read_with_the_next_wake, "no pass of a game with no shape goes unread"
   end
 
+  # A wake every 16.625 ms, about a frame, so ticks fall beside the blanks, on either side, for
+  # many passes running: a wake that runs ahead of its blank's counter or requests shows as a
+  # recording sounding a pass long or short, or as a wake late on the driver's clock.
+  def test_a_recorded_effect_on_wakes_nearly_in_step_with_the_blanks_agrees
+    click = Score.new(tempo: 150, ticks_per_beat: 24, length: 2, plays_once: true,
+                      parts: [Score::Part.new(plays: :click, notes: [Score::Note.new(at: 0, key: :C4, length: 1)])])
+    program = VBlank.game("WAKES IN STEP", consoles: %i[snes]) do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: Rational(8000, 133)
+      instrument :click, pcm: [70, -70] * 200, rate: 8000, note: :C4
+      fx = sound_effects :sfx, { click: click }
+      count = var(:count, 0)
+      game_loop do
+        fx.play :click if count % 5 == 3
+        count = count + 1
+        wait_vblank
+      end
+    end.program(console: :snes)
+
+    run = SNES::CheckedRun.new.run(program, frames: 1000)
+
+    assert_operator run.audio.size, :>, 0
+  end
+
   # A recorded effect of two notes, the second after a wait of effect ticks. The effects' tick is slower than the timer's wakes, so
   # the second note's step falls due on a wake with no tick, and the interpreter plays it on the next one that ticks
   # (Reference::Player#walk_effects_on_wake). The cartridge must wait for that tick too, not key the note on the wake before and
@@ -145,6 +170,17 @@ class TestSNESTimerRecordedParts < Minitest::Test
     run.run(game(start: 17, effect: false), frames: 40)
 
     assert run.stamps_of_the_run.counter_written_with_turn?(19)
+  end
+
+  # At these passes a tick falls between the blank that asks for the song and the write that carries
+  # it, so the song starts a wake later than the interpreter's stamp at the blank, which the checker
+  # allows for that state alone.
+  def test_a_song_asked_as_a_tick_falls_before_the_write_agrees
+    [84, 787].each do |start|
+      run = SNES::CheckedRun.new.run(game(start: start, effect: false), frames: start + 30)
+
+      assert_operator run.audio.size, :>, 0, "start #{start}"
+    end
   end
 
   # The song asked on every early pass, so the ask meets every place a tick can fall beside the blank. At 17 the

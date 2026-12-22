@@ -154,6 +154,7 @@ module VBlank
       def take_sound_writes = @core.take_sound_writes
       def take_port_reads = @core.take_port_reads
       def take_timer_ticks = @core.take_timer_ticks
+      def take_timer_looks = @core.take_timer_looks
 
       # bsnes here draws every layer into one picture and takes no word to leave one out.
       def showing(**)

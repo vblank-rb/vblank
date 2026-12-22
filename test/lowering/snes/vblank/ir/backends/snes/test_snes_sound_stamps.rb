@@ -10,12 +10,14 @@ class TestSNESSoundStamps < Minitest::Test
 
   Write = Struct.new(:to, :address, :value, :dsp_clocks, :master_clocks)
   Read = Struct.new(:port, :value, :dsp_clocks, :master_clocks)
-  Tick = Struct.new(:dsp_clocks)
+  Tick = Struct.new(:dsp_clocks, :master_clocks)
   Arrival = Struct.new(:which, :master_clocks)
-  Probe = Struct.new(:writes, :reads, :ticks, :arrivals) do
+  Look = Struct.new(:value, :tick_dsp_clocks)
+  Probe = Struct.new(:writes, :reads, :ticks, :arrivals, :looks) do
     def take_sound_writes = [0, writes]
     def take_port_reads = [0, reads]
     def take_timer_ticks = [0, ticks || []]
+    def take_timer_looks = [0, looks || []]
     def take_arrivals = [0, arrivals || []]
     def log_arrivals_at(*) = self
   end
@@ -34,7 +36,9 @@ class TestSNESSoundStamps < Minitest::Test
 
   # Each blank's counter written +late+ clocks after its frame, and read +read_after+ clocks after.
   private def stamps_of_blanks(counters, ticks: [])
-    writes = counters.map { |number, late, _| Write.new(:port, 0, number, ((number * clocks_a_frame) + late).round) }
+    writes = counters.map do |number, late, _|
+      Write.new(:port, 0, number, ((number * clocks_a_frame) + late).round, (number * console.cycles_a_frame) + late)
+    end
     reads = counters.map { |number, late, read_after| Read.new(0, number, ((number * clocks_a_frame) + late + read_after).round) }
     SNES::SoundStamps.new(console).take(Probe.new(writes, reads, ticks))
   end
@@ -64,7 +68,7 @@ class TestSNESSoundStamps < Minitest::Test
     stamps = stamps_of_blanks([[1, 0, 400]], ticks: [])
 
     refute stamps.tick_before_counter_read?(1, 1), "no tick"
-    unread = SNES::SoundStamps.new(console).take(Probe.new([Write.new(:port, 0, 1, 1000)], [], [Tick.new(1100)]))
+    unread = SNES::SoundStamps.new(console).take(Probe.new([Write.new(:port, 0, 1, 1000, 100)], [], [Tick.new(1100)]))
     refute unread.tick_before_counter_read?(1, 1), "counter not read"
   end
 
@@ -78,6 +82,79 @@ class TestSNESSoundStamps < Minitest::Test
               Write.new(:port, 1, 7, 1012, 130), Write.new(:port, 0, 0x11, 1012, 140)]
     reads = [Read.new(0, 0x10, 1005, 105), Read.new(0, 0x11, 1020, read)]
     stamps_of(Probe.new(writes, reads, [], done && [Arrival.new(0, start), Arrival.new(1, done)]))
+  end
+
+  # The writes of blank 1's counter alone, then blank 2's counter carried by a turn's number, that
+  # turn written at master clock +written+ inside (or after) the interrupt that ran from +start+ to
+  # +done+.
+  private def stamps_of_a_carried_counter(written: 140, start: 90, done: 500, counter: 0x21, looks: [])
+    writes = [Write.new(:port, 0, 0x10, 1000, 20), Write.new(:port, 2, 5, 1010, written - 30), Write.new(:port, 3, 0, 1010, written - 20),
+              Write.new(:port, 1, 7, 1012, written - 10), Write.new(:port, 0, counter, 1012, written)]
+    stamps_of(Probe.new(writes, [Read.new(0, counter, 1020, 9000)], [Tick.new(1012)], [Arrival.new(0, start), Arrival.new(1, done)], looks))
+  end
+
+  def test_a_turn_that_moves_the_counter_is_that_blanks_mark
+    stamps = stamps_of_a_carried_counter
+
+    assert_equal 2, stamps.blanks_seen
+    assert stamps.counter_written_with_turn?(2)
+    assert stamps.requests_sent_in_blank?(2)
+  end
+
+  # Blank 2 wrote 0x21 after the word numbered 0x10: a look finding its counter takes the blank
+  # first.
+  def test_a_look_that_found_the_blanks_counter_takes_the_blank_before_its_wake
+    [0x21, 0x20].each do |found|
+      assert stamps_of_a_carried_counter(looks: [Look.new(found, 1012)]).looked_and_took_blank?(1, 2), "found #{found}"
+    end
+  end
+
+  def test_a_look_without_the_blanks_counter_leaves_the_blank_for_after_the_wake
+    [0x10, 0x11, nil].each do |found|
+      refute stamps_of_a_carried_counter(looks: [Look.new(found, 1012)]).looked_and_took_blank?(1, 2), "found #{found.inspect}"
+    end
+    refute stamps_of_a_carried_counter.looked_and_took_blank?(1, 2), "no look"
+  end
+
+  def test_a_counter_alone_carries_no_requests
+    refute stamps_of_a_carried_counter.requests_sent_in_blank?(1)
+  end
+
+  def test_a_turn_written_after_the_interrupt_returned_carries_no_requests_for_its_blank
+    refute stamps_of_a_carried_counter(written: 600).requests_sent_in_blank?(2)
+  end
+
+  # Mailbox 0 held 0x10, the number of the word before, until blank 2's turn wrote 0x21.
+  def test_a_wake_whose_look_found_the_byte_before_the_blanks_write_started_without_the_requests
+    assert stamps_of_a_carried_counter(looks: [Look.new(0x10, 1012)]).looked_before_requests?(1, 2)
+  end
+
+  # A look that found the words, or the counter stored alone before them, was after the blank's
+  # write.
+  def test_a_wake_whose_look_found_a_new_byte_did_not_miss_the_requests
+    [0x21, 0x20].each do |found|
+      refute stamps_of_a_carried_counter(looks: [Look.new(found, 1012)]).looked_before_requests?(1, 2), format("found %#x", found)
+    end
+  end
+
+  def test_a_wake_with_no_look_after_its_tick_is_not_excused
+    refute stamps_of_a_carried_counter(looks: [Look.new(nil, 1012)]).looked_before_requests?(1, 2)
+    refute stamps_of_a_carried_counter.looked_before_requests?(1, 2)
+    refute stamps_of_a_carried_counter(looks: [Look.new(0x10, 1012)]).looked_before_requests?(2, 2), "no such wake"
+  end
+
+  def test_a_wake_whose_look_found_the_blanks_write_took_in_the_requests
+    assert stamps_of_a_carried_counter(looks: [Look.new(0x21, 1012)]).looked_after_requests?(1, 2)
+    refute stamps_of_a_carried_counter(looks: [Look.new(0x10, 1012)]).looked_after_requests?(1, 2), "the old byte"
+    refute stamps_of_a_carried_counter(written: 600, looks: [Look.new(0x21, 1012)]).looked_after_requests?(1, 2), "not the blank's paths"
+  end
+
+  def test_requests_that_did_not_go_by_the_blanks_paths_are_not_excused
+    refute stamps_of_a_carried_counter(written: 600, looks: [Look.new(0x10, 1012)]).looked_before_requests?(1, 2)
+  end
+
+  def test_a_turn_that_leaves_the_counter_is_not_a_blank
+    assert_equal 1, stamps_of_a_carried_counter(counter: 0x11).blanks_seen
   end
 
   def test_a_turn_written_before_the_blanks_work_was_done_was_sent_within_it
@@ -189,7 +266,7 @@ class TestSNESSoundStamps < Minitest::Test
   end
 
   def test_a_counter_not_read_or_not_written_has_no_moment
-    unread = SNES::SoundStamps.new(console).take(Probe.new([Write.new(:port, 0, 1, 1000)], []))
+    unread = SNES::SoundStamps.new(console).take(Probe.new([Write.new(:port, 0, 1, 1000, 100)], []))
 
     assert_nil unread.mark_seen(1), "written and not read"
     assert_nil unread.mark_seen(2), "not written"
