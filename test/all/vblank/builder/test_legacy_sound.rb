@@ -8,12 +8,18 @@ require "test_helper"
 class TestLegacySound < Minitest::Test
   # The builder of a console that has the sound timer on by default.
   class TimerByDefault < VBlank::Builder
-    private def sound_timer_by_default? = true
+    def initialize(**)
+      super
+      @console = @console.with(sound_timer_by_default: true)
+    end
   end
 
   # ...and of one that does not have it.
   class TimerOff < VBlank::Builder
-    private def sound_timer_by_default? = false
+    def initialize(**)
+      super
+      @console = @console.with(sound_timer_by_default: false)
+    end
   end
 
   CHIME = VBlank::Audio::Score.new(plays_once: true, parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :A5)])])
@@ -55,6 +61,48 @@ class TestLegacySound < Minitest::Test
     end
 
     assert_equal 100, wakes_of(program)
+  end
+
+  def test_a_game_with_a_list_of_songs_gets_the_consoles_own_timer
+    program = built { songs :music, { chime: CHIME } }
+
+    assert_equal console_rate, wakes_of(program)
+  end
+
+  def test_a_game_with_a_song_block_gets_the_consoles_own_timer
+    program = built { song(:tune) { note :C4, :quarter } }
+
+    assert_equal console_rate, wakes_of(program)
+  end
+
+  # Each verb that makes a game's first sound, by itself.
+  OPERATOR = { character: 0x21, level: 0, attack: 0xf0, sustain: 0x0f, wave: 0 }.freeze
+  FIRST_SOUNDS = {
+    beep: -> { beep 880 },
+    noise: -> { noise },
+    wave: -> { wave :sine, :C4 },
+    sample: -> { sample :hit, pcm: [0, 40, -40, 0], rate: 8000 },
+    adlib_effect: -> do
+      adlib_effect :ping, ticks_per_second: 140, block: 4, pitches: [0x41, 0],
+                          instrument: { modulator: OPERATOR, carrier: OPERATOR }
+    end,
+    song: -> { song(:tune) { note :C4, :quarter } },
+    songs: -> { songs :music, { chime: CHIME } },
+    sound_effects: -> { sound_effects :sfx, { chime: CHIME } }
+  }.freeze
+
+  # Refused on every console, so that a game does not break on the day its console gets the default.
+  def test_legacy_sound_after_any_first_sound_is_refused_whether_or_not_the_console_has_the_default
+    [TimerByDefault, TimerOff].product(FIRST_SOUNDS.to_a).each do |builder_class, (verb, first_sound)|
+      error = assert_raises(ArgumentError, "#{verb} on #{builder_class}") do
+        built(builder_class) do
+          instance_exec(&first_sound)
+          legacy_sound
+        end
+      end
+
+      assert_match(/after the game's first sound/, error.message, "#{verb} on #{builder_class}")
+    end
   end
 
   # The timer is carried by the songs and sound effects a game declares, so a game that only
@@ -110,20 +158,6 @@ class TestLegacySound < Minitest::Test
 
     assert_match(/Remove one of them/, after.message)
     assert_match(/Remove one of them/, before.message)
-  end
-
-  # Refused on every console, so that a game does not break on the day its console gets the default.
-  def test_legacy_sound_after_the_first_sound_is_refused_whether_or_not_the_console_has_the_default
-    [TimerByDefault, TimerOff].each do |builder_class|
-      error = assert_raises(ArgumentError) do
-        built(builder_class) do
-          sound_effects :sfx, { chime: CHIME }
-          legacy_sound
-        end
-      end
-
-      assert_match(/after the game's first sound/, error.message)
-    end
   end
 
   # A game that declares its recordings or beeps first names its driver afterwards, and must not
@@ -190,18 +224,5 @@ class TestLegacySound < Minitest::Test
 
       assert_match(/after its songs or sound effects/, error.message, builder_class.name)
     end
-  end
-
-  def test_legacy_sound_after_an_adlib_effect_is_refused
-    operator = { character: 0x21, level: 0, attack: 0xf0, sustain: 0x0f, wave: 0 }
-    error = assert_raises(ArgumentError) do
-      built do
-        adlib_effect :ping, ticks_per_second: 140, block: 4, pitches: [0x41, 0],
-                            instrument: { modulator: operator, carrier: operator }
-        legacy_sound
-      end
-    end
-
-    assert_match(/after the game's first sound/, error.message)
   end
 end

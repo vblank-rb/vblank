@@ -443,17 +443,12 @@ module VBlank
                              "sound. Remove one of them."
       end
 
-      # Whether this game gets a sound driver with its first sound when it describes none. A
-      # method of its own so that test_legacy_sound.rb can build as a console with the default on
-      # before one has it.
-      private def sound_timer_by_default? = @console.sound_timer_by_default
-
       # Called at each sound a game makes: a game with sound that described no `sound_driver` gets
       # the console's own sound timer, as a plain `sound_driver` gives it, where the console has
       # that default and the game has no `legacy_sound`.
       private def use_default_sound_driver
         @sound_made = true
-        return if @sound_driver || @legacy_sound || !sound_timer_by_default?
+        return if @sound_driver || @legacy_sound || !@console.sound_timer_by_default
 
         @sound_driver = VBlank::Audio::SoundDriver.new(interrupts_per_second: @console.sound_timer_rate)
         @sound_driver_by_default = true
