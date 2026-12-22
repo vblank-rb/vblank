@@ -181,6 +181,41 @@ class TestSNESSoundStamps < Minitest::Test
     refute stamps_of_a_turn(done: 600, start: 150).words_sent_within_blank_work?(1), "the interrupt began after the counter was written, so it is another blank's"
   end
 
+  # A blank whose first turn (command +first+) went in its interrupt (master clocks 90 to 150) and
+  # whose second was written at +written+. The send of the rest is held from 300 to 400 (arrival
+  # places 2, 3 and 4); +more+ are the other blanks.
+  private def stamps_of_a_split(first: 0x47, written: 320, more: [])
+    writes = [Write.new(:port, 0, 0x00, 900, 50), Write.new(:port, 0, 0x10, 1000, 100), Write.new(:port, 2, 5, 1010, 110), Write.new(:port, 3, 0, 1010, 120),
+              Write.new(:port, 1, first, 1012, 130), Write.new(:port, 0, 0x11, 1012, 140),
+              Write.new(:port, 2, 5, 1100, written - 30), Write.new(:port, 3, 0, 1100, written - 20),
+              Write.new(:port, 1, 7, 1100, written - 10), Write.new(:port, 0, 0x12, 1100, written)]
+    arrivals = [Arrival.new(0, 90), Arrival.new(1, 150), Arrival.new(2, 300), Arrival.new(3, 390), Arrival.new(4, 400)]
+    arrivals += more.map { |at| Arrival.new(0, at) }
+    probe = Probe.new(writes, [Read.new(0, 0x10, 1005, 105)], [], arrivals)
+    interrupt = SNES::SoundStamps::Interrupt.new(start: 0x8000, done: 0x8100)
+    rest = SNES::SoundStamps::Hold.new(set: 0x8200, free: 0x8300, done: 0x8400)
+    SNES::SoundStamps.new(console).tap { |stamps| stamps.start(probe, blank_interrupt: interrupt, holds: [rest], rest_hold: rest) }.take(probe)
+  end
+
+  def test_a_turn_sent_with_the_rest_of_its_blank_was_sent_by_the_runtime
+    stamps = stamps_of_a_split
+
+    assert stamps.words_split?(2)
+    assert stamps.words_sent_within_blank_work?(2)
+  end
+
+  def test_a_turn_sent_late_after_a_first_turn_with_nothing_behind_it_is_not_excused
+    refute stamps_of_a_split(first: 7).words_sent_within_blank_work?(2)
+  end
+
+  def test_a_turn_of_the_rest_written_outside_its_send_is_not_excused
+    refute stamps_of_a_split(written: 500).words_sent_within_blank_work?(2)
+  end
+
+  def test_a_turn_of_the_rest_written_after_another_blank_came_is_not_excused
+    refute stamps_of_a_split(more: [200]).words_sent_within_blank_work?(2)
+  end
+
   def test_a_blank_that_sent_no_turn_has_nothing_sent_within_its_work
     counter_only = stamps_of(Probe.new([Write.new(:port, 0, 0x10, 1000, 100)], [], [], [Arrival.new(0, 90), Arrival.new(1, 500)]))
 

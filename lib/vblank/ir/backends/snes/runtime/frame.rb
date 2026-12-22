@@ -331,6 +331,7 @@ module VBlank
               emit_pass_published(asm, memory, at) if sound_program
               asm.lda(1)
               asm.sta(at.call(WAITING))
+              asm.sta(at.call(SoundProgram::SPLIT_BLANK)) if memory.reserved?(SoundProgram::SPLIT_BLANK)
               asm.jsr(asm.abs("rt_show_pass"))
               # Where a checked run stops the emulator to find a pass that ended inside a blank and went
               # straight on (HeadlessRun#play_frame); the label costs no bytes.
@@ -528,6 +529,20 @@ module VBlank
               emit_unless_read_settled(asm, label, "#{label}_settled", multitap: multitap)
             end
 
+            # The turns a blank left for after the pass's copies, sent (SoundProgram, "A blank's
+            # turns, the first now"), in a game that splits them. +copied+ once the copies are made:
+            # from here the blank sends every turn, whether or not this pass left any. +label+ names
+            # the place gone past.
+            def emit_rest_due_sent(asm, memory, label, copied: false)
+              return unless memory.reserved?(SoundProgram::SPLIT_BLANK)
+
+              asm.stz(asm.abs(memory[SoundProgram::SPLIT_BLANK])) if copied
+              asm.lda(asm.abs(memory[SoundProgram::REST_DUE]))
+              asm.beq(label)
+              asm.jsr(asm.abs("rt_spc_rest"))
+              asm.label(label)
+            end
+
             # rt_show_pass: what the pass drew, on the screen, and SHOWN saying so. The first time,
             # the screen is still off, so everything set up so far is copied while nothing is drawn,
             # and the screen comes on in the blank after, showing it; after that, the pass's changes
@@ -579,6 +594,7 @@ module VBlank
               Mosaic.emit_write(asm, memory) if Mosaic.kept?(memory)
               asm.label("rt_show_pass_shown")
               asm.jsr(asm.abs("rt_letterbox_shown")) if Letterbox.kept?(memory)
+              emit_rest_due_sent(asm, memory, "rt_show_pass_rest", copied: true)
               # A picture of big pixels still being sent behind the game has SHOWN set when it is all
               # there (PaintDoubledSend).
               PaintDoubledSend.emit_branch_if_sending(asm, memory, "rt_show_pass_sending")
@@ -591,6 +607,7 @@ module VBlank
 
               emit_sleep_unless_in_blank(asm, at) if goes_on_in_blank
               asm.label("rt_sleep_until_vblank")
+              emit_rest_due_sent(asm, memory, "rt_sleep_until_vblank_rest")
               asm.stz(at.call(VBLANK))
               asm.label("rt_sleep_until_vblank_wait")
               emit_due_read_taken(asm, memory, "rt_sleep_until_vblank_read")

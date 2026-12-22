@@ -292,19 +292,19 @@ module VBlank
             @stamps = SoundStamps.new(@rom.built.source_program.described_console, counts_blanks: @timeline.timer?)
             blank = SoundStamps::Interrupt.new(start: @places.code.fetch("rt_vblank_interrupt"),
                                                done: @places.code.fetch("rt_vblank_work_done"))
-            @stamps.start(@core, blank_interrupt: blank, row_send: row_send_places, holds: hold_places)
+            holds = hold_places
+            @stamps.start(@core, blank_interrupt: blank, row_send: row_send_places, holds: holds.values,
+                                 rest_hold: holds["rt_spc_rest_free"])
           end
           # The sections where the runtime holds the sound unit's mailboxes (SoundProgram.emit_busy
           # and .emit_free, named by what holds them), those the build has.
           # .emit_free, named by what holds them), those the build has.
-          HOLDS = %w[rt_spc_free rt_spc_publish_free rt_row_request_free rt_row_interrupt_sent].freeze
+          HOLDS = %w[rt_spc_free rt_spc_publish_free rt_row_request_free rt_row_interrupt_sent rt_spc_rest_free].freeze
 
           def hold_places
-            HOLDS.filter_map do |named|
-              next unless @places.code.key?("#{named}_busy")
-
-              SoundStamps::Hold.new(set: @places.code.fetch("#{named}_busy"), free: @places.code.fetch("#{named}_owed"),
-                                    done: @places.code.fetch("#{named}_done"))
+            HOLDS.select { |named| @places.code.key?("#{named}_busy") }.to_h do |named|
+              [named, SoundStamps::Hold.new(set: @places.code.fetch("#{named}_busy"), free: @places.code.fetch("#{named}_owed"),
+                                            done: @places.code.fetch("#{named}_done"))]
             end
           end
 

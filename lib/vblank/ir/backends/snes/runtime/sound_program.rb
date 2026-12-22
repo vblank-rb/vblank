@@ -56,6 +56,18 @@ module VBlank
           # its wait (#emit_turn_taken), and a tick it finds meanwhile has its wake after the turns.
           # So a timer wake hears a blank's requests whole, or comes before them.
           #
+          # ### A blank's turns, the first now
+          #
+          # A turn waits for the sound unit to answer the one before, and the unit answers only
+          # between wakes, so a second turn sent inside the blank can hold the blank's interrupt for
+          # most of a wake: the lines the pass's copies to video memory need. So a blank that comes
+          # while the game waits to show its pass (SPLIT_BLANK) sends the first turn only and leaves
+          # the rest (REST_DUE). They go once the copies are made, or, where the copies take several
+          # blanks, at the first wait for the next one (rt_spc_rest). A turn with more behind it
+          # carries TURN_MORE in its command, and the program that takes it looks at mailbox 0 until
+          # the next is there (#emit_turn_taken), its timer read at each look, so a wake whose tick
+          # falls meanwhile comes after the last turn and hears them all.
+          #
           # The program reads its timer and then mailbox 0, so a wake whose tick fell between the
           # two hears a turn stored in that gap. The turn came after the blank, as the interpreter
           # has it, because the time from a blank to the first turn's write (the interrupt's arrival
@@ -221,7 +233,6 @@ module VBlank
             PUBLISHED = "rt spc published"             # What the next blank's mark sends
             PUBLISHED_LEVEL = "rt spc published level" # The music volume the next mark sends, in a game that sets it
             MARKS = "rt spc marks"                     # Marks sent, counted
-            FIRST_BLANK_TOLD = "rt spc first blank told" # 1 once a counter was sent
             BUSY = "rt spc busy"                       # 1 while a command of the game's is set out in the mailboxes
             OWED = "rt spc owed"                       # Blanks that came while BUSY, their marks not sent yet
             LOG_MARKS = "rt spc log marks"             # Marks sent as each sound log entry was written
@@ -263,6 +274,12 @@ module VBlank
             # one while a word, level or ask has been published and not yet sent.
             WORD_DUE = "rt spc word due"
 
+            # Reserved in the same games ("A blank's turns, the first now"): one while the pass's
+            # copies are yet to be made, so a blank sends one turn, and one while it left others for
+            # rt_spc_rest to send.
+            SPLIT_BLANK = "rt spc split blank"
+            REST_DUE = "rt spc rest due"
+
             # Reserved in the same games: the asks and words a pass published, as a ring of turns for the blank's
             # interrupt to send ("### The blank counter"). A turn is a command (what mailbox 1 holds) and a word (what
             # mailboxes 2 and 3 hold), in the two tables at the same place. The pass adds at the tail and moves it
@@ -286,6 +303,9 @@ module VBlank
             # The ticks found while turns were coming in, held for the wake after them, in the
             # program's direct page,
             TICK_HELD = 0x0C
+            # ...whether the turn last taken had more behind it (TURN_MORE, "A blank's turns, the
+            # first now"),
+            TURN_MORE_HELD = 0x0E
             # ...and how many times it looks for the next turn before it goes on without one. A look
             # is some twenty of its cycles, and a console that answers to nothing sets out its next
             # turn within one or two.
@@ -359,6 +379,10 @@ module VBlank
             # Bit 6 is set in no other command, as bit 5 is not set in any other.
             ROW_SONG = 0x40
             ROW_SONG_BIT = 6
+            # The bit of a ring turn's command that says another turn of the same blank follows it.
+            # No command of the ring has it otherwise (a mark is 15 or 0x80 up to 0x9F, an ask 0x20
+            # up to 0x3F); a song at a row is exactly ROW_SONG, which no ring turn is.
+            TURN_MORE = 0x40
             FREE_VOICES_MIXED = 0x80 # In player_word_free_voices, a word whose effects of no group play first on different voices
 
             # The command the blank's mark is, beside Sound's; in a game that sets the music volume,
@@ -688,7 +712,7 @@ module VBlank
             # them on its own direct page. Must run before Frame.reserve and Sound.reserve, which would place them
             # by the plain rule.
             def reserve_blank_path(memory)
-              [Frame::SETTING_UP, Sound::SENT, MARKS, FIRST_BLANK_TOLD, BUSY, ASK_RING_HEAD, ASK_RING_TAIL].each do |name|
+              [Frame::SETTING_UP, Sound::SENT, MARKS, BUSY, ASK_RING_HEAD, ASK_RING_TAIL].each do |name|
                 memory.reserve_interrupt_page(name, 2)
               end
             end
@@ -703,7 +727,7 @@ module VBlank
                 memory.reserve(WORD_DUE, 2)
                 memory.reserve(PENDING, 2)
                 memory.reserve(ASK_RING_STAGED, 2) if effects.positive? && !keeps_last
-                [ASK_RING_HEAD, ASK_RING_TAIL].each { |name| memory.reserve(name, 2) }
+                [ASK_RING_HEAD, ASK_RING_TAIL, SPLIT_BLANK, REST_DUE].each { |name| memory.reserve(name, 2) }
                 [ASK_RING_COMMANDS, ASK_RING_WORDS].each { |name| memory.reserve_table(name, ask_ring_bytes(effects, staged: effects.positive? && !keeps_last)) }
               end
               memory.reserve(LAST_ASK, 2) if keeps_last && effects.positive?
@@ -776,6 +800,7 @@ module VBlank
               if counts
                 emit_ring_put(asm, memory, ring_bytes)
                 emit_ring_sent(asm, memory, ring_bytes)
+                emit_rest_sent(asm, memory)
               else
                 emit_asks_sent(asm, memory) if asks
                 emit_asks_dropped(asm, memory) if memory.reserved?(LAST_ASK)
@@ -945,13 +970,15 @@ module VBlank
             # a turn of the mailboxes each, as the sound unit answers the one before. Called with X the head and the
             # ring not empty (its callers have just looked), and moves the head in one store as it ends. The carry is set
             # where the sound unit is not ready for one in Sound::PATIENCE looks, and the turns not sent stay at the head
-            # for the next blank.
+            # for the next blank. While the pass's copies are yet to be made (SPLIT_BLANK) it sends
+            # one turn and leaves the others, REST_DUE set.
             def emit_ring_sent(asm, memory, ring_bytes)
               h = Console::SNESHardware
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
               sent = at.call(Sound::SENT)
               asm.label("rt_spc_ring_sent")
               asm.sep(0x20)
+              asm.label("rt_spc_ring_sent_narrow") # for a caller with A 8 bits wide already
               asm.ldy(SoundProgram.patience(memory))
               asm.label("rt_spc_ring_sent_wait")
               SoundProgram.emit_turn_answered(asm, memory)
@@ -968,19 +995,6 @@ module VBlank
               asm.sta(asm.abs(h::APUIO2)) # mailbox 3 too: the word's high byte
               asm.sep(0x20)
               asm.lda(memory.indexed(asm, ASK_RING_COMMANDS))
-              asm.sta(asm.abs(h::APUIO1))
-              # The next turn's number, as SoundProgram.emit_turn_sent steps it, with A kept to be stored.
-              asm.lda(sent)
-              asm.inc
-              asm.sta(sent)
-              asm.bit(0x0F)
-              asm.bne("rt_spc_ring_sent_kept")
-              asm.sec
-              asm.sbc(0x10)
-              asm.sta(sent)
-              asm.label("rt_spc_ring_sent_kept")
-              asm.sta(asm.abs(h::APUIO0))
-              asm.rep(0x20)
               asm.inx
               asm.inx
               asm.cpx(ring_bytes)
@@ -988,9 +1002,72 @@ module VBlank
               asm.ldx(0)
               asm.label("rt_spc_ring_sent_moved")
               asm.cpx(at.call(ASK_RING_TAIL))
-              asm.bne("rt_spc_ring_sent")
+              asm.beq("rt_spc_ring_sent_last")
+              asm.ora(TURN_MORE)
+              emit_ring_turn_number(asm, sent, "rt_spc_ring_sent_kept")
+              asm.rep(0x20)
+              asm.lda(at.call(SPLIT_BLANK))
+              asm.beq("rt_spc_ring_sent")
+              asm.stx(at.call(ASK_RING_HEAD))
+              asm.lda(1)
+              asm.sta(at.call(REST_DUE))
+              asm.clc
+              asm.rts
+              asm.widths(a16: false, xy16: true)
+              asm.label("rt_spc_ring_sent_last")
+              emit_ring_turn_number(asm, sent, "rt_spc_ring_sent_last_kept")
+              asm.rep(0x20)
               asm.stx(at.call(ASK_RING_HEAD))
               asm.clc
+              asm.rts
+            end
+
+            # The turn's command (A, 8 bits wide) stored in mailbox 1 and the next number, as
+            # SoundProgram.emit_turn_sent steps it, in mailbox 0.
+            def emit_ring_turn_number(asm, sent, kept)
+              h = Console::SNESHardware
+              asm.sta(asm.abs(h::APUIO1))
+              asm.lda(sent)
+              asm.inc
+              asm.sta(sent)
+              asm.bit(0x0F)
+              asm.bne(kept)
+              asm.sec
+              asm.sbc(0x10)
+              asm.sta(sent)
+              asm.label(kept)
+              asm.sta(asm.abs(h::APUIO0))
+            end
+
+            # rt_spc_rest (a subroutine, every register kept): the turns a blank left (REST_DUE),
+            # sent now that the pass's copies are made, or as a wait for the next blank begins. The
+            # mailboxes are held around it as around a command of the game's (#emit_busy), so a
+            # blank that lands meanwhile leaves its mark owed.
+            def emit_rest_sent(asm, memory)
+              at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
+              asm.label("rt_spc_rest")
+              asm.php
+              asm.rep(0x30)
+              asm.pha
+              asm.phx
+              asm.phy
+              asm.stz(at.call(SPLIT_BLANK)) # from here the blank sends what it finds
+              asm.stz(at.call(REST_DUE))
+              # Claimed before the look: a blank that landed between a look and a later claim
+              # would send the list, and this would then send every turn of the ring again.
+              emit_busy(asm, memory, "rt_spc_rest_free")
+              asm.ldx(at.call(ASK_RING_HEAD))
+              asm.cpx(at.call(ASK_RING_TAIL))
+              asm.beq("rt_spc_rest_sent")
+              asm.jsr(asm.abs("rt_spc_ring_sent"))
+              asm.bcc("rt_spc_rest_sent")
+              asm.inc(at.call(MARKS_LATE))
+              asm.label("rt_spc_rest_sent")
+              emit_free(asm, memory, "rt_spc_rest_free")
+              asm.ply
+              asm.plx
+              asm.pla
+              asm.plp
               asm.rts
             end
 
@@ -1151,16 +1228,16 @@ module VBlank
               asm.beq("rt_spc_frame_mark_alone")
               asm.lda(near.call(BUSY))
               asm.bne("rt_spc_frame_mark_held")
-              asm.lda(near.call(FIRST_BLANK_TOLD))
+              asm.lda(near.call(MARKS)) # nought at the first blank, and once in 65,536 after
               asm.beq("rt_spc_frame_mark_first")
+              asm.inc
+              asm.sta(near.call(MARKS))
               asm.sep(0x20)
               asm.lda(near.call(Sound::SENT))
               asm.clc
               asm.adc(0x10) # the counter's nibble, which wraps by itself
               asm.sta(near.call(Sound::SENT))
-              asm.rep(0x20)
-              asm.inc(near.call(MARKS))
-              asm.jsr(asm.abs("rt_spc_ring_sent"))
+              asm.jsr(asm.abs("rt_spc_ring_sent_narrow")) # A is 8 bits wide already
               asm.bcs("rt_spc_frame_mark_late")
               asm.rts
               asm.label("rt_spc_frame_mark_late")
@@ -1171,12 +1248,19 @@ module VBlank
               asm.inc(at.call(MARKS_LATE))
               asm.rts
               # The first blank the program hears of starts its timer, so its counter goes at once,
-              # its turns after it: waiting for a turn to be set out would start every wake late.
-              # No timer runs yet, so no wake can fall between the two.
+              # alone: a turn written close behind it can be read with it, and the program then
+              # starts the timer later. Where the pass's copies are yet to be made its turns all go
+              # after them; no timer runs yet, so no wake can fall between. MARKS is nought again
+              # once every 65,536 blanks: that one blank's turns can miss a wake, and costing every
+              # blank a flag of its own would be worse.
               asm.label("rt_spc_frame_mark_first")
-              asm.lda(1)
-              asm.sta(near.call(FIRST_BLANK_TOLD))
               SoundProgram.emit_blank_stored(asm, memory)
+              asm.lda(at.call(SPLIT_BLANK))
+              asm.beq("rt_spc_frame_mark_first_now")
+              asm.lda(1)
+              asm.sta(at.call(REST_DUE))
+              asm.rts
+              asm.label("rt_spc_frame_mark_first_now")
               asm.jsr(asm.abs("rt_spc_ring_sent"))
               asm.bcs("rt_spc_frame_mark_first_late")
               asm.rts
@@ -1187,8 +1271,6 @@ module VBlank
               asm.inc(at.call(OWED)) # its counter goes with its turns (#emit_mark_counted)
               asm.rts
               asm.label("rt_spc_frame_mark_alone")
-              asm.lda(1)
-              asm.sta(near.call(FIRST_BLANK_TOLD))
               SoundProgram.emit_blank_stored(asm, memory)
               asm.label("rt_spc_frame_mark_done")
               asm.rts
@@ -4850,6 +4932,8 @@ module VBlank
                 eor :a, direct(Sound::LAST_ANSWERED)
                 and_ :a, imm(0x0F)
                 bne "turn_next_there"
+                mov :a, direct(TURN_MORE_HELD)
+                bne "turn_look" # the blank's further turns are on their way
                 dec :y
                 bne "turn_look"
                 label "turn_done"

@@ -453,6 +453,7 @@ module VBlank
                   mov direct(SoundProgram::BLANK_LAST), :a
                   mov direct(SoundProgram::BLANK_OWED), imm(0)
                   mov direct(SoundProgram::TICK_HELD), imm(0)
+                  mov direct(SoundProgram::TURN_MORE_HELD), imm(0)
                 end
               end
               SoundProgram.emit_log_start(spc, ends: !player.ends.nil?) if player
@@ -503,17 +504,29 @@ module VBlank
                   bra "wait"
                   label "dispatch" # A the command, its numbers in Strikes::COMMAND_COPY
                 else
+                  if player&.timer # whether more of the blank's turns follow, before this one is answered
+                    mov :a, direct(ports[1])
+                    if player.at_rows
+                      cmp :a, imm(SoundProgram::ROW_SONG)
+                      bne "wait_not_row_song"
+                      jmp "row_song"
+                      label "wait_not_row_song"
+                    end
+                    and_ :a, imm(SoundProgram::TURN_MORE)
+                    mov direct(SoundProgram::TURN_MORE_HELD), :a
+                  end
                   if SoundProgram.takes_effect_bits?(player)
                     bbc direct_bit(ports[1], SoundProgram::EFFECT_BITS_BIT), "wait_command"
                     jmp "effect_bits" # the pass's asks, taken in at once (SoundProgram#emit_effect_bits_taken)
                     label "wait_command"
                   end
-                  if player&.at_rows
+                  if player&.at_rows && !player.timer
                     bbc direct_bit(ports[1], SoundProgram::ROW_SONG_BIT), "wait_command_song"
                     jmp "row_song" # a song asked at a screen row (SoundProgram#emit_wake)
                     label "wait_command_song"
                   end
                   mov :a, direct(ports[1])
+                  and_ :a, imm(0xFF ^ SoundProgram::TURN_MORE) if player&.timer
                 end
                 cmp :a, imm(WRITE_DSP)
                 bne "flag_bits"

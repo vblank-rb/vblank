@@ -95,14 +95,17 @@ module VBlank
           # at screen rows, the place of the row send (rt_row_send, which the pass and the timed
           # interrupt both go through) as an Interrupt too: where it starts and where its word has
           # been sent. +holds+ are the Holds the build has. Their arrivals are logged
-          # (Core#log_arrivals_at).
-          def start(probe, blank_interrupt:, row_send: nil, holds: [])
+          # (Core#log_arrivals_at). +rest_hold+ is the one of +holds+ around the send of the turns a
+          # blank left for after the pass's copies (Runtime::SoundProgram, "A blank's turns, the
+          # first now"): the probe logs no more places than it has for it.
+          def start(probe, blank_interrupt:, row_send: nil, holds: [], rest_hold: nil)
             probe.take_sound_writes
             probe.take_port_reads
             probe.take_timer_ticks
             probe.take_timer_looks
             places = { blank_start: blank_interrupt.start, blank_done: blank_interrupt.done }
             places.merge!(row_start: row_send.start, row_done: row_send.done) if row_send
+            @rest = rest_hold && holds.index(rest_hold)
             holds.each_with_index do |hold, at|
               places.merge!([:hold_set, at] => hold.set, [:hold_free, at] => hold.free, [:hold_done, at] => hold.done)
             end
@@ -249,11 +252,23 @@ module VBlank
             moment_of(seen)
           end
 
+          # Whether blank +number+ sent its first turn alone, with more behind it (TURN_MORE), so
+          # the rest went after it (#words_sent_within_blank_work?). Asked by the tests that show
+          # the runtime takes this path.
+          def words_split?(number)
+            counter = @marks[number - 1] or return false
+            first = turns_of(number, counter).first or return false
+
+            first.command.anybits?(Runtime::SoundProgram::TURN_MORE)
+          end
+
           # Whether the 65816 sent every turn blank +number+ sent by the runtime's own paths: the
-          # write of the last turn came inside the interrupt that wrote the blank's counter, or at
-          # the owed send of a hold the interrupt came inside (#owed_send_after?). A turn sent any
-          # other way was sent by something the interpreter's stamp at the blank does not describe,
-          # so no tick can excuse the wake that missed it.
+          # write of the last turn came inside the interrupt that wrote the blank's counter, at
+          # the owed send of a hold the interrupt came inside (#owed_send_after?), or, where the
+          # blank's first turn said more followed (or it is blank 1, which sends none of its own),
+          # in the send of the rest before the next blank (#rest_send_after?): the sound unit holds
+          # its wake for those. A turn sent any other way was sent by something the interpreter's
+          # stamp at the blank does not describe, so no tick can excuse the wake that missed it.
           #
           # It is the write that is held to the interrupt and not the sound unit's read: a sound
           # unit that is in a wake when the blank writes reads the word when the wake ends, after
@@ -266,7 +281,8 @@ module VBlank
             run, last = blank_run_and_last_turn(number)
             return false unless run
 
-            last.written_master < run.last || owed_send_after?(run, last.written_master)
+            last.written_master < run.last || owed_send_after?(run, last.written_master) ||
+              rest_send_after?(number, run, last.written_master)
           end
 
           # Whether blank +number+ left its turns to the owed send of a hold: the last one was
@@ -329,11 +345,13 @@ module VBlank
           end
 
           # The run that was going on at master clock +moment+, as [arrived, done], of the blank's
-          # interrupt (+kind+ :blank) or the row send (:row): the last arrival at its start at or
-          # before the moment, and the first arrival at its done after that. Nil where none.
+          # interrupt (+kind+ :blank), the row send (:row) or the send of the rest (:rest): the last
+          # arrival at its start at or before the moment, and the first arrival at its done after
+          # that. Nil where none.
           def run_around(kind, moment)
-            arrived = @arrivals[:"#{kind}_start"].reverse_each.find { |at| at <= moment } or return nil
-            done = @arrivals[:"#{kind}_done"].find { |at| at >= arrived } or return nil
+            start, finish = kind == :rest ? [[:hold_set, @rest], [:hold_done, @rest]] : [:"#{kind}_start", :"#{kind}_done"]
+            arrived = @arrivals[start].reverse_each.find { |at| at <= moment } or return nil
+            done = @arrivals[finish].find { |at| at >= arrived } or return nil
 
             [arrived, done]
           end
@@ -362,6 +380,17 @@ module VBlank
 
               free >= run.last && written >= free && written < done
             end
+          end
+
+          # Whether a write at master clock +written+, after blank +number+'s interrupt +run+, is in
+          # the send of the turns that blank left (#words_split?): inside a run of that send, with
+          # no other blank arriving between the interrupt and the write.
+          def rest_send_after?(number, run, written)
+            return false unless number == 1 || words_split?(number) # blank 1 leaves all its turns
+            return false if @arrivals[:blank_start].any? { |at| at > run.first && at <= written }
+
+            rest = run_around(:rest, written)
+            !rest.nil? && written < rest.last
           end
 
           def key_on?(write)
