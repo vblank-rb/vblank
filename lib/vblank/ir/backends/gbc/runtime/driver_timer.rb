@@ -1409,7 +1409,13 @@ module VBlank
               asm.load_high(:a, Console::GBCHardware::LY)
               asm.sub_a(Console::GBCHardware::SCREEN_HEIGHT - LINES_HELD_BEFORE_BLANK)
               asm.cp_a(LINES_HELD_BEFORE_BLANK)
-              asm.jump_relative(:nc, "#{name}_plays")
+              asm.jump_relative(:c, "#{name}_near_blank")
+              # A blank that has begun and whose interrupt is not taken yet, which a wake holds
+              # off until it ends: its copies would run into the frame.
+              asm.load_high(:a, Console::GBCHardware::IF)
+              asm.and_a(Console::GBCHardware::INT_VBLANK)
+              asm.jump_relative(:z, "#{name}_plays")
+              asm.label("#{name}_near_blank")
               emit_jump_unless_copies(asm, memory, "#{name}_plays")
               asm.label("#{name}_holds")
               asm.load(:hl, memory[HELD_FOR_BLANK])

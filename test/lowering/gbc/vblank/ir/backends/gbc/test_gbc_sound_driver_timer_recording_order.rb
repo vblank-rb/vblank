@@ -279,6 +279,12 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
     played(recording_game(every: 1, driver: { interrupts_per_second: Game::WAKES }, loop_it: false), frames: 60)
   end
 
+  # A wake that comes due in a blank whose interrupt is not taken yet holds the interrupt off until
+  # it ends, and the blank's copies then run into the frame, so it waits for them.
+  def test_a_wake_in_a_blank_not_yet_taken_leaves_the_copies_in_the_blank
+    played(recording_game(every: 5, driver: { interrupts_per_second: Game::WAKES }), frames: 180)
+  end
+
   # A play or a stop is logged after every wake due before the game made it, though a line's
   # interrupt finds a wake as much as a line late, and after every blank passed by then.
   def test_a_play_or_stop_is_logged_after_the_wakes_and_blanks_before_it
