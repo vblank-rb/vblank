@@ -3,7 +3,9 @@
 # A held note with a vibrato or a list of duties sounds the same while the game moves the music
 # volume. A move strikes the note again, and on a timer that wakes more than once a frame no
 # frame of the shapes need be due on that wake, so the strike itself has to carry the pitch and
-# the duty the note is on. The sound log tells nothing of this, so the recorded sound is measured.
+# the duty the note is on. The sound log tells nothing of this, so the recorded sound is measured:
+# a runtime's wave is high and low at the same samples with the volume moving or still, and a
+# console's chip, whose wave starts again at a strike, spends the same share of its time at each.
 #
 # Each player's test includes this and says which it is (+player+, a SoundRecording's +on:+), and
 # +console+ where it is not the Advance, +wakes+ where its timer cannot make these rates, and
@@ -11,17 +13,19 @@
 module ShapesUnderAMovingVolume
   def test_a_vibrato_stays_off_its_own_pitch_while_the_volume_moves
     wakes.each do |rate|
-      still, moving = [false, true].map { |moves| share_at_own_pitch(samples_of(rate, moves, vibrato: { depth: 15, speed: 8 })) }
+      still, moving = [false, true].map { |moves| samples_of(rate, moves, vibrato: { depth: 15, speed: 8 }) }
+      next assert_same_wave(still, moving, rate) unless player == :cartridge
 
-      assert_operator moving, :<=, still + 1.0, "#{rate} wakes a second: percent of the time at the note's own pitch"
+      assert_operator share_at_own_pitch(moving), :<=, share_at_own_pitch(still) + 1.0, "#{rate} wakes a second: percent of the time at the note's own pitch"
     end
   end
 
   def test_a_list_of_duties_keeps_its_shapes_while_the_volume_moves
     wakes.each do |rate|
-      still, moving = [false, true].map { |moves| share_high(samples_of(rate, moves, duty: %i[eighth half half half])) }
+      still, moving = [false, true].map { |moves| samples_of(rate, moves, duty: %i[eighth half half half]) }
+      next assert_same_wave(still, moving, rate) unless player == :cartridge
 
-      assert_in_delta still, moving, 1.0, "#{rate} wakes a second: percent of the wave that is high"
+      assert_in_delta share_high(still), share_high(moving), 1.0, "#{rate} wakes a second: percent of the wave that is high"
     end
   end
 
@@ -29,11 +33,16 @@ module ShapesUnderAMovingVolume
   private def wakes = [120, 250]
   private def only = :square1
 
-  private def samples_of(rate, moves, **part)
+  private def assert_same_wave((still, _), (moving, _), rate)
+    differing = high(still).zip(high(moving)).count { |one, other| one != other }
+
+    assert_equal 0, differing, "#{rate} wakes a second: samples high in one run and low in the other"
+  end
+
+  private def game_of(rate, moves, **part)
     notes = [VBlank::Audio::Score::Note.new(at: 0, key: :C5, length: 4000)]
     tune = VBlank::Audio::Score.new(tempo: 150, parts: [VBlank::Audio::Score::Part.new(notes: notes, **part)])
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: console))
-    b.instance_eval do
+    proc do
       screen :bitmap
       enable_sound
       sound_driver interrupts_per_second: rate
@@ -49,6 +58,11 @@ module ShapesUnderAMovingVolume
         end
       end
     end
+  end
+
+  private def samples_of(rate, moves, **part)
+    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: console))
+    b.instance_eval(&game_of(rate, moves, **part))
     b.finalize_program
     recording = VBlank::Diagnostics::SoundRecording.of(b.program, on: player, frames: 180, only: only)
     recording.samples.drop(recording.rate) # the first second: the note starting
