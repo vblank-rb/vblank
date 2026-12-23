@@ -138,16 +138,16 @@ module VBlank
 
             past = @emitter.gensym
             choices.each do |var, value, scene|
-              not_this = @emitter.gensym
+              next_choice = @emitter.gensym
               @primitives.load_var(ACC, var)
               @emitter.emit(ASM.cmp_imm(ACC, value))
-              @emitter.emit_branch(:bcond, not_this, cond: :ne)
+              @emitter.emit_branch(:bcond, next_choice, cond: :ne)
               @primitives.load_var(ACC, MARKERS.fetch(:pass))
               @emitter.emit(ASM.cmp_imm(ACC, scene_number(scene)))
-              @emitter.emit_branch(:bcond, not_this, cond: :eq)
+              @emitter.emit_branch(:bcond, next_choice, cond: :eq)
               @emitter.emit(ASM.cmp_imm(ACC, 0))
               @emitter.emit_branch(:bcond, past, cond: :ne)
-              @emitter.place_label(not_this)
+              @emitter.place_label(next_choice)
             end
             yield
             @emitter.place_label(past)

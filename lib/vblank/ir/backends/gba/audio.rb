@@ -2457,7 +2457,7 @@ module VBlank
               @primitives.load_var(ACC, EFFECTS_MOVE_ON)
               e.emit(ASM.cmp_imm(ACC, 0))
               e.emit_branch(:bcond, started, cond: :ne)
-              e.emit(ASM.orr_imm(frame, frame, STARTED_THIS_FRAME))
+              e.emit(ASM.orr_imm(frame, frame, JUST_STARTED))
               e.place_label(started)
             end
             e.emit(ASM.str_offset(frame, slot, EFFECT_FRAME))
@@ -2505,10 +2505,10 @@ module VBlank
           # frame it starts on, too soon after its start, never moves it on, and its first note lasts
           # past the frame (Reference::Player#play_effects_first_pass). The next frame's first walk takes
           # the bit off. Kept in the frame rather than the state, which the game reads as it asks.
-          STARTED_THIS_FRAME = 0x4000_0000
+          JUST_STARTED = 0x4000_0000
 
           # Inline, for an effect sounding, with the effects on a timer: on to +onward+ in the first walk
-          # of a frame (EFFECTS_MOVE_ON nought), taking STARTED_THIS_FRAME off where it is on; on to
+          # of a frame (EFFECTS_MOVE_ON nought), taking JUST_STARTED off where it is on; on to
           # +onward+ in a tick's walk for one that has it. +frame+ is free.
           def emit_effect_left_while_starting(frame, slot, onward)
             e = @emitter
@@ -2517,11 +2517,11 @@ module VBlank
             e.emit(ASM.ldr_offset(frame, slot, EFFECT_FRAME))
             e.emit(ASM.cmp_imm(ACC, 0))
             e.emit_branch(:bcond, ticking, cond: :ne)
-            e.emit(ASM.bic_imm(frame, frame, STARTED_THIS_FRAME))
+            e.emit(ASM.bic_imm(frame, frame, JUST_STARTED))
             e.emit(ASM.str_offset(frame, slot, EFFECT_FRAME))
             e.emit_branch(:b, onward)
             e.place_label(ticking)
-            e.emit(ASM.tst_imm(frame, STARTED_THIS_FRAME))
+            e.emit(ASM.tst_imm(frame, JUST_STARTED))
             return e.emit_branch(:bcond, onward, cond: :ne) unless @effect_tempo_step
 
             # On a driver's interrupt, a tick on a later interrupt than the first moves it on.
@@ -2530,7 +2530,7 @@ module VBlank
             @primitives.load_var(ACC, STARTED_MOVE_ON)
             e.emit(ASM.cmp_imm(ACC, 0))
             e.emit_branch(:bcond, onward, cond: :eq)
-            e.emit(ASM.bic_imm(frame, frame, STARTED_THIS_FRAME))
+            e.emit(ASM.bic_imm(frame, frame, JUST_STARTED))
             e.emit(ASM.str_offset(frame, slot, EFFECT_FRAME))
             e.place_label(moving)
           end

@@ -100,7 +100,7 @@ module VBlank
           ROUTINES = [AT_POWER_ON, AFTER_WAIT, FIRST_READING, SET, ADD_OFFSET, SEND, RECEIVE].freeze
 
           # 1 once the chip has been read since the last wait for the screen.
-          READ_THIS_PASS = :__clock_read_this_pass
+          READ_SINCE_WAIT = :__clock_read_since_wait
 
           # Where the copy of each reading the game reads is kept...
           def self.var(reading) = :"__clock_#{reading}"
@@ -183,7 +183,7 @@ module VBlank
             return unless @used
 
             @emitter.emit(ASM.load_immediate(ACC, 0))
-            @primitives.store_var(ACC, READ_THIS_PASS)
+            @primitives.store_var(ACC, READ_SINCE_WAIT)
           end
 
           # A time the game sets: each part worked out into where it waits, and then the routine
@@ -225,7 +225,7 @@ module VBlank
           # Four instructions on a reading the chip has already answered for this pass.
           def emit_read_chip_if_not_yet
             read = @emitter.gensym
-            @primitives.load_var(ACC, READ_THIS_PASS)
+            @primitives.load_var(ACC, READ_SINCE_WAIT)
             @emitter.emit(ASM.cmp_imm(ACC, 0))
             @emitter.emit_branch(:bcond, read, cond: :ne)
             @placement.emit_call_cold_routine(FIRST_READING)
@@ -240,7 +240,7 @@ module VBlank
             @emitter.place_label(FIRST_READING)
             @emitter.emit(ASM.push(*kept, LR))
             @emitter.emit(ASM.load_immediate(ACC, 1))
-            @primitives.store_var(ACC, READ_THIS_PASS)
+            @primitives.store_var(ACC, READ_SINCE_WAIT)
             @emitter.emit_branch(:bl, AFTER_WAIT)
             @emitter.emit(ASM.pop(*kept, PC))
             @emitter.place_label(DerivedNames.routine_end(FIRST_READING))

@@ -1733,8 +1733,8 @@ module VBlank
           # the game's (EffectStrikes).
           emit_irq_source(@audio.strikes.interrupt_bit) { @audio.strikes.emit_alarm_answered } if @audio.striking?
           irq_timers.each do |name, timer|
-            nests_this = @nests_timer_handlers && !@boundary_calls.answered_at_wait?(name)
-            emit_irq_source(timer_irq_bit(timer.rate), enabled_only: nests_this) do
+            nested = @nests_timer_handlers && !@boundary_calls.answered_at_wait?(name)
+            emit_irq_source(timer_irq_bit(timer.rate), enabled_only: nested) do
               # Where this handler's first instruction sits, kept so a profile can count how
               # many ticks really arrived. A handler's body is emitted inline here rather than
               # as a routine of its own, so there is no name in the profile to count — but its
@@ -1757,7 +1757,7 @@ module VBlank
                 end
               end
               @audio.emit_interrupt_handler_run do
-                if nests_this
+                if nested
                   emit_nested_timer_handler(&body)
                 else
                   body.call
