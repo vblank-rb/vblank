@@ -363,7 +363,7 @@ module VBlank
             count
           end
 
-          def keep_chip_read(entries, song_ticks, wakes, chips: chips_now, on_68000: (wakes_stepped_on_the_68000 unless wakes))
+          def keep_chip_read(entries, song_ticks, wakes, chips: chips_now, on_68000: (wakes_stepped_on_68000 unless wakes))
             @chip_reads << [entries, chips]
             @song_ticks_at_chip_reads << song_ticks
             @wakes_at_chip_reads << wakes
@@ -373,7 +373,7 @@ module VBlank
           # The wakes the 68000 has played: its timer's, or nil where it is part way through one
           # (the wait plays wakes outside the interrupts), or else the frames its player has run.
           # Nil where neither is watched.
-          def wakes_stepped_on_the_68000
+          def wakes_stepped_on_68000
             return @frame_clock&.count(:wake) unless @sound_clock
 
             @sound_clock.count(:wake) if @sound_clock.count(:wake) == @sound_clock.count(:wake_returns)
