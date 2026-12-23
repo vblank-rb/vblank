@@ -442,8 +442,11 @@ module VBlank
         # its note started before it, so the note starts at its very beginning are not starts.
         from = @sides.any?(&:sounding_at_start?) ? MAX_START_SECONDS : -Float::INFINITY
         wanted = @sides[0].note_spans.select { |span| span.start <= covered && span.start >= from }
-        heard = @sides[1].note_spans.map { |span| NoteSpan.new(start: span.start - @lag, stop: span.stop && span.stop - @lag) }
-                         .select { |span| span.start <= covered && span.start >= from }
+        # The second's notes on the first's clock, and the same on its own, to be read from it: a
+        # moment moved by the lag and back again can round off a sample.
+        moved = @sides[1].note_spans.map { |span| NoteSpan.new(start: span.start - @lag, stop: span.stop && span.stop - @lag) }
+        kept = moved.zip(@sides[1].note_spans).select { |span, _| span.start <= covered && span.start >= from }
+        heard, own = kept.map(&:first), kept.map(&:last)
         taken = {}
         differences = []
         wanted.each do |span|
@@ -455,7 +458,7 @@ module VBlank
           end
 
           taken[near] = true
-          @note_pairs << [span, heard[near].with(start: heard[near].start + @lag)]
+          @note_pairs << [span, own[near]]
           other = heard[near]
           differences << Difference.new(at: at, kind: :onset, expected: at, got: other.start) if (other.start - at).abs > ONSET_APART_SECONDS
           if span.stop && other.stop && (other.stop - span.stop).abs > OFFSET_APART_SECONDS

@@ -410,6 +410,16 @@ class TestSoundMatch < Minitest::Test
     refute_match(/same recording/, result.report)
   end
 
+  # The second starts late in full, so its note ends late too: both ends of it are brought back.
+  def test_a_short_recording_low_and_late_is_still_judged
+    ours = recorded(once(a_recording(length: 0.16), at: 0.1))
+    low = recorded(once(a_recording(length: 0.16, cents: -300), at: 0.164))
+    result = SoundMatch.compare(ours, low, recorded: true)
+
+    assert_equal 1, result.judged, result.report
+    assert_includes result.differences.map(&:kind), :transposed, result.report
+  end
+
   # A note the chip's noise generator plays is no recording, so its pitch is not read: it is listed.
   def test_a_note_the_noise_generator_plays_is_listed_and_not_judged
     ours = recorded(three_of_a_recording)
@@ -512,6 +522,14 @@ class TestSoundMatch < Minitest::Test
     starts = [0, 1, 2].map { ((0.1 + (_1 * start_apart)) * 44_100).round }
     samples = Array.new(starts.last + one.size + 8_820, 0.0)
     starts.each { |from| one.each_with_index { |value, i| samples[from + i] = value } }
+    samples
+  end
+
+  # +one+ struck +at+ seconds into half a second and more of silence.
+  def once(one, at:)
+    from = (at * 44_100).round
+    samples = Array.new(from + one.size + 8_820, 0.0)
+    one.each_with_index { |value, i| samples[from + i] = value }
     samples
   end
 
