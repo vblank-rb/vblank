@@ -389,6 +389,17 @@ module VBlank
         key && make_array_room(array, @paths[array] ||= key.path, place)
       end
 
+      # Makes the pool of each Array in +made+ (setup's Arrays made with `capacity:`, each to its
+      # PerFrameVerbs::SpritePlace) that holds things drawn as sprites and that no line of the game
+      # met. Setup's places still hold it, so Ruby holds its things, and they are shown.
+      def make_unmet_drawn_rooms(made)
+        made.each do |array, place|
+          next if @array_rooms.key?(array) || !drawn_things_array?(array) || !path_of(array)
+
+          changed_array_room(array, place.made_at, sized: false)
+        end
+      end
+
       # Does +array+, an Array setup made, hold things of a Struct that is `drawn_as` a picture?
       def drawn_things_array?(array)
         first = array.first

@@ -1556,24 +1556,26 @@ module VBlank
       def compiled_array_settings(array) = @ruby_compiler_array_settings.fetch(array, ArraySettings::NONE)
 
       # Where setup made an Array with `capacity:` among the sprites, the layer open there
-      # (+layer+), and the setup of the scene being declared there (+scene_setup+,
-      # SceneParts::Setup, or nil outside one): an Array of Structs drawn as sprites takes that
+      # (+layer+), the setup of the scene being declared there (+scene_setup+, SceneParts::Setup,
+      # or nil outside one) and the game's line that made it (+made_at+): an Array of Structs
+      # drawn as sprites takes that
       # place when its pool is declared (#declaring_where_made), so its things are in front of the
       # sprites declared before it and behind those declared after, in that layer and that scene, as
       # a sprite or a pool declared on that line would be. An object of its own, never equal to
       # another, so each Array's place is found by identity.
       class SpritePlace
-        attr_reader :layer, :scene_setup
+        attr_reader :layer, :scene_setup, :made_at
 
-        def initialize(layer, scene_setup)
+        def initialize(layer, scene_setup, made_at)
           @layer = layer
           @scene_setup = scene_setup
+          @made_at = made_at
         end
       end
 
       # +array+, made by setup with `capacity:` (ArraySettings.make): its place among the sprites (SpritePlace).
       def note_array_made(array)
-        place = SpritePlace.new(@current_layer, @scene_setup)
+        place = SpritePlace.new(@current_layer, @scene_setup, Messages::AuthorSource.author_file_and_line)
         @sprite_objects << place
         (@ruby_compiler_sprite_places ||= {}.compare_by_identity)[array] = place
       end
@@ -2784,6 +2786,8 @@ module VBlank
         super(emitted, default_screen_mode, holding_back: holding_back)
         walk_late_loop
         super(emitted, default_screen_mode, holding_back: holding_back) if RoomSearch.emit_full_room_code!(self, object_rooms)
+        # The first call ends once every line of the game is walked.
+        @ruby_compiler_places.make_unmet_drawn_rooms(@ruby_compiler_sprite_places || {}) if holding_back
       end
 
       def recorded_loop_gates = @ruby_compiler_places.loop_gates
