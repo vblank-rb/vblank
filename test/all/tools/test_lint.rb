@@ -79,6 +79,26 @@ class TestLint < Minitest::Test
     assert_operator lines.length, :>, 4
   end
 
+  # The repository's lines end with a line feed alone, on Windows too: the hook stages what it
+  # mends, and `check` then refuses a carriage return.
+  def test_a_mended_file_ends_its_lines_with_a_line_feed_alone
+    with_scratch_file("") do |path|
+      File.binwrite(path, "class Thing\n  X = 1\n\nend\n")
+      Lint.mend_whitespace([path])
+
+      assert_equal "class Thing\n  X = 1\nend\n", File.binread(path)
+    end
+  end
+
+  def test_a_fixed_file_ends_its_lines_with_a_line_feed_alone
+    with_scratch_file("") do |path|
+      File.binwrite(path, "class Thing\n  X = 1\n\nend\n")
+      capture_subprocess_io { Lint.fix([path]) }
+
+      assert_equal "class Thing\n  X = 1\nend\n", File.binread(path)
+    end
+  end
+
   private
 
   # A file in a folder of its own whose .rubocop.yml holds the project's line length, so the run

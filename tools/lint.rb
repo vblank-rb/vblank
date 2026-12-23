@@ -124,8 +124,21 @@ module Lint
     return if files.empty?
 
     cops = (MECHANICAL_COPS - ["Layout/LineLength"]).join(",")
-    system("bundle", "exec", "rubocop", "-a", "--only", cops, "--force-exclusion", "--format", "quiet", *files,
-           chdir: root)
+    with_line_feeds_restored(files) do
+      system("bundle", "exec", "rubocop", "-a", "--only", cops, "--force-exclusion", "--format", "quiet", *files,
+             chdir: root)
+    end
+  end
+
+  # RuboCop writes a file it corrects in text mode, so on Windows its lines then end with CR LF,
+  # which Layout/EndOfLine refuses. Each file rewritten in the block gets its line feeds back.
+  def with_line_feeds_restored(files)
+    before = files.map { |file| File.expand_path(file, root) }.to_h { |path| [path, File.binread(path)] }
+    yield
+    before.each do |path, old|
+      new = File.binread(path)
+      File.binwrite(path, new.gsub("\r\n", "\n")) unless new == old
+    end
   end
 
   # With no files named, only the comment paragraphs on lines changed against main are rewrapped,
@@ -138,8 +151,10 @@ module Lint
       return
     end
 
-    system("bundle", "exec", "rubocop", "-a", "--only", MECHANICAL_COPS.join(","), "--force-exclusion",
-           "--format", "quiet", *files, chdir: root)
+    with_line_feeds_restored(files) do
+      system("bundle", "exec", "rubocop", "-a", "--only", MECHANICAL_COPS.join(","), "--force-exclusion",
+             "--format", "quiet", *files, chdir: root)
+    end
     require_relative "comment_rewrap"
     only_lines = named ? {} : added_lines_against_main(files).transform_keys { |file| File.expand_path(file, root) }
     CommentRewrap.rewrap_files(files.map { |file| File.expand_path(file, root) }, only_lines: only_lines).each do |path|
