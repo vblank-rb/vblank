@@ -22,6 +22,12 @@ module VBlank
 
       # Plays a song of the list, and returns the list so calls chain.
       #
+      # A plain request waits for the end of the pass, so the song is first heard on the next
+      # frame. `now: true` starts it at the line that asks, for a game that must match an
+      # original whose sounds start at once, or a sound that must not wait for a long pass. It
+      # costs time in the pass, and a game with little time to spare can lose frames. See
+      # `play_song`.
+      #
       # ```ruby
       # music.play :forest
       # music.play level, now: true
@@ -29,8 +35,7 @@ module VBlank
       #
       # * `which` - the song: a name the list was given, a number counting from 0, or a number the
       #   game works out as it runs.
-      # * `now:` - true to start the song here rather than on the next frame, as with
-      #   `play_song`.
+      # * `now:` - true to start the song at this line, as with `play_song`.
       # * `sent_after_rows:` - the screen row the request is sent at, as with `play_song`.
       def play(which, now: false, sent_after_rows: nil, **renamed_options)
         @builder.play_from_list(@name, entry_number(which), now: now, sent_after_rows: sent_after_rows, **renamed_options)

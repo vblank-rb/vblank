@@ -54,6 +54,10 @@ module VBlank
       # boom.play                              # once, at full volume
       # ```
       #
+      # It takes no `now:`: the recording takes its place in the mix at this line, and is heard
+      # from the next sound the console makes. On the Genesis, in a game with `sound_driver`,
+      # the driver's next wake starts it. #stop is the same.
+      #
       # * `loop:` - true to start again from the start each time it ends, until #stop.
       # * `volume:` - how loud it plays: `:full`, `:three_quarter`, `:half`, `:quarter` or `:mute`.
       # * `pitch:` - the note to play it at, such as `:C4` or `:Fs4`.

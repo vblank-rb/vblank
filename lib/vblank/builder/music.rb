@@ -100,18 +100,27 @@ module VBlank
       # once or every frame, from a branch or a scene. Naming a different song starts that one
       # from its beginning, and `stop_music` silences it.
       #
-      # A song named here starts on the next frame. A game rebuilt to match a cartridge whose
-      # sound runs after its game logic writes `now: true` to start it right here.
+      # ### When the song starts
+      #
+      # A plain request waits for the end of the pass (the game's work for one frame), so the
+      # song is first heard on the next frame. That is right for most games.
+      #
+      # `now: true` does not wait: the request starts at the line that asks. Write it in a game
+      # that must match an original whose sounds start at once, or for a sound that must not
+      # wait for a long pass. It costs time in the pass, since the game does the work of
+      # starting the sound there, and a game with little time to spare can lose frames. In a
+      # game with `sound_driver`, the request goes to the driver at the line, and the sound
+      # starts there or on the driver's next wake, as the console does it (`sound_driver`).
       #
       # ```ruby
       # play_song :gameplay
+      # play_song :boss, now: true
       # ```
       #
       # * `name` - the song's name, from `song`.
-      # * `now:` - `true` to start it here, and play its second frame on the next frame,
-      #   instead of starting on the next frame. In a game whose sound driver has a timer, the song
-      #   is sent at the moment of the call instead, and the first wake after it takes it up (DOS
-      #   still starts it at the call).
+      # * `now:` - `true` to start the song at this line. With no `sound_driver` its first frame
+      #   plays here and its second on the next frame. With a driver's timer the song goes to the
+      #   driver at the call (see above).
       # * `sent_after_rows:` - the screen row the request is sent at, counted from the start of the
       #   vertical blank, in the pass that asks. The sound driver picks it up on its next wake, and where
       #   a song's start sets the effects' count, the count is set there (`sound_driver`).

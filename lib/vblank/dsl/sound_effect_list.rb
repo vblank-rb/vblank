@@ -13,12 +13,21 @@ module VBlank
     # ```
     #
     # Each effect plays once, over the song that is playing, from the frame after it is asked
-    # for. Asked for again while it still sounds, it starts again from its first note. A number
-    # the game works out that names no effect plays nothing.
+    # for, or from the line that asks with `now: true`. Asked for again while it still sounds,
+    # it starts again from its first note. A number the game works out that names no effect
+    # plays nothing.
     class SoundEffectList
       include ScoreList
 
       # Plays a sound effect of the list, and returns the list so calls chain.
+      #
+      # A plain request waits for the end of the pass (the game's work for one frame), so the
+      # effect is first heard on the next frame. That is right for most games.
+      #
+      # `now: true` does not wait: the effect starts at the line that asks. Write it in a game
+      # that must match an original whose sounds start at once, or for a sound that must not
+      # wait for a long pass. It costs time in the pass, since the game does the work of
+      # starting the effect there, and a game with little time to spare can lose frames.
       #
       # ```ruby
       # sfx.play :spark, now: true
@@ -26,11 +35,11 @@ module VBlank
       #
       # * `which` - the effect: a name the list was given, a number counting from 0, or a number
       #   the game works out as it runs.
-      # * `now:` - true to start the effect here, its first frame played where it is asked
-      #   for, rather than on the next frame. In a game whose sound driver has a timer, the effect
-      #   is sent at the moment of the call instead, and the first wake after it takes it up. The
-      #   PlayStation's cartridge and the builds for a computer make that; the other cartridges
-      #   refuse it.
+      # * `now:` - true to start the effect at this line. With no `sound_driver` its first frame
+      #   plays here. With a driver's timer the effect goes to the driver at the call, and
+      #   starts there or on the driver's next wake (`sound_driver`). The DOS build refuses that,
+      #   and so does the Advance's cartridge unless the driver wakes once a frame at the
+      #   screen's own rate.
       # * `sent_after_rows:` - the screen row the request is sent at, counted from the start of the
       #   vertical blank, in the pass that asks: the sound driver picks it up on its next wake, part way
       #   through the frame (`sound_driver`).

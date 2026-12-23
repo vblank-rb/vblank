@@ -168,6 +168,10 @@ module VBlank
       # beep 440, duty: :quarter, decay: :slow
       # ```
       #
+      # It takes no `now:`. It sounds at this line, except where the game's sound runs on a sound
+      # driver: there some consoles hold it to the end of the pass, and the PlayStation always
+      # does (`sound.md` has the list).
+      #
       # * `tone` - a sound's name, or its pitch in hertz.
       # * `duty:` - the tone's shape: `:eighth`, `:quarter`, `:half` (the default) or `:three_quarter`.
       # * `decay:` - how fast it fades: `:fast` (the default), `:medium`, `:slow` or `:none`.
@@ -189,6 +193,10 @@ module VBlank
       # noise :hat
       # noise pitch: :low, decay: :slow, volume: 15
       # ```
+      #
+      # It takes no `now:`. It sounds at this line, except where the game's sound runs on a sound
+      # driver: there some consoles hold it to the end of the pass, and the PlayStation always
+      # does (`sound.md` has the list).
       #
       # * `preset` - a built-in sound: `:hit`, `:kick`, `:snare`, `:hat`, `:explosion` or `:zap`.
       #   Leave it out for a plain hit.
@@ -217,6 +225,10 @@ module VBlank
       # wave PULSE_50, :C4
       # ```
       #
+      # It takes no `now:`. It sounds at this line, except where the game's sound runs on a sound
+      # driver: there some consoles hold it to the end of the pass, and the PlayStation always
+      # does (`sound.md` has the list).
+      #
       # * `shape` - the sound quality: `:sine`, `:triangle`, `:sawtooth` or `:square`, or a
       #   waveform of your own as 32 steps from 0 to 15.
       # * `pitch` - a note name such as `:C4` or `:Fs4`, or a pitch in hertz.
@@ -234,7 +246,8 @@ module VBlank
         record(Build.wave(shape: shape, frequency: note_frequency(pitch), volume: volume))
       end
 
-      # Stops the tone that `wave` is holding.
+      # Stops the tone that `wave` is holding. It takes no `now:`, and stops when `wave` would
+      # start.
       def stop_wave
         record(Build.stop_wave)
       end
