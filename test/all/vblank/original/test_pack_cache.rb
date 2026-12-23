@@ -197,6 +197,32 @@ class TestPackCache < Minitest::Test
     end
   end
 
+  # An entry of the same name but shorter is not the one this build made, so a rename refused
+  # over it is said. Windows refuses the rename because the entry is held open. Other systems
+  # rename over an open file, and refuse it in a folder nobody can write.
+  def test_a_shorter_entry_that_cannot_be_replaced_is_said
+    Dir.mktmpdir do |folder|
+      cache = VBlank::Original::PackCache.new(folder)
+      unpacking = UnpackingOfCopy.new(program: halting_program, copy_bytes: "a copy")
+      walls = nil
+      said = warnings_from do
+        held = nil
+        walls = cached_walls(cache, unpacking) do
+          cached_walls(cache, unpacking) { "short" }
+          held = File.open(kept_entries(folder).fetch(0), "rb")
+          File.chmod(0o555, folder)
+          "walls much longer than the other's"
+        end
+      ensure
+        held&.close
+        File.chmod(0o755, folder)
+      end
+
+      assert_equal "walls much longer than the other's", walls
+      assert_includes said, "The data pack was not cached"
+    end
+  end
+
   # A file somebody holds open, as a virus scanner does a moment after it is written, can be
   # neither renamed nor removed on Windows. The build goes on with the pack it made.
   def test_a_build_goes_on_where_its_half_written_entry_is_held_open
