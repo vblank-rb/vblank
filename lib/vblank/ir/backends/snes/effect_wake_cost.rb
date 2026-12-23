@@ -511,12 +511,14 @@ module VBlank
             # it counts their starts ("The asks and the walk together").
             free_decides = free_word_decide_cycles(numbered, effect_songs)
             walk = walk_cycles(numbered, plan.effects.size, effect_songs, effect_voices, free_decides, steps: steps) + song_frame + (heard * each_heard)
-            # A timer under sixty wakes a second can step the wobbles, shapes and swells for two
-            # frames or more in one wake; one that counts frames pays for the count each wake.
+            # A timer under sixty wakes a second can step the wobbles, shapes, swells and slides
+            # for two frames or more in one wake; one that counts frames pays for the count each
+            # wake.
             counted = timer&.shape_step
             frames = counted ? (counted + VBlank::Audio::ShapeClock::FRAME - 1) / VBlank::Audio::ShapeClock::FRAME : 1
             by_frame = (steps ? STEPS : 0) + (swelling.positive? ? SWELL_STEP + (swelling * SWELL_STEP_VOICE) : 0)
-            stepped = (by_frame * frames) + (slides ? SLIDE_STEP : 0) + (counted ? SHAPE_COUNT : 0)
+            by_frame += slides ? SLIDE_STEP : 0
+            stepped = (by_frame * frames) + (counted ? SHAPE_COUNT : 0)
             read_ahead = READ_AHEAD + (song_parts.to_i * READ_AHEAD_PART) + (fades || alone ? square_parts(tunes) * READ_AHEAD_FADE : 0)
             read_ahead += places_ahead_cycles if @places.positive?
             read_ahead += blank_work_cycles if @tick_cycles && @places.positive?

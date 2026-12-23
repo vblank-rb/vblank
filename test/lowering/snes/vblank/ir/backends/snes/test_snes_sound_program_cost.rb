@@ -764,6 +764,19 @@ class TestSNESSoundProgramCost < Minitest::Test
     stepped = wake_phases(climbing, frames: 130).map { |wake| wake[:reading_ahead] - wake[:walked] }.max - MARK_SAMPLES
     assert_operator stepped * cost::CYCLES_A_SAMPLE, :<=, cost::SLIDE_STEP, "the slide's step, in cycles, against its term"
 
+    # A timer of 40 wakes a second has two frames due on some of its wakes, and the slide steps
+    # once for each: the sum counts its term once a frame.
+    slow = VBlank.game("SLOW SLIDE STEP", consoles: %i[gba snes]) do
+      notes = Array.new(16) { |i| VBlank::Audio::Score::Note.new(at: i * 6, key: :C6, length: 6, slide_up: i.even? ? :fast : :medium) }
+      enable_sound
+      sound_driver interrupts_per_second: 40
+      songs(:music, [VBlank::Audio::Score.new(tempo: 60, ticks_per_beat: 24, parts: [VBlank::Audio::Score::Part.new(notes: notes)])]).play 0
+      game_loop {}
+    end
+    two_frames = wake_phases(slow, frames: 130).map { |wake| wake[:reading_ahead] - wake[:walked] }.max - MARK_SAMPLES
+    assert_operator two_frames * cost::CYCLES_A_SAMPLE, :>, cost::SLIDE_STEP, "a wake was found stepping the slide twice"
+    assert_operator two_frames * cost::CYCLES_A_SAMPLE, :<=, 2 * cost::SLIDE_STEP, "two frames of the slide, in cycles, against their terms"
+
     switch = lambda do |slides|
       wakes = wake_phases(switching_songs(EVERY_VOICE, {}, steps: true, slides: slides, notes: 2), frames: 130)
       wakes.filter_map { |wake| wake[:switching] && (wake[:voices_planning] - wake[:switching]) }.max

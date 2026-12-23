@@ -8158,7 +8158,8 @@ module VBlank
             # - player_voice_stop, Y a voice: none of them moves it any more. X is kept.
             # - player_voice_steps, at the end of every wake: every voice's swell held under the music
             #   volume, the slide, then every voice's wobble, then every voice's shape, in the voices'
-            #   order (Reference::Player#finish_frame; a slide logs nothing).
+            #   order (Reference::Player#finish_frame; a slide logs nothing). On a timer that does not
+            #   wake once a frame, all of them once for each frame due (#emit_voice_frames_due).
             #
             # With +swells_at+, where the swell table is (CompactSongs, "Fades"), a song's note held
             # swelling under the music volume is counted too (#emit_swells).
@@ -8204,15 +8205,13 @@ module VBlank
 
                 label "player_voice_steps"
               end
-              frames = [("player_swells" if swells_at), ("player_wobbles" if wobbles_at), ("player_shapes" if shapes_at)].compact
+              frames = [("player_swells" if swells_at), ("player_slides" if slides_at),
+                        ("player_wobbles" if wobbles_at), ("player_shapes" if shapes_at)].compact
               if shape_step && !frames.empty?
-                emit_voice_frames_due(spc, frames, shape_step, slides: !slides_at.nil?)
+                emit_voice_frames_due(spc, frames, shape_step)
               else
                 spc.instance_eval do
-                  call "player_swells" if swells_at
-                  call "player_slides" if slides_at
-                  call "player_wobbles" if wobbles_at
-                  call "player_shapes" if shapes_at
+                  frames.each { |routine| call routine }
                   ret
                 end
               end
@@ -8222,15 +8221,13 @@ module VBlank
               emit_shapes(spc, shapes_at) if shapes_at
             end
 
-            # player_voice_steps in a game whose timer does not wake once a frame: the slides moved
-            # on as on every wake, then +frames+, the routines of the swells, wobbles and shapes,
-            # once for each frame of them due on this wake, none or several
-            # (Reference::Player#advance_shape_count). The count is kept in shape_count, in 65536ths
-            # of a frame, and the frames still to step in shape_frames.
-            def emit_voice_frames_due(spc, frames, shape_step, slides:)
+            # player_voice_steps in a game whose timer does not wake once a frame: +frames+, the
+            # routines of the swells, slides, wobbles and shapes, once for each frame of them due on
+            # this wake, none or several (Reference::Player#advance_shape_count). The count is kept
+            # in shape_count, in 65536ths of a frame, and the frames still to step in shape_frames.
+            def emit_voice_frames_due(spc, frames, shape_step)
               whole, fraction = shape_step.divmod(VBlank::Audio::ShapeClock::FRAME)
               spc.instance_eval do
-                call "player_slides" if slides
                 mov :a, abs("shape_count_low")
                 clrc
                 adc :a, imm(fraction & 0xFF)
@@ -8463,10 +8460,11 @@ module VBlank
             #
             # - player_slide_start, X a voice and ROW its note's row: on SLIDE_VOICE, the row's steps
             #   taken up from the slide table, or none where the row does not slide.
-            # - player_slides, at the end of every wake, before the wobbles: the step the note is at
-            #   written (its pitch registers, and its source where the slide changes its wave length;
-            #   the voice's envelope silenced where it switches itself off), and the steps moved on.
-            #   Nothing is logged: the interpreter logs nothing as a slide moves.
+            # - player_slides, at the end of every wake, before the wobbles, or once for each frame due
+            #   on it (#emit_voice_frames_due): the step the note is at written (its pitch registers,
+            #   and its source where the slide changes its wave length; the voice's envelope silenced
+            #   where it switches itself off), and the steps moved on. Nothing is logged: the
+            #   interpreter logs nothing as a slide moves.
             #
             # Where the steps are is kept beside the code, its high byte nought for none.
             def emit_slides(spc, slides_at)

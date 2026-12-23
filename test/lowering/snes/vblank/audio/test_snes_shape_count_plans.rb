@@ -7,5 +7,6 @@ class TestSNESShapeCountPlans < Minitest::Test
   include ShapeCountPlans
 
   private def console = :snes
+  private def counts_slides? = true
   private def plan_of(program) = VBlank::IR::Backends::SNES::Runtime::SoundProgram.timer_clock(program)
 end
