@@ -3,6 +3,20 @@
 require "test_helper"
 require "scene_color_lists"
 
+# The stage of a game whose walker is declared in setup, hidden, so that another block can show
+# it before the stage has run once. A `sprite` line in a scene's body makes a new sprite each
+# time it runs, hidden again where it says so; a sprite of `initialize` is made once.
+class StageOfHiddenWalker < VBlank::Scene
+  attr_reader :walker
+
+  def initialize(at, shows, pictures)
+    @walker = sprite :stage_walker, at: at, shown: false, draw_with: :stage_list, **shows
+    pictures.each_with_index { |name, place| sprite name, at: [place * 8, 136] }
+  end
+
+  def update; end
+end
+
 # Each screen's sprite colours are its own to count. A Super Nintendo holds eight sets of fifteen
 # colours for its sprites, and its own games load a screen's sets with the screen, so two screens
 # of eight sets each never meet, the ones the display mixes included.
@@ -411,15 +425,13 @@ class TestSceneSpriteColorsOnTheSuperNintendo < Minitest::Test
   # there (#repeated_player_list). With +spark+, a spark of 2×1 in the walker's list stands at
   # SPARK_SPOT drawn with list 0, a list of a ninth set. With +stage_list+, the stage's walker is
   # declared `draw_with: :stage_list` (#stage_list), beside seven pictures of lists of their own
-  # (STAGE_PICTURE_LISTS). With +stage_list+ of :shown_first, it is declared hidden, the demo is up
-  # first and shows it, the stage from tick 8, and the stage waits for a frame before the line that
-  # declares it.
+  # (STAGE_PICTURE_LISTS). With +stage_list+ of :shown_first, the stage is a StageOfHiddenWalker,
+  # its walker declared hidden, the demo is up first and shows it, and the stage runs from tick 8.
   private def players_of_one_pose_set(changing: false, repeated: false, spark: false, stage_list: false)
     test = self.class
     walker_list = WALKER_LIST
     players = PLAYER_LISTS
     twin_spot = TWIN_SPOT
-    held = {} # the stage's walker, for the game loop to show
     program do
       screen :tiled
       colors :walker_list, repeated ? test.repeated_walker_list : SceneColorLists.full_list(walker_list)
@@ -454,12 +466,13 @@ class TestSceneSpriteColorsOnTheSuperNintendo < Minitest::Test
       if stage_list
         colors :stage_list, test.stage_list
         stage_pictures = test::STAGE_PICTURE_LISTS.map { |n| test.declare_picture(self, n) }
-        scene(:stage) do
-          wait_vblank if stage_list == :shown_first
-          stage_walker = sprite :stage_walker, at: (stage_list == :shown_first ? test::SHOWN_FIRST_SPOT : [0, 0]),
-                                               shown: stage_list != :shown_first, draw_with: :stage_list, **shows
-          held[:stage_walker] = stage_walker
-          stage_pictures.each_with_index { |name, at| sprite name, at: [at * 8, 136] }
+        if stage_list == :shown_first
+          hidden_stage = scene StageOfHiddenWalker, test::SHOWN_FIRST_SPOT, shows, stage_pictures
+        else
+          scene(:stage) do
+            sprite :stage_walker, at: [0, 0], draw_with: :stage_list, **shows
+            stage_pictures.each_with_index { |name, at| sprite name, at: [at * 8, 136] }
+          end
         end
       else
         scene(:stage) { sprite :stage_walker, at: [0, 0], **shows }
@@ -476,7 +489,7 @@ class TestSceneSpriteColorsOnTheSuperNintendo < Minitest::Test
         copy = sprite :twin_copy, image: :twin, at: [twin_spot[0] + 8, twin_spot[1]]
         copy.draw_with :twin_copy_list
         sprite(:spark, image: :spark, at: spark_spot).draw_with :spark_list if spark
-        held[:stage_walker].show if stage_list == :shown_first
+        hidden_stage.walker.show if stage_list == :shown_first
       end
       game_loop do
         tick += 1
@@ -485,7 +498,14 @@ class TestSceneSpriteColorsOnTheSuperNintendo < Minitest::Test
           players.each { |n| recolor :"list#{n}", :"dusk#{n}" } if tick == 12 || tick == 20
           players.each { |n| recolor :"list#{n}", :"day#{n}" } if tick == 16
         end
-        call({ 0 => :stage, 1 => :demo }, number: :state)
+        if stage_list == :shown_first
+          hidden_stage.update if state == 0
+          case state
+          when 1 then call :demo
+          end
+        else
+          call({ 0 => :stage, 1 => :demo }, number: :state)
+        end
       end
     end
   end
