@@ -374,7 +374,7 @@ module VBlank
 
       # A Ruby Array method the list does not have, `sort!` or `map`, called on it: a list the game
       # keeps can only do what the console does with it as the game plays.
-      def method_missing(name, ...)
+      def method_missing(name, ...) # :nodoc:
         return super unless Array.method_defined?(name) && !name.start_with?("to_")
 
         raise NoMethodError.new("`#{name}` is a method of a Ruby Array, and a list the game keeps does not have it. " \

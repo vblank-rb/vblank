@@ -122,7 +122,7 @@ module VBlank
 
       # Refuses a scene made by `Sea.new`, which no `scene` line is making: in the game's block, or inside another
       # scene's `initialize`, where it would be no scene of the game, and its `update` a plain method of the other.
-      def self.new(...)
+      def self.new(...) # :nodoc:
         unless Fiber[CLASS_KEY].equal?(self)
           raise ArgumentError, "`#{name}.new` makes a scene outside a `scene` line. The game makes a scene with a " \
                                "`scene` line. To fix this, write `scene #{name}` in the game's block."
@@ -134,7 +134,7 @@ module VBlank
 
       # Does the scene class answer +name+ itself, with a method of its own or Ruby's Object's, and not by handing a
       # verb to the game? Asked by the compiler's walk of a call on a scene (RubyCompiler::Walk#scene_or_game).
-      def self.answers_itself?(name)
+      def self.answers_itself?(name) # :nodoc:
         (method_defined?(name) || private_method_defined?(name)) && !instance_method(name).owner.equal?(Scene)
       end
 
@@ -146,7 +146,7 @@ module VBlank
 
       # A verb of the game, asked of the scene, is the game's. Only a verb: the builder of a game has methods of its own
       # that no game calls (RubyCompiler::Calls.verb?).
-      def method_missing(name, ...)
+      def method_missing(name, ...) # :nodoc:
         return super unless game_verb?(name)
 
         # The game's own verb, named by the game's code: this is Ruby applying it.

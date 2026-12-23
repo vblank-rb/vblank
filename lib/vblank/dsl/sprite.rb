@@ -187,7 +187,7 @@ module VBlank
       end
 
       # Refuses +value+ for a sprite's `x=` or `y=` unless it is a plain whole number.
-      def self.refuse_unplain_place!(value)
+      def self.refuse_unplain_place!(value) # :nodoc:
         return if value.is_a?(Integer)
 
         raise ArgumentError, "A sprite's `x` or `y` set above `game_loop` must be a plain number, like `hero.x = 40`. " \

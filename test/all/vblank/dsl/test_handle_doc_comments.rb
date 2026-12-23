@@ -32,6 +32,44 @@ class TestHandleDocComments < Minitest::Test
     end
   end
 
+  # A method is read from the file that writes it. One the check cannot trace to lib/vblank/dsl is
+  # left off without a word, so each is named here. The only ones allowed are those Ruby makes
+  # itself, such as a `Data.define` member, which have no line of source.
+  def test_no_handle_method_is_dropped_without_a_name
+    dropped = HANDLES.flat_map { |handle| PublishedComments.untraced_methods(handle) }
+
+    assert_empty dropped, <<~MSG
+      The doc comment check cannot find where these methods are written, so it does not read them:
+        #{dropped.join("\n  ")}
+    MSG
+  end
+
+  def test_a_method_the_compiler_wraps_is_still_read
+    read = methods_read("VBlank::DSL::Sprite")
+
+    assert_includes read, "Sprite#move_to"
+    assert_includes methods_read("VBlank::DSL::Background"), "Background#set_tile"
+  end
+
+  def test_counting_a_pool_is_published
+    assert_includes methods_read("VBlank::DSL::PoolCounting"), "PoolCounting#count"
+  end
+
+  # The library calls these; no game does.
+  def test_the_librarys_own_methods_are_not_published
+    read = HANDLES.flat_map { |handle| methods_read(handle.name) }
+
+    %w[Sprite.refuse_unplain_place! Condition.library_game_verb FieldRef#write_value FieldRef#write_increase
+       FieldRef#write_decrease].each { |method| refute_includes read, method }
+  end
+
+  private def methods_read(handle_name)
+    handle = HANDLES.find { |found| found.name == handle_name }
+    return [] unless handle
+
+    PublishedComments.handle_methods(handle).map { |where, _| where[/\A\S+/] }
+  end
+
   def test_every_handle_has_a_page_for_a_game_author
     missing = HANDLES.reject { |handle| author_text?(handle.comment) }
                      .map { |handle| "#{handle.name} (#{relative_path(handle.file)}:#{handle.line})" }

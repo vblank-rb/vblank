@@ -112,19 +112,45 @@ module PublishedComments
   # marked `# :nodoc:`. A method with no `def` to carry a comment (made by `define_method`) comes
   # with nil for its comment, so a test can say so.
   def self.handle_methods(handle)
-    klass = Object.const_get(handle.name)
-    instance = klass.public_instance_methods(false).map { |name| [name, klass.instance_method(name), false] }
-    singleton = klass.singleton_methods(false).map { |name| [name, klass.method(name), true] }
-    (instance + singleton).filter_map do |name, method, on_class|
-      file, = method.source_location
-      next unless file&.start_with?(VBlank.root.join("lib/vblank/dsl/").to_s)
+    public_methods_of(handle).filter_map do |name, method, on_class|
+      method = written_in_dsl(method)
+      next unless method
 
-      found = method_comment(file, name, on_class, method.source_location.last)
+      file, near_line = method.source_location
+      found = method_comment(file, name, on_class, near_line)
       next if %i[nodoc alias].include?(found)
 
       label = "#{handle.name.delete_prefix('VBlank::DSL::')}#{on_class ? '.' : '#'}#{name}"
-      ["#{label} (#{file.delete_prefix("#{VBlank.root}/")}:#{method.source_location.last}", found]
+      ["#{label} (#{file.delete_prefix("#{VBlank.root}/")}:#{near_line}", found]
     end.sort_by(&:first)
+  end
+
+  # The public methods of +handle+ that have a line of source and none in lib/vblank/dsl, by name:
+  # the ones #handle_methods cannot read. A method Ruby makes itself has no source and is no
+  # comment's business.
+  def self.untraced_methods(handle)
+    public_methods_of(handle).filter_map do |name, method, on_class|
+      next if method.source_location.nil? || written_in_dsl(method)
+
+      "#{handle.name.delete_prefix('VBlank::DSL::')}#{on_class ? '.' : '#'}#{name}"
+    end.sort
+  end
+
+  # [name, method, whether it is on the class itself] for each public method of +handle+.
+  def self.public_methods_of(handle)
+    klass = Object.const_get(handle.name)
+    instance = klass.public_instance_methods(false).map { |name| [name, klass.instance_method(name), false] }
+    singleton = klass.singleton_methods(false).map { |name| [name, klass.method(name), true] }
+    instance + singleton
+  end
+
+  # +method+, or the nearest method it stands over, as written in lib/vblank/dsl; nil where none is.
+  # The compiler puts wrappers in front of a handle's methods (RubyCompiler::SetupHandles), and Ruby
+  # names the wrapper's file for them.
+  def self.written_in_dsl(method)
+    folder = VBlank.root.join("lib/vblank/dsl/").to_s
+    method = method.super_method while method && !method.source_location&.first&.start_with?(folder)
+    method
   end
 
   # The comment lines above the method +name+ in +file+, :nodoc: where it is marked, or nil where

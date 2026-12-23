@@ -108,7 +108,7 @@ module VBlank
       def self.handed_to_block(builder, node) = new(builder, node, tracked: false) # :nodoc:
 
       # The IR value node behind this handle (a var_ref, an int, or a binop).
-      attr_reader :node
+      attr_reader :node # :nodoc:
 
       # Where the author built this expression ("hero.rb:42"), for the diagnostic that
       # reports one nobody kept. nil for a handle, which is never reported.

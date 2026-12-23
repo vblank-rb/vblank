@@ -174,7 +174,7 @@ module VBlank
       # The name of the verb the game called, when a method of a library file written as
       # game code is making a test in a build that is not on the compiler; nil otherwise.
       # Only the nearest frames are looked at, so a game of many tests pays little.
-      def self.library_game_verb(builder)
+      def self.library_game_verb(builder) # :nodoc:
         return if RubyCompiler.compiling?(builder)
 
         frames = caller_locations(2, 40)
