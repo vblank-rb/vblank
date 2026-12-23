@@ -27,18 +27,20 @@ module VBlank
     # Only what the author declared. The framework's own lists (a save record's buffers, a
     # canvas's pixels) are sized for exactly what they hold, and are full or empty by design.
     module FullCollections
-      # One collection: +label+ is what the author wrote (`list :xs`), and +writes+ are the
-      # whole words to put in memory — [address, value] — before each frame to hold it full.
+      # One collection: +label+ is what the author wrote (`list :xs`, or the Array that made it),
+      # and +writes+ are the whole words to put in memory — [address, value] — before each frame
+      # to hold it full.
       Collection = Data.define(:label, :capacity, :writes)
 
       # The author's collections in +record+ (a Cartridge::BuildRecord), in the order the game
       # declared them.
       def self.of(record)
+        arrays = record.source_program&.array_names || {}
         record.lists.filter_map do |name, place|
           if (pool = DSL::Pool.named_by_active_list(name))
-            pool_held_full(record, pool, place)
+            pool_held_full(record, pool, place, label: Messages::MadeNames.array_words(pool, arrays) || "pool #{pool.inspect}")
           elsif authors?(name)
-            Collection.new(label: "list #{name.inspect}", capacity: place.capacity,
+            Collection.new(label: Messages::MadeNames.array_words(name, arrays) || "list #{name.inspect}", capacity: place.capacity,
                            writes: [[place.length_at, place.capacity]])
           end
         end
@@ -47,7 +49,7 @@ module VBlank
       # Whether the author named +list+, rather than the build making it up.
       def self.authors?(list) = !list.to_s.start_with?("__") && Messages::MadeNames.read(list).nil?
 
-      def self.pool_held_full(record, pool, active)
+      def self.pool_held_full(record, pool, active, label:)
         count = record.var_addresses[DSL::Pool.count_var(pool)]
         free = record.lists[DSL::Pool.free_list(pool)]
         links = [DSL::Pool.next_list(pool), DSL::Pool.prev_list(pool), DSL::Pool.retired_list(pool)]
@@ -65,7 +67,7 @@ module VBlank
                 else
                   columns.flat_map { |list, values| words_of(list, values) }
                 end
-        Collection.new(label: "pool #{pool.inspect}", capacity: slots,
+        Collection.new(label: label, capacity: slots,
                        writes: marks + [[count, slots], [free.length_at, 0], [retired.length_at, 0],
                                         [head, 0], [tail, slots - 1]])
       end

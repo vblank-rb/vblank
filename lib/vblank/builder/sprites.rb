@@ -792,6 +792,14 @@ module VBlank
               "sprite :#{name} hitbox: must be [x, y, w, h]. x and y must be 0 or more. w and h must be more than 0. Got #{box.inspect}."
       end
 
+      # "sprite :ship", as a message starts to speak of one, or for a pool an Array of Structs made
+      # the name the game wrote: "The Array `drops`".
+      private def art_subject_words(subject, name)
+        return "#{subject} :#{name}" unless subject == "pool" && collections_from_arrays.key?(name)
+
+        pool_words(name, opening: true)
+      end
+
       # Work out a sprite's poses and size. An animation (+frames+) is a list of
       # same-size images the framework cycles, with no manual facing (empty dirs). A
       # faceted sprite (+facing+) has one image per direction, and facing_dirs maps
@@ -809,7 +817,7 @@ module VBlank
         end
         unless facing
           width, height = @images[name] || raise(ArgumentError,
-                "#{subject} :#{name} needs an image named :#{name}. Define the image first with `image :#{name}, ...`.")
+                "#{art_subject_words(subject, name)} needs an image named :#{name}. Define the image first with `image :#{name}, ...`.")
           return [nil, nil, width, height, 1]
         end
         return resolve_directional_frames(name, facing, subject) if facing.values.any? { |v| v.is_a?(Array) }
@@ -825,18 +833,18 @@ module VBlank
       def resolve_directional_frames(name, facing, subject = "sprite")
         unless facing.values.all? { |v| v.is_a?(Array) }
           raise ArgumentError,
-                "#{subject} :#{name} facing: gives some directions a list of frames and some a single image. " \
+                "#{art_subject_words(subject, name)} facing: gives some directions a list of frames and some a single image. " \
                 "Give every direction the same shape: a list of frames each, or a single image each."
         end
         per_dir = facing.values.map(&:length).uniq
         unless per_dir.size == 1
           raise ArgumentError,
-                "#{subject} :#{name} facing: needs the same number of frames in every direction. " \
+                "#{art_subject_words(subject, name)} facing: needs the same number of frames in every direction. " \
                 "Got #{facing.transform_values(&:length).inspect}."
         end
         if per_dir.first < 2
           raise ArgumentError,
-                "#{subject} :#{name} facing: has one frame per direction, so it is not an animation. " \
+                "#{art_subject_words(subject, name)} facing: has one frame per direction, so it is not an animation. " \
                 "For a still pose per direction, give a single image: facing: { left: :img_l, right: :img_r }."
         end
 
@@ -856,7 +864,7 @@ module VBlank
       def pose_images!(name, kind, images, subject = "sprite")
         sizes = images.map do |img|
           @images[img] || raise(ArgumentError,
-                "#{subject} :#{name} #{kind} :#{img} is not defined. Define the image first with `image :#{img}, ...`.")
+                "#{art_subject_words(subject, name)} #{kind} :#{img} is not defined. Define the image first with `image :#{img}, ...`.")
         end
         [images, sizes.map(&:first).max, sizes.map(&:last).max]
       end
@@ -869,7 +877,7 @@ module VBlank
         if facing && frames
           drove = frames_from ? "frames_from:" : "frames:"
           raise ArgumentError,
-                "#{subject} :#{name} has both facing: and #{drove}. They both set the pose. Use only one."
+                "#{art_subject_words(subject, name)} has both facing: and #{drove}. They both set the pose. Use only one."
         end
 
         # A directional animation (facing: with a list of frames per direction) cycles
@@ -878,18 +886,18 @@ module VBlank
           return if DSL::Whole.positive?(rate)
 
           raise ArgumentError,
-                "#{subject} :#{name} needs a positive rate: (how many game frames each picture is shown). Got #{Messages::PlainWords.words_for_given(rate)}."
+                "#{art_subject_words(subject, name)} needs a positive rate: (how many game frames each picture is shown). Got #{Messages::PlainWords.words_for_given(rate)}."
         end
         return unless frames
 
         source = frames_from ? "frames_from: needs a sheet of at least two frames" : "frames: needs a list of at least two images to cycle, for example frames: [:step1, :step2]"
         unless frames.is_a?(Array) && frames.length >= 2
-          raise ArgumentError, "#{subject} :#{name} #{source}"
+          raise ArgumentError, "#{art_subject_words(subject, name)} #{source}"
         end
         return if DSL::Whole.positive?(rate)
 
         raise ArgumentError,
-              "#{subject} :#{name} needs a positive rate: (how many frames each picture is shown). Got #{Messages::PlainWords.words_for_given(rate)}."
+              "#{art_subject_words(subject, name)} needs a positive rate: (how many frames each picture is shown). Got #{Messages::PlainWords.words_for_given(rate)}."
       end
 
       # Refuse a second pose source alongside from_aseprite: (they all set the sprite's

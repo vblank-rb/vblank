@@ -61,7 +61,7 @@ class TestCLI < Minitest::Test
 
       out, status = cli("memory", "after.rb", "--against", "before.json", dir: dir)
       assert status.success?, out
-      assert_match(/new: list :items/, out)
+      assert_match(/new: the Array `items`/, out)
     end
   end
 

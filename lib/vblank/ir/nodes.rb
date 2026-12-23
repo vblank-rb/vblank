@@ -1775,7 +1775,20 @@ module VBlank
         # (Messages::ShownPath). No part of what the program does, so it is not an operand.
         attr_accessor :game_folder
 
-        def copy = super.tap { |made| made.game_folder = game_folder }
+        # Each list or pool a plain Ruby Array made, by name, with the words for it
+        # (Builder#collections_from_arrays), for the messages of what reads a build back
+        # (Messages::MadeNames#collection_words). No part of what the program does, so it is not
+        # an operand.
+        attr_writer :array_names
+
+        def array_names = @array_names || {}
+
+        def copy
+          super.tap do |made|
+            made.game_folder = game_folder
+            made.array_names = array_names
+          end
+        end
 
         # +pools+ is each pool the game declared, as a lowering that keeps a pool its own way reads
         # it (IR::PoolShape), or absent for a program with none.

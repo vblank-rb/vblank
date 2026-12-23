@@ -343,7 +343,7 @@ module VBlank
         # A list the plain Ruby compiler makes for an Array of setup is a statement run at power-on, not yet in the program.
         [@program, *@boot_inits].each do |tree|
           tree.walk do |node|
-            state[node.name] = "the list :#{node.name}" if node.kind == :list_new && !scratch?(node.name) && !unsaved_variable?(node.name)
+            state[node.name] = saved_list_words(node.name) if node.kind == :list_new && !scratch?(node.name) && !unsaved_variable?(node.name)
           end
         end
         declared_pools.each do |pool|
@@ -353,6 +353,15 @@ module VBlank
         end
         state[:random_numbers] = "the random numbers (:random_numbers)" if @prng_used
         state
+      end
+
+      # "the Array `drops`" for a list an Array made, else "the list :drops". Where the name
+      # `except:` takes is not the Array's, it is said beside it.
+      def saved_list_words(name)
+        local = collections_from_arrays[name]
+        return "the list :#{name}" if local.nil? || local.start_with?("the ")
+
+        local.to_s == name.to_s ? collection_words(name) : "#{collection_words(name)} (:#{name})"
       end
 
       # "the variable :x", with the line that made it where the compiler named it by that line.

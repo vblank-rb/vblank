@@ -721,7 +721,7 @@ module VBlank
         def alloc_sprite_record!(bytes, what)
           @memory.alloc_roomy(bytes, Memory::Purpose.framework("what the sprite drawing keeps (#{what})")) or
             raise LoweringError, "The console's roomy memory is full. So there is no room for the #{bytes} " \
-                                 "bytes that say #{what}. To fix this, make a list or a pool smaller."
+                                 "bytes that say #{what}. To fix this, make an Array or a list smaller."
         end
 
         # What went in the other memory, and how much of it is left.

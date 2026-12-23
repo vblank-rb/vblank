@@ -2072,14 +2072,20 @@ module VBlank
                                              "per-frame code is outside a `game_loop`,")
         end
 
-        @ruby_compiler_pass = var(reserve_free_variable_name(:object_room_pass), 0)
+        counter = reserve_free_variable_name(:object_room_pass)
+        record_collection_from_array(counter, "the objects the game makes")
+        @ruby_compiler_pass = var(counter, 0)
         @ruby_compiler_pass_starts.each { |mark| record_at(mark) { @ruby_compiler_pass.write_increase(1) } }
         @ruby_compiler_pass
       end
 
       # The variable that holds where a room's search for a free slot starts: the slot after the
       # last one it found (ObjectRoom#search).
-      def room_cursor_variable(base) = var(reserve_free_variable_name(:"#{base}_cursor"), 0)
+      def room_cursor_variable(base, words)
+        cursor = reserve_free_variable_name(:"#{base}_cursor")
+        record_collection_from_array(cursor, words)
+        var(cursor, 0)
+      end
 
       # Records what the block records before the game starts, once, in the order given: the lists
       # of a room and the objects setup made that start in it.

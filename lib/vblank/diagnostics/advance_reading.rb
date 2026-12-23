@@ -362,7 +362,10 @@ module VBlank
       # makes each of a pool's places a sprite of its own name (Messages::MadeNames, :pool_part).
       private def wearer_words(name)
         kind, parts = Messages::MadeNames.read(name)
-        kind == :pool_part ? "a sprite of pool :#{parts[:pool]}" : "sprite :#{name}"
+        return "sprite :#{name}" unless kind == :pool_part
+
+        of = Messages::MadeNames.array_words(parts[:pool], @rom.built.source_program.array_names)
+        of ? "a thing of #{of}" : "a sprite of pool :#{parts[:pool]}"
       end
 
       # Log #colors_short_message once for each list that found no group, as this reader sees it.

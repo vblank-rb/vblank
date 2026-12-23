@@ -443,9 +443,10 @@ module VBlank
     survey.growths.each do |growth|
       where = growth.scene ? "The #{growth.scene.inspect} scene keeps" : "This game keeps"
       named = growth.collections.map { |c| "#{c.label}, which can hold #{c.capacity}" }
+      arrays = named.any? && growth.collections.all? { |c| c.label.start_with?("the ") }
       err.puts <<~MSG
 
-        #{where} up at 60 frames a second now. If all of its lists and pools
+        #{where} up at 60 frames a second now. If all of its #{arrays ? 'Arrays' : 'lists and pools'}
         fill, it runs at about #{growth.reading.fps.round} frames a second, and the whole game moves more slowly.
         #{collections_used_most_line(named)}To fix this, give #{collections_to_shrink_words(named)} a smaller capacity, or
         do less work for each item.

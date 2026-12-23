@@ -74,8 +74,8 @@ module VBlank
       # Everything else the build made up — a record's save routines, a font's digit routine, a
       # scene's sprite routine — is said in terms of what the author declared, by the table that
       # made the name (see MadeNames). What is left is a routine the author wrote and named.
-      def self.routine(name)
-        ROUTINES.fetch(name) { MadeNames.words_for_made_name(name) || "func :#{name}" }
+      def self.routine(name, arrays = {})
+        ROUTINES.fetch(name) { MadeNames.words_for_made_name(name, arrays) || "func :#{name}" }
       end
 
       # The verb an author typed, for the few node kinds whose internal name is not that verb. A

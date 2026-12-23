@@ -74,7 +74,9 @@ module VBlank
           # The most numbers a runtime routine is handed.
           MOST_ARGS = 8
 
-          def initialize
+          # +array_names+ is IR::Program#array_names, for a refusal that names an Array.
+          def initialize(array_names: {})
+            @array_names = array_names
             @next = FIRST
             @next_high = HIGH_START
             @next_quick = QUICK_FIRST
@@ -316,10 +318,14 @@ module VBlank
           def asked_label(asked)
             case asked.kind
             when :variable then "A variable"
-            when :list then "The #{Messages::MadeNames.collection_words(asked.subject)}"
+            when :list
+              words = collection_words(asked.subject)
+              words.start_with?("the ") ? words.sub(/\At/, "T") : "The #{words}"
             else "A part of VBlank"
             end
           end
+
+          private def collection_words(name) = Messages::MadeNames.collection_words(name, @array_names)
 
           # A user of work memory as the refusal names it: +kind+ (:list, :saved for a save_data
           # record, :variable or :framework) and +label+, and its +bytes+.
@@ -342,9 +348,9 @@ module VBlank
               claim.subject.to_s.start_with?("__") ? [:framework, "VBlank's own parts"] : [:variable, "variables"]
             when :list
               owner = ClaimOwner.of_list(claim.subject)
-              return [:list, "pool :#{owner.subject}"] if owner.kind == :pool
+              return [:list, Messages::MadeNames.array_words(owner.subject, @array_names) || "pool :#{owner.subject}"] if owner.kind == :pool
 
-              [Messages::MadeNames.save_list?(owner.subject) ? :saved : :list, Messages::MadeNames.collection_words(owner.subject)]
+              [Messages::MadeNames.save_list?(owner.subject) ? :saved : :list, collection_words(owner.subject)]
             else [:framework, "VBlank's own parts"]
             end
           end
@@ -358,20 +364,29 @@ module VBlank
             framework = users.sum { |user| user.kind == :framework ? user.bytes : 0 }
             return parts_advice(asked) if framework * 2 > users.sum(&:bytes)
 
-            "No one list or variable takes enough to make room. To fix this, give your lists smaller capacities, " \
+            kept = @array_names.empty? ? "list" : "Array"
+            "No one #{kept} or variable takes enough to make room. To fix this, give your #{kept}s smaller capacities, " \
               "or use fewer variables."
           end
 
           def own_advice(user)
             case user.kind
             when :saved then Guardrails::Checks::IwramBudget.save_record_sentence(user.label)
-            when :list then "To fix this, give #{user.label} a smaller capacity.#{narrower_items_sentence(user.label)}"
+            when :list then list_advice(user.label)
             else "To fix this, use fewer variables."
             end
           end
 
+          # A room of a class's objects has no capacity of its own to change: the Arrays that keep
+          # those objects size it.
+          def list_advice(label)
+            return "To fix this, give the Arrays that keep those objects a smaller capacity." if label.start_with?("the room for ")
+
+            "To fix this, give #{label} a smaller capacity.#{narrower_items_sentence(label)}"
+          end
+
           def narrower_items_sentence(label)
-            return "" if @narrow_lists.any? { |name| Messages::MadeNames.collection_words(name) == label }
+            return "" if @narrow_lists.any? { |name| collection_words(name) == label }
 
             " Or use narrower items (`width: :byte`)."
           end

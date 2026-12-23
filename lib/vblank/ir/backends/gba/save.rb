@@ -161,7 +161,7 @@ module VBlank
             @memory.alloc_roomy(bytes, Memory::Purpose.framework("what the save memory's chip keeps for itself")) or
               raise LoweringError, "This game has #{memory.kilobytes}K of save memory, and the console's roomy " \
                                    "memory is full. So there is no room for the #{bytes} bytes that save memory " \
-                                   "needs. To fix this, make a list or a pool smaller."
+                                   "needs. To fix this, make an Array or a list smaller."
           end
 
           # These two write a save_var's number straight into save_var's block, which only the

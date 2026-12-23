@@ -61,6 +61,10 @@ module VBlank
       KIND_WORDS = { variable: "numbers the game keeps", list: "lists", pool: "pools", code: "routines kept here",
                      framework: "what the framework keeps for the game's verbs" }.freeze
 
+      # ...and of the kinds an Array builds as, where every entry of the kind is one, or what
+      # VBlank keeps for one: the game wrote no list and no pool.
+      ARRAY_KIND_WORDS = { list: "Arrays", pool: "Arrays of things drawn as sprites" }.freeze
+
       attr_reader :console, :regions
 
       def initialize(console:, regions:)
@@ -115,7 +119,7 @@ module VBlank
 
       # What the build's own check counted: each user of the memory with its bytes, against what is free for a game's data.
       def self.of_counted_memory(program)
-        counted = IR::Guardrails::Checks::IwramBudget.new.count(program)
+        counted = IR::Guardrails::Checks::IwramBudget.new(arrays: program.array_names).count(program)
         entries = counted.users.map do |user|
           Entry.new(key: user.label, name: user.label, kind: user.movable ? :list : :variable, bytes: user.bytes,
                     reason: "counted before the game is laid out, so about")
@@ -167,7 +171,7 @@ module VBlank
           out.puts format("  OVER BY %s: the game needs more than this memory has, so the build was refused.", MemoryListing.bytes_in_words(region.overflow)) if region.overflow.positive?
           render_held_back(region, out)
           region.bytes_by_kind.sort_by { |_kind, bytes| -bytes }.each do |kind, bytes|
-            out.puts format("  %-10s %s", MemoryListing.bytes_in_words(bytes), KIND_WORDS.fetch(kind))
+            out.puts format("  %-10s %s", MemoryListing.bytes_in_words(bytes), kind_words(region, kind))
           end
           out.puts
           shown = limit ? region.entries.first(limit) : region.entries
@@ -177,6 +181,11 @@ module VBlank
           out.puts "  and #{region.entries.size - shown.size} more" if shown.size < region.entries.size
           out.puts
         end
+      end
+
+      private def kind_words(region, kind)
+        arrays = region.entries.all? { |entry| entry.kind != kind || entry.name.start_with?("the ") }
+        arrays ? ARRAY_KIND_WORDS.fetch(kind) { KIND_WORDS.fetch(kind) } : KIND_WORDS.fetch(kind)
       end
 
       private def render_held_back(region, out)
@@ -222,12 +231,29 @@ module VBlank
         def variable(name, program)
           key = name.to_sym
           return FRAMEWORK_NUMBERS.fetch(key) if FRAMEWORK_NUMBERS.key?(key)
-          return list_length(key) if key.to_s.end_with?("__len")
+          kept_for = program.array_names[key] and return "a number the build keeps for #{kept_for}"
+          of_array = array_number(key, program) and return of_array
+          return list_length(key, program) if key.to_s.end_with?("__len")
 
           from_reading(key, program) || from_made_name(key) || from_kept(key) || from_object_number(key, program) || plain(key)
         end
 
-        def list_length(key) = "how many items `#{key.to_s.delete_suffix('__len')}` holds"
+        def list_length(key, program)
+          list = key.to_s.delete_suffix("__len")
+          words = Messages::MadeNames.array_words(list, program.array_names) || "`#{list}`"
+          "how many items #{words} holds"
+        end
+
+        # The pool +name+ as the game wrote it: the Array of Structs that made it, or `pool :name`.
+        def pool(name, program) = Messages::MadeNames.array_words(name, program.array_names) || "pool :#{name}"
+
+        # A number the build keeps for the pool an Array made, whose made name says which.
+        def array_number(key, program)
+          kind, parts = Messages::MadeNames.read(key.to_s.delete_suffix("__len"))
+          return unless %i[pool_field pool_part].include?(kind)
+
+          words = Messages::MadeNames.array_words(parts[:pool], program.array_names) and "a number the build keeps for #{words}"
+        end
 
         # A sprite's or background's own numbers, found from what the program says it reads.
         def from_reading(key, program)
@@ -357,7 +383,7 @@ module VBlank
 
         def routine_entry(name, bytes)
           words = estimated?(@built.placement, name) ? ", estimated" : ""
-          Entry.new(key: "routine #{name}", name: Messages::PlainWords.routine(name), kind: :code, bytes: bytes,
+          Entry.new(key: "routine #{name}", name: Messages::PlainWords.routine(name, @program.array_names), kind: :code, bytes: bytes,
                     reason: "kept in quick memory for the whole game#{words}")
         end
 
@@ -365,7 +391,7 @@ module VBlank
           placement.scenes.flat_map do |scene, names|
             names.map do |name|
               size = MemoryListing.bytes_in_words(routine_bytes(placement, name))
-              Entry.new(key: "scene routine #{name}", name: Messages::PlainWords.routine(name), kind: :code, bytes: 0,
+              Entry.new(key: "scene routine #{name}", name: Messages::PlainWords.routine(name, @program.array_names), kind: :code, bytes: 0,
                         reason: "#{size}#{estimated?(placement, name) ? ' estimated' : ''}, copied in while scene #{scene.inspect} is up, in the room the scenes share")
             end
           end
@@ -380,7 +406,7 @@ module VBlank
           names = (placement.emitted_sizes.keys + placement.sizes.keys).uniq.reject { |name| kept.include?(name) }
           entries = names.map do |name|
             reason = over.key?(name) ? passed_over_reason(over.fetch(name)) : "not wanted in quick memory"
-            Entry.new(key: "routine #{name}", name: Messages::PlainWords.routine(name), kind: :code, bytes: routine_bytes(placement, name),
+            Entry.new(key: "routine #{name}", name: Messages::PlainWords.routine(name, @program.array_names), kind: :code, bytes: routine_bytes(placement, name),
                       reason: estimated?(placement, name) ? "#{reason}, size estimated" : reason)
           end
           return nil if entries.empty?
@@ -432,9 +458,9 @@ module VBlank
           when :variable
             Entry.new(key: name.to_s, name: Words.variable(name, @program), kind: variable_kind(name), bytes: bytes, reason: variable_reason(group))
           when :list
-            Entry.new(key: "list #{name}", name: Messages::MadeNames.collection_words(name), kind: :list, bytes: bytes, reason: list_reason(name))
+            Entry.new(key: "list #{name}", name: Messages::MadeNames.collection_words(name, @program.array_names), kind: :list, bytes: bytes, reason: list_reason(name))
           when :pool
-            Entry.new(key: "pool #{name}", name: "pool :#{name}", kind: :pool, bytes: bytes, reason: "every field of its things, in one block")
+            Entry.new(key: "pool #{name}", name: Words.pool(name, @program), kind: :pool, bytes: bytes, reason: "every field of its things, in one block")
           when :code
             Entry.new(key: "code #{name}", name: name, kind: :code, bytes: bytes, reason: "code that runs faster here")
           else
@@ -487,9 +513,11 @@ module VBlank
           when :variable then variable_entry(subject.to_s, bytes, every_number_whole)
           when :chip_copy then chip_copy_entry(subject.to_s, bytes)
           when :list
-            Entry.new(key: "list #{subject}", name: list_words(subject), kind: :list, bytes: bytes, reason: "a list: its count and its slots")
+            words = list_words(subject)
+            reason = words.start_with?("the ") ? "its count and its slots" : "a list: its count and its slots"
+            Entry.new(key: "list #{subject}", name: words, kind: :list, bytes: bytes, reason: reason)
           when :pool
-            Entry.new(key: "pool #{subject}", name: "pool :#{subject}", kind: :pool, bytes: bytes, reason: "every field of its things")
+            Entry.new(key: "pool #{subject}", name: Words.pool(subject, @program), kind: :pool, bytes: bytes, reason: "every field of its things")
           else
             Entry.new(key: name, name: words_for(name), kind: :framework, bytes: bytes, reason: framework_reason(name))
           end
@@ -512,7 +540,7 @@ module VBlank
 
         # A list the build made up and has no words for is not named as the build names it.
         def list_words(subject)
-          words = Messages::MadeNames.collection_words(subject.to_sym)
+          words = Messages::MadeNames.collection_words(subject.to_sym, @program.array_names)
           Words.holds_made_name?(words) ? "a list the build keeps for a verb of the game" : words
         end
 

@@ -508,7 +508,7 @@ module VBlank
                   "nothing. #{pictures_fix}"
           end
           @builder.make_pool_recolorable(self)
-          recolors = Recolors.new(@builder, subject: subject_words, poses: @art.poses)
+          recolors = Recolors.new(@builder, subject: subject_words(opening: true), poses: @art.poses)
           stacked_objects.each { |node| recolors.attach_object(node) }
           recolors
         end

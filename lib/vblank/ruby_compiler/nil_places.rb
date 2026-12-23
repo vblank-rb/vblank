@@ -212,7 +212,7 @@ module VBlank
         # One kept past the pass would hold the number of a slot that another thing may take, so it
         # is refused.
         def learn_thing(value, place)
-          raise Refused.not_built_yet(place, "A thing of a pool, kept in a place that lasts past the pass,") if @counted
+          raise Refused.not_built_yet(place, "A thing drawn as a sprite, kept in a place that lasts past the pass,") if @counted
 
           kind = ThingKind.new(pool_name: pool_of(value).name)
           @builder.note_held_kind(@site, kind)

@@ -104,7 +104,7 @@ class TestSavesKeepEverythingTakesArrayNames < Minitest::Test
       end
     end
 
-    assert_match(/the list :saved_labels\b/, error.message)
+    assert_match(/the Array `saved_labels`/, error.message)
     refute_match(/menu_slots_labels/, error.message)
   end
 
@@ -141,7 +141,7 @@ class TestSavesKeepEverythingTakesArrayNames < Minitest::Test
       end
     end
 
-    assert_match(/the list :saved_bugs\b/, error.message)
+    assert_match(/the Array `saved_bugs`/, error.message)
     assert_match(/the list :named_bug_room_x\b/, error.message)
   end
 
@@ -238,7 +238,7 @@ class TestSavesKeepEverythingTakesArrayNames < Minitest::Test
       end
     end
 
-    assert_match(/the list :numbers\b/, error.message)
+    assert_match(/the Array `numbers`/, error.message)
     refute_match(/:answer/, error.message)
   end
 

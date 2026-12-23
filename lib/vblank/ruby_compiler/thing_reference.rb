@@ -62,7 +62,7 @@ module VBlank
         # The pool of +thing+ and the variable holding its slot, as the walk of the pool made it.
         def thing_slot(thing)
           unless thing.is_a?(DSL::Pool::Instance)
-            raise Refused.not_built_yet(nil, "A place that holds a thing of a pool, then is given #{Variable.class_words(thing)},")
+            raise Refused.not_built_yet(nil, "A place that holds a thing drawn as a sprite, then is given #{Variable.class_words(thing)},")
           end
 
           [Places.field_start(thing, :@pool), Places.field_start(thing, :@index)]
@@ -71,7 +71,7 @@ module VBlank
         def refuse_other_pool!(pool, place)
           return if pool.nil? || @pool.nil? || @pool.equal?(pool)
 
-          raise Refused.not_built_yet(place, "A place that holds a thing of one pool, then is given a thing of another,")
+          raise Refused.not_built_yet(place, "A place that holds a thing drawn as one kind of sprite, then is given a thing of another kind,")
         end
 
         def write_nil(place)

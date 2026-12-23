@@ -410,7 +410,7 @@ module VBlank
         # One try lowered with +art+, +scene_pictures+ and +view+, every section of the cartridge
         # made, reading what the build worked out once from +cache+.
         def lower(program, art, scene_pictures, view, cache)
-          memory = Memory.new
+          memory = Memory.new(array_names: program.array_names)
           # The last step of #roomier_view keeps each scene's record of its lists with its code in a
           # bank, so the lists the sprites borrow are numbered by scene.
           lends = view.indexes_in_banks && art.lends == true ? :by_scene : art.lends

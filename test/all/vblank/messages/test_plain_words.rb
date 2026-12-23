@@ -43,11 +43,11 @@ class TestPlainWords < Minitest::Test
     # A shareable method body for PlainWords' +method+ that says +said+ on the main Ractor and the
     # real answer, kept under its second name while the stand-in is in place, on any other.
     def stand_in(method, said)
-      Ractor.make_shareable(lambda do |asked|
+      Ractor.make_shareable(lambda do |asked, *rest|
         next said if Ractor.main?
 
         case method
-        when :routine then PlainWords.__real_routine(asked)
+        when :routine then PlainWords.__real_routine(asked, *rest)
         when :verb then PlainWords.__real_verb(asked)
         end
       end)

@@ -274,7 +274,7 @@ module VBlank
         power_on_pass = FirstPass.of(profile.passes.first) unless from || holding || settle.positive?
         build_result(profile, routines, held, reached, tearing, flicker,
                      tick_rates_in(profile, rom.built.timer_handlers), lost,
-                     video_copies_in(profile, rom.built.video_copies, loaded_sets))
+                     video_copies_in(profile, rom.built.video_copies, loaded_sets), arrays: rom.built.source_program.array_names)
           .with(split_hints: split_hints ? SplitHints.of(profile, rom) : [],
                 routine_lines: lines ? RoutineLines.of(profile, rom, lines, routines: routines) : [],
                 list_touches: touches_by_list(profile.touches, rom.built.lists),
@@ -926,24 +926,24 @@ module VBlank
         return nil if full.stopped? || !full.dropping_frames?
 
         Growth.new(scene: scene, reading: full,
-                   collections: collections.one? ? collections : collections_used_more(collections, now, full))
+                   collections: collections.one? ? collections : collections_used_more(collections, now, full, rom.built.source_program.array_names))
       end
 
       # The collections +full+ read and wrote more of a frame than +now+ did, most first, up to
       # {COLLECTIONS_NAMED}. Risen rather than plain most: a list read once a frame beside a walk
       # of a thousand items has a count too, and filling it changed nothing.
-      def self.collections_used_more(collections, now, full)
-        before = touches_by_collection(now)
-        after = touches_by_collection(full)
-        risen = collections.to_h { |collection| [collection, after[collection.label] - before[collection.label]] }
+      def self.collections_used_more(collections, now, full, arrays)
+        before = touches_by_collection(now, arrays)
+        after = touches_by_collection(full, arrays)
+        risen = collections.uniq(&:label).to_h { |collection| [collection, after[collection.label] - before[collection.label]] }
         risen.select { |_, more| more.positive? }.max_by(COLLECTIONS_NAMED) { |_, more| more }.map(&:first)
       end
 
       # How many times a frame of +reading+ read or wrote each collection, by what a report calls
       # it, since a pool is several lists and an author declared one thing.
-      def self.touches_by_collection(reading)
+      def self.touches_by_collection(reading, arrays)
         touches_in(reading).each_with_object(Hash.new(0)) do |(list, touches), total|
-          total[Messages::MadeNames.collection_words(list)] += touches
+          total[Messages::MadeNames.collection_words(list, arrays)] += touches
         end
       end
 
@@ -1001,14 +1001,14 @@ module VBlank
 
       def self.build_result(profile, routines, held, reached = Reached.new(how: :boot, detail: nil),
                             tearing = nil, flicker = nil, tick_rates = [],
-                            sound_drops = SoundDrops::Reading.unmeasured, video_copies = [])
+                            sound_drops = SoundDrops::Reading.unmeasured, video_copies = [], arrays: {})
         tally, outside = tally_by_routine(profile.pc, routines)
         time, time_outside = tally_by_routine(profile.cycles, routines)
         total = profile.samples
         awake = profile.cycles.sum { |_, spent| spent }
 
         lines = tally.sort_by { |_, seen| -seen }.map do |name, seen|
-          Line.new(name: name, label: Messages::PlainWords.routine(name), samples: seen,
+          Line.new(name: name, label: Messages::PlainWords.routine(name, arrays), samples: seen,
                    share: share(seen, total), time_share: share(time[name], awake),
                    where: where_of(routines[name]))
         end
@@ -1120,8 +1120,10 @@ module VBlank
         result.lines.each do |line|
           printer.cost_line(label_for(line), "#{line.share}% of the instructions, #{line.time_share}% of the time")
         end
-        split_hint_lines(result.split_hints, printer)
-        routine_line_lines(result.routine_lines, printer)
+        # A routine is called here by what the report's own lines call it.
+        labels = result.lines.to_h { |line| [line.name, line.label] }
+        split_hint_lines(result.split_hints, printer, labels)
+        routine_line_lines(result.routine_lines, printer, labels)
       end
 
       # How many lines of one routine the report names; the rest are counted together.
@@ -1129,10 +1131,11 @@ module VBlank
 
       # Each routine `lines:` asked for, by line (see RoutineLines): its part of the frame, then
       # each line with its part of the routine's time and of the frame's, busiest first.
-      def self.routine_line_lines(routines, printer)
+      def self.routine_line_lines(routines, printer, labels = {})
         routines.each do |routine|
           printer.puts("")
-          printer.puts("  #{RoutineLines.words_for(routine.routine)}, by line: #{routine.frame_share}% of the frame's time")
+          words = labels.fetch(routine.routine.to_s) { RoutineLines.words_for(routine.routine) }
+          printer.puts("  #{words}, by line: #{routine.frame_share}% of the frame's time")
           width = routine.lines.first(LINES_NAMED).map { |line| line.source.length }.max.to_i
           routine.lines.first(LINES_NAMED).each do |line|
             printer.puts("    #{line.source.ljust(width)}  #{line.share}% of its time, #{line.frame_share}% of the frame's, " \
@@ -1151,14 +1154,15 @@ module VBlank
       # Which part of a routine that missed the quick memory to make a `func` of (see
       # SplitHints): said by the line that wrote it, with how much of the time it holds and
       # whether it would fit. Said only where there is such a part.
-      def self.split_hint_lines(hints, printer)
+      def self.split_hint_lines(hints, printer, labels = {})
         return if hints.nil? || hints.empty?
 
         printer.puts("")
         printer.puts("  these parts run from the cartridge, inside code too big for the quick memory:")
         hints.each do |hint|
           size = format("%.1fK", hint.bytes / 1024.0)
-          printer.puts("    #{hint.source}, in #{Messages::PlainWords.routine(hint.routine)}: #{hint.share}% of " \
+          words = labels.fetch(hint.routine.to_s) { Messages::PlainWords.routine(hint.routine) }
+          printer.puts("    #{hint.source}, in #{words}: #{hint.share}% of " \
                        "that code's time and #{hint.frame_share}% of the frame's, #{size}.")
           if hint.fits
             printer.puts("      It fits in the quick memory. To make it run there, put this code in a `func`.")

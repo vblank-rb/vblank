@@ -2172,20 +2172,25 @@ module VBlank
       # written wrong is told with the fields the pool has.
       def refuse_pool_field_write!(node, thing, field, given)
         pool = thing.pool_name
+        of_array = @builder.collections_from_arrays.key?(pool)
+        named = of_array ? @builder.collection_words(pool, verb: :pool) : "the pool `#{pool}`"
         unless thing.field_place(field)
-          raise Refused.at(place(node), "`#{field}=` on a thing of the pool `#{pool}`", why: "The pool has no field :#{field}. Its fields are #{thing.field_words}.",
-                                                                                   fix: "To fix this, write a field the pool has, or add `#{field}: 0` where the pool is declared.")
+          owner = of_array ? "The Struct" : "The pool"
+          fields = "#{of_array ? 'Its things have' : 'Its fields are'} #{thing.field_words}."
+          add = of_array ? "add :#{field} to the Struct, and give it a number where you make one" : "add `#{field}: 0` where the pool is declared"
+          raise Refused.at(place(node), "`#{field}=` on a thing of #{named}", why: "#{owner} has no field :#{field}. #{fields}",
+                                                                              fix: "To fix this, write a field #{of_array ? 'they have' : 'the pool has'}, or #{add}.")
         end
         if given.is_a?(Symbol)
           return if thing.name_field?(field) || @builder.variable_declared?(given)
 
-          raise Refused.at(place(node), "The name :#{given} given to the field :#{field} of the pool `#{pool}`", why: "The field holds a number, and :#{given} is not a variable of the game.",
-                                                                                                         fix: "To fix this, give a number, or declare the field with a name, such as `#{field}: :#{given}`.")
+          raise Refused.at(place(node), "The name :#{given} given to the field :#{field} of #{named}", why: "The field holds a number, and :#{given} is not a variable of the game.",
+                                                                                                  fix: "To fix this, give a number, or declare the field with a name, such as `#{field}: :#{given}`.")
         end
         return if %i[number fraction].include?(Kinds.of(given))
 
-        raise Refused.at(place(node), "#{Kinds::Variable.class_words(given).sub(/\A[a-z]/, &:upcase)} given to the field :#{field} of the pool `#{pool}`", why: "A field holds a whole number, a fraction or a name.",
-                                                                                                                                                    fix: "To fix this, give the field a number.")
+        raise Refused.at(place(node), "#{Kinds::Variable.class_words(given).sub(/\A[a-z]/, &:upcase)} given to the field :#{field} of #{named}", why: "A field holds a whole number, a fraction or a name.",
+                                                                                                                                             fix: "To fix this, give the field a number.")
       end
 
       # The sprite's number changed at +node+, and what the assignment gives: the number stored, as

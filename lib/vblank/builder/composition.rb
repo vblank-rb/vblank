@@ -643,18 +643,19 @@ module VBlank
       # the build inside the framework, and a rate: with no pictures to step, or a fast: that is
       # not a yes or a no, was accepted and no field made.
       def refuse_field_spelled_as_pool_word!(name, facing:, frames:, rate:, fast:)
+        word = collections_from_arrays.key?(name) ? "a setting, not a field" : "a word of the pool"
         said = if !facing.nil? && !facing.is_a?(Hash)
-                 "facing: #{facing.inspect}. facing: is a word of the pool. It gives a picture for each " \
+                 "facing: #{facing.inspect}. facing: is #{word}. It gives a picture for each " \
                    "direction, like facing: { left: :walk_left, right: :walk_right }."
                elsif !rate.nil? && facing.nil? && frames.nil?
-                 "rate: #{rate.inspect}, but no facing: or frames: pictures. rate: is a word of the pool. " \
+                 "rate: #{rate.inspect}, but no facing: or frames: pictures. rate: is #{word}. " \
                    "It says how many frames each of those pictures is shown."
                elsif ![true, false, nil].include?(fast)
-                 "fast: #{fast.inspect}. fast: is a word of the pool, and it must be true or false."
+                 "fast: #{fast.inspect}. fast: is #{word}, and it must be true or false."
                end
         return if said.nil?
 
-        raise ArgumentError, "pool :#{name} got #{said} If you want a field, use a different name for it."
+        raise ArgumentError, "#{art_subject_words('pool', name)} got #{said} If you want a field, use a different name for it."
       end
 
       def validate_on_full!(name, policy)

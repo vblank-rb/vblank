@@ -494,10 +494,9 @@ module VBlank
     # (the Array `trail`), or the line of +verb+ that declared it (`list :trail`). +opening+ is
     # for the start of a sentence (The Array `trail`).
     def collection_words(name, verb: :list, opening: false) # :nodoc:
-      local = @collections_from_arrays[name]
-      return "`#{verb} :#{name}`" unless local
+      words = Messages::MadeNames.array_words(name, @collections_from_arrays) or return "`#{verb} :#{name}`"
 
-      "#{opening ? 'The' : 'the'} Array `#{local}`"
+      opening ? words.sub(/\At/, "T") : words
     end
 
     # ...and a call of +method+ on it: `trail.fill`, or `list :trail.fill` for a `list` line.
@@ -891,6 +890,8 @@ module VBlank
       finalize_pack_frames
       refuse_unfilled_scene_gates!
       cap_effects_at_once_to_what_fits # last: it weighs the finished program's songs and effects
+      # For the reports that read the build back, which name an Array as the game did.
+      @program.array_names = collections_from_arrays.transform_values { |words| words.dup.freeze }.freeze
     end
 
     # A routine the framework writes whose body depends on every line of the game, built only

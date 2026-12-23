@@ -53,7 +53,7 @@ module VBlank
         fade_steps_lines(program, printer)
         video_memory_lines(built.video_memory, printer)
         quick_memory_lines(built.placement, program, printer, built.emitted)
-        roomy_memory_lines(built.roomy_memory, printer)
+        roomy_memory_lines(built.roomy_memory, program, printer)
         save_memory_lines(program, printer)
         glyph_lines(program, printer)
         column_stretch_lines(built.column_stretches, printer)
@@ -357,12 +357,12 @@ module VBlank
           whole = placement.scenes.empty? ? "" : " for the whole game"
           printer.puts "  kept in quick memory#{whole} (#{faster}):"
           placement.funcs.each do |name|
-            printer.puts "    #{routine_size(placement, name)}#{Messages::PlainWords.routine(name)}"
+            printer.puts "    #{routine_size(placement, name)}#{Messages::PlainWords.routine(name, program.array_names)}"
           end
           printer.puts format("    %s of 32K used, %s free",
                               kilobytes(placement.used_bytes), kilobytes(placement.free_bytes))
         end
-        scene_set_lines(placement, printer)
+        scene_set_lines(placement, program, printer)
         printer.puts("    #{chosen_from_line(placement)}")
         measured_presses_lines(placement, program, printer)
         passed_over_lines(placement, program, printer, emitted)
@@ -372,14 +372,14 @@ module VBlank
       # once: each scene's own are copied in as it takes over, into one place the scenes share,
       # and run from the cartridge while another scene is up. A scene that keeps nothing of its
       # own is left out.
-      def scene_set_lines(placement, printer)
+      def scene_set_lines(placement, program, printer)
         kept = placement.scenes.reject { |_, names| names.empty? }
         return if kept.empty?
 
         printer.puts "  kept in quick memory while its scene is up, copied in as the scene takes over:"
         kept.each do |scene, names|
           printer.puts "    scene #{scene.inspect}:"
-          names.each { |name| printer.puts "      #{routine_size(placement, name)}#{Messages::PlainWords.routine(name)}" }
+          names.each { |name| printer.puts "      #{routine_size(placement, name)}#{Messages::PlainWords.routine(name, program.array_names)}" }
         end
       end
 
@@ -400,7 +400,7 @@ module VBlank
       # A measured build says how often a frame touched each, at most, in any one scene. For a
       # collection the build moved, that is what it was weighed by against the code that took its
       # place; one the author moved with `fast: false` is said the same way.
-      def roomy_memory_lines(roomy, printer)
+      def roomy_memory_lines(roomy, program, printer)
         return if roomy.nil? || roomy.used.zero?
 
         printer.puts format("  the roomy memory (a read there waits ~%dx longer): %s of %s used, %s free",
@@ -408,7 +408,7 @@ module VBlank
         bytes = Hash.new(0)
         touches = Hash.new(0)
         roomy.collections.each do |name, size|
-          words = Messages::MadeNames.collection_words(name)
+          words = Messages::MadeNames.collection_words(name, program.array_names)
           bytes[words] += size
           touches[words] += roomy.touches.fetch(name, 0) if roomy.touches # a pool's columns, added up
         end
@@ -533,7 +533,7 @@ module VBlank
         placement.passed_over.first(NAMED_MISSES).each do |over|
           printer.puts format("    (%s did not fit%s — it needs %s and %s was left when its " \
                               "turn came, so it runs from the cartridge.%s)",
-                              Messages::PlainWords.routine(over.name), missed_share_words(placement, over),
+                              Messages::PlainWords.routine(over.name, program.array_names), missed_share_words(placement, over),
                               kilobytes(over.bytes), kilobytes(over.room), repeated_note(program, over, emitted))
         end
       end
@@ -631,6 +631,7 @@ module VBlank
       # reading one. Did the routine that just missed the quick memory now fit? That is the
       # question a before-and-after asks, and nothing should have to match a sentence to ask it.
       def as_json(rom)
+        arrays = rom.built.source_program.array_names
         video = { video_memory: rom.built.video_memory&.to_h,
                   roomy_memory: rom.built.roomy_memory&.to_h,
                   save_memory: save_memory_json(rom.built.source_program) }
@@ -643,13 +644,13 @@ module VBlank
           free_bytes: placement.free_bytes,
           chosen_from: placement.chosen_from.to_s,
           kept: placement.funcs.map do |name|
-            { name: name.to_s, label: Messages::PlainWords.routine(name), bytes: placement.sizes[name] }
+            { name: name.to_s, label: Messages::PlainWords.routine(name, arrays), bytes: placement.sizes[name] }
           end,
           scenes: placement.scenes.to_h do |scene, names|
-            [scene.to_s, names.map { |name| { name: name.to_s, label: Messages::PlainWords.routine(name), bytes: placement.sizes[name] } }]
+            [scene.to_s, names.map { |name| { name: name.to_s, label: Messages::PlainWords.routine(name, arrays), bytes: placement.sizes[name] } }]
           end,
           passed_over: placement.passed_over.map do |over|
-            { name: over.name.to_s, label: Messages::PlainWords.routine(over.name),
+            { name: over.name.to_s, label: Messages::PlainWords.routine(over.name, arrays),
               bytes: over.bytes, room: over.room, scene: over.scene&.to_s }
           end
         })

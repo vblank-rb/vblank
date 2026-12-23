@@ -67,6 +67,13 @@ module VBlank
                     append: "putting a new instance of pool :%s last in its order",
                     unlink: "taking an instance of pool :%s out of its order" }.freeze
 
+      # The same of a pool a plain Ruby Array made: the game calls it the Array, its items things.
+      ARRAY_JOBS = { remove: "removing a thing from %s",
+                     release_removed: "freeing the places of %s that a walk removed",
+                     append: "putting a new thing of %s last in its order",
+                     unlink: "taking a thing of %s out of its order",
+                     setup_fill: "putting the things setup made in %s, before the game loop" }.freeze
+
       PLACES_WORDS = "finding where each save_data record lives in save memory"
       DIGIT_WORDS = ->(parts) { "drawing a draw_number's digits (:#{parts[:font]})" }
 
@@ -276,7 +283,7 @@ module VBlank
       # its own too — the buffer a save is copied into first, the place each copy is in — and
       # reads as the record. A canvas keeps its pixels in one, and a draw order its order.
       # Any other list reads as itself. +arrays+ is Builder#collections_from_arrays: a list or
-      # pool a plain Ruby Array made reads as that Array.
+      # pool a plain Ruby Array made reads as that Array (#array_words).
       def self.collection_words(list_name, arrays = {})
         kind, parts = read(list_name)
         of_array = array_words(%i[pool_field pool_part].include?(kind) ? parts[:pool] : list_name, arrays)
@@ -297,9 +304,11 @@ module VBlank
       end
 
       # "the Array `drops`" where a plain Ruby Array made the list or pool +name+ (+arrays+,
-      # Builder#collections_from_arrays), or nil.
+      # Builder#collections_from_arrays), or nil. What VBlank keeps for an Array, such as a room of
+      # its objects, is given its words in full, which start "the ", and reads as them.
       def self.array_words(name, arrays)
-        local = arrays[name.to_s.to_sym] and "the Array `#{local}`"
+        local = arrays[name.to_s.to_sym] or return
+        local.start_with?("the ") ? local : "the Array `#{local}`"
       end
 
       # Is +list_name+ one a save_data record keeps for itself? Its size follows what the record
@@ -333,11 +342,31 @@ module VBlank
       end
 
       # What a report calls the routine +name+, or nil when it is not one the build made up (or
-      # is a made-up variable, which no report names).
-      def self.words_for_made_name(name)
+      # is a made-up variable, which no report names). +arrays+ is as for #collection_words.
+      def self.words_for_made_name(name, arrays = {})
         kind, parts = read(name)
-        kind && KINDS.fetch(kind).words&.call(parts)
+        return unless kind
+
+        array_routine_words(kind, parts, arrays) || KINDS.fetch(kind).words&.call(parts)
       end
+
+      # The words of a routine that works on a pool or a list a plain Ruby Array made, or nil for
+      # any other routine.
+      def self.array_routine_words(kind, parts, arrays)
+        case kind
+        when :pool_part
+          of = array_words(parts[:pool], arrays)
+          job = ARRAY_JOBS[parts[:part].to_sym]
+          format(job, of) if of && job
+        when :pool_stacking
+          of = array_words(parts[:pool], arrays)
+          "putting the sprites of #{of} oldest in front" if of
+        when :setup_fill
+          of = array_words(parts[:list], arrays)
+          "filling #{of} a push at a time, before the game loop" if of
+        end
+      end
+      private_class_method :array_routine_words
     end
   end
 end

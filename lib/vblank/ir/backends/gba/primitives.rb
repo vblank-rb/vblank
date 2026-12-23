@@ -73,7 +73,7 @@ module VBlank
           # Placement#allocate_variables_where_measured).
           def claim_roomy_var(name)
             @vars[name] ||= @memory.alloc_roomy_var(Memory::Purpose.variable(name)) ||
-                            raise(LoweringError, "The console's roomy memory is full. A list or pool kept there " \
+                            raise(LoweringError, "The console's roomy memory is full. An Array or a list kept there " \
                                                  "needs room for one more number of its own. To fix this, use " \
                                                  "a smaller capacity, or narrower items (`width: :byte`).")
           end

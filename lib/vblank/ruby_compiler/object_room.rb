@@ -111,7 +111,7 @@ module VBlank
         @made_at = place
         @capacity = capacity
         @pass = pass
-        @cursor = capacity >= SEARCH_FROM_CURSOR_AT ? builder.room_cursor_variable(ObjectRoom.list_base(kind)) : nil
+        @cursor = capacity >= SEARCH_FROM_CURSOR_AT ? builder.room_cursor_variable(ObjectRoom.list_base(kind), room_words) : nil
         @held_kinds = {}
         @full_stops = []
         @field_kinds = samples.transform_values { nil }
@@ -137,6 +137,7 @@ module VBlank
           @holders = builder.declare_list(:"#{base}_holders", capacity: capacity, full_of: 0)
           @made_on = builder.declare_list(:"#{base}_made_on", capacity: capacity, full_of: PASS_HOLDING_NOTHING)
         end
+        note_room_lists(@holders, @made_on)
       end
 
       # The start of the room's lists' names: `roomed_ball_room` for RoomedBall.
@@ -866,9 +867,17 @@ module VBlank
       # an object writes a slot's fields when it takes it.
       def declare_field_list(name, **options)
         @builder.note_zero_filled_list(name)
-        @builder.declare_list(name, capacity: @capacity, full_of: 0, **options)
+        @builder.declare_list(name, capacity: @capacity, full_of: 0, **options).tap { |list| note_room_lists(list) }
       end
       private :declare_field_list
+
+      # Names +lists+, the room's, as the room in a message: the game wrote the class, and no list.
+      def note_room_lists(*lists)
+        lists.each { |list| @builder.record_collection_from_array(list.name, room_words) }
+      end
+
+      def room_words = "the room for #{@kind.name} objects"
+      private :note_room_lists, :room_words
 
       # Does writing +value+ into the field +name+, of kind +field+, make the field hold true or
       # false and a whole number at different times, or is it one that already does?

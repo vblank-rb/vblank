@@ -169,7 +169,7 @@ module VBlank
         colors = tile_run_colors(name, given)
         colors_name = given if given.is_a?(Symbol)
         refuse_tile_run_on_bitmap_screen!(name)
-        refuse_bad_tile_run_count!(name, count)
+        refuse_bad_tile_run_count!(name, count, list)
         array = list if list.is_a?(Array)
         if array
           refuse_unfit_pixel_array!(name, array, count * ((side / 8)**2), own_form: own_form)
@@ -343,7 +343,7 @@ module VBlank
         end
         unless list.is_a?(Array) && list.length.between?(2, Images::PICTURE_COLORS)
           raise ArgumentError, "#{what} :#{name} needs `colors:`: a list of 2 to #{Images::PICTURE_COLORS} colors, " \
-                               "the first meaning see-through. Each four bits of the list's bytes picks one."
+                               "the first meaning see-through. Each four bits of the bytes picks one."
         end
         # A colour read from the data pack as the game starts is the marker it is (IR::StartFile),
         # which a build for a computer puts the file's colour in place of as it starts.
@@ -362,10 +362,10 @@ module VBlank
                              "on it, use `pixel` or `blit`."
       end
 
-      def refuse_bad_tile_run_count!(name, count)
+      def refuse_bad_tile_run_count!(name, count, list)
         return if count.is_a?(Integer) && count.positive?
 
-        raise ArgumentError, "tiles :#{name} needs `count:`, how many tiles the list holds. It must be a whole " \
+        raise ArgumentError, "tiles :#{name} needs `count:`, how many tiles the #{list.is_a?(Array) ? 'Array' : 'list'} holds. It must be a whole " \
                              "number, 1 or more. Got #{Messages::PlainWords.words_for_given(count)}."
       end
 

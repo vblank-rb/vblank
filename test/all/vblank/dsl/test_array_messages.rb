@@ -7,6 +7,18 @@ NamedDrop = Struct.new(:x, :y) do
   drawn_as :drop
 end
 
+# Things whose Struct gives a setting of their pictures something it cannot take.
+NamedDripRate = Struct.new(:x, :y) do
+  drawn_as :drop, rate: 8
+end
+
+NamedDripMissing = Struct.new(:x, :y) do
+  drawn_as :puddle
+end
+
+# A thing the game draws none of, so it is kept in a room of its class's.
+NamedSpark = Struct.new(:x, :y)
+
 # A game that wrote an Array of Structs is told about that Array and its things. It wrote no
 # `pool` line, and no page tells of one.
 class TestArrayMessages < Minitest::Test
@@ -48,17 +60,62 @@ class TestArrayMessages < Minitest::Test
 
   def test_more_memory_than_the_console_has
     message = refusal do
-      marks = Array.new(100_000, 0)
-      spot = 0
+      # More than any console's memory holds, the PlayStation's two megabytes among them.
+      marks = Array.new(capacity: 1_000_000)
       sprite :drop, at: [0, 0]
-      game_loop do
-        marks[spot] += 1
-        spot += 1
-      end
+      game_loop { marks << 1 if marks.size < 4 }
     end
 
     assert_match(/the Array `marks`/i, message)
     refute_match(/\blist :|\bpool\b/, message)
+  end
+
+  def test_a_picture_the_struct_names_and_the_game_has_not
+    message = refusal do
+      drops = Array.new(capacity: 4)
+      drops << NamedDripMissing.new(1, 2)
+      game_loop { drops.each { |drop| drop.x += 1 } }
+    end
+
+    assert_names_the_array(message, /The Array `drops` needs an image named :drops|The Array `drops`.*image :puddle/m)
+  end
+
+  def test_a_picture_setting_that_needs_pictures_to_step
+    message = refusal do
+      drops = Array.new(capacity: 4)
+      drops << NamedDripRate.new(1, 2)
+      game_loop { drops.each { |drop| drop.x += 1 } }
+    end
+
+    assert_names_the_array(message, /The Array `drops` got rate: 8/)
+  end
+
+  def test_a_list_of_colors_the_game_has_not
+    message = refusal do
+      drops = Array.new(capacity: 4)
+      drops << NamedDrop.new(1, 2)
+      game_loop { drops.each { |drop| drop.draw_with :flash } }
+    end
+
+    assert_names_the_array(message, /The Array `drops` was told to draw_with other colors/)
+  end
+
+  def test_more_memory_than_the_console_has_in_a_room_of_objects
+    message = refusal do
+      marks = Array.new(capacity: 1_000_000)
+      sparks = Array.new(capacity: 8)
+      sprite :drop, at: [0, 0]
+      tick = 0
+      game_loop do
+        tick += 1
+        sparks << NamedSpark.new(tick, 2) if sparks.size < 8
+        sparks.delete_if { |spark| spark.x > 3 }
+        marks << tick if marks.size < 4
+      end
+    end
+
+    assert_match(/the Array `marks`/i, message)
+    refute_match(/\blist :|\bpools?\b|_room_/, message)
   end
 
   # What the build says: the findings it prints and the error it stops with.
