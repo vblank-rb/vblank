@@ -159,6 +159,40 @@ class TestPackCellsInFrontOnThePlayStation < Minitest::Test
     end
   end
 
+  # A fade by steps of a channel (`fade ..., by:`, `back_by:`) reaches the marked cells through the
+  # colour tables their plane is drawn with; every pixel of each pass is held to the interpreter's
+  # by the run's check.
+  def test_marked_cells_follow_a_fade_by_steps
+    Dir.mktmpdir do |folder|
+      cells = field_cells(32, 32)
+      x, y = marked_spot(cells, 32)
+      shown = map_pixel(cells, 32, x, y).first
+      faded = game_player.run(stepped_fade_game(folder, cells), frames: 4).screen
+      returned = game_player.run(stepped_fade_game(folder, cells), frames: 12).screen
+
+      refute_includes [shown, SPRITE_COLOR], faded.pixel(x, y), "the marked cell has moved toward white"
+      assert_equal shown, returned.pixel(x, y), "the marked cell is back"
+    end
+  end
+
+  # The same change with the cell to write kept in a variable, so which tile it is, and whether it
+  # is marked, is known only as the game runs.
+  def test_a_cell_the_game_works_out_takes_its_mark_with_it
+    Dir.mktmpdir do |folder|
+      game = picking_game(folder)
+      x, y = WRITTEN_AT % ACROSS * 8, WRITTEN_AT / ACROSS * 8
+      over = ->(frames) { game_player.run(game, frames: frames).screen }
+      marked = (0...64).filter_map do |at|
+        spot = [x + (at % 8), y + (at / 8)]
+        spot if PLACES.fetch(WRITTEN.first).fetch(at).positive?
+      end.find { |px, py| px.between?(SPRITE_AT[0], SPRITE_AT[0] + SPRITE_SIDE - 1) && py >= SPRITE_AT[1] }
+
+      refute_nil marked, "the written cell is over the sprite"
+      refute_equal SPRITE_COLOR, over.call(4).pixel(*marked), "marked: over the sprite"
+      assert_equal SPRITE_COLOR, over.call(8).pixel(*marked), "written back unmarked: under it"
+    end
+  end
+
   # A sprite in front is over all the screen holds, drawn after it: over a status bar that covers
   # the other sprites, and over a background of a layer that is in front of them
   # (Reference#paint_sprites_in_front).
@@ -288,6 +322,25 @@ class TestPackCellsInFrontOnThePlayStation < Minitest::Test
     end
   end
 
+  # White by six steps of a channel more on each of the first four passes, then back.
+  private def stepped_fade_game(folder, cells)
+    field_game(folder, [cells]) do |pack|
+      background :world, tiles: pack[:video], map: pack[:map0], colors: pack[:palette], across: 32,
+                         cells_in_front: true
+      PackCellsInFrontFieldGames.cover_screen(self)
+      passes = var :passes, 0
+      game_loop do
+        passes += 1 if passes < 8
+        if passes <= 4
+          fade :white, by: passes * 6
+        else
+          fade :white, back_by: (passes - 4) * 8
+        end
+        wait_vblank
+      end
+    end
+  end
+
   private def mixed_game(folder, cells)
     field_game(folder, [cells]) do |pack|
       image(:floor, "#" => :red) { "########\n" * 8 }
@@ -331,6 +384,24 @@ class TestPackCellsInFrontOnThePlayStation < Minitest::Test
         passes += 1
         machine.set_cell WRITTEN_AT % ACROSS, WRITTEN_AT / ACROSS, marked if passes == 2
         machine.set_cell WRITTEN_AT % ACROSS, WRITTEN_AT / ACROSS, behind if passes == 5
+        wait_vblank
+      end
+    end
+  end
+
+  private def picking_game(folder)
+    marked, behind = [WRITTEN, CELLS.fetch(WRITTEN_AT)].map { |tile, front| GENESIS_FRONT_CELL.(tile, front) }
+    field_game(folder, [CELLS]) do |pack|
+      machine = background :machine, tiles: pack[:video], map: pack[:map0], colors: pack[:palette], across: ACROSS,
+                                     cells_in_front: true, set_cells: [marked, behind]
+      image :walker, width: SPRITE_SIDE, height: SPRITE_SIDE, data: Array.new(SPRITE_SIDE * SPRITE_SIDE, SPRITE_COLOR)
+      sprite :walker, at: SPRITE_AT
+      passes = var :passes, 0
+      written = var :written, marked
+      game_loop do
+        passes += 1
+        written = behind if passes == 5
+        machine.set_cell WRITTEN_AT % ACROSS, WRITTEN_AT / ACROSS, written if passes == 2 || passes == 5
         wait_vblank
       end
     end
