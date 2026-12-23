@@ -647,11 +647,12 @@ module VBlank
             # drawn into and shows nothing, and rt_paint_flip trades the pages drawn into as it
             # does, then shows the page from PAGE_X its pass's copy went into (SHOWN_COPY_PENDING).
             # Which pages the chip shows the screen from: the ones drawn in (:drawn), its own from
-            # PAGE_X (:apart), or either, by where the camera is (:camera).
+            # PAGE_X (:apart), or either, by the pass (:either): by whether it moved the camera or
+            # pixelated.
             def pages_shown_from(shown_by)
               return :drawn unless shown_by
 
-              shown_by == VIEW_SHOWN ? :camera : :apart
+              shown_by == VIEW_SHOWN ? :either : :apart
             end
 
             def emit_pages(asm, at, from)
@@ -679,15 +680,15 @@ module VBlank
               asm.lw(:ra, 0, :sp)
               asm.addiu(:sp, :sp, 4)
               # A screen shown from pages of its own changes the page shown only as a pass ends.
-              # So does one in a game with a camera, which may move it later in the pass: shown
-              # now, the drawn page would be seen unmoved, and the next copy would go over the
-              # page still on the screen.
+              # So does one in a game with a camera or blocks, which may move the camera or
+              # pixelate later in the pass: shown now, the drawn page would be seen as drawn, and
+              # the next copy would go over the page still on the screen.
               asm.jr(:ra) unless from == :drawn
-              # Show the page whose top line is in t0, and whose column is in t3 in a game with a
-              # camera alone.
+              # Show the page whose top line is in t0, and whose column is in t3 where the pages
+              # shown are either.
               asm.label("rt_paint_show_t0")
               asm.sll(:t1, :t0, 10)
-              if from == :camera
+              if from == :either
                 asm.or(:t1, :t1, :t3)
                 asm.sw(:t3, at.call(SHOWN_PAGE_X), :gp)
               end
@@ -704,7 +705,7 @@ module VBlank
               asm.jr(:ra)
 
               asm.label("rt_paint_flip")
-              return emit_camera_flip(asm, at) if from == :camera
+              return emit_view_flip(asm, at) if from == :either
 
               asm.lw(:t0, at.call(FLIP_OWED), :gp)
               asm.sw(:zero, at.call(FLIP_OWED), :gp)
@@ -724,19 +725,19 @@ module VBlank
               asm.b("rt_paint_show_t0")
             end
 
-            # rt_paint_flip for a screen with a camera or blocks alone: the pages trade places as
-            # any screen's do, and then the page the pass's picture is on, the drawn one or its
-            # copy, is shown (rt_paint_view_shown).
-            def emit_camera_flip(asm, at)
+            # rt_paint_flip for a screen shown from either pages, by a camera or blocks alone: the
+            # pages trade places as any screen's do, and then the page the pass's picture is on,
+            # the drawn one or its copy, is shown (rt_paint_view_shown).
+            def emit_view_flip(asm, at)
               asm.lw(:t0, at.call(FLIP_OWED), :gp)
               asm.sw(:zero, at.call(FLIP_OWED), :gp)
-              asm.beq(:t0, :zero, "rt_paint_camera_flip_show")
+              asm.beq(:t0, :zero, "rt_paint_view_flip_show")
               asm.lw(:t0, at.call(PAGED), :gp)
-              asm.beq(:t0, :zero, "rt_paint_camera_flip_show")
+              asm.beq(:t0, :zero, "rt_paint_view_flip_show")
               asm.lw(:t0, at.call(PAGE_Y), :gp)
               asm.xori(:t0, :t0, SECOND_PAGE_TOP_LINE)
               asm.sw(:t0, at.call(PAGE_Y), :gp)
-              asm.label("rt_paint_camera_flip_show")
+              asm.label("rt_paint_view_flip_show")
               asm.lw(:t1, at.call(SHOWN_COPY_PENDING), :gp)
               asm.beq(:t1, :zero, "rt_paint_screen_same")
               asm.sw(:zero, at.call(SHOWN_COPY_PENDING), :gp)

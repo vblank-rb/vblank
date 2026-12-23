@@ -420,7 +420,8 @@ module VBlank
           # game is found waiting, and is whole before it is shown (Runtime::Paint's rt_paint_flip).
           # Nothing draws on it until the pass after next, the next pass's copy going into the other
           # page shown, so it is read once it is shown (#picture_of_pass). A camera's copy
-          # (Runtime::Paint#emit_camera) is such a page too.
+          # (Runtime::Paint#emit_camera) and one in blocks (Runtime::PaintedBlocks) are such pages
+          # too.
           def read_picture_drawn
             column = drawn_page_column
             top = read32(runtime_place(Runtime::Paint::PASS_PAGE_Y))
@@ -580,19 +581,19 @@ module VBlank
           # The column of the page the pass's picture is on (#read_picture_drawn), of the page the
           # chip was last told to show, and of the one it showed as the last pass went on the
           # screen. They are the left edge, or for a screen shown from pages of its own the column
-          # those start at (Runtime::Paint::PAGE_X). A screen with a camera alone shows either, and
-          # keeps each column.
-          def drawn_page_column = camera_pages? ? read32(runtime_place(Runtime::Paint::PASS_PAGE_X)) : own_pages_column
+          # those start at (Runtime::Paint::PAGE_X). A screen with a camera or blocks alone shows
+          # either, and keeps each column.
+          def drawn_page_column = either_pages? ? read32(runtime_place(Runtime::Paint::PASS_PAGE_X)) : own_pages_column
 
-          def told_page_column = camera_pages? ? read32(runtime_place(Runtime::Paint::SHOWN_PAGE_X)) : own_pages_column
+          def told_page_column = either_pages? ? read32(runtime_place(Runtime::Paint::SHOWN_PAGE_X)) : own_pages_column
 
-          def passed_page_column = camera_pages? ? read32(runtime_place(Runtime::Paint::PASS_SHOWN_PAGE_X)) : own_pages_column
+          def passed_page_column = either_pages? ? read32(runtime_place(Runtime::Paint::PASS_SHOWN_PAGE_X)) : own_pages_column
 
           def own_pages_column
             @places.runtime.key?(Runtime::Paint::PAGE_X) ? read32(runtime_place(Runtime::Paint::PAGE_X)) : 0
           end
 
-          def camera_pages? = @places.runtime.key?(Runtime::Paint::SHOWN_PAGE_X)
+          def either_pages? = @places.runtime.key?(Runtime::Paint::SHOWN_PAGE_X)
 
           # The picture's check, worked out once for a picture shown frame after frame.
           def picture_check_of(shown)

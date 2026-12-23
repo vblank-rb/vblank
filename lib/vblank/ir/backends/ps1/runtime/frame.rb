@@ -515,7 +515,7 @@ module VBlank
               asm.jal("rt_paint_flip")
               asm.lw(:t0, at.call(Paint::SHOWN_PAGE_Y), :gp)
               asm.sw(:t0, at.call(Paint::PASS_SHOWN_PAGE_Y), :gp)
-              if column # a camera's page may start at another column (Paint::PASS_SHOWN_PAGE_X)
+              if column # the page shown may start at another column (Paint::PASS_SHOWN_PAGE_X)
                 asm.lw(:t0, at.call(Paint::SHOWN_PAGE_X), :gp)
                 asm.sw(:t0, at.call(Paint::PASS_SHOWN_PAGE_X), :gp)
               end
