@@ -203,6 +203,7 @@ class TestCommandLineFilm < Minitest::Test
       assert status.success?, out
       File.write(File.join(dir, "walk.tape"), "vblank tape 1\nrecorded on: WALKER 0x00000000\nstarts from: power-on\n\n10 -\n")
       File.write(File.join(dir, "saved.tape"), FROM_A_SAVE_TAPE)
+      File.write(File.join(dir, "match.tape"), MATCH_TAPE)
 
       { %w[shout.rb --beside gone.gba] => "I cannot find gone.gba",
         %w[gone.rb] => "I cannot find gone.rb",
@@ -210,6 +211,7 @@ class TestCommandLineFilm < Minitest::Test
         %w[shout.rb --tape walk.tape --script walk.rb] => "--tape and --script",
         %w[shout.rb --playthrough walk] => "--playthrough needs --script",
         %w[shout.rb --tape saved.tape] => "A film plays a tape from power-on",
+        %w[shout.rb --tape match.tape] => "This tape is of a match of 2 players",
         %w[shout.rb --frames 0] => "--frames 0 is not a number of frames",
         %w[shout.rb --frames soon] => "--frames soon is not a number of frames",
         %w[shout.rb --out film.mov] => "does not end in .mp4",
@@ -231,6 +233,16 @@ class TestCommandLineFilm < Minitest::Test
     vblank tape 1
     recorded on: WALKER 0x00000000
     starts from: a save 0x1A2B3C4D
+
+    10 -
+  TAPE
+
+  MATCH_TAPE = <<~TAPE
+    vblank tape 1
+    recorded on: WALKER 0x00000000
+    starts from: power-on
+    counts: passes
+    match: 2 players, seed 7
 
     10 -
   TAPE

@@ -86,11 +86,15 @@ module VBlank
                   starting_after: starting_after, snapshots: snapshots)
       end
 
-      # A film plays a tape from power-on, on a cartridge: one with a seed, or recorded from a save
-      # or after a lead-in, plays another game there, and is refused. +tape+ is a Tape. `vblank
-      # film` asks this before it builds anything.
+      # A film plays a tape from power-on, on one cartridge: one with a seed, of a match of several
+      # machines, or recorded from a save or after a lead-in, plays another game there, and is
+      # refused. +tape+ is a Tape. `vblank film` asks this before it builds anything.
       def self.refuse_tape_start!(tape)
         tape.refuse_seed_frame_by_frame!("a film")
+        if tape.match
+          raise ArgumentError, "This tape is of a match of #{tape.match.players} players. A film plays one console, " \
+                               "where the same presses play a different game. Use a tape of one player."
+        end
         return if tape.starts_from == Playthroughs::Tape::POWER_ON
 
         raise ArgumentError, "The tape starts from #{tape.starts_from}. A film plays a tape from power-on, so these " \
