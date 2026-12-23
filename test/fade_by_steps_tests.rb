@@ -93,9 +93,12 @@ module FadeByStepsTests
     end
   end
 
+  # +color+ as the console shows it: cut to the bits its description says it keeps.
+  private def shown(color) = VBlank::Console.described(console).shown(color)
+
   private def color_of(rgb, kind, n)
     r, g, b = rgb.map { |c| kind ? ruled(c, kind, n) : c }
-    r | (g << 5) | (b << 10)
+    shown(r | (g << 5) | (b << 10))
   end
 
   private def expected(pass, kind, amount)
@@ -175,7 +178,7 @@ module FadeByStepsTests
     # channel of 3 gains 1 and one of 29 gains nothing.
     r, g, b = FIELD_LISTS[:c0][1]
     share = [r, g, b].map { |c| c + ((TOP - c) / 16) }
-    assert_equal share[0] | (share[1] << 5) | (share[2] << 10), seen.fetch(2)[:field1], "the percentage form"
+    assert_equal shown(share[0] | (share[1] << 5) | (share[2] << 10)), seen.fetch(2)[:field1], "the percentage form"
   end
 
   def test_an_amount_worked_out_as_the_game_runs_is_held_to_its_ends
@@ -221,7 +224,7 @@ module FadeByStepsTests
     player.run(builder.program, frames: 14)
 
     assert_equal [0x7FFF], seen[1..6].uniq, "white through the change of scene: #{seen.inspect}"
-    assert_equal Color.resolve(:blue), seen.last
+    assert_equal shown(Color.resolve(:blue)), seen.last
   end
 
   # A list the game recolors under a screen that is all white, and the sprite drawn with it.
@@ -252,7 +255,7 @@ module FadeByStepsTests
     player.run(builder.program, frames: 14)
 
     assert_equal [[0x7FFF, 0x7FFF]], seen[1..7].uniq, seen.inspect
-    assert_equal [Color.resolve(:blue)] * 2, seen.last, seen.inspect
+    assert_equal [shown(Color.resolve(:blue))] * 2, seen.last, seen.inspect
   end
 
   def test_a_fade_written_once_is_replaced_by_a_running_fade_out_on_the_next_frame
@@ -305,8 +308,8 @@ module FadeByStepsTests
     # 96 of 256 of each channel away, the share rounded down. A running fade_out writes its fade at
     # the start of a frame, so a fade written on every pass wins over it in either order.
     red = ((3 * 160) + (31 * 96)) / 256
-    tinted = red | (((17 * 160) / 256) << 5) | (((29 * 160) / 256) << 10)
-    darkened = (3 - 1) | ((17 - 6) << 5) | ((29 - 10) << 10)
+    tinted = shown(red | (((17 * 160) / 256) << 5) | (((29 * 160) / 256) << 10))
+    darkened = shown((3 - 1) | ((17 - 6) << 5) | ((29 - 10) << 10))
     winners = {
       fade_then_tint: tinted, tint_then_fade: stepped,
       fade_then_percent: darkened, percent_then_fade: stepped,

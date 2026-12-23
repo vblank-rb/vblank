@@ -107,7 +107,8 @@ module VBlank
                          colors: false, sound: false, music: nil, music_level_at: nil, effects: 0, plays: nil, recorded_parts: false,
                          backdrop: false, scene_backdrops: false, sprites_over_picture: false, scene_tiles: false, scene_colors: false, runs: false,
                          poses: false, blocks: false, bends: false, count_at: nil, effect_clock_step: nil, effect_tempo_step: nil, effect_count_at_song_start: nil, tune_tempo_steps: nil, saves: false, list_moves: false, six_buttons: false, packs_lists: false, narrow_song_notes: false,
-                         wakes: nil, level_from: nil, own_sounds: false, z80_recordings: false)
+                         wakes: nil, level_from: nil, own_sounds: false, z80_recordings: false, channel_fades: false,
+                         only_channel_fades: false)
             entry = M68000.new("runtime entry")
             Boot.emit_vectors(entry)
             asm = M68000.new("runtime")
@@ -120,7 +121,8 @@ module VBlank
             Picture.emit(asm, memory, picture: picture, columns: columns, camera: camera, colors: colors, backdrop: backdrop,
                                       scene_backdrops: scene_backdrops,
                                       sprites: sprites_over_picture, scene_tiles: scene_tiles, scene_colors: scene_colors,
-                                      samples: !plays.nil?, runs: runs, poses: poses, blocks: blocks, bends: bends)
+                                      samples: !plays.nil?, runs: runs, poses: poses, blocks: blocks, bends: bends,
+                                      channel_fades: channel_fades, only_channel_fades: only_channel_fades)
             Collide.emit(asm, memory) if collision
             Saving.emit(asm, memory, list_moves: list_moves) if saves
             clock_driver = ClockDriver.wanted? && !(wakes.nil? || music.nil? || !plays.nil?)

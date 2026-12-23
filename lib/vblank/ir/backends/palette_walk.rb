@@ -94,6 +94,13 @@ module VBlank
           program.walk.any? { |node| node.kind == :fade && node.channel_direction }
         end
 
+        # Whether every fade of +program+ counts a channel's steps and it has no tint, so a runtime
+        # carries nothing that moves a colour by a share of the way.
+        def only_channel_fades?(program)
+          channel_fades?(program) &&
+            program.walk.none? { |node| node.kind == :tint || (node.kind == :fade && !node.channel_direction) }
+        end
+
         # The Walk a `fade` or `tint` node asks for.
         def walk_for(node)
           if node.kind == :fade && node.channel_direction

@@ -261,6 +261,8 @@ module VBlank
                                              music: music,
                                              music_level_at: (follows_level ? (wakes ? Runtime::Wakes.level_at(memory) : lowering.variables[IR::Tunes::LEVEL]) : nil),
                                              effects: effects, effect_clock_step: clock_step, effect_tempo_step: wakes ? wakes.effect_step : tempo_step,
+                                             channel_fades: PaletteWalk.channel_fades?(program),
+                                             only_channel_fades: PaletteWalk.only_channel_fades?(program),
                                              wakes: wakes, level_from: (lowering.variables[IR::Tunes::LEVEL] if wakes && follows_level), own_sounds: (songs && Lowering::Sound.own_sounds?(program)), z80_recordings: z80_recordings,
                                              effect_count_at_song_start: count_at_song_start, tune_tempo_steps: tune_tempo_steps,
                                              plays: (lowering.recordings_sections if samples),

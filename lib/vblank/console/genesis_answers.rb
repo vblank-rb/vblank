@@ -101,8 +101,9 @@ module VBlank
                     "memory is written again for each step, since a Genesis has no brightness control. " \
                     "`inside:`, `outside:` and `under:` are refused: the build cannot fade part of the " \
                     "screen on a Genesis.",
-                    page_note: "`fade ..., by:` and `back_by:` are not made yet: " \
-                               "the build refuses them and says so."),
+                    page_note: "`fade ..., by:` and `back_by:` move each of red, green " \
+                               "and blue by the same number of its 31, and the console shows " \
+                               "the answer in its 8 levels."),
         tint: works,
         fade_in: works,
         fade_out: works,

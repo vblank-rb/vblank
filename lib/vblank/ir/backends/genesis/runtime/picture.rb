@@ -25,13 +25,15 @@ module VBlank
             # The routines every cartridge carries, whatever the game draws: what the wait calls
             # before it shows a pass, which for a game that draws nothing is nothing, the copy of a
             # pass's changes, the whole copy and the screen switched on.
-            # +backdrop+ for a game whose backdrop is copied from a list it recolours, +scene_backdrops+ for one
-            # whose scenes differ in their backdrop, and +scene_colors+ for
-            # one whose scenes each write their own palettes (Tint#emit).
-            # +samples+ for a game that plays recordings, whose sound processor reads the cartridge while
-            # the picture is copied (#emit_dma_started).
+            # +backdrop+ for a game whose backdrop is copied from a list it recolours,
+            # +scene_backdrops+ for one whose scenes differ in their backdrop, and +scene_colors+
+            # for one whose scenes each write their own palettes, and +channel_fades+ for one that
+            # fades by steps of a channel (Tint#emit). +samples+ for a game that plays recordings,
+            # whose sound processor reads the cartridge while the picture is copied
+            # (#emit_dma_started).
             def emit(asm, memory, picture: :none, columns: 32, camera: false, colors: false, backdrop: false, scene_backdrops: false, sprites: false,
-                     scene_tiles: false, scene_colors: false, samples: false, runs: false, poses: false, blocks: false, bends: false)
+                     scene_tiles: false, scene_colors: false, samples: false, runs: false, poses: false, blocks: false, bends: false,
+                     channel_fades: false, only_channel_fades: false)
               case picture
               when :painted then Paint.emit(asm, memory, camera: camera, colors: colors, sprites: sprites, samples: samples)
               when :tiled
@@ -48,7 +50,10 @@ module VBlank
                 asm.label("rt_upload_whole")
                 asm.rts
               end
-              Tint.emit(asm, memory, backdrop: backdrop, scene_backdrops: scene_backdrops, scene_colors: scene_colors) if colors && %i[painted tiled].include?(picture)
+              if colors && %i[painted tiled].include?(picture)
+                Tint.emit(asm, memory, backdrop: backdrop, scene_backdrops: scene_backdrops, scene_colors: scene_colors,
+                                       channel_fades: channel_fades, only_channel_fades: only_channel_fades)
+              end
               emit_screen_on(asm, memory)
             end
 

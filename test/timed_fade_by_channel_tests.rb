@@ -31,13 +31,16 @@ module TimedFadeByChannelTests
         else c
         end
       end
-      r | (g << 5) | (b << 10)
+      shown(r | (g << 5) | (b << 10))
     end
   end
 
+  # +color+ as the console shows it: cut to the bits its description says it keeps.
+  private def shown(color) = VBlank::Console.described(console).shown(color)
+
   # A game that runs +events+ (a pass number to what is said on that pass) over the brick.
-  private def game(events)
-    builder = Builder.new(options: VBlank::Cartridge::Options.new(console: console))
+  private def game(events, built_for = console)
+    builder = Builder.new(options: VBlank::Cartridge::Options.new(console: built_for))
     builder.instance_eval do
       screen :tiled
       image :brick, width: 8, height: 8, data: Array.new(64) { |i| rgb(*COLOURS[[(i % 8) / 2, 2].min]) }
@@ -54,8 +57,7 @@ module TimedFadeByChannelTests
   end
 
   # What the brick shows on each of the first +frames+ frames.
-  private def watch(program, frames)
-    player = game_player
+  private def watch(program, frames, player = game_player)
     seen = []
     player.each_vblank { |_frame| seen << SPOTS.map { |x, y| player.screen.pixel(x, y) } }
     player.run(program, frames: frames + 1)
@@ -64,11 +66,12 @@ module TimedFadeByChannelTests
 
   private def first_change_after(seen, at) = (at...seen.length).find { |i| seen[i] != seen[at - 1] }
 
-  # The pictures of the fade that starts to show after frame +after+: the picture it starts
-  # from, then one a frame.
-  private def fade_frames(seen, after, count)
-    start = first_change_after(seen, after)
-    seen[start - 1, count]
+  # The frames of the fade that starts to show after frame +after+, as many as +expected+ has:
+  # the picture it starts from, then one a frame. A console with fewer shades shows nothing new for
+  # the first steps of some fades, so the first change seen is matched to the first one expected.
+  private def fade_frames(seen, after, expected)
+    start = first_change_after(seen, after) - expected.index { |picture| picture != expected.first }
+    seen[start, expected.length]
   end
 
   private def assert_out_and_back(toward, frames:, gone:)
@@ -76,9 +79,10 @@ module TimedFadeByChannelTests
     seen = watch(game(2 => proc { fade_out toward, frames: frames, by_channel: true },
                       (frames + 20) => proc { fade_in }), (frames * 2) + 30)
 
-    assert_equal(gone.map { |n| picture(out_kind, n) }, fade_frames(seen, 2, gone.length), "out #{toward}")
-    assert_equal(gone.map { |n| picture(back_kind, n) }, fade_frames(seen, frames + 10, gone.length),
-                 "back #{toward}")
+    out = gone.map { |n| picture(out_kind, n) }
+    back = gone.map { |n| picture(back_kind, n) }
+    assert_equal out, fade_frames(seen, 2, out), "out #{toward}"
+    assert_equal back, fade_frames(seen, frames + 10, back), "back #{toward}"
   end
 
   def test_over_31_frames_every_step_shows_once_out_and_back
@@ -94,19 +98,27 @@ module TimedFadeByChannelTests
     end
   end
 
-  # Fully faded on the frame a plain fade is, and finished where `fade_level` says it is (the test
-  # of the level below). A plain fade can look finished a frame or two sooner on the way back, since
-  # an amount under one step shows as nothing; a fade by channel has a step left there.
+  # Fully faded on the frame a plain fade is, where the console shows all 31 steps; with fewer
+  # shades each look reaches white sooner, not always on the same frame, so a fade by channel is
+  # held to be white no later than it is at full depth. And finished where `fade_level` says it is
+  # (the test of the level below). A plain fade can look finished a frame or two sooner on the way
+  # back, since an amount under one step shows as nothing; a fade by channel has a step left there.
   def test_it_is_all_the_way_on_the_frame_a_plain_fade_is_and_never_goes_back
     [6, 31, 60].each do |frames|
-      said = lambda do |by_channel|
-        game(2 => proc { fade_out :white, frames: frames, by_channel: by_channel },
-             (frames + 20) => proc { fade_in })
+      said = lambda do |by_channel, built_for = console|
+        game({ 2 => proc { fade_out :white, frames: frames, by_channel: by_channel },
+               (frames + 20) => proc { fade_in } }, built_for)
       end
       plain = watch(said.call(false), (frames * 2) + 30)
       stepped = watch(said.call(true), (frames * 2) + 30)
 
-      assert_equal plain.index(WHITE_SCREEN), stepped.index(WHITE_SCREEN), "#{frames} frames, all white"
+      if VBlank::Console.described(console).color_bits == 5
+        assert_equal plain.index(WHITE_SCREEN), stepped.index(WHITE_SCREEN), "#{frames} frames, all white"
+      else
+        full_depth = watch(said.call(true, :gbc), (frames * 2) + 30, Reference.new)
+        assert_operator stepped.index(WHITE_SCREEN), :<=, full_depth.index(WHITE_SCREEN),
+                        "#{frames} frames, all white"
+      end
       assert_equal picture(:drawn, 0), stepped.last, "#{frames} frames, back as drawn"
       channels = stepped.map { |shown| shown.sum { |c| (c & 31) + ((c >> 5) & 31) + (c >> 10) } }
       out = channels.index(channels.max)
@@ -134,7 +146,8 @@ module TimedFadeByChannelTests
       back = toward == :white ? :white_back : :black_back
       seen = watch(game(2 => proc { flash_screen toward, by_channel: true }), 20)
 
-      assert_equal(OVER_6_FRAMES.map { |n| picture(back, n) }, fade_frames(seen, 2, 7).drop(1), toward.to_s)
+      expected = [picture(:drawn, 0), *OVER_6_FRAMES.map { |n| picture(back, n) }]
+      assert_equal expected, fade_frames(seen, 2, expected), toward.to_s
     end
   end
 
@@ -145,9 +158,11 @@ module TimedFadeByChannelTests
                       100 => proc { fade_out :black, frames: 31 }, 150 => proc { fade_in },
                       200 => proc { fade_out :black, frames: 31, by_channel: true }, 250 => proc { fade_in }), 300)
 
-    assert_equal([*0..31].map { |n| picture(:white_back, n) }, fade_frames(both, 40, 32))
+    white = [*0..31].map { |n| picture(:white_back, n) }
+    assert_equal white, fade_frames(both, 40, white)
     assert_equal plain[0, 100], both[98, 100], "a plain fade out comes back by share"
-    assert_equal([*0..31].map { |n| picture(:black_back, n) }, fade_frames(both, 240, 32))
+    black = [*0..31].map { |n| picture(:black_back, n) }
+    assert_equal black, fade_frames(both, 240, black)
   end
 
   def test_a_fade_in_that_names_the_colour_can_ask_for_the_plain_look_after_a_fade_by_channel
@@ -158,14 +173,26 @@ module TimedFadeByChannelTests
     assert_equal plain[45..], asked[45..]
   end
 
-  # Every channel of every colour on the screen moves at most `most` steps from a frame to the
-  # next.
-  private def assert_moves_at_most(most, seen, message)
-    far = seen.each_cons(2).map do |before, after|
-      before.zip(after).flat_map { |a, b| [0, 5, 10].map { |at| ((a >> at & 31) - (b >> at & 31)).abs } }.max
+  # Every frame is a picture of the rule, reached from the one before by at most +most+ of the 31
+  # steps: `by:` or `back_by:` toward +toward+, changing from one to the other only at an end.
+  # Where a console shows several numbers alike, each that could have been shown is followed.
+  private def assert_moves_at_most(most, seen, toward)
+    kinds = toward == :white ? %i[white_by white_back] : %i[black_by black_back]
+    pictures = kinds.product([*0..TOP]).map do |kind, n|
+      [kind, kind == kinds.first ? n : TOP - n, picture(kind, n)]
     end
+    reached = [[kinds.first, 0]]
+    seen.each_with_index do |shown_now, frame|
+      reached = pictures.filter_map do |kind, faded, wanted|
+        next unless wanted == shown_now
 
-    assert_operator far.max, :<=, most, "#{message}: #{far.index(far.max)}"
+        near = reached.any? do |was, far|
+          (faded - far).abs <= most && (was == kind || [0, TOP].include?(far))
+        end
+        [kind, faded] if near
+      end
+      refute_empty reached, "#{toward}, frame #{frame}: no step of the fade within #{most} shows this"
+    end
   end
 
   # A fade of 30 frames moves 31 steps in 29, so at most two in a frame.
@@ -269,7 +296,8 @@ module TimedFadeByChannelTests
     seen = watch(game(2 => proc { fade_out :white, frames: 31 },
                       50 => proc { fade_in :white, by_channel: true }), 100)
 
-    assert_equal([*0..31].map { |n| picture(:white_back, n) }, fade_frames(seen, 40, 32))
+    back = [*0..31].map { |n| picture(:white_back, n) }
+    assert_equal back, fade_frames(seen, 40, back)
   end
 
   def test_the_level_counts_in_percentages_as_it_does_for_a_plain_fade

@@ -867,6 +867,7 @@ module VBlank
     # (Genesis::Runtime::Frame#emit_team_player_read). What each verb does on it is
     # Console::GenesisAnswers's to say.
     GENESIS = Description.new(name: :genesis, title: "Sega Genesis", screen_width: 320, screen_height: 224,
+                              fades_by_channel: true,
                               buttons: %i[a b c start right left up down x y].freeze, controllers: 5,
                               holds_background_above_row: false, background_box: nil, cells_in_front: true,
                               sprites_over_cells_in_front: true, save_memories: GENESIS_SAVE_MEMORIES, glides_recordings: true,

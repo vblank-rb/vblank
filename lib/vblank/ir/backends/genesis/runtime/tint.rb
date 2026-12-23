@@ -35,18 +35,53 @@ module VBlank
           # step what each colour needs, rather than three multiplies for each colour on every pass. Each
           # colour's channels are taken apart once when the game sets it (SPLIT), not on each step of a fade.
           #
-          # Nothing is written to the colour memory at once. A change marks the palette lines it touched as owed
-          # (DIRTY, a bit for each of the four lines), and as the pass ends (rt_colors_prepared, before the wait)
-          # every place the game uses in a marked line is worked out into a copy of the colour memory in work RAM
-          # (CRAM; USED holds how many places of each palette, and the backdrop is always one) — worked out then
-          # because the sixty colours take longer than the blank does, and a colour written after it is on the
-          # screen for a frame. The blank only copies the lines worked out (rt_colors_written, OWED a bit a line
-          # as DIRTY is), so the colours change on the frame the game set them, with the sprite table and the
-          # scroll. The video chip takes a write to its colour memory at any address, a line at a time as
-          # well as all 128 bytes (Sega's Genesis Software Manual, the VDP's CRAM write), so a list told
-          # other colours costs its own line and no other: on a pass that changes nothing, nothing is worked
-          # out and nothing copied. A fade or tint changes every colour, so it marks all four lines; the tables
-          # are worked out again only when the walk changes (TABLES_OWED), not when a list changes its colours.
+          # ### A fade that counts a channel's steps
+          #
+          # `fade ..., by:` and `back_by:` (PaletteWalk's four kinds, Framebuffer#walked_by_channel)
+          # move each channel a number of its 31 steps and stop it at the end. The order is the
+          # percentage fade's, and the interpreter's: the colour the game named is moved in five
+          # bits, and the answer is then cut to the three the console keeps (Framebuffer#displayed).
+          # A level of the console's is four of the 31, so a channel is shown as
+          #
+          #   ((c + delta) ÷ 4), held from a lowest level to a highest one
+          #
+          # with n the steps faded and delta -n, n or 0:
+          #
+          #                       delta   lowest      highest
+          #   by: toward black      -n      0            7
+          #   by: toward white       n      0            7
+          #   back_by: from black    0      0       (31 - n) ÷ 4
+          #   back_by: from white    0    n' ÷ 4         7
+          #
+          # where n' is PaletteWalk::ChannelWalk#steps, 31 - n for `back_by:`, so the table reads in
+          # n'. So the level goes up by one every fourth value of c, and the walk's tables are
+          # filled by the loop the percentage fade's are (rt_tint_tables_counted). That is the shape
+          # of the console's usual fade too: a palette in work RAM, each channel moved a level a
+          # step, and the whole of it written to colour memory in the blank (plutiedev.com, "Fading
+          # palettes").
+          #
+          # ### When a step shows nothing new
+          #
+          # `back_by:` holds every channel to a level worked out from n' alone, so n' and n' + 1 in
+          # one group of four show one picture, whatever the game's colours are. rt_tint_to then
+          # keeps the steps and does no more. `by:` adds to c before the cut, so one step changes
+          # some colour's level and not another's: nothing short of the walk says which, and it is
+          # walked.
+          #
+          # Nothing is written to the colour memory at once. A change marks the palette lines it
+          # touched as owed (DIRTY, a bit for each of the four lines), and as the pass ends
+          # (rt_colors_prepared, before the wait) every place the game uses in a marked line is
+          # worked out into a copy of the colour memory in work RAM (CRAM; USED holds how many
+          # places of each palette, and the backdrop is always one) — worked out then because the
+          # sixty colours take longer than the blank does, and a colour written after it is on the
+          # screen for a frame. The blank only copies the lines worked out (rt_colors_written, OWED
+          # a bit a line as DIRTY is), so the colours change on the frame the game set them, with
+          # the sprite table and the scroll. The video chip takes a write to its colour memory at
+          # any address, a line at a time as well as all 128 bytes (Sega's Genesis Software Manual,
+          # the VDP's CRAM write), so a list told other colours costs its own line and no other: on
+          # a pass that changes nothing, nothing is worked out and nothing copied. A fade or tint
+          # changes every colour, so it marks all four lines; the tables are worked out again only
+          # when the walk changes (TABLES_OWED), not when a list changes its colours.
           #
           #   rt_tint_to(mode, steps, color)         D0 = 0 black, 1 white, 2 the colour in D2; D1 the 256ths
           #   rt_colors_hold(table, which, palette)  a list's other colours, see Runtime::Tiles's tables
@@ -78,6 +113,12 @@ module VBlank
             TOWARD_BLACK = PaletteWalk::TOWARD_BLACK
             TOWARD_WHITE = PaletteWalk::TOWARD_WHITE
             TOWARD_COLOR = PaletteWalk::TOWARD_COLOR
+            TOWARD_BLACK_BY = PaletteWalk::TOWARD_BLACK_BY
+            TOWARD_WHITE_BY = PaletteWalk::TOWARD_WHITE_BY
+            TOWARD_BLACK_BACK_BY = PaletteWalk::TOWARD_BLACK_BACK_BY
+
+            LEVELS_HIGHEST = 7 # The brightest of the console's eight levels
+            STEPS_TO_A_LEVEL_SHIFT = 2 # Four of the 31 steps are one level
 
             module_function
 
@@ -95,15 +136,19 @@ module VBlank
               memory.reserve(SETS, Art::PALETTES * Art::PLACES * 4)
             end
 
-            # +backdrop+ for a game whose backdrop is copied from a list it recolours, which then carries
-            # rt_backdrop_hold; +scene_colors+ for one whose scenes each write their own palettes, which
-            # carries rt_scene_colors; +scene_backdrops+ for one whose scenes differ in their backdrop,
-            # which carries rt_scene_backdrop.
-            def emit(asm, memory, backdrop: false, scene_backdrops: false, scene_colors: false)
+            # +backdrop+ for a game whose backdrop is copied from a list it recolours, which then
+            # carries rt_backdrop_hold; +scene_colors+ for one whose scenes each write their own
+            # palettes, which carries rt_scene_colors; +scene_backdrops+ for one whose scenes differ
+            # in their backdrop, which carries rt_scene_backdrop; +channel_fades+ for one that fades
+            # by steps of a channel, whose walk then knows those four kinds, and another's is built
+            # with no test for them. +only_channel_fades+ for one with no other fade and no tint,
+            # which carries nothing that moves a colour by a share.
+            def emit(asm, memory, backdrop: false, scene_backdrops: false, scene_colors: false, channel_fades: false,
+                     only_channel_fades: false)
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
               emit_start(asm, memory)
-              emit_tint_to(asm, at)
-              emit_tint_tables(asm, memory, at)
+              emit_tint_to(asm, at, channel_fades, only_channel_fades)
+              emit_tint_tables(asm, memory, at, channel_fades, only_channel_fades)
               emit_hold(asm, memory, at)
               emit_backdrop_hold(asm, at) if backdrop
               emit_scene_backdrop(asm, at) if scene_backdrops
@@ -210,12 +255,12 @@ module VBlank
               asm.rts
             end
 
-            # rt_tint_to: the fade or tint in force, from now on. The colour's channels are kept apart.
-            # Set the same as the one in force, it does nothing, so a game that sets its tint every
-            # pass works its colours out only on the passes it changes (PaletteWalk). No steps at all is
-            # the colours as they are, whatever they were walked toward. A change works out each channel's
-            # add (see the top of this module) and owes the tables.
-            def emit_tint_to(asm, at)
+            # rt_tint_to: the fade or tint in force, from now on. The colour's channels are kept
+            # apart. Set the same as the one in force, it does nothing, so a game that sets its tint
+            # every pass works its colours out only on the passes it changes (PaletteWalk). No steps
+            # at all is the colours as they are, whatever they were walked toward. A change works
+            # out each channel's add (see the top of this module) and owes the tables.
+            def emit_tint_to(asm, at, channel_fades, only_channel_fades)
               asm.label("rt_tint_to")
               asm.cmp(:w, at.call(MODE, STEPS), asm.d(1))
               asm.branch(:ne, "rt_tint_to_changed")
@@ -228,9 +273,25 @@ module VBlank
               asm.label("rt_tint_to_same")
               asm.rts
               asm.label("rt_tint_to_changed")
+              emit_same_level_test(asm, at) if channel_fades
               asm.move(:w, asm.d(2), at.call(MODE, COLOR))
               asm.move(:w, asm.d(0), at.call(MODE))
               asm.move(:w, asm.d(1), at.call(MODE, STEPS))
+              emit_share_adds(asm, at, channel_fades) unless only_channel_fades
+              asm.label("rt_tint_to_owed")
+              asm.move(:w, asm.imm(1), at.call(TABLES_OWED))
+              asm.move(:b, asm.imm(ALL_LINES), at.call(DIRTY))
+              asm.rts
+            end
+
+            # What a fade or a tint by a share adds to each channel, for the walk in force (D0
+            # toward what, D1 the steps, D2 the colour). Goes on to rt_tint_to_owed.
+            def emit_share_adds(asm, at, channel_fades)
+              if channel_fades
+                # The counted kinds need no add: their tables come from the steps alone.
+                asm.cmp(:w, asm.imm(TOWARD_BLACK_BY), asm.d(0))
+                asm.branch(:cc, "rt_tint_to_owed")
+              end
               asm.cmp(:w, asm.imm(TOWARD_WHITE), asm.d(0))
               asm.branch(:eq, "rt_tint_to_white")
               asm.branch(:hi, "rt_tint_to_color")
@@ -248,10 +309,24 @@ module VBlank
                 asm.mulu(asm.d(1), asm.d(3))
                 asm.move(:w, asm.d(3), at.call(MODE, ADD + (channel * 2)))
               end
-              asm.label("rt_tint_to_owed")
-              asm.move(:w, asm.imm(1), at.call(TABLES_OWED))
-              asm.move(:b, asm.imm(ALL_LINES), at.call(DIRTY))
+            end
+
+            # A `back_by:` of the kind in force, whose steps are in the same group of four as the
+            # ones in force, shows what is shown already: the steps are kept and nothing else is
+            # done. The tables from either number are the same ones, so work still waiting is right
+            # too. Changes D3.
+            def emit_same_level_test(asm, at)
+              asm.cmp(:w, asm.imm(TOWARD_BLACK_BACK_BY), asm.d(0))
+              asm.branch(:cs, "rt_tint_to_new_level")
+              asm.cmp(:w, at.call(MODE), asm.d(0))
+              asm.branch(:ne, "rt_tint_to_new_level")
+              asm.move(:w, at.call(MODE, STEPS), asm.d(3))
+              asm.eor(:w, asm.d(1), asm.d(3))
+              asm.and(:w, asm.imm(0xFFFF << STEPS_TO_A_LEVEL_SHIFT & 0xFFFF), asm.d(3))
+              asm.branch(:ne, "rt_tint_to_new_level")
+              asm.move(:w, asm.d(1), at.call(MODE, STEPS))
               asm.rts
+              asm.label("rt_tint_to_new_level")
             end
 
             # rt_tint_tables: TABLES worked out for the walk in force, each channel's sum walked over its 32
@@ -275,15 +350,25 @@ module VBlank
             CHANNEL_SHIFTS = [7, 11, 15].freeze # Left, so the top half of each channel's long is its word
             CHANNEL_MASKS = [0x00E, 0x0E0, 0xE00].freeze
 
-            def emit_tint_tables(asm, memory, at)
+            def emit_tint_tables(asm, memory, at, channel_fades, only_channel_fades)
               sums = [1, 2, 3]
               keeps = [4, 5, 6]
               asm.label("rt_tint_tables")
               asm.clr(:w, at.call(TABLES_OWED))
-              asm.move(:l, asm.imm(FadeSteps::WALK), asm.d(0))
-              asm.sub(:w, at.call(MODE, STEPS), asm.d(0))
+              unless only_channel_fades
+                asm.move(:l, asm.imm(FadeSteps::WALK), asm.d(0))
+                asm.sub(:w, at.call(MODE, STEPS), asm.d(0))
+              end
               asm.lea(asm.abs_l(memory[TABLES]), asm.a(0))
               asm.moveq(31, asm.d(7))
+              # The counted tables are next, and are all such a game has. A walk of no steps
+              # before its first fade comes out as the colours as they are.
+              return emit_counted_tables(asm, at) if only_channel_fades
+
+              if channel_fades
+                asm.cmp(:w, asm.imm(TOWARD_BLACK_BY), at.call(MODE))
+                asm.branch(:cc, "rt_tint_tables_counted")
+              end
               asm.cmp(:w, asm.imm(TOWARD_COLOR), at.call(MODE))
               asm.branch(:eq, "rt_tint_tables_channels")
               emit_one_sum_tables(asm, at)
@@ -304,6 +389,86 @@ module VBlank
               asm.addq(:l, 2, asm.a(0))
               3.times { |channel| asm.add(:l, asm.d(keeps[channel]), asm.d(sums[channel])) }
               asm.dbra(asm.d(7), "rt_tint_tables_value")
+              asm.rts
+              emit_counted_tables(asm, at) if channel_fades
+            end
+
+            # The tables for a fade that counts a channel's steps (see the top of this file). A0
+            # holds the tables and D7 31. D1 to D3 are first delta, the lowest level and the
+            # highest; then red's, green's and blue's word for the level now, D4 the highest level's
+            # red word, D5 the value of c and D6 the value at which the level next goes up, past
+            # every c once it is at the highest. Returns from rt_tint_tables.
+            def emit_counted_tables(asm, at)
+              asm.label("rt_tint_tables_counted")
+              asm.move(:w, at.call(MODE, STEPS), asm.d(0))
+              asm.moveq(0, asm.d(1))
+              asm.moveq(0, asm.d(2))
+              asm.moveq(LEVELS_HIGHEST, asm.d(3))
+              asm.cmp(:w, asm.imm(TOWARD_WHITE_BY), at.call(MODE))
+              asm.branch(:eq, "rt_tint_tables_by_white")
+              asm.branch(:cs, "rt_tint_tables_by_black")
+              asm.cmp(:w, asm.imm(TOWARD_BLACK_BACK_BY), at.call(MODE))
+              asm.branch(:eq, "rt_tint_tables_back_black")
+              asm.move(:w, asm.d(0), asm.d(2)) # back_by: from white
+              asm.lsr(:w, STEPS_TO_A_LEVEL_SHIFT, asm.d(2))
+              asm.bra("rt_tint_tables_bounds")
+              asm.label("rt_tint_tables_back_black")
+              asm.moveq(31, asm.d(3))
+              asm.sub(:w, asm.d(0), asm.d(3))
+              asm.lsr(:w, STEPS_TO_A_LEVEL_SHIFT, asm.d(3))
+              asm.bra("rt_tint_tables_bounds")
+              asm.label("rt_tint_tables_by_black")
+              asm.sub(:w, asm.d(0), asm.d(1))
+              asm.bra("rt_tint_tables_bounds")
+              asm.label("rt_tint_tables_by_white")
+              asm.move(:w, asm.d(0), asm.d(1))
+              # The level of c = 0, delta ÷ 4 held to the bounds, into D0.
+              asm.label("rt_tint_tables_bounds")
+              asm.move(:w, asm.d(1), asm.d(0))
+              asm.asr(:w, STEPS_TO_A_LEVEL_SHIFT, asm.d(0))
+              asm.cmp(:w, asm.d(2), asm.d(0))
+              asm.branch(:ge, "rt_tint_tables_floored")
+              asm.move(:w, asm.d(2), asm.d(0))
+              asm.label("rt_tint_tables_floored")
+              asm.cmp(:w, asm.d(3), asm.d(0))
+              asm.branch(:le, "rt_tint_tables_held")
+              asm.move(:w, asm.d(3), asm.d(0))
+              asm.label("rt_tint_tables_held")
+              # The level next goes up where (c + delta) ÷ 4 passes it: at c = 4 × (level + 1) -
+              # delta.
+              asm.move(:w, asm.d(0), asm.d(6))
+              asm.addq(:w, 1, asm.d(6))
+              asm.lsl(:w, STEPS_TO_A_LEVEL_SHIFT, asm.d(6))
+              asm.sub(:w, asm.d(1), asm.d(6))
+              asm.cmp(:w, asm.d(3), asm.d(0))
+              asm.branch(:ne, "rt_tint_tables_rises")
+              asm.moveq(127, asm.d(6))
+              asm.label("rt_tint_tables_rises")
+              asm.move(:w, asm.d(3), asm.d(4))
+              asm.add(:w, asm.d(4), asm.d(4))
+              asm.move(:w, asm.d(0), asm.d(1))
+              asm.add(:w, asm.d(1), asm.d(1))
+              asm.move(:w, asm.d(1), asm.d(2))
+              asm.lsl(:w, 4, asm.d(2))
+              asm.move(:w, asm.d(2), asm.d(3))
+              asm.lsl(:w, 4, asm.d(3))
+              asm.moveq(0, asm.d(5))
+              asm.label("rt_tint_tables_counted_value")
+              asm.move(:w, asm.d(1), asm.post(0))
+              asm.move(:w, asm.d(2), asm.disp(0, TABLE_BYTES - 2))
+              asm.move(:w, asm.d(3), asm.disp(0, (2 * TABLE_BYTES) - 2))
+              asm.addq(:w, 1, asm.d(5))
+              asm.cmp(:w, asm.d(6), asm.d(5))
+              asm.branch(:ne, "rt_tint_tables_counted_same")
+              asm.addq(:w, 2, asm.d(1))
+              asm.add(:w, asm.imm(0x020), asm.d(2))
+              asm.add(:w, asm.imm(0x200), asm.d(3))
+              asm.addq(:w, 4, asm.d(6))
+              asm.cmp(:w, asm.d(4), asm.d(1))
+              asm.branch(:ne, "rt_tint_tables_counted_same")
+              asm.moveq(127, asm.d(6))
+              asm.label("rt_tint_tables_counted_same")
+              asm.dbra(asm.d(7), "rt_tint_tables_counted_value")
               asm.rts
             end
 
