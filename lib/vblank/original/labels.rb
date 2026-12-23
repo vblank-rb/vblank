@@ -148,7 +148,7 @@ module VBlank
         "#{JSON.generate(head).delete_suffix('}')}, \"list\": [\n#{rows.join(",\n")}\n]}\n"
       end
 
-      def write(path) = File.write(path, saved_text)
+      def write(path) = File.binwrite(path, saved_text)
 
       # True when the file at +path+ is not these labels as #write writes them: a harvest's check that
       # what is committed is what the symbol file says.

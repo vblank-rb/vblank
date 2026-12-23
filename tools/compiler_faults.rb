@@ -590,10 +590,10 @@ module CompilerFaults
     as_it_was = File.read(path)
     return "OUT OF DATE" unless as_it_was.scan(fault.from).one?
 
-    File.write(path, as_it_was.sub(fault.from) { fault.to })
+    File.binwrite(path, as_it_was.sub(fault.from) { fault.to })
     fault.test_files.any? { |file| fails?(file, folder) } ? "caught" : "MISSED"
   ensure
-    File.write(path, as_it_was)
+    File.binwrite(path, as_it_was)
   end
 
   # The test runs going on now, each the group of processes it started in, so the tool can end them however it stops.

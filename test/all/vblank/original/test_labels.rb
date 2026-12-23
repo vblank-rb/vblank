@@ -75,7 +75,8 @@ class TestLabels < Minitest::Test
     Dir.mktmpdir do |folder|
       path = File.join(folder, "labels.json")
       labels.write(path)
-      text = File.read(path)
+      text = File.binread(path)
+      refute_includes text, "\r"
       read = VBlank::Original::Labels.read(path)
 
       assert_equal labels.to_a, read.to_a

@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "stringio"
+require "tmpdir"
 
 # Games with stretches the count does not move on, for a tape of passes and its `until` steps: a title
 # that waits for a press of start, a fade to black that keeps to the frame and is longer on one build
@@ -106,6 +107,14 @@ class TestTapeUntil < Minitest::Test
     assert_includes text, "\nuntil screen is 2\n"
     assert_includes text, "\nuntil _tally_showing is 0: 1 a, 1 -\n"
     assert_equal recorded, VBlank::Playthroughs::Tape.parse(text)
+  end
+
+  def test_a_tape_written_to_a_file_ends_its_lines_with_a_line_feed_alone
+    Dir.mktmpdir do |dir|
+      path = recorded.write(File.join(dir, "until.tape"))
+
+      refute_includes File.binread(path), "\r"
+    end
   end
 
   def test_a_tape_written_by_hand_with_until_lines_plays

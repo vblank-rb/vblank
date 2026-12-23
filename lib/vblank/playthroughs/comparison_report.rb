@@ -99,7 +99,7 @@ module VBlank
           write_picture(File.join(folder, DIFFERENCE), @screens.difference_screen)
           @screens.write_side_by_side(File.join(folder, SIDE_BY_SIDE))
           write_tapes(folder)
-          File.write(File.join(folder, TEXT), text)
+          File.binwrite(File.join(folder, TEXT), text)
           folder
         rescue SystemCallError => e
           raise ReportNotWritten.new(@drift, where_lines.first, folder, e.message)

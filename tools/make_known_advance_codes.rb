@@ -38,7 +38,7 @@ module MakeKnownAdvanceCodes
                 .uniq
                 .sort
 
-    File.write(OUT, "#{codes.join("\n")}\n")
+    File.binwrite(OUT, "#{codes.join("\n")}\n")
     puts "wrote #{codes.size} codes to #{OUT} (#{File.size(OUT)} bytes)"
   end
 end

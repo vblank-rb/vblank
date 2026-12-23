@@ -118,6 +118,14 @@ class TestTapeExport < Minitest::Test
     end
   end
 
+  def test_the_mgba_script_ends_its_lines_with_a_line_feed_alone
+    Dir.mktmpdir do |dir|
+      script = tape.write_mgba_script(cartridge, File.join(dir, "walk.lua"))
+
+      refute_includes File.binread(script), "\r"
+    end
+  end
+
   def test_another_console_is_refused
     Dir.mktmpdir do |dir|
       error = assert_raises(ArgumentError) { tape.write_mgba_script(cartridge(console: :gbc), File.join(dir, "walk.lua")) }

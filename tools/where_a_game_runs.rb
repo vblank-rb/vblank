@@ -92,10 +92,10 @@ module WhereAGameRuns
 
   def write_all
     THEMES.each_key do |theme|
-      File.write(path(theme), svg(theme))
+      File.binwrite(path(theme), svg(theme))
       puts "Wrote #{path(theme).relative_path_from(VBlank.root)}"
     end
-    File.write(readme_path, readme_with_alt(File.read(readme_path)))
+    File.binwrite(readme_path, readme_with_alt(File.read(readme_path)))
     puts "Wrote the chart's alt text in README.md"
     VBlank::Console::HardwareFeatures::TARGETS.each do |target|
       puts format("%-18s %3d / %-3d", target.title, target.driven_count, target.feature_count)

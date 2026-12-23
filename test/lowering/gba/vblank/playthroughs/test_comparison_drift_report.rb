@@ -51,6 +51,9 @@ class TestComparisonDriftReport < Minitest::Test
       assert_equal [File.basename(result.drift.report)], Dir.children(reports)
       assert_equal %w[difference.png first.png report.txt second.png side-by-side.png to-the-drift.tape],
                    Dir.children(result.drift.report).sort
+      %w[report.txt to-the-drift.tape].each do |name|
+        refute_includes File.binread(File.join(result.drift.report, name)), "\r", "#{name} has a carriage return"
+      end
     end
   end
 

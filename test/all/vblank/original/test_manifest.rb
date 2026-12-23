@@ -88,6 +88,7 @@ class TestManifest < Minitest::Test
       path = File.join(folder, "manifest.json")
       manifest.write(path)
 
+      refute_includes File.binread(path), "\r"
       assert_equal manifest.to_a, Manifest.read(path).to_a
       assert_equal 1, File.read(path).lines.count { it.include?("gfx/ship.bin") }
       refute manifest.stale?(path)

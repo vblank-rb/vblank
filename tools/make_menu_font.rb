@@ -70,7 +70,7 @@ module MakeMenuFont
     densities = DENSITIES.to_h { |density| [density.to_s, at_density(density)] }
     data = { "font" => "Inter Regular 4.1", "license" => "Inter-LICENSE.txt", "points" => POINTS,
              "letters" => LETTERS.join, "densities" => densities }
-    File.write(OUT, "#{JSON.pretty_generate(data)}\n")
+    File.binwrite(OUT, "#{JSON.pretty_generate(data)}\n")
     puts "Wrote #{OUT}."
   end
 

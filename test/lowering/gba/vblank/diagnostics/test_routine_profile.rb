@@ -72,6 +72,7 @@ class TestRoutineProfile < Minitest::Test
   def test_the_busiest_scene_is_kept_when_the_profile_is_saved
     Dir.mktmpdir do |dir|
       path = profile_of(one_heavy_scene_among_menus).write(File.join(dir, "game.profile.json"))
+      refute_includes File.binread(path), "\r"
       share = RoutineProfile.read(path).busiest_share_of(:__frame)
 
       assert_equal :playing, share.scene

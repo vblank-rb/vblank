@@ -8,6 +8,6 @@ require_relative "../lib/vblank"
 
 VBlank::Console.kits.each do |kit|
   path = VBlank.root.join(kit.answers::PAGE)
-  File.write(path, kit.answers_page)
+  File.binwrite(path, kit.answers_page)
   puts "Wrote #{path.relative_path_from(VBlank.root)}"
 end

@@ -28,7 +28,7 @@ module VBlank
       def write_in(folder)
         tape_path = tape.write(File.join(folder, "match.tape"))
         report_path = File.join(folder, "report.txt")
-        File.write(report_path, "#{self}\n")
+        File.binwrite(report_path, "#{self}\n")
         Written.new(tape: tape_path, report: report_path)
       end
 

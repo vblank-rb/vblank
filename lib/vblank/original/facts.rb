@@ -108,7 +108,7 @@ module VBlank
         refuse_write_over_hand_written!(file)
         target = @paths.fetch(file.to_sym) { File.join(File.expand_path(folder), "#{file}.yml") }
         FileUtils.mkdir_p(File.dirname(target))
-        File.write(target, FactsFile.merge(File.exist?(target) ? File.read(target) : "", values))
+        File.binwrite(target, FactsFile.merge(File.exist?(target) ? File.read(target) : "", values))
       end
 
       # Whether +file+, as it is on disk now, is laid out as #write would write its own values: a file

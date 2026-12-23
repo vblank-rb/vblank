@@ -123,7 +123,7 @@ module VBlank
       end
 
       def write(path)
-        File.write(path, "#{JSON.pretty_generate(as_json)}\n")
+        File.binwrite(path, "#{JSON.pretty_generate(as_json)}\n")
         path
       end
 
@@ -255,5 +255,4 @@ module VBlank
       def counts_as_json(counts) = counts.sort_by { |_, n| -n }.to_h { |name, n| [name.to_s, n] }
     end
   end
-
 end

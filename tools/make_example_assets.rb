@@ -66,7 +66,7 @@ module MakeExampleAssets
     Dir.mkdir(ASSETS) unless Dir.exist?(ASSETS)
     File.binwrite(File.join(ASSETS, "tiles.png"), tiles_png)
     File.binwrite(File.join(ASSETS, "hero.png"), hero_png)
-    File.write(File.join(ASSETS, "level.csv"), level_csv)
+    File.binwrite(File.join(ASSETS, "level.csv"), level_csv)
     puts "wrote #{ASSETS}/tiles.png, hero.png and level.csv"
   end
 

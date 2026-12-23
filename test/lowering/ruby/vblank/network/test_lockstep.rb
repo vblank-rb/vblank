@@ -305,6 +305,7 @@ class TestLockstep < Minitest::Test
 
     Dir.mktmpdir do |folder|
       written = report.write_in(folder)
+      written.to_h.each_value { |path| refute_includes File.binread(path), "\r", "#{path} has a carriage return" }
       assert_match(/pass #{report.pass}/, File.read(written.report))
       assert_match(/--tape #{Regexp.escape(written.tape)} --on interpreter/, report.written_message(written))
       tape = VBlank::Playthroughs::Tape.read(written.tape)

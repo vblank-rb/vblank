@@ -44,7 +44,7 @@ abort "two keys have one number" unless keys.map(&:last).uniq.size == keys.size
 root = File.expand_path("..", __dir__)
 note = "# Written by tools/make_dos_keys.rb from the DOS core's key map. Do not edit it."
 
-File.write(File.join(root, "ruby-dos-emulator/lib/ruby_dos_emulator/keyboard.rb"), <<~RUBY)
+File.binwrite(File.join(root, "ruby-dos-emulator/lib/ruby_dos_emulator/keyboard.rb"), <<~RUBY)
   # frozen_string_literal: true
 
   #{note}
@@ -61,7 +61,7 @@ File.write(File.join(root, "ruby-dos-emulator/lib/ruby_dos_emulator/keyboard.rb"
   end
 RUBY
 
-File.write(File.join(root, "lib/vblank/ir/keyboard_keys.rb"), <<~RUBY)
+File.binwrite(File.join(root, "lib/vblank/ir/keyboard_keys.rb"), <<~RUBY)
   # frozen_string_literal: true
 
   #{note}

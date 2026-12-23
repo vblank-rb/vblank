@@ -112,7 +112,7 @@ module VBlank
         "{\"manifest\":#{FORMAT_VERSION}, \"list\": [\n#{rows.join(",\n")}\n]}\n"
       end
 
-      def write(path) = File.write(path, saved_text)
+      def write(path) = File.binwrite(path, saved_text)
 
       # True when the file at +path+ is not this manifest as #write writes it.
       def stale?(path) = !File.file?(path) || File.read(path) != saved_text

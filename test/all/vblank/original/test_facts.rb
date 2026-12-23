@@ -80,6 +80,7 @@ class TestOriginalFacts < Minitest::Test
 
       facts.write(:ball, { "speed" => 5, "place" => [1, 9], "new" => "x", "none" => nil })
 
+      refute_includes File.binread(File.join(folder, "ball.yml")), "\r"
       assert_equal <<~YAML, File.read(File.join(folder, "ball.yml"))
         # A header.
 

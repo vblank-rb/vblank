@@ -65,7 +65,7 @@ module VBlank
       end
 
       def open_for_writing(path)
-        file = File.open(path, "w")
+        file = File.open(path, "wb") # binary, so Windows writes each line feed as it is
         @opened << file
         file
       end

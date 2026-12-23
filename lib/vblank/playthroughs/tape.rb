@@ -378,7 +378,7 @@ module VBlank
       # is a folder for mGBA to write the screen at each moment into, to lay beside the pictures
       # here. The path is handed back.
       def write_mgba_script(cartridge, path, pictures_in: nil)
-        File.write(path, TapeExport.mgba_script(exported_on(cartridge), pictures_in: pictures_in))
+        File.binwrite(path, TapeExport.mgba_script(exported_on(cartridge), pictures_in: pictures_in))
         path
       end
 
@@ -533,7 +533,7 @@ module VBlank
 
       # Write the tape to +path+, which is handed back.
       def write(path)
-        File.write(path, to_s)
+        File.binwrite(path, to_s)
         path
       end
 

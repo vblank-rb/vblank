@@ -195,7 +195,7 @@ module Emitted
     # the whole reason the file is checked in.
     def write(path, recorded)
       payload = { version: VERSION, examples: recorded.sort.to_h }
-      File.write(path, "#{JSON.pretty_generate(payload)}\n")
+      File.binwrite(path, "#{JSON.pretty_generate(payload)}\n")
     end
   end
 

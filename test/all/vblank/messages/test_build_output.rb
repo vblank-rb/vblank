@@ -65,6 +65,7 @@ class TestBuildOutput < Minitest::Test
       build(game_that_warns, err: path)
 
       assert_match(/frame_sync/, File.read(path), "the warning belongs in the file the caller named")
+      refute_includes File.binread(path), "\r"
     end
   end
 

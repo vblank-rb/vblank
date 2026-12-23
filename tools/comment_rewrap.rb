@@ -60,7 +60,7 @@ module CommentRewrap
       after = rewrap(before, width: width, only_lines: only_lines[path])
       next false if after == before
 
-      File.write(path, after)
+      File.binwrite(path, after)
       true
     end
   end
