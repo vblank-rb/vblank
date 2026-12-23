@@ -79,7 +79,12 @@ class TestSpriteOverPictureOnTheSuperNintendo < Minitest::Test
       image(:stripes, STRIPE_COLORS) { STRIPES }
       sprite :stripes, at: [100, 160], over_picture: true
       game_loop do
-        200.times { |i| fill_rect (i % 20) * 12, (i / 20) * 12, 12, 12, (i * 97) + 1 }
+        # Colour number (i * 97) + 1, its red, green and blue mixed with `rgb` so that the loop is
+        # written out, one colour a round.
+        200.times do |i|
+          number = (i * 97) + 1
+          fill_rect (i % 20) * 12, (i / 20) * 12, 12, 12, rgb(number % 32, (number / 32) % 32, number / 1024)
+        end
       end
     end
     screen = game_player.run(game.program(console: :snes), frames: 4).screen
