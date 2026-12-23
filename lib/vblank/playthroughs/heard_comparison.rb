@@ -215,7 +215,7 @@ module VBlank
         chosen = chosen_recording_voices(hearing, replays)
         settings = chosen.empty? ? match : match.merge(recorded_settings(start))
         compared = between(sides, settings, each_speaker: each_speaker, hiss: noise_only?(hearing)).with(hearing: hearing)
-        compared = with_mixed_listed(compared, sides) if recordings_left_unread?(hearing, replays)
+        compared = with_unread_listed(compared, sides, hearing) if recordings_left_unread?(hearing, replays)
         return with_unjudged(compared, chosen, not_judged) if hearing
 
         with_each_voice_alone(compared, replays, tape, start, match, not_judged)
@@ -243,9 +243,10 @@ module VBlank
       end
 
       # +compared+ saying that the pitch of the recordings was not compared.
-      def self.with_mixed_listed(compared, sides)
+      def self.with_unread_listed(compared, sides, hearing)
         first = sides.first.mixed
-        listed = Diagnostics::SoundMatch::NotCompared.new(at: 0.0, seconds: first.samples.size.fdiv(first.rate), why: :mixed_voices)
+        why = hearing.include?(SOUND_EFFECTS) ? :sound_effects : :mixed_voices
+        listed = Diagnostics::SoundMatch::NotCompared.new(at: 0.0, seconds: first.samples.size.fdiv(first.rate), why: why)
         compared.with(mixed: compared.mixed.with(not_compared: [*compared.mixed.not_compared, listed]))
       end
 
@@ -276,7 +277,7 @@ module VBlank
 
         never_heard(mixed).nil?
       end
-      private_class_method :chosen_recording_voices, :recordings_left_unread?, :with_mixed_listed, :recorded_settings,
+      private_class_method :chosen_recording_voices, :recordings_left_unread?, :with_unread_listed, :recorded_settings,
                            :with_unjudged, :unjudged_sound?
 
       # +compared+ with each voice played alone beside it. A voice that differs is a difference

@@ -16,7 +16,8 @@ class TestHeardRecordingsOnTheSuperNintendo < Minitest::Test
   def test_recordings_heard_as_sound_effects_are_listed_as_not_compared
     compared = compared_with(recording_game, recording_game, hearing: [VBlank::Playthroughs::HeardComparison::SOUND_EFFECTS, [:voice4]])
 
-    assert_match(/Not compared: the pitch of the recordings/, VBlank::Playthroughs::HeardReport.not_compared_lines(compared).join(" "))
+    assert_match(/Not compared: the pitch of the recordings. `hearing:` asks for :sound_effects/,
+                 VBlank::Playthroughs::HeardReport.not_compared_lines(compared).join(" "))
   end
 
   private def late_pass = 72 # Its sound chip starts a recording some frames after the pass that asks
