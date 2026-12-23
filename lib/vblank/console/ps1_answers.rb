@@ -274,7 +274,7 @@ module VBlank
         sound_driver: works("#{Answers::DRIVER_RATE} " \
                             "The timer (`interrupts_per_second:`) works, with `effects_start: :on_next_tick`, " \
                             "`silent_music_stops_ticks: true`, `effects_at_once:`, a request's `sent_after_rows:`, and " \
-                            "`this_frame: true` on a song or a sound effect, which the first wake after the call takes up."),
+                            "`now: true` on a song or a sound effect, which the first wake after the call takes up."),
         sound_driver_clock: works("a game that changes its sound driver's clock is refused: this build does not make it yet."),
         songs: works("see `song`. #{Answers::GLIDES_CARRY_ON} #{Answers::NOTE_VOICES_NOT_UNDER_VOLUME}"),
         sound_effects: works("see `song`. #{Answers::NOTE_FADE_MIXED}"),
@@ -374,7 +374,7 @@ module VBlank
           are. `legacy_sound`, written before the first sound, is the way back: the sound is then walked once
           a frame by the game, as it was before the timer. A game that only beeps starts no timer either way.
 
-          With `this_frame: true` a request is heard at the next wake, which can be up to a frame after the
+          With `now: true` a request is heard at the next wake, which can be up to a frame after the
           call. A faster `sound_driver interrupts_per_second:` hears it sooner, and steps each wobble, swell
           and shape that much faster.
 

@@ -92,14 +92,14 @@ class TestSoundDriverEffectsAtOnceInterpreter < Minitest::Test
     assert_equal %i[sfx.e0], started.values.last, "the lower free one waits"
   end
 
-  # A build refuses `this_frame: true` on a timer (Guardrails::Checks::EffectOnTimerThisFrame), so
+  # A build refuses `now: true` on a timer (Guardrails::Checks::EffectAtCallOnTimer), so
   # the tree is asked for it after it is made. The interpreter still says what such a tree does.
-  def test_a_held_effect_asked_for_this_frame_starts_at_once_and_only_once
+  def test_a_held_effect_asked_for_now_starts_at_once_and_only_once
     long = Score.new(tempo: 125, length: 12, plays_once: true, priority: 1,
                      parts: [Score::Part.new(plays: :noise, notes: [Score::Note.new(at: 0, key: :A5, length: 1)])])
     effects = { e0: long, e1: noise_effect(priority: 0) }
     program = played(effects, 1, { 3 => %i[e0], 5 => %i[e1], 9 => %i[e1] })
-    program.walk.select { |node| node.kind == :play_sound_effect }.last.this_frame = true
+    program.walk.select { |node| node.kind == :play_sound_effect }.last.at_call = true
     started = starts_by_wake(program).values.flatten
 
     assert_equal %i[sfx.e0 sfx.e1], started

@@ -14,7 +14,7 @@ module VBlank
     # as it starts the effect. A reading once a frame cannot see everything that happens there. An
     # effect asked for again on the frame after it started reads "sounding" both times, and so
     # does one asked for again on the frame it would have ended; one started where it is asked,
-    # `this_frame: true`, goes from asked to sounding inside the game's own pass. Being told of
+    # `now: true`, goes from asked to sounding inside the game's own pass. Being told of
     # every write that changes the word sees each start, however close together. An effect asked
     # for twice in one pass is one start, as it is in the interpreter, and one replaced by another
     # of its group in the same pass is never started at all, on either.
@@ -24,7 +24,7 @@ module VBlank
     # The emulator counts a frame from the end of one picture to the end of the next, and the
     # player runs at the very start of that count, before the game's pass. So what the player
     # starts in the emulator's frame +n+ is the work of the frame that ended as +n+ began: the
-    # interpreter's frame +n+ - 1. A start the game made itself, inside its pass (`this_frame:`),
+    # interpreter's frame +n+ - 1. A start the game made itself, inside its pass (`now:`),
     # belongs to the frame the pass ends, +n+. Such a start always follows the game's own ask in
     # the same emulator frame, and the player's never does, since it runs before the pass: that is
     # how the two are told apart. A song works the same way, with the number the game names it by

@@ -1,13 +1,13 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require "this_frame_on_the_timer_game"
+require "sound_at_call_on_the_timer_game"
 
-# `this_frame: true` on the Genesis with a sound driver on its timer: the sound starts at the call,
+# `now: true` on the Genesis with a sound driver on its timer: the sound starts at the call,
 # frames into a long pass too, with what the pass asked before it. The cartridge's moments are
 # checked beside the old sound's in test/lowering/genesis.
-class TestThisFrameOnTheTimerOnTheGenesis < Minitest::Test
-  include ThisFrameOnTheTimerGame
+class TestSoundAtCallOnTheTimerOnTheGenesis < Minitest::Test
+  include SoundAtCallOnTheTimerGame
 
   # A wake a frame, the driver's own two, and more than four.
   WAKES = [1, 2, FASTER].freeze
@@ -18,7 +18,7 @@ class TestThisFrameOnTheTimerOnTheGenesis < Minitest::Test
 
   def test_calls_are_heard_as_the_interpreter_hears_them
     WAKES.each do |wakes|
-      [0, long_turns].each { |turns| assert game_player.run(this_frame_game(wakes: wakes, turns: turns), frames: 30), "#{wakes} #{turns}" }
+      [0, long_turns].each { |turns| assert game_player.run(at_call_game(wakes: wakes, turns: turns), frames: 30), "#{wakes} #{turns}" }
     end
   end
 
@@ -59,7 +59,7 @@ class TestThisFrameOnTheTimerOnTheGenesis < Minitest::Test
       tiles :stripes, "#" => :bar
       logo = background :logo, tiles: :stripes, map: Array.new(20) { "#" * 30 }
       logo.scroll_each_row do |row|
-        sfx.play :chime, this_frame: true if row == 10
+        sfx.play :chime, now: true if row == 10
         0
       end
       game_loop { wait_vblank }
@@ -80,7 +80,7 @@ class TestThisFrameOnTheTimerOnTheGenesis < Minitest::Test
       busy = var(:busy, 0)
       game_loop do
         if pressed(:a)
-          sfx.play :chime, this_frame: true
+          sfx.play :chime, now: true
           repeat(20_000) { busy += 1 }
           presses += 1 if held(:a)
         end
@@ -100,7 +100,7 @@ class TestThisFrameOnTheTimerOnTheGenesis < Minitest::Test
 
   def test_the_build_takes_it
     report = VBlank::IR::ProgramChecks.findings_for!(
-      this_frame_game(wakes: 2), checks: VBlank::IR::Guardrails.program_checks_for_build(cartridge: true)
+      at_call_game(wakes: 2), checks: VBlank::IR::Guardrails.program_checks_for_build(cartridge: true)
     )
 
     assert report.raise_on_error!

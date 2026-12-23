@@ -1,19 +1,16 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require "this_frame_on_the_timer_game"
+require "sound_at_call_on_the_timer_game"
 
-# `this_frame: true` on the timer: the request is stamped at the moment of the call, and the first
+# `now: true` on the timer: the request is stamped at the moment of the call, and the first
 # wake after it takes it up, at a fast timer and frames into a long pass.
-class TestThisFrameOnTheTimerOnTheColor < Minitest::Test
-  include ThisFrameOnTheTimerGame
-
-  private def timer_console = :gbc
-  private def long_turns = 20_000
+class TestSoundAtCallOnTheTimerOnThePlaystation < Minitest::Test
+  include SoundAtCallOnTheTimerGame
 
   def test_calls_are_heard_as_the_interpreter_hears_them
     [1, FASTER].each do |wakes|
-      [0, long_turns].each { |turns| assert game_player.run(this_frame_game(wakes: wakes, turns: turns), frames: 30) }
+      [0, long_turns].each { |turns| assert game_player.run(at_call_game(wakes: wakes, turns: turns), frames: 30) }
     end
   end
 
@@ -56,32 +53,5 @@ class TestThisFrameOnTheTimerOnTheColor < Minitest::Test
      %i[now bell_at_row], %i[bell_at_row now]].each do |setup|
       [1, FASTER].each { |wakes| assert game_player.run(mixed_game([], wakes: wakes, setup: setup), frames: 20), setup.inspect }
     end
-  end
-
-  # A song sent at a row is heard before one sent plainly ahead of it in the same pass, so the song
-  # sent last is not the one playing: naming it again must send it again.
-  def test_a_song_named_again_after_one_sent_at_a_row_is_heard
-    assert game_player.run(row_song_after_plain_game, frames: 20)
-  end
-
-  private def row_song_after_plain_game
-    target = timer_console
-    console = VBlank::Console.described(target)
-    VBlank.game("ROW SONG", consoles: [target]) do
-      enable_sound
-      sound_driver interrupts_per_second: Rational(console.cycles_a_second, console.cycles_a_frame)
-      song(:tune) { voice(:lead) { |v| v.note :C5, :whole } }
-      song(:other) { voice(:lead) { |v| v.note :G4, :whole } }
-      count = var(:count, 0)
-      game_loop do
-        if count == 2
-          play_song :tune
-          play_song :other, sent_after_rows: 3
-        end
-        play_song :other if count == 6
-        count += 1
-        wait_vblank
-      end
-    end.program(console: target)
   end
 end

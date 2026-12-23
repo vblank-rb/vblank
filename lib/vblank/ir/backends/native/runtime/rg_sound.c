@@ -634,7 +634,7 @@ int32_t rg_sound_render_frame(int16_t *left, int16_t *right) {
  * windowless run is handed before the first line made there, as "@ <kind> <number>", or "@ timer <wake>
  * <frame> <distance>" for a timer wake <distance> units past blank <frame>
  * (Computer::HeadlessRun#timed_audio): the game's own sound and what the pass made as it ran, at the
- * blank that ends it ("own"); what is played at once (`this_frame: true`), at the blank that started the
+ * blank that ends it ("own"); what is played at once (`now: true`), at the blank that started the
  * pass ("here_own" for the game's own sound, "here" for the rest); and what a blank's or a timer's wake
  * made ("blank", "timer"). */
 enum { AT_OWN, AT_HERE_OWN, AT_HERE, AT_BLANK, AT_TIMER };
@@ -835,7 +835,7 @@ void rg_sound_frame(void) {
   sound_log_at(AT_OWN, sound_blank + 1);
 }
 
-/* Something is played at once (`this_frame: true`): the game's own sound so far is played first, and
+/* Something is played at once (`now: true`): the game's own sound so far is played first, and
  * what follows is made at the blank that started the pass (Reference::SoundProgram#play_here). */
 void rg_sound_play_own_for_here(void) {
   sound_log_at(AT_HERE_OWN, sound_blank);

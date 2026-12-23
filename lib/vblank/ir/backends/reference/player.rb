@@ -141,12 +141,12 @@ module VBlank
           # of lower priority is not played, and one of at least that priority stops that one on
           # the next frame and starts in its place.
           #
-          # Asked for `this_frame: true`, it starts here rather than at the next frame: an effect of
+          # Asked for `now: true`, it starts here rather than at the next frame: an effect of
           # a group waiting to be cut off is stopped here, and its first frame is played here, so
           # the next frame plays its second. No effect sounding, and not the tune, is moved on.
           #
           # Returns the name of the effect asked for, or nil where nothing was asked.
-          def request_effect(list, which, this_frame: false)
+          def request_effect(list, which, at_call: false)
             effects = @effect_lists[list] ||
                       raise(ProgramError, "play_sound_effect of undefined list #{list.inspect}")
             return unless which >= 0 && which < effects.length
@@ -161,7 +161,7 @@ module VBlank
               @stopping << current
             end
             @asked << name
-            start_effect_here(name) if this_frame
+            start_effect_here(name) if at_call
             name
           end
 
@@ -185,7 +185,7 @@ module VBlank
             true
           end
 
-          # A tune named `this_frame: true`, started where the game names it rather than at the
+          # A tune named `now: true`, started where the game names it rather than at the
           # next frame: the catching up and the tune's first frame, here, so the next frame plays
           # its second. Sound effects are not moved on — they had this frame already. Naming the
           # tune already playing changes nothing, as it does at a frame. +level+ is the music
@@ -579,7 +579,7 @@ module VBlank
             @ranked_effects ||= IR::Tunes.effects_by_rank(@effects.map { |name| @songs.fetch(name) })
           end
 
-          # An effect asked for `this_frame: true`, started where it is asked, with every effect of
+          # An effect asked for `now: true`, started where it is asked, with every effect of
           # a group waiting to be cut off cut off here too — in rank order, the order a frame takes
           # them in, so a cut-off effect that outranks the new one has let go of its voices before
           # the new one's first frame asks for them. Itself cut off (asked again), it stops as it

@@ -24,16 +24,16 @@ module VBlank
       #
       # ```ruby
       # music.play :forest
-      # music.play level, this_frame: true
+      # music.play level, now: true
       # ```
       #
       # * `which` - the song: a name the list was given, a number counting from 0, or a number the
       #   game works out as it runs.
-      # * `this_frame:` - true to start the song here rather than on the next frame, as with
+      # * `now:` - true to start the song here rather than on the next frame, as with
       #   `play_song`.
       # * `sent_after_rows:` - the screen row the request is sent at, as with `play_song`.
-      def play(which, this_frame: false, sent_after_rows: nil)
-        @builder.play_from_list(@name, entry_number(which), this_frame: this_frame, sent_after_rows: sent_after_rows)
+      def play(which, now: false, sent_after_rows: nil, **renamed_options)
+        @builder.play_from_list(@name, entry_number(which), now: now, sent_after_rows: sent_after_rows, **renamed_options)
         self
       end
 

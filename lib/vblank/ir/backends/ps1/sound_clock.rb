@@ -37,7 +37,7 @@ module VBlank
             "rt_timer_wake_done" => Watch.new(:wake_returns, []), # ...and is about to return
             "rt_sound_wake" => Watch.new(:blank_wake, []), # the wake of one blank begins
             "rt_sound_wake_done" => Watch.new(:blank_wake_returns, []),
-            # A request with `this_frame: true` is being stamped, and has been: the row stamped,
+            # A request with `now: true` is being stamped, and has been: the row stamped,
             # and the blank the row is counted from.
             "rt_sound_send_now" => Watch.new(:calling, []),
             "rt_sound_send_now_reading" => Watch.new(:count_reading, []), # ...the line counter read

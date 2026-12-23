@@ -67,9 +67,9 @@ class TestGBCEffectsAtOnce < Minitest::Test
   end
 
   # A game of +count+ effects with room for one: the first sounds, the second is asked for and held
-  # back, and then asked for again `this_frame: true`. A build refuses that on a timer
-  # (Guardrails::Checks::EffectOnTimerThisFrame), so the tree is asked for it after it is made.
-  private def held_then_this_frame(count)
+  # back, and then asked for again `now: true`. A build refuses that on a timer
+  # (Guardrails::Checks::EffectAtCallOnTimer), so the tree is asked for it after it is made.
+  private def held_then_at_call(count)
     effects = Array.new(count) { |n| [:"e#{n}", effect(n.zero? ? 12 : 3, [0], priority: n.zero? ? 1 : 0)] }.to_h
     rate = WAKES
     program = program_of do
@@ -85,7 +85,7 @@ class TestGBCEffectsAtOnce < Minitest::Test
         wait_vblank
       end
     end
-    program.walk.select { |node| node.kind == :play_sound_effect }.last.this_frame = true
+    program.walk.select { |node| node.kind == :play_sound_effect }.last.at_call = true
     program
   end
 
@@ -96,12 +96,12 @@ class TestGBCEffectsAtOnce < Minitest::Test
     assert_equal %i[sfx.e0 sfx.e1], begun
   end
 
-  def test_a_held_effect_asked_for_this_frame_starts_at_once_and_only_once
-    assert_held_effect_starts_once(held_then_this_frame(2))
+  def test_a_held_effect_asked_for_now_starts_at_once_and_only_once
+    assert_held_effect_starts_once(held_then_at_call(2))
   end
 
-  def test_a_held_effect_in_the_banks_asked_for_this_frame_starts_at_once_and_only_once
-    assert_held_effect_starts_once(held_then_this_frame(40))
+  def test_a_held_effect_in_the_banks_asked_for_now_starts_at_once_and_only_once
+    assert_held_effect_starts_once(held_then_at_call(40))
   end
 
   # One effect that sounds for the whole measurement, asked for with +waiting+ more that a cap of

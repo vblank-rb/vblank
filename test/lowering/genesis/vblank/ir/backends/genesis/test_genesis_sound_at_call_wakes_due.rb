@@ -1,13 +1,13 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require "this_frame_on_the_timer_game"
+require "sound_at_call_on_the_timer_game"
 
-# A call with `this_frame: true` on a driver's timer first plays the wakes due by the line the beam
+# A call with `now: true` on a driver's timer first plays the wakes due by the line the beam
 # is on, those the line interrupt has not come to and those of the blank, which raises none. It
 # plays each of them, and none before its moment.
-class TestGenesisThisFrameWakesDue < Minitest::Test
-  include ThisFrameOnTheTimerGame
+class TestGenesisSoundAtCallWakesDue < Minitest::Test
+  include SoundAtCallOnTheTimerGame
 
   Genesis = VBlank::IR::Backends::Genesis
   Score = VBlank::Audio::Score
@@ -19,7 +19,7 @@ class TestGenesisThisFrameWakesDue < Minitest::Test
 
   def test_a_call_plays_the_wakes_due_before_it
     TURNS_WITH_A_WAKE_DUE.each do |turns|
-      run = checked(this_frame_game(wakes: FASTER, turns: turns, song: false), frames: 30)
+      run = checked(at_call_game(wakes: FASTER, turns: turns, song: false), frames: 30)
 
       assert_operator wakes_inside_calls(run), :>=, 1, "#{turns} turns"
     end
@@ -28,7 +28,7 @@ class TestGenesisThisFrameWakesDue < Minitest::Test
   # A call that runs over a frame's start holds off the blank's interrupt, which then plays the
   # wakes due by the frame's start and no others.
   def test_a_call_over_the_frames_start_is_heard_as_the_interpreter_hears_it
-    checked(this_frame_game(wakes: FASTER, turns: 4_000, song: false), frames: 30)
+    checked(at_call_game(wakes: FASTER, turns: 4_000, song: false), frames: 30)
   end
 
   # The video chip's line counter jumps back part way down the blank, so six of its values each name
@@ -91,7 +91,7 @@ class TestGenesisThisFrameWakesDue < Minitest::Test
         count += 1
         if count == pass
           repeat(turns) { work += 1 }
-          music.play 0, this_frame: true
+          music.play 0, now: true
         end
         wait_vblank
       end

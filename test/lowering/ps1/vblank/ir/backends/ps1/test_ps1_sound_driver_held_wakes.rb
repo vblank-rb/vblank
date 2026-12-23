@@ -76,7 +76,7 @@ class TestPS1SoundDriverHeldWakes < Minitest::Test
     { interrupts_per_second: Rational(console.cycles_a_second, console.cycles_a_frame), first_wake_at: first }
   end
 
-  private def game(driver, turns: 0, this_frame: false)
+  private def game(driver, turns: 0, now: false)
     tune = Game.tune
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
     builder.instance_eval do
@@ -89,7 +89,7 @@ class TestPS1SoundDriverHeldWakes < Minitest::Test
       game_loop do
         clip.play loop: true if count == 0
         music.play 0 if count == 1
-        music.play 0, this_frame: true if this_frame && count == 14
+        music.play 0, now: true if now && count == 14
         repeat(turns) { busy += 1 } if turns.positive? && count == 14
         count = count + 1
         wait_vblank
@@ -146,7 +146,7 @@ class TestPS1SoundDriverHeldWakes < Minitest::Test
     builder.program
   end
 
-  # A request with `this_frame: true` is stamped as the game's code reaches it. A pass that works
+  # A request with `now: true` is stamped as the game's code reaches it. A pass that works
   # for frames first reaches it late, after the wakes of those frames, and it is heard after them:
   # it is not put back ahead of them. So it is logged after what those wakes logged. The
   # interpreter's passes take no time, so this is held to the same game with no work, not to the
@@ -174,7 +174,7 @@ class TestPS1SoundDriverHeldWakes < Minitest::Test
         clip.play loop: true if count == 0
         if count == 14
           repeat(turns) { busy += 1 } if turns.positive?
-          music.play 0, this_frame: true
+          music.play 0, now: true
         end
         count = count + 1
         wait_vblank

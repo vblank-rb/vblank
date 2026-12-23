@@ -280,7 +280,7 @@ class TestGBCClips < Minitest::Test
         hum.play if count == 3
         if started
           stop_music
-          play_song :tune, this_frame: true
+          play_song :tune, now: true
         end
       end
     end

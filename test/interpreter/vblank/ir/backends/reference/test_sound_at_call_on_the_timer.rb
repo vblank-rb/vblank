@@ -3,10 +3,10 @@
 require "test_helper"
 require "sound_moments_game"
 
-# `this_frame: true` on a sound driver's timer: the request is stamped at the moment of the call,
+# `now: true` on a sound driver's timer: the request is stamped at the moment of the call,
 # and the first of the timer's wakes after that moment takes it up. A request the pass sent with no
-# `this_frame:` is still stamped at the blank that ends the pass.
-class TestSoundThisFrameOnTheTimer < Minitest::Test
+# `now:` is still stamped at the blank that ends the pass.
+class TestSoundAtCallOnTheTimer < Minitest::Test
   Reference = VBlank::IR::Backends::Reference
   Score = VBlank::Audio::Score
 
@@ -24,7 +24,7 @@ class TestSoundThisFrameOnTheTimer < Minitest::Test
   end
 
   # A game on a timer of +wakes+ wakes a frame that does, in the pass whose count is ASKING_PASS,
-  # what +asks+ names in order. :plain and :now are the one effect without and with `this_frame:`,
+  # what +asks+ names in order. :plain and :now are the one effect without and with `now:`,
   # :bell another, sent plainly, and :bell_at_row the same sent at a row; :song and :plain_song
   # the tune with and without it; :stop and :quieter the music stopped and its volume turned
   # down. :quieter_before turns it down a pass earlier.
@@ -43,12 +43,12 @@ class TestSoundThisFrameOnTheTimer < Minitest::Test
       game_loop do
         music_volume 40 if asks.include?(:quieter_before) && count == ASKING_PASS - 1
         asks.each do |ask|
-          music.play 0, this_frame: true if ask == :song && count == ASKING_PASS
+          music.play 0, now: true if ask == :song && count == ASKING_PASS
           music.play 0 if ask == :plain_song && count == ASKING_PASS
           stop_music if ask == :stop && count == ASKING_PASS
           music_volume 40 if ask == :quieter && count == ASKING_PASS
           sfx.play :chime if ask == :plain && count == ASKING_PASS
-          sfx.play :chime, this_frame: true if ask == :now && count == ASKING_PASS
+          sfx.play :chime, now: true if ask == :now && count == ASKING_PASS
           sfx.play :bell if ask == :bell && count == ASKING_PASS
           sfx.play :bell, sent_after_rows: 0 if ask == :bell_at_row && count == ASKING_PASS
         end
@@ -96,7 +96,7 @@ class TestSoundThisFrameOnTheTimer < Minitest::Test
           music.play 0 if count == 1
           if count == 8
             music_volume 0
-            music.play 0, this_frame: true
+            music.play 0, now: true
           end
           count += 1
           wait_vblank

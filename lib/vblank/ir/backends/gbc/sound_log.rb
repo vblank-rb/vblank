@@ -145,7 +145,7 @@ module VBlank
           attr_reader :entry_cycles
 
           # The console's clock as the game called rt_music_play_now or an effect's rt_sfx_now, one
-          # for each `this_frame: true` it wrote, in the order it reached them.
+          # for each `now: true` it wrote, in the order it reached them.
           attr_reader :call_cycles
 
           # One call a game on a driver's timer stamped (Runtime::DriverTimer's rt_timer_call_made):
@@ -193,8 +193,8 @@ module VBlank
             "rt_vblank_music_done" => :interrupt_done, # the vertical-blank interrupt's own music is over
             "rt_music_owed_next" => :owed_next, # the wait's loop of owed frames, at its start of each turn
             "rt_shown_is_passes" => :copies_done, # the wait has made the blank's copies
-            "rt_music_play_now" => :call_now, # a `this_frame: true` song
-            "rt_sfx_now" => :call_now, # a `this_frame: true` effect
+            "rt_music_play_now" => :call_now, # a `now: true` song
+            "rt_sfx_now" => :call_now, # a `now: true` effect
             "rt_clip_play" => :clip_call, "rt_clip_stop" => :clip_call, # a recording played or stopped
             "rt_sound_writes" => :words_written, # the game's word logged
             "rt_wait_vblank" => :wait_begins, # the game's pass reaches its wait

@@ -13,9 +13,9 @@ class TestSoundWakeMoments < Minitest::Test
   TO_FRAMES_PASS = 40
   FRAMES = 70
 
-  private def played(clock_on, this_frame_on: {})
+  private def played(clock_on, at_call_on: {})
     program = SoundMomentsGame.program(console: :gbc, driver: { interrupts_per_second: RATE }, song_on: { 0 => nil },
-                                       clock_on: clock_on, this_frame_on: this_frame_on)
+                                       clock_on: clock_on, at_call_on: at_call_on)
     [Reference.new.run(program, frames: FRAMES), VBlank::IR::SoundTimeline.of(program)]
   end
 
@@ -47,11 +47,11 @@ class TestSoundWakeMoments < Minitest::Test
     assert_equal ((moments[heard] / frame).floor + 1) * frame, moments[heard + 1]
   end
 
-  # A request for a song `this_frame: true` plays where the game asks. The clock change the pass
+  # A request for a song `now: true` plays where the game asks. The clock change the pass
   # sent before it is not that request: it is stamped with the pass's other requests at the blank
   # that ends the pass, so the timer's first wake is still the delay after that blank.
-  def test_a_clock_change_sent_before_a_this_frame_request_waits_for_the_blank_that_ends_its_pass
-    player, timeline = played({ TO_TIMER_PASS => [:timer, { first_wake_after: DELAY }] }, this_frame_on: { TO_TIMER_PASS => 0 })
+  def test_a_clock_change_sent_before_a_at_call_request_waits_for_the_blank_that_ends_its_pass
+    player, timeline = played({ TO_TIMER_PASS => [:timer, { first_wake_after: DELAY }] }, at_call_on: { TO_TIMER_PASS => 0 })
     moments = player.sound_wake_moments
     switched = moments.index { |moment| moment % timeline.blank(1) != 0 }
 

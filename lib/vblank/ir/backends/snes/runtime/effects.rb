@@ -569,8 +569,9 @@ module VBlank
               asm.lda(state.call(ASKED_NOW))
               asm.beq("rt_sfx_frame_not_asked")
               # Started on this frame: the tick's passes leave it, and the next frame's move it on. An effect
-              # on the timer is never started where the game asks (rt_sfx_play_now, `this_frame:`), which
-              # Guardrails::EffectOnTimerThisFrame refuses, so this is not reached outside a starting pass.
+              # on the timer is never started where the game asks (rt_sfx_play_now, `now:`), which
+              # Guardrails::EffectAtCallOnTimer refuses, so this is not reached outside a starting
+              # pass.
               if timed
                 asm.lda(asm.abs(memory[Music::EFFECTS_STARTING]))
                 asm.bne("rt_sfx_frame_starting")

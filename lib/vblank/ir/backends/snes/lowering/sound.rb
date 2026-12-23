@@ -99,10 +99,10 @@ module VBlank
               IR::SoundTimeline.of(program, program.described_console).timer?
             end
 
-            # Whether the sound program can send +node+ where the game asks (`this_frame: true`): on
+            # Whether the sound program can send +node+ where the game asks (`now: true`): on
             # the driver's own timer, whose next wake hears it (Runtime::SoundProgram, "A request at
             # its call").
-            def self.call_sent?(program, node) = !node.this_frame || rows_sent?(program)
+            def self.call_sent?(program, node) = !node.at_call || rows_sent?(program)
 
             # The number the first song of +program+'s song list +name+ is played by (SongTable#number) and how
             # many the list holds, where its songs are numbered one after another, as `songs` declares them, so
@@ -900,7 +900,7 @@ module VBlank
               return emit_program_request("rt_spc_play", [tune], node) if sound_program?
               return runtime_call("rt_music_play_at_row", [tune, row_share(node)]) if node.sent_after_rows
 
-              routine = node.this_frame ? "rt_music_play_now" : "rt_music_play"
+              routine = node.at_call ? "rt_music_play_now" : "rt_music_play"
               runtime_call(routine, [tune])
             end
 
@@ -947,7 +947,7 @@ module VBlank
               list = [node.which, Build.int(@music.list_number(node.name))]
               return runtime_call("rt_music_play_from_list_at_row", [*list, row_share(node)]) if node.sent_after_rows
 
-              routine = node.this_frame ? "rt_music_play_from_list_now" : "rt_music_play_from_list"
+              routine = node.at_call ? "rt_music_play_from_list_now" : "rt_music_play_from_list"
               runtime_call(routine, list)
             end
 
@@ -967,15 +967,15 @@ module VBlank
               list = [node.which, Build.int(@music.effect_list_number(node.name))]
               return runtime_call("rt_sfx_play_at_row", [*list, row_share(node)]) if node.sent_after_rows
 
-              routine = node.this_frame ? "rt_sfx_play_now" : "rt_sfx_play"
+              routine = node.at_call ? "rt_sfx_play_now" : "rt_sfx_play"
               runtime_call(routine, list)
             end
 
-            # A request with no row, kept for the pass's end by +routine+, and with `this_frame:
+            # A request with no row, kept for the pass's end by +routine+, and with `now:
             # true` sent to the sound unit at once (Runtime::SoundProgram, "A request at its call").
             def emit_program_request(routine, arguments, node)
               runtime_call(routine, arguments)
-              runtime_call("rt_spc_send_now", []) if node.this_frame
+              runtime_call("rt_spc_send_now", []) if node.at_call
             end
 
             # The number, in the order declared, of the effect a play_sound_effect asks for where the game names it (a

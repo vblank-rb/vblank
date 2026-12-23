@@ -1665,13 +1665,13 @@ module VBlank
         operands name: :name, loop: :flag, volume: :option, pitch: :option
       end
 
-      # The tune playing now is +name+. With +this_frame+ it is on its first frame where this
+      # The tune playing now is +name+. With +at_call+ it is on its first frame where this
       # is reached, rather than from the next frame on.
       class PlaySong
         include Node
         kind :play_song
         category :sound
-        operands name: :name, this_frame: :flag, sent_after_rows: :quantity
+        operands name: :name, at_call: :flag, sent_after_rows: :quantity
       end
 
       class PresentObjects
@@ -2308,7 +2308,7 @@ module VBlank
 
       # Effect number +which+ of a SoundEffectList starts from its first note, counting from 0 — a
       # number that may be worked out as the program runs. Asked for while it is still sounding,
-      # it starts again; a number naming no effect in the list plays nothing. With +this_frame+
+      # it starts again; a number naming no effect in the list plays nothing. With +at_call+
       # it is on its first frame where this is reached, rather than from the next frame on. With
       # +sent_after_rows+ it is sent that many screen rows after the vertical blank starts, in the pass that
       # asks, and the driver picks it up on its first wake after that moment (IR::SoundTimeline#row,
@@ -2317,7 +2317,7 @@ module VBlank
         include Node
         kind :play_sound_effect
         category :sound
-        operands name: :name, which: :value, this_frame: :flag, sent_after_rows: :quantity
+        operands name: :name, which: :value, at_call: :flag, sent_after_rows: :quantity
       end
 
       # A named list of songs, in order — the game's music, picked by number (see
@@ -2333,12 +2333,12 @@ module VBlank
       # The tune playing now is song number +which+ of a SongList, counting from 0 — a number
       # that may be worked out as the program runs. Like PlaySong, naming the tune already
       # playing changes nothing; a number naming no song in the list leaves the music as it is.
-      # With +this_frame+ it is on its first frame where this is reached.
+      # With +at_call+ it is on its first frame where this is reached.
       class PlayFromList
         include Node
         kind :play_from_list
         category :sound
-        operands name: :name, which: :value, this_frame: :flag, sent_after_rows: :quantity
+        operands name: :name, which: :value, at_call: :flag, sent_after_rows: :quantity
       end
 
       class StopMusic

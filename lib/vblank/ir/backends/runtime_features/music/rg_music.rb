@@ -299,7 +299,7 @@ end
 
 def rg_music_stop = rg_deliver_plain(RG_REQUEST_STOP, 0)
 
-# A `this_frame:` request on the timer has just been sent, at row 0 (rg_music.c's
+# A `now:` request on the timer has just been sent, at row 0 (rg_music.c's
 # rg_music_call_made).
 def rg_music_call_made
   call = @rg_requests.last
@@ -1179,7 +1179,7 @@ def rg_music_sound_frame_ended
   @rg_requests.each { |request| request.at -= frame }
 end
 
-# A sound asked `this_frame: true` before the game loop, on a driver the blank wakes, waits for the
+# A sound asked `now: true` before the game loop, on a driver the blank wakes, waits for the
 # first wake (Reference#starts_here?).
 def rg_call_waits? = rg_call_waits_for_loop? && rg_timer_clock? && !@rg_loop_begun
 

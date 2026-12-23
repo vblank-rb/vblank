@@ -131,9 +131,10 @@ module VBlank
             end
 
             # rt_sfx_play: EAX = the place in effect list ECX, asked for from the next frame; a place outside
-            # the list plays nothing. rt_sfx_play_now: the same, started here (`this_frame: true`), the way the
-            # interpreter does (Reference::Player#start_effect_here): the effect plays its first frame now, and
-            # an effect of its group waiting to be cut off is cut off now, in rank order.
+            # the list plays nothing. rt_sfx_play_now: the same, started here (`now: true`), the way
+            # the interpreter does (Reference::Player#start_effect_here): the effect plays its first
+            # frame now, and an effect of its group waiting to be cut off is cut off now, in rank
+            # order.
             def self.emit_requests(asm, memory, at, word, table, state, table_at, timer = nil)
               m = SongTable
               Music.emit_request_entry(asm, "rt_sfx_play", Music::QUEUE_PLAY_EFFECT, timer)

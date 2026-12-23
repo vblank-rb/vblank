@@ -1778,7 +1778,7 @@ module VBlank
           @audio.emit_strike_routines if @audio.striking?
           @audio.emit_note_wave_routine
           @audio.emit_own_sound_interrupt_routine
-          # ...and, in a game that asks for a tune `this_frame: true`, the player's big steps as
+          # ...and, in a game that asks for a tune `now: true`, the player's big steps as
           # routines the music step above calls too (see Audio#emit_tune_routines), and the
           # routine the game's own code calls to start a tune (Audio#emit_start_song_here_routine).
           if @audio.starts_songs_here?

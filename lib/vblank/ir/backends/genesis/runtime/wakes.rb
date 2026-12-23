@@ -121,7 +121,7 @@ module VBlank
             # Every register a wake may use, which the interrupts keep.
             WAKE_REGISTERS = %i[d0 d1 d2 d3 d4 d5 d6 d7 a0 a1 a2 a3 a4 a6].freeze
 
-            # The routines that start a sound where the game asks (`this_frame: true`), each by
+            # The routines that start a sound where the game asks (`now: true`), each by
             # way of rt_wakes_call: the routine itself is the same name with HERE added.
             CALLS = :wake_calls # reserved only to mark a game with calls (#calls?)
             CALL_ROUTINES = %w[rt_music_play_now rt_music_play_from_list_now rt_sfx_play_now].freeze
@@ -179,7 +179,7 @@ module VBlank
             # one rt_wakes_call reaches.
             def here_label(memory, name) = calls?(memory) ? "#{name}#{HERE}" : name
 
-            # Whether a game on a timer asks for a sound at its call (`this_frame: true`), and so
+            # Whether a game on a timer asks for a sound at its call (`now: true`), and so
             # carries the routines of CALL_ROUTINES. One that does not is built as it was.
             def calls?(memory) = memory.reserved?(CALLS)
 
@@ -730,7 +730,7 @@ module VBlank
               asm.rts
             end
 
-            # What a game asks for with `this_frame: true` starts at the call, as the old sound
+            # What a game asks for with `now: true` starts at the call, as the old sound
             # does: rt_music_play_now, rt_music_play_from_list_now and rt_sfx_play_now come
             # here with the routine to run in A0 and its D0 and D1.
             #

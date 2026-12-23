@@ -387,17 +387,17 @@ module VBlank
       end
 
       # Effect number +which+ of list +name+ (counting from 0) starts from its first note.
-      def play_sound_effect(name, which:, this_frame: false, sent_after_rows: nil)
+      def play_sound_effect(name, which:, at_call: false, sent_after_rows: nil)
         rows = sent_after_rows ? { sent_after_rows: Rational(sent_after_rows) } : {}
-        Nodes.build(:play_sound_effect, name: name, which: to_value_node(which), this_frame: this_frame, **rows)
+        Nodes.build(:play_sound_effect, name: name, which: to_value_node(which), at_call: at_call, **rows)
       end
 
       # Name the tune playing now. Every backend moves it on once per frame by itself, and
       # starts it from its beginning when the name changes; naming it again changes nothing.
-      # +this_frame+ starts it where this runs rather than on the next frame.
-      def play_song(name, this_frame: false, sent_after_rows: nil)
+      # +at_call+ starts it where this runs rather than on the next frame.
+      def play_song(name, at_call: false, sent_after_rows: nil)
         rows = sent_after_rows ? { sent_after_rows: Rational(sent_after_rows) } : {}
-        Nodes.build(:play_song, name: name, this_frame: this_frame, **rows)
+        Nodes.build(:play_song, name: name, at_call: at_call, **rows)
       end
 
       # No tune is playing now. Given in the same frame as naming a tune, it starts that tune
@@ -424,9 +424,9 @@ module VBlank
       end
 
       # The tune playing now is song number +which+ of list +name+ (counting from 0).
-      def play_from_list(name, which:, this_frame: false, sent_after_rows: nil)
+      def play_from_list(name, which:, at_call: false, sent_after_rows: nil)
         rows = sent_after_rows ? { sent_after_rows: Rational(sent_after_rows) } : {}
-        Nodes.build(:play_from_list, name: name, which: to_value_node(which), this_frame: this_frame, **rows)
+        Nodes.build(:play_from_list, name: name, which: to_value_node(which), at_call: at_call, **rows)
       end
 
       # --- sampled (PCM) audio ---

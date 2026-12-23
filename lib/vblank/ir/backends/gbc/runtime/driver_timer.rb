@@ -144,11 +144,11 @@ module VBlank
                         effect_step: IR::Tunes.effect_tempo_step(program) || IR::Tunes::CLOCK_MODULUS)
             end
 
-            # Whether the game asks for a song or an effect `this_frame: true`, which on a timer is
+            # Whether the game asks for a song or an effect `now: true`, which on a timer is
             # stamped at the moment of the call (rt_timer_call_made). Only such a game carries the
             # routine and the table of line times.
             def self.stamps_calls_in?(program)
-              program.walk.any? { |node| (node.kind == :play_song || node.kind == :play_from_list || node.kind == :play_sound_effect) && node.this_frame }
+              program.walk.any? { |node| (node.kind == :play_song || node.kind == :play_from_list || node.kind == :play_sound_effect) && node.at_call }
             end
 
             # The delays a game's changes to the timer name (`first_wake_after:`, nil for one wake's
@@ -208,8 +208,8 @@ module VBlank
               looped = false
               visit = lambda do |node, loops|
                 if REQUEST_KINDS.include?(node.kind)
-                  # A call asked `this_frame: true` can send the music volume ahead of itself.
-                  sites += node.attrs[:this_frame] ? 2 : 1
+                  # A call asked `now: true` can send the music volume ahead of itself.
+                  sites += node.attrs[:at_call] ? 2 : 1
                   looped ||= loops > 1
                 end
                 inside = case node.kind
@@ -344,7 +344,7 @@ module VBlank
             ROW_AT = 4
             LINE_AT = 5 # A call's line, counted from its frame's blank
 
-            # ROW_AT of a request made where the game asked (`this_frame: true`); a row is its place
+            # ROW_AT of a request made where the game asked (`now: true`); a row is its place
             # in Plan#rows and one, and 0 is the frame's blank.
             CALL_ROW = 255
             # The row of a plain request in a game that stamps calls, until the pass's end or a
@@ -2418,7 +2418,7 @@ module VBlank
 
             # rt_timer_pick_up: every published request whose frame has come, acted on in the order
             # sent and taken off the list; rt_timer_drain_all acts on the whole list, for a request
-            # the game wants played where it asks (`this_frame: true`). Both run with interrupts
+            # the game wants played where it asks (`now: true`). Both run with interrupts
             # held off.
             def emit_pick_up(asm, memory, plan)
               list = memory[LIST]
@@ -2588,14 +2588,14 @@ module VBlank
               end
             end
 
-            # ### A call the game makes where it asks (`this_frame: true`)
+            # ### A call the game makes where it asks (`now: true`)
             #
             # The request just sent, and what the pass sent plainly before it, are heard from this
             # moment: they are published now, stamped with this frame and the line the screen is on,
             # in the order sent. A change of the clock is left for the blank that ends the pass.
             # Called with interrupts off, so no wake runs between the line being read and the
             # requests being published. No such request has a row (`sent_after_rows:`), which the
-            # build refuses beside `this_frame:`.
+            # build refuses beside `now:`.
             def emit_call_made(asm, memory, plan, level)
               stamp = memory[CALL_STAMP]
               memory.in_game_view do
@@ -2644,7 +2644,7 @@ module VBlank
             # Whether the display's interrupt draws this game's rows, which a call lets in.
             def rows_let_in?(memory) = memory.reserved?(CALL_BESIDE_ROWS)
 
-            # +block+, which lists and publishes what one `this_frame: true` asks, and the return
+            # +block+, which lists and publishes what one `now: true` asks, and the return
             # from it. Entered with interrupts on.
             #
             # A call is long enough to make a bent row late, so where the display's interrupt
@@ -2881,7 +2881,7 @@ module VBlank
 
             # In rt_timer_act_each, A = a request's kind and C its place: a change of the driver's
             # clock that is not published yet is passed over, so the call that drains the list
-            # (`this_frame: true`) leaves it for the blank that ends its pass, as the interpreter
+            # (`now: true`) leaves it for the blank that ends its pass, as the interpreter
             # does (SoundProgram#play_here).
             def emit_keep_unpublished_clock(asm, memory)
               acting = "rt_timer_act_acting"

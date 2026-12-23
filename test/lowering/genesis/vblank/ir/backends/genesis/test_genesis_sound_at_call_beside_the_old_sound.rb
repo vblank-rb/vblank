@@ -2,13 +2,13 @@
 
 require "test_helper"
 
-# `this_frame: true` on the Genesis with a sound driver on its timer starts the sound at the call,
+# `now: true` on the Genesis with a sound driver on its timer starts the sound at the call,
 # as a game with the old sound does. Each game here is built both ways, and every note the chips
 # are told to start or let go must come, on the driver's cartridge, no later than on the old one
 # and no more than a frame earlier, counted in frames from each cartridge's own call. (The two
 # calls can be in different places of the frame: the driver's wakes take some of the pass's
 # time.)
-class TestGenesisThisFrameBesideTheOldSound < Minitest::Test
+class TestGenesisSoundAtCallBesideTheOldSound < Minitest::Test
   Score = VBlank::Audio::Score
   Part = Score::Part
   Note = Score::Note
@@ -119,7 +119,7 @@ class TestGenesisThisFrameBesideTheOldSound < Minitest::Test
   end
 
   # A game that asks, in one pass, for each of +asks+ after +turns+ of work: :now an effect with
-  # `this_frame: true`, :plain another with none, :song the tune
+  # `now: true`, :plain another with none, :song the tune
   # so asked, :quieter turned down. +sound+ is :old, or the driver's
   # wakes a frame.
   def game(sound, asks, turns:)
@@ -141,9 +141,9 @@ class TestGenesisThisFrameBesideTheOldSound < Minitest::Test
           repeat(turns) { work += 1 } if turns > 0
           asks.each do |what|
             case what
-            when :now then sfx.play :hit, this_frame: true
+            when :now then sfx.play :hit, now: true
             when :plain then sfx.play :bell
-            when :song then music.play 0, this_frame: true
+            when :song then music.play 0, now: true
             when :quieter then music_volume 40
             when :mute then music_volume 0
             end

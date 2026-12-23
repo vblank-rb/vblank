@@ -108,8 +108,8 @@ module VBlank
             # QUEUE_MOST of them, a kind and the two registers each; one more in a pass stops the
             # game, saying so (CartridgeFaults::SOUND_QUEUE_FULL).
             #
-            # A song asked `this_frame: true` plays where it is asked, and first hears everything the pass asked
-            # before it (rt_sound_deliver), as Reference::SoundProgram#play_here has it.
+            # A song asked `now: true` plays where it is asked, and first hears everything the pass
+            # asked before it (rt_sound_deliver), as Reference::SoundProgram#play_here has it.
             #
             # The music volume the pass leaves is heard from the first wake after the pass, as the interpreter
             # stamps it with the pass's end: LEVEL_HEARD is copied from the game's level as the queue is played.
@@ -205,7 +205,8 @@ module VBlank
 
             # rt_music_play: EAX = the song's number from 1, named. rt_music_stop: no song named, and a stop
             # counted. rt_music_play_now: the same as rt_music_play, and the song's first frame played here
-            # (`this_frame: true`), the way the interpreter takes it up (Reference::Player#start_song_here). Both routines keep every register.
+            # (`now: true`), the way the interpreter takes it up (Reference::Player#start_song_here).
+            # Both routines keep every register.
             def self.emit_requests(asm, at, timer = nil)
               emit_request_entry(asm, "rt_music_play", QUEUE_PLAY, timer)
               asm.mov(at.call(WANTED), :eax)

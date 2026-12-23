@@ -142,9 +142,9 @@ module VBlank
             # Whether a song has a part that plays a recording.
             def recorded_parts? = @music.recorded_parts?
 
-            # Whether the game asks for a sound to start where it asks (`this_frame: true`).
-            def self.asks_this_frame?(program)
-              program.walk.any? { |node| IR::Tunes::ROW_REQUESTS.include?(node.kind) && node.this_frame }
+            # Whether the game asks for a sound to start where it asks (`now: true`).
+            def self.asks_at_call?(program)
+              program.walk.any? { |node| IR::Tunes::ROW_REQUESTS.include?(node.kind) && node.at_call }
             end
 
             # The row a note of a recorded part plays (Reference::Mixer#start_music_note): recording +name+ read at
@@ -235,8 +235,8 @@ module VBlank
                 "a recording of its own (`play_sample`), in a game that makes a `wave`" => plays && Lowering::Sound.own_sounds?(@program) == :wave,
                 "sound effects, in a player built without room for them" => @music.effects? && !Runtime::ClockDriver.holds_voices?,
                 "sound effects that start on a tick of the effects' count (`effects_start: :on_next_tick`)" => @music.effects? && IR::Tunes.effects_start_on_tick?(@program),
-                "a song asked for with `this_frame: true`" => @program.walk.any? { |node| %i[play_song play_from_list].include?(node.kind) && node.this_frame },
-                "a sound effect asked for with `this_frame: true`" => @program.walk.any? { |node| node.kind == :play_sound_effect && node.this_frame },
+                "a song asked for with `now: true`" => @program.walk.any? { |node| %i[play_song play_from_list].include?(node.kind) && node.at_call },
+                "a sound effect asked for with `now: true`" => @program.walk.any? { |node| node.kind == :play_sound_effect && node.at_call },
                 "a song that starts the sound effects' count" => !IR::Tunes.effect_count_at_song_start(@program).nil?
               }.find { |_, found| found }&.first
               return unless asked
@@ -403,7 +403,7 @@ module VBlank
 
             # Reference#exec_play_song: the tune named, from the next frame or from here.
             def emit_play_song(node)
-              runtime_call(node.this_frame ? "rt_music_play_now" : "rt_music_play", [Build.int(@music.number(node.name))])
+              runtime_call(node.at_call ? "rt_music_play_now" : "rt_music_play", [Build.int(@music.number(node.name))])
             end
 
             def emit_stop_music(_node) = runtime_call("rt_music_stop", [])
@@ -411,13 +411,13 @@ module VBlank
 
             # Reference#exec_play_from_list: the song at the place the game works out, of the list.
             def emit_play_from_list(node)
-              routine = node.this_frame ? "rt_music_play_from_list_now" : "rt_music_play_from_list"
+              routine = node.at_call ? "rt_music_play_from_list_now" : "rt_music_play_from_list"
               runtime_call(routine, [node.which, Build.int(@music.list_number(node.name))])
             end
 
             # Reference#exec_play_sound_effect: the effect at the place the game works out, of the list.
             def emit_play_sound_effect(node)
-              runtime_call(node.this_frame ? "rt_sfx_play_now" : "rt_sfx_play", [node.which, Build.int(@music.effect_list_number(node.name))])
+              runtime_call(node.at_call ? "rt_sfx_play_now" : "rt_sfx_play", [node.which, Build.int(@music.effect_list_number(node.name))])
             end
 
             # Reference#exec_wave's entry.

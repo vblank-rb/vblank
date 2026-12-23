@@ -2,12 +2,12 @@
 
 require "test_helper"
 
-# `this_frame: true` on the Super Nintendo with a sound driver on its timer, beside the same game
+# `now: true` on the Super Nintendo with a sound driver on its timer, beside the same game
 # with the old sound, at the 500 wakes a second a plain driver has. An effect is keyed in the frame
 # the old sound keys it in, or before, counted from each cartridge's own call. A song's first note
 # waits for the song's next tick, as a driver starts a song (fullsnes, "SNES APU Timers": the
 # driver's count on each wake), so it is held to one tick and one wake from the call.
-class TestSNESThisFrameBesideTheOldSound < Minitest::Test
+class TestSNESSoundAtCallBesideTheOldSound < Minitest::Test
   Score = VBlank::Audio::Score
   Part = Score::Part
   Note = Score::Note
@@ -92,7 +92,7 @@ class TestSNESThisFrameBesideTheOldSound < Minitest::Test
         count += 1
         if count == asked_on
           repeat(turns) { work += 1 } if turns > 0
-          ask == :now ? sfx.play(:hit, this_frame: true) : music.play(0, this_frame: true)
+          ask == :now ? sfx.play(:hit, now: true) : music.play(0, now: true)
         end
         wait_vblank
       end

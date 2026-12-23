@@ -61,7 +61,7 @@ module VBlank
           # reached in (BlankWakeOrder): the wake is entered before any code of the game's pass has
           # run since its blank, or the wait's copies are made first, and every entry of it comes
           # before the code after its return is reached. An entry of a call the game made where it
-          # asks (`this_frame: true`, or a recording's play or stop) is held to the call's routine.
+          # asks (`now: true`, or a recording's play or stop) is held to the call's routine.
           def wake_moments_difference
             blanks = blank_cycles
             return if blanks.size < 2 || @interpreter_frame.nil?
@@ -176,7 +176,7 @@ module VBlank
             1 + Rational(cycles - blanks.first, blanks.last - blanks.first) * (blanks.size - 1)
           end
 
-          # On the blank clock, each `this_frame: true` call and each play or stop of a recording is
+          # On the blank clock, each `now: true` call and each play or stop of a recording is
           # played by the interpreter where the cartridge made it (Reference#move_sound_calls,
           # #move_recording_calls): a pass that spans several blanks calls
           # after some of them, and the blanks' wakes before it do not hear the song or effect.

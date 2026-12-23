@@ -252,10 +252,10 @@ class TestDriverAtTheFramesRateOnTheColor < Minitest::Test
 
   def test_a_request_at_the_frames_blank_wakes_with_the_blank = assert_heard_with_the_blank_waking(sent_after_rows: 0)
 
-  def test_a_request_in_its_own_frame_wakes_with_the_blank = assert_heard_with_the_blank_waking(this_frame: true)
+  def test_a_request_in_its_own_frame_wakes_with_the_blank = assert_heard_with_the_blank_waking(now: true)
 
   def test_a_game_with_requests_at_a_row_and_in_their_own_frame_wakes_with_the_blank
-    game = moment_program({ this_frame: true }, sent_after_rows: 40)
+    game = moment_program({ now: true }, sent_after_rows: 40)
 
     assert_predicate VBlank::IR::SoundTimeline.of(game), :driver_on_blank?
     assert_operator note_frames(game, frames: 150).size, :>, 8

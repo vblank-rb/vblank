@@ -49,11 +49,11 @@ module VBlank
 
             # The plan of a program whose driver names a timer, or nil.
             #
-            # A game that stamps calls (`this_frame: true`) counts a line in twice as many units.
+            # A game that stamps calls (`now: true`) counts a line in twice as many units.
             # A call is one unit past the start of its line, and a row part way down that line
             # (`sent_after_rows: 48.5`) is after it, so the unit between the two must exist.
             def self.plan_of(program)
-              return SoundWakePlan.of(program, most_units: MOST_UNITS) unless Lowering::Sound.asks_this_frame?(program)
+              return SoundWakePlan.of(program, most_units: MOST_UNITS) unless Lowering::Sound.asks_at_call?(program)
 
               plan = SoundWakePlan.of(program, most_units: MOST_UNITS / 2)
               plan&.with(units: plan.units * 2)
@@ -78,8 +78,8 @@ module VBlank
             PUBLISHED = "rt timer published" # How many requests of the queue have their moment
             ROW = "rt timer row" # The row of the request being sent, plus one; nought for none
             CALL_FRAME_BYTES = 20 # What rt_sound_send_now keeps on the stack
-            ROW_OF_NOW = -1 # ...or this, for a request stamped with the line it is sent on (`this_frame: true`)
-            # The row stamped on the last request with `this_frame: true`, for a checked run.
+            ROW_OF_NOW = -1 # ...or this, for a request stamped with the line it is sent on (`now: true`)
+            # The row stamped on the last request with `now: true`, for a checked run.
             CALL_ROW = "rt timer call row"
             ROW_FRACTION = "rt timer row fraction" # ...and the units of a line past it
             LEVEL_SENT = "rt timer level sent" # The music volume the game last sent
@@ -108,7 +108,7 @@ module VBlank
 
             def lines_a_frame = h::LINES_A_FRAME
 
-            # +stamps_calls+ for a game that asks for a sound with `this_frame: true`, which keeps
+            # +stamps_calls+ for a game that asks for a sound with `now: true`, which keeps
             # the row it stamped last (CALL_ROW) and takes in what such a request needs.
             def reserve(memory, stamps_calls: false, keeps_step: false)
               PLACES.each { |name| memory.reserve(name, 4) }
@@ -554,7 +554,7 @@ module VBlank
               asm.lw(:t4, at.call(END_FRAME), :gp)
             end
 
-            # rt_timer_send_level, before a request with `this_frame: true`: the music volume, where
+            # rt_timer_send_level, before a request with `now: true`: the music volume, where
             # it moved, sent as a plain request, so the call takes it with it.
             def emit_send_level(asm, at, level_from)
               asm.label("rt_timer_send_level")

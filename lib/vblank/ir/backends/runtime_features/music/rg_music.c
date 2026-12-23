@@ -436,7 +436,7 @@ static void pick_up_before(int64_t at, int32_t rank, int last_only) {
 }
 
 /* Every request kept so far, picked up where the game asks for something to be played at once
- * (`this_frame: true`, Reference::SoundProgram#play_here), after the game's own sound. */
+ * (`now: true`, Reference::SoundProgram#play_here), after the game's own sound. */
 static void pick_up_requests_here(void) {
   rg_sound_play_own_for_here();
   pick_up_before(INT64_MAX, RANK_TIMER_WAKE, 0);
@@ -468,7 +468,7 @@ void rg_music_row_request_one_of(const int32_t *songs, int32_t count, int32_t wh
 
 void rg_music_stop(void) { deliver_plain(REQUEST_STOP, 0); }
 
-/* A `this_frame:` request on the timer has just been sent, at row 0 (Reference::SoundProgram#deliver_at_call):
+/* A `now:` request on the timer has just been sent, at row 0 (Reference::SoundProgram#deliver_at_call):
  * it comes after what is sent at that row, and what the pass sent before it with no row goes with it, at its
  * moment and in the order sent, the music volume as it is now among them. */
 void rg_music_call_made(void) {
@@ -1521,7 +1521,7 @@ static void rg_music_sound_frame_ended(void) {
   for (int32_t i = 0; i < request_count; i++) requests[i].at -= FRAME_UNITS;
 }
 
-/* A sound asked `this_frame: true` before the game loop, on a driver the blank wakes, waits for
+/* A sound asked `now: true` before the game loop, on a driver the blank wakes, waits for
  * the first wake (Reference#starts_here?). */
 static int call_waits(void) { return CALL_WAITS_FOR_LOOP && TIMER_CLOCK && !loop_begun; }
 
@@ -1546,7 +1546,7 @@ static void pick_up_requests_at_call(void) {
   if (level_variable) level_picked = *level_variable;
 }
 
-/* A tune named `this_frame: true`, started where the game names it rather than at the next frame
+/* A tune named `now: true`, started where the game names it rather than at the next frame
  * (Reference::Player#start_song_here): what was asked before it picked up, then the catching up and
  * the tune's first frame, here, so the next frame plays its second. The sound effects are not moved
  * on — they had this frame already. */
@@ -1558,7 +1558,7 @@ void rg_music_start_here(void) {
   rg_sound_log_at_pass_end();
 }
 
-/* An effect asked for `this_frame: true`, started where the game asks rather than at the next frame
+/* An effect asked for `now: true`, started where the game asks rather than at the next frame
  * (Reference::Player#start_effect_here): in rank order, every effect of a group waiting to be cut
  * off is cut off, and this one plays its first frame. Nothing sounding is moved on. One not played
  * because another of its group outranks it is not asked for, and nothing happens. */

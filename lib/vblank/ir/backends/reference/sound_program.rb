@@ -31,7 +31,7 @@ module VBlank
         # names.
         SentRequest = Data.define(:kind, :order, :details)
 
-        # A song or effect the game asked for `this_frame: true`, with the requests it holds and the
+        # A song or effect the game asked for `now: true`, with the requests it holds and the
         # moment it plays at, kept until the blank wakes before that moment have run
         # (SoundProgram#play_here).
         HereCall = Data.define(:frame, :moment, :plain, :stamped, :level, :block)
@@ -100,7 +100,7 @@ module VBlank
           PASS_END_RANK = 0
           BLANK_WAKE_RANK = 1
           ROW_RANK = 2
-          CALL_RANK = 3 # A `this_frame: true` call with no measured moment
+          CALL_RANK = 3 # A `now: true` call with no measured moment
           TIMER_WAKE_RANK = 4
           # A call measured on a console (#move_calls) is made after a wake of its moment has run.
           MEASURED_CALL_RANK = 5
@@ -128,7 +128,7 @@ module VBlank
             @stamp_moves = {} # blank frame => the moment its pass's plain requests are stamped at, instead of the blank
             @row_moves = {}   # a request's row stamp => the moment it is stamped at instead
             @row_stamps = []  # the row stamp of each request sent at a row, in the order sent, before any move
-            @call_moves = []  # the moment of each `this_frame: true` call, in frames, in the order the game made them
+            @call_moves = []  # the moment of each `now: true` call, in frames, in the order the game made them
             @calls_here = []  # the calls a blank's wake still comes before (HereCall)
             @heard_effects = [] # each sound effect a timer wake took in (HeardEffect), in the order heard
             @effect_tick_wakes = [] # the numbers of the timer wakes the effects' count came round on
@@ -191,13 +191,13 @@ module VBlank
             @requests << SoundRequest.new(**sent.to_h, stamp: Stamp.new(moment: @row_moves.fetch(at_row) { at_row }, rank: ROW_RANK))
           end
 
-          # A request with `this_frame: true` on the timer, sent in the pass that started at blank
+          # A request with `now: true` on the timer, sent in the pass that started at blank
           # +frame+: stamped at the moment of its call (#move_calls, the blank that starts the pass
           # for a call with none), so the first wake after that moment picks it up. A measured
           # moment is the start of the line the console's call was on, and a wake at that very
           # moment has run already.
           #
-          # What the pass sent before it with no `this_frame:` or row goes with it, at the same
+          # What the pass sent before it with no `now:` or row goes with it, at the same
           # moment and in the order sent, so a stop before a new song cannot end that song. A change
           # of the driver's clock stays for the blank that ends the pass (#play_here), and so does
           # the game's own sound, which the game writes to the chip itself.
@@ -209,14 +209,14 @@ module VBlank
             @requests.concat([*taken, sent].map { |request| SoundRequest.new(**request.to_h, stamp: stamp) })
           end
 
-          # The moments the game's `this_frame: true` calls were made at, in the order it made
+          # The moments the game's `now: true` calls were made at, in the order it made
           # them, each in frames (1 is the first blank, a fraction is a moment between two). For a
           # checker that holds a console to the interpreter where a pass spans several blanks and
           # the console's call comes after some of them. A call with no moment here is made at the
           # blank that starts its pass.
           def move_calls(moments) = @call_moves = moments.dup
 
-          # A request the game wants played where it asks (`this_frame: true`), in the pass that
+          # A request the game wants played where it asks (`now: true`), in the pass that
           # started at blank +frame+: every request kept so far is picked up first, after the game's
           # own sound the log holds already, and then the block plays the request. What it plays is
           # timed at that blank, as part of its wake.

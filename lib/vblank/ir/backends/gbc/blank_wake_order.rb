@@ -23,7 +23,7 @@ module VBlank
         #   follow them.
         #
         # Every entry a wake makes then comes inside it, between its arrival and the arrival of the
-        # code that follows its return; a `this_frame: true` call plays its first frame inside its
+        # code that follows its return; a `now: true` call plays its first frame inside its
         # routine, before the code after it, or the next blank; and a recording's play or stop
         # starts the clip before the code after that routine.
         class BlankWakeOrder
@@ -100,7 +100,7 @@ module VBlank
           end
 
           # Each call the game made where it asks, as [clock of its routine's arrival, clock it is
-          # held to]. A `this_frame: true` song or effect plays its first frame inside its routine,
+          # held to]. A `now: true` song or effect plays its first frame inside its routine,
           # so before the code of the pass that follows (the next arrival of the game's own code)
           # and before the next blank, which that routine holds off. A recording's play or stop
           # starts its clip before the code that follows its routine, whose first arrival is the

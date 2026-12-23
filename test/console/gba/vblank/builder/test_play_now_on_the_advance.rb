@@ -3,9 +3,9 @@
 require "test_helper"
 require "mixed_sound"
 
-# The tests of test_play_this_frame.rb whose games play a song or a sound effect on a recording,
+# The tests of test_play_now.rb whose games play a song or a sound effect on a recording,
 # which a Game Boy Color's hardware cannot play, so they play on the Advance's runs alone.
-class TestPlayThisFrameOnTheAdvance < Minitest::Test
+class TestPlayNowOnTheAdvance < Minitest::Test
   include MixedSound
 
   Score = VBlank::Audio::Score
@@ -24,7 +24,7 @@ class TestPlayThisFrameOnTheAdvance < Minitest::Test
       instrument :piano, pcm: [60, -60] * 16_000, rate: 8000, note: :C4
       sound = sample :click, pcm: [40, 0, -40, 0] * 2000, rate: 8000
       music = songs :music, [Score.new(tempo: 150, parts: [Part.new(plays: :piano, notes: [Note.new(at: 0, key: :E4)])])]
-      func(:ask, fast: false) { music.play 0, this_frame: true }
+      func(:ask, fast: false) { music.play 0, now: true }
       pass = 0
       game_loop do
         pass += 1
@@ -49,7 +49,7 @@ class TestPlayThisFrameOnTheAdvance < Minitest::Test
   end
 
   # ...and the console makes the same bytes as the interpreter, slice for slice, with both in it.
-  def test_the_console_mixes_a_recorded_song_asked_for_this_frame_as_the_interpreter_does
+  def test_the_console_mixes_a_recorded_song_asked_for_now_as_the_interpreter_does
     assert_mixes_agree(recorded_game(song: true, click: true), frames: 20)
   end
 
@@ -69,7 +69,7 @@ class TestPlayThisFrameOnTheAdvance < Minitest::Test
       game_loop do
         pass += 1
         sfx.play 0 if pass == 1
-        sfx.play 1, this_frame: true if pass == ASKED_ON
+        sfx.play 1, now: true if pass == ASKED_ON
       end
     end
     b.finalize_program
@@ -77,10 +77,10 @@ class TestPlayThisFrameOnTheAdvance < Minitest::Test
     assert_mixes_agree(b.program, frames: 20)
   end
 
-  # An effect its group does not play, asked for `this_frame: true`, changes nothing where it is
+  # An effect its group does not play, asked for `now: true`, changes nothing where it is
   # asked: another group's effect, cut off by a plain ask earlier in the same pass, is still let go
   # of on the next frame, on both backends.
-  def test_an_effect_not_played_asked_for_this_frame_cuts_nothing_off_early
+  def test_an_effect_not_played_asked_for_now_cuts_nothing_off_early
     b = Builder.new
     b.instance_eval do
       screen :bitmap
@@ -97,7 +97,7 @@ class TestPlayThisFrameOnTheAdvance < Minitest::Test
         end
         if pass == ASKED_ON
           sfx.play 3
-          sfx.play 1, this_frame: true
+          sfx.play 1, now: true
         end
       end
     end

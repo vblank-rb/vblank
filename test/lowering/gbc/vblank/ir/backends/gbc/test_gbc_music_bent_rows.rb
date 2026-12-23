@@ -59,7 +59,7 @@ class TestGBCMusicBentRows < Minitest::Test
     end.program(console: :gbc)
   end
 
-  # A tune named `this_frame: true` plays its first frame where the game names it, part way down
+  # A tune named `now: true` plays its first frame where the game names it, part way down
   # the screen.
   private def tune_started_here_game
     first = busy_tune(%i[C4 E4 G3])
@@ -77,8 +77,8 @@ class TestGBCMusicBentRows < Minitest::Test
       count = 0
       game_loop do
         count += 1
-        music.play 0, this_frame: true if (count & 7) == 1
-        music.play 1, this_frame: true if (count & 7) == 5
+        music.play 0, now: true if (count & 7) == 1
+        music.play 1, now: true if (count & 7) == 5
       end
     end.program(console: :gbc)
   end

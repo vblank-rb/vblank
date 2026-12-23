@@ -138,7 +138,7 @@ module VBlank
           Runtime.reserve(memory, faces: program.walk.any? { |node| node.kind == :fill_face }, sound: sound, counted: counted,
                                   songs: songs, follows_level: follows_level, effects: effects, timer: !timer.nil?,
                                   effects_at_once: timer&.effects_at_once,
-                                  stamps_calls: !timer.nil? && Lowering::Sound.asks_this_frame?(program),
+                                  stamps_calls: !timer.nil? && Lowering::Sound.asks_at_call?(program),
                                   keeps_step: !timer.nil? && timer.on_song_tempo,
                                   holds_music: Lowering::Sound.holds_music?(program),
                                   notes: { wobbles: Music.wobbles?(program), steps_shapes: Music.steps_shapes?(program),

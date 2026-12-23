@@ -36,10 +36,10 @@ void rg_music_request_one_of(const int32_t *songs, int32_t count, int32_t which)
 /* ...either one sent at a screen row (`sent_after_rows:`), +at+ units of the program's clock past the
  * blank that started the pass (IR::SoundTimeline#wake_clock): the first wake at or after it picks it up. */
 void rg_music_request_at_row(int32_t song, int32_t at);
-/* The request just sent at row 0 was asked `this_frame:`. */
+/* The request just sent at row 0 was asked `now:`. */
 void rg_music_call_made(void);
 void rg_music_row_request_one_of(const int32_t *songs, int32_t count, int32_t which, int32_t at);
-/* `this_frame: true`: what the game asked before is picked up, and the tune named starts here and its
+/* `now: true`: what the game asked before is picked up, and the tune named starts here and its
  * first frame is played, so the next frame plays its second. After rg_music_request; the list's own
  * does both, for a number naming a song, and only the first otherwise. */
 void rg_music_loop_begun(void);
@@ -51,7 +51,7 @@ void rg_music_start_here_one_of(const int32_t *songs, int32_t count, int32_t whi
 void rg_effect_request_one_of(const int32_t *effects, int32_t count, int32_t which);
 /* ...sent at a screen row (`sent_after_rows:`), +at+ units past the blank that started the pass. */
 void rg_effect_row_request_one_of(const int32_t *effects, int32_t count, int32_t which, int32_t at);
-/* ...or asked for `this_frame: true`: started here, its first frame played, so the next frame
+/* ...or asked for `now: true`: started here, its first frame played, so the next frame
  * plays its second — and any effect of a group waiting to be cut off cut off here too. */
 void rg_effect_start_here_one_of(const int32_t *effects, int32_t count, int32_t which);
 /* No tune, and counted: a stop and a play in one frame still start the tune again. */

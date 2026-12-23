@@ -167,11 +167,11 @@ class TestScores < Minitest::Test
     assert_equal TWO_NOTES_ONCE_HEARD, heard_by_frame(program, 60)
   end
 
-  # Named to start where it is named (`this_frame: true`), its first frame is the first pass's own,
+  # Named to start where it is named (`now: true`), its first frame is the first pass's own,
   # read with that pass's sound at frame 2: so its twenty frames are 1 to 20, and it goes quiet on
   # frame 21.
-  def test_a_song_that_plays_once_named_for_this_frame_goes_quiet_the_frame_after_its_last
-    program = game([two_notes_once]) { |music, _| music.play 0, this_frame: true }
+  def test_a_song_that_plays_once_named_for_now_goes_quiet_the_frame_after_its_last
+    program = game([two_notes_once]) { |music, _| music.play 0, now: true }
 
     assert_equal Heard.new(notes: { 2 => [NOTES[:C4]], 11 => [NOTES[:E4]] }, stops: [21]), heard_by_frame(program, 40)
   end

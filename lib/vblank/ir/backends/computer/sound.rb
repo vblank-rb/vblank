@@ -86,11 +86,11 @@ module VBlank
           def lower_wave(node) = [eval_call("rg_sound_wave", Statements::Int.new(@sound_log.wave_number(node)))]
           def lower_stop_wave(_node) = [eval_call("rg_sound_stop_wave")]
           def lower_noise(node) = [eval_call("rg_sound_noise", Statements::Int.new(@sound_log.noise_number(node)))]
-          # Named `this_frame: true`, the tune starts where it is named (rg_music_start_here).
+          # Named `now: true`, the tune starts where it is named (rg_music_start_here).
           # What a game loop's start tells the player, in a game that starts a sound at its call.
           def loop_begun_calls
             @loop_begun_calls ||=
-              if @program.described_console.blank_wake_plays_this_frame && @program.walk.any? { |node| Tunes::ROW_REQUESTS.include?(node.kind) && node.this_frame }
+              if @program.described_console.blank_wake_makes_at_call_requests && @program.walk.any? { |node| Tunes::ROW_REQUESTS.include?(node.kind) && node.at_call }
                 [eval_call("rg_music_loop_begun")]
               else
                 []
@@ -101,19 +101,19 @@ module VBlank
             number = Statements::Int.new(@sound_log.song_number(node.name))
             return sent_at_moment(node, "rg_music_request_at_row", number) if sent_with_moment?(node)
 
-            [eval_call("rg_music_request", number), *(eval_call("rg_music_start_here") if node.this_frame)]
+            [eval_call("rg_music_request", number), *(eval_call("rg_music_start_here") if node.at_call)]
           end
 
           # Whether a request is sent stamped with a moment of its pass: at a row, or with
-          # `this_frame: true` on a driver's clock, which is row 0 here, the moment of the call to a
+          # `now: true` on a driver's clock, which is row 0 here, the moment of the call to a
           # build with no time inside a pass.
           def sent_with_moment?(node)
             return true if node.sent_after_rows
 
-            node.this_frame && !!driver_wake_clock && !@program.described_console.timer_this_frame_plays_at_call
+            node.at_call && !!driver_wake_clock && !@program.described_console.timer_at_call_requests_unstamped
           end
 
-          # The request +routine+ sends with its moment. One asked `this_frame: true` takes with it
+          # The request +routine+ sends with its moment. One asked `now: true` takes with it
           # what its pass sent before it (rg_music_call_made).
           def sent_at_moment(node, routine, *handed)
             [eval_call(routine, *handed, row_moment(node)), *(eval_call("rg_music_call_made") unless node.sent_after_rows)]
@@ -149,7 +149,7 @@ module VBlank
             list = [song_list_name(node.name), Statements::Int.new(song_lists.fetch(node.name).songs.size), value(node.which)]
             return sent_at_moment(node, "rg_music_row_request_one_of", *list) if sent_with_moment?(node)
 
-            [eval_call(node.this_frame ? "rg_music_start_here_one_of" : "rg_music_request_one_of", *list)]
+            [eval_call(node.at_call ? "rg_music_start_here_one_of" : "rg_music_request_one_of", *list)]
           end
 
           def song_lists = @song_lists ||= @program.walk.select { |node| node.kind == :song_list }.to_h { |node| [node.name, node] }
@@ -161,7 +161,7 @@ module VBlank
             list = [effect_list_name(node.name), Statements::Int.new(effect_lists.fetch(node.name).effects.size), value(node.which)]
             return sent_at_moment(node, "rg_effect_row_request_one_of", *list) if sent_with_moment?(node)
 
-            [eval_call(node.this_frame ? "rg_effect_start_here_one_of" : "rg_effect_request_one_of", *list)]
+            [eval_call(node.at_call ? "rg_effect_start_here_one_of" : "rg_effect_request_one_of", *list)]
           end
 
           def effect_lists
@@ -632,7 +632,7 @@ module VBlank
             cuts = Tunes.effects_cut_notes?(@program) ? 1 : 0
             habits = Tunes.driver_habit_bits(@program) | (Tunes.keeps_last_request?(@program) ? KEEPS_LAST_REQUEST_BIT : 0) |
                      (@program.described_console.call_rounds_ticks ? CALL_ROUNDS_TICKS_BIT : 0) |
-                     (@program.described_console.blank_wake_plays_this_frame ? CALL_WAITS_FOR_LOOP_BIT : 0) |
+                     (@program.described_console.blank_wake_makes_at_call_requests ? CALL_WAITS_FOR_LOOP_BIT : 0) |
                      (Tunes.effects_at_once(@program).to_i << 8) # the cap, above the habits' bits
             counts = [Tunes.effect_count_at_song_start(@program) || -1, habits]
             sound_table("effects", [rows.size, plays_wave ? 1 : 0, driver, effect_step, cuts, *counts, *rows.flatten, *by_rank,

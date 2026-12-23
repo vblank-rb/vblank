@@ -1,14 +1,14 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require "this_frame_on_the_timer_game"
+require "sound_at_call_on_the_timer_game"
 
-# `this_frame: true` on the timer in a PlayStation program: the request is stamped with the line
+# `now: true` on the timer in a PlayStation program: the request is stamped with the line
 # the call is on, and the first wake after it takes it up, as the interpreter is played to do.
-class TestPS1ThisFrameOnTheTimer < Minitest::Test
+class TestPS1SoundAtCallOnTheTimer < Minitest::Test
   PS1 = VBlank::IR::Backends::PS1
 
-  include ThisFrameOnTheTimerGame
+  include SoundAtCallOnTheTimerGame
 
   # `addiu t3, t3, -263`, the lines of a frame taken off as the program finds the line the next
   # wake's frame started on. One less or one more there moves the stamp a line.
@@ -64,15 +64,15 @@ class TestPS1ThisFrameOnTheTimer < Minitest::Test
   end
 
   def test_a_request_heard_a_wake_late_is_refused
-    assert_disagrees(stamping_off(62), this_frame_game(wakes: FASTER, turns: long_turns), with: /was stamped/)
+    assert_disagrees(stamping_off(62), at_call_game(wakes: FASTER, turns: long_turns), with: /was stamped/)
   end
 
   def test_a_call_stamped_a_line_late_is_refused
-    assert_disagrees(stamping_off(1), this_frame_game(wakes: FASTER, turns: long_turns), with: /was stamped/)
+    assert_disagrees(stamping_off(1), at_call_game(wakes: FASTER, turns: long_turns), with: /was stamped/)
   end
 
   def test_a_call_stamped_a_line_early_is_refused
-    assert_disagrees(stamping_off(-1), this_frame_game(wakes: FASTER, turns: long_turns), with: /was stamped/)
+    assert_disagrees(stamping_off(-1), at_call_game(wakes: FASTER, turns: long_turns), with: /was stamped/)
   end
 
   # A checked run that keeps the moment it takes each call to be made at, and how many of the
@@ -140,7 +140,7 @@ class TestPS1ThisFrameOnTheTimer < Minitest::Test
       busy = var(:busy, 0)
       game_loop do
         repeat(12) do
-          sfx.play :chime, this_frame: true
+          sfx.play :chime, now: true
           repeat(13_000) { busy += 1 }
         end
         wait_vblank
@@ -159,11 +159,11 @@ class TestPS1ThisFrameOnTheTimer < Minitest::Test
   end
 
   # What a game does not name it does not carry: the routine that stamps a call is in the program
-  # of a game that names `this_frame:` alone.
-  def test_only_a_game_that_names_this_frame_carries_the_stamping
+  # of a game that names `now:` alone.
+  def test_only_a_game_that_names_now_carries_the_stamping
     carried = ->(program) { PS1.new.build(program).built.code.key?("rt_sound_send_now") }
 
-    assert carried.(this_frame_game(wakes: 1))
+    assert carried.(at_call_game(wakes: 1))
     refute carried.(plain_game)
   end
 
@@ -186,12 +186,12 @@ class TestPS1ThisFrameOnTheTimer < Minitest::Test
       r.poke(start + 4, PUT_INTERRUPTS_BACK)
     end
 
-    assert_disagrees(run, this_frame_game(wakes: FASTER, turns: long_turns, song: false))
+    assert_disagrees(run, at_call_game(wakes: FASTER, turns: long_turns, song: false))
   end
 
   # No program can be heard by a wake that has run, so the interpreter is moved instead: where it
   # takes a call to be made a wake later than the console made it, the console heard it too soon.
   def test_a_request_heard_by_the_wake_before_the_call_is_refused
-    assert_disagrees(Moved.new(1 / FASTER), this_frame_game(wakes: FASTER, turns: long_turns))
+    assert_disagrees(Moved.new(1 / FASTER), at_call_game(wakes: FASTER, turns: long_turns))
   end
 end

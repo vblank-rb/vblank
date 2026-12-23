@@ -100,7 +100,7 @@ module VBlank
           #
           # The console's drivers put a request in the port as the game asked for it, and the sound
           # unit read it when its program came round, to start it on its next tick (fullsnes, "SNES
-          # APU Main CPU Communication Port"). A request with `this_frame: true`, on a driver's
+          # APU Main CPU Communication Port"). A request with `now: true`, on a driver's
           # timer, is that: the pass's requests so far are published and sent from where the game
           # asks (rt_spc_send_now), with the music volume of that moment, and the next timer wake
           # hears them. The console waits there only for the sound unit to read the turn before, and

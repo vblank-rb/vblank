@@ -7,7 +7,7 @@ require "delegate"
 require "tmpdir"
 
 # Which frame a PlayStation game keys each of its voices on, in Beetle PSX, for a game that names
-# nothing finer than a frame: no sound driver, no screen row, no `this_frame:`. Such a game's sound
+# nothing finer than a frame: no sound driver, no screen row, no `now:`. Such a game's sound
 # is played from the blank's interrupt, and each voice starts on the frame the interpreter starts
 # it, while every pass keeps up with the screen.
 #

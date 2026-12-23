@@ -99,10 +99,10 @@ module VBlank
             end
 
             # Reference#exec_play_song: the tune named, from the next frame, unless it is the one
-            # named already. Named `this_frame: true` it takes its first frame where it is named.
+            # named already. Named `now: true` it takes its first frame where it is named.
             def emit_play_song(node)
               with_request_row(node) do
-                runtime_call(node.this_frame ? "rt_music_play_now" : "rt_music_play", [Build.int(@music.number(node.name))])
+                runtime_call(node.at_call ? "rt_music_play_now" : "rt_music_play", [Build.int(@music.number(node.name))])
               end
             end
 
@@ -140,13 +140,13 @@ module VBlank
               @asm.load(:a, [:hl])
               @asm.load(:e, :a)
               2.times { @asm.push(:de) } # the song's number, as a four-byte argument
-              with_request_row(node) { @asm.call(node.this_frame ? "rt_music_play_now" : "rt_music_play") }
+              with_request_row(node) { @asm.call(node.at_call ? "rt_music_play_now" : "rt_music_play") }
               @asm.add_sp(4)
               @asm.label(past)
             end
 
             # Reference::Player#request_effect: one of a list's sound effects by a number the game
-            # works out, asked for at the next frame — or at once, `this_frame: true` — and nothing
+            # works out, asked for at the next frame — or at once, `now: true` — and nothing
             # played for a number naming none. Each effect has its own routine to ask for it with
             # (Runtime::Effects#emit_ask), so the number picks the routine.
             def emit_play_sound_effect(node)
@@ -173,7 +173,7 @@ module VBlank
             # The routine that asks for effect +number+: its own, or the one every effect shares,
             # handed the number (Runtime::EffectTable).
             def emit_effect_asked(node, number)
-              word = node.this_frame ? "now" : "ask"
+              word = node.at_call ? "now" : "ask"
               with_request_row(node) do
                 if @music.effects_in_banks?
                   @asm.load(:a, number)

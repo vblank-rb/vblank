@@ -51,8 +51,8 @@ module SoundNameTests
           sfx.play :hurt
         end
         sfx.play :spark if pass == 14
-        sfx.play :hit, this_frame: true if pass == 20
-        play_song :boss, this_frame: true if pass == 24
+        sfx.play :hit, now: true if pass == 20
+        play_song :boss, now: true if pass == 24
         stop_music if pass == 30
       end
     end
@@ -94,7 +94,7 @@ module SoundNameTests
     assert_equal({ 4 => [:"sfx.hit"], 7 => [:"sfx.spark"], 10 => [:"sfx.hurt"], 15 => [:"sfx.spark"],
                    21 => [:"sfx.hit"] }, started,
                  "asked twice, one start; cut off by its group as it was asked, the second alone; " \
-                 "this_frame, the same frame as asked for at the next")
+                 "now, the same frame as asked for at the next")
   end
 
   # The interpreter logs `[:stop_music]` on the frame the song playing goes quiet, stopped or
@@ -119,7 +119,7 @@ module SoundNameTests
     songs = cartridge(named_sound_game).to_h { |frame, _, song| [frame, song] }
 
     assert_equal [nil, :theme], [songs[1], songs[2]]
-    assert_equal [:theme, :boss], [songs[24], songs[25]], "this_frame"
+    assert_equal [:theme, :boss], [songs[24], songs[25]], "now"
     assert_equal [:boss, nil], [songs[30], songs[31]]
   end
 end

@@ -19,9 +19,9 @@ module BlankClockSoundGames
   private def chime = Score.new(plays_once: true, parts: [Score::Part.new(plays: :noise, notes: [Score::Note.new(at: 0, key: :A5)])])
 
   # The song named on the game loop's first pass, the chime asked for on its second. The pass that sets
-  # the game up comes before them, so the loop's first pass is the run's second. With +this_frame+ the
-  # song is named `this_frame: true`, and on the pass whose count is +halt_on+ the game beeps and halts.
-  private def game(this_frame: false, halt_on: nil)
+  # the game up comes before them, so the loop's first pass is the run's second. With +now+ the
+  # song is named `now: true`, and on the pass whose count is +halt_on+ the game beeps and halts.
+  private def game(now: false, halt_on: nil)
     music = tune
     bell = chime
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
@@ -32,7 +32,7 @@ module BlankClockSoundGames
       tunes = songs :music, [music]
       count = var(:count, 0)
       game_loop do
-        tunes.play 0, this_frame: this_frame if count == 0
+        tunes.play 0, now: now if count == 0
         effects.play :chime if count == 1
         if halt_on && count == halt_on
           beep :ping
@@ -75,10 +75,10 @@ class TestSoundProgramOnTheAdvance < Minitest::Test
     assert_equal player.audio.size, player.timed_audio.size, "every entry of the log, each once"
   end
 
-  # Named `this_frame: true` in the loop's first pass, which starts at blank 1, the song starts there, in
+  # Named `now: true` in the loop's first pass, which starts at blank 1, the song starts there, in
   # that blank's wake: its first note is at blank 1. Its second, ten ticks on, is on blank 11.
-  def test_a_song_named_this_frame_is_timed_at_the_blank_its_pass_starts_at
-    player = game_player.run(game(this_frame: true), frames: 30)
+  def test_a_song_named_now_is_timed_at_the_blank_its_pass_starts_at
+    player = game_player.run(game(now: true), frames: 30)
 
     assert_equal [[FRAME, Wake.blank(1)], [11 * FRAME, Wake.blank(11)]], notes_of(player, :"music.0").first(2).map { |t| [t.moment, t.wake] }
   end

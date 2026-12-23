@@ -269,7 +269,7 @@ class TestGenesisWakeOrder < Minitest::Test
     assert_match(/before the tick at frame 2, picture line #{line - BLANK_LINES}\b/, difference(placed, 1 => moment_at(1, BLANK_LINES + 100)))
   end
 
-  # A sound asked `this_frame: true` starts at the call, so a note keyed between the call and its
+  # A sound asked `now: true` starts at the call, so a note keyed between the call and its
   # return is the player's. One keyed a line before the call or after its return is not.
   def test_a_key_write_is_the_calls_only_between_the_call_and_its_return
     placed = [*run_of_frames, [:calling, 1, 100], [:call_returns, 1, 104]]

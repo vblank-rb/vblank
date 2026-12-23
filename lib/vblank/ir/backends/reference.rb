@@ -232,7 +232,7 @@ module VBlank
           self
         end
 
-        # Before a run: the moment each `this_frame: true` call is made at, in the order the game
+        # Before a run: the moment each `now: true` call is made at, in the order the game
         # makes them, in frames (SoundProgram#move_calls).
         def move_sound_calls(moments)
           @sound_call_moves = moments
@@ -1460,7 +1460,7 @@ module VBlank
         end
 
         # Names the tune; the sound program picks it up at the wake after its stamp (SoundProgram),
-        # or here when the game set `this_frame: true`.
+        # or here when the game set `now: true`.
         def exec_play_song(node)
           return @sound.deliver(:song, [node.name], at_row: row_stamp(node)) unless starts_here?(node)
           return deliver_at_call(:song, [node.name]) if stamped_at_call?
@@ -1494,25 +1494,25 @@ module VBlank
           return @sound.deliver(:effect, [node.name, which], at_row: row_stamp(node)) unless starts_here?(node)
           return deliver_at_call(:effect, [node.name, which]) if stamped_at_call?
 
-          @sound.play_here(@screen_frame, level: level_at_call) { @player.request_effect(node.name, which, this_frame: true) }
+          @sound.play_here(@screen_frame, level: level_at_call) { @player.request_effect(node.name, which, at_call: true) }
         end
 
-        # Whether +node+'s sound is asked `this_frame: true` and is started so. Before the game loop
+        # Whether +node+'s sound is asked `now: true` and is started so. Before the game loop
         # a driver the blank wakes has no wake to move it on, so there it waits for the first one,
-        # as a request with no `this_frame:` does.
+        # as a request with no `now:` does.
         def starts_here?(node)
-          return false unless node.this_frame
+          return false unless node.at_call
 
-          !(@console.blank_wake_plays_this_frame && @sound_timeline.timer? && @loops_running.empty?)
+          !(@console.blank_wake_makes_at_call_requests && @sound_timeline.timer? && @loops_running.empty?)
         end
 
-        # Whether a request with `this_frame: true` is stamped at its call and taken up by the
+        # Whether a request with `now: true` is stamped at its call and taken up by the
         # timer's next wake, rather than played where the game asks. In a game that changes its
         # clock, a build that holds a timer's requests to the pass's end lists them on either
         # clock, so a call there is stamped for a wake of the blank too.
         def stamped_at_call?
           listed = @sound_timeline.switching? && @console.timer_requests_wait_for_pass_end
-          (@sound_timeline.timer? || @sound_timeline.driver_on_blank? || listed) && !@console.timer_this_frame_plays_at_call
+          (@sound_timeline.timer? || @sound_timeline.driver_on_blank? || listed) && !@console.timer_at_call_requests_unstamped
         end
 
         # The moment a request sent at a row (`sent_after_rows:`) is stamped with: that many screen
@@ -1563,7 +1563,7 @@ module VBlank
         # (#recording_calls_heard_at_wake) in a game whose sound driver names a timer.
         def recording_calls_wait_for_wake? = @recording_calls_at_wake && @sound_timeline.timer?
 
-        # A request with `this_frame: true` on the timer. The music volume goes first, as it is now,
+        # A request with `now: true` on the timer. The music volume goes first, as it is now,
         # so one the pass set before the call is heard with it (SoundProgram#deliver_at_call).
         def deliver_at_call(kind, details)
           send_music_level

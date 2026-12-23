@@ -1,12 +1,12 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require "this_frame_on_the_timer_game"
+require "sound_at_call_on_the_timer_game"
 
-# `this_frame: true` for a song on DOS with a sound driver on its timer: the song starts at the
+# `now: true` for a song on DOS with a sound driver on its timer: the song starts at the
 # call, at the music volume set by then. DOS refuses a sound effect asked so on a timer.
-class TestThisFrameOnTheTimerOnDOS < Minitest::Test
-  include ThisFrameOnTheTimerGame
+class TestSoundAtCallOnTheTimerOnDOS < Minitest::Test
+  include SoundAtCallOnTheTimerGame
 
   private def timer_console = :dos
 

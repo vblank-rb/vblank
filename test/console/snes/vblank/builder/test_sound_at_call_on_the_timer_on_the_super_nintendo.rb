@@ -1,13 +1,13 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require "this_frame_on_the_timer_game"
+require "sound_at_call_on_the_timer_game"
 
-# `this_frame: true` on the Super Nintendo with a sound driver on its timer: the request goes to
+# `now: true` on the Super Nintendo with a sound driver on its timer: the request goes to
 # the sound unit at the call, and the driver's next wake hears it. The interpreter stamps it at
 # its call.
-class TestThisFrameOnTheTimerOnTheSuperNintendo < Minitest::Test
-  include ThisFrameOnTheTimerGame
+class TestSoundAtCallOnTheTimerOnTheSuperNintendo < Minitest::Test
+  include SoundAtCallOnTheTimerGame
 
   # A wake a frame, the driver's own two, and more than four.
   WAKES = [1, 2, FASTER].freeze
@@ -24,7 +24,7 @@ class TestThisFrameOnTheTimerOnTheSuperNintendo < Minitest::Test
 
   def test_calls_are_heard_as_the_interpreter_hears_them
     WAKES.each do |wakes|
-      [0, long_turns].each { |turns| assert game_player.run(this_frame_game(wakes: wakes, turns: turns), frames: 30), "#{wakes} #{turns}" }
+      [0, long_turns].each { |turns| assert game_player.run(at_call_game(wakes: wakes, turns: turns), frames: 30), "#{wakes} #{turns}" }
     end
   end
 
@@ -85,7 +85,7 @@ class TestThisFrameOnTheTimerOnTheSuperNintendo < Minitest::Test
       sfx = sound_effects :sfx, lists
       count = var(:count, 0)
       game_loop do
-        asks.each { |name, at_call| at_call ? sfx.play(name, this_frame: true) : sfx.play(name) } if count & 15 == 5
+        asks.each { |name, at_call| at_call ? sfx.play(name, now: true) : sfx.play(name) } if count & 15 == 5
         count += 1
         wait_vblank
       end
@@ -94,7 +94,7 @@ class TestThisFrameOnTheTimerOnTheSuperNintendo < Minitest::Test
 
   def test_the_build_takes_it
     report = VBlank::IR::ProgramChecks.findings_for!(
-      this_frame_game(wakes: 2), checks: VBlank::IR::Guardrails.program_checks_for_build(cartridge: true)
+      at_call_game(wakes: 2), checks: VBlank::IR::Guardrails.program_checks_for_build(cartridge: true)
     )
 
     assert report.raise_on_error!

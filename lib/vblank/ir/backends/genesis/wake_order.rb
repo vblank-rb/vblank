@@ -10,7 +10,7 @@ module VBlank
         #
         # Every point that can serve a wake is an arrival: each look the line interrupt takes at the
         # beam (a tick), the blank interrupt, each look a call takes at the beam before it starts
-        # its sound (`this_frame: true`), and where a tick or the blank leaves what is due to the
+        # its sound (`now: true`), and where a tick or the blank leaves what is due to the
         # game's wait (Runtime::Wakes#emit_line, #emit_boundary). A wake whose moment is
         # +m+ is served by the first of them after the previous wake that starts no earlier than +m+:
         # a tick whose line begins at or after +m+, or the blank. Then:
@@ -59,7 +59,7 @@ module VBlank
           # register and a PSG voice's loudness by a latch of its volume, and the player makes them
           # as it walks a wake, or as it applies what the game asked (rt_wakes_drain), or in the
           # frame's own steps (the voices' fades), or as it starts what a game asked for at the call
-          # (`this_frame: true`, rt_wakes_call). The chips are silenced as the sound is switched on,
+          # (`now: true`, rt_wakes_call). The chips are silenced as the sound is switched on,
           # before the wakes' clock starts, and those writes are no wake's.
           def key_write_difference(writes)
             starts = @arrivals.find { |arrival| arrival.kind == :clock_starts }&.cycle || 0

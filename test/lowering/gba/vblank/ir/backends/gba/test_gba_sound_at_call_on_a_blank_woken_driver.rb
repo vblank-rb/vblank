@@ -2,11 +2,11 @@
 
 require "test_helper"
 
-# `this_frame: true` on the Advance with a sound driver that wakes on the screen's blank, once a
+# `now: true` on the Advance with a sound driver that wakes on the screen's blank, once a
 # frame: the sound starts at the call and the next blank's wake plays its second step, as a game
 # with no driver does. Each game here is built both ways, and the two cartridges must write the
 # same values to the sound chip on the same frames, counted from the call's.
-class TestGBAThisFrameOnABlankWokenDriver < Minitest::Test
+class TestGBASoundAtCallOnABlankWokenDriver < Minitest::Test
   Score = VBlank::Audio::Score
   Part = Score::Part
   Note = Score::Note
@@ -31,10 +31,10 @@ class TestGBAThisFrameOnABlankWokenDriver < Minitest::Test
   end
 
   # A game that asks, in one pass, for each of +asks+ after +turns+ of work: :now an effect with
-  # `this_frame: true`, :plain another with none, :song the tune so asked, :chosen an effect by a
+  # `now: true`, :plain another with none, :song the tune so asked, :chosen an effect by a
   # number the game works out, :quieter the music turned down, :stop it stopped, :beep the game's
   # own sound on the first square voice. +late+ asks a pass later, :now_as_plain without
-  # `this_frame:`. +pass+ is the pass that asks, and +settings+ more of the driver's. The tune
+  # `now:`. +pass+ is the pass that asks, and +settings+ more of the driver's. The tune
   # plays at +ticks+ of a tick a frame; after it, the pass of +again+ stops it and, two passes
   # on, asks for it once more. +setup+ asks before the game loop, then works for that many turns.
   private def game(sound, asks, turns: 0, late: 0, pass: ASKED_ON, ticks: 1r, again: nil, setup: nil, **settings)
@@ -43,7 +43,7 @@ class TestGBAThisFrameOnABlankWokenDriver < Minitest::Test
     tune = score(nil, :C4, :D4, :E4, :F4, tempo: A_TICK_A_FRAME * ticks)
     rate = FRAME_RATE
     asked_on = pass + late
-    VBlank.build("THISFRAME", console: :gba, out: nil, err: nil) do
+    VBlank.build("ATCALL", console: :gba, out: nil, err: nil) do
       screen :bitmap
       enable_sound
       sound == :driver ? sound_driver(interrupts_per_second: rate, **settings) : legacy_sound
@@ -55,23 +55,23 @@ class TestGBAThisFrameOnABlankWokenDriver < Minitest::Test
       which = var(:which, 0)
       if setup
         asked += 1
-        asks.each { |what| what == :song ? music.play(0, this_frame: true) : sfx.play(:hit, this_frame: true) }
+        asks.each { |what| what == :song ? music.play(0, now: true) : sfx.play(:hit, now: true) }
         repeat(setup) { work += 1 } if setup > 0
       end
       game_loop do
         count += 1
         stop_music if again && count == again - 2
-        music.play 0, this_frame: true if again && count == again
+        music.play 0, now: true if again && count == again
         if count == asked_on && !setup
           repeat(turns) { work += 1 } if turns > 0
           asked += 1
           asks.each do |what|
             case what
-            when :now then sfx.play :hit, this_frame: true
+            when :now then sfx.play :hit, now: true
             when :now_as_plain then sfx.play :hit
             when :plain then sfx.play :bell
-            when :song then music.play 0, this_frame: true
-            when :chosen then sfx.play which, this_frame: true
+            when :song then music.play 0, now: true
+            when :chosen then sfx.play which, now: true
             when :quieter then music_volume 40
             when :stop then stop_music
             when :beep then beep :high
@@ -202,7 +202,7 @@ class TestGBAThisFrameOnABlankWokenDriver < Minitest::Test
     end
   end
 
-  # A game whose pass NAMING names the tune `this_frame:` and, with +every+, each pass after it
+  # A game whose pass NAMING names the tune `now:` and, with +every+, each pass after it
   # names it again. +plays_once+ makes the tune one that ends, its last note running to the end.
   # +noise+ asks for the game's own noise in the pass twenty on, ahead of the name, and +again+
   # names the tune in that pass; the pass then works for +turns+.
@@ -222,14 +222,14 @@ class TestGBAThisFrameOnABlankWokenDriver < Minitest::Test
         count += 1
         if count == NAMING
           asked += 1
-          music.play 0, this_frame: true
+          music.play 0, now: true
         end
         if noise && count == NAMING + 20
           self.noise :hit
-          music.play 0, this_frame: true if again
+          music.play 0, now: true if again
           repeat(turns) { work += 1 }
         elsif every && count > NAMING
-          music.play 0, this_frame: true
+          music.play 0, now: true
         end
         wait_vblank
       end

@@ -656,7 +656,7 @@ module VBlank
         count_step(song.tick_rate, effect_interrupt_rate(program))
       end
 
-      # What a tempo count holds after a song is started at its call (`this_frame: true`), where
+      # What a tempo count holds after a song is started at its call (`now: true`), where
       # +step+ is what each wake adds: half a step, so each later tick comes on the wake nearest
       # its moment, never more than the count can hold.
       def call_start_count(step) = [step / 2, CLOCK_MODULUS - 1].min
@@ -753,13 +753,13 @@ module VBlank
         console.frame_rate_wake_from_blank && woken_once_a_frame?(program, console, rate)
       end
 
-      # Does +program+'s console take a `this_frame: true` request on a driver the blank wakes
+      # Does +program+'s console take a `now: true` request on a driver the blank wakes
       # once a frame, and is this such a driver?
-      def blank_wake_takes_this_frame?(program)
+      def blank_wake_takes_at_call_requests?(program)
         console = program.described_console
         rate = effect_interrupt_rate(program) or return false
 
-        console.blank_wake_plays_this_frame && woken_once_a_frame?(program, console, rate)
+        console.blank_wake_makes_at_call_requests && woken_once_a_frame?(program, console, rate)
       end
 
       # A driver of +rate+ wakes a second with every wake on a blank, one a frame, and nothing

@@ -195,7 +195,7 @@ module VBlank
       # the song the player is on, 0 for none, and +song_wanted+ the address of the number the game
       # last named; each nil in a game with no songs. +songs+ is each song's name by its number.
       # +started_here+ is where a player that only ever changes its words as it wakes counts the
-      # sounds the game started where it asked (`this_frame:`), or nil for one the game writes to.
+      # sounds the game started where it asked (`now:`), or nil for one the game writes to.
       SoundPlayer = Data.define(:effect_states, :asked_states, :sounding_state, :song_playing, :song_wanted,
                                 :songs, :started_here) do
         def initialize(started_here: nil, **rest) = super

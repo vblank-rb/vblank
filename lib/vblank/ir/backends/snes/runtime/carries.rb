@@ -56,7 +56,7 @@ module VBlank
           # (Audio::Score's +note_fade_out+; Runtime::Recordings#fade_gain). +effect_count_at_song_start+ is
           # where a song's start sets the effects' tempo count, or nil (IR::Tunes.effect_count_at_song_start), and
           # +tune_tempo_steps+ what the count adds while each song plays, or nil (IR::Tunes.tune_tempo_steps).
-          # +sound_calls+ sends a request to the sound unit where the game asks (`this_frame: true`).
+          # +sound_calls+ sends a request to the sound unit where the game asks (`now: true`).
           # +driver_habits+ are the sound driver's habits that put the effects on its wakes, or nil
           # (DriverWakes::Habits). +sound_program+ plays the songs on the sound unit (SoundProgram), and
           # +songs+ is then false: the console carries no player of its own.
@@ -123,7 +123,7 @@ module VBlank
                   sound_timer: sound_program && !SNES::Runtime::SoundProgram.timer_clock(program).nil?,
                   keeps_last: sound_program && IR::Tunes.keeps_last_request?(program),
                   sound_rows: (IR::Tunes.row_request_count(program).nonzero? if sound_program),
-                  sound_calls: sound_program && program.walk.any? { |node| IR::Tunes::ROW_REQUESTS.include?(node.kind) && node.this_frame })
+                  sound_calls: sound_program && program.walk.any? { |node| IR::Tunes::ROW_REQUESTS.include?(node.kind) && node.at_call })
             end
 
             # A Super FX on the board (Chip).

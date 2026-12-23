@@ -1,20 +1,20 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require "this_frame_on_the_timer_game"
+require "sound_at_call_on_the_timer_game"
 
-# `this_frame: true` on the Advance with a sound driver that wakes once a frame, on the screen's
+# `now: true` on the Advance with a sound driver that wakes once a frame, on the screen's
 # blank: songs and effects asked so are taken, at the start of a pass and across passes several
 # frames long. The cartridge's writes are checked in test/lowering/gba.
-class TestThisFrameOnABlankWokenDriver < Minitest::Test
-  include ThisFrameOnTheTimerGame
+class TestSoundAtCallOnABlankWokenDriver < Minitest::Test
+  include SoundAtCallOnTheTimerGame
 
   private def timer_console = :gba
 
   private def long_turns = 80_000
 
   def test_calls_are_heard_as_the_interpreter_hears_them
-    [0, long_turns].each { |turns| assert game_player.run(this_frame_game(wakes: 1, turns: turns), frames: 30) }
+    [0, long_turns].each { |turns| assert game_player.run(at_call_game(wakes: 1, turns: turns), frames: 30) }
   end
 
   def test_requests_around_a_call_are_heard_as_the_interpreter_hears_them
@@ -47,7 +47,7 @@ class TestThisFrameOnABlankWokenDriver < Minitest::Test
       count = var(:count, 0)
       game_loop do
         count += 1
-        music.play 0, this_frame: true if count == 6
+        music.play 0, now: true if count == 6
         wait_vblank
       end
     end.program(console: target)
@@ -73,13 +73,13 @@ class TestThisFrameOnABlankWokenDriver < Minitest::Test
       music = songs :music, [tune]
       sfx = sound_effects :sfx, { hit: hit }
       count = var(:count, 0)
-      music.play 0, this_frame: true
-      sfx.play :hit, this_frame: true
+      music.play 0, now: true
+      sfx.play :hit, now: true
       game_loop do
         count += 1
         stop_music if count == 30
-        music.play 0, this_frame: true if count == 33
-        sfx.play :hit, this_frame: true if count == 36
+        music.play 0, now: true if count == 33
+        sfx.play :hit, now: true if count == 36
         wait_vblank
       end
     end.program(console: target)
@@ -92,7 +92,7 @@ class TestThisFrameOnABlankWokenDriver < Minitest::Test
   end
 
   def test_a_driver_of_that_rate_is_built
-    program = this_frame_game(wakes: 1)
+    program = at_call_game(wakes: 1)
     assert_nil VBlank::IR::Guardrails.program_checks_for_build(cartridge: true).then { |checks|
       VBlank::IR::ProgramChecks.findings_for!(program, checks: checks).raise_on_error!
       nil
@@ -100,7 +100,7 @@ class TestThisFrameOnABlankWokenDriver < Minitest::Test
   end
 
   def test_a_driver_of_another_rate_is_refused_in_the_same_words
-    error = assert_raises(ArgumentError, VBlank::BuildError) { this_frame_game(wakes: Rational(30, 7)) }
+    error = assert_raises(ArgumentError, VBlank::BuildError) { at_call_game(wakes: Rational(30, 7)) }
     assert_match(/cannot start a sound effect that way yet|does not make that yet/, error.message)
   end
 end

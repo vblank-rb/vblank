@@ -204,10 +204,10 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
     assert_match(/first entry/, check.(FRAME))
   end
 
-  # A `this_frame: true` song plays its first frame inside its routine, before the next code of
+  # A `now: true` song plays its first frame inside its routine, before the next code of
   # the pass or the next blank. Played at the pass's wait in the same frame, or a blank on, it is
   # past that limit.
-  def test_a_this_frame_song_is_held_to_before_the_code_after_its_routine
+  def test_a_song_asked_now_is_held_to_before_the_code_after_its_routine
     played_inside = BlankWakeOrder.new([Arrival.new(:call_now, 100), Arrival.new(:made, 150), Arrival.new(:wait_begins, 900)])
     batched = BlankWakeOrder.new([Arrival.new(:call_now, 100), Arrival.new(:wait_begins, 900), Arrival.new(:wake, 950), Arrival.new(:made, 1_000)])
     next_blank = BlankWakeOrder.new([Arrival.new(:call_now, 100), Arrival.new(:blank, 800), Arrival.new(:wake, 850), Arrival.new(:made, 900), Arrival.new(:wait_begins, 2_000)])
@@ -274,9 +274,9 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
     assert_match(/first entry/, compared(interpreted, order, 120) { FRAME })
   end
 
-  # A `this_frame: true` song made a blank after its call, as one put on the request list for the
+  # A `now: true` song made a blank after its call, as one put on the request list for the
   # next wake would be: its first frame comes after the call's routine and the next blank.
-  def test_a_this_frame_song_a_blank_late_is_late
+  def test_a_song_asked_now_a_blank_late_is_late
     program = late_call_song_program
     call = notes_by_moment(program, nil).first
     called_at = ((call / FRAME) + Rational(7, 5)) * FRAME
@@ -288,11 +288,11 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
     assert_match(/first entry/, compared(interpreted, order, 24) { |t| plays_at_call.(t) ? FRAME : 1_000 })
   end
 
-  # A song named `this_frame: true` at the end of a pass that takes two frames is called after the
+  # A song named `now: true` at the end of a pass that takes two frames is called after the
   # blank in the middle of it, and the cartridge plays its first frame there. The interpreter is
   # told where the call was made (Reference#move_sound_calls), so the blank in the middle does not
   # hear it.
-  def test_a_this_frame_song_called_late_in_a_two_frame_pass_plays_where_the_cartridge_called_it
+  def test_a_song_asked_now_called_late_in_a_two_frame_pass_plays_where_the_cartridge_called_it
     run = GBC::CheckedRun.new.run(late_call_song_program, frames: 40)
 
     assert_operator run.sound_entries_made.size, :>, 8
@@ -422,7 +422,7 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
       passes = 0
       game_loop do
         repeat(60) { x = (x * 1103) + 12_345 }
-        play_song :tune, this_frame: true if passes == 1
+        play_song :tune, now: true if passes == 1
         passes += 1
       end
     end

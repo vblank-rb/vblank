@@ -135,9 +135,9 @@ class TestSNESSongs < Minitest::Test
   end
 
   # The player's awkward moments, each held to the interpreter's log and DSP writes by the checked
-  # run: a stop and a play in one pass start the tune over, a tune named `this_frame:` plays its
+  # run: a stop and a play in one pass start the tune over, a tune named `now:` plays its
   # first frame where it is named, and a tune that plays once ends and stays quiet while named.
-  def test_a_restart_a_tune_started_this_frame_and_a_tune_that_ends
+  def test_a_restart_a_tune_started_now_and_a_tune_that_ends
     build = VBlank::IR::Build
     n = build.var_ref(:n)
     program = build.program(
@@ -148,7 +148,7 @@ class TestSNESSongs < Minitest::Test
         build.add(:n, 1),
         build.if_(build.binop(:==, n, build.int(1)), build.play_song(:tune)),
         build.if_(build.binop(:==, n, build.int(4)), build.stop_music, build.play_song(:tune)),
-        build.if_(build.binop(:==, n, build.int(8)), build.play_song(:finale, this_frame: true)),
+        build.if_(build.binop(:==, n, build.int(8)), build.play_song(:finale, at_call: true)),
         build.wait_vblank
       )
     )
@@ -408,7 +408,7 @@ class TestSNESSongs < Minitest::Test
 
   # The music volume's awkward moments, each held to the interpreter's log and DSP writes by the
   # checked run: a level set while no tune plays, a noise part (logged, never held), a tune stopped
-  # and started again (its held notes forgotten), one started `this_frame:` under a level, a fade out
+  # and started again (its held notes forgotten), one started `now:` under a level, a fade out
   # and a fade in. At the end the fade in has the level back at full: the square part's 12 is 96 ($60).
   def test_the_music_volume_through_stops_starts_and_fades
     game = VBlank.game("LEVELS", consoles: %i[gba snes]) do
@@ -425,7 +425,7 @@ class TestSNESSongs < Minitest::Test
         play_song :band if n == 4
         stop_music if n == 12
         music_volume 75 if n == 14
-        play_song :band, this_frame: true if n == 15
+        play_song :band, now: true if n == 15
         fade_music_out frames: 4 if n == 20
         fade_music_in frames: 4 if n == 28
       end
@@ -438,7 +438,7 @@ class TestSNESSongs < Minitest::Test
   # A song picked from a list by a number the game works out. The first song of the list plays (A3 on
   # the first square voice, pitch $0385); places past the list's end (2, and 65537, whose low half
   # is 1), and below nought, leave it playing — a place held to the list's end would have switched
-  # to the second. The second, named `this_frame:` in pass 6, plays its first frame there, so the
+  # to the second. The second, named `now:` in pass 6, plays its first frame there, so the
   # frame boundary after the pass plays its second note: B4, 494 Hz on 32 samples, pitch $07E7
   # (where a start at that boundary would play its first, A4, $070A).
   def test_play_from_list_picks_a_song_by_its_place
@@ -454,7 +454,7 @@ class TestSNESSongs < Minitest::Test
       build.song_list(:tracks, %i[low high]),
       build.loop_(
         build.add(:n, 1), *picks,
-        build.if_(build.binop(:==, n, build.int(6)), build.play_from_list(:tracks, which: build.int(1), this_frame: true)),
+        build.if_(build.binop(:==, n, build.int(6)), build.play_from_list(:tracks, which: build.int(1), at_call: true)),
         build.wait_vblank
       )
     )

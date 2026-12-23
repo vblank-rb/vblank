@@ -1,14 +1,14 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require "this_frame_on_the_timer_game"
+require "sound_at_call_on_the_timer_game"
 
-# `this_frame: true` on the timer in a Color cartridge: the request is stamped with the line the
+# `now: true` on the timer in a Color cartridge: the request is stamped with the line the
 # screen is on, and the first wake after it takes it up, as the interpreter is played to do.
-class TestGBCThisFrameOnTheTimer < Minitest::Test
+class TestGBCSoundAtCallOnTheTimer < Minitest::Test
   GBC = VBlank::IR::Backends::GBC
 
-  include ThisFrameOnTheTimerGame
+  include SoundAtCallOnTheTimerGame
 
   private def timer_console = :gbc
   private def long_turns = 20_000
@@ -76,7 +76,7 @@ class TestGBCThisFrameOnTheTimer < Minitest::Test
       busy = var(:busy, 0)
       game_loop do
         repeat(12) do
-          sfx.play :chime, this_frame: true
+          sfx.play :chime, now: true
           repeat(340) { busy += 1 }
         end
         wait_vblank
@@ -147,7 +147,7 @@ class TestGBCThisFrameOnTheTimer < Minitest::Test
   # No program can be heard by a wake that has run, so the interpreter is moved instead: where it
   # takes a call to be made a wake later than the console made it, the console heard it too soon.
   def test_a_request_heard_by_the_wake_before_the_call_is_refused
-    assert_disagrees(Moved.new(Rational(7, 30)), this_frame_game(wakes: Rational(30, 7), turns: long_turns, song: false),
+    assert_disagrees(Moved.new(Rational(7, 30)), at_call_game(wakes: Rational(30, 7), turns: long_turns, song: false),
                      with: /wake \d+|sound log/)
   end
 
@@ -252,8 +252,8 @@ class TestGBCThisFrameOnTheTimer < Minitest::Test
         if count & 1 == 1
           repeat(turns) { busy += 1 } if turns.positive?
           music_volume 100 if volume
-          sfx.play :chime, this_frame: true if what == :chime
-          play_song :tune, this_frame: true if what == :song
+          sfx.play :chime, now: true if what == :chime
+          play_song :tune, now: true if what == :song
         end
         count += 1
         wait_vblank
@@ -272,7 +272,7 @@ class TestGBCThisFrameOnTheTimer < Minitest::Test
       game_loop do
         calls.times do |i|
           music_volume(((i & 1) * 50) + 10 + i)
-          sfx.play :chime, this_frame: true
+          sfx.play :chime, now: true
         end
         wait_vblank
       end
@@ -297,7 +297,7 @@ class TestGBCThisFrameOnTheTimer < Minitest::Test
       bar.covers_sprites = true
       game_loop do
         hum.play(loop: true) if count == 0
-        sfx.play :chime, this_frame: true if count & 1 == 1 && count > 4
+        sfx.play :chime, now: true if count & 1 == 1 && count > 4
         count += 1
         wait_vblank
       end
@@ -317,8 +317,8 @@ class TestGBCThisFrameOnTheTimer < Minitest::Test
         if count & 7 == 5
           sfx.play :chime, sent_after_rows: row if row
           repeat(plain) { sfx.play :chime } if plain.positive?
-          sfx.play :bell, this_frame: true
-          sfx.play :bell, this_frame: true
+          sfx.play :bell, now: true
+          sfx.play :bell, now: true
         end
         count += 1
         wait_vblank
@@ -344,8 +344,8 @@ class TestGBCThisFrameOnTheTimer < Minitest::Test
             sfx.play :bell, sent_after_rows: row if row == 100
             sfx.play :gong, sent_after_rows: row if row == 140
           end
-          sfx.play :chime, this_frame: true if call == :effect
-          play_song :tune, this_frame: true if call == :song
+          sfx.play :chime, now: true if call == :effect
+          play_song :tune, now: true if call == :song
         end
         count += 1
         wait_vblank
@@ -365,7 +365,7 @@ class TestGBCThisFrameOnTheTimer < Minitest::Test
   end
 
   # A game whose sound clock changes, +changes+ naming the pass of each change, and which starts a
-  # song or plays an effect `this_frame: true` at pass +call+.
+  # song or plays an effect `now: true` at pass +call+.
   private def clock_changing_game(what, call:, changes:, wakes:)
     rate = frame_rate * wakes
     chime = noise_effect(:A5)
@@ -380,8 +380,8 @@ class TestGBCThisFrameOnTheTimer < Minitest::Test
       count = var(:count, 0)
       game_loop do
         changes.each { |pass, to| sound_driver_clock(to) if count == pass }
-        play_song :tune, this_frame: true if what == :song && count == call
-        sfx.play :chime, this_frame: true if what == :effect && count == call
+        play_song :tune, now: true if what == :song && count == call
+        sfx.play :chime, now: true if what == :effect && count == call
         count += 1
         wait_vblank
       end
@@ -415,11 +415,11 @@ class TestGBCThisFrameOnTheTimer < Minitest::Test
   end
 
   # What a game does not name it does not carry: the routine that stamps a call is in the program
-  # of a game that names `this_frame:` alone.
-  def test_only_a_game_that_names_this_frame_carries_the_stamping
+  # of a game that names `now:` alone.
+  def test_only_a_game_that_names_now_carries_the_stamping
     carried = ->(program) { Built.new.holds?(program, "rt_timer_call_made") }
 
-    assert carried.(this_frame_game(wakes: 1))
+    assert carried.(at_call_game(wakes: 1))
     refute carried.(plain_game)
   end
 

@@ -58,7 +58,7 @@ module VBlank
           # follows from it, since the interpreter is played to the stamp.
           def late_moments_difference = @call_stamp_difference || super
 
-          # The moment each request with `this_frame: true` on the timer was made at, in the order
+          # The moment each request with `now: true` on the timer was made at, in the order
           # made and in the interpreter's frames: the start of the line the program stamped, which
           # is the call's own. Nil for one made before the timer's clock started, which the
           # interpreter makes at the blank that starts its pass, as the program does. A stamp the

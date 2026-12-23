@@ -29,7 +29,7 @@ class TestDOSSoundEffects < Minitest::Test
   # One long note of a song, which would sound all through the run.
   private def long_song = score([note(0, 60, 400)])
 
-  private def song_with_effect(effect, asked_on: 10, this_frame: false, effects_first: false, driver: nil)
+  private def song_with_effect(effect, asked_on: 10, now: false, effects_first: false, driver: nil)
     tune = long_song
     program_of do
       screen :bitmap
@@ -42,7 +42,7 @@ class TestDOSSoundEffects < Minitest::Test
       game_loop do
         pass += 1
         music.play 0 if pass == 1
-        sfx.play 0, this_frame: this_frame if pass == asked_on
+        sfx.play 0, now: now if pass == asked_on
       end
     end
   end
@@ -123,9 +123,9 @@ class TestDOSSoundEffects < Minitest::Test
     assert_operator run.loudest_each_frame[50, 15].min, :>, 1000, "the long effect sounds on"
   end
 
-  def test_an_effect_asked_this_frame_and_a_place_outside_the_list_play_as_the_interpreter_does
+  def test_an_effect_asked_now_and_a_place_outside_the_list_play_as_the_interpreter_does
     effect = score([note(0, 72, 8)], priority: 1)
-    this_frame = played(song_with_effect(effect, this_frame: true), 60)
+    now = played(song_with_effect(effect, now: true), 60)
     outside = program_of do
       screen :bitmap
       enable_sound
@@ -138,7 +138,7 @@ class TestDOSSoundEffects < Minitest::Test
       end
     end
 
-    assert_includes this_frame.audio.map(&:first), :voice
+    assert_includes now.audio.map(&:first), :voice
     assert_empty played(outside, 20).audio.select { |entry| entry.first == :voice }
   end
 
@@ -349,10 +349,10 @@ class TestDOSSoundEffects < Minitest::Test
     assert_equal 1, played(game.call(1_000), 30).audio.count { |entry| entry.first == :sound_effect }
   end
 
-  # An effect held back for room and then asked for `this_frame: true`. The guardrails refuse the
+  # An effect held back for room and then asked for `now: true`. The guardrails refuse the
   # request on a timer, so the tree is asked for it after it is made, and the lowering refuses it
   # too: there is no start where it is asked for the cap to agree with.
-  def test_a_held_effect_asked_for_this_frame_on_a_timer_is_refused
+  def test_a_held_effect_asked_for_now_on_a_timer_is_refused
     effects = [score([note(0, 72, 24)], priority: 1), score([note(0, 60, 4)], priority: 0)]
     program = program_of do
       screen :bitmap
@@ -367,10 +367,10 @@ class TestDOSSoundEffects < Minitest::Test
         sfx.play 1 if pass == 9
       end
     end
-    program.walk.select { |node| node.kind == :play_sound_effect }.last.this_frame = true
+    program.walk.select { |node| node.kind == :play_sound_effect }.last.at_call = true
     error = assert_raises(VBlank::BuildError) { DOS::HeadlessRun.new.run(program, frames: 20) }
 
-    assert_match(/this_frame/, error.message)
+    assert_match(/now: true/, error.message)
     refute_match(/timer|interrupts_per_second/, error.message)
   end
 
@@ -414,9 +414,10 @@ class TestDOSSoundEffects < Minitest::Test
     played(program, 60)
   end
 
-  # A song played where it is asked (`this_frame: true`) hears what the pass asked before it, and plays now,
-  # between the wakes: the interpreter's SoundProgram#play_here. (The builder refuses an effect asked so.)
-  def test_songs_played_this_frame_on_a_timer_play_as_the_interpreter_does
+  # A song played where it is asked (`now: true`) hears what the pass asked before it, and plays
+  # now, between the wakes: the interpreter's SoundProgram#play_here. (The builder refuses an
+  # effect asked so.)
+  def test_songs_played_now_on_a_timer_play_as_the_interpreter_does
     other = score([note(0, 67, 12)], priority: 3)
     effect = score([note(0, 72, 6)], priority: 1)
     tune = long_song
@@ -429,10 +430,10 @@ class TestDOSSoundEffects < Minitest::Test
       pass = var :pass, 0
       game_loop do
         pass += 1
-        music.play 0, this_frame: true if pass == 2
+        music.play 0, now: true if pass == 2
         sfx.play 0 if pass == 9
         music.play 1 if pass == 14
-        music.play 0, this_frame: true if pass == 14
+        music.play 0, now: true if pass == 14
         sfx.play 0 if pass == 20
       end
     end

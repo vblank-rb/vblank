@@ -20,7 +20,7 @@ module VBlank
           # (rt_sound_send), and the queue is applied at the blank that ends the pass, before that
           # blank's wake, as the interpreter stamps a pass's requests
           # (IR::SoundTimeline#plain_stamp_frame). So the wakes of a long pass's earlier blanks
-          # hear nothing of it. A request with `this_frame: true` in a game with no timer applies
+          # hear nothing of it. A request with `now: true` in a game with no timer applies
           # the queue and plays at once (rt_sound_play_here), where the game's code reaches it. On
           # a timer it joins the queue with the line it was sent on (DriverTimer's
           # rt_sound_send_now).
@@ -53,7 +53,7 @@ module VBlank
             # "<routine>_sent".
             SENT = %w[rt_music_play rt_music_stop rt_music_hold_tune rt_music_release_tune rt_music_play_from_list
                       rt_sfx_play rt_own_sound].freeze
-            # ...and those a request with `this_frame: true` names, each through "<routine>_here".
+            # ...and those a request with `now: true` names, each through "<routine>_here".
             HERE = %w[rt_music_play_now rt_music_play_from_list_now rt_sfx_play_now].freeze
             # What the game's own code does to the recordings and the chip mid-pass, with no
             # interrupt between, each through "<routine>_unbroken".

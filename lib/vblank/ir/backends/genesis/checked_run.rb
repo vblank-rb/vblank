@@ -86,7 +86,7 @@ module VBlank
             interpreter
           end
 
-          # The moment each request with `this_frame: true` was made at, in the order made and in
+          # The moment each request with `now: true` was made at, in the order made and in
           # the interpreter's frames: the start of the line the call last read, up to which it
           # played the wakes due. Nil for one made before the wakes' clock started, which the
           # interpreter makes at the blank that starts its pass.

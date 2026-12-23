@@ -26,7 +26,7 @@ class TestGBCSoundBank < Minitest::Test
   # frames, so wakes come between one ask and the next. A list of numbers fills the half of work
   # memory that the sound bank shares its addresses with, and is added up on every pass, so a byte
   # written or read in the wrong bank shows in the numbers.
-  private def game(rate, this_frame: false)
+  private def game(rate, now: false)
     effects = Array.new(EFFECTS) { |n| [:"e#{n}", effect(n)] }.to_h
     asked = ASKED
     proc do
@@ -45,7 +45,7 @@ class TestGBCSoundBank < Minitest::Test
           repeat(1500) { busy += 1 }
           fx.play 7
           repeat(1500) { busy += 1 }
-          fx.play 12, this_frame: this_frame
+          fx.play 12, now: now
           fx.play 17
         end
         asked.each { |n| fx.play n } if count == 30

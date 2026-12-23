@@ -95,7 +95,7 @@ module VBlank
           # at screen rows, the place of the row send (rt_row_send, which the pass and the timed
           # interrupt both go through) as an Interrupt too: where it starts and where its word has
           # been sent. +holds+ are the Holds the build has. Their arrivals are logged
-          # (Core#log_arrivals_at). +call+, where a game asks `this_frame: true`, is where that send
+          # (Core#log_arrivals_at). +call+, where a game asks `now: true`, is where that send
           # begins (Runtime::SoundProgram's rt_spc_send_now). +rest_hold+ is the one of +holds+
           # around the send of the turns a blank left for after the pass's copies
           # (Runtime::SoundProgram, "A blank's turns, the first now"): the probe logs no more places
@@ -149,7 +149,7 @@ module VBlank
           # How many blanks have written their counter, which is how many blank numbers there are.
           def blanks_seen = @marks.size
 
-          # The moment each request with `this_frame: true` was sent, in the order the game made
+          # The moment each request with `now: true` was sent, in the order the game made
           # them, on the timeline's axis: the write of the first turn it sent. Nil for one that sent
           # none: before the first blank, when the request goes with its pass's end, or one that
           # asked for nothing new.

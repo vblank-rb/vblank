@@ -454,10 +454,10 @@ module VBlank
                                                    timer: Runtime::SoundProgram.timer_clock(program),
                                                    keeps_last: IR::Tunes.keeps_last_request?(program),
                                                    at_rows: IR::Tunes.requests_at_rows?(program),
-                                                   calls: program.walk.any? { |node| IR::Tunes::ROW_REQUESTS.include?(node.kind) && node.this_frame }, &)
+                                                   calls: program.walk.any? { |node| IR::Tunes::ROW_REQUESTS.include?(node.kind) && node.at_call }, &)
           end
 
-          # Whether a send at a call (`this_frame: true`) is followed by a turn that has the sound
+          # Whether a send at a call (`now: true`) is followed by a turn that has the sound
           # unit decide the grouped effects it holds (Runtime::SoundProgram, "A request at its
           # call").
           attr_reader :closes_groups

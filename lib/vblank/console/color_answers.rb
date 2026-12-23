@@ -304,9 +304,9 @@ module VBlank
         sound_driver: works("#{Answers::DRIVER_RATE} " \
                             "A driver at the screen's own rate (`interrupts_per_second: 4_194_304 / 70_224r`) is woken by " \
                             "the vertical blank and takes no timer, at any tempo, with its habits, `sent_after_rows:` and " \
-                            "`this_frame:`. One that names `first_wake_at:` or changes its clock takes the timer. " \
+                            "`now:`. One that names `first_wake_at:` or changes its clock takes the timer. " \
                             "`effects_start: :on_next_tick`, `silent_music_stops_ticks: true`, `effects_at_once:`, a request's " \
-                            "`sent_after_rows:` and its `this_frame: true` work. A `this_frame: true` song or effect is stamped with " \
+                            "`sent_after_rows:` and its `now: true` work. A `now: true` song or effect is stamped with " \
                             "the screen line the call is on, and the first wake after that line takes it up. A timer in a game with " \
                             "recorded sound and `scroll_each_row` is refused: this build does not make that yet. A loop of a written " \
                             "count that asks for more than 128 sound effects in one pass is refused: the driver keeps 128 until it wakes."),

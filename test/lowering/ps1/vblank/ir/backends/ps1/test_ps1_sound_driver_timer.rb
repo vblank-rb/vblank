@@ -392,7 +392,7 @@ class TestPS1SoundDriverTimer < Minitest::Test
     assert_equal interpreter, run
   end
 
-  private def this_frame_game
+  private def at_call_game
     tune = Game.tune
     proc do
       enable_sound
@@ -400,7 +400,7 @@ class TestPS1SoundDriverTimer < Minitest::Test
       music = songs :music, [tune]
       count = var(:count, 0)
       game_loop do
-        music.play 0, this_frame: true if count == 8
+        music.play 0, now: true if count == 8
         hold_music if count == 45
         release_music if count == 60
         count = count + 1
@@ -409,16 +409,16 @@ class TestPS1SoundDriverTimer < Minitest::Test
     end
   end
 
-  def test_a_request_this_frame_and_a_tune_held
-    assert_game_plays_as_the_interpreter(frames: 90, &this_frame_game)
+  def test_a_request_now_and_a_tune_held
+    assert_game_plays_as_the_interpreter(frames: 90, &at_call_game)
   end
 
   # Wherever the run ends, the last pass included: a wake of that pass's frame may take up the
   # request or not by the time the run ends, and both sides must log the same.
-  def test_a_request_this_frame_is_logged_as_the_interpreter_logs_it_wherever_the_run_ends
+  def test_a_request_now_is_logged_as_the_interpreter_logs_it_wherever_the_run_ends
     (9..12).each do |frames|
-      interpreter = Reference.new.run(program_of(&this_frame_game), frames: frames)
-      played = VBlank::IR::Backends::PS1::HeadlessRun.new.run(program_of(&this_frame_game), frames: frames).audio_played
+      interpreter = Reference.new.run(program_of(&at_call_game), frames: frames)
+      played = VBlank::IR::Backends::PS1::HeadlessRun.new.run(program_of(&at_call_game), frames: frames).audio_played
       logged = interpreter.audio.reject { |entry| entry[0] == :vblank }
 
       assert_equal logged, played, "a run of #{frames} frames"

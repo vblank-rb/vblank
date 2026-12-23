@@ -655,9 +655,9 @@ class TestGBCSoundDriverTimer < Minitest::Test
     VBlank::IR::Backends::GBC::CheckedRun.new.run(program_of(&table_game), frames: 160)
   end
 
-  # What the game asks for `this_frame: true` is played where it asks, with what it asked for
+  # What the game asks for `now: true` is played where it asks, with what it asked for
   # before it.
-  private def this_frame_game
+  private def at_call_game
     tune = Game.tune
     proc do
       enable_sound
@@ -665,7 +665,7 @@ class TestGBCSoundDriverTimer < Minitest::Test
       music = songs :music, [tune]
       count = var(:count, 0)
       game_loop do
-        music.play 0, this_frame: true if count == 8
+        music.play 0, now: true if count == 8
         hold_music if count == 45
         release_music if count == 60
         count = count + 1
@@ -675,7 +675,7 @@ class TestGBCSoundDriverTimer < Minitest::Test
   end
 
   def test_requests_played_where_they_are_asked_and_a_tune_held
-    VBlank::IR::Backends::GBC::CheckedRun.new.run(program_of(&this_frame_game), frames: 90)
+    VBlank::IR::Backends::GBC::CheckedRun.new.run(program_of(&at_call_game), frames: 90)
   end
 
   # A game that reads how long the console has been on has its timer count the frames the screen is

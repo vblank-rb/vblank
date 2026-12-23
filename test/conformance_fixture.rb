@@ -433,9 +433,9 @@ B.func(:driver_clock, B.sound_clock(true, first_wake_after: 1), B.sound_clock(fa
       B.hold_music,
       B.hold_music(false),
       B.stop_music,
-      B.play_song(:tune, this_frame: true), # started where it is named, not at the next frame
-      B.play_from_list(:tracks, which: B.var_ref(:x), this_frame: true),
-      B.play_sound_effect(:sfx, which: B.var_ref(:x), this_frame: true),
+      B.play_song(:tune, at_call: true), # started where it is named, not at the next frame
+      B.play_from_list(:tracks, which: B.var_ref(:x), at_call: true),
+      B.play_sound_effect(:sfx, which: B.var_ref(:x), at_call: true),
       B.stop_music,
       B.play_sample(:clip), # a recorded sound through Direct Sound
       B.stop_sample,

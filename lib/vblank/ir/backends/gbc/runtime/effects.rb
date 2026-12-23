@@ -71,7 +71,7 @@ module VBlank
               emit_timer_asks(asm, memory, effects) if DriverTimer.requests?(memory)
             end
 
-            # One asked for `this_frame: true` where calls are stamped (DriverTimer#emit_call_made):
+            # One asked for `now: true` where calls are stamped (DriverTimer#emit_call_made):
             # it goes on the list, with the volume before it, and is heard from the moment of the
             # call. A wake starts it, as it does one asked for plainly.
             def emit_timer_effect_call(asm, memory, number)
@@ -86,7 +86,7 @@ module VBlank
 
             # With a request list (a driver's timer, or the blank's wake) the game's asking goes on
             # the program's list, and rt_sfx_ask_apply is what a wake does with one, its number in E
-            # (Music#emit_timer_game_side). One asked for `this_frame: true` has the whole list
+            # (Music#emit_timer_game_side). One asked for `now: true` has the whole list
             # acted on first, and starts whether or not this is a tick.
             def emit_timer_asks(asm, memory, effects)
               effects.each do |effect|
@@ -432,7 +432,7 @@ module VBlank
             # for already decides it: one of higher priority than N keeps on and N is not played, and
             # any other is stopped at the next frame and N starts in its place.
             #
-            # rt_sfx_now_N: the same, and N takes its first frame here (`this_frame: true`), with
+            # rt_sfx_now_N: the same, and N takes its first frame here (`now: true`), with
             # every effect of a group waiting to be cut off cut off here too, in rank order.
             def emit_ask(asm, memory, effect, effects, now:, by_rank: [], applied: false)
               n = effect.number

@@ -79,13 +79,13 @@ class TestGBCMusic < Minitest::Test
     assert_operator voice_entries(program, 40), :>=, 9
   end
 
-  # A tune started where it is named (`this_frame: true`) takes its first frame there, its bank put
+  # A tune started where it is named (`now: true`) takes its first frame there, its bank put
   # in view outside the frame's interrupt.
   def test_a_song_kept_in_a_bank_starts_on_the_frame_it_is_named
     program = long_songs do |tick|
       game_loop do
         tick += 1
-        play_song :tune1, this_frame: true if tick == 5
+        play_song :tune1, now: true if tick == 5
       end
     end
 
@@ -205,8 +205,8 @@ class TestGBCMusic < Minitest::Test
     program = many_effects_game(60) do |sfx, tick|
       sfx.play :zap0 if tick == 2
       if tick == 6
-        sfx.play :zap1, this_frame: true
-        sfx.play :zap0, this_frame: true
+        sfx.play :zap1, now: true
+        sfx.play :zap0, now: true
       end
     end
 
@@ -225,9 +225,9 @@ class TestGBCMusic < Minitest::Test
       sfx.play :zap50 if tick == 6 # the same: cuts zap41 off
       sfx.play :zap57 if tick == 40 # zap50 has ended: starts
       if tick == 44
-        sfx.play :zap22, this_frame: true # higher: cuts zap57 off
-        sfx.play :zap57, this_frame: true # lower: not played over zap22
-        sfx.play :zap23, this_frame: true # higher: cuts zap22 off
+        sfx.play :zap22, now: true # higher: cuts zap57 off
+        sfx.play :zap57, now: true # lower: not played over zap22
+        sfx.play :zap23, now: true # higher: cuts zap22 off
       end
       sfx.play :zap22 if tick == 46 # lower: not played over zap23
     end

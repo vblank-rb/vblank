@@ -92,7 +92,7 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
   def test_genesis_makes_the_timer_and_a_request_where_the_game_asks
     assert_empty Check.new.detect(game(:genesis))
 
-    now = game(:genesis).tap { |made| made.children << play_sound_effect(:sfx, which: 0, this_frame: true) }
+    now = game(:genesis).tap { |made| made.children << play_sound_effect(:sfx, which: 0, at_call: true) }
 
     assert_empty Check.new.detect(now)
     assert_match(/on_next_tick/, messages(game(:genesis, starts_on_tick: true)).join("\n"))
@@ -100,30 +100,30 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
 
   # The Advance's build plays the timer's wakes, effects keyed on a tick, ticks that silent music
   # stops and requests sent at a row. A request started where the game asks is not made beside them.
-  def test_gba_makes_the_timer_and_its_habits_but_not_this_frame
+  def test_gba_makes_the_timer_and_its_habits_but_not_now
     assert_empty Check.new.detect(game(:gba))
     assert_empty Check.new.detect(game(:gba, starts_on_tick: true))
     assert_empty Check.new.detect(game(:gba, rows: 30))
 
-    now = game(:gba).tap { |made| made.children << play_sound_effect(:sfx, which: 0, this_frame: true) }
+    now = game(:gba).tap { |made| made.children << play_sound_effect(:sfx, which: 0, at_call: true) }
 
-    assert_match(/this_frame: true/, messages(now).join("\n"))
+    assert_match(/now: true/, messages(now).join("\n"))
   end
 
   # A game need not name a timer to have one, so the refusal names what the author wrote,
-  # `this_frame:`, and no timer.
+  # `now:`, and no timer.
   def test_a_request_where_the_game_asks_is_refused_by_name_and_names_no_timer
-    now = game(:gba).tap { |made| made.children << play_sound_effect(:sfx, which: 0, this_frame: true) }
+    now = game(:gba).tap { |made| made.children << play_sound_effect(:sfx, which: 0, at_call: true) }
     said = messages(now)
 
     assert_equal 1, said.length
-    assert_match(/this_frame: true/, said.first)
+    assert_match(/now: true/, said.first)
     refute_match(/timer|interrupts_per_second/, said.first)
   end
 
   # The Super Nintendo's sound program takes a request where the game asks beside its timer.
   def test_snes_makes_a_request_where_the_game_asks
-    now = game(:snes).tap { |made| made.children << play_sound_effect(:sfx, which: 0, this_frame: true) }
+    now = game(:snes).tap { |made| made.children << play_sound_effect(:sfx, which: 0, at_call: true) }
 
     assert_empty Check.new.detect(now)
   end

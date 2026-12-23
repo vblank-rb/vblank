@@ -127,39 +127,39 @@ class TestSoundDriver < Minitest::Test
     assert_match(/tempo that changes/, refusal({ chime: chime(tempo: [[0, 125], [3, 150]]) }).message)
   end
 
-  def test_an_effect_on_the_timer_cannot_start_this_frame
+  def test_an_effect_on_the_timer_cannot_start_now
     effect = chime
     error = assert_raises(ArgumentError) do
       Builder.new.instance_eval do
         enable_sound
         sound_driver interrupts_per_second: WAKES
-        sound_effects(:sfx, { a: effect }).play(:a, this_frame: true)
+        sound_effects(:sfx, { a: effect }).play(:a, now: true)
       end
     end
-    assert_match(/this_frame: true/, error.message)
+    assert_match(/now: true/, error.message)
     refute_match(/timer|interrupts_per_second/, error.message)
   end
 
-  def test_a_console_that_stamps_the_call_takes_an_effect_this_frame_on_the_timer
+  def test_a_console_that_stamps_the_call_takes_an_effect_now_on_the_timer
     effect = chime
     builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
     builder.instance_eval do
       enable_sound
       sound_driver interrupts_per_second: WAKES
-      sound_effects(:sfx, { a: effect }).play(:a, this_frame: true)
+      sound_effects(:sfx, { a: effect }).play(:a, now: true)
     end
 
-    assert_equal [true], builder.program.walk.select { |node| node.kind == :play_sound_effect }.map(&:this_frame)
+    assert_equal [true], builder.program.walk.select { |node| node.kind == :play_sound_effect }.map(&:at_call)
   end
 
-  def test_a_row_is_a_number_from_nought_and_not_this_frame_too
+  def test_a_row_is_a_number_from_nought_and_not_now_too
     chime = Score.new(parts: [Score::Part.new(notes: notes)], plays_once: true)
-    [[-1, false], [2, true]].each do |row, this_frame|
+    [[-1, false], [2, true]].each do |row, now|
       error = assert_raises(ArgumentError) do
         Builder.new.instance_eval do
           enable_sound
           list = sound_effects :sfx, { chime: chime }
-          list.play :chime, sent_after_rows: row, this_frame: this_frame
+          list.play :chime, sent_after_rows: row, now: now
         end
       end
       assert_match(/sent_after_rows/, error.message)

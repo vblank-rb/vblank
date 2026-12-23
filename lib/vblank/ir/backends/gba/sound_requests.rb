@@ -38,7 +38,7 @@ module VBlank
           # The music volume the program plays at, and the one the game last sent it.
           LEVEL_HEARD = :__sound_level_heard
           LEVEL_SENT = :__sound_level_sent
-          # Counted up each time the game starts a sound where it asks (`this_frame: true`), for a
+          # Counted up each time the game starts a sound where it asks (`now: true`), for a
           # reader of the running cartridge to tell those starts from the program's own.
           STARTED_HERE = :__sound_started_here
 

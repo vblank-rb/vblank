@@ -77,7 +77,7 @@ void rg_sound_noise(int32_t which);
  * mixer's slice, then the tune, then every sounding note's shape, for the features a game has. */
 void rg_sound_frame(void);
 
-/* Something is played where the game asks for it at once (`this_frame: true`): the game's own sound
+/* Something is played where the game asks for it at once (`now: true`): the game's own sound
  * so far is heard first, and what is made until the end is made at the blank that started the pass. */
 void rg_sound_play_own_for_here(void);
 void rg_sound_play_own_at_blank(void);

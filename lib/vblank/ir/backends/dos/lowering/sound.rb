@@ -242,30 +242,30 @@ module VBlank
             def emit_play_song(node)
               raise NotMadeYet.new("A song that is sent after rows is something the DOS build does not make yet.", part: Music::PART) if node.sent_after_rows
 
-              emit_runtime_call(node.this_frame ? "rt_music_play_now" : "rt_music_play", Build.int(@music.number(node.name)))
+              emit_runtime_call(node.at_call ? "rt_music_play_now" : "rt_music_play", Build.int(@music.number(node.name)))
             end
 
             # Reference#exec_play_from_list: the song at the place the game works out, of the list.
             def emit_play_from_list(node)
               raise NotMadeYet.new("A song that is sent after rows is something the DOS build does not make yet.", part: Music::PART) if node.sent_after_rows
 
-              emit_runtime_call(node.this_frame ? "rt_music_play_from_list_now" : "rt_music_play_from_list", node.which, Build.int(@music.list_number(node.name)))
+              emit_runtime_call(node.at_call ? "rt_music_play_from_list_now" : "rt_music_play_from_list", node.which, Build.int(@music.list_number(node.name)))
             end
 
             # Reference#exec_play_sound_effect: the effect at the place the game works out, of the list.
             def emit_play_sound_effect(node)
               raise NotMadeYet.new("A sound effect that is sent after rows is something the DOS build does not make yet.", part: Music::PART) if node.sent_after_rows
 
-              refuse_this_frame_on_timer!(node, "A sound effect")
-              emit_runtime_call(node.this_frame ? "rt_sfx_play_now" : "rt_sfx_play", node.which, Build.int(@music.effect_list_number(node.name)))
+              refuse_at_call_on_timer!(node, "A sound effect")
+              emit_runtime_call(node.at_call ? "rt_sfx_play_now" : "rt_sfx_play", node.which, Build.int(@music.effect_list_number(node.name)))
             end
 
-            # An effect played where it is asked for (`this_frame: true`) has no wake to wait for on a driver's timer
-            # (the builder refuses it, and this refuses a tree built by hand).
-            def refuse_this_frame_on_timer!(node, what)
-              return unless node.this_frame && Sound.driver_timer(@program)
+            # An effect played where it is asked for (`now: true`) has no wake to wait for on a
+            # driver's timer (the builder refuses it, and this refuses a tree built by hand).
+            def refuse_at_call_on_timer!(node, what)
+              return unless node.at_call && Sound.driver_timer(@program)
 
-              raise NotMadeYet.new("#{what} that starts this frame (`this_frame: true`) is something the DOS build does not make yet.",
+              raise NotMadeYet.new("#{what} that starts at once (`now: true`) is something the DOS build does not make yet.",
                                    part: Music::PART)
             end
 

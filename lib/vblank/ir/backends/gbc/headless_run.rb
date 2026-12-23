@@ -64,7 +64,7 @@ module VBlank
           # (GBC::SoundLog#blank_cycles).
           def blank_cycles = @sound_log.blank_cycles
 
-          # The console's clock as the game made each `this_frame: true` call, in the order made
+          # The console's clock as the game made each `now: true` call, in the order made
           # (GBC::SoundLog#call_cycles).
           def sound_calls_made = @sound_log.call_cycles
 

@@ -340,7 +340,7 @@ class TestDOSMusicPlayed < Minitest::Test
     assert_includes run.audio, [:stop_music]
   end
 
-  def test_a_song_started_this_frame_sounds_in_the_pass_that_asked_for_it
+  def test_a_song_started_now_sounds_in_the_pass_that_asked_for_it
     tune = short_score(plays_once: false)
     program = program_of do
       screen :bitmap
@@ -349,7 +349,7 @@ class TestDOSMusicPlayed < Minitest::Test
       pass = var :pass, 0
       game_loop do
         pass += 1
-        music.play 0, this_frame: true if pass == 2
+        music.play 0, now: true if pass == 2
       end
     end
     run = played(program, 6)
@@ -357,7 +357,7 @@ class TestDOSMusicPlayed < Minitest::Test
     assert_includes run.audio.map(&:first), :note
   end
 
-  def test_a_song_named_this_frame_in_a_play_song_sounds_in_the_pass_that_asked_for_it
+  def test_a_song_named_now_in_a_play_song_sounds_in_the_pass_that_asked_for_it
     program = program_of do
       screen :bitmap
       enable_sound
@@ -365,7 +365,7 @@ class TestDOSMusicPlayed < Minitest::Test
       pass = var :pass, 0
       game_loop do
         pass += 1
-        play_song :tune, this_frame: true if pass == 2
+        play_song :tune, now: true if pass == 2
       end
     end
     run = played(program, 6)

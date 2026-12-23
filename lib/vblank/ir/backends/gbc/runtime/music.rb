@@ -884,7 +884,7 @@ module VBlank
 
             # The game's side on a driver's timer: what it names goes on the program's list
             # (Runtime::DriverTimer), and the apply routines are what a wake does with it, with the
-            # number named in E. A tune named `this_frame: true` has the whole list acted on first
+            # number named in E. A tune named `now: true` has the whole list acted on first
             # and takes its first tick here (Reference::SoundProgram#play_here).
             def emit_timer_game_side(asm, memory, sharing, level, rows_bent: false, blank: false, driver: false, sends_at_rows: false)
               timer = DriverTimer
@@ -1076,7 +1076,7 @@ module VBlank
               asm.reti
 
               # rt_music_play_now(song): the same, and a tune that is starting takes its first frame
-              # here, where the game names it (`this_frame: true`,
+              # here, where the game names it (`now: true`,
               # Reference::Player#start_song_here): the player is run once now, with the frame's
               # interrupt held off, as it would run at the frame. The sound effects are not moved
               # on: they had this frame already.

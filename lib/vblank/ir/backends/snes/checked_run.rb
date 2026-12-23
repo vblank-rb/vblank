@@ -54,7 +54,7 @@ module VBlank
             interpreter.move_sound_calls(calls) unless calls.empty?
           end
 
-          # The moment each request with `this_frame: true` on the timer was sent, in the order made
+          # The moment each request with `now: true` on the timer was sent, in the order made
           # and in the interpreter's frames. Nil for one the cartridge sent with its pass's end.
           def call_moments
             return [] unless stamps

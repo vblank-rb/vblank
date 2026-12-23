@@ -467,7 +467,7 @@ module StateImageTests
     assert_equal 2 * 5, Integer(requests.split("\t").last.split.first)
   end
 
-  # A song asked `this_frame: true` on the timer is kept, ranked as a call, until a wake comes,
+  # A song asked `now: true` on the timer is kept, ranked as a call, until a wake comes,
   # here two seconds in: the state written before then holds it, and a run read from it hears it.
   # The Color starts the song at the call and keeps nothing.
   def test_a_call_waiting_for_its_wake_comes_back_from_the_state
@@ -480,13 +480,13 @@ module StateImageTests
       n = var :n, 0
       game_loop do
         n += 1
-        music.play 0, this_frame: true if n == 3
+        music.play 0, now: true if n == 3
       end
     end
     unbroken_run = state_run.writing_state_after(STATE_AFTER)
     unbroken = sound_heard(unbroken_run, program, frames: STATE_AFTER + FRAMES_ON, from: STATE_AFTER)
 
-    unless VBlank::Console.described(game_console).timer_this_frame_plays_at_call
+    unless VBlank::Console.described(game_console).timer_at_call_requests_unstamped
       requests = unbroken_run.state.lines.find { |line| line.start_with?("music.requests\t") }
       kept = requests.split("\t").last.split.drop(1).each_slice(5).map { |_, _, rank, _, _| Integer(rank) }
       assert_includes kept, CALL_RANK

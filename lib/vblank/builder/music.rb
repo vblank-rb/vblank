@@ -101,14 +101,14 @@ module VBlank
       # from its beginning, and `stop_music` silences it.
       #
       # A song named here starts on the next frame. A game rebuilt to match a cartridge whose
-      # sound runs after its game logic writes `this_frame: true` to start it right here.
+      # sound runs after its game logic writes `now: true` to start it right here.
       #
       # ```ruby
       # play_song :gameplay
       # ```
       #
       # * `name` - the song's name, from `song`.
-      # * `this_frame:` - `true` to start it here, and play its second frame on the next frame,
+      # * `now:` - `true` to start it here, and play its second frame on the next frame,
       #   instead of starting on the next frame. In a game whose sound driver has a timer, the song
       #   is sent at the moment of the call instead, and the first wake after it takes it up (DOS
       #   still starts it at the call).
@@ -117,18 +117,19 @@ module VBlank
       #   a song's start sets the effects' count, the count is set there (`sound_driver`).
       #--
       # The player runs as the screen finishes a picture, which is before the game's pass, so it
-      # hears the name a frame on. With `this_frame: true` the song is taken up and its first
+      # hears the name a frame on. With `now: true` the song is taken up and its first
       # frame played right here.
       #++
-      def play_song(name, this_frame: false, sent_after_rows: nil)
+      def play_song(name, now: false, sent_after_rows: nil, **renamed_options)
         raise ArgumentError, "Sound is off. Call enable_sound before play_song." unless @sound_enabled
         unless @songs.key?(name)
           raise ArgumentError, "The song :#{name} is not defined. Define it with `song :#{name} do ... end`."
         end
 
-        refuse_unknown_this_frame!(this_frame)
-        refuse_bad_rows!(sent_after_rows, this_frame)
-        record(Build.play_song(name, this_frame: this_frame, sent_after_rows: sent_after_rows))
+        refuse_renamed_options!(renamed_options)
+        refuse_non_boolean_now!(now)
+        refuse_bad_rows!(sent_after_rows, now)
+        record(Build.play_song(name, at_call: now, sent_after_rows: sent_after_rows))
       end
 
       # Silences the music: no song is playing after this.
@@ -427,19 +428,19 @@ module VBlank
 
       # Whether the console takes such a request on the driver named: one woken once a frame. A
       # change of its clock, which no verb has asked for yet, is left to the build's checks.
-      private def blank_wake_may_take_this_frame?
-        @console.blank_wake_plays_this_frame && @sound_driver.first_wake_at.nil? &&
+      private def blank_wake_may_take_at_call_request?
+        @console.blank_wake_makes_at_call_requests && @sound_driver.first_wake_at.nil? &&
           Rational(driver_interrupts) == Rational(@console.cycles_a_second, @console.cycles_a_frame)
       end
 
-      # On the driver's timer `this_frame:` sends an effect stamped at the moment of the call,
+      # On the driver's timer `now:` sends an effect stamped at the moment of the call,
       # which not every console's build does yet.
-      private def refuse_this_frame_on_timer!(name, this_frame)
-        return unless this_frame && driver_interrupts && !@console.takes_effects_this_frame_on_timer?
-        return if blank_wake_may_take_this_frame?
+      private def refuse_at_call_effect_on_timer!(name, now)
+        return unless now && driver_interrupts && !@console.takes_at_call_effects_on_timer?
+        return if blank_wake_may_take_at_call_request?
 
-        raise ArgumentError, "Sound effect list :#{name} is played with `this_frame: true`. This game cannot start a " \
-                             "sound effect that way yet. Remove `this_frame:`. The effect then starts a moment later."
+        raise ArgumentError, "Sound effect list :#{name} is played with `now: true`. This game cannot start a " \
+                             "sound effect that way yet. Remove `now:`. The effect then starts a moment later."
       end
 
       # Describes how the original's sound driver keeps time, once for the whole game, before its songs
@@ -559,45 +560,59 @@ module VBlank
       # The hook behind SoundEffectList#play: record that effect number +which+ of the list starts
       # now — a number already checked against the list when it was written, or a Value.
       # Hook behind SoundEffectList#play, documented on `sound_effects`.
-      def play_sound_effect(name, which, this_frame: false, sent_after_rows: nil)  # :nodoc:
-        refuse_unknown_this_frame!(this_frame)
-        refuse_this_frame_on_timer!(name, this_frame)
-        refuse_bad_rows!(sent_after_rows, this_frame)
-        record(Build.play_sound_effect(name, which: DSL::Value.node_for(which), this_frame: this_frame,
+      def play_sound_effect(name, which, now: false, sent_after_rows: nil, **renamed_options)  # :nodoc:
+        refuse_renamed_options!(renamed_options)
+        refuse_non_boolean_now!(now)
+        refuse_at_call_effect_on_timer!(name, now)
+        refuse_bad_rows!(sent_after_rows, now)
+        record(Build.play_sound_effect(name, which: DSL::Value.node_for(which), at_call: now,
                                                    sent_after_rows: sent_after_rows))
       end
 
       # The hook behind SongList#play: record that the tune playing now is number +which+ of
       # the list — a number already checked against the list when it was written, or a Value.
       # Hook behind SongList#play, documented on `songs`; a game writes `music.play track`.
-      def play_from_list(name, which, this_frame: false, sent_after_rows: nil)  # :nodoc:
-        refuse_unknown_this_frame!(this_frame)
-        refuse_bad_rows!(sent_after_rows, this_frame)
-        record(Build.play_from_list(name, which: DSL::Value.node_for(which), this_frame: this_frame,
+      def play_from_list(name, which, now: false, sent_after_rows: nil, **renamed_options)  # :nodoc:
+        refuse_renamed_options!(renamed_options)
+        refuse_non_boolean_now!(now)
+        refuse_bad_rows!(sent_after_rows, now)
+        record(Build.play_from_list(name, which: DSL::Value.node_for(which), at_call: now,
                                                 sent_after_rows: sent_after_rows))
       end
 
       private
 
       # A row is a number the build knows, from nought, and a request sent at a row is sent in the pass
-      # that asks, which `this_frame:` says another way.
-      def refuse_bad_rows!(rows, this_frame)
+      # that asks, which `now:` says another way.
+      def refuse_bad_rows!(rows, now)
         return if rows.nil?
 
         unless rows.is_a?(Numeric) && !rows.is_a?(Complex) && rows >= 0
           raise ArgumentError, "`sent_after_rows: #{rows.inspect}` is not a row. It is the screen row the request is " \
                                "sent at, counted from the start of the vertical blank: a number from 0."
         end
-        return unless this_frame
+        return unless now
 
-        raise ArgumentError, "A request has `sent_after_rows:` and `this_frame: true`. A request sent at a row is " \
-                             "sent in the pass that asks already. Remove `this_frame:`."
+        raise ArgumentError, "A request has `sent_after_rows:` and `now: true`. A request sent at a row is " \
+                             "sent in the pass that asks already. Remove `now:`."
       end
 
-      def refuse_unknown_this_frame!(this_frame)
-        return if [true, false].include?(this_frame)
+      # `now:` was `this_frame:`. A game that still writes the old name is told the new one, and
+      # any other keyword is unknown, as Ruby says it.
+      def refuse_renamed_options!(options)
+        return if options.empty?
 
-        raise ArgumentError, "`this_frame:` is #{this_frame.inspect}. It must be true or false."
+        if options.key?(:this_frame)
+          raise ArgumentError, "`this_frame:` has a new name: `now:`. Write `now: #{options[:this_frame].inspect}` in its place."
+        end
+
+        raise ArgumentError, "unknown keyword: #{options.keys.map(&:inspect).join(", ")}"
+      end
+
+      def refuse_non_boolean_now!(now)
+        return if [true, false].include?(now)
+
+        raise ArgumentError, "`now:` is #{now.inspect}. It must be true or false."
       end
 
       # A list of Scores handed to `songs` or `sound_effects` (+verb+), each one recorded as a song

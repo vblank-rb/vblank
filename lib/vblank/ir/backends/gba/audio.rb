@@ -586,8 +586,8 @@ module VBlank
             @counts_stops = asked.any? { |node| node.kind == :stop_music }
             # ...and one that never holds its music checks for it nowhere (see #emit_hold_music).
             @holds_music = asked.any? { |node| node.kind == :hold_music }
-            @starts_songs_here = asked.any? { |node| %i[play_song play_from_list].include?(node.kind) && node.this_frame }
-            @starts_effects_here = asked.any? { |node| node.kind == :play_sound_effect && node.this_frame }
+            @starts_songs_here = asked.any? { |node| %i[play_song play_from_list].include?(node.kind) && node.at_call }
+            @starts_effects_here = asked.any? { |node| node.kind == :play_sound_effect && node.at_call }
             # A game that never moves the music volume plays every note exactly as it was written,
             # and none of the working-out for one is emitted.
             @scales = asked.any? { |node| level_set?(node) }
@@ -990,7 +990,7 @@ module VBlank
               return unless fixed.between?(0, slots.size - 1)
 
               @requests.emit_send_at(SoundRequests::EFFECT, slots[fixed], node.sent_after_rows)
-              return unless node.this_frame
+              return unless node.at_call
 
               return emit_start_at_call do
                 emit_drain_to_start_here
@@ -1010,9 +1010,9 @@ module VBlank
             @emitter.emit(ASM.lsl_imm(ACC, ACC, 1))
             @emitter.emit(ASM.add_reg(TMP, TMP, ACC))
             @emitter.emit(ASM.load_halfword(ACC, TMP))        # its place in the table
-            @emitter.emit(ASM.push(ACC)) if node.this_frame
+            @emitter.emit(ASM.push(ACC)) if node.at_call
             @requests.emit_send_worked_out_at(SoundRequests::EFFECT, node.sent_after_rows)
-            if node.this_frame
+            if node.at_call
               @emitter.emit(ASM.pop(ACC))
               emit_start_at_call do
                 @emitter.emit(ASM.push(ACC))
@@ -1040,7 +1040,7 @@ module VBlank
           # On a driver the blank wakes, 1 from the game loop's start. The driver's clock starts
           # as the loop's first pass ends, so a sound started before the loop would be moved on by
           # no wake until then. One asked there waits for the first wake, as one with no
-          # `this_frame:` does.
+          # `now:` does.
           LOOP_BEGUN = :__sound_loop_begun
 
           def emit_loop_begun = emit_loop_begun_is(1)
@@ -1070,17 +1070,17 @@ module VBlank
           end
 
           # Everything the pass asked of its sound so far, acted on where the game starts a sound
-          # (`this_frame: true`). On a driver's clock the game's own sounds are held for the
+          # (`now: true`). On a driver's clock the game's own sounds are held for the
           # pass's end (OwnSounds), so those asked before the call are struck first.
           def emit_drain_to_start_here
             @own_sounds&.emit_strike_asked
             @requests.emit_drain_to_start_here
           end
 
-          # Is any sound effect asked for `this_frame: true` (START_EFFECT_HERE)?
+          # Is any sound effect asked for `now: true` (START_EFFECT_HERE)?
           def starts_effects_here? = @starts_effects_here
 
-          # The routine an effect asked for `this_frame: true` calls, emitted beside the screen's
+          # The routine an effect asked for `now: true` calls, emitted beside the screen's
           # interrupt; the address of its place in the table in ACC.
           START_EFFECT_HERE = :__start_effect_here
 
@@ -1315,16 +1315,16 @@ module VBlank
             done = @emitter.gensym
             emit_branch_if_song_already_named(node, done) { @emitter.emit(ASM.load_immediate(ACC, number)) }
             @requests.emit_send_at(SoundRequests::SONG, number, node.sent_after_rows)
-            emit_call_start_song_here if node.this_frame
+            emit_call_start_song_here if node.at_call
             @emitter.place_label(done)
           end
 
-          # A tune asked for `this_frame:` that is already the one named and playing, with no
+          # A tune asked for `now:` that is already the one named and playing, with no
           # request waiting, no stop since and its end not reached, has nothing to start: go to
           # +label+, past the request and the start. A game may name its tune every pass. The block
           # puts the tune's number in ACC, where it is not there already. Uses TMP and ADDR.
           def emit_branch_if_song_already_named(node, label)
-            return unless node.this_frame && !node.sent_after_rows
+            return unless node.at_call && !node.sent_after_rows
 
             ask = @emitter.gensym
             yield
@@ -1351,7 +1351,7 @@ module VBlank
             @emitter.place_label(ask)
           end
 
-          # `this_frame: true`: everything asked for is acted on, and the tune just named starts
+          # `now: true`: everything asked for is acted on, and the tune just named starts
           # here (see #emit_start_song_here_routine).
           def emit_call_start_song_here
             emit_start_at_call do
@@ -1374,7 +1374,7 @@ module VBlank
               done = @emitter.gensym
               emit_branch_if_song_already_named(node, done) { @emitter.emit(ASM.load_immediate(ACC, base + fixed)) }
               @requests.emit_send_at(SoundRequests::SONG, base + fixed, node.sent_after_rows)
-              emit_call_start_song_here if node.this_frame
+              emit_call_start_song_here if node.at_call
               @emitter.place_label(done)
               return
             end
@@ -1389,7 +1389,7 @@ module VBlank
             @primitives.emit_add_const(ACC, ACC, base, TMP)
             emit_branch_if_song_already_named(node, none) {}
             @requests.emit_send_worked_out_at(SoundRequests::SONG, node.sent_after_rows)
-            emit_call_start_song_here if node.this_frame
+            emit_call_start_song_here if node.at_call
             @emitter.place_label(none)
           end
 
@@ -1446,10 +1446,10 @@ module VBlank
           # its parts and the rest just after, and with no tune playing all of them are.
           def emit_music_tick = emit_music_frame(in_interrupt: true)
 
-          # Is any tune named `this_frame: true`, so the game starts it itself (START_SONG_HERE)?
+          # Is any tune named `now: true`, so the game starts it itself (START_SONG_HERE)?
           def starts_songs_here? = @starts_songs_here
 
-          # The routine a tune named `this_frame: true` calls, emitted beside the screen's interrupt.
+          # The routine a tune named `now: true` calls, emitted beside the screen's interrupt.
           START_SONG_HERE = :__start_song_here
 
           # Start a tune where the game names it, rather than in the next frame's interrupt: the
@@ -1945,8 +1945,9 @@ module VBlank
             e.place_label(stays)
           end
 
-          # ...the store itself, in a game that names where a song's start sets the count: also where a
-          # tune is started where the game asks (`this_frame:`, Reference::Player#start_song_here). Uses r0.
+          # ...the store itself, in a game that names where a song's start sets the count: also
+          # where a tune is started where the game asks (`now:`,
+          # Reference::Player#start_song_here). Uses r0.
           def emit_tick_count_set
             return unless @effect_count_at_song_start
 
@@ -2074,7 +2075,7 @@ module VBlank
           # written out in each they were the player twice over: a tune on many lanes is well over
           # a kilobyte of them, and the routine the interrupt runs is weighed for the quick memory
           # with all of it in. Written once and called from both, they cost a call each. A game
-          # that never sets `this_frame:` writes them in the interrupt's frame as before.
+          # that never sets `now:` writes them in the interrupt's frame as before.
           TUNE_START = :__tune_start
           TUNE_FRAME = :__tune_frame
           # ...and the silencing both the start and an ended tune take, a few instructions a lane.

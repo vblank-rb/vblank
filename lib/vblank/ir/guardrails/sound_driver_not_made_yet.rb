@@ -50,7 +50,7 @@ module VBlank
           CLOCK_WITH_RECORDING = "a clock that changes (`sound_driver_clock`) and recorded sound (`play_sample`) " \
                                  "at the same time"
           FAST_TICKS = "a song or sound effect that ticks faster than the timer wakes"
-          THIS_FRAME = "a request with `this_frame: true`"
+          AT_CALL_REQUEST = "a request with `now: true`"
           TIMER_WITH_RECORDED_ROWS = "a timer, recorded sound (`play_sample`) and rows scrolled apart (`scroll_each_row`)"
 
           # The habits a console's cartridge makes, by the console's name.
@@ -68,7 +68,7 @@ module VBlank
 
           # Every habit but a clock that changes, which the Super Nintendo's program does not make.
           HABITS_OF_THE_SOUND_PROGRAM = [TIMER, EFFECTS_ON_NEXT_TICK, KEEPS_LAST_REQUEST, SILENT_MUSIC_STOPS_TICKS,
-                                         EFFECTS_AT_ONCE, ROWS, ROW_PAST_THE_FRAME, THIS_FRAME,
+                                         EFFECTS_AT_ONCE, ROWS, ROW_PAST_THE_FRAME, AT_CALL_REQUEST,
                                          TIMER_WITH_RECORDED_ROWS].freeze
 
           def detect(program)
@@ -107,8 +107,8 @@ module VBlank
             Backends::SNES::Lowering::Sound.sound_program?(program)
           end
 
-          def this_frame_request(program)
-            program.walk.find { |node| Tunes::ROW_REQUESTS.include?(node.kind) && node.this_frame }
+          def at_call_request(program)
+            program.walk.find { |node| Tunes::ROW_REQUESTS.include?(node.kind) && node.at_call }
           end
 
           # Each habit the program names, with the node that names it first.
@@ -129,18 +129,18 @@ module VBlank
               end
             end
             color_timer_habits(program, found)
-            this_frame_habit(program, found)
+            at_call_habit(program, found)
             found
           end
 
           # A request started where the game asks is played from the game's own code, which not
           # every build does beside a program that wakes on a timer.
-          def this_frame_habit(program, found)
-            return unless found.key?(TIMER) && !program.described_console.timer_plays_this_frame
-            return if IR::Tunes.blank_wake_takes_this_frame?(program)
+          def at_call_habit(program, found)
+            return unless found.key?(TIMER) && !program.described_console.timer_makes_at_call_requests
+            return if IR::Tunes.blank_wake_takes_at_call_requests?(program)
 
-            asked = this_frame_request(program)
-            found[THIS_FRAME] = asked if asked
+            asked = at_call_request(program)
+            found[AT_CALL_REQUEST] = asked if asked
           end
 
           # The Color's wakes hear a request at a row of the frame they are in, so a row past the
@@ -180,7 +180,7 @@ module VBlank
           # (Backends::SNES::SoundProgramRefusal.reasons_for), and not for the habit.
           def message(what, console, program)
             return too_long_wait_message(what, console) if what.is_a?(TooLongWait)
-            return this_frame_message(console) if what == THIS_FRAME
+            return at_call_message(console) if what == AT_CALL_REQUEST
             return not_played_message(what, console, program) if console.name == SUPER_NINTENDO
 
             "This game is built for #{console.sentence_name}. Its sound driver has #{what}, and " \
@@ -189,9 +189,9 @@ module VBlank
           end
 
           # A game need not name a timer to have one, so this names only what the author wrote.
-          def this_frame_message(console)
-            "This game is built for #{console.sentence_name}. It has a request with `this_frame: true`, and " \
-              "#{console.build_name} does not make that yet. To fix this, remove `this_frame:`, or build " \
+          def at_call_message(console)
+            "This game is built for #{console.sentence_name}. It has a request with `now: true`, and " \
+              "#{console.build_name} does not make that yet. To fix this, remove `now:`, or build " \
               "the game for a console that makes it."
           end
 

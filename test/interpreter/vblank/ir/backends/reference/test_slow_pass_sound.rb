@@ -25,12 +25,12 @@ class TestSlowPassSound < Minitest::Test
     assert_equal [61 * FRAME, Wake.blank(61)], [effect.moment, effect.wake]
   end
 
-  # A song named `this_frame: true` in a pass of 30 frames, which the console called at blank 30 and
+  # A song named `now: true` in a pass of 30 frames, which the console called at blank 30 and
   # a half frame ten blanks in (moment 40.5) (Reference#move_sound_calls): the blanks the pass spans
   # before that moment hear nothing of it, its first note is at that moment, and the second, ten
   # ticks on, at blank 50: the first frame is played at 40.5, and blank 41 plays the next.
-  def test_a_this_frame_call_moved_into_a_slow_pass_plays_where_it_was_made
-    program = game(this_frame: true)
+  def test_a_call_asked_now_moved_into_a_slow_pass_plays_where_it_was_made
+    program = game(now: true)
     moved = Reference.new.frames_each_pass { 30 }.move_sound_calls([Rational(81, 2)]).run(program, frames: 4)
     song = notes_of(moved, :"music.0")
 
@@ -40,8 +40,8 @@ class TestSlowPassSound < Minitest::Test
   end
 
   # With no move, the same call is at the blank its pass starts at, as it always was.
-  def test_a_this_frame_call_with_no_move_is_at_the_blank_its_pass_starts_at
-    player = Reference.new.frames_each_pass { 30 }.run(game(this_frame: true), frames: 4)
+  def test_a_call_asked_now_with_no_move_is_at_the_blank_its_pass_starts_at
+    player = Reference.new.frames_each_pass { 30 }.run(game(now: true), frames: 4)
 
     assert_equal [30, 40, 50].map { |k| k * FRAME }, notes_of(player, :"music.0").map(&:moment)
   end

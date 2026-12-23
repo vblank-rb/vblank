@@ -21,8 +21,8 @@ class TestPS1EffectsAtOnce < Minitest::Test
   end
 
   # Room for one: the first effect sounds, the second is asked for and held back, and then asked
-  # for again `this_frame: true`.
-  private def held_then_this_frame
+  # for again `now: true`.
+  private def held_then_at_call
     effects = { e0: effect(12, priority: 1), e1: effect(3) }
     rate = WAKES
     program_of do
@@ -33,15 +33,15 @@ class TestPS1EffectsAtOnce < Minitest::Test
       game_loop do
         list.play 0 if count == 3
         list.play 1 if count == 5
-        list.play 1, this_frame: true if count == 9
+        list.play 1, now: true if count == 9
         count = count + 1
         wait_vblank
       end
     end
   end
 
-  def test_a_held_effect_asked_for_this_frame_starts_and_only_once
-    run = VBlank::IR::Backends::PS1::CheckedRun.new.run(held_then_this_frame, frames: 90)
+  def test_a_held_effect_asked_for_now_starts_and_only_once
+    run = VBlank::IR::Backends::PS1::CheckedRun.new.run(held_then_at_call, frames: 90)
     begun = run.audio.filter_map { |entry| entry.last if entry.first == :sound_effect }
 
     assert_equal %i[sfx.e0 sfx.e1], begun

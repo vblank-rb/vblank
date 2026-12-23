@@ -712,7 +712,7 @@ module VBlank
             end
 
             # ...and on a driver's timer: the asking goes on the program's list, and a wake decides
-            # it (rt_sfx_ask_apply, the effect in E). One asked for `this_frame: true` has the whole
+            # it (rt_sfx_ask_apply, the effect in E). One asked for `now: true` has the whole
             # list acted on first, and starts whether or not this is a tick.
             def emit_timer_ask(asm, memory)
               memory.in_game_view do

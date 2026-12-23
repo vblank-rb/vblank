@@ -48,7 +48,7 @@ module VBlank
             # frames the interrupts have played; and it ends and lets them in.
             "rt_music_pass_close_shut" => Watch.new(:close_begins, [Runtime::Frame::FRAMES_TAKEN, Runtime::Music::FRAMES_DONE]),
             "rt_music_pass_close_done" => Watch.new(:close_ends, []),
-            # A song started where the game asks for it (`this_frame: true`), and its first frame
+            # A song started where the game asks for it (`now: true`), and its first frame
             # played.
             "rt_music_start_here" => Watch.new(:here, []),
             "rt_music_play_now_done" => Watch.new(:here_returns, []),
