@@ -19,10 +19,10 @@ class TestPS1PageChange < Minitest::Test
   # work to grow past a whole frame.
   TURNS_MORE_A_PASS = 600
   FRAMES_PLAYED = 190
-  # Fewer of the picture's lines than the graphics chip takes to copy the screen, so a change
+  # Just under the picture's lines the graphics chip takes to copy the screen, so a change
   # nearer than this after the copy was asked for came before the copy was drawn. The chip's
   # time for the copy is the hardware's, whatever the lowering does.
-  FEWEST_COPY_LINES = 25
+  FEWEST_COPY_LINES = 34
 
   def test_a_page_copied_for_the_camera_is_changed_in_the_blank
     assert_copied_page_changes_in_the_blank("rt_paint_camera_shown", camera: true, fades: false)
