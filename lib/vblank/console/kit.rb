@@ -485,6 +485,12 @@ module VBlank
     # The Super Nintendo's. Its cartridges play in bsnes rather than libmgba, through
     # ruby-snes-emulator, which keeps battery-backed RAM in a file of its own kind.
     class SNESKit < CheckedKit
+      # The sound chip's eight voices, by the numbers its registers give them (fullsnes, "SNES APU
+      # DSP Voices"): :voice0 to :voice7. Each plays a recording. Set here, not in the reader of a
+      # running cartridge (Diagnostics::SNESProbe), since a data pack's key reads this file and
+      # not that one.
+      VOICE_NAMES = Ractor.make_shareable((0..7).map { |voice| :"voice#{voice}" })
+
       def answers = SNESAnswers
 
       # One wake of its sound program must end inside the frame's budget
@@ -506,7 +512,7 @@ module VBlank
       def lowering = IR::Backends::SNES
       def cartridge = Cartridge::SNESROM
       def reading = Diagnostics::SNESReading
-      def voices_playing_recordings = Diagnostics::SNESProbe::VOICE_NAMES # Its sound chip plays nothing but recordings
+      def voices_playing_recordings = VOICE_NAMES # Its sound chip plays nothing but recordings
       def recording_voices_play_noise? = true
       def open_core(path, save_dir:) = Diagnostics::Emulator.open_snes(path, save_dir: save_dir)
       def open_probe(_cartridge, path, save_dir:, multitap: false) = Diagnostics::SNESProbe.new(path, save_dir: save_dir, multitap: multitap)

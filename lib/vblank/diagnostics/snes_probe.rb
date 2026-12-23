@@ -77,9 +77,8 @@ module VBlank
       # and right by turns, at SoundRecording's rate for this console.
       def audio_by_frame = @last_audio.dup
 
-      # The sound chip's eight voices, by the numbers its registers give them (fullsnes, "SNES APU
-      # DSP Voices"): :voice0 to :voice7.
-      VOICE_NAMES = Ractor.make_shareable((0..7).map { |voice| :"voice#{voice}" })
+      # The sound chip's eight voices, :voice0 to :voice7.
+      VOICE_NAMES = Console::SNESKit::VOICE_NAMES
 
       def channels = VOICE_NAMES
 
