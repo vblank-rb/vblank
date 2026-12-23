@@ -280,6 +280,10 @@ class TestPackCache < Minitest::Test
           go.pop
           "\1".b * 65_536
         end
+      rescue StandardError
+        # Counted as a miss, so the others go on and the join below raises this error.
+        missed << true
+        raise
       end
     end
     THREADS_STORING.times { missed.pop }
