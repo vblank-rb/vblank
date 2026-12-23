@@ -52,6 +52,22 @@ class TestBuildHelper < Minitest::Test
     end
   end
 
+  # The helper is the process that builds for the window, so what it says is what the window shows.
+  def test_the_helper_names_the_line_of_a_misspelled_name
+    Dir.mktmpdir do |folder|
+      file = File.join(folder, "name.rb")
+      File.write(file, "VBlank.game \"DOT\", consoles: %i[gba] do\n  screen :bitmap\n  speedy = sped + 1\nend\n")
+      library = VBlank::Live::WrittenGames::LibraryKey.new(digest: "one", gems: [])
+      slot = VBlank::Live::WrittenGames::Slot.new(File.join(folder, "slot"))
+
+      pid, pipe = VBlank::Live::BuildHelper.start(game_file: file, console: :gba, settings: {}, slot: slot, library: library)
+      said = pipe.read
+      Process.wait(pid)
+
+      assert_match(/refused.*name\.rb line 3: undefined local variable or method 'sped'\./, said)
+    end
+  end
+
   def test_load_game_of_a_file_that_names_no_handle_takes_the_whole_game
     Dir.mktmpdir do |folder|
       game = VBlank::Live::BuildHelper.load_game(rooms_file(folder, ""))

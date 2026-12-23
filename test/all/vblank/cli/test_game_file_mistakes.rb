@@ -37,7 +37,17 @@ class TestGameFileMistakes < Minitest::Test
     end
   RUBY
 
+  # Line 3 has a name that Ruby does not know.
+  MISSPELLED_GAME = <<~RUBY
+    VBlank.game "DOT", consoles: %i[gba] do
+      screen :bitmap
+      speedy = sped + 1
+      game_loop { clear_screen :black }
+    end
+  RUBY
+
   FILES = {
+    "name.rb" => MISSPELLED_GAME,
     "broken.rb" => BROKEN_GAME,
     "dot.rb" => GOOD_GAME,
     "look.rb" => "VBlank.playthrough(\"look\") { wait frames: 2 }\n",
@@ -71,6 +81,27 @@ class TestGameFileMistakes < Minitest::Test
         assert_names_line "broken.rb", 3, *args, dir: dir
       end
     end
+  end
+
+  def test_a_misspelled_name_in_a_game_file_names_the_line
+    in_folder do |dir|
+      # `vblank run` with a window builds in a helper process, which TestBuildHelper asks.
+      [%w[build name.rb], %w[memory name.rb], %w[profile name.rb],
+       %w[run name.rb --script look.rb --no-window]].each do |args|
+        out, status = Open3.capture2e(RUBY, BIN, *args, chdir: dir)
+
+        refute status.success?, "#{args}\n#{out}"
+        assert_includes out, "name.rb line 3: undefined local variable or method 'sped'.", args.to_s
+        refute_match BACKTRACE, out, args.to_s
+      end
+    end
+  end
+
+  # A NameError that the library itself raises is its own mistake, and keeps its backtrace.
+  def test_a_name_error_from_inside_the_library_is_not_a_mistake_of_the_files
+    error = assert_raises(NoMethodError) { VBlank::Messages::SourceError.from_syntax_error(nil) }
+
+    assert_nil VBlank::Messages::SourceError.of_name_error(error)
   end
 
   def test_compare_names_the_line_and_says_it_compared_nothing

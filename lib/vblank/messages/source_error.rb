@@ -21,6 +21,21 @@ module VBlank
         raise from_syntax_error(e).relative_to(Dir.pwd)
       end
 
+      # The SourceError for a name that Ruby does not know on a line of a person's own file,
+      # or nil where +error+ was raised by the library itself, which is its own fault and keeps
+      # its backtrace. A game's blocks run long after its file is read, so this is asked of the
+      # error itself, not of a block that reads files.
+      def self.of_name_error(error)
+        place = error.backtrace_locations&.first
+        path = place&.absolute_path
+        return nil unless path && File.file?(path) && !path.start_with?(AuthorSource::LIB_DIR)
+
+        # Ruby's first line says what it does not know. The library's object that the line ran
+        # in is no part of that for a person, so it is taken off.
+        said = error.message.lines.first.chomp.sub(/ for (#<|an instance of )VBlank::.*\z/, "")
+        new(path, place.lineno, "#{said}.").relative_to(Dir.pwd)
+      end
+
       # Ruby gives the line in the message's first line, then the lines of the file round it.
       # +hint+ goes after them.
       def self.from_syntax_error(error, hint: "")

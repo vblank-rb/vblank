@@ -75,6 +75,10 @@ module VBlank
           sender.say("refused", runtime_gap_message(title, e.part))
         rescue BuildError, ArgumentError => e
           sender.say("refused", refusal_message(title, e))
+        rescue NameError => e
+          # A misspelled name on a line of the game shows when the game is built.
+          mistake = Messages::SourceError.of_name_error(e) or raise
+          sender.say("refused", refusal_message(title, mistake))
         end
         exit 1
       rescue Errno::EPIPE, Interrupt

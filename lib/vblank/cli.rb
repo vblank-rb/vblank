@@ -80,6 +80,13 @@ module VBlank
 
       warn(e.message)
       exit(failure_status(given_args.first))
+    rescue NameError => e
+      # A misspelled name in a game file shows when the game is built, whichever command builds it.
+      mistake = VBlank::Messages::SourceError.of_name_error(e)
+      raise if mistake.nil? || ENV["THOR_DEBUG"] == "1"
+
+      warn(mistake.message)
+      exit(failure_status(given_args.first))
     end
 
     # The exit status of +command+ when it could not do what it was asked.
