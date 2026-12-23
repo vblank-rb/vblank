@@ -222,6 +222,34 @@ class TestGBCTimerWakeOrder < Minitest::Test
     assert_match(/not at the end of its pass/, order_of(arrivals, [21_400, 40_000]).difference([21_300]))
   end
 
+  # A wake held for the copies of a blank that the publish then ran past has no copies to wait for.
+  private def held_over_rename(*after_hold)
+    [[:wait_begins, 29_000], [:wake_decided, 30_000], [:wake_held, 30_020], [:blank, 30_800], *after_hold]
+  end
+
+  def test_a_wake_held_for_the_copies_of_a_blank_the_pass_ran_past_is_played_with_the_waiting_ones
+    arrivals = held_over_rename([:waiting_run, 31_100], [:timer_wake, 31_150], [:pass_renamed, 31_200],
+                                [:blank, 46_200], [:copies_done, 46_300], [:wait_over, 46_600])
+
+    assert_nil order_of(arrivals, [29_900, 60_000]).difference([29_800])
+  end
+
+  # The nearest wrong cartridge: the wake left held, so it plays after the next blank's copies.
+  def test_a_wake_left_held_over_a_renamed_pass_is_refused
+    arrivals = held_over_rename([:waiting_run, 31_100], [:pass_renamed, 31_200], [:blank, 46_200],
+                                [:copies_done, 46_300], [:held_run, 46_350], [:timer_wake, 46_400], [:wait_over, 46_600])
+
+    assert_match(/wake 1.*ran past/, order_of(arrivals, [29_900, 60_000]).difference([29_800]))
+  end
+
+  # The publish plays the wake, and none of the game's own code may have run before it does.
+  def test_a_wake_held_over_a_renamed_pass_and_played_after_the_games_own_code_is_refused
+    arrivals = held_over_rename([:clip_call, 31_050], [:waiting_run, 31_100], [:timer_wake, 31_150],
+                                [:pass_renamed, 31_200], [:blank, 46_200], [:copies_done, 46_300], [:wait_over, 46_600])
+
+    assert_match(/wake 1.*game's own code/, order_of(arrivals, [29_900, 60_000]).difference([29_800]))
+  end
+
   # A publish that ran past the blank it named ends the pass a blank later, and plays the wakes that
   # waited for the first. From there a wake waits for the blank after the one the publish ran past
   # (here at 46_200), as it did before for the first.

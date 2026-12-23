@@ -170,8 +170,37 @@ module VBlank
             else
               return nil
             end
-            play = @played[index] or return unplayed_difference(where, fate, position, due)
+            play = @played[index]
+            renamed = renamed_after(position) if fate.kind == :wake_held
+            return played_over_rename_difference(where, position, play, renamed) if renamed
+            return unplayed_difference(where, fate, position, due) unless play
+
             played_after_hold_difference(where, fate, @arrivals[(position + 1)...play], due)
+          end
+
+          # The place of the publish that renamed the blank the pass ends on, after place +position+
+          # and in the same wait, or nil: the publish had run past the blank it named.
+          def renamed_after(position)
+            found = @arrivals[(position + 1)..].find { |arrival| %i[pass_renamed wait_over].include?(arrival.kind) }
+            @arrivals.index(found) if found&.kind == :pass_renamed
+          end
+
+          # A wake held for the copies of a blank the pass then ran past (rt_timer_publish_again):
+          # no copies are made at it, so the wake is played there with the ones that wait, not held
+          # for the copies a frame on.
+          def played_over_rename_difference(where, position, play, renamed)
+            between = play && play < renamed ? @arrivals[position...play] : []
+            unless between.any? { |arrival| arrival.kind == :waiting_run }
+              return "#{where}, was held for the copies of a blank the pass ran past, and was not played as the pass was renamed"
+            end
+
+            game_code_difference(where, "the blank's copies", between, GAME_CODE_KINDS + [:wait_over])
+          end
+
+          # A held wake is played with none of the game's own code between the hold and the play.
+          def game_code_difference(where, held_for, between, kinds)
+            wrong = between.find { |arrival| kinds.include?(arrival.kind) }
+            "#{where}, held for #{held_for}, was played after the game's own code (#{wrong.kind}) had run" if wrong
           end
 
           # A held wake no routine played: only where the run ended before the copies were made (or,
@@ -184,16 +213,14 @@ module VBlank
           end
 
           # A held wake is played by the routine that plays them (rt_timer_run_held_for_blank, after
-          # the copies; rt_timer_run_waiting, as the wait is over), with none of the game's own
-          # code between the hold and the play.
+          # the copies; rt_timer_run_waiting, as the wait is over).
           def played_after_hold_difference(where, fate, between, due)
             held = fate.kind == :wake_held && !held_for_next_pass?(fate, due)
             runs = held ? :held_run : :waiting_run
             return "#{where}, held for #{held ? "the blank's copies" : 'the next pass'}, was played by something else than the routine that plays held wakes" unless between.any? { |arrival| arrival.kind == runs }
 
-            game = GAME_CODE_KINDS + (held ? [:wait_over] : [])
-            wrong = between.find { |arrival| game.include?(arrival.kind) }
-            "#{where}, held for #{held ? "the blank's copies" : 'the next pass'}, was played after the game's own code (#{wrong.kind}) had run" if wrong
+            game_code_difference(where, held ? "the blank's copies" : "the next pass", between,
+                                 GAME_CODE_KINDS + (held ? [:wait_over] : []))
           end
 
           # A wake held for the copies whose moment is after the blank that ends the pass is the

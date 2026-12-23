@@ -2290,7 +2290,9 @@ module VBlank
             # rt_timer_publish_again: the requests the last publish gave their frame are
             # unpublished, so no wake takes them, and published once more. A wake made to wait
             # for the next pass waited on the blank the pass no longer ends on, so it is this
-            # pass's now and is played first. Falls into rt_timer_publish.
+            # pass's now and is played first. So is one held for that blank's copies: no copies
+            # are made at it, and held on it would play a frame late. Falls into
+            # rt_timer_publish.
             def emit_publish_again(asm, memory)
               asm.label("rt_timer_publish_again")
               asm.di
@@ -2305,6 +2307,14 @@ module VBlank
               unless blank?(memory) # on the blank's clock no wake waits and nothing calls this
                 asm.xor_a(:a)
                 asm.load([memory[END_DECIDED]], :a) # until the decide below, no wake is made to wait
+                # The held ones came due before the waiting ones, and wakes play in the order
+                # they are due, so the two counts add.
+                asm.load(:hl, memory[HELD_FOR_BLANK])
+                asm.load(:a, [:hl])
+                asm.load([:hl], 0)
+                asm.load(:hl, memory[WAITING_WAKES])
+                asm.add_a([:hl])
+                asm.load([:hl], :a)
               end
               asm.ei
               return if blank?(memory)
