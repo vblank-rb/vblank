@@ -26,13 +26,14 @@ module VBlank
       WAYS = { "ruby" => "ruby", "js" => "web", "native" => "native", LoweredGame::LOGIC => LoweredGame::LOGIC,
                "interpreter" => "interpreter" }.freeze
 
-      # The ways a game can be shown, as a film shows it: the cartridge in its console's emulator, the
-      # first and the one meant when none is given, then every word of WAYS but logic, which plays the
-      # game's rules alone and has no picture.
+      # The ways a game can be shown, as a film shows it: the cartridge in its console's emulator,
+      # the first and the one meant when none is given, then every word of WAYS but logic, which
+      # plays the game's rules alone and has no picture.
       SHOWN_WAYS = [LoweredGame::EMULATOR, *(WAYS.keys - [LoweredGame::LOGIC])].freeze
 
       # The way of LoweredGame that +word+ (a word of SHOWN_WAYS, or nil) names, or nil for the
-      # cartridge in its emulator. A word that is not one of them is refused, saying the ones there are.
+      # cartridge in its emulator. A word that is not one of them is refused, saying the ones there
+      # are.
       def self.shown_way_named(word)
         word = word&.to_s
         return nil if word.nil? || word == LoweredGame::EMULATOR
@@ -51,11 +52,11 @@ module VBlank
       end
 
       # Play the script or the tape on the game the block gives (an UnbuiltGame) the way +on+ names
-      # (a word of WAYS), in a window if +window+ asks for one, say the frames and the moments, and write
-      # what was asked for. The block is called once what was written has been found good, since
-      # it builds the game, and that takes a while. +export_cartridge+ makes the Advance's
-      # cartridge, which only a tape written out for another emulator needs. +progress+ is told
-      # how far the playing has got. Hands back what the playing came to.
+      # (a word of WAYS), in a window if +window+ asks for one, say the frames and the moments, and
+      # write what was asked for. The block is called once what was written has been found good,
+      # since it builds the game, and that takes a while. +export_cartridge+ makes the Advance's
+      # cartridge, which only a tape written out for another emulator needs. +progress+ is told how
+      # far the playing has got. Hands back what the playing came to.
       #
       # A run written out for another emulator is counted in passes (unless --in-passes names a
       # variable to count), since a pass is the one thing the run here and the cartridge share:
@@ -120,26 +121,45 @@ module VBlank
       # How many frames `vblank film` shows with no tape, no script and no --frames: ten seconds.
       FILM_FRAMES_WITH_NO_PRESSES = 600
 
+      # The options a film file says for itself, so `vblank film` refuses them with a film's name.
+      FILM_FILE_WORDS = %i[script playthrough tape frames beside set slice].freeze
+
+      # `vblank film`: +target+ is a film file's name (Diagnostics::FilmProject), or a game or
+      # cartridge file, or nil to list the project's films. Hands back the MP4's path, or nil for a
+      # list.
+      def film(target = nil, progress: Messages::Progress.silent, search_path: ENV.fetch("PATH", ""))
+        saying_errors_plainly do
+          unless target
+            refuse_options_with_nothing_to_film!
+            next list_films(Diagnostics::FilmProject.find)
+          end
+
+          project, film_file = film_file_given(target)
+          next make_film_file(project, film_file, search_path) if film_file
+
+          film_game(target, progress, search_path)
+        end
+      end
+
       # Make a film (Diagnostics::Film) of the game at +game_file+, and of the one --beside names
       # next to it on the same presses, and write it to --out. Each is a game file or a cartridge
       # file, and a game file is built (`build`, given to #initialize) once what was written has
       # been found good and ImageMagick and ffmpeg are found, since building takes a while.
       # +search_path+ is where those two are looked for. Hands back the film's path.
-      def film(game_file, progress: Messages::Progress.silent, search_path: ENV.fetch("PATH", ""))
-        saying_errors_plainly do
-          files = [game_file, *options[:beside]]
-          refuse_missing_cartridges!(*files)
-          refuse_game_file_options_without_one!(files)
-          path = film_path(game_file)
-          part = film_part_asked
-          refuse_two_sources_of_presses!
-          Diagnostics::Film.find_commands!(search_path)
-          presses = film_presses
-          cartridges = film_cartridges(files)
-          tape = film_tape(presses, cartridges.first, progress)
-          part ||= 1..(tape&.frames || FILM_FRAMES_WITH_NO_PRESSES)
-          write_film(path, files, cartridges, part, tape, search_path)
-        end
+      private def film_game(game_file, progress, search_path)
+        files = [game_file, *options[:beside]]
+        refuse_missing_cartridges!(*files)
+        refuse_game_file_options_without_one!(files)
+        refuse_unusable_way!(files)
+        path = film_path(game_file)
+        part = film_part_asked
+        refuse_two_sources_of_presses!
+        Diagnostics::Film.find_commands!(search_path)
+        presses = film_presses
+        cartridges = film_cartridges(files)
+        tape = film_tape(presses, cartridges.first, progress)
+        part ||= 1..(tape&.frames || FILM_FRAMES_WITH_NO_PRESSES)
+        write_film(path, files, cartridges, part, tape, search_path)
       end
 
       private
@@ -147,6 +167,114 @@ module VBlank
       attr_reader :options
 
       # --- film ---
+
+      # With nothing given to film the only thing to do is list the films, so any option is refused.
+      def refuse_options_with_nothing_to_film!
+        sound = options[:sound]
+        if sound && File.file?(sound)
+          raise Refused, "--sound took #{sound} as its word. Put --sound after the game or the film: " \
+                         "vblank film #{sound} --sound."
+        end
+        given = [*FILM_FILE_WORDS, :console, :on, :sound, :out].find { |name| option_given?(name) } or return
+        raise Refused, "#{flag_of(given)} needs a game or a film to work on. Give one, such as vblank film pong.rb, or " \
+                       "run vblank film to list the films."
+      end
+
+      def option_given?(name) = Array(options[name]).any?
+
+      # The film file +target+ asks for, as [project, FilmProject::FilmFile], or nil where it is a
+      # game or cartridge file. A word with no slash and no ending is a film's name; anything else
+      # is a file, and a .rb of a films folder is that film.
+      def film_file_given(target)
+        file = target.include?("/") || !File.extname(target).empty?
+        return nil if file && !target.end_with?(".rb")
+
+        project = Diagnostics::FilmProject.find
+        film = file ? film_at_path(project, target) : film_named(project, target)
+        return nil unless film
+
+        refuse_film_file_words!(film)
+        [project, film]
+      end
+
+      def film_at_path(project, path)
+        film = project.film_at(path) or return nil
+        say "#{path} is a film file in #{film.folder.path}/, so this makes the film #{film.name}."
+        film
+      end
+
+      def film_named(project, name)
+        found = project.named(name)
+        game = "#{name}.rb"
+        refuse_unknown_film!(project, name, game) if found.empty?
+        refuse_film_in_two_folders!(name, found) if found.size > 1
+        if File.file?(game)
+          say "Making the film #{name} (#{shown_path(found.first.path)}). To film the game file #{game}, give #{game}."
+        end
+        found.first
+      end
+
+      def refuse_unknown_film!(project, name, game)
+        names = project.films.map(&:name).uniq.sort
+        there = names.empty? ? no_films_line(project) : "The films are: #{names.join(', ')}."
+        game_hint = " To film the game file #{game}, run vblank film #{game}." if File.file?(game)
+        raise Refused, "There is no film called #{name}. #{there}#{game_hint}"
+      end
+
+      def refuse_film_in_two_folders!(name, found)
+        folders = found.map { |film| film.folder.path }
+        raise Refused, "There are films called #{name} in #{folders.join(' and ')}. Give the file, such as " \
+                       "vblank film #{shown_path(found.first.path)}."
+      end
+
+      def refuse_film_file_words!(film)
+        given = FILM_FILE_WORDS.find { |name| option_given?(name) } or return
+        raise Refused, "#{flag_of(given)} films a game file. The film #{film.name} says its own presses, frames and " \
+                       "sides. Remove #{flag_of(given)}, or give a game file."
+      end
+
+      # A path as typed from the folder the command runs in.
+      def shown_path(path) = Pathname(path).relative_path_from(Pathname(File.realpath(Dir.pwd))).to_s
+
+      def no_films_line(project)
+        folders = project.folders.map { |folder| "#{folder.path}/" }.join(" or ")
+        "There are no films in #{folders}."
+      end
+
+      def list_films(project)
+        films = project.films
+        if films.empty?
+          say "#{no_films_line(project)} A film is a .rb file in that folder that says which frames to show, " \
+              "such as `parts 1..90`. To film a game with no film file, give the game: vblank film pong.rb"
+          return
+        end
+        films.group_by(&:folder).each do |folder, in_folder|
+          say "Films in #{folder.path}/:"
+          in_folder.each { |film| say "  #{film.name}" }
+        end
+        first = films.first
+        say "Make one with: vblank film #{project.named(first.name).size > 1 ? shown_path(first.path) : first.name}"
+        nil
+      end
+
+      def make_film_file(project, film, search_path)
+        say "Making the film #{film.name}."
+        path = project.make(film, out: film_out_asked, console: options[:console], lowering: options[:on],
+                                  sound: options[:sound], search_path: search_path)
+        say "Wrote the film to #{path}."
+        path
+      end
+
+      # --on asks to show a game another way than its cartridge in the emulator, which only a game
+      # file can be.
+      def refuse_unusable_way!(files)
+        way = options[:on]
+        return unless Playthroughs::CommandLine.shown_way_named(way)
+
+        cartridge = files.find { |file| !file.end_with?(".rb") } or return
+        raise Refused, "--on #{way} plays a game, and #{cartridge} is a cartridge, which plays only in its emulator. " \
+                       "Give the game file, or remove --on."
+      end
 
       # --set and --slice change a game file, and a cartridge file is built already.
       def refuse_game_file_options_without_one!(files)
@@ -158,9 +286,12 @@ module VBlank
       end
 
       # Where the film goes: --out, or the game's name with .mp4 in place of its ending.
-      def film_path(game_file)
+      def film_path(game_file) = film_out_asked || "#{game_file.delete_suffix(File.extname(game_file))}.mp4"
+
+      # --out, refused where no film can be written there; nil where it is not given.
+      def film_out_asked
         refuse_unwritable_file!(:out)
-        path = options[:out] || "#{game_file.delete_suffix(File.extname(game_file))}.mp4"
+        path = options[:out] or return nil
         return path if path.downcase.end_with?(".mp4")
 
         raise Refused, "--out #{path} does not end in .mp4. A film is an MP4 video. Give a name that ends in .mp4."
@@ -235,9 +366,12 @@ module VBlank
 
       def write_film(path, files, cartridges, part, tape, search_path)
         labels = film_labels(files)
-        sides = labels.zip(cartridges).to_h { |label, cartridge| [label, -> { Diagnostics::FilmCartridge.open(cartridge) }] }
+        sound = options[:sound] && Diagnostics::FilmSound.setting_named(options[:sound], labels)
+        heard = sound ? Diagnostics::FilmSound.heard_labels(sound, labels) : []
+        sides = labels.zip(cartridges).to_h do |label, cartridge|
+          [label, -> { Diagnostics::FilmCartridge.open(cartridge, lowering: options[:on], sound: heard.include?(label)) }]
+        end
         down = tape ? tape.presses_within(1..part.end).flat_map { |run| run.frames.map { |frame| [frame, run.buttons] } }.to_h : {}
-        sound = (labels.size == 2 ? Diagnostics::FilmSound::SIDE_BY_SIDE : labels.first) if options[:sound]
         say "Filming #{part.size} frames."
         Diagnostics::Film.make(path, sides: sides, parts: [part], keys: ->(frame) { down[frame] }, sound: sound,
                                      search_path: search_path)
@@ -277,10 +411,10 @@ module VBlank
       end
 
       # The screen the window shows +game+ on (a Console::Description). A game played itself (an
-      # UnbuiltGame: as Ruby, C, JavaScript or on the interpreter) hands over the picture its checked
-      # program was laid out on: a screen of its own size where the game asked one, the small picture
-      # of big pixels shown at the console's size. A cartridge's emulator hands over the console's
-      # whole screen.
+      # UnbuiltGame: as Ruby, C, JavaScript or on the interpreter) hands over the picture its
+      # checked program was laid out on: a screen of its own size where the game asked one, the
+      # small picture of big pixels shown at the console's size. A cartridge's emulator hands over
+      # the console's whole screen.
       def window_console(game)
         game.is_a?(UnbuiltGame) ? game.source_program.described_console : Console.described(game.console)
       end
@@ -346,9 +480,9 @@ module VBlank
         raise Refused, "--in-passes cannot go with --tape. A tape says what it counts. To fix this, remove --in-passes."
       end
 
-      # --seed is added by the ways in Playthrough::SEEDED_WAYS, which the command's words name another
-      # way (CommandLine::WAYS); a tape keeps its own seed, and a run written out for an emulator plays
-      # a cartridge, which takes none. All of it is known before the game is built.
+      # --seed is added by the ways in Playthrough::SEEDED_WAYS, which the command's words name
+      # another way (CommandLine::WAYS); a tape keeps its own seed, and a run written out for an
+      # emulator plays a cartridge, which takes none. All of it is known before the game is built.
       def refuse_unusable_seed!(on)
         return unless options[:seed]
 

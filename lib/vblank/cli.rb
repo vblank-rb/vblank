@@ -793,20 +793,26 @@ module VBlank
       exit DRIFTED if options[:sound] ? !result.alike? : result.drift?
     end
 
-    desc "film GAME", "Make a video of a game as it plays"
+    desc "film [GAME or FILM]", "Make a video of a game as it plays"
     help_page "film", <<~TEXT
       Usage: vblank film GAME [options]
+             vblank film FILM [options]
+             vblank film
 
       Make an MP4 video of a game as it plays. Other people can watch the video.
-      They do not have to run the game. GAME is a game file (a .rb) or a
+      They do not have to run the game.
+
+      A video of one game file
+
+        vblank film pong.rb --script play.rb
+
+      This writes pong.mp4, next to pong.rb. GAME is a game file (a .rb) or a
       cartridge file. The command builds a game file first. The video shows the
       game on its console, in an emulator, from the time the console starts.
-
       With --script or --tape, the game gets those button presses. With neither,
       the game gets no button presses.
 
-      Examples:
-        vblank film pong.rb --script play.rb       writes pong.mp4
+      More examples:
         vblank film pong.rb --frames 300           five seconds, no buttons
         vblank film pong.rb --tape walk.tape --sound
         vblank film pong.rb --beside old.gba --script play.rb --out both.mp4
@@ -824,7 +830,7 @@ module VBlank
                                  to press. A tape is the presses of an earlier
                                  play. vblank run --help shows both.
 
-      Options:
+      Options for a game file:
         --frames N               How many frames the video shows. The console
                                  draws about 60 frames a second, so 600 is ten
                                  seconds. FIRST..LAST shows one part, such as
@@ -834,34 +840,68 @@ module VBlank
                                  shows it next to GAME, with the same presses on
                                  the same frames. Each picture has its file name
                                  above it.
-        --sound                  Put the sound of the game in the video. With
-                                 --beside, GAME is on the left speaker and OTHER
-                                 is on the right.
-        --out FILE               Where to write the video. FILE must end in .mp4.
-                                 Default: the name of GAME with .mp4, in the
-                                 folder of GAME.
-        --console NAME           #{CONSOLE_CHOICES}:
-                                 which console to build a game file for.
-                                 Default: the first one the game names.
         #{SET}
         #{SLICE}
 
+      Options for a game file and for a film:
+        --sound [WHICH]          Put the sound of the game in the video. WHICH is
+                                 a name above a picture, side_by_side or in_turn.
+                                 With no WHICH, you hear each picture: two, one
+                                 on each speaker; more than two, one after the
+                                 other.
+        --out FILE               Where to write the video. FILE must end in .mp4.
+        --console NAME           #{CONSOLE_CHOICES}:
+                                 which console to build a game file for.
+                                 Default: the first one the game names.
+        --on WAY                 How to show the game: emulator, interpreter,
+                                 ruby, js or native. The emulator plays the
+                                 cartridge, and is the default. The others play
+                                 the game without a cartridge.
+
       The video stays on its last picture for a moment. A video is never shorter
       than three seconds.
+
+      Film files
+
+      A film is a .rb file in the films folder that says which frames to show,
+      which buttons to hold and what to show side by side. Use one to make the
+      same video again.
+        vblank film              lists the films
+        vblank film door         makes films/door.rb
+      A word with no ending is the name of a film. A file name is a game file or
+      a cartridge file.
+
+        # films/door.rb
+        side "new", "game.gba"
+        parts 1..90, 200..240    # the frames to show
+        hold :right, on: 10..80  # a button held on those frames
+
+      Put what every film needs in film_settings.rb, in the folder of the project:
+
+        folder "films"           # where the film files are
+        out "videos"             # where the videos go (default .cache/films)
+        libs "lib"               # folders a film can require files from
+        requires "my_game"       # files to load before a film is made
+        side("ours") { MyGame.build_rom }
+        console :gba             # also lowering, sound and shell
+
+      A film says its own presses, frames and pictures. With a film, use only
+      --sound, --out, --console and --on.
     TEXT
     options_for_playing
     option :frames, banner: "N"
     option :beside, banner: "OTHER"
-    option :sound, type: :boolean, default: false
+    option :sound, type: :string, banner: "WHICH", lazy_default: VBlank::Diagnostics::FilmSound::EVERY_SIDE
+    option :on, banner: "WAY"
     option :out, banner: "FILE"
     option :slice, type: :array, banner: "NAME", default: []
-    def film(game_file)
+    def film(target = nil)
       build = lambda do |file|
         game = load_game(file)
         say "Building #{game.title} - Please wait."
         game.build_rom(progress: build_progress, settings: given_settings, console: console_to_play(game))
       end
-      VBlank::Playthroughs::CommandLine.new(options, out: $stdout, build: build).film(game_file, progress: build_progress)
+      VBlank::Playthroughs::CommandLine.new(options, out: $stdout, build: build).film(target, progress: build_progress)
     rescue VBlank::Playthroughs::CommandLine::Refused => e
       raise build_stopped(e)
     end

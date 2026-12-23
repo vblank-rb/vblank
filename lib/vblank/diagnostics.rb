@@ -26,6 +26,8 @@ require_relative "diagnostics/film"              # A film of one cartridge runni
 require_relative "diagnostics/film_reel"         # A film's pictures put together and handed to ffmpeg as they arrive
 require_relative "diagnostics/film_cartridge"    # One side of a film, brought to its first frame with a save folder of its own
 require_relative "diagnostics/film_script"       # A film written as a small file
+require_relative "diagnostics/film_settings"     # What a project's film_settings.rb sets
+require_relative "diagnostics/film_project"      # A project's films, made by name
 require_relative "diagnostics/film_shell"        # A port's shell filmed from its first start, as a side of a film
 require_relative "diagnostics/film_sound"        # The sound a film asks for, each side's in step with its frames
 # Its rake task, film_tasks.rb, is a Rakefile's and is not required here: a Rakefile requires it alone,
