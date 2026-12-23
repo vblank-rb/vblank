@@ -1806,7 +1806,7 @@ module VBlank
                 emit_effect_frame(spc, steps, effect_lanes: lanes&.effects?)
               end
               emit_voice_writes_planned(spc, plan, levels, effect_lanes: lanes&.effects?, timer_songs: !timer&.song_steps.nil?,
-                                                    effects_tick_gated: !!(timer&.silent_stops && timer.counts_effects?))
+                                                    effects_tick_gated: !!(timer&.tick_can_miss_its_forecast?))
               emit_claims(spc, levels, alone: alone, lane_levels: lanes&.levels?)
               emit_effect_tables(spc, plan, scripts, first_voices, started) if effected
               emit_song_tables(spc, plan, ends)
@@ -1818,6 +1818,10 @@ module VBlank
                 %w[timer_started effects_count_low effects_count_high effects_tick effects_next_tick song_count_low song_count_high
                    song_tick effects_share_low effects_share_high effects_added_low effects_added_high timer_marks timer_first_pending].each do |kept|
                   spc.label(kept)
+                  spc.data_bytes([0])
+                end
+                if timer.song_start_can_add_tick?
+                  spc.label("effects_tick_foreseen")
                   spc.data_bytes([0])
                 end
                 if timer.on_song_tempo
@@ -2269,6 +2273,14 @@ module VBlank
             # +at_once+ is the most effects of no group running at once (`sound_driver effects_at_once:`), nil for no cap.
             TimerClock = Data.define(:target, :effect_step, :song_steps, :starts_on_tick, :count_at_song_start, :first_start, :silent_stops,
                                      :on_song_tempo, :at_once) do
+              # Can a song's start make a wake tick the effects that the wake before did not expect
+              # to?
+              def song_start_can_add_tick? = counts_effects? && (on_song_tempo || !count_at_song_start.nil?)
+
+              # Can a wake not tick the effects when the one before expected it to? A silent tune
+              # stops the ticks, and a song's start can set the count back.
+              def tick_can_miss_its_forecast? = counts_effects? && (silent_stops || song_start_can_add_tick?)
+
               # Whether the effects have a count of ticks, either their own or the song's: a driver that names no
               # tempo for them ticks them on every wake and keeps none.
               def counts_effects? = on_song_tempo || effect_step < IR::Tunes::CLOCK_MODULUS
@@ -4337,6 +4349,7 @@ module VBlank
                 spc.ret
               end
               SoundProgram.emit_song_count_stepped(spc, timer) if timer&.song_steps
+              SoundProgram.emit_effects_marked_late(spc, plan.effects.size) if timer&.song_start_can_add_tick?
               emit_part(spc, rows_at, levels, steps, fades, drum_swells: drum_swells, sides_at: sides_at)
               emit_noise_note(spc, levels, drum_swells: drum_swells, sides: !sides_at.nil?)
               emit_reads(spc)
@@ -4785,11 +4798,18 @@ module VBlank
             def self.emit_effects_count_stepped(spc, timer, ends: false)
               return unless timer.counts_effects?
               if timer.on_song_tempo # the song's count steps here, after the song's start sets it, so the effects' tick is known to the asks
+                emit_next_tick_kept(spc)
                 emit_song_count_started(spc, timer, ends: ends)
                 spc.call("song_count_stepped")
+                spc.call("effects_marked_late")
                 return
               end
-              return emit_effects_count_stepped_with_share(spc, timer, ends: ends) if timer.count_at_song_start
+              if timer.count_at_song_start
+                emit_next_tick_kept(spc)
+                emit_effects_count_stepped_with_share(spc, timer, ends: ends)
+                spc.call("effects_marked_late")
+                return
+              end
 
               step = timer.effect_step
               spc.instance_eval do
@@ -4860,6 +4880,45 @@ module VBlank
               end
             end
 
+            # ### A tick the wake before did not see coming
+            #
+            # A wake marks the effects whose next step is due only where it works out that the next
+            # wake ticks them (effects_next_tick). A song's start on that next wake can change the
+            # answer: it can set the count, or bring a faster tempo to a count the effects share. So
+            # the wake keeps what the last one worked out, and marks the effects itself where a tick
+            # came unforeseen.
+            def self.emit_next_tick_kept(spc)
+              spc.instance_eval do
+                mov :a, abs("effects_next_tick")
+                mov abs("effects_tick_foreseen"), :a
+              end
+            end
+
+            # effects_marked_late, after the count has stepped: see emit_next_tick_kept. A is lost,
+            # and Y.
+            def self.emit_effects_marked_late(spc, count)
+              spc.label("effects_marked_late")
+              if count.positive?
+                spc.instance_eval do
+                  mov :a, abs("effects_tick")
+                  beq "late_marks_done"
+                  mov :a, abs("effects_tick_foreseen")
+                  bne "late_marks_done"
+                  mov :a, abs("effects_next_tick")
+                  mov abs("effects_tick_foreseen"), :a
+                  mov :a, imm(1) # effect_due marks only for a tick to come
+                  mov abs("effects_next_tick"), :a
+                end
+                emit_effects_marked_before_tick(spc, count, at: "late")
+                spc.instance_eval do
+                  mov :a, abs("effects_tick_foreseen")
+                  mov abs("effects_next_tick"), :a
+                  label "late_marks_done"
+                end
+              end
+              spc.ret
+            end
+
             # The effects' count where a song's start sets it (Reference::Player#step_tempo_counts, in the SPC700
             # assembler +spc+): a switch to a song, seen before the wake's count steps, sets the count and its
             # share to the driver's figure. The count adds its share while that is not nought, and its step
@@ -4927,27 +4986,27 @@ module VBlank
 
             # The end of a wake, where the next wake ticks the effects: each effect sounding whose next step is due then
             # is marked (effect_due), so voice_writes_planned looks at its voices then and no sooner.
-            def self.emit_effects_marked_before_tick(spc, count)
+            def self.emit_effects_marked_before_tick(spc, count, at: "frame")
               spc.instance_eval do
                 mov :a, abs("effects_next_tick")
-                beq "frame_marked_before_tick"
+                beq "#{at}_marked_before_tick"
                 mov direct(EFFECT), imm(0)
-                label "frame_mark_one"
+                label "#{at}_mark_one"
                 mov :y, direct(EFFECT)
                 mov :a, abs_y("effect_states")
                 cmp :a, imm(STATE_RUNNING)
-                bne "frame_mark_next"
+                bne "#{at}_mark_next"
                 mov :a, abs_y("effect_left_low")
                 or_ :a, abs_y("effect_left_high")
-                bne "frame_mark_next"
+                bne "#{at}_mark_next"
                 mov :a, :y
                 call "effect_due"
-                label "frame_mark_next"
+                label "#{at}_mark_next"
                 inc direct(EFFECT)
                 mov :a, direct(EFFECT)
                 cmp :a, imm(count)
-                bne "frame_mark_one"
-                label "frame_marked_before_tick"
+                bne "#{at}_mark_one"
+                label "#{at}_marked_before_tick"
               end
             end
 
@@ -7281,7 +7340,7 @@ module VBlank
                   bne "voices_effect_asked"
                   mov :a, abs_y("effect_states")
                   and_ :a, imm(STATE_RUNNING)
-                  if effects_tick_gated # marked for a tick the wake's level has since taken away: no step is played, so none is written
+                  if effects_tick_gated # marked for a tick the wake has since taken away: no step is played, so none is written
                     beq "voices_effect_idle"
                     mov :a, abs("effects_tick")
                     bne "voices_effect_ticks"

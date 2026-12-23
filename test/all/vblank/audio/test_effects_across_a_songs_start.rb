@@ -2,10 +2,10 @@
 
 require "test_helper"
 
-# A sound effect on a sound driver's timer while the game changes its songs. A song's start
-# can change what the effects count: its tempo, under `effects_tempo: :song`, and the count itself,
-# where the driver sets it (`tick_count_at_song_start:`). Every run plays each game and is held to
-# the interpreter, which is the answer key.
+# A sound effect sounding while the game changes its songs, on a sound driver's timer. A song's
+# start can change what the effects count: its tempo, under `effects_tempo: :song`, and the count
+# itself, where the driver sets it (`tick_count_at_song_start:`). Every run plays each game and is
+# held to the interpreter, which is the answer key.
 #
 # The effect has eight notes, one each two ticks, at 40 ticks a second. Song 0 is four ticks at 10 a
 # second and plays once. Song 1 ticks 76 times a second.
@@ -71,6 +71,17 @@ class TestEffectsAcrossASongsStart < Minitest::Test
         acts = [[3, [:play, 0]], [40, :chime]]
 
         assert_operator chime_notes(acts, effects_tempo: tempo, tick_count_at_song_start: start), :>, 0, start
+      end
+    end
+
+    define_method(:"test_an_effect_sounding_as_a_song_starts_#{tempo}") do
+      START_COUNTS.each do |start|
+        driver = { effects_tempo: tempo, tick_count_at_song_start: start }
+        [
+          [[3, :chime], [8, [:play, 1]]],
+          [[3, [:play, 0]], [10, :chime], [13, [:play, 1]]],
+          [[3, [:play, 1]], [6, :stop], [10, :chime], [13, [:play, 1]]]
+        ].each { |acts| assert_operator chime_notes(acts, **driver), :>, 0, "#{start} #{acts}" }
       end
     end
   end
