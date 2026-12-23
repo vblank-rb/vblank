@@ -185,7 +185,8 @@ module VBlank
         unreached = @builder.object_step_variable(:unreached)
         unreached.write_value(0)
         each_slot([@room]) do |room, at|
-          record_if((room.holders[at] <= 0) & (room.made_on[at] != PASS_OF_REACHABLE) & !room.touched_this_pass(at)) { unreached.write_value(1) }
+          unheld = (room.holders[at] <= 0) & (room.made_on[at] != PASS_OF_REACHABLE)
+          record_if(unheld & !room.made_or_freed_in_pass(at)) { unreached.write_value(1) }
         end
         @cycles.each_with_index.reverse_each do |cycle, number|
           each_slot(cycle.rooms) do |room, at|
@@ -206,7 +207,7 @@ module VBlank
       def mark_reachable_objects!
         rounds(@holding) do |again|
           each_slot(@holding) do |room, at|
-            reached = (room.holders[at] > 0) | room.touched_this_pass(at)
+            reached = (room.holders[at] > 0) | room.made_or_freed_in_pass(at)
             record_if((room.made_on[at] > ObjectRoom::PASS_HOLDING_NOTHING) & reached) do
               room.made_on[at] = PASS_OF_REACHABLE
               room.held_rooms_by_field.each_key do |name|

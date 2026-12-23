@@ -268,7 +268,7 @@ module VBlank
       def freed_and_holding(at) = (@holders[at] == 0) & (@made_on[at] != @pass) & (@made_on[at] > PASS_HOLDING_NOTHING)
 
       # Was slot +at+ made, or let go of, in this pass? A test the game makes.
-      def touched_this_pass(at) = @made_on[at] == @pass
+      def made_or_freed_in_pass(at) = @made_on[at] == @pass
 
       # Each field of the object in slot +at+ lets go of what it holds. No local of the pass can read
       # what it held (the class comment), so a slot that nothing else holds is free at once.
