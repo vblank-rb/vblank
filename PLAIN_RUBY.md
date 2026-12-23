@@ -230,7 +230,7 @@ game_loop do
 end
 ```
 
-A thing with a picture can do more: `overlaps?` to test a hit, `move` and `clamp_to_screen`, and the Array can stop its things at walls with `blocked_by`. The reference pages `ArrayOfThings` and `Thing` tell each of these.
+A thing with a picture can do more: `overlaps?` to test a hit, `move` and `clamp_to_screen`, and the Array can stop its things at walls with `blocked_by`. The reference tells the rest: see `ArrayOfThings#blocked_by` for what the Array does, and `Thing#move` for what one thing does.
 
 ### When the Array is full
 
