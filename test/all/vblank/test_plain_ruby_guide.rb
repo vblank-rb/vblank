@@ -25,7 +25,8 @@ module WrittenExamples
     while index < lines.length
       text = lines[index]
       if text.start_with?("```")
-        kind = text.strip.delete_prefix("```")
+        # The first word is the language; the rest is for the website (`picture=loop`).
+        kind = text.strip.delete_prefix("```").split.first
         start = index
         index += 1
         body = []
@@ -47,11 +48,26 @@ module WrittenExamples
   end
 
   # Builds +example+ as a game block written in a file of its own, as a game is, and plays it.
+  # An example that is a whole game file, naming its game with `VBlank.game`, is loaded as one.
   private def build_and_play(example, folder)
     path = File.join(folder, "guide_#{example.line}.rb")
+    if whole_file?(example)
+      File.write(path, example.code)
+      return game_player.run(whole_game(path).program, frames: 2)
+    end
+
     File.write(path, "proc do\n#{example.code}end\n")
     block = RubyVM::InstructionSequence.compile_file(path).eval
     build_and_play_compiled(block)
+  end
+
+  private def whole_file?(example) = example.code.include?("VBlank.game ")
+
+  # The game a whole file at +path+ names with a constant of its own.
+  private def whole_game(path)
+    space = Module.new
+    load path, space
+    space.constants.map { |name| space.const_get(name) }.grep(VBlank::Cartridge::Game).fetch(0)
   end
 
   private def build_and_play_compiled(block)
@@ -180,6 +196,51 @@ class TestPlainRubyGuide < Minitest::Test
     assert_equal :original, Object.const_get(:GUIDE_RESTORE_PROBE)
   ensure
     Object.send(:remove_const, :GUIDE_RESTORE_PROBE) if Object.const_defined?(:GUIDE_RESTORE_PROBE) # rubocop:disable VBlank/ReachAround -- the probe is this test's own
+  end
+
+  # The first worked example that has +words+ in it, played for +frames+ with +keys+ held.
+  private def play_example(words, frames:, keys: [])
+    example = game_examples(GUIDE).find { |found| found.code.include?(words) }
+    Dir.mktmpdir do |folder|
+      path = File.join(folder, "played.rb")
+      File.write(path, whole_file?(example) ? example.code : "Played = VBlank.game(\"PLAYED\", consoles: %i[gba]) do\n#{example.code}end\n")
+      player = keys.reduce(game_player) { |held, key| held.hold(key) }
+      player.run(whole_game(path).program, frames: frames)
+    end
+  end
+
+  # The top left corner of the +color+ square on +played+'s screen.
+  private def square_at(played, color)
+    wanted = VBlank::Graphics::Color.resolve(color)
+    (0...160).each do |y|
+      x = (0...240).find { |across| played.screen.pixel(across, y) == wanted }
+      return [x, y] if x
+    end
+    nil
+  end
+
+  def test_the_basket_catches_the_apple_it_is_under_and_misses_the_one_it_left
+    assert_equal 1, play_example("Catch =", frames: 90)[:score]
+
+    away = play_example("Catch =", frames: 90, keys: [:left])
+
+    assert_equal 0, away[:score]
+    assert_equal 0, away[:basket]
+  end
+
+  def test_the_wave_slides_along
+    refute_equal square_at(play_example("Math.sin", frames: 4), :cyan),
+                 square_at(play_example("Math.sin", frames: 10), :cyan)
+  end
+
+  def test_six_balls_move_and_stay_on_the_screen
+    early = square_at(play_example("Ball = Struct", frames: 10), :red)
+    later = square_at(play_example("Ball = Struct", frames: 20), :red)
+
+    assert_equal [20, 10], [later[0] - early[0], later[1] - early[1]]
+
+    long_after = play_example("Ball = Struct", frames: 400)
+    %i[red yellow green cyan magenta white].each { |color| refute_nil square_at(long_after, color), "#{color} left" }
   end
 
   def test_every_example_builds_and_every_refusal_says_what_the_guide_quotes

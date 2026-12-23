@@ -1,24 +1,89 @@
 # Plain Ruby in a game
 
-Write the game as Ruby. Setup runs once, as Ruby, while VBlank builds the game, and the code in the game blocks (`game_loop`, `scene`, `func`, `every`, `after`, `repeat`, `each_pass`, a timer's `on_tick` and a menu's `item`) is compiled from its tree and played by the console every frame. A name that game code changes is a number the game keeps. A name nothing in game code changes stays plain Ruby and costs nothing.
+Your game is a Ruby program. You write it with variables, `if`, Arrays and Structs, as you write any Ruby. VBlank turns it into a game for a real console, and you do not have to learn how the console works first.
 
-```ruby
-screen :bitmap
-size = 8 * 2               # worked out once, while building
-hp = 3                     # a number the game keeps
+## A whole game
+
+Move the basket left and right, and catch the apples as they fall. This is the whole file.
+
+```ruby picture=loop frames=150
+require "vblank"
+
+Catch = VBlank.game "CATCH", consoles: %i[gba] do
+  screen :bitmap, tear_free: true
+  basket = 105
+  apple_x = 100
+  apple_y = 0
+  score = 0
+
+  game_loop do
+    basket -= 4 if held(:left)
+    basket += 4 if held(:right)
+    basket = basket.clamp(0, 208)
+
+    apple_y += 2
+    if apple_y > 138
+      score += 1 if apple_x.between?(basket - 8, basket + 32)
+      apple_x = rand(0..232)
+      apple_y = 0
+    end
+
+    clear_screen :black
+    draw_text "SCORE #{score}", 8, 8, :white, digits: 3
+    draw_rect_at apple_x, apple_y, 8, 8, :red
+    draw_rect_at basket, 146, 32, 8, :yellow
+  end
+end
+
+Catch.write_if_main
+```
+
+Save it as `catch.rb` and type `vblank run catch.rb` to play it in a window. `ruby catch.rb` makes `catch.gba`, which plays on a Game Boy Advance or in an emulator. `held`, `draw_text` and the other drawing words come from VBlank. The rest is Ruby.
+
+## Once, then every frame
+
+A game has two parts. The lines above `game_loop` are setup: they run once, on your computer, while the game is built. The lines inside `game_loop` are the game: the console runs them again and again, sixty times a second.
+
+So do your thinking in setup, with anything Ruby has, and let the game use the answers. Here `Math.sin` works out a wave one time, and the game slides it along.
+
+```ruby picture=loop frames=24
+screen :bitmap, tear_free: true
+wave = (0...24).map { |i| 76 + (Math.sin(i * Math::PI / 12) * 50).round }
+step = 0
+
 game_loop do
-  hp -= 1 if pressed(:a)   # tested and changed on every pass
+  step += 1
   clear_screen :black
-  draw_rect_at 10, 10, size, size, :red if hp > 0
-  draw_text "HP #{hp}", 10, 60, :white, digits: 2
+  24.times do |i|
+    draw_rect_at i * 10, wave[(i + step) % 24], 8, 8, :cyan
+  end
 end
 ```
 
-Numbers, `if`, `while` and `each` loops, `case`, Arrays, Hashes, Structs and small classes with methods work as Ruby says. What cannot work stops the build with a message that names the line and says what to write instead. The compiler explains each gap at build time, in its own message, so this page lists only what it refuses most often. `plain_ruby:` is gone from `VBlank.game`: there is one way to build plain Ruby, and a game that names the setting is told to take it out.
+## Keep many things in an Array
 
-`zip` of Arrays that setup makes and the game never changes is built: `names.zip(spots).each { |name, spot| ... }` walks two Arrays side by side, as Ruby does, and an Array that is shorter gives nil for the pairs it has no item for. `zip` of an Array the game changes is refused.
+Give each thing its fields with a `Struct`, keep them in an Array, and walk it with `each`. Here are six balls, each with a place, a direction and a color of its own.
 
-Setup can make its lines in a loop, such as `Array.new(3) { |i| draw_number i, 8 + (i * 24), 8, :white }` or `names.map.with_index { |name, i| ... }`. Some lines read a number again on each frame, for example a number on the HUD of a tiled screen, or the `rate:` of a sprite. In a loop, such a line can use the number of the loop. It can also use values that the game never changes. Do not set a local in the loop from a number that the game changes, such as `n = score`. The local keeps its first value, and the line shows that value on each frame. To show the number as it changes, give the line the number itself: `draw_number score, 8, 8, :white`.
+```ruby picture=loop frames=120
+Ball = Struct.new(:x, :y, :dx, :dy, :color)
+
+screen :bitmap, tear_free: true
+colors = %i[red yellow green cyan magenta white]
+balls = colors.map.with_index do |color, i|
+  Ball.new(20 + (i * 36), 20 + (i * 18), 2, i.even? ? 1 : -1, color)
+end
+
+game_loop do
+  clear_screen :black
+  balls.each do |ball|
+    ball.x += ball.dx
+    ball.y += ball.dy
+    ball.dx = -ball.dx unless ball.x.between?(1, 231)
+    ball.dy = -ball.dy unless ball.y.between?(1, 151)
+    draw_rect_at ball.x, ball.y, 8, 8, ball.color
+  end
+end
+```
 
 ## Refused
 
