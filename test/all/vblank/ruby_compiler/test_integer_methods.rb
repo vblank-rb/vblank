@@ -104,21 +104,27 @@ class TestIntegerMethods < Minitest::Test
     end
   end
 
+  # `size` is held to a 64-bit Ruby's answers on every machine, so these two ask no Ruby: the one
+  # running the suite answers 4 on Windows.
   def test_size_of_a_number_is_eight
-    agrees("hp.size", reads: %i[a b], passes: 5) do
+    player = played_game(5) do
       hp = 3
-      a = b = 0
+      a = b = c = d = 0
       game_loop do
         hp = hp * 7 - 2
         hp = 5 if hp > 1000
         a = hp.size
         b = 255.size + (-hp).size
+        [1, 255].each { |n| c = n.size }
+        d = (1 << 70).size
       end
     end
+
+    assert_equal [8, 16, 8, 9], %i[a b c d].map { |read| player[read] }
   end
 
   def test_size_of_a_place_that_holds_text_and_then_a_number
-    agrees("x.size, x \"AB\" then 7", reads: %i[a b], passes: 6) do
+    player = played_game(5) do
       m = a = b = 0
       x = "AB"
       game_loop do
@@ -128,6 +134,8 @@ class TestIntegerMethods < Minitest::Test
         b = x.size
       end
     end
+
+    assert_equal [2 + 8 + 2 + 8 + 2, 2], [player[:a], player[:b]]
   end
 
   def test_digits_of_a_negative_number_stops

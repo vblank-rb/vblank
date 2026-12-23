@@ -83,6 +83,12 @@ module VBlank
 
       module_function
 
+      # What `number.size` answers in a game: the number's bytes, and 8 where it needs fewer, as a
+      # 64-bit Ruby answers. The Ruby building the game answers 4 for a small number on Windows,
+      # and a game builds the same on every machine.
+      # Setup is plain Ruby, so a `size` asked there is still the building machine's own.
+      def integer_bytes(number) = [(number.abs.bit_length + 7) / 8, 8].max
+
       # Is +receiver+ a port's Labels? Asked by the class's name, since only a game that reads an
       # original loads it.
       def labels?(receiver) = receiver.class.name == "VBlank::Original::Labels"

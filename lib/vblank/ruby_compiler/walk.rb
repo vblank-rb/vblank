@@ -2632,6 +2632,8 @@ module VBlank
       end
 
       def pure_call(node, receiver, name, arguments, keywords)
+        return CoreEffects.integer_bytes(receiver) if name == :size && receiver.is_a?(Integer) && arguments.empty?
+
         Calls.apply(receiver, name, arguments, keywords)
       rescue StandardError => e
         @builder.stop_here!("#{place(node)}: #{e.message} (#{e.class})")
