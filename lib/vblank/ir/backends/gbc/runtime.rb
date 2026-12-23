@@ -153,10 +153,11 @@ module VBlank
           # +clamps_outside+ means it holds a number between ends of up to two bytes
           # (Lowering#clamps_outside?), +clamps_to_floor+ that it holds one at a floor alone
           # (Lowering#clamps_to_floor?). +far_words+ means it reads a picked cell from a banked table
-          # (Lowering#reads_far_words?). +bank_color_walk+ means its walk of the colours is kept in
-          # a bank and called there (GBC#roomier_view). +walks_by_share+ means a fade or a tint of
-          # it moves by a share (Lowering#walks_by_share?). +walks_colors+ is as for #reserve.
-          # +sprite_roles+ is how many
+          # (Lowering#reads_far_words?). +far_copies+ is the copy it carries to fill a list from a
+          # table kept in the banks, or nil (Lowering#bank_copy_form). +bank_color_walk+ means its
+          # walk of the colours is kept in a bank and called there (GBC#roomier_view).
+          # +walks_by_share+ means a fade or a tint of it moves by a share (Lowering#walks_by_share?).
+          # +walks_colors+ is as for #reserve. +sprite_roles+ is how many
           # bytes of a sprite's on, scene and pose it reads (GBC::NarrowVariables::Roles), whole when none.
           # +rects_by_edges+ and +rects_by_size+ mean it paints a rectangle given its edges and one given
           # its size (Lowering#paints_rects_by_edges?), so the runtime carries the entry for each.
@@ -170,15 +171,13 @@ module VBlank
                        queue_sets: false, half_queue_sets: false,
                        sprites_over_picture: false, indexes_in_banks: false, byte_divides: false, saves: false, save_list_moves: false, list_packs: false,
                        clamps_outside: false, clamps_to_floor: false, far_words: false, walks_colors: false, channel_fades: false,
-                       sprite_roles: nil, shadow_map: false, drops_cells: false, rects_by_edges: false, rects_by_size: false,
+                       sprite_roles: nil, shadow_map: false, drops_cells: false, rects_by_edges: false, rects_by_size: false, far_copies: nil,
                        walks_by_share: false, bank_color_walk: false)
             # A game whose songs are kept in banks notes every bank the runtime puts in view, for the
             # music player to put back (SM83#select_rom_bank, Music::BANK_NOTED); one that plays a
             # recording writes down every bank put in view, for the timer to put back (Runtime::Clips).
-            noted = memory[Music::BANK_NOTED] if Music.banked?(memory)
             shown = memory[Clips::SHOWN] if Clips.any?(memory)
-            timer_shown = memory[DriverTimer::SHOWN] if DriverTimer.any?(memory)
-            asm = SM83.new("runtime", home: :fixed, bank_noted_at: noted, bank_shown_at: shown || timer_shown)
+            asm = SM83.new("runtime", home: :fixed, **bank_switch_notes(memory))
             aside = SM83.new("boot_aside", home: :banked) if DriverTimer.requests?(memory)
             walk = SM83.new("color walk", home: :banked) if bank_color_walk && walks_colors
             Boot.emit(asm, main: "rt_main", clips: !shown.nil?, backdrop: art.backdrop_at_power_on, memory: memory, aside: aside)
@@ -189,7 +188,7 @@ module VBlank
             Frame.emit(asm, memory, together: together, count_at: count_at, songs: songs, rows_bent: rows_bent)
             Lists.emit(asm, memory, fills: fills, queues: queues, half_queues: half_queues,
                                     save_moves: save_list_moves, packs: list_packs, queue_sets: queue_sets,
-                                    half_queue_sets: half_queue_sets)
+                                    half_queue_sets: half_queue_sets, far_copies: far_copies)
             Picture.emit(asm, memory, sprite_tiles: art.sprite_tiles.length, background_tiles: art.background_tiles.length,
                                       runs: runs, drawn_palettes: drawn_palettes, lends: art.lending,
                                       palettes_in_use: art.palettes_in_use, groups: art.groups?, bar_rows: bar_rows,
@@ -224,6 +223,14 @@ module VBlank
             [*Boot.vector_sections(clips: !shown.nil?, dark: Frame.dark?(memory),
                                    timer: DriverTimer.any?(memory) && !LineWakes.any?(memory)), asm.section, *Paint.table_sections(maps: art.square_maps),
              *aside&.section, *walk&.section]
+          end
+
+          # Where the runtime writes down each bank it puts in view, for SM83.new: nil for what no
+          # interrupt of the game's needs.
+          def bank_switch_notes(memory)
+            shown = memory[Clips::SHOWN] if Clips.any?(memory)
+            shown ||= memory[DriverTimer::SHOWN] if DriverTimer.any?(memory)
+            { bank_noted_at: (memory[Music::BANK_NOTED] if Music.banked?(memory)), bank_shown_at: shown }
           end
 
           # What a game needs before its first line: its variables that do not start at nought,

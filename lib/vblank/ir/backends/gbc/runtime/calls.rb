@@ -140,6 +140,10 @@ module VBlank
             # is the top bits of the entry's offset and its place in the part is the bottom ones.
             TABLE_PART_BYTES = 8192
 
+            # What a part of a table kept in the banks takes in view: an entry of the table's list
+            # of parts, its address and its bank.
+            PART_PLACE_BYTES = 3
+
             # The entry DE bytes into a big table, read by the reader at BC: HL is the table's list
             # of parts. A table of up to 64 kilobytes, so eight parts at most, comes here; a bigger
             # one comes to rt_far_read_part, below.

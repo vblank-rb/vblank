@@ -352,12 +352,10 @@ module VBlank
           moved += spans.sum(BACKGROUND_COLORS) if later.bank_background_colors && !view.bank_background_colors
           if later.banked_table_bytes < view.banked_table_bytes
             # A table in the banks keeps where each of its parts is in view, three bytes at least.
-            # One a list is filled from stays in view.
-            copied = lowering.tables_copied_to_lists.map { |name| "table #{name}" }
             tables = spans.select(GAME_TABLES) do |bytes, label|
-              bytes >= later.banked_table_bytes && !copied.include?(label)
+              bytes >= lowering.banked_table_floor(label.delete_prefix("table "), later.banked_table_bytes)
             end
-            moved += tables.sum { |bytes| bytes - 3 }
+            moved += tables.sum { |bytes| bytes - Runtime::Calls::PART_PLACE_BYTES }
           end
           moved
         end
@@ -455,6 +453,7 @@ module VBlank
                                              clamps_outside: lowering.clamps_outside?,
                                              clamps_to_floor: lowering.clamps_to_floor?,
                                              far_words: lowering.reads_far_words?,
+                                             far_copies: lowering.bank_copy_form,
                                              walks_by_share: lowering.walks_by_share?,
                                              bank_color_walk: view.bank_color_walk,
                                              walks_colors: lowering.walks_colors?, channel_fades: lowering.fades_by_channel?,

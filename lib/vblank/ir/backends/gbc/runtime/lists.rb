@@ -30,6 +30,10 @@ module VBlank
             # work memory never holds a list of more than 65,535 slots.
             FIELD_BYTES = 2
 
+            # Added to the kept number rt_list_copy is given (Lowering::TABLE_KEPT) for a table kept
+            # in the banks: it is then handed the table's list of parts rather than the table.
+            COPY_FROM_BANK = 0x100
+
             # The word in the names of the quick routines for a list whose slots are this many bytes
             # (#emit_narrow_push, #emit_narrow_item).
             NARROW_WIDTHS = { 1 => "byte", 2 => "half" }.freeze
@@ -39,12 +43,13 @@ module VBlank
             # +fills+ means the game fills a list through rt_list_fill (Lowering#fills_lists?),
             # +queues+ that it pushes bytes or takes from a front (Lowering#keeps_queues?), and
             # +half_queues+ that it pushes onto a list of halves or takes from one's front
-            # (Lowering#keeps_half_queues?).
+            # (Lowering#keeps_half_queues?). +far_copies+ is the copy it carries to fill a list from
+            # a table kept in the banks, or nil (Lowering#bank_copy_form).
             def emit(asm, memory, fills: false, queues: false, half_queues: false, save_moves: false, packs: false, queue_sets: false,
-                     half_queue_sets: false)
+                     half_queue_sets: false, far_copies: nil)
               q = Quick.for(memory)
               emit_helpers(asm, memory, q)
-              emit_routines(asm, memory, q, fills)
+              emit_routines(asm, memory, q, fills, far_copies)
               emit_save_moves(asm, memory, q) if save_moves
               emit_list_pack(asm, memory, q) if packs
               widths = NARROW_WIDTHS.keys.select { |width| width == 1 ? queues : half_queues }
@@ -272,7 +277,7 @@ module VBlank
               asm.call("rt_take_args")
             end
 
-            def emit_routines(asm, memory, q, fills)
+            def emit_routines(asm, memory, q, fills, far_copies)
               # rt_list_empty(list)
               asm.label("rt_list_empty")
               emit_args_read(asm, 1)
@@ -400,7 +405,7 @@ module VBlank
               asm.jump("rt_list_fault")
 
               emit_fill(asm, memory, q) if fills
-              emit_copy(asm, memory, q)
+              emit_copy(asm, memory, q, far_copies)
             end
 
             # A queue of bytes is the commonest list on a machine this small, and the routines above
@@ -828,7 +833,7 @@ module VBlank
 
             # rt_list_copy(list, table, kept, table_length, at, count): the list made to hold the
             # +count+ entries of the table from +at+ (held inside the table), oldest first.
-            def emit_copy(asm, memory, q)
+            def emit_copy(asm, memory, q, far_copies)
               asm.label("rt_list_copy")
               emit_args_read(asm, 6)
               asm.load(:a, arg_at(memory, 0, 6))
@@ -892,6 +897,7 @@ module VBlank
               asm.load_high(q.length + 1, :a)
               asm.call("rt_list_close")
               asm.load(:de, 0)
+              emit_copy_from_bank_test(asm, memory) if far_copies
               asm.label("rt_list_copy_loop")
               asm.load_high(:a, count) # done when the slot reaches the count
               asm.cp_a(:e)
@@ -950,6 +956,189 @@ module VBlank
                 asm.load_high(q.entry + i, :a)
               end
               asm.ret
+              emit_copy_from_bank(asm, memory, far_copies) if far_copies
+            end
+
+            # Where rt_list_copy goes on for a table kept in the banks (COPY_FROM_BANK), before its
+            # first entry, with DE the first slot.
+            def emit_copy_from_bank_test(asm, memory)
+              asm.load_high(:a, arg(memory, 2, 6) + 1)
+              asm.and_a(:a)
+              asm.jump(:nz, "rt_list_copy_banked")
+            end
+
+            # rt_list_copy_banked, in the one of its two forms the game's tables ask for. Either way
+            # the bank in view is noted as rt_far_read notes it (Memory::CURRENT_BANK, then the
+            # controller), so whatever interrupts the copy puts the table's bank back, and the
+            # caller's bank is put back after. The copy's own loop copies the entries, at the same
+            # cost an item as from a table in view, so a copy from a bank pays a fixed cost.
+            def emit_copy_from_bank(asm, memory, form)
+              case form
+              when :one_part then emit_copy_from_one_part(asm, memory)
+              when :across_parts then emit_copy_across_parts(asm, memory)
+              end
+            end
+
+            # Every table copied from a bank is one part, whole in its bank (Pan Docs, "MBC5": the
+            # window at 0x4000 shows one bank at a time). The table's argument, which holds its list
+            # of parts, is given the part's address, and the part's bank is put in view.
+            def emit_copy_from_one_part(asm, memory)
+              table = arg(memory, 1, 6)
+              asm.label("rt_list_copy_banked")
+              asm.load_high(:a, Memory::CURRENT_BANK)
+              asm.push(:af)
+              asm.load_high(:a, table)
+              asm.load(:l, :a)
+              asm.load_high(:a, table + 1)
+              asm.load(:h, :a)
+              asm.load(:a, [:hli])
+              asm.load(:c, :a)
+              asm.load(:a, [:hli])
+              asm.load(:b, :a) # BC = where the table is, HL at its bank
+              asm.load(:a, :c)
+              asm.load_high(table, :a)
+              asm.load(:a, :b)
+              asm.load_high(table + 1, :a)
+              asm.load(:a, [:hl])
+              asm.load_high(Memory::CURRENT_BANK, :a)
+              asm.select_rom_bank
+              asm.call("rt_list_copy_loop")
+              emit_caller_bank_back(asm)
+            end
+
+            # The bank the caller had in view, kept on the stack, put back, and the copy done.
+            def emit_caller_bank_back(asm)
+              asm.pop(:af)
+              asm.load_high(Memory::CURRENT_BANK, :a)
+              asm.select_rom_bank
+              asm.ret
+            end
+
+            # A table longer than a part (Runtime::Calls::TABLE_PART_BYTES) is cut into several,
+            # each in a bank of its own choosing. A run is made of the entries that lie in one part:
+            # its bank put in view, the table's argument pointed so the entry at index i is read
+            # where the part has it, and the count's argument set to the slot the run ends before.
+            # So a copy pays a little more for each part it reaches.
+            #
+            # The table's length, which is not needed once the first entry is found, keeps the list
+            # of parts and the count of the whole copy.
+            def emit_copy_across_parts(asm, memory)
+              table = arg(memory, 1, 6)
+              kept = arg(memory, 2, 6)
+              parts = arg(memory, 3, 6)
+              total = parts + 2
+              at = arg(memory, 4, 6)
+              count = arg(memory, 5, 6)
+              part_high = Calls::TABLE_PART_BYTES >> 8 # a part's size, in high bytes
+              part_shift = Calls::TABLE_PART_BYTES.bit_length - 1
+              asm.label("rt_list_copy_banked")
+              asm.load_high(:a, Memory::CURRENT_BANK)
+              asm.push(:af)
+              [[table, parts], [count, total]].each do |from, to|
+                2.times do |i|
+                  asm.load_high(:a, from + i)
+                  asm.load_high(to + i, :a)
+                end
+              end
+              # DE = the next slot; done when it has reached the whole count.
+              asm.label("rt_list_copy_part")
+              asm.load_high(:a, total)
+              asm.cp_a(:e)
+              asm.jump_relative(:nz, "rt_list_copy_more")
+              asm.load_high(:a, total + 1)
+              asm.cp_a(:d)
+              asm.jump(:z, "rt_list_copy_parts_done")
+              asm.label("rt_list_copy_more")
+              # HL = the entry's offset in bytes: (at + DE) × the entry's size.
+              asm.load_high(:a, at)
+              asm.add_a(:e)
+              asm.load(:l, :a)
+              asm.load_high(:a, at + 1)
+              asm.adc_a(:d)
+              asm.load(:h, :a)
+              asm.load_high(:a, kept)
+              asm.cp_a(2)
+              asm.jump_relative(:c, "rt_list_copy_offset")
+              asm.add_hl(:hl)
+              asm.cp_a(4)
+              asm.jump_relative(:c, "rt_list_copy_offset")
+              asm.add_hl(:hl)
+              asm.label("rt_list_copy_offset")
+              asm.push(:de)
+              asm.push(:hl)
+              # C = the part's number, the offset's bits from a part's size up.
+              asm.load(:a, :h)
+              (16 - part_shift).times { asm.rlca }
+              asm.and_a((1 << (16 - part_shift)) - 1)
+              asm.load(:c, :a)
+              asm.add_a(:a)
+              asm.add_a(:c) # Calls::PART_PLACE_BYTES a part
+              asm.load(:e, :a)
+              asm.load(:d, 0)
+              asm.load_high(:a, parts)
+              asm.load(:l, :a)
+              asm.load_high(:a, parts + 1)
+              asm.load(:h, :a)
+              asm.add_hl(:de)
+              asm.load(:a, [:hli])
+              asm.load(:e, :a)
+              asm.load(:a, [:hli])
+              asm.load(:d, :a) # DE = where the part starts
+              asm.load(:a, [:hl])
+              asm.load_high(Memory::CURRENT_BANK, :a)
+              asm.select_rom_bank
+              # The table's argument: the part's start less the bytes of the parts before it, so
+              # the loop's sum of it and an offset lands in the part.
+              asm.load(:a, :c)
+              (16 - part_shift).times { asm.rrca } # C × a part's size, in high bytes
+              asm.load(:b, :a)
+              asm.load(:a, :e)
+              asm.load_high(table, :a)
+              asm.load(:a, :d)
+              asm.sub_a(:b)
+              asm.load_high(table + 1, :a)
+              # HL = the bytes from the offset to the end of its part, then the entries in them.
+              asm.pop(:hl)
+              asm.load(:a, :h)
+              asm.and_a(part_high - 1)
+              asm.load(:h, :a)
+              asm.xor_a(:a)
+              asm.sub_a(:l)
+              asm.load(:l, :a)
+              asm.load(:a, part_high)
+              asm.sbc_a(:h)
+              asm.load(:h, :a)
+              asm.load_high(:a, kept)
+              asm.cp_a(2)
+              asm.jump_relative(:c, "rt_list_copy_entries")
+              asm.srl(:h)
+              asm.rr(:l)
+              asm.cp_a(4)
+              asm.jump_relative(:c, "rt_list_copy_entries")
+              asm.srl(:h)
+              asm.rr(:l)
+              asm.label("rt_list_copy_entries")
+              asm.pop(:de)
+              # The run ends before slot DE + the entries, held to the whole count.
+              asm.add_hl(:de)
+              asm.load_high(:a, total)
+              asm.sub_a(:l)
+              asm.load_high(:a, total + 1)
+              asm.sbc_a(:h)
+              asm.jump_relative(:nc, "rt_list_copy_run")
+              asm.load_high(:a, total)
+              asm.load(:l, :a)
+              asm.load_high(:a, total + 1)
+              asm.load(:h, :a)
+              asm.label("rt_list_copy_run")
+              asm.load(:a, :l)
+              asm.load_high(count, :a)
+              asm.load(:a, :h)
+              asm.load_high(count + 1, :a)
+              asm.call("rt_list_copy_loop") # back with DE at the slot the run ended before
+              asm.jump("rt_list_copy_part")
+              asm.label("rt_list_copy_parts_done")
+              emit_caller_bank_back(asm)
             end
 
             # A whole list moved between save memory and work memory as a block (IR save_load_list,

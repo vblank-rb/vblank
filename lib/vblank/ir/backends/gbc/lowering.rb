@@ -361,9 +361,30 @@ module VBlank
             [data_section, *banked_table_sections, *routines, *timers, *bend_routine, *main, *clock_sections, *columns]
           end
 
-          # The names of the tables a list is filled from, which stay in view however big they are
-          # (#banked_tables).
+          # The names of the tables a list is filled from.
           def tables_copied_to_lists = @reachable.filter_map { |node| node.table if node.kind == :list_copy }
+
+          # The copy the runtime carries for the game to fill a list from a table kept in the banks
+          # (Runtime::Lists#emit_copy_from_bank): nil where it fills from none.
+          def bank_copy_form
+            copied = tables_copied_to_lists & banked_tables
+            copy_form_for(copied.map { |name| @tables.fetch(name) }) unless copied.empty?
+          end
+
+          # How big the table named +name+ must be to go to a bank in a try that sends tables of
+          # +step_bytes+ there. A table that is only copied into lists pays for its bank once a copy,
+          # not once an item, so at the smallest step it goes as soon as it takes less in view in a
+          # bank than not: its list of parts is all it leaves there.
+          #
+          # A table that is copied and also read by index stays in view in the first try, however
+          # big it is, so that a game that fits reads it no slower. It goes in a later try by its
+          # size.
+          def banked_table_floor(name, step_bytes)
+            return Float::INFINITY if step_bytes == BANKED_TABLE_BYTES && copied_and_indexed?(name)
+            return step_bytes unless step_bytes == SMALLER_BANKED_TABLE_BYTES.min && copied_only?(name)
+
+            Runtime::Calls::PART_PLACE_BYTES + 1
+          end
 
           # Does the game count the frames its screen is off for, from power-on to its first frame
           # (Runtime::Frame#emit_dark_start)? A game that reads `frames_since_power_on` and waits for
@@ -562,9 +583,13 @@ module VBlank
           # rest. A table at least this big is kept in banks instead, cut into parts so that one
           # bigger than a bank still fits (Runtime::Calls::TABLE_PART_BYTES), and a read of it
           # finds its part and puts that part's bank in view (rt_far_read_parts): a few dozen more
-          # instructions a read, and none for a small table. A table a list is filled from stays
-          # in view, since the list's copy reads it in a loop of its own.
+          # instructions a read, and none for a small table. A list filled from such a table is
+          # copied a part at a time (Runtime::Lists#emit_copy_from_bank).
           BANKED_TABLE_BYTES = 1024
+
+          # A copy finds an entry's part from its offset, two bytes, so a table past this stays in
+          # view.
+          MOST_COPIED_BANKED_BYTES = 0x10000
 
           # Many smaller tables can come to the same. A game they do not fit in view for is built
           # again with tables of each of these sizes going to banks too, the bigger first, so its
@@ -576,13 +601,54 @@ module VBlank
           def banked_tables
             @banked_tables ||= begin
               copied = tables_copied_to_lists
-              tables_read.filter_map do |table|
-                next if copied.include?(table.name)
-
-                bytes, = table_keeping(table)
-                table.name if bytes * table.values.length >= @banked_table_bytes
+              sized = tables_read.reject { |table| held_picture_table?(table) }.select do |table|
+                bytes = table_bytes(table)
+                bytes >= banked_table_floor(table.name, @banked_table_bytes) &&
+                  !(copied.include?(table.name) && bytes > MOST_COPIED_BANKED_BYTES)
               end
+              from_lists = sized.select { |table| copied.include?(table.name) }
+              sized -= from_lists unless copy_from_banks_pays?(from_lists)
+              sized.map(&:name)
             end
+          end
+
+          def table_bytes(table) = table_keeping(table).first * table.values.length
+
+          # A table of one part lies whole in one bank, so its copy puts that bank in view once. A
+          # longer one is copied a part at a time, by more code.
+          def copy_form_for(tables)
+            tables.any? { |table| table_bytes(table) > Runtime::Calls::TABLE_PART_BYTES } ? :across_parts : :one_part
+          end
+
+          def copied_and_indexed?(name)
+            tables_copied_to_lists.any? { |copied| copied.to_s == name.to_s } && !copied_only?(name)
+          end
+
+          def copied_only?(name)
+            @copied_only_names ||= begin
+              indexed = @reachable.filter_map { |node| node.name if node.kind == :table_get }
+              (tables_copied_to_lists - indexed).map(&:to_s)
+            end
+            @copied_only_names.include?(name.to_s)
+          end
+
+          # Would keeping +tables+, which lists are filled from, in the banks take more out of view
+          # than the copy that reads them there puts in?
+          def copy_from_banks_pays?(tables)
+            saved = tables.sum do |table|
+              bytes = table_bytes(table)
+              bytes - (bytes.fdiv(Runtime::Calls::TABLE_PART_BYTES).ceil * Runtime::Calls::PART_PLACE_BYTES)
+            end
+            saved.positive? && saved > copy_from_banks_bytes(copy_form_for(tables))
+          end
+
+          # The bytes the copy from a bank adds to the runtime in its +form+, made on its own and
+          # thrown away, its bank switches noted as the runtime's are.
+          def copy_from_banks_bytes(form)
+            asm = SM83.new("measuring", home: :fixed, **Runtime.bank_switch_notes(@memory))
+            Runtime::Lists.emit_copy_from_bank_test(asm, @memory)
+            Runtime::Lists.emit_copy_from_bank(asm, @memory, form)
+            asm.here
           end
 
           # A section for each part of each table kept in banks.
@@ -1515,7 +1581,12 @@ module VBlank
 
             table = @tables.fetch(node.table) { raise LoweringError, "the table #{node.table.inspect} is copied and never declared" }
             kept, = TABLE_KEPT.fetch(table_keeping(table))
-            list_call("rt_list_copy", node, Address.new(table_label(table.name)), Build.int(kept), Build.int(table.values.length),
+            from = table_label(table.name)
+            if banked_tables.include?(table.name)
+              from = table_parts_label(table.name)
+              kept += Runtime::Lists::COPY_FROM_BANK
+            end
+            list_call("rt_list_copy", node, Address.new(from), Build.int(kept), Build.int(table.values.length),
                       node.at, Build.int(node.count))
           end
 
