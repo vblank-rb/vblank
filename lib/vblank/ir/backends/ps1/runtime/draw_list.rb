@@ -52,11 +52,12 @@ module VBlank
             # The lengths in words a command in the list can have, each with its routine: one word
             # (a setting, or the cache emptied), a fill or a flat rectangle (three), a textured
             # rectangle or a copy inside video RAM (four), a textured triangle (seven, Paint's
-            # rt_paint_numbers_shown), a stretched column's shape with the drawing area set round it
-            # (thirteen, Columns: five commands in one node). A place's triangles go to the port
-            # (Faces#emit_port_command).
-            COMMAND_WORDS = [1, 3, 4, 7, 13].freeze
+            # rt_paint_numbers_shown), a stretched column's shape alone (nine) and with the drawing
+            # area set round it (thirteen, Columns: five commands in one node). A place's triangles
+            # go to the port (Faces#emit_port_command).
+            COMMAND_WORDS = [1, 3, 4, 7, 9, 13].freeze
             TRIANGLE_WORDS = 7
+            BARE_COLUMN_WORDS = 9
             COLUMN_WORDS = 13
 
             # A node's header, before its command.
@@ -70,6 +71,13 @@ module VBlank
             # first commands while the processor is still at the pass's later ones; the smaller the
             # list, the sooner it starts, and the more often a list is sent.
             LIST_BYTES = 2048
+
+            # ...except in a game that draws stretched columns, where a list holds a frame of them:
+            # two screens' width of the longest column node. The chip takes longer to fill a column
+            # than the processor to work one out, so a short list would be full at once and the
+            # processor would stand waiting for the chip to take the other. Each column sends the
+            # list if the DMA is free (rt_draw_list_kick), so the chip starts on the first at once.
+            COLUMN_LIST_BYTES = LIST_BYTES + (h::SCREEN_WIDTH * 2 * (HEADER_BYTES + (COLUMN_WORDS * 4)))
 
             # The two lists, one after the other in the region (#reserve_late).
             LISTS = "draw lists"
@@ -123,8 +131,6 @@ module VBlank
             HELD_BACK_BYTES = 16_384
             HELD_BACK_LIMIT_BYTES = HELD_BACK_BYTES - MOST_NODE_BYTES - HEADER_BYTES
 
-            LIMIT_BYTES = LIST_BYTES - MOST_NODE_BYTES - HEADER_BYTES
-
             DMA_BUSY_BIT = 24 # CHCR's bit set while the DMA is sending (Console::PS1Hardware::DMA_BUSY)
             raise "DMA_BUSY is not bit #{DMA_BUSY_BIT}" unless h::DMA_BUSY == 1 << DMA_BUSY_BIT
 
@@ -142,12 +148,19 @@ module VBlank
 
             module_function
 
+            # Each list's room, for a game that draws stretched columns or not.
+            def list_bytes(columns) = columns ? COLUMN_LIST_BYTES : LIST_BYTES
+
+            # Where in a list the last node may start: room is left for the longest, and for the
+            # node that ends it.
+            def limit_bytes(columns) = list_bytes(columns) - MOST_NODE_BYTES - HEADER_BYTES
+
             # The state and the two lists, asked for once the game's numbers have their places; the
             # region cleared at power-on takes them in. +held_back+ for a game whose timers draw
-            # ahead (HELD_BACK).
-            def reserve_late(memory, held_back: false)
+            # ahead (HELD_BACK), +columns+ for one that draws stretched columns (COLUMN_LIST_BYTES).
+            def reserve_late(memory, held_back: false, columns: false)
               memory.reserve(STATE_BLOCK, STATE_BYTES + (held_back ? HELD_BACK_STATE_BYTES : 0))
-              memory.reserve(LISTS, LIST_BYTES * 2)
+              memory.reserve(LISTS, list_bytes(columns) * 2)
               memory.reserve(HELD_BACK, HELD_BACK_BYTES) if held_back
             end
 
@@ -197,17 +210,17 @@ module VBlank
               state = StatePlace.for_address(memory[STATE_BLOCK])
               face_window = faces ? face_window_offset_bytes(memory) : nil
               held_back = memory.reserved?(HELD_BACK)
-              emit_start(asm, memory, state)
+              emit_start(asm, memory, state, columns)
               COMMAND_WORDS.each do |words|
-                next if (words == TRIANGLE_WORDS && !triangles) || (words == COLUMN_WORDS && !columns)
+                next if (words == TRIANGLE_WORDS && !triangles) || ([BARE_COLUMN_WORDS, COLUMN_WORDS].include?(words) && !columns)
 
                 emit_command_routine(asm, state, face_window, words, held_back)
               end
               if held_back
                 emit_held_back_go_on(asm, state)
-                emit_park(asm, state)
+                emit_park(asm, state, limit_bytes(columns))
               end
-              emit_send(asm, state, held_back)
+              emit_send(asm, state, held_back, limit_bytes(columns))
               emit_kick(asm, (state if held_back))
               emit_finish(asm, state)
               emit_wait_sent(asm) if copies
@@ -215,7 +228,7 @@ module VBlank
 
             # rt_draw_list_start: the first list to be filled, the DMA's channel for the chip on,
             # and the chip told to take words from it.
-            def emit_start(asm, memory, state)
+            def emit_start(asm, memory, state, columns)
               h = Console::PS1Hardware
               first = memory[LISTS] & PHYSICAL_MASK
               asm.label("rt_draw_list_start")
@@ -223,9 +236,9 @@ module VBlank
               asm.li(:t0, first)
               asm.sw(:t0, state.at(START_OFFSET_BYTES), :t2)
               asm.sw(:t0, state.at(CURSOR_OFFSET_BYTES), :t2)
-              asm.li(:t0, first + LIMIT_BYTES)
+              asm.li(:t0, first + limit_bytes(columns))
               asm.sw(:t0, state.at(LIMIT_OFFSET_BYTES), :t2)
-              asm.li(:t0, first + LIST_BYTES)
+              asm.li(:t0, first + list_bytes(columns))
               asm.sw(:t0, state.at(OTHER_OFFSET_BYTES), :t2)
               asm.lui(:t1, h::IO >> 16)
               asm.lw(:t0, h::DPCR & 0xFFFF, :t1)
@@ -297,7 +310,7 @@ module VBlank
             #
             # rt_draw_list_park and rt_draw_list_unpark change only t1 to t3; unpark is called once
             # what was drawn while parked is drawn (rt_draw_list_finish).
-            def emit_park(asm, state)
+            def emit_park(asm, state, limit)
               asm.label("rt_draw_list_park")
               asm.lui(:t3, state.high)
               [[START_OFFSET_BYTES, PARKED_START_OFFSET_BYTES], [CURSOR_OFFSET_BYTES, PARKED_CURSOR_OFFSET_BYTES],
@@ -309,7 +322,7 @@ module VBlank
               asm.lw(:t1, state.at(OTHER_OFFSET_BYTES), :t3)
               asm.sw(:t1, state.at(START_OFFSET_BYTES), :t3)
               asm.sw(:t1, state.at(CURSOR_OFFSET_BYTES), :t3)
-              asm.addiu(:t1, :t1, LIMIT_BYTES)
+              emit_add_bytes(asm, :t1, limit, :t2)
               asm.jr(:ra) { asm.sw(:t1, state.at(LIMIT_OFFSET_BYTES), :t3) }
 
               # The list drawn while parked is the other again, and the parked one goes on being
@@ -332,7 +345,7 @@ module VBlank
             #
             # +held_back+ for a game that parks a list (#emit_park): one sent while a list is parked is sent whole
             # before the processor goes on, since it is filled again at once.
-            def emit_send(asm, state, held_back)
+            def emit_send(asm, state, held_back, limit)
               h = Console::PS1Hardware
               asm.label("rt_draw_list_send")
               asm.lui(:t3, state.high)
@@ -358,10 +371,18 @@ module VBlank
               asm.sw(:t2, state.at(OTHER_OFFSET_BYTES), :t1)
               asm.sw(:t3, state.at(START_OFFSET_BYTES), :t1)
               asm.sw(:t3, state.at(CURSOR_OFFSET_BYTES), :t1)
-              asm.addiu(:t3, :t3, LIMIT_BYTES)
+              emit_add_bytes(asm, :t3, limit, :t2)
               asm.sw(:t3, state.at(LIMIT_OFFSET_BYTES), :t1)
               asm.label("rt_draw_list_send_done")
               asm.jr(:ra)
+            end
+
+            # +register+ += +bytes+, through +spare+ where they are more than one instruction holds.
+            def emit_add_bytes(asm, register, bytes, spare)
+              return asm.addiu(register, register, bytes) if bytes <= 0x7FFF
+
+              asm.li(spare, bytes)
+              asm.addu(register, register, spare)
             end
 
             # rt_draw_list_kick: the list being filled sent now if the DMA is free, and left to fill

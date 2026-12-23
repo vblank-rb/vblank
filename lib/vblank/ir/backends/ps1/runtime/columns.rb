@@ -11,13 +11,14 @@ module VBlank
           #
           # ### What a shape is sent as
           #
-          # A textured quad (GP0 2Dh, raw: each texel's colour as it is), between two settings of
-          # the drawing area (GP0 E3h, E4h): the first holds the chip to the rows of the screen, or
-          # of `inside`, since a shape may reach past them where the column does not, and the second
-          # gives it the whole of video RAM back, which the painted screen's other drawing counts
-          # on. All five go in one node of the list of drawing commands, so nothing comes between
-          # them. The sides need no holding: every screen column of a shape shows the same picture,
-          # so the processor cuts them where it pleases.
+          # A textured quad (GP0 2Dh, raw: each texel's colour as it is). A column on the rows of
+          # the screen, or of `inside`, is that alone, nine words. One that passes their edge is
+          # drawn between two settings of the drawing area (GP0 E3h, E4h), since a shape may reach
+          # past them where the column does not: the first holds the chip to those rows, and the
+          # second gives it the whole of video RAM back, which the painted screen's other drawing
+          # counts on. All five go in one node of the list of drawing commands, so nothing comes
+          # between them. The sides need no holding: every screen column of a shape shows the same
+          # picture, so the processor cuts them where it pleases.
           #
           # ### The plain column
           #
@@ -54,8 +55,12 @@ module VBlank
             ENTRY_PAGE = 0
             ENTRY_CORNER = 4
 
-            # The words of the node: the drawing area, the quad's nine, the drawing area again.
+            # The words of the node: the drawing area, the quad's nine, the drawing area again; or
+            # the quad alone, its corners at the same distances once the node's start is taken back
+            # over the two words that are not there.
             QUAD_WORDS = DrawList::COLUMN_WORDS
+            BARE_QUAD_WORDS = DrawList::BARE_COLUMN_WORDS
+            AREA_WORDS_BEFORE = 2
 
             module_function
 
@@ -100,7 +105,7 @@ module VBlank
               asm.label("rt_column_done")
               asm.lw(:ra, 0, :sp)
               SAVED.each_with_index { |register, i| asm.lw(register, 4 + (i * 4), :sp) }
-              asm.jr(:ra) { asm.addiu(:sp, :sp, FRAME_BYTES) }
+              asm.b("rt_draw_list_kick") { asm.addiu(:sp, :sp, FRAME_BYTES) }
             end
 
             # The plain column (ColumnShapes: one band, at most CHIP_ROWS tall): the node worked out
@@ -144,9 +149,17 @@ module VBlank
               asm.label("rt_column_plain_right")
               asm.slt(:t1, :a2, :t6)
               asm.beq(:t1, :zero, "rt_column_nothing")
-              # t8, t7 = the drawing area's words for those rows on the page drawn into; a3, a0 =
-              # the shape's top and bottom, the y halves of its corners.
+              # t8, t7 = the drawing area's words for those rows on the page drawn into, or t7
+              # nought for a column on those rows, which needs none; a3, a0 = the shape's top and
+              # bottom, the y halves of its corners.
               asm.lw(:t0, at.call(Paint::PAGE_Y), :gp)
+              asm.addu(:t1, :a3, :a0)
+              asm.slt(:t1, :t7, :t1)
+              asm.slt(:t2, :a3, :t8)
+              asm.or(:t1, :t1, :t2)
+              asm.bne(:t1, :zero, "rt_column_plain_area")
+              asm.b("rt_column_plain_placed") { asm.move(:t7, :zero) }
+              asm.label("rt_column_plain_area")
               asm.addu(:t7, :t7, :t0)
               asm.addiu(:t7, :t7, -1)
               asm.sll(:t7, :t7, 10)
@@ -157,6 +170,7 @@ module VBlank
               asm.sll(:t8, :t8, 10)
               asm.lui(:t1, h::GP0_DRAWING_AREA_TOP_LEFT >> 16)
               asm.or(:t8, :t8, :t1)
+              asm.label("rt_column_plain_placed")
               asm.addu(:a3, :a3, :t0)
               asm.addu(:a0, :a3, :a0)
               asm.sll(:a3, :a3, 16)
@@ -182,10 +196,17 @@ module VBlank
               asm.addu(:v0, :v0, :v1) # the top corners' place: the texture's row of the band's first
               asm.move(:t9, :ra)
               asm.move(:a1, :a0)
+              asm.beq(:t7, :zero, "rt_column_plain_bare")
               DrawList.emit_command(asm, QUAD_WORDS) { asm.move(:a0, :t8) }
               asm.sw(:t7, word.call(1), :t1)
               asm.lui(:t0, h::GP0_TEXTURED_QUAD_RAW >> 16)
               asm.sw(:t0, word.call(2), :t1)
+              emit_area_back(asm, :t1)
+              asm.b("rt_column_plain_corners")
+              asm.label("rt_column_plain_bare")
+              DrawList.emit_command(asm, BARE_QUAD_WORDS) { asm.lui(:a0, h::GP0_TEXTURED_QUAD_RAW >> 16) }
+              asm.addiu(:t1, :t1, -DrawList.word_offset_bytes(AREA_WORDS_BEFORE))
+              asm.label("rt_column_plain_corners")
               asm.or(:t0, :a3, :t6)
               asm.sw(:t0, word.call(3), :t1)
               asm.sw(:v0, word.call(4), :t1)
@@ -200,8 +221,8 @@ module VBlank
               asm.or(:t0, :a1, :a2)
               asm.sw(:t0, word.call(9), :t1)
               asm.sw(:v1, word.call(10), :t1)
-              emit_area_back(asm, :t1)
-              asm.jr(:t9)
+              # The list goes to the chip now if it is free, and is left to fill if not.
+              asm.b("rt_draw_list_kick") { asm.move(:ra, :t9) }
             end
 
             # The node's last two words: the drawing area back to the whole of video RAM.
@@ -307,6 +328,11 @@ module VBlank
               asm.lw(:t3, area + Paint::AREA_TOP_OFFSET_BYTES, :gp)
               asm.lw(:t4, area + Paint::AREA_BOTTOM_OFFSET_BYTES, :gp)
               asm.addu(:s1, :s1, :t2)
+              asm.bne(:s3, :zero, "rt_column_area_needed")
+              asm.bne(:s4, :s0, "rt_column_area_needed")
+              asm.sw(:zero, AREA_TOP_WORD, :sp)
+              asm.b("rt_column_area_placed")
+              asm.label("rt_column_area_needed")
               asm.addu(:t3, :t3, :t2)
               asm.sll(:t3, :t3, 10)
               asm.lui(:t1, h::GP0_DRAWING_AREA_TOP_LEFT >> 16)
@@ -319,6 +345,7 @@ module VBlank
               asm.or(:t4, :t4, :t1)
               asm.ori(:t4, :t4, h::VRAM_WIDTH - 1)
               asm.sw(:t4, AREA_BOTTOM_WORD, :sp)
+              asm.label("rt_column_area_placed")
               asm.sll(:t0, :v1, ColumnShapes::STEP_BITS)
               asm.divu(:t0, :s0)
               asm.mflo(:s5)
@@ -542,11 +569,18 @@ module VBlank
               asm.label("rt_column_quad")
               asm.sw(:ra, QUAD_RETURN, :sp)
               asm.lw(:a0, AREA_TOP_WORD, :sp)
+              asm.beq(:a0, :zero, "rt_column_quad_bare")
               DrawList.emit_command(asm, QUAD_WORDS)
               asm.lw(:t0, AREA_BOTTOM_WORD, :sp)
               asm.sw(:t0, word.call(1), :t1)
               asm.lui(:t0, h::GP0_TEXTURED_QUAD_RAW >> 16)
               asm.sw(:t0, word.call(2), :t1)
+              emit_area_back(asm, :t1)
+              asm.b("rt_column_quad_corners")
+              asm.label("rt_column_quad_bare")
+              DrawList.emit_command(asm, BARE_QUAD_WORDS) { asm.lui(:a0, h::GP0_TEXTURED_QUAD_RAW >> 16) }
+              asm.addiu(:t1, :t1, -DrawList.word_offset_bytes(AREA_WORDS_BEFORE))
+              asm.label("rt_column_quad_corners")
               # The corners: top right, top left, bottom right, bottom left.
               asm.addu(:t0, :s1, :t4)
               asm.sll(:t0, :t0, 16)
@@ -576,7 +610,6 @@ module VBlank
               asm.addu(:t2, :t0, :t2)
               asm.sw(:t2, word.call(8), :t1)
               asm.sw(:t2, word.call(10), :t1)
-              emit_area_back(asm, :t1)
               asm.lw(:ra, QUAD_RETURN, :sp)
               asm.jr(:ra)
             end

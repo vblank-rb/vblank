@@ -109,7 +109,7 @@ module VBlank
             # after the pass's (Frame#emit_ticks_on_next_page). A screen drawn from tiles is never painted on, unless
             # the game also hands over to a painted one.
             ticks_paint_ahead = !frame_begins.nil? && (tiled.nil? || tiled.crosses)
-            DrawList.reserve_late(memory, held_back: ticks_paint_ahead)
+            DrawList.reserve_late(memory, held_back: ticks_paint_ahead, columns: columns)
             shown_by = Paint.shown_by(by_number: by_number, over_picture: over_picture, camera: camera)
             Boot.emit(asm, memory, main: main, counted: !count_at.nil?)
             DrawList.emit(asm, memory, faces: faces, triangles: by_number, columns: columns,
