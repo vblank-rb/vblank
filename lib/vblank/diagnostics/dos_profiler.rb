@@ -31,7 +31,7 @@ module VBlank
       MOST_FRAMES_TO_SETTLE = 3600
 
       # The labels of what runs while the game has nothing to do but wait for the screen.
-      WAITS = /\Art_(sleep_until_retrace|retrace_ends|retrace_begins|stopped)\z/
+      WAITS = /\Art_(sleep_until_retrace|retrace_ends|retrace_begins|retrace_seen|stopped)\z/
 
       # The labels of the game's own code, which is all the build records of whose it is.
       GAME_LABELS = /\A(routine |main\b)/
