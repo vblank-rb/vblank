@@ -89,7 +89,7 @@ class TestGenesisTimerBSchedule < Minitest::Test
     plan = VBlank::IR::Backends::SoundWakePlan::Plan.new(
       wake: Rational(500, 3), first: Rational(10), units: 3, song_steps: [], effect_step: 0, on_song_tempo: false,
       count_at_song_start: nil, starts_on_tick: false, silent_stops_ticks: false, keeps_last_request: false,
-      effects_at_once: nil, shape_step: nil
+      effects_at_once: nil, shape_step: nil, slides: false
     )
     schedule = Schedule.for_plan(plan, cycles_a_line: 3420, cycles_a_frame: 896_040)
     assert_equal 500 * 3420 / 3, schedule.period

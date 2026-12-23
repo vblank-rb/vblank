@@ -103,11 +103,12 @@ module VBlank
         # and writes none: the player only logs each change of shape, as the interpreter does.
         #
         # A square note that slides its pitch (Audio::PitchSlide) is preceded by SET_SLIDE and the
-        # place, in the table, of its record: one 16-bit word for each wake from the strike, the
-        # voice's length of wave where that wake moves it, 0 where it moves nothing, SLIDE_SILENCE
+        # place, in the table, of its record: one 16-bit word for each frame from the strike, the
+        # voice's length of wave where that frame moves it, 0 where it moves nothing, SLIDE_SILENCE
         # where the voice switches itself off, and SLIDE_END after the last
-        # (ChipWrites.slide_words). The Z80 writes a word's tone as it reads it, one a wake. The
-        # note after it, or a rest, that does not slide is preceded by CLEAR_SLIDE.
+        # (ChipWrites.slide_words). The Z80 writes a word's tone as it reads it, one a frame that
+        # comes due on its wakes (Audio::ShapeClock). The note after it, or a rest, that does not
+        # slide is preceded by CLEAR_SLIDE.
         #
         # A square note that wobbles its pitch (Audio::Vibrato) is preceded by SET_WOBBLE: the
         # frames it waits, the frames each swing holds, whether it carries and whether the swing's

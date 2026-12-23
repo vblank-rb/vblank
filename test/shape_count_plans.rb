@@ -4,13 +4,21 @@
 # to step by it, so a game with none is built as it was (Audio::ShapeClock).
 #
 # Each console's test includes this and says which it is (+console+) and how its build reads a
-# program's timer (+plan_of+).
+# program's timer (+plan_of+), and, where its player steps a slide itself, that it keeps a count for
+# one too (+counts_slides?+).
 module ShapeCountPlans
+  private def counts_slides? = false
+
   def test_a_game_with_nothing_to_step_keeps_no_count
     assert_nil plan_of(program_with).shape_step
-    assert_nil plan_of(program_with(slide_down: { every: 4, shift: 5 })).shape_step, "a slide is stepped once a wake"
     refute_nil plan_of(program_with(vibrato: { depth: 8, speed: 4 })).shape_step
     refute_nil plan_of(program_with(duty: %i[eighth half])).shape_step
+  end
+
+  def test_a_slide_keeps_a_count_only_where_the_player_steps_it
+    step = plan_of(program_with(slide_down: { every: 4, shift: 5 })).shape_step
+
+    assert_equal counts_slides?, !step.nil?, "a count for a slide"
   end
 
   private def program_with(**part)

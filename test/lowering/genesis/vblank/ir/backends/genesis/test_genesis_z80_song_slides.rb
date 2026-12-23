@@ -5,12 +5,11 @@ require "test_helper"
 # A square note that slides its pitch (`slide_up:` or `slide_down:` on a Score::Part or a
 # Score::Note, Audio::PitchSlide) played by the Z80 (Runtime::ClockPlayer). The first square voice
 # of the Advance slides by itself; the Genesis's PSG has no such circuit, so the player writes the
-# voice's tone each wake from a record the table holds for the note (one tone word a wake, nought
-# where nothing moves), which Genesis::ChipWrites.slide_words works out from the shared model. The
-# interpreter logs a slide only as the voice entry's slide, never a pitch a frame, so the checked
-# run
-# holds the Z80's tone to the same model (ChipWrites.sliding_after) until the interpreter gives a
-# per-frame answer.
+# voice's tone from a record the table holds for the note (one tone word a frame, nought where
+# nothing moves), which Genesis::ChipWrites.slide_words works out from the shared model. It reads a
+# word for each frame its wakes pass (Audio::ShapeClock). The interpreter logs a slide only as the
+# voice entry's slide, never a pitch a frame, so the checked run holds the Z80's tone to the same
+# model (ChipWrites.sliding_after).
 class TestGenesisZ80SongSlides < Minitest::Test
   Genesis = VBlank::IR::Backends::Genesis
   Driver = Genesis::Runtime::ClockDriver
@@ -34,10 +33,11 @@ class TestGenesisZ80SongSlides < Minitest::Test
               parts: [Score::Part.new(notes: notes, **part), Score::Part.new(notes: ruler)])
   end
 
-  private def program_of(score)
+  private def program_of(score, level: nil, wakes: WAKES)
     game = VBlank.game("Z80 SLIDES", consoles: %i[genesis]) do
       enable_sound
-      sound_driver interrupts_per_second: WAKES
+      sound_driver interrupts_per_second: wakes
+      music_volume level if level
       tunes = songs :music, [score]
       count = 0
       game_loop do
@@ -90,7 +90,17 @@ class TestGenesisZ80SongSlides < Minitest::Test
     assert(z80.any? { |entry| entry.first == :voice && entry[Chip::SLIDE_OF_VOICE_ENTRY].is_a?(Slide) })
   end
 
-  # The strike is a tone write, then one more on each wake a word of the record moves the tone.
+  # The wake, counted from nought, in which the frame +after+ frames past the first one of wake
+  # +strike+ falls.
+  private def wake_of_frame(strike, after)
+    step = VBlank::Audio::ShapeClock.step(WAKES)
+    passed = ->(wakes) { VBlank::Audio::ShapeClock.frames_by_wake(wakes, step) }
+
+    (strike..).find { |wake| passed.(wake + 1) - passed.(strike) > after }
+  end
+
+  # The strike is a tone write, then one more for each word of the record that moves the tone, on
+  # the wake the word's frame falls in.
   def test_a_sliding_note_writes_its_tone_on_the_wake_of_each_word_the_model_gives
     slide = Slide.downward(every: 1, shift: 5)
     words = words_of(frequency_of(:C4), slide)
@@ -102,7 +112,7 @@ class TestGenesisZ80SongSlides < Minitest::Test
     assert_operator moving.size, :>=, 10
     steps = steps.first(moving.size)
     assert_equal moving.map(&:first), steps.map(&:value)
-    assert_equal moving.map { |_, frame| strike.wake + frame }, steps.map(&:wake)
+    assert_equal moving.map { |_, frame| wake_of_frame(strike.wake, frame) }, steps.map(&:wake)
   end
 
   def test_a_slide_up_that_runs_off_the_top_goes_silent
@@ -146,9 +156,44 @@ class TestGenesisZ80SongSlides < Minitest::Test
     assert_operator ticks.max, :<=, Driver::COMPILE_TICK_P95_TSTATES
   end
 
-  private def checked_run_with(method, &change)
+  private def checked_run_with(method, level: nil, &change)
     run = Class.new(Genesis::CheckedRun) { define_method(method) { super().map(&change) } }
-    Driver.with_clock_driver_built(plays_songs: true) { run.new.run(program_of(slide_score), frames: 90) }
+    Driver.with_clock_driver_built(plays_songs: true) { run.new.run(program_of(slide_score, level: level), frames: 90) }
+  end
+
+  # Under a music volume a sliding note is struck at the level's loudness, which the log holds in a
+  # [:loudness ...] entry after the note's voice entry: the voice is held to that one.
+  def test_a_sliding_note_under_a_music_volume_holds_the_loudness_of_the_level
+    run = Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program_of(slide_score, level: 50), frames: 90) }
+
+    assert_includes run.audio, [:loudness, 1, 4]
+  end
+
+  def test_a_sliding_note_left_at_its_own_volume_is_named_by_the_checked_run
+    register = Chip.psg_volume_register(SLIDING_VOICE)
+    unscaled = Chip::ATTENUATION.fetch(8)
+    failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      checked_run_with(:chip_reads, level: 50) do |logged, (psg, fm)|
+        next [logged, [psg, fm]] if psg[register] == Chip::SILENT
+
+        [logged, [psg.dup.tap { |registers| registers[register] = unscaled }, fm]]
+      end
+    end
+
+    assert_match(/sliding voice 0 holds attenuation #{unscaled}/, failure.message)
+  end
+
+  # A wake of a slow timer has two frames of the slide to step, beside a part whose swell is held
+  # under the music volume. The checked run holds each loudness written to the retail driver's
+  # lateness, so a slide stepped after the notes' bookkeeping, with those writes behind it, fails.
+  def test_a_slide_of_two_frames_a_wake_holds_up_no_write_beside_a_swell
+    parts = [{ slide_up: :fast }, { swell: 1, volume: 1 }].zip([%i[C5 E5], %i[E4 G4]], [6, 9]).map do |part, keys, length|
+      Score::Part.new(notes: Array.new(20) { |at| note(at * length, keys[at % 2], length) }, **part)
+    end
+    program = program_of(Score.new(tempo: 60, ticks_per_beat: 24, parts: parts), level: 80, wakes: 25)
+    run = Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(program, frames: 200) }
+
+    assert_operator run.audio.count { |entry| entry.first == :loudness }, :>=, 20
   end
 
   def test_the_checked_run_passes_a_sliding_song_and_compares_its_moving_voice

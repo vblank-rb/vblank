@@ -256,15 +256,14 @@ module VBlank
           def slide_frequency(count) = SQUARE_CLOCK / (VBlank::Audio::PitchSlide::COUNT_TOP - count)
           def slide_count(frequency) = VBlank::Audio::PitchSlide::COUNT_TOP - (SQUARE_CLOCK / frequency).round
 
-          # What the voice's pitch count is at each wake of a sliding note: for each wake from the
-          # strike (wake 0), the counts the slide steps through in it
+          # What the voice's pitch count is at each frame of a sliding note: for each frame from the
+          # strike (frame 0), the counts the slide steps through in it
           # (Audio::PitchSlide#counts_until_still),
-          # a nil among them where the voice switches itself off. A wake is counted as a frame
-          # (IR::Tunes::COUNTED_A_FRAME 256ths of a 64th, which is that many 128ths once shifted
-          # down seven places), the way SongTable#slide_record counts the Advance's. The interpreter
-          # logs a slide only as the voice entry's slide, never a pitch a wake
-          # (gba-krba.279.92 is to give it per-wake answers), so this shared model is what the Z80's
-          # tone is held to.
+          # a nil among them where the voice switches itself off. A frame is
+          # IR::Tunes::COUNTED_A_FRAME 256ths of a 64th, which is that many 128ths once shifted
+          # down seven places, the way SongTable#slide_record counts the Advance's. The interpreter
+          # logs a slide only as the voice entry's slide, never a pitch a frame, so this shared
+          # model is what the Z80's tone is held to.
           def slide_frames(slide, count)
             ticks = ->(frame) { (frame * IR::Tunes::COUNTED_A_FRAME) >> 7 }
             counts = slide.counts_until_still(count)
@@ -277,13 +276,11 @@ module VBlank
             frames
           end
 
-          # The table's record of a note of +frequency+ Hz that slides: one word for each wake from
-          # the strike, the voice's length of wave (1 to PSG_TOP) where the wake moves it, nought
-          # where
-          # it moves nothing, SLIDE_SILENCE where the voice switches itself off. Wakes at the end
-          # that
-          # write what the wake before wrote are left off, and the voice holds what it has after the
-          # last.
+          # The table's record of a note of +frequency+ Hz that slides: one word for each frame from
+          # the strike, the voice's length of wave (1 to PSG_TOP) where the frame moves it, nought
+          # where it moves nothing, SLIDE_SILENCE where the voice switches itself off. Frames at the
+          # end that write what the frame before wrote are left off, and the voice holds what it has
+          # after the last.
           def slide_words(frequency, slide)
             words = slide_frames(slide, slide_count(frequency)).map do |taken|
               if taken.empty? then 0
@@ -300,11 +297,11 @@ module VBlank
           # (+entry+), the note's +frequency+ and its +slide+, and the attenuation it was struck at
           # (+volume+, nil where the note also fades or falls and the voice's loudness is not held).
           SlidingVoice = Data.define(:entry, :frequency, :slide, :volume) do
-            # What the voice holds +wakes+ wakes after the strike: its length of wave, or :silent
-            # where the slide ran off the top.
-            def tone_after(wakes)
+            # What the voice holds +frames+ frames after the strike: its length of wave, or :silent
+            # where the slide ran off the top. -1 is before the first frame's word is read.
+            def tone_after(frames)
               tone = ChipWrites.tone_length(frequency)
-              ChipWrites.slide_words(frequency, slide).first(wakes + 1).each do |word|
+              ChipWrites.slide_words(frequency, slide).first(frames + 1).each do |word|
                 return :silent if word == SLIDE_SILENCE
 
                 tone = word if word.positive?
@@ -315,7 +312,8 @@ module VBlank
 
           # The PSG voices whose last note slides after the sound log +entries+, by voice: those a
           # later tone or silence has not taken over. #after leaves their registers out, since where
-          # a slide has got to depends on the wakes since its note.
+          # a slide has got to depends on the frames since its note. A loudness entry after the
+          # note's own (the note struck under a music volume) sets the loudness it holds.
           def sliding_after(entries, voicing = NO_VOICING)
             sliding = {}
             each_entry_writes(entries, voicing).with_index do |(entry, writes), position|
@@ -324,6 +322,8 @@ module VBlank
                 case write.first
                 when :tone then sliding.delete(voice)
                 when :silence then [0, 1, NOISE_VOICE].each { |each| sliding.delete(each) if voice[each] == 1 }
+                when :level
+                  sliding[voice] = sliding[voice].with(volume: ATTENUATION.fetch(write[2])) if sliding[voice]&.volume
                 end
               end
               next unless entry.first == :voice && VBlank::Audio::PitchSlide.moves?(entry[SLIDE_OF_VOICE_ENTRY])

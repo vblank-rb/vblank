@@ -962,19 +962,16 @@ module VBlank
               asm.rts
             end
 
-            # The swells, slides, wobbles and shapes moved on. Where the game wakes once a frame,
-            # each once a wake; else the slides once a wake, and the others once for each frame of
-            # them due on the wake, none or several (Reference::Player#advance_shape_count).
+            # The swells, slides, wobbles and shapes moved on, in that order. Where the game wakes
+            # once a frame, each once a wake; else each once for each frame of them due on the wake,
+            # none or several (Reference::Player#advance_shape_count). The player steps a slide
+            # itself, a step of the note's record for each frame, since the PSG has no circuit that
+            # slides a voice.
             def emit_shape_steps(asm, at, memory, plan)
-              slides = "rt_music_slides" if Music.slides?(memory)
-              frames = [("rt_music_swells" if Music.swells?(memory)), ("rt_music_wobbles" if Music.wobbles?(memory)),
-                        ("rt_music_shapes" if Music.steps_shapes?(memory))].compact
-              unless counts_shape_frames?(memory, plan)
-                order = [frames.grep(/swells/).first, slides, *frames.grep_v(/swells/)].compact
-                return order.each { |routine| asm.jsr(asm.abs_l(routine)) }
-              end
+              steps = [("rt_music_swells" if Music.swells?(memory)), ("rt_music_slides" if Music.slides?(memory)),
+                       ("rt_music_wobbles" if Music.wobbles?(memory)), ("rt_music_shapes" if Music.steps_shapes?(memory))].compact
+              return steps.each { |routine| asm.jsr(asm.abs_l(routine)) } unless counts_shape_frames?(memory, plan)
 
-              asm.jsr(asm.abs_l(slides)) if slides
               asm.moveq(0, asm.d(0))
               asm.move(:w, at.call(SHAPE_COUNT), asm.d(0))
               asm.add(:l, asm.imm(plan.shape_step), asm.d(0))
@@ -985,15 +982,15 @@ module VBlank
               asm.tst(:w, at.call(SHAPE_FRAMES))
               asm.branch(:eq, "rt_wake_shape_frames_done")
               asm.subq(:w, 1, at.call(SHAPE_FRAMES))
-              frames.each { |routine| asm.jsr(asm.abs_l(routine)) }
+              steps.each { |routine| asm.jsr(asm.abs_l(routine)) }
               asm.bra("rt_wake_shape_frame")
               asm.label("rt_wake_shape_frames_done")
             end
 
-            # Whether a wake counts the frames due to the swells, wobbles and shapes: the timer
-            # does not wake once a frame, and the game has one of them to step.
+            # Whether a wake counts the frames due to the swells, slides, wobbles and shapes: the
+            # timer does not wake once a frame, and the game has one of them to step.
             def counts_shape_frames?(memory, plan)
-              !plan.shape_step.nil? && (Music.swells?(memory) || Music.wobbles?(memory) || Music.steps_shapes?(memory))
+              !plan.shape_step.nil? && (Music.swells?(memory) || Music.slides?(memory) || Music.wobbles?(memory) || Music.steps_shapes?(memory))
             end
 
             # With one count for songs and effects (`effects_tempo: :song`), D0 is kept while a song

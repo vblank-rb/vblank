@@ -366,12 +366,16 @@ module VBlank
             WOBBLE_LOW_IS_NOTE_BIT = 1
             # The first square voice's slide (Audio::PitchSlide), which the Advance's own circuit
             # does and the PSG has none of: the record of the note's tone words that the table holds
-            # (Z80SongTable, ChipWrites.slide_words), read a word a wake. SLIDE holds where the next
+            # (Z80SongTable, ChipWrites.slide_words), read a word a frame due on the wakes
+            # (Audio::ShapeClock). SLIDE holds where the next
             # word is (a place in the window, two bytes, and its bank, two bytes) and STEPPING's
             # SLIDING_BIT is set while a note slides.
             SLIDING_VOICE = ChipWrites::SQUARE_VOICES.fetch(1) # the voice the first square part plays
             SLIDE = VOICE_RECORDS + (SLIDING_VOICE * RECORD_BYTES) + RECORD_SLIDE # in that voice's record
             SLIDE_BYTES = 4
+            # On a clock that does not wake once a frame, one once this wake's frames of the slide
+            # are read (:slides_prestep), and nought again where a note sets a new record.
+            SLIDE_DONE = SWELL_FRAME + 1
             # The step byte of a square note that fades or swells (NOTE_FADES) has this
             # bit set where the note climbs.
             FADE_UP_BIT = 7
@@ -453,15 +457,18 @@ module VBlank
             # The player's routines and data, written after the driver's. +z+ is the Z80 being
             # assembled.
             def emit(z, plan = nil)
+              # Whether the slide's words are counted in frames: a game with a slide, on a clock
+              # that does not wake once a frame.
+              counted = !!(plan&.shape_step && plan.slides)
               emit_commands(z)
-              emit_song_tick(z, shape_step: plan&.shape_step)
+              emit_song_tick(z, shape_step: plan&.shape_step, counted: counted)
               emit_switch(z)
               emit_load(z)
               emit_count(z, whole_tick: plan ? whole_tick_step?(plan) : false)
-              emit_frame(z)
-              emit_part_step(z)
+              emit_frame(z, counted: counted)
+              emit_part_step(z, counted: counted)
               emit_part_finish(z)
-              emit_effects(z, shape_step: plan&.shape_step)
+              emit_effects(z, shape_step: plan&.shape_step, slides: plan&.slides)
               emit_own_commands(z) if own?
               emit_wave_flush(z) if ClockDriver.takes_wave?
               emit_shared_tone(z) if holds_voices?
@@ -664,16 +671,18 @@ module VBlank
             end
 
             # :song_tick, once a wake (Reference::Player#timer_wake): the song picked up starts,
-            # the count adds its step, and on a tick the song walks. The tone shapes step on every
-            # wake, a tick or not, as the interpreter's end of a frame does
-            # (Reference::Player#finish_frame), and so does a slide's pitch.
-            def emit_song_tick(z, shape_step: nil)
+            # the count adds its step, and on a tick the song walks. The tone shapes and the slides
+            # step once for each frame due on the wake (SHAPE_FRAMES; one, on a timer that wakes
+            # once a frame), a tick or not, as the interpreter's end of a frame does
+            # (Reference::Player#finish_frame).
+            def emit_song_tick(z, shape_step: nil, counted: false)
               z.label :song_tick
               z.load :a, 1
               z.load [TICKING], :a
-              if level?
+              if level? || counted
                 z.xor_a :a
-                z.load [SWELL_DONE], :a
+                z.load [SWELL_DONE], :a if level?
+                z.load [SLIDE_DONE], :a if counted
               end
               z.call :rom_open
               z.call :wave_flush if ClockDriver.takes_wave?
@@ -1148,7 +1157,7 @@ module VBlank
             # :song_frame, one tick of the song (Reference::Player#play_song_frame and
             # #advance_song_frame): each part walked, the frame moved on, and at the song's end back
             # to where it comes round to or, for a song that plays once, ended.
-            def emit_frame(z)
+            def emit_frame(z, counted: false)
               z.label :song_frame
               z.load :a, [HELD]
               z.or_a :a
@@ -1179,6 +1188,7 @@ module VBlank
                 z.label :song_frame_parts_done
               end
               z.call :swells_step_in_tick if level?
+              z.call :slides_prestep if counted
               # The notes' stream bytes and log entries are read once every part's chip writes are
               # made (#emit_part_finish), so no voice waits for another part's bookkeeping.
               z.load :a, [PENDING_PARTS]
@@ -1599,7 +1609,7 @@ module VBlank
 
             # :part_step, for the part IX points to: its wait counted down, and each event due read
             # and played (:event_next).
-            def emit_part_step(z)
+            def emit_part_step(z, counted: false)
               z.label :part_step
               z.bit DONE_BIT, [:ix, PART_INFO]
               z.ret :nz
@@ -1851,6 +1861,10 @@ module VBlank
               z.load [SLIDE + 2], :bc
               z.pop :bc
               z.pop :hl
+              if counted
+                z.xor_a :a
+                z.load [SLIDE_DONE], :a # none of this record's frames are read yet
+              end
               z.load :a, [STEPPING]
               z.or_a 1 << SLIDING_BIT
               z.load [STEPPING], :a
@@ -2051,7 +2065,7 @@ module VBlank
             # Genesis::ChipWrites.song_note
             # and .noise mean, for a note with no fall or fade), and :part_logged logs its entries
             # afterwards: a note is heard from its write, and the log is the Z80's own bookkeeping.
-            def emit_effects(z, shape_step: nil)
+            def emit_effects(z, shape_step: nil, slides: false)
               emit_part_logged(z) if ClockDriver.logs_sound?
               if holds_voices?
                 # :claim_channel, for the PSG part IX points to (Reference::Player#claim_channel):
@@ -2238,7 +2252,7 @@ module VBlank
               emit_falls(z)
               emit_fades(z)
               emit_shapes(z)
-              emit_slides(z, shape_step: shape_step)
+              emit_slides(z, shape_step: shape_step, slides: slides)
               emit_wobbles(z)
               emit_fm_effects(z)
             end
@@ -2685,19 +2699,23 @@ module VBlank
               z.ret
             end
 
-            # :slides_step, once a wake after the song's tick while a note slides: the next word of
-            # the
+            # :slides_step, after the song's tick while a note slides: the next word of the
             # note's record read (an end leaves the voice where it is, and SLIDE_SILENCE switches it
-            # off), and where it is a length of wave, written to the voice's tone. The strike's own
-            # wake reads the first word, as the table counts it (ChipWrites.slide_words).
-            def emit_slides(z, shape_step: nil)
+            # off), and where it is a length of wave, written to the voice's tone. It steps once a
+            # wake, and on a clock that does not wake once a frame once for each frame due on the
+            # wake, none or several (Audio::ShapeClock), so the slide takes the time its setting
+            # names. The strike's own wake reads the first word, as the table counts it
+            # (ChipWrites.slide_words), where a frame is due on it, else the next wake a frame is.
+            def emit_slides(z, shape_step: nil, slides: false)
+              counted = shape_step && slides # a game with no slide keeps the loop without one
               # :voices_step, what the wake steps after the song, as STEPPING says.
               # The wobbles first, then the shapes, the order the interpreter logs them in
               # (Reference::Player#finish_frame).
               z.label :voices_step
               if shape_step
                 z.call :swells_prestep_due if level?
-                # Once for each frame due, then the slide once.
+                z.call :slides_prestep if counted
+                # Once for each frame due.
                 z.label :voices_frame
                 z.load :a, [SHAPE_FRAMES]
                 z.or_a :a
@@ -2723,9 +2741,13 @@ module VBlank
               z.call :nz, :shapes_step
               z.jump :voices_frame if shape_step
               z.label :voices_slide
-              z.load :a, [STEPPING]
-              z.bit SLIDING_BIT, :a
-              z.ret :z
+              if counted
+                z.ret # its words are read before the frames (:slides_prestep)
+              else
+                z.load :a, [STEPPING]
+                z.bit SLIDING_BIT, :a
+                z.ret :z
+              end
               z.label :slides_step
               z.load :hl, [SLIDE]
               z.load :bc, [SLIDE + 2]
@@ -2758,6 +2780,32 @@ module VBlank
               z.load [PITCH + 1], :a
               z.load :d, SLIDING_VOICE << 5
               emit_tone_write(z)
+              z.ret
+              emit_slides_prestep(z) if counted
+            end
+
+            # :slides_prestep, once a wake: the slide's word for each frame due, read before the
+            # notes' bookkeeping in a tick and before the frames' wobbles and shapes in a wake that
+            # walks none. A slide logs nothing, so no frame of it has to wait for another's log.
+            def emit_slides_prestep(z)
+              z.label :slides_prestep
+              z.load :a, [SLIDE_DONE]
+              z.or_a :a
+              z.ret :nz
+              z.load :a, 1
+              z.load [SLIDE_DONE], :a
+              z.load :a, [SHAPE_FRAMES]
+              z.or_a :a
+              z.ret :z
+              z.load :b, :a
+              z.label :slides_prestep_frame
+              z.load :a, [STEPPING]
+              z.bit SLIDING_BIT, :a
+              z.ret :z
+              z.push :bc
+              z.call :slides_step
+              z.pop :bc
+              z.decrement_jump_not_zero :slides_prestep_frame
               z.ret
             end
 

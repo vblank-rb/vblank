@@ -348,12 +348,21 @@ module VBlank
       end
 
       # Whether a player of +program+ has anything it moves on a frame at a time: a vibrato, a
-      # list of duties, or a swell held under a music volume the game sets. A driver's timer that
-      # does not wake once a frame keeps a count of frames only for these (Audio::ShapeClock).
+      # list of duties, a swell held under a music volume the game sets, or a slide where the
+      # console's player steps them itself. A driver's timer that does not wake once a frame keeps
+      # a count of frames only for these (Audio::ShapeClock).
       def steps_by_frame?(program)
         return true if declared_songs(program).any? { |song| song.voices.any?(&:steps_by_frame?) }
+        return true if program.described_console.sound_player_steps_slides && slides?(program)
 
         IR::Reach.variables(program).include?(LEVEL) && !swelling_voice_kinds(program).empty?
+      end
+
+      # Whether any note heard in +program+'s songs and sound effects slides its pitch.
+      def slides?(program)
+        declared_songs(program).any? do |song|
+          song.voices.any? { |part| part.events.any? { |event| event[1].positive? && Audio::PitchSlide.moves?(said_slide(part, event)) } }
+        end
       end
 
       # Does the voice change this note itself — a square note that set a fade or a swell with a

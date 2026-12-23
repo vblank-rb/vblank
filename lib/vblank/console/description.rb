@@ -226,7 +226,8 @@ module VBlank
                               :own_build_name, :own_sentence_name,
                               :timer_makes_at_call_requests, :blank_wake_makes_at_call_requests, :timer_at_call_requests_unstamped, :timer_takes_effects_at_call, :call_rounds_ticks, :timer_hears_last_request_alone,
                               :timer_rows_end_with_frame, :sound_timer_rate, :sound_timer_by_default, :frame_rate_wake_from_blank,
-                              :mix_lines_before_blank, :sound_walks_every_due_tick, :sound_most_ticks_a_wake, :sound_shapes_step_by_time) do
+                              :mix_lines_before_blank, :sound_walks_every_due_tick, :sound_most_ticks_a_wake, :sound_shapes_step_by_time,
+                              :sound_player_steps_slides) do
       # +timer_makes_at_call_requests+ marks a console whose build can start a sound where the game asks
       # (`now: true`) in a game whose sound driver wakes on a timer. A build that cannot
       # refuses such a game (Guardrails::Checks::SoundDriverNotMadeYet).
@@ -411,6 +412,12 @@ module VBlank
       # (Audio::ShapeClock), and not once a wake. Where it is false a game on a timer that does
       # not wake once a frame hears them too fast or too slow, in its build and in the interpreter
       # alike. It is true for each console whose sound program counts that time.
+      #
+      # +sound_player_steps_slides+ marks a console whose sound program slides a note's pitch
+      # itself, having no circuit that does it: a step of the note's slide for each frame. There a
+      # timer that does not wake once a frame counts the frames of slides too. It is false where the
+      # voice slides by its own circuit (the Advance and the Color), and where the player steps
+      # slides at the frame's blank (the PlayStation).
       def initialize(code_cache_bytes: nil, face_fill_skips_outside_window: false, face_fill_by_row_middles: true,
                      pixel_size: 1, shows_bigger_pixels: false, bigger_pixels_fade_areas: false, bigger_pixels_pixelate: false, bigger_pixels_camera: false, pose_lists: :one, sprites_in_blocks: true,
                      voices_read_sound_memory: false, big_background_tiles: false, shown_rows: nil,
@@ -428,6 +435,7 @@ module VBlank
                      own_build_name: nil, own_sentence_name: nil,
                      sound_timer_rate: nil, sound_timer_by_default: false, frame_rate_wake_from_blank: false, mix_lines_before_blank: 0, sound_walks_every_due_tick: false,
                      sound_most_ticks_a_wake: nil, sound_shapes_step_by_time: false,
+                     sound_player_steps_slides: false,
                      sound_phase_read: nil, unused_voice_db: nil,
                      **rest) = super
 
@@ -914,7 +922,7 @@ module VBlank
                               # volume and a wave sounding, at 60 wakes a second, 15 made a pass
                               # late, and 17 disagreed with the interpreter without the wave.
                               sound_timer_rate: Rational(53_693_175, 448_020),
-                              sound_shapes_step_by_time: true,
+                              sound_shapes_step_by_time: true, sound_player_steps_slides: true,
                               sound_walks_every_due_tick: true, sound_most_ticks_a_wake: 14,
                               cycles_a_second: 53_693_175, cycles_a_frame: 896_040,
                               # The sound program's requests wait for their pass's end in a game on

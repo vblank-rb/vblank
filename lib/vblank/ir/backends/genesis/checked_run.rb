@@ -342,9 +342,7 @@ module VBlank
                       else song_ticks - struck_in.fetch(fading.entry)
                       end
               volume = if fading.per_wake && @shape_step
-                         woken = woken_in.fetch(fading.entry)
-                         frames = ->(by) { Audio::ShapeClock.frames_by_wake(by, @shape_step) }
-                         fading.volume_after(frames.(wakes) - frames.(woken - 1))
+                         fading.volume_after(frames_due_on_wakes(woken_in.fetch(fading.entry), wakes))
                        elsif fading.per_wake then fading.volume_after_wakes(since)
                        else fading.volume_after(since)
                        end
@@ -358,31 +356,41 @@ module VBlank
           end
 
           # A sentence for each voice whose last note slides (ChipWrites.sliding_after) whose
-          # registers
-          # are not what the shared model says by now (ChipWrites::SlidingVoice#tone_after), counted
-          # in the wakes the Z80 had made since the wake that struck it (as #falling_difference
-          # counts a fall). The interpreter logs a slide only as the voice entry's slide, never a
-          # pitch a wake, so the tone is held to Audio::PitchSlide itself until it does
-          # (gba-krba.279.92). A voice the slide switched off must hold silence.
+          # registers are not what the shared model says by now (ChipWrites::SlidingVoice#tone_after),
+          # counted in the wakes the Z80 had made since the wake that struck it (as
+          # #falling_difference counts a fall), or, on a clock that does not wake once a frame, in
+          # the frames due on those wakes (Audio::ShapeClock). The interpreter logs a slide only as
+          # the voice entry's slide, never a pitch a frame, so the tone is held to Audio::PitchSlide
+          # itself. A voice the slide switched off must hold silence.
           def sliding_difference(entries, voicing, psg, wakes)
             return [] unless wakes
 
             struck_in = z80_wakes_started_at_entries
             ChipWrites.sliding_after(entries, voicing).filter_map do |voice, sliding|
-              since = wakes - struck_in.fetch(sliding.entry)
+              woken = struck_in.fetch(sliding.entry)
+              # The word of each frame due on the wakes from the strike's on has been read, the
+              # first on the strike's own.
+              since = @shape_step ? frames_due_on_wakes(woken, wakes) - 1 : wakes - woken
+              unit = @shape_step ? "frames" : "wakes"
               expected = sliding.tone_after(since)
               tone = psg.fetch(ChipWrites.psg_tone_register(voice))
               loudness = psg.fetch(ChipWrites.psg_volume_register(voice))
               if expected == :silent
                 next if loudness == ChipWrites::SILENT
 
-                next format("sliding voice %<voice>d holds attenuation %<got>d, %<since>d wakes after its note the slide has switched it off", voice: voice, got: loudness, since: since)
+                next format("sliding voice %<voice>d holds attenuation %<got>d, %<since>d %<unit>s after its note the slide has switched it off", voice: voice, got: loudness, since: since, unit: unit)
               end
-              next format("sliding voice %<voice>d holds tone %<got>d, %<since>d wakes after its note the slide says %<expected>d", voice: voice, got: tone, since: since, expected: expected) if tone != expected
+              next format("sliding voice %<voice>d holds tone %<got>d, %<since>d %<unit>s after its note the slide says %<expected>d", voice: voice, got: tone, since: since, unit: unit, expected: expected) if tone != expected
               next if sliding.volume.nil? || loudness == sliding.volume
 
               format("sliding voice %<voice>d holds attenuation %<got>d, its note was struck at %<expected>d", voice: voice, got: loudness, expected: sliding.volume)
             end
+          end
+
+          # How many frames of the shapes came due on wake +first+ and the wakes to +last+, counted
+          # from one, on a clock that does not wake once a frame (Audio::ShapeClock).
+          def frames_due_on_wakes(first, last)
+            Audio::ShapeClock.frames_by_wake(last, @shape_step) - Audio::ShapeClock.frames_by_wake(first - 1, @shape_step)
           end
 
           def chip_difference

@@ -21,10 +21,11 @@ module VBlank
         # (IR::Tunes.song_wake_steps); +effect_step+ is what the effects' count adds a wake,
         # IR::Tunes::CLOCK_MODULUS for a tick on every wake; the rest are the driver's habits
         # (Audio::SoundDriver); +shape_step+ is what the count of the shapes' frames adds a wake
-        # (Audio::ShapeClock), nil where a wake is one frame of them or the game has none.
+        # (Audio::ShapeClock), nil where a wake is one frame of them or the game has none, and
+        # +slides+ whether any note of the game slides.
         Plan = Data.define(:wake, :first, :units, :song_steps, :effect_step, :on_song_tempo,
                            :count_at_song_start, :starts_on_tick, :silent_stops_ticks,
-                           :keeps_last_request, :effects_at_once, :shape_step) do
+                           :keeps_last_request, :effects_at_once, :shape_step, :slides) do
           # Can a wake make more than one tick due? Only a tempo faster than the wakes can, and a
           # game with none keeps the one walk a wake and pays nothing for a loop over the ticks.
           def multiple_ticks_per_wake?
@@ -67,7 +68,8 @@ module VBlank
                    silent_stops_ticks: IR::Tunes.silent_music_stops_ticks?(program),
                    keeps_last_request: IR::Tunes.keeps_last_request?(program),
                    effects_at_once: IR::Tunes.effects_at_once(program),
-                   shape_step: (console.sound_shape_step(wakes) if IR::Tunes.steps_by_frame?(program)))
+                   shape_step: (console.sound_shape_step(wakes) if IR::Tunes.steps_by_frame?(program)),
+                   slides: IR::Tunes.slides?(program))
         end
       end
     end

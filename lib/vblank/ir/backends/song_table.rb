@@ -286,7 +286,7 @@ module VBlank
         def self.glides?(program) = any_note?(program) { |_part, event| IR::Tunes.glides?(event) }
 
         # Whether any note of +program+'s songs slides its pitch, and so the player walks its pitches.
-        def self.slides?(program) = any_note?(program) { |part, event| Audio::PitchSlide.moves?(IR::Tunes.said_slide(part, event)) }
+        def self.slides?(program) = IR::Tunes.slides?(program)
 
         # Whether a note of an FM part slides its pitch, which gives each FM voice a cursor through its slide's record.
         def self.fm_slides?(program)
