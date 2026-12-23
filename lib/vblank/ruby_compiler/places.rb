@@ -484,6 +484,7 @@ module VBlank
 
         @owned_fields[key] = place.offset
         @written << field_key(object, name, place)
+        note_write_line(object, name, place)
         true
       end
 
@@ -1073,8 +1074,34 @@ module VBlank
         # rubocop:enable VBlank/ReachAround
       end
 
-      # The variable a write of +object+'s field +name+ goes into.
-      def write_field(object, name, place)
+      # The first line a build met that writes the field: its `place` ("game.rb:12"), and where it
+      # is the write of a method that keeps its first answer after an early `return`, the name of
+      # that method (`first_answer_method`). Known to the builds after, so a refusal can name the
+      # line wherever in the game it is walked.
+      WriteLineKey = Data.define(:path, :name, :place, :first_answer_method)
+
+      # Is each of +found+, what a build learned, in +known+ already? A WriteLineKey is only words
+      # for a refusal, so a new one is no reason to build again.
+      def self.nothing_new?(found, known) = found.all? { |key| key.is_a?(WriteLineKey) || known.include?(key) }
+
+      def note_write_line(object, name, place, first_answer_method: nil)
+        path = path_of(object) or return
+        return if write_line(object, name)
+
+        @write_lines[[path, name]] = key = WriteLineKey.new(path: path, name: name, place: place.to_s, first_answer_method: first_answer_method)
+        @written << key
+      end
+
+      # The WriteLineKey of +object+'s field +name+, or nil.
+      def write_line(object, name)
+        path = path_of(object) or return
+        @write_lines ||= known_of(WriteLineKey).to_h { |key| [[key.path, key.name], key] }
+        @write_lines[[path, name]]
+      end
+
+      # The variable a write of +object+'s field +name+ goes into. +first_answer_method+ is
+      # WriteLineKey's.
+      def write_field(object, name, place, first_answer_method: nil)
         needs_no_copy!(object, place, @value_starts.fetch(object)) if @value_starts.key?(object)
         key = field_key(object, name, place)
         # A field the game sets may hold a part that no local reached until now. The walk changes none of setup's objects, so
@@ -1082,6 +1109,7 @@ module VBlank
         @unreached.clear
         note_field_use(object, name, place)
         @written << key
+        note_write_line(object, name, place, first_answer_method: first_answer_method)
         @write_stamps[key] += 1
         field_variable(key, object, name, place)
       end
@@ -2131,20 +2159,30 @@ module VBlank
       # The first played place an object in +snapshot+ (#reach) holds, as words naming it
       # ("`lamp.@lit`"), or nil: a played field of one of them, or a played local of setup that a
       # Proc among them holds.
-      def played_in(snapshot, fresh: nil)
+      def played_in(snapshot, fresh: nil) = first_played(snapshot, fresh: fresh)&.words
+
+      # The first played place in a snapshot: the +words+ that name it, and where it is a field,
+      # the +object+ and the field's +name+.
+      Played = Data.define(:words, :object, :name)
+
+      def first_played(snapshot, fresh: nil)
         owners = played_fields.to_h { |object, name| [object.__id__, name] }
         local_names = [*@known, *@variables.keys].grep(Key).to_set(&:name)
         arrays = played_arrays
         snapshot.each do |object, reached|
           name = owners[object.__id__]
-          return "`#{[*reached_path(snapshot, object), name].join('.')}`" if name
-          return "`#{reached_path(snapshot, object).join('.')}`" if object.is_a?(Array) && arrays.any? { |array| array.equal?(object) }
+          return Played.new("`#{[*reached_path(snapshot, object), name].join('.')}`", object, name) if name
+          if object.is_a?(Array) && arrays.any? { |array| array.equal?(object) }
+            return Played.new("`#{reached_path(snapshot, object).join('.')}`", nil, nil)
+          end
           # An object setup made whose class lives in a room: the game keeps its fields in a slot.
-          return "`#{reached_path(snapshot, object).join('.')}`" if @builder.room_class?(object.class) && Kinds::MadeVariable.keepable?(object) && !fresh&.key?(object)
+          if @builder.room_class?(object.class) && Kinds::MadeVariable.keepable?(object) && !fresh&.key?(object)
+            return Played.new("`#{reached_path(snapshot, object).join('.')}`", nil, nil)
+          end
           next unless object.is_a?(Proc)
 
           captured = reached.held.find { |each_name, _value| local_names.include?(each_name) }
-          return "`#{captured.first}`" if captured
+          return Played.new("`#{captured.first}`", nil, nil) if captured
         end
         nil
       end

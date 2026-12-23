@@ -262,10 +262,18 @@ module VBlank
           return answer if left_out.empty? && !collection_made_in_routine?(answer)
 
           kept = kept_answer(node, receiver, method, arguments, keywords, left_out)
+          add_held_back_reason(node, receiver, method, arguments, left_out) if kept.equal?(NOT_KEPT)
+        rescue Stopped
+          # A line left out inside the method left nothing to go on to, so the path stopped there.
+          add_held_back_reason(node, receiver, method, arguments, @builder.kept_errors_since(mark))
+          raise
         rescue Refused => e
           causes = [e, *@builder.kept_errors_since(mark)]
           kept = kept_answer(node, receiver, method, arguments, keywords, causes)
-          raise refusal_naming_argument(e, method, arguments) if kept.equal?(NOT_KEPT)
+          if kept.equal?(NOT_KEPT)
+            add_held_back_reason(node, receiver, method, arguments, causes)
+            raise refusal_naming_argument(e, method, arguments)
+          end
         end
         return answer if kept.equal?(NOT_KEPT)
 
@@ -357,6 +365,82 @@ module VBlank
       def objects_unplayed?(arguments)
         roots = arguments.reject { |given| plain_kept_value?(given) }.map { |given| [given, [:argument]] }
         @places.played_in(@places.reach(roots)).nil?
+      end
+
+      # Where the call was not kept for a write the game makes, adds that to the +errors+ that the
+      # kept answer was the way past, so the author is told the field and the line, not only the
+      # line that cannot run. Another error has a cause of its own.
+      def add_held_back_reason(node, receiver, method, arguments, errors)
+        errors = errors.grep(Refused).select { |error| kept_answer_mends?(error) }
+        return if errors.empty?
+
+        reason = early_return_message(node, receiver, method) || played_argument_message(node, receiver, method, arguments, errors)
+        errors.each { |error| error.held_back_by(reason) } if reason
+      end
+
+      # Would a kept answer, worked out while building, take +error+ away?
+      def kept_answer_mends?(error)
+        proof = error.instance_of?(Refused) ? error.proof : nil
+        !!proof && proof.writes_nothing &&
+          !error.message.include?(RefusalRewrite::NO_FIXED_ANSWER)
+      end
+
+      # The words for a method that keeps its first answer after an early `return`, or nil. They
+      # tell the author to write `||=` only for a method that takes no values and whose answer
+      # reads nothing the game changes: for another method, `||=` can keep a wrong answer.
+      def early_return_message(node, receiver, method)
+        return unless method.source_location
+
+        found = Source.method_tree(method, called_at: place(node))
+        write = RefusalRewrite.early_return_memo(found.node)
+        return unless write
+
+        line = "#{File.basename(found.file)}:#{write.location.start_line}"
+        words = "`#{method.name}` keeps its first answer in `#{write.name}` after an early `return`. Thus, the build " \
+                "reads the write at #{line} as a change during the game."
+        [words, first_answer_message(found, write, receiver)].compact.join(" ")
+      end
+
+      # How to write the first answer that the method `found` keeps with its `write`, or nil where
+      # `||=` can keep a wrong answer: the method takes values, or its answer reads what the game
+      # changes.
+      def first_answer_message(found, write, receiver)
+        return if found.node.parameters
+        return if RefusalRewrite.first_answer_reads_played?(found.node, found.file, write, receiver, @places)
+
+        "Write a kept first answer as `#{write.name} ||= value`, with no early `return`."
+      end
+
+      # #first_answer_message for the method of +object+ that +line+ (Places::WriteLineKey) names,
+      # or nil where it names none.
+      def first_answer_message_at(node, object, line)
+        return unless line.first_answer_method
+
+        method = InitializeWatch.unwrapped(object.class.instance_method(line.first_answer_method))
+        found = Source.method_tree(method, called_at: place(node))
+        write = RefusalRewrite.early_return_memo(found.node)
+        first_answer_message(found, write, object) if write
+      rescue NameError
+        nil
+      end
+
+      # The words for a call that an argument stops from being kept: one holds a place that the
+      # game changes. Nil where something else stops it.
+      def played_argument_message(node, receiver, method, arguments, errors)
+        return unless errors_proved?(node, receiver, method, arguments, errors, check_arguments: false)
+
+        names = method.parameters.map(&:last)
+        roots = arguments.each_with_index.reject { |given, _| plain_kept_value?(given) }
+                         .map { |given, at| [given, [names[at] || :argument]] }
+        played = @places.first_played(@places.reach(roots)) or return
+
+        field = played.words.gsub(/\.(\d+)/, '[\1]')
+        line = played.object && @places.write_line(played.object, played.name)
+        words = "The build cannot work out `#{method.name}`, because an object given to it holds #{field}. " \
+                "The game changes that place"
+        return "#{words}." unless line
+
+        ["#{words} at #{line.place}.", first_answer_message_at(node, played.object, line)].compact.join(" ")
       end
 
       # What the call gives, worked out now, in Ruby, where the refusal +error+ has a proved fix at
@@ -487,13 +571,13 @@ module VBlank
       # Is each of +errors+, the refusals the call at +node+ left out, one that has a proved fix at
       # this very call? A refusal that only follows from a line left out before it is no cause of
       # its own.
-      def errors_proved?(node, receiver, method, arguments, errors)
+      def errors_proved?(node, receiver, method, arguments, errors, check_arguments: true)
         errors = errors.reject { |error| error.is_a?(Refused::LeftOut) }
         errors.any? && errors.all? do |error|
           proof = error.instance_of?(Refused) ? error.proof : nil
           proof && proof.writes_nothing && error.calls_left[proof.level]&.call.equal?(node) &&
             (proof.level.positive? || level_zero_proved?(node, receiver, method, arguments)) &&
-            (proof.cut_short_head || objects_unplayed?(arguments))
+            (!check_arguments || proof.cut_short_head || objects_unplayed?(arguments))
         end
       end
 
@@ -1040,9 +1124,16 @@ module VBlank
 
         stop_on_frozen!(node, object)
         refuse_routine_change_outside!(node, object) if @builder.walking_unpacking_routine? && !object.equal?(@builder)
-        answer = assigned(@places.write_field(object, name, place(node)).write(given, place(node)), given)
+        written = @places.write_field(object, name, place(node), first_answer_method: first_answer_method(name))
+        answer = assigned(written.write(given, place(node)), given)
         note_known_field(object, name, given, node)
         answer
+      end
+
+      # The name of the method being walked, where its write of +name+ keeps its first answer
+      # after an early `return` (RefusalRewrite.early_return_memo), or nil.
+      def first_answer_method(name)
+        @found.node.name if RefusalRewrite.early_return_memo(@found&.node)&.name == name
       end
 
       # --- a field's number the lines before gave it ---

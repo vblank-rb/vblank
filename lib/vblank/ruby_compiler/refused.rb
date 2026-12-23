@@ -107,6 +107,7 @@ module VBlank
         @first_cause = from.first_cause
         @written_from_unbuilt = from.unbuilt_ruby?
         @named_before = chain.size
+        @held_back = from.held_back_reason
         chain.each { |left| left_call(left) }
         printing_no_code_as(words.message_without_code, cut_short_head: words.cut_short_head,
                                                         writes_nothing: words.writes_nothing,
@@ -170,6 +171,7 @@ module VBlank
         @first_cause = from.first_cause
         @written_from_unbuilt = from.unbuilt_ruby?
         @proof = from.proof
+        @held_back = from.held_back_reason
         @named_before = from.named_before
         @reached_from = from.reached_from_places&.dup
         from.calls_left.each { |left| left_call(left) }
@@ -199,10 +201,20 @@ module VBlank
 
       def calls_named = named_before + (@reached_from&.length || 0)
 
-      def message
-        return super if @reached_from.nil?
+      # Adds +reason+, why the build did not work the call out itself: it goes after the lines that
+      # say what and why, ahead of the way out. The first one given stays.
+      def held_back_by(reason)
+        @held_back ||= reason
+      end
 
-        "#{super}\nCalled from #{@reached_from.join(', from ')}."
+      # The reason #held_back_by was given, or nil.
+      def held_back_reason = @held_back
+
+      def message
+        words = @held_back ? super.lines.insert(2, "#{@held_back}\n").join : super
+        return words if @reached_from.nil?
+
+        "#{words}\nCalled from #{@reached_from.join(', from ')}."
       end
 
       # The error for +what+ (a phrase, with code in backticks) at +place+ ("game.rb:42").

@@ -112,7 +112,9 @@ module VBlank
       # (Used for the check and for the line a rejection says.)
       def self.unfound_in(builder, known)
         found = builder.compiled_places.written | builder.room_fields_learnt(known)
-        known.reject { |key| found.include?(key) }
+        # A write line is only words for a refusal, and a build that knows one does not note it
+        # again: the seed holds it, and is not rejected for it.
+        known.reject { |key| found.include?(key) || key.is_a?(Places::WriteLineKey) }
       end
 
       private

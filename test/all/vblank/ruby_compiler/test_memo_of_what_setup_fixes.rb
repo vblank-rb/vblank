@@ -404,6 +404,99 @@ class NextInAnItem
   end
 end
 
+# A floor that keeps its first answer with an early `return`, not `||=`.
+class EarlyReturnLevel
+  include FirstAnswerGames::Cells
+
+  def worth
+    return @worth if @worth
+
+    @worth = @number + 1 # the early write
+  end
+end
+
+class EarlyReturnWithDefaultLevel
+  include FirstAnswerGames::Cells
+
+  def worth(scale = 2)
+    return @worth if @worth
+
+    @worth = @number + scale # the write of a method with a parameter
+  end
+end
+
+class EarlyReturnOfPlayedLevel
+  include FirstAnswerGames::Cells
+
+  def mark = @seen = @number
+
+  def worth
+    return @worth if @worth
+
+    @worth = @seen + 1 # the write of what play sets
+  end
+end
+
+class EarlyReturnWalkLevel
+  include FirstAnswerGames::Cells
+
+  def worth
+    return @worth if @worth
+
+    @worth = each_cell.count { |x, _y| x == 1 } # the walked write
+  end
+end
+
+# A first answer kept with `||=` in a method of more lines than one.
+class WalkInAMethodOfItsOwnLevel
+  include FirstAnswerGames::Cells
+
+  def worth = @worth ||= first_worth
+
+  def first_worth
+    ones = each_cell.count { |x, _y| x == 1 }
+    ones + @number
+  end
+end
+
+# A memo of what play changes, so made as the game plays.
+class PlayedMemoLevel
+  include FirstAnswerGames::Cells
+
+  def worth
+    return @worth if @worth
+
+    @worth ||= each_cell.count { |x, _y| x == 1 } # the played memo
+  end
+  def mark = @seen = @number
+end
+
+# A memo beside a line that cannot run whatever the field holds.
+class SleepingLevel
+  include FirstAnswerGames::Cells
+
+  def worth
+    return @worth if @worth
+
+    sleep 1
+    @worth = @number + 1
+  end
+end
+
+# A floor where play sets a field that the call beside it only reaches.
+class MarkedLevel
+  include FirstAnswerGames::Cells
+
+  def worth = @number
+  def mark = @seen = @number # the plain write
+end
+
+class MarkedWorld < FirstAnswerGames::World
+  def mark_floor
+    @floors.each_with_index { |floor, at| floor.level.mark if @number == at }
+  end
+end
+
 class TestMemoOfWhatSetupFixes < Minitest::Test
   include RubyAnswers
   include FirstAnswerGames
@@ -540,6 +633,92 @@ class TestMemoOfWhatSetupFixes < Minitest::Test
   def test_a_field_of_another_name_is_worked_out_while_building = plays_floors("a_field_of_another_name", OtherNameLevel)
   def test_a_block_handed_to_a_method_is_worked_out_while_building = plays_floors("a_block_handed_to_a_method", BlockLevel)
   def test_a_to_enum_with_an_argument_is_worked_out_while_building = plays_floors("a_to_enum_with_an_argument", CountingLevel)
+
+  # "file.rb:12" for the line of this file that ends with the comment `# +marked+`.
+  private def line_marked(marked)
+    number = File.foreach(__FILE__).find_index { |line| line.chomp.end_with?("# #{marked}") }
+    "#{File.basename(__FILE__)}:#{number + 1}"
+  end
+
+  # The refusal of a world of +kind+ floors, played a pass at a time.
+  private def refusal(kind, world_class: FirstAnswerGames::World, marks: false)
+    assert_raises(VBlank::RubyCompiler::Refused) do
+      built_program(:compiled) do
+        world = world_class.new(kind)
+        total = 0
+        game_loop do
+          world.mark_floor if marks
+          world.begin_floor
+          world.join
+          world.move
+          total = world.sum
+        end
+      end
+    end.message
+  end
+
+  # A refusal says what, then why, then the way out. +phrase+ must be on the line after the why.
+  private def assert_reason_first(message, phrase) = assert_includes(message.lines[2], phrase, message)
+
+  def test_a_call_held_back_by_an_early_return_memo_is_told_the_field_the_line_and_the_way_to_write_it
+    message = refusal(EarlyReturnLevel)
+
+    assert_includes message, "`floor.@level.@worth`"
+    assert_includes message, line_marked("the early write")
+    assert_includes message, "`@worth ||= value`"
+    assert_reason_first(message, "`floor.@level.@worth`")
+  end
+
+  def test_an_early_return_memo_refused_for_its_own_walk_is_told_the_line_and_the_way_to_write_it
+    message = refusal(EarlyReturnWalkLevel)
+
+    assert_includes message, "`@worth`"
+    assert_includes message, line_marked("the walked write")
+    assert_includes message, "`@worth ||= value`"
+    refute_includes message, "def worth"
+  end
+
+  def test_a_method_with_a_parameter_is_told_only_the_field_and_the_line
+    message = refusal(EarlyReturnWithDefaultLevel)
+
+    assert_includes message, "@worth"
+    assert_includes message, line_marked("the write of a method with a parameter")
+    refute_includes message, "||="
+  end
+
+  def test_a_first_answer_of_what_play_sets_is_told_only_the_field_and_the_line
+    message = refusal(EarlyReturnOfPlayedLevel, world_class: MarkedWorld, marks: true)
+
+    assert_includes message, "@worth"
+    assert_includes message, line_marked("the write of what play sets")
+    refute_includes message, "||="
+  end
+
+  def test_a_memo_of_more_lines_builds = plays_floors("a_memo_of_more_lines", WalkInAMethodOfItsOwnLevel)
+
+  def test_a_memo_made_as_the_game_plays_is_told_its_line
+    message = refusal(PlayedMemoLevel, world_class: MarkedWorld, marks: true)
+
+    assert_includes message, "`floor.@level.@worth`"
+    assert_includes message, "changes that place at #{line_marked('the played memo')}"
+    assert_includes message, "`@worth ||= value`"
+  end
+
+  def test_a_line_refused_for_its_own_sake_is_not_told_about_a_memo
+    message = refusal(SleepingLevel)
+
+    assert_includes message, "`sleep`"
+    refute_includes message[message.index(": `sleep`")..], "keeps its first answer"
+  end
+
+  def test_a_call_held_back_by_a_field_play_sets_is_told_the_field_and_the_line
+    message = refusal(MarkedLevel, world_class: MarkedWorld, marks: true)
+
+    assert_includes message, "`floor.@level.@seen`"
+    assert_includes message, line_marked("the plain write")
+    refute_includes message, "||="
+    assert_reason_first(message, "`floor.@level.@seen`")
+  end
 
   def test_a_method_asked_of_every_cell_is_held_to_the_played_places_once
     assert_equal searches_building(4), searches_building(8)

@@ -148,6 +148,17 @@ class TestCompilerPlaces < Minitest::Test
     assert_match(/A String that grows as the game plays/, error.message)
   end
 
+  # The first line that writes a field is only words for a refusal. A build that learns one is not
+  # built again for it, and one that learns anything else is.
+  def test_a_new_write_line_is_no_reason_to_build_again
+    places = VBlank::RubyCompiler::Places
+    line = places::WriteLineKey.new(path: [], name: :@x, place: "game.rb:1", first_answer_method: nil)
+
+    assert places.nothing_new?([line], Set[])
+    assert places.nothing_new?([line, :learned], Set[:learned])
+    refute places.nothing_new?([line, :learned], Set[])
+  end
+
   # The refusal names the class the game wrote, never one of the compiler's own.
   def test_a_method_a_played_range_lacks_is_refused_naming_a_range
     game = VBlank.game("RANGE", consoles: %i[gba]) do

@@ -379,7 +379,7 @@ module VBlank
 
       builder.nil_answers_found?
       written = found_by(builder, block.known) | builder.room_fields_learnt(block.known)
-      if written.subset?(block.known)
+      if Places.nothing_new?(written, block.known)
         # Which reads that are only compared give nil is asked of a walk that knows all else.
         return block.rebuilt_with(known: block.known | builder.compiled_places.written) if builder.compared_nil_answers_found?
 
@@ -432,7 +432,7 @@ module VBlank
 
       builder.nil_answers_found?
       written = found_with_rooms(builder, block.known)
-      raise error if written.subset?(block.known)
+      raise error if Places.nothing_new?(written, block.known)
 
       block.rebuilt_with(known: block.known | written)
     rescue Once::MadeAsPlayed => e
@@ -477,7 +477,7 @@ module VBlank
       return nil unless builder.choices.stood_in?
 
       found = found_by(builder, block.known)
-      found.subset?(block.known) ? nil : block.rebuilt_with(known: block.known | found)
+      Places.nothing_new?(found, block.known) ? nil : block.rebuilt_with(known: block.known | found)
     end
 
     # What a build on +builder+, which knew +known+, found for the next. One that stopped part way for a finding of its
@@ -486,9 +486,9 @@ module VBlank
       builder.array_pools.decide!
       builder.choices.decide!
       found = builder.choices.found
-      return found unless known && found.subset?(known)
+      return found unless known && Places.nothing_new?(found, known)
       # All that is left to find is what the build left to the next.
-      return builder.compiled_places.written unless builder.compiled_places.written.subset?(known)
+      return builder.compiled_places.written unless Places.nothing_new?(builder.compiled_places.written, known)
 
       builder.choices.decide_rooms!
       builder.choices.found

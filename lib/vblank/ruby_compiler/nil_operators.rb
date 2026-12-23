@@ -444,6 +444,8 @@ module VBlank
 
       # `@x ||= y`, where a make-once does not build it (Once#make_once), and `@x &&= y`.
       def logical_write_instance_variable(node)
+        # Noted before the walk: a right side that cannot run stops it ahead of the write.
+        @places.note_write_line(@self, node.name, place(node), first_answer_method: first_answer_method(node.name))
         now = -> { value_in_room(field(node, @self, node.name), node) }
         logical_write(node, now.call, and_write: and_write?(node), place_read: now) { write_instance_variable(node) }
       end

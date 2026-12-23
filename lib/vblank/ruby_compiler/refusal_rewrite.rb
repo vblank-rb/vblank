@@ -155,6 +155,44 @@ module VBlank
           writes_nothing?(definition, reads, receiver, file)
       end
 
+      # How the advice starts where no kept answer can mend a line.
+      NO_FIXED_ANSWER = "No fixed answer exists:"
+
+      # Does a method that keeps its first answer after an early `return` (+write+) read a place
+      # the game changes, besides the field it keeps the answer in? A fault here answers yes, so
+      # the author is not told to keep an answer that can be wrong.
+      def self.first_answer_reads_played?(definition, file, write, receiver, places)
+        reads = reads_of(definition)
+        reads.fields.delete(write.name)
+        reads.value_fields.delete(write.name)
+        name_constants(reads, definition, file, receiver)
+        !!played_place(reads, receiver, places, nil)
+      rescue StandardError
+        raise if ENV.key?(RAISE_FAULTS)
+
+        true
+      end
+
+      # The write of a method that keeps its first answer in a field after an early `return`
+      # (`return @x if @x`, and `@x = ...` as its last line), or nil.
+      def self.early_return_memo(definition)
+        return unless definition.is_a?(Prism::DefNode) && definition.body.is_a?(Prism::StatementsNode)
+
+        *before, last = definition.body.body
+        return unless last.is_a?(Prism::InstanceVariableWriteNode) || last.is_a?(Prism::InstanceVariableOrWriteNode)
+
+        last if before.any? { |line| returns_field?(line, last.name) }
+      end
+
+      # Is +line+ `return @name if @name`?
+      def self.returns_field?(line, name)
+        reads = ->(node) { node.is_a?(Prism::InstanceVariableReadNode) && node.name == name }
+        return false unless line.is_a?(Prism::IfNode) && reads.call(line.predicate) && line.statements&.body&.one?
+
+        left = line.statements.body.first
+        left.is_a?(Prism::ReturnNode) && left.arguments&.arguments&.one? && reads.call(left.arguments.arguments.first)
+      end
+
       ARRAY_CHANGING_CALLS = %i[
         << push append concat pop shift unshift prepend insert delete delete_at clear replace fill
       ].freeze
@@ -391,7 +429,7 @@ module VBlank
         caller_self ||= receiver
         played = played_place(reads, receiver, places, call_node, caller_self)
         if played
-          return Advice.new(text: "No fixed answer exists: `#{name}` reads #{played}, " \
+          return Advice.new(text: "#{NO_FIXED_ANSWER} `#{name}` reads #{played}, " \
                                   "which the game changes as it plays.\n" \
                                   "To fix this, work the answer out on each pass with a loop, " \
                                   "or keep the list, and change it where the game changes " \
