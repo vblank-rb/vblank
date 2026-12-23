@@ -23,7 +23,7 @@ class TestGenesisSceneChangeWakes < Minitest::Test
   # line interrupt, and a wake that runs long.
   LATE_LINES = 40
   # Scene sizes whose copies end on one side of a blank and on the other, and a tile or so apart.
-  EDGE_TILES = [1022, 1025, 1028].freeze
+  EDGE_TILES = [1020, 1024, 1028].freeze
   # How near the mark a blank must come to be on the edge, in the processor's cycles. One taken
   # before the mark runs its interrupt's work first, so it is found further back.
   NEAR_AFTER_CYCLES = 200
