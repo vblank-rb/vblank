@@ -57,6 +57,18 @@ module VBlank
           # On the driver's own timer no mark sends the word: the pass's end puts it in the ring for
           # the next blank, and notes that frame in PLAIN_SONG_FRAME, so the plain one stands until
           # the blank has counted a new frame.
+          #
+          # That word is sent only where it changed, and a plain request for the tune already wanted
+          # does not change it, so the sound unit would keep the row's song. ROW_SONG_ASKED is set
+          # as a row's song is asked, and a pass that then asks plainly sends its word whether it
+          # changed or not.
+          #
+          # A `now: true` request sends the pass's words as it is asked, which can be while the
+          # row's song is still held for its line. So the flag is cleared only where no request is
+          # held: the plain request that follows must send its word again, after the row's song.
+          # A flag left set costs a plain request's word sent unchanged, which the sound unit hears
+          # as nothing new. So does a flag never cleared, which is why no test can tell the two
+          # apart.
           module SoundRows
             HELD_COUNT = "rt rows held count" # Bytes of HELD in use
             HELD = "rt rows held"             # A row (0 is the blank's line) and a word, four bytes each
@@ -68,6 +80,7 @@ module VBlank
             DEFERRED = "rt rows deferred"     # Times the interrupt found the mailboxes held and put the send off a line
             PLAIN_SONG = "rt rows plain song" # Song requests (play, stop) the pass made and no mark has sent; nought for none
             PLAIN_SONG_FRAME = "rt rows plain song frame" # One past the frame they were queued in; nought for none
+            ROW_SONG_ASKED = "rt rows row song asked" # A row's song asked, until a plain word goes with none held
 
             # The most requests held at once, or the places of the game that ask at a row where they are more.
             # One more stops the game, saying so (CartridgeFaults::SOUND_ROWS_FULL): sent early, it would sound at a
@@ -93,7 +106,7 @@ module VBlank
             def held_most(places) = [MOST, places].max
 
             def reserve(memory, places: MOST)
-              [HELD_COUNT, ROWS_FRAME, PASS_FRAME, NOW, NEW, SONG, PLAIN_SONG, PLAIN_SONG_FRAME, DEFERRED].each { |name| memory.reserve(name, 2) }
+              [HELD_COUNT, ROWS_FRAME, PASS_FRAME, NOW, NEW, SONG, PLAIN_SONG, PLAIN_SONG_FRAME, ROW_SONG_ASKED, DEFERRED].each { |name| memory.reserve(name, 2) }
               memory.reserve(HELD, held_most(places) * 4)
             end
 
@@ -102,12 +115,13 @@ module VBlank
             # (the same arguments), then the routines they and the interrupt share.
             def emit(asm, memory, places: MOST, from_lists: false, effects: false)
               asm.label("rt_spc_play_at_row")
+              asm.inc(asm.abs(memory[ROW_SONG_ASKED]))
               asm.lda(asm.direct(Sound::R1))
               asm.tay
               asm.lda(asm.direct(Sound::R0))
               asm.jsr(asm.abs("rt_row_request"))
               asm.rtl
-              emit_play_from_list(asm) if from_lists
+              emit_play_from_list(asm, memory) if from_lists
               emit_effect(asm) if effects
               emit_request(asm, memory, held_most(places))
               emit_settle(asm, memory)
@@ -117,7 +131,7 @@ module VBlank
               emit_interrupt(asm, memory)
             end
 
-            def emit_play_from_list(asm)
+            def emit_play_from_list(asm, memory)
               asm.label("rt_spc_play_from_list_at_row")
               asm.lda(asm.direct(Sound::R0 + 2))
               asm.bne("rt_spc_play_from_list_at_row_out")
@@ -126,6 +140,7 @@ module VBlank
               asm.bcs("rt_spc_play_from_list_at_row_out")
               asm.clc
               asm.adc(asm.direct(Sound::R1))
+              asm.inc(asm.abs(memory[ROW_SONG_ASKED]))
               asm.ldy(asm.direct(Memory.register(3)))
               asm.jsr(asm.abs("rt_row_request"))
               asm.label("rt_spc_play_from_list_at_row_out")

@@ -1344,6 +1344,14 @@ module VBlank
               asm.lda(asm.abs(memory[Frame::FRAMES]))
               asm.inc
               asm.sta(asm.abs(memory[SoundRows::PLAIN_SONG_FRAME]))
+              asm.lda(asm.abs(memory[SoundRows::ROW_SONG_ASKED])) # the word goes even unchanged (SoundRows)
+              asm.beq("rt_spc_publish_no_plain_song")
+              asm.lda(asm.abs(memory[SoundRows::HELD_COUNT])) # a row's song still held goes after this word,
+              asm.bne("rt_spc_publish_word_due")             # so the next plain request's word must go too
+              asm.stz(asm.abs(memory[SoundRows::ROW_SONG_ASKED]))
+              asm.label("rt_spc_publish_word_due")
+              asm.lda(1)
+              asm.sta(asm.abs(memory[WORD_DUE]))
               asm.label("rt_spc_publish_no_plain_song")
             end
 
