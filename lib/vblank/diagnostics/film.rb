@@ -119,7 +119,7 @@ module VBlank
         @frame_rate = refuse_bad_frame_rate!(frame_rate)
         @sound = sound
         @heard = sound.nil? ? [] : FilmSound.heard_labels(sound, @sides.keys)
-        @commands = find_commands!([IMAGEMAGICK, FFMPEG], search_path)
+        @commands = Film.find_commands!(search_path)
         # A 15-bit colour's bytes, each pixel +scale+ times across: eight bits a channel, each level
         # stretched to fill its byte by repeating its top bits into the bottom, as Graphics::PNG
         # writes it. Worked out once a colour, as a picture holds far fewer colours than pixels.
@@ -148,6 +148,45 @@ module VBlank
         end
         path
       end
+
+      # The command of each program a film needs, ImageMagick and ffmpeg, found in +search_path+ (a
+      # PATH's folders), or MissingTool naming every one not found. A caller that has a long build
+      # to do before it films asks first, so a missing program stops it at once.
+      def self.find_commands!(search_path = ENV.fetch("PATH", ""))
+        folders = search_path.split(File::PATH_SEPARATOR).reject(&:empty?)
+        found = [IMAGEMAGICK, FFMPEG].to_h do |tool|
+          [tool, tool.commands.lazy.map { |command| find_command(folders, command) }.find(&:itself)]
+        end
+        missing = found.select { |_, command| command.nil? }.keys
+        raise MissingTool, missing_tools_message(missing) unless missing.empty?
+
+        found
+      end
+
+      def self.find_command(folders, command)
+        paths = folders.product(program_file_names(command)).map { |folder, name| File.join(folder, name) }
+        paths.find { |path| File.file?(path) && File.executable?(path) }
+      end
+
+      # The file names the program +command+ can have. On Windows they end as PATHEXT lists
+      # (.exe, .cmd and so on).
+      def self.program_file_names(command)
+        return [command] unless ON_WINDOWS
+
+        [command, *ENV.fetch("PATHEXT", ".EXE").split(";").map { |ending| command + ending.downcase }]
+      end
+
+      def self.missing_tools_message(missing)
+        names = missing.map(&:name).join(" and ")
+        them = missing.size == 1 ? "it" : "them"
+        installs = missing.map do |tool|
+          "To install #{tool.name} on a Mac, run `brew install #{tool.package}`. " \
+            "To install #{tool.name} on Linux, run `sudo apt install #{tool.package}`. " \
+            "To install #{tool.name} on Windows, run `winget install #{tool.winget_package}`."
+        end
+        "A film needs #{names}. This computer does not have #{them}. #{installs.join(' ')} Then make the film again."
+      end
+      private_class_method :find_command, :program_file_names, :missing_tools_message
 
       # The picture in the PPM file +ppm+ (binary, eight bits a channel), as a Shot.
       def self.shot_from_ppm(ppm)
@@ -434,42 +473,6 @@ module VBlank
         system(@commands.fetch(FFMPEG), "-y", "-loglevel", "error", "-stream_loop", (film_sound.showings - 1).to_s,
                "-i", pictures, "-i", wav, "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
                out, exception: true)
-      end
-
-      # Each tool's command, found in +search_path+, or MissingTool naming every one not found.
-      def find_commands!(tools, search_path)
-        folders = search_path.split(File::PATH_SEPARATOR).reject(&:empty?)
-        found = tools.to_h do |tool|
-          [tool, tool.commands.lazy.map { |command| find_command(folders, command) }.find(&:itself)]
-        end
-        missing = found.select { |_, command| command.nil? }.keys
-        raise MissingTool, missing_tools_message(missing) unless missing.empty?
-
-        found
-      end
-
-      def find_command(folders, command)
-        paths = folders.product(program_file_names(command)).map { |folder, name| File.join(folder, name) }
-        paths.find { |path| File.file?(path) && File.executable?(path) }
-      end
-
-      # The file names the program +command+ can have. On Windows they end as PATHEXT lists
-      # (.exe, .cmd and so on).
-      def program_file_names(command)
-        return [command] unless ON_WINDOWS
-
-        [command, *ENV.fetch("PATHEXT", ".EXE").split(";").map { |ending| command + ending.downcase }]
-      end
-
-      def missing_tools_message(missing)
-        names = missing.map(&:name).join(" and ")
-        them = missing.size == 1 ? "it" : "them"
-        installs = missing.map do |tool|
-          "To install #{tool.name} on a Mac, run `brew install #{tool.package}`. " \
-            "To install #{tool.name} on Linux, run `sudo apt install #{tool.package}`. " \
-            "To install #{tool.name} on Windows, run `winget install #{tool.winget_package}`."
-        end
-        "A film needs #{names}. This computer does not have #{them}. #{installs.join(' ')} Then make the film again."
       end
 
       def refuse_bad_sides!(sides)

@@ -86,6 +86,17 @@ module VBlank
                   starting_after: starting_after, snapshots: snapshots)
       end
 
+      # A film plays a tape from power-on, on a cartridge: one with a seed, or recorded from a save
+      # or after a lead-in, plays another game there, and is refused. +tape+ is a Tape. `vblank
+      # film` asks this before it builds anything.
+      def self.refuse_tape_start!(tape)
+        tape.refuse_seed_frame_by_frame!("a film")
+        return if tape.starts_from == Playthroughs::Tape::POWER_ON
+
+        raise ArgumentError, "The tape starts from #{tape.starts_from}. A film plays a tape from power-on, so these " \
+                             "presses would play a different game. Use a tape recorded from power-on."
+      end
+
       # A start part way through a tape, or from a snapshot of it, needs the tape. A FilmScript asks
       # this as it reads a film file, before any side opens. +tape+ is a Tape or a path, nil for none.
       def self.refuse_start_without_tape!(tape, starting_after, snapshots)
@@ -334,18 +345,14 @@ module VBlank
                              "`lowering:`, or start from a tape."
       end
 
-      # A tape of passes holds no frame count, and one recorded from a save or after a lead-in
-      # plays a different game from power-on.
+      # A tape of passes holds no frame count, and one a film cannot start is refused
+      # (.refuse_tape_start!).
       def refuse_unplayable_tape!(tape)
-        tape.refuse_seed_frame_by_frame!("a film")
-        if tape.in_passes
-          raise ArgumentError, "The tape counts passes of the game loop, and a film counts frames. Record the tape in " \
-                               "frames, or write it out with `tape.in_frames_on(cartridge)`."
-        end
-        return if tape.starts_from == Playthroughs::Tape::POWER_ON
+        FilmCartridge.refuse_tape_start!(tape)
+        return unless tape.in_passes
 
-        raise ArgumentError, "The tape starts from #{tape.starts_from}. A film plays a tape from power-on, so these " \
-                             "presses would play a different game. Use a tape recorded from power-on."
+        raise ArgumentError, "The tape counts passes of the game loop, and a film counts frames. Record the tape in " \
+                             "frames, or write it out with `tape.in_frames_on(cartridge)`."
       end
     end
   end

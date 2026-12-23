@@ -301,6 +301,8 @@ module VBlank
         vblank run GAME_FILE         Play the game in a window, as Ruby with
                                        YJIT. With --tape or --script, nobody is
                                        at the controls.
+        vblank film GAME             Make an MP4 video of the game as it plays,
+                                       for somebody who will not run it.
 
       Play with others:
         vblank bot BOT_FILE          Join a match as a player that is a Ruby script.
@@ -789,6 +791,79 @@ module VBlank
         command.compare(first_file, second_file)
       end
       exit DRIFTED if options[:sound] ? !result.alike? : result.drift?
+    end
+
+    desc "film GAME", "Make a video of a game as it plays"
+    help_page "film", <<~TEXT
+      Usage: vblank film GAME [options]
+
+      Make an MP4 video of a game as it plays. Other people can watch the video.
+      They do not have to run the game. GAME is a game file (a .rb) or a
+      cartridge file. The command builds a game file first. The video shows the
+      game on its console, in an emulator, from the time the console starts.
+
+      With --script or --tape, the game gets those button presses. With neither,
+      the game gets no button presses.
+
+      Examples:
+        vblank film pong.rb --script play.rb       writes pong.mp4
+        vblank film pong.rb --frames 300           five seconds, no buttons
+        vblank film pong.rb --tape walk.tape --sound
+        vblank film pong.rb --beside old.gba --script play.rb --out both.mp4
+
+      Two other programs make the video, ImageMagick and ffmpeg. Install them
+      one time:
+        On a Mac:            brew install imagemagick ffmpeg
+        On Debian or Ubuntu: sudo apt install imagemagick ffmpeg
+        On Windows:          winget install ImageMagick.ImageMagick
+                             winget install Gyan.FFmpeg
+
+      What to press, as for vblank run:
+        #{PRESSES.gsub("\n", "\n  ")}
+                                 A script is a Ruby file that says which buttons
+                                 to press. A tape is the presses of an earlier
+                                 play. vblank run --help shows both.
+
+      Options:
+        --frames N               How many frames the video shows. The console
+                                 draws about 60 frames a second, so 600 is ten
+                                 seconds. FIRST..LAST shows one part, such as
+                                 300..600. Default: all of the tape or script,
+                                 or 600 with neither.
+        --beside OTHER           A second game file or cartridge file. The video
+                                 shows it next to GAME, with the same presses on
+                                 the same frames. Each picture has its file name
+                                 above it.
+        --sound                  Put the sound of the game in the video. With
+                                 --beside, GAME is on the left speaker and OTHER
+                                 is on the right.
+        --out FILE               Where to write the video. FILE must end in .mp4.
+                                 Default: the name of GAME with .mp4, in the
+                                 folder of GAME.
+        --console NAME           #{CONSOLE_CHOICES}:
+                                 which console to build a game file for.
+                                 Default: the first one the game names.
+        #{SET}
+        #{SLICE}
+
+      The video stays on its last picture for a moment. A video is never shorter
+      than three seconds.
+    TEXT
+    options_for_playing
+    option :frames, banner: "N"
+    option :beside, banner: "OTHER"
+    option :sound, type: :boolean, default: false
+    option :out, banner: "FILE"
+    option :slice, type: :array, banner: "NAME", default: []
+    def film(game_file)
+      build = lambda do |file|
+        game = load_game(file)
+        say "Building #{game.title} - Please wait."
+        game.build_rom(progress: build_progress, settings: given_settings, console: console_to_play(game))
+      end
+      VBlank::Playthroughs::CommandLine.new(options, out: $stdout, build: build).film(game_file, progress: build_progress)
+    rescue VBlank::Playthroughs::CommandLine::Refused => e
+      raise build_stopped(e)
     end
 
     desc "slices GAME_FILE", "List the slices of a game that build, run and preview can make alone"

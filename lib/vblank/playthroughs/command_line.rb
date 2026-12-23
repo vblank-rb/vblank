@@ -2,9 +2,9 @@
 
 module VBlank
   module Playthroughs
-    # WHAT `vblank run` with a script or a tape, and `vblank compare`, DO once the command line has
-    # been taken apart into options: find what to press, read the settings a command line can only
-    # give as text, play or compare, and say what came of it.
+    # WHAT `vblank run` with a script or a tape, `vblank compare` and `vblank film` DO once the
+    # command line has been taken apart into options: find what to press, read the settings a
+    # command line can only give as text, play, compare or film, and say what came of it.
     #
     # It is here and not in the command-line program so that it sits with what it drives, and
     # so that nothing in it knows which library read the command line. +options+ answers
@@ -117,9 +117,141 @@ module VBlank
       # ...and the settings of a comparison of pictures that a comparison of sound takes too.
       SETTINGS_SOUND_SHARES = %i[lead_ins starting_after snapshots].freeze
 
+      # How many frames `vblank film` shows with no tape, no script and no --frames: ten seconds.
+      FILM_FRAMES_WITH_NO_PRESSES = 600
+
+      # Make a film (Diagnostics::Film) of the game at +game_file+, and of the one --beside names
+      # next to it on the same presses, and write it to --out. Each is a game file or a cartridge
+      # file, and a game file is built (`build`, given to #initialize) once what was written has
+      # been found good and ImageMagick and ffmpeg are found, since building takes a while.
+      # +search_path+ is where those two are looked for. Hands back the film's path.
+      def film(game_file, progress: Messages::Progress.silent, search_path: ENV.fetch("PATH", ""))
+        saying_errors_plainly do
+          files = [game_file, *options[:beside]]
+          refuse_missing_cartridges!(*files)
+          refuse_game_file_options_without_one!(files)
+          path = film_path(game_file)
+          part = film_part_asked
+          refuse_two_sources_of_presses!
+          Diagnostics::Film.find_commands!(search_path)
+          presses = film_presses
+          cartridges = film_cartridges(files)
+          tape = film_tape(presses, cartridges.first, progress)
+          part ||= 1..(tape&.frames || FILM_FRAMES_WITH_NO_PRESSES)
+          write_film(path, files, cartridges, part, tape, search_path)
+        end
+      end
+
       private
 
       attr_reader :options
+
+      # --- film ---
+
+      # --set and --slice change a game file, and a cartridge file is built already.
+      def refuse_game_file_options_without_one!(files)
+        return if files.any? { |file| file.end_with?(".rb") }
+
+        flag = %i[set slice].find { |name| Array(options[name]).any? } or return
+        raise Refused, "#{flag_of(flag)} changes a game file, and #{files.join(' and ')} is a cartridge, which is " \
+                       "built already. Give the game file, or remove #{flag_of(flag)}."
+      end
+
+      # Where the film goes: --out, or the game's name with .mp4 in place of its ending.
+      def film_path(game_file)
+        refuse_unwritable_file!(:out)
+        path = options[:out] || "#{game_file.delete_suffix(File.extname(game_file))}.mp4"
+        return path if path.downcase.end_with?(".mp4")
+
+        raise Refused, "--out #{path} does not end in .mp4. A film is an MP4 video. Give a name that ends in .mp4."
+      end
+
+      # The frames --frames asks for, a range: a count of them from the first, or a part. Nil where
+      # it is not given.
+      def film_part_asked
+        written = options[:frames] or return nil
+        asked = begin
+          Diagnostics::TapeProfile.frames_from_text(written)
+        rescue ArgumentError
+          nil
+        end
+        part = asked.is_a?(Integer) ? 1..asked : asked
+        return part if part && part.begin >= 1 && part.any?
+
+        raise Refused, "--frames #{written} is not a number of frames. Give a number, 1 or more, such as --frames " \
+                       "600, or a part, such as --frames 300..600."
+      end
+
+      def refuse_two_sources_of_presses!
+        if options[:tape] && options[:script]
+          raise Refused, "--tape and --script cannot go together, since both say what to press. Remove one of them."
+        end
+        return unless options[:playthrough] && !options[:script]
+
+        raise Refused, "--playthrough needs --script, the file that declares it."
+      end
+
+      # What says the buttons of a film, read before anything is built: the tape, the script's
+      # playthrough, or nil for no buttons.
+      def film_presses
+        if options[:tape]
+          Tape.read(options[:tape]).tap { |tape| Diagnostics::FilmCartridge.refuse_tape_start!(tape) }
+        elsif options[:script]
+          playthrough_to_play
+        end
+      end
+
+      # Each file's cartridge, in order: a cartridge file read, or a game file built. --console asks
+      # for a console, which a cartridge file must be for already. A file given twice is read once,
+      # since loading a game file again would define its constants again.
+      def film_cartridges(files)
+        read = files.uniq.to_h do |file|
+          cartridge = cartridge_at(file)
+          refuse_cartridge_of_other_console!(file, cartridge) unless file.end_with?(".rb")
+          [file, cartridge]
+        end
+        files.map { |file| read.fetch(file) }
+      end
+
+      def refuse_cartridge_of_other_console!(file, cartridge)
+        asked = options[:console]
+        return if asked.nil? || cartridge.console.to_s == asked
+
+        title = Console.described(cartridge.console).title
+        raise Refused, "#{file} is a #{title} cartridge, and --console #{asked} asks for another console. A " \
+                       "cartridge plays only on its own console. Remove --console, or give the game file."
+      end
+
+      # The frames of +presses+ as a tape counted in frames, on +cartridge+: a script is played on
+      # it once to find them, and a tape that counts passes of the game loop is turned into frames
+      # there.
+      def film_tape(presses, cartridge, progress)
+        case presses
+        when nil then nil
+        when Tape then presses.in_passes ? presses.in_frames_on(cartridge) : presses
+        else presses.play(cartridge, progress: progress).tape
+        end
+      end
+
+      def write_film(path, files, cartridges, part, tape, search_path)
+        labels = film_labels(files)
+        sides = labels.zip(cartridges).to_h { |label, cartridge| [label, -> { Diagnostics::FilmCartridge.open(cartridge) }] }
+        down = tape ? tape.presses_within(1..part.end).flat_map { |run| run.frames.map { |frame| [frame, run.buttons] } }.to_h : {}
+        sound = (labels.size == 2 ? Diagnostics::FilmSound::SIDE_BY_SIDE : labels.first) if options[:sound]
+        say "Filming #{part.size} frames."
+        Diagnostics::Film.make(path, sides: sides, parts: [part], keys: ->(frame) { down[frame] }, sound: sound,
+                                     search_path: search_path)
+        say "Wrote the film to #{path}."
+        path
+      end
+
+      # Each side's name, written above its pictures: its file's name, or its path where two files
+      # have one name, and the second is numbered where one file is given twice.
+      def film_labels(files)
+        names = files.map { |file| File.basename(file) }
+        names = files if names.uniq.size < names.size
+        names.uniq.size < names.size ? [names.first, "#{names.last} (2)"] : names
+      end
 
       # The block, handed a window on +game+'s screen where +wanted+ asks for one, which is closed
       # however the playing ends. A window takes SDL3, which only this needs, so it is loaded here.
@@ -174,7 +306,7 @@ module VBlank
       # message is passed on as it is.
       def saying_errors_plainly
         yield
-      rescue ArgumentError, VBlank::BuildError, GaveUp, Comparison::ReadingFailed, Comparison::ReportNotWritten,
+      rescue ArgumentError, VBlank::BuildError, GaveUp, Diagnostics::Film::MissingTool, Comparison::ReadingFailed, Comparison::ReportNotWritten,
              Comparison::PassCountFell, Comparison::PassNotReached, Comparison::SecondAheadAfterLeadIns,
              Comparison::PictureStoodStill => e
         raise Refused, message_with_flags(e.message)
