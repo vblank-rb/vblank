@@ -29,6 +29,8 @@ module VBlank
     # needs the path from setup that the design names each place by, so a place reached through a
     # second run of its scope is refused as not built yet rather than merged with the first.
     class Places
+      include KeptItems
+
       # A local of setup that per-frame code writes: the file, where the scope that declares it
       # starts in that file, and the local's name. The same from one build of the game to the next.
       Key = Data.define(:file, :scope_start, :name)
@@ -334,6 +336,9 @@ module VBlank
         @once_fields = []
         @field_uses = {}
         @setup_make_onces = {}
+        @once_items = []
+        @made_items = {}
+        @hash_uses = {}
         @array_fields = {}.compare_by_identity
         @routine_reads = []
         @write_stamps = Hash.new(0)
@@ -451,6 +456,7 @@ module VBlank
       def put_back_once_fields
         @once_fields.each { |object, name, was| Places.set_field(object, name, was) }
         @once_fields.clear
+        put_back_items
       end
 
       # A make-once of a field that ran while building: the field's object and what it +made+, the line (its
@@ -634,7 +640,9 @@ module VBlank
       # What the next build carries on from a build that had such a walk, or nil where it had none:
       # what it had learnt by then, and every once found since to need its flag or its test.
       def carried_past_unfit_walk
-        @written_before_unfit_walk && (@written_before_unfit_walk | @written.grep(OnceFlagKey) | @written.grep(SharedMakeOnceKey))
+        return unless @written_before_unfit_walk
+
+        @written_before_unfit_walk | @written.grep(OnceFlagKey) | @written.grep(SharedMakeOnceKey) | @written.grep(PlayedItemsKey)
       end
 
       # The `once` at +site+ keeps a flag, from the next build on.
@@ -665,6 +673,8 @@ module VBlank
       # build on: this one goes on, to find the others. Where the field holds what no place that may hold nil
       # can, that is refused, for +reason+ (UNMADE_READ or TWO_MAKERS).
       def share_make_once(object, name, place, reason = nil)
+        return share_item(object, name, place, reason) if name.is_a?(ItemName)
+
         return @unplaceable << unplaceable_message(object, name, place, reason) if reason && setup_made?(object, name) && !placeable?(object, name)
 
         key = field_key(object, name, place)
@@ -675,7 +685,9 @@ module VBlank
       # line has not been walked yet: on the passes after it ran, the place holds it there. The field its make-once sets
       # holds nil until then, from the next build on, and the part is one the game makes.
       def note_held_before_made(made)
-        (object, name), record = @setup_make_onces.filter_map { |(_, field), each| [[each.object, field], each] if Places.same?(each.made, made) }.first
+        (object, name), record = @setup_make_onces.filter_map do |(_, field), each|
+          [[each.object, field], each] if !each.object.instance_of?(Hash) && Places.same?(each.made, made)
+        end.first
         return share_make_once(object, name, record.place) if record && placeable?(object, name)
 
         if made.instance_of?(Hash)
@@ -800,7 +812,7 @@ module VBlank
       # What +object+, a part setup made, is known by from one build of the game to the next, and the object known by +key+:
       # the path setup's locals reach it by, or the name of the constant that holds it.
       def part_key(object)
-        made_once = @setup_make_onces.each_value.any? { |record| Places.same?(record.made, object) }
+        made_once = @setup_make_onces.each_value.any? { |record| !record.object.instance_of?(Hash) && Places.same?(record.made, object) }
         (made_once && setup_path(object)) || body_made_path(object) || path_of(object) || @constant_parts[object]
       end
 
@@ -2423,6 +2435,8 @@ module VBlank
       end
 
       def watch_field(object, name, place)
+        return if name.is_a?(ItemName) && !path_of(object)
+
         key = field_key(object, name, place)
         @written << WatchedFieldKey.new(path: key.path, name: key.name)
       end

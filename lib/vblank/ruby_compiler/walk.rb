@@ -2964,6 +2964,7 @@ module VBlank
         return {} if given.nil?
         refuse_not_built!(node, "`#{node.slice}`") unless given.instance_of?(Hash) && known_hash?(given) && given.each_key.all?(Symbol)
 
+        note_hash_read(node, given)
         refuse_gained_keys!(node, given, "A `**`")
         given.each_key.to_h { |key| [key, taken(hash_item(node, given, key))] }
       end

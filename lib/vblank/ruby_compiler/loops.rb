@@ -1043,6 +1043,7 @@ module VBlank
       # the Hash has none, which the block is walked for only then, as Ruby runs it only then.
       def hash_fetch_with_block(node, hash, arguments, block)
         key = arguments.first
+        note_hash_read(node, hash, Places::ItemName.new(key: key))
         hash_fetch(node, hash, key, []) do
           in_scope(block_locals(block, [key])) { block.body ? value(block.body) : nil }
         end
@@ -1151,6 +1152,7 @@ module VBlank
           unless walked.instance_of?(Hash) && known_hash?(walked)
             refuse_not_built!(node, "`each_key` on #{Kinds::Variable.class_words(walked)}")
           end
+          note_hash_read(node, walked)
           refuse_gained_keys!(node, walked, "`each_key`")
           walked = walked.keys.freeze
         end

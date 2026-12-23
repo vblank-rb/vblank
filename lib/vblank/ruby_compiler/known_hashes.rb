@@ -98,6 +98,7 @@ module VBlank
       # `**other` written in the literal at +node+: its pairs go into +made+ as `merge` takes them.
       def splatted_into(node, element, made)
         other = element.value && value(element.value)
+        note_hash_read(element, other)
         unless other.nil? || (other.instance_of?(Hash) && known_hash?(other))
           refuse_not_built!(element, "`#{element.slice}` in a Hash, of something that setup did not make as a Hash")
         end
@@ -145,6 +146,7 @@ module VBlank
         given = arguments.all? { |each| each.instance_of?(Hash) && known_hash?(each) } ? [*arguments] : nil
         return nil unless given && node.block.nil?
 
+        given.each { |each| note_hash_read(node, each) }
         keywords.empty? ? given : [*given, keywords.dup]
       end
 
@@ -306,8 +308,33 @@ module VBlank
       # left: left }`)?
       def library_handle?(item) = library_walk? && item.is_a?(DSL::Value) && item.handle?
 
+      # The calls that see no item of a Hash, or write one. `dig` reads by `[]`, which is noted then
+      # (#hash_dug).
+      SEES_NO_ITEM = %i[[]= store dig nil? ! equal? frozen? class is_a? kind_of? instance_of?].freeze
+
+      # The calls that see the one key they are given.
+      SEES_ONE_KEY = %i[[] fetch key? has_key? include? member? delete].freeze
+
+      # +hash+ is read at +node+ by the call +name+ given +arguments+: the one key it asks, or all
+      # the Hash holds. Which `||=` lines must run as the game plays is worked out from this
+      # (KeptItems).
+      def note_hash_call(node, hash, name, arguments)
+        return if SEES_NO_ITEM.include?(name)
+
+        one = SEES_ONE_KEY.include?(name) && !arguments.empty? && known_key?(arguments.first)
+        note_hash_read(node, hash, one ? Places::ItemName.new(key: arguments.first) : nil)
+      end
+
+      # +hash+ is read at +node+, at the item +name+ (KeptItems::ItemName), or all of it.
+      def note_hash_read(node, hash, name = nil)
+        return if !hash.instance_of?(Hash) || hash_made_in_walk?(hash)
+
+        @places.note_hash_read(hash, name, place(node), routine: @routine)
+      end
+
       # +name+ asked of +hash+, or NOT_ANSWERED.
       def known_hash_call(node, hash, name, arguments, keywords)
+        note_hash_call(node, hash, name, arguments)
         return default_block_call(node, hash, name, arguments, keywords) if hash.default_proc
 
         merged = name == :merge && known_hash?(hash) && hashes_merged_in(node, arguments, keywords)
@@ -383,6 +410,7 @@ module VBlank
       # holds as the walk reaches it. `map` gives the Array of what the blocks gave, and `sum` their
       # total, as Ruby adds them from 0.
       def hash_block_walk(node, hash, block)
+        note_hash_read(node, hash)
         refuse_gained_keys!(node, hash, "`#{node.name}`")
         jump = block.body && leaving_jump(block.body)
         refuse_not_built!(jump, "`#{jump.slice.split.first}` out of the block of `#{node.name}`") if jump
@@ -465,9 +493,19 @@ module VBlank
       def refuse_gained_keys!(node, hash, what)
         return if played_present_keys(hash).empty?
 
+        filled = @places.items_made_in_play(hash)
         raise Refused.not_built_with_fix(place(node), "#{what} of a Hash that gains or loses a key while the game plays",
-                                    why: "The keys such a Hash holds are known only as the game plays.",
-                                    fix: "To fix this, ask the key you want with `key?`, or walk the Hash with `each`.")
+                                    why: "The keys such a Hash holds are known only as the game plays.#{filled_in_play_words(filled)}",
+                                    fix: filled ? FILLED_HASH_FIX : "To fix this, ask the key you want with `key?`, or walk the Hash with `each`.")
+      end
+
+      FILLED_HASH_FIX = "To fix this, make the items above the game loop. If the game adds only one key, " \
+                        "you can also walk the Hash with `each`."
+
+      # For a Hash that `||=` fills as the game plays (+filled+, KeptItems::PlayedItemsKey), the
+      # line of it and why it does, else nothing.
+      def filled_in_play_words(filled)
+        filled ? " The `||=` at #{filled.line} fills this Hash while the game plays. #{filled.why}" : ""
       end
 
       # `fetch(key)` or `fetch(key, otherwise)` (+missing+ holds the fallback, or nothing): the
@@ -698,6 +736,7 @@ module VBlank
         # A walk looks no key up, so a key of any kind is handed on.
         return nil unless WALKS.key?(name) && arguments.empty?
 
+        note_hash_read(node, hash)
         pairs = hash.to_a
         added = played_present_keys(hash) - hash.keys
         refuse_walk_order!(node, added) if added.size > 1

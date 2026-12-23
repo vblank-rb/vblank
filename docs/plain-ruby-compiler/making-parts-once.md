@@ -96,6 +96,13 @@ Arrays and Hashes hold what they held in the reading outside. An Enumerator that
 refused.
 The `||=` of an item of a Hash has none of `yield`, `block_given?`, `enum_for` or `then`.
 
+An item made while building is Ruby's answer only where no line can see the Hash before the `||=`
+runs. So the build follows the Hash as it follows a field (RubyCompiler::KeptItems): a line that
+reads the key, or the whole Hash (`size`, `keys`, a walk), on a path the `||=` is not on, and a
+second `||=` that keeps another value at the key, make every `||=` of that Hash a test and a write
+as the game plays. What the game cannot make as it plays (a table, an object that holds the game, a
+Hash in a Hash) is then refused at its line. A Hash made in per-frame code is not followed.
+
 The rule asks what the block could read, never what it does read: a once that reaches a played
 place and never looks at it is made as the game plays as well, which costs a flag and a test on
 every pass and is never a wrong answer. What the block can reach is also what it is held to for

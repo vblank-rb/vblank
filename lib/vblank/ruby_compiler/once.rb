@@ -49,6 +49,10 @@ module VBlank
     # `f = (@field ||= Field.new)` in each scene that uses it is one part made while building. A once
     # reached again with other values is made as the game plays.
     #
+    # The `||=` of an item of a Hash setup made is held to the same rule, with the Hash in place of
+    # the object and the key in place of the name (KeptItems): a line that reads the Hash on another
+    # path is a read of the item, its `size` and its walks as much as the key.
+    #
     # ### Made as the game plays
     #
     # A once whose block reads a played value, or does what OnceAllowList does not name, is one Ruby
@@ -270,46 +274,99 @@ module VBlank
       end
 
       # `hash[key] ||= ...` at +node+ where the hash is one setup made and the key is a name or
-      # number setup knows: the right side runs once for that key, as setup code, and the hash
-      # keeps its answer, as a make-once keeps one in an instance variable (#make_once). Anything
-      # else is a test of the item and a write as the game plays (ArrayCalls#logical_write_item).
+      # number setup knows: the right side runs once for that key, as setup code, and the hash keeps
+      # its answer, as a make-once keeps one in an instance variable (#make_once). It is Ruby's
+      # answer only where no line sees the Hash before this one runs, which KeptItems follows.
+      # Anything else is a test of the item and a write as the game plays
+      # (ArrayCalls#logical_write_item).
       def make_once_item(node)
         site = Site.new(file: @found.file, offset: node.location.start_offset)
         # A line made as the game plays (it read a played value) is a test and a write, as in
         # Ruby.
         return logical_write_item(node) if @builder.once_played?(site)
 
-        hash, key = once_item_hash_and_key(node)
-        # Setup code has no loop or pass to jump out of.
-        return logical_write_item(node) unless hash && !leaving_jump(node.value)
+        hash = once_item_hash(node)
+        return logical_write_item(node) unless hash
 
-        kept = hash[key]
-        return kept if kept
+        found = @places.items_made_in_play(hash)
+        return played_item_write(node, found) if found
+        # A Hash the game changes holds what the game put there, and setup code has no loop or pass
+        # to jump out of.
+        return logical_write_item(node) if game_changes_hash?(hash) || leaving_jump(node.value)
 
+        key = once_item_key(node)
+        return logical_write_item(node) unless key
+
+        name = Places::ItemName.new(key: key)
         written = node.value
+        kept = hash[key]
+        if kept
+          if @places.setup_made?(hash, name)
+            @places.note_setup_make_once_again(hash, name, place(node), @builder.statement_mark, item_answer_key(written))
+          end
+          return kept
+        end
+
         source = "#{' ' * written.location.start_column}#{written.slice}"
-        made = run_as_setup(node, source, written.location.start_line, site, [])
+        reads = []
+        made = @places.making_item(hash, name) { run_as_setup(node, source, written.location.start_line, site, reads) }
         # Ruby works the right side out again on the next pass.
         return logical_write_item(node) unless made
 
-        hash[key] = made
         @places.note_made(made, [*(@places.path_of(hash) || made_path(node)), :item, key])
+        # A Hash the walk made itself is Ruby's own, filled as the walk goes.
+        return hash[key] = made if hash_made_in_walk?(hash)
+
+        record = Places::SetupMakeOnce.new(object: hash, made: made, source: node.slice, place: place(node), marks: [],
+                                           answer_key: item_answer_key(written).with(reads: reads))
+        @places.note_made_item(hash, name, record, @builder.statement_mark)
         made
       end
 
-      # The Hash and the key of `hash[key] ||= ...` at +node+ when the line is a make-once of an
-      # item: both known to setup, the Hash neither frozen nor held by a place the game changes.
-      # Else nil.
-      def once_item_hash_and_key(node)
+      # Does a line of the game write or delete an item of +hash+?
+      def game_changes_hash?(hash) = !@places.played_in(@places.reach([[hash, [:hash]]])).nil?
+
+      # What the right side +node+ of an item's `||=` is worked out from. Two objects may keep an
+      # item in one Hash, so what it reads of its object goes in too: each instance variable it
+      # names, and the object where it names it or calls a method of it.
+      def item_answer_key(node)
+        given = answer_key(node)
+        asked = SetupWatch.reads_of(node).fields.to_h { |name| [name, Places.field_start(@self, name)] }
+        asked[:self] = @self if asks_self?(node)
+        given.with(locals: given.locals.merge(asked))
+      end
+
+      # Does +node+ name `self`, or call a method with no receiver?
+      def asks_self?(node)
+        return true if node.is_a?(Prism::SelfNode) || (node.is_a?(Prism::CallNode) && node.receiver.nil?)
+
+        node.compact_child_nodes.any? { |child| asks_self?(child) }
+      end
+
+      # An item's `||=` at +node+ that runs as the game plays for +found+
+      # (KeptItems::PlayedItemsKey): a test of the item and a write. A refusal of it says why it is
+      # not made while building.
+      def played_item_write(node, found)
+        @builder.walking_whole { logical_write_item(node) }
+      rescue Refused => e
+        raise e.exception("#{e.message}\n#{place(node)}: The build cannot make the value of this `||=` early. " \
+                          "#{found.why} To fix this, make the item above the game loop.")
+      end
+
+      # The Hash of `hash[key] ||= ...` at +node+ when the line can be a make-once of an item: one
+      # setup made, not frozen. Else nil.
+      def once_item_hash(node)
         return nil if library_walk? || node.block || node.safe_navigation?
         return nil unless node.arguments&.arguments&.one? && node.receiver
 
         hash = taken(value(node.receiver))
-        return nil unless hash.instance_of?(Hash) && !hash.frozen?
-        return nil if @places.played_in(@places.reach([[hash, [:hash]]]))
+        hash if hash.instance_of?(Hash) && !hash.frozen?
+      end
 
+      # The key of `hash[key] ||= ...` at +node+ where setup knows it, a name or a number. Else nil.
+      def once_item_key(node)
         key = taken(value(node.arguments.arguments.first))
-        [hash, key] if [Symbol, Integer, String].any? { |kind| key.is_a?(kind) }
+        key if [Symbol, Integer, String].any? { |kind| key.is_a?(kind) }
       end
 
       # Runs +source+ (Ruby, written at +line+ of the walk's file) as setup code: in the binding of
@@ -389,9 +446,8 @@ module VBlank
       # playing can do, read from its code (OnceAllowList), or nil where it may run while the game
       # builds.
       #
-      # The `||=` of an item runs while building with none of the calls that hand a block on: the
-      # build does not yet know which lines read the item before it is asked for, or what the right
-      # side was worked out from, as it does for a field.
+      # An item's `||=` has none of the calls that hand a block on: no test yet holds an item made
+      # through a block to Ruby's answer.
       def allow_list_reason(node, binding)
         OnceAllowList.new(builder: @builder, self_object: @self, nesting: @found.nesting, blocks: !node.is_a?(Prism::IndexOrWriteNode),
                           outer: ->(name) { local_held(name, binding) }, missing: [PLAYED_LOCAL, NOT_A_LOCAL]).reason(once_code(node))
