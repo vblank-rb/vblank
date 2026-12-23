@@ -182,7 +182,7 @@ class TestArrayReorders < Minitest::Test
     end
   end
 
-  # The key is an Array of fields, as PLAIN_RUBY.md shows for ties: the first field decides, and the
+  # The key is an Array of fields, which is how ties are decided: the first field decides, and the
   # second where the first is level. Items level in both keep their order.
   def test_sort_by_an_array_of_fields
     agrees("foes.sort_by! { |f| [f.w, -f.id] }", reads: %i[a b n], passes: 6, on: COMPILER) do

@@ -37,9 +37,9 @@ line stays. What warns:
 - A line that works out a number and drops it (`hp + 1` alone).
 - A `once` made as the game plays, and an error on a path that may run.
 
-What PLAIN_RUBY.md lists under "What costs more" today (a running total kept by hand, a sort on
-every pass, a copy far from its read) is advice about how often a line runs, which the build cannot
-judge; on the compiler those are profile lines, not warnings.
+Advice about how often a line runs (a running total kept by hand, a sort on every pass, a copy far
+from its read) is not something the build can judge; on the compiler those are profile lines, not
+warnings.
 
 **Division.** `/` and `%` are Ruby's, rounding down, on negative numbers too. By a power of two
 that is a shift and a mask, cheaper than rounding toward zero; by anything else it is the console's

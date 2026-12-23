@@ -1,7 +1,7 @@
 # DSL reference: Lists (what an Array of numbers builds as)
 
 The map of every page is `.claude/rules/dsl-reference.md`. A game does not write a list. It writes
-a Ruby Array of numbers, as PLAIN_RUBY.md ("Arrays") and `plain-ruby.md` ("Arrays") teach, and an
+a Ruby Array of numbers, as PLAIN_RUBY.md ("Keep many things in an Array") and `plain-ruby.md` ("Arrays") teach, and an
 Array that game code changes builds as a list. This page is for the reader of the build: what that
 list costs, the settings `Array.new` takes for it, and what the build does with it. Every example
 here is plain Ruby, and each builds and plays as written (`test_dsl_page_examples.rb`).

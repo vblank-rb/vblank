@@ -1,7 +1,7 @@
 # DSL reference: Pools (what an Array of Structs builds as)
 
 The map of every page is `.claude/rules/dsl-reference.md`. A game does not write a pool. It writes
-a Ruby Array of Structs, as PLAIN_RUBY.md ("An Array of Structs") and `plain-ruby.md` ("Arrays")
+a Ruby Array of Structs, as PLAIN_RUBY.md ("Keep many things in an Array") and `plain-ruby.md` ("Arrays")
 teach, and an Array that game code puts Structs into and changes builds as a pool. This page is for
 the reader of the build: what that pool costs, the settings it takes and where they are written,
 and what the build does with it. Every example here is plain Ruby, and each builds and plays as

@@ -3,8 +3,8 @@
 require "test_helper"
 require "compiled_program"
 
-# A number a game keeps has `approach`, as PLAIN_RUBY.md says: one step toward the target, never
-# past it, and each pass starts from the number the pass before left.
+# A number a game keeps has `approach`: one step toward the target, never past it, and each pass
+# starts from the number the pass before left.
 class TestApproachOnANumber < Minitest::Test
   include CompiledProgram
 

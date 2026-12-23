@@ -9,9 +9,11 @@ it. **Where plain Ruby does not do what Ruby says, that is a fault in VBlank to 
 write the game another way.
 
 **`PLAIN_RUBY.md` at the repository's root is the published account of this page**, for game authors.
-It is short: Ruby just works, and a tight list shows what does not. Each refused example in it is built
-by `test/all/vblank/test_plain_ruby_guide.rb`, which fails if one builds or if its message is not the
-one quoted. `.claude/rules/dsl-reference.md` says when a change edits `PLAIN_RUBY.md`.
+It is a guide for a first week: games that work, set out by what an author wants to do, and the few lines a
+new author is likely to write that do not. `test/all/vblank/test_plain_ruby_guide.rb` builds every example
+in it, plays the working ones, and fails if a refused one builds or says something else. A fence can name
+the buttons held while its picture is made (`hold=`; the test says the form). `.claude/rules/dsl-reference.md`
+says when a change edits `PLAIN_RUBY.md`.
 
 **Every plain-Ruby form is held to Ruby's own answer** by `test/all/vblank/dsl/test_plain_ruby_answers.rb`
 (runner `test/ruby_answers.rb`): each case runs as plain Ruby and as the game on every lowering, and
@@ -51,7 +53,7 @@ class the game may make as it plays). `plain_ruby:` was removed: a game that nam
 
 The compiler refuses a line it cannot build by naming the line and what to write instead, in the words
 the compiler prints. The cases are `refused` and `stops` cases in `test_plain_ruby_answers.rb` and the
-files of `test/all/vblank/ruby_compiler/`. `PLAIN_RUBY.md` lists the ones a game meets most.
+files of `test/all/vblank/ruby_compiler/`. `PLAIN_RUBY.md` lists the few a new author meets first.
 
 A walk of a Range with no end, `(n..).each`, goes on until a `break` leaves it, as in Ruby. A walk the
 build works out stops being counted after `MOST_ROUNDS_OF_ENDLESS_WALK` rounds (a few seconds), and a
