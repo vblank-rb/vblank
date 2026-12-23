@@ -298,6 +298,22 @@ module VBlank
             # game waits through them.
             TILES_A_BLANK = 100
 
+            # The most tiles one queued run holds in a game whose sound is on its driver's timer,
+            # so that a copy starting late in the blank can stop between runs (#emit_fit) near
+            # where the blank ends.
+            TILES_A_RUN = 8
+            # The lines of the blank such a copy has: the blank's (Wakes::BLANK_LINES, which this
+            # file loads before), less a few for the work of looking.
+            LATE_COPY_LINES = 32
+            # The whole tiles one line of the blank takes: the video chip's bytes a line there
+            # (ControllerRead::BLANK_LINE_BYTES) over a tile's.
+            TILES_A_BLANK_LINE = 6
+            # The video chip's line counter in the blank: from BLANK_COUNTER for its first lines,
+            # then jumping back, so a value COUNTER_JUMPS_AT lines past BLANK_COUNTER or more may
+            # be either of two lines, COUNTER_JUMP apart, and is taken as the later.
+            COUNTER_JUMPS_AT = 5
+            COUNTER_JUMP = 6
+
             # rt_upload: the queued runs of changed tiles (rt_upload_find) copied to video RAM by DMA,
             # a queue in a blank, until no tile is marked as changed. Each run goes as the words queued
             # for it, the command's last word starting its copy (Picture#emit_dma_started, which stops
@@ -316,6 +332,7 @@ module VBlank
               asm.label("rt_upload_queue")
               asm.move(:w, at.call(QUEUED), asm.d(0))
               asm.branch(:eq, "rt_upload_done")
+              asm.label("rt_upload_queue_copy")
               asm.lea(asm.abs_l(memory[QUEUE]), asm.a(0))
               asm.lea(asm.abs_l(h::VDP_CONTROL), asm.a(2))
               asm.subq(:w, 1, asm.d(0))
@@ -326,20 +343,41 @@ module VBlank
               asm.move(:l, asm.post(0), asm.d(1))
               Picture.emit_dma_started(asm, asm.d(1), asm.ind(2), samples: samples)
               asm.dbra(asm.d(0), "rt_upload_queue_run")
-              asm.clr(:w, at.call(QUEUED))
+              asm.label("rt_upload_queue_copied") # where the lot's copies are over (a test reads when)
+              if memory.reserved?(Wakes::STARTED)
+                emit_keep_unsent_runs(asm, memory, at)
+                asm.branch(:ne, "rt_upload_lot_left")
+              else
+                asm.clr(:w, at.call(QUEUED))
+              end
               asm.tst(:w, at.call(ANY_DIRTY))
               asm.branch(:eq, "rt_upload_done")
+              asm.label("rt_upload_lot_left") if memory.reserved?(Wakes::STARTED)
               # Looking through a whole screen's marks and waiting for the next blank are longer
               # than a read waits.
               ControllerRead.emit_settle(asm, at) if samples
+              # In a game whose sound is on its driver's timer, the pass is marked as waiting from
+              # before its first sleep, which leaves every blank's work on the sound program to the
+              # wait's end: no wake would be made until the whole copy was done. So the work of the
+              # blank just copied in is done now, with the game's requests left in the queue, and
+              # the wakes go on through the looking and the wait (Wakes' rt_wakes_copy_serves).
+              Wakes.emit_if_started(asm, memory, at, "rt_upload_wakes_served") { asm.jsr(asm.abs_l("rt_wakes_copy_serves")) }
               asm.jsr(asm.abs_l("rt_upload_find")) # more changed than one blank takes: the next lot, found while the picture is drawn
               asm.tst(:w, at.call(QUEUED))
               asm.branch(:eq, "rt_upload_done")
+              # Marked as waiting again as it goes to sleep, so the blank that ends the last sleep
+              # is left to the wait's end, which applies the requests at the pass's last blank, as
+              # the interpreter does.
+              Wakes.emit_if_started(asm, memory, at, "rt_upload_wakes_waiting") { asm.jsr(asm.abs_l("rt_wakes_copy_ends")) }
               asm.jsr(asm.abs_l("rt_sleep_until_vblank"))
-              asm.bra("rt_upload_queue")
+              asm.bra(memory.reserved?(Wakes::STARTED) ? "rt_upload_queue_after_wakes" : "rt_upload_queue")
               asm.label("rt_upload_done")
               asm.rts
 
+              if memory.reserved?(Wakes::STARTED)
+                emit_queue_after_wakes(asm, at, samples: samples)
+                emit_fit(asm, memory, at)
+              end
               emit_upload_find(asm, memory, at)
               emit_run_queued(asm, memory)
 
@@ -355,6 +393,96 @@ module VBlank
               asm.dbra(asm.d(0), "rt_upload_whole_long")
               emit_dirty_cleared(asm, memory, at)
               asm.rts
+            end
+
+            # rt_upload_queue_after_wakes: the queue of a blank slept for while wakes were let
+            # through (every lot but a pass's first). A wake running as that blank began holds its
+            # interrupt off until it ends, so the beam can be well into the blank, or past it, by
+            # now, and a copy that runs into the picture is slow and seen half done. So only the
+            # runs the blank still has time for are copied (#emit_fit), and the rest stay queued
+            # for the next one. Where not even one fits, the next blank is waited for, with the
+            # line interrupt left nothing to serve (Wakes::NEVER) so that no wake holds that one
+            # off too. That wait does the work of the late blank first, with the game's requests
+            # left in the queue.
+            def emit_queue_after_wakes(asm, at, samples: false)
+              asm.label("rt_upload_queue_after_wakes")
+              asm.tst(:w, at.call(Wakes::STARTED))
+              asm.branch(:eq, "rt_upload_queue")
+              asm.jsr(asm.abs_l("rt_upload_fit"))
+              asm.tst(:w, asm.d(0))
+              asm.branch(:ne, "rt_upload_queue_copy")
+
+              ControllerRead.emit_settle(asm, at) if samples # not left across a second sleep
+              asm.jsr(asm.abs_l("rt_wakes_copy_serves"))
+              asm.jsr(asm.abs_l("rt_wakes_copy_ends")) # interrupts held off until the sleep
+              asm.move(:w, asm.imm(Wakes::NEVER), at.call(Wakes::NEXT_LINE))
+              asm.jsr(asm.abs_l("rt_sleep_until_vblank"))
+              asm.bra("rt_upload_queue")
+            end
+
+            # rt_upload_fit: D0 = how many of the queued runs, from the first, the blank has time
+            # left to copy. The beam's line says how much of the blank is left; each run costs its
+            # tiles and one more for setting it going. D1, D2, D4, D7 and A2 are used.
+            def emit_fit(asm, memory, at)
+              asm.label("rt_upload_fit")
+              asm.moveq(0, asm.d(7)) # the runs that fit
+              asm.moveq(0, asm.d(1))
+              asm.move(:b, asm.abs_l(Console::GenesisHardware::VDP_COUNTER), asm.d(1))
+              asm.sub(:b, asm.imm(Wakes::BLANK_COUNTER), asm.d(1))
+              asm.branch(:cs, "rt_upload_fit_done") # the picture's lines
+              asm.cmp(:b, asm.imm(COUNTER_JUMPS_AT), asm.d(1))
+              asm.branch(:cs, "rt_upload_fit_line")
+              asm.addq(:w, COUNTER_JUMP, asm.d(1))
+              asm.label("rt_upload_fit_line")
+              asm.moveq(LATE_COPY_LINES, asm.d(4))
+              asm.sub(:w, asm.d(1), asm.d(4))
+              asm.branch(:le, "rt_upload_fit_done")
+              asm.mulu(asm.imm(TILES_A_BLANK_LINE), asm.d(4)) # the tiles there is time for
+              asm.lea(asm.abs_l(memory[QUEUE]), asm.a(2))
+              asm.label("rt_upload_fit_run")
+              asm.cmp(:w, at.call(QUEUED), asm.d(7))
+              asm.branch(:cc, "rt_upload_fit_done")
+              emit_queued_count(asm, asm.d(2))
+              asm.addq(:w, 1, asm.d(2))
+              asm.sub(:w, asm.d(2), asm.d(4))
+              asm.branch(:cs, "rt_upload_fit_done")
+              asm.addq(:w, 1, asm.d(7))
+              asm.lea(asm.disp(2, QUEUED_RUN_BYTES), asm.a(2))
+              asm.bra("rt_upload_fit_run")
+              asm.label("rt_upload_fit_done")
+              asm.move(:w, asm.d(7), asm.d(0))
+              asm.rts
+            end
+
+            # +count+ = the tiles of the queued run at A2, from the two bytes of the copy's length
+            # in words (#emit_run_queued), sixteen words to a tile.
+            def emit_queued_count(asm, count)
+              asm.moveq(0, count)
+              asm.move(:b, asm.disp(2, 3), count)
+              asm.lsl(:w, 8, count)
+              asm.move(:b, asm.disp(2, 1), count)
+              asm.lsr(:w, 4, count)
+            end
+
+            # The queued runs the copy stopped before, from A0 on, moved to the front of the
+            # queue, and QUEUED left counting them: nought after a whole queue. The finder leaves
+            # a queue with runs in it as it is. D0, D1, A1 and A2 are used; the flags say
+            # whether any run is left.
+            def emit_keep_unsent_runs(asm, memory, at)
+              asm.moveq(0, asm.d(1))
+              asm.move(:w, at.call(QUEUED), asm.d(1))
+              asm.mulu(asm.imm(QUEUED_RUN_BYTES), asm.d(1))
+              asm.lea(asm.abs_l(memory[QUEUE]), asm.a(2))
+              asm.lea(asm.idx(2, 0, 1), asm.a(1)) # past the last queued run
+              asm.moveq(0, asm.d(0))
+              asm.label("rt_upload_keep_run")
+              asm.cmp(:l, asm.a(1), asm.a(0))
+              asm.branch(:cc, "rt_upload_keep_done")
+              (QUEUED_RUN_BYTES / 2).times { asm.move(:w, asm.post(0), asm.post(2)) }
+              asm.addq(:w, 1, asm.d(0))
+              asm.bra("rt_upload_keep_run")
+              asm.label("rt_upload_keep_done")
+              asm.move(:w, asm.d(0), at.call(QUEUED))
             end
 
             # rt_upload_find: the next changed tiles found and queued, a run of neighbouring tiles at a
@@ -412,6 +540,10 @@ module VBlank
               asm.addq(:w, 1, asm.d(2))
               asm.subq(:w, 1, asm.d(4))
               asm.branch(:eq, "rt_upload_run_found")
+              if memory.reserved?(Wakes::STARTED)
+                asm.cmp(:w, asm.imm(TILES_A_RUN), asm.d(2))
+                asm.branch(:eq, "rt_upload_run_found")
+              end
               asm.cmp(:w, asm.imm(TILES), asm.d(6))
               asm.branch(:cc, "rt_upload_run_found")
               asm.tst(:b, asm.ind(1))
@@ -425,12 +557,38 @@ module VBlank
               asm.branch(:cs, "rt_upload_find_next")
               asm.label("rt_upload_find_later")
               asm.move(:w, asm.d(6), at.call(FIND_FROM))
+              emit_find_all_if_no_more(asm) if memory.reserved?(Wakes::STARTED)
               asm.rts
               asm.label("rt_upload_find_all")
               asm.clr(:w, at.call(ANY_DIRTY))
               asm.clr(:w, at.call(FIND_FROM))
               asm.label("rt_upload_found")
               asm.rts
+            end
+
+            # A queue that filled at the last changed tile is told apart from one with more after
+            # it, in a game whose sound is on its driver's timer: the marks are looked at on from
+            # D6, and with none left ANY_DIRTY is cleared. The wait then knows that the blank it
+            # copies the queue in is the last one and leaves it to the wait's end (#emit_upload),
+            # rather than doing its work and sleeping for nothing.
+            def emit_find_all_if_no_more(asm)
+              asm.label("rt_upload_find_rest")
+              asm.cmp(:w, asm.imm(TILES), asm.d(6))
+              asm.branch(:cc, "rt_upload_find_all")
+              asm.move(:b, asm.d(6), asm.d(0))
+              asm.and(:b, asm.imm(3), asm.d(0))
+              asm.branch(:ne, "rt_upload_find_rest_tile")
+              asm.tst(:l, asm.ind(1))
+              asm.branch(:ne, "rt_upload_find_rest_tile")
+              asm.addq(:l, 4, asm.a(1))
+              asm.addq(:w, 4, asm.d(6))
+              asm.bra("rt_upload_find_rest")
+              asm.label("rt_upload_find_rest_tile")
+              asm.tst(:b, asm.ind(1))
+              asm.branch(:ne, "rt_upload_found")
+              asm.addq(:l, 1, asm.a(1))
+              asm.addq(:w, 1, asm.d(6))
+              asm.bra("rt_upload_find_rest")
             end
 
             # rt_upload_run_queued: D2 tiles from tile D3 (counted from nought) of the copy, queued at A2

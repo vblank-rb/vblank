@@ -222,7 +222,7 @@ module VBlank
               ClockDriver.emit_publish(asm, at, request_routines(memory, effects: effects.positive?)) if clock_driver
               emit_boundary(asm, at, plan, samples: samples, falls: falls)
               emit_pass_ends(asm, at)
-              emit_copy_release(asm, at) if memory.reserved?(Tiles::SCENE_TILES)
+              emit_copy_release(asm, at) if memory.reserved?(Tiles::SCENE_TILES) || memory.reserved?(Paint::SCREEN)
               emit_line(asm, at, plan)
               emit_set_line(asm, at, plan)
               emit_begin(asm, at, plan, clock_driver: clock_driver)
@@ -545,8 +545,20 @@ module VBlank
               asm.rts
             end
 
-            # A wait that copies a scene's tiles takes frames (Tiles' rt_scene_tiles_copied), longer
-            # than a wake may be late. So the wait lets the wakes go on through the copy.
+            # What a wait that lets the wakes go on through a long copy does of them, once the clock
+            # has started; +label+ is the place after it. Nothing in any other game.
+            def emit_if_started(asm, memory, at, label)
+              return unless memory.reserved?(STARTED)
+
+              asm.tst(:w, at.call(STARTED))
+              asm.branch(:eq, label)
+              yield
+              asm.label(label)
+            end
+
+            # A wait that copies a scene's tiles (Tiles' rt_scene_tiles_copied), or more changed
+            # tiles of a painted screen than a blank holds (Paint's rt_upload), takes frames,
+            # longer than a wake may be late. So the wait lets the wakes go on through the copy.
             #
             # rt_wakes_copy_serves, before the copy: the work of the blanks that came while the pass
             # waited, as rt_wakes_pass_ends does it, but with the game's requests left in the queue,

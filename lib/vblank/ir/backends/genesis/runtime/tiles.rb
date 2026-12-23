@@ -172,7 +172,7 @@ module VBlank
               asm.move(:w, asm.imm(h::VDP_REGISTER | (h::REG_MODE2 << 8) | h::MODE2_SCREEN_OFF | h::MODE2_VBLANK_INTERRUPT | h::MODE2_DMA),
                        asm.abs_l(h::VDP_CONTROL))
               asm.move(:w, asm.imm(1), at.call(SCREEN_OFF_FOR_TILES))
-              emit_if_wakes_started(asm, memory, at, "rt_scene_tiles_wakes_let_go") { asm.jsr(asm.abs_l("rt_wakes_copy_serves")) }
+              Wakes.emit_if_started(asm, memory, at, "rt_scene_tiles_wakes_let_go") { asm.jsr(asm.abs_l("rt_wakes_copy_serves")) }
               asm.label("rt_scene_tiles_copy")
               asm.move(:l, asm.disp(2, SCENE_TILES_TO), asm.d(0))
               asm.jsr(asm.abs_l("rt_vram_write_at"))
@@ -759,25 +759,13 @@ module VBlank
               emit_vram_run_copied(asm, samples: samples)
             end
 
-            # What a game whose sound is on its driver's timer does of its wakes around a scene's
-            # tiles (Wakes' rt_wakes_copy_serves), once the clock has started; +label+ is the place
-            # after it. Nothing in any other game.
-            def emit_if_wakes_started(asm, memory, at, label)
-              return unless memory.reserved?(Wakes::STARTED)
-
-              asm.tst(:w, at.call(Wakes::STARTED))
-              asm.branch(:eq, label)
-              yield
-              asm.label(label)
-            end
-
             # The screen, switched off for a scene's tiles, on again in the next blank.
             def emit_screen_back_on(asm, memory, at, samples: false)
               asm.tst(:w, at.call(SCREEN_OFF_FOR_TILES))
               asm.branch(:eq, "rt_upload_screen_was_on")
               asm.clr(:w, at.call(SCREEN_OFF_FOR_TILES))
               ControllerRead.emit_settle(asm, at) if samples # not left across a second sleep
-              emit_if_wakes_started(asm, memory, at, "rt_upload_wakes_marked") { asm.jsr(asm.abs_l("rt_wakes_copy_ends")) }
+              Wakes.emit_if_started(asm, memory, at, "rt_upload_wakes_marked") { asm.jsr(asm.abs_l("rt_wakes_copy_ends")) }
               asm.jsr(asm.abs_l("rt_sleep_until_vblank"))
               asm.jsr(asm.abs_l("rt_screen_on"))
               asm.label("rt_upload_screen_was_on")

@@ -1106,8 +1106,9 @@ class TestGenesisControllerRead < Minitest::Test
     Audio::Score.new(tempo: 150, ticks_per_beat: 24, parts: parts)
   end
 
-  # A painted screen redrawn each pass, a recording looping and the changing tune.
-  private def changing_game(apart)
+  # A painted screen redrawn each pass, a recording looping and the changing tune. +height+ is
+  # how many lines of the screen each pass repaints, the whole of it where none is given.
+  private def changing_game(apart, height: nil)
     tune = changing_tune(apart)
     VBlank.game("PADS CHANGE", consoles: %i[genesis]) do
       enable_sound
@@ -1119,7 +1120,8 @@ class TestGenesisControllerRead < Minitest::Test
       tunes.play 0
       game_loop do
         n += 1
-        clear_screen(n % 2 == 0 ? :red : :blue)
+        color = n % 2 == 0 ? :red : :blue
+        height ? fill_rect(0, 0, 320, height, color) : clear_screen(color)
       end
     end
   end
@@ -1128,7 +1130,8 @@ class TestGenesisControllerRead < Minitest::Test
   private def flood_games
     { "long passes" => long_pass_queue_game,
       "repainting" => queue_filling_game(loop_samples: 1001, paint: true),
-      "every register, every 8 ticks" => changing_game(8) }
+      "every register, every 8 ticks" => changing_game(8),
+      "half the screen, every register, every 4 ticks" => changing_game(4, height: 112) }
   end
 
   # What `frames` of +game+ did with its reads of the controllers: the writes queued while a read
@@ -1221,11 +1224,11 @@ class TestGenesisControllerRead < Minitest::Test
   # The nearest wrong: the writes made with the read left pending, as they were.
   def test_writes_that_leave_a_read_pending_are_caught
     ControllerRead.with_writes_over_pending_read do
-      reads = reads_among_writes(changing_game(8))
+      reads = reads_among_writes(changing_game(4, height: 112))
 
       assert_operator reads.writes_while_pending, :>, 0
       assert_operator reads.longest, :>, MOST_HOLD_CYCLES
-      _served, lost = one_frame_presses(changing_game(8))
+      _served, lost = one_frame_presses(changing_game(4, height: 112))
       assert_operator lost, :>, 0
     end
   end
