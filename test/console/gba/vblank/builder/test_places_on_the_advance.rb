@@ -291,6 +291,26 @@ class TestPlacesOnTheAdvance < Minitest::Test
     assert_equal tile(3, 3), small_first.pixel(119, 79), "the big square, drawn last, covers the small one"
   end
 
+  def test_an_array_of_faces_the_game_changes_is_drawn_as_it_holds_them
+    small_last = game_player.run(PlaceGames.changed_faces([0, 1]).program(console: game_console), frames: 2).screen
+    small_first = game_player.run(PlaceGames.changed_faces([1, 0]).program(console: game_console), frames: 2).screen
+    replaced = game_player.run(PlaceGames.changed_faces([1, 0], replaced: true).program(console: game_console), frames: 3).screen
+
+    assert_includes [shown(:red), shown(:white)], small_last.pixel(120, 80), "the small square, drawn last, is on top"
+    assert_equal tile(3, 3), small_first.pixel(119, 79), "the big square, drawn last, covers the small one"
+    assert_equal tile(3, 3), replaced.pixel(119, 79), "the face put in after the first pass is drawn"
+    assert_equal tile(0, 0), replaced.pixel(62, 22), "and it is the big one"
+  end
+
+  def test_a_changed_array_of_faces_inside_another_is_refused_in_plain_words
+    %i[array hash].each do |kind|
+      error = assert_raises(VBlank::RubyCompiler::Refused) { PlaceGames.wrapped_faces(kind).program(console: game_console) }
+
+      assert_match(/Array/, error.message, "faces: inside an #{kind}")
+      refute_match(/#</, error.message, "faces: inside an #{kind}")
+    end
+  end
+
   def test_a_face_left_out_of_the_list_is_not_drawn
     screen = game_player.run(PlaceGames.listed_faces([1]), frames: 2).screen
 

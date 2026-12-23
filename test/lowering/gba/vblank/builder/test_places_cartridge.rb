@@ -53,6 +53,13 @@ class TestPlacesCartridge < Minitest::Test
                                                                                           console_frames: 30, name: "WINDOW")
   end
 
+  def test_faces_from_an_array_the_game_changes_agree
+    assert_backends_agree(PlaceGames.changed_faces([1, 0]).program(console: :gba), frames: 3, console_frames: 30,
+                                                                                               name: "CHANGED")
+    assert_backends_agree(PlaceGames.changed_faces([1, 0], replaced: true).program(console: :gba), frames: 4,
+                                                                                               console_frames: 30, name: "REPLACED")
+  end
+
   include PlaceGames::WindowHugging
 
   # The cartridge's fill passes over a face wholly outside its window itself

@@ -393,6 +393,72 @@ module PlaceGames
     builder.program
   end
 
+  # An Array of faces the game changes, put inside an Array (+kind+ :array) or a Hash (:hash).
+  def self.wrapped_faces(kind)
+    VBlank.game("PLACES", consoles: %i[gba ps1]) do
+      screen :bitmap, tear_free: true
+      image :tile, width: 8, height: 8, data: TILE
+      place :pair do
+        face point(-1.0, 1.0, 2.0), point(1.0, 1.0, 2.0), point(1.0, -1.0, 2.0), point(-1.0, -1.0, 2.0),
+             picture: :tile, on_picture: [[0, 0], [8, 0], [8, 8], [0, 8]]
+      end
+      eye = viewer :eye, at: [0.0, 0.0, 0.0]
+      seen = Array.new(capacity: 4)
+      if kind == :hash
+        game_loop do
+          seen << 0 if seen.empty?
+          draw_place :pair, seen_by: eye, faces: { a: seen }
+        end
+      else
+        game_loop do
+          seen << 0 if seen.empty?
+          draw_place :pair, seen_by: eye, faces: [seen]
+        end
+      end
+    end
+  end
+
+  # The same two faces drawn from a plain Array the game changes: emptied and filled with +order+ on
+  # every pass. With +replaced+, the Array holds the first of +order+ and is given the last of it
+  # only after the faces are drawn. With +changes+ false, the Array holds +order+ from the start and
+  # nothing changes it.
+  def self.changed_faces(order, replaced: false, changes: true)
+    VBlank.game("PLACES", consoles: %i[gba ps1]) do
+      screen :bitmap, tear_free: true
+      image :tile, width: 8, height: 8, data: TILE
+      image(:stripes, "r" => :red, "w" => :white) { "rw\nrw\n" }
+      place :pair do
+        face point(-1.0, 1.0, 2.0), point(1.0, 1.0, 2.0), point(1.0, -1.0, 2.0), point(-1.0, -1.0, 2.0),
+             picture: :tile, on_picture: [[0, 0], [8, 0], [8, 8], [0, 8]]
+        face point(-0.5, 0.5, 2.0), point(0.5, 0.5, 2.0), point(0.5, -0.5, 2.0), point(-0.5, -0.5, 2.0),
+             picture: :stripes, on_picture: [[0, 0], [2, 0], [2, 2], [0, 2]]
+      end
+      eye = viewer :eye, at: [0.0, 0.0, 0.0]
+      if !changes
+        shown = order.dup
+        game_loop do
+          clear_screen :black
+          draw_place :pair, seen_by: eye, faces: shown
+        end
+      elsif replaced
+        first = [order.first]
+        game_loop do
+          clear_screen :black
+          draw_place :pair, seen_by: eye, faces: first
+          first[0] = order.last
+        end
+      else
+        seen = Array.new(capacity: 4)
+        game_loop do
+          clear_screen :black
+          seen.clear
+          order.each { |number| seen << number }
+          draw_place :pair, seen_by: eye, faces: seen
+        end
+      end
+    end
+  end
+
   # The square face drawn twice a pass, by a viewer that moves between: from the middle, held to the
   # left half of the screen, so it covers x 60 to 119 there; then from half a whole to the left, held
   # to the right half, where it lands 30 pixels further right and covers x 120 to 209. A drawing that

@@ -253,6 +253,21 @@ class TestPlacesOnThePlayStation < Minitest::Test
     assert_equal tile(3, 3), small_first.pixel(112, 72), "the big square, drawn last, covers the small one"
   end
 
+  # The same faces in the same order, from an Array the game changes and from one it does not.
+  def test_an_array_of_faces_the_game_changes_is_drawn_as_it_holds_them
+    small_last = faces_screen([0, 1], changes: true)
+    small_first = faces_screen([1, 0], changes: true)
+
+    refute_equal small_last, small_first, "the order the Array holds the faces in shows"
+    assert_equal faces_screen([0, 1], changes: false), small_last
+    assert_equal faces_screen([1, 0], changes: false), small_first
+  end
+
+  private def faces_screen(order, changes:)
+    screen = game_player.run(PlaceGames.changed_faces(order, changes: changes).program(console: game_console), frames: 2).screen
+    (0...160).map { |y| (0...240).map { |x| screen.pixel(x, y) } }
+  end
+
   # Right and bottom are just past the last pixel drawn, as `inside` counts them.
   def test_faces_are_held_to_a_window_the_game_works_out
     screen = game_player.run(PlaceGames.listed_faces([0], window: [100, 40, 140, 120]), frames: 2).screen

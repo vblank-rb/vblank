@@ -2336,6 +2336,7 @@ module VBlank
 
         refuse_not_built!(node, "A state handed to `#{name}`") if [*arguments, *keywords.values].any?(Kinds::State)
         UnpackingHandles.refuse_unread_arguments!(place(node), name, arguments, keywords) if UnpackingHandles.handle?(receiver)
+        keywords = faces_given_as_list(node, receiver, name, keywords)
         arguments = arguments.map { |given| verb_argument(node, name, given) }
         keywords = keywords.transform_values { |given| verb_argument(node, name, given) }
         arguments = text_given_to_verb(node, name, arguments, keywords)
@@ -2434,6 +2435,15 @@ module VBlank
         list_given_to_verb(node, name, room)
       end
 
+      # `draw_place` draws the faces a list holds, so an Array of them that the game changes is
+      # handed to it as the list behind it.
+      def faces_given_as_list(node, receiver, name, keywords)
+        faces = keywords[:faces]
+        return keywords unless name == :draw_place && receiver.equal?(@builder) && faces.is_a?(ArrayRoom)
+
+        keywords.merge(faces: list_given_to_verb(node, name, faces))
+      end
+
       # The list behind +room+, an Array the game changes, handed to +name+.
       def list_given_to_verb(node, name, room)
         room.list_for_verb ||
@@ -2469,6 +2479,9 @@ module VBlank
       # to a method of one made here?
       def array_handed?(receiver, name, arguments, keywords)
         return false if LIST_VERBS.include?(name) && receiver.equal?(@builder)
+
+        # `draw_place` takes its faces as a list (#faces_given_as_list).
+        keywords = keywords.except(:faces) if name == :draw_place && receiver.equal?(@builder) && keywords[:faces].is_a?(ArrayRoom)
         return false unless any_given?(arguments, keywords) { |given| holds_array_room?(given) }
 
         !made?(receiver) && !(name == :new && game_class?(receiver))
