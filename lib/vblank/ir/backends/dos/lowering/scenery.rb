@@ -604,7 +604,7 @@ module VBlank
 
               @plan.scenes.each do |scene, number|
                 own = @plan.handover.arrival(scene).scenery.find { |bg| bg.name == node.name } or next
-                other = fresh_label("not_this_scene")
+                other = fresh_label("next_scene")
                 jump_unless(Build.binop(:==, Build.var_ref(@scene), Build.int(number)), other)
                 yield background_number(own)
                 @asm.label(other)

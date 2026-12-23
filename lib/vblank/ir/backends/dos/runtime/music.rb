@@ -576,7 +576,7 @@ module VBlank
               asm.ret
             end
 
-            # The frames a pass took are counted as its wait begins (Runtime.emit_frames_this_pass),
+            # The frames a pass took are counted as its wait begins (Runtime.emit_pass_frame_count),
             # and the wait then runs on to the next retrace. A retrace the wait never saw (the
             # processor away for a stretch that held it, as DOSBox is for about a millisecond now
             # and then) makes the pass a frame longer than counted, so the wakes of that frame would

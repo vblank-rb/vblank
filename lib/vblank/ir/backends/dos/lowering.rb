@@ -752,7 +752,7 @@ module VBlank
 
           def emit_halt
             loops_ending_passes.each_with_index do |ending, i|
-              other = fresh_label("not_this_loop")
+              other = fresh_label("next_loop")
               emit_jump_unless(Build.binop(:==, Build.var_ref(@loop_running), Build.int(i + 1)), other)
               console_loop(ending).pass_end.each { |child| emit_statement(child) }
               @asm.label(other)

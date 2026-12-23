@@ -510,7 +510,7 @@ module VBlank
             end
             asm.call("rt_scenery_paint_owed") if scenery
             asm.call("rt_picture_shown") if second # before a reader is told the pass has ended
-            emit_frames_this_pass(asm, at, memory)
+            emit_pass_frame_count(asm, at, memory)
             asm.mov(at.call(Frame::WAITING), 1)
             if music && !timer
               # The songs move on before the wait, so a reader sees them with the pass, unless the reader has taken
@@ -581,7 +581,8 @@ module VBlank
             asm.call("rt_music_pass_close") if timer
             asm.call("rt_walk_send") if walks
             asm.call("rt_show_picture")
-            # The frames the pass took, into ECX: counted once, before the wait began (#emit_frames_this_pass).
+            # The frames the pass took, into ECX: counted once, before the wait began
+            # (#emit_pass_frame_count).
             asm.mov(:ecx, at.call(Frame::FRAMES_TAKEN))
             asm.mov(:eax, at.call(Frame::PASSES))
             asm.mov(at.call(Frame::SHOWN), :eax)
@@ -792,7 +793,7 @@ module VBlank
           # ended, a frame at a time, and the retrace the wait is for. At least one, and at most what a byte
           # of the reader's record holds (Frame::STEPS). The songs, the beep's fade, the timers and the reader
           # all take this one number.
-          def emit_frames_this_pass(asm, at, memory)
+          def emit_pass_frame_count(asm, at, memory)
             if memory.reserved?(Music::NEXT_WAKE)
               emit_frames_since_retrace_from_counter(asm, at, memory)
             else
@@ -805,15 +806,15 @@ module VBlank
             # picture move no music, timer or fade (Reference#frames_setting_up), and only the count of frames
             # shown takes them (#emit_wait_vblank). That count is kept whole, a word wide, not cut to a byte.
             asm.cmp(at.call(Frame::PASSES), 1)
-            asm.jne("rt_frames_this_pass_cut")
+            asm.jne("rt_pass_frames_cut")
             asm.mov(at.call(Frame::SETTING_UP), :ecx)
             asm.mov(:ecx, 1)
-            asm.jmp("rt_frames_this_pass_kept")
-            asm.label("rt_frames_this_pass_cut")
+            asm.jmp("rt_pass_frames_kept")
+            asm.label("rt_pass_frames_cut")
             asm.cmp(:ecx, 255)
-            asm.jbe("rt_frames_this_pass_kept")
+            asm.jbe("rt_pass_frames_kept")
             asm.mov(:ecx, 255)
-            asm.label("rt_frames_this_pass_kept")
+            asm.label("rt_pass_frames_kept")
             asm.mov(at.call(Frame::FRAMES_TAKEN), :ecx)
           end
 
