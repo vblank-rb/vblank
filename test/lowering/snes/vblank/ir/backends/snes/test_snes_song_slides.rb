@@ -14,9 +14,8 @@ class TestSNESSongSlides < Minitest::Test
   PITCH = [VOICE + SNES::DSPWrites::PITCH_LOW, VOICE + SNES::DSPWrites::PITCH_HIGH].freeze
 
   # The note begins at setup, or with `now: true` on pass 10 where +now+.
-  private def sliding_program(wakes, now: false)
-    part = Score::Part.new(notes: [Score::Note.new(at: 0, key: :C5, length: 30)], slide_down: { every: 1, shift: 5 })
-    tune = Score.new(tempo: 150, ticks_per_beat: 4, parts: [part])
+  private def sliding_program(wakes, parts: [sliding_part], now: false)
+    tune = Score.new(tempo: 150, ticks_per_beat: 4, parts: parts)
     begin_on = now ? 10 : 0
     game = VBlank.game("SLIDES", consoles: %i[snes]) do
       enable_sound
@@ -31,6 +30,10 @@ class TestSNESSongSlides < Minitest::Test
       end
     end
     game.program(console: :snes)
+  end
+
+  private def sliding_part
+    Score::Part.new(notes: [Score::Note.new(at: 0, key: :C5, length: 30)], slide_down: { every: 1, shift: 5 })
   end
 
   def test_the_checked_run_passes_a_sliding_note_with_and_without_a_driver
@@ -71,5 +74,31 @@ class TestSNESSongSlides < Minitest::Test
 
       assert(run.audio.any? { |entry| entry.first == :voice }, "a note was struck")
     end
+  end
+
+  # Only the first square slides, as on the Advance, so a second square part's slide leaves its
+  # voice on the note's own pitch, which the checked run holds it to.
+  def test_a_second_square_parts_slide_leaves_its_pitch_alone
+    run = SNES::CheckedRun.new.run(sliding_program(nil, parts: [sliding_part, sliding_part]), frames: 60)
+
+    assert(run.audio.any? { |entry| entry.first == :voice && entry[1] == 2 }, "the second square struck a note")
+  end
+
+  # The second square's note is the first's here, so only the slide tells the two voices apart.
+  def test_a_second_square_given_the_firsts_pitch_is_named_by_the_checked_run
+    second = SNES::DSPWrites::CHANNEL_VOICES.fetch(2) << 4
+    registers = [SNES::DSPWrites::PITCH_LOW, SNES::DSPWrites::PITCH_HIGH].map { |register| second + register }
+    slid_too = Class.new(SNES::CheckedRun) do
+      define_method(:dsp_reads) do
+        super().map do |logged, held|
+          [logged, held.dup.tap { |made| registers.zip(PITCH) { |to, from| made.setbyte(to, held.getbyte(from)) } }]
+        end
+      end
+    end
+    failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      slid_too.new.run(sliding_program(nil, parts: [sliding_part, sliding_part]), frames: 60)
+    end
+
+    assert_match(/\$1[23] holds \$\h\h, the log says \$\h\h/, failure.message)
   end
 end

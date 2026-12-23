@@ -291,6 +291,55 @@ module VBlank
             end
           end
 
+          # An FM voice whose last note slides: the position in the log of the entry that struck it
+          # (+entry+), its +channel+, the tune or effect playing it (+who+), and the note's
+          # +frequency+ and +slide+.
+          SlidingFMVoice = Data.define(:entry, :channel, :who, :frequency, :slide) do
+            # What the voice's frequency registers hold once +frames+ frames of the slide have been
+            # stepped, as [:fm, register, value] writes: the pitch of the last count written,
+            # which a voice switched off by running off the top keeps.
+            def writes_after(frames)
+              counted = IR::Tunes.slide_counts_by_frame(slide, ChipWrites.slide_count(frequency)).first(frames)
+              last = counted.take_while { |taken| !taken.include?(nil) }.flatten.last
+              return ChipWrites.fm_frequency(frequency, ChipWrites.fm_voice(channel)) unless last
+
+              ChipWrites.slide_step(channel, last, nil, nil, from: frequency)
+            end
+
+            # The frame after the strike's whose word keys the voice off, as the slide runs off the
+            # top (.slide_stop), or nil where it never does.
+            def frames_to_run_off
+              IR::Tunes.slide_counts_by_frame(slide, ChipWrites.slide_count(frequency)).index { |taken| taken.include?(nil) }
+            end
+          end
+
+          # The position in the sound log +entries+ of the last one that writes the FM chip's key
+          # register, or nil.
+          def last_key_write(entries, voicing)
+            each_entry_writes(entries, voicing).with_index.reduce(nil) do |last, ((_, writes), position)|
+              writes.any? { |write| write.first == :fm && write[1] == KEY } ? position : last
+            end
+          end
+
+          # The FM voices whose last note slides after the sound log +entries+: those a later
+          # note or their tune's stop has not taken over.
+          def sliding_fm_after(entries)
+            entries.each_with_index.with_object({}) do |(entry, position), sliding|
+              case entry.first
+              when :stop_music then sliding.delete_if { |_, voice| voice.who == entry[1] }
+              when :voice
+                _, channel, who, frequency, volume = entry
+                next unless fm_channel?(channel)
+
+                sliding.delete(channel)
+                slide = entry[SLIDE_OF_VOICE_ENTRY]
+                next unless sounds?(channel, frequency, volume) && VBlank::Audio::PitchSlide.moves?(slide)
+
+                sliding[channel] = SlidingFMVoice.new(entry: position, channel: channel, who: who, frequency: frequency, slide: slide)
+              end
+            end.values
+          end
+
           # The PSG voices whose last note slides after the sound log +entries+, by voice: those a
           # later tone or silence has not taken over. #after leaves their registers out, since where
           # a slide has got to depends on the frames since its note. A loudness entry after the
@@ -307,7 +356,7 @@ module VBlank
                   sliding[voice] = sliding[voice].with(volume: ATTENUATION.fetch(write[2])) if sliding[voice]&.volume
                 end
               end
-              next unless entry.first == :voice && VBlank::Audio::PitchSlide.moves?(entry[SLIDE_OF_VOICE_ENTRY])
+              next unless entry.first == :voice && entry[1] == Music::SLIDING_CHANNEL && VBlank::Audio::PitchSlide.moves?(entry[SLIDE_OF_VOICE_ENTRY])
 
               tone = writes.find { |write| write.first == :tone } or next
               loud = writes.find { |write| write.first == :loud }
@@ -322,7 +371,8 @@ module VBlank
           SLIDE_END = 0xFFFF
           SLIDE_SILENCE = 0xFFFE
 
-          # A slide run off the top: the voice silent at once.
+          # A slide run off the top (Audio::PitchSlide): a square voice is silenced, and an FM
+          # voice's key goes off, as at a rest, so its instrument's release still sounds.
           def slide_stop(channel)
             return [[:fm, KEY, key_code(fm_voice(channel))]] if fm_channel?(channel)
 
@@ -851,6 +901,7 @@ module VBlank
           def slide_registers(entries)
             entries.select { |entry| entry.first == :voice && entry[3].positive? }.group_by { |entry| entry[1] }.flat_map do |channel, notes|
               next [] unless VBlank::Audio::PitchSlide.moves?(notes.last[SLIDE_OF_VOICE_ENTRY])
+              next [] unless fm_channel?(channel) || channel == Music::SLIDING_CHANNEL
 
               voice = CHANNEL_VOICES.fetch(channel)
               next [[:fm, fm_register(FREQUENCY_HIGH, fm_voice(channel))], [:fm, fm_register(FREQUENCY_LOW, fm_voice(channel))]] if fm_channel?(channel)

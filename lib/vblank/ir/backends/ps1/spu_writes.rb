@@ -465,7 +465,8 @@ module VBlank
               writes.each do |write|
                 sliding.delete_if { |_, voice| takes_over?(write, voice.channel) }
               end
-              next unless entry.first == :voice && entry[3].positive? && VBlank::Audio::PitchSlide.moves?(entry[SLIDE_OF_VOICE_ENTRY])
+              next unless entry.first == :voice && entry[1] == PS1::Music::SLIDING_CHANNEL && entry[3].positive? &&
+                          VBlank::Audio::PitchSlide.moves?(entry[SLIDE_OF_VOICE_ENTRY])
 
               _, channel, _, frequency = entry
               at = register(CHANNEL_VOICES.fetch(channel), H::SPU_PITCH)
@@ -489,7 +490,7 @@ module VBlank
           # channel slides, its voice's pitch and loudness have no expected value.
           def slide_registers(entries)
             entries.select { |entry| entry.first == :voice && entry[3].positive? }.group_by { |entry| entry[1] }.flat_map do |channel, notes|
-              next [] unless VBlank::Audio::PitchSlide.moves?(notes.last[SLIDE_OF_VOICE_ENTRY])
+              next [] unless channel == PS1::Music::SLIDING_CHANNEL && VBlank::Audio::PitchSlide.moves?(notes.last[SLIDE_OF_VOICE_ENTRY])
 
               voice = CHANNEL_VOICES.fetch(channel)
               [register(voice, H::SPU_PITCH), register(voice, H::SPU_VOLUME_LEFT), register(voice, H::SPU_VOLUME_RIGHT)]

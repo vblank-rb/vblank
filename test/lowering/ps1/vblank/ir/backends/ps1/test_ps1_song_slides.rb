@@ -13,9 +13,8 @@ class TestPS1SongSlides < Minitest::Test
   PITCH = PS1::SPUWrites.register(PS1::SPUWrites::CHANNEL_VOICES.fetch(1), VBlank::Console::PS1Hardware::SPU_PITCH)
 
   # The note begins at setup, or with `now: true` on pass 10 where +now+.
-  private def sliding_program(wakes, now: false)
-    part = Score::Part.new(notes: [Score::Note.new(at: 0, key: :C5, length: 30)], slide_down: { every: 1, shift: 5 })
-    tune = Score.new(tempo: 150, ticks_per_beat: 4, parts: [part])
+  private def sliding_program(wakes, parts: [sliding_part], now: false)
+    tune = Score.new(tempo: 150, ticks_per_beat: 4, parts: parts)
     begin_on = now ? 10 : 0
     game = VBlank.game("SLIDES", consoles: %i[ps1]) do
       enable_sound
@@ -30,6 +29,10 @@ class TestPS1SongSlides < Minitest::Test
       end
     end
     game.program(console: :ps1)
+  end
+
+  private def sliding_part
+    Score::Part.new(notes: [Score::Note.new(at: 0, key: :C5, length: 30)], slide_down: { every: 1, shift: 5 })
   end
 
   def test_the_checked_run_passes_a_sliding_note_with_and_without_a_driver
@@ -70,5 +73,28 @@ class TestPS1SongSlides < Minitest::Test
 
       assert(run.audio.any? { |entry| entry.first == :voice }, "a note was struck")
     end
+  end
+
+  # Only the first square slides, as on the Advance, so a second square part's slide leaves its
+  # voice on the note's own pitch, which the checked run holds it to.
+  def test_a_second_square_parts_slide_leaves_its_pitch_alone
+    run = PS1::CheckedRun.new.run(sliding_program(nil, parts: [sliding_part, sliding_part]), frames: 60)
+
+    assert(run.audio.any? { |entry| entry.first == :voice && entry[1] == 2 }, "the second square struck a note")
+  end
+
+  # The second square's note is the first's here, so only the slide tells the two voices apart.
+  def test_a_second_square_given_the_firsts_pitch_is_named_by_the_checked_run
+    second = PS1::SPUWrites.register(PS1::SPUWrites::CHANNEL_VOICES.fetch(2), VBlank::Console::PS1Hardware::SPU_PITCH)
+    slid_too = Class.new(PS1::CheckedRun) do
+      define_method(:spu_reads) do
+        super().map { |logged, held| [logged, held.dup.tap { |registers| registers[second] = held.fetch(PITCH) }] }
+      end
+    end
+    failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      slid_too.new.run(sliding_program(nil, parts: [sliding_part, sliding_part]), frames: 60)
+    end
+
+    assert_match(/holds \h{4}h, the log says \h{4}h/, failure.message)
   end
 end

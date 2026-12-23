@@ -728,7 +728,7 @@ module VBlank
           # leaves them where the slide took them, so it is the last note that sounded that decides.
           def slide_registers(entries)
             entries.select { |entry| entry.first == :voice && entry[3].positive? }.group_by { |entry| entry[1] }.flat_map do |channel, notes|
-              next [] unless VBlank::Audio::PitchSlide.moves?(notes.last[SLIDE_OF_VOICE_ENTRY])
+              next [] unless channel == SLIDING_CHANNEL && VBlank::Audio::PitchSlide.moves?(notes.last[SLIDE_OF_VOICE_ENTRY])
 
               base = CHANNEL_VOICES.fetch(channel) << 4
               [base + PITCH_LOW, base + PITCH_HIGH, base + SOURCE, base + ADSR1, base + GAIN]
