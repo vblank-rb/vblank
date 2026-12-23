@@ -186,11 +186,13 @@ module VBlank
       # game code where it is written: the game's number where it reads a place the game changes,
       # and what Ruby gives where it does not. Every local it reads is of the tree's scopes,
       # setup's; the scope the walk holds for a branch to keep its locals in is none of them.
+      # A `**` written in such a call gives a Hash of what it hands on, each keyword given so.
       def setup_argument(node)
         @scopes_of_no_tree = 1
         reading_live do
-          given = in_scope({}) { value(node) }
-          given.is_a?(PlayedArray) ? given.items.map { |item| settled(item, node) } : settled(given, node)
+          next setup_keywords(node) if node.is_a?(Prism::AssocSplatNode)
+
+          as_setup_argument(in_scope({}) { value(node) }, node)
         end
       end
 
@@ -205,6 +207,23 @@ module VBlank
       attr_reader :routine
 
       private
+
+      # +given+, what a walk of +node+ gave, as a verb setup calls takes it.
+      def as_setup_argument(given, node)
+        given.is_a?(PlayedArray) ? given.items.map { |item| settled(item, node) } : settled(given, node)
+      end
+
+      # The keywords `**` at +node+ hands a verb that setup calls. A Hash that gains or loses a
+      # key as the game plays is refused: the keywords the verb reads again would not be the ones
+      # Ruby handed it.
+      def setup_keywords(node)
+        items = in_scope({}) do
+          hash = value(node.value)
+          refuse_gained_keys!(node, hash, "A `**`") if hash.instance_of?(Hash)
+          double_splat_items(node, hash)
+        end
+        items.transform_values { |given| as_setup_argument(given, node) }
+      end
 
       # The kinds of node that make less of an answer nothing uses (#unused?).
       ANSWERS_LEFT_UNUSED = [Prism::CallNode, Prism::ForNode, Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode,
@@ -2934,8 +2953,7 @@ module VBlank
 
       # What `**items` at +node+ hands on as keywords: the items of a Hash of Symbols setup made, as
       # it holds them now, or none for nil. A key that is no Symbol cannot be a keyword.
-      def double_splat_items(node)
-        given = node.value ? value(node.value) : pass_local(0, Methods::ANONYMOUS_KEYWORD_REST, node)
+      def double_splat_items(node, given = node.value ? value(node.value) : pass_local(0, Methods::ANONYMOUS_KEYWORD_REST, node))
         return {} if given.nil?
         refuse_not_built!(node, "`#{node.slice}`") unless given.instance_of?(Hash) && known_hash?(given) && given.each_key.all?(Symbol)
 

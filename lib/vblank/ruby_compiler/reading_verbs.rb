@@ -227,23 +227,47 @@ module VBlank
       end
 
       # The nodes of +call+'s arguments that +name+ goes on reading, each [what, node]: the argument as written.
-      # One handed on by `*`, `**` or `&`, which the tree does not show, is refused at +place+.
-      def read_arguments(name, call, place)
+      # One handed on by `*` or `&`, which the tree does not show, is refused at +place+, and so
+      # is a `**`, except where +splats+: then a keyword the verb reads also has each `**` of the
+      # call that may hand it on, its node, all in the order written, the later winning.
+      def read_arguments(name, call, place, splats: false)
         written = call.arguments&.arguments || []
         if written.any? { |node| [Prism::SplatNode, Prism::ForwardingArgumentsNode].any? { |kind| node.is_a?(kind) } }
           raise Refused.at(place, "`#{name}` given its arguments by `*`", why: "The compiler reads each argument where it is written.", fix: "To fix this, write each argument out.")
         end
 
         keywords = written.last.is_a?(Prism::KeywordHashNode) ? written.last.elements : []
-        if keywords.any? { |pair| !pair.is_a?(Prism::AssocNode) || !pair.key.is_a?(Prism::SymbolNode) }
-          raise Refused.at(place, "`#{name}` given its keywords by `**`", why: "The compiler reads each argument where it is written.", fix: "To fix this, write each keyword out.")
-        end
+        refuse_splatted_keywords!(name, place) unless keywords.all? { |pair| keyword_readable?(pair, splats) }
 
         positional = keywords.empty? ? written : written[0...-1]
-        (ARGUMENTS[name] || STATEMENT_ARGUMENTS[name] || AFTER_PLAYED_ARGUMENTS.fetch(name)).filter_map do |what|
-          node = what.is_a?(Integer) ? positional[what] : keywords.find { |pair| pair.key.unescaped.to_sym == what }&.value
-          [what, node] if node
+        (ARGUMENTS[name] || STATEMENT_ARGUMENTS[name] || AFTER_PLAYED_ARGUMENTS.fetch(name)).flat_map do |what|
+          next positional[what] ? [[what, positional[what]]] : [] if what.is_a?(Integer)
+
+          keyword_nodes(keywords, what).map { |node| [what, node] }
         end
+      end
+
+      # Is +pair+, a part of a call's keywords, one the compiler can read: a keyword written out,
+      # or, where +splats+, a `**` that names what it hands on (a `**` alone is what the method
+      # around was given).
+      def keyword_readable?(pair, splats)
+        return splats && !pair.value.nil? if pair.is_a?(Prism::AssocSplatNode)
+
+        pair.key.is_a?(Prism::SymbolNode)
+      end
+
+      # The nodes of +keywords+ that may hand on the keyword +what+, in the order written: its
+      # value written out, and each `**`.
+      def keyword_nodes(keywords, what)
+        keywords.filter_map do |pair|
+          next pair if pair.is_a?(Prism::AssocSplatNode)
+
+          pair.value if pair.key.unescaped.to_sym == what
+        end
+      end
+
+      def refuse_splatted_keywords!(name, place)
+        raise Refused.at(place, "`#{name}` given its keywords by `**`", why: "The compiler reads each argument where it is written.", fix: "To fix this, write each keyword out.")
       end
 
       # The locals +node+ reads at each depth, each [depth, name].
@@ -393,16 +417,30 @@ module VBlank
           setup_depth = site.scopes.index { |scope| ReadingVerbs.same_node?(scope, setup) }
           walk = setup_walk(site, location.path, @ruby_compiler_setup_binding)
           walked_any = false
-          ReadingVerbs.read_arguments(name, site.call, place).each do |what, node|
+          as_ruby_gave = settings.dup
+          handed_on = {}.compare_by_identity # What each `**` hands on, walked once however many keywords are read of it
+          splats = !STATEMENT_ARGUMENTS.key?(name)
+          ReadingVerbs.read_arguments(name, site.call, place, splats: splats).each do |what, node|
             next if only && !reads_played_local?(node, setup_depth, only)
 
             walked_any = true
+            splat = node.is_a?(Prism::AssocSplatNode)
             if ReadingVerbs.locals_read(node).any? { |depth, _local| depth < setup_depth } || SetupWatch.asks_its_frame?(node)
+              ReadingVerbs.refuse_splatted_keywords!(name, place) if splat
               refuse_played_block_local!(name, node, site, location.path, setup_depth, place)
+              # A keyword walked from a `**` before this one is not the one Ruby handed the verb.
+              settings[what] = as_ruby_gave[what] unless what.is_a?(Integer)
               next
             end
 
-            walked = setup_argument(walk, node, name, place)
+            if splat
+              keywords = (handed_on[node] ||= setup_argument(walk, node, name, place))
+              next unless keywords.key?(what)
+
+              walked = keywords[what]
+            else
+              walked = setup_argument(walk, node, name, place)
+            end
             refuse_words_worked_out!(node, site.scopes, location.path, place) if name == :draw_text && what == 0 && !Kinds.played?(walked)
             note_shown_reads(node, name, place)
             what.is_a?(Integer) ? given[what] = walked : settings[what] = walked

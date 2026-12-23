@@ -329,6 +329,106 @@ class TestReadingVerbs < Minitest::Test
     shows_alike(NUMBER_AREA, game, game)
   end
 
+  # --- keywords handed on by `**` ---
+
+  def test_keywords_of_a_hash_setup_made_are_shown
+    game = proc do
+      screen :tiled
+      shown = 0
+      look = { showing: 1 }
+      draw_text "AB", 8, 8, %i[white red], **look
+      game_loop { shown += 1 }
+    end
+    shows_alike(NUMBER_AREA, game, game, changes: false)
+  end
+
+  def test_keywords_of_a_hash_made_outside_the_game_are_shown
+    look = { showing: 1 }
+    game = proc do
+      screen :tiled
+      shown = 0
+      draw_text "AB", 8, 8, %i[white red], **look
+      game_loop { shown += 1 }
+    end
+    shows_alike(NUMBER_AREA, game, game, changes: false)
+  end
+
+  # The answer is the same line with the item written out as the keyword, which follows it.
+  def test_an_item_the_game_changes_in_a_hash_handed_on_is_followed
+    answer = proc do
+      screen :tiled
+      look = { showing: false }
+      draw_text "AB", 8, 8, %i[white red], showing: look[:showing]
+      game_loop { look[:showing] = !look[:showing] }
+    end
+    shows_alike(NUMBER_AREA, answer, proc do
+      screen :tiled
+      look = { showing: false }
+      draw_text "AB", 8, 8, %i[white red], **look
+      game_loop { look[:showing] = !look[:showing] }
+    end)
+  end
+
+  def test_the_keyword_written_later_wins_over_one_handed_on
+    answer = proc do
+      screen :tiled
+      lit = 0
+      draw_text "AB", 8, 8, %i[white red], showing: lit == 1
+      game_loop { lit = 1 - lit }
+    end
+    shows_alike(NUMBER_AREA, answer, proc do
+      screen :tiled
+      lit = 0
+      held = { showing: 1 }
+      draw_text "AB", 8, 8, %i[white red], **held, showing: lit == 1
+      game_loop { lit = 1 - lit }
+    end)
+    shows_alike(NUMBER_AREA, answer, proc do
+      screen :tiled
+      lit = 0
+      other = {}
+      draw_text "AB", 8, 8, %i[white red], showing: lit == 1, **other
+      game_loop { lit = 1 - lit }
+    end)
+    # A local of a block inside setup keeps what Ruby gave, over an item the game changes.
+    shown = proc do
+      screen :tiled
+      lit = 0
+      draw_text "AB", 8, 8, %i[white red], showing: 1
+      game_loop { lit = 1 - lit }
+    end
+    kept = proc do
+      screen :tiled
+      held = { showing: 0 }
+      [1].each { |one| draw_text "AB", 8, 8, %i[white red], **held, showing: one }
+      game_loop { held[:showing] = 0 }
+    end
+    shows_alike(NUMBER_AREA, shown, kept, changes: false)
+  end
+
+  def test_keywords_a_double_splat_cannot_hand_on_are_refused
+    refused("a Hash that loses the key", /`\*\*` of a Hash that gains or loses a key/) do
+      screen :tiled
+      look = { showing: 1 }
+      draw_text "AB", 8, 8, %i[white red], **look
+      game_loop { look.delete(:showing) }
+    end
+    refused("a Hash setup changes later", /`draw_text` given a number that setup changes on a later line/) do
+      screen :tiled
+      look = { showing: 1 }
+      draw_text "AB", 8, 8, %i[white red], **look
+      look[:showing] = 0
+      game_loop { nil }
+    end
+    refused("a loop's stop_when", /`repeat` given its keywords by `\*\*`/) do
+      screen :tiled
+      lit = 0
+      stop = { stop_when: false }
+      repeat(3, **stop) { lit += 1 }
+      game_loop { nil }
+    end
+  end
+
   # --- what reads once, or never changes ---
 
   def test_a_sprites_start_reads_the_number_once
@@ -936,11 +1036,11 @@ class TestReadingVerbs < Minitest::Test
       draw_number(*given)
       game_loop { score += 1 }
     end
-    refused("layer(:glass, **given)", /`layer` given its keywords by `\*\*`/, on: :compiled) do
+    # A block inside setup hands its Hash to Ruby alone, so the compiler cannot read what is in it.
+    refused("layer(:glass, **given) in a block", /`layer` given its keywords by `\*\*`/, on: :compiled) do
       screen :tiled
       layers :glass
-      given = { transparency: 50 }
-      layer(:glass, **given) { nil }
+      [{ transparency: 50 }].each { |given| layer(:glass, **given) { nil } }
       game_loop { nil }
     end
   end
