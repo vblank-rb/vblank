@@ -163,18 +163,20 @@ module VBlank
         raise ArgumentError, "`most_players` is now `max_players`. To fix this, write `max_players`."
       end
 
-      # Shakes the player's hands for a number of frames, as a ball hitting a bumper does.
+      # Shakes the player's hands for a moment, as a ball hitting a bumper does.
       #
+      # Give the length in seconds, or in frames where it must match something counted in frames.
       # A rumble started while one runs takes its place, and `frames: 0` stops it. It is felt only
       # on a console whose cartridge carries a motor, which is the Game Boy Color. On any other
       # console it does nothing, and the game plays the same.
       #
       # ```ruby
-      # rumble frames: 12
-      # rumble frames: 30, pattern: "##..##.."
+      # rumble duration: 0.2
+      # rumble frames: 30, pattern: "##..##.."   # exactly thirty frames
       # ```
       #
-      # * `frames:` - how many frames it lasts, from 0 to 65535.
+      # * `duration:` - how long it lasts, in seconds.
+      # * `frames:` - how long it lasts in frames, from 0 to 65535, instead of `duration:`.
       # * `pattern:` - on which frames the motor runs, eight at a time and round again. Write a
       #   string of eight, `"#"` for on and `"."` for off, read from the left. It is steady by
       #   default, and `"#.#.#.#."` is a light buzz.
@@ -182,7 +184,8 @@ module VBlank
       # A number pattern is eight bits read as the Color's own games read theirs, so a pattern
       # taken from one of them plays the same (IR::Rumble).
       #++
-      def rumble(frames:, pattern: STEADY_RUMBLE)
+      def rumble(frames: nil, duration: nil, pattern: STEADY_RUMBLE)
+        frames = rumble_frames!(frames, duration)
         refuse_bad_rumble_frames!(frames)
         record(Build.rumble(frames: frames, pattern: rumble_bits!(pattern)))
       end
@@ -258,6 +261,31 @@ module VBlank
         return nil unless pattern.length == 8 && pattern.delete("#.").empty?
 
         IR::Rumble.bits_of(pattern.chars.map { |char| char == "#" })
+      end
+
+      # The frames `rumble` runs for, from the one of `frames:` and `duration:` the game gave.
+      def rumble_frames!(frames, duration)
+        raise ArgumentError, "`rumble` takes frames: or duration:, not both." if frames && duration
+
+        unless frames || duration
+          raise ArgumentError, "`rumble` needs a length. To fix this, give `duration:` in seconds " \
+                               "or `frames:`."
+        end
+        duration ? rumble_seconds_in_frames(duration) : frames
+      end
+
+      # A length in seconds as frames, refused in seconds where it is too long or too short.
+      def rumble_seconds_in_frames(duration)
+        most = IR::Rumble::MOST_FRAMES / Builder::ControlFlow::FRAMES_PER_SECOND.to_f
+        if duration.is_a?(Numeric) && duration > most
+          raise ArgumentError, "`rumble duration: #{duration}` is longer than #{most.to_i} seconds, " \
+                               "the most the motor runs for. Give a shorter time."
+        end
+        count = Effects::Packs::WalkLength.seconds_in_frames(duration, "a rumble")
+        return count if count.positive?
+
+        raise ArgumentError, "`rumble duration: #{duration}` is shorter than one frame. Give a longer " \
+                             "time, or `frames: 0` to stop the motor."
       end
 
       def refuse_bad_rumble_frames!(frames)

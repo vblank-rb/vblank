@@ -8,14 +8,14 @@ require "test_helper"
 # on any other the game plays the same and nothing is felt.
 class TestRumble < Minitest::Test
   # A game that rumbles in +pattern+ for +frames+ frames on its second pass, and halts on +halt+.
-  private def bumped(frames: 10, pattern: "##..#.#.", halt: nil)
+  private def bumped(frames: 10, pattern: "##..#.#.", halt: nil, length: { frames: frames })
     b = Builder.new
     b.instance_eval do
       screen :tiled, backdrop: :black
       pass = 0
       game_loop do
         pass += 1
-        rumble frames: frames, pattern: pattern if pass == 2
+        rumble pattern: pattern, **length if pass == 2
         self.halt if halt && pass == halt
       end
     end
@@ -40,6 +40,29 @@ class TestRumble < Minitest::Test
     # Said in the second pass, so the motor starts as the third frame shows; ten frames of the
     # pattern, round again after its eighth, then still.
     assert_equal felt_here("..##..#.#.##...."), felt(bumped)
+  end
+
+  # A length in seconds is that many frames: a fifth of a second is twelve.
+  def test_a_length_in_seconds_runs_as_long_as_the_frames_it_makes
+    assert_equal felt_here("..##..#.#.##......"),
+                 felt(bumped(length: { duration: 0.2 }), frames: 18)
+    assert_equal felt(bumped(frames: 6), frames: 16), felt(bumped(length: { duration: 0.1 }), frames: 16)
+  end
+
+  def test_a_rumble_takes_one_of_frames_and_duration
+    both = assert_raises(ArgumentError) { bumped(length: { frames: 3, duration: 0.2 }) }
+    neither = assert_raises(ArgumentError) { bumped(length: {}) }
+    assert_match(/not both/, both.message)
+    assert_match(/duration:/, neither.message)
+    assert_match(/frames:/, neither.message)
+  end
+
+  def test_a_duration_out_of_range_is_refused_in_seconds
+    error = assert_raises(ArgumentError) { bumped(length: { duration: 1100 }) }
+    assert_match(/1092 seconds/, error.message)
+    error = assert_raises(ArgumentError) { bumped(length: { duration: -1 }) }
+    assert_match(/in seconds/, error.message)
+    assert_raises(ArgumentError) { bumped(length: { duration: 0.001 }) }
   end
 
   def test_steady_is_on_for_every_frame_said
