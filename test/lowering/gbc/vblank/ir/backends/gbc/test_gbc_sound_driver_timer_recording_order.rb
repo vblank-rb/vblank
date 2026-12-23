@@ -273,6 +273,12 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
     [1, 37].each { |every| played(recording_game(every: every), frames: 120) }
   end
 
+  # The publish of a pass can run past the blank it named, and the pass then ends a blank later. A
+  # wake made to wait for the next pass in between is this pass's.
+  def test_a_pass_that_ends_a_blank_later_plays_the_wakes_that_waited_on_the_first
+    played(recording_game(every: 1, driver: { interrupts_per_second: Game::WAKES }, loop_it: false), frames: 60)
+  end
+
   # A play or a stop is logged after every wake due before the game made it, though a line's
   # interrupt finds a wake as much as a line late, and after every blank passed by then.
   def test_a_play_or_stop_is_logged_after_the_wakes_and_blanks_before_it

@@ -222,6 +222,33 @@ class TestGBCTimerWakeOrder < Minitest::Test
     assert_match(/not at the end of its pass/, order_of(arrivals, [21_400, 40_000]).difference([21_300]))
   end
 
+  # A publish that ran past the blank it named ends the pass a blank later, and plays the wakes that
+  # waited for the first. From there a wake waits for the blank after the one the publish ran past
+  # (here at 46_200), as it did before for the first.
+  private def renamed_pass_then(wake_at)
+    [[:wait_begins, 30_000], [:blank, 30_800], [:wake_decided, 31_000], [:wake_waits, 31_020], [:waiting_run, 31_100],
+     [:timer_wake, 31_150], [:pass_renamed, 31_200], [:wake_decided, wake_at], [:wake_waits, wake_at + 20],
+     [:blank, 46_210], [:wait_over, 46_600], [:waiting_run, 46_650], [:timer_wake, 46_700]]
+  end
+
+  def test_a_wake_due_past_the_new_end_of_a_renamed_pass_may_wait_for_the_pass
+    assert_nil order_of(renamed_pass_then(46_250), [30_860, 46_220, 60_000]).difference([30_850, 46_210])
+  end
+
+  # The blank the pass now ends on (46_200) is still of the pass, as the one it ran past was.
+  def test_a_wake_due_on_the_new_end_of_a_renamed_pass_is_refused_the_wait
+    order = order_of(renamed_pass_then(46_250), [30_860, 46_230, 60_000])
+
+    assert_match(/wake 2.*not at the end of its pass/, order.difference([30_850, 46_200]))
+  end
+
+  # The nearest wrong cartridge: the old end kept, so a wake of the frame the pass now spans waits.
+  def test_a_wake_made_to_wait_before_the_new_end_of_a_renamed_pass_is_refused
+    order = order_of(renamed_pass_then(40_000), [30_860, 39_990, 60_000])
+
+    assert_match(/wake 2.*not at the end of its pass/, order.difference([30_850, 39_900]))
+  end
+
   # The blank begins on the screen's rhythm (here at 30_800), and its interrupt can be taken later
   # than a wake that comes due after it: the runtime counts that wake as past the blank.
   def test_a_wake_due_after_a_blank_whose_interrupt_is_not_yet_taken_may_wait_for_the_pass

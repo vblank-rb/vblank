@@ -266,12 +266,19 @@ module VBlank
           # (the pass is taken up before they are, as its buttons are read), or another wake waits
           # ahead of it. A wake due exactly on a blank of the wait, the one that ends it or one the
           # wait went past, is the pass's own and never waits.
+          #
+          # A pass whose publish ran past the blank it named ends a blank later
+          # (rt_timer_publish_again), and the wakes that waited for the first are played there.
+          # From then a wake waits only where it is due after the blank after that: one due exactly
+          # on it is that pass's own, as above.
           def waits_allowed?(waiting, pending, due)
             return true if pending.positive?
 
             position = @arrivals.index(waiting)
             began = (0...position).reverse_each.find { |at| @arrivals[at].kind == :wait_begins } or return false
-            return false if @arrivals[began...position].any? { |other| other.kind == :waiting_run }
+            renamed = (began...position).reverse_each.find { |at| @arrivals[at].kind == :pass_renamed }
+            return false if @arrivals[(renamed || began)...position].any? { |other| other.kind == :waiting_run }
+            return blank_after(@arrivals[renamed].cycle) < due if renamed
             return false if due_on_blank_of_wait?(began, due)
 
             @arrivals[began...position].any? { |other| other.kind == :blank } || blank_begun_by?(@arrivals[began].cycle, due)
