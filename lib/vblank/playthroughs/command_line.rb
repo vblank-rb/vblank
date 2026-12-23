@@ -199,15 +199,19 @@ module VBlank
         [project, film]
       end
 
+      # Whether +file+ is Ruby, a game or a film file, by its ending in any case.
+      def ruby_file?(file) = File.extname(file).casecmp?(".rb")
+
       # A word is a file, not a film's name, where it has a slash, ends as a game or a cartridge
       # file does, or names a file that is there.
       def film_target_file?(target)
-        endings = [".rb", *Console.kits.map { |kit| kit.description.extension }]
-        target.include?("/") || target.end_with?(*endings) || (!File.extname(target).empty? && File.file?(target))
+        endings = Console.kits.map { |kit| kit.description.extension }
+        target.include?("/") || ruby_file?(target) || target.downcase.end_with?(*endings) ||
+          (!File.extname(target).empty? && File.file?(target))
       end
 
       def film_file_path?(path)
-        path.end_with?(".rb") && File.file?(path) && Diagnostics::FilmProject.can_be_film_file?(path)
+        ruby_file?(path) && File.file?(path) && Diagnostics::FilmProject.can_be_film_file?(path)
       end
 
       # The project of the film file at +path+ and the film, or nil where the file is a game file.
@@ -296,14 +300,14 @@ module VBlank
         way = options[:on]
         return unless Playthroughs::CommandLine.shown_way_named(way)
 
-        cartridge = files.find { |file| !file.end_with?(".rb") } or return
+        cartridge = files.find { |file| !ruby_file?(file) } or return
         raise Refused, "--on #{way} plays a game, and #{cartridge} is a cartridge, which plays only in its emulator. " \
                        "Give the game file, or remove --on."
       end
 
       # --set and --slice change a game file, and a cartridge file is built already.
       def refuse_game_file_options_without_one!(files)
-        return if files.any? { |file| file.end_with?(".rb") }
+        return if files.any? { |file| ruby_file?(file) }
 
         flag = %i[set slice].find { |name| Array(options[name]).any? } or return
         raise Refused, "#{flag_of(flag)} changes a game file, and #{files.join(' and ')} is a cartridge, which is " \
@@ -364,7 +368,7 @@ module VBlank
       def film_cartridges(files)
         read = files.uniq.to_h do |file|
           cartridge = cartridge_at(file)
-          refuse_cartridge_of_other_console!(file, cartridge) unless file.end_with?(".rb")
+          refuse_cartridge_of_other_console!(file, cartridge) unless ruby_file?(file)
           [file, cartridge]
         end
         files.map { |file| read.fetch(file) }
@@ -563,7 +567,7 @@ module VBlank
       # The cartridge a file is: a game file is built, the way `build` builds it, and
       # anything else is taken for a cartridge file and read.
       def cartridge_at(file)
-        return Playthrough.cartridge_from(file) unless file.end_with?(".rb")
+        return Playthrough.cartridge_from(file) unless ruby_file?(file)
 
         @build.call(file)
       end

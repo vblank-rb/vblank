@@ -2140,7 +2140,7 @@ module VBlank
     def load_bot(bot_file)
       path = File.expand_path(bot_file)
       raise Thor::Error, "I cannot find the bot file #{bot_file}." unless File.file?(path)
-      return tape_bot(path) if File.extname(path) == ".tape"
+      return tape_bot(path) if self.class.ends_in?(path, ".tape")
 
       bots = VBlank::Messages::SourceError.naming_syntax_errors do
         VBlank::Bots::Bot.collecting { load path }

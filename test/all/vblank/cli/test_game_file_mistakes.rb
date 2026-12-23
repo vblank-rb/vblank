@@ -104,6 +104,17 @@ class TestGameFileMistakes < Minitest::Test
     assert_nil VBlank::Messages::SourceError.of_name_error(error)
   end
 
+  def test_a_tape_named_in_capitals_is_read_as_a_tape
+    in_folder do |dir|
+      File.write(File.join(dir, "BOT.TAPE"), "hello\n")
+      out, status = Open3.capture2e(RUBY, BIN, "bot", "BOT.TAPE", "--game", "dot.rb", "--host", chdir: dir)
+
+      refute status.success?, out
+      assert_match(/is not a tape\. A tape starts with/, out)
+      refute_match BACKTRACE, out
+    end
+  end
+
   def test_compare_names_the_line_and_says_it_compared_nothing
     in_folder do |dir|
       status = assert_names_line "broken.rb", 3, "compare", "broken.rb", "dot.rb", "--script", "look.rb", dir: dir

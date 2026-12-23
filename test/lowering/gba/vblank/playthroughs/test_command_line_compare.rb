@@ -41,6 +41,15 @@ class TestCommandLineCompare < Minitest::Test
     end
   end
 
+  def test_a_game_file_named_in_capitals_is_built_as_one
+    with_cartridges do |dir|
+      File.write(File.join(dir, "CAPS.RB"), GAME)
+      out, status = cli("compare", "CAPS.RB", "walker.rb", "--script", "walk.rb", dir: dir)
+
+      assert_equal AGREED, status.exitstatus, out
+    end
+  end
+
   # Two that drift: it says the frame, the moment before it and where the report is, and
   # ends with 1. The ground turns on the forty-fifth trip round the game's loop, which is
   # that many frames in and the frame or two the console spends setting up. The report is
