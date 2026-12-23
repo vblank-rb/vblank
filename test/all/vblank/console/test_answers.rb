@@ -55,6 +55,16 @@ class TestAnswers < Minitest::Test
     assert_empty refused.keys
   end
 
+  # A game's author, or their AI, reads these pages in the gem, so they say nothing of the files
+  # and runs they are made and checked by.
+  HOW_A_PAGE_IS_MADE = %r{\brake |tools/|written out \(|test fails|::\w*Answers|lowering's run}
+
+  def test_no_consoles_reference_says_how_it_is_made_or_checked
+    KITS.each do |kit|
+      refute_match HOW_A_PAGE_IS_MADE, kit.answers_page, kit.title
+    end
+  end
+
   # The reference a reader looks each console's answers up in is those answers, written out.
   def test_each_consoles_reference_says_what_its_answers_say
     KITS.each do |kit|

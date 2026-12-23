@@ -370,17 +370,13 @@ module VBlank
           `vblank build`, which makes a cartridge for each console, or `--console snes` for the Super
           Nintendo's alone) is the same game on another machine: a 256×224 screen (`screen_width`,
           `screen_height`), 128 sprites (34 pieces on a row of the screen), backgrounds of tiles, and
-          lists of sixteen colours. Every verb has one of two answers there, decided once in
-          `Console::SNESAnswers`:
+          lists of sixteen colours. Every verb has one of two answers there:
 
-          - **works** — the same game, played the same way. The Super Nintendo lowering's run of
-            `rake test:all` holds the cartridge to the interpreter after every pass.
+          - **works** — the same game, played the same way.
           - **refused** — the build stops before anything is made, naming the hardware the Super
             Nintendo lacks and what to use instead. Nothing is shown differently.
 
-          This file is `Console::SNESAnswers.reference` written out (`ruby tools/console_answers.rb`),
-          and a test fails when the two differ. The Advance's answers are in
-          `.claude/dsl/game-boy-advance.md`.
+          The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 
           #{answer_lines.join("\n")}
 

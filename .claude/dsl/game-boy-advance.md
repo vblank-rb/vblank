@@ -3,12 +3,8 @@
 A game built for the Advance (`VBlank.game "NAME", consoles: %i[gba]`, then
 `vblank build`) has a 240×160 screen (`screen_width`, `screen_height`), ten buttons,
 four backgrounds, 128 sprites and lists of sixteen colours. Every verb works there: the
-verbs were written for the Advance first. The answers are decided in
-`Console::AdvanceAnswers`, as every console's are, and the Game Boy Color's are in
+verbs were written for the Advance first. The Game Boy Color's answers are in
 `.claude/dsl/game-boy-color.md`.
-
-This file is `Console::AdvanceAnswers.reference` written out (`ruby tools/console_answers.rb`),
-and a test fails when the two differ.
 
 - `screen` — works: `screen :bitmap, pixel_size: 2` shows each pixel of the game's 120×80 picture as a square of four. The console draws the painted screen through a background that can resize. It shows that background bigger, and the build copies nothing. `shown_rows:` is refused: a Game Boy Advance can write its painted screen at any time, so rows that do not show give it no more time. To give up rows on a Super Nintendo only, write `shown_rows:` when `built_for?(:snes)` is true.
 - `built_for_computer?` — works: false on a cartridge.

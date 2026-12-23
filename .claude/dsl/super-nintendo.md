@@ -4,17 +4,13 @@ A game built for the Super Nintendo too (`VBlank.game "NAME", consoles: %i[gba s
 `vblank build`, which makes a cartridge for each console, or `--console snes` for the Super
 Nintendo's alone) is the same game on another machine: a 256×224 screen (`screen_width`,
 `screen_height`), 128 sprites (34 pieces on a row of the screen), backgrounds of tiles, and
-lists of sixteen colours. Every verb has one of two answers there, decided once in
-`Console::SNESAnswers`:
+lists of sixteen colours. Every verb has one of two answers there:
 
-- **works** — the same game, played the same way. The Super Nintendo lowering's run of
-  `rake test:all` holds the cartridge to the interpreter after every pass.
+- **works** — the same game, played the same way.
 - **refused** — the build stops before anything is made, naming the hardware the Super
   Nintendo lacks and what to use instead. Nothing is shown differently.
 
-This file is `Console::SNESAnswers.reference` written out (`ruby tools/console_answers.rb`),
-and a test fails when the two differ. The Advance's answers are in
-`.claude/dsl/game-boy-advance.md`.
+The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 
 - `screen` — works: `screen :tiled` and `screen :bitmap` work. A Super Nintendo has no painted screen, so a painted (bitmap) screen is made of tiles internally. `tear_free: true` keeps one picture, because the picture is copied to the console whole before it shows. `screen :rotozoom` is refused: the build does not use the one layer a Super Nintendo can turn. `screen :bitmap, pixel_size: 2` shows each pixel of the game's 128×112 picture as a square of four. The build keeps the picture as one byte for each pixel. It shows the picture on the layer that can turn, at twice its size. Then a change to the picture copies a quarter of the bytes, or fewer. `shown_rows:` works: the rows outside the range are black. The screen is off on those rows, so the build copies the picture to video memory on those rows and in the gap after each picture. Then a picture that changes many tiles in each pass shows sooner. With `pixel_size: 2` the rows are rows of the small picture.
 - `setting` — works: the same as on the Advance.

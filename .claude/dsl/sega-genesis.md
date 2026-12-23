@@ -4,17 +4,13 @@ A game built for the Genesis too (`VBlank.game "NAME", consoles: %i[gba genesis]
 `vblank build`, which makes a cartridge for each console, or `--console genesis` for the
 Genesis's alone) is the same game on another machine: a 320×224 screen (`screen_width`,
 `screen_height`), 80 pieces of sprites up to 32×32 each (20 on a row of the screen), backgrounds of tiles, colours
-of nine bits and four lists of sixteen. Every verb has one of two answers there, decided once
-in `Console::GenesisAnswers`:
+of nine bits and four lists of sixteen. Every verb has one of two answers there:
 
-- **works** — the same game, played the same way. The Genesis lowering's run of
-  `rake test:all` holds the cartridge to the interpreter after every pass.
+- **works** — the same game, played the same way.
 - **refused** — the build stops before anything is made, naming the hardware the Genesis
   lacks and what to use instead. Nothing is shown differently.
 
-This file is `Console::GenesisAnswers.reference` written out (`ruby tools/console_answers.rb`),
-and a test fails when the two differ. The Advance's answers are in
-`.claude/dsl/game-boy-advance.md`.
+The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 
 - `screen` — works: `screen :tiled` and `screen :bitmap` work. A Genesis has no painted screen, so a painted (bitmap) screen is made of tiles internally, which holds fifteen colours and black: a game that paints more is refused. `tear_free: true` keeps one picture, because the picture is copied to the console whole before it shows. A backdrop that follows a list of colours (`backdrop:` names a list) works: where the backdrop is a colour the list keeps in its own list of sixteen, the console shows it from there, and otherwise its colour is copied in with the list's. `screen :rotozoom` is refused: a Genesis cannot turn a background. `pixel_size: 2` is refused: a Genesis cannot show a pixel bigger. `shown_rows:` is refused: the build does not give up rows of the screen yet.
 - `setting` — works: the same as on the Advance.

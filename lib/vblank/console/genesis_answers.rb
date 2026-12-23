@@ -350,17 +350,13 @@ module VBlank
           `vblank build`, which makes a cartridge for each console, or `--console genesis` for the
           Genesis's alone) is the same game on another machine: a 320×224 screen (`screen_width`,
           `screen_height`), 80 pieces of sprites up to 32×32 each (20 on a row of the screen), backgrounds of tiles, colours
-          of nine bits and four lists of sixteen. Every verb has one of two answers there, decided once
-          in `Console::GenesisAnswers`:
+          of nine bits and four lists of sixteen. Every verb has one of two answers there:
 
-          - **works** — the same game, played the same way. The Genesis lowering's run of
-            `rake test:all` holds the cartridge to the interpreter after every pass.
+          - **works** — the same game, played the same way.
           - **refused** — the build stops before anything is made, naming the hardware the Genesis
             lacks and what to use instead. Nothing is shown differently.
 
-          This file is `Console::GenesisAnswers.reference` written out (`ruby tools/console_answers.rb`),
-          and a test fails when the two differ. The Advance's answers are in
-          `.claude/dsl/game-boy-advance.md`.
+          The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 
           #{answer_lines.join("\n")}
 

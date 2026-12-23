@@ -347,18 +347,14 @@ module VBlank
           `vblank build`, which makes both cartridges, or `--console gbc` for the Color's alone) is
           the same game on a smaller machine: a 160×144 screen (`screen_width`, `screen_height`),
           eight buttons, one background, forty sprites (ten on a row of the screen), and lists of
-          four colours. Every verb has one of two answers there, decided once in
-          `Console::ColorAnswers`:
+          four colours. Every verb has one of two answers there:
 
-          - **works** — the same game, played the same way. The Game Boy Color lowering's run of
-            `rake test:all` holds the cartridge to the interpreter on every frame.
+          - **works** — the same game, played the same way.
           - **refused** — the build stops before anything is made, naming the hardware the Color
             lacks and what to use instead. Nothing is shown differently: a game either plays the
             same on the Color or is refused there.
 
-          This file is `Console::ColorAnswers.reference` written out (`ruby tools/console_answers.rb`),
-          and a test fails when the two differ. The Advance's answers are in
-          `.claude/dsl/game-boy-advance.md`.
+          The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 
           #{answer_lines.join("\n")}
 

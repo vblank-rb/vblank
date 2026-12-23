@@ -217,12 +217,8 @@ module VBlank
           A game built for the Advance (`VBlank.game "NAME", consoles: %i[gba]`, then
           `vblank build`) has a 240×160 screen (`screen_width`, `screen_height`), ten buttons,
           four backgrounds, 128 sprites and lists of sixteen colours. Every verb works there: the
-          verbs were written for the Advance first. The answers are decided in
-          `Console::AdvanceAnswers`, as every console's are, and the Game Boy Color's are in
+          verbs were written for the Advance first. The Game Boy Color's answers are in
           `.claude/dsl/game-boy-color.md`.
-
-          This file is `Console::AdvanceAnswers.reference` written out (`ruby tools/console_answers.rb`),
-          and a test fails when the two differ.
 
           #{answer_lines(said).join("\n")}
 

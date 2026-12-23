@@ -8,16 +8,13 @@ colours of fifteen bits and lists of 256. A frame is one vertical retrace of the
 second in mode 13h, 60 in the taller modes. The build makes an MZ EXE, the file DOS loads and
 DOSBox runs. `examples/everywhere.rb` is one game file built for the Advance and DOS among
 others: it lays itself out from `screen_width` and `screen_height`, and asks `built_for?(:dos)`
-to give DOS's program a second ball, to show how. Every verb has one of two answers there,
-decided once in `Console::DOSAnswers`:
+to give DOS's program a second ball, to show how. Every verb has one of two answers there:
 
-- **works** — the same game, played the same way. The DOS lowering's run of `rake test:all`
-  holds the program to the interpreter after every pass.
+- **works** — the same game, played the same way.
 - **refused** — the build stops before anything is made, naming the hardware a PC lacks and
   what to use instead.
 
-This file is `Console::DOSAnswers.reference` written out (`ruby tools/console_answers.rb`), and
-a test fails when the two differ. The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
+The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 
 - `screen` — works: `screen :bitmap` and `screen :tiled` work: the processor draws both into a picture in memory that the VGA card shows. The game's screen is the card's whole picture, 320 × 200 in mode 13h (the variants :mode_x and :vesa_640x480 are 320 × 240 and 640 × 480, and :flat is this screen in 32-bit protected mode, for a game with code, pictures or tables past 64K), so a game laid out from `screen_width` and `screen_height` fills it. A painted picture has a colour of fifteen bits in each pixel, kept as one of 256 colours in the card's palette. `tear_free: true` changes nothing: every painted screen is drawn in memory and sent to the card between frames, so none tears, what a game paints once stays painted, and `late:` has nothing to decide. `screen :rotozoom` works too: the processor draws the turned background. `pixel_size: 2` is refused: the build does not show a painted screen bigger yet.
 - `setting` — works: the same as on the Advance.

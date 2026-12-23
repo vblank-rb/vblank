@@ -525,6 +525,10 @@ what somebody working on VBlank does with them is written here.
 - A drift test (`test/all/vblank/test_dsl_reference.rb`) fails if a verb is on no page's list, if a
   verb on a list is not told on that page, or if a page is missing from the map. A new verb gets a
   line on its page's list and its entry below it.
+- Each console's page is written by `ruby tools/console_answers.rb` from the console's answers table
+  (`Console::ColorAnswers.reference` and the others), and `test/all/vblank/console/test_answers.rb`
+  fails when a page and its table differ. Change the table, not the page. Each lowering's run of the
+  suite is what holds a verb that "works" to the interpreter.
 - A verb a pack cannot be written from is a gap in the framework, and the answer is a new verb in
   the framework, not a way round it.
 - **A compiler change edits `PLAIN_RUBY.md` only if it changes what a newcomer would write**, or

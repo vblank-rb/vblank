@@ -258,16 +258,13 @@ module VBlank
           second in mode 13h, 60 in the taller modes. The build makes an MZ EXE, the file DOS loads and
           DOSBox runs. `examples/everywhere.rb` is one game file built for the Advance and DOS among
           others: it lays itself out from `screen_width` and `screen_height`, and asks `built_for?(:dos)`
-          to give DOS's program a second ball, to show how. Every verb has one of two answers there,
-          decided once in `Console::DOSAnswers`:
+          to give DOS's program a second ball, to show how. Every verb has one of two answers there:
 
-          - **works** — the same game, played the same way. The DOS lowering's run of `rake test:all`
-            holds the program to the interpreter after every pass.
+          - **works** — the same game, played the same way.
           - **refused** — the build stops before anything is made, naming the hardware a PC lacks and
             what to use instead.
 
-          This file is `Console::DOSAnswers.reference` written out (`ruby tools/console_answers.rb`), and
-          a test fails when the two differ. The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
+          The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 
           #{answer_lines.join("\n")}
 

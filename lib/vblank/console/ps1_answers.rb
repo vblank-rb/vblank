@@ -357,15 +357,13 @@ module VBlank
           PlayStation's alone) is the same game on another machine: a 320×240 screen (`screen_width`,
           `screen_height`), pictures drawn by its graphics chip, colours of fifteen bits and lists of
           256. The build makes a PS-X EXE, the file an emulator or a loader on a real console runs. Every
-          verb has one of two answers there, decided once in `Console::PS1Answers`:
+          verb has one of two answers there:
 
-          - **works** — the same game, played the same way. The PlayStation lowering's run of
-            `rake test:all` holds the program to the interpreter after every pass.
+          - **works** — the same game, played the same way.
           - **refused** — the build stops before anything is made, naming the hardware the PlayStation
             lacks and what to use instead.
 
-          This file is `Console::PS1Answers.reference` written out (`ruby tools/console_answers.rb`), and
-          a test fails when the two differ. The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
+          The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 
           #{answer_lines.join("\n")}
 
