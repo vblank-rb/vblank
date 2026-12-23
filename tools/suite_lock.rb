@@ -47,17 +47,18 @@ module SuiteLock
     FileUtils.mkdir_p(File.dirname(path))
     file = File.open(path, File::RDWR | File::CREAT, 0o644)
     unless file.flock(File::LOCK_EX | File::LOCK_NB)
-      holder = file.read.strip
+      holder = File.exist?(holder_path(path)) ? File.read(holder_path(path)).strip : ""
       io.puts "Waiting for another whole test run on this machine to finish: #{holder.empty? ? 'one just starting' : holder}"
       io.puts "If that run is in another checkout, start this one with VBLANK_SUITE_LOCK=checkout to run beside it, " \
               "sharing the cores."
       io.flush
       file.flock(File::LOCK_EX)
     end
-    file.truncate(0)
-    file.rewind
-    file.write("#{what} in #{Dir.pwd} (process #{Process.pid})")
-    file.flush
+    File.write(holder_path(path), "#{what} in #{Dir.pwd} (process #{Process.pid})")
     file
   end
+
+  # The file naming the run that holds the lock at +path+. It is beside the lock, not in it, since
+  # Windows lets no other process read a file while it is locked.
+  def holder_path(path) = "#{path}.holder"
 end
