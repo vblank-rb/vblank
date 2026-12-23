@@ -646,6 +646,26 @@ module PackGames
           game_loop { wait_vblank }
         end
       end,
+      # A picture of the game's own places from the pack, told its list's first color is solid: the
+      # Color draws it in a background, and a console that draws color 0 see-through refuses it.
+      game(:picture_of_a_pack_tile_keeping_the_first_color_solid, passes: 3) do |folder, options|
+        from = color_original(folder)
+        builder = VBlank::Builder.new(options: options)
+        builder.instance_eval do
+          screen :tiled
+          pack = data_pack(from: from, version: "1") do |slots|
+            slots.tiles :video, at: TILES_AT, count: COLOR_SCREEN.video.length
+            slots.colors :palette, at: COLORS_AT, count: COLOR_SCREEN.palette.length
+          end
+          colors :sea, pack[:palette].bank(1, size: COLOR_BANK_SIZE)
+          image :water, width: 8, height: 8, colors: :sea, places: pack[:video].tile(1), first_color_solid: true
+          tiles :ground, "#" => :water
+          background :field, tiles: :ground, map: ["#" * 32] * 32
+          game_loop { wait_vblank }
+        end
+        builder.finalize_program
+        built(builder.program, builder.made_data_pack_file)
+      end,
       game(:background_bank_drawn_with_another_list, passes: 3) do |folder, options|
         other = TURNED_LIST.(3)
         advance_background(folder, options, WORDS_OF_TWO_BANKS, across: 2) do |world|
