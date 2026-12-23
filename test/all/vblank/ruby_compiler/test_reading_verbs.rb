@@ -5,6 +5,11 @@ require "ruby_answers"
 require "prism"
 
 # A part of a game's whose number a HUD shows, for the cases of a number read through a part.
+# One console's line of a game's table, and the table.
+AnswerCut = Data.define(:title, :balls)
+AnswerCut::PLAIN = AnswerCut.new("SUPER", 1)
+AnswerCut::ROWS = { gba: AnswerCut::PLAIN }.freeze
+
 class AnswerReadingHud
   attr_reader :score
 
@@ -607,6 +612,42 @@ class TestReadingVerbs < Minitest::Test
       game_loop { shown += 1 }
     end
     shows_alike([8, 8, 80, 8], picked, picked, changes: false)
+  end
+
+  # A game for several consoles keeps what each one is given in a table, and reads words from it.
+  def test_words_read_from_a_constant_table_are_shown
+    written = proc do
+      screen :tiled
+      shown = 0
+      draw_text "SUPER", 8, 8, :white
+      game_loop { shown += 1 }
+    end
+    from_constant = proc do
+      screen :tiled
+      shown = 0
+      draw_text AnswerCut::PLAIN.title, 8, 8, :white
+      game_loop { shown += 1 }
+    end
+    shows_alike([8, 8, 80, 8], from_constant, written, changes: false)
+    from_row = proc do
+      screen :tiled
+      shown = 0
+      here = AnswerCut::ROWS.find { |_, cut| cut.balls == 1 }.last
+      draw_text here.title, 8, 8, :white
+      game_loop { shown += 1 }
+    end
+    shows_alike([8, 8, 80, 8], from_row, written, changes: false)
+  end
+
+  def test_words_worked_out_and_put_in_a_row_are_refused
+    words = /`draw_text` given words that setup works out/
+    refused("label.title", words, on: :compiled) do
+      screen :tiled
+      score = 0
+      label = AnswerCut.new("S #{score}", 1)
+      draw_text label.title, 8, 8, :white
+      game_loop { score += 1 }
+    end
   end
 
   # Each shape setup can change a number in after the line took it.

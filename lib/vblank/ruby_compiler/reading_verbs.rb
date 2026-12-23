@@ -342,11 +342,14 @@ module VBlank
         plain && node.compact_child_nodes.all? { |child| plain_working_out?(child) }
       end
 
-      # Are the words +node+ gives, which the walk found the game does not change, words written out: a String, one
-      # with known values in it, a constant, or a local that each line of its scope (in +scopes+) sets to one of those,
-      # or to a test picking one of those? The block answers whether a test reads no place the game changes.
+      # Are the words +node+ gives, which the walk found the game does not change,
+      # words written out: a String, one with known values in it, a constant, a local
+      # that each line of its scope (in +scopes+) sets to one of those or to a test
+      # picking one of those, or a field read from a constant's row (#row_field?)? The
+      # block answers whether a test reads no place the game changes.
       def words_written_out?(node, scopes, &fixed_test)
         return true if literal?(node) || node.is_a?(Prism::InterpolatedStringNode)
+        return true if row_field?(node, scopes)
         return false unless node.is_a?(Prism::LocalVariableReadNode)
 
         writes = written_locals(scopes.fetch(node.depth)).select { |write| write.name == node.name }
@@ -360,6 +363,63 @@ module VBlank
 
         sides = [node.statements, node.subsequent&.statements].map { |side| side&.body&.one? ? side.body.first : nil }
         sides.all? { |side| side && written_out_words?(side, &fixed_test) } && fixed_test.call(node.predicate)
+      end
+
+      # Is +node+ a field of a row of a constant (`CUT.title`, or `here.title` where `here` is
+      # picked from a constant)? Those words were written out where the constant was made.
+      def row_field?(node, scopes)
+        return false unless node.is_a?(Prism::CallNode) && node.receiver && !node.arguments && !node.block
+
+        from_constant?(node.receiver, scopes)
+      end
+
+      # Is +node+ a constant, something picked from one with written arguments and a block that
+      # reads only the build, or a local that each line of its scope sets to one of those? A local
+      # the game writes a field of (`here.title = ...`) is not.
+      def from_constant?(node, scopes)
+        case node
+        when Prism::ConstantReadNode, Prism::ConstantPathNode then true
+        when Prism::CallNode
+          node.receiver && from_constant?(node.receiver, scopes) &&
+            (node.arguments.nil? || node.arguments.arguments.all? { |argument| literal?(argument) }) &&
+            (node.block.nil? || (node.block.is_a?(Prism::BlockNode) && reads_only_build_facts?(node.block)))
+        when Prism::LocalVariableReadNode then local_from_constant?(node, scopes)
+        else false
+        end
+      end
+
+      # Does each line of the scope of the local +node+ reads set it from a constant?
+      def local_from_constant?(node, scopes)
+        scope = scopes.fetch(node.depth)
+        outer = scopes.drop(node.depth)
+        writes = written_locals(scope).select { |write| write.name == node.name }
+        !writes_field_of?(scope, node.name) && writes.all? do |write|
+          write.is_a?(Prism::LocalVariableWriteNode) && from_constant?(write.value, outer)
+        end
+      end
+
+      # Does +node+, inside a block, read only the block's own names, constants and what the build
+      # is told (`built_for?`)? Then it picks the same row on every pass.
+      def reads_only_build_facts?(node)
+        case node
+        when Prism::LocalVariableReadNode then node.depth.zero?
+        when Prism::InstanceVariableReadNode, Prism::GlobalVariableReadNode, Prism::SelfNode then false
+        when Prism::CallNode
+          (node.receiver || BUILD_QUESTIONS.include?(node.name)) &&
+            node.compact_child_nodes.all? { |child| reads_only_build_facts?(child) }
+        else node.compact_child_nodes.all? { |child| reads_only_build_facts?(child) }
+        end
+      end
+
+      # The questions a game asks with no receiver that the build answers once and for all.
+      BUILD_QUESTIONS = %i[built_for? built_for_computer? feature?].freeze
+
+      # Does a line under +node+ set a field or an item of the local +name+?
+      def writes_field_of?(node, name)
+        return true if node.is_a?(Prism::CallNode) && node.attribute_write? &&
+                       node.receiver.is_a?(Prism::LocalVariableReadNode) && node.receiver.name == name
+
+        node.compact_child_nodes.any? { |child| writes_field_of?(child, name) }
       end
 
       # Every node under +node+ that sets a local.
