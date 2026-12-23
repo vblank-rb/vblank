@@ -18,8 +18,11 @@ class TestDOSFlatCode < Minitest::Test
     column == row + 1 ? :white : :blue
   end.freeze
 
-  # Enough one-line statements that what follows them in the image starts past 64K.
-  PADDING_STATEMENTS = 9000
+  # Enough one-line statements that what follows them in the image starts past 64K: three times 64
+  # times 64 of them. A walk of more rounds than the compiler writes out is a loop the game runs,
+  # which holds its line once, so these are walks inside walks, each short enough to be written out.
+  PADDING_BLOCKS = 3
+  PADDING_ROUNDS = VBlank::RubyCompiler::Loops::MOST_ROUNDS_WRITTEN_OUT
 
   private def program_of(variant:, padded:, fading:)
     VBlank.game("DOSGAME", consoles: %i[dos], variants: { dos: variant }) do
@@ -30,7 +33,9 @@ class TestDOSFlatCode < Minitest::Test
       arrow = sprite :arrow, at: [100, 80], over_picture: true
       arrow.face_angle 90
       game_loop do
-        PADDING_STATEMENTS.times { |i| sum += i } if padded
+        if padded
+          PADDING_BLOCKS.times { PADDING_ROUNDS.times { |row| PADDING_ROUNDS.times { |i| sum += (row * PADDING_ROUNDS) + i } } }
+        end
         fade :black, 40 if fading
       end
     end.program(console: :dos)
@@ -61,7 +66,7 @@ class TestDOSFlatCode < Minitest::Test
       sum = var :sum, 0
       moved = var :moved, 0
       game_loop do
-        PADDING_STATEMENTS.times { |i| sum += i }
+        PADDING_BLOCKS.times { PADDING_ROUNDS.times { |row| PADDING_ROUNDS.times { |i| sum += (row * PADDING_ROUNDS) + i } } }
         moved += 1 if held(:right)
       end
     end.program(console: :dos)
