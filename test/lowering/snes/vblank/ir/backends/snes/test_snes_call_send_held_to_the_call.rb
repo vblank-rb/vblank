@@ -123,11 +123,45 @@ class TestSNESCallSendHeldToTheCall < Minitest::Test
     end
   end
 
+  # A plain stop can fall the same way: a tick between the blank and the blank's write leaves it to
+  # the next wake, where a song the wake before started is still playing until then.
+  def test_a_stop_the_cartridge_heard_a_wake_late_beside_a_tick_passes
+    assert SNES::CheckedRun.new.run(stop_game, frames: 30)
+  end
+
   private def once(tempo:, length:, keys:, step:, plays_once: true, **more)
     notes = (0...length).step(step).map { |at| VBlank::Audio::Score::Note.new(at: at, key: keys[(at / step) % keys.size], length: 1) }
     plays = more.delete(:plays)
     part = VBlank::Audio::Score::Part.new(**(plays ? { plays: plays } : {}), notes: notes)
     VBlank::Audio::Score.new(tempo: tempo, ticks_per_beat: 24, length: length, plays_once: plays_once, parts: [part], **more)
+  end
+
+  private def stop_game
+    tunes = [[150, 9, 3], [100, 6, 2]].map do |tempo, length, step|
+      once(tempo: tempo, length: length, keys: %i[C4], step: step, priority: 5)
+    end
+    effects = { a: once(tempo: 125, length: 9, keys: %i[A5 B5], step: 2, plays: :noise),
+                b: once(tempo: 125, length: 14, keys: %i[A5 B5], step: 2) }
+    VBlank.game("STOPTIE", consoles: %i[snes]) do
+      enable_sound
+      sound_driver interrupts_per_second: Rational(8000, 133)
+      sfx = sound_effects :sfx, effects
+      music = songs :music, tunes
+      count = var(:count, 0)
+      game_loop do
+        count += 1
+        if count == 1
+          sfx.play :a, now: true
+          sfx.play :b
+        end
+        if count == 2
+          music.play 1, now: true
+          music.play 0, now: true
+        end
+        stop_music if count == 3
+        wait_vblank
+      end
+    end.program(console: :snes)
   end
 
   # The work of each of the eight passes, from two games found to have a call beside a tick.

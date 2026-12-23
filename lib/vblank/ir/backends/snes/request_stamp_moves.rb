@@ -60,16 +60,18 @@ module VBlank
 
           # The moves for the starts the interpreter made (+wanted+, each with the entry it logged and the wake that
           # made it) and the cartridge's (+taken+, each [wake number, entry]), the same requests in the same order.
+          # +stops+ is the two logs' stops of the music in the same shapes, paired among themselves,
+          # and moved only where the cartridge's is the later.
           #
           # A plain request is moved by stamping its pass's blank, which moves every plain request of the pass. So a
           # plain move is left where a song's start was heard by the same wake, whose own start the stamp would move
           # with it, unevidenced. A song sent at a row is moved on its own row's word, which is the whole of its evidence.
-          def moves(wanted, taken)
+          def moves(wanted, taken, stops: [[], []])
             plain = {}
             by_row = {}
             songs_heard = wanted.filter_map { |placed| placed.wake.number - 1 if placed.entry.first == :note && placed.wake&.timer? }
-            wanted.zip(taken).each do |placed, (took, entry)|
-              next if took.nil? || entry != placed.entry || !placed.wake&.timer?
+            (wanted.zip(taken) + stops.first.zip(stops.last)).each do |placed, (took, entry)|
+              next if took.nil? || !same_request?(entry, placed.entry) || !placed.wake&.timer?
 
               # A song's first note sounds a wake after the wake that took the request in.
               lag = placed.entry.first == :note ? 1 : 0
@@ -80,9 +82,9 @@ module VBlank
                 by_row[row] = moved_stamp(took, wake) if row_word_bears_out?(row, took, wake, from_start)
                 next
               end
-              # A song's start is moved only where the cartridge was late, on the evidence of the
-              # blank's write.
-              next if took < wake && (lag.positive? || songs_heard.include?(wake))
+              # A stop, and a song's start, are moved only where the cartridge was late, on the
+              # evidence of the blank's write.
+              next if took < wake && (placed.entry.first == :stop_music || lag.positive? || songs_heard.include?(wake))
 
               frame = (@timeline.timer_wake(wake) / @timeline.blank(1)).floor
               next unless @timeline.blank(frame) > @timeline.timer_wake(wake - 1)
@@ -94,6 +96,13 @@ module VBlank
           end
 
           private
+
+          # Whether the cartridge's entry and the interpreter's are one request's. A stop is,
+          # whatever each names: the cartridge's log names the tune stopped, the interpreter's does
+          # not.
+          def same_request?(taken, wanted)
+            taken == wanted || (taken.first == :stop_music && wanted.first == :stop_music)
+          end
 
           # The wake the interpreter heard the request at and the wake the cartridge may have, as a pair, or nil where
           # there is no pair to move. Where effects start when heard, they are the start wakes themselves. Where they

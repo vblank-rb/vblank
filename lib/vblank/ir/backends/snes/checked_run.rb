@@ -93,8 +93,16 @@ module VBlank
                                           starts_on_tick: IR::Tunes.effects_start_on_tick?(program))
             wanted = starts_of(@interpreter_in_play.timed_audio) { |placed| placed.entry }
             taken = starts_of(spc_entry_wakes) { |_, entry| entry }
-            found = moves.moves(wanted, taken)
+            found = moves.moves(wanted, taken, stops: stops_of_both_logs)
             [found.plain, found.by_row]
+          end
+
+          # The interpreter's stops of the music and the cartridge's, in the shapes of the starts.
+          # They are paired apart from starts: a stop heard a wake late lets a song start that the
+          # interpreter's stop cancelled, so the two logs' starts do not line up until it is moved.
+          def stops_of_both_logs
+            [@interpreter_in_play.timed_audio.select { |placed| placed.entry.first == :stop_music },
+             spc_entry_wakes.select { |_, entry| entry.first == :stop_music }]
           end
 
           # The first difference the moments show (RunComparison), in words, with the cause put
