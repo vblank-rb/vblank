@@ -78,6 +78,9 @@ module VBlank
             made += [FAST_TICKS] if console.sound_walks_every_due_tick
             found = habits(program).except(*made)
             found = found.merge(excess_ticks_per_wake(program, console)) if console.sound_most_ticks_a_wake
+            # A fast tempo keeps a game off the Super Nintendo's sound program, and with it every
+            # habit the program makes: those findings would only say the tempo again.
+            found = found.except(*HABITS_OF_THE_SOUND_PROGRAM) if console.name == SUPER_NINTENDO && found.key?(FAST_TICKS)
             found.map do |what, node|
               Finding.new(check: NAME, severity: :error, node: node, message: message(what, console, program))
             end
@@ -181,7 +184,8 @@ module VBlank
           def message(what, console, program)
             return too_long_wait_message(what, console) if what.is_a?(TooLongWait)
             return at_call_message(console) if what == AT_CALL_REQUEST
-            return not_played_message(what, console, program) if console.name == SUPER_NINTENDO
+            return fast_tempo_message(what, console, program) if what == FAST_TICKS && console.name == SUPER_NINTENDO
+            return not_played_message(what, console, program) if console.name == SUPER_NINTENDO && what != CLOCK_CHANGES
 
             "This game is built for #{console.sentence_name}. Its sound driver has #{what}, and " \
               "#{console.build_name} does not make that yet. To fix this, remove it from the game, or build " \
@@ -202,6 +206,16 @@ module VBlank
               "#{reasons.map { |reason| "- #{reason}" }.join("\n")}\n" \
               "To fix this, change the game so that the sound program can play it."
           end
+
+          # The tempo alone says its mend. Where more keeps the game off the sound program, every
+          # reason is listed.
+          def fast_tempo_message(what, console, program)
+            reasons = Backends::SNES::SoundProgramRefusal.reasons_for(program, chip: false)
+            said = reasons == [Backends::SNES::SoundProgramRefusal.fast_tempo_reason(program)] ? reasons.first : listed(reasons)
+            "This game is built for #{console.sentence_name}. Its sound driver has #{what}. #{said}"
+          end
+
+          def listed(reasons) = "These reasons keep the game off the sound program:\n#{reasons.map { |reason| "- #{reason}" }.join("\n")}"
 
           def too_long_wait_message(what, console)
             "This game is built for #{console.sentence_name}. A change of the sound driver's clock waits " \

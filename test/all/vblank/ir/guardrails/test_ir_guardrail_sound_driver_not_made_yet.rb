@@ -63,6 +63,20 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
     assert_empty messages(program(block).tap { |made| made.console = :snes }).grep(/faster/)
   end
 
+  # One thing is wrong, so it is said once, with the numbers and what to change.
+  def test_the_super_nintendo_says_a_fast_tempo_once_with_what_to_change
+    fast = song(:"sfx.a", total_frames: 4, events: [[0, 880]], interrupt_rate: Rational(60), laid_in_ticks: true,
+                          tick_rate: Rational(96), tick_rates: [[0, Rational(96)]])
+    made = program(fast, sound_effect_list(:sfx, [:"sfx.a"]), play_sound_effect(:sfx, which: 0))
+    made.console = :snes
+    found = messages(made)
+
+    assert_equal 1, found.size
+    assert_match(/96 ticks a second/, found.first)
+    assert_match(%r{Rational\(8000, 83\)}, found.first)
+    refute_match(/can play that habit/, found.first)
+  end
+
 # The PlayStation walks 12 ticks in a wake and no more, the Genesis 14 (Console::Description#sound_most_ticks_a_wake).
   def test_a_song_with_more_ticks_between_wakes_than_the_console_walks_is_refused
     song_at = lambda do |rate|
@@ -76,6 +90,39 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
     refute_match(/more than 12 times/, refused.call(1440, :gbc))
     assert_match(/more than 14 times between two wakes/, refused.call(900, :genesis))
     refute_match(/more than 14 times/, refused.call(840, :genesis))
+  end
+
+  # A fast tempo hides nothing else: each other reason for the refusal is said too.
+  def test_the_super_nintendo_says_a_clock_change_beside_a_fast_tempo
+    said = messages(fast_tempo_game(tempo: 240, clock_changes: true))
+
+    assert_equal 2, said.length
+    assert_match(/96 ticks a second/, said.join)
+    assert_match(/sound_driver_clock/, said.join)
+    refute_match(/can play that habit/, said.join)
+  end
+
+  def test_the_super_nintendo_says_a_tempo_change_beside_a_fast_tempo
+    said = messages(fast_tempo_game(tempo: [[0, 100], [48, 240]]))
+
+    assert_equal 1, said.length
+    assert_match(/96 ticks a second/, said.first)
+    assert_match(/changes its tempo/, said.first)
+  end
+
+  private def fast_tempo_game(tempo:, clock_changes: false)
+    note = VBlank::Audio::Score::Note.new(at: 0, key: :A5, length: 1)
+    tune = VBlank::Audio::Score.new(tempo: tempo, ticks_per_beat: 24, length: 96, parts: [VBlank::Audio::Score::Part.new(notes: [note])])
+    VBlank.game("FAST", consoles: %i[snes]) do
+      enable_sound
+      sound_driver interrupts_per_second: Rational(8000, 133)
+      music = songs :music, [tune]
+      game_loop do
+        sound_driver_clock :timer if clock_changes
+        music.play 0
+        wait_vblank
+      end
+    end.program(console: :snes)
   end
 
   def test_sound_on_the_drivers_timer_is_refused_where_the_cartridge_does_not_make_it

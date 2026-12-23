@@ -53,14 +53,54 @@ module VBlank
           def self.timer_reasons(program)
             return [] if Lowering::Sound.timer_habits_played?(program)
 
+            found = []
+            found << fast_tempo_reason(program) if Lowering::Sound.ticks_past_wakes?(program)
             unless Runtime::SoundProgram.timer_clock(program)
-              return ["The timer is not one the sound unit can make. Its rate must divide the 8000 counts a second of the sound unit's timer " \
-                      "into a whole number of counts, and its first wake must fall where the sound unit can place it."]
+              return found.unshift("The timer is not one the sound unit can make. Its rate must divide the 8000 counts a second of the sound unit's timer " \
+                                   "into a whole number of counts, and its first wake must fall where the sound unit can place it.")
             end
-            return ["A song changes its tempo. The sound program counts the timer with one steady tempo for each song."] unless Lowering::Sound.songs_in_one_tempo?(program)
+            found << "A song changes its tempo. The sound program counts the timer with one steady tempo for each song." unless Lowering::Sound.songs_in_one_tempo?(program)
+            return found unless found.empty?
 
             ["The sound driver's habits (the effects' count at a song's start, or silent music that stops ticks) are not a set the sound program plays."]
           end
+
+          # What Lowering::Sound.ticks_past_wakes? found, with what mends it in this game.
+          def self.fast_tempo_reason(program)
+            ticks = Lowering::Sound.fastest_tick_rate(program)
+            wakes = IR::Tunes.effect_interrupt_rate(program)
+            "A song or sound effect has #{number_in_words(ticks)} ticks a second, and the timer wakes " \
+              "#{number_in_words(wakes)} times a second. The sound program plays one tick a wake. #{fast_tempo_mend(program, ticks, wakes)}"
+          end
+
+          # The mends that work: a timer whose count divides the sound unit's 8000 counts a second
+          # by a number small enough that the wakes keep up, a lower tempo, or both. A `song` block
+          # has a tick a frame at any tempo, so no tempo mends one, and past 8000 ticks a second no
+          # timer does.
+          def self.fast_tempo_mend(program, ticks, wakes)
+            counts = (Runtime::SoundProgram::TIMER_COUNTS_A_SECOND / Rational(ticks)).floor
+            return "No timer wakes that often. Lower the tempo." if counts.zero?
+
+            timer = "Rational(#{Runtime::SoundProgram::TIMER_COUNTS_A_SECOND}, #{counts})"
+            if block_songs_past?(program, wakes)
+              "A `song` block always has #{VBlank::Audio::Score::FRAME_RATE} ticks a second. Set `interrupts_per_second:` to " \
+                "#{timer}. A smaller second number also works."
+            else
+              "Lower the tempo, or set `interrupts_per_second:` to #{timer}. A smaller second number also works."
+            end
+          end
+
+          # Whether +program+ has a song that may be a `song` block, and a block's ticks come
+          # faster than +wakes+ a second. A block's song says a tick a frame, as a Score at that
+          # tempo does.
+          def self.block_songs_past?(program, wakes)
+            frames = VBlank::Audio::Score::FRAME_RATE
+            frames > wakes && IR::Tunes.declared_songs(program).any? do |song|
+              !song.timer_rate && (!song.laid_in_ticks || song.tick_rates == [[0, Rational(frames)]])
+            end
+          end
+
+          def self.number_in_words(number) = number.to_f.round(2).to_s.delete_suffix(".0")
 
           def self.message(reasons)
             "This game names a sound driver on a timer, and the Super Nintendo's sound program cannot play its sound. " \
