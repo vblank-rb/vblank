@@ -33,6 +33,29 @@ module VBlank
         # common no-tint-at-all, cost one compare and a branch. #emit_palette_tint is
         # built around that compare.
         #
+        # ### A fade that counts a channel's steps
+        #
+        # `fade ..., by:` and `back_by:` move each channel a number of its 31 steps and stop it at
+        # an end. The display's own blend cannot: it moves a channel a share of the way it has to go
+        # (GBATEK, "BLDY"). So these walk the table too, with a sum of their own
+        # (#emit_channel_color), and leave the display's blend off.
+        #
+        # All four are one thing, a subtraction that stops at nought, done to the three channels at
+        # once. The channels are spread apart into one word with a spare bit above each, the spare
+        # bits are set, and the steps are taken from every channel in one SUB; a channel whose spare
+        # bit is gone went below nought, and is cleared. Then:
+        #
+        #                       before and after    add
+        #   by: toward black           -             -
+        #   by: toward white       turned over       -
+        #   back_by: from white        -            n'
+        #   back_by: from black    turned over      n'
+        #
+        # where "turned over" is c -> 31 - c (an EOR), and n' is PaletteWalk::ChannelWalk#steps,
+        # 31 - n for `back_by:`. Added back to what was left after taking n' away, the answer is the
+        # greater of c and n'; turned over either side, the lesser of c and 31 - n'. It takes no
+        # multiply for a colour, where a percentage takes two.
+        #
         # The palette layout — the color table itself, the shared background table, the
         # sprite table's blob/size, and which blobs a tint must keep readable — is settled
         # by several prepare passes that run after this object exists, so it arrives late,
@@ -112,6 +135,26 @@ module VBlank
           # display brightens for a fade and mixes the backdrop in for a tint, and the two
           # round differently, so a screen arriving has to know which it is putting back.
           BRIGHTEN = 0x10000
+
+          # A fade that counts a channel's steps, written as a color too: this bit, above every
+          # other, and in the low two bits which of the four it is. CHANNEL_ADD_BACK adds the steps
+          # back after the subtraction and CHANNEL_TURNED turns the channels over around it (see the
+          # table above). The steps in the word are PaletteWalk::ChannelWalk#steps, so a fade by no
+          # steps is state nought, the table as drawn.
+          CHANNEL = 0x20000
+          CHANNEL_ADD_BACK = 1
+          CHANNEL_TURNED = 2
+          CHANNEL_KINDS = {
+            %i[by black] => 0, %i[by white] => CHANNEL_TURNED,
+            %i[back_by white] => CHANNEL_ADD_BACK, %i[back_by black] => CHANNEL_ADD_BACK | CHANNEL_TURNED
+          }.transform_keys(&:freeze).freeze
+
+          # The three channels of a color spread into a word, red at bit 0, blue at 10 and green at
+          # 21 (what OR-ing a color with itself moved up sixteen bits gives), with room above each.
+          CHANNEL_FIELDS = 0x03E07C1F
+          CHANNEL_SPARE_BITS = 0x04008020
+          CHANNEL_ONES = 0x00200401 # one step in each of those three places
+          COLOR_ONES = 0x0421       # one step in each channel of a 15-bit color
 
           # The palette layout this object reads, handed over once the prepare passes that
           # decide it have all run (see #layout=): the color table a buffered scene draws
@@ -360,8 +403,10 @@ module VBlank
             @tint_crosses_screens = (tints.any? || fading.any_fade_walks_palette?) && @modes.modes_in_use.size > 1
             @palette_tint = tints.any? { |node| palette_screen?(node) } || fading.any_fade_walks_palette? ||
                             @tint_crosses_screens
+            @channel_fades = PaletteWalk.channel_fades?(program)
+            @only_channel_fades = PaletteWalk.only_channel_fades?(program)
             @darkens = program.walk.any? do |node|
-              node.kind == :fade && node.toward == :black && fading.palette_walk?(node)
+              node.kind == :fade && node.toward == :black && !node.channel_direction && fading.palette_walk?(node)
             end
             @fine = program.walk.any? { |node| %i[tint fade].include?(node.kind) && node.fraction_bits }
             mark_tint_tables_unpacked if @palette_tint
@@ -482,6 +527,21 @@ module VBlank
             (color & RED_MASK) | ((color & BLUE_MASK) << (FINE_BLUE_LANE - 10))
           end
 
+          # The color a fade that counts a channel's steps is written as (see CHANNEL).
+          def channel_color(node) = CHANNEL | CHANNEL_KINDS.fetch([node.channel_direction, node.toward])
+
+          def channel_color?(color) = color.anybits?(CHANNEL)
+
+          # The steps of such a fade, as PaletteWalk::ChannelWalk#steps counts them: an Integer
+          # where the game wrote the number, and the value that works it out otherwise.
+          def channel_steps(node)
+            written = @primitives.const_int(node.amount)
+            return PaletteWalk.walk_for(node).steps unless written
+
+            number = written.clamp(0, Graphics::Color::CHANNEL_STEPS)
+            node.channel_direction == :back_by ? Graphics::Color::CHANNEL_STEPS - number : number
+          end
+
           # A tint left on while the game changes screen. The plain bitmap screen tints through
           # the display's blend and every other screen by walking its color tables, and no
           # tint survives a change: a walked table is sent again as drawn, or has nothing to send
@@ -499,12 +559,12 @@ module VBlank
 
           # Keep the tint a statement asks for, worked out the way a walk counts it.
           def emit_remember_tint(color, amount, fraction_bits)
-            if (written = @primitives.const_int(amount))
-              steps = walk_steps(FadeSteps.steps(written, fraction_bits: fraction_bits, walked: true))
+            steps = tint_statement_steps(color, amount, fraction_bits)
+            if steps.is_a?(Integer)
               return @primitives.store_word_immediate(tint_state_word(color, steps), @primitives.var_addr(TINT_ASKED))
             end
 
-            emit_tint_word(color, walk_steps_value(amount, fraction_bits))
+            emit_tint_word(color, steps)
             @primitives.store_var(TMP, TINT_ASKED)
           end
 
@@ -570,15 +630,39 @@ module VBlank
             @raster.emit_unless_light_holds_blend { @emitter.write_reg16(REG_BLDY, 0) } if @program_fades
 
             done = @emitter.gensym
-            written = @primitives.const_int(amount)
-            steps = written && walk_steps(FadeSteps.steps(written, fraction_bits: fraction_bits, walked: true))
-            asked = steps || walk_steps_value(amount, fraction_bits)
+            asked = tint_statement_steps(color, amount, fraction_bits)
+            steps = asked if asked.is_a?(Integer)
             emit_tint_state(color, asked, done) # r0 = the steps, when the game works them out
             emit_tint_shares(color, steps)
-            tint_tables(mode).each { |blob, dest, units| emit_tint_table(blob, dest, units, steps: steps) }
-            emit_recolored_banks # ...and put back what those walks wrote over
-            emit_recolored_obj_banks if walks_obj_table?(mode)
+            with_walk_kind(channel_color?(color) ? :channel : :share) do
+              tint_tables(mode).each { |blob, dest, units| emit_tint_table(blob, dest, units, steps: steps) }
+              emit_recolored_banks # ...and put back what those walks wrote over
+              emit_recolored_obj_banks if walks_obj_table?(mode)
+            end
             @emitter.place_label(done)
+          end
+
+          # What a statement's +amount+ asks for in the walk's steps: an Integer where it is written
+          # down, and the value that works it out otherwise. A fade that counts a channel's steps is
+          # handed those already (#channel_steps).
+          def tint_statement_steps(color, amount, fraction_bits)
+            return amount if channel_color?(color)
+
+            written = @primitives.const_int(amount)
+            return walk_steps(FadeSteps.steps(written, fraction_bits: fraction_bits, walked: true)) if written
+
+            walk_steps_value(amount, fraction_bits)
+          end
+
+          # Which sum the walks written in the block are of, where the statement knows: a share of
+          # the way (:share) or a channel's steps (:channel). Outside it the state word says as the
+          # game runs.
+          def with_walk_kind(kind)
+            before = @walk_kind
+            @walk_kind = kind
+            yield
+          ensure
+            @walk_kind = before
           end
 
           # Put the tint the game is asking for beside the one already in the table, and
@@ -637,6 +721,8 @@ module VBlank
           # r0 holds the steps on the way in; +steps+ is them again when they were written
           # down, and nil when the game works them out.
           def emit_tint_shares(color, steps)
+            return emit_channel_shares(color) if channel_color?(color)
+
             @emitter.emit_number(TINT_RB, RB_MASK) unless @fine
             @emitter.emit_number(TINT_G, G_MASK)
             @emitter.emit_number(TINT_KEEP, walk_levels)
@@ -655,6 +741,59 @@ module VBlank
             return unless darken
 
             emit_darken_rounding # ...rounded the display's way
+          end
+
+          # What a walk by a channel's steps holds for the whole table, for a statement that knows
+          # which of the four fades it is. r0 holds the steps. TINT_KEEP takes the steps in all
+          # three places less the spare bits, so one SUB sets those bits and takes the steps; it is
+          # below nought, which is how a routine called from anywhere tells this walk from a
+          # share's.
+          def emit_channel_shares(color)
+            emit_channel_steps_held
+            if color.anybits?(CHANNEL_ADD_BACK)
+              @emitter.emit_number(TMP, COLOR_ONES)
+              @emitter.emit(ASM.mul(TINT_RB, TMP, ACC))
+            else
+              @emitter.emit_number(TINT_RB, 0)
+            end
+            @emitter.emit_number(TINT_ADD, color.anybits?(CHANNEL_TURNED) ? 0x7FFF : 0)
+          end
+
+          # The same, from the kind in the state word, in TINT_STEPS: the two masks are made with no
+          # branch from its two low bits.
+          def emit_channel_shares_from_state
+            emit_channel_steps_held
+            @emitter.emit_number(TMP, COLOR_ONES)
+            @emitter.emit(ASM.mul(TINT_RB, TMP, ACC))
+            @emitter.emit(ASM.lsl_imm(TMP, TINT_STEPS, 31)) # CHANNEL_ADD_BACK, in every bit
+            @emitter.emit(ASM.asr_imm(TMP, TMP, 31))
+            @emitter.emit(ASM.and_reg(TINT_RB, TINT_RB, TMP))
+            @emitter.emit(ASM.lsl_imm(TMP, TINT_STEPS, 30)) # CHANNEL_TURNED, in every bit
+            @emitter.emit(ASM.asr_imm(TMP, TMP, 31))
+            @emitter.emit(ASM.lsr_imm(TINT_ADD, TMP, 17))   # ...the fifteen of a color
+          end
+
+          def emit_channel_steps_held
+            @emitter.emit_number(TMP, CHANNEL_ONES)
+            @emitter.emit(ASM.mul(TINT_KEEP, TMP, ACC))
+            @emitter.emit_number(TINT_G, CHANNEL_SPARE_BITS)
+            @emitter.emit(ASM.sub_reg(TINT_KEEP, TINT_KEEP, TINT_G))
+            @emitter.emit_number(TINT_ADD_G, CHANNEL_FIELDS)
+          end
+
+          # The color in r0 moved by a channel's steps, back into r0 (the class comment says how).
+          # A halfword is stored, so what is left above bit 15 is dropped there.
+          def emit_channel_color
+            @emitter.emit(ASM.eor_reg(ACC, ACC, TINT_ADD))              # turned over, or as it is
+            @emitter.emit(ASM.orr_reg_lsl(ACC, ACC, ACC, 16))
+            @emitter.emit(ASM.and_reg(ACC, ACC, TINT_ADD_G))            # the channels spread apart
+            @emitter.emit(ASM.sub_reg(ACC, ACC, TINT_KEEP))             # spare bits set, steps taken
+            @emitter.emit(ASM.and_reg(TMP, ACC, TINT_G))                # the spare bits that are left
+            @emitter.emit(ASM.sub_reg_lsr(TMP, TMP, TMP, 5))            # ...each as five ones under it
+            @emitter.emit(ASM.and_reg(ACC, ACC, TMP))                   # a channel below nought is nought
+            @emitter.emit(ASM.orr_reg_lsr(ACC, ACC, ACC, 16))           # green back between the others
+            @emitter.emit(ASM.add_reg(ACC, ACC, TINT_RB))               # the steps back, or nothing
+            @emitter.emit(ASM.eor_reg(ACC, ACC, TINT_ADD))
           end
 
           # Add a fade toward black's rounding to the color's shares (see #darken_rb). Coarse,
@@ -697,6 +836,10 @@ module VBlank
           # +steps+ is how far the tint goes, where the author wrote it down: a build then emits
           # only the half it needs. Nil when the game works it out.
           def emit_tint_table(blob_name, dest, units, steps: nil)
+            if @walk_kind == :channel || @only_channel_fades # no steps bring every color to one answer
+              emit_table_source(TINT_SRC, blob_name)
+              return emit_blend_run(dest, units)
+            end
             return emit_tint_table_fill(dest, units) if steps == walk_levels
 
             walk = @emitter.gensym
@@ -741,10 +884,28 @@ module VBlank
             @emitter.emit_number(TINT_DST, @primitives.palette_written_at(dest)) if dest # nil: the caller has put it there
             @primitives.emit_add_const(TINT_END, TINT_SRC, units * 2, ACC)
 
+            return emit_walk_loop { emit_blended_color } if !@channel_fades || @walk_kind == :share
+            # A game with no other fade and no tint has this one loop and no other.
+            return emit_walk_loop { emit_channel_color } if @walk_kind == :channel || @only_channel_fades
+
+            # Called with the shares of either kind in the registers: TINT_KEEP tells which.
+            channel = @emitter.gensym
+            done = @emitter.gensym
+            @emitter.emit(ASM.cmp_imm(TINT_KEEP, 0))
+            @emitter.emit_branch(:bcond, channel, cond: :lt)
+            emit_walk_loop { emit_blended_color }
+            @emitter.emit_branch(:b, done)
+            @emitter.place_label(channel)
+            emit_walk_loop { emit_channel_color }
+            @emitter.place_label(done)
+          end
+
+          # Each original of the run read, changed in r0 by the block, and written.
+          def emit_walk_loop
             top = @emitter.gensym
             @emitter.place_label(top)
             @emitter.emit(ASM.load_halfword(ACC, TINT_SRC))        # r0 = the original color
-            emit_blended_color
+            yield
             @emitter.emit(ASM.store_halfword(ACC, TINT_DST))
             @emitter.emit(ASM.add_imm(TINT_SRC, TINT_SRC, 2))
             @emitter.emit(ASM.add_imm(TINT_DST, TINT_DST, 2))
@@ -949,6 +1110,22 @@ module VBlank
             @primitives.load_var(ACC, TINT_STATE)
             @emitter.emit(ASM.lsr_imm(TINT_STEPS, ACC, state_shift))  # the colour
             emit_state_steps(ACC, ACC)                                  # ...and the steps
+            return emit_percentage_shares_from_state unless @channel_fades
+            return emit_channel_shares_from_state if @only_channel_fades
+
+            channel = @emitter.gensym
+            done = @emitter.gensym
+            @emitter.emit(ASM.tst_imm(TINT_STEPS, CHANNEL))
+            @emitter.emit_branch(:bcond, channel, cond: :ne)
+            emit_percentage_shares_from_state
+            @emitter.emit_branch(:b, done)
+            @emitter.place_label(channel)
+            emit_channel_shares_from_state
+            @emitter.place_label(done)
+          end
+
+          # The shares of a walk by a share of the way, its color in TINT_STEPS and its steps in r0.
+          def emit_percentage_shares_from_state
             @emitter.emit_number(TINT_RB, RB_MASK) unless @fine
             @emitter.emit_number(TINT_G, G_MASK)
             @emitter.emit_number(TINT_KEEP, walk_levels)

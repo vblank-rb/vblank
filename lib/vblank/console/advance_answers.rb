@@ -53,7 +53,9 @@ module VBlank
                        "shading, one load a pixel. Each pixel is the colour the shading gives, exactly."),
 
         # --- fades, tints and screen effects ---
-        fade: works("`fade ..., by:` and `back_by:` are not made yet: the build refuses them and says so."),
+        fade: works("`fade ..., by:` and `back_by:` move each of red, green and blue by the same " \
+                    "number of its 31. They are refused in a game with a plain `screen :bitmap`, which " \
+                    "keeps a colour in every pixel. `screen :bitmap, tear_free: true` takes them."),
         tint: works, fade_in: works, fade_out: works, flash_screen: works, fade_level: works,
         shake_screen: works, pixelate: works, pixelate_in: works, pixelate_out: works, pixelate_size: works,
         spotlight: works, iris_in: works, iris_out: works, iris_shut?: works, pulse: works,

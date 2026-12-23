@@ -117,10 +117,7 @@ class TestTimedFadeByChannelRefusals < Minitest::Test
 
   def test_a_console_refusal_and_a_warning_name_the_game_line_of_a_timed_fade
     program = VBlank.game("FADE", consoles: [:gba]) do
-      screen :tiled
-      image :brick, width: 8, height: 8, data: Array.new(64, :red)
-      tiles :ground, "#" => :brick
-      background :field, tiles: :ground, map: ["#" * 32] * 32
+      screen :bitmap
       pass = 0
       game_loop do
         pass += 1
@@ -134,28 +131,23 @@ class TestTimedFadeByChannelRefusals < Minitest::Test
     text.each { |line| assert_match(/test_timed_fade_by_channel_refusals\.rb:\d+/, line) }
   end
 
-  def test_a_console_that_does_not_make_it_yet_says_so
-    %i[gba].each do |console|
-      program = VBlank.game("FADE", consoles: [console]) do
-        screen :tiled
-        image :brick, width: 8, height: 8, data: Array.new(64, :red)
-        tiles :ground, "#" => :brick
-        background :field, tiles: :ground, map: ["#" * 32] * 32
-        pass = 0
-        game_loop do
-          pass += 1
-          fade_out :white, by_channel: true if pass == 2
-        end
-      end.program(console: console)
-      error = assert_raises(VBlank::IR::Guardrails::ValidationError, console.to_s) do
-        VBlank::IR::ProgramChecks.findings_for!(program).raise_on_error!
+  # The Advance's plain painted screen keeps a colour in every pixel, so it has no list of
+  # colours to move, and says how to get one.
+  def test_a_plain_painted_screen_on_the_advance_is_refused_with_the_way_out
+    program = VBlank.game("FADE", consoles: %i[gba]) do
+      screen :bitmap
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        fade_out :white, by_channel: true if pass == 2
       end
-      assert_includes error.message, "does not make that yet", console.to_s
-      assert_includes error.message, "by_channel", console.to_s
-      assert_includes error.message, "test_timed_fade_by_channel_refusals.rb:", console.to_s
-      refute_includes error.message, "screen_fade.rb", console.to_s
-      refute_includes error.message, "`by:`", console.to_s
-      refute_includes error.message, "`back_by:`", console.to_s
+    end.program(console: :gba)
+    error = assert_raises(VBlank::IR::Guardrails::ValidationError) do
+      VBlank::IR::ProgramChecks.findings_for!(program).raise_on_error!
     end
+
+    assert_includes error.message, "tear_free: true"
+    assert_includes error.message, "leave out `by_channel:`"
+    refute_includes error.message, "percentage"
   end
 end

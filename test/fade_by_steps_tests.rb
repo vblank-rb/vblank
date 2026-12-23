@@ -279,11 +279,11 @@ module FadeByStepsTests
     assert_equal 0, game_player.run(builder.program, frames: 14).screen.pixel(20, 20)
   end
 
-  # A painted screen on the Color, which keeps its picture in tiles.
+  # A painted screen, the tear-free one, whose colours come from a list on every console.
   def test_a_painted_screen_fades_by_steps
     builder = Builder.new(options: VBlank::Cartridge::Options.new(console: console))
     builder.instance_eval do
-      screen :bitmap
+      screen :bitmap, tear_free: true
       clear_screen rgb(3, 17, 29)
       pass = var :pass, 0
       game_loop do

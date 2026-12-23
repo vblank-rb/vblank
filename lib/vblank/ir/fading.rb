@@ -156,6 +156,11 @@ module VBlank
           return if fades.empty? && tints.empty?
           return walk_every_fade(fades) unless blending_console?(program)
 
+          # A fade that counts a channel's steps walks the colors whatever else holds the blend:
+          # the display's blend moves a share of the way and cannot count steps.
+          fades.select(&:channel_direction).each { |node| @walking[node] = true }
+          fades = fades.reject(&:channel_direction)
+
           modes = Modes.resolve(program)
           mark_fine_tints(tints.select(&:fraction_bits), modes)
           # Every fade is the display's, so one asking for the finer steps keeps the display's.

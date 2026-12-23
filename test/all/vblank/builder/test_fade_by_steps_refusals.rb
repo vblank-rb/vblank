@@ -44,25 +44,23 @@ class TestFadeByStepsRefusals < Minitest::Test
     assert_refused("outside:") { |_| fade :white, back_by: 1, outside: [0, 0, 8, 8] }
   end
 
-  def test_a_console_that_does_not_make_it_yet_says_so
-    %i[gba].each do |console|
-      program = VBlank.game("FADE", consoles: [console]) do
-        screen :tiled
-        image :brick, width: 8, height: 8, data: Array.new(64, :red)
-        tiles :ground, "#" => :brick
-        background :field, tiles: :ground, map: ["#" * 32] * 32
-        level = var :level, 0
-        game_loop { fade :white, by: level }
-      end.program(console: console)
-      error = assert_raises(VBlank::IR::Guardrails::ValidationError, console.to_s) do
-        VBlank::IR::ProgramChecks.findings_for!(program).raise_on_error!
+  # The Advance's plain painted screen keeps a colour in every pixel, so it has no list of
+  # colours to move, and says how to get one.
+  def test_a_plain_painted_screen_on_the_advance_is_refused_with_the_way_out
+    program = VBlank.game("FADE", consoles: %i[gba]) do
+      screen :bitmap
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        fade :white, by: pass
       end
-      assert_includes error.message, "build does not make that yet", console.to_s
-      refute_includes error.message, "cannot", console.to_s
-      assert_includes error.message, "by:", console.to_s
-      assert_includes error.message, "built_for?", console.to_s
-      refute_includes error.message, "DOS's", console.to_s
+    end.program(console: :gba)
+    error = assert_raises(VBlank::IR::Guardrails::ValidationError) do
+      VBlank::IR::ProgramChecks.findings_for!(program).raise_on_error!
     end
+
+    assert_includes error.message, "tear_free: true"
+    assert_includes error.message, "by:"
   end
 
   # A fade of part of the screen is refused in words about that alone, and says nothing of `by:`.

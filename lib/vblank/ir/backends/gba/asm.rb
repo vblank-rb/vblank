@@ -261,6 +261,13 @@ module VBlank
             [0xE0800000 | (rn << 16) | (rd << 12) | (shift << 7) | 0x20 | rm].pack("V")
           end
 
+          # SUB rd, rn, rm, LSR #shift — take away a register shifted down on the way.
+          def sub_reg_lsr(rd, rn, rm, shift)
+            raise ArgumentError, "shift must be 0-31" unless (0..31).cover?(shift)
+
+            [0xE0400000 | (rn << 16) | (rd << 12) | (shift << 7) | 0x20 | rm].pack("V")
+          end
+
           # ADD rd, rn, rm, LSL #shift — add a register shifted up on the way, so adding twice a
           # step is one instruction. A shift of 0 is a plain ADD.
           def add_reg_lsl(rd, rn, rm, shift)

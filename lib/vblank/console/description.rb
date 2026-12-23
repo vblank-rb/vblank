@@ -73,7 +73,8 @@ module VBlank
     # in its lists. +fades_by_brightness+ marks whether a fade to black is its display's own brightness,
     # in the sixteen levels Backends::FadeSteps.dimmed gives. +fades_by_channel+ marks whether its
     # build makes `fade ..., by:` and `back_by:`, which move every channel of every colour the same
-    # number of steps.
+    # number of steps. +holds_colors_on_bitmap+ marks a console whose plain `screen :bitmap` keeps a
+    # colour in every pixel, with no list of colours to change (the Advance's mode 3).
     # +mixes_by_half+ marks whether, without blending by degrees, it can still show a
     # layer half see-through — the Super Nintendo's colour math adds what is behind a layer to it
     # and halves the sum — which an amount the build rounds to an even half asks for, and nothing
@@ -221,7 +222,7 @@ module VBlank
                               :screen_of_its_own, :largest_list_bytes, :sound_unit_hz, :cycles_a_line,
                               :background_colour_zero_drawn, :save_snapshots_in_save_memory, :mix_rates, :fm_voices,
                               :sound_requests_wait_for_pass_end, :timer_requests_wait_for_pass_end,
-                              :sound_phase_read, :unused_voice_db, :fades_by_channel,
+                              :sound_phase_read, :unused_voice_db, :fades_by_channel, :holds_colors_on_bitmap,
                               :own_build_name, :own_sentence_name,
                               :timer_makes_at_call_requests, :blank_wake_makes_at_call_requests, :timer_at_call_requests_unstamped, :timer_takes_effects_at_call, :call_rounds_ticks, :timer_hears_last_request_alone,
                               :timer_rows_end_with_frame, :sound_timer_rate, :sound_timer_by_default, :frame_rate_wake_from_blank,
@@ -423,7 +424,7 @@ module VBlank
                      timer_requests_wait_for_pass_end: false, timer_makes_at_call_requests: true,
                      blank_wake_makes_at_call_requests: false, timer_at_call_requests_unstamped: false,
                      timer_takes_effects_at_call: false, call_rounds_ticks: false,
-                     timer_hears_last_request_alone: true, timer_rows_end_with_frame: false, fades_by_channel: false,
+                     timer_hears_last_request_alone: true, timer_rows_end_with_frame: false, fades_by_channel: false, holds_colors_on_bitmap: false,
                      own_build_name: nil, own_sentence_name: nil,
                      sound_timer_rate: nil, sound_timer_by_default: false, frame_rate_wake_from_blank: false, mix_lines_before_blank: 0, sound_walks_every_due_tick: false,
                      sound_most_ticks_a_wake: nil, sound_shapes_step_by_time: false,
@@ -582,6 +583,7 @@ module VBlank
                               bar_is_a_background: true, bar_shares_display: true,
                               changes_cells_while_drawing: true,
                               blends: true, fades_by_brightness: false, mixes_by_half: false, subtracts_behind: false, list_colors: 16, color_bits: 5, painted_pages: 2, clock_keeps_date: true, clock_always_present: false,
+                              fades_by_channel: true, holds_colors_on_bitmap: true,
                               # 228 lines of 1232 cycles: 160 drawn, and 68 the gap after. A plain
                               # sound driver wakes twice a frame. The Advance's own habit is once a
                               # frame: its common driver (MP2K) is called once from the vertical

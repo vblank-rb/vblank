@@ -34,6 +34,16 @@ module VBlank
                                        "consoles can keep it for the ones that make it, chosen " \
                                        "with `built_for?`."
 
+      # Why a fade by steps of a channel cannot be made beside a painted screen that holds colours.
+      NO_COLOR_LIST_TO_STEP = "a plain `screen :bitmap` keeps a colour in every pixel, so it has no list " \
+                              "of colours to move by steps. To fix this, write `screen :bitmap, " \
+                              "tear_free: true`, or give the fade a percentage."
+
+      # The same for a timed fade with `by_channel: true`, which takes no percentage.
+      NO_COLOR_LIST_FOR_TIMED_FADE = "a plain `screen :bitmap` keeps a colour in every pixel, so it has no " \
+                                     "list of colours to move by steps. To fix this, write `screen :bitmap, " \
+                                     "tear_free: true`, or leave out `by_channel:`."
+
       # Why a console with no FM chip refuses a song part that plays an FM instrument.
       NO_FM_CHIP = "it has no FM chip. Only the Sega Genesis has one. To fix this, give the part a recording, " \
                    "a square wave or the wave voice, or build the game for the Sega Genesis alone."
@@ -97,6 +107,8 @@ module VBlank
 
           words = "This line fades each of red, green and blue by a number of steps " \
                   "(`#{node.channel_direction}:`)"
+          return Question.new(:fade, words, false, NO_COLOR_LIST_TO_STEP) if colors_in_pixels?(node, console)
+
           return Question.new(verb: :fade, words: words, can: console.fades_by_channel,
                               reason: FADE_BY_CHANNEL_NOT_MADE, unmade: true)
         end
@@ -113,8 +125,19 @@ module VBlank
 
         words = "This line fades each of red, green and blue by a number of steps " \
                 "(`by_channel: true`)"
+        return Question.new(:fade, words, false, NO_COLOR_LIST_FOR_TIMED_FADE) if colors_in_pixels?(node, console)
+
         Question.new(verb: :fade, words: words, can: console.fades_by_channel,
                      reason: TIMED_FADE_BY_CHANNEL_NOT_MADE, unmade: true)
+      end
+
+      # Does the program of +node+ show a painted screen that holds a colour in every pixel on
+      # +console+: a plain `screen :bitmap`, which is also what a game with no `screen` shows?
+      def colors_in_pixels?(node, console)
+        return false unless console.holds_colors_on_bitmap
+
+        screens = node.root.walk.select { |step| step.kind == :screen }
+        screens.empty? || screens.any? { |screen| screen.mode == :bitmap && !screen.buffered }
       end
 
       def in_timed_fade_routine?(node)

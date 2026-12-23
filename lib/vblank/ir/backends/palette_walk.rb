@@ -46,7 +46,9 @@ module VBlank
       #   (GBA::PaletteTint) counts a game's whole percentages in thirty-seconds, so that the steps
       #   and the colour fit one state word: one compare tells the walk is unchanged, and one AND
       #   reads the steps back, where 256ths take a shift each way. It holds the steps to their
-      #   range in the ARM that packs that word, with no call to hand them to.
+      #   range in the ARM that packs that word, with no call to hand them to. A fade that counts a
+      #   channel's steps it walks with a sum of its own, taking the steps from all three channels of
+      #   a colour in one subtraction.
       # - The Super Nintendo holds the steps in rt_tint, once, rather than before each call
       #   (Walk#unheld_steps): its 65816 holds a 32-bit number between two ends in several dozen
       #   bytes of code, written again at every fade the game works out, where rt_tint holds it in

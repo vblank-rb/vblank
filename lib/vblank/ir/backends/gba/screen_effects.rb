@@ -170,6 +170,12 @@ module VBlank
           # is going to lift it (see LayerBlend#emit_blend_back_from_display_fade).
           def emit_palette_fade(node, mode: @layout.modes.mode_at(node))
             @layer_blend.emit_blend_back_from_display_fade
+            if node.channel_direction
+              return @palette_tint.emit_palette_tint(color: @palette_tint.channel_color(node),
+                                                     amount: @palette_tint.channel_steps(node),
+                                                     mode: mode)
+            end
+
             toward = node.toward == :black ? PaletteTint::DARKEN : Graphics::Color.resolve(node.toward)
             @palette_tint.emit_palette_tint(color: toward,
                                             amount: node.amount,
@@ -184,10 +190,19 @@ module VBlank
           # other screen walks its tables. And it is kept, like a tint, so the next screen to
           # take over puts it back its own way (see #emit_kept_tint_on_entry).
           def emit_walked_fade_by_screen_up(node)
-            toward = walked_fade_color(node)
-            @palette_tint.emit_remember_tint(toward, node.amount, node.fraction_bits)
+            if node.channel_direction
+              @palette_tint.emit_remember_tint(@palette_tint.channel_color(node), @palette_tint.channel_steps(node), nil)
+            else
+              @palette_tint.emit_remember_tint(walked_fade_color(node), node.amount, node.fraction_bits)
+            end
             emit_for_each_screen_kind do |mode|
-              mode == IR::Modes::DIRECT ? emit_walked_fade_by_display : emit_palette_fade(node, mode: mode)
+              if mode != IR::Modes::DIRECT
+                emit_palette_fade(node, mode: mode)
+              elsif !node.channel_direction
+                # A game that fades by a channel's steps shows no plain painted screen (the build
+                # refuses one), so there is nothing to do for it.
+                emit_walked_fade_by_display
+              end
             end
           end
 
