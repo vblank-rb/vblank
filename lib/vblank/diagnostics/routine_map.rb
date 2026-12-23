@@ -28,7 +28,7 @@ module VBlank
         (built.scene_sets&.routines || {}).each do |number, set|
           set.each { |name, span| lines << line_for("set#{number}:#{name}", span) }
         end
-        File.write(path_for(cartridge_path), lines.join)
+        File.binwrite(path_for(cartridge_path), lines.join)
       end
 
       # The routines in the map beside +cartridge_path+, or nil where there is no such file.

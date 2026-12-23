@@ -43,10 +43,10 @@ module WebPage
       options = {}
       if template
         options[:template] = File.join(dir, "page.html.erb")
-        File.write(options[:template], template)
+        File.binwrite(options[:template], template)
       end
       VBlank::IR::Backends::JS.new.build_page(game, path, err: nil, **options)
-      File.read(path, encoding: Encoding::UTF_8)
+      File.binread(path).force_encoding(Encoding::UTF_8) # the page as built, byte for byte
     end
   end
 
@@ -61,7 +61,7 @@ module WebPage
                           beside: {}, browser: [])
     Dir.mktmpdir do |dir|
       path = File.join(dir, "page.html")
-      File.write(path, html || built_page(game, template: template))
+      File.binwrite(path, html || built_page(game, template: template))
       beside.each { |name, text| File.binwrite(File.join(dir, name), text) }
       screen = { mouse: nil, finger: "touchscreen", touch_and_mouse: "touch-and-mouse" }.fetch(pointer)
       flags = [("unfocused" unless focused), screen, *browser].compact

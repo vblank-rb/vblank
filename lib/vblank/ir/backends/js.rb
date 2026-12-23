@@ -229,10 +229,10 @@ module VBlank
           end
           script = WRITTEN_BY + in_own_function(*functions, *runtime_text(%w[rg_refusal.js rg_shell.js rg_mount.js]),
                                                 shell_start_text(shell, unpack_workers))
-          File.write(path, Page.html(title: game.title, script: script, scale: scale, template: template,
-                                     screen: shell.game.described_console.framed_screen_size,
-                                     pixel_size: shell.game.described_console.pixel_size,
-                                     buttons: shell.game.described_console.buttons))
+          File.binwrite(path, Page.html(title: game.title, script: script, scale: scale, template: template,
+                                        screen: shell.game.described_console.framed_screen_size,
+                                        pixel_size: shell.game.described_console.pixel_size,
+                                        buttons: shell.game.described_console.buttons))
           progress.done
           path
         end
@@ -334,7 +334,8 @@ module VBlank
           program = checked_program(game, console: console, settings: settings, err: err, progress: progress, pack_at_start: pack_at_start)
           progress.step("Writing JavaScript")
           text, data_file = factory_and_data_file(program, title: game.title, data: data, menu: game.menu?, code: game.identifying_code)
-          File.write(path, yield(text, data_file, program.described_console, program))
+          # Binary, as every file a build writes: Windows ends the lines of a text file with CR LF.
+          File.binwrite(path, yield(text, data_file, program.described_console, program))
           File.binwrite(File.join(File.dirname(path), data_file_name(path)), data_file) if data_file
           progress.done
           path

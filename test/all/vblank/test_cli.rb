@@ -810,6 +810,22 @@ class TestCLI < Minitest::Test
     end
   end
 
+  # The text files a build writes are the same bytes on every machine: lines end with a line feed
+  # alone, on Windows too.
+  def test_the_text_files_a_build_writes_end_their_lines_with_a_line_feed_alone
+    Dir.mktmpdir do |dir|
+      cli("new", "demo", dir: dir)
+      cartridge, status = cli("build", "demo.rb", "--console", "gba", dir: dir)
+      assert status.success?, cartridge
+      dump, dumped = cli("build", "demo.rb", "--format=ir", "-o", "demo_ir.rb", dir: dir)
+      assert dumped.success?, dump
+
+      %w[demo.routines demo_ir.rb].each do |name|
+        refute_includes File.binread(File.join(dir, name)), "\r", "#{name} has a carriage return"
+      end
+    end
+  end
+
   def test_format_ir_rejects_an_unknown_format
     Dir.mktmpdir do |dir|
       cli("new", "demo", "--single-file", dir: dir)

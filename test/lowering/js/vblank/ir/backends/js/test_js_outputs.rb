@@ -41,6 +41,20 @@ class TestJSOutputs < Minitest::Test
     assert_includes lines, "js PAGE <&>,true"
   end
 
+  # The same game gives the same files on every machine, so a build on Windows, where a text file
+  # ends its lines with CR LF unless told, writes them as any other does.
+  def test_the_web_files_end_their_lines_with_a_line_feed_alone
+    Dir.mktmpdir do |dir|
+      JS.new.build_page(walking_game, File.join(dir, "page.html"), err: nil)
+      JS.new.build_module(walking_game, File.join(dir, "game.mjs"), err: nil)
+      JS.new.build_script(walking_game, File.join(dir, "game.js"), err: nil)
+
+      %w[page.html game.mjs game.js].each do |name|
+        refute_includes File.binread(File.join(dir, name)), "\r", "#{name} has a carriage return"
+      end
+    end
+  end
+
   # A square walked along 300 places kept in a table — big enough to go to the data file when the
   # data is separate — so the picture is wrong if the table is.
   private def table_walker

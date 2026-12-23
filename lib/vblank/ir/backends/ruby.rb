@@ -121,13 +121,13 @@ module VBlank
           if shell
             built = Original::Shell.build(game, console: console, settings: settings, err: err, progress: progress)
             progress.step("Writing Ruby")
-            File.write(path, script(built.game, title: game.title, menu: game.menu?, code: game.identifying_code, shell: built))
+            File.binwrite(path, script(built.game, title: game.title, menu: game.menu?, code: game.identifying_code, shell: built))
           else
             program = Computer::CheckedProgram.build(game, console: console, settings: settings, err: err, progress: progress,
                                                     pack_at_start: pack_at_start)
             progress.step("Writing Ruby")
-            File.write(path, script(program, title: game.title, menu: game.menu?, code: game.identifying_code,
-                                             match: (match_facts(program, title: game.title) if match)))
+            File.binwrite(path, script(program, title: game.title, menu: game.menu?, code: game.identifying_code,
+                                                match: (match_facts(program, title: game.title) if match)))
           end
           path
         ensure

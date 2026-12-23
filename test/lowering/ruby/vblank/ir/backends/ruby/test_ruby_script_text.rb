@@ -18,4 +18,16 @@ class TestRubyScriptText < Minitest::Test
       assert_equal 1, lines.count("# frozen_string_literal: true\n")
     end
   end
+
+  # A carriage return at the end of the first line is part of the program's name to a Unix shell, so
+  # a script built on Windows has none, as one built anywhere else has none.
+  def test_a_script_ends_its_lines_with_a_line_feed_alone
+    game = VBlank.game("LINESCRIPT", consoles: %i[gba], menu: false) { game_loop { clear_screen :blue } }
+
+    Dir.mktmpdir do |dir|
+      path = VBlank::IR::Backends::Ruby.new.build_script(game, File.join(dir, "game-ruby.rb"), console: :gba, err: StringIO.new)
+
+      refute_includes File.binread(path), "\r"
+    end
+  end
 end

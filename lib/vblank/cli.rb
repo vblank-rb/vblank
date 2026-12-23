@@ -2388,7 +2388,7 @@ module VBlank
       source = VBlank::IR::Dump.class_source(rom.source_program, class_name: "#{CLI.constantize(game.title)}IR",
                                             **rom.build_options)
       if options[:output]
-        File.write(options[:output], source)
+        File.binwrite(options[:output], source)
         say "Wrote #{options[:output]}"
       else
         Pager.new.page(source)
