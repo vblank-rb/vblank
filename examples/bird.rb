@@ -3,9 +3,9 @@
 
 # Bird — a sprite imported straight from an .aseprite file, with no export step.
 #
-# assets/bird.aseprite was drawn in Aseprite: a 64x64 bird, six frames of a wing flap,
-# built from seven layers over an indexed palette. `from_aseprite:` reads that native file
-# directly — it composites the layers, decompresses the frames, resolves the palette, and
+# assets/bird.aseprite is a free asset, not drawn for this project: a 64x64 bird, six frames
+# of a wing flap, in seven layers over an indexed palette. `from_aseprite:` reads that native
+# file directly — it composites the layers, decompresses the frames, resolves the palette, and
 # reads the frame timing — so the game just points at the file the artist saved. The bird
 # flaps on its own; steer it around the sky with the D-pad and it keeps flapping as it flies.
 # Climb or dive and it tilts to match — `face_angle` turns the whole sprite in hardware, the
