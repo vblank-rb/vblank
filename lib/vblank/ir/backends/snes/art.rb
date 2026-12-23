@@ -1320,7 +1320,7 @@ module VBlank
           # lie under another, and its tile still needs them.
           def pieced_sprite_picture(name, image, mixed, held, scenes, number)
             given = (squares_here? ? image.pieces : image.small_pieces).reject { |_, _, own| own.bytes.all?(&:zero?) }
-            pieces = if banks_past_one_set?(image)
+            pieces = if image.banks_past_one_list?(PLACES)
                        pieces_in_bank_sets(given, image, mixed, scenes)
                      else
                        palettes, palette = sprite_picture_palette(image, mixed, held, scenes)
@@ -1330,12 +1330,6 @@ module VBlank
             # #emit_present_objects), so the piece placed last is the one in front.
             SpritePicture.new(name: name, number: number, width: image.width, height: image.height, pieces: pieces.reverse)
           end
-
-          # Whether +image+ is a pose of several banks (Assets::Image#banked?) whose lists together
-          # are longer than one set of colours. Banks short enough to fit one set together (banks of
-          # four colours) are drawn as any picture's colours are, so another list swaps them by
-          # place (`draw_with`, which the builder allows for a list no longer than a set).
-          def banks_past_one_set?(image) = image.banked? && image.colors.length > PLACES
 
           # The +given+ pieces of a pose of several banks, each piece drawn from a set holding its
           # own bank's colours: a piece is rows of the sprite table, and each row names its set

@@ -29,6 +29,29 @@ class TestPackPoseBankColorsOnTheGenesis < Minitest::Test
     end
   end
 
+  # A Genesis has four lines of colours, so a sprite drawn with four lists beside its own is drawn
+  # from copies of its pictures, one for each list. A pose of banks of four colours is copied by
+  # place too: bank 1 takes a list's places 1 to 3, bank 3 its places 5 to 7.
+  def test_a_pose_of_small_banks_drawn_with_more_lists_than_lines_swaps_each_bank_by_its_own_places
+    Dir.mktmpdir do |folder|
+      program = game_of(folder, tile_colors: 4, platform: :gbc) do |pack|
+        image :mixed, tiles: pack[:video], frame: pack[:frames].frame(IN_TWO_BANKS, layout: FRAME), origin: ORIGIN,
+                      colors: pack[:shifted], banks: [1, 3]
+        lists = %i[red green blue white].each_cons(2).to_a << %i[white red]
+        lists.each_with_index do |(left, right), n|
+          colors :"tone#{n}", [:transparent, left, left, left, :transparent, right, right, right]
+        end
+        mixed = sprite :mixed, at: [40, 40]
+        shown = var :shown, 2
+        mixed.draw_with %i[tone0 tone1 tone2 tone3], showing: shown
+      end
+      screen = game_player.run(program, frames: 4).screen
+
+      assert_equal [VBlank::Graphics::Color.resolve(:blue)], colors_in(screen, 40, 40) - [0], "bank 1, places 1 to 3"
+      assert_equal [VBlank::Graphics::Color.resolve(:white)], colors_in(screen, 48, 40) - [0], "bank 3, places 5 to 7"
+    end
+  end
+
   def test_each_sprite_shows_the_frame_it_faces_in_the_colors_of_that_frames_bank
     Dir.mktmpdir do |folder|
       screen = game_player.run(two_sprites_facing_both_frames(folder), frames: 4).screen

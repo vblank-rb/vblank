@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "stringio"
 require "tmpdir"
 require "scene_color_lists"
 require "all/vblank/builder/test_pack_pose_bank_colors"
@@ -59,24 +60,32 @@ class TestPackPoseBanksOnTheSuperNintendo < Minitest::Test
     end
   end
 
-  # Banks of four colours fit one set of colours together, so such a pose is drawn from one list,
-  # and a sprite told `draw_with` another takes the colour at each place of that whole list: bank
-  # 1's places are its first four, bank 3's the next four.
-  def test_a_pose_of_small_banks_drawn_with_another_list_swaps_each_bank_by_its_own_places
-    Dir.mktmpdir { |folder| assert_banks_drawn_in_two_tones(game_player.run(two_tone_game(folder), frames: 4).screen) }
-  end
-
-  # The same in a game whose pictures made again for each list do not fit sprite memory, so that a
-  # copy is its pose's own tiles in a set that keeps the list's places (Art#list_places_palette).
+  # Banks of four colours fit one set together, so `draw_with` swaps them by place (every run plays
+  # that). In a game whose pictures made again for each list do not fit sprite memory, a copy is
+  # its pose's own tiles in a set that keeps the list's places (Art#list_places_palette). The
+  # build's log says it built the game so.
   def test_a_pose_of_small_banks_swaps_by_place_where_lists_share_their_pictures_tiles
     Dir.mktmpdir do |folder|
-      assert_banks_drawn_in_two_tones(game_player.run(two_tone_game(folder, big_pictures: 24), frames: 4).screen)
+      program = two_tone_game(folder, big_pictures: 24)
+
+      assert_match(/fits; .*shared_pose_tiles: true/, log_of_snes_build(program))
+      assert_banks_drawn_in_two_tones(game_player.run(program, frames: 4).screen)
     end
+  end
+
+  # What a build of +program+ for the Super Nintendo writes in the log (VBlank.logger).
+  private def log_of_snes_build(program)
+    was = VBlank.logger
+    VBlank.logger = VBlank::Logger.new(log = StringIO.new, level: :debug)
+    VBlank::IR::Backends::SNES.new.build(program.copy.tap { |built| built.console = :snes })
+    log.string
+  ensure
+    VBlank.logger = was
   end
 
   # A sprite of banks 1 and 3 of four colours drawn with a list of red for bank 1 and blue for bank
   # 3, below +big_pictures+ sprites of 32×32, each a picture of its own drawn with another list.
-  private def two_tone_game(folder, big_pictures: 0)
+  private def two_tone_game(folder, big_pictures:)
     test = self
     game_of(folder, tile_colors: 4, platform: :gbc) do |pack|
       image :mixed, tiles: pack[:video], frame: pack[:frames].frame(IN_TWO_BANKS, layout: FRAME), origin: ORIGIN,
@@ -88,10 +97,9 @@ class TestPackPoseBanksOnTheSuperNintendo < Minitest::Test
     end
   end
 
-  # +count+ sprites of 32×32, each a picture of different tiles drawn with FLASH, declared in +game+. Public, since a game's block calls back through it.
+  # +count+ sprites of 32×32, each a picture of different tiles drawn with FLASH, declared in
+  # +game+. Public, since a game's block calls back through it.
   def declare_big_pictures(game, count)
-    return if count.zero?
-
     game.colors(:first_list, SceneColorLists.full_list(1))
     game.colors(:flash_list, FLASH)
     count.times do |n|
@@ -180,10 +188,5 @@ class TestPackPoseBanksOnTheSuperNintendo < Minitest::Test
       back = game_player.run(program, frames: (SWITCH_AT * 3) + 3).screen
       assert_tile_drawn_in(distinct_bank(3), back, 1, 48, 40, "the piece of bank 3 on the first screen again")
     end
-  end
-
-  # Every colour of the 8×8 square at (at_x, at_y).
-  private def colors_in(screen, at_x, at_y)
-    Array.new(64) { |at| screen.pixel(at_x + (at % 8), at_y + (at / 8)) }.uniq
   end
 end

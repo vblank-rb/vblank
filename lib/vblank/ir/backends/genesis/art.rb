@@ -108,6 +108,10 @@ module VBlank
 
           attr_reader :grids, :sprite_pictures
 
+          # The names of the game's pictures whose banks each take a palette line, told before any
+          # picture is made so that a refusal can name them (BankedPictureRefusal).
+          attr_writer :banked_pictures
+
           # How many tiles video memory has room for, the blank one not counted.
           attr_reader :most_tiles
 
@@ -155,6 +159,7 @@ module VBlank
           # game changes that only some scenes draw with can be kept in those scenes' copies alone
           # (#reserve_scene_held_palette), so the others have its palette too.
           def initialize(backdrop: nil, exact: false, beside_painting: false, scene_tiles: false, scene_colors: false)
+            @banked_pictures = []
             @exact = exact
             @beside_painting = beside_painting
             @scene_tiles = scene_tiles
@@ -633,6 +638,12 @@ module VBlank
             own.tiles.drop(@shared_tiles.length).join
           end
 
+          # The end of a refusal for too many colours: +otherwise+, or what to do where the game has
+          # pictures whose banks each take a set (BankedPictureRefusal).
+          def banked_fix_words(otherwise, beside: otherwise)
+            BankedPictureRefusal.fix_words(@banked_pictures, otherwise: otherwise, beside: beside)
+          end
+
           private
 
           # +scene+'s copy of the palettes every screen keeps, taken the first time it is asked for.
@@ -738,7 +749,8 @@ module VBlank
             scene = Modes.strip_scene_prefix(colors_scene)
             "The pictures of the scene :#{scene} use more colours than a Genesis can show. A Genesis holds " \
               "#{PALETTES} sets of #{OWN_COLORS} colours for the backgrounds and sprites together. " \
-              "#{kept_sets_words(colors_scene)} To fix this, use fewer colours in the pictures of the scene :#{scene}. " \
+              "#{kept_sets_words(colors_scene)} " \
+              "#{banked_fix_words("use fewer colours in the pictures of the scene :#{scene}")} " \
               "You can also move what a kept set holds into the scenes that show it."
           end
 
@@ -800,9 +812,11 @@ module VBlank
             unless unused
               raise TooManyColors, scene_palettes_full_message if @colors_scene
 
+              fix = banked_fix_words("use fewer colours in the pictures",
+                                     beside: "use fewer colours in the other pictures")
               raise TooManyColors, "The pictures use more colours than a Genesis can show. It holds #{PALETTES} sets of " \
                                    "#{OWN_COLORS} colours for the backgrounds and sprites together.#{painted_palette_words} " \
-                                   "To fix this, use fewer colours in the pictures."
+                                   "#{fix}"
             end
 
             @palettes[unused] = colors.dup

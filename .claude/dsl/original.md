@@ -789,15 +789,19 @@ cartridge, cannot be built this way yet; without `--bios` it can. What reads a s
   `bank:` and a bank past the slot; with the pack left out such a piece is not painted. A frame of one of the banks is
   drawn in that bank. One bank named (`banks: [3]`) is the pose `bank: 3` makes, a picture of that bank's list on
   every console, but a piece of another bank is refused all-in-one rather than left out. A pose's banks hold 256
-  colours at most (16 banks of sixteen-colour tiles), and where the banks' lists hold more than 16 colours together, a sprite showing such a pose is refused `draw_with`. On the Advance each piece of the frame is
-  a sprite entry of its own naming its own bank in attribute 2, the frame's front piece the entry in front, and the
-  sprite is stored half a byte a pixel with each bank's list laid as a bank of sixteen, shared with any sprite drawn
-  from the same list (`SpriteCut#parts_of`, `ScreenLayout#bank_part_pictures`). Such a sprite is as many entries as its
-  frame has pieces, as the console's own games draw it. A sprite that turns or resizes, or a frame of more pieces than
-  one sprite takes, is stored a byte a pixel instead. On the Super Nintendo and the Genesis each piece is drawn from one of the console's sets of colours holding its bank's list, and poses that draw from one bank share its set, so each bank the game draws from takes one set. A Super Nintendo draws the whole pose from one set where its banks' lists fit one together (banks of four colours). The Color and the PlayStation builds do not make it yet and refuse it, naming
-  `bank:` and a sprite for each bank as the way round. Without `banks:`, a frame of two banks in the player's file, which
-  the all-in-one build refuses, is drawn whole in its front piece's bank and follows that bank's list. Worked example:
-  `test/all/vblank/builder/test_pack_pose_bank_colors.rb`. On a
+  colours at most (16 banks of sixteen-colour tiles), and where the banks' lists hold more than 16 colours together, a
+  sprite showing such a pose is refused `draw_with`. On the Advance each piece of the frame is a sprite entry of its own
+  naming its own bank in attribute 2, the frame's front piece the entry in front, and the sprite is stored half a byte a
+  pixel with each bank's list laid as a bank of sixteen, shared with any sprite drawn from the same list
+  (`SpriteCut#parts_of`, `ScreenLayout#bank_part_pictures`). Such a sprite is as many entries as its frame has pieces,
+  as the console's own games draw it. A sprite that turns or resizes, or a frame of more pieces than one sprite takes,
+  is stored a byte a pixel instead. On the Super Nintendo and the Genesis, where the banks' lists hold 16 colours or
+  fewer together (banks of four colours), the whole pose is drawn from one of the console's sets of colours holding them
+  all. Where they hold more, each piece is drawn from a set holding its bank's list, and poses that draw from one bank
+  share that set, so each bank the game draws from takes one set. The Color and the PlayStation builds do not make it
+  yet and refuse it, naming `bank:` and a sprite for each bank as the way round. Without `banks:`, a frame of two banks
+  in the player's file, which the all-in-one build refuses, is drawn whole in its front piece's bank and follows that
+  bank's list. Worked example: `test/all/vblank/builder/test_pack_pose_bank_colors.rb`. On a
   console whose build keeps one list for a whole sprite (the Advance), one sprite may show two such poses of one slot, as
   all-in-one where their frames name one bank; where the player's file names two, which the all-in-one build refuses, each
   pose is drawn in its own frame's bank. On a console whose build keeps a list for each pose and does not follow them (the

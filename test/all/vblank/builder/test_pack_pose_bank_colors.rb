@@ -250,6 +250,11 @@ module PackPoseBankColorGames
     end
   end
 
+  # Every colour of the 8×8 square at (at_x, at_y).
+  private def colors_in(screen, at_x, at_y)
+    Array.new(64) { |at| screen.pixel(at_x + (at % 8), at_y + (at / 8)) }.uniq
+  end
+
   # +colors+ as a `colors` list, its first place see-through.
   private def see_through_first(colors) = colors.each_with_index.map { |color, at| at.zero? ? :transparent : color }
 
@@ -521,6 +526,25 @@ class TestPackPoseBankColors < Minitest::Test
           assert_equal BANKS[3].fetch(TILES[1].fetch(up)), screen.pixel(48 + column, 80 + row), "upside down, bank 3"
         end
       end
+    end
+  end
+
+  # Banks of four colours fit one list together, so a sprite told `draw_with` another list takes
+  # the colour at each place of that whole list: bank 1's places are its first four, bank 3's the
+  # next four.
+  def test_a_pose_of_small_banks_drawn_with_another_list_swaps_each_bank_by_its_own_places
+    Dir.mktmpdir do |folder|
+      program = game_of(folder, tile_colors: 4, platform: :gbc) do |pack|
+        image :mixed, tiles: pack[:video], frame: pack[:frames].frame(IN_TWO_BANKS, layout: FRAME), origin: ORIGIN,
+                      colors: pack[:shifted], banks: [1, 3]
+        colors :two_tone, %i[transparent red red red transparent blue blue blue]
+        mixed = sprite :mixed, at: [40, 40]
+        mixed.draw_with :two_tone
+      end
+      screen = game_player.run(program, frames: 4).screen
+
+      assert_equal [VBlank::Graphics::Color.resolve(:red)], colors_in(screen, 40, 40) - [0], "bank 1, places 1 to 3"
+      assert_equal [VBlank::Graphics::Color.resolve(:blue)], colors_in(screen, 48, 40) - [0], "bank 3, places 5 to 7"
     end
   end
 

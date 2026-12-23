@@ -193,6 +193,9 @@ module VBlank
               return unless places_sprites?
 
               poses = @objects.values.flat_map(&:poses).uniq.sort_by { |name| @sprite_names.picture_number(name) }
+              @art.banked_pictures = poses.select do |name|
+                @cache.image(picture_named(name)).banks_past_one_list?(Art::PLACES)
+              end
               kept_whole = @objects.values.reject { |obj| streamed?(obj) }.flat_map(&:poses).uniq
               refuse_hand_over_inside_test!(:colors) if sprite_colors_take_turns?
               allot_shared_colors(poses) if @scene_colors
@@ -243,15 +246,18 @@ module VBlank
             def too_many_lists_message(error)
               advance = "Or build the game for the Game Boy Advance alone for now (`consoles: %i[gba]`)."
               if error.scene
-                return "#{error.message} The Genesis build keeps each list for the whole time its scene is up. It does not " \
-                       "swap lists as the game runs yet. To fix this, draw the pictures of that scene with fewer lists of " \
-                       "colours. #{advance}"
+                fewer = "draw the pictures of that scene with fewer lists of colours"
+                return "#{error.message} The Genesis build keeps each list for the whole time " \
+                       "its scene is up. It does not swap lists as the game runs yet. " \
+                       "#{@art.banked_fix_words(fewer)} #{advance}"
               end
 
+              fix = @art.banked_fix_words("draw with fewer lists of colours")
               "The lists of colours this game draws with need more than the four a Genesis holds at once. Short lists " \
                 "of a background share one of the four, and these lists do not fit even so. The Genesis " \
-                "build keeps each list for the whole game. It does not swap lists as the game runs yet. To fix this, draw " \
-                "with fewer lists of colours. To step through many sets of colours, draw the sprites and the background " \
+                "build keeps each list for the whole game. It does not swap lists as the game " \
+                "runs yet. #{fix} " \
+                "To step through many sets of colours, draw the sprites and the background " \
                 "with one list, and change what it holds with `recolor`: that list keeps one of the four, whatever the " \
                 "sets. #{advance}"
             end
@@ -282,7 +288,7 @@ module VBlank
               image = @cache.image(picture_named(name))
               @art.with_colors_of(colors_scene_of_picture(name)) do
                 remapped_showing(name).each { |obj| reserve_remapped_colors(obj) }
-                if image.banked?
+                if image.banks_past_one_list?(Art::PLACES)
                   @art.cut_banked_picture(name, image, taker: "the picture :#{name}")
                 elsif (list = followed_list_of(name))
                   @art.cut_sprite_picture(name, image, palette: @art.reserve_held_palette([:sprites, list], own_colors(image)))

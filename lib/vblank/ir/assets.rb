@@ -110,6 +110,12 @@ module VBlank
         # Whether its colours are the lists of several banks, each piece in one of them.
         def banked? = !bank_places.nil? && colors.length > bank_places
 
+        # Whether a picture of several banks has more places than one list of +places+ colours
+        # holds, so each bank needs a list of its own. Banks of four colours fit one list together,
+        # and such a picture is drawn from one, as any picture is: another list then swaps its
+        # colours by place (`draw_with`, which the builder allows for a list no longer than a set).
+        def banks_past_one_list?(places) = banked? && colors.length > places
+
         # Which bank's part of +colors+ a piece's own places (a piece of #pieces) are in: the part
         # of the first place it draws, 0 for one that draws nothing.
         def part_of_piece(own) = (own.each_byte.find(&:positive?) || 0) / bank_places
