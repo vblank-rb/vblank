@@ -223,7 +223,7 @@ module VBlank
                               :own_build_name, :own_sentence_name,
                               :timer_makes_at_call_requests, :blank_wake_makes_at_call_requests, :timer_at_call_requests_unstamped, :timer_takes_effects_at_call, :call_rounds_ticks, :timer_hears_last_request_alone,
                               :timer_rows_end_with_frame, :sound_timer_rate, :sound_timer_by_default, :frame_rate_wake_from_blank,
-                              :mix_lines_before_blank, :sound_walks_every_due_tick, :sound_most_ticks_a_wake) do
+                              :mix_lines_before_blank, :sound_walks_every_due_tick, :sound_most_ticks_a_wake, :sound_shapes_step_by_time) do
       # +timer_makes_at_call_requests+ marks a console whose build can start a sound where the game asks
       # (`now: true`) in a game whose sound driver wakes on a timer. A build that cannot
       # refuses such a game (Guardrails::Checks::SoundDriverNotMadeYet).
@@ -402,6 +402,12 @@ module VBlank
       #
       # +unused_voice_db+ is how loud a voice played alone may be, in decibels from full scale, and be
       # silent: a pop the chip makes as a voice's sound is switched on, or nil where it makes none.
+      #
+      # +sound_shapes_step_by_time+ marks a console whose build moves a note's vibrato, list of
+      # duties and held swell on by the time a wake of the sound program's timer takes
+      # (Audio::ShapeClock), and not once a wake. Where it is false a game on a timer that does
+      # not wake once a frame hears them too fast or too slow, in its build and in the interpreter
+      # alike. It is true for each console whose sound program counts that time.
       def initialize(code_cache_bytes: nil, face_fill_skips_outside_window: false, face_fill_by_row_middles: true,
                      pixel_size: 1, shows_bigger_pixels: false, bigger_pixels_fade_areas: false, bigger_pixels_pixelate: false, bigger_pixels_camera: false, pose_lists: :one, sprites_in_blocks: true,
                      voices_read_sound_memory: false, big_background_tiles: false, shown_rows: nil,
@@ -417,9 +423,15 @@ module VBlank
                      timer_hears_last_request_alone: true, timer_rows_end_with_frame: false, fades_by_channel: false,
                      own_build_name: nil, own_sentence_name: nil,
                      sound_timer_rate: nil, sound_timer_by_default: false, frame_rate_wake_from_blank: false, mix_lines_before_blank: 0, sound_walks_every_due_tick: false,
-                     sound_most_ticks_a_wake: nil,
+                     sound_most_ticks_a_wake: nil, sound_shapes_step_by_time: false,
                      sound_phase_read: nil, unused_voice_db: nil,
                      **rest) = super
+
+      # What one wake of this console's sound program adds to its count of the frames of a note's
+      # shapes, at +wakes_a_second+ (Audio::ShapeClock), or nil where it steps them once a wake.
+      def sound_shape_step(wakes_a_second)
+        VBlank::Audio::ShapeClock.step(wakes_a_second) if sound_shapes_step_by_time
+      end
 
       # Whether a game whose sound driver has a timer can ask for a sound effect with `now:
       # true`.
@@ -577,7 +589,7 @@ module VBlank
                               # (Audio::Score::FRAME_RATE). A wake now walks every tick that is due,
                               # so a wake once a frame would also play it.
                               sound_timer_rate: Rational(16_777_216, 140_448), mix_lines_before_blank: 160,
-                              sound_walks_every_due_tick: true,
+                              sound_walks_every_due_tick: true, sound_shapes_step_by_time: true,
                               cycles_a_second: 16_777_216, cycles_a_frame: 280_896, cycles_a_line: 1232,
                               # The sound copy moves four 32-bit words at a time: sixteen 8-bit samples.
                               samples_a_copy: 16,

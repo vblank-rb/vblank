@@ -388,14 +388,14 @@ module VBlank
             @woken += 1
             stamp = Stamp.new(moment: @timeline.blank(frame), rank: BLANK_WAKE_RANK)
             @wake_moments << stamp.moment
-            wake_with_timer_counting(stamp, Wake.frame_pace(@woken))
+            wake_with_timer_counting(stamp, Wake.frame_pace(@woken), frame_paced: true)
           end
 
           # One wake of the timer's, run at +stamp+ with the game that changes its clock: what
           # it picks up, then the player's wake, timed as +wake+.
-          def wake_with_timer_counting(stamp, wake)
+          def wake_with_timer_counting(stamp, wake, frame_paced: false)
             pick_up_before(stamp)
-            @player.timer_wake(level: @level)
+            @player.timer_wake(level: @level, frame_paced: frame_paced)
             @effect_tick_wakes << @woken if @player.effects_ticked?
             time_logged(stamp, wake)
           end

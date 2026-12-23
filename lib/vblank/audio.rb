@@ -17,6 +17,7 @@ require_relative "audio/fm_instrument" # An FM chip's instrument: four operators
 require_relative "audio/music"        # Music written as a block
 require_relative "audio/score"        # Music handed over as data
 require_relative "audio/sound_driver" # How the original's sound driver keeps time
+require_relative "audio/shape_clock"  # The frames of a note's shapes due on each wake
 require_relative "audio/envelope"     # How a note starts and ends, so an edge is not a click
 require_relative "audio/snes_envelope" # The Super Nintendo sound chip's own envelope bytes
 require_relative "audio/snes_recording" # A recording in the Super Nintendo sound chip's own format, BRR

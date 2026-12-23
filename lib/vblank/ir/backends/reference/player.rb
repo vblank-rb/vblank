@@ -39,10 +39,10 @@ module VBlank
           # nil), and the driver's habits (Audio::SoundDriver): the effects ticking on the song's count, an
           # effect keyed only on a tick, and silent music stopping the ticks.
           TimerCounting = Data.define(:effect_step, :song_steps, :count_at_song_start, :effects_on_song_tempo,
-                                      :starts_on_tick, :silent_stops_ticks, :effects_at_once) do
+                                      :starts_on_tick, :silent_stops_ticks, :effects_at_once, :shape_step) do
             # ...for +program+, whose driver wakes +wakes_a_second+ times a second. +on_blank+
             # marks a driver woken by the blank (IR::Tunes.song_wake_steps).
-            def self.of(program, wakes_a_second, on_blank: false)
+            def self.of(program, wakes_a_second, console:, on_blank: false)
               new(effect_step: IR::Tunes.effect_tempo_step(program) || IR::Tunes::CLOCK_MODULUS,
                   song_steps: IR::Tunes.declared_songs(program).to_h do |song|
                     [song.name, IR::Tunes.song_wake_steps(song, wakes_a_second, on_blank: on_blank)]
@@ -51,7 +51,8 @@ module VBlank
                   effects_on_song_tempo: IR::Tunes.effects_on_tune_tempo?(program),
                   starts_on_tick: IR::Tunes.effects_start_on_tick?(program),
                   silent_stops_ticks: IR::Tunes.silent_music_stops_ticks?(program),
-                  effects_at_once: IR::Tunes.effects_at_once(program))
+                  effects_at_once: IR::Tunes.effects_at_once(program),
+                  shape_step: console.sound_shape_step(wakes_a_second))
             end
           end
 
@@ -107,6 +108,7 @@ module VBlank
             @stepping_shapes = {}        # a square voice -> the shapes its note steps through, and its frame (#step_shapes)
             @fm_patches = {}    # an FM voice -> the instrument its last note loaded, forgotten as the tune starts or comes round
             @swells = {}        # a square voice -> the song's swelling note it holds under the music volume (IR::Tunes::Swell)
+            @shape_count = Audio::ShapeClock::START # ...where the count of the frames due to the shapes stands (Audio::ShapeClock)
             @timer = nil                # how the driver counts on the timer clock (TimerCounting), or nil on the blank clock
             @song_count = TempoCount.new(count: 0, share: 0)   # ...the song's tempo count there
             @effect_count = TempoCount.new(count: 0, share: 0) # ...and the effects' own
@@ -276,11 +278,14 @@ module VBlank
           #    tick, between the effects that outrank it and the rest; on an effects tick every effect
           #    sounding walks one. A tempo slower than the wakes has a tick on some wakes only, and a
           #    faster one has several on every wake, as a driver that counts its tempo walks them.
-          # 5. The voices step: swells, wobbles and shapes, once a wake.
+          # 5. The voices step: swells, wobbles and shapes, once for each frame due on this wake
+          #    (Audio::ShapeClock), which is none or several where a wake is not a frame.
           #
           # A song laid out in ticks walks one of them a tick, at the step of its tempo's stretch; a `song`
           # block, laid out in frames, walks a frame a tick, sixty times a second (IR::Tunes.song_wake_steps).
-          def timer_wake(level: nil)
+          #
+          # +frame_paced+ is a wake raised by the blank in a game that changes its clock.
+          def timer_wake(level: nil, frame_paced: false)
             song_ticks, effects_ticks = step_tempo_counts(level)
             @effects_ticked = effects_ticks.positive?
             starting = effects_starting(@effects_ticked)
@@ -297,18 +302,29 @@ module VBlank
               end
               walk_effects_on_wake(below, keyed, tick < effects_ticks)
             end
-            finish_frame
+            finish_frame(frame_paced ? 1 : advance_shape_count)
           end
 
           # Whether the effects' count came round on the last timer wake (a tick).
           def effects_ticked? = @effects_ticked
 
-          # What every frame ends with: the notes that swell, wobble and step their shapes moved on.
-          def finish_frame
-            step_swells
-            step_wobbles
-            step_shapes
+          # What every wake ends with: the notes that swell, wobble and step their shapes moved on
+          # +frames+ frames.
+          def finish_frame(frames = 1)
+            frames.times do
+              step_swells
+              step_wobbles
+              step_shapes
+            end
             @mixer.record_peak_voices
+          end
+
+          # The frames of the shapes due on this timer wake.
+          def advance_shape_count
+            return 1 unless @timer.shape_step
+
+            @shape_count, frames = Audio::ShapeClock.after_wake(@shape_count, @timer.shape_step)
+            frames
           end
 
           private
@@ -538,11 +554,11 @@ module VBlank
             end
           end
 
-          # Every square note that steps its shape given the shape of the frame it is on, at the end of
-          # the player's frame and the voices in order, after the wobbles (Audio::Duty says how a note
-          # steps them): the note's first frame its first shape, and on. The shape is written every
-          # frame, so a held note sounded again at a new music volume, in its first shape, is back in
-          # its frame's before the frame is heard. Logged as [:duty, channel, shape] when it changes.
+          # Every square note that steps its shape given the shape of the frame it is on, at the end
+          # of the player's frame and the voices in order, after the wobbles (Audio::Duty says how a
+          # note steps them): the note's first frame its first shape, and on. A console that strikes
+          # a held note again for a new music volume strikes it in its frame's shape. Logged as
+          # [:duty, channel, shape] when it changes.
           def step_shapes
             @stepping_shapes.keys.sort.each do |channel|
               next if held_still?(channel)
