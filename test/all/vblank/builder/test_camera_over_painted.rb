@@ -273,7 +273,8 @@ class TestCameraOverPainted < Minitest::Test
     game_player.run(prog)
   end
 
-  # A game that stops while a screen drawn from tiles is up shows it from where the camera is.
+  # A game that stops while a screen drawn from tiles is up shows it from where the camera is, as
+  # the stopping pass left it: the background has moved since the pass before.
   def test_a_game_that_halts_on_tiles_shows_its_camera
     prog = program do
       image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
@@ -286,7 +287,8 @@ class TestCameraOverPainted < Minitest::Test
       end
       scene :field do
         screen :tiled
-        background :field, tiles: :ground, map: ["#" * 32] * 20
+        land = background :field, tiles: :ground, map: ["#" * 32] * 20
+        land.scroll_to pass, 0
         camera 12, 9
         halt if pass >= 6
       end
