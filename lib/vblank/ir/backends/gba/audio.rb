@@ -232,6 +232,12 @@ module VBlank
           # the game has moved it (see IR::Tunes::LEVEL). Belongs to the player alone.
           MUSIC_LEVEL_APPLIED = :__music_level_applied
 
+          # On a driver's timer that does not wake once a frame: where the count of the shapes'
+          # frames stands, and the frames of this wake still to step (#emit_wake_shape_frames).
+          SHAPE_COUNT = :__shape_count
+          SHAPE_FRAMES = :__shape_frames
+          SHAPE_FRAME_BITS = 16 # a frame on the count is this many bits (Audio::ShapeClock::FRAME)
+
           # The note a square lane is holding — the two register values of its row, as one word —
           # kept for a game that moves the music volume, because a square voice takes its volume
           # only as a note starts, and the only way to make a held note quieter is to start it
@@ -785,6 +791,7 @@ module VBlank
             @own_sounds&.emit_setup
             @driver&.emit_setup
             emit_setup_kept_step
+            emit_setup_shape_count
           end
 
           # The sound program's part of the screen's interrupt: the program's frame on the blank
@@ -1557,10 +1564,58 @@ module VBlank
             emit_wake_song_switch
             emit_wake_counts
             emit_wake_ticks
+            emit_wake_shape_frames
+            @driver.emit_move_on
+          end
+
+          # The swells, wobbles and stepped shapes a wake ends with, once for each frame due on it
+          # (Reference::Player#advance_shape_count): once, with no count kept, where a wake is a
+          # frame (Audio::ShapeClock).
+          def emit_wake_shape_frames
+            step = shape_step
+            return emit_step_note_shapes unless step
+
+            e = @emitter
+            again = e.gensym
+            done = e.gensym
+            @primitives.load_var(ACC, SHAPE_COUNT)
+            e.emit(ASM.load_immediate(TMP, step))
+            e.emit(ASM.add_reg(ACC, ACC, TMP))
+            e.emit(ASM.lsr_imm(TMP, ACC, SHAPE_FRAME_BITS))
+            @primitives.store_var(TMP, SHAPE_FRAMES)
+            e.emit(ASM.lsl_imm(ACC, ACC, SHAPE_FRAME_BITS))
+            e.emit(ASM.lsr_imm(ACC, ACC, SHAPE_FRAME_BITS))
+            @primitives.store_var(ACC, SHAPE_COUNT)
+            e.place_label(again)
+            @primitives.load_var(ACC, SHAPE_FRAMES)
+            e.emit(ASM.cmp_imm(ACC, 0))
+            e.emit_branch(:bcond, done, cond: :eq)
+            e.emit(ASM.sub_imm(ACC, ACC, 1))
+            @primitives.store_var(ACC, SHAPE_FRAMES)
+            emit_step_note_shapes
+            e.emit_branch(:b, again)
+            e.place_label(done)
+          end
+
+          def emit_step_note_shapes
             emit_step_swells if @swells.any?
             emit_step_wobbles if @wobbles
             emit_step_shapes if @shape_steps
-            @driver.emit_move_on
+          end
+
+          # What a wake adds to the count of the shapes' frames (Audio::ShapeClock), or nil where
+          # the game has no shape to step or a wake is a frame.
+          def shape_step
+            return unless @driver && (@swells.any? || @wobbles || @shape_steps)
+
+            @driver_program.described_console.sound_shape_step(@driver_rate)
+          end
+
+          def emit_setup_shape_count
+            return unless shape_step
+
+            @emitter.emit(ASM.load_immediate(ACC, VBlank::Audio::ShapeClock::START))
+            @primitives.store_var(ACC, SHAPE_COUNT)
           end
 
           # The wake's ticks, each walked in turn (Reference::Player#timer_wake): SONG_TICK and
@@ -3069,7 +3124,7 @@ module VBlank
               @primitives.load_var(NOTE_REG, self.class.music_note(number))
               @emitter.emit(ASM.tst_imm(NOTE_REG, sounding_mask(lane))) # 0: a rest, or nothing yet
               @emitter.emit_branch(:bcond, resting, cond: :eq)
-              emit_scaled_note(lane, starts: lane.kind == :square)
+              emit_scaled_note(lane, starts: lane.kind == :square, as_heard: !shape_step.nil?)
               @emitter.place_label(resting)
             end
             @emitter.place_label(same)
@@ -3094,7 +3149,11 @@ module VBlank
           # bits below them kept, so the written volume is still there next time. It takes a new
           # volume while it plays, so a held note is not started again (+starts:+ false); a new
           # note is, the same as always.
-          def emit_scaled_note(lane, starts: true)
+          #
+          # +as_heard+ strikes a square's held note at the duty and the pitch its shapes and wobble
+          # have it at, not those it was written with: for a strike on a wake that need not step
+          # them again (#emit_wake_shape_frames).
+          def emit_scaled_note(lane, starts: true, as_heard: false)
             regs = music_voice_regs(lane)
             if slides_on?(lane)
               @emitter.emit(ASM.mov_reg(ACC, NOTE_REG))
@@ -3107,13 +3166,77 @@ module VBlank
             @emitter.emit(ASM.and_imm(WORK_REG, WORK_REG, 0xF))      # the written volume
             emit_scaled_loudness(WORK_REG)                           # ...times the level, over sixteen
             wave ? emit_nearest_wave_volume : emit_square_volume
+            emit_current_duty(lane) if as_heard && shapes_on?(lane)
             @emitter.emit(ASM.load_immediate(TMP, regs[:reg_a]))
             @emitter.emit(ASM.store_halfword(WRITE_REG, TMP))
             return unless starts
 
             @emitter.emit(ASM.lsr_imm(WRITE_REG, NOTE_REG, 16))
+            emit_current_pitch(lane) if as_heard && wobbles_on?(lane) && lane.kind == :square
             @emitter.emit(ASM.load_immediate(TMP, regs[:reg_b]))
             @emitter.emit(ASM.store_halfword(WRITE_REG, TMP))
+          end
+
+          # The duty in WRITE_REG, a square's control value, made the one the note's shapes gave it
+          # last: that of the frame before the next. A note on its first frame, or of one shape,
+          # keeps the one it was written with.
+          def emit_current_duty(lane)
+            var = ->(what) { self.class.shapes_var(lane.index, what) }
+            written = @emitter.gensym
+            @primitives.load_var(WORK_REG, var.call(:bits))
+            @emitter.emit(ASM.tst_imm(WORK_REG, SHAPES_STEP))
+            @emitter.emit_branch(:bcond, written, cond: :eq)
+            @primitives.load_var(ACC, var.call(:frame))
+            @emitter.emit(ASM.cmp_imm(ACC, 0))
+            @emitter.emit_branch(:bcond, written, cond: :eq)
+            @emitter.emit(ASM.sub_imm(ACC, ACC, 1))
+            emit_duty_of_frame
+            @emitter.emit(ASM.bic_imm(WRITE_REG, WRITE_REG, 3 << 6))
+            @emitter.emit(ASM.orr_reg_lsl(WRITE_REG, WRITE_REG, WORK_REG, 0))
+            @emitter.place_label(written)
+          end
+
+          # WORK_REG, a note's shapes, made the duty of the frame in ACC, where it sits in a
+          # square's control register.
+          def emit_duty_of_frame
+            @emitter.emit(ASM.and_imm(TMP, ACC, VBlank::Audio::Duty::FRAMES - 1))
+            @emitter.emit(ASM.add_reg(TMP, TMP, TMP)) # two bits a frame
+            @emitter.emit(ASM.mov_reg_lsr_reg(WORK_REG, WORK_REG, TMP))
+            @emitter.emit(ASM.and_imm(WORK_REG, WORK_REG, 3))
+            @emitter.emit(ASM.lsl_imm(WORK_REG, WORK_REG, 6))
+          end
+
+          # The pitch in WRITE_REG, a square's pitch value, made the one its wobble has it at, once
+          # the wobble's wait is over.
+          def emit_current_pitch(lane)
+            var = ->(what) { self.class.wobble_var(lane.index, what) }
+            written = @emitter.gensym
+            @primitives.load_var(WORK_REG, var.call(:vibrato))
+            @emitter.emit(ASM.and_imm(ACC, WORK_REG, VBlank::Audio::Vibrato::FOUR_BITS))
+            @emitter.emit(ASM.cmp_imm(ACC, 0))
+            @emitter.emit_branch(:bcond, written, cond: :eq)
+            @primitives.load_var(ACC, var.call(:wait))
+            @emitter.emit(ASM.cmp_imm(ACC, 0))
+            @emitter.emit_branch(:bcond, written, cond: :ne)
+            emit_moved_pitch(lane, scratch: WORK_REG)
+            @emitter.emit(ASM.lsr_imm(WRITE_REG, WRITE_REG, PITCH_BITS)) # the pitch is the low bits
+            @emitter.emit(ASM.lsl_imm(WRITE_REG, WRITE_REG, PITCH_BITS))
+            @emitter.emit(ASM.orr_reg_lsl(WRITE_REG, WRITE_REG, TMP, 0))
+            @emitter.place_label(written)
+          end
+
+          # TMP = the pitch of the note on +lane+'s voice moved by its wobble's steps, never past
+          # the voice's ends. +scratch+ is lost.
+          def emit_moved_pitch(lane, scratch:)
+            var = ->(what) { self.class.wobble_var(lane.index, what) }
+            @primitives.load_var(TMP, var.call(:pitch))
+            @primitives.load_var(scratch, var.call(:steps))
+            @emitter.emit(ASM.add_reg(TMP, TMP, scratch))
+            @emitter.emit(ASM.cmp_imm(TMP, 0))
+            @emitter.emit(ASM.mov_imm_cond(:lt, TMP, 0))
+            @emitter.emit(ASM.load_immediate(scratch, PITCH_MOST))
+            @emitter.emit(ASM.cmp_reg(TMP, scratch))
+            @emitter.emit(ASM.mov_reg_cond(:gt, TMP, scratch))
           end
 
           # A recorded part's note at the new level: the mixer voice sounding it, if it still has
@@ -3338,8 +3461,8 @@ module VBlank
           # of the interrupt's frame after the wobbles, the voices in order (Reference::Player#step_shapes).
           # A voice's tone is the two duty bits of its control register's low byte, which is written
           # alone, so neither the voice's loudness nor its note is touched, and the note is not started
-          # again. Written every frame, so a held note sounded again at a new music volume is back in
-          # its frame's shape before the frame is heard.
+          # again. A held note sounded again at a new music volume is struck in its frame's shape
+          # already, where a wake need not step this (#emit_scaled_note).
           def emit_step_shapes
             channels = (@lanes + (@effect_lanes || [])).select { |lane| shapes_on?(lane) }.uniq.sort_by(&:index)
             channels.each do |lane|
@@ -3350,11 +3473,7 @@ module VBlank
               @emitter.emit(ASM.tst_imm(WORK_REG, SHAPES_STEP))
               @emitter.emit_branch(:bcond, still, cond: :eq)
               @primitives.load_var(ACC, var.call(:frame))
-              @emitter.emit(ASM.and_imm(TMP, ACC, VBlank::Audio::Duty::FRAMES - 1))
-              @emitter.emit(ASM.add_reg(TMP, TMP, TMP)) # two bits a frame
-              @emitter.emit(ASM.mov_reg_lsr_reg(WORK_REG, WORK_REG, TMP))
-              @emitter.emit(ASM.and_imm(WORK_REG, WORK_REG, 3))
-              @emitter.emit(ASM.lsl_imm(WORK_REG, WORK_REG, 6)) # where the duty sits in the register
+              emit_duty_of_frame
               if striking? # onto a listed strike of the voice's control, if there is one
                 @emitter.emit(ASM.push(ACC))
                 @emitter.emit(ASM.mov_reg(ACC, WORK_REG))
@@ -3629,9 +3748,8 @@ module VBlank
           # Every wobbling voice moved on, at the end of the interrupt's frame, once every note due on
           # it has been written — the voices in order, as IR::Tunes::Wobble steps them. Once its wait
           # is over a voice's pitch is written every frame, its own pitch and the steps it is moved
-          # by, never past the voice's ends, and without starting the note again: so a held note the
-          # music volume started again this frame, at its own pitch, is back where its wobble has it
-          # before the frame is heard.
+          # by, never past the voice's ends, and without starting the note again. A held note the
+          # music volume starts again is struck where its wobble has it (#emit_scaled_note).
           def emit_step_wobbles
             vibrato = VBlank::Audio::Vibrato
             channels = (@lanes + (@effect_lanes || [])).select { |lane| wobbles_on?(lane) }.uniq.sort_by(&:index)
@@ -3673,14 +3791,7 @@ module VBlank
               @emitter.emit(ASM.sub_imm(ACC, ACC, 1))
               @primitives.store_var(ACC, var.call(:left))
 
-              @primitives.load_var(TMP, var.call(:pitch))
-              @primitives.load_var(WRITE_REG, var.call(:steps))
-              @emitter.emit(ASM.add_reg(TMP, TMP, WRITE_REG))
-              @emitter.emit(ASM.cmp_imm(TMP, 0))
-              @emitter.emit(ASM.mov_imm_cond(:lt, TMP, 0))
-              @emitter.emit(ASM.load_immediate(WRITE_REG, PITCH_MOST))
-              @emitter.emit(ASM.cmp_reg(TMP, WRITE_REG))
-              @emitter.emit(ASM.mov_reg_cond(:gt, TMP, WRITE_REG))
+              emit_moved_pitch(lane, scratch: WRITE_REG)
               if striking? # onto a listed strike of the voice's pitch, if there is one
                 @emitter.emit(ASM.mov_reg(ACC, TMP))
                 @emitter.emit(ASM.load_immediate(TMP, music_voice_regs(lane)[:reg_b]))

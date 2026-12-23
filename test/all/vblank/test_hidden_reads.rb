@@ -21,6 +21,8 @@ class TestHiddenReads < Minitest::Test
   # The files that read a hidden variable on purpose, each with why. A test of how a lowering keeps
   # its own state is about the hidden variable itself.
   ALLOWED = {
+    "test/lowering/gba/vblank/ir/backends/gba/test_gba_song_shape_count.rb" =>
+      "where the Advance's build keeps the count of the shapes' frames is the test, and no picture or sound entry gives it",
     "test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_sprite_place_storage.rb" =>
       "how many bytes the Color keeps a sprite place in is the test, so it names the places",
     "test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_clock.rb" =>
