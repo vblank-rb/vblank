@@ -679,6 +679,8 @@ module VBlank
       def lowering = IR::Backends::DOS
       def cartridge = Cartridge::DOSEXE
       def reading = Diagnostics::DOSReading
+      def load_emulator! = Diagnostics::Emulator.load_dos!
+      def screen_questions = Diagnostics::ScreenQuestions
 
       # Its build is not measured (Kit#measured_builds?, left false): a program's code is one segment with no
       # quick memory to fill, so running the game would choose nothing. A profile is asked for by
