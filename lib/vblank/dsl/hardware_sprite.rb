@@ -246,7 +246,7 @@ module VBlank
       # ```ruby
       # coin.scale 1.6                    # half again as big
       # coin.scale size                   # whatever `size` holds this frame
-      # coin.scale = 1.0                      # ease it back to its own size
+      # coin.scale = 1.0                  # ease it back to its own size
       # ```
       def scale(size = nil)
         ensure_scalable

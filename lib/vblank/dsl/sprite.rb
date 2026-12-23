@@ -2,7 +2,7 @@
 
 module VBlank
   module DSL
-    # Sprites
+    # A picture that moves round the screen
     #
     # A sprite is a named picture with a place of its own that moves round the screen and leaves
     # no trail. `sprite :fish, at: [x, y]` hands one back, and the game moves it by changing its

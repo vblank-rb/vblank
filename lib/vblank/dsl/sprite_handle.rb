@@ -40,8 +40,8 @@ module VBlank
         Value.new(@builder, Build.var_ref(@y_var), name: @y_var)
       end
 
-      # Sets where the sprite starts, above `game_loop`: its x, or its y, to a plain number. In game
-      # code, `hero.x = ...` takes any number the game works out.
+      # Sets the x the sprite starts at, above `game_loop`, to a plain number. In game code,
+      # `hero.x = ...` takes any number the game works out.
       #
       # ```ruby
       # hero.x = 40
@@ -57,7 +57,13 @@ module VBlank
         x.write_value(value)
       end
 
-      def y=(value) # :nodoc:
+      # Sets the y the sprite starts at, above `game_loop`, to a plain number. In game code,
+      # `hero.y = ...` takes any number the game works out.
+      #
+      # ```ruby
+      # hero.y = 60
+      # ```
+      def y=(value)
         Sprite.refuse_unplain_place!(value)
         y.write_value(value)
       end
