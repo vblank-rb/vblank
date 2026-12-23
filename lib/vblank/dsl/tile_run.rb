@@ -4,18 +4,64 @@ module VBlank
   module DSL
     # Tiles the game paints itself
     #
+    # Use them when the game works out the pixels itself: a ripple, a flame, a picture unpacked
+    # as it runs. For shapes, stamps, letters and numbers, use Builder#canvas instead, which has
+    # a word for each.
+    #
     # `tiles :box, from: list, count: n` hands one back: a run of tiles whose pixels live in the
     # game's own list.
     #
-    # Writing into the list changes nothing on screen by itself, because the screen draws its
-    # tiles out of video memory, not out of the list. #changed asks for the list to be copied
-    # there in the gap before the next frame, so the player never sees a picture half copied.
+    # Writing into the list changes nothing on screen by itself, because the screen draws its tiles
+    # out of video memory, not out of the list. #changed asks for the list to be copied there in the
+    # gap before the next frame, so the player never sees a picture half copied. Here a wave rolls
+    # through a small box: each frame the game works out every pixel, then says `changed`.
     #
-    # ```ruby
-    # box = tiles :box, from: pixels, count: 24
-    # game_loop do
-    #   type_next_letter
-    #   box.changed
+    # ```ruby picture=loop frames=64
+    # # Where the top of the water is at each of
+    # # 32 places across the box.
+    # TOPS = (0...32).map do |x|
+    #   angle = x * Math::PI / 16
+    #   (12 + 6 * Math.sin(angle)).round
+    # end
+    #
+    # VBlank.game "WAVE", consoles: %i[gba] do
+    #   screen :tiled, backdrop: rgb(3, 4, 7)
+    #   tops = table :tops, TOPS
+    #   # A box 8 tiles wide and 4 high. A tile
+    #   # is 32 bytes, and a byte is two pixels
+    #   # side by side.
+    #   pixels = list :pixels, capacity: 1024,
+    #                 width: :byte, full_of: 0
+    #   box = tiles :box, from: pixels, count: 32,
+    #       colors: %i[transparent blue white]
+    #   map = (0..3).map do |row|
+    #     (1..8).map { |col| row * 8 + col }
+    #   end
+    #   water = background :water, tiles: :box,
+    #                              map: map
+    #   water.scroll_to(-88, -64)
+    #   step = 0
+    #   func(:ripple) do
+    #     repeat(32) do |x|
+    #       top = tops[(x + step) % 32]
+    #       col = x / 4 * 32 + x % 4
+    #       repeat(32) do |y|
+    #         at = y / 8 * 256 + y % 8 * 4 + col
+    #         # each digit is a pixel's place in
+    #         # colors: 2 white, 1 blue, 0 none
+    #         pixels[at] = 0x00 if y < top
+    #         pixels[at] = 0x22 if y == top
+    #         pixels[at] = 0x11 if y > top
+    #       end
+    #     end
+    #     box.changed
+    #   end
+    #   # paint once, so the box starts full
+    #   call :ripple
+    #   game_loop do
+    #     step += 1
+    #     call :ripple
+    #   end
     # end
     # ```
     class TileRun

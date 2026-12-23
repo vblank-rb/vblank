@@ -1063,7 +1063,47 @@ module VBlank
       # Makes a light: the picture as drawn inside a circle, and darkened everywhere outside it.
       #
       # It is a lantern in a cave, a torch in a dungeon or a searchlight sweeping a yard. Declare
-      # it once, where it starts, and move it with the handle it gives back.
+      # it once, where it starts, and move it with the handle it gives back. To close the light over
+      # the whole screen, use the ready-made `iris_out`.
+      #
+      # ```ruby picture=loop frames=120
+      # VBlank.game "LANTERN", consoles: %i[gba] do
+      #   screen :tiled, backdrop: rgb(3, 4, 7)
+      #   image :stone, "#" => rgb(14, 13, 15),
+      #                 "." => rgb(7, 6, 8) do
+      #     %w[#######. #######. #######. ........
+      #        ###.#### ###.#### ###.#### ........]
+      #       .join("\n")
+      #   end
+      #   image :gem, "#" => :cyan, "o" => :white,
+      #               "." => :transparent do
+      #     %w[...##... ..#oo#.. .#oo###. #oo#####
+      #        ######## .######. ..####.. ...##...]
+      #       .join("\n")
+      #   end
+      #   # a cave wall, with gems about it
+      #   tiles :wall, "#" => :stone
+      #   background :cave, tiles: :wall,
+      #              map: ("#" * 30 + "\n") * 20
+      #   [[30, 72], [90, 96], [140, 66],
+      #    [200, 84]].each_with_index do |place, n|
+      #     sprite :"gem#{n}", image: :gem,
+      #                        at: place
+      #   end
+      #   light = spotlight at: [30, 80],
+      #                     radius: 30, dark: 80
+      #   across = 30
+      #   frame = 0
+      #   game_loop do
+      #     # over to the right and back again
+      #     across += frame < 60 ? 3 : -3
+      #     light.move_to across, 80
+      #     # and it flickers bigger and smaller
+      #     light.radius += frame % 40 < 20 ? 1 : -1
+      #     frame = (frame + 1) % 120
+      #   end
+      # end
+      # ```
       #
       # ```ruby
       # light = spotlight at: [120, 80], radius: 40, dark: 75
@@ -1073,7 +1113,7 @@ module VBlank
       # ```
       #
       # `at:`, `radius:` and `dark:` are where the light starts, applied once at power-on, the way
-      # `var` takes its starting value. The game changes the light with Spotlight#x, Spotlight#y,
+      # `var` takes its starting value. The game moves the light with Spotlight#move_to and changes
       # Spotlight#radius and Spotlight#dark. Nothing is redrawn. The console darkens the picture as
       # it draws it, so a light costs the same however much is on screen.
       #

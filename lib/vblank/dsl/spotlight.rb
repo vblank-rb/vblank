@@ -2,21 +2,67 @@
 
 module VBlank
   module DSL
-    # The game's light
+    # A circle of light on a darkened screen
     #
-    # A circle the picture is drawn as it is inside, with everything outside it darkened.
-    # Builder#spotlight hands one back.
+    # It is a lantern in a cave, a torch in a dungeon or a searchlight sweeping a yard: inside the
+    # circle the picture is as you drew it, and outside it the picture is darkened.
+    # Builder#spotlight hands one back. To close the light over the whole screen, use the ready-made
+    # `iris_out`.
+    #
+    # ```ruby picture=loop frames=120
+    # VBlank.game "LANTERN", consoles: %i[gba] do
+    #   screen :tiled, backdrop: rgb(3, 4, 7)
+    #   image :stone, "#" => rgb(14, 13, 15),
+    #                 "." => rgb(7, 6, 8) do
+    #     %w[#######. #######. #######. ........
+    #        ###.#### ###.#### ###.#### ........]
+    #       .join("\n")
+    #   end
+    #   image :gem, "#" => :cyan, "o" => :white,
+    #               "." => :transparent do
+    #     %w[...##... ..#oo#.. .#oo###. #oo#####
+    #        ######## .######. ..####.. ...##...]
+    #       .join("\n")
+    #   end
+    #   # a cave wall, with gems about it
+    #   tiles :wall, "#" => :stone
+    #   background :cave, tiles: :wall,
+    #              map: ("#" * 30 + "\n") * 20
+    #   [[30, 72], [90, 96], [140, 66],
+    #    [200, 84]].each_with_index do |place, n|
+    #     sprite :"gem#{n}", image: :gem,
+    #                        at: place
+    #   end
+    #   light = spotlight at: [30, 80],
+    #                     radius: 30, dark: 80
+    #   across = 30
+    #   frame = 0
+    #   game_loop do
+    #     # over to the right and back again
+    #     across += frame < 60 ? 3 : -3
+    #     light.move_to across, 80
+    #     # and it flickers bigger and smaller
+    #     light.radius += frame % 40 < 20 ? 1 : -1
+    #     frame = (frame + 1) % 120
+    #   end
+    # end
+    # ```
+    #
+    # The game moves the light and changes it:
     #
     # ```ruby
     # light = spotlight at: [120, 80], radius: 40, dark: 75
-    # light.move_to hero.x + 8, hero.y + 8   # the lantern goes where the hero does
-    # light.radius -= 1 if light.radius > 24          # and it shrinks
-    # light.dark = 0                         # nothing darkened: the light is out
+    # # the lantern goes where the hero does
+    # light.move_to hero.x + 8, hero.y + 8
+    # # and it shrinks
+    # light.radius -= 1 if light.radius > 24
+    # # nothing darkened: the light is out
+    # light.dark = 0
     # ```
     #
-    # Its middle, its reach and its darkness are each a Value the game reads and changes like
-    # any variable. The picture shows what they hold at the end of the frame. The light is worked
-    # out again in the gap before every frame, so moving it costs a write and nothing else.
+    # #move_to moves its middle. Its reach and its darkness are numbers the game reads and changes
+    # like any variable. The picture shows what they hold at the end of the frame. The light is
+    # worked out again in the gap before every frame, so moving it costs a write and nothing else.
     class Spotlight
       # Built by Builder#spotlight, which declares the four and what the picture makes of them.
       def initialize(x:, y:, radius:, dark:, builder:)

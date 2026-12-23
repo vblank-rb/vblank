@@ -9,29 +9,60 @@ module VBlank
     # of the sprite is a picture made of some of them. Rewrite the tiles and every pose that draws
     # them shows the new picture from the next frame on, while the poses take no room of their own.
     #
-    # ```ruby picture=still
-    # VBlank.game "TILESET", consoles: %i[gba] do
-    #   screen :tiled, backdrop: rgb(3, 4, 7)
-    #   colors :ball, %i[transparent yellow red]
-    #   # two tiles side by side: yellow, red
-    #   image :art, "#" => :yellow, "o" => :red,
-    #               colors: :ball do
-    #     "########oooooooo\n" * 8
+    # Here a ball rolls across the screen in four poses. Half way across, one load gives it
+    # stripes, and the same four poses spin on.
+    #
+    # ```ruby picture=loop frames=144
+    # # A ball 32 pixels across, cut in slices
+    # # like a cake, in four turns, one under the
+    # # other. One ball has 2 slices, one has 8.
+    # PLAIN, STRIPED = [1, 4].map do |cuts|
+    #   (0...4096).map do |at|
+    #     row, col = at.divmod(32)
+    #     x = col - 15.5
+    #     y = row % 32 - 15.5
+    #     next 0 if x * x + y * y > 240
+    #     around = Math.atan2(y, x) / Math::PI
+    #     pose = row / 32
+    #     turned = around * cuts - pose * 0.5
+    #     turned.floor.even? ? 1 : 2
     #   end
-    #   tiles = sprite_tiles :ball_tiles,
-    #                        count: 2,
-    #                        colors: :ball
-    #   # A pose of four pieces made of the
-    #   # set's two tiles: [left, top, tile].
-    #   pieces = [[0, 0, 0], [8, 0, 1],
-    #             [0, 8, 1], [8, 8, 0]]
-    #   image :ball, tiles_from: :ball_tiles,
-    #                pieces: pieces
-    #   sprite :ball, at: [112, 72]
-    #   # load the art's two tiles into the set
-    #   tiles.copy_from :art, at: 0, count: 2,
-    #                         to: 0
-    #   game_loop {}
+    # end
+    #
+    # VBlank.game "SPIN", consoles: %i[gba] do
+    #   screen :tiled, backdrop: rgb(3, 4, 7)
+    #   colors :ball, %i[transparent red white]
+    #   image :plain, width: 32, height: 128,
+    #         colors: :ball, places: PLAIN
+    #   image :striped, width: 32, height: 128,
+    #         colors: :ball, places: STRIPED
+    #   # Room for one ball: four poses of 16
+    #   # tiles each.
+    #   art = sprite_tiles :art, count: 64,
+    #                            colors: :ball
+    #   poses = (0..3).map do |n|
+    #     pieces = (0..15).map do |at|
+    #       [at % 4 * 8, at / 4 * 8, n * 16 + at]
+    #     end
+    #     image :"spin#{n}", tiles_from: :art,
+    #                        pieces: pieces
+    #   end
+    #   ball = sprite :ball, at: [-32, 64],
+    #                 frames: poses, rate: 6
+    #   frame = -1
+    #   game_loop do
+    #     frame = (frame + 1) % 144
+    #     ball.x = frame * 2 - 32
+    #     # new tiles, and the same poses spin on
+    #     if frame == 0
+    #       art.copy_from :plain, at: 0,
+    #                     count: 64, to: 0
+    #     end
+    #     if frame == 72
+    #       art.copy_from :striped, at: 0,
+    #                     count: 64, to: 0
+    #     end
+    #   end
     # end
     # ```
     #
