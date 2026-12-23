@@ -12,8 +12,9 @@ class TestPS1ColumnShapes < Minitest::Test
   SCREEN = [0, 0, 320, 240].freeze
   HEIGHTS = [1, 2, 3, 13, 64, 160, 239, 240, 241, 511, 512, 700, 1200, 5000, 100_000, 3_000_000, 2_147_483_647].freeze
   PICTURES = [1, 2, 4, 13, 64, 255, 256, 400].freeze
-  # Screen rows that may show another picture row as a tall column grows by one: the most the
-  # chip's twelve-bit step moves a boundary by as it steps down by one, a tenth of the screen.
+  # Screen rows that may show another picture row as a tall column of a picture a few rows high
+  # grows by one: the most the chip's twelve-bit step moves a boundary by as it steps down by one.
+  # A picture of more rows moves further at some heights.
   MOST_ROWS_CHANGED = 24
 
   # The picture row the chip shows at each [x, y] of one column's shapes.
