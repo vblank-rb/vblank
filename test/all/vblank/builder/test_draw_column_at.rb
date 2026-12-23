@@ -52,6 +52,67 @@ module DrawColumnAtTearFreeGames
   end
 end
 
+# Games whose columns are the interpreter's rows on every console: a column as tall as its picture
+# or twice as tall, or so tall that only one picture row can be on the screen where it is asked.
+module DrawColumnPlacingGames
+  # Eight colors down a picture two columns wide, the second column a step along.
+  ROW_COLORS = %i[red green blue white yellow cyan magenta orange].freeze
+  STEPS = (ROW_COLORS + ROW_COLORS).freeze
+  STEPS_ART = (0...16).flat_map { |row| [STEPS.fetch(row % 8), STEPS.fetch((row + 3) % 8)] }.freeze
+
+  def self.color(slice, row) = VBlank::Testing.shown(STEPS.fetch(((row % 16) + (slice * 3)) % 8))
+
+  private def placed_program(tear_free:, camera_at: nil)
+    VBlank.game("COLUMNS", consoles: [game_console]) do
+      screen :bitmap, tear_free: tear_free
+      image :steps, width: 2, height: 16, data: STEPS_ART
+      above = var :above, -5
+      over = var :over, 7
+      game_loop do
+        clear_screen :gray
+        draw_column_at :steps, slice: 0, x: 10, top: 20, height: 16
+        draw_column_at :steps, slice: 1, x: 12, top: above, height: 32, width: 3
+        draw_column_at :steps, slice: over, x: 20, top: screen_height - 10, height: 16
+        draw_column_at :steps, slice: -over, x: screen_width - 3, top: 40, height: 16, width: 6
+        draw_column_at :steps, slice: 0, x: -2, top: 60, height: 16, width: 5
+        draw_column_at :steps, slice: 0, x: 40, top: 0, height: 0
+        draw_column_at :steps, slice: 0, x: 40, top: 0, height: above
+        inside 60, 50, 6, 20 do
+          draw_column_at :steps, slice: 1, x: 58, top: 45, height: 32, width: 12
+        end
+        camera camera_at, 2 if camera_at
+      end
+    end.program(console: game_console)
+  end
+
+  # A picture of one row is that row at any height.
+  TALL_HEIGHTS = [241, 511, 512, 700, 1200, 100_000, 5_000_000, 2_147_483_647].freeze
+  # The heights whose column's end is brought back on to the screen. The largest one's is asked by
+  # the test of each console that draws it there.
+  END_HEIGHTS = TALL_HEIGHTS.take(7).freeze
+
+  private def tall_program
+    VBlank.game("TALLCOL", consoles: [game_console]) do
+      screen :bitmap, tear_free: true
+      image :one, width: 2, height: 1, data: %i[red green]
+      image :two, width: 1, height: 2, data: %i[blue yellow]
+      tall = var :tall, 0
+      game_loop do
+        clear_screen :gray
+        TALL_HEIGHTS.each_with_index do |height, n|
+          tall = height
+          draw_column_at :one, slice: 0, x: n * 8, top: 0, height: tall, width: 2
+          # The column's last hundred rows on the screen.
+          draw_column_at :one, slice: 1, x: (n * 8) + 4, top: 100 - tall, height: tall, width: 2 if n < END_HEIGHTS.length
+        end
+        # Far above the screen's end of a picture row: only the first row, then only the second.
+        draw_column_at :two, slice: 0, x: 200, top: 0, height: 2000
+        draw_column_at :two, slice: 0, x: 204, top: -1700, height: 2000
+      end
+    end.program(console: game_console)
+  end
+end
+
 # One column of a picture, stretched to a height the game works out — what a first-person view
 # is made of, and what a scaled sprite is.
 #
@@ -116,6 +177,68 @@ class TestDrawColumnAt < Minitest::Test
                  column_on_screen(run, 10, 0, 8).map { |c| c == :other ? :other : c }
     assert_equal VBlank::Testing.shown(:gray), run.screen.pixel(10, 3),
                  "the see-through rows must show what was already there"
+  end
+
+  include DrawColumnPlacingGames
+
+  private def assert_columns_land(run, dx = 0, dy = 0)
+    color = ->(slice, row) { DrawColumnPlacingGames.color(slice, row) }
+    gray = VBlank::Testing.shown(:gray)
+    pixel = ->(x, y) { run.screen.pixel(x - dx, y - dy) }
+    wide = VBlank::Console.described(game_console).screen_width
+    tall = VBlank::Console.described(game_console).screen_height
+    assert_equal color.call(0, 0), pixel.call(10, 20)
+    assert_equal color.call(0, 15), pixel.call(10, 35)
+    assert_equal gray, pixel.call(10, 36)
+    assert_equal gray, pixel.call(11, 20), "one column is one pixel wide"
+    # From above the screen, twice the height: row 2 of the screen is row 3 of the picture.
+    [12, 13, 14].each { |x| assert_equal color.call(1, 3), pixel.call(x, 2) }
+    assert_equal color.call(1, 15), pixel.call(12, 26)
+    assert_equal gray, pixel.call(12, 27)
+    # Off the bottom, and a slice past the picture's last is the last.
+    assert_equal color.call(1, 9), pixel.call(20, tall - 1)
+    # Off the right and the left, and a slice below nought is the first.
+    assert_equal color.call(0, 3), pixel.call(wide - 3, 43)
+    assert_equal color.call(0, 3), pixel.call(wide - 1, 43)
+    assert_equal color.call(0, 4), pixel.call(dx.zero? ? 0 : 2, 64)
+    assert_equal gray, pixel.call(3, 64)
+    assert_equal gray, pixel.call(40, 2), "a height of nought or below draws nothing"
+    # Held inside the rectangle, on every side.
+    assert_equal color.call(1, 2), pixel.call(60, 50)
+    assert_equal color.call(1, 12), pixel.call(65, 69)
+    [[59, 50], [66, 50], [60, 49], [60, 70]].each { |x, y| assert_equal gray, pixel.call(x, y), "outside at #{x}, #{y}" }
+  end
+
+  def test_a_column_lands_where_its_numbers_put_it
+    assert_columns_land(game_player.run(placed_program(tear_free: false), frames: 3))
+  end
+
+  def test_a_column_lands_there_on_the_tear_free_screen_too
+    assert_columns_land(game_player.run(placed_program(tear_free: true), frames: 4))
+  end
+
+  def test_the_camera_moves_the_picture_the_columns_are_in
+    assert_columns_land(game_player.run(placed_program(tear_free: true, camera_at: 1), frames: 6), 1, 2)
+  end
+
+  def test_a_column_far_taller_than_the_screen_still_draws
+    run = game_player.run(tall_program, frames: 4)
+    red, green, blue, yellow, gray = %i[red green blue yellow gray].map { |name| VBlank::Testing.shown(name) }
+
+    last = VBlank::Console.described(game_console).screen_height - 1
+    DrawColumnPlacingGames::TALL_HEIGHTS.each_with_index do |height, n|
+      [0, 120, last].each { |y| assert_equal red, run.screen.pixel((n * 8) + 1, y), "height #{height}, row #{y}" }
+      assert_equal gray, run.screen.pixel((n * 8) + 2, 0)
+      next if n >= DrawColumnPlacingGames::END_HEIGHTS.length
+
+      assert_equal green, run.screen.pixel((n * 8) + 5, 0), "height #{height}, its end"
+      assert_equal green, run.screen.pixel((n * 8) + 5, 99), "height #{height}, its end"
+      assert_equal gray, run.screen.pixel((n * 8) + 5, 100), "height #{height}, past its end"
+    end
+    [0, last].each do |y|
+      assert_equal blue, run.screen.pixel(200, y)
+      assert_equal yellow, run.screen.pixel(204, y)
+    end
   end
 end
 

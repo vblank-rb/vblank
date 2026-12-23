@@ -146,7 +146,6 @@ module VBlank
           # the PlayStation does it; test_ps1_kind_coverage.rb holds the list and the kind lists above to every
           # kind there is.
           NOT_LOWERED_YET = Ractor.make_shareable({
-                                                    "the painted (bitmap) screen" => %i[draw_column_at],
                                                     "fades, lights and screen effects" => %i[pixelate shade_outside],
                                                     "sprites and tiled backgrounds" => %i[copy_tiles box_background
                                                                                           copy_owed_tiles load_sprite_tiles affine_background

@@ -40,6 +40,7 @@ require_relative "ps1/wake_order" # those arrivals held to the order the interpr
 require_relative "ps1/line_clock" # the line timer's lines on the console's clock, from the interrupts it raised
 require_relative "ps1/wake_moments" # the wakes and the chip's key writes held to those lines
 require_relative "ps1/headless_run"
+require_relative "ps1/column_shapes"    # The shapes a stretched column is drawn as
 require_relative "ps1/polygon_fill" # the chip's fill of a triangle, the answer key the checked run draws faces with
 require_relative "ps1/semi_transparency" # the chip's mix of a see-through texel, the answer key the checked run mixes with
 require_relative "ps1/checked_run"
@@ -165,6 +166,7 @@ module VBlank
                                              channel_fades: PaletteWalk.channel_fades?(program),
                                              collides: lowering.collides?, by_number: by_number, over_picture: over_picture,
                                              camera: camera,
+                                             columns: program.walk.any? { |node| node.kind == :draw_column_at },
                                              count_at: (lowering.variables.fetch(IR::Frames::COUNT) if counted), disc: rooms.any?)
           # Everything has its place by now, so the program goes where the places end (Memory#program_at).
           late = Runtime.late_sections(memory, faces: lowering.fills_faces?)

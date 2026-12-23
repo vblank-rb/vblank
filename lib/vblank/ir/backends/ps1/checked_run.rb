@@ -29,6 +29,7 @@ module VBlank
           def initialize(save: SaveImage.new)
             super
             @faces = FacesByChip.new(PolygonFill.new)
+            @columns = ColumnsByChip.new(PolygonFill.new, ColumnShapes)
           end
 
           # The faces drawn on the interpreter's side with +polygon_fill+ (a PS1::PolygonFill)
@@ -36,6 +37,14 @@ module VBlank
           # catches one. Returns self.
           def use_polygon_fill(polygon_fill)
             @faces = FacesByChip.new(polygon_fill)
+            @columns = ColumnsByChip.new(polygon_fill, ColumnShapes)
+            self
+          end
+
+          # Stretched columns drawn on the interpreter's side as the shapes +shapes+ gives, in place
+          # of ColumnShapes: a wrong one shows the run catches it.
+          def use_column_shapes(shapes)
+            @columns = ColumnsByChip.new(PolygonFill.new, shapes)
             self
           end
 
@@ -48,6 +57,7 @@ module VBlank
           def prepare_interpreter(interpreter)
             super
             interpreter.fill_faces_with(@faces)
+            interpreter.fill_columns_with(@columns)
             interpreter.mix_see_through_with(SemiTransparency)
             interpreter.play_sound_through_stopped_pass(@stopped_pass_frames) if @stopped_pass_frames
             calls = call_moments
@@ -257,6 +267,37 @@ module VBlank
               return "#{where}: the sound chip: #{wrong.join(', ')}"
             end
             nil
+          end
+
+          # Reference#fill_columns_with's filler: one stretched column as the chip fills the shapes
+          # the runtime sends for it (ColumnShapes).
+          class ColumnsByChip
+            def initialize(polygon_fill, shapes)
+              @polygon_fill = polygon_fill
+              @shapes = shapes
+            end
+
+            # +picture+ drawn on +screen+ (a Reference::Framebuffer): its column +slice+, +height+ rows
+            # tall and +width+ wide at (+x+, +top+), each shape held to the rows drawing is held to.
+            def fill_column(screen, picture:, pixels:, slice:, x:, top:, height:, width:)
+              area = screen.area || [0, 0, screen.width, screen.height]
+              drawing_area = [area[0], area[1], area[2] - 1, area[3] - 1]
+              rows = ColumnShapes.band_rows(picture.height)
+              quads = @shapes.quads(picture_height: picture.height, slice: slice, x: x, top: top, height: height,
+                                    width: width, area: area)
+              quads.each do |quad|
+                band_rows = [rows, picture.height - quad.band].min
+                corners = quad.corners
+                [corners[0, 3], corners[1, 3]].each do |triangle|
+                  @polygon_fill.fill(triangle, drawing_area) do |px, py, u, v, _c|
+                    row = ColumnShapes.source_row(v, band: quad.band, rows: band_rows, picture_height: picture.height)
+                    at = ((row * picture.width) + u) * 2
+                    color = pixels.getbyte(at) | (pixels.getbyte(at + 1) << 8)
+                    screen.set_pixel(px, py, color) unless picture.transparent && color == picture.transparent
+                  end
+                end
+              end
+            end
           end
 
           # Reference#fill_faces_with's filler: one face as the chip fills it.

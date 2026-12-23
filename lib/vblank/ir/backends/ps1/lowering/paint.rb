@@ -16,7 +16,7 @@ module VBlank
           module Paint
             STATEMENT_KINDS = %i[
               screen clear_screen fill_rect draw_rect_at pixel inside blit blit_pose draw_text
-              draw_digit save_region restore_region
+              draw_digit save_region restore_region draw_column_at
             ].freeze
 
             def emit_paint_statement(node)
@@ -33,6 +33,7 @@ module VBlank
               when :draw_digit then emit_draw_digit(node)
               when :save_region then emit_save_region(node)
               when :restore_region then emit_restore_region(node)
+              when :draw_column_at then emit_draw_column_at(node)
               else raise LoweringError, "no writer here for #{node.kind.inspect}"
               end
             end
@@ -50,6 +51,48 @@ module VBlank
               patch = patch_for(node.buffer)
               runtime_call("rt_paint_restore", [build_value_node(node.x), build_value_node(node.y), Build.int(patch.state),
                                                 Build.int(patch.corner)])
+            end
+
+            # Reference#exec_draw_column_at: the column drawn by the graphics chip
+            # (Runtime::Columns). The height is worked out first, then the picture column, x and the
+            # top row, as the interpreter works them out. A width past any screen is held to 2^30,
+            # which draws the same.
+            def emit_draw_column_at(node)
+              runtime_call("rt_column", [node.height, node.slice, node.x, node.top, register_column_picture(node.name),
+                                         Build.int([node.width || 1, MOST_COLUMN_WIDTH].min)])
+            end
+
+            MOST_COLUMN_WIDTH = 1 << 30
+
+            # The textures a stretched column of the picture +name+ is drawn from, kept once: for
+            # each band of its rows (ColumnShapes), a texture for each piece across it, stored
+            # upside down.
+            def register_column_picture(name)
+              picture = column_pictures[name] ||= begin
+                image = @cache.image(picture_named(name))
+                band_rows = ColumnShapes.band_rows(image.height)
+                entries = (0...image.height).step(band_rows).flat_map do |band|
+                  (0...image.width).step(ColumnShapes::PIECE_TEXELS).map { |left| column_texture(image, band, band_rows, left) }
+                end
+                ColumnPicture.new(label: "paint column #{column_pictures.length}", image: image, band_rows: band_rows, textures: entries)
+              end
+              LabelAddress.new(picture.label)
+            end
+
+            ColumnPicture = Data.define(:label, :image, :band_rows, :textures)
+
+            def column_pictures = (@column_pictures ||= {})
+
+            # One piece of one band: the rows ColumnShapes.source_row names, the band upside down.
+            def column_texture(image, band, band_rows, left)
+              rows = [band_rows, image.height - band].min
+              across = [ColumnShapes::PIECE_TEXELS, image.width - left].min
+              colors = Array.new(across * (rows + 1)) do |at|
+                row = ColumnShapes.source_row(at / across, band: band, rows: rows, picture_height: image.height)
+                place = (row * image.width) + left + (at % across)
+                painted_color(image.color_at(place)) if image.drawn_at?(place)
+              end
+              texture_memory.add_texture(width: across, height: rows + 1, colors: colors)
             end
 
             # A patch: where its state is in RAM (Runtime::Paint::PATCH_STATE_BYTES), where it is in video RAM
@@ -146,6 +189,7 @@ module VBlank
                 tables.label(list)
                 tables.data_words(labels.length, *labels)
               end
+              column_pictures.each_value { |picture| write_column_table(tables, picture) }
               tables.label("paint uploads")
               copies = texture_memory.uploads.each_with_index.map do |upload, number|
                 tables.data_words((upload.y << 16) | upload.x, (upload.height << 16) | upload.width, "paint texels #{number}",
@@ -157,6 +201,19 @@ module VBlank
             end
 
             private
+
+            # A stretched column's table, as Runtime::Columns reads it.
+            def write_column_table(tables, picture)
+              pieces = (picture.image.width + ColumnShapes::PIECE_TEXELS - 1) / ColumnShapes::PIECE_TEXELS
+              tables.label(picture.label)
+              tables.data_halves(picture.image.width, picture.image.height, picture.band_rows, pieces)
+              picture.textures.each do |texture|
+                tables.data_words((texture.draw_mode & TEXTURE_PAGE_BITS) << 16, texture.texture_corner)
+              end
+            end
+
+            # The bits of a draw mode a textured shape names its page by.
+            TEXTURE_PAGE_BITS = 0x9FF
 
             # The numbers' colour table, once every colour the game draws has its number.
             def fill_numbers_table

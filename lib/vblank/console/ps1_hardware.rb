@@ -275,6 +275,9 @@ module VBlank
       # carrying the colour table in its top half and the second's the texture page (the draw mode's
       # bits 0 to 8). The place on the picture steps straight across it from the corners'.
       GP0_TEXTURED_TRIANGLE = 0x25 << 24
+      # A textured quad, each texel copied as it is (raw): corners as a textured triangle's, four of
+      # them, drawn as the triangle of the first three and the triangle of the last three.
+      GP0_TEXTURED_QUAD_RAW = 0x2D << 24
       # A shaded textured triangle: each corner's colour (red, green and blue, a byte each, in the low 24
       # bits; the first's in the command word itself) before its place, and each texel multiplied by the
       # colour stepped across the triangle, 80h the texel as it is (psx-spx, "GPU Render Polygon Commands").

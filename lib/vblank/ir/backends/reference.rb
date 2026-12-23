@@ -610,6 +610,15 @@ module VBlank
           self
         end
 
+        # Draw each stretched column the way a console's chip does, not by #exec_draw_column_at's
+        # own rule: +filler+ is handed the picture, the column of it, and where the column stands,
+        # every number still the interpreter's, and paints it on the screen (PS1::CheckedRun).
+        # Returns self.
+        def fill_columns_with(filler)
+          @column_filler = filler
+          self
+        end
+
         # Mix each see-through layer the way a console's chip does, not by Framebuffer#mix_see_through's
         # own rule: +mixer+'s mix(color, under, near, far) gives the colour a pixel of the layer shows over
         # what is under it, at its two shares in sixteenths. Which pixels are mixed, with what and at what
@@ -4043,11 +4052,15 @@ module VBlank
           slice = eval_value(node.slice).clamp(0, bmp.width - 1)
           x = eval_value(node.x)
           top = eval_value(node.top)
-          step = (bmp.height << FIXED) / height
-
           # Every pixel across the strip shows the same picture column at the same height, so
           # the walk is done once and its answer written across.
           width = node.width || 1
+          if @column_filler
+            return @column_filler.fill_column(@screen, picture: bmp, pixels: pixels, slice: slice, x: x, top: top,
+                                                       height: height, width: width)
+          end
+
+          step = (bmp.height << FIXED) / height
 
           # Only the rows that show. A wall you are nose-to-nose with is many times taller
           # than the screen, and walking its rows to throw them away is work that grows with

@@ -45,19 +45,9 @@ class TestPS1KindCoverage < Minitest::Test
     end
   end
 
-  # A painted screen, then +play+ each pass.
-  private def on_paint(&play)
-    proc do
-      screen :bitmap
-      image(:pic, "#" => :green) { (["########"] * 8).join("\n") }
-      instance_exec(&play)
-    end
-  end
-
   # A one-line game of each verb VERBS_NOT_MADE_YET lists.
   private def not_made_yet_games
     {
-      draw_column_at: on_paint { game_loop { draw_column_at :pic, slice: 0, x: 10, top: 10, height: 8 } },
       pixelate: on_tiles { game_loop { pixelate 4 } },
       pixelate_in: on_tiles { game_loop { pixelate_in } },
       pixelate_out: on_tiles { game_loop { pixelate_out } },

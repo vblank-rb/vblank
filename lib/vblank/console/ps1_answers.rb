@@ -82,7 +82,8 @@ module VBlank
         pixel: works,
         fill_rect: works,
         draw_rect_at: works,
-        draw_column_at: works(NOT_MADE),
+        draw_column_at: works("the graphics chip stretches the column, so which row of the picture a screen row " \
+                              "shows can be a row apart from the other builds'."),
         place: works("a place is data in the program."),
         viewer: works("a viewer is variables."),
         change_picture: works("every picture the place lists is in video memory from the start, so a change " \
@@ -390,7 +391,6 @@ module VBlank
       # (Lowering#refuse_unmade_parts!). A verb is here when a game that uses it reaches a step of the
       # part; test_ps1_kind_coverage.rb holds the parts to the lowering's.
       VERBS_NOT_MADE_YET = Ractor.make_shareable({
-        "the painted (bitmap) screen" => %i[draw_column_at],
         "fades, lights and screen effects" => %i[pixelate pixelate_in pixelate_out spotlight iris_in iris_out],
         "sprites and tiled backgrounds" => %i[canvas tile_pictures sprite_tiles picture_groups pulse],
         "save memory" => %i[save_var save_data save_list saves_keep_everything],

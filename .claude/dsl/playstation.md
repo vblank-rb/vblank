@@ -36,7 +36,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `pixel` — works: the same as on the Advance.
 - `fill_rect` — works: the same as on the Advance.
 - `draw_rect_at` — works: the same as on the Advance.
-- `draw_column_at` — works: this build does not make it yet. The build refuses a game that uses it and says why (see Not made yet).
+- `draw_column_at` — works: the graphics chip stretches the column, so which row of the picture a screen row shows can be a row apart from the other builds'.
 - `place` — works: a place is data in the program.
 - `viewer` — works: a viewer is variables.
 - `change_picture` — works: every picture the place lists is in video memory from the start, so a change copies nothing.
@@ -171,7 +171,6 @@ and shape that much faster.
 An answer above is what the PlayStation does with a verb. The build for it is still growing,
 and a game that reaches one of these steps is refused, naming the step, until it is made.
 
-- the painted (bitmap) screen: the verbs `draw_column_at`; the steps `draw_column_at`
 - fades, lights and screen effects: the verbs `pixelate`, `pixelate_in`, `pixelate_out`, `spotlight`, `iris_in`, `iris_out`; the steps `pixelate`, `shade_outside`
 - sprites and tiled backgrounds: the verbs `canvas`, `tile_pictures`, `sprite_tiles`, `picture_groups`, `pulse`; the steps `copy_tiles`, `box_background`, `copy_owed_tiles`, `load_sprite_tiles`, `affine_background`, `scroll_rows`, `show_held_tiles`, `show_picture_group`
 - save memory: the verbs `save_var`, `save_data`, `save_list`, `saves_keep_everything`; the steps `save_init`, `save_store`, `save_write`, `save_erase`, `save_read`, `save_sum`, `save_load_list`, `save_store_list`
