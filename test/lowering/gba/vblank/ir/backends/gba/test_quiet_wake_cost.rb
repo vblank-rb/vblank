@@ -14,6 +14,8 @@ class TestQuietWakeCost < Minitest::Test
   # The driver's wake over the old sound's blank, in instructions a frame: its own counts and
   # ticks. Raise it only for work the sound needs.
   DRIVER_OVER_OLD = 100
+  # A tune already playing, named `this_frame: true` again: a few compares, no request.
+  NAMED_AGAIN = 32
 
   private def instructions_a_frame(driver:, names:)
     notes = (0..7).map { |at| Score::Note.new(at: at * 24, key: :C4) }
@@ -39,5 +41,12 @@ class TestQuietWakeCost < Minitest::Test
   def test_a_quiet_wake_costs_little_more_than_the_old_blank
     over = instructions_a_frame(driver: true, names: :plain) - instructions_a_frame(driver: false, names: :plain)
     assert_operator over, :<=, DRIVER_OVER_OLD
+  end
+
+  def test_naming_the_tune_that_is_playing_this_frame_costs_next_to_nothing
+    [false, true].each do |driver|
+      over = instructions_a_frame(driver: driver, names: :this_frame) - instructions_a_frame(driver: driver, names: :never)
+      assert_operator over, :<=, NAMED_AGAIN, "driver: #{driver}"
+    end
   end
 end

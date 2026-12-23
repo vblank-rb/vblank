@@ -202,6 +202,59 @@ class TestGBAThisFrameOnABlankWokenDriver < Minitest::Test
     end
   end
 
+  # A game whose pass NAMING names the tune `this_frame:` and, with +every+, each pass after it
+  # names it again. +plays_once+ makes the tune one that ends, its last note running to the end.
+  # +noise+ asks for the game's own noise in the pass twenty on, ahead of the name, and +again+
+  # names the tune in that pass; the pass then works for +turns+.
+  private def naming(sound, every: false, plays_once: false, noise: false, again: true, turns: 0)
+    notes = %i[C4 D4 E4 F4].each_with_index.map { |key, at| Note.new(at: at * 3, key: key, length: 3) }
+    tune = Score.new(tempo: A_TICK_A_FRAME, length: 12, plays_once: plays_once, parts: [Part.new(notes: notes)])
+    rate = FRAME_RATE
+    VBlank.build("NAMING", console: :gba, out: nil, err: nil) do
+      screen :bitmap
+      enable_sound
+      sound == :driver ? sound_driver(interrupts_per_second: rate) : legacy_sound
+      music = songs :music, [tune]
+      count = var(:count, 0)
+      work = var(:work, 0)
+      asked = var(:asked, 0)
+      game_loop do
+        count += 1
+        if count == NAMING
+          asked += 1
+          music.play 0, this_frame: true
+        end
+        if noise && count == NAMING + 20
+          self.noise :hit
+          music.play 0, this_frame: true if again
+          repeat(turns) { work += 1 }
+        elsif every && count > NAMING
+          music.play 0, this_frame: true
+        end
+        wait_vblank
+      end
+    end
+  end
+
+  NAMING = 3
+
+  # The pass after its last note takes the start's full path, which silences it at that call, a
+  # frame before the wake would: the interpreter stops it there too.
+  def test_a_tune_that_has_ended_and_is_named_again_stops_at_that_call
+    %i[legacy driver].each do |sound|
+      once = writes_by_frame(naming(sound, plays_once: true)).keys.max
+      assert_equal once - 1, writes_by_frame(naming(sound, every: true, plays_once: true)).keys.max, sound.to_s
+    end
+  end
+
+  # A call for the tune already playing starts nothing, so it brings nothing forward: the game's
+  # own sound asked before it is struck where the driver strikes it, at the pass's end.
+  def test_a_call_for_the_tune_already_playing_leaves_the_game_s_own_sound_to_the_pass_s_end
+    long = { noise: true, turns: 80_000 }
+    without = writes_by_frame(naming(:driver, **long, again: false))
+    assert_equal without, writes_by_frame(naming(:driver, **long, again: true))
+  end
+
   def test_a_frame_late_is_told_apart
     old = writes_by_frame(game(:legacy, %i[now], turns: PLACES.fetch(:mid_screen)))
     refute_equal old, writes_by_frame(game(:driver, %i[now_as_plain], turns: PLACES.fetch(:mid_screen)))

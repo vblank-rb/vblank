@@ -1311,8 +1311,43 @@ module VBlank
             number = @song_numbers.fetch(node.name) do
               raise LoweringError, "play_song for undefined song #{node.name.inspect}"
             end
+            done = @emitter.gensym
+            emit_branch_if_song_already_named(node, done) { @emitter.emit(ASM.load_immediate(ACC, number)) }
             @requests.emit_send_at(SoundRequests::SONG, number, node.sent_after_rows)
             emit_call_start_song_here if node.this_frame
+            @emitter.place_label(done)
+          end
+
+          # A tune asked for `this_frame:` that is already the one named and playing, with no
+          # request waiting, no stop since and its end not reached, has nothing to start: go to
+          # +label+, past the request and the start. A game may name its tune every pass. The block
+          # puts the tune's number in ACC, where it is not there already. Uses TMP and ADDR.
+          def emit_branch_if_song_already_named(node, label)
+            return unless node.this_frame && !node.sent_after_rows
+
+            ask = @emitter.gensym
+            yield
+            @primitives.load_var(TMP, SoundRequests::ASKED)
+            @emitter.emit(ASM.cmp_imm(TMP, 0))
+            @emitter.emit_branch(:bcond, ask, cond: :ne)
+            [MUSIC_WANTED, MUSIC_PLAYING].each do |name|
+              @primitives.load_var(TMP, name)
+              @emitter.emit(ASM.cmp_reg(TMP, ACC))
+              @emitter.emit_branch(:bcond, ask, cond: :ne)
+            end
+            if @any_plays_once # one that has ended: the start keeps it silent, here and now
+              @primitives.load_var(TMP, MUSIC_ENDED)
+              @emitter.emit(ASM.cmp_reg(TMP, ACC))
+              @emitter.emit_branch(:bcond, ask, cond: :eq)
+            end
+            if @counts_stops
+              @primitives.load_var(TMP, MUSIC_STOPS)
+              @primitives.load_var(ADDR, MUSIC_STOPS_SEEN)
+              @emitter.emit(ASM.cmp_reg(TMP, ADDR))
+              @emitter.emit_branch(:bcond, ask, cond: :ne)
+            end
+            @emitter.emit_branch(:b, label)
+            @emitter.place_label(ask)
           end
 
           # `this_frame: true`: everything asked for is acted on, and the tune just named starts
@@ -1335,8 +1370,11 @@ module VBlank
             if fixed
               return unless fixed.between?(0, count - 1)
 
+              done = @emitter.gensym
+              emit_branch_if_song_already_named(node, done) { @emitter.emit(ASM.load_immediate(ACC, base + fixed)) }
               @requests.emit_send_at(SoundRequests::SONG, base + fixed, node.sent_after_rows)
               emit_call_start_song_here if node.this_frame
+              @emitter.place_label(done)
               return
             end
 
@@ -1348,6 +1386,7 @@ module VBlank
             @emitter.emit(ASM.cmp_reg(ACC, TMP))
             @emitter.emit_branch(:bcond, none, cond: :ge)     # past the last song
             @primitives.emit_add_const(ACC, ACC, base, TMP)
+            emit_branch_if_song_already_named(node, none) {}
             @requests.emit_send_worked_out_at(SoundRequests::SONG, node.sent_after_rows)
             emit_call_start_song_here if node.this_frame
             @emitter.place_label(none)
