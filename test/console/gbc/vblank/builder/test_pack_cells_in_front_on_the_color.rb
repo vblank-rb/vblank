@@ -9,4 +9,5 @@ require "pack_cells_in_front_tests"
 class TestPackCellsInFrontOnTheColor < Minitest::Test
   include PackCellsInFrontTests
   include PackSpriteInFrontRefusedTests
+  include PackCellsInFrontOnAPaintedScreenTests
 end

@@ -75,6 +75,7 @@ class TestSNESCellsInFront < Minitest::Test
       vram, = memories_after(folder, program)
 
       assert_equal marks, cell_priorities(vram, layer: 1)
+      SNES::CheckedRun.new.run(program, frames: 4)
     end
   end
 

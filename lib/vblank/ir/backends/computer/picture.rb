@@ -192,11 +192,13 @@ module VBlank
           # frame — for scenery that can look different next frame, a fade placed in the stack,
           # what is seen through a layer changing while nothing moves, or scenery a named layer
           # puts in front of a sprite — rather than sprites drawn straight onto a picture that
-          # stays.
+          # stays. Cells in front need it only for sprites to go under: with none, a rebuild the
+          # game did not ask for clears a painted screen and shows backgrounds not put up yet.
           def rebuilt_every_frame?
+            sprites = @program.walk.any? { |node| node.kind == :object }
             @program.walk.any? do |node|
               REBUILT_FOR.include?(node.kind) || (node.kind == :fade && node.under) ||
-                (node.kind == :background && (node.hides_sprites || node.cells_in_front?))
+                (node.kind == :background && (node.hides_sprites || (sprites && node.cells_in_front?)))
             end ||
               see_through_picture_changes? ||
               Stacking.scenery_over_objects?(@stacking.depths, scenery: @stacking.scenery, objects: @stacking.objects)

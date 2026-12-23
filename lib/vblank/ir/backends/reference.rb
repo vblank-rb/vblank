@@ -2083,6 +2083,7 @@ module VBlank
 
           stamp_background(node)
           in_stack_order(over).each { |bg| stamp_background(bg) }
+          repaint_marked_cells
         end
 
         # A scene's scenery replaces the scene before's, rather than being drawn over it (see
@@ -2103,6 +2104,7 @@ module VBlank
           @scene_fb = nil
           @screen.clear(@backdrop)
           in_stack_order(kept).each { |bg| stamp_background(bg) }
+          repaint_marked_cells
           request_repaint if placed_fade_in_picture?
           true
         end
@@ -3006,9 +3008,9 @@ module VBlank
         # priority bit in each cell draws (the Genesis: the planes' marked cells over every sprite
         # and every cell not marked, plane A's over plane B's), with every sprite in front of every
         # background, which is the only stack such a console's build draws.
-        def paint_cells_in_front(levels, kept)
+        def paint_cells_in_front(levels, kept, of: showing_scenery)
           (0...levels.count).each do |level|
-            showing_scenery.each do |bg|
+            of.each do |bg|
               next if bg.bar? || levels.of_scenery(bg) != level || bg.in_front.nil? || bg.in_front.empty?
 
               set_blend_for(bg.name, kept)
@@ -3020,6 +3022,18 @@ module VBlank
               end
             end
           end
+        end
+
+        # A stamp of a later background covers the cells in front of those already up, so their
+        # marked cells are painted again over the stamps. The view is not built again for it: that
+        # would show backgrounds not put up yet, and clear a painted screen. A painted screen is
+        # one picture, where what is put up later is drawn over what was there.
+        def repaint_marked_cells
+          return if painted_screen? || @bg_shown.none?(&:cells_in_front?)
+
+          up = showing_scenery.select { |bg| @bg_shown.include?(bg) }
+          paint_cells_in_front(@picture.depths, nil, of: up)
+          @screen.set_paint_see_through(nil)
         end
 
         # Sprites in front (Nodes::Object#in_front): once everything else is painted, each sprite

@@ -9,5 +9,6 @@ require "pack_cells_in_front_tests"
 # test/pack_cells_in_front_tests.rb.
 class TestPackCellsInFrontOnTheSuperNintendo < Minitest::Test
   include PackCellsInFrontTests
+  include PackCellsInFrontUnderABackgroundTests
   include PackSpriteInFrontRefusedTests
 end

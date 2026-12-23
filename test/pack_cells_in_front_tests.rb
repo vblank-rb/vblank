@@ -302,6 +302,153 @@ module PackCellsInFrontTests
   end
 end
 
+# Played on each console whose build draws a cell in front of the sprites and shows a second
+# background over the first (the Color shows one): a plain background declared after the marked
+# one covers its other cells and not those in front.
+module PackCellsInFrontUnderABackgroundTests
+  include PackCellsInFrontGames
+
+  def test_cells_in_front_stay_over_a_background_declared_after_theirs
+    Dir.mktmpdir do |folder|
+      [false, true].each do |walker|
+        game = covered_game(folder, walker: walker)
+        wanted = covered_pixels(walker: walker)
+        [1, 4].each do |frames|
+          screen = game_player.run(game, frames: frames).screen
+
+          assert_equal wanted, shown_pixels(screen, wanted), "frame #{frames}, #{walker ? 'a' : 'no'} sprite"
+        end
+      end
+    end
+  end
+
+  # A background declared four frames after the marked one is not on the screen before then.
+  def test_a_background_put_up_later_does_not_show_before_it_is_put_up
+    Dir.mktmpdir do |folder|
+      game = covered_game(folder, walker: false, frames_before_floor: 4)
+      # Alone, the marked background shows every cell, and the backdrop where a cell draws nothing.
+      marked_alone = covered_pixels(walker: false).to_h do |(x, y), _|
+        tile, = CELLS.fetch(((y / 8) * ACROSS) + (x / 8))
+        place = PLACES.fetch(tile).fetch(((y % 8) * 8) + (x % 8))
+        [[x, y], place.zero? ? 0 : BANKS.fetch(0).fetch(place)]
+      end
+      [1, 2, 3].each do |frames|
+        screen = game_player.run(game, frames: frames).screen
+
+        assert_equal marked_alone, shown_pixels(screen, marked_alone), "frame #{frames}"
+      end
+      wanted = covered_pixels(walker: false)
+      screen = game_player.run(game, frames: 7).screen
+
+      assert_equal wanted, shown_pixels(screen, wanted)
+    end
+  end
+
+  # A scene's status bar coming down puts the backgrounds every screen shows up again, and the
+  # cells in front stay over the one declared after theirs.
+  def test_cells_in_front_stay_over_a_later_background_after_a_scene_change
+    Dir.mktmpdir do |folder|
+      game = covered_game(folder, walker: false, scenes: true)
+      wanted = covered_pixels(walker: false)
+      screen = game_player.run(game, frames: 8).screen
+
+      assert_equal wanted, shown_pixels(screen, wanted)
+    end
+  end
+
+  # The made-up map with its cells in front and a background of red all over declared after it,
+  # and with +walker+ the sprite over both. +frames_before_floor+ waits that many frames before
+  # the red background is put up. +scenes+ starts on a scene with a status bar of its own and
+  # moves to one without on the third pass.
+  private def covered_game(folder, walker:, frames_before_floor: 0, scenes: false)
+    from = front_original(folder)
+    b = VBlank::Builder.new
+    b.instance_eval do
+      screen :tiled
+      pack = data_pack from: from, version: "1" do |slots|
+        slots.tiles :video, at: TILES_AT, count: PLACES.length, colors: 16
+        slots.colors :palette, at: COLORS_AT, count: 32
+        slots.numbers :map, at: MAP_AT, count: CELLS.length, width: :half, signed: false
+      end
+      background :machine, tiles: pack[:video], map: pack[:map], colors: pack[:palette], across: ACROSS,
+                           cells_in_front: true
+      image(:floor, "#" => :red) { "########\n" * 8 }
+      tiles :over, "#" => :floor
+      frames_before_floor.times { wait_vblank }
+      background :floor, tiles: :over, map: Array.new(32) { "#" * 32 }
+      if walker
+        image :walker, width: SPRITE_SIDE, height: SPRITE_SIDE, data: Array.new(SPRITE_SIDE * SPRITE_SIDE, SPRITE_COLOR)
+        sprite :walker, at: SPRITE_AT
+      end
+      if scenes
+        scene(:first) { status_bar :score, tiles: :over, map: ["####"], top: screen_height - 8 }
+        scene(:second) {}
+        stage = var :stage, 0
+        passes = var :passes, 0
+        game_loop do
+          passes += 1
+          stage = 1 if passes == 3
+          case stage
+          when 0 then call :first
+          when 1 then call :second
+          end
+          wait_vblank
+        end
+      else
+        game_loop { wait_vblank }
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  # A cell in front keeps its drawn pixels; everywhere else the background after it shows, under
+  # the sprite where +walker+ puts one.
+  private def covered_pixels(walker:)
+    red = VBlank::Graphics::Color.resolve(:red)
+    left, top = SPRITE_AT
+    (0...16).flat_map do |y|
+      (0...24).map do |x|
+        tile, front = CELLS.fetch(((y / 8) * ACROSS) + (x / 8))
+        place = PLACES.fetch(tile).fetch(((y % 8) * 8) + (x % 8))
+        under = walker && x.between?(left, left + SPRITE_SIDE - 1) && y.between?(top, top + SPRITE_SIDE - 1)
+        below = under ? SPRITE_COLOR : red
+        [[x, y], front && !place.zero? ? BANKS.fetch(0).fetch(place) : below]
+      end
+    end.to_h
+  end
+end
+
+# Played on each console whose build takes a background with cells in front on a painted screen
+# (the Color).
+module PackCellsInFrontOnAPaintedScreenTests
+  include PackCellsInFrontGames
+
+  # The painted picture stays where the background's cells draw nothing.
+  def test_a_marked_background_on_a_painted_screen_leaves_the_painting
+    Dir.mktmpdir do |folder|
+      from = front_original(folder)
+      b = VBlank::Builder.new
+      b.instance_eval do
+        screen :bitmap
+        clear_screen BANKS.fetch(0).fetch(1)
+        pack = data_pack from: from, version: "1" do |slots|
+          slots.tiles :video, at: TILES_AT, count: PLACES.length, colors: 16
+          slots.colors :palette, at: COLORS_AT, count: 32
+          slots.numbers :map, at: MAP_AT, count: CELLS.length, width: :half, signed: false
+        end
+        background :machine, tiles: pack[:video], map: pack[:map], colors: pack[:palette], across: ACROSS,
+                             cells_in_front: true
+        game_loop { wait_vblank }
+      end
+      b.finalize_program
+      screen = game_player.run(b.program, frames: 3).screen
+
+      assert_equal BANKS.fetch(0).fetch(1), screen.pixel(100, 100)
+    end
+  end
+end
+
 # Played on each console whose build does not draw a cell in front of the sprites: the game is
 # refused in words naming the console, by the checks a build of it for that console runs (the
 # interpreter's run plays any console's game, so it is asked of them by hand).

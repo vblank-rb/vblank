@@ -386,6 +386,7 @@ def rg_background_put_up(background)
 
   rg_background_stamp(background)
   rg_stamp_in_stack_order(background)
+  rg_repaint_marked_cells
 end
 
 # Reference#exec_affine_background: the angle wraps into 0..359 as Ruby's % does.
@@ -1192,11 +1193,12 @@ def rg_paint_bar_over_sprites(bar)
 end
 
 # Reference#paint_cells_in_front (rg_tiled.c)
-def rg_paint_cells_in_front
+def rg_paint_cells_in_front(put_up_only)
   @rg_game_picture_sizes[RG_SIZE_DEPTHS].times do |level|
     @rg_game_picture_sizes[RG_SIZE_BACKGROUNDS].times do |bg|
       front = rg_background_field(bg, RG_BG_FRONT)
       next if front == RG_NOT_IN_FRONT || !rg_showing?(bg) || rg_background_field(bg, RG_BG_LEVEL) != level
+      next if put_up_only && !@rg_shown_backgrounds.include?(bg)
 
       rg_blend_as_background(bg)
       @rg_tiles_painted_only = front
@@ -1206,11 +1208,20 @@ def rg_paint_cells_in_front
   end
 end
 
+# Reference#repaint_marked_cells
+def rg_repaint_marked_cells
+  return if rg_painted_screen?
+
+  rg_paint_cells_in_front(true)
+  rg_mix_nothing
+  rg_fade_nothing
+end
+
 # The end of Reference#repaint_view
 def rg_tiled_repaint_ending
   bar = @rg_bar_in_rebuild
   @rg_bar_in_rebuild = nil
-  rg_paint_cells_in_front
+  rg_paint_cells_in_front(false)
   rg_paint_bar_over_sprites(bar) if bar && @rg_bar_covers[rg_keeper_of(bar)]
   held = @rg_game_picture_sizes[RG_SIZE_BACKGROUNDS].times.find do |bg|
     rg_showing?(bg) && rg_background_field(bg, RG_BG_ALONE) == RG_SHOWN_WITHOUT_SPRITES
@@ -1246,6 +1257,7 @@ def rg_tiled_scene_take_down(brings_scenery)
   @rg_scenery_kept = false
   rg_clear_to(@rg_backdrop)
   rg_stamp_in_stack_order(-1)
+  rg_repaint_marked_cells
   rg_request_repaint if rg_placed_fade_in_picture? # a placed fade stays across the change
   true
 end

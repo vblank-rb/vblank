@@ -15,6 +15,7 @@ static int32_t background_field(int32_t background, int32_t field) {
 static int32_t showing(int32_t background);
 static int32_t bar_showing(void);
 static int32_t row_held_alone_by_another(int32_t background);
+static void repaint_marked_cells(void);
 
 /* A background is painted onto a sheet of its own first when it is laid on the picture a part at a
  * time: inside a box it is held to, or in blocks (Reference#paint_scenery_in_blocks). While
@@ -401,6 +402,7 @@ void rg_background_put_up(int32_t background) {
   }
   rg_background_stamp(background);
   stamp_in_stack_order(background);
+  repaint_marked_cells();
 }
 
 /* Reference#exec_affine_background: the angle wraps into 0..359 as Ruby's % does. */
@@ -982,14 +984,22 @@ static void paint_bar_over_sprites(int32_t bar) {
   paint_status_bar(bar);
 }
 
+/* Whether +background+ is among those put up. */
+static int32_t put_up(int32_t background) {
+  for (int32_t i = 0; i < shown_count; i++)
+    if (shown_backgrounds[i] == background) return 1;
+  return 0;
+}
+
 /* Reference#paint_cells_in_front: once every level is painted, each background's cells whose tiles
  * are in front of the sprites painted again, level by level, so their drawn pixels are over every
- * sprite. */
-static void paint_cells_in_front(void) {
+ * sprite. With +put_up_only+, those of the backgrounds put up. */
+static void paint_cells_in_front(int32_t put_up_only) {
   for (int32_t level = 0, levels = rg_game_picture_sizes[RG_SIZE_DEPTHS]; level < levels; level++)
     for (int32_t bg = 0; bg < rg_game_picture_sizes[RG_SIZE_BACKGROUNDS]; bg++) {
       int32_t front = background_field(bg, RG_BG_FRONT);
       if (front == RG_NOT_IN_FRONT || !showing(bg) || background_field(bg, RG_BG_LEVEL) != level) continue;
+      if (put_up_only && !put_up(bg)) continue;
       blend_as_background(bg);
       tiles_painted_only = rg_game_tiles_in_front + front;
       paint_scenery(bg);
@@ -997,11 +1007,19 @@ static void paint_cells_in_front(void) {
     }
 }
 
+/* Reference#repaint_marked_cells */
+static void repaint_marked_cells(void) {
+  if (painted_screen()) return;
+  paint_cells_in_front(1);
+  mix_nothing();
+  fade_nothing();
+}
+
 /* The end of Reference#repaint_view */
 static void rg_tiled_repaint_ending(void) {
   int32_t bar = bar_in_rebuild;
   bar_in_rebuild = -1;
-  paint_cells_in_front();
+  paint_cells_in_front(0);
   if (bar >= 0 && bar_covers[keeper_of(bar)]) paint_bar_over_sprites(bar);
   for (int32_t bg = 0; bg < rg_game_picture_sizes[RG_SIZE_BACKGROUNDS]; bg++)
     if (showing(bg) && background_field(bg, RG_BG_ALONE) == RG_SHOWN_WITHOUT_SPRITES) {
@@ -1044,6 +1062,7 @@ static int32_t rg_tiled_scene_take_down(int32_t brings_scenery) {
   scenery_kept = 0;
   clear_to(backdrop);
   stamp_in_stack_order(-1);
+  repaint_marked_cells();
   if (placed_fade_in_picture()) request_repaint();
   return 1;
 }
