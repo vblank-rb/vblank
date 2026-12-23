@@ -403,7 +403,7 @@ module VBlank
           # (### Recorded parts), as the build keeps its recordings; +recording_voices+ are the voices
           # recordings play on, the first lane's place's first (SNES::Music.recording_voices).
           def initialize(songs, waves: [], follows_level: false, effect_lists: [], recorded: nil, recording_voices: DSPWrites::RECORDING_VOICES,
-                         timer: nil, keeps_last: false, at_rows: false, &sound_of)
+                         timer: nil, keeps_last: false, at_rows: false, calls: false, &sound_of)
             @songs = songs
             @at_rows = at_rows
             @timer = timer
@@ -419,6 +419,7 @@ module VBlank
             @tunes = songs.map { |song| !effect_names.include?(song.name) }
             @parts = songs.map { |song| encode_song(song, effect: effect_names.include?(song.name)) }
             @effects = EffectPlan.new(songs, effect_lists, channels_of: ->(number) { @parts.fetch(number - 1).map(&:channel) })
+            @closes_groups = calls && closes_groups_after_calls?
             @scripts = @effects.effects.each_with_index.map { |effect, number| effect_script(effect.song_number, effect_lanes.fetch(number).first) }
           end
 
@@ -452,7 +453,21 @@ module VBlank
                                                    recording_voices: SNES::Music.recording_voices(program),
                                                    timer: Runtime::SoundProgram.timer_clock(program),
                                                    keeps_last: IR::Tunes.keeps_last_request?(program),
-                                                   at_rows: IR::Tunes.requests_at_rows?(program), &)
+                                                   at_rows: IR::Tunes.requests_at_rows?(program),
+                                                   calls: program.walk.any? { |node| IR::Tunes::ROW_REQUESTS.include?(node.kind) && node.this_frame }, &)
+          end
+
+          # Whether a send at a call (`this_frame: true`) is followed by a turn that has the sound
+          # unit decide the grouped effects it holds (Runtime::SoundProgram, "A request at its
+          # call").
+          attr_reader :closes_groups
+          alias closes_groups? closes_groups
+
+          # A driver that keys an effect only on a tick weighs each ask as it comes, and one that
+          # keeps the last request drops the one before, so both keep the order of two sends
+          # already.
+          private def closes_groups_after_calls?
+            !@timer.nil? && !@keeps_last && !@timer.starts_on_tick && @effects.effects.any? { |effect| effect.group.positive? }
           end
 
           # The sound unit's timer the program wakes on (Runtime::SoundProgram::TimerClock), or nil for a game

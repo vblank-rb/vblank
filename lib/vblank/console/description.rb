@@ -790,8 +790,6 @@ module VBlank
                                      # takes a long pass's at its first frame; the sound program is
                                      # replacing it.
                                      sound_requests_wait_for_pass_end: true,
-                                     # Its sound program takes no request with `this_frame: true`.
-                                     timer_plays_this_frame: false,
                                      # Lists and pools go in the 120K of work RAM past the first
                                      # 8K, 64K of it to one.
                                      largest_memory_bytes: 64 * 1024,

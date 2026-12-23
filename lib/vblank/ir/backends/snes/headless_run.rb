@@ -294,15 +294,22 @@ module VBlank
                                                done: @places.code.fetch("rt_vblank_work_done"))
             holds = hold_places
             @stamps.start(@core, blank_interrupt: blank, row_send: row_send_places, holds: holds.values,
-                                 rest_hold: holds["rt_spc_rest_free"])
+                                 rest_hold: holds["rt_spc_rest_free"], call: @places.code["rt_spc_send_now"])
           end
+          # The hold around a command of the game's. The probe logs sixteen places, one too few
+          # where a game sends both at rows and at its calls, so this one is left out there: a
+          # blank's mark sent as that hold ends then fails the run, and nothing passes that would
+          # not have.
+          GAME_COMMAND_HOLD = "rt_spc_free"
+
           # The sections where the runtime holds the sound unit's mailboxes (SoundProgram.emit_busy
           # and .emit_free, named by what holds them), those the build has.
-          # .emit_free, named by what holds them), those the build has.
           HOLDS = %w[rt_spc_free rt_spc_publish_free rt_row_request_free rt_row_interrupt_sent rt_spc_rest_free].freeze
 
           def hold_places
-            HOLDS.select { |named| @places.code.key?("#{named}_busy") }.to_h do |named|
+            held = HOLDS.select { |named| @places.code.key?("#{named}_busy") }
+            held -= [GAME_COMMAND_HOLD] if @places.code.key?("rt_spc_send_now") && row_send_places
+            held.to_h do |named|
               [named, SoundStamps::Hold.new(set: @places.code.fetch("#{named}_busy"), free: @places.code.fetch("#{named}_owed"),
                                             done: @places.code.fetch("#{named}_done"))]
             end

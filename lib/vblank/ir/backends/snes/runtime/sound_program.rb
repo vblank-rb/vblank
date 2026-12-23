@@ -96,6 +96,16 @@ module VBlank
           # interrupt must never write into them while one is being set out. A write marks itself BUSY;
           # an interrupt that finds it so leaves its mark OWED, and the write sends it as it finishes.
           #
+          # ### A request at its call
+          #
+          # The console's drivers put a request in the port as the game asked for it, and the sound
+          # unit read it when its program came round, to start it on its next tick (fullsnes, "SNES
+          # APU Main CPU Communication Port"). A request with `this_frame: true`, on a driver's
+          # timer, is that: the pass's requests so far are published and sent from where the game
+          # asks (rt_spc_send_now), with the music volume of that moment, and the next timer wake
+          # hears them. The console waits there only for the sound unit to read the turn before, and
+          # a turn it does not read in time stays in the ring for the next blank.
+          #
           # ### The music volume
           #
           # In a game that sets it (SNES::Music.follows_level?), the level the pass left goes with the
@@ -388,6 +398,9 @@ module VBlank
             # The command the blank's mark is, beside Sound's; in a game that sets the music volume,
             # LEVEL_MARK with the level in its low five bits.
             FRAME_MARK = 15
+            # The turn after a send at a call: the program decides the grouped effects it holds
+            # (#emit_groups_closed).
+            GROUPS_CLOSED = 0x10
             LEVEL_MARK = 0x80
             LEVEL_BITS = 0x1F
 
@@ -763,7 +776,7 @@ module VBlank
             # volume keeps it (IR::Tunes::LEVEL), which rt_spc_publish publishes beside the requests;
             # +effects+ the EffectPlan of a game with sound effects. With +from_lists+, rt_spc_play_from_list
             # too, for a game that picks a song from a list.
-            def emit(asm, memory, level_at: nil, effects: nil, from_lists: false)
+            def emit(asm, memory, level_at: nil, effects: nil, from_lists: false, calls: false, closes_groups: false)
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
               asm.label("rt_spc_play")
               asm.lda(asm.direct(Sound::R0))
@@ -801,6 +814,7 @@ module VBlank
                 emit_ring_put(asm, memory, ring_bytes)
                 emit_ring_sent(asm, memory, ring_bytes)
                 emit_rest_sent(asm, memory)
+                emit_call_sent(asm, memory, closes_groups) if calls
               else
                 emit_asks_sent(asm, memory) if asks
                 emit_asks_dropped(asm, memory) if memory.reserved?(LAST_ASK)
@@ -1069,6 +1083,28 @@ module VBlank
               asm.pla
               asm.plp
               asm.rts
+            end
+
+            # rt_spc_send_now ("### A request at its call"): everything the pass has asked so far
+            # published and sent now. Before the first blank the driver's clock is not running, and
+            # the request goes with the pass's end, as the first wake hears it either way. A song of
+            # the pass is sent, so a later row's song is kept for the marks again (SoundRows).
+            def emit_call_sent(asm, memory, closes_groups)
+              at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
+              asm.label("rt_spc_send_now")
+              asm.lda(at.call(Frame::SETTING_UP))
+              asm.beq("rt_spc_send_now_done")
+              asm.jsl(asm.long("rt_spc_publish"))
+              if closes_groups
+                asm.ldy(GROUPS_CLOSED)
+                asm.lda(0)
+                asm.jsr(asm.abs("rt_spc_ring_put"))
+                emit_staged_live(asm, memory)
+              end
+              asm.jsr(asm.abs("rt_spc_rest"))
+              asm.stz(at.call(SoundRows::PLAIN_SONG)) if memory.reserved?(SoundRows::PLAIN_SONG)
+              asm.label("rt_spc_send_now_done")
+              asm.rtl
             end
 
             # rt_spc_frame_mark, the blank's interrupt's: the mark owed, and every mark owed sent, or left
@@ -1559,8 +1595,9 @@ module VBlank
               asm.rts
             end
 
-            # rt_spc_effect's tables, a word for each effect in the order declared: its group doubled
-            # (nought for none), its priority's place, where its bit is in PASS_BITS, and that bit.
+            # rt_spc_effect's tables, a word for each effect in the order declared: its group
+            # doubled (nought for none), its priority's place, where its bit is in PASS_BITS,
+            # and that bit.
             def emit_effect_ask_tables(asm, plan)
               declared = plan.effects.sort_by(&:declared)
               rank = ->(effect) { plan.effects.index(effect) }
@@ -1783,12 +1820,12 @@ module VBlank
             # voice stepped at the end of every wake.
             def emit_player(spc, rows_at:, plan:, levels: false, scripts: [], first_voices: [], started: [], wobbles_at: nil, shapes_at: nil, openings: [],
                             fades: false, slides_at: nil, alone: false, swells_at: nil, drum_swells: false, lanes: nil, ends: nil, sides_at: nil,
-                            timer: nil, keeps_last: false, at_rows: false)
+                            timer: nil, keeps_last: false, at_rows: false, closes_groups: false)
               ports = Sound::PORTS
               effected = !plan.effects.empty?
               steps = !(wobbles_at.nil? && shapes_at.nil? && slides_at.nil? && swells_at.nil?)
               emit_wake(spc, ports, levels, effected, timer: timer, keeps_last: keeps_last, at_rows: at_rows, lanes: lanes,
-                                                    ends: !ends.nil?)
+                                                    ends: !ends.nil?, closes_groups: closes_groups)
               opened = opening_bytes(openings, levels)
               emit_switch(spc, opened, steps, lanes&.songs?, ends: !ends.nil?, lane_levels: lanes&.levels?, timer: !timer.nil?)
               emit_part_walk(spc, rows_at, levels, plan, steps, fades, drum_swells: drum_swells, lanes: lanes, ends: !ends.nil?, sides_at: sides_at,
@@ -1801,7 +1838,8 @@ module VBlank
                 weighs_at_wake = !!(timer&.starts_on_tick && plan.effects.any? { |effect| effect.group.positive? })
                 emit_effect_bits_taken(spc, ports, plan, first_voices, keeps_last: keeps_last, waits: !!(keeps_last && timer&.starts_on_tick),
                                                                       weighs_at_wake: weighs_at_wake, at_once: timer&.at_once,
-                                                                      timer: !timer.nil?)
+                                                                      timer: !timer.nil?, closes_groups: closes_groups)
+                emit_groups_closed(spc, plan, first_voices) if closes_groups
                 emit_effect_bits_decided(spc, plan, first_voices, timer: timer, weighs_at_wake: weighs_at_wake)
                 emit_effect_frame(spc, steps, effect_lanes: lanes&.effects?)
               end
@@ -1837,7 +1875,7 @@ module VBlank
               end
             end
 
-            def emit_wake(spc, ports, levels, effected, timer: nil, keeps_last: false, at_rows: false, lanes: nil, ends: false)
+            def emit_wake(spc, ports, levels, effected, timer: nil, keeps_last: false, at_rows: false, lanes: nil, ends: false, closes_groups: false)
               spc.instance_eval do
                 label "frame_command"
                 if levels
@@ -1846,6 +1884,16 @@ module VBlank
                 end
                 cmp :a, imm(FRAME_MARK)
                 beq "frame"
+                if closes_groups
+                  cmp :a, imm(GROUPS_CLOSED)
+                  bne "frame_not_closing"
+                  mov :a, direct(Sound::LAST_ANSWERED)
+                  mov direct(ports[0]), :a
+                  mov :a, imm(1)
+                  mov abs("groups_due"), :a
+                  jmp "turn_taken"
+                  label "frame_not_closing"
+                end
                 jmp "answer"
                 if at_rows # a song asked at a screen row: the next wake switches to it, and no mark is counted
                   label "row_song"
@@ -6026,7 +6074,7 @@ module VBlank
             # so a group's asks reach the program as one, the end of its chain, and the work is a few
             # instructions a group asked, never a word of chains walked a bit at a time.
             def emit_effect_bits_taken(spc, ports, plan, first_voices, keeps_last: false, waits: false, weighs_at_wake: false, at_once: nil,
-                                       timer: false)
+                                       timer: false, closes_groups: false)
               taken = timer ? "turn_taken" : "wait"
               at_once = nil if at_once && at_once >= plan.effects.count { |effect| effect.group.zero? } # a cap the effects cannot reach is not made
               words = effect_words(plan.effects.size)
@@ -6034,6 +6082,12 @@ module VBlank
               mixed_free = SoundProgram.free_voices_by_word(plan, first_voices).include?(FREE_VOICES_MIXED)
               spc.instance_eval do
                 label "effect_bits"
+                if closes_groups # a send at a call came before this turn: its groups are decided first
+                  mov :a, abs("groups_due")
+                  beq "effect_bits_none_due"
+                  call "groups_closed"
+                  label "effect_bits_none_due"
+                end
                 mov :x, direct(ports[1])
                 mov direct(ASK_GROUP), direct(ports[2]) # the two words' asks, kept a moment
                 mov direct(ASK_PRIORITY), direct(ports[3])
@@ -6113,6 +6167,10 @@ module VBlank
                 end
 
                 label "effects_decide"
+                if closes_groups # the wake decides everything held, a call's sends among it
+                  mov :a, imm(0)
+                  mov abs("groups_due"), :a
+                end
                 call "asks_held_merged" if at_once
                 mov :a, abs("asks_in_count")
                 bne "effects_decide_some"
@@ -6127,17 +6185,7 @@ module VBlank
                 mov :a, abs_y("asks_in_places")
                 mov :x, :a
                 mov direct(ASK_WORD), :x
-                if words > 8 # its bit set in effect_marked_words, whose one byte holds eight words' bits
-                  mov :a, abs_x("player_word_bytes")
-                  mov :y, :a
-                  mov :a, abs_x("player_word_bits")
-                  or_ :a, abs_y("effect_marked_words")
-                  mov abs_y("effect_marked_words"), :a
-                else
-                  mov :a, abs_x("player_word_bits")
-                  or_ :a, abs("effect_marked_words")
-                  mov abs("effect_marked_words"), :a
-                end
+                SoundProgram.emit_word_marked(self, words)
                 mov :a, abs_x("asks_in_asked")
                 mov direct(ASK_PRIORITY), :a # the bits left to take
                 mov :a, imm(0) # forgotten
@@ -6435,6 +6483,72 @@ module VBlank
                 or_ :a, abs_x("effect_open_words")
                 mov abs_x("effect_open_words"), :a
                 or_ direct(VOICES_OPEN), direct(BITS)
+              end
+            end
+
+            # The word at X's bit set in effect_marked_words, for the walk to look at it. A and Y
+            # are lost.
+            def self.emit_word_marked(spc, words)
+              spc.instance_eval do
+                if words > 8 # a byte of effect_marked_words holds eight words' bits
+                  mov :a, abs_x("player_word_bytes")
+                  mov :y, :a
+                  mov :a, abs_x("player_word_bits")
+                  or_ :a, abs_y("effect_marked_words")
+                  mov abs_y("effect_marked_words"), :a
+                else
+                  mov :a, abs_x("player_word_bits")
+                  or_ :a, abs("effect_marked_words")
+                  mov abs("effect_marked_words"), :a
+                end
+              end
+            end
+
+            # groups_closed: after a send at a call ("A request at its call"), the grouped effects
+            # of every word taken in decided now, against the state the last wake left, so a later
+            # send of the pass is weighed against them and not merged with them. Called only when
+            # such a send comes before a wake (groups_due). The effects of no group are left for the
+            # wake, whose cap counts them.
+            def emit_groups_closed(spc, plan, first_voices)
+              words = effect_words(plan.effects.size)
+              spc.instance_eval do
+                label "groups_closed"
+                mov :a, imm(0)
+                mov abs("groups_due"), :a
+                mov :a, abs("asks_in_count")
+                bne "groups_closed_some"
+                ret
+                label "groups_closed_some"
+                mov :a, imm(0)
+                mov abs("asks_deciding"), :a
+                label "groups_closed_word"
+                mov :y, abs("asks_deciding")
+                mov :a, abs_y("asks_in_places")
+                mov :x, :a
+                mov direct(ASK_WORD), :x
+                mov :a, abs_x("asks_in_asked")
+                and_ :a, abs_x("effect_grouped_bits")
+                beq "groups_closed_next"
+                mov direct(ASK_PRIORITY), :a
+                mov :a, abs_x("asks_in_asked")
+                and_ :a, abs_x("effect_free_bits")
+                mov abs_x("asks_in_asked"), :a
+                SoundProgram.emit_word_marked(self, words)
+                mov :x, direct(ASK_WORD)
+                call "effects_decide_grouped"
+                label "groups_closed_next"
+                inc abs("asks_deciding")
+                mov :a, abs("asks_deciding")
+                cmp :a, abs("asks_in_count")
+                bne "groups_closed_word"
+                ret
+
+                label "effects_decide_grouped"
+                SoundProgram.emit_effect_groups_decided(self, plan, first_voices, "effects_decide_grouped_done")
+                label "effects_decide_grouped_done"
+                ret
+                label "groups_due"
+                data_bytes(0)
               end
             end
 

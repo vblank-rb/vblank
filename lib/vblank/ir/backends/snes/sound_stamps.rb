@@ -95,16 +95,19 @@ module VBlank
           # at screen rows, the place of the row send (rt_row_send, which the pass and the timed
           # interrupt both go through) as an Interrupt too: where it starts and where its word has
           # been sent. +holds+ are the Holds the build has. Their arrivals are logged
-          # (Core#log_arrivals_at). +rest_hold+ is the one of +holds+ around the send of the turns a
-          # blank left for after the pass's copies (Runtime::SoundProgram, "A blank's turns, the
-          # first now"): the probe logs no more places than it has for it.
-          def start(probe, blank_interrupt:, row_send: nil, holds: [], rest_hold: nil)
+          # (Core#log_arrivals_at). +call+, where a game asks `this_frame: true`, is where that send
+          # begins (Runtime::SoundProgram's rt_spc_send_now). +rest_hold+ is the one of +holds+
+          # around the send of the turns a blank left for after the pass's copies
+          # (Runtime::SoundProgram, "A blank's turns, the first now"): the probe logs no more places
+          # than it has for it.
+          def start(probe, blank_interrupt:, row_send: nil, call: nil, holds: [], rest_hold: nil)
             probe.take_sound_writes
             probe.take_port_reads
             probe.take_timer_ticks
             probe.take_timer_looks
             places = { blank_start: blank_interrupt.start, blank_done: blank_interrupt.done }
             places.merge!(row_start: row_send.start, row_done: row_send.done) if row_send
+            places[:call] = call if call
             @rest = rest_hold && holds.index(rest_hold)
             holds.each_with_index do |hold, at|
               places.merge!([:hold_set, at] => hold.set, [:hold_free, at] => hold.free, [:hold_done, at] => hold.done)
@@ -145,6 +148,19 @@ module VBlank
 
           # How many blanks have written their counter, which is how many blank numbers there are.
           def blanks_seen = @marks.size
+
+          # The moment each request with `this_frame: true` was sent, in the order the game made
+          # them, on the timeline's axis: the write of the first turn it sent. Nil for one that sent
+          # none: before the first blank, when the request goes with its pass's end, or one that
+          # asked for nothing new.
+          def call_moments
+            @arrivals[:call].map do |arrived|
+              word = call_window(arrived) && @words.find do |held|
+                held.turn? && held.written_master.between?(*call_window(arrived)) && !written_in_row_send?(held)
+              end
+              word && moment_of(word.written)
+            end
+          end
 
           # The moment of wake +number+ (counted from 1), when its tick was found, or nil if not yet.
           def tick_moment(number)
@@ -315,7 +331,33 @@ module VBlank
           # found the mailboxes held by it, so it is no blank's.
           def turns_of(number, counter)
             upto = @marks[number] ? @marks[number] - 1 : @words.size - 1
-            @words[(@words[counter].turn? ? counter : counter + 1)..upto].reject { |word| written_in_row_send?(word) }
+            @words[(@words[counter].turn? ? counter : counter + 1)..upto].reject do |word|
+              written_in_row_send?(word) || written_by_call?(word)
+            end
+          end
+
+          # The master clocks a send at a call, arrived at +arrived+, lasts: to the end of its
+          # send of the ring (the hold around it). Nil for one that sends nothing, before the first
+          # blank's write.
+          def call_window(arrived)
+            first = @marks.first && @words[@marks.first]
+            return unless first && arrived > first.written_master
+
+            done = @arrivals[[:hold_done, @rest]].find { |at| at >= arrived } or return nil
+
+            [arrived, done]
+          end
+
+          # Whether +word+ was sent by a request at its call and not by a blank's interrupt, which a
+          # blank that lands as the call publishes does send.
+          def written_by_call?(word)
+            run = run_around(:blank, word.written_master)
+            return false if run && word.written_master < run.last
+
+            @arrivals.fetch(:call, []).any? do |arrived|
+              window = call_window(arrived)
+              window && word.written_master.between?(*window)
+            end
           end
 
           # The first word of a request sent at a row written at or after +moment+

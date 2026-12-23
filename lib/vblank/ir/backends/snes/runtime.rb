@@ -234,7 +234,8 @@ module VBlank
             end
             if carries.sound_program
               SoundProgram.emit(asm, memory, level_at: lowered[:level_at], effects: lowered[:compact_songs]&.effects,
-                                             from_lists: lowered[:songs_from_lists])
+                                             from_lists: lowered[:songs_from_lists], calls: carries.sound_calls,
+                                             closes_groups: lowered[:compact_songs]&.closes_groups?)
               SoundRows.emit(asm, memory, from_lists: lowered[:songs_from_lists], effects: carries.effects.positive?, places: carries.sound_rows) if carries.sound_rows
             end
             if lowered[:music]

@@ -319,7 +319,8 @@ module VBlank
         legacy_sound: works,
         sound_driver: works("#{Answers::DRIVER_RATE} " \
                             "Every setting, `effects_start: :on_next_tick` and `silent_music_stops_ticks: true` " \
-                            "too, and a request's `sent_after_rows:`, played by the program on the sound CPU. `effects_at_once:` works " \
+                            "too, and a request's `sent_after_rows:`, played by the program on the sound CPU. A request with " \
+                            "`this_frame: true` is sent at the call, and the driver's next wake takes it up. `effects_at_once:` works " \
                             "too, with `effects_start: :on_next_tick` as well. A game that names none gets the most the " \
                             "program can work in one wake, where its effects asked at once do not fit one. Where even so, or with " \
                             "a number the game names, a wake can run past its tick, the build warns that the sound can fall behind."),

@@ -56,6 +56,7 @@ module VBlank
           # (Audio::Score's +note_fade_out+; Runtime::Recordings#fade_gain). +effect_count_at_song_start+ is
           # where a song's start sets the effects' tempo count, or nil (IR::Tunes.effect_count_at_song_start), and
           # +tune_tempo_steps+ what the count adds while each song plays, or nil (IR::Tunes.tune_tempo_steps).
+          # +sound_calls+ sends a request to the sound unit where the game asks (`this_frame: true`).
           # +driver_habits+ are the sound driver's habits that put the effects on its wakes, or nil
           # (DriverWakes::Habits). +sound_program+ plays the songs on the sound unit (SoundProgram), and
           # +songs+ is then false: the console carries no player of its own.
@@ -67,7 +68,7 @@ module VBlank
                                 :paint_turns, :third_layer, :chip_envelopes, :mosaic, :recorded_pans, :shown_band,
                                 :doubled, :boxes, :sprites_over_picture, :effect_clock_step, :effect_tempo_step,
                                 :effects_cut_notes, :note_fades, :effect_count_at_song_start, :tune_tempo_steps,
-                                :driver_habits, :sound_program, :sound_timer, :keeps_last, :sound_rows) do
+                                :driver_habits, :sound_program, :sound_timer, :keeps_last, :sound_rows, :sound_calls) do
             # What +program+ needs on +board+. The rest are what the build chose: +screen_colors+ and
             # +sprite_colors+ bring colours in by scene, +sprite_tiles+ and +background_tiles+ tiles.
             # +handover+ is what each of its scenes hands the next (SceneHandover) and +stacking+ how
@@ -121,7 +122,8 @@ module VBlank
                   driver_habits: DriverWakes::Habits.named_in(program), sound_program: sound_program,
                   sound_timer: sound_program && !SNES::Runtime::SoundProgram.timer_clock(program).nil?,
                   keeps_last: sound_program && IR::Tunes.keeps_last_request?(program),
-                  sound_rows: (IR::Tunes.row_request_count(program).nonzero? if sound_program))
+                  sound_rows: (IR::Tunes.row_request_count(program).nonzero? if sound_program),
+                  sound_calls: sound_program && program.walk.any? { |node| IR::Tunes::ROW_REQUESTS.include?(node.kind) && node.this_frame })
             end
 
             # A Super FX on the board (Chip).

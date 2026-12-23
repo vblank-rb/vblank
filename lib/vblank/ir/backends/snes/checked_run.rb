@@ -50,6 +50,16 @@ module VBlank
             @interpreter_places_before_mix = {}
             interpreter.before_each_mix { @places_before_last_mix = interpreter.recording_places }
             interpreter.move_request_stamps(@request_stamp_moves, rows: @row_stamp_moves)
+            calls = call_moments
+            interpreter.move_sound_calls(calls) unless calls.empty?
+          end
+
+          # The moment each request with `this_frame: true` on the timer was sent, in the order made
+          # and in the interpreter's frames. Nil for one the cartridge sent with its pass's end.
+          def call_moments
+            return [] unless stamps
+
+            stamps.call_moments.map { |moment| moment && (moment / timeline.blank(1)) }
           end
 
           # Where to stamp the requests the cartridge took in by the wake next to the one the interpreter did

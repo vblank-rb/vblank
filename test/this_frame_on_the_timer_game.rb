@@ -12,6 +12,9 @@ module ThisFrameOnTheTimerGame
   # Turns of an empty loop that take more than two frames of the console.
   private def long_turns = 80_000
 
+  # The timer's interrupts a second for +wakes+ wakes a frame.
+  private def timer_rate(console, wakes) = Rational(console.cycles_a_second, console.cycles_a_frame) * wakes
+
   # A game that, every eighth pass, does what +asks+ names, in order, at +wakes+ wakes a frame.
   # :now and :now_song are asked `this_frame: true`; :bell, :plain_song and :stop plainly;
   # :quieter turns the music down, :mute off; :louder turns it up; :bell_at_row sends the
@@ -20,7 +23,7 @@ module ThisFrameOnTheTimerGame
   # work after them.
   private def mixed_game(asks, wakes:, setup: [], row: 0, turns: 0, after: 0, **driver)
     console = VBlank::Console.described(timer_console)
-    rate = Rational(console.cycles_a_second, console.cycles_a_frame) * wakes
+    rate = timer_rate(console, wakes)
     chime, bell = %i[A5 C5].map do |key|
       Score.new(tempo: 125, ticks_per_beat: 24, length: 2, plays_once: true,
                 parts: [Score::Part.new(plays: :noise, notes: [Score::Note.new(at: 0, key: key, length: 1)])])
@@ -72,7 +75,7 @@ module ThisFrameOnTheTimerGame
   # for it again `this_frame: true`, and on one pass, with +song+, starts a song the same way.
   private def this_frame_game(wakes:, turns: 0, song: true)
     console = VBlank::Console.described(timer_console)
-    rate = Rational(console.cycles_a_second, console.cycles_a_frame) * wakes
+    rate = timer_rate(console, wakes)
     chime = Score.new(tempo: 125, ticks_per_beat: 24, length: 2, plays_once: true,
                       parts: [Score::Part.new(plays: :noise, notes: [Score::Note.new(at: 0, key: :A5, length: 1)])])
     target = timer_console

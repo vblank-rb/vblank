@@ -82,8 +82,8 @@ module VBlank
               nodes.all? do |node|
                 case node.kind
                 when :enable_sound, :stop_music, :hold_music, :sound_effect_list then true
-                when :play_song, :play_sound_effect then (!node.sent_after_rows || rows_sent?(program)) && !node.this_frame
-                when :play_from_list then (!node.sent_after_rows || rows_sent?(program)) && !node.this_frame && !list_span(program, node.name).nil?
+                when :play_song, :play_sound_effect then (!node.sent_after_rows || rows_sent?(program)) && call_sent?(program, node)
+                when :play_from_list then (!node.sent_after_rows || rows_sent?(program)) && call_sent?(program, node) && !list_span(program, node.name).nil?
                 when :song then plain_song?(node, levels: SNES::Music.follows_level?(program))
                 when :define_sound then false
                 else !STATEMENT_KINDS.include?(node.kind)
@@ -98,6 +98,11 @@ module VBlank
             def self.rows_sent?(program)
               IR::SoundTimeline.of(program, program.described_console).timer?
             end
+
+            # Whether the sound program can send +node+ where the game asks (`this_frame: true`): on
+            # the driver's own timer, whose next wake hears it (Runtime::SoundProgram, "A request at
+            # its call").
+            def self.call_sent?(program, node) = !node.this_frame || rows_sent?(program)
 
             # The number the first song of +program+'s song list +name+ is played by (SongTable#number) and how
             # many the list holds, where its songs are numbered one after another, as `songs` declares them, so
@@ -892,7 +897,7 @@ module VBlank
             def emit_play_song(node)
               tune = Build.int(@music.number(node.name))
               return runtime_call("rt_spc_play_at_row", [tune, row_line(node)]) if sound_program? && node.sent_after_rows
-              return runtime_call("rt_spc_play", [tune]) if sound_program?
+              return emit_program_request("rt_spc_play", [tune], node) if sound_program?
               return runtime_call("rt_music_play_at_row", [tune, row_share(node)]) if node.sent_after_rows
 
               routine = node.this_frame ? "rt_music_play_now" : "rt_music_play"
@@ -936,7 +941,7 @@ module VBlank
                 arguments = [node.which, Build.int(first), Build.int(length)]
                 return runtime_call("rt_spc_play_from_list_at_row", [*arguments, row_line(node)]) if node.sent_after_rows
 
-                return runtime_call("rt_spc_play_from_list", arguments)
+                return emit_program_request("rt_spc_play_from_list", arguments, node)
               end
 
               list = [node.which, Build.int(@music.list_number(node.name))]
@@ -954,9 +959,9 @@ module VBlank
                 return runtime_call("rt_spc_effect_at_row", [*arguments, row_line(node)]) if node.sent_after_rows
 
                 ask = literal_ungrouped_effect(node, first, length)
-                return runtime_call("rt_spc_ask_#{ask}", []) if ask
+                return emit_program_request("rt_spc_ask_#{ask}", [], node) if ask
 
-                return runtime_call("rt_spc_effect", arguments)
+                return emit_program_request("rt_spc_effect", arguments, node)
               end
 
               list = [node.which, Build.int(@music.effect_list_number(node.name))]
@@ -964,6 +969,13 @@ module VBlank
 
               routine = node.this_frame ? "rt_sfx_play_now" : "rt_sfx_play"
               runtime_call(routine, list)
+            end
+
+            # A request with no row, kept for the pass's end by +routine+, and with `this_frame:
+            # true` sent to the sound unit at once (Runtime::SoundProgram, "A request at its call").
+            def emit_program_request(routine, arguments, node)
+              runtime_call(routine, arguments)
+              runtime_call("rt_spc_send_now", []) if node.this_frame
             end
 
             # The number, in the order declared, of the effect a play_sound_effect asks for where the game names it (a
