@@ -197,8 +197,11 @@ module VBlank
             def emit_stop_music(_node) = @asm.call("rt_music_stop")
 
             # The sound driver's clock changes: a request on the list, heard by the wake that
-            # follows (Runtime::DriverTimer, "A game that changes its clock").
+            # follows (Runtime::DriverTimer, "A game that changes its clock"). A game with no song
+            # and no sound effect has no timer to change to.
             def emit_sound_clock(node)
+              return unless IR::Tunes.effect_interrupt_rate(@program)
+
               @asm.load(:c, Runtime::DriverTimer.clock_name_of(@program, node))
               @asm.call("rt_timer_clock_send")
             end
