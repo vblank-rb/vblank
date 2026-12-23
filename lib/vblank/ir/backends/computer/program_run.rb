@@ -24,6 +24,13 @@ module VBlank
           # frame's picture comes to a small part of this.
           MOST_PRINTED_BYTES = 2 * 1024 * 1024 * 1024
 
+          # Whether the system holds a program to a file size itself, as it runs. Windows does
+          # not, so there the files it prints into are looked at while it runs.
+          SYSTEM_HOLDS_FILE_SIZE = Process.const_defined?(:RLIMIT_FSIZE)
+
+          # How long between those looks.
+          SECONDS_BETWEEN_SIZE_LOOKS = 0.05
+
           module_function
 
           # Runs the program +exe+ with +args+, feeding it +input+, and gives back what it
@@ -40,26 +47,52 @@ module VBlank
           #
           # With +complaints+ true it gives back what it printed and what it wrote to its error
           # stream, as Output.
-          def run(exe, args: [], input: "", env: {}, seconds: 60, complaints: false)
+          def run(exe, args: [], input: "", env: {}, seconds: 60, complaints: false, most_printed_bytes: MOST_PRINTED_BYTES)
             Dir.mktmpdir("vblank-run") do |dir|
               fed, printed, complained = %w[fed printed complained].map { |name| File.join(dir, name) }
               File.binwrite(fed, input)
-              pid = Process.spawn(env, exe, *args.map(&:to_s), in: fed, out: printed, err: complained,
-                                                               rlimit_fsize: MOST_PRINTED_BYTES)
+              limits = SYSTEM_HOLDS_FILE_SIZE ? { rlimit_fsize: most_printed_bytes } : {}
+              pid = Process.spawn(env, exe, *args.map(&:to_s), in: fed, out: printed, err: complained, **limits)
               waiter = Process.detach(pid)
               begin
-                finished = waiter.join(seconds)
+                finished = wait_for_exit(waiter, seconds, [printed, complained], most_printed_bytes)
               ensure
-                # Stopped on every way out that leaves it running: out of time, or this thread
-                # interrupted while it waited. The folder it prints into goes when this returns.
-                kill_if_running(pid) if waiter.alive?
+                # Stopped on every way out that leaves it running: out of time, too much printed,
+                # or this thread interrupted while it waited. The folder it prints into goes when
+                # this returns, and Windows removes no file a program still holds.
+                if waiter.alive?
+                  kill_if_running(pid)
+                  waiter.join
+                end
               end
               status = waiter.value
+              refuse_too_much_printed!(exe, [printed, complained], most_printed_bytes)
               raise Error, "#{File.basename(exe)} was still running after #{seconds} seconds, and was stopped" unless finished
 
               refuse_unsuccessful_exit!(exe, status, File.read(complained))
               complaints ? Output.new(printed: File.read(printed), complaints: File.read(complained)) : File.read(printed)
             end
+          end
+
+          # Waits +seconds+ for the program +waiter+ watches, and gives nil where it still runs.
+          # Where the system holds no file size, the wait also ends once +outputs+ pass +most+.
+          def wait_for_exit(waiter, seconds, outputs, most)
+            return waiter.join(seconds) if SYSTEM_HOLDS_FILE_SIZE
+
+            stop_at = Process.clock_gettime(Process::CLOCK_MONOTONIC) + seconds
+            until waiter.join(SECONDS_BETWEEN_SIZE_LOOKS)
+              return nil if printed_past?(outputs, most) || Process.clock_gettime(Process::CLOCK_MONOTONIC) >= stop_at
+            end
+            waiter
+          end
+
+          def printed_past?(outputs, most) = outputs.any? { |path| File.size(path) > most }
+
+          # A program that printed more than +most+ bytes, where the system let it.
+          def refuse_too_much_printed!(exe, outputs, most)
+            return unless printed_past?(outputs, most)
+
+            raise Error, "#{File.basename(exe)} printed more than #{most} bytes, and was stopped"
           end
 
           # Raises for a program that did not end well: IR::ProgramError, with the program's own
