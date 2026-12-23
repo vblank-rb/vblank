@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "stringio"
+require VBlank.root.join("tools/comment_rewrap").to_s
 require VBlank.root.join("tools/lint").to_s
 
 # tools/lint.rb holds a long comment line to account only where the commit adds or changes it,
