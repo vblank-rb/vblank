@@ -174,6 +174,320 @@ class TestGBCSpriteLists < Minitest::Test
     assert_operator worst_case_idle_share(steps: 33), :>, 0.60
   end
 
+  SHOWN_LIST_COUNT = 8
+  FILLERS_PER_SPRITE = 30
+
+  def self.shown_color(n) = VBlank::Graphics::Color.rgb(31 - (n * 3), 6 + (n * 3), (n * 7) % 32)
+
+  # A scene past 254 lists, so numbered in pages, with nine sprites up. Each sprite wears a list it
+  # shows and FILLERS_PER_SPRITE more it never does, in the order they are placed, so the first four
+  # sprites' lists fill the first page and the fifth begins the second. The nine show eight lists:
+  # the fourth and the last both show :shown3, which is so worn from two pages. +hidden+ is a
+  # sprite's number -> the pass it goes on and the pass it is back on, and +swapped+ the pass the
+  # second sprite steps to its last list on. With +outside+, a sprite in no scene shows a list of
+  # its own in the colours of :shown5. With +bare+, a scene with no sprites is up from the first of
+  # its passes to the last.
+  def self.shared_across_pages(hidden: {}, swapped: nil, outside: false, bare: nil)
+    ship = Array.new(64) { :red }
+    VBlank.game("SHARED PAGES", consoles: %i[gbc]) do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: ship, colors: %i[transparent red]
+      if outside
+        colors :outside, [:transparent, TestGBCSpriteLists.shown_color(5)]
+        guard = sprite(:guard, at: [8, 80], facing: { ship: :ship })
+      end
+      scene :field do
+        (SHOWN_LIST_COUNT + 1).times { |n| colors :"shown#{n}", [:transparent, TestGBCSpriteLists.shown_color(n)] }
+        sprites = (0...9).map do |i|
+          shown = i == 8 ? :shown3 : :"shown#{i}"
+          fillers = (0...FILLERS_PER_SPRITE).map do |step|
+            colors :"filler#{i}_#{step}", [:transparent, VBlank::Graphics::Color.rgb(step % 32, i, step / 32)]
+            :"filler#{i}_#{step}"
+          end
+          lists = [shown, *fillers, *(i == 1 ? [:"shown#{SHOWN_LIST_COUNT}"] : [])]
+          place = sprite(:"ship#{i}", at: [8 + (i * 16), 40], facing: { ship: :ship })
+          [place, lists]
+        end
+        tick = var :tick, 0
+        showing = var :showing, 0
+        tick += 1
+        hidden.each do |i, passes|
+          sprites[i].first.hide if tick >= passes.first && tick < passes.last
+        end
+        showing = FILLERS_PER_SPRITE + 1 if swapped && tick == swapped
+        sprites.each_with_index do |(place, lists), i|
+          place.draw_with lists, showing: (i == 1 ? showing : 0)
+        end
+      end
+      if bare
+        scene :bare do
+          waited = var :waited, 0
+          waited += 1
+        end
+      end
+      at = var :scene_number, 0
+      passes = var :passes, 0
+      game_loop do
+        guard.draw_with [:outside], showing: 0 if outside
+        passes += 1
+        at = 1 if bare && passes == bare.first
+        at = 0 if bare && passes == bare.last
+        call(bare ? { 0 => :field, 1 => :bare } : { 0 => :field }, number: at)
+      end
+    end
+  end
+
+  def self.own_color(n) = VBlank::Graphics::Color.rgb((n * 7) % 32, 4 + (n / 32), 9 + (n % 3))
+
+  # Two scenes, each numbered in pages, the second up from pass 10 to pass 20. Each sprite of each
+  # scene wears a list it shows, in a colour of its own, and 36 it never does. The first scene shows
+  # +first+ sprites. The second has +second+, the first +hidden+ of them hidden all the time, so the
+  # ones it shows come later in the order than the first scene's. With +outside+, a sprite in no
+  # scene is shown the whole time.
+  def self.changing_scenes(first:, second:, hidden:, outside: false)
+    ship = Array.new(64) { :red }
+    VBlank.game("CHANGING", consoles: %i[gbc]) do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: ship, colors: %i[transparent red]
+      if outside
+        colors :outside, [:transparent, TestGBCSpriteLists.own_color(99)]
+        guard = sprite(:guard, at: [8, 100], facing: { ship: :ship })
+      end
+      [first, second].each_with_index do |count, s|
+        scene :"field#{s}" do
+          sprites = (0...count).map do |i|
+            colors :"own#{s}_#{i}", [:transparent, TestGBCSpriteLists.own_color((s * 40) + i)]
+            fillers = (0...36).map do |step|
+              colors :"filler#{s}_#{i}_#{step}", [:transparent, VBlank::Graphics::Color.rgb(step % 32, i, 20 + (s * 4) + (step / 32))]
+              :"filler#{s}_#{i}_#{step}"
+            end
+            [sprite(:"ship#{s}_#{i}", at: [4 + ((i % 9) * 17), 8 + ((i / 9) * 17)], facing: { ship: :ship }),
+             [:"own#{s}_#{i}", *fillers]]
+          end
+          sprites.each_with_index do |(place, lists), i|
+            place.hide if s == 1 && i < hidden
+            place.draw_with lists, showing: 0
+          end
+        end
+      end
+      at = var :scene_number, 0
+      passes = var :passes, 0
+      game_loop do
+        guard.draw_with [:outside], showing: 0 if outside
+        passes += 1
+        at = 1 if passes == 10
+        at = 0 if passes == 20
+        call({ 0 => :field0, 1 => :field1 }, number: at)
+      end
+    end
+  end
+
+  def assert_shown(run, sprites_up)
+    sprites_up.each do |i, n|
+      assert_equal TestGBCSpriteLists.shown_color(n), run.screen.pixel(9 + (i * 16), 41), "sprite #{i}"
+    end
+  end
+
+  def test_two_sprites_showing_one_list_from_two_pages_share_one_of_the_eight
+    game = TestGBCSpriteLists.shared_across_pages
+    assert_equal 4, tries_of(game), "the scene is no longer numbered in pages: change how many lists there are"
+
+    run = game_player.run(game.program(console: :gbc), frames: 6)
+
+    assert_shown(run, (0...9).to_h { |i| [i, i == 8 ? 3 : i] })
+  end
+
+  # The fourth sprite, showing the list, goes and comes back, while the ninth, which names the same
+  # list from another page, goes on wearing it; then the second sprite steps to a list of its own
+  # that no other is wearing, which takes the place its last one let go.
+  def test_a_sprite_going_and_coming_back_leaves_the_other_wearer_of_its_list_its_colours
+    game = TestGBCSpriteLists.shared_across_pages(hidden: { 3 => [3, 8] }, swapped: 12)
+
+    run = game_player.run(game.program(console: :gbc), frames: 20)
+
+    assert_shown(run, { 0 => 0, 1 => SHOWN_LIST_COUNT, 2 => 2, 3 => 3, 4 => 4, 5 => 5, 6 => 6, 7 => 7, 8 => 3 })
+  end
+
+  # Both sprites showing the list go, the second sprite steps to a list of its own meanwhile, and
+  # both come back: the list is copied into one of the eight again.
+  def test_a_list_let_go_by_every_sprite_wearing_it_is_lent_again
+    game = TestGBCSpriteLists.shared_across_pages(hidden: { 3 => [3, 14], 8 => [3, 14] }, swapped: 8)
+
+    run = game_player.run(game.program(console: :gbc), frames: 20)
+
+    assert_shown(run, { 0 => 0, 1 => SHOWN_LIST_COUNT, 2 => 2, 3 => 3, 4 => 4, 5 => 5, 6 => 6, 7 => 7, 8 => 3 })
+  end
+
+  WHITE = VBlank::Graphics::Color.rgb(31, 31, 31)
+  LATE = VBlank::Graphics::Color.rgb(0, 31, 31)
+
+  # A scene numbered in pages, with +up+ of its sprites on screen, each showing its own list. The
+  # first one steps from its list to :common on pass 10 and to :late on pass 14. With +partner+,
+  # the last sprite also wears :common and never shows it, so two pages wear it. With +guard+, a
+  # sprite in no scene, in the colours of :common and :late, does the stepping instead, and
+  # +still+ keeps it from stepping. With +echo+, another scene is up from pass 18 to 22 with a
+  # sprite that shows the colours of :common.
+  def self.stepping_between_pages(up:, partner: false, guard: false, echo: false, still: false)
+    ship = Array.new(64) { :red }
+    VBlank.game("STEPPING", consoles: %i[gbc]) do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: ship, colors: %i[transparent red]
+      if guard
+        colors :g0, [:transparent, TestGBCSpriteLists.shown_color(0)]
+        colors :g1, [:transparent, TestGBCSpriteLists::WHITE]
+        colors :g2, [:transparent, TestGBCSpriteLists::LATE]
+        guardian = sprite(:guardian, at: [8, 80], facing: { ship: :ship })
+      end
+      scene :field do
+        colors :common, [:transparent, TestGBCSpriteLists::WHITE]
+        colors :late, [:transparent, TestGBCSpriteLists::LATE]
+        sprites = (0...up).map do |i|
+          colors :"shown#{i}", [:transparent, TestGBCSpriteLists.shown_color(guard ? i + 1 : i)]
+          fillers = (0...36).map do |step|
+            colors :"filler#{i}_#{step}", [:transparent, VBlank::Graphics::Color.rgb(step % 32, i, 28 + (step / 32))]
+            :"filler#{i}_#{step}"
+          end
+          lists = [:"shown#{i}", *fillers]
+          lists += %i[common late] if i.zero? && !guard
+          lists += %i[common] if partner && i == up - 1
+          [sprite(:"ship#{i}", at: [8 + (i * 16), 40], facing: { ship: :ship }), lists]
+        end
+        tick = var :tick, 0
+        showing = var :showing, 0
+        tick += 1
+        showing = 37 if tick == 10
+        showing = 38 if tick == 14
+        sprites.each_with_index { |(place, lists), i| place.draw_with lists, showing: (i.zero? && !guard ? showing : 0) }
+      end
+      if echo
+        scene :echo do
+          colors :same, [:transparent, TestGBCSpriteLists::WHITE]
+          twin = sprite(:twin, at: [40, 60], facing: { ship: :ship })
+          waited = var :waited, 0
+          waited += 1
+          twin.draw_with [:same], showing: 0
+        end
+      end
+      at = var :scene_number, 0
+      passes = var :passes, 0
+      step = var :step, 0
+      game_loop do
+        passes += 1
+        if guard
+          step = 1 if passes == 10 && !still
+          step = 2 if passes == 14 && !still
+          guardian.draw_with %i[g0 g1 g2], showing: step
+        end
+        at = 1 if echo && passes == 18
+        at = 0 if echo && passes == 22
+        call(echo ? { 0 => :field, 1 => :echo } : { 0 => :field }, number: at)
+      end
+    end
+  end
+
+  # Eight sprites in pages, eight lists on screen before and after. On pass 10 the first sprite
+  # steps onto :common as the last one, which was showing it, steps off it onto :late.
+  def self.swapping_onto_a_shared_list
+    ship = Array.new(64) { :red }
+    VBlank.game("SWAPPING", consoles: %i[gbc]) do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: ship, colors: %i[transparent red]
+      scene :field do
+        colors :common, [:transparent, TestGBCSpriteLists::WHITE]
+        colors :late, [:transparent, TestGBCSpriteLists::LATE]
+        sprites = (0...8).map do |i|
+          colors :"shown#{i}", [:transparent, TestGBCSpriteLists.shown_color(i)]
+          fillers = (0...36).map do |step|
+            colors :"filler#{i}_#{step}", [:transparent, VBlank::Graphics::Color.rgb(step % 32, i, 28 + (step / 32))]
+            :"filler#{i}_#{step}"
+          end
+          lists = [:"shown#{i}", *fillers]
+          lists += %i[common] if i.zero?
+          lists += %i[common late] if i == 7
+          [sprite(:"ship#{i}", at: [8 + (i * 16), 40], facing: { ship: :ship }), lists]
+        end
+        tick = var :tick, 0
+        first = var :first, 0
+        last = var :last, 37
+        tick += 1
+        first = 37 if tick == 10
+        last = 38 if tick == 10
+        sprites.each_with_index do |(place, lists), i|
+          showing = 0
+          showing = first if i == 0
+          showing = last if i == 7
+          place.draw_with lists, showing: showing
+        end
+      end
+      at = var :scene_number, 0
+      game_loop do
+        call({ 0 => :field }, number: at)
+      end
+    end
+  end
+
+  def test_a_sprite_stepping_on_and_off_a_list_two_pages_wear_keeps_its_colours
+    game = TestGBCSpriteLists.stepping_between_pages(up: 8, partner: true)
+
+    run = game_player.run(game.program(console: :gbc), frames: 28)
+
+    assert_equal LATE, run.screen.pixel(9, 41)
+  end
+
+  def test_a_sprite_in_no_scene_stepping_through_a_list_the_scene_wears_keeps_its_colours
+    [{}, { echo: true }].each do |scenes|
+      game = TestGBCSpriteLists.stepping_between_pages(up: 7, partner: true, guard: true, **scenes)
+
+      run = game_player.run(game.program(console: :gbc), frames: 28)
+
+      assert_equal LATE, run.screen.pixel(9, 81)
+    end
+  end
+
+  def test_going_to_another_scene_and_back_needs_no_ninth_list
+    game = TestGBCSpriteLists.stepping_between_pages(up: 7, guard: true, echo: true, still: true)
+
+    run = game_player.run(game.program(console: :gbc), frames: 28)
+
+    assert_equal TestGBCSpriteLists.shown_color(0), run.screen.pixel(9, 81)
+  end
+
+  def test_the_first_pass_of_a_scene_waits_on_none_of_the_scene_left
+    assert_scene_changes_play(first: 8, second: 16, hidden: 8)
+  end
+
+  def test_the_first_pass_of_a_scene_beside_a_sprite_in_no_scene_waits_on_none_of_the_scene_left
+    assert_scene_changes_play(first: 7, second: 14, hidden: 7, outside: true)
+  end
+
+  def test_the_first_pass_of_a_scene_with_a_hidden_sprite_waits_on_none_of_the_scene_left
+    assert_scene_changes_play(first: 8, second: 9, hidden: 1)
+  end
+
+  def test_a_sprite_stepping_onto_a_list_another_is_leaving_keeps_both_their_colours
+    run = game_player.run(TestGBCSpriteLists.swapping_onto_a_shared_list.program(console: :gbc), frames: 24)
+
+    assert_equal WHITE, run.screen.pixel(9, 41)
+    assert_equal LATE, run.screen.pixel(9 + (7 * 16), 41)
+  end
+
+  def test_a_list_worn_in_the_scene_and_in_the_same_colours_by_a_sprite_in_no_scene_takes_one_of_the_eight
+    game = TestGBCSpriteLists.shared_across_pages(outside: true)
+
+    run = game_player.run(game.program(console: :gbc), frames: 6)
+
+    assert_shown(run, (0...9).to_h { |i| [i, i == 8 ? 3 : i] })
+    assert_equal TestGBCSpriteLists.shown_color(5), run.screen.pixel(9, 81)
+  end
+
+  def test_a_scene_numbered_in_pages_beside_a_scene_with_no_sprites_plays_as_the_interpreter_plays_it
+    game = TestGBCSpriteLists.shared_across_pages(bare: [4, 8])
+
+    run = game_player.run(game.program(console: :gbc), frames: 14)
+
+    assert_shown(run, (0...9).to_h { |i| [i, i == 8 ? 3 : i] })
+  end
+
   # The tries a build made: the plain one, lending the lists, numbering them by scene, and a fourth
   # numbering a scene's in pages. Each scene's sprites wear their steps and the ship's own colours
   # once between them: 11 sprites of 23 steps are 254 lists, and 3 of 85 are 256. A scene at
@@ -246,6 +560,14 @@ class TestGBCSpriteLists < Minitest::Test
   end
 
   private
+
+  def assert_scene_changes_play(**scenes)
+    game = TestGBCSpriteLists.changing_scenes(**scenes)
+
+    run = game_player.run(game.program(console: :gbc), frames: 30)
+
+    assert_equal TestGBCSpriteLists.own_color(0), run.screen.pixel(5, 9)
+  end
 
   # A pool of things each wearing one of +count+ lists, all of them in one set, beside a set of one.
   def one_set_of(count)

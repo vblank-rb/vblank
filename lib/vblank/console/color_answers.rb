@@ -136,7 +136,11 @@ module VBlank
                       "each list borrows one of the eight when a sprite that wears it is drawn. More " \
                       "than eight lists on the screen at once do not fit, and a sprite that finds no " \
                       "free list shows another list's colours. A profile of the game says how many " \
-                      "times a sprite showed another list's colours."),
+                      "times a sprite showed another list's colours. Sprites that show the same " \
+                      "colours share one of the eight. In a game with more than 254 lists of " \
+                      "colours, the same colours can use two of the eight. If the profile shows that " \
+                      "a sprite showed wrong colours, show sprites with fewer different colours on " \
+                      "the screen at the same time."),
         recolor: works("a background that draws with more than one list the game changes is not made yet: the " \
                        "build refuses it and says so."),
         color_walk: works,

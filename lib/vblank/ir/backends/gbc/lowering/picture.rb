@@ -3059,6 +3059,10 @@ module VBlank
             # each list's (#picture_and_attributes_drawn).
             def sets_drawn_with(lists) = [[nil], *lists.map { |colors| colors.is_a?(Symbol) ? sets_held_by(colors) : [colors] }]
 
+            # Each set of colours a sprite is drawn in with each of its poses, in the order of its
+            # tables' rows.
+            def colors_and_poses_drawn(obj) = sets_drawn_with(Array(obj.recolors)).flatten(1).product(obj.poses)
+
             # The labels of a sprite's tables (#picture_and_attributes_drawn): its pictures and its
             # attributes, a row for each pose under each set of colours, and in a game whose sprites
             # borrow the eight lists, the list each row is drawn in (nil otherwise).
@@ -3079,41 +3083,60 @@ module VBlank
             # the lists they are drawn in noted as worn in a game whose sprites borrow the eight.
             def pose_rows(obj, level)
               scene = lists_scene(obj)
-              rows = sets_drawn_with(Array(obj.recolors)).flatten(1).flat_map do |colors|
-                obj.poses.map do |name|
-                  palette = palette_of(name, colors, scene: scene)
-                  PoseRow.new(picture: picture_number(name), palette: palette,
-                              attributes: sprite_attributes_word(obj, name, @art.lends? ? 0 : palette, level))
-                end
+              rows = colors_and_poses_drawn(obj).map do |colors, name|
+                palette = palette_of(name, colors, scene: scene)
+                PoseRow.new(picture: picture_number(name), palette: palette,
+                            attributes: sprite_attributes_word(obj, name, @art.lends? ? 0 : palette, level))
               end
-              worn = rows.map(&:palette).uniq
-              if @art.lists_paged? && scene
-                rows, worn = rows_in_pages(obj, scene, rows)
+              if @art.lists_paged?
+                rows = rows_in_pages(obj, rows) if scene
+              elsif @art.lends?
+                @art.note_lists_worn(obj.name, rows.map(&:palette).uniq, scene: scene)
               end
-              @art.note_lists_worn(obj.name, worn, scene: scene) if @art.lends?
               rows
             end
 
-            # +rows+ of sprite +obj+ in a game that numbers a scene's lists in pages
-            # (Art#pages_for_sprite): each row's list named by its byte in the sprite's page, and
-            # the places the lists are kept at in the scene's table, which a family is told by.
-            def rows_in_pages(obj, scene, rows)
-              ordinals = rows.map { |row| row.palette - Art::PAGED_ORDINAL }.uniq
-              page, bytes = @art.pages_for_sprite(scene, obj.name, ordinals, obj.poses.first)
-              [rows.map { |row| row.with(palette: bytes.fetch(row.palette - Art::PAGED_ORDINAL)) },
-               ordinals.map { |ordinal| @art.paged_place(page, bytes.fetch(ordinal)) }]
+            # In a game that numbers a scene's lists in pages: every drawn sprite's lists numbered,
+            # each scene's put in pages (Art#assign_scene_lists_to_pages) and each sprite given the
+            # number the lending knows it by (Art#number_lent_sprites), before any sprite's code or
+            # table is made, since which lists two pages share is only known with every sprite's.
+            def page_sprite_lists_by_scene
+              drawn = @reachable.select { |node| node.kind == :present_objects }.flat_map(&:names).uniq
+              # The sprites in no scene first, so a scene's list in the colours of one of theirs is
+              # found to be that one (Art#sprite_list_number).
+              loose, scened = drawn.map { |name| @objects.fetch(name) }.partition { |obj| lists_scene(obj).nil? }
+              worn = (loose + scened).map do |obj|
+                scene = lists_scene(obj)
+                lists = colors_and_poses_drawn(obj).map { |colors, name| palette_of(name, colors, scene: scene) }
+                [scene, Art::SpriteLists.new(sprite: obj.name, lists: lists.uniq, picture: obj.poses.first)]
+              end
+              worn.select(&:first).group_by(&:first).each do |scene, sprites|
+                @art.assign_scene_lists_to_pages(scene, sprites.map(&:last))
+              end
+              @art.number_lent_sprites(IR::SpriteRows.screens_shown_together(@program) { 1 }.map(&:names))
             end
 
-            # In a game that numbers a scene's lists in pages, the page the sprite about to be
-            # placed keeps its lists in is written where the lending reads it
-            # (Runtime::Picture::LENT_PAGES). A sprite in no scene wears only lists every scene
-            # keeps, which are in no page.
+            # +rows+ of sprite +obj+ in a game that numbers a scene's lists in pages, each row's
+            # list named as the sprite names it (Art#paged_list_byte).
+            def rows_in_pages(obj, rows)
+              rows.map { |row| row.with(palette: @art.paged_list_byte(obj.name, row.palette)) }
+            end
+
+            # In a game that numbers a scene's lists in pages, what the lending is told of the
+            # sprite about to be placed, written where it reads it (Runtime::Picture::LENT_PAGES):
+            # its number, and for a scene's sprite the page it keeps its lists in. A sprite in no
+            # scene wears only lists every scene keeps, which are in no page.
             def emit_lend_page(obj)
-              return unless @art.lists_paged? && lists_scene(obj)
+              return unless @art.lists_paged?
+
+              pages = @memory[Runtime::Picture::LENT_PAGES]
+              @asm.load(:a, @art.lent_sprite_number(obj.name))
+              @asm.load([pages + Runtime::Picture::LENT_SPRITE_NUMBER], :a)
+              return unless lists_scene(obj)
 
               pose_rows(obj, sprite_level(obj))
               @asm.load(:a, @art.page_of_sprite(obj.name))
-              @asm.load([@memory[Runtime::Picture::LENT_PAGES] + Runtime::Picture::LENT_SPRITE_PAGE], :a)
+              @asm.load([pages + Runtime::Picture::LENT_SPRITE_PAGE], :a)
             end
 
             # The scene whose own lists sprite +obj+ wears, in a game whose scenes number their own

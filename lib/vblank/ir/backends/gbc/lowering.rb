@@ -341,6 +341,7 @@ module VBlank
             keep_big_map_places
             keep_column_numbers
             keep_clock_readings
+            page_sprite_lists_by_scene if @art.lists_paged?
             routines = @called.flat_map do |name|
               with_call_numbers_recorded_for(name) do
                 routines_fitting(self.class.routine_label(name), @funcs.fetch(name).children, routine: routine_said(name))

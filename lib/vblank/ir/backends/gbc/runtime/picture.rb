@@ -170,14 +170,22 @@ module VBlank
             PIECES_BANK = "rt picture pieces bank"
             # In a game whose scenes number their lists in pages (Art::TooManySceneLists): what each
             # of the eight holds, as a pair, its list's number then the page it came from, in place
-            # of the eight bytes at LENT; then the page of the list being asked for, the page the
-            # sprite being placed keeps its lists in (set before each is placed, Lowering::Picture
-            # #emit_lend_page), and the page of the list whose family is being looked up.
+            # of the eight bytes at LENT; then the page of the list being asked for, and what is set
+            # of the sprite being placed before it is (Lowering::Picture#emit_lend_page): the page
+            # it keeps its lists in, and its number (Art#number_lent_sprites).
             LENT_PAGES = "rt picture lent pages"
             LENT_PAGES_BYTES = 16 + 3
             LENT_ASKED_PAGE = 16
             LENT_SPRITE_PAGE = 17
-            LENT_FAMILY_PAGE = 18
+            LENT_SPRITE_NUMBER = 18
+            # In that game, in one page of memory: for each of the eight, how many sprites placed in
+            # it on the pass before have yet to ask this pass; then a byte for each sprite's number,
+            # which of the eight (one up) it was placed in, this pass's in the high four bits and
+            # the pass before's in the low, nought for none (#emit_lend_new_pass).
+            LENT_COUNTS = "rt picture lent counts"
+            # A number for each place the console has for sprites, the most that can be up together.
+            LENT_COUNTS_BYTES = 8 + 40
+            LENT_PLACED_BY = 8
             # In a game whose lists come in families (Art#lent_family): the family of the list each
             # of the eight holds, one up, nought where it is not yet known, so that a list that
             # finds none of the eight free tells its family's holder by reading eight bytes rather
@@ -244,12 +252,13 @@ module VBlank
                 memory.reserve(BAR_JOB, 6)
               end
               memory.reserve(LENT, LENT_BYTES) if lends
-              memory.reserve_in_page(LENT_FAMILIES, LENT_FAMILIES_BYTES) if lends
+              memory.reserve_in_page(LENT_FAMILIES, LENT_FAMILIES_BYTES) if lends && lends != :paged
               if lends == :by_scene || lends == :paged
                 memory.reserve(LENT_TABLE, LENT_TABLE_BYTES)
                 memory.reserve(PIECES_BANK, 1)
               end
               memory.reserve(LENT_PAGES, LENT_PAGES_BYTES) if lends == :paged
+              memory.reserve_in_page(LENT_COUNTS, LENT_COUNTS_BYTES) if lends == :paged
               PictureGroups.reserve(memory) if groups
               memory.reserve(SHADOW_PALETTES, 128)
               memory.reserve(PALETTES_CHANGED, 2)
@@ -302,7 +311,7 @@ module VBlank
                      palettes_in_use:, groups: false, bar_rows: nil, bar_maps: false, rooms: false,
                      room_colors: false, lent_families: false, backdrop: nil, banked_colors: false, first_kept_list: nil,
                      tall_pieces: false, sprites_over_picture: false, indexes_in_banks: false, walks_colors: false,
-                     shadow_map: false, drops_cells: false)
+                     shadow_map: false, drops_cells: false, lent_sprites: 0)
               emit_start(asm, memory, sprite_tiles: sprite_tiles, background_tiles: background_tiles,
                                       drawn_palettes: drawn_palettes, bar: !bar_rows.nil?, backdrop: backdrop,
                                       tall_pieces: tall_pieces)
@@ -313,7 +322,7 @@ module VBlank
               PictureGroups.emit(asm, memory) if groups
               emit_tile_runs(asm, runs)
               emit_sprites(asm, memory, lends: lends, tall_pieces: tall_pieces, over_picture: sprites_over_picture,
-                                        index_in_bank: indexes_in_banks)
+                                        index_in_bank: indexes_in_banks, lent_sprites: lent_sprites)
               emit_lend_colors(asm, memory, drawn_palettes, families: lent_families,
                                                             first_kept: (first_kept_list if lends == :by_scene || lends == :paged),
                                                             kept_in_bank: indexes_in_banks,
@@ -425,11 +434,14 @@ module VBlank
             # now. rt_sprites_end notes the palettes lent owed, and the pass's end walks those alone
             # through the fade in force into the copy the blank sends (rt_tint_owed), so they reach the
             # screen in the same blank as the sprite table that first reads them.
-            # A list that finds none free takes one holding a list of its own family that nothing was
-            # placed in this pass (+families+, #emit_lend_family), its colours copied in the same way:
-            # a sprite stepping through its lists a frame at a time keeps the one it wore. A list that
-            # still finds all eight in use is placed in the first, in whatever colours it holds, and
-            # counted (LENT_MISSED), since nothing in the picture tells the author it happened.
+            #
+            # A game whose scenes number their lists in pages tells which are free another way
+            # (#emit_lend_new_pass). In the rest, a list that finds none free takes one holding a
+            # list of its own family that nothing was placed in this pass (+families+,
+            # #emit_lend_family), its colours copied in the same way: a sprite stepping through its
+            # lists a frame at a time keeps the one it wore. A list that still finds all eight in
+            # use is placed in the first, in whatever colours it holds, and counted (LENT_MISSED),
+            # since nothing in the picture tells the author it happened.
             #
             # Like the Advance's lending, a list gives its one back only once a whole pass has gone
             # by without anything placed in it, since nothing shows part way through a pass which lists
@@ -447,7 +459,8 @@ module VBlank
             # a scene's own list is told by its page as well as its number: the page the sprite
             # being placed keeps its lists in is written before it is placed (LENT_SPRITE_PAGE), and
             # each of the eight holds the page its list came from (LENT_PAGES). A list every scene
-            # keeps is in no page, so is asked for as page nought.
+            # keeps, or one two pages' sprites share, is in no page, so is asked for as page nought:
+            # one name for it, and one of the eight however many sprites ask for it.
             def emit_lend_colors(asm, memory, drawn_palettes, families: false, first_kept: nil, kept_in_bank: false,
                                  paged: false)
               lent = memory[LENT]
@@ -456,7 +469,10 @@ module VBlank
               fams = families ? memory[LENT_FAMILIES] : nil
               sprite_colors = drawn_palettes + 64
               asm.label("rt_lend_list")
-              emit_lend_asked_page(asm, pages, first_kept) if paged
+              if paged
+                emit_lend_asked_page(asm, pages)
+                emit_lend_take_off(asm, memory)
+              end
               # Is the list held already? The eight are looked at one after another, each with the
               # answer it gives (D its bit, E which it is) ready at its own label.
               asm.load(:hl, holds)
@@ -488,13 +504,20 @@ module VBlank
               asm.load(:a, [lent + 8])
               asm.or_a(:d)
               asm.load([lent + 8], :a)
+              emit_lend_note_placed(asm, memory) if paged
               asm.label("rt_lend_answer")
               asm.ret
               asm.label("rt_lend_not_held")
-              # B = the ones placed in this pass or the one before.
-              asm.load(:a, [lent + 8])
-              asm.load(:b, :a)
-              asm.load(:a, [lent + 9])
+              # B = the ones placed in this pass or the one before; in pages, placed in this pass or
+              # still waited on (#emit_lend_new_pass).
+              if paged
+                emit_lend_waiting_bits(asm, memory)
+                asm.load(:a, [lent + 8])
+              else
+                asm.load(:a, [lent + 8])
+                asm.load(:b, :a)
+                asm.load(:a, [lent + 9])
+              end
               asm.or_a(:b)
               asm.load(:b, :a)
               if families
@@ -591,18 +614,104 @@ module VBlank
               end
               asm.pop(:de)
               asm.jump("rt_lend_placed")
-              emit_lend_family(asm, fams, first_kept: first_kept, paged: paged, lent: lent, holds: holds) if families
+              emit_lend_family(asm, fams, first_kept: first_kept, lent: lent) if families
               emit_lend_tables(asm, memory, first_kept, kept_in_bank, pages: pages) if first_kept
             end
 
+            # ### Which of the eight a paged game can take
+            #
+            # A list two pages' sprites wear, or one every scene keeps, has many wearers, so in
+            # pages what says one of the eight can be taken is what the sprites did, not what lists
+            # they can wear: each is counted against the one it was placed in, and takes itself off
+            # that count as it asks on the next pass. When the count is nought, everything that wore
+            # it has been placed again, somewhere, so it is free unless something was placed in it
+            # this pass (lent + 8).
+            #
+            # A sprite not placed this pass (hidden, off the screen) never takes itself off, so
+            # what it wore waits out the pass.
+
+            # As a pass begins: what each sprite was placed in becomes the pass before's, and each
+            # of the eight is counted for the sprites placed in it then. +sprites+ is how many
+            # numbers the game's sprites have.
+            def emit_lend_new_pass(asm, memory, sprites)
+              counts = memory[LENT_COUNTS]
+              asm.load(:hl, counts)
+              asm.xor_a(:a)
+              8.times { asm.load([:hli], :a) }
+              asm.load(:b, sprites)
+              asm.load(:d, counts >> 8)
+              asm.label("rt_lend_new_pass_sprite")
+              asm.load(:a, [:hl])
+              asm.swap(:a)
+              asm.and_a(0x0F)
+              asm.load([:hli], :a)
+              asm.jump_relative(:z, "rt_lend_new_pass_next")
+              asm.add_a((counts - 1) & 0xFF)
+              asm.load(:e, :a)
+              asm.load(:a, [:de])
+              asm.inc(:a)
+              asm.load([:de], :a)
+              asm.label("rt_lend_new_pass_next")
+              asm.dec(:b)
+              asm.jump_relative(:nz, "rt_lend_new_pass_sprite")
+            end
+
+            # HL = the byte of the sprite being placed (LENT_PLACED_BY).
+            def emit_lend_sprite_byte(asm, memory)
+              counts = memory[LENT_COUNTS]
+              asm.load(:a, [memory[LENT_PAGES] + LENT_SPRITE_NUMBER])
+              asm.add_a((counts + LENT_PLACED_BY) & 0xFF)
+              asm.load(:l, :a)
+              asm.load(:h, counts >> 8)
+            end
+
+            # As a sprite asks for its list: it is taken off the count of the one it was placed in
+            # the pass before, once. Keeps BC.
+            def emit_lend_take_off(asm, memory)
+              emit_lend_sprite_byte(asm, memory)
+              asm.load(:a, [:hl])
+              asm.load(:d, :a)
+              asm.and_a(0x0F)
+              asm.jump_relative(:z, "rt_lend_taken_off")
+              asm.load(:e, :a) # which of the eight, one up
+              asm.xor_a(:d) # the byte with those bits nought
+              asm.load([:hl], :a)
+              asm.load(:a, :e)
+              asm.add_a((memory[LENT_COUNTS] - 1) & 0xFF)
+              asm.load(:l, :a)
+              asm.dec([:hl])
+              asm.label("rt_lend_taken_off")
+            end
+
+            # B = a bit for each of the eight that some sprite has yet to ask about (its count is
+            # not nought).
+            def emit_lend_waiting_bits(asm, memory)
+              asm.load(:hl, memory[LENT_COUNTS] + 7)
+              8.times do
+                asm.load(:a, [:hld])
+                asm.add_a(0xFF) # carries for every count but nought
+                asm.rl(:b)
+              end
+            end
+
+            # The sprite is placed in slot E of the eight. Keeps BC and DE.
+            def emit_lend_note_placed(asm, memory)
+              emit_lend_sprite_byte(asm, memory)
+              asm.load(:a, :e)
+              asm.inc(:a)
+              asm.swap(:a)
+              asm.load([:hl], :a) # its pass before's is nought: it asked, so it was taken off
+            end
+
             # The page of the list rt_lend_list is asked for, in B and in LENT_ASKED_PAGE: the page
-            # the sprite being placed keeps its lists in, or nought for a list every scene keeps (C,
-            # one up, from +first_kept+). Keeps C.
-            def emit_lend_asked_page(asm, pages, first_kept)
+            # the sprite being placed keeps its lists in, or nought for a list in no page: one the
+            # scene's sprites share between pages (Art#assign_scene_lists_to_pages) or one every
+            # scene keeps, both numbered past the last number a page holds (C, one up). Keeps C.
+            def emit_lend_asked_page(asm, pages)
               asm.load(:a, [pages + LENT_SPRITE_PAGE])
               asm.load(:b, :a)
               asm.load(:a, :c)
-              asm.cp_a(first_kept)
+              asm.cp_a(Art::PAGE_LISTS + 1)
               asm.jump_relative(:c, "rt_lend_asked_own")
               asm.load(:b, 0)
               asm.label("rt_lend_asked_own")
@@ -617,25 +726,24 @@ module VBlank
             #
             # ### Why the slot is found by family and not from the sprite's own previous slot
             #
-            # Taking a slot is safe only when nothing placed later in the pass still wears the
-            # list it holds. A list no other sprite wears is that case, and that is all a family
-            # is (Art#lent_family). The sprite's previous slot (KeptSprites::LENT_GROUP) holds
-            # its previous list, but it cannot say whether that list is one only this sprite wears.
-            # A list another sprite shares may sit in that slot, and a sprite placed later in
-            # the pass would find it gone and be drawn in other colours. So the family of the list
-            # asked for has to be known first, and that read is the cost named in the tracker, not
-            # a way round it. A cut that leaves the family unread needs each list's family beside
-            # the sprite's own pose rows, in the cartridge's data.
+            # This is the way of a game whose lists can each be worn by one sprite alone. A game
+            # whose scenes number their lists in pages has too many that are not, and counts what
+            # the sprites did instead (#emit_lend_new_pass). Here, taking a slot is safe only when
+            # nothing placed later in the pass still wears the list it holds. A list no other sprite
+            # wears is that case, and that is all a family is (Art#lent_family). The sprite's
+            # previous slot (KeptSprites::LENT_GROUP) holds its previous list, but it cannot say
+            # whether that list is one only this sprite wears. A list another sprite shares may sit
+            # in that slot, and a sprite placed later in the pass would find it gone and be drawn in
+            # other colours. So the family of the list asked for has to be known first, and that
+            # read is the cost named in the tracker, not a way round it. A cut that leaves the
+            # family unread needs each list's family beside the sprite's own pose rows, in the
+            # cartridge's data.
             #
             # The family of what each of the eight holds is kept (LENT_FAMILIES), read from the
             # cartridge once, as a slot is asked about and not yet known, so a fade of many sprites
             # reads one family for each list it asks for and not one for each of the eight besides.
-            def emit_lend_family(asm, fams, lent:, holds:, first_kept: nil, paged: false)
+            def emit_lend_family(asm, fams, lent:, first_kept: nil)
               asm.label("rt_lend_family")
-              if paged
-                asm.load(:a, [holds + LENT_ASKED_PAGE])
-                asm.load([holds + LENT_FAMILY_PAGE], :a)
-              end
               asm.load(:a, :c)
               asm.call(first_kept ? "rt_lend_family_of_asked" : "rt_lend_family_of")
               asm.inc(:a)
@@ -673,10 +781,9 @@ module VBlank
               # rt_lend_slot_place: E = a slot: HL = where it holds its list.
               asm.label("rt_lend_slot_place")
               asm.load(:a, :e)
-              asm.add_a(:a) if paged
-              asm.add_a(holds & 0xFF)
+              asm.add_a(lent & 0xFF)
               asm.load(:l, :a)
-              asm.load(:a, holds >> 8)
+              asm.load(:a, lent >> 8)
               asm.adc_a(0)
               asm.load(:h, :a)
               asm.ret
@@ -686,12 +793,6 @@ module VBlank
               asm.label("rt_lend_slot_family")
               asm.push(:hl)
               asm.call("rt_lend_slot_place")
-              if paged
-                asm.inc(:hl)
-                asm.load(:a, [:hl])
-                asm.load([holds + LENT_FAMILY_PAGE], :a)
-                asm.dec(:hl)
-              end
               asm.load(:a, [:hl])
               asm.call("rt_lend_family_of")
               asm.inc(:a)
@@ -771,6 +872,20 @@ module VBlank
               asm.inc(:hl) if pages
               asm.sla(:d)
               asm.jump_relative(:nz, "rt_lend_scene_next")
+              if pages
+                # Nothing of the scene left is placed again, so no sprite has a pass before: each
+                # one's byte is cleared, and the pass's start then counts none of the eight as
+                # waited on. A kept list stays held, for a sprite that asks. Unless the bytes are
+                # cleared, the sprites of the scene left are counted, and a number a scene shares
+                # with them may be a hidden sprite's, which never takes itself off.
+                asm.load(:hl, memory[LENT_COUNTS] + LENT_PLACED_BY)
+                asm.load(:b, LENT_COUNTS_BYTES - LENT_PLACED_BY)
+                asm.xor_a(:a)
+                asm.label("rt_lend_scene_sprite")
+                asm.load([:hli], :a)
+                asm.dec(:b)
+                asm.jump_relative(:nz, "rt_lend_scene_sprite")
+              end
               asm.ret
 
               # rt_lend_colors_at: C = a list, one up: HL = its colours, A = the bank they are in
@@ -803,31 +918,7 @@ module VBlank
               asm.load(:a, [table + 4])
               asm.ret
 
-              # rt_lend_family_at: A = a list, one up: HL = where its family is, A = the bank.
-              asm.label("rt_lend_family_at")
-              asm.load(:c, :a)
-              asm.cp_a(first_kept)
-              asm.jump_relative(:c, "rt_lend_family_own")
-              asm.load(:a, Art::MOST_LENT)
-              asm.sub_a(:c)
-              asm.load(:e, :a)
-              asm.load(:d, 0)
-              asm.load(:hl, "art_lent_families")
-              asm.add_hl(:de)
-              emit_kept_lists_bank(asm, "art_lent_families", kept_in_bank)
-              asm.ret
-              asm.label("rt_lend_family_own")
-              asm.dec(:a)
-              asm.load(:e, :a)
-              asm.load(:d, 0)
-              asm.load(:a, [table + 2])
-              asm.load(:l, :a)
-              asm.load(:a, [table + 3])
-              asm.load(:h, :a)
-              asm.add_hl(:de)
-              emit_add_page_stride(asm, pages + LENT_FAMILY_PAGE, Art::PAGE_LISTS, "rt_lend_family_page") if pages
-              asm.load(:a, [table + 4])
-              asm.ret
+              emit_lend_family_at(asm, table, first_kept, kept_in_bank) unless pages
 
               # rt_lend_byte: A = the byte at HL, with bank A in view while it is read (nought for the
               # part always in view), and the caller's bank put back after.
@@ -852,6 +943,33 @@ module VBlank
 
               # rt_lend_copy(HL = from, DE = to, B = how many, A = the bank HL is in).
               KeptSprites.emit_in_bank(asm, "rt_lend_copy", "rt_copy_b")
+            end
+
+            # rt_lend_family_at: A = a list, one up: HL = where its family is, A = the bank.
+            def emit_lend_family_at(asm, table, first_kept, kept_in_bank)
+              asm.label("rt_lend_family_at")
+              asm.load(:c, :a)
+              asm.cp_a(first_kept)
+              asm.jump_relative(:c, "rt_lend_family_own")
+              asm.load(:a, Art::MOST_LENT)
+              asm.sub_a(:c)
+              asm.load(:e, :a)
+              asm.load(:d, 0)
+              asm.load(:hl, "art_lent_families")
+              asm.add_hl(:de)
+              emit_kept_lists_bank(asm, "art_lent_families", kept_in_bank)
+              asm.ret
+              asm.label("rt_lend_family_own")
+              asm.dec(:a)
+              asm.load(:e, :a)
+              asm.load(:d, 0)
+              asm.load(:a, [table + 2])
+              asm.load(:l, :a)
+              asm.load(:a, [table + 3])
+              asm.load(:h, :a)
+              asm.add_hl(:de)
+              asm.load(:a, [table + 4])
+              asm.ret
             end
 
             # HL moved on by the page held at +page_at+ times +stride+ bytes: to where that page of
@@ -1756,7 +1874,8 @@ module VBlank
             # A game whose sprites are shown over a painted screen (+over_picture+) turns the sprite
             # layer on whatever screen is up: it has painted screens only (Checks::SpriteOverPictureBesideTiles),
             # and its sprites are drawn over the picture by the display, never into it.
-            def emit_sprites(asm, memory, lends: false, tall_pieces: false, over_picture: false, index_in_bank: false)
+            def emit_sprites(asm, memory, lends: false, tall_pieces: false, over_picture: false, index_in_bank: false,
+                             lent_sprites: 0)
               args = ->(i) { Calls.arg(memory, i, 4) }
               asm.label("rt_sprites_begin")
               if lends
@@ -1766,6 +1885,7 @@ module VBlank
                 asm.inc(:hl)
                 asm.load([:hl], :a)
               end
+              emit_lend_new_pass(asm, memory, lent_sprites) if lends == :paged
               asm.xor_a(:a)
               asm.load([memory[NEXT_SPRITE]], :a)
               asm.load([memory[DRAWN]], :a)

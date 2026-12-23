@@ -154,6 +154,7 @@ module VBlank
                                       first_kept_list: art.first_kept_list, tall_pieces: art.tall_pieces?,
                                       sprites_over_picture: sprites_over_picture, indexes_in_banks: indexes_in_banks,
                                       walks_colors: walks_colors, shadow_map: shadow_map,
+                                      lent_sprites: (art.lent_sprite_count if art.lists_paged?),
                                       drops_cells: drops_cells)
             BigMaps.emit(asm, memory, buffer: big_maps&.first, staged: big_maps&.last, repeats: art.big_maps_repeat?)
             Paint.emit(asm, memory, painting: art.painting?, map_count: art.square_maps.length, bar: !bar_rows.nil?,

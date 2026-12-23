@@ -91,11 +91,12 @@ module VBlank
           # More lists than a byte numbers in one scene. A scene whose own sprites wear more than
           # MOST_LENT lists, with the ones every scene keeps, still fits when no one sprite wears
           # more than PAGE_LISTS: the scene's lists are then kept in pages of PAGE_LISTS, a sprite's
-          # all in one page, and the byte a sprite names a list by counts within its page. The
-          # lending is told the page as each sprite is placed (Runtime::Picture#emit_lend_colors),
-          # and a list it holds is told from the same number in another page by the page it came
-          # from. A scene that fits keeps one page, so a game that never raises this is built as it
-          # was.
+          # all in one page, and the byte a sprite names a list by counts within its page; a list
+          # sprites of two pages wear is kept apart from both, so it has one name
+          # (#assign_scene_lists_to_pages). The lending is told the page as each sprite is placed
+          # (Runtime::Picture#emit_lend_colors), and a list it holds is told from the same number
+          # in another page by the page it came from. A scene that fits keeps one page, so a game
+          # that never raises this is built as it was.
           class TooManySceneLists < LoweringError; end
 
           # How many lists one page of a scene's own holds, and so the most one sprite can wear in a
@@ -105,7 +106,7 @@ module VBlank
 
           # The number a scene's own list is handed back as in a game numbering them in pages, past
           # any list every scene keeps: Lowering::Picture#pose_rows turns it into the page and the
-          # byte within the page a sprite names it by (#pages_for_sprite).
+          # byte within the page a sprite names it by (#paged_list_byte).
           PAGED_ORDINAL = 0x10000
 
           # More background tiles than the color holds at once. A game whose backgrounds between
@@ -264,8 +265,9 @@ module VBlank
             @sprite_palettes = []     # lists of four colours
             @scene_palettes = {}      # a scene -> the lists of four colours its own sprites wear (TooManyLentLists)
             @wearer_scenes = {}       # a sprite's name -> the scene whose lists it wears, when they are numbered by scene
-            @scene_pages = Hash.new { |all, scene| all[scene] = [] } # a scene -> its pages, each a list of palette indexes
-            @sprite_pages = {}        # a sprite's name -> [its page, own palette index -> place in the scene's pages]
+            @sprite_numbers = {}      # in pages, a sprite's name -> the number the lending knows it by
+            @scene_pages = {}         # a scene -> its pages and its shared lists, each a list of palette indexes
+            @sprite_pages = {}        # a sprite's name -> [its page, palette index -> the byte it names it by]
             @background_tiles = []
             @background_tile_numbers = {}
             @background_palettes = []
@@ -380,7 +382,25 @@ module VBlank
           def indexes_in_banks? = @indexes_in_banks
 
           # Has any sprite lists of its own to step through (#lent_family)?
-          def lent_families? = lends? && lent_family.any?
+          def lent_families? = lends? && !lists_paged? && lent_family.any?
+
+          # In a game whose scenes number their lists in pages, the lending keeps what each sprite
+          # did on the pass before by a number of the sprite's own. +screens+ is what is up
+          # together, each as its sprites' names (IR::SpriteRows.screens_shown_together). Sprites
+          # of two screens that are never up together share numbers, so the numbers stay as few as
+          # the places the console has for sprites.
+          def number_lent_sprites(screens)
+            everywhere = screens.reduce(:&) || []
+            @sprite_numbers = everywhere.each_with_index.to_h
+            screens.each do |names|
+              (names - everywhere).each_with_index { |name, at| @sprite_numbers[name] = everywhere.length + at }
+            end
+          end
+
+          def lent_sprite_number(name) = @sprite_numbers.fetch(name)
+
+          # How many numbers #number_lent_sprites gave out.
+          def lent_sprite_count = @sprite_numbers.values.max.to_i + 1
 
           # Do the screens bring their own background palettes in with their tiles?
           def room_colors? = @room_colors
@@ -689,9 +709,17 @@ module VBlank
           # game, or, in a game whose scenes number their own (TooManyLentLists), among the scene's
           # own from nought up; the lists sprites in no scene wear are counted down from the top
           # (#first_kept_list), the same in every scene.
+          #
+          # In a game numbering them in pages, a scene's list in the colours of one every scene
+          # keeps is that one, so the two take one of the eight between them. That needs every list
+          # the sprites in no scene wear to have its number first (Lowering::Picture
+          # #page_sprite_lists_by_scene).
           def sprite_list_number(colors, scene)
             return palette_number(@sprite_palettes, colors, "sprites") unless lists_by_scene?
-            return MOST_LENT - 1 - palette_number(@sprite_palettes, colors, "sprites") unless scene
+            return kept_list_number(palette_number(@sprite_palettes, colors, "sprites")) unless scene
+
+            kept = @sprite_palettes.index(colors) if lists_paged?
+            return kept_list_number(kept) if kept
 
             own = @scene_palettes[scene] ||= []
             at = own.index(colors) || begin
@@ -722,37 +750,52 @@ module VBlank
                                      "To fix this, draw more of these sprites from the same colours."
           end
 
-          # Where sprite +wearer+ (named +label+ to the author) of +scene+ keeps the lists
-          # +palettes+, palette indexes of the scene's own as #sprite_list_number gave them, less
-          # PAGED_ORDINAL: [its page, palette index -> its byte within the page, from nought].
-          # A sprite's lists are all in one page: the first with room for the ones it has not
-          # already, a list another sprite wears too being kept again in each page that needs it.
-          # Asked again for the same sprite, the same.
-          def pages_for_sprite(scene, wearer, palettes, label)
-            @sprite_pages[wearer] ||= begin
-              if palettes.length > PAGE_LISTS
-                raise LoweringError, "the sprite drawn as :#{label} wears #{palettes.length} lists of colours, and a Game Boy " \
-                                     "Color build keeps a sprite's in one page of #{PAGE_LISTS} lists. " \
-                                     "To fix this, draw it from #{PAGE_LISTS} lists of colours or fewer."
-              end
-              pages = @scene_pages[scene]
-              page = pages.index { |held| (palettes - held).length <= PAGE_LISTS - held.length }
-              unless page
-                pages << []
-                page = pages.length - 1
-              end
-              pages[page].concat(palettes - pages[page])
-              [page, pages[page].each_with_index.to_h]
+          # One sprite as the pages are filled: its name, the list numbers #sprite_list_number gave
+          # its poses and colours, and the picture the author knows it by.
+          SpriteLists = Data.define(:sprite, :lists, :picture)
+
+          # Keeps the lists scene +scene+'s own sprites wear in pages of PAGE_LISTS, for
+          # #paged_list_byte to answer from. +sprites+ is a SpriteLists each, in the order they are
+          # placed; the lists every scene keeps among theirs are in no page.
+          #
+          # Must be told every sprite of the scene at once.
+          #
+          # Must run after every list the sprites in no scene wear has its number.
+          #
+          # ### A list worn from two pages
+          #
+          # The lending holds one of the eight by a list's page and number, so a list kept in two
+          # pages would take two of the eight. A list that sprites of two pages wear is instead kept
+          # once, among the scene's shared lists, whose bytes follow the last a page holds: the byte
+          # alone names it, and no page (Runtime::Picture#emit_lend_asked_page). Taking it out of
+          # the pages moves what fits where, so the pages are filled again until no list is in two.
+          # The shared lists and the ones every scene keeps have PAGE_LISTS bytes between them;
+          # lists past that stay in each page that needs them.
+          def assign_scene_lists_to_pages(scene, sprites)
+            own = sprites.map do |worn|
+              worn.with(lists: worn.lists.select { |list| scene_list?(list) }.map { |list| list - PAGED_ORDINAL })
+            end
+            own.each { |worn| refuse_sprite_past_page!(worn.lists, worn.picture) }
+            room = [PAGE_LISTS - @sprite_palettes.length, 0].max
+            shared = []
+            loop do
+              pages, page_of = fill_pages(own, shared)
+              in_several_pages = pages.flatten.tally.select { |_, held| held > 1 }.sort_by { |_, held| -held }.map(&:first)
+              added = in_several_pages.first(room - shared.length)
+              return store_page_assignments(scene, pages, page_of, shared) if added.empty?
+
+              shared.concat(added)
             end
           end
 
-          # The page sprite +wearer+ keeps its lists in (#pages_for_sprite), for the lending to be
-          # told.
-          def page_of_sprite(wearer) = @sprite_pages.fetch(wearer).first
+          # The byte sprite +wearer+ names list +list+ by: in its page or among the shared lists for
+          # a list of its scene's own, and the number it already is for one every scene keeps.
+          def paged_list_byte(wearer, list)
+            scene_list?(list) ? @sprite_pages.fetch(wearer).last.fetch(list - PAGED_ORDINAL) : list
+          end
 
-          # The place in scene +scene+'s own table (#lent_scene_section) of byte +number+ in page
-          # +page+.
-          def paged_place(page, number) = (page * PAGE_LISTS) + number
+          # The page sprite +wearer+ keeps its lists in, for the lending to be told.
+          def page_of_sprite(wearer) = @sprite_pages.fetch(wearer).first
 
           # --- backgrounds ---
 
@@ -1379,6 +1422,46 @@ module VBlank
 
           private
 
+          # Is list number +list+, from #sprite_list_number in pages, one of a scene's own?
+          def scene_list?(list) = list >= PAGED_ORDINAL
+
+          def refuse_sprite_past_page!(palettes, label)
+            return if palettes.length <= PAGE_LISTS
+
+            raise LoweringError, "the sprite drawn as :#{label} wears #{palettes.length} lists of colours, and a Game Boy " \
+                                 "Color build keeps a sprite's in one page of #{PAGE_LISTS} lists. " \
+                                 "To fix this, draw it from #{PAGE_LISTS} lists of colours or fewer."
+          end
+
+          # The pages of +sprites+' lists but the +shared+ ones, a sprite's all in one: the first
+          # with room for the ones it has not already. [the pages, each sprite's name -> its page].
+          def fill_pages(sprites, shared)
+            pages = []
+            page_of = {}
+            sprites.each do |worn|
+              own = worn.lists - shared
+              page = pages.index { |held| (own - held).length <= PAGE_LISTS - held.length }
+              unless page
+                pages << []
+                page = pages.length - 1
+              end
+              pages[page].concat(own - pages[page])
+              page_of[worn.sprite] = page
+            end
+            [pages, page_of]
+          end
+
+          # The pages filled, as the lending numbers them: the shared lists, when there are any,
+          # after the first page, so a shared list's byte reaches it with no page added.
+          def store_page_assignments(scene, pages, page_of, shared)
+            slot_of = ->(page) { shared.empty? || page.zero? ? page : page + 1 }
+            @scene_pages[scene] = shared.empty? ? pages : [pages.first, shared, *pages.drop(1)]
+            shared_bytes = shared.each_with_index.to_h { |palette, at| [palette, PAGE_LISTS + at] }
+            page_of.each do |wearer, page|
+              @sprite_pages[wearer] = [slot_of.call(page), pages[page].each_with_index.to_h.merge(shared_bytes)]
+            end
+          end
+
           # The palettes at power-on, in +asm+, the part always in view; and the indexes — where
           # every picture, grid and big map is, the lists lent and each screen's tiles and colours —
           # in +indexes+, which is +asm+ again unless the game keeps them in a bank (#initialize).
@@ -1514,16 +1597,18 @@ module VBlank
             asm.label("art_lent_scene_#{at}_colors")
             own.each { |colors| asm.data_words(colors || padded([BACKDROP])) }
             asm.label("art_lent_scene_#{at}_families")
-            asm.data_bytes(own.each_index.map { |number| lent_family.fetch([scene, number], 0) })
+            # Pages find no list by its family, so their record points at nothing.
+            asm.data_bytes(own.each_index.map { |number| lent_family.fetch([scene, number], 0) }) unless lists_paged?
             asm.section
           end
 
           # A scene numbered in pages: its lists page after page, each page PAGE_LISTS places, the
-          # last as far as it goes (nil for a place no sprite wears), so a list's place is
-          # #paged_place of its page and byte. A list kept in two pages is there twice.
+          # last as far as it goes (nil for a place no sprite wears), so a list's place is its
+          # page's first and then its byte. The shared lists, in a scene that has any, stand where
+          # the second page would.
           def paged_lists(scene)
             own = @scene_palettes.fetch(scene)
-            pages = @scene_pages[scene]
+            pages = @scene_pages.fetch(scene, []) # none for a scene that no sprite of its own is placed in
             pages.each_with_index.flat_map do |page, at|
               colors = page.map { |palette| own.fetch(palette) }
               at == pages.length - 1 ? colors : colors + Array.new(PAGE_LISTS - colors.length)
