@@ -210,12 +210,15 @@ class TestJSPreview < Minitest::Test
 
   private def assert_stops_during_a_build(port, first_lines)
     Dir.mktmpdir do |dir|
-      File.write(File.join(dir, "game.rb"), "#{first_lines}sleep 0.01 until false\n")
+      reached = File.join(dir, "build_reached_the_game_file")
+      File.write(File.join(dir, "game.rb"), "#{first_lines}File.write(#{reached.inspect}, \"\")\nsleep 0.01 until false\n")
       reader, waiting = start_preview(dir, port, env: { "TMPDIR" => dir })
       reader.gets
       asking = Thread.new { Net::HTTP.get(URI("http://127.0.0.1:#{port}/")) rescue nil } # rubocop:disable Style/RescueModifier
       assert_match(/Building game\.rb/, Timeout.timeout(20) { reader.gets })
-      sleep 0.3 # long enough for the build to have started, so it is there to be stopped
+      # Ctrl-C only once the build is running the game file: before that it has not yet run the
+      # lines that have it ignore an interrupt, and Ctrl-C ends it with no help from the preview.
+      wait_until { File.exist?(reached) }
       yield waiting
 
       assert_ends_quietly(waiting, reader)
