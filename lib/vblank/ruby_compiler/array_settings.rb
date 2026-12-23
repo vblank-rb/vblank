@@ -2,17 +2,21 @@
 
 module VBlank
   module RubyCompiler
-    # The settings `Array.new` takes for an Array the game keeps, `capacity:`, `width:` and `fast:`.
+    # The settings `Array.new` takes for an Array the game keeps, `capacity:`, `width:` and `fast:`,
+    # and what setup asks of an Array of things drawn as sprites, `blocked_by` and `put_in_layer`.
     # Setup is real Ruby, and Ruby's `Array.new` refuses these keywords. So while a game's setup runs
     # on the compiler, on the thread that runs it, `Array.new` takes them off, makes Ruby's own Array,
     # and keeps them by that Array. Any other call is Ruby's own.
     module ArraySettings
       # What one `Array.new` was given. +capacity+ is the most items the Array may hold, or nil.
       # +blocked_by+ is the background the Array's things were told to stop against (`blocked_by`
-      # below), or nil.
-      Given = Data.define(:capacity, :width, :fast, :blocked_by) do
-        def initialize(capacity:, width:, fast:, blocked_by: nil) = super
+      # below), or nil. +layer_choice+ is the LayerChoice they were put in (`put_in_layer`), or nil.
+      Given = Data.define(:capacity, :width, :fast, :blocked_by, :layer_choice) do
+        def initialize(capacity:, width:, fast:, blocked_by: nil, layer_choice: nil) = super
       end
+
+      # What one `put_in_layer` was given: the layer or layers, and the number that picks one.
+      LayerChoice = Data.define(:which, :showing)
 
       # An Array given none.
       NONE = Given.new(capacity: nil, width: :word, fast: nil)
@@ -33,21 +37,18 @@ module VBlank
         end
       end
 
-      # `blocked_by(background)` of an Array made with `capacity:` while a game's setup runs: its
-      # things, where they are drawn as sprites, stop against the background's solid tiles, as a
-      # pool's do (DSL::Pool#blocked_by). It is no method of Ruby's Array, so an Array that is not
-      # one the game keeps, or any call outside a build, is the NoMethodError Ruby gives.
-      module Blocking
+      # What setup asks of an Array made with `capacity:` whose things are drawn as sprites, as a
+      # pool is asked (DSL::Pool). Each is kept by the Array until the pool it is kept as is made
+      # (DrawnArray). Neither is a method of Ruby's Array, so an Array that is not one the game
+      # keeps, or any call outside a build, is the NoMethodError Ruby gives.
+      module ThingVerbs
         def blocked_by(background)
-          table = Thread.current[TABLE]
-          given = table&.[](self)
-          unless given&.capacity
-            raise NoMethodError.new("undefined method 'blocked_by' for an instance of Array", :blocked_by,
-                                    receiver: self)
-          end
+          ArraySettings.change(self, :blocked_by) { |given| given.with(blocked_by: background) }
+        end
 
-          table[self] = given.with(blocked_by: background)
-          self
+        def put_in_layer(which, showing: nil)
+          choice = LayerChoice.new(which: which, showing: showing)
+          ArraySettings.change(self, :put_in_layer) { |given| given.with(layer_choice: choice) }
         end
       end
 
@@ -60,6 +61,18 @@ module VBlank
         yield
       ensure
         Thread.current[TABLE] = outside
+      end
+
+      # Keeps what the block makes of the settings of +array+, asked +verb+, and answers the Array.
+      def change(array, verb)
+        table = Thread.current[TABLE]
+        given = table&.[](array)
+        unless given&.capacity
+          raise NoMethodError.new("undefined method '#{verb}' for an instance of Array", verb, receiver: array)
+        end
+
+        table[array] = yield(given)
+        array
       end
 
       # Ruby's own `new` of +kind+, with the settings among +keywords+ kept by the Array it makes.
@@ -106,6 +119,6 @@ module VBlank
     end
 
     Array.singleton_class.prepend(ArraySettings::TakenOff)
-    Array.prepend(ArraySettings::Blocking)
+    Array.prepend(ArraySettings::ThingVerbs)
   end
 end

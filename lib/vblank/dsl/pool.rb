@@ -440,8 +440,9 @@ module VBlank
       #
       # It is the word a sprite has (Sprite#put_in_layer), written once for all of them. A room
       # whose things walk under its arches and a room whose things stand in front of its furniture
-      # can then share one Array, moved as each room takes over. Write it inside `game_loop`. To
-      # start the things in a layer, give the Struct `drawn_as :guard, layer: :walking`.
+      # can then share one Array, moved as each room takes over. Write it before `game_loop` to
+      # start the things in a layer, and inside `game_loop` to move them as the game plays. A Struct
+      # can set the layer too, with `drawn_as :guard, layer: :walking`.
       #
       # ```ruby
       # guards.put_in_layer :walking

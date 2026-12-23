@@ -10,6 +10,9 @@ module VBlank
     # and the Array has two words of VBlank's own, told here, beside Ruby's `<<`, `shift`,
     # `each`, `delete_if`, `size` and more. Thing tells what one thing in it has.
     #
+    # Say `blocked_by` before `game_loop`. Say `put_in_layer` there too, or inside `game_loop` to
+    # move the things as the game plays.
+    #
     # ```ruby
     # Guard = Struct.new(:x, :y) do
     #   drawn_as :guard
@@ -30,11 +33,11 @@ module VBlank
     #                      map: ["#", "#", "#"]
     #   guards = Array.new(capacity: 4)
     #   guards << Guard.new(40, 0)
-    #   # they stop at the walls
+    #   # they stop at the walls, and walk
+    #   # under the arches
     #   guards.blocked_by room
+    #   guards.put_in_layer :walking
     #   game_loop do
-    #     # and walk under the arches
-    #     guards.put_in_layer :walking
     #     guards.each { |g| g.move :left, by: 1 }
     #     if pressed(:a)
     #       guards << Guard.new(200, 8)

@@ -22,8 +22,9 @@ module VBlank
     class DrawnArray
       attr_reader :array, :pool, :room, :written, :place, :kind
 
-      # +array+ is setup's Array, given +capacity+, of the Struct +kind+; +name+ the pool's name.
-      def initialize(builder, array, kind, capacity:, name:, written:, place:, blocked_by: nil)
+      # +array+ is setup's Array, given +capacity+, of the Struct +kind+; +name+ the pool's name;
+      # +settings+ what setup gave the Array (ArraySettings::Given).
+      def initialize(builder, array, kind, capacity:, name:, written:, place:, settings:)
         @builder = builder
         @array = array
         @kind = kind
@@ -46,7 +47,8 @@ module VBlank
         end
         # A block of VBlank's own, which records itself (RubyCompiler.records_itself?).
         @pool = builder.declaring_where_made(array) { layer ? builder.layer(layer) { made.call } : made.call }
-        @pool.blocked_by(blocked_by) if blocked_by
+        @pool.blocked_by(settings.blocked_by) if settings.blocked_by
+        put_pool_in_layer(settings.layer_choice) if settings.layer_choice
         @room.pool = @pool
         @pool.keep_removed_things! if builder.compiled_places.pool_removed_rows(@pool.name)
         builder.note_pool_room(@pool.name, @room)
@@ -97,6 +99,11 @@ module VBlank
       def list_names = []
 
       private
+
+      # The pool is in the layer +choice+ (ArraySettings::LayerChoice) from the start of the game.
+      def put_pool_in_layer(choice)
+        @builder.record_at_boot { @pool.put_in_layer(choice.which, showing: choice.showing) }
+      end
 
       def refuse!(what) = raise(Refused.not_built_yet(@place, what))
     end

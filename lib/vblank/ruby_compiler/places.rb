@@ -1241,22 +1241,28 @@ module VBlank
         room = kind ? ObjectArrayRoom : ArrayRoom
         given = kind ? { object_kind: kind } : {}
         learnt = kind ? nil : array_kind_learnt(path)
-        refuse_blocked_by_unless_drawn!(array, place) if kind || learnt
+        refuse_sprite_verbs_unless_drawn!(array, place) if kind || learnt
         @array_rooms[array] = room.new(@builder, array, **given, label: array_field_chosen(array) || place_label(path), written: written_place(path),
                                                                  settings: @builder.compiled_array_settings(array), learnt: learnt,
                                                                  site: [:array_item, path].freeze, sized: @known.include?(ArraySizeKey.new(path: path)),
                                                                  place: place, part_owners: array_part_owners(array, place))
       end
 
-      # `blocked_by` was asked of +array+, which holds things not drawn as sprites (an Array
-      # made empty is known to hold them once a build has seen what the game adds): no tile stops
-      # them.
-      def refuse_blocked_by_unless_drawn!(array, place)
-        return unless @builder.compiled_array_settings(array).blocked_by
+      # `blocked_by` or `put_in_layer` was asked in setup of +array+, which holds things not drawn
+      # as sprites (an Array made empty is known to hold them once a build has seen what the game
+      # adds): no tile stops them, and they are in no layer.
+      def refuse_sprite_verbs_unless_drawn!(array, place)
+        settings = @builder.compiled_array_settings(array)
+        if settings.blocked_by
+          raise Refused.at(place, "`blocked_by` on an Array of things that are not drawn as sprites,",
+                           why: "Only a thing shown as a sprite has a place to stop at a wall.",
+                           fix: "To fix this, give its Struct `drawn_as`, or test walls in the game's code.")
+        end
+        return unless settings.layer_choice
 
-        raise Refused.at(place, "`blocked_by` on an Array of things that are not drawn as sprites,",
-                         why: "Only a thing shown as a sprite has a place to stop at a wall.",
-                         fix: "To fix this, give its Struct `drawn_as`, or test walls in the game's code.")
+        raise Refused.at(place, "`put_in_layer` on an Array of things that are not drawn as sprites,",
+                         why: "Only a thing shown as a sprite is in a layer.",
+                         fix: "To fix this, give its Struct `drawn_as`, or remove the `put_in_layer` line.")
       end
 
       # The Struct `drawn_as` a picture whose objects +array+ holds, setup's or those the game was found to add, or nil.
@@ -1290,8 +1296,7 @@ module VBlank
         note_array_list(array, pool_name, main: true)
         DrawnArray.new(@builder, array, kind, capacity: capacity, name: pool_name,
                                               written: written, place: place,
-                                              blocked_by: @builder.compiled_array_settings(array)
-                                                                   .blocked_by)
+                                              settings: @builder.compiled_array_settings(array))
                   .tap { |drawn| drawn.fill_from_setup }
       end
 
