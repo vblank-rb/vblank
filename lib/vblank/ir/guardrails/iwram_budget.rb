@@ -400,12 +400,14 @@ module VBlank
 
             count = lines.values.sum(&:length)
             shown = lines.sort_by { |_, copies| -copies.length }.first(COPY_LINES_SHOWN)
-                         .map { |source, copies| "#{source ? File.basename(source) : 'the library'} (#{human_size(copy_bytes.call(copies.map(&:name)))})" }
+                         .map { |source, copies| "#{copy_line_name(source)} (#{human_size(copy_bytes.call(copies.map(&:name)))})" }
             more = lines.length > COPY_LINES_SHOWN ? ", and #{lines.length - COPY_LINES_SHOWN} more lines" : ""
             " Of these, #{count} are copies (#{human_size(copy_bytes.call(lines.values.flatten.map(&:name)))}): a name keeps the number it got on its line, " \
               "as in Ruby. #{shown.join(', ')}#{more}. The game can change that number before it reads the name. " \
               "#{COPY_ADVICE}"
           end
+
+          def copy_line_name(source) = source ? Messages::AuthorSource.file_and_line(source) : "the library"
 
           # What memory the console has, said the way that console has it: two memories, or one.
           def memory_message(console)

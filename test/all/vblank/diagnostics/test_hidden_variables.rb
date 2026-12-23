@@ -51,6 +51,7 @@ class TestHiddenVariables < Minitest::Test
     assert_includes reasons, :cell_block_place
     assert_includes out.string, "room.fill_tiles left + 1"
     assert_includes out.string, "room.restore_cells 0, 0, 2, 2"
+    assert_match(/test_hidden_variables\.rb:\d+  room\.restore_cells/, out.string, "each line says where it is")
     assert_includes out.string, REPORT::WORDS.fetch(:cell_block).first
     REPORT.as_json(rom).dig(:hidden_variables, :lines).each { |line| refute_empty line[:says] }
   end

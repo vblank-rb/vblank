@@ -15,7 +15,7 @@ module VBlank
         path = source.to_s
         inside = game_folder && "#{File.expand_path(game_folder)}/"
         full = File.expand_path(path) if inside
-        inside && full.start_with?(inside) ? full.delete_prefix(inside) : File.basename(path)
+        inside && full.start_with?(inside) ? full.delete_prefix(inside) : AuthorSource.file_and_line(path)
       end
     end
   end

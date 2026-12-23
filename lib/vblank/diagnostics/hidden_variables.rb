@@ -88,7 +88,7 @@ module VBlank
           advice: advice }
       end
 
-      def place(source) = source ? File.basename(source) : "the library"
+      def place(source) = source ? Messages::AuthorSource.file_and_line(source) : "the library"
 
       # What the author wrote there, which shows more than a line number on its own.
       def line_text(source)

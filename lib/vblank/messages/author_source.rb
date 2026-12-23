@@ -49,7 +49,15 @@ module VBlank
       # how a message names a place. Nil when there is no line to name.
       def author_file_and_line
         where = author_source
-        where && (where[%r{[^/]+\.rb:\d+}] || where)
+        where && file_and_line(where)
+      end
+
+      # "hero.rb:42" from a line named with its directories ("/pong/hero.rb:42"). The line number
+      # comes off before File.basename reads the path: on Windows a name ending ":42" is a file and
+      # the name of a stream in it, and File.basename drops the stream.
+      def file_and_line(where)
+        path, line = where.split(/:(\d+)\z/)
+        line ? "#{File.basename(path)}:#{line}" : File.basename(where)
       end
     end
   end

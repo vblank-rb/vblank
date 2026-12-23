@@ -2560,7 +2560,7 @@ module VBlank
           name = names[literal.number]
           next if name.nil? || Graphics::Color::PRESETS.key?(name)
 
-          written = literal.statement.source ? File.basename(literal.statement.source) : call.place
+          written = literal.statement.source ? Messages::AuthorSource.file_and_line(literal.statement.source) : call.place
           note = IR::Guardrails::Checks::NoColourInField::Note.new(name: name, written: written, verb: call.verb, drawn: call.place)
           colours_fields_cannot_draw << note unless colours_fields_cannot_draw.any? { |each| each.name == name && each.drawn == call.place }
         end
