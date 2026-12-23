@@ -1264,6 +1264,34 @@ module VBlank
       # arithmetic, so a tile game reads as a tile game and each step touches only the cells that
       # changed.
       #
+      # A snake and its food on a board of 8 columns and 5 rows. `set_cell` takes a column and a
+      # row, not pixels:
+      #
+      # ```ruby picture=still
+      # screen :bitmap
+      # board = grid :board, cols: 8, rows: 5, cell: 30,
+      #                      over: :black
+      # # A dim checkerboard, so each cell can be counted.
+      # dim = rgb8(48, 48, 48)
+      # repeat(40) do |at|
+      #   col = at % 8
+      #   row = at / 8
+      #   if (col + row) % 2 == 1
+      #     board.set_cell col, row, dim
+      #   end
+      # end
+      # # The snake: its head, then its body.
+      # board.set_cell 5, 2, :white
+      # board.set_cell 4, 2, :green
+      # board.set_cell 3, 2, :green
+      # board.set_cell 3, 3, :green
+      # # The food.
+      # board.set_cell 6, 1, :red
+      # game_loop {}
+      # ```
+      #
+      # In a game that moves, paint only the cells that changed:
+      #
       # ```ruby
       # board = grid :board, cols: 30, rows: 20, cell: 8, over: :black
       # board.set_cell   x, y, :white   # paint one cell

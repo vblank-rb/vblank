@@ -8,6 +8,34 @@ module VBlank
     # pixels. Builder#grid hands one back. From then on the game names cells by column and row
     # (0, 1, 2 and on) and never multiplies by the cell size.
     #
+    # A snake and its food on a board of 8 columns and 5 rows. `set_cell` takes a column and a
+    # row, not pixels:
+    #
+    # ```ruby picture=still
+    # screen :bitmap
+    # board = grid :board, cols: 8, rows: 5, cell: 30,
+    #                      over: :black
+    # # A dim checkerboard, so each cell can be counted.
+    # dim = rgb8(48, 48, 48)
+    # repeat(40) do |at|
+    #   col = at % 8
+    #   row = at / 8
+    #   if (col + row) % 2 == 1
+    #     board.set_cell col, row, dim
+    #   end
+    # end
+    # # The snake: its head, then its body.
+    # board.set_cell 5, 2, :white
+    # board.set_cell 4, 2, :green
+    # board.set_cell 3, 2, :green
+    # board.set_cell 3, 3, :green
+    # # The food.
+    # board.set_cell 6, 1, :red
+    # game_loop {}
+    # ```
+    #
+    # In a game that moves, paint only the cells that changed:
+    #
     # ```ruby
     # board = grid :board, cols: 30, rows: 20, cell: 8, over: :black
     # board.set_cell   head_x, head_y, :white   # paint one cell
@@ -41,9 +69,17 @@ module VBlank
         fits_on_screen!
       end
 
-      # The board's name, its columns across and rows down, and a cell's size in pixels, as the
-      # game gave them to Builder#grid.
-      attr_reader :name, :cols, :rows, :cell
+      # The board's name, as the game gave it to Builder#grid.
+      attr_reader :name
+
+      # How many columns across the board is.
+      attr_reader :cols
+
+      # How many rows down the board is.
+      attr_reader :rows
+
+      # A cell's width and height in pixels.
+      attr_reader :cell
 
       # Paints one cell in a colour.
       #
