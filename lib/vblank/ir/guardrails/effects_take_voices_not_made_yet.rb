@@ -31,8 +31,8 @@ module VBlank
           private
 
           def message(console)
-            "This game is built for the #{console.title}. Its sound driver has `effects_take_voices_from_song: true`, " \
-              "and the #{console.title}'s build does not make that yet. To fix this, remove " \
+            "This game is built for #{console.sentence_name}. Its sound driver has `effects_take_voices_from_song: true`, " \
+              "and #{console.build_name} does not make that yet. To fix this, remove " \
               "`effects_take_voices_from_song:` from `sound_driver`, or build the game for a console that makes it."
           end
         end

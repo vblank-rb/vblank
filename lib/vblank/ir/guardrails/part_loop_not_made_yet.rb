@@ -33,8 +33,8 @@ module VBlank
           private
 
           def message(song, console)
-            "This game is built for the #{console.title}. The song #{song.name.inspect} has parts that loop on " \
-              "their own (`length:` on a part), and the #{console.title}'s build does not make that yet. To fix this, " \
+            "This game is built for #{console.sentence_name}. The song #{song.name.inspect} has parts that loop on " \
+              "their own (`length:` on a part), and #{console.build_name} does not make that yet. To fix this, " \
               "take `length:` off the parts and give the Score one `length:`, or build the game for a console that makes it."
           end
         end

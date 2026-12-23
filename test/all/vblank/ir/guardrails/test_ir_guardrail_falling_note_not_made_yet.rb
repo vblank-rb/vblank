@@ -31,4 +31,12 @@ class TestFallingNoteNotMadeYetGuardrail < Minitest::Test
   def test_the_genesis_build_makes_it
     assert_empty Check.new.detect(game(:genesis, fall: NoteFall.new(steps: 4, after: 284, every: 284)))
   end
+
+  def test_the_dos_build_is_named_as_the_other_refusals_name_it
+    message = Check.new.detect(game(:dos, fall: NoteFall.new(steps: 4, after: 284, every: 284))).map(&:message).join
+
+    assert_includes message, "built for DOS."
+    assert_includes message, "the DOS build"
+    refute_includes message, "DOS's"
+  end
 end

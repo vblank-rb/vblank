@@ -220,7 +220,7 @@ module VBlank
                               :background_colour_zero_drawn, :save_snapshots_in_save_memory, :mix_rates, :fm_voices,
                               :sound_requests_wait_for_pass_end, :timer_requests_wait_for_pass_end,
                               :sound_phase_read, :unused_voice_db, :fades_by_channel,
-                              :own_build_name,
+                              :own_build_name, :own_sentence_name,
                               :timer_plays_this_frame, :blank_wake_plays_this_frame, :timer_this_frame_plays_at_call, :timer_takes_effects_at_call, :call_rounds_ticks, :timer_hears_last_request_alone,
                               :timer_rows_end_with_frame, :sound_timer_rate, :sound_timer_by_default, :frame_rate_wake_from_blank,
                               :mix_lines_before_blank, :sound_walks_every_due_tick, :sound_most_ticks_a_wake) do
@@ -415,7 +415,7 @@ module VBlank
                      blank_wake_plays_this_frame: false, timer_this_frame_plays_at_call: false,
                      timer_takes_effects_at_call: false, call_rounds_ticks: false,
                      timer_hears_last_request_alone: true, timer_rows_end_with_frame: false, fades_by_channel: false,
-                     own_build_name: nil,
+                     own_build_name: nil, own_sentence_name: nil,
                      sound_timer_rate: nil, sound_timer_by_default: false, frame_rate_wake_from_blank: false, mix_lines_before_blank: 0, sound_walks_every_due_tick: false,
                      sound_most_ticks_a_wake: nil,
                      sound_phase_read: nil, unused_voice_db: nil,
@@ -436,6 +436,10 @@ module VBlank
       # What a message calls this console's build: "the Super Nintendo's build". A title that takes
       # no "'s" gives its own words.
       def build_name = own_build_name || "the #{title}'s build"
+
+      # What a message calls this console inside a sentence: "built for the Super Nintendo". A title
+      # that takes no "the" gives its own words.
+      def sentence_name = own_sentence_name || "the #{title}"
 
       def screen_size = [screen_width, screen_height]
 
@@ -1042,6 +1046,7 @@ module VBlank
     # for L and R. What each verb does on it is Console::DOSAnswers's to say; the design is written atop
     # Backends::DOS.
     DOS = Description.new(name: :dos, title: "DOS", own_build_name: "the DOS build",
+                          own_sentence_name: "DOS",
                           screen_width: 320, screen_height: 200,
                           buttons: %i[a b select start right left up down r l].freeze, controllers: 1,
                           # A background is pixels in the processor's own picture, so it is held to a box

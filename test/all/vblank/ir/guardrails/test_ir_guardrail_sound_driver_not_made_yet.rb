@@ -24,6 +24,14 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
 
   private def messages(program) = Check.new.detect(program).map(&:message)
 
+  def test_the_dos_build_is_named_as_the_other_refusals_name_it
+    message = Check.new.detect(game(:dos, starts_on_tick: true)).map(&:message).join
+
+    assert_includes message, "built for DOS."
+    assert_includes message, "the DOS build"
+    refute_includes message, "DOS's"
+  end
+
   # A sound program that walks one tick a wake plays a tempo faster than the wakes wrong, so a
   # build that does not walk every due tick (Console::Description#sound_walks_every_due_tick)
   # refuses it, and a tempo no faster than the wakes is still allowed.

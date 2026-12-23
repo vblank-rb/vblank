@@ -33,8 +33,8 @@ module VBlank
           private
 
           def message(song, console)
-            "This game is built for the #{console.title}. The song #{song.name.inspect} has `exact_loop: true`, and " \
-              "the #{console.title}'s build does not make that yet. To fix this, remove `exact_loop: true` from " \
+            "This game is built for #{console.sentence_name}. The song #{song.name.inspect} has `exact_loop: true`, and " \
+              "#{console.build_name} does not make that yet. To fix this, remove `exact_loop: true` from " \
               "the Score, or build the game for a console that makes it."
           end
         end

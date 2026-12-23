@@ -34,8 +34,8 @@ module VBlank
           def falls?(song) = song.voices.any? { |part| part.events.any? { |event| Tunes.said_fall(event)&.steps&.positive? } }
 
           def message(song, console)
-            "This game is built for the #{console.title}. The song #{song.name.inspect} has a note with `fall:`, and " \
-              "the #{console.title}'s build does not make that yet. To fix this, remove `fall:` from its notes, " \
+            "This game is built for #{console.sentence_name}. The song #{song.name.inspect} has a note with `fall:`, and " \
+              "#{console.build_name} does not make that yet. To fix this, remove `fall:` from its notes, " \
               "or build the game for a console that makes it."
           end
         end

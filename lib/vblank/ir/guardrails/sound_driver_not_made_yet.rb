@@ -183,28 +183,28 @@ module VBlank
             return this_frame_message(console) if what == THIS_FRAME
             return not_played_message(what, console, program) if console.name == SUPER_NINTENDO
 
-            "This game is built for the #{console.title}. Its sound driver has #{what}, and the #{console.title}'s " \
-              "build does not make that yet. To fix this, remove it from the game, or build the game for a console " \
-              "that makes it."
+            "This game is built for #{console.sentence_name}. Its sound driver has #{what}, and " \
+              "#{console.build_name} does not make that yet. To fix this, remove it from the game, or build " \
+              "the game for a console that makes it."
           end
 
           # A game need not name a timer to have one, so this names only what the author wrote.
           def this_frame_message(console)
-            "This game is built for the #{console.title}. It has a request with `this_frame: true`, and the " \
-              "#{console.title}'s build does not make that yet. To fix this, remove `this_frame:`, or build the game " \
-              "for a console that makes it."
+            "This game is built for #{console.sentence_name}. It has a request with `this_frame: true`, and " \
+              "#{console.build_name} does not make that yet. To fix this, remove `this_frame:`, or build " \
+              "the game for a console that makes it."
           end
 
           def not_played_message(what, console, program)
             reasons = Backends::SNES::SoundProgramRefusal.reasons_for(program, chip: false)
-            "This game is built for the #{console.title}. Its sound driver has #{what}. The sound program of the " \
+            "This game is built for #{console.sentence_name}. Its sound driver has #{what}. The sound program of the " \
               "#{console.title} can play that habit, but it cannot play this game. These reasons keep the game off it:\n" \
               "#{reasons.map { |reason| "- #{reason}" }.join("\n")}\n" \
               "To fix this, change the game so that the sound program can play it."
           end
 
           def too_long_wait_message(what, console)
-            "This game is built for the #{console.title}. A change of the sound driver's clock waits " \
+            "This game is built for #{console.sentence_name}. A change of the sound driver's clock waits " \
               "#{seconds_in_words(what.seconds)} seconds for its first wake (`first_wake_after:`). The " \
               "longest wait that the #{console.title} can count is #{seconds_in_words(what.longest, down: true)} seconds. " \
               "To fix this, set `first_wake_after:` to that time or less."
