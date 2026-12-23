@@ -24,8 +24,9 @@ class TestSNESShapedRowSongs < Minitest::Test
     assert_operator SNES::CheckedRun.new.run(program, frames: 760).audio.size, :>, 0
   end
 
-  # Wake 404, in the one-part shaped game of 400 frames, is moved and the game played again, so a
-  # run that no longer fails is a check that no longer holds.
+  # Wake 404, in the one-part shaped game of 400 frames, is moved to ten samples before the
+  # driver's clock puts it and the game played again, so a run that no longer fails is a check
+  # that no longer holds.
   #
   # A tick found more than one count of the timer (4 samples) before its wake is another tick, even
   # in a game whose blank work puts other ticks up to that work late.
@@ -33,7 +34,8 @@ class TestSNESShapedRowSongs < Minitest::Test
     early = Class.new(SNES::CheckedRun) do
       define_method(:off_clock_ticks_difference) do |program|
         per_sample = 1 / timeline.sample(1)
-        stamps.define_singleton_method(:tick_moment) { |number| number == 404 ? super(number) - (10 * per_sample) : super(number) }
+        moved = timeline.timer_wake(404) - (10 * per_sample)
+        stamps.define_singleton_method(:tick_moment) { |number| number == 404 ? moved : super(number) }
         super(program)
       end
     end
@@ -41,7 +43,7 @@ class TestSNESShapedRowSongs < Minitest::Test
     error = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
       early.new.run(shaped_one_part_game, frames: 400)
     end
-    assert_match(/wake 404 started 10\.\d samples before/, error.message)
+    assert_match(/wake 404 started 10\.0 samples before/, error.message)
   end
 
   private def shaped_one_part_game = recorded_rows_game(6, envelope: SHAPE, parts: 1).program(console: :snes)
