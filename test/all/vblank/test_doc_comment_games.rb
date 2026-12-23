@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "guide_marker"
 require "ripper"
 require "stringio"
 require "tmpdir"
@@ -13,12 +14,15 @@ require "tmpdir"
 # "NAME", consoles: ...` (perhaps after a module or a constant of its own), or `VBlank.build` given
 # a name and a console, with a block. Each is built for every console it names as `vblank build` builds it, with the
 # build's checks on, then played on this run's player where the run plays as one of its consoles.
-# Fragments of a game are not checked here.
+# Fragments of a game are not checked here, except one with a marker on its fence: that is the body
+# of a game block, built and played as a game for the Game Boy Advance.
 #
-# The first ```ruby block of a file may carry a marker on its fence, which tells the docs what
-# picture to take: `picture=still` (the screen at one frame), `picture=once` (a video of the
-# frames, played once) or `picture=loop` (a video played round and round), with `frames=N` for how
-# many frames, 120 when left out and 360 at most. A block with no marker gets no picture. Each
+# The first ```ruby block of a file may carry a marker on its fence, and so may a later block
+# that is the same code and marker as a file's first: one example, shown on two pages. It tells
+# the docs what picture to take: `picture=still` (the screen at one frame), `picture=once` (a
+# video of the frames, played once) or `picture=loop` (a video played round and round), with
+# `frames=N` for how many frames, 120 when left out and 360 at most, and `hold=a:30-30` for the
+# buttons held while it plays (GuideMarker). A block with no marker gets no picture. Each
 # marker is held to its promise here: a still is not one colour, a video changes as it plays, and
 # a loop's last frame leads back into its first. A fence may also say `sound=play` (beside a
 # picture= or alone), which asks the docs to play the game with no buttons for `frames=N` frames,
@@ -36,7 +40,7 @@ class TestDocCommentGames < Minitest::Test
   Example = Data.define(:code, :file, :line, :fence, :first)
 
   # What a fence's marker asks the docs for: the kind of picture and how many frames.
-  Picture = Data.define(:kind, :frames)
+  Picture = Data.define(:kind, :frames, :presses)
 
   # A fence's `sound=play`: the docs play the game for this many frames and record what it plays.
   Sound = Data.define(:frames)
@@ -58,7 +62,7 @@ class TestDocCommentGames < Minitest::Test
   MOST_FRAMES = 360
 
   # The settings a marker can carry, and the most frames a recording can ask for.
-  MARKER_SETTINGS = %w[picture sound frames].freeze
+  MARKER_SETTINGS = %w[picture sound frames hold].freeze
   MOST_SOUND_FRAMES = 900
 
   # The runtime the docs record an example's sound on (Diagnostics::SoundRecording.of).
@@ -81,6 +85,14 @@ class TestDocCommentGames < Minitest::Test
   end
 
   private def whole_game?(example) = WHOLE_GAME.any? { |shape| example.code.match?(shape) }
+
+  # A game block's body that a marker asks the docs to play.
+  private def marked_body?(example) = !whole_game?(example) && !example.fence.empty?
+
+  # Whether +example+ is the code and marker of some file's first block, shown a second time.
+  private def repeats_first?(example)
+    all_examples.any? { |other| other.first && other.code == example.code && other.fence == example.fence }
+  end
 
   private def examples_in(path)
     file = Pathname(path).relative_path_from(VBlank.root).to_s
@@ -117,7 +129,10 @@ class TestDocCommentGames < Minitest::Test
     kind = settings["picture"]
     raise ArgumentError, "picture=#{kind} is not one of #{PICTURE_KINDS.join(', ')}" unless PICTURE_KINDS.include?(kind)
 
-    Picture.new(kind: kind, frames: marker_frames(settings, MOST_FRAMES))
+    marker = GuideMarker.parse(example.fence)
+    raise ArgumentError, marker.problem if marker.problem
+
+    Picture.new(kind: kind, frames: marker_frames(settings, MOST_FRAMES), presses: marker.presses)
   end
 
   # The recording +example+'s fence asks for, nil where it asks for none. Raises ArgumentError,
@@ -160,10 +175,11 @@ class TestDocCommentGames < Minitest::Test
 
   # The game +example+ declares, loaded from a file of its own inside a module of its own, as a
   # game file is loaded. A `VBlank.build` example is declared as the same game with `VBlank.game`,
-  # so it is built and played as the others are.
+  # so it is built and played as the others are, and a marked body is given a game block to be in.
   private def declared_game(example, folder, index, module_name: "Example")
     code = example.code.sub(/VBlank\.build\(\s*("[^"]*"),\s*console:\s*(:\w+)\s*\)\s*do/,
                             'VBlank.game(\1, consoles: [\2]) do')
+    code = "VBlank.game(\"EXAMPLE\", consoles: %i[gba]) do\n#{code}end\n" if marked_body?(example)
     path = File.join(folder, "#{module_name.downcase}_#{index}.rb")
     File.write(path, "module TestDocCommentGames::#{module_name}#{index}\n#{code}end\n")
     VBlank.forget_registered_games!
@@ -208,8 +224,9 @@ class TestDocCommentGames < Minitest::Test
   end
 
   # Every pixel of the screen after +frames+ frames of +game+, row by row.
-  private def screen_after(game, frames)
-    screen = game_player.run(played_program(game), frames: frames).screen
+  private def screen_after(game, frames, presses = [])
+    player = game_player.input_each_frame { |frame| presses.select { |press| press.frames.cover?(frame) }.map(&:button) }
+    screen = player.run(played_program(game), frames: frames).screen
     (0...screen_height).flat_map { |y| (0...screen_width).map { |x| screen.pixel(x, y) } }
   end
 
@@ -233,7 +250,7 @@ class TestDocCommentGames < Minitest::Test
   end
 
   private def still_problem(game, picture)
-    return nil if screen_after(game, picture.frames).uniq.length > 1
+    return nil if screen_after(game, picture.frames, picture.presses).uniq.length > 1
 
     "is one colour at frame #{picture.frames}, so its still shows nothing"
   end
@@ -242,7 +259,7 @@ class TestDocCommentGames < Minitest::Test
   # back to where it started, by its middle.
   private def video_problem(game, picture)
     compared = picture.kind == "loop" ? [picture.frames / 2, 1].max : picture.frames
-    return nil if screen_after(game, 1) != screen_after(game, compared)
+    return nil if screen_after(game, 1, picture.presses) != screen_after(game, compared, picture.presses)
 
     "shows the same screen at frames 1 and #{compared}, so its video shows nothing moving"
   end
@@ -250,7 +267,7 @@ class TestDocCommentGames < Minitest::Test
   # A loop of N frames is seamless when the frame after its last is its first again: the game
   # played N + 1 frames shows what it showed after 1.
   private def seam_problem(game, picture)
-    apart = pixels_apart(screen_after(game, 1), screen_after(game, picture.frames + 1))
+    apart = pixels_apart(screen_after(game, 1, picture.presses), screen_after(game, picture.frames + 1, picture.presses))
     return nil if apart <= LOOP_SEAM_PIXELS
 
     "does not loop: frame #{picture.frames + 1} differs from frame 1 in #{apart} pixels, so " \
@@ -281,7 +298,7 @@ class TestDocCommentGames < Minitest::Test
   end
 
   def test_every_whole_game_in_a_doc_comment_builds_and_plays
-    checked = examples
+    checked = examples + all_examples.select { |example| marked_body?(example) }
     problems = Dir.mktmpdir do |folder|
       checked.each_with_index.filter_map do |example, index|
         problem = example_problem(example, folder, index)
@@ -310,8 +327,7 @@ class TestDocCommentGames < Minitest::Test
 
       picture_of(example)
       sound_of(example)
-      next "#{example.file}:#{example.line} has a marker on a block the docs do not picture (not the file's first)" unless example.first
-      next "#{example.file}:#{example.line} has a marker on a block that is not a whole game" unless whole_game?(example)
+      next "#{example.file}:#{example.line} has a marker on a block the docs do not picture (not the file's first)" unless example.first || repeats_first?(example)
 
       nil
     rescue ArgumentError => e
@@ -322,9 +338,9 @@ class TestDocCommentGames < Minitest::Test
     assert_operator all_examples.count { |example| !example.fence.empty? }, :>=, 27
   end
 
-  # The first whole games of each file whose fence carries a marker.
+  # The first block of each file whose fence carries a marker.
   private def marked_examples
-    all_examples.select { |example| example.first && whole_game?(example) && !example.fence.empty? }
+    all_examples.select { |example| example.first && !example.fence.empty? }
   end
 
   def test_every_marked_picture_shows_what_its_marker_promises

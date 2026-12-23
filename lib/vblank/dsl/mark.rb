@@ -13,6 +13,30 @@ module VBlank
     # itself. Move the sprite to move it, and put an `if` round `mark` to show it only some of the
     # time.
     #
+    # ```ruby picture=loop frames=120 hold=a:30-30,a:60-60,a:90-90
+    # screen :tiled, backdrop: rgb(3, 4, 7)
+    # image :kid, "." => :transparent, "#" => :yellow do
+    #   %w[..####.. ..####.. ...##... ########
+    #      ...##... ..#..#.. .#....#. ........].join("\n")
+    # end
+    # image :arrow, "." => :transparent, "#" => :red do
+    #   %w[..####.. ..####.. ..####.. ..####..
+    #      ######## .######. ..####.. ...##...].join("\n")
+    # end
+    # row = (2..4).map { |n| sprite :kid, at: [n * 40, 76] }
+    # pick = tick = 0
+    # game_loop do
+    #   tick = (tick + 1) % 40
+    #   pick = (pick + 1) % 3 if pressed(:a)
+    #   row.each_with_index do |kid, i|
+    #     kid.x += tick < 20 ? 1 : -1
+    #     mark over: kid, with: :arrow if pick == i
+    #   end
+    # end
+    # ```
+    #
+    # In a match, each machine can mark its own player:
+    #
     # ```ruby
     # drawing_for_local_player do |me|
     #   walkers.each.with_index(1) { |walker, player| mark over: walker, with: :you_arrow if me == player }
