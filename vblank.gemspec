@@ -43,6 +43,9 @@ Gem::Specification.new do |spec|
                        # The pages a game author reads in the installed gem (`bundle show vblank`):
                        # the plain Ruby guide, the DSL map and its pages.
                        %w[PLAIN_RUBY.md .claude/rules/dsl-reference.md] + Dir.glob(".claude/dsl/*.md") +
+                       # The worked examples those pages cite, with the art and sound they load, and
+                       # no cartridge or save that a build left beside them.
+                       Dir.glob("examples/**/*.{rb,md,png,csv,wav,aseprite}") +
                        %w[vblank.gemspec Rakefile LICENSE.md .rdoc_options]
   spec.bindir        = "bin"
   spec.executables   = ["vblank"]

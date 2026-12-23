@@ -16,6 +16,21 @@ class TestGemFiles < Minitest::Test
     assert_empty wanted - gemspec_files, "the gemspec leaves these out of the gem"
   end
 
+  # The pages send a reader to worked examples, and an example loads the art and sound beside it.
+  # What a build wrote beside an example is no part of the gem.
+  def test_the_gem_holds_the_examples_the_pages_cite
+    pages = Dir.glob(".claude/dsl/*.md", base: VBlank.root.to_s)
+    cited = pages.flat_map do |page|
+      File.read(VBlank.root.join(page), encoding: "UTF-8").scan(%r{(?<![\w/])examples/[\w/-]+\.rb})
+    end.uniq
+    files = gemspec_files
+
+    assert_operator cited.size, :>, 30
+    assert_empty cited - files, "the gemspec leaves these out of the gem"
+    assert_includes files, "examples/assets/piano.wav"
+    assert_empty files.grep(%r{\Aexamples/.*\.(gba|gbc|sfc|gen|exe|bin|cue|sav|srm|mp4)\z})
+  end
+
   private def gemspec_files
     Dir.chdir(VBlank.root.to_s) { Gem::Specification.load("vblank.gemspec").files }
   end
