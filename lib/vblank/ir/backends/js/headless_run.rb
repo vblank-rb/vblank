@@ -19,6 +19,10 @@ module VBlank
           private
 
           def headless_program(program) = JS.new.build_headless(program)
+
+          # The script is started by node from the PATH, which is what its first line asks for, and
+          # Windows reads no first line.
+          def program_command(script) = [{}, "node", script]
           def lowering_name = "the JavaScript lowering"
           def skip_helper_name = "skip_on_js"
         end
