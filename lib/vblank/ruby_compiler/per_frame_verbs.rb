@@ -2455,9 +2455,16 @@ module VBlank
 
       public :record_colour_by_name
 
+      # The variable +name+ holds a Symbol's number that no line says the names of.
+      def note_state_unfollowed(name) = @state_names.note_any(name) # :nodoc:
+
+      public :note_state_unfollowed
+
       # Makes the calls of each drawing verb given a Symbol the game works out for its colour: a
-      # on the Symbol's number and the verb called in that colour, for each name it can hold. Every
-      # name it can hold must be a colour (Graphics::Color::PRESETS); one that is not is refused.
+      # test on the Symbol's number and the verb called in that colour, for each name it can hold.
+      # Where the build knows the names, every one must be a colour (Graphics::Color::PRESETS), and
+      # one that is not is refused. Where it does not (a field of a thing in an Array), the verb is
+      # called for each colour the game names anywhere, and the game stops at a name that is none.
       def complete_colours_by_name
         pending = @ruby_compiler_colours_by_name.dup
         @ruby_compiler_colours_by_name.clear
@@ -2467,12 +2474,14 @@ module VBlank
 
           state = each.given.fetch(each.slot)
           held = @state_names.held_by(state.handle.name)&.to_a
-          unless held && !held.empty? && held.all? { |name| Graphics::Color::PRESETS.key?(name) }
+          colours = held || @ruby_compiler_states.keys.compact.select { |name| Graphics::Color::PRESETS.key?(name) }
+          unless !colours.empty? && colours.all? { |name| Graphics::Color::PRESETS.key?(name) }
             raise Refused.not_built_yet(each.place, "`#{each.verb}` given a Symbol the game works out, which can hold a name that is not a colour")
           end
 
           record_in_place_of(each.body) do
-            held.each do |name|
+            stop_at_no_colour(each, state.handle, colours) unless held
+            colours.each do |name|
               DSL::Condition.new(self, IR::Build.binop(:==, state.handle.node, IR::Build.int(state_number(name, each.place)))).open_branch
               given = each.given.dup
               given[each.slot] = name
@@ -2482,6 +2491,17 @@ module VBlank
           end
         end
       end
+
+      # Stops the game where the Symbol's number, +handle+, is none of +colours+'. A check of a
+      # number the game works out, so no warning says the game can stop.
+      def stop_at_no_colour(call, handle, colours)
+        none = colours.map { |name| IR::Build.binop(:!=, handle.node, IR::Build.int(state_number(name, call.place))) }
+        DSL::Condition.new(self, none.reduce { |one, other| IR::Build.binop(:and, one, other) }).open_branch
+        record_stop("#{call.place}: `#{call.verb}` was given a Symbol that is no colour. To fix this, give it the name " \
+                    "of a colour, such as `:red`.", checked: true)
+        close_branch
+      end
+      private :stop_at_no_colour
 
       # Makes the draws of each `blit` of a Symbol the game works out: a test and a draw for each
       # picture the Symbol may hold. The game stops where it holds none of them.

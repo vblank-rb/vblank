@@ -2239,12 +2239,12 @@ module VBlank
       # Where the colour is in the arguments of each verb that paints in one.
       COLOUR_PLACES = { clear_screen: 0, fill_rect: 4, draw_rect_at: 4, pixel: 2 }.freeze
 
-      # Is the one argument that is a Symbol the game works out, kept in a variable, the colour of
-      # a verb that paints in one? Any other verb given one is refused (#verb_call).
+      # Is the one argument that is a Symbol the game works out the colour of a verb that paints in
+      # one? Any other verb given one is refused (#verb_call).
       def colour_state_given?(name, arguments, keywords)
         place = COLOUR_PLACES[name] or return false
         states = [*arguments, *keywords.values].grep(Kinds::State)
-        states.one? && states.first.handle.handle? && arguments[place].equal?(states.first)
+        states.one? && arguments[place].equal?(states.first)
       end
 
       # A drawing verb given a colour the game picks as a Symbol: called
@@ -2252,10 +2252,22 @@ module VBlank
       # ends and every name is known (PerFrameVerbs#complete_colours_by_name).
       def colour_of_state(node, name, arguments, keywords)
         slot = COLOUR_PLACES.fetch(name)
-        given = arguments.map { |each| each.is_a?(Kinds::State) ? each : verb_argument(node, name, each) }
+        given = arguments.map { |each| each.is_a?(Kinds::State) ? state_in_variable(each) : verb_argument(node, name, each) }
         kept = keywords.transform_values { |each| verb_argument(node, name, each) }
         @builder.record_colour_by_name(name, given, kept, slot, place(node))
         nil
+      end
+
+      # +state+ with its number in a variable, which the calls of a colour by name test. A field of
+      # a thing the game added to an Array is read from the Array, not from a variable, and which
+      # names it can hold is not followed.
+      def state_in_variable(state)
+        return state if state.handle.handle?
+
+        number = @builder.hidden_variable(:colour)
+        number.write_value(state.handle)
+        @builder.note_state_unfollowed(number.name)
+        Kinds::State.new(handle: number)
       end
 
       def verb_call(node, receiver, name, arguments, keywords)
