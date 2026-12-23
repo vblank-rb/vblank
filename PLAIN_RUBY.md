@@ -23,7 +23,8 @@ Catch = VBlank.game "CATCH", consoles: %i[gba] do
 
     apple_y += 2
     if apple_y > 138
-      score += 1 if apple_x.between?(basket - 8, basket + 32)
+      caught = apple_x.between?(basket - 8, basket + 32)
+      score += 1 if caught
       apple_x = rand(0..232)
       apple_y = 0
     end
@@ -38,7 +39,7 @@ end
 Catch.write_if_main
 ```
 
-First add the gem, `gem "vblank"`, to your game's Gemfile. The README's [setup](https://github.com/vblank-rb/vblank#using-it-in-a-game) gives the whole line, and what the window needs: SDL3 and the `fiddle` gem. With a Gemfile, write `bundle exec` before `vblank`.
+First add the gem, `gem "vblank"`, to your game's Gemfile. [Installing](https://vblank.app/docs/getting-started/installing/) gives the whole line, and what the window needs: SDL3 and the `fiddle` gem. With a Gemfile, write `bundle exec` before `vblank`.
 
 Save it as `catch.rb` and type `vblank run catch.rb` to play it in a window. `ruby catch.rb` makes `catch.gba`, which plays on a Game Boy Advance or in an emulator. `held`, `draw_text` and the other drawing words come from VBlank. The rest is Ruby.
 
