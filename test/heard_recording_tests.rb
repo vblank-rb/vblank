@@ -108,6 +108,15 @@ module HeardRecordingTests
     end
   end
 
+  # A lead-in is not counted, so what is heard first after one is no click of the console's sound
+  # switching on.
+  def test_nothing_is_taken_for_the_power_on_click_after_a_lead_in
+    lead_in = VBlank.playthrough("in") { wait frames: 1 }
+    compared = compared_with(recording_game, recording_game, lead_ins: [lead_in, lead_in])
+
+    refute_match(/switches its sound on/, VBlank::Playthroughs::HeardReport.not_compared_lines(compared).join(" "))
+  end
+
   def test_a_voice_named_as_not_judged_with_no_reason_is_refused
     error = assert_raises(ArgumentError) { compared_with(recording_game, recording_game, not_judged: { recording_voice => " " }) }
 

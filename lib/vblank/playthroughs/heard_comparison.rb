@@ -213,13 +213,13 @@ module VBlank
                   [Side.of(played), Side.of(presses_led_in(tape, lead_ins[1]).play(second, lead_in: lead_ins[1]))]
                 end
         chosen = chosen_recording_voices(hearing, replays)
-        settings = chosen.empty? ? match : match.merge(recorded_settings(start))
+        settings = chosen.empty? ? match : match.merge(recorded_settings(start, lead_ins))
         compared = between(sides, settings, each_speaker: each_speaker, hiss: noise_only?(hearing)).with(hearing: hearing)
         why = why_recordings_unread(hearing, replays)
         compared = with_unread_listed(compared, sides, why) if why
         return with_unjudged(compared, chosen, not_judged) if hearing
 
-        with_each_voice_alone(compared, replays, tape, start, match, not_judged)
+        with_each_voice_alone(compared, replays, tape, start, match, lead_ins, not_judged)
       end
 
       # The first cartridge's chosen voices where every voice chosen on both sides plays recordings,
@@ -257,11 +257,12 @@ module VBlank
         compared.with(mixed: compared.mixed.with(not_compared: [*compared.mixed.not_compared, listed]))
       end
 
-      # What a comparison of voices that play recordings is held to beyond the game's settings. From
-      # power-on, the click a console makes as its sound switches on is a pop there, and so no note
-      # of the voice, where both cartridges make it.
-      def self.recorded_settings(starting_after)
-        { recorded: true, power_on_click: starting_after.nil? || starting_after.zero? }
+      # What a comparison of voices that play recordings is held to beyond the game's settings.
+      # Where what is heard begins at power-on (no +starting_after+ and no +lead_ins+), the click a
+      # console makes as its sound switches on is a pop there, and so no note of the voice, where
+      # both cartridges make it.
+      def self.recorded_settings(starting_after, lead_ins)
+        { recorded: true, power_on_click: lead_ins.compact.empty? && (starting_after.nil? || starting_after.zero?) }
       end
 
       # +compared+, of the recording voices +voices+, with a difference of its own where no stretch of them could be
@@ -286,7 +287,8 @@ module VBlank
       # stretch too short to read, or sound heard with no stretch listed at all. A voice whose every
       # sound is a chip's noise generator's has nothing to judge.
       def self.unjudged_sound?(mixed)
-        return mixed.not_compared.any?(&:too_short?) if mixed.not_compared.any?
+        listed = mixed.not_compared.reject { |stretch| stretch.why == :power_on_click }
+        return listed.any?(&:too_short?) if listed.any?
 
         never_heard(mixed).nil?
       end
@@ -295,7 +297,7 @@ module VBlank
 
       # +compared+ with each voice played alone beside it. A voice that differs is a difference
       # of the comparison too: the mix can hide it.
-      def self.with_each_voice_alone(compared, replays, tape, start, match, not_judged)
+      def self.with_each_voice_alone(compared, replays, tape, start, match, lead_ins, not_judged)
         names = replays.first.voices
         return compared.alike? ? compared : compared.with(voices: {}) if names.empty?
 
@@ -303,7 +305,7 @@ module VBlank
           alone = replays.map { |replay| replay.side(tape, [voice], start) }
           silent = silent_voice_settings(console: replays.first.cartridge.console, starting_after: start)
           recorded = replays.all? { |replay| replay.voice_plays_recordings?(voice) }
-          settings = recorded ? match.merge(silent, recorded_settings(start)) : match.merge(silent)
+          settings = recorded ? match.merge(silent, recorded_settings(start, lead_ins)) : match.merge(silent)
           one = between(alone, settings, each_speaker: false, hiss: noise_voice?(voice))
           [voice, recorded ? with_unjudged(one, [voice], not_judged) : one]
         end

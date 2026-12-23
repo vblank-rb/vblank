@@ -434,17 +434,34 @@ class TestSoundMatch < Minitest::Test
     assert_includes result.differences.map(&:kind), :transposed, result.report
   end
 
-  # The click a console makes as its sound switches on is in both recordings, and passed over; a
-  # click in one of the two alone is a note the other does not have.
+  # The click a console makes as its sound switches on is in both recordings, and passed over,
+  # saying so; a click in one of the two alone is a note the other does not have.
   def test_a_power_on_click_in_one_recording_alone_is_a_difference
     one = a_recording(length: 0.3)
-    click = a_recording(length: 0.008)
     quiet = recorded(once(one, at: 0.4))
-    clicked = recorded(once(one, at: 0.4).tap { |samples| click.each_with_index { |value, i| samples[i + 882] = value } })
+    clicked = recorded(struck_at_start(once(one, at: 0.4), peak: 200))
+    both = SoundMatch.compare(clicked, clicked, recorded: true, power_on_click: true)
 
-    assert_predicate SoundMatch.compare(clicked, clicked, recorded: true, power_on_click: true), :match?
-    refute_predicate SoundMatch.compare(quiet, clicked, recorded: true, power_on_click: true), :match?
-    refute_predicate SoundMatch.compare(clicked, quiet, recorded: true, power_on_click: true), :match?
+    assert_predicate both, :match?, both.report
+    assert_includes both.not_compared.map(&:why), :power_on_click
+    # A click a fiftieth of a second in, in one alone.
+    click = a_recording(length: 0.008)
+    alone = recorded(once(one, at: 0.4).tap { |samples| click.each_with_index { |value, i| samples[i + 882] = value } })
+
+    refute_predicate SoundMatch.compare(quiet, alone, recorded: true, power_on_click: true), :match?
+    refute_predicate SoundMatch.compare(alone, quiet, recorded: true, power_on_click: true), :match?
+  end
+
+  # A drum struck as the run begins dies away as the click does, and is far louder than it: it is a
+  # note, and the two are lined up by it.
+  def test_a_sound_far_louder_than_the_click_at_power_on_is_a_note
+    one = a_recording(length: 0.3)
+    ours = recorded(struck_at_start(once(one, at: 0.5), peak: 12_000))
+    late = recorded(struck_at_start(once(one, at: 0.52), peak: 12_000))
+    result = SoundMatch.compare(ours, late, recorded: true, power_on_click: true, max_lag_seconds: 0.03)
+
+    assert_includes result.differences.map(&:kind), :onset, result.report
+    refute_includes result.not_compared.map(&:why), :power_on_click
   end
 
   # A note the chip's noise generator plays is no recording, so its pitch is not read: it is listed.
@@ -564,6 +581,14 @@ class TestSoundMatch < Minitest::Test
     from = (at * 44_100).round
     samples = Array.new(from + one.size + 8_820, 0.0)
     one.each_with_index { |value, i| samples[from + i] = value }
+    samples
+  end
+
+  # +samples+ with a sound of 8 ms at its very start, its loudest sample +peak+.
+  def struck_at_start(samples, peak:)
+    click = a_recording(length: 0.008)
+    loudest = click.map(&:abs).max
+    click.each_with_index { |value, i| samples[i] = value * peak / loudest }
     samples
   end
 

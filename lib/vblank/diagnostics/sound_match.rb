@@ -113,6 +113,12 @@ module VBlank
       CLICK_DB = 10.0
       CLICK_BLOCKS = 6
 
+      # The loudest the click a console makes as its sound switches on can be, in decibels of full
+      # scale over its first 20 ms. It is the Genesis's click as Genesis Plus GX puts it out, read
+      # off a cartridge that plays nothing; the Advance's and the Super Nintendo's make none. A
+      # sound over this at the start is a sound of the game's.
+      CLICK_LEVEL_DB = -45.0
+
       # How near a moment a caller names (a pop) a click must start to be that pop: a window, 46 ms,
       # the width the moment is known to. A short note inside it is hidden by the pop; anywhere
       # else it is a note.
@@ -244,6 +250,8 @@ module VBlank
 
         def words
           case why
+          when :power_on_click
+            return "Not compared: the click as the console switches its sound on, at #{format('%.2f', at)} s."
           when :console
             return "Not compared: the pitch of the recordings. On this console the comparison reads no recording's pitch. " \
                    "To check one, listen to the two sounds (`wav:`)."
@@ -329,7 +337,8 @@ module VBlank
       # such a stretch has no pitch read and is listed as not compared.
       #
       # +power_on_click:+ says both recordings start as a console switches its sound on. Where each
-      # has a click at its very start, the two are that click and it is a pop at moment 0.
+      # has a click at its very start, no louder than CLICK_LEVEL_DB, the two are that click: it is
+      # a pop at moment 0, and is listed as not compared.
       def self.compare(expected, got, max_lag_seconds: MAX_LAG_SECONDS, gain_db: 0.0, hiss: false,
                       pops: [], harmonics_to_hz: nil, silent_below_db: nil, recorded: false, generated: [[], []],
                       power_on_click: false)
@@ -379,7 +388,10 @@ module VBlank
         # believed, since the note it moved to may not be the same note.
         rough = lag_seconds(max_lag_seconds) || 0.0
         pops = allowances.pops
-        pops += [0.0] if allowances.power_on_click && @sides.all?(&:click_at_start?)
+        if allowances.power_on_click && @sides.all?(&:click_at_start?)
+          pops += [0.0]
+          @not_compared << NotCompared.new(at: 0.0, seconds: CLICK_BLOCKS * ENVELOPE_SECONDS, why: :power_on_click)
+        end
         @sides[0].pops_at(pops.map { |moment| moment - rough })
         @sides[1].pops_at(pops)
         refined = lag_by_notes(rough)
@@ -771,10 +783,11 @@ module VBlank
         # recording ends.
         def note_end(span) = span.stop || note_spans.find { |other| other.start > span.start }&.start || seconds
 
-        # Whether the recording begins with a sound that dies away at once.
+        # Whether the recording begins with a sound that dies away at once, no louder than the click
+        # of a console's sound switching on.
         def click_at_start?
           levels = envelope.map { |value| decibels(value) }
-          sounding_at_start? && (levels[CLICK_BLOCKS] || levels.first) < levels.first - CLICK_DB
+          sounding_at_start? && levels.first < CLICK_LEVEL_DB && (levels[CLICK_BLOCKS] || levels.first) < levels.first - CLICK_DB
         end
 
         # Whether the recording begins with sound in it that is not the click of a pop.
