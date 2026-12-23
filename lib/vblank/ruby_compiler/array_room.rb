@@ -694,7 +694,10 @@ module VBlank
         return Kinds::Mixed::WORDS if Kinds::WordsVariable.given?(value)
         return Kinds::Mixed::SYMBOL if value.is_a?(Symbol) || value.is_a?(Kinds::State)
 
-        Kinds.of(value) == :flag ? Kinds::Mixed::FLAG : Kinds::Mixed::NUMBER
+        return Kinds::Mixed::NUMBER unless Kinds.of(value) == :flag
+
+        @builder.note_flag_byte
+        Kinds::Mixed::FLAG
       end
 
       # The item at +at+ of an Array that holds true or false and whole numbers, and the byte beside

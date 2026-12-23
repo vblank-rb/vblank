@@ -810,6 +810,7 @@ module VBlank
       emit_bodies(emitted, default_screen_mode)
       restore_pinned_declarations # every routine is built by now, so nothing more is taken back
       finalize_array_pixel_lists # ...and every Array a run shows has the list it will have
+      mark_flag_stops_unreached # ...and every kind byte that is written has been
       lay_effects_on_wakes_unless_count_named # every sound effect list is declared by now
       complete_late_scene_names # `call` of a Symbol in a body walked after the scene dispatches
       refuse_loop_gates_unmet! # ...and a game loop walked late picks the scenes it was given gates for
@@ -897,6 +898,10 @@ module VBlank
     # A routine the framework writes whose body depends on every line of the game, built only
     # once all of them are (see #finalize_program).
     def build_last(name) = (@built_last ||= []) << name
+
+    # A build from plain Ruby has stops to mark once every line is walked
+    # (RubyCompiler::PerFrameVerbs#mark_flag_stops_unreached).
+    def mark_flag_stops_unreached; end
 
     # Build every routine body not built yet (+emitted+ holds which are), each into a func
     # node of its own — but, +holding_back+, not the ones #build_last named.

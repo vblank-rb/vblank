@@ -897,6 +897,7 @@ module VBlank
       def write_mixed(name, slot, value, place)
         become_mixed!(name)
         slot = stepped(:slot, slot)
+        @builder.note_flag_byte if Kinds.of(value) == :flag
         tag = value.is_a?(Kinds::Mixed) ? value.tag : (Kinds.of(value) == :flag ? Kinds::Mixed::FLAG : Kinds::Mixed::NUMBER)
         @tags.fetch(name)[slot] = tag
         write_number(@lists.fetch(name), @field_kinds.fetch(name), slot, value.is_a?(Kinds::Mixed) ? value.handle : value, place)

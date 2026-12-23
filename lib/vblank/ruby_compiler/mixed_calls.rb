@@ -154,7 +154,7 @@ module VBlank
       def mixed_flag_call(node, receiver, name, arguments, keywords)
         return apply(node, receiver.flag, name, arguments, keywords) if true.respond_to?(name)
 
-        @builder.stop_here!("#{place(node)}: undefined method '#{name}' for true or false (NoMethodError)")
+        @builder.stop_for_flag!("#{place(node)}: undefined method '#{name}' for true or false (NoMethodError)")
       end
 
       # +name+ asked of +receiver+ where it holds true, false or nil: the byte says which.

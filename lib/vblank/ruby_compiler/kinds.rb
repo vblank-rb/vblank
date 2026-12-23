@@ -470,7 +470,9 @@ module VBlank
 
           raise Refused.not_built_yet(place, "A `var` line's number, then given true or false,") unless @site
           @builder.note_mixed(@site)
-          @tag = Variable.kind_variable(@builder, @handle.name, start || (@kind == :flag ? Mixed::FLAG : Mixed::NUMBER))
+          byte = start || (@kind == :flag ? Mixed::FLAG : Mixed::NUMBER)
+          @builder.note_flag_byte if byte == Mixed::FLAG
+          @tag = Variable.kind_variable(@builder, @handle.name, byte)
           @builder.note_set_each_pass(@tag.name) if @set_each_pass
         end
 
@@ -678,6 +680,7 @@ module VBlank
           when true, false then @handle.write_value(value ? 1 : 0)
           else @handle.write_value(value)
           end
+          @builder.note_flag_byte if Kinds.of(value) == :flag
           @tag.write_value(Kinds.of(value) == :flag ? Mixed::FLAG : Mixed::NUMBER)
           self
         end
