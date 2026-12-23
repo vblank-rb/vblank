@@ -250,6 +250,25 @@ class TestGBCTimerWakeOrder < Minitest::Test
     assert_match(/wake 1.*game's own code/, order_of(arrivals, [29_900, 60_000]).difference([29_800]))
   end
 
+  # A renamed pass ends on its second blank (46_200), so a wake held after that one is the next
+  # pass's, as after the end of any pass.
+  private def held_after_renamed_end
+    [[:wait_begins, 29_000], [:blank, 30_800], [:pass_renamed, 31_200], [:blank, 46_200], [:wake_decided, 46_500],
+     [:wake_held, 46_520], [:copies_done, 48_000], [:held_run, 48_100], [:wait_over, 48_500], [:waiting_run, 48_550],
+     [:timer_wake, 48_600]]
+  end
+
+  def test_a_wake_held_past_the_end_of_a_renamed_pass_is_played_with_the_next_passs
+    assert_nil order_of(held_after_renamed_end, [46_400, 61_000]).difference([46_300])
+  end
+
+  # The nearest wrong cartridge: the same play for a wake due before that end.
+  def test_a_wake_held_before_the_end_of_a_renamed_pass_is_not_the_next_passs
+    order = order_of(held_after_renamed_end, [46_110, 61_000])
+
+    assert_match(/after the game's own code \(wait_over\)/, order.difference([46_100]))
+  end
+
   # A publish that ran past the blank it named ends the pass a blank later, and plays the wakes that
   # waited for the first. From there a wake waits for the blank after the one the publish ran past
   # (here at 46_200), as it did before for the first.
