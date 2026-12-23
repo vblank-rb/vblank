@@ -1509,7 +1509,8 @@ module VBlank
       The game is for the Game Boy Advance and the Game Boy Color, unless
       --consoles names other consoles. Each console that you name is one more to
       build for, to test and to fit the screen to. You can add one later: change
-      one line of the game.
+      one line of the game. With two consoles or more, vblank profile, memory and
+      compare need --console NAME.
 
       Examples:
         vblank new pong                        writes the folder pong

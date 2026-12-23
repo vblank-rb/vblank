@@ -11,8 +11,10 @@ require "vblank"
 
 <%= project.constant %> = VBlank.game "<%= project.title %>", consoles: <%= project.consoles_literal %> do
   # A screen of shapes over a dark blue colour. A console draws these fast.
+  # rgb makes a colour from red, green and blue, each from 0 to 31.
   screen :tiled, backdrop: rgb(0, 0, 8)
   enable_sound
+  # A short, high note. duty: changes its tone, and decay: sets how fast it fades.
   define_sound :bounce, frequency: 660, duty: :quarter, decay: :fast
 
   # A picture is drawn with text. Each # is a pixel, and each . shows what is behind it.
@@ -42,6 +44,7 @@ require "vblank"
 
   draw_text "<%= project.screen_title %>", :center, 8, :white
   draw_text "HITS", 8, 20, :white
+  # This line is above game_loop, but the number follows hits: the screen shows each new value.
   draw_number hits, 40, 20, :white
 
   paddle = sprite(:paddle, at: [paddle_x, paddle_y])

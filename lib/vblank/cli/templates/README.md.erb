@@ -21,8 +21,8 @@ The first `bundle install` builds emulators, so it takes some minutes.
 <%- if project.needs_mgba? -%>
 
 If you cannot install libmgba, remove the `gem "ruby-gba-emulator"` line from the
-Gemfile. You can then play, build and test the game. `vblank film` and
-`vblank profile` will not work for the Game Boy Advance or the Game Boy Color.
+Gemfile. You can then play, build and test the game. `vblank film`, `vblank compare`
+and `vblank profile` will not work for the Game Boy Advance or the Game Boy Color.
 <%- end -%>
 
 ## Play, build and test
@@ -52,6 +52,9 @@ This makes a video, `<%= project.game_file.delete_suffix(".rb") %>.mp4`. It need
 (on a Mac, `brew install imagemagick ffmpeg`). To show two builds side by side,
 keep a copy of a build before you change the game, then add it with `--beside`:
 
+    <%= bundle %>vblank build <%= project.game_file %>
+    cp <%= project.built_file(project.consoles.first) %> <%= project.old_build(project.consoles.first) %>
+    # change the game, then:
     <%= bundle %>vblank film <%= project.game_file %> --script <%= project.script_file %> --beside <%= project.old_build(project.consoles.first) %>
 
 **Why is it slow?**
@@ -72,6 +75,9 @@ keep a copy of a build before you change the game, then add it with `--beside`:
     # change the game, then:
     <%= bundle %>vblank compare <%= project.old_build(project.compared_console) %> <%= project.game_file %> --script <%= project.script_file %><%= project.console_flag(project.compared_console) %>
 <%- end -%>
+
+With two consoles or more in `consoles:`, the commands that measure or compare one
+cartridge need `--console NAME`.
 
 ## What is here
 

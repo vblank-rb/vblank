@@ -155,6 +155,10 @@ module VBlank
                              "lowering's own headless run."
       end
       def compared_side_by_side? = false
+
+      # Whether `vblank memory` can list what a game keeps in this console's memory
+      # (Diagnostics::MemoryListing).
+      def memory_listed? = true
       def arm_listing? = false
       def routine_map_beside_cartridge? = false
       def sprite_sizes_set_by_game? = false
@@ -665,6 +669,9 @@ module VBlank
                          note: "the processor in 32-bit protected mode, which reaches every byte of memory with " \
                                "an address of 32 bits, where real mode reaches 64K at a time")
       DOS_VARIANTS = Ractor.make_shareable({ mode_x: MODE_X, vesa_640x480: VESA_640X480, flat: FLAT })
+
+      # The DOS build hands out no record of what it put where.
+      def memory_listed? = false
 
       def variants = DOS_VARIANTS
       def answers = DOSAnswers

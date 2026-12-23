@@ -22,6 +22,12 @@ module VBlank
       # tools a project loads beside the game.
       TEST_TOOL_CONSTANTS = %w[Minitest Rake Test].freeze
 
+      # The longest name a project takes. The names of its files are made from it.
+      LONGEST_NAME_CHARACTERS = 100
+
+      # The longest name a disk keeps for one file or folder.
+      LONGEST_FILE_NAME_BYTES = 255
+
       # The consoles +text+ (--consoles) names: DEFAULT_CONSOLES when it is nil, and every console
       # for "all".
       def self.consoles_named(text)
@@ -30,6 +36,9 @@ module VBlank
         every = VBlank::Console.kits.map(&:name)
         names = text.split(",").map(&:strip).reject(&:empty?)
         return every if names == ["all"]
+        if names.include?("all")
+          raise Thor::Error, '"all" is every console there is, so write it alone: --consoles all'
+        end
 
         unknown = names.find { |name| !every.include?(name.to_sym) }
         if unknown || names.empty?
@@ -51,8 +60,9 @@ module VBlank
 
       def game_file = "#{@name}.rb"
 
-      # The script that plays the game with nobody at the controls.
-      def script_file = @name == "play" ? "script.rb" : "play.rb"
+      # The script that plays the game with nobody at the controls. A Mac takes PLAY.rb and
+      # play.rb for one file, so the name is compared without regard to case.
+      def script_file = @name.casecmp?("play") ? "script.rb" : "play.rb"
 
       def test_file = "test/test_#{@name}.rb"
 
@@ -92,7 +102,10 @@ module VBlank
           "README.md" => render("README.md", agents: agents),
           ".gitignore" => render("gitignore")
         }
-        files.merge!("AGENTS.md" => render("AGENTS.md"), "CLAUDE.md" => "@AGENTS.md\n") if agents
+        if agents
+          files["AGENTS.md"] = render("AGENTS.md")
+          files["CLAUDE.md"] = "@AGENTS.md\n"
+        end
         files
       end
 
@@ -104,16 +117,24 @@ module VBlank
         console_titles.map { |title| ".claude/dsl/#{title.downcase.tr(' ', '-')}.md" }
       end
 
-      # The console `vblank memory` can list, or nil: it cannot list the memory of DOS.
-      def memory_console = consoles.find { |console| console != :dos }
+      # The console `vblank memory` can list, or nil.
+      def memory_console
+        consoles.find { |console| VBlank::Console.for(console).memory_listed? }
+      end
 
       # The console `vblank compare` can compare, or nil.
       def compared_console
         consoles.find { |console| VBlank::Console.for(console).compared_side_by_side? }
       end
 
-      # A copy of an earlier build of +console+, to compare or film beside the game.
-      def old_build(console) = "old#{VBlank::Console.described(console).extension}"
+      # A name for a copy of an earlier build of +console+, to compare or film beside the game.
+      # It is never the name of a file that a build writes, whatever the case: a game titled OLD
+      # builds old.gba.
+      def old_build(console)
+        ending = VBlank::Console.described(console).extension
+        copy = "old#{ending}"
+        built_files.any? { |file| file.casecmp?(copy) } ? "before#{ending}" : copy
+      end
 
       # The game file alone. +bundled+ is whether a Gemfile beside it makes its commands
       # `bundle exec` ones.
@@ -140,7 +161,7 @@ module VBlank
           return "Wrote #{written}. Next:\n  vblank run #{written.shellescape}\n  vblank build #{written.shellescape}"
         end
 
-        lines = ["Wrote #{folder}. Next:"]
+        lines = ["Wrote #{written_folder(folder)}. Next:"]
         lines << "  cd #{folder.shellescape}" unless File.expand_path(folder) == Dir.pwd
         lines.push("  bundle install", "  bundle exec vblank run #{game_file}",
                    "To make a video of the game: bundle exec vblank film #{game_file} --script #{script_file}")
@@ -148,18 +169,35 @@ module VBlank
       end
 
       # Writes +files+ (path in +folder+ => text). A file that is there already is refused unless
-      # +force+, and nothing is written when one is. No other file is touched.
+      # +force+. Every file is checked before the first is written, so a refusal leaves no half of
+      # a project. No other file is touched.
       def self.write(files, folder, force:)
+        if folder.empty?
+          raise Thor::Error, "--in needs a folder. To write in this folder, use: --in ."
+        end
+
         refuse_folder_of_films!(folder)
         paths = files.keys.map { |path| File.join(folder, path) }
+        refuse_links!(paths)
         refuse_folder_in_place_of_file!(paths)
         refuse_file_in_place_of_folder!(paths)
         refuse_overwrite!(paths.select { |path| File.exist?(path) }) unless force
-        paths.zip(files.values) do |path, text|
-          FileUtils.mkdir_p(File.dirname(path))
-          File.write(path, text)
-        end
+        refuse_unwritable!(paths)
+        paths.zip(files.values) { |path, text| write_file(path, text) }
       end
+
+      # +path+ as a message names it.
+      def self.shown_path(path) = path.delete_prefix("./")
+      private_class_method :shown_path
+
+      def self.write_file(path, text)
+        FileUtils.mkdir_p(File.dirname(path))
+        File.write(path, text)
+      rescue SystemCallError => e
+        # The checks before the first file pass what only the disk can refuse, as a full one does.
+        raise Thor::Error, "vblank new cannot write #{shown_path(path)}. #{e.class.new.message}."
+      end
+      private_class_method :write_file
 
       def self.refuse_folder_of_films!(folder)
         return unless File.basename(File.expand_path(folder)) == Diagnostics::FilmSettings::DEFAULT_FOLDER
@@ -169,10 +207,28 @@ module VBlank
       end
       private_class_method :refuse_folder_of_films!
 
+      # A link where a file goes is refused: writing through it changes the file it leads to, or
+      # makes one where it leads, which can be anywhere on the disk. A folder that is a link to a
+      # folder is written in. A link to nothing where a folder goes is refused.
+      def self.refuse_links!(paths)
+        paths.each do |path|
+          step = path
+          until step == File.dirname(step)
+            if File.symlink?(step) && (step == path || !File.exist?(step))
+              raise Thor::Error, "#{shown_path(step)} is a link, and vblank new does not " \
+                                 "write through it. Remove the link, or name another folder " \
+                                 "with --in DIR."
+            end
+            step = File.dirname(step)
+          end
+        end
+      end
+      private_class_method :refuse_links!
+
       def self.refuse_folder_in_place_of_file!(paths)
         folder = paths.find { |path| File.directory?(path) } or return
-        raise Thor::Error, "#{folder.delete_prefix('./')} is a folder, and vblank new writes a file there. " \
-                           "Name another folder with --in DIR."
+        raise Thor::Error, "#{shown_path(folder)} is a folder, and vblank new writes a file " \
+                           "there. Name another folder with --in DIR."
       end
       private_class_method :refuse_folder_in_place_of_file!
 
@@ -191,20 +247,50 @@ module VBlank
       def self.refuse_overwrite!(there)
         return if there.empty?
 
-        names = there.map { |path| path.delete_prefix("./") }
+        names = there.map { |path| shown_path(path) }
         names = names.size == 1 ? "#{names.first} is" : "#{names[0...-1].join(', ')} and #{names.last} are"
         raise Thor::Error, "#{names} there already. vblank new does not write over a file. " \
                            "To write over the files it writes, add --force."
       end
       private_class_method :refuse_overwrite!
 
+      def self.refuse_unwritable!(paths)
+        paths.each do |path|
+          if path.split("/").any? { |part| part.bytesize > LONGEST_FILE_NAME_BYTES }
+            raise Thor::Error, "vblank new cannot write #{shown_path(path)}. " \
+                               "A name in it is too long for a disk."
+          end
+
+          # The file, or where it is not there yet, the folder it is made in.
+          there = path
+          there = File.dirname(there) until File.exist?(there)
+          next if File.writable?(there)
+
+          raise Thor::Error, "vblank new cannot write #{shown_path(path)}, because " \
+                             "#{shown_path(there)} is locked against you. Change its " \
+                             "permissions, or name another folder with --in DIR."
+        end
+      end
+      private_class_method :refuse_unwritable!
+
       private
 
       def refuse_unusable_name!(name)
+        if name.length > LONGEST_NAME_CHARACTERS
+          raise Thor::Error, "That name has #{name.length} characters. A name can have at most " \
+                             "#{LONGEST_NAME_CHARACTERS}."
+        end
         return if name.match?(/\A[A-Za-z0-9][A-Za-z0-9_-]*\z/)
 
         raise Thor::Error, "vblank new cannot make a game named #{name.inspect}. A name can have " \
                            "letters, digits, - and _. For example: vblank new my-game"
+      end
+
+      # +folder+ as the last words of `vblank new` name it.
+      def written_folder(folder)
+        return "the project in this folder" if File.expand_path(folder) == Dir.pwd
+
+        %w[. ..].include?(File.basename(folder)) ? File.expand_path(folder) : folder
       end
 
       def render(template, bundle: "bundle exec ", agents: true)

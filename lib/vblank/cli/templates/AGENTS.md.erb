@@ -31,8 +31,9 @@ After a change that a player can see:
 
 Use these for other questions:
 
-- To show how it moves, or two builds side by side, use `vblank film`. Add
-  `--beside <%= project.old_build(project.consoles.first) %>` for a copy of an earlier build.
+- To show how it moves, or two builds side by side, use `vblank film`. For two builds,
+  keep the cartridge from before the change (`cp <%= project.built_file(project.consoles.first) %> <%= project.old_build(project.consoles.first) %>`).
+  Then add `--beside <%= project.old_build(project.consoles.first) %>`.
 - If the game is slow, run `<%= bundle %>vblank profile <%= project.game_file %><%= project.console_flag %>`.
 <%- if project.memory_console -%>
 - If memory is full, run `<%= bundle %>vblank memory <%= project.game_file %><%= project.console_flag(project.memory_console) %>`.

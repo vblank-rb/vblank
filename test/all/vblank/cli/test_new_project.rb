@@ -16,7 +16,28 @@ class TestNewProject < Minitest::Test
   PROJECT_FILES = %w[.gitignore AGENTS.md CLAUDE.md Gemfile README.md Rakefile checkers.rb play.rb
                      test/test_checkers.rb].freeze
 
+  # The two files a reader takes their commands from.
+  COMMAND_PAGES = %w[README.md AGENTS.md].freeze
+
+  # A line of a Ruby backtrace, which no refusal shows.
+  BACKTRACE = /^\s+from |\.rb:\d+:in /
+
   private def cli(*args, dir:) = Open3.capture2e(RUBY, BIN, "new", *args, chdir: dir)
+
+  # What `vblank new` says when it refuses +args+, after checking that it did and in plain words.
+  private def refused(*args, dir:)
+    out, status = cli(*args, dir: dir)
+    refute status.success?, out
+    refute_match BACKTRACE, out
+    out
+  end
+
+  # A link at +path+ to +target+, or a skip on a machine that does not let this user make one.
+  private def link(target, path)
+    File.symlink(target, path)
+  rescue NotImplementedError, Errno::EACCES, Errno::EPERM => e
+    skip_for_machine "this user cannot make a link: #{e.message}"
+  end
 
   private def files_in(folder)
     Dir.glob("**/*", File::FNM_DOTMATCH, base: folder).select { |path| File.file?(File.join(folder, path)) }.sort
@@ -121,6 +142,16 @@ class TestNewProject < Minitest::Test
     end
   end
 
+  # A Mac takes PLAY.rb and play.rb for one file, so the script would be written over the game.
+  def test_no_two_files_of_a_project_differ_only_in_case
+    %w[Play PLAY Script].each do |name|
+      project(name, folder: name) do |folder, _out, _dir|
+        assert_match(/VBlank\.game/, game_of(folder, name), name)
+        assert_equal PROJECT_FILES.size, files_in(folder).uniq(&:downcase).size, name
+      end
+    end
+  end
+
   # A cartridge holds 12 characters of title, so a long name is cut at a word, not in one.
   def test_a_long_name_gives_a_title_of_whole_words
     project("sample-project", folder: "sample-project") do |folder, _out, _dir|
@@ -178,6 +209,138 @@ class TestNewProject < Minitest::Test
 
       refute_match(/vblank (memory|compare)/, notes)
       assert_match(/vblank film/, notes)
+    end
+  end
+
+  def test_a_folder_that_cannot_be_written_is_refused_naming_it
+    Dir.mktmpdir do |dir|
+      locked = File.join(dir, "locked")
+      Dir.mkdir(locked, 0o555)
+      skip_for_machine "this user writes in a locked folder" if File.writable?(locked)
+
+      [%w[checkers --in locked], %w[checkers --in locked/games]].each do |args|
+        assert_match(/cannot write.*locked/, refused(*args, dir: dir))
+      end
+      assert_empty Dir.children(locked)
+    ensure
+      File.chmod(0o755, locked) if locked
+    end
+  end
+
+  def test_a_file_that_cannot_be_written_stops_force_before_any_file_is_written
+    Dir.mktmpdir do |dir|
+      folder = File.join(dir, "checkers")
+      Dir.mkdir(folder)
+      readme = File.join(folder, "README.md")
+      File.write(readme, "mine\n")
+      File.chmod(0o444, readme)
+      skip_for_machine "this user writes a read-only file" if File.writable?(readme)
+
+      assert_match(%r{cannot write checkers/README\.md}, refused("checkers", "--force", dir: dir))
+      assert_equal %w[README.md], Dir.children(folder)
+    end
+  end
+
+  # Writing through a link would change the file it leads to, or make one somewhere else.
+  def test_a_link_where_a_file_goes_is_refused
+    Dir.mktmpdir do |dir|
+      folder = File.join(dir, "checkers")
+      Dir.mkdir(folder)
+      File.write(File.join(folder, "AGENTS.md"), "mine\n")
+      link("AGENTS.md", File.join(folder, "CLAUDE.md"))
+      link("../elsewhere.md", File.join(folder, "README.md"))
+
+      [["checkers"], ["checkers", "--force"]].each do |args|
+        assert_match(%r{checkers/(CLAUDE|README)\.md is a link}, refused(*args, dir: dir))
+      end
+      assert_equal %w[AGENTS.md CLAUDE.md README.md], Dir.children(folder).sort
+      assert_equal "mine\n", File.read(File.join(folder, "AGENTS.md"))
+      refute_path_exists File.join(dir, "elsewhere.md")
+    end
+  end
+
+  def test_a_link_to_nothing_where_the_folder_goes_is_refused
+    Dir.mktmpdir do |dir|
+      link("gone/away", File.join(dir, "checkers"))
+
+      assert_match(/checkers is a link/, refused("checkers", dir: dir))
+      assert_equal %w[checkers], Dir.children(dir)
+    end
+  end
+
+  def test_a_name_too_long_for_a_file_is_refused
+    Dir.mktmpdir do |dir|
+      assert_match(/at most 100/, refused("a" * 300, dir: dir))
+      assert_match(/cannot write.*bbbb/, refused("checkers", "--in", "b" * 300, dir: dir))
+      assert_empty Dir.children(dir)
+    end
+  end
+
+  # With no folder named, each file's path would start at the top of the disk.
+  def test_in_with_no_folder_is_refused
+    Dir.mktmpdir do |dir|
+      [["checkers", "--in", ""], ["checkers", "--single-file", "--in", ""]].each do |args|
+        assert_match(/--in needs a folder/, refused(*args, dir: dir))
+      end
+      assert_empty Dir.children(dir)
+    end
+  end
+
+  def test_writing_in_this_folder_says_so
+    project("checkers", "--in", ".", folder: ".") do |_folder, out, _dir|
+      assert_match(/Wrote the project in this folder\. Next:/, out)
+      refute_match(/Wrote \.\.| cd /, out)
+    end
+  end
+
+  def test_all_beside_another_console_is_refused_in_words
+    Dir.mktmpdir do |dir|
+      out = refused("checkers", "--consoles", "gba,all", dir: dir)
+
+      assert_match(/"all" is every console.*alone/, out)
+      refute_match(/no console named/, out)
+      assert_empty Dir.children(dir)
+    end
+  end
+
+  # A game titled OLD builds old.sfc, so a copy of an earlier build takes another name.
+  def test_a_kept_copy_of_a_build_never_has_the_name_of_a_build
+    %w[old OLD old-adventures].each do |name|
+      project(name, "--consoles", "snes", folder: name) do |folder, _out, _dir|
+        notes = COMMAND_PAGES.map { |file| File.read(File.join(folder, file)) }.join
+        copies = notes.scan(/cp ([\w.-]+) ([\w.-]+)/)
+
+        refute_empty copies, name
+        copies.each { |from, to| refute from.casecmp?(to), "#{name}: cp #{from} #{to}" }
+        refute_match(/(--beside|compare) old\.sfc/i, notes, name)
+      end
+    end
+  end
+
+  # A reader runs the lines in order, so a line above the one that reads a copy makes it.
+  def test_each_copy_of_an_earlier_build_is_made_before_it_is_read
+    %w[gba ps1 dos].each do |console|
+      project("checkers", "--consoles", console) do |folder, _out, _dir|
+        COMMAND_PAGES.each do |file|
+          text = File.read(File.join(folder, file))
+          made = text =~ /cp checkers\.\w+ old\./
+          read = text =~ /(--beside|compare) old\./
+
+          assert made && read && made < read, "#{file} for #{console}"
+        end
+      end
+    end
+  end
+
+  # A console added later changes the game and nothing else the project ignores.
+  def test_the_project_is_ready_for_a_console_added_later
+    project("checkers") do |folder, _out, _dir|
+      ignored = File.read(File.join(folder, ".gitignore"))
+      VBlank::Console.kits.each do |kit|
+        assert_includes ignored, "/*#{kit.description.extension}\n"
+      end
+      readme = File.read(File.join(folder, "README.md"))
+      assert_match(/two consoles or more.*need `--console NAME`/m, readme)
     end
   end
 
