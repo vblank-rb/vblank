@@ -5,7 +5,8 @@ require "test_helper"
 # A method's name has to tell a reader what calling it does, without opening the body. That is a
 # judgement no test can make, so this checks only the half of it a pattern can see: the shapes that
 # kept turning up in names that told the reader nothing — articles and prose, a vague verb with no
-# object, a two-letter abbreviation, a whole sentence. See "Naming methods" in .claude/CLAUDE.md.
+# object, a two-letter abbreviation, a whole sentence, a "this" whose referent only the body says.
+# See "Naming methods" in .claude/CLAUDE.md.
 class TestMethodNames < Minitest::Test
   LIB = VBlank.root.join("lib").to_s
 
@@ -15,6 +16,11 @@ class TestMethodNames < Minitest::Test
 
   # A verb that says something happens without saying what.
   VAGUE_VERB = /\A(?:handle|process|do|deal_with|sort_out|settle|take_care_of)_/
+
+  # "this" leaves a reader to open the code to learn which one is meant: a method, an instance
+  # variable or a constant says what the thing is, with its unit.
+  THIS = /(?:\A|_)this(?:_|\z)/i
+  THIS_IN_CAMEL_CASE = /This(?=[A-Z0-9_]|\z)/
 
   # Seven words is a sentence, not a name. Six can still be a precise one — "emit divide by
   # power of two" says exactly what comes out — and the prose six-word names use articles.
@@ -39,6 +45,22 @@ class TestMethodNames < Minitest::Test
       end
     end
   end
+
+  # Instance variables, and the constants a line defines, each with where it is. Comment lines
+  # are prose and are left out.
+  private def variables_and_constants
+    Dir.glob("#{LIB}/**/*.rb").flat_map do |path|
+      File.foreach(path).with_index(1).flat_map do |line, number|
+        next [] if line.lstrip.start_with?("#")
+
+        names = line.scan(/(?<![\w@])@{1,2}([a-z_]\w*)/i).flatten
+        names += line.scan(/\A\s*(?:class|module)\s+([A-Z]\w*)|\A\s*([A-Z]\w*)\s*=(?![=~>])/).flatten.compact
+        names.map { |name| [name, "#{path.delete_prefix("#{LIB}/")}:#{number}"] }
+      end
+    end
+  end
+
+  private def says_this?(name) = name.match?(THIS) || name.match?(THIS_IN_CAMEL_CASE)
 
   private def offenders(&rule)
     defined_methods.select { |name, _| rule.call(name.delete_suffix("?").delete_suffix("!").delete_suffix("=")) }
@@ -65,6 +87,12 @@ class TestMethodNames < Minitest::Test
   def test_no_method_name_is_a_sentence
     assert_none offenders { |name| name.delete_prefix("_").split("_").size > MOST_WORDS },
                 "These names are #{MOST_WORDS + 1} words or more. Name the thing, do not narrate it:"
+  end
+
+  def test_no_name_says_this
+    found = offenders { |name| says_this?(name) }
+    found += variables_and_constants.select { |name, _| says_this?(name) }.map { |name, where| "#{where}  #{name}" }
+    assert_none found, "These names say \"this\". Say which one is meant (and its unit):"
   end
 
   def test_no_method_name_is_a_two_letter_abbreviation
