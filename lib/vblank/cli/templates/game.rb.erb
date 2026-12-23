@@ -1,0 +1,83 @@
+# frozen_string_literal: true
+
+# <%= project.title %>: a small game to start from. A ball falls, and you keep it up with the
+# paddle. Move the paddle with left and right. Hold A to move it fast.
+#
+#   <%= bundle %>vblank run <%= project.game_file %>      play it in a window
+#   <%= bundle %>vblank build <%= project.game_file %>    make <%= project.in_words(project.built_files) %>
+
+require "vblank"
+
+<%= project.constant %> = VBlank.game "<%= project.title %>", consoles: <%= project.consoles_literal %> do
+  # A screen of shapes over a dark blue colour. A console draws these fast.
+  screen :tiled, backdrop: rgb(0, 0, 8)
+  enable_sound
+  define_sound :bounce, frequency: 660, duty: :quarter, decay: :fast
+
+  # A picture is drawn with text. Each # is a pixel, and each . shows what is behind it.
+  image :ball, "#" => :yellow, "." => :transparent do
+    <<~ART
+      ..####..
+      .######.
+      ########
+      ########
+      ########
+      ########
+      .######.
+      ..####..
+    ART
+  end
+  image(:paddle, "#" => :white) { "################################\n" * 8 }
+
+  # The consoles have screens of different sizes, so every place comes from screen_width
+  # and screen_height. Then the game fits each console that it names.
+  paddle_y = screen_height - 16
+  paddle_x = (screen_width - 32) / 2
+  ball_x = screen_width / 2
+  ball_y = 40
+  speed_x = 1
+  speed_y = 2
+  hits = 0
+
+  draw_text "<%= project.title[0, 10].strip %>", :center, 8, :white
+  draw_text "HITS", 8, 20, :white
+  draw_number hits, 40, 20, :white
+
+  paddle = sprite(:paddle, at: [paddle_x, paddle_y])
+  ball = sprite(:ball, at: [ball_x, ball_y])
+
+  # The lines in game_loop run again and again, once for each picture on the screen.
+  game_loop do
+    step = held(:a) ? 4 : 2
+    paddle_x -= step if held(:left)
+    paddle_x += step if held(:right)
+    paddle_x = paddle_x.clamp(0, screen_width - 32)
+
+    ball_x += speed_x
+    ball_y += speed_y
+    if ball_x <= 0 || ball_x >= screen_width - 8
+      speed_x = -speed_x
+      beep :bounce
+    end
+    if ball_y <= 32
+      speed_y = speed_y.abs
+      beep :bounce
+    end
+    if speed_y > 0 && ball_y.between?(paddle_y - 8, paddle_y) && ball_x.between?(paddle_x - 8, paddle_x + 32)
+      speed_y = -speed_y
+      hits += 1
+      beep :bounce
+    end
+
+    # The ball went past the paddle, so start again.
+    if ball_y >= screen_height
+      ball_y = 40
+      hits = 0
+    end
+
+    paddle.move_to paddle_x, paddle_y
+    ball.move_to ball_x, ball_y
+  end
+end
+
+<%= project.constant %>.write_if_main

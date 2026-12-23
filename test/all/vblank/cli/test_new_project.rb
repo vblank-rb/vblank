@@ -1,0 +1,186 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+require "open3"
+require "rbconfig"
+require "tmpdir"
+
+# `vblank new NAME`: the folder of a whole project it writes, its options, what it refuses and
+# what it prints. Run as a person runs it, in a process of its own. That each project builds and
+# passes its own test is test/interpreter/vblank/cli/test_new_project_builds.rb.
+class TestNewProject < Minitest::Test
+  RUBY = RbConfig.ruby.freeze
+  BIN = VBlank.root.join("bin/vblank").to_s
+
+  PROJECT_FILES = %w[.gitignore AGENTS.md CLAUDE.md Gemfile README.md Rakefile checkers.rb play.rb
+                     test/test_checkers.rb].freeze
+
+  private def cli(*args, dir:) = Open3.capture2e(RUBY, BIN, "new", *args, chdir: dir)
+
+  private def files_in(folder)
+    Dir.glob("**/*", File::FNM_DOTMATCH, base: folder).select { |path| File.file?(File.join(folder, path)) }.sort
+  end
+
+  # The project `vblank new` writes for +args+, as its folder, after checking that it was written.
+  private def project(*args, folder: "checkers")
+    Dir.mktmpdir do |dir|
+      out, status = cli(*args, dir: dir)
+      assert status.success?, out
+      yield File.join(dir, folder), out, dir
+    end
+  end
+
+  private def game_of(folder, name = "checkers") = File.read(File.join(folder, "#{name}.rb"))
+
+  def test_new_writes_a_whole_project
+    project("checkers") do |folder, _out, _dir|
+      assert_equal PROJECT_FILES, files_in(folder)
+      assert_equal "@AGENTS.md\n", File.read(File.join(folder, "CLAUDE.md"))
+      assert_match(/consoles: %i\[gba gbc\]/, game_of(folder), "the default is the Advance and the Color")
+    end
+  end
+
+  # A stranger's project knows nothing of how this repository keeps its work, and `new` never
+  # runs git.
+  def test_the_project_names_no_tracker_and_starts_no_repository
+    project("checkers") do |folder, _out, _dir|
+      refute_path_exists File.join(folder, ".git")
+      files_in(folder).each do |file|
+        refute_match(/beads|\bbd\b|tracker|claude\.ai/i, File.read(File.join(folder, file), encoding: "UTF-8"), file)
+      end
+    end
+  end
+
+  def test_it_ends_with_the_next_commands
+    project("checkers") do |_folder, out, _dir|
+      assert_match(/cd checkers\n +bundle install\n +bundle exec vblank run checkers\.rb/, out)
+    end
+  end
+
+  def test_in_names_the_folder
+    project("checkers", "--in", "vblank-checkers", folder: "vblank-checkers") do |folder, out, dir|
+      assert_equal PROJECT_FILES, files_in(folder)
+      assert_match(/cd vblank-checkers/, out)
+      refute_path_exists File.join(dir, "checkers")
+    end
+  end
+
+  def test_a_name_with_a_folder_writes_the_project_there
+    project("games/checkers", folder: "games/checkers") do |folder, _out, _dir|
+      assert_equal PROJECT_FILES, files_in(folder)
+    end
+  end
+
+  def test_consoles_names_the_consoles_of_the_game
+    project("checkers", "--consoles", "snes,genesis") do |folder, _out, _dir|
+      assert_match(/consoles: %i\[snes genesis\]/, game_of(folder))
+    end
+  end
+
+  def test_consoles_all_names_every_console_a_game_can_be_for
+    project("checkers", "--consoles", "all") do |folder, _out, _dir|
+      assert_match(/consoles: %i\[#{VBlank::Console.kits.map(&:name).join(' ')}\]/, game_of(folder))
+    end
+  end
+
+  def test_a_console_there_is_not_is_refused_naming_the_ones_there_are
+    Dir.mktmpdir do |dir|
+      out, status = cli("checkers", "--consoles", "gba,nes", dir: dir)
+
+      refute status.success?
+      assert_match(/no console named "nes"/, out)
+      assert_match(/gba, gbc, snes, genesis, ps1, dos/, out)
+      assert_empty Dir.children(dir), "nothing is written"
+    end
+  end
+
+  def test_a_name_no_file_can_take_is_refused
+    Dir.mktmpdir do |dir|
+      out, status = cli("my game", dir: dir)
+
+      refute status.success?
+      assert_match(/letters, digits/, out)
+      assert_empty Dir.children(dir)
+    end
+  end
+
+  # `Set = VBlank.game` would take the place of Ruby's own Set.
+  def test_a_name_ruby_already_uses_is_given_a_constant_of_the_games_own
+    project("set", folder: "set") do |folder, _out, _dir|
+      assert_match(/^SetGame = VBlank\.game/, game_of(folder, "set"))
+    end
+  end
+
+  # play.rb holds the buttons to film the game with, so a game named play keeps them in another.
+  def test_a_game_named_play_keeps_its_buttons_in_another_file
+    project("play", folder: "play") do |folder, _out, _dir|
+      assert_includes files_in(folder), "script.rb"
+      assert_match(/VBlank\.game/, game_of(folder, "play"))
+      assert_match(/--script script\.rb/, File.read(File.join(folder, "README.md")))
+    end
+  end
+
+  def test_no_agents_leaves_out_the_notes_for_an_ai
+    project("checkers", "--no-agents") do |folder, _out, _dir|
+      assert_equal PROJECT_FILES - %w[AGENTS.md CLAUDE.md], files_in(folder)
+    end
+  end
+
+  def test_single_file_writes_the_game_alone
+    project("checkers", "--single-file", folder: ".") do |folder, out, _dir|
+      assert_equal %w[checkers.rb], files_in(folder)
+      assert_match(/vblank run checkers\.rb/, out)
+      refute_match(/bundle/, out + game_of(folder), "with no Gemfile there is no bundle to run")
+    end
+  end
+
+  def test_a_file_that_is_there_is_not_written_over
+    Dir.mktmpdir do |dir|
+      Dir.mkdir(File.join(dir, "checkers"))
+      File.write(File.join(dir, "checkers/README.md"), "mine\n")
+      out, status = cli("checkers", dir: dir)
+
+      refute status.success?
+      assert_match(%r{checkers/README\.md is there already}, out)
+      assert_match(/--force/, out)
+      assert_equal %w[README.md], files_in(File.join(dir, "checkers")), "nothing else is written"
+      assert_equal "mine\n", File.read(File.join(dir, "checkers/README.md"))
+    end
+  end
+
+  def test_force_writes_over_its_own_files_and_leaves_the_rest
+    Dir.mktmpdir do |dir|
+      folder = File.join(dir, "checkers")
+      FileUtils.mkdir_p(File.join(folder, "test"))
+      File.write(File.join(folder, "README.md"), "old\n")
+      File.write(File.join(folder, "notes.txt"), "a stranger's\n")
+      File.write(File.join(folder, "test/test_mine.rb"), "# mine\n")
+      out, status = cli("checkers", "--force", dir: dir)
+
+      assert status.success?, out
+      assert_equal (PROJECT_FILES + %w[notes.txt test/test_mine.rb]).sort, files_in(folder)
+      refute_equal "old\n", File.read(File.join(folder, "README.md"))
+      assert_equal "a stranger's\n", File.read(File.join(folder, "notes.txt"))
+      assert_equal "# mine\n", File.read(File.join(folder, "test/test_mine.rb"))
+    end
+  end
+
+  # The notes send a reader to pages inside the installed gem, so the gem must hold each one.
+  def test_the_pages_the_ai_is_sent_to_are_there
+    project("checkers", "--consoles", "all") do |folder, _out, _dir|
+      pages = File.read(File.join(folder, "AGENTS.md")).scan(%r{[\w./-]*(?:\.claude/[\w./-]+\.md|PLAIN_RUBY\.md)}).uniq
+      assert_operator pages.size, :>, VBlank::Console.kits.size, "the map, the guide and a page for each console"
+      pages.each { |page| assert_path_exists VBlank.root.join(page).to_s }
+    end
+  end
+
+  def test_the_help_says_why_the_default_is_two_consoles
+    out, status = Open3.capture2e(RUBY, BIN, "new", "--help")
+
+    assert status.success?, out
+    assert_match(/Default: gba,gbc/, out)
+    assert_match(/one more to\s+build/, out)
+    %w[--consoles --single-file --no-agents --in --force].each { |option| assert_includes out, option }
+  end
+end

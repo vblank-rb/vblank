@@ -296,6 +296,7 @@ happens to touch:
 | `console/` | `VBlank::Console` | it names a console — its hardware, where its memory is, its register addresses and flags (`Hardware`), what a game can tell about it (`Description`), and which of the library's parts serve it (`Kit`), named and never run |
 | `ruby_compiler/` | `VBlank::RubyCompiler` | it compiles plain Ruby game code to the IR: setup run as Ruby, per-frame code walked from its Prism tree (`Walk`, `Places`, `Constants`, `NodeTable`, `Refused`); `lib/vblank/ruby_compiler/README.md` is its overview and `docs/plain-ruby-compiler/` its design |
 | `cartridge/` | `VBlank::Cartridge` | it turns a checked program into cartridge bytes (`ROM`, `Header`, `GameCode`) |
+| `cli/` | `VBlank::CLI` | it is the work of one `vblank` command, too large to sit in `cli.rb`, which alone loads it: the project `vblank new` writes (`NewProject`, its files' templates in `cli/templates/`) |
 | `diagnostics/` | `VBlank::Diagnostics` | it reads a built or running cartridge back (`Verifier`, `Profiler`, `BuildReport`) |
 | `playthroughs/` | `VBlank::Playthroughs` | it plays a finished cartridge with nobody at the controls, or two side by side to find where they differ (`Playthrough`, `Tape`, `Comparison`, `CommandLine`) |
 | `messages/` | `VBlank::Messages` | it is how a build talks to the author while it builds (`PlainWords`, `Progress`, `BuildOutput`, `AuthorSource`) |

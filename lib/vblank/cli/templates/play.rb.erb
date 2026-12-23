@@ -1,0 +1,14 @@
+# frozen_string_literal: true
+
+# Buttons for the game, to play it with nobody at the controls:
+#
+#   <%= bundle %>vblank run <%= project.game_file %> --script <%= project.script_file %> --no-window --pictures-in shots
+#   <%= bundle %>vblank film <%= project.game_file %> --script <%= project.script_file %>
+
+VBlank.playthrough "move the paddle" do
+  wait frames: 30
+  hold :right, frames: 40
+  moment :at_the_right
+  hold :left, frames: 80
+  moment :at_the_left
+end

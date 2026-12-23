@@ -1,0 +1,19 @@
+# frozen_string_literal: true
+
+source "https://rubygems.org"
+
+# VBlank is not on rubygems.org yet, so it comes from GitHub. Keep its gems in this one block.
+# Two `gem ... github:` lines copy into one folder, and `bundle install` fails.
+git "https://github.com/vblank-rb/vblank.git", glob: "{,ruby-gba-emulator/}*.gemspec" do
+  gem "vblank"
+<%- if project.needs_mgba? -%>
+  # The emulator for the Game Boy Advance and the Game Boy Color. `vblank profile` and
+  # `vblank film` run the game in it. It needs a C compiler and libmgba (see README.md).
+  gem "ruby-gba-emulator"
+<%- end -%>
+end
+
+group :test do
+  gem "minitest"
+  gem "rake"
+end

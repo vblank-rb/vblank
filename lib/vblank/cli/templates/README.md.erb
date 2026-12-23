@@ -1,0 +1,83 @@
+# <%= project.title %>
+
+A game made with [VBlank](https://vblank.app), which builds console games from Ruby.
+This game is for: <%= project.in_words(project.console_titles) %>.
+
+## Set up
+
+You need Ruby 4.1 or later, a C compiler, and SDL3 for the window that the game
+plays in.<% if project.needs_mgba? %> You also need libmgba, for the emulator of the Game Boy.<% end %>
+
+    brew install <% if project.needs_mgba? %>mgba <% end %>sdl3                 # on a Mac
+    sudo apt install build-essential <% if project.needs_mgba? %>libmgba-dev <% end %>libsdl3-dev   # on Debian or Ubuntu
+    bundle install
+
+The first `bundle install` builds emulators, so it takes some minutes.
+<%- if project.needs_mgba? -%>
+
+If you cannot install libmgba, remove the `gem "ruby-gba-emulator"` line from the
+Gemfile. You can then play, build and test the game. `vblank film` and
+`vblank profile` will not work for the Game Boy Advance or the Game Boy Color.
+<%- end -%>
+
+## Play, build and test
+
+    <%= bundle %>vblank run <%= project.game_file %>      # play it in a window
+    <%= bundle %>vblank build <%= project.game_file %>    # make <%= project.in_words(project.built_files) %>
+    <%= bundle %>rake test<%= " " * (project.game_file.length + 10) %># run the test
+
+In the window, the arrow keys move the paddle. Hold X, which is the A button, to
+move it fast. Escape stops the game.
+
+## See what your game is doing
+
+`<%= project.script_file %>` holds buttons for a play with nobody at the controls.
+
+**What does it look like at this moment, with nobody playing?**
+
+    <%= bundle %>vblank run <%= project.game_file %> --script <%= project.script_file %> --no-window --pictures-in shots
+
+This writes a picture to `shots/` for each `moment` in `<%= project.script_file %>`.
+
+**How does it move? How do I show somebody?**
+
+    <%= bundle %>vblank film <%= project.game_file %> --script <%= project.script_file %>
+
+This makes a video, `<%= project.game_file.delete_suffix(".rb") %>.mp4`. It needs ImageMagick and ffmpeg
+(on a Mac, `brew install imagemagick ffmpeg`). To show two builds side by side,
+keep a copy of a build before you change the game, then add it with `--beside`:
+
+    <%= bundle %>vblank film <%= project.game_file %> --script <%= project.script_file %> --beside <%= project.old_build(project.consoles.first) %>
+
+**Why is it slow?**
+
+    <%= bundle %>vblank profile <%= project.game_file %><%= project.console_flag %>
+<%- if project.memory_console -%>
+
+**What fills the memory?**
+
+    <%= bundle %>vblank memory <%= project.game_file %><%= project.console_flag(project.memory_console) %>
+<%- end -%>
+<%- if project.compared_console -%>
+
+**Where do two builds differ?**
+
+    <%= bundle %>vblank build <%= project.game_file %>
+    cp <%= project.built_file(project.compared_console) %> <%= project.old_build(project.compared_console) %>
+    # change the game, then:
+    <%= bundle %>vblank compare <%= project.old_build(project.compared_console) %> <%= project.game_file %> --script <%= project.script_file %><%= project.compare_console_flag %>
+<%- end -%>
+
+## What is here
+
+- `<%= project.game_file %>`: the game. Start here.
+- `<%= project.test_file %>`: a test. It plays the game and reads its variables.
+- `<%= project.script_file %>`: the buttons for a play with nobody at the controls.
+<%- if agents -%>
+- `AGENTS.md`: notes for an AI that helps you.
+<%- end -%>
+
+## Learn more
+
+- The guide to game code: `PLAIN_RUBY.md`, in the folder that `bundle show vblank` prints.
+- Every verb: https://vblank.app/docs/

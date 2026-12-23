@@ -1,0 +1,17 @@
+# What the builds write.
+<%- project.consoles.map { |console| VBlank::Console.described(console).extension }.uniq.each do |ending| -%>
+/*<%= ending %>
+<%- end -%>
+<%- if project.consoles.include?(:gba) -%>
+/*.routines
+<%- end -%>
+<%- if project.consoles.include?(:ps1) -%>
+/*.bin
+/*.cue
+<%- end -%>
+# What an emulator, a film and `--pictures-in` write.
+/*.sav
+/*.srm
+/*.mp4
+/shots/
+/.cache/

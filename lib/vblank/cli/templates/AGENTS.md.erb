@@ -1,0 +1,63 @@
+# Notes for an AI that works on this game
+
+This is a console game written with VBlank. VBlank builds games for the Game Boy
+Advance, Game Boy Color, Super Nintendo, Sega Genesis, PlayStation and DOS from
+plain Ruby code.
+
+The game is `<%= project.game_file %>`. It is for: <%= project.in_words(project.console_titles) %>.
+`<%= project.test_file %>` is its test. `<%= project.script_file %>` holds buttons for a
+play with nobody at the controls.
+
+## Commands
+
+- Run the test: `<%= bundle %>rake test`
+- Build the game: `<%= bundle %>vblank build <%= project.game_file %>`
+- Play it in a window, when a person plays: `<%= bundle %>vblank run <%= project.game_file %>`
+- Read about a command: `<%= bundle %>vblank run --help`
+
+## See what the game does
+
+After a change that a player can see:
+
+1. Run `<%= bundle %>vblank run <%= project.game_file %> --script <%= project.script_file %> --no-window --pictures-in shots`.
+2. Open the pictures in `shots/` and look at them. Change `<%= project.script_file %>` if it
+   does not reach the thing that you changed.
+3. Make a video for the person: `<%= bundle %>vblank film <%= project.game_file %> --script <%= project.script_file %>`.
+   It needs ImageMagick and ffmpeg.
+
+Use these for other questions:
+
+- To show how it moves, or two builds side by side, use `vblank film`. Add
+  `--beside <%= project.old_build(project.consoles.first) %>` for a copy of an earlier build.
+- If the game is slow, run `<%= bundle %>vblank profile <%= project.game_file %><%= project.console_flag %>`.
+<%- if project.memory_console -%>
+- If memory is full, run `<%= bundle %>vblank memory <%= project.game_file %><%= project.console_flag(project.memory_console) %>`.
+<%- end -%>
+<%- if project.compared_console -%>
+- If two builds differ, keep the cartridge from before the change as `<%= project.old_build(project.compared_console) %>`.
+  Then run `<%= bundle %>vblank compare <%= project.old_build(project.compared_console) %> <%= project.game_file %> --script <%= project.script_file %><%= project.compare_console_flag %>`.
+<%- end -%>
+
+## Look up each verb. Never guess the name of a verb.
+
+The reference is in the installed gem. `bundle show vblank` prints its folder.
+In that folder, read:
+
+1. `.claude/rules/dsl-reference.md`: the map. It names the page for each part of
+   a game.
+2. The page in `.claude/dsl/` for the verbs that you use.
+3. The page of each console of this game: <%= project.in_words(project.console_pages.map { |page| "`#{page}`" }) %>.
+
+All the pages together are about 200,000 words. Open only the pages that you need.
+The same reference is at https://vblank.app/docs/.
+
+## How to write the game
+
+- Game code is plain Ruby: variables, `if`, loops, Arrays, Structs and methods.
+  Read `PLAIN_RUBY.md` (in the same folder) before you write much.
+- The game logic runs in one place, `game_loop`, once for each frame.
+- Do not estimate speed. Measure it with `vblank profile`.
+- Read all the output of a build. It tells you what it does not accept, and what
+  to change.
+- If VBlank cannot do what the person asks, tell them in plain words. Then find
+  another way with the verbs in the reference. Do not change the installed gem.

@@ -1,0 +1,17 @@
+# frozen_string_literal: true
+
+require "vblank/testing"
+require_relative "../<%= project.game_file.delete_suffix(".rb") %>"
+
+# The test plays the game with VBlank's interpreter, so it needs no console and no emulator.
+# A game's variables are read by their names: played[:paddle_x].
+class <%= project.constant %>Test < Minitest::Test
+  include VBlank::Testing
+
+  def test_holding_right_moves_the_paddle
+    start = game_player.run(<%= project.constant %>.program, frames: 1)
+    moved = game_player.hold(:right).run(<%= project.constant %>.program, frames: 10)
+
+    assert_operator moved[:paddle_x], :>, start[:paddle_x]
+  end
+end

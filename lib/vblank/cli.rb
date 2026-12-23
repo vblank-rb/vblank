@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
 require "thor"
+require "shellwords"
 require_relative "../vblank"
+require_relative "cli/new_project"  # What `vblank new` writes
 
 module VBlank
   # Thor is required here and in bin/vblank only — never by the library — so
@@ -51,6 +53,14 @@ module VBlank
 
     # Thor's command for the command a person types as +name+.
     def self.command_named(name) = all_commands.fetch(method_for(name))
+
+    # A CamelCase Ruby constant name from an arbitrary string (a file name, a game
+    # title) — "PONG" -> "Pong", "grid-cursor" -> "GridCursor". Falls back to "Game"
+    # for a string with nothing constant-safe in it (all punctuation, a leading digit).
+    def self.constantize(str)
+      const = str.to_s.split(/[^a-zA-Z0-9]+/).map(&:capitalize).join
+      const.match?(/\A[A-Z]/) ? const : "Game"
+    end
 
     def self.start(given_args = ARGV, config = {})
       refuse_play!(given_args)
@@ -293,7 +303,7 @@ module VBlank
       Usage: vblank COMMAND [options]
 
       Make a game:
-        vblank new NAME              Write a starter game to NAME.rb.
+        vblank new NAME              Start a new game in the folder NAME.
         vblank build GAME_FILE       Build a cartridge for each console, a
                                        program for this computer, or a web page.
         vblank slices GAME_FILE      List the slices: smaller builds of the game
@@ -1460,29 +1470,54 @@ module VBlank
                          "#{inspected.map { |each| each.description.extension }.join(' or ')} file."
     end
 
-    desc "new NAME", "Write a starter game to NAME.rb"
+    desc "new NAME", "Start a new game in the folder NAME"
     help_page "new", <<~TEXT
       Usage: vblank new NAME [options]
 
-      Write NAME.rb: a game that builds and runs, to start from. It is for the
-      Game Boy Advance and the Game Boy Color, so vblank build NAME.rb makes
-      NAME.gba and NAME.gbc.
+      Start a new game. vblank new writes the folder NAME with a small game that
+      runs, a test for it, and the files that build it. It writes README.md for
+      you and AGENTS.md for an AI that helps you. It does not run git.
 
-      Example:
-        vblank new pong        writes pong.rb. Then: vblank build pong.rb
+      The game is for the Game Boy Advance and the Game Boy Color, unless
+      --consoles names other consoles. Each console that you name is one more to
+      build for, to test and to fit the screen to. You can add one later: change
+      one line of the game.
+
+      Examples:
+        vblank new pong                        writes the folder pong
+        vblank new pong --consoles gba,snes    for the Advance and Super Nintendo
+        vblank new pong --single-file          writes only pong.rb
 
       Options:
-        --force                  Write over NAME.rb if it is there already.
+        --consoles NAMES         The consoles of the game, with commas between
+                                 them: gba, gbc, snes, genesis, ps1, dos, or all.
+                                 Default: gba,gbc.
+        --single-file            Write only NAME.rb, in this folder.
+        --agents, --no-agents    Write AGENTS.md and CLAUDE.md, or do not.
+                                 Default: write them.
+        --in DIR                 Write in the folder DIR, not in NAME.
+        --force                  Write over the files that vblank new writes, if
+                                 they are there already. It does not delete or
+                                 change other files.
     TEXT
+    option :consoles, banner: "NAMES"
+    option :single_file, type: :boolean, default: false
+    option :agents, type: :boolean, default: true
+    option :in, banner: "DIR"
     option :force, type: :boolean, default: false
     def new(name)
-      file = "#{name}.rb"
-      if File.exist?(file) && !options[:force]
-        raise Thor::Error, "#{file} already exists. Use --force to overwrite it."
+      consoles = NewProject.consoles_named(options[:consoles])
+      project = NewProject.new(File.basename(name), consoles: consoles)
+      if options[:single_file]
+        folder = options[:in] || File.dirname(name)
+        files = { project.game_file => project.game_source(bundled: false) }
+      else
+        folder = options[:in] || name
+        files = project.files(agents: options[:agents])
       end
 
-      File.write(file, starter_source(name))
-      say "Wrote #{file}. Run it with `ruby #{file}` or `vblank build #{file}`."
+      NewProject.write(files, folder, force: options[:force])
+      say project.next_steps(folder, single_file: options[:single_file])
     end
 
     refuse_undocumented_options!
@@ -2313,7 +2348,7 @@ module VBlank
       game = load_game(game_file)
       refuse_ir_for_other_console!(game)
       rom = game.build_rom(settings: given_settings, console: :gba)
-      source = VBlank::IR::Dump.class_source(rom.source_program, class_name: "#{constantize(game.title)}IR",
+      source = VBlank::IR::Dump.class_source(rom.source_program, class_name: "#{CLI.constantize(game.title)}IR",
                                             **rom.build_options)
       if options[:output]
         File.write(options[:output], source)
@@ -2618,42 +2653,6 @@ module VBlank
 
       @build_progress&.done
       Thor::Error.new(VBlank::Messages::BuildStopped.with_headline(message, @game_title || "The game", console: console))
-    end
-
-    def starter_source(name)
-      title = name.upcase.gsub(/[^A-Z0-9 ]/, "").strip[0, 12]
-      title = "GAME" if title.empty?
-      const = constantize(name)
-
-      <<~RUBY
-        # frozen_string_literal: true
-        #
-        # #{title} — a starter game. Run it with `ruby #{name}.rb`, or build it with
-        # `vblank build #{name}.rb`, which makes a cartridge for each console it names:
-        # #{name}.gba for the Game Boy Advance and #{name}.gbc for the Game Boy Color.
-
-        require "vblank"
-
-        #{const} = VBlank.game "#{title}", consoles: %i[gba gbc] do
-          screen :bitmap
-
-          game_loop do
-            clear_screen :black
-            # The middle of whichever screen it is built for: the two are not the same size.
-            draw_text "#{title}", :center, (screen_height - text_height) / 2, :white
-          end
-        end
-
-        #{const}.write_if_main
-      RUBY
-    end
-
-    # A CamelCase Ruby constant name from an arbitrary string (a file name, a game
-    # title) — "PONG" -> "Pong", "grid-cursor" -> "GridCursor". Falls back to "Game"
-    # for a string with nothing constant-safe in it (all punctuation, a leading digit).
-    def constantize(str)
-      const = str.to_s.split(/[^a-zA-Z0-9]+/).map(&:capitalize).join
-      const.match?(/\A[A-Z]/) ? const : "Game"
     end
   end
 end

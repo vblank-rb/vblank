@@ -421,13 +421,17 @@ module VBlank
       end
 
       # A friendly output filename from the title, ending as the console's cartridges do:
-      # "BIRD" -> "bird.gba", and for a Game Boy Color "bird.gbc". Where a game is for two consoles
-      # whose files end alike (a PlayStation program and a DOS program are both .exe), each of those
-      # names its console too, "bird-ps1.exe" and "bird-dos.exe", or one would write over the other.
-      def default_filename(console: @consoles.first)
-        base = @title.to_s.downcase.gsub(/[^a-z0-9]+/, "_").gsub(/\A_+|_+\z/, "")
+      # "BIRD" -> "bird.gba", and for a Game Boy Color "bird.gbc". See ::filename_for.
+      def default_filename(console: @consoles.first) = Game.filename_for(@title, console: console, consoles: @consoles)
+
+      # The file +console+'s build of a game titled +title+ writes. Where +consoles+, the ones the
+      # game is for, hold two whose files end alike (a PlayStation program and a DOS program are
+      # both .exe), each of those names its console too, "bird-ps1.exe" and "bird-dos.exe", or
+      # one would write over the other.
+      def self.filename_for(title, console:, consoles:)
+        base = title.to_s.downcase.gsub(/[^a-z0-9]+/, "_").gsub(/\A_+|_+\z/, "")
         ending = Console.described(console).extension
-        console_part = "-#{console}" if @consoles.count { |named| Console.described(named).extension == ending } > 1
+        console_part = "-#{console}" if consoles.count { |named| Console.described(named).extension == ending } > 1
         "#{base.empty? ? 'game' : base}#{console_part}#{ending}"
       end
 

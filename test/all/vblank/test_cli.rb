@@ -87,7 +87,7 @@ class TestCLI < Minitest::Test
 
   def test_new_scaffolds_a_game_that_builds_and_runs
     Dir.mktmpdir do |dir|
-      out, status = cli("new", "demo", dir: dir)
+      out, status = cli("new", "demo", "--single-file", dir: dir)
       assert status.success?, out
       assert File.exist?(File.join(dir, "demo.rb")), "new should write demo.rb"
 
@@ -175,7 +175,7 @@ class TestCLI < Minitest::Test
   # `ruby demo.rb` builds what `vblank build demo.rb` builds: a cartridge for each console.
   def test_running_the_starter_with_ruby_writes_a_cartridge_for_each_console
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       out, status = run_ruby("demo.rb", dir: dir)
 
       assert status.success?, out
@@ -186,7 +186,7 @@ class TestCLI < Minitest::Test
 
   def test_build_honors_the_output_path
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       out, status = cli("build", "demo.rb", "-o", "roms/custom.gba", "--console", "gba", dir: dir)
       # -o points at a subdir the CLI does not create, so this proves -o is read; a
       # bare build (no -o) writes beside the source, covered above.
@@ -422,7 +422,7 @@ class TestCLI < Minitest::Test
 
   def test_inspect_reports_the_header_of_a_built_rom
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       cli("build", "demo.rb", dir: dir)
       out, status = cli("inspect", "demo.gba", dir: dir)
       assert status.success?, out
@@ -476,7 +476,7 @@ class TestCLI < Minitest::Test
 
   def test_profile_folds_in_what_the_build_made_and_what_it_cost
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       out, status = cli("build", "demo.rb", "--profile", dir: dir)
       assert status.success?, out
       assert_match(/kept in quick memory/, out, "what the build made")
@@ -658,7 +658,7 @@ class TestCLI < Minitest::Test
 
   def test_profile_prints_the_report_without_building_a_cartridge
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       out, status = cli("profile", "demo.rb", "--console", "gba", dir: dir)
       assert status.success?, out
       assert_match(/where your frames went/, out)
@@ -670,7 +670,7 @@ class TestCLI < Minitest::Test
   # guardrails' prose goes to stderr so it cannot land in the middle of it.
   def test_profile_format_json_prints_one_parseable_document
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       out, err, status = Open3.capture3(RUBY, BIN, "profile", "demo.rb", "--console", "gba", "--format=json", chdir: dir)
       assert status.success?, out + err
       data = JSON.parse(out)
@@ -682,7 +682,7 @@ class TestCLI < Minitest::Test
 
   def test_profile_rejects_an_unknown_format
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       out, status = cli("profile", "demo.rb", "--format", "bogus", dir: dir)
       refute status.success?
       assert_match(/"bogus" is not a profile format/, out)
@@ -784,7 +784,7 @@ class TestCLI < Minitest::Test
   # cartridge.
   def test_format_ir_prints_a_standalone_class_and_builds_no_cartridge
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       out, status = cli("build", "demo.rb", "--format=ir", dir: dir)
       assert status.success?, out
       assert_match(/class DemoIR/, out)
@@ -796,7 +796,7 @@ class TestCLI < Minitest::Test
 
   def test_format_ir_with_output_writes_a_file_that_runs_on_its_own
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       out, status = cli("build", "demo.rb", "--format=ir", "-o", "demo_ir.rb", dir: dir)
       assert status.success?, out
       assert_match(/Wrote demo_ir\.rb/, out)
@@ -812,7 +812,7 @@ class TestCLI < Minitest::Test
 
   def test_format_ir_rejects_an_unknown_format
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       out, status = cli("build", "demo.rb", "--format", "bogus", dir: dir)
       refute status.success?, "an unknown format should fail"
       assert_match(/"bogus" is not a build format/, out)
@@ -949,7 +949,7 @@ class TestCLI < Minitest::Test
   # than answered with the Advance's.
   def test_ir_refuses_another_console
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       out, status = cli("build", "demo.rb", "--format", "ir", "--console", "gbc", "-o", "demo_ir.rb", dir: dir)
 
       refute status.success?, out
@@ -961,7 +961,7 @@ class TestCLI < Minitest::Test
   # --console picks the console a web page is made as, for a game of two.
   def test_web_takes_the_console_to_make_the_page_as
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       out, status = cli("build", "demo.rb", "--format", "web", "--console", "gbc", "-o", "demo.html", dir: dir)
 
       assert status.success?, out
@@ -972,7 +972,7 @@ class TestCLI < Minitest::Test
   # A console whose screen is wider than a background's grid is made as a web page like any other.
   def test_web_makes_the_page_as_the_genesis
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       game = File.join(dir, "demo.rb")
       File.write(game, File.read(game).sub("consoles: %i[gba gbc]", "consoles: %i[gba gbc genesis]"))
       out, status = cli("build", "demo.rb", "--format", "web", "--console", "genesis", "-o", "demo.html", dir: dir)
@@ -987,7 +987,7 @@ class TestCLI < Minitest::Test
   # it went.
   def test_run_plays_the_game_in_a_window_and_says_how_fast
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       out, status = run_in_dummy_window(dir, "demo.rb", "--pictures", "5")
 
       assert status.success?, out
@@ -1002,7 +1002,7 @@ class TestCLI < Minitest::Test
   # plays as Ruby with YJIT on, the same way a script plays it.
   def test_run_with_no_tape_or_script_is_a_person_playing_as_ruby_with_yjit
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       out, status = run_in_dummy_window(dir, "demo.rb", "--pictures", "3", "--console", "gba")
 
       assert status.success?, out
@@ -1180,7 +1180,7 @@ class TestCLI < Minitest::Test
   # to a folder with nothing of vblank's, run by a Ruby that cannot load the gem, it plays.
   def test_build_format_ruby_writes_a_game_that_plays_with_ruby_alone
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       out, status = cli("build", "demo.rb", "--format=ruby", "--console", "gba", dir: dir)
       assert status.success?, out
       assert_match(/Built .*demo-ruby\.rb/, out)
@@ -1202,7 +1202,7 @@ class TestCLI < Minitest::Test
   # --record-sound keeps what the game handed the speaker, to listen to afterwards.
   def test_run_records_the_sound_to_a_wav
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       out, status = run_in_dummy_window(dir, "demo.rb", "--pictures", "10", "--console", "gba", "--record-sound", "heard.wav")
 
       assert status.success?, out
@@ -1216,7 +1216,7 @@ class TestCLI < Minitest::Test
   # YJIT is on unless --no-yjit says not, so the speed can be measured both ways.
   def test_run_plays_without_yjit_when_told
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       out, status = run_in_dummy_window(dir, "demo.rb", "--pictures", "3", "--no-yjit", "--console", "gba")
 
       assert status.success?, out
@@ -1239,7 +1239,7 @@ class TestCLI < Minitest::Test
   # A game for both consoles plays as the one --console names.
   def test_run_plays_the_console_said
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       out, status = run_in_dummy_window(dir, "demo.rb", "--console", "gbc", "--pictures", "3")
 
       assert status.success?, out
@@ -1576,7 +1576,7 @@ class TestCLI < Minitest::Test
   # nothing to fetch.
   def test_format_web_writes_one_page_that_plays_the_game
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       out, status = cli("build", "demo.rb", "--format", "web", dir: dir)
       assert status.success?, out
 
@@ -1591,7 +1591,7 @@ class TestCLI < Minitest::Test
   # game out stops the build in plain words.
   def test_format_web_writes_the_page_from_the_template_given
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       File.write(File.join(dir, "mine.html.erb"), "<!doctype html>\n<h1>My <%= title %></h1>\n<%= game %>\n")
       out, status = cli("build", "demo.rb", "--format", "web", "--template", "mine.html.erb", dir: dir)
       assert status.success?, out
@@ -1608,7 +1608,7 @@ class TestCLI < Minitest::Test
   # JavaScript there is none of is refused in the command's own words for the ones there are.
   def test_format_web_writes_the_kind_of_javascript_asked_for
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       out, status = cli("build", "demo.rb", "--format", "web", "--js", "module", dir: dir)
       assert status.success?, out
       assert File.exist?(File.join(dir, "demo.mjs")), "the module is written beside the game"
@@ -1631,7 +1631,7 @@ class TestCLI < Minitest::Test
   # look as if it did something.
   def test_web_options_given_where_they_do_nothing_are_refused
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       File.write(File.join(dir, "mine.html.erb"), "<%= game %>\n")
       {
         ["--format", "web", "--global", "demo"] => /--global works only with --js=script/,
@@ -1674,7 +1674,7 @@ class TestCLI < Minitest::Test
   # --strip does something only to a program for a computer, so anywhere else it is refused.
   def test_strip_works_only_with_format_native
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       out, status = cli("build", "demo.rb", "--strip", dir: dir)
       refute status.success?, "--strip on a cartridge should fail"
       assert_match(/--strip works only with --format=native/, out)
@@ -1684,7 +1684,7 @@ class TestCLI < Minitest::Test
   # A cartridge holds its own data, so leaving the data pack out is for a computer's builds alone.
   def test_pack_at_start_is_refused_for_a_cartridge
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       out, status = cli("build", "demo.rb", "--pack-at-start", dir: dir)
       refute status.success?, "--pack-at-start on a cartridge should fail"
       assert_match(/--pack-at-start works only with --format native, web or ruby/, out)
@@ -1695,7 +1695,7 @@ class TestCLI < Minitest::Test
   # A cartridge holds its own data, so a shell is only a Ruby file, a web page or a desktop program.
   def test_shell_is_refused_for_a_cartridge
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       out, status = cli("build", "demo.rb", "--shell", dir: dir)
       refute status.success?, "--shell on a cartridge should fail"
       assert_match(/--shell works only with --format/, out)
@@ -1704,7 +1704,7 @@ class TestCLI < Minitest::Test
 
   def test_shell_of_a_web_page_with_no_data_pack_is_refused
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       out, status = cli("build", "demo.rb", "--shell", "--format", "web", dir: dir)
       refute status.success?, "--shell on a game with no data pack should fail"
       assert_match(/has no data_pack/, out)
@@ -1714,7 +1714,7 @@ class TestCLI < Minitest::Test
   # A game with no data pack holds no original's data, so there is no shell to make of it.
   def test_shell_of_a_game_with_no_data_pack_is_refused
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       out, status = cli("build", "demo.rb", "--shell", "--format", "ruby", dir: dir)
       refute status.success?, "--shell on a game with no data pack should fail"
       assert_match(/has no data_pack/, out)
@@ -1724,7 +1724,7 @@ class TestCLI < Minitest::Test
   # --pack-folder is where a shell keeps its pack, so it means nothing without --shell.
   def test_pack_folder_without_shell_is_refused
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       out, status = cli("run", "demo.rb", "--pack-folder", dir, dir: dir)
       refute status.success?, "--pack-folder without --shell should fail"
       assert_match(/Add --shell/, out)
@@ -1735,7 +1735,7 @@ class TestCLI < Minitest::Test
   # words for the ones there are.
   def test_format_native_rejects_an_unknown_target
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      cli("new", "demo", "--single-file", dir: dir)
       out, status = cli("build", "demo.rb", "--format", "native", "--target", "amiga", dir: dir)
       refute status.success?, "an unknown computer should fail"
       assert_match(/no build for amiga/, out)
