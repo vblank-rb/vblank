@@ -3288,7 +3288,8 @@ module VBlank
               # rides here rather than costing anything at draw time.
               # ...and so does being drawn in blocks, in a game that pixelates (see Pixelation).
               attr0_base: (place.narrow? ? 0 : OBJ_256_COLOR) | (shape << 14) |
-                (see_through_object?(node) ? LayerBlend::OBJ_SEMI_TRANSPARENT : 0) | @pixelation.sprite_bit(name),
+                (see_through_object?(node) ? LayerBlend::OBJ_SEMI_TRANSPARENT : 0) |
+                @pixelation.sprite_bit(name, over_picture: node.over_picture),
               attr1_base: size << 14,
               # attr2's top bits carry how deep the sprite sits, and — for a sprite stored
               # the small way — which bank of sixteen colors it draws from. The depth stays

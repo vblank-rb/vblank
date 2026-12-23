@@ -18,6 +18,36 @@ module SpriteOverPictureGames
   HALVES = Ractor.make_shareable(((["RRRRRRRRRRRRRRRR"] * 8) + (["BBBBBBBBBBBBBBBB"] * 8)).join("\n"))
   HALVES_AT = [100, 60].freeze
 
+  # A field with a yellow bar, painted every pass and shown in blocks of eight, and the striped
+  # sprite over it, off the grid of the blocks. +sprites+ is `pixelate`'s own setting.
+  private def blocks_under_sprite_program(tear_free: false, sprites: true)
+    builder = VBlank::Builder.new
+    builder.instance_eval do
+      tear_free ? screen(:bitmap, tear_free: true) : screen(:bitmap)
+      image(:stripes, STRIPE_COLORS) { STRIPES }
+      sprite :stripes, at: START, over_picture: true
+      game_loop do
+        clear_screen FIELD
+        fill_rect 90, 58, 40, 12, :yellow
+        pixelate 8, sprites: sprites
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+
+  # The picture of #blocks_under_sprite_program: the picture in blocks, the sprite whole.
+  private def assert_sprite_whole_over_blocks(screen)
+    STRIPE_ROWS.each_with_index do |color, band|
+      8.times do |col|
+        assert_equal VBlank::Graphics::Color.resolve(color), screen.pixel(START[0] + col, START[1] + (band * 2) + 1),
+                     "sprite pixel (#{col},#{(band * 2) + 1})"
+      end
+    end
+    assert_equal VBlank::Graphics::Color.resolve(:yellow), screen.pixel(103, 71), "a row under the bar, in the block that starts on it"
+    assert_equal VBlank::Graphics::Color.resolve(FIELD), screen.pixel(90, 58), "the bar's corner, in the block that starts above it"
+  end
+
   # A field painted every pass, a yellow bar painted under the sprite's place every pass, and the
   # sprite over both, moved +step+ pixels right a pass. +tear_free+ asks for the two-page screen.
   private def over_picture_program(step: 0, tear_free: false)
@@ -70,5 +100,20 @@ module SpriteOverPictureGames
         clear_screen FIELD
       end
     end.program(console: game_console, variant: VBlank::Testing.variant)
+  end
+end
+
+# `pixelate` puts a painted picture in blocks and leaves a sprite over it whole, as the sprite
+# is never part of the picture. For the consoles that show a painted picture in blocks and take
+# a `pixelate` that does not name `sprites: false`.
+module SpriteOverPictureInBlocksTests
+  include SpriteOverPictureGames
+
+  def test_a_sprite_over_the_picture_stays_whole_as_the_picture_goes_in_blocks
+    [false, true].each do |tear_free|
+      played = game_player.run(blocks_under_sprite_program(tear_free: tear_free), frames: 6)
+
+      assert_sprite_whole_over_blocks(played.screen)
+    end
   end
 end

@@ -27,6 +27,13 @@ class TestSpriteOverPictureCartridge < Minitest::Test
     assert_backends_agree(recolored_program, frames: [3, 4])
   end
 
+  # The console has a mosaic switch on each sprite's entry, which these sprites' entries leave off.
+  def test_the_cartridge_leaves_the_sprite_whole_as_the_picture_goes_in_blocks
+    [false, true].each do |tear_free|
+      assert_backends_agree(blocks_under_sprite_program(tear_free: tear_free), frames: [4, 5])
+    end
+  end
+
   def test_the_cartridge_shows_a_sprite_twice_its_size
     assert_backends_agree(changed_program { |gun| gun.scale(2.0) }, frames: 5)
   end

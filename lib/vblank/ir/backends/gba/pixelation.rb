@@ -48,8 +48,12 @@ module VBlank
           def bar_bit(name) = @bar_in_blocks ? background_bit(name) : 0
 
           # ...and the one that goes into the first word of the sprite +name+'s table entry: never
-          # set in a game that leaves its sprites as drawn (`sprites: false`).
-          def sprite_bit(name) = !@keeps_sprites && in_blocks?(name) ? OBJ_MOSAIC : 0
+          # set in a game that leaves its sprites as drawn (`sprites: false`), and never for a
+          # sprite shown over a painted picture (+over_picture+). The blocks there are the
+          # picture's, and that sprite is no part of it.
+          def sprite_bit(name, over_picture:)
+            !@keeps_sprites && !over_picture && in_blocks?(name) ? OBJ_MOSAIC : 0
+          end
 
           private
 
