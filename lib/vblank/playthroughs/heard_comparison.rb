@@ -261,12 +261,18 @@ module VBlank
       # judged and the game did not name every one of them as such.
       def self.with_unjudged(compared, voices, not_judged)
         mixed = compared.mixed
-        return compared if voices.empty? || mixed.judged.positive? || !unjudged_sound?(mixed)
+        return compared if voices.empty? || mixed.judged.positive? || notes_on_one_side?(mixed) || !unjudged_sound?(mixed)
         return compared if voices.all? { |voice| not_judged.key?(voice) }
 
         at = mixed.not_compared.first&.at || 0.0
         found = Diagnostics::SoundMatch::Difference.new(at: at, kind: :not_judged, expected: nil, got: voices)
         compared.with(differences: compared.differences + [HeardDifference.new(found: found)])
+      end
+
+      # Whether one side has a note the other does not, which is difference enough: nothing of
+      # it can have its pitch judged.
+      def self.notes_on_one_side?(mixed)
+        mixed.differences.any? { |difference| %i[missing_note extra_note].include?(difference.kind) }
       end
 
       # Whether +mixed+, of a voice with no stretch judged, has sound that ought to have been: a
@@ -278,7 +284,7 @@ module VBlank
         never_heard(mixed).nil?
       end
       private_class_method :chosen_recording_voices, :recordings_left_unread?, :with_unread_listed, :recorded_settings,
-                           :with_unjudged, :unjudged_sound?
+                           :with_unjudged, :notes_on_one_side?, :unjudged_sound?
 
       # +compared+ with each voice played alone beside it. A voice that differs is a difference
       # of the comparison too: the mix can hide it.

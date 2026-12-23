@@ -97,6 +97,17 @@ module HeardRecordingTests
     assert_includes compared.differences.map { _1.found.kind }, :not_judged, VBlank::Testing::HeardAlike.difference_message(compared)
   end
 
+  # A voice one build never plays is the other's notes missing, and nothing to judge the pitch of.
+  def test_a_recording_one_build_never_plays_is_a_missing_note_alone
+    silent = recording_game(at: 0)
+    kinds = ->(original, ours) { compared_with(original, ours).voices.fetch(recording_voice).differences.map { _1.found.kind }.uniq }
+
+    { extra_note: kinds.(recording_game, silent), missing_note: kinds.(silent, recording_game) }.each do |missing, found|
+      assert_includes found, missing
+      refute_includes found, :not_judged
+    end
+  end
+
   def test_a_voice_named_as_not_judged_with_no_reason_is_refused
     error = assert_raises(ArgumentError) { compared_with(recording_game, recording_game, not_judged: { recording_voice => " " }) }
 
