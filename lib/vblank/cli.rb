@@ -2552,6 +2552,10 @@ module VBlank
     def load_game(game_file)
       path = File.expand_path(game_file)
       raise Thor::Error, "I cannot find the game file #{game_file}." unless File.file?(path)
+      if self.class.cartridge_word?(game_file)
+        raise Thor::Error, "#{game_file} is a cartridge. This command reads a game file (.rb). Give the game file " \
+                           "that the cartridge was built from."
+      end
 
       @game_title = File.basename(game_file) # what a build that stops while the file loads is called
       VBlank.forget_registered_games!

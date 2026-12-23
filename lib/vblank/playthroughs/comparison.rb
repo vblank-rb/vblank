@@ -596,7 +596,7 @@ module VBlank
 
         compared = Console.kits.select(&:compared_side_by_side?).map(&:title).join(" and ")
         raise ArgumentError, "The #{which} cartridge is for a #{Console.for(cartridge.console).title}. A comparison " \
-                             "compares #{compared} cartridges only. To play that cartridge, use `play`."
+                             "compares #{compared} cartridges only. To see it play, use vblank film."
       end
 
       private def refuse_malformed_lead_ins!(given)
