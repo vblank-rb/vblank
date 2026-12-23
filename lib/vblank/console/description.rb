@@ -686,6 +686,7 @@ module VBlank
                             # walks every tick that is due, so a wake once a frame would also play
                             # it.
                             sound_timer_rate: Rational(4_194_304, 35_112), sound_walks_every_due_tick: true,
+                            sound_shapes_step_by_time: true,
                             cycles_a_second: 4_194_304, cycles_a_frame: 70_224,
                             timer_requests_wait_for_pass_end: true, timer_rows_end_with_frame: true,
                             frame_rate_wake_from_blank: true,

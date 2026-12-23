@@ -2335,10 +2335,14 @@ module VBlank
               asm.xor_a(IR::Tunes::FULL_LEVEL)
               asm.load([memory[LEVEL_SET]], :a)
               squares = { 1 => [h::NR11, h::NR12, h::NR13, h::NR14], 2 => [h::NR21, h::NR22, h::NR23, h::NR24] }
+              # On a timer that does not wake once a frame, a wake need not step the shapes and
+              # wobbles again, so the strike carries the duty and the pitch they have the note at.
+              as_heard = memory.reserved?(DriverTimer::SHAPE_COUNT) && (shapes?(memory) || wobbles?(memory))
               (1..HELD_VOICES).each do |voice|
                 asm.load(:a, [memory[HELD] + voice - 1])
                 asm.and_a(:a)
-                asm.jump_relative(:z, "rt_music_relevel_past_#{voice}")
+                past = "rt_music_relevel_past_#{voice}"
+                as_heard ? asm.jump(:z, past) : asm.jump_relative(:z, past)
                 asm.load(:b, :a)
                 asm.call("rt_music_scale")
                 asm.load(:b, :a)
@@ -2346,6 +2350,7 @@ module VBlank
                 if (registers = squares[voice])
                   duty, volume, low, high = registers
                   asm.load(:a, [memory[DUTIES] + voice - 1])
+                  emit_current_duty(asm, memory, voice) if as_heard && shapes?(memory)
                   emit_sound_write(asm, memory, duty)
                   asm.load(:a, :b)
                   asm.swap(:a)
@@ -2353,12 +2358,16 @@ module VBlank
                   # The held note's fade, out of the top of its tuning as a new note's is.
                   emit_fade_under_volume(asm, [memory[TUNINGS] + ((voice - 1) * 2) + 1]) if fades
                   emit_sound_write(asm, memory, volume)
-                  asm.load(:a, [memory[TUNINGS] + ((voice - 1) * 2)])
-                  emit_sound_write(asm, memory, low)
-                  asm.load(:a, [memory[TUNINGS] + ((voice - 1) * 2) + 1])
-                  asm.and_a(7)
-                  asm.or_a(0x80)
-                  emit_sound_write(asm, memory, high)
+                  if as_heard && wobbles?(memory)
+                    emit_strike_wobbled_pitch(asm, memory, voice, low, high)
+                  else
+                    asm.load(:a, [memory[TUNINGS] + ((voice - 1) * 2)])
+                    emit_sound_write(asm, memory, low)
+                    asm.load(:a, [memory[TUNINGS] + ((voice - 1) * 2) + 1])
+                    asm.and_a(7)
+                    asm.or_a(0x80)
+                    emit_sound_write(asm, memory, high)
+                  end
                 else
                   # ...but not under a recording, whose voice it is while it plays (Runtime::Clips).
                   Clips.emit_skip_while_recording_plays(asm, memory, "rt_music_relevel_past_#{voice}") if Clips.any?(memory)
@@ -2375,6 +2384,73 @@ module VBlank
                 asm.label("rt_music_relevel_past_#{voice}")
               end
               asm.ret
+            end
+
+            # A = the duty register's value of square +voice+ as its shapes have it: the shape
+            # played last, or A as it was for a note of one shape.
+            def emit_current_duty(asm, memory, voice)
+              at = memory[SHAPE_WALKS] + ((voice - 1) * SHAPE_BYTES)
+              own = "rt_music_relevel_own_duty_#{voice}"
+              asm.push(:bc)
+              asm.load(:c, :a)
+              asm.load(:a, [at + SHAPE_ON])
+              asm.and_a(:a)
+              asm.load(:a, :c) # a load leaves the flags
+              asm.jump_relative(:z, own)
+              asm.load(:a, [at + SHAPE_LAST])
+              asm.rrca
+              asm.rrca
+              asm.label(own)
+              asm.pop(:bc)
+            end
+
+            # Square +voice+ started again at the pitch it is heard at: its wobble's, once the wait
+            # is over, and else the note's own. Keeps BC and DE.
+            def emit_strike_wobbled_pitch(asm, memory, voice, low, high)
+              at = memory[WOBBLES] + ((voice - 1) * WOBBLE_BYTES)
+              label = ->(what) { "rt_music_relevel_#{what}_#{voice}" }
+              asm.push(:bc)
+              asm.push(:de)
+              asm.load(:a, [memory[TUNINGS] + ((voice - 1) * 2)])
+              asm.load(:e, :a)
+              asm.load(:a, [memory[TUNINGS] + ((voice - 1) * 2) + 1])
+              asm.load(:d, :a)
+              asm.load(:a, [at])
+              asm.and_a(0x0F) # its depth: nought holds still
+              asm.jump_relative(:z, label.call("pitched"))
+              asm.load(:a, [at + WOBBLE_WAIT])
+              asm.and_a(:a)
+              asm.jump_relative(:nz, label.call("pitched"))
+              asm.load(:a, [at + WOBBLE_STEPS])
+              asm.load(:c, :a)
+              asm.load(:b, 0)
+              asm.bit(7, :a)
+              asm.jump_relative(:z, label.call("up"))
+              asm.dec(:b)
+              asm.label(label.call("up"))
+              asm.load(:a, [at + WOBBLE_PITCH])
+              asm.add_a(:c)
+              asm.load(:e, :a)
+              asm.load(:a, [at + WOBBLE_PITCH + 1])
+              asm.adc_a(:b)
+              asm.load(:d, :a)
+              asm.bit(7, :d)
+              asm.jump_relative(:z, label.call("not_under"))
+              asm.load(:de, 0)
+              asm.label(label.call("not_under"))
+              asm.load(:a, :d)
+              asm.cp_a(8)
+              asm.jump_relative(:c, label.call("pitched"))
+              asm.load(:de, 0x07FF)
+              asm.label(label.call("pitched"))
+              asm.load(:a, :e)
+              emit_sound_write(asm, memory, low)
+              asm.load(:a, :d)
+              asm.and_a(7)
+              asm.or_a(0x80)
+              emit_sound_write(asm, memory, high)
+              asm.pop(:de)
+              asm.pop(:bc)
             end
 
             # A = the volume in A's top four bits with a note's fade under it: the top four bits of

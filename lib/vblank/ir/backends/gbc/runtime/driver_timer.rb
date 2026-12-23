@@ -71,7 +71,7 @@ module VBlank
                                :starts_on_tick, :silent_stops_ticks, :effects_at_once,
                                :keeps_last_request, :rows, :request_room,
                                :uses_line_interrupt, :sends_beside_rows, :blank, :switching, :delays,
-                               :stamps_calls, :driver, :counts, :walks_several)
+                               :stamps_calls, :driver, :counts, :walks_several, :shape_step)
 
             # The plan of a program whose driver names a timer, or nil.
             def self.plan_of(program, songs)
@@ -94,7 +94,8 @@ module VBlank
                        switching: timeline.switching?,
                        delays: delay_cycles.map { |cycles| (cycles * clock.unit).to_i },
                        stamps_calls: stamps_calls_in?(program), driver: true, counts: true,
-                       walks_several: walks_several?(program, songs, wakes))
+                       walks_several: walks_several?(program, songs, wakes),
+                       shape_step: (program.described_console.sound_shape_step(wakes) if IR::Tunes.steps_by_frame?(program)))
             end
 
             # What a driver on the blank keeps for requests with a moment inside a frame, at a row
@@ -185,7 +186,7 @@ module VBlank
                        rows: [], request_room: ((sites + 1) * 2).clamp(LEAST_REQUESTS, MOST_REQUESTS),
                        uses_line_interrupt: false, sends_beside_rows: line_interrupt_used_by?(program), blank: true,
                        switching: false, delays: [], stamps_calls: false, driver: false, counts: false,
-                       walks_several: false)
+                       walks_several: false, shape_step: nil)
             end
 
             # Whether the game bends a background's rows or has a status bar cover its sprites,
@@ -381,7 +382,7 @@ module VBlank
               EffectsAtOnce.reserve(memory) if plan.effects_at_once
               LineWakes.reserve(memory) if Clips.any?(memory) # a recording's samples have the timer
               { ON => 1, WAITING_WAKES => 1, HELD_FOR_BLANK => 1, COPIES_DONE => 1, END_DECIDED => 1, END_FRAME => 2, SHOWN => 1, LEFT => 2, SLACK => 4, INTO_FRAME => 4, FRAME => 2,
-                **COUNT_MEMORY, WALKED => 2, STARTED => 1, LEVEL => 1, LEVEL_SENT => 1,
+                **COUNT_MEMORY, **(plan.shape_step ? SHAPE_MEMORY : {}), WALKED => 2, STARTED => 1, LEVEL => 1, LEVEL_SENT => 1,
                 NAMED_SENT => 1, ROW => 1, ASKED => 1, PUBLISHED => 1,
                 NEWLY_PUBLISHED => 1 }
                 .merge(plan.switching ? CLOCK_MEMORY : {})
@@ -402,6 +403,12 @@ module VBlank
             # What counting tempos keeps (rt_timer_wake, rt_timer_step_counts).
             COUNT_MEMORY = { SONG_COUNT => 2, SONG_SHARE => 2, EFFECT_COUNT => 2, EFFECT_SHARE => 2,
                              SONG_TICK => 1, EFFECT_TICK => 1, SONG_LEFT => 1, EFFECT_LEFT => 1, FIRST_TICK => 1 }.freeze
+
+            # On a timer that does not wake once a frame: where the count of the shapes' frames
+            # stands, and the frames of the wake still to step (rt_wake_shapes).
+            SHAPE_COUNT = "rt timer shape count"
+            SHAPE_FRAMES = "rt timer shape frames"
+            SHAPE_MEMORY = { SHAPE_COUNT => 2, SHAPE_FRAMES => 1 }.freeze
 
             CLOCK_MEMORY = { CLOCK_MODE => 1, CLOCK_SKIP => 1, ALARM_MODE => 1, ALARM_FRAME => 2, ALARM_INTO => 4,
                              CLOCK_DELAY => 4, CLOCK_FRAME => 2, CLOCK_ORIGIN => 2, CLOCK_NAME => 1,
@@ -453,7 +460,7 @@ module VBlank
             # +effects+ whether it has any sound effects; +steps+ the routines that move the voices
             # on at a wake's end.
             def emit(asm, memory, plan, level:, effects:, plays_once:, steps:)
-              memory.in_game_view { emit_level_start(asm, memory) }
+              memory.in_game_view { emit_level_start(asm, memory, counted: counts_shape_frames?(plan, steps)) }
               if plan.blank
                 emit_blank(asm, memory, plan, level)
                 emit_call_made(asm, memory, plan, level) if plan.stamps_calls
@@ -484,11 +491,13 @@ module VBlank
             # rt_level_start, as the program starts: the music volume heard and sent is full. Set
             # here and not as the clock starts, which is after the first pass's end has sent what
             # the game set before its loop.
-            def emit_level_start(asm, memory)
+            # It starts the count of the shapes' frames too, in a game that keeps one (+counted+).
+            def emit_level_start(asm, memory, counted:)
               asm.label("rt_level_start")
               asm.load(:a, IR::Tunes::FULL_LEVEL)
               asm.load([memory[LEVEL]], :a)
               asm.load([memory[LEVEL_SENT]], :a)
+              emit_store16(asm, memory[SHAPE_COUNT], Audio::ShapeClock::START) if counted
               asm.ret
             end
 
@@ -545,6 +554,49 @@ module VBlank
 
               last[0...-1].each { |step| asm.call(step) }
               asm.jump(last.last)
+            end
+
+            # Whether a wake steps the shapes once for each frame due on it (Audio::ShapeClock): a
+            # game on a timer that does not wake once a frame, with a shape to step.
+            def counts_shape_frames?(plan, steps) = !plan.shape_step.nil? && !steps.empty?
+
+            # rt_wake_shape_frames: SHAPE_FRAMES = the frames of the shapes due on this wake
+            # (Reference::Player#advance_shape_count): the whole frames the count passes as a wake
+            # is added to it. A wake the frame's pace brought, in a game that changes its clock, is
+            # one frame. Called as the wake starts, before it hears a change of the clock.
+            #
+            # rt_wake_shapes: the swells, wobbles and shapes moved on SHAPE_FRAMES frames, each step
+            # in turn.
+            def emit_wake_shapes(asm, memory, plan, steps)
+              whole, fraction = plan.shape_step.divmod(Audio::ShapeClock::FRAME)
+              count = memory[SHAPE_COUNT]
+              asm.label("rt_wake_shape_frames")
+              if plan.switching
+                asm.load(:a, [memory[CLOCK_MODE]])
+                asm.and_a(:a)
+                asm.load(:a, 1) # a load leaves the flags
+                asm.jump_relative(:z, "rt_wake_shape_frames_known")
+              end
+              asm.load(:a, [count])
+              asm.add_a(fraction & 0xFF)
+              asm.load([count], :a)
+              asm.load(:a, [count + 1])
+              asm.adc_a(fraction >> 8)
+              asm.load([count + 1], :a)
+              asm.load(:a, whole)
+              asm.adc_a(0)
+              asm.label("rt_wake_shape_frames_known")
+              asm.load([memory[SHAPE_FRAMES]], :a)
+              asm.ret
+
+              asm.label("rt_wake_shapes")
+              asm.load(:a, [memory[SHAPE_FRAMES]])
+              asm.and_a(:a)
+              asm.ret(:z)
+              asm.dec(:a)
+              asm.load([memory[SHAPE_FRAMES]], :a)
+              steps.each { |step| asm.call(step) }
+              asm.jump("rt_wake_shapes")
             end
 
             # rt_timer_may_start: NZ where an effect asked for can start on this wake: any wake, or
@@ -1527,7 +1579,9 @@ module VBlank
 
             # rt_timer_wake: one wake, in the interpreter's order (Reference::Player#timer_wake).
             def emit_wake(asm, memory, plan, level:, effects:, plays_once:, steps:)
+              counted = counts_shape_frames?(plan, steps)
               asm.label("rt_timer_wake")
+              asm.call("rt_wake_shape_frames") if counted
               asm.call("rt_timer_pick_up")
               asm.xor_a(:a)
               asm.load([memory[STARTED]], :a)
@@ -1589,8 +1643,13 @@ module VBlank
               asm.load(:hl, memory[EFFECT_LEFT])
               asm.or_a([:hl])
               asm.jump(:nz, "rt_timer_wake_tick")
-              steps.each { |step| asm.call(step) }
-              asm.ret
+              if counted
+                asm.jump("rt_wake_shapes")
+              else
+                steps.each { |step| asm.call(step) }
+                asm.ret
+              end
+              emit_wake_shapes(asm, memory, plan, steps) if counted
 
               # rt_timer_note_walked: the tick the song is about to walk kept, unless the tune is
               # held.

@@ -5,7 +5,8 @@
 # frame of the shapes need be due on that wake, so the strike itself has to carry the pitch and
 # the duty the note is on. The sound log tells nothing of this, so the recorded sound is measured.
 #
-# Each player's test includes this and says which it is (+player+, a SoundRecording's +on:+).
+# Each player's test includes this and says which it is (+player+, a SoundRecording's +on:+), and
+# +console+ where it is not the Advance.
 module ShapesUnderAMovingVolume
   WAKES = [120, 250].freeze
 
@@ -25,10 +26,12 @@ module ShapesUnderAMovingVolume
     end
   end
 
+  private def console = :gba
+
   private def samples_of(rate, moves, **part)
     notes = [VBlank::Audio::Score::Note.new(at: 0, key: :C5, length: 4000)]
     tune = VBlank::Audio::Score.new(tempo: 150, parts: [VBlank::Audio::Score::Part.new(notes: notes, **part)])
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
+    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: console))
     b.instance_eval do
       screen :bitmap
       enable_sound

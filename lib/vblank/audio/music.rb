@@ -314,6 +314,10 @@ module VBlank
         # Does this part, or a note of it, set a slide?
         def slides? = Music.slides_said?(slide, events)
 
+        # Does this part, or a note of it, have a vibrato or a list of duties, which a player moves
+        # on a frame at a time (IR::Tunes.steps_by_frame?)?
+        def steps_by_frame? = wobbles? || !duties.nil? || events.any? { |event| !event[DUTY_SLOT].nil? }
+
         private
 
         def refuse_unplayable_shapes!(who)

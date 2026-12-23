@@ -1,86 +1,11 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "song_shapes_on_wakes"
 
-# A note's vibrato, list of duties and swell are given in frames and parts of a second, so they
-# take that long whatever rate the game's sound timer wakes at. The times here come from the
-# settings, never from what the player does.
-#
-# A console plays these once its sound program steps its shapes by time
-# (Console::Description#sound_shapes_step_by_time): the Advance so far, and the computer builds
-# as an Advance.
+# Shapes on the Advance's sound driver timer take the time their settings name.
 class TestSongShapesOnWakes < Minitest::Test
-  Score = VBlank::Audio::Score
+  include SongShapesOnWakes
 
-  RATES = [30, 60, 120, 250].freeze
-
-  # A frame, in seconds: the unit of a vibrato's speed and wait, and of each duty of a list.
-  FRAME = 1.0 / 60
-
-  private def score(effect: false, **part)
-    notes = [Score::Note.new(at: 0, key: :C5, length: 200)]
-    Score.new(tempo: 150, parts: [Score::Part.new(notes: notes, **part)], plays_once: effect)
-  end
-
-  private def heard(rate, music_level: nil, effect: false, **part)
-    tune = score(effect: effect, **part)
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
-    b.instance_eval do
-      enable_sound
-      sound_driver interrupts_per_second: rate
-      list = effect ? sound_effects(:sfx, { one: tune }) : songs(:music, [tune])
-      music_volume music_level if music_level
-      effect ? list.play(:one) : list.play(0)
-      game_loop { wait_vblank }
-    end
-    b.finalize_program
-    game_player.run(b.program, frames: 150)
-  end
-
-  # [seconds after the note was struck, the entry] for each entry of +kind+ after that strike.
-  private def after_strike(player, kind)
-    cycles = VBlank::Console.described(:gba).cycles_a_second.to_f
-    timed = player.timed_audio
-    struck = timed.find { |sound| %i[voice note].include?(sound.entry[0]) }
-    timed.select { |sound| sound.entry[0] == kind }.map { |sound| [(sound.moment - struck.moment) / cycles, sound.entry] }
-  end
-
-  private def assert_turns_in_time(rate, **game)
-    times = after_strike(heard(rate, vibrato: { depth: 2, speed: 6, after: 12 }, **game), :wobble).map(&:first)
-    wake = 1.0 / rate
-
-    assert_operator times.size, :>=, 8, "#{rate} wakes a second"
-    assert_in_delta 12 * FRAME, times.first, FRAME + 0.001, "#{rate} wakes a second: the wait"
-    times.first(8).each_with_index do |at, turn|
-      assert_in_delta times.first + (turn * 6 * FRAME), at, wake + 0.001, "#{rate} wakes a second: turn #{turn}"
-    end
-  end
-
-  def test_a_vibrato_waits_and_turns_in_time
-    RATES.each { |rate| assert_turns_in_time(rate) }
-  end
-
-  def test_a_sound_effects_vibrato_turns_in_time
-    RATES.each { |rate| assert_turns_in_time(rate, effect: true) }
-  end
-
-  def test_a_list_of_duties_holds_each_for_a_frame
-    RATES.each do |rate|
-      changes = after_strike(heard(rate, duty: %i[eighth half]), :duty).map(&:first)
-      one_second = changes.count { |at| at >= 0.5 && at < 1.5 }
-
-      assert_in_delta 60, one_second, 1, "#{rate} wakes a second: changes in a second"
-    end
-  end
-
-  # A swell of 7 climbs a step every 7 64ths of a second. At half music volume a note written at
-  # 4 is struck at 2, and the loudest it can be is 7 of 15, so it is held there five steps on.
-  def test_a_swell_reaches_the_music_volume_in_time
-    RATES.each do |rate|
-      at, entry = after_strike(heard(rate, music_level: 50, volume: 4, swell: 7), :loudness).find { |_, loud| loud[2] == 7 }
-
-      assert entry, "#{rate} wakes a second: never held at 7"
-      assert_in_delta 5 * 7 / 64.0, at, FRAME + (1.0 / rate) + 0.001, "#{rate} wakes a second"
-    end
-  end
+  private def console = :gba
 end
