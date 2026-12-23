@@ -65,7 +65,7 @@ keep a copy of a build before you change the game, then add it with `--beside`:
     <%= bundle %>vblank build <%= project.game_file %>
     cp <%= project.built_file(project.compared_console) %> <%= project.old_build(project.compared_console) %>
     # change the game, then:
-    <%= bundle %>vblank compare <%= project.old_build(project.compared_console) %> <%= project.game_file %> --script <%= project.script_file %><%= project.compare_console_flag %>
+    <%= bundle %>vblank compare <%= project.old_build(project.compared_console) %> <%= project.game_file %> --script <%= project.script_file %><%= project.console_flag(project.compared_console) %>
 <%- end -%>
 
 ## What is here

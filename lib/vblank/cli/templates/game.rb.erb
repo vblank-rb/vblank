@@ -39,7 +39,7 @@ require "vblank"
   speed_y = 2
   hits = 0
 
-  draw_text "<%= project.title[0, 10].strip %>", :center, 8, :white
+  draw_text "<%= project.screen_title %>", :center, 8, :white
   draw_text "HITS", 8, 20, :white
   draw_number hits, 40, 20, :white
 

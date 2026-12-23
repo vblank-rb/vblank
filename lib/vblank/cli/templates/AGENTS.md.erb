@@ -35,7 +35,7 @@ Use these for other questions:
 <%- end -%>
 <%- if project.compared_console -%>
 - If two builds differ, keep the cartridge from before the change as `<%= project.old_build(project.compared_console) %>`.
-  Then run `<%= bundle %>vblank compare <%= project.old_build(project.compared_console) %> <%= project.game_file %> --script <%= project.script_file %><%= project.compare_console_flag %>`.
+  Then run `<%= bundle %>vblank compare <%= project.old_build(project.compared_console) %> <%= project.game_file %> --script <%= project.script_file %><%= project.console_flag(project.compared_console) %>`.
 <%- end -%>
 
 ## Look up each verb. Never guess the name of a verb.

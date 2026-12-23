@@ -121,6 +121,57 @@ class TestNewProject < Minitest::Test
     end
   end
 
+  # A cartridge holds 12 characters of title, so a long name is cut at a word, not in one.
+  def test_a_long_name_gives_a_title_of_whole_words
+    project("sample-project", folder: "sample-project") do |folder, _out, _dir|
+      game = game_of(folder, "sample-project")
+
+      assert_match(/VBlank\.game "SAMPLE"/, game)
+      assert_match(/draw_text "SAMPLE"/, game)
+    end
+  end
+
+  # vblank film reads a .rb in a folder named films as a film file, so a game there is not filmed.
+  def test_a_folder_named_films_is_refused
+    Dir.mktmpdir do |dir|
+      [%w[films], %w[door --single-file --in films]].each do |args|
+        out, status = cli(*args, dir: dir)
+
+        refute status.success?, out
+        assert_match(/film files.*--in/, out)
+      end
+      assert_empty Dir.children(dir), "nothing is written"
+    end
+  end
+
+  def test_a_folder_where_a_file_goes_is_refused_even_with_force
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p(File.join(dir, "checkers/README.md"))
+      out, status = cli("checkers", "--force", dir: dir)
+
+      refute status.success?
+      assert_match(%r{checkers/README\.md is a folder}, out)
+      assert_empty files_in(File.join(dir, "checkers")), "nothing is written"
+    end
+  end
+
+  # compare asks which console of a game for two, though it is the first one.
+  def test_the_commands_name_a_console_where_a_game_has_two
+    project("checkers") do |folder, _out, _dir|
+      assert_match(/vblank compare old\.gba checkers\.rb --script play\.rb --console gba/,
+                   File.read(File.join(folder, "README.md")))
+    end
+  end
+
+  def test_a_dos_game_is_given_no_command_its_console_lacks
+    project("checkers", "--consoles", "dos") do |folder, _out, _dir|
+      notes = %w[README.md AGENTS.md].map { |file| File.read(File.join(folder, file)) }.join
+
+      refute_match(/vblank (memory|compare)/, notes)
+      assert_match(/vblank film/, notes)
+    end
+  end
+
   def test_no_agents_leaves_out_the_notes_for_an_ai
     project("checkers", "--no-agents") do |folder, _out, _dir|
       assert_equal PROJECT_FILES - %w[AGENTS.md CLAUDE.md], files_in(folder)

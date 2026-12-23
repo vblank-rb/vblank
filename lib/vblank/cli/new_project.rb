@@ -57,9 +57,20 @@ module VBlank
       def test_file = "test/test_#{@name}.rb"
 
       # The game's title, as the cartridge holds it: 12 characters at most.
-      def title
-        words = @name.upcase.tr("-_", "  ").gsub(/[^A-Z0-9 ]/, "").strip[0, 12].to_s.strip
-        words.empty? ? "GAME" : words
+      def title = title_within(12)
+
+      # The title on the screen. Each letter there is a sprite on a tiled screen, and the Game Boy
+      # Color shows ten in a row.
+      def screen_title = title_within(10)
+
+      # The name in capitals, as many of its words as +length+ characters hold, or its first word
+      # cut to that.
+      private def title_within(length)
+        words = @name.upcase.split(/[^A-Z0-9]+/).reject(&:empty?)
+        return "GAME" if words.empty?
+
+        fitting = words.size.downto(1).lazy.map { |count| words.first(count).join(" ") }.find { |text| text.size <= length }
+        fitting || words.first[0, length]
       end
 
       # The name of the Ruby constant that holds the game.
@@ -101,11 +112,6 @@ module VBlank
         consoles.find { |console| VBlank::Console.for(console).compared_side_by_side? }
       end
 
-      # compare builds a game file for the first console, unless it is told another.
-      def compare_console_flag
-        compared_console == consoles.first ? "" : " --console #{compared_console}"
-      end
-
       # A copy of an earlier build of +console+, to compare or film beside the game.
       def old_build(console) = "old#{VBlank::Console.described(console).extension}"
 
@@ -144,7 +150,9 @@ module VBlank
       # Writes +files+ (path in +folder+ => text). A file that is there already is refused unless
       # +force+, and nothing is written when one is. No other file is touched.
       def self.write(files, folder, force:)
+        refuse_folder_of_films!(folder)
         paths = files.keys.map { |path| File.join(folder, path) }
+        refuse_folder_in_place_of_file!(paths)
         refuse_file_in_place_of_folder!(paths)
         refuse_overwrite!(paths.select { |path| File.exist?(path) }) unless force
         paths.zip(files.values) do |path, text|
@@ -152,6 +160,21 @@ module VBlank
           File.write(path, text)
         end
       end
+
+      def self.refuse_folder_of_films!(folder)
+        return unless File.basename(File.expand_path(folder)) == Diagnostics::FilmSettings::DEFAULT_FOLDER
+
+        raise Thor::Error, "A folder named films holds film files, so vblank film cannot film a game in it. " \
+                           "Name another folder with --in DIR."
+      end
+      private_class_method :refuse_folder_of_films!
+
+      def self.refuse_folder_in_place_of_file!(paths)
+        folder = paths.find { |path| File.directory?(path) } or return
+        raise Thor::Error, "#{folder.delete_prefix('./')} is a folder, and vblank new writes a file there. " \
+                           "Name another folder with --in DIR."
+      end
+      private_class_method :refuse_folder_in_place_of_file!
 
       def self.refuse_file_in_place_of_folder!(paths)
         paths.each do |path|
