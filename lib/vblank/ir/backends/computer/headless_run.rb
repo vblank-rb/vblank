@@ -530,7 +530,7 @@ module VBlank
             return options unless @state_in
 
             path = File.join(dir, "state_in")
-            File.write(path, @state_in)
+            File.binwrite(path, @state_in)
             [*options, "--state-in", path]
           end
 
