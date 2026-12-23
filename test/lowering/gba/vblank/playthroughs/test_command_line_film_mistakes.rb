@@ -200,6 +200,17 @@ class TestCommandLineFilmMistakes < Minitest::Test
     end
   end
 
+  # A shell does not expand the ~ of --out=~/film.mp4, so the command does.
+  def test_an_out_under_the_home_folder_is_written_there
+    film_project do |dir|
+      write(dir, "pong.rb", GAME)
+
+      assert_film(dir, "pong.rb", "--frames", "5", "--out=~/x.mp4", env: { "HOME" => dir })
+
+      assert_path_exists File.join(dir, "x.mp4")
+    end
+  end
+
   def test_two_words_are_refused_in_plain_words
     film_project do |dir|
       out = refute_film(dir, "walk", "door")

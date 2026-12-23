@@ -313,11 +313,12 @@ module VBlank
       # Where the film goes: --out, or the game's name with .mp4 in place of its ending.
       def film_path(game_file) = film_out_asked || "#{game_file.delete_suffix(File.extname(game_file))}.mp4"
 
-      # --out, refused where no film can be written there; nil where it is not given.
+      # --out, refused where no film can be written there; nil where it is not given. A shell leaves
+      # the ~ of --out=~/film.mp4 as written, so it is read here as the home folder.
       def film_out_asked
         refuse_unwritable_file!(:out)
         path = options[:out] or return nil
-        return path if path.downcase.end_with?(".mp4")
+        return path.start_with?("~") ? File.expand_path(path) : path if path.downcase.end_with?(".mp4")
 
         raise Refused, "--out #{path} does not end in .mp4. A film is an MP4 video. Give a name that ends in .mp4."
       end
