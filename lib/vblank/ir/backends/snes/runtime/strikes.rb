@@ -123,11 +123,11 @@ module VBlank
             # looks as a write is given for its answer (Sound::PATIENCE).
             SENT_TRIES = Sound::AHEAD_ENTRIES * Sound::PATIENCE
 
-            # The console's side: whether FROM was sent for the pass playing now (FROM_THIS_PASS) and
-            # whether UNTIL_NOW is owed at the frame's end (UNTIL_NOW_OWED), and where the tick playing
-            # now falls in the frame, in 256ths of the sound unit's counts.
+            # The console's side: whether FROM was sent for the pass playing now (PASS_FROM_SENT)
+            # and whether UNTIL_NOW is owed at the frame's end (UNTIL_NOW_OWED), and where the tick
+            # playing now falls in the frame, in 256ths of the sound unit's counts.
             FROM_SENT = "rt strikes from sent"
-            FROM_THIS_PASS = 1
+            PASS_FROM_SENT = 1
             UNTIL_NOW_OWED = 2
             OFFSET = "rt strikes offset"
             # ...and the first tick's, kept while a pass that starts effects strikes them at the
@@ -635,7 +635,7 @@ module VBlank
               asm.lda(asm.abs(memory[s::ASKING_AHEAD]))
               asm.beq("rt_sound_write_in_line")
               asm.lda(asm.abs(memory[FROM_SENT]))
-              asm.and_a(FROM_THIS_PASS)
+              asm.and_a(PASS_FROM_SENT)
               asm.bne("rt_strikes_write_opened")
               [s::R0, s::R1, s::R2].each do |register|
                 asm.lda(asm.direct(register))
@@ -655,7 +655,7 @@ module VBlank
               asm.sta(asm.direct(s::R0))
               asm.jsl(asm.long("rt_strikes_push"))
               asm.bcc("rt_strikes_write_unopened")
-              asm.lda(FROM_THIS_PASS | UNTIL_NOW_OWED)
+              asm.lda(PASS_FROM_SENT | UNTIL_NOW_OWED)
               asm.sta(asm.abs(memory[FROM_SENT]))
               asm.label("rt_strikes_write_unopened")
               [s::R2, s::R1, s::R0].each do |register|
