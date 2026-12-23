@@ -25,14 +25,14 @@ module VBlank
       end
 
       # What to do about `fade ..., by:` on a console whose build does not make it yet.
-      FADE_BY_CHANNEL_NOT_MADE = "To fix this, give `fade` a percentage, or build the game " \
-                                 "for the Game Boy Color alone. A game for more consoles can " \
-                                 "choose with `built_for?(:gbc)`."
+      FADE_BY_CHANNEL_NOT_MADE = "To fix this, give `fade` a percentage. A game for more " \
+                                 "consoles can keep `by:` for the ones that make it, chosen with " \
+                                 "`built_for?`."
 
       # The same for a timed fade with `by_channel: true`, which is played with `fade ..., by:`.
-      TIMED_FADE_BY_CHANNEL_NOT_MADE = "To fix this, remove `by_channel:`, or build the " \
-                                       "game for the Game Boy Color alone. A game for more " \
-                                       "consoles can choose with `built_for?(:gbc)`."
+      TIMED_FADE_BY_CHANNEL_NOT_MADE = "To fix this, remove `by_channel:`. A game for more " \
+                                       "consoles can keep it for the ones that make it, chosen " \
+                                       "with `built_for?`."
 
       # Why a console with no FM chip refuses a song part that plays an FM instrument.
       NO_FM_CHIP = "it has no FM chip. Only the Sega Genesis has one. To fix this, give the part a recording, " \

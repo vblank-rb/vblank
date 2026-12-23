@@ -164,7 +164,7 @@ module VBlank
         # fade :white, by: step
         # ```
         #
-        # Only the Game Boy Color makes a fade by channel.
+        # A console that does not make a fade by channel refuses it: its page says which it does.
         #
         # * `color` - the colour to fade toward. The default is black.
         # * `duration:` - how long the fade takes, in seconds. The default is half a second.

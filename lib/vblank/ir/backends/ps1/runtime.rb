@@ -91,10 +91,12 @@ module VBlank
           # pass ends and has the pass's sprites drawn over the copy. +count_at+ is where a game that reads how
           # many frames it has shown since power-on keeps that count, which then counts setting up too
           # (Boot#emit), and nil for any other. +disc+ is whether it keeps tables in groups on a disc, so
-          # carries Disc.
+          # carries Disc. +channel_fades+ is whether it fades by steps of a channel
+          # (`fade ..., by:`), which Colors then works out too.
           def sections(memory, main:, frame_begins: nil, faces: false, sound: false, songs: false, effects: 0, music_level_at: nil,
                        samples: false, tiled: nil, colors: false, collides: false, by_number: false, over_picture: false,
-                       count_at: nil, timer: nil, effects_cut_notes: false, disc: false)
+                       count_at: nil, timer: nil, effects_cut_notes: false, disc: false,
+                       channel_fades: false)
             asm = R3000.new("runtime")
             Faces.reserve_pieces(memory) if faces
             # A game with timers whose screen can be a tear-free painted one: its handlers paint ahead, on the page
@@ -114,7 +116,7 @@ module VBlank
             Paint.emit(asm, memory, faces: faces, shown_by: shown_by, placed_before_ticks: ticks_paint_ahead)
             Tiles.emit(asm, memory, screen: tiled, faces: faces, colors: colors) if tiled
             Tiles.emit_sprite_places(asm, memory) if over_picture
-            Colors.emit(asm, memory, backdrop: !tiled.nil?) if colors
+            Colors.emit(asm, memory, backdrop: !tiled.nil?, channel_fades: channel_fades) if colors
             Collide.emit(asm) if collides
             if sound
               Sound.emit(asm, memory, songs: songs, samples: samples)

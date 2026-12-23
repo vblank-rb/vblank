@@ -45,7 +45,7 @@ class TestFadeByStepsRefusals < Minitest::Test
   end
 
   def test_a_console_that_does_not_make_it_yet_says_so
-    %i[gba snes genesis ps1 dos].each do |console|
+    %i[gba snes genesis dos].each do |console|
       program = VBlank.game("FADE", consoles: [console]) do
         screen :tiled
         image :brick, width: 8, height: 8, data: Array.new(64, :red)
@@ -60,7 +60,7 @@ class TestFadeByStepsRefusals < Minitest::Test
       assert_includes error.message, "build does not make that yet", console.to_s
       refute_includes error.message, "cannot", console.to_s
       assert_includes error.message, "by:", console.to_s
-      assert_includes error.message, "built_for?(:gbc)", console.to_s
+      assert_includes error.message, "built_for?", console.to_s
       refute_includes error.message, "DOS's", console.to_s
     end
   end

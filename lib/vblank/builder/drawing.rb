@@ -834,8 +834,8 @@ module VBlank
       #
       # The number is a whole number from 0 to 31, or a variable or a calculation that is one. A
       # number the game works out is held to 0..31. The fade covers every colour on the screen,
-      # also one that `draw_with` or `recolor` puts on while the fade is on. Only the Game Boy
-      # Color makes it: every other console refuses it.
+      # also one that `draw_with` or `recolor` puts on while the fade is on. A console that does not
+      # make it refuses it: its page says which it does.
       #
       # In one pass, the last `fade` or `tint` written is the one in force, of any kind. A running
       # `fade_out`, `fade_in` or `flash_screen` writes its own fade once a frame, before your

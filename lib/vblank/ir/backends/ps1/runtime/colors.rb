@@ -31,6 +31,26 @@ module VBlank
           # (WALK_TABLES, rt_colors_walk_tables), and a colour is then three halfwords read and put together
           # (rt_colors_walk), with no multiply and no call for each.
           #
+          # ### A fade that counts a channel's steps
+          #
+          # `fade ..., by:` and `back_by:` (PaletteWalk's four kinds, Framebuffer#walked_by_channel)
+          # move each channel a number of its 31 steps and stop it at the end. They are walked the
+          # same way: only the values the tables hold differ, a clamp of each of the 32 in place of
+          # the sum, and one value serves red, green and blue, so the three tables are filled
+          # together.
+          #
+          # ### Why not the chip's own rectangle
+          #
+          # The console has a second way. Its chip can add a flat rectangle over the picture, or
+          # take it away, holding each channel at its end (psx-spx, "GPU Semi Transparency", the B+F
+          # and B-F modes), which is how `by:` moves; `back_by:` is two such rectangles, one taken
+          # away and the same one added. A rectangle lies over the picture already mixed, and the
+          # interpreter walks each colour before a see-through background mixes it
+          # (Framebuffer#shown_color), so the two differ wherever a mix is near an end. A rectangle
+          # is also the chip's fill of the whole screen on every pass the fade is held, where the
+          # tables held cost one test and a pass that moves them costs what a percentage fade's
+          # does.
+          #
           # A change only marks what it changed (DIRTY): a list or a background told another set marks the
           # colour tables its entries are in (each table's record in "colors tables") and the backdrop if it is
           # one, a fade or tint every one. They are worked out once, as the pass's picture is drawn
@@ -108,13 +128,14 @@ module VBlank
             end
 
             # +backdrop+ for a screen drawn from tiles, whose backdrop is the first colour; a painted screen drawn
-            # by number (PS1::PaintedNumbers) has none.
-            def emit(asm, memory, backdrop: true)
+            # by number (PS1::PaintedNumbers) has none. +channel_fades+ for a game that fades by
+            # steps of a channel; another game's walk tables are built with no test for it.
+            def emit(asm, memory, backdrop: true, channel_fades: false)
               at = ->(offset) { Runtime.at(memory, WALK) + offset }
               tables = Runtime.at(memory, WALK_TABLES)
               emit_tint_to(asm, at)
               emit_hold(asm, at)
-              emit_walk_tables(asm, at, tables)
+              emit_walk_tables(asm, at, tables, channel_fades)
               emit_walk(asm, tables)
               emit_shown(asm, memory, at, backdrop)
             end
@@ -197,7 +218,7 @@ module VBlank
             # rt_colors_walk_tables: WALK_TABLES worked out for the walk in force. Each channel's sum starts at
             # its add and goes up by keep for each of the 32 values, and its top bits past the eighth are the
             # value walked. Changes t0 to t8.
-            def emit_walk_tables(asm, at, tables)
+            def emit_walk_tables(asm, at, tables, channel_fades)
               h = Console::PS1Hardware
               asm.label("rt_colors_walk_tables")
               asm.li(:t0, 1)
@@ -207,6 +228,10 @@ module VBlank
               asm.subu(:t1, :t1, :t0) # keep
               asm.lw(:t2, at.call(MODE), :gp)
               asm.lw(:t3, at.call(COLOR), :gp)
+              if channel_fades
+                asm.slti(:t4, :t2, PaletteWalk::TOWARD_BLACK_BY)
+                asm.beq(:t4, :zero, "rt_colors_walk_tables_counted")
+              end
               3.times do |channel|
                 summed = "rt_colors_walk_tables_summed_#{channel}"
                 lighter = "rt_colors_walk_tables_lighter_#{channel}"
@@ -231,6 +256,65 @@ module VBlank
                 asm.addiu(:t6, :t6, -1)
                 asm.bgtz(:t6, filled) { asm.addiu(:t7, :t7, 2) }
               end
+              asm.jr(:ra)
+              emit_counted_walk_tables(asm, tables) if channel_fades
+            end
+
+            # WALK_TABLES for a fade that counts a channel's steps, t2 the walk's kind and t0 how
+            # many of the 31 it has faded (PaletteWalk::ChannelWalk#steps). Each value c is moved by
+            # t1 and held from t3 to t4:
+            #
+            #   by: toward black       c - n, from 0 to 31
+            #   by: toward white       c + n, from 0 to 31
+            #   back_by: from black    c, from 0 to 31 - n
+            #   back_by: from white    c, from n to 31
+            #
+            # The value is the same for red, green and blue, so one turn writes all three. Changes
+            # t0 to t8, v0.
+            def emit_counted_walk_tables(asm, tables)
+              h = Console::PS1Hardware
+              asm.label("rt_colors_walk_tables_counted")
+              asm.move(:t1, :zero)
+              asm.move(:t3, :zero)
+              asm.li(:t4, Graphics::Color::CHANNEL_STEPS)
+              asm.li(:t5, PaletteWalk::TOWARD_BLACK_BY)
+              asm.bne(:t2, :t5, "rt_colors_walk_tables_counted_white")
+              asm.subu(:t1, :zero, :t0)
+              asm.b("rt_colors_walk_tables_counted_fill")
+              asm.label("rt_colors_walk_tables_counted_white")
+              asm.li(:t5, PaletteWalk::TOWARD_WHITE_BY)
+              asm.bne(:t2, :t5, "rt_colors_walk_tables_counted_from_black")
+              asm.move(:t1, :t0)
+              asm.b("rt_colors_walk_tables_counted_fill")
+              asm.label("rt_colors_walk_tables_counted_from_black")
+              asm.li(:t5, PaletteWalk::TOWARD_BLACK_BACK_BY)
+              asm.bne(:t2, :t5, "rt_colors_walk_tables_counted_from_white")
+              asm.subu(:t4, :t4, :t0)
+              asm.b("rt_colors_walk_tables_counted_fill")
+              asm.label("rt_colors_walk_tables_counted_from_white")
+              asm.move(:t3, :t0)
+              asm.label("rt_colors_walk_tables_counted_fill")
+              asm.move(:t6, :zero) # the value
+              asm.addiu(:t7, :gp, tables)
+              asm.label("rt_colors_walk_tables_counted_value")
+              asm.addu(:t8, :t6, :t1)
+              asm.slt(:t5, :t8, :t3)
+              asm.beq(:t5, :zero, "rt_colors_walk_tables_counted_floored")
+              asm.move(:t8, :t3)
+              asm.label("rt_colors_walk_tables_counted_floored")
+              asm.slt(:t5, :t4, :t8)
+              asm.beq(:t5, :zero, "rt_colors_walk_tables_counted_held")
+              asm.move(:t8, :t4)
+              asm.label("rt_colors_walk_tables_counted_held")
+              asm.ori(:v0, :t8, h::TEXEL_DRAWN)
+              asm.sh(:v0, 0, :t7)
+              asm.sll(:v0, :t8, 5)
+              asm.sh(:v0, WALK_TABLE_BYTES, :t7)
+              asm.sll(:v0, :t8, 10)
+              asm.sh(:v0, 2 * WALK_TABLE_BYTES, :t7)
+              asm.addiu(:t6, :t6, 1)
+              asm.slti(:t5, :t6, 32)
+              asm.bne(:t5, :zero, "rt_colors_walk_tables_counted_value") { asm.addiu(:t7, :t7, 2) }
               asm.jr(:ra)
             end
 

@@ -159,6 +159,7 @@ module VBlank
                                              timer: timer, effects_cut_notes: IR::Tunes.effects_cut_notes?(program),
                                              music_level_at: (lowering.variables[IR::Tunes::LEVEL] if follows_level), samples: samples,
                                              tiled: lowering.tiled_screen, colors: colors,
+                                             channel_fades: channel_fades?(program),
                                              collides: lowering.collides?, by_number: by_number, over_picture: over_picture,
                                              count_at: (lowering.variables.fetch(IR::Frames::COUNT) if counted), disc: rooms.any?)
           # Everything has its place by now, so the program goes where the places end (Memory#program_at).
@@ -176,6 +177,11 @@ module VBlank
         end
 
         private
+
+        # Whether +program+ fades by steps of a channel (`fade ..., by:` or `back_by:`).
+        def channel_fades?(program)
+          program.walk.any? { |node| node.kind == :fade && node.channel_direction }
+        end
 
         def game_routines(lowering, linked)
           lowering.section_routines.map do |label, routine|

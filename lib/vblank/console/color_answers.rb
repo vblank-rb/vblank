@@ -102,8 +102,7 @@ module VBlank
                     "reaches all of them. A Game Boy Color cannot fade part of the screen, so " \
                     "`under:`, `inside:` and `outside:` are refused.",
                     page_note: "`fade ..., by:` and `back_by:` move each of red, green " \
-                               "and blue by the same number of its 31, and only this " \
-                               "console makes them."),
+                               "and blue by the same number of its 31."),
         tint: works,
         fade_in: works,
         fade_out: works,
