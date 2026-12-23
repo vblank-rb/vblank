@@ -121,4 +121,39 @@ class TestChangingNotesBesideEffects < Minitest::Test
 
     assert_includes entries.map(&:last), 7
   end
+
+  # A song of a steady square and a swelling one, their notes +length+ ticks each, and an effect
+  # that takes the steady square on pass 40. The block runs on each pass with the pass number.
+  private def swelling_beside_effect_game(length:, &each_pass)
+    steady = Part.new(notes: Array.new(96 / length) { |at| Note.new(at: at * length, key: :C5, length: length) })
+    swelling = Part.new(notes: Array.new(96 / length) { |at| Note.new(at: at * length, key: :E4, length: length) }, swell: 5, volume: 6)
+    tune = Score.new(tempo: 60, ticks_per_beat: 24, parts: [steady, swelling])
+    ding = Score.new(tempo: 60, ticks_per_beat: 24, priority: 3, plays_once: true, parts: [Part.new(notes: [Note.new(at: 0, key: :G4, length: 20)])])
+    b = Builder.new
+    b.instance_eval do
+      screen :bitmap
+      clear_screen :black
+      enable_sound
+      tunes = songs :music, [tune]
+      list = sound_effects :sfx, { ding: ding }
+      tunes.play 0
+      pass = 0
+      game_loop do
+        pass += 1
+        list.play :ding if pass == 40
+        instance_exec(pass, &each_pass)
+        wait_vblank
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  # A swell reaches its ceiling under the music volume while the effect holds the other square, so
+  # the last thing the log named before the loudness is the effect's note and not the swell's own.
+  def test_a_swell_reaching_the_music_volume_after_an_effects_note_is_held_there
+    game = swelling_beside_effect_game(length: 12) { |pass| music_volume 50 if pass == 5 }
+
+    assert_includes logged(game, :loudness, frames: 80), [:loudness, 2, 7]
+  end
 end
