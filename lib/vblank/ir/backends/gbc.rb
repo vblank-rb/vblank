@@ -153,12 +153,13 @@ module VBlank
 
         # What one try at a build keeps in the cartridge's banks rather than the part always in view
         # (#roomier_view): its songs' notes, its sprites' tables of poses, its backgrounds' tables of
-        # colours, every table of its own at least +banked_table_bytes+ long, its sound effects, and
-        # the indexes that record where each thing is. Each is Lowering's setting of the same name.
+        # colours, every table of its own at least +banked_table_bytes+ long, its sound effects,
+        # the indexes that record where each thing is, and its walk of the colours
+        # (Runtime::Picture#emit_tint). Each but the last is Lowering's setting of the same name.
         ViewSettings = Data.define(:banked_songs, :bank_pose_tables, :bank_background_colors, :banked_table_bytes,
-                                   :effects_in_banks, :indexes_in_banks) do
+                                   :effects_in_banks, :indexes_in_banks, :bank_color_walk) do
           # Everything in view that can be: a game that fits so builds the bytes it always has.
-          def self.first = new(false, false, false, Lowering::BANKED_TABLE_BYTES, false, false)
+          def self.first = new(false, false, false, Lowering::BANKED_TABLE_BYTES, false, false, false)
         end
 
         # One try's lowering before it is linked: the lowering, the work memory it placed things in,
@@ -247,8 +248,12 @@ module VBlank
           when Art::TooManySceneLists then settings.with_art(art: art.with(lends: :paged)) unless art.lends == :paged
           when Linker::FrameworkFillsView
             # Nothing else here shrinks the framework's own code, so go straight to what does.
-            music = try.made.lowering.music
-            settings.with(view: ViewSettings.first.with(effects_in_banks: true)) unless settings.view.effects_in_banks || music.effects.empty?
+            lowering = try.made.lowering
+            if lowering.walks_colors? && !settings.view.bank_color_walk
+              settings.with(view: settings.view.with(bank_color_walk: true))
+            elsif !(settings.view.effects_in_banks || lowering.music.effects.empty?)
+              settings.with(view: ViewSettings.first.with(effects_in_banks: true, bank_color_walk: lowering.walks_colors?))
+            end
           when Linker::TooBigForView
             view = roomier_view(settings.view, try.made, error.needed)
             settings.with(view: view) if view
@@ -256,15 +261,21 @@ module VBlank
         end
 
         # The part of the cartridge always in view is 16384 bytes, and a game that does not fit there
-        # is built again keeping more of itself in the banks, in this order (#next_view): its
-        # songs' notes (GBC::Music#sections); its sprites' tables of poses in each list
-        # (Lowering::Picture); the tables of what its backgrounds' palettes show at each step of a
-        # fade; and its own tables, the smaller ones last, since those are the ones a game reads
-        # most. All of that failing, it starts again with its sound effects kept in the banks, which
-        # make the most room and play a little slower, and a game that fits without them keeps its
-        # bytes. And that failing too, with everything in the banks at once and the indexes besides.
-        # A game whose framework code alone fills the part, which only its sound effects can grow,
-        # goes straight to keeping them in the banks (#settings_after).
+        # is built again keeping more of itself in the banks, in this order (#next_view):
+        #
+        # 1. Its walk of the colours, which costs a far call on a pass a fade moves and nothing on
+        #    any other read.
+        # 2. Its songs' notes (GBC::Music#sections).
+        # 3. Its sprites' tables of poses in each list (Lowering::Picture).
+        # 4. The tables of what its backgrounds' palettes show at each step of a fade.
+        # 5. Its own tables, the smaller ones last, since those are the ones a game reads most.
+        # 6. Its sound effects. The build starts again with them in the banks, where they make the
+        #    most room and play a little slower, so a game that fits without them keeps its bytes.
+        # 7. Everything at once, and the indexes too.
+        #
+        # A game whose framework code alone fills the part has less to move. Its walk of the colours
+        # goes to a bank first, and then its sound effects, which alone make that code grow
+        # (#settings_after).
         #
         # Each step costs the game a little speed, so the build takes the first that fits. But a try
         # is a whole lowering, and only once all of it is made is the part in view known; a game
@@ -278,14 +289,15 @@ module VBlank
         def roomier_view(view, lowered, needed)
           music = lowered.lowering.music
           spans = in_view_spans(lowered.sections)
-          following = ->(step) { next_view(step, songs: music.any?, effects: music.effects.any?) }
+          walks = lowered.lowering.walks_colors?
+          following = ->(step) { next_view(step, songs: music.any?, effects: music.effects.any?, walks: walks) }
           BuildTries.first_step_not_ruled_out(following.call(view), following: following) do |step|
             needed - bytes_moved_by(view, step, spans, lowered.lowering) > Linker::BANK_SIZE
           end
         end
 
         # The step after +view+ (#roomier_view), nil after the last: for a game with +songs+ and
-        # sound +effects+.
+        # sound +effects+, one that fades or tints (+walks+).
         #
         # The last way to fit the part always in view: everything kept in the banks that the build
         # can keep there — its songs' notes, its sound effects, its sprites' pose tables, its fades'
@@ -299,7 +311,9 @@ module VBlank
         # picture, a screen's tiles or its colours are), or sits in the bank of the code that reads
         # it (Lowering#routine_data_label). A game whose sprites borrow the eight lists has each
         # scene number its own, so a screen's lists are kept with it in a bank as well (#lower).
-        def next_view(view, songs:, effects:)
+        def next_view(view, songs:, effects:, walks:)
+          return view.with(bank_color_walk: true) if walks && !view.bank_color_walk
+
           smaller = Lowering::SMALLER_BANKED_TABLE_BYTES.find { |bytes| bytes < view.banked_table_bytes }
           if view.bank_background_colors && !smaller
             return ViewSettings.first.with(effects_in_banks: true) if effects && !view.effects_in_banks
@@ -307,7 +321,8 @@ module VBlank
 
             return ViewSettings.new(banked_songs: songs, bank_pose_tables: true, bank_background_colors: true,
                                     banked_table_bytes: Lowering::SMALLER_BANKED_TABLE_BYTES.min,
-                                    effects_in_banks: view.effects_in_banks, indexes_in_banks: true)
+                                    effects_in_banks: view.effects_in_banks, indexes_in_banks: true,
+                                    bank_color_walk: walks)
           end
 
           moves_songs = songs && !view.banked_songs
@@ -328,6 +343,7 @@ module VBlank
           return Float::INFINITY if later.indexes_in_banks != view.indexes_in_banks
 
           moved = 0
+          moved += spans.sum(COLOR_WALK) if later.bank_color_walk && !view.bank_color_walk
           if later.banked_songs && !view.banked_songs
             # Each part's entry keeps the bank its notes went to: a byte more in view.
             moved += spans.sum(SONG_NOTES) - spans.count(SONG_PARTS)
@@ -348,9 +364,10 @@ module VBlank
 
         # The labels in the part always in view of what each step moves to the banks: a song's list
         # of notes (Music#emit_song), a sprite's tables of poses (Lowering::Picture#pose_tables and
-        # #posed_sprite_block), a background's table of colours
+        # #posed_sprite_block), the walk of the colours (Runtime::Picture#emit_tint), a background's table of colours
         # (Picture#emit_background_colors_for_declaration), and one of the game's tables
         # (Lowering#data_section).
+        COLOR_WALK = /\Art_tint_(?:tables|add|wanted|channels|colors|walk)(?:_|\z)/
         SONG_NOTES = /\Amusic_notes_/
         SONG_PARTS = /\Amusic_notes_\d+_\d+_first\z/
         POSE_TABLES = /\A(?:pose_pictures|pose_attributes|pose_lent_palettes|posed_sprite) \d+\z/
@@ -438,6 +455,8 @@ module VBlank
                                              clamps_outside: lowering.clamps_outside?,
                                              clamps_to_floor: lowering.clamps_to_floor?,
                                              far_words: lowering.reads_far_words?,
+                                             walks_by_share: lowering.walks_by_share?,
+                                             bank_color_walk: view.bank_color_walk,
                                              walks_colors: lowering.walks_colors?, channel_fades: lowering.fades_by_channel?,
                                              sprite_roles: lowering.sprite_roles,
                                              shadow_map: lowering.shadow_map?,

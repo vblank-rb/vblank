@@ -334,12 +334,15 @@ module VBlank
             # +tall_pieces+ means the console draws every sprite piece 8×16 (Art#tall_pieces?).
             # +bar_maps+ means a status bar has several maps to show (#emit_bar_show).
             # +walks_colors+ means the game fades or tints (#emit_tint), and +channel_fades+ that one of
-            # its fades counts a channel's steps (#emit_tint_channel_tables).
+            # its fades counts a channel's steps (#emit_tint_channel_tables). +walks_by_share+ means
+            # a fade or a tint moves by a share (#emit_tint_tables). +walk_asm+ is the section the
+            # walk goes in when it is kept in a bank, nil when it is in view.
             def emit(asm, memory, sprite_tiles:, background_tiles:, runs: [], drawn_palettes: nil, lends: false,
                      palettes_in_use:, groups: false, bar_rows: nil, bar_maps: false, rooms: false,
                      room_colors: false, lent_families: false, backdrop: nil, banked_colors: false, first_kept_list: nil,
                      tall_pieces: false, sprites_over_picture: false, indexes_in_banks: false, walks_colors: false,
-                     channel_fades: false, shadow_map: false, drops_cells: false, lent_sprites: 0)
+                     channel_fades: false, shadow_map: false, drops_cells: false, lent_sprites: 0,
+                     walks_by_share: false, walk_asm: nil)
               emit_start(asm, memory, sprite_tiles: sprite_tiles, background_tiles: background_tiles,
                                       drawn_palettes: drawn_palettes, bar: !bar_rows.nil?, backdrop: backdrop,
                                       tall_pieces: tall_pieces)
@@ -368,7 +371,8 @@ module VBlank
               emit_bar_show(asm, memory, far_to_near_emitted: drops_cells) if bar_maps
               emit_choices(asm, memory)
               emit_overlap(asm, memory, index_in_bank: indexes_in_banks)
-              emit_tint(asm, memory, drawn_palettes, palettes_in_use, walks: walks_colors, channel_fades: channel_fades)
+              emit_tint(asm, memory, drawn_palettes, palettes_in_use, walks: walks_colors, channel_fades: channel_fades,
+                                                                  by_share: walks_by_share, walk_asm: walk_asm)
               emit_background_colors(asm, memory, drawn_palettes) if drawn_palettes
               emit_background_colors_far(asm) if banked_colors
             end
@@ -4518,7 +4522,16 @@ module VBlank
             # instructions a colour, which is what lets a game that fades by stepping its lists itself
             # (`draw_with` every frame) keep a pass a frame. A game that never fades or tints (+walks+
             # false) has only that copy.
-            def emit_tint(asm, memory, drawn_palettes, palettes_in_use, walks:, channel_fades:)
+            #
+            # A game builds the tables of the walk it makes and no other: a share (+by_share+, a
+            # percentage fade or a tint), a count of a channel's steps (+channel_fades+), or both.
+            #
+            # The tables and the walk of the colours run as the pass ends, not in the blank, so a
+            # game too big for the part always in view keeps them in a bank (+walk_asm+) and calls
+            # them there. What they read, art_palettes or the colours drawn in work memory, stays in
+            # view. A pass with no colour owed does not make the call, and the copy the blank sends
+            # and rt_tint stay in view.
+            def emit_tint(asm, memory, drawn_palettes, palettes_in_use, walks:, channel_fades:, by_share:, walk_asm:)
               at = memory[TINT]
               owed = at + TINT_COLORS_OWED
               changed = memory[PALETTES_CHANGED]
@@ -4534,36 +4547,23 @@ module VBlank
                 asm.or_a([:hl])
                 asm.load([:hli], :a)
               end
-              # HL = where palette +first+'s colours are drawn from now.
-              drawn_from = lambda do |first|
-                asm.load(:hl, drawn_palettes ? drawn_palettes + (first * 8) : "art_palettes")
-                if !drawn_palettes && first.positive?
-                  asm.load(:de, first * 8)
-                  asm.add_hl(:de)
-                end
-              end
               shadow = memory[SHADOW_PALETTES]
               if walks
                 asm.load(:hl, at + TINT_STEPS)
                 asm.load(:a, [:hli])
                 asm.or_a([:hl])
                 asm.jump(:z, "rt_tint_copy")
-                asm.load(:a, [at + TINT_TABLES_OWED])
-                asm.and_a(:a)
-                asm.call(:nz, "rt_tint_tables")
-                [0, Art::PALETTES].each_with_index do |first, half|
-                  drawn_from.call(first)
-                  asm.load(:d, :h)
-                  asm.load(:e, :l)
-                  asm.load(:hl, shadow + (first * 8))
-                  asm.load(:a, [owed + half])
-                  asm.call("rt_tint_walk_owed")
+                if walk_asm
+                  asm.call_banked("rt_tint_walk")
+                else
+                  asm.label("rt_tint_walk_halves") # named, so a try can tell what moving the walk saves
+                  emit_tint_walk_halves(asm, memory, at, drawn_palettes)
                 end
                 asm.jump("rt_tint_applied")
               end
               asm.label("rt_tint_copy")
               [0, Art::PALETTES].each_with_index do |first, half|
-                drawn_from.call(first)
+                emit_drawn_colors_address(asm, drawn_palettes, first)
                 asm.load(:de, shadow + (first * 8))
                 asm.load(:a, [owed + half])
                 asm.call("rt_tint_copy_owed")
@@ -4576,12 +4576,58 @@ module VBlank
               emit_tint_copy_owed(asm)
               return unless walks
 
-              emit_tint_walk_owed(asm, memory[WALK_TABLES], memory[WALK_END])
+              walk = walk_asm || asm
+              if walk_asm
+                walk.label("rt_tint_walk")
+                emit_tint_walk_halves(walk, memory, at, drawn_palettes)
+                walk.ret
+              end
+              emit_tint_walk_owed(walk, memory[WALK_TABLES], memory[WALK_END])
               emit_tint_set(asm, memory, at, palettes_in_use)
-              # Must be just before rt_tint_tables, whose jump to it is a short one.
-              emit_tint_channel_tables(asm, at, memory[WALK_TABLES]) if channel_fades
-              emit_tint_tables(asm, at, memory[WALK_TABLES], channel_fades: channel_fades)
-              emit_tint_colors(asm, memory[WALK_TABLES], memory[WALK_END])
+              if by_share
+                # Must be just before rt_tint_tables, whose jump to it is a short one.
+                emit_tint_channel_tables(walk, at, memory[WALK_TABLES]) if channel_fades
+                emit_tint_tables(walk, at, memory[WALK_TABLES], channel_fades: channel_fades)
+              else
+                emit_tint_channel_entry(walk, at)
+                emit_tint_channel_tables(walk, at, memory[WALK_TABLES])
+              end
+              emit_tint_colors(walk, memory[WALK_TABLES], memory[WALK_END])
+            end
+
+            # The tables worked out if the walk has changed, then the palettes owed walked into the
+            # copy the blank sends, the backgrounds' eight and the sprites' eight.
+            def emit_tint_walk_halves(asm, memory, at, drawn_palettes)
+              owed = at + TINT_COLORS_OWED
+              asm.load(:a, [at + TINT_TABLES_OWED])
+              asm.and_a(:a)
+              asm.call(:nz, "rt_tint_tables")
+              [0, Art::PALETTES].each_with_index do |first, half|
+                emit_drawn_colors_address(asm, drawn_palettes, first)
+                asm.load(:d, :h)
+                asm.load(:e, :l)
+                asm.load(:hl, memory[SHADOW_PALETTES] + (first * 8))
+                asm.load(:a, [owed + half])
+                asm.call("rt_tint_walk_owed")
+              end
+            end
+
+            # HL = where palette +first+'s colours are drawn from now.
+            def emit_drawn_colors_address(asm, drawn_palettes, first)
+              asm.load(:hl, drawn_palettes ? drawn_palettes + (first * 8) : "art_palettes")
+              return unless !drawn_palettes && first.positive?
+
+              asm.load(:de, first * 8)
+              asm.add_hl(:de)
+            end
+
+            # rt_tint_tables for a game whose walks all count a channel's steps: the tables noted
+            # done, A the kind of walk, and on into rt_tint_channels, which follows.
+            def emit_tint_channel_entry(asm, at)
+              asm.label("rt_tint_tables")
+              asm.xor_a(:a)
+              asm.load([at + TINT_TABLES_OWED], :a)
+              asm.load(:a, [at])
             end
 
             # rt_tint(toward, color, steps): the walk in force from now on. The same as before does

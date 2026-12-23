@@ -377,6 +377,12 @@ module VBlank
           # neither builds without them.
           def walks_colors? = @reachable.any? { |node| %i[fade tint].include?(node.kind) }
 
+          # Does a fade or a tint of the game move by a share: a percentage fade, or a tint? Its
+          # tables are filled by a routine only such a game carries.
+          def walks_by_share?
+            @reachable.any? { |node| node.kind == :tint || (node.kind == :fade && !node.channel_direction) }
+          end
+
           # Does a fade of the game count a channel's steps (`fade ..., by:`)? Its tables are filled
           # by a routine only such a game carries.
           def fades_by_channel?
