@@ -215,6 +215,7 @@ module VBlank
         chosen = chosen_recording_voices(hearing, replays)
         settings = chosen.empty? ? match : match.merge(recorded_settings(match, start))
         compared = between(sides, settings, each_speaker: each_speaker, hiss: noise_only?(hearing)).with(hearing: hearing)
+        compared = with_mixed_listed(compared, sides) if recordings_left_unread?(hearing, replays)
         return with_unjudged(compared, chosen, not_judged) if hearing
 
         with_each_voice_alone(compared, replays, tape, start, match, not_judged)
@@ -229,6 +230,23 @@ module VBlank
           voices.is_a?(Array) && voices.all? { |voice| replay.voice_plays_recordings?(voice) }
         end
         all_recorded ? hearing.first : []
+      end
+
+      # Whether +hearing+ chose a voice that plays recordings, or a console's sound effects, and yet
+      # no pitch of a recording was read, since it chose other voices beside it.
+      def self.recordings_left_unread?(hearing, replays)
+        return false if hearing.nil? || chosen_recording_voices(hearing, replays).any?
+
+        hearing.zip(replays).any? do |voices, replay|
+          voices == SOUND_EFFECTS ? replay.plays_recordings? : voices.any? { |voice| replay.voice_plays_recordings?(voice) }
+        end
+      end
+
+      # +compared+ saying that the pitch of the recordings was not compared.
+      def self.with_mixed_listed(compared, sides)
+        first = sides.first.mixed
+        listed = Diagnostics::SoundMatch::NotCompared.new(at: 0.0, seconds: first.samples.size.fdiv(first.rate), why: :mixed_voices)
+        compared.with(mixed: compared.mixed.with(not_compared: [*compared.mixed.not_compared, listed]))
       end
 
       # What a comparison of voices that play recordings is held to beyond the game's settings. From
@@ -260,7 +278,8 @@ module VBlank
 
         never_heard(mixed).nil?
       end
-      private_class_method :chosen_recording_voices, :recorded_settings, :with_unjudged, :unjudged_sound?
+      private_class_method :chosen_recording_voices, :recordings_left_unread?, :with_mixed_listed, :recorded_settings,
+                           :with_unjudged, :unjudged_sound?
 
       # +compared+ with each voice played alone beside it. A voice that differs is a difference
       # of the comparison too: the mix can hide it.
@@ -529,6 +548,11 @@ module VBlank
         # Whether +voice+ is one this cartridge's console plays recordings on.
         def voice_plays_recordings?(voice)
           Console.for(Playthrough.cartridge_from(@cartridge).console).voices_playing_recordings.include?(voice)
+        end
+
+        # Whether this cartridge's console plays recordings on voices of their own.
+        def plays_recordings?
+          Console.for(Playthrough.cartridge_from(@cartridge).console).voices_playing_recordings.any?
         end
 
         # +voices+ refused before anything is played where this cartridge's console has no voice by one

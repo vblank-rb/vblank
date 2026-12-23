@@ -226,14 +226,20 @@ module VBlank
       Difference = Data.define(:at, :kind, :expected, :got)
 
       # A stretch of a recording's note that no pitch was read from: where it starts, how long it is
-      # in seconds, and +why+ (:too_short, or :noise_generator for a note a chip's noise generator
-      # plays). It is neither alike nor different.
+      # in seconds, and +why+ (:too_short, :noise_generator for a note a chip's noise generator
+      # plays, or :mixed_voices for the whole of a choice of voices that mixes recordings with
+      # others). It is neither alike nor different.
       NotCompared = Data.define(:at, :seconds, :why) do
         def initialize(at:, seconds:, why: :too_short) = super
 
         def too_short? = why == :too_short
 
         def words
+          if why == :mixed_voices
+            return "Not compared: the pitch of the recordings. `hearing:` names a voice that plays them beside one that " \
+                   "does not. To compare it, name only voices that play recordings."
+          end
+
           "Not compared: the sound at #{format('%.3f', at)} s is #{reason_words} (#{format('%.0f', seconds * 1000)} ms)."
         end
 

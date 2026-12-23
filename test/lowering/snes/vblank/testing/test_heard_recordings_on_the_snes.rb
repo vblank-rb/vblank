@@ -11,6 +11,14 @@ class TestHeardRecordingsOnTheSuperNintendo < Minitest::Test
 
   private def recording_voice = :voice4 # Where this console's player puts a game's one sample
 
+  # The effects' voices are whichever the player gave them as they were struck, so their pitch is
+  # not read, and the comparison says so.
+  def test_recordings_heard_as_sound_effects_are_listed_as_not_compared
+    compared = compared_with(recording_game, recording_game, hearing: [VBlank::Playthroughs::HeardComparison::SOUND_EFFECTS, [:voice4]])
+
+    assert_match(/Not compared: the pitch of the recordings/, VBlank::Playthroughs::HeardReport.not_compared_lines(compared).join(" "))
+  end
+
   private def late_pass = 72 # Its sound chip starts a recording some frames after the pass that asks
 
   # Two builds that strike the same hiss, after playing it different times before: the chip's noise
