@@ -57,6 +57,10 @@ module VBlank
           # sound.
           attr_reader :spu_reads
 
+          # For each of #spu_reads, how many frames of the player had run, for a checked run to know
+          # how far a slide has got. Nil where that is not known.
+          attr_reader :frames_at_spu_reads
+
           # What was heard: the loudest sample in each frame from power-on, left or right, as a number from 0
           # to 32768.
           attr_reader :loudest_each_frame
@@ -295,6 +299,8 @@ module VBlank
 
           def start_run(_program)
             @sound_clock = nil
+            @frame_clock = nil
+            @frames_at_spu_reads = []
             @stopped_pass_frames = nil
             @setting_up = nil
             @frames_played = 0
@@ -323,18 +329,53 @@ module VBlank
             logged = read32(runtime_place(Runtime::Sound::LOGGED))
             read_sound_entries(logged)
             @spu_reads << [logged, @core.spu_registers]
+            @frames_at_spu_reads << frames_run
             logged
           end
 
           # Starts the emulator recording the sound's routines (SoundClock) in a game on a driver's
-          # timer.
+          # timer, and each frame's wake in a game whose songs slide with no timer.
           def start_sound_clock
-            return unless sound? && @places.runtime.key?(Runtime::DriverTimer::ON)
+            return unless sound?
+            return watch_frame_wakes unless @places.runtime.key?(Runtime::DriverTimer::ON)
 
             @sound_clock = SoundClock.new(@places.code, ->(name) { runtime_place(name) })
             @core.watch_arrivals(@sound_clock.watches)
             @core.take_raises # starts the log
             @core.take_spu_writes # starts the log
+          end
+
+          def watch_frame_wakes
+            return unless @places.code.key?("rt_music_slides")
+
+            @frame_clock = SoundClock.new(@places.code, ->(name) { runtime_place(name) }, watched: SoundClock::FRAMES_WATCHED)
+            @core.watch_arrivals(@frame_clock.watches)
+          end
+
+          # How many of the player's frames had been run before the one each entry of the sound log
+          # was made for, in order, where a slide counts from: a note struck inside a frame's wake
+          # has that frame's word of its slide read after it, one struck by a timer's wake only the
+          # next frame's.
+          def frames_before_entries
+            clock = @sound_clock || @frame_clock or return []
+            frames = 0
+            inside = false
+            clock.arrivals.each_with_object([]) do |arrival, before|
+              case arrival.kind
+              when :blank_wake
+                frames += 1
+                inside = true
+              when :blank_wake_returns then inside = false
+              when :entry then before << (inside ? frames - 1 : frames)
+              end
+            end
+          end
+
+          # The frames of the player run so far, or nil where one is part way through or none is
+          # watched.
+          def frames_run
+            clock = @sound_clock || @frame_clock or return
+            clock.count(:blank_wake) if clock.count(:blank_wake) == clock.count(:blank_wake_returns)
           end
 
           def sound? = @places.runtime.key?(Runtime::Sound::LOGGED)
@@ -498,7 +539,7 @@ module VBlank
               decide_buttons
             end
             @core.run_frame
-            @sound_clock&.read(*@core.take_arrivals)
+            (@sound_clock || @frame_clock)&.read(*@core.take_arrivals)
             @sound_clock&.read_raises(*@core.take_raises)
             @sound_clock&.read_spu_writes(*@core.take_spu_writes(timed: true))
             sound = @core.take_audio

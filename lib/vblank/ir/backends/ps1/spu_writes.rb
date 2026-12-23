@@ -438,6 +438,53 @@ module VBlank
             end
           end
 
+          # A voice whose note slides: the position in the log of the entry that struck it
+          # (+entry+), its +channel+, the note's +frequency+ and +slide+, and the +pitch+ it was
+          # struck with.
+          SlidingVoice = Data.define(:entry, :channel, :frequency, :slide, :pitch) do
+            # What the voice's registers hold once +frames+ frames of the slide have been stepped
+            # (IR::Tunes.slide_counts_by_frame), as [register, value] pairs: its pitch, or its
+            # loudness shut where the slide ran off the top.
+            def registers_after(frames)
+              taken = IR::Tunes.slide_counts_by_frame(slide, SPUWrites.slide_count(frequency)).first(frames).flatten(1)
+              voice = CHANNEL_VOICES.fetch(channel)
+              if taken.include?(nil)
+                return [H::SPU_VOLUME_LEFT, H::SPU_VOLUME_RIGHT].map { |side| [SPUWrites.register(voice, side), VOLUME_REGISTER.fetch(0)] }
+              end
+
+              now = taken.empty? ? pitch : SPUWrites.slide_step(channel, taken.last, nil, nil, from: frequency).first.last
+              [[SPUWrites.register(voice, H::SPU_PITCH), now]]
+            end
+          end
+
+          # The voices whose note slides after the sound log +entries+: each channel's last note
+          # that slides, unless a later write of its pitch or a silence has taken the voice over.
+          def sliding_after(entries, voicing)
+            sliding = {}
+            each_entry_writes(entries, voicing).with_index do |(entry, writes), position|
+              writes.each do |write|
+                sliding.delete_if { |_, voice| takes_over?(write, voice.channel) }
+              end
+              next unless entry.first == :voice && entry[3].positive? && VBlank::Audio::PitchSlide.moves?(entry[SLIDE_OF_VOICE_ENTRY])
+
+              _, channel, _, frequency = entry
+              at = register(CHANNEL_VOICES.fetch(channel), H::SPU_PITCH)
+              struck = writes.find { |write| write.first == :spu && write[1] == at } or next
+              sliding[channel] = SlidingVoice.new(entry: position, channel: channel, frequency: frequency,
+                                                  slide: entry[SLIDE_OF_VOICE_ENTRY], pitch: struck[2])
+            end
+            sliding.values
+          end
+
+          def takes_over?(write, channel)
+            voice = CHANNEL_VOICES.fetch(channel)
+            case write.first
+            when :spu then write[1] == register(voice, H::SPU_PITCH)
+            when :silence then write[1][voice] == 1
+            else false
+            end
+          end
+
           # What the log cannot answer for. A slide logs nothing as it moves, so while the last note of a
           # channel slides, its voice's pitch and loudness have no expected value.
           def slide_registers(entries)

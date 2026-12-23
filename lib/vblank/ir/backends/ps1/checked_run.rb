@@ -218,6 +218,25 @@ module VBlank
             nil
           end
 
+          # A sentence for each register of a sliding voice that is not what the slide says once the
+          # player has run +frames+ frames: a word of it read for each from its note's own. The
+          # interpreter logs a slide only as the voice entry's slide, never a pitch a frame, so the
+          # voice is held to Audio::PitchSlide itself.
+          def sliding_difference(entries, voicing, held, frames, struck_after)
+            return [] unless frames
+
+            SPUWrites.sliding_after(entries, voicing).flat_map do |sliding|
+              stepped = frames - struck_after.fetch(sliding.entry)
+              sliding.registers_after(stepped).filter_map do |register, value|
+                got = held.fetch(register)
+                next if got == value
+
+                format("register %<register>03Xh holds %<got>04Xh, %<frames>d frames into its slide the voice holds %<value>04Xh",
+                       register: register, got: got, frames: stepped, value: value)
+              end
+            end
+          end
+
           def spu_difference
             voicing = rom.built.sound_voicing or return nil
             # Only as far as the interpreter's log goes: past it, nothing held the program's entries.
@@ -225,11 +244,13 @@ module VBlank
             stop = SPUWrites.misnamed_stop(logged_entries, voicing)
             return "entry #{stop + 1} of the sound log: the program stopped #{logged_entries[stop][1].inspect}, not the tune playing" if stop
 
+            struck_after = frames_before_entries
             spu_reads.each_with_index do |(logged, registers), i|
               wrong = SPUWrites.after(logged_entries.take(logged), voicing).filter_map do |register, value|
                 got = registers.fetch(register)
                 format("register %<register>03Xh holds %<got>04Xh, the log says %<value>04Xh", register: register, got: got, value: value) if got != value
               end
+              wrong.concat(sliding_difference(logged_entries.take(logged), voicing, registers, frames_at_spu_reads.fetch(i), struck_after))
               next if wrong.empty?
 
               where = @stopped_pass_frames && i == spu_reads.size - 1 ? "the end of the run" : "the wait at the end of pass #{i + 1}"

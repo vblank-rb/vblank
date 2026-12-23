@@ -58,19 +58,26 @@ module VBlank
             "rt_sound_log" => Watch.new(:entry, []) # an entry is put in the sound log
           }.freeze
 
+          # What a game with no driver's timer is watched for, to check its slides: each frame's
+          # wake, and each entry of the sound log.
+          FRAMES_WATCHED = WATCHED.slice("rt_sound_wake", "rt_sound_wake_done", "rt_sound_log").freeze
+
           # +code+ is where each label of the program went (Places#code), +place+ the address of a
-          # runtime
-          # place by its name.
-          def initialize(code, place)
-            @watched = WATCHED.filter_map { |label, watch| [code.fetch(label) & 0x1FFF_FFFF, watch] if code.key?(label) }.to_h
+          # runtime place by its name, and +watched+ the labels watched.
+          def initialize(code, place, watched: WATCHED)
+            @watched = watched.filter_map { |label, watch| [code.fetch(label) & 0x1FFF_FFFF, watch] if code.key?(label) }.to_h
             @places = place
             @arrivals = []
+            @counts = Hash.new(0)
             @raises = []
             @spu_writes = []
           end
 
           # Every arrival so far, oldest first.
           attr_reader :arrivals
+
+          # How many arrivals of +kind+ there have been.
+          def count(kind) = @counts[kind]
 
           # Every interrupt of the blank's and of the line timer's the console raised so far, oldest
           # first (RubyPS1Emulator::Core::Raise), on the same clock as the arrivals.
@@ -95,6 +102,7 @@ module VBlank
             records.each do |address, clock, *words|
               watch = @watched.fetch(address & 0x1FFF_FFFF)
               @arrivals << Arrival.new(watch.kind, clock, words.first(watch.places.size))
+              @counts[watch.kind] += 1
             end
             self
           end
