@@ -81,7 +81,7 @@ module VBlank
       # everything, which is right — nothing there is implied.
       def record_source(record)
         defaults = record.class.const_defined?(:DEFAULTS) ? record.class::DEFAULTS : {}
-        said = record.to_h.reject { |field, value| defaults[field] == value }
+        said = record.to_h.reject { |field, value| defaults.key?(field) && defaults[field] == value }
         args = said.map { |field, value| "#{field}: #{value_source(value, 0)}" }
         "#{record.class.name}.new(#{args.join(', ')})"
       end

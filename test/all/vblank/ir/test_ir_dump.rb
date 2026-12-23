@@ -52,6 +52,22 @@ class TestIRDump < Minitest::Test
     assert_same_shape node, rebuilt
   end
 
+  # A record with no DEFAULTS table keeps the fields that are nil. A sprite that does not animate
+  # has nil for its facing and frame in the record that says where its state is.
+  def test_a_record_keeps_a_field_that_is_nil
+    builder = VBlank::Builder.new
+    builder.instance_eval do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      sprite(:dot, at: [8, 8])
+      game_loop {}
+    end
+    builder.finalize_program
+    rebuilt = eval(Dump.source(builder.program)) # rubocop:disable Security/Eval
+
+    assert_same_shape builder.program, rebuilt
+  end
+
   # A game whose data pack is left out holds its pictures and recordings as zeros, which Dump
   # writes as their size: every binary String in the pacman port's tree, its pack left out, reads
   # back as itself, and the zeros take a line, not a byte each.
