@@ -838,9 +838,9 @@ module VBlank
 
       What to press, as for vblank run:
         #{PRESSES.gsub("\n", "\n  ")}
-                                 A script is a Ruby file that says which buttons
-                                 to press. A tape is the presses of an earlier
-                                 play. vblank run --help shows both.
+
+      A script is a Ruby file that says which buttons to press. A tape is the
+      presses of an earlier play. vblank run --help shows both.
 
       Options for a game file:
         --frames N               How many frames the video shows. The console
@@ -1400,12 +1400,17 @@ module VBlank
       memories: each number, list and pool by the name the game gave it, how many
       bytes it takes, and why. The totals are the build's own figures. A game the
       build refuses for want of memory is listed too, with how far over it is, and
-      the command fails. On the
-      Advance it also names each routine kept in quick memory with its bytes,
-      and lists the routines that run from the cartridge instead.
+      the command fails. On the Advance it also names each routine kept in quick
+      memory with its bytes, and lists the routines that run from the cartridge
+      instead.
 
-      With --format json, the list is written as data. Save one from each build
-      of a game. Then give one as GAME_FILE and the other as --against, and the
+      This works for the Game Boy Advance's quick and roomy memories, the Game
+      Boy Color's work memory, the Super Nintendo's work memory and Super FX chip
+      memory, the Sega Genesis's work memory, and the PlayStation's main and
+      quick memories.
+
+      To see what changed between two builds, save a list from each build with
+      --format json. Then give one as GAME_FILE and the other as --against. The
       command says what grew, what shrank, what is new and what moved between
       memories, the biggest change first:
 
@@ -1414,11 +1419,15 @@ module VBlank
         vblank memory game.rb --against before.json
 
       GAME_FILE can also be a list saved this way, to compare two saved lists.
-      --top N lists only the N biggest values of each memory. --console names the
-      console of a game for more than one. This works for the Game Boy Advance's
-      quick and roomy memories, the Game Boy Color's work memory, the Super
-      Nintendo's work memory and Super FX chip memory, the Sega Genesis's work
-      memory, and the PlayStation's main and quick memories.
+
+      Options:
+        --console NAME           #{CONSOLE_CHOICES}:
+                                 which console's build to list. A game for
+                                 several consoles needs it.
+        --format FORMAT          human or json. Default: human.
+        --against PATH           Compare with a list that --format json saved,
+                                 or with another game file.
+        --top N                  List only the N biggest values of each memory.
         #{SET}
     TEXT
     option :console, banner: "NAME", enum: CONSOLES

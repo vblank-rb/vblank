@@ -18,7 +18,7 @@ class TestCLIHelp < Minitest::Test
   RUBY = RbConfig.ruby.freeze
   BIN = VBlank.root.join("bin/vblank").to_s
 
-  COMMANDS = %w[build profile run compare film preview inspect new].freeze
+  COMMANDS = %w[build profile run compare film preview inspect memory new].freeze
   HELP_FLAGS = %w[--help -h].freeze
   WIDTH = 80
 
@@ -67,6 +67,22 @@ class TestCLIHelp < Minitest::Test
     assert_includes out, "vblank build game.rb --format=web"
     assert_includes out, "vblank build game.rb -o "
     assert_match(/\AUsage: vblank build GAME_FILE \[--format game\|native\|web\]/, out, "the usage line names the formats")
+  end
+
+  def test_memory_help_lists_its_options_together
+    out, = cli("help", "memory")
+    list = out[/^Options:\n.*\z/m]
+
+    refute_nil list, out
+    %w[--console --format --against --top --set].each { |option| assert_match(/^  #{option} /, list) }
+  end
+
+  # What a script and a tape are is about --script and --tape both, so it follows their list at
+  # the margin, and is not indented as if it were about --tape.
+  def test_film_help_says_what_a_script_and_a_tape_are_below_their_list
+    out, = cli("help", "film")
+
+    assert_match(/^  --tape PATH[^\n]*\n\nA script is a Ruby file/, out)
   end
 
   def test_a_command_that_is_not_there_names_the_ones_that_are
