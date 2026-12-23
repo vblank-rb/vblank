@@ -179,8 +179,12 @@ int rg_window_panel_named(const char *name);
  * then. Only they are read, shown in the menu and checked for a key two of them share. A button the
  * console lacks keeps its keys and gamepad buttons, here and in the settings file, for a game of a
  * console that has it: so the Genesis's C and the Super Nintendo's Y can both start on the left face
- * button, since no console has both. */
+ * button. */
 void rg_window_use_console_buttons(uint32_t buttons);
+/* Where the console's Y starts on a gamepad (RG_Y_PAD_BUTTON), and whether that button is kept
+ * under "pad.genesis_y" in place of "pad.y" (RG_Y_ON_ITS_OWN_LINE), given before
+ * rg_window_use_defaults. The other of the two lines is written back as it was read. */
+void rg_window_use_y_pad(int pad_button, int own_line);
 int rg_window_console_has(int button);
 
 /* Which of the console's buttons a key is, or -1; which hotkey, or -1. A key is never both. */

@@ -67,6 +67,10 @@ module VBlank
               "RG_CONSOLE_PLAYS_BIOS_START_UP" => start_up && console.plays_bios_start_up,
               "RG_ONE_PLAYERS_BUTTONS" => IR::Buttons::EVERY_BUTTON_MASK, "RG_MOST_PLAYERS" => IR::Buttons::MOST_PLAYERS,
               "RG_CONSOLE_BUTTONS" => console_buttons_mask(console),
+              # Where Y's gamepad button starts (SDL's number for it), and whether the settings keep
+              # it on a line of its own (IR::ComputerControls).
+              "RG_Y_PAD_BUTTON" => IR::ComputerControls::PADS.fetch(IR::ComputerControls.more_layout_pads(console.buttons).fetch(:y)),
+              "RG_Y_ON_ITS_OWN_LINE" => IR::ComputerControls.y_beside_c?(console.buttons),
               "RG_PULL_SHIFT" => IR::Buttons::PULL_SHIFT, "RG_PULL_BITS" => IR::Buttons::PULL_BITS,
               "RG_TRIGGER_HELD_FROM" => IR::Buttons::HELD_FROM }
           end

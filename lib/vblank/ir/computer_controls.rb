@@ -84,11 +84,25 @@ module VBlank
       FREE_PADS = %i[west north left_stick right_stick].freeze
 
       # The gamepad buttons X, Y and C start on, in a window for a console that has them, which are
-      # then not free there.
+      # then not free there. See .more_layout_pads for the one console where Y starts elsewhere.
       MORE_LAYOUT_PADS = Ractor.make_shareable({ x: :north, y: :west, c: :west, l2: :left_trigger, r2: :right_trigger })
 
+      # The name the settings file keeps the gamepad button of a Y beside a C under. It has a line
+      # of its own, apart from the Y of every other console, since the two start on different
+      # buttons.
+      Y_BESIDE_C_SETTING = "genesis_y"
+
+      # Whether a console of +buttons+ has both a C and a Y: the Genesis, whose C is one of its
+      # three main buttons and keeps the left face button.
+      def self.y_beside_c?(buttons) = buttons.include?(:c) && buttons.include?(:y)
+
+      # MORE_LAYOUT_PADS for a console of +buttons+: a Y beside a C starts on the right shoulder.
+      def self.more_layout_pads(buttons)
+        y_beside_c?(buttons) ? MORE_LAYOUT_PADS.merge(y: :right_shoulder) : MORE_LAYOUT_PADS
+      end
+
       # The gamepad buttons free in a window for a console of +buttons+.
-      def self.free_pads(buttons) = FREE_PADS - MORE_LAYOUT_PADS.slice(*buttons).values
+      def self.free_pads(buttons) = FREE_PADS - more_layout_pads(buttons).slice(*buttons).values
 
       # How many gamepad buttons each button starts with.
       LAYOUT_PADS = 1

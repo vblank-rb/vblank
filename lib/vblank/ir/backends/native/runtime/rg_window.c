@@ -47,7 +47,7 @@
  * The buttons only some consoles have start where those consoles' controllers have them: the Super
  * Nintendo's X and Y (a PlayStation's Triangle and Square) are W and Q, above the shoulders' S and A,
  * and the top and left face buttons; the Genesis's C is the C key, beside Z and X, and the left face
- * button, which is Y's too, since no console has both (rg_window_use_console_buttons). A
+ * button, so its Y starts elsewhere, on a settings line of its own (rg_window_use_y_pad). A
  * PlayStation's L2 and R2 are E and R, on the top row beside Q and W, and the gamepad's triggers.
  * Live::Settings has the same table. */
 typedef struct {
@@ -57,6 +57,7 @@ typedef struct {
   const char *setting; /* its name in the settings file */
 } button_kind;
 
+#define WINDOW_Y 11 /* Y's row in button_kinds */
 static const button_kind button_kinds[RG_WINDOW_BUTTONS] = {
   {{KEY_X, 0}, 1, "A", "a"},
   {{KEY_Z, 0}, 0, "B", "b"},
@@ -130,10 +131,12 @@ static const char *const panel_names[RG_PANEL_COUNT] = {"variables"};
 typedef struct {
   int scale, fullscreen, volume, muted, show_frame_rate, show_frame_time, fast_speed;
   int keys[RG_WINDOW_BUTTONS][RG_WINDOW_KEYS_A_BUTTON];
-  int pad[RG_WINDOW_BUTTONS][RG_WINDOW_PADS_A_BUTTON];
+  int pad[RG_WINDOW_BUTTONS + 1][RG_WINDOW_PADS_A_BUTTON]; /* the last row is OTHER_Y_ROW */
   int hotkeys[RG_HOTKEY_COUNT];
 } settings;
-_Static_assert(sizeof(settings) == sizeof(int) * (SETTINGS_FLAGS + BUTTON_KEY_SLOTS + RG_WINDOW_BUTTONS * RG_WINDOW_PADS_A_BUTTON + RG_HOTKEY_COUNT),
+/* The gamepad buttons of the Y line this console does not read, kept to be written back. */
+#define OTHER_Y_ROW RG_WINDOW_BUTTONS
+_Static_assert(sizeof(settings) == sizeof(int) * (SETTINGS_FLAGS + BUTTON_KEY_SLOTS + (RG_WINDOW_BUTTONS + 1) * RG_WINDOW_PADS_A_BUTTON + RG_HOTKEY_COUNT),
                "every setting is an int, so owner_flag finds its flag in the same place");
 
 static settings now;
@@ -193,6 +196,16 @@ static int is_button(int button) { return button >= 0 && button < RG_WINDOW_BUTT
 static uint32_t console_buttons = (1u << 10) - 1;
 
 void rg_window_use_console_buttons(uint32_t buttons) { console_buttons = buttons; }
+
+static int y_pad_start = 2, y_on_its_own_line = 0;
+
+void rg_window_use_y_pad(int pad_button, int own_line) {
+  y_pad_start = pad_button;
+  y_on_its_own_line = own_line;
+}
+
+/* Y's line in the settings file: the one this console reads, or with +other+ the one it does not. */
+static const char *y_setting(int other) { return (y_on_its_own_line != other) ? "genesis_y" : "y"; }
 int rg_window_console_has(int button) { return is_button(button) && ((console_buttons >> (uint32_t)button) & 1u); }
 static int is_hotkey(int hotkey) { return hotkey >= 0 && hotkey < RG_HOTKEY_COUNT; }
 static int is_pad_button(int pad_button) { return pad_button >= 0 && pad_button < RG_WINDOW_PAD_BUTTONS; }
@@ -654,7 +667,7 @@ const char *rg_window_bind_pad(int button, int pad_button) {
 /* Every button's gamepad buttons as VBlank's layout and the game's have them. */
 static void fill_starting_pads(settings *in) {
   for (int b = 0; b < RG_WINDOW_BUTTONS; b++) {
-    in->pad[b][0] = button_kinds[b].pad;
+    in->pad[b][0] = b == WINDOW_Y ? y_pad_start : button_kinds[b].pad;
     for (int s = 1; s < RG_WINDOW_PADS_A_BUTTON; s++) in->pad[b][s] = RG_NO_PAD;
   }
   add_game_controls(in, 0, 1);
@@ -759,6 +772,7 @@ void rg_window_use_defaults(void) {
   for (int h = 0; h < RG_HOTKEY_COUNT; h++) now.hotkeys[h] = hotkey_kinds[h].key;
   add_game_controls(&now, 1, 0);
   fill_starting_pads(&now);
+  for (int s = 0; s < RG_WINDOW_PADS_A_BUTTON; s++) now.pad[OTHER_Y_ROW][s] = RG_NO_PAD;
   memset(&owned, 0, sizeof owned);
   paused = step_owed = fast_held = changes = 0;
   memset(panels, 0, sizeof panels);
@@ -930,9 +944,14 @@ size_t rg_window_settings_text(char *out, size_t room, rg_settings_part part) {
     for (int s = 0; s < RG_WINDOW_PADS_A_BUTTON; s++) {
       int pad = now.pad[b][s];
       if (pad == RG_NO_PAD || (s > 0 && game_added(b, 0, pad))) continue;
-      LINE("pad.%s = %s\n", button_kinds[b].setting, pad_kinds[pad].setting);
+      LINE("pad.%s = %s\n", b == WINDOW_Y ? y_setting(0) : button_kinds[b].setting, pad_kinds[pad].setting);
     }
   }
+  if (all || button_pads_owned(OTHER_Y_ROW))
+    for (int s = 0; s < RG_WINDOW_PADS_A_BUTTON; s++) {
+      int pad = now.pad[OTHER_Y_ROW][s];
+      if (pad != RG_NO_PAD) LINE("pad.%s = %s\n", y_setting(1), pad_kinds[pad].setting);
+    }
   LINE("\n# Keys the window keeps for itself. A console button cannot use one of them.\n");
   for (int h = 0; h < RG_HOTKEY_COUNT; h++)
     if (all || owned.hotkeys[h]) LINE("hotkey.%s = %s\n", hotkey_kinds[h].setting, rg_window_key_name(now.hotkeys[h]));
@@ -1015,7 +1034,7 @@ int rg_window_settings_read(const char *text, char *problems, size_t room) {
    * free: a key the file gives to something else is the player's, and is no clash. */
   remove_game_controls(&candidate);
   int touched_keys[RG_WINDOW_BUTTONS] = {0};
-  int touched_pads[RG_WINDOW_BUTTONS] = {0};
+  int touched_pads[RG_WINDOW_BUTTONS + 1] = {0};
   int said = 0;
   int line_number = 0;
   char copy[256];
@@ -1096,10 +1115,13 @@ int rg_window_settings_read(const char *text, char *problems, size_t room) {
         else set_as_own(&candidate, &candidate.keys[button][slot], key);
       }
     } else if (strncmp(name, "pad.", 4) == 0) {
-      int button = button_with_setting(name + 4);
+      int button = equal_ignoring_case(name + 4, y_setting(1))   ? OTHER_Y_ROW
+                   : equal_ignoring_case(name + 4, y_setting(0)) ? WINDOW_Y
+                                                                 : button_with_setting(name + 4);
+      const char *button_name = button == OTHER_Y_ROW ? "Y" : button < 0 ? "" : button_kinds[button].name;
       int pad = pad_button_with_setting(value);
       if (button < 0) NO_SUCH_BUTTON(name + 4);
-      else if (pad < 0) PROBLEM("\"%s\" is not a gamepad button the window knows, so %s keeps the one it had.", value, button_kinds[button].name);
+      else if (pad < 0) PROBLEM("\"%s\" is not a gamepad button the window knows, so %s keeps the one it had.", value, button_name);
       else {
         /* The first line for a button replaces its gamepad buttons; one after that adds one. */
         if (!touched_pads[button])
@@ -1107,7 +1129,7 @@ int rg_window_settings_read(const char *text, char *problems, size_t room) {
         int slot = touched_pads[button] ? 1 : 0;
         while (slot && slot < RG_WINDOW_PADS_A_BUTTON && candidate.pad[button][slot] != RG_NO_PAD) slot++;
         touched_pads[button] = 1;
-        if (slot == RG_WINDOW_PADS_A_BUTTON) PROBLEM("%s has room for %d gamepad buttons, so \"%s\" is left out.", button_kinds[button].name, RG_WINDOW_PADS_A_BUTTON, value);
+        if (slot == RG_WINDOW_PADS_A_BUTTON) PROBLEM("%s has room for %d gamepad buttons, so \"%s\" is left out.", button_name, RG_WINDOW_PADS_A_BUTTON, value);
         else set_as_own(&candidate, &candidate.pad[button][slot], pad);
       }
     } else if (strncmp(name, "hotkey.", 7) == 0) {

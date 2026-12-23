@@ -310,6 +310,20 @@ class TestJSPageMenu < Minitest::Test
     assert_same_picture pictures_in(pressed_c).first, pictures_in(pad_c).first, "with the left controller button held"
   end
 
+  # A page keeps one set of settings for every game. Another console's Y, saved on the left face
+  # button, is not the Genesis's, so C stays alone there, and saving keeps it.
+  def test_a_genesis_page_leaves_the_other_consoles_y_as_it_was_kept
+    game = buttons_game_for(:genesis)
+    before = "localStorage.setItem(\"vblank-settings\", #{JSON.generate(JSON.generate({ pads: { y: [2, nil] } }))});"
+    pressed_c = played_page(["down KeyC", "play 3", "picture one"], game, html: page_with_menu(game))
+    lines = played_page(["pad connect", "pad press 2", "play 3", "picture one", "down KeyM", "up KeyM",
+                         'js localStorage.getItem("vblank-settings")'], game, html: page_with_menu(game, before: before))
+    kept = JSON.parse(lines.grep(/\Ajs /).first.delete_prefix("js "))
+
+    assert_same_picture pictures_in(pressed_c).first, pictures_in(lines).first, "with the left controller button held"
+    assert_equal [[2, nil], [5, nil]], kept.fetch("pads").values_at("y", "genesis_y")
+  end
+
   def test_w_and_q_press_x_and_y_on_a_super_nintendo_page
     game = buttons_game_for(:snes)
     keys = played_page(["down KeyW", "down KeyQ", "play 3", "picture one"], game, html: page_with_menu(game))

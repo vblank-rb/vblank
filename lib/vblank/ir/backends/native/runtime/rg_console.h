@@ -181,6 +181,12 @@
 #ifndef RG_CONSOLE_BUTTONS
 #define RG_CONSOLE_BUTTONS 1023
 #endif
+/* Where Y's gamepad button starts, and whether the settings file keeps it on a line of its own
+ * (rg_window_use_y_pad). */
+#ifndef RG_Y_PAD_BUTTON
+#define RG_Y_PAD_BUTTON 2
+#define RG_Y_ON_ITS_OWN_LINE 0
+#endif
 
 /* Where each number of a picture's tile and colour layouts sits in
  * the rules a start-file fill is handed (Computer::StartFileNumbers, which writes them into every

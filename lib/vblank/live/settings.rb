@@ -31,9 +31,10 @@ module VBlank
       # The buttons only some consoles have start where those consoles' controllers have them. The
       # Super Nintendo's X and Y (and the PlayStation's Triangle and Square, which a game names :x
       # and :y) are W and Q, above the shoulders' S and A, and the top and left face buttons. The
-      # Genesis's C is the C key, beside Z and X, and the left face button, which is Y's too: no
-      # console has both, and a window reads only the buttons its console has (+buttons+ below). A
-      # PlayStation's L2 and R2 are E and R, on the top row beside Q and W, and the gamepad's triggers.
+      # Genesis's C is the C key, beside Z and X, and the left face button, so its Y is the right
+      # shoulder (IR::ComputerControls.more_layout_pads). A window reads only the buttons its
+      # console has (+buttons+ below). A PlayStation's L2 and R2 are E and R, on the top row beside
+      # Q and W, and the gamepad's triggers.
       Button = Data.define(:name, :setting, :keys, :pad)
       BUTTONS = Ractor.make_shareable([
         Button.new("A", :a, [27], :east), Button.new("B", :b, [29], :south),
@@ -94,6 +95,11 @@ module VBlank
       def initialize(key_names:, game_controls: nil, buttons: WindowMenu::ADVANCE_BUTTONS)
         @key_names = key_names
         @console_buttons = BUTTONS.select { |button| buttons.include?(button.setting) }
+        # Where this console's Y starts on a gamepad, the line it is kept under, and the line of the
+        # other consoles' Y, written back as it was read (IR::ComputerControls).
+        @y_pad = IR::ComputerControls.more_layout_pads(buttons).fetch(:y)
+        @y_line, @other_y_line = ["y", IR::ComputerControls::Y_BESIDE_C_SETTING]
+        @y_line, @other_y_line = @other_y_line, @y_line if IR::ComputerControls.y_beside_c?(buttons)
         @game_keys, @game_pads = game_controls_in(game_controls)
         @now = STARTING.dup
         BUTTONS.each do |button|
@@ -313,7 +319,11 @@ module VBlank
           next unless all || PADS_A_BUTTON.times.any? { |slot| @owned[[:pad, button.setting, slot]] }
 
           first, *more = pads_of(button.setting)
-          [first, *(more - @game_pads.fetch(button.setting, []))].each { |pad| lines << "pad.#{button.setting} = #{pad}" }
+          name = button.setting == :y ? @y_line : button.setting
+          [first, *(more - @game_pads.fetch(button.setting, []))].each { |pad| lines << "pad.#{name} = #{pad}" }
+        end
+        if all || PADS_A_BUTTON.times.any? { |slot| @owned[[:pad, :other_y, slot]] }
+          pads_of(:other_y).each { |pad| lines << "pad.#{@other_y_line} = #{pad}" }
         end
         lines << "" << "# Keys the window keeps for itself. A console button cannot use one of them."
         HOTKEYS.each do |hotkey|
@@ -465,22 +475,33 @@ module VBlank
         set_as_own([:key, button.setting, slot], key)
       end
 
+      # The button whose gamepad buttons the line "pad.+name+" holds, as its setting and the name a
+      # player reads, or nil. :other_y is the Y line this console does not read.
+      def pad_line(name)
+        return [:other_y, "Y"] if name.casecmp?(@other_y_line)
+        return [:y, "Y"] if name.casecmp?(@y_line)
+
+        button = button_named(name)
+        button && [button.setting, button.name]
+      end
+
       def read_pad(name, value)
-        button = button_named(name) or return no_such_button(name)
+        setting, button_name = pad_line(name)
+        return no_such_button(name) unless setting
         pad = PAD_BUTTONS.find { |each| each.to_s.casecmp?(value) }
-        return add_problem("\"#{value}\" is not a gamepad button the window knows, so #{button.name} keeps the one it had.") unless pad
+        return add_problem("\"#{value}\" is not a gamepad button the window knows, so #{button_name} keeps the one it had.") unless pad
 
         # The first line for a button replaces its gamepad buttons; one after that adds one.
-        touched = [:pad, button.setting]
+        touched = [:pad, setting]
         unless @touched[touched]
-          (1...PADS_A_BUTTON).each { |slot| set_as_own([:pad, button.setting, slot], nil) }
+          (1...PADS_A_BUTTON).each { |slot| set_as_own([:pad, setting, slot], nil) }
           @touched[touched] = true
-          return set_as_own([:pad, button.setting, 0], pad)
+          return set_as_own([:pad, setting, 0], pad)
         end
-        slot = (1...PADS_A_BUTTON).find { |at| @candidate[[:pad, button.setting, at]].nil? }
-        return add_problem("#{button.name} has room for #{PADS_A_BUTTON} gamepad buttons, so \"#{value}\" is left out.") unless slot
+        slot = (1...PADS_A_BUTTON).find { |at| @candidate[[:pad, setting, at]].nil? }
+        return add_problem("#{button_name} has room for #{PADS_A_BUTTON} gamepad buttons, so \"#{value}\" is left out.") unless slot
 
-        set_as_own([:pad, button.setting, slot], pad)
+        set_as_own([:pad, setting, slot], pad)
       end
 
       # +numbers+ (IR::ComputerControls.runtime_numbers) as the keys and the gamepad buttons the game adds,
@@ -544,7 +565,8 @@ module VBlank
       # Every button's gamepad buttons as VBlank's layout and the game's have them, put in +into+.
       def fill_starting_pads(into)
         BUTTONS.each do |button|
-          PADS_A_BUTTON.times { |slot| into[[:pad, button.setting, slot]] = slot.zero? ? button.pad : nil }
+          start = button.setting == :y ? @y_pad : button.pad
+          PADS_A_BUTTON.times { |slot| into[[:pad, button.setting, slot]] = slot.zero? ? start : nil }
         end
         add_game_pads(into)
       end

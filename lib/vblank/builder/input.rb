@@ -218,9 +218,8 @@ module VBlank
 
       # Adds gamepad buttons for a button on a computer, as `computer_keys` adds keys.
       #
-      # The free ones are `:west`, `:north`, `:left_stick` and `:right_stick`. A console's X, Y or
-      # C button starts on `:west`, `:north` and the sticks, so those are free only for the other
-      # buttons.
+      # The free ones are `:west`, `:north`, `:left_stick` and `:right_stick`. A console's X button
+      # starts on `:north`, and its Y or C button on `:west`, so there those two are not free.
       #
       # ```ruby
       # computer_gamepad a: :west

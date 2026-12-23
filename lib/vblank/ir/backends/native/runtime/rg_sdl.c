@@ -224,8 +224,7 @@ _Static_assert(BUTTONS == RG_WINDOW_BUTTONS, "the window and the runtime count t
 
 /* The gamepad the keyboard presses has the console's own layout whatever a player has chosen for
  * a real one: A on the right, B below it. Console buttons in the order rg_runtime.h numbers them.
- * Y and C are both the left face button, as they start on a real one: only the one the console has
- * is read. */
+ * C is the left face button, and so is Y except beside a C, as on a real one (RG_Y_PAD_BUTTON). */
 static const SDL_GamepadButton keyboard_pad_buttons[BUTTONS] = {
   SDL_GAMEPAD_BUTTON_EAST,           /* a */
   SDL_GAMEPAD_BUTTON_SOUTH,          /* b */
@@ -238,7 +237,7 @@ static const SDL_GamepadButton keyboard_pad_buttons[BUTTONS] = {
   SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, /* r */
   SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,  /* l */
   SDL_GAMEPAD_BUTTON_NORTH,          /* x */
-  SDL_GAMEPAD_BUTTON_WEST,           /* y */
+  (SDL_GamepadButton)RG_Y_PAD_BUTTON, /* y */
   SDL_GAMEPAD_BUTTON_WEST,           /* c */
   SDL_GAMEPAD_BUTTON_INVALID,        /* l2: no button; its key reaches player 1 directly */
   SDL_GAMEPAD_BUTTON_INVALID,        /* r2: the same */
@@ -869,6 +868,7 @@ static void load_settings(const char *asked, int usual_files_asked) {
   rg_window_use_key_names(scancode_name, scancode_named);
   rg_window_use_game_controls(rg_game_controls);
   rg_window_use_console_buttons(RG_CONSOLE_BUTTONS);
+  rg_window_use_y_pad(RG_Y_PAD_BUTTON, RG_Y_ON_ITS_OWN_LINE);
   rg_window_use_defaults();
   char said[2048] = "";
 
@@ -2678,6 +2678,7 @@ static void print_usage(const char *program) {
   rg_window_use_key_names(scancode_name, scancode_named);
   rg_window_use_game_controls(rg_game_controls);
   rg_window_use_console_buttons(RG_CONSOLE_BUTTONS);
+  rg_window_use_y_pad(RG_Y_PAD_BUTTON, RG_Y_ON_ITS_OWN_LINE);
   rg_window_use_defaults();
 
   printf("Usage: %s [options]\n\n", name);

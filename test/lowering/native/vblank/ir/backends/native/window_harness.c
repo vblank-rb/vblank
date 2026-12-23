@@ -79,6 +79,7 @@ int main(void) {
     const char *c = words[0];
     int n = count > 1 ? atoi(words[1]) : 0;
     if (!strcmp(c, "reset")) rg_window_use_defaults();
+    else if (!strcmp(c, "y_pad")) rg_window_use_y_pad(n, atoi(words[2])); /* before "console" */
     else if (!strcmp(c, "console")) {
       /* The console's buttons, by their names in the settings file. The window starts again. */
       uint32_t buttons = 0;

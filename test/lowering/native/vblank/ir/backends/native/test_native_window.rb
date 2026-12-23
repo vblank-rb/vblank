@@ -247,11 +247,29 @@ class TestNativeWindow < Minitest::Test
 
   # --- the buttons only some consoles have: X, Y and C (Live::Settings has the same rules) ---
 
-  GENESIS = "console a b c start right left up down"
+  GENESIS = "console a b c start right left up down x y"
+  # What a Genesis build tells the window about its Y (RG_Y_PAD_BUTTON, RG_Y_ON_ITS_OWN_LINE).
+  GENESIS_Y = "y_pad 10 1"
   SUPER_NINTENDO = "console a b select start right left up down r l x y"
 
   def test_a_genesis_window_presses_c_with_the_c_key_and_the_left_face_button
     assert_equal ["button c", "west", "C / west", "none"], ask(GENESIS, "owner C", "pad_of c", "button_text c", "owner Backspace")
+  end
+
+  def test_a_genesis_windows_y_starts_on_the_right_shoulder_under_a_line_of_its_own
+    said = ask(GENESIS_Y, GENESIS, "pad_of y", "pad_of c", "write")
+
+    assert_equal ["right shoulder", "west"], said.first(2)
+    assert_includes said.join("\n"), "pad.genesis_y = right_shoulder\n"
+    refute_match(/^pad\.y = /, said.join("\n"))
+  end
+
+  def test_a_genesis_window_writes_back_the_other_consoles_y_as_it_was_read
+    said = ask(GENESIS_Y, GENESIS, "read", "pad.y = north", ".", "pad_of y", "write")
+
+    assert_includes said, "right shoulder"
+    assert_includes said.join("\n"), "pad.genesis_y = right_shoulder\n"
+    assert_includes said.join("\n"), "pad.y = north\n"
   end
 
   def test_a_super_nintendo_window_presses_x_with_w_and_y_with_q

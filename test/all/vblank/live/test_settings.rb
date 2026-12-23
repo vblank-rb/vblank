@@ -261,6 +261,16 @@ class TestSettings < Minitest::Test
 
   # --- the buttons only some consoles have: X, Y and C ---
 
+  # A console's buttons each start on a gamepad button of their own, so one press is one button.
+  def test_no_console_starts_two_buttons_on_one_gamepad_button
+    VBlank::Console::KITS.each_key do |console|
+      pads = for_console(console).pad_map
+      buttons = VBlank::Console.described(console).buttons
+
+      assert_equal buttons.sort, pads.values.sort, "#{console}: a button lost its gamepad button to another"
+    end
+  end
+
   # A Genesis pad's C is the C key, beside Z and X, and the left face button; a Super Nintendo's X
   # and Y are W and Q, above the shoulders, and the top and left face buttons, where its own
   # controller has them.
@@ -270,6 +280,33 @@ class TestSettings < Minitest::Test
     assert_equal [:c], settings.buttons_held { |key| key == 6 }
     assert_equal :c, settings.pad_map[2]
     assert_equal :c, settings.button_of_key(6)
+  end
+
+  # The Genesis has a Y beside its C, so its Y starts on the right shoulder and is kept on a line
+  # of its own.
+  def test_a_genesis_windows_y_starts_on_the_right_shoulder_under_a_line_of_its_own
+    settings = for_console(:genesis)
+
+    assert_equal :y, settings.pad_map[10]
+    assert_includes settings.text, "pad.genesis_y = right_shoulder\n"
+    refute_match(/^pad\.y = /, settings.text)
+  end
+
+  # An old file, or one another console's window wrote, holds "pad.y = west". The Genesis window
+  # does not read it, and writes it back.
+  def test_neither_consoles_y_line_undoes_the_others
+    genesis = for_console(:genesis)
+    genesis.read("pad.y = west\npad.c = west\n")
+
+    assert_equal %i[y c], [genesis.pad_map[10], genesis.pad_map[2]]
+    assert_includes genesis.text, "pad.y = west\n"
+
+    snes = for_console(:snes)
+    snes.read(genesis.text.sub("pad.genesis_y = right_shoulder", "pad.genesis_y = north"))
+
+    assert_equal %i[y r], [snes.pad_map[2], snes.pad_map[10]]
+    assert_includes snes.text, "pad.genesis_y = north\n"
+    assert_includes snes.text, "pad.y = west\n"
   end
 
   def test_a_super_nintendo_window_presses_x_with_w_and_y_with_q
