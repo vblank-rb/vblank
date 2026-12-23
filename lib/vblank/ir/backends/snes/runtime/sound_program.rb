@@ -1787,7 +1787,8 @@ module VBlank
               ports = Sound::PORTS
               effected = !plan.effects.empty?
               steps = !(wobbles_at.nil? && shapes_at.nil? && slides_at.nil? && swells_at.nil?)
-              emit_wake(spc, ports, levels, effected, timer: timer, keeps_last: keeps_last, at_rows: at_rows, lanes: lanes)
+              emit_wake(spc, ports, levels, effected, timer: timer, keeps_last: keeps_last, at_rows: at_rows, lanes: lanes,
+                                                    ends: !ends.nil?)
               opened = opening_bytes(openings, levels)
               emit_switch(spc, opened, steps, lanes&.songs?, ends: !ends.nil?, lane_levels: lanes&.levels?, timer: !timer.nil?)
               emit_part_walk(spc, rows_at, levels, plan, steps, fades, drum_swells: drum_swells, lanes: lanes, ends: !ends.nil?, sides_at: sides_at,
@@ -1832,7 +1833,7 @@ module VBlank
               end
             end
 
-            def emit_wake(spc, ports, levels, effected, timer: nil, keeps_last: false, at_rows: false, lanes: nil)
+            def emit_wake(spc, ports, levels, effected, timer: nil, keeps_last: false, at_rows: false, lanes: nil, ends: false)
               spc.instance_eval do
                 label "frame_command"
                 if levels
@@ -1877,7 +1878,7 @@ module VBlank
                     mov abs("timer_first_pending"), :a
                     label "timer_first_done"
                   end
-                  SoundProgram.emit_effects_count_stepped(self, timer)
+                  SoundProgram.emit_effects_count_stepped(self, timer, ends: ends)
                 end
                 SoundProgram.emit_phase_mark(self, :deciding)
                 if effected # the asks taken in before the mark, against the last wake's state
@@ -4781,14 +4782,14 @@ module VBlank
             # TempoCount#stepped): it adds +timer+'s step, and where it comes round (the carry out of its 16
             # bits) the effects have a tick, left in "effects_tick" for the walk. A driver that names no
             # tempo for the effects ticks them on every wake, and keeps no count.
-            def self.emit_effects_count_stepped(spc, timer)
+            def self.emit_effects_count_stepped(spc, timer, ends: false)
               return unless timer.counts_effects?
               if timer.on_song_tempo # the song's count steps here, after the song's start sets it, so the effects' tick is known to the asks
-                emit_song_count_started(spc, timer)
+                emit_song_count_started(spc, timer, ends: ends)
                 spc.call("song_count_stepped")
                 return
               end
-              return emit_effects_count_stepped_with_share(spc, timer) if timer.count_at_song_start
+              return emit_effects_count_stepped_with_share(spc, timer, ends: ends) if timer.count_at_song_start
 
               step = timer.effect_step
               spc.instance_eval do
@@ -4818,19 +4819,10 @@ module VBlank
             # In a driver whose effects tick on the song's count (`effects_tempo: :song`), the wake's start: a switch to a
             # song, seen before the wake's count steps (song_count_stepped, after the switch), sets the song's count and its
             # share to the driver's figure, where the driver names one (Reference::Player#step_tempo_counts).
-            def self.emit_song_count_started(spc, timer)
+            def self.emit_song_count_started(spc, timer, ends:)
               start = timer.count_at_song_start or return
+              emit_song_start_test(spc, "song_start", ends: ends)
               spc.instance_eval do
-                mov :a, direct(ASKED_SONG)
-                beq "song_start_unset"
-                mov :a, direct(ASKED_STOPS)
-                and_ :a, imm(STOPS_FIELD >> 8)
-                cmp :a, direct(STOPS_SEEN)
-                bne "song_start_set"
-                mov :a, direct(ASKED_SONG)
-                cmp :a, direct(PLAYING)
-                beq "song_start_unset"
-                label "song_start_set"
                 mov :a, imm(start & 0xFF)
                 mov abs("song_count_low"), :a
                 mov abs("effects_share_low"), :a
@@ -4841,11 +4833,38 @@ module VBlank
               end
             end
 
+            # Goes on where a song starts on this wake, and to +label+_unset where none does:
+            # the switch the wake is about to make (frame_switch), seen before the count steps. A
+            # song that played once and is still named, with no stop, starts nothing, as it ends
+            # (SONG_ENDING in PLAYING) and after (SONG_ENDED, kept where +ends+, a game with one).
+            def self.emit_song_start_test(spc, label, ends:)
+              spc.instance_eval do
+                mov :a, direct(ASKED_SONG)
+                beq "#{label}_unset"
+                mov :a, direct(ASKED_STOPS)
+                and_ :a, imm(STOPS_FIELD >> 8)
+                cmp :a, direct(STOPS_SEEN)
+                bne "#{label}_set"
+                mov :a, direct(PLAYING)
+                and_ :a, imm(SONG_ENDING - 1)
+                cmp :a, direct(ASKED_SONG)
+                beq "#{label}_unset"
+                if ends
+                  mov :a, direct(PLAYING)
+                  bne "#{label}_set"
+                  mov :a, direct(SONG_ENDED)
+                  cmp :a, direct(ASKED_SONG)
+                  beq "#{label}_unset"
+                end
+                label "#{label}_set"
+              end
+            end
+
             # The effects' count where a song's start sets it (Reference::Player#step_tempo_counts, in the SPC700
             # assembler +spc+): a switch to a song, seen before the wake's count steps, sets the count and its
             # share to the driver's figure. The count adds its share while that is not nought, and its step
             # after; a tick clears the share (Reference::Player::TempoCount#stepped).
-            def self.emit_effects_count_stepped_with_share(spc, timer)
+            def self.emit_effects_count_stepped_with_share(spc, timer, ends:)
               step = timer.effect_step
               start = timer.count_at_song_start
               loaded = lambda do |name|
@@ -4863,17 +4882,8 @@ module VBlank
                   label "effects_added_#{name}"
                 end
               end
+              emit_song_start_test(spc, "effects_start", ends: ends)
               spc.instance_eval do
-                mov :a, direct(ASKED_SONG) # a switch to a song is coming this wake: the start sets the count
-                beq "effects_start_unset"
-                mov :a, direct(ASKED_STOPS)
-                and_ :a, imm(STOPS_FIELD >> 8)
-                cmp :a, direct(STOPS_SEEN)
-                bne "effects_start_set"
-                mov :a, direct(ASKED_SONG)
-                cmp :a, direct(PLAYING)
-                beq "effects_start_unset"
-                label "effects_start_set"
                 mov :a, imm(start & 0xFF)
                 mov abs("effects_count_low"), :a
                 mov abs("effects_share_low"), :a
