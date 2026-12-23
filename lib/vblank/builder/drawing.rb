@@ -834,8 +834,9 @@ module VBlank
       #
       # The number is a whole number from 0 to 31, or a variable or a calculation that is one. A
       # number the game works out is held to 0..31. The fade covers every colour on the screen,
-      # also one that `draw_with` or `recolor` puts on while the fade is on. A console that does not
-      # make it refuses it: its page says which it does.
+      # also one that `draw_with` or `recolor` puts on while the fade is on. Every console makes it.
+      # The one screen that cannot is the Advance's plain `screen :bitmap`, which keeps a colour in
+      # every pixel, so there write `screen :bitmap, tear_free: true`.
       #
       # In one pass, the last `fade` or `tint` written is the one in force, of any kind. A running
       # `fade_out`, `fade_in` or `flash_screen` writes its own fade once a frame, before your
@@ -843,16 +844,6 @@ module VBlank
       # replaced on the next frame. These verbs and `fade_level` count in percentages and do not
       # read `by:`. To bring the screen back from `by:`, use `back_by:` or `by: 0`. A `fade_in`
       # after `by: 31` shows the whole picture at once, as it does after `fade :white, 100`.
-      #
-      # A game for more consoles can choose with `built_for?`:
-      #
-      # ```ruby
-      # if built_for?(:gbc)
-      #   fade :white, by: n
-      # else
-      #   fade :white, n * 100 / 31
-      # end
-      # ```
       #
       # * `toward` - `:black` or `:white`.
       # * `amount` - how far, from 0 to 100: a number, a variable or a calculation. A fraction asks

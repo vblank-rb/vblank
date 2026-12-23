@@ -1,13 +1,13 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require "fade_by_steps_tests"
+require "fade_by_steps_rule"
 
-# The tests of FadeByStepsTests on the Super Nintendo, and what only that console has: its fade to
-# black by percentage is the display's brightness, which a fade by steps of a channel does not use.
-# A game that has both goes from one to the other.
+# What only the Super Nintendo has of a fade by steps: its fade to black by percentage is the
+# display's brightness, which a fade by steps of a channel does not use. A game that has both goes
+# from one to the other.
 class TestFadeByStepsOnTheSuperNintendo < Minitest::Test
-  include FadeByStepsTests
+  include FadeByStepsRule
 
   BRICK = [3, 17, 29].freeze
 
@@ -72,12 +72,14 @@ class TestFadeByStepsOnTheSuperNintendo < Minitest::Test
       r, g, b = BRICK.map { |c| VBlank::IR::Backends::FadeSteps.dimmed(c, level) }
       r | (g << 5) | (b << 10)
     end
-    stepped = (0..31).map { |n| color_of(BRICK, :black_by, n) }
+    # A fade by channel goes out by steps of the 31 and comes back by as many back from black.
+    out = (0..31).map { |n| color_of(BRICK, :black_by, n) }
+    back = (0..31).map { |n| color_of(BRICK, :black_back, n) }
     plain = color_of(BRICK, nil, 0)
 
     # Each window is from the pass that asks for a fade to before the next one does.
-    { 2 => [dimmed, stepped], 14 => [dimmed, stepped], 26 => [stepped, dimmed], 38 => [stepped, dimmed],
-      50 => [dimmed, stepped], 62 => [dimmed, stepped] }.each do |pass, (look, other)|
+    { 2 => [dimmed, out], 14 => [dimmed, out], 26 => [out, dimmed], 38 => [back, dimmed],
+      50 => [dimmed, out], 62 => [dimmed, out] }.each do |pass, (look, other)|
       window = seen[pass, 10]
       assert_empty window - look, "from pass #{pass}: #{window.inspect}"
       refute_empty window - other, "from pass #{pass}, the looks differ: #{window.inspect}"

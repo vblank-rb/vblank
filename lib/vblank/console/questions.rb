@@ -18,21 +18,9 @@ module VBlank
       # +verb+ whose answer has the words, what the line asks for in +words+, and +can+: whether the
       # console has the part asked for, or nil where the verb's own answer decides.
       # +reason+, when given, is what the refusal says in place of the verb's whole answer.
-      # +unmade+ marks a part the console's build does not make yet, which the refusal says in those
-      # words, with +reason+ as what to do, rather than that the console cannot.
-      Question = Data.define(:verb, :words, :can, :reason, :unmade) do
-        def initialize(verb:, words:, can:, reason: nil, unmade: false) = super
+      Question = Data.define(:verb, :words, :can, :reason) do
+        def initialize(verb:, words:, can:, reason: nil) = super
       end
-
-      # What to do about `fade ..., by:` on a console whose build does not make it yet.
-      FADE_BY_CHANNEL_NOT_MADE = "To fix this, give `fade` a percentage. A game for more " \
-                                 "consoles can keep `by:` for the ones that make it, chosen with " \
-                                 "`built_for?`."
-
-      # The same for a timed fade with `by_channel: true`, which is played with `fade ..., by:`.
-      TIMED_FADE_BY_CHANNEL_NOT_MADE = "To fix this, remove `by_channel:`. A game for more " \
-                                       "consoles can keep it for the ones that make it, chosen " \
-                                       "with `built_for?`."
 
       # Why a fade by steps of a channel cannot be made beside a painted screen that holds colours.
       NO_COLOR_LIST_TO_STEP = "a plain `screen :bitmap` keeps a colour in every pixel, so it has no list " \
@@ -98,19 +86,17 @@ module VBlank
       # The names of the status bars of the program +root+.
       def bar_names(root) = root.walk.filter_map { |named| named.name if named.kind == :background && named.bar? }
 
-      # A fade held to part of the screen, or one that counts a channel's steps (`by:`, `back_by:`).
+      # A fade held to part of the screen, or one that counts a channel's steps (`by:`, `back_by:`)
+      # beside a painted screen that keeps a colour in every pixel.
       def fade_question(node, console)
         if node.channel_direction
           # A timed fade's own lines ask nothing: the line that wrote the fade is asked instead
           # (#timed_fade_question), so the refusal is at the game's line and names what it wrote.
-          return if in_timed_fade_routine?(node)
+          return if in_timed_fade_routine?(node) || !colors_in_pixels?(node, console)
 
           words = "This line fades each of red, green and blue by a number of steps " \
                   "(`#{node.channel_direction}:`)"
-          return Question.new(:fade, words, false, NO_COLOR_LIST_TO_STEP) if colors_in_pixels?(node, console)
-
-          return Question.new(verb: :fade, words: words, can: console.fades_by_channel,
-                              reason: FADE_BY_CHANNEL_NOT_MADE, unmade: true)
+          return Question.new(:fade, words, false, NO_COLOR_LIST_TO_STEP)
         end
 
         Question.new(:fade, "This line fades part of the screen", console.blends) if node.under || node.reaches
@@ -121,14 +107,11 @@ module VBlank
         pack = Effects::Packs::ScreenFade
         return unless node.var == pack::COLOR && node.value.kind == :int
         return unless pack::BY_CHANNEL_CODES.value?(node.value.value)
-        return if in_timed_fade_routine?(node)
+        return if in_timed_fade_routine?(node) || !colors_in_pixels?(node, console)
 
         words = "This line fades each of red, green and blue by a number of steps " \
                 "(`by_channel: true`)"
-        return Question.new(:fade, words, false, NO_COLOR_LIST_FOR_TIMED_FADE) if colors_in_pixels?(node, console)
-
-        Question.new(verb: :fade, words: words, can: console.fades_by_channel,
-                     reason: TIMED_FADE_BY_CHANNEL_NOT_MADE, unmade: true)
+        Question.new(:fade, words, false, NO_COLOR_LIST_FOR_TIMED_FADE)
       end
 
       # Does the program of +node+ show a painted screen that holds a colour in every pixel on

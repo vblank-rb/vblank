@@ -164,7 +164,8 @@ module VBlank
         # fade :white, by: step
         # ```
         #
-        # A console that does not make a fade by channel refuses it: its page says which it does.
+        # Every console makes a fade by channel. The one screen that cannot is the Advance's plain
+        # `screen :bitmap`, so there write `screen :bitmap, tear_free: true`.
         #
         # * `color` - the colour to fade toward. The default is black.
         # * `duration:` - how long the fade takes, in seconds. The default is half a second.

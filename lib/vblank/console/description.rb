@@ -71,10 +71,9 @@ module VBlank
     # +blends+ marks whether its display can mix colours as it draws —
     # fade the finished picture, mix one layer into another — rather than only change the colours
     # in its lists. +fades_by_brightness+ marks whether a fade to black is its display's own brightness,
-    # in the sixteen levels Backends::FadeSteps.dimmed gives. +fades_by_channel+ marks whether its
-    # build makes `fade ..., by:` and `back_by:`, which move every channel of every colour the same
-    # number of steps. +holds_colors_on_bitmap+ marks a console whose plain `screen :bitmap` keeps a
-    # colour in every pixel, with no list of colours to change (the Advance's mode 3).
+    # in the sixteen levels Backends::FadeSteps.dimmed gives. +holds_colors_on_bitmap+ marks a
+    # console whose plain `screen :bitmap` keeps a colour in every pixel, with no list of colours to
+    # change (the Advance's mode 3).
     # +mixes_by_half+ marks whether, without blending by degrees, it can still show a
     # layer half see-through — the Super Nintendo's colour math adds what is behind a layer to it
     # and halves the sum — which an amount the build rounds to an even half asks for, and nothing
@@ -222,7 +221,7 @@ module VBlank
                               :screen_of_its_own, :largest_list_bytes, :sound_unit_hz, :cycles_a_line,
                               :background_colour_zero_drawn, :save_snapshots_in_save_memory, :mix_rates, :fm_voices,
                               :sound_requests_wait_for_pass_end, :timer_requests_wait_for_pass_end,
-                              :sound_phase_read, :unused_voice_db, :fades_by_channel, :holds_colors_on_bitmap,
+                              :sound_phase_read, :unused_voice_db, :holds_colors_on_bitmap,
                               :own_build_name, :own_sentence_name,
                               :timer_makes_at_call_requests, :blank_wake_makes_at_call_requests, :timer_at_call_requests_unstamped, :timer_takes_effects_at_call, :call_rounds_ticks, :timer_hears_last_request_alone,
                               :timer_rows_end_with_frame, :sound_timer_rate, :sound_timer_by_default, :frame_rate_wake_from_blank,
@@ -424,7 +423,7 @@ module VBlank
                      timer_requests_wait_for_pass_end: false, timer_makes_at_call_requests: true,
                      blank_wake_makes_at_call_requests: false, timer_at_call_requests_unstamped: false,
                      timer_takes_effects_at_call: false, call_rounds_ticks: false,
-                     timer_hears_last_request_alone: true, timer_rows_end_with_frame: false, fades_by_channel: false, holds_colors_on_bitmap: false,
+                     timer_hears_last_request_alone: true, timer_rows_end_with_frame: false, holds_colors_on_bitmap: false,
                      own_build_name: nil, own_sentence_name: nil,
                      sound_timer_rate: nil, sound_timer_by_default: false, frame_rate_wake_from_blank: false, mix_lines_before_blank: 0, sound_walks_every_due_tick: false,
                      sound_most_ticks_a_wake: nil, sound_shapes_step_by_time: false,
@@ -583,7 +582,7 @@ module VBlank
                               bar_is_a_background: true, bar_shares_display: true,
                               changes_cells_while_drawing: true,
                               blends: true, fades_by_brightness: false, mixes_by_half: false, subtracts_behind: false, list_colors: 16, color_bits: 5, painted_pages: 2, clock_keeps_date: true, clock_always_present: false,
-                              fades_by_channel: true, holds_colors_on_bitmap: true,
+                              holds_colors_on_bitmap: true,
                               # 228 lines of 1232 cycles: 160 drawn, and 68 the gap after. A plain
                               # sound driver wakes twice a frame. The Advance's own habit is once a
                               # frame: its common driver (MP2K) is called once from the vertical
@@ -643,7 +642,6 @@ module VBlank
     # background, nothing that turns, lists of four colours, and a clock that counts days. What
     # each verb does on it is Console::ColorAnswers's to say.
     COLOR = Description.new(name: :gbc, title: "Game Boy Color", screen_width: 160, screen_height: 144, narrow_list_slots: true,
-                            fades_by_channel: true,
                             sound_phase_read: :color,
                             # The pop of the Color's chip as a voice's sound is switched on,
                             # measured in libmgba beside the power-on settling on a voice the game
@@ -784,7 +782,6 @@ module VBlank
                                      # Advance's sixteen steps, so a fade is walked colour by colour.
                                      changes_cells_while_drawing: false,
                                      blends: false, fades_by_brightness: true, mixes_by_half: true, subtracts_behind: true, list_colors: 16, color_bits: 5,
-                                     fades_by_channel: true,
                                      # A painted screen is copied whole to the console before it
                                      # is shown, as the Color's is.
                                      painted_pages: 1, clock_keeps_date: false, clock_always_present: false,
@@ -870,7 +867,6 @@ module VBlank
     # (Genesis::Runtime::Frame#emit_team_player_read). What each verb does on it is
     # Console::GenesisAnswers's to say.
     GENESIS = Description.new(name: :genesis, title: "Sega Genesis", screen_width: 320, screen_height: 224,
-                              fades_by_channel: true,
                               buttons: %i[a b c start right left up down x y].freeze, controllers: 5,
                               holds_background_above_row: false, background_box: nil, cells_in_front: true,
                               sprites_over_cells_in_front: true, save_memories: GENESIS_SAVE_MEMORIES, glides_recordings: true,
@@ -966,7 +962,6 @@ module VBlank
     # by a graphics chip with no limit of sprites on a row, colours of fifteen bits and lists of 256 of them.
     # What each verb does on it is Console::PS1Answers's to say.
     PLAYSTATION = Description.new(name: :ps1, title: "PlayStation", screen_width: 320, screen_height: 240,
-                                  fades_by_channel: true,
                                   # An NTSC frame is 263 lines (psx-spx, "GPU Timings").
                                   cycles_a_line: Rational(566_122, 263),
                                   buttons: %i[a b select start right left up down r l x y l2 r2].freeze,
@@ -1072,7 +1067,6 @@ module VBlank
     # Backends::DOS.
     DOS = Description.new(name: :dos, title: "DOS", own_build_name: "the DOS build",
                           own_sentence_name: "DOS",
-                          fades_by_channel: true,
                           screen_width: 320, screen_height: 200,
                           buttons: %i[a b select start right left up down r l].freeze, controllers: 1,
                           # A background is pixels in the processor's own picture, so it is held to a box

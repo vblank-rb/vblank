@@ -2,16 +2,15 @@
 
 require "test_helper"
 require "differential"
+require "fade_by_steps_rule"
 
 # `fade :white, by: n` and `back_by: n`: each of red, green and blue moves the same number of its
 # 31 and stops at the end. Checked against the rule worked out here from the colours, and by each
-# run's checked player against the interpreter on every frame. Every console that makes it plays
-# these (test/console/<console>/vblank/builder/); what only one console has is in its own file.
-module FadeByStepsTests
-  include SharedConstants
+# run's checked player against the interpreter on every frame.
+class TestFadeBySteps < Minitest::Test
+  include FadeByStepsRule
   include Differential
 
-  TOP = 31
   # Colours whose channels sit at different heights, so each arrives on a frame of its own.
   FIELD_LISTS = {
     c0: [[0, 0, 0], [3, 17, 29], [31, 0, 9], [12, 26, 1]],
@@ -25,9 +24,10 @@ module FadeByStepsTests
   # The kinds a pass can ask for, by their number in the script.
   KINDS = { white_by: 1, white_back: 2, black_by: 3, black_back: 4, percent_white: 5, percent_black: 6, tint_red: 7 }.freeze
   SPRITE_AT = [64, 40].freeze
-  # Where to look, and whose colour in which place is there: the field's three places, the bar
-  # that shares the field's colours, the sprite, and the backdrop.
-  POINTS = { field1: [1, 1], field2: [3, 1], field3: [5, 1], bar1: [1, 137], bar3: [5, 137],
+  # Where to look, and whose colour in which place is there: the field's three places, two places
+  # low on the screen (the field, or the bar that shares its colours in the game that has one), the
+  # sprite, and the backdrop.
+  POINTS = { field1: [1, 1], field2: [3, 1], field3: [5, 1], low1: [1, 137], low3: [5, 137],
              sprite: [65, 41], backdrop: [1, 9] }.freeze
 
   # One pass of the script: the fade said (KINDS, or nil for none said), how far, the field's
@@ -36,7 +36,7 @@ module FadeByStepsTests
 
   private def step(kind, amount, colouring: 0, sprite: 0) = Pass.new(kind, amount, colouring, sprite)
 
-  private def game(script, &each_pass)
+  private def game(script, bar: false)
     kinds = script.map { |p| p.kind ? KINDS.fetch(p.kind) : 0 }
     amounts = script.map(&:amount)
     colourings = script.map(&:colouring)
@@ -52,7 +52,7 @@ module FadeByStepsTests
       image :blob, width: 8, height: 8, colors: :plain, places: [1] * 64
       tiles :ground, "#" => :stripes
       field = background :field, tiles: :ground, map: ["#" * 32, " " * 32] + Array.new(30) { "#" * 32 }
-      status_bar :score, tiles: :ground, map: ["#" * 32] * 1, top: 136, shares_colors_with: field
+      status_bar :score, tiles: :ground, map: ["#" * 32] * 1, top: 136, shares_colors_with: field if bar
       guy = sprite :blob, at: SPRITE_AT
       kind_of = table :kinds, kinds
       amount_of = table :amounts, amounts
@@ -81,41 +81,28 @@ module FadeByStepsTests
     builder.program
   end
 
-  # The rule, for one channel +c+: `by:` walks c toward the far end, `back_by:` walks the far end
-  # back toward c. Each stops where it was going.
-  private def ruled(channel, kind, n)
-    n = n.clamp(0, TOP)
-    case kind
-    when :white_by then [channel + n, TOP].min
-    when :white_back then [TOP - n, channel].max
-    when :black_by then [channel - n, 0].max
-    when :black_back then [n, channel].min
-    end
-  end
-
-  # +color+ as the console shows it: cut to the bits its description says it keeps.
-  private def shown(color) = VBlank::Console.described(console).shown(color)
-
-  private def color_of(rgb, kind, n)
-    r, g, b = rgb.map { |c| kind ? ruled(c, kind, n) : c }
-    shown(r | (g << 5) | (b << 10))
-  end
-
-  private def expected(pass, kind, amount)
-    field = FIELD_LISTS.values[pass.colouring]
-    sprite = SPRITE_LISTS.values[pass.sprite]
-    { field1: field[1], field2: field[2], field3: field[3], bar1: field[1], bar3: field[3],
+  # What the frame of the pass at +at+ shows. A fade is in the picture of the pass that said it.
+  # A change of colouring is made in the gap between frames, which on a console that places its
+  # sprites after the wait is a frame later (`framework_drawing_lag`).
+  private def expected(script, at, kind, amount)
+    drawn = script[[at - framework_drawing_lag, 0].max]
+    field = FIELD_LISTS.values[drawn.colouring]
+    sprite = SPRITE_LISTS.values[drawn.sprite]
+    { field1: field[1], field2: field[2], field3: field[3], low1: field[1], low3: field[3],
       sprite: sprite[1], backdrop: [0, 0, 0] }.transform_values { |rgb| color_of(rgb, kind, amount) }
   end
 
   # The points read at each frame of a run of +script+, by the pass the frame shows.
-  private def pictures(script)
+  private def pictures(script, bar: false)
     player = game_player
     seen = {}
     player.each_vblank do |_frame|
+      # The last pass of a script is run again on each frame after it, so its first frame is kept.
+      next if player[:shown] == script.length - 1 && seen.key?(player[:shown])
+
       seen[player[:shown]] = POINTS.transform_values { |(x, y)| player.screen.pixel(x, y) }
     end
-    player.run(game(script), frames: script.length + 3)
+    player.run(game(script, bar: bar), frames: script.length + 3)
     seen
   end
 
@@ -124,7 +111,7 @@ module FadeByStepsTests
       pass = script[at]
       next unless %i[white_by white_back black_by black_back].include?(pass.kind)
 
-      assert_equal expected(pass, pass.kind, pass.amount), seen.fetch(at),
+      assert_equal expected(script, at, pass.kind, pass.amount), seen.fetch(at),
                    "pass #{at}: #{pass.kind} #{pass.amount}, colouring #{pass.colouring}"
     end
   end
@@ -155,12 +142,17 @@ module FadeByStepsTests
     end
   end
 
-  def test_all_white_to_no_fade_shows_the_new_colours_at_once
+  def test_a_status_bar_in_the_fields_colours_fades_with_it
+    script = every_amount.select { |pass| [0, 7, 16, TOP].include?(pass.amount) }
+    assert_passes_show(script, pictures(script, bar: true))
+  end
+
+  def test_all_white_to_no_fade_shows_the_new_colours
     script = [step(:white_by, TOP)] * 3 + [step(:white_by, TOP, colouring: 1)] * 2 +
              [step(:white_by, 0, colouring: 2, sprite: 1)] * 3
     seen = pictures(script)
     assert_passes_show(script, seen)
-    assert_equal color_of(FIELD_LISTS[:c2][1], nil, 0), seen.fetch(5)[:field1]
+    assert_equal color_of(FIELD_LISTS[:c2][1], nil, 0), seen.fetch(5 + framework_drawing_lag)[:field1]
   end
 
   # 10 of the new kinds and 10 of the percentage form are three different pictures, and the last
@@ -170,15 +162,18 @@ module FadeByStepsTests
       step(:white_by, 10), step(:white_back, 10), step(:percent_white, 10), step(:white_by, 10),
       step(:percent_white, 10), step(:white_back, 10), step(:black_by, 10), step(:black_back, 10),
       step(:percent_black, 10), step(:tint_red, 10), step(:white_by, 10), step(:tint_red, 10),
+      # The same fade asked for again after another kind took its place.
+      step(:black_by, 7), step(:percent_black, 100), step(:black_by, 7),
+      step(:white_by, 7), step(:percent_white, 100), step(:white_by, 7),
       step(:white_back, 21), step(:white_by, 21), step(:percent_white, 0), step(:white_by, 0)
     ]
     seen = pictures(script)
     assert_passes_show(script, seen)
-    # A percentage is a share of the way to white: 10 of 100 is a sixteenth, rounded down, so a
-    # channel of 3 gains 1 and one of 29 gains nothing.
-    r, g, b = FIELD_LISTS[:c0][1]
-    share = [r, g, b].map { |c| c + ((TOP - c) / 16) }
-    assert_equal shown(share[0] | (share[1] << 5) | (share[2] << 10)), seen.fetch(2)[:field1], "the percentage form"
+    # A percentage is a share of the way to white, rounded as each console rounds it, so the
+    # answer for it here is what the same game shows told that fade and nothing before it.
+    alone = pictures([step(:percent_white, 10)] * script.length)
+    assert_equal alone.fetch(2), seen.fetch(2), "the percentage form"
+    assert_equal 3, seen.values_at(0, 1, 2).uniq.length, "ten of each of the three is a picture of its own"
   end
 
   def test_an_amount_worked_out_as_the_game_runs_is_held_to_its_ends
@@ -281,18 +276,27 @@ module FadeByStepsTests
 
   # A painted screen, the tear-free one, whose colours come from a list on every console.
   def test_a_painted_screen_fades_by_steps
+    # On the Advance a palette is shown as soon as it is written and a page only at the flip, so
+    # while a fade moves the cartridge's screen is a pass ahead of the interpreter's, a percentage
+    # fade too. There the fade holds eight passes at each step, and is compared while it holds.
+    held = console == :gba
     builder = Builder.new(options: VBlank::Cartridge::Options.new(console: console))
     builder.instance_eval do
       screen :bitmap, tear_free: true
-      clear_screen rgb(3, 17, 29)
       pass = var :pass, 0
       game_loop do
-        fade :white, by: pass
+        # Painted on every pass: a screen kept in two pages shows the other one next.
+        clear_screen rgb(3, 17, 29)
+        if held
+          fade :white, by: (pass / 8) * 8
+        else
+          fade :white, by: pass
+        end
         pass += 1
       end
     end
     builder.finalize_program
-    [1, 5, 16, 34].each do |frames|
+    (held ? [5, 13, 21, 37] : [1, 5, 16, 34]).each do |frames|
       assert_backends_agree(builder.program, frames: frames)
     end
     screen = game_player.run(builder.program, frames: 40).screen
@@ -309,7 +313,8 @@ module FadeByStepsTests
     # the start of a frame, so a fade written on every pass wins over it in either order.
     red = ((3 * 160) + (31 * 96)) / 256
     tinted = shown(red | (((17 * 160) / 256) << 5) | (((29 * 160) / 256) << 10))
-    darkened = shown((3 - 1) | ((17 - 6) << 5) | ((29 - 10) << 10))
+    # What a percentage fade leaves is each console's own rounding: the same game told it alone.
+    darkened = brick_after(14) { fade :black, 40 }
     winners = {
       fade_then_tint: tinted, tint_then_fade: stepped,
       fade_then_percent: darkened, percent_then_fade: stepped,
@@ -324,22 +329,32 @@ module FadeByStepsTests
       fade_then_fade_out: proc { fade :white, by: 9; fade_out :black, frames: 8 }
     }
     orders.each do |name, said|
-      builder = Builder.new(options: VBlank::Cartridge::Options.new(console: console))
-      builder.instance_eval do
-        screen :tiled
-        image :brick, width: 8, height: 8, data: Array.new(64, rgb(3, 17, 29))
-        tiles :ground, "#" => :brick
-        background :field, tiles: :ground, map: ["#" * 32] * 32
-        pass = var :pass, 0
-        game_loop do
-          pass += 1
-          instance_exec(&said) if pass >= 2
-        end
-      end
-      builder.finalize_program
-      [3, 5, 8, 14].each { |frames| assert_backends_agree(builder.program, frames: frames, name: "#{name} #{frames}") }
-      screen = game_player.run(builder.program, frames: 14).screen
+      program = brick_game(&said)
+      [3, 5, 8, 14].each { |frames| assert_backends_agree(program, frames: frames, name: "#{name} #{frames}") }
+      screen = game_player.run(program, frames: 14).screen
       assert_equal winners.fetch(name), screen.pixel(20, 20), "which fade wins: #{name}"
     end
   end
+
+  # A wall of bricks, told +said+ on every pass from the second.
+  private def brick_game(&said)
+    builder = Builder.new(options: VBlank::Cartridge::Options.new(console: console))
+    builder.instance_eval do
+      screen :tiled
+      image :brick, width: 8, height: 8, data: Array.new(64, rgb(3, 17, 29))
+      tiles :ground, "#" => :brick
+      background :field, tiles: :ground, map: ["#" * 32] * 32
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        instance_exec(&said) if pass >= 2
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+
+  private def brick_after(frames, &said) = game_player.run(brick_game(&said), frames: frames).screen.pixel(20, 20)
+
+  private def console = VBlank::Testing.console
 end

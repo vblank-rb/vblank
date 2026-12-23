@@ -299,8 +299,7 @@ module VBlank
         nodes = nodes.to_a
         super.reject do |refusal|
           question = Questions.question_for(refusal.node, console)
-          # a question marked unmade says so in its own words already, so it stands
-          UNMADE_VERBS.include?(question&.verb) && !question.unmade
+          UNMADE_VERBS.include?(question&.verb)
         end + see_through_refusals(see_through_layers(nodes))
       end
 

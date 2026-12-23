@@ -1,12 +1,12 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require "fade_by_steps_tests"
+require "fade_by_steps_rule"
 
-# The tests of FadeByStepsTests on the Game Boy Color, and what only the Color has: a list of
-# sprite colours numbered past a byte, and pictures that show their first colour.
+# What only the Game Boy Color has of a fade by steps: a list of sprite colours numbered past a
+# byte, and pictures that show their first colour.
 class TestFadeByStepsOnTheColor < Minitest::Test
-  include FadeByStepsTests
+  include FadeByStepsRule
 
   private def console = :gbc
 

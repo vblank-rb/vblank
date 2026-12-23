@@ -1,15 +1,10 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require "timed_fade_by_channel_tests"
 
-# The tests of TimedFadeByChannelTests on the Game Boy Color, and the one with a background whose
-# pictures show their first colour, which only the Color has.
+# A timed fade by channel over a background whose pictures show their first colour, which only the
+# Game Boy Color has.
 class TestTimedFadeByChannelOnTheColor < Minitest::Test
-  include TimedFadeByChannelTests
-
-  private def console = :gbc
-
   def test_colours_changed_while_the_screen_is_white_come_back_as_the_new_ones
     builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
     builder.instance_eval do

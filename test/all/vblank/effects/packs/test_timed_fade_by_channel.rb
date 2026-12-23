@@ -5,9 +5,8 @@ require "test_helper"
 # `fade_out`, `fade_in` and `flash_screen` with `by_channel: true`: the timed fade that counts each
 # channel's 31 steps, `fade ..., by:` on the way out and `back_by:` on the way back. The rule is
 # worked out here from the colours, and each run's checked player holds every frame to the
-# interpreter. Every console that makes it plays these
-# (test/console/<console>/vblank/effects/packs/).
-module TimedFadeByChannelTests
+# interpreter.
+class TestTimedFadeByChannel < Minitest::Test
   include SharedConstants
 
   TOP = 31
@@ -19,6 +18,13 @@ module TimedFadeByChannelTests
 
   WHITE_SCREEN = [0x7FFF] * 3
   OVER_6_FRAMES = [0, 6, 12, 18, 24, 31].freeze
+  OVER_16_FRAMES = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 31].freeze
+  # A console whose plain fade to black is its display's brightness runs every timed fade a frame
+  # longer, full on the frame after its last step, and a fade by channel keeps its time.
+  LONGER_RAMP = {
+    6 => [0, 5, 10, 15, 20, 25, 31].freeze,
+    16 => [0, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31].freeze
+  }.freeze
 
   private def picture(kind, n)
     COLOURS.map do |colour|
@@ -92,17 +98,16 @@ module TimedFadeByChannelTests
   # The rule for any length: after +k+ of a fade's +frames+ steps, the whole steps of the 31 that
   # share of the way holds.
   def test_over_other_lengths_each_frame_shows_the_share_of_the_31_it_has_reached
-    over_sixteen = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 31]
-    { 6 => OVER_6_FRAMES, 16 => over_sixteen }.each do |frames, gone|
-      BOTH_WAYS.each { |toward| assert_out_and_back(toward, frames: frames, gone: gone) }
+    [6, 16].each do |frames|
+      BOTH_WAYS.each { |toward| assert_out_and_back(toward, frames: frames, gone: steps_over(frames)) }
     end
   end
 
-  # Fully faded on the frame a plain fade is, where the console shows all 31 steps; with fewer
-  # shades each look reaches white sooner, not always on the same frame, so a fade by channel is
-  # held to be white no later than it is at full depth. And finished where `fade_level` says it is
-  # (the test of the level below). A plain fade can look finished a frame or two sooner on the way
-  # back, since an amount under one step shows as nothing; a fade by channel has a step left there.
+  # Fully faded on the frame a plain fade is, where the console shows all 31 steps. A console with
+  # fewer shades shows white before the last step, and #assert_white_from_first_white_step holds it
+  # to that frame. Finished where `fade_level` says it is (the test of the level below). A plain
+  # fade can look finished a frame or two sooner on the way back, since an amount under one step
+  # shows as nothing; a fade by channel has a step left there.
   def test_it_is_all_the_way_on_the_frame_a_plain_fade_is_and_never_goes_back
     [6, 31, 60].each do |frames|
       said = lambda do |by_channel, built_for = console|
@@ -115,9 +120,7 @@ module TimedFadeByChannelTests
       if VBlank::Console.described(console).color_bits == 5
         assert_equal plain.index(WHITE_SCREEN), stepped.index(WHITE_SCREEN), "#{frames} frames, all white"
       else
-        full_depth = watch(said.call(true, :gbc), (frames * 2) + 30, Reference.new)
-        assert_operator stepped.index(WHITE_SCREEN), :<=, full_depth.index(WHITE_SCREEN),
-                        "#{frames} frames, all white"
+        assert_white_from_first_white_step(stepped, frames)
       end
       assert_equal picture(:drawn, 0), stepped.last, "#{frames} frames, back as drawn"
       channels = stepped.map { |shown| shown.sum { |c| (c & 31) + ((c >> 5) & 31) + (c >> 10) } }
@@ -125,6 +128,23 @@ module TimedFadeByChannelTests
       assert_equal channels[0..out].sort, channels[0..out], "#{frames} frames, never back on the way out"
       assert_equal channels[out..].sort.reverse, channels[out..], "#{frames} frames, never back on the way in"
     end
+  end
+
+  private def steps_over(frames)
+    return LONGER_RAMP.fetch(frames) if VBlank::Console.described(console).fades_by_brightness
+
+    { 6 => OVER_6_FRAMES, 16 => OVER_16_FRAMES }.fetch(frames)
+  end
+
+  # The fade out has made 31 * k / (frames - 1) whole steps after k of its steps, and the screen is
+  # white at the first of those the console shows as white. So each frame up to that one is held,
+  # which puts the first white frame where the rule does.
+  private def assert_white_from_first_white_step(seen, frames)
+    steps = (0...frames).map { |k| (TOP * k) / (frames - 1) }
+    white_at = steps.index { |n| picture(:white_by, n) == WHITE_SCREEN }
+    expected = steps.first(white_at + 1).map { |n| picture(:white_by, n) }
+
+    assert_equal expected, fade_frames(seen, 2, expected), "#{frames} frames, out to all white"
   end
 
   # A length in seconds is that many frames: half a second is thirty.
@@ -146,7 +166,7 @@ module TimedFadeByChannelTests
       back = toward == :white ? :white_back : :black_back
       seen = watch(game(2 => proc { flash_screen toward, by_channel: true }), 20)
 
-      expected = [picture(:drawn, 0), *OVER_6_FRAMES.map { |n| picture(back, n) }]
+      expected = [picture(:drawn, 0), *steps_over(6).map { |n| picture(back, n) }]
       assert_equal expected, fade_frames(seen, 2, expected), toward.to_s
     end
   end
@@ -322,4 +342,6 @@ module TimedFadeByChannelTests
 
     assert_equal levels.call(false), levels.call(true)
   end
+
+  private def console = VBlank::Testing.console
 end
