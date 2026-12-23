@@ -50,8 +50,18 @@ module VBlank
           # How many colours a table of each depth holds.
           TABLE_COLORS = { 4 => 16, 8 => 256 }.freeze
 
-          # Raised when the textures need more video RAM than there is.
+          # Raised when what the game keeps beside the screen needs more video RAM than there is.
           class Full < LoweringError; end
+
+          # What a run of columns beside the screen is kept for (#reserve_columns): its name in the
+          # words of a refusal, and what to do when there is no room for it.
+          ColumnUse = Data.define(:name, :fix)
+          TILE_SHEET = ColumnUse.new(name: "the tiles of the backgrounds", fix: "use fewer different tiles")
+          SAVED_PATCHES = ColumnUse.new(name: "the saved parts of the screen", fix: "save a smaller part of the screen")
+          CAMERA_PICTURE = ColumnUse.new(name: "the picture the camera shows", fix: "do not move the camera")
+          SPRITES_PICTURE = ColumnUse.new(name: "the picture with sprites over it",
+                                          fix: "do not put sprites over the picture")
+          FADED_PICTURE = ColumnUse.new(name: "the faded or tinted picture", fix: "do not fade or tint the screen")
 
           # A colour table: its entries (each a colour as the chip reads it, 0000h the see-through one), how
           # many it may hold, and once placed, where it is. A kept table (#reserve_table) is one thing's own:
@@ -159,6 +169,7 @@ module VBlank
             @kept_rows = 0
             @first_column = FIRST_TEXTURE_COLUMN
             @extra_uploads = []
+            @column_uses = []
           end
 
           # A kept table of +capacity+ entries (16 or 256), starting as +entries+ (each a colour as the chip
@@ -209,10 +220,16 @@ module VBlank
             Array.new(sizes.length) { |i| places.fetch(i) }
           end
 
-          # +halfwords+ columns of video RAM, its whole height, kept for something only ever copied from (a sheet
-          # of tiles), past whatever is kept already and before any texture. Returns the first column. Called
+          # +halfwords+ columns of video RAM, its whole height, kept for something only ever copied
+          # from (a sheet of tiles) or copied to (a picture shown from there), past whatever is kept
+          # already and before any texture. Returns the first column. +keeps+ (a ColumnUse) says
+          # what for, so that columns past the edge of video RAM are refused in words that name it:
+          # a copy past the right edge comes round to the left, over the screen's pages. Called
           # before #allocate!, after #reserve_planes.
-          def reserve_columns(halfwords)
+          def reserve_columns(halfwords, keeps:)
+            raise Full, no_columns_message(keeps) if @first_column + halfwords > Console::PS1Hardware::VRAM_WIDTH
+
+            @column_uses |= [keeps]
             @first_column.tap { @first_column += halfwords }
           end
 
@@ -364,7 +381,8 @@ module VBlank
               top = half + ((top - half + texture.height - 1) / texture.height * texture.height) if texture.aligned
               next if top + texture.height > half + PAGE_TEXELS
 
-              return Shelf.new(top_line: top, height: texture.height, free_column: @first_column).tap { |shelf| shelves << shelf }
+              shelf = Shelf.new(top_line: top, height: texture.height, free_column: @first_column)
+              return shelf.tap { shelves << shelf } if shelf.column_for(texture)
             end
             nil
           end
@@ -374,10 +392,25 @@ module VBlank
               "for. It keeps #{TABLE_LINES.length} of them together. To fix this, use fewer backgrounds or fewer lists of colours."
           end
 
+          def no_columns_message(use)
+            others = @column_uses - [use]
+            also = others.empty? ? "" : " The same memory also keeps #{others.map(&:name).join(" and ")}."
+            "The PlayStation has no video memory left for #{use.name}. It is kept beside the screen, " \
+              "with the backgrounds and the pictures.#{also} To fix this, use smaller background maps or " \
+              "fewer pictures, or #{use.fix}."
+          end
+
           def full_message
             "The pictures and words of this game need more video memory than the PlayStation has beside the " \
               "screen. A picture with 16 colours or fewer uses the least memory. A picture with more than 256 " \
-              "colours uses the most. To fix this, use fewer pictures, smaller pictures, or fewer colours in each picture."
+              "colours uses the most.#{kept_columns_note} To fix this, use fewer pictures, smaller pictures, or fewer " \
+              "colours in each picture."
+          end
+
+          def kept_columns_note
+            return "" if @column_uses.empty?
+
+            " Some of that memory is kept for #{@column_uses.map(&:name).join(" and ")}."
           end
         end
       end

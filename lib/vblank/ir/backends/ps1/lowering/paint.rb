@@ -114,7 +114,8 @@ module VBlank
                   raise LoweringError, "the patch #{name.inspect} is used and never declared"
                 block = @patch_block
                 unless block && node.width <= block.width && block.free_line + node.height <= Console::PS1Hardware::VRAM_HEIGHT
-                  block = PatchBlock.new(x: texture_memory.reserve_columns(node.width), width: node.width, free_line: 0)
+                  column = texture_memory.reserve_columns(node.width, keeps: TextureMemory::SAVED_PATCHES)
+                  block = PatchBlock.new(x: column, width: node.width, free_line: 0)
                 end
                 @patch_block = block.with(free_line: block.free_line + node.height)
                 state = @memory.reserve("the patch under #{name.inspect}", Runtime::Paint::PATCH_STATE_BYTES)
@@ -158,7 +159,16 @@ module VBlank
 
             # The two pages a painted screen is shown from, right of the pages it is drawn in (Runtime::Paint::PAGE_X).
             def reserve_shown_pages!
-              @starts << [runtime_place(Runtime::Paint::PAGE_X), texture_memory.reserve_columns(Console::PS1Hardware::SCREEN_WIDTH)]
+              column = texture_memory.reserve_columns(Console::PS1Hardware::SCREEN_WIDTH, keeps: shown_pages_use)
+              @starts << [runtime_place(Runtime::Paint::PAGE_X), column]
+            end
+
+            # Why the game shows its picture from pages of its own, for a refusal: the camera first,
+            # since a game can leave it where it is and keep the other two.
+            def shown_pages_use
+              return TextureMemory::CAMERA_PICTURE if Paint.moves_camera?(@program)
+
+              Picture.over_picture?(@program) ? TextureMemory::SPRITES_PICTURE : TextureMemory::FADED_PICTURE
             end
 
             # +color+ as the painted screen holds it: the colour, or on a screen drawn by number its number.

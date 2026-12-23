@@ -172,13 +172,37 @@ class TestPS1TextureMemory < Minitest::Test
   def test_planes_and_the_tile_sheet_come_before_every_texture
     memory = TextureMemory.new
     planes = memory.reserve_planes([[256, 256], [512, 256], [256, 256]])
-    sheet = memory.reserve_columns(8)
+    sheet = memory.reserve_columns(8, keeps: TextureMemory::TILE_SHEET)
     picture = memory.add_texture(width: 8, height: 8, colors: [nil, 31] * 32)
     memory.allocate!
 
     assert_equal [[320, 256, 256, 256], [320, 0, 512, 256], [576, 256, 256, 256]], planes.map { |plane| [plane.x, plane.y, plane.width, plane.height] }
     assert_equal 832, sheet
     assert_operator picture.x, :>=, 840
+  end
+
+  # Video RAM is 1024 halfwords across, and a copy past its right edge comes round to its left,
+  # over the screen's pages. So columns that do not fit are refused where they are asked for.
+  def test_columns_that_do_not_fit_beside_the_screen_are_refused
+    memory = TextureMemory.new
+    memory.reserve_columns(600, keeps: TextureMemory::TILE_SHEET)
+
+    error = assert_raises(TextureMemory::Full) do
+      memory.reserve_columns(320, keeps: TextureMemory::CAMERA_PICTURE)
+    end
+    assert_match(/video memory/, error.message)
+    assert_match(/camera/, error.message)
+    assert_match(/tiles/, error.message)
+  end
+
+  def test_a_texture_with_no_room_past_the_kept_columns_is_refused
+    memory = TextureMemory.new
+    memory.reserve_columns(696, keeps: TextureMemory::CAMERA_PICTURE)
+    memory.add_texture(width: 256, height: 1, colors: Array.new(256, 31))
+
+    error = assert_raises(TextureMemory::Full) { memory.allocate! }
+    assert_match(/video memory/, error.message)
+    assert_match(/camera/, error.message)
   end
 
   # A table kept for something whose colours change as the game runs (a plane, a sprite drawn with a list

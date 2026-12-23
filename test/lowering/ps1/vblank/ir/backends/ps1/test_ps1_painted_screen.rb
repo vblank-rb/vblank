@@ -118,6 +118,22 @@ class TestPS1PaintedScreen < Minitest::Test
     assert_match(/fewer colours/, error.message)
   end
 
+  # A painted screen with a camera keeps the picture it shows in video RAM too, two screens of
+  # it, past the maps of the game's scenes drawn from tiles. Maps that leave no room for it are
+  # refused, never written past the edge of video RAM, where they would land on the screen.
+  def test_a_camera_with_no_room_for_its_picture_is_refused
+    { "one large map" => [64, 1], "three maps" => [32, 3] }.each do |maps, (cells, count)|
+      error = assert_raises(VBlank::BuildError, maps) { PS1.new.build(camera_beside_maps(cells, count)) }
+
+      assert_match(/video memory/, error.message, maps)
+      assert_match(/camera/, error.message, maps)
+    end
+  end
+
+  def test_a_camera_with_room_beside_the_maps_is_built
+    assert PS1.new.build(camera_beside_maps(32, 2))
+  end
+
   # A game that fades its painted screen draws it by number and shows a copy in its colours
   # (PS1::PaintedNumbers). A game that stops shows the page it showed, copied again in the colours of the
   # fade it stopped under: on a tear-free screen that is the page before the stopping pass's, which the
@@ -206,6 +222,30 @@ class TestPS1PaintedScreen < Minitest::Test
   def picture_of_colors(number, count)
     colors = [:transparent, 0, *(2...count).map { |k| (((number * 997) + (k * 1237)) & 0x7FFF) | 1 }]
     Array.new(192 * 256) { |at| colors[((at % 192 * 7) + (at / 192 * 13) + number) % count] }
+  end
+
+  # A painted scene that moves the camera, and a scene of +count+ backgrounds of +cells+ cells
+  # each way.
+  def camera_beside_maps(cells, count)
+    program_of do
+      image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
+      tiles :ground, "#" => :stripe
+      mode = var :mode, 0
+      scene :title do
+        screen :bitmap
+        camera mode, 0
+      end
+      scene :field do
+        screen :tiled
+        count.times { |n| background :"field#{n}", tiles: :ground, map: ["#" * cells] * cells }
+      end
+      game_loop do
+        case mode
+        when 0 then call :title
+        when 1 then call :field
+        end
+      end
+    end
   end
 
   def program_of(&game)

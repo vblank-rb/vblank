@@ -515,7 +515,7 @@ module VBlank
               slots = @tile_slots.values.uniq.length
               @blank_slot = slot_for_halfwords(Array.new(TILE_SIDE * TILE_SIDE, 0))
               columns = ((slots + 1 + TILES_PER_COLUMN - 1) / TILES_PER_COLUMN) * TILE_SIDE
-              @sheet_column = texture_memory.reserve_columns(columns)
+              @sheet_column = texture_memory.reserve_columns(columns, keeps: TextureMemory::TILE_SHEET)
             end
 
             # The slot in the sheet of +bg+'s tile number +tile+.
