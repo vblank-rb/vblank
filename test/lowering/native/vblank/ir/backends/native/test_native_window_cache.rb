@@ -9,6 +9,26 @@ require "tmpdir"
 class TestNativeWindowCache < Minitest::Test
   Native = VBlank::IR::Backends::Native
   Zig = Native::Zig
+  # A folder only these tests build in, in any checkout. No other window build takes its lock, which
+  # would stop the clearing these tests look at. SDL is compiled into it the first time and kept.
+  OWN_CACHE = File.join(Dir.home, ".cache", "vblank", "native-cache-test").freeze
+
+  # These tests take turns in that folder, since a run plays them in several processes at once,
+  # as another checkout's can, and one building there stops another's clearing.
+  def setup
+    super
+    FileUtils.mkdir_p(OWN_CACHE)
+    @turn = File.open("#{OWN_CACHE}.turn", File::CREAT | File::RDWR)
+    @turn.flock(File::LOCK_EX)
+    @cache_before = ENV.fetch("VBLANK_CACHE_NATIVE_PATH", nil)
+    ENV["VBLANK_CACHE_NATIVE_PATH"] = OWN_CACHE
+  end
+
+  def teardown
+    ENV["VBLANK_CACHE_NATIVE_PATH"] = @cache_before
+    @turn&.close
+    super
+  end
 
   private def game_counting_by(step)
     VBlank.game("WINCACHE#{step}", consoles: %i[gba]) do

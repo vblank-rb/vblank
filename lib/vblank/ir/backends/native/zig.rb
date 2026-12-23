@@ -111,8 +111,15 @@ module VBlank
             refresh_checker_flags_in_checkout
           end
 
-          # Where the desktop builds keep what zig compiled — SDL above all — between builds.
-          def sdl_build_cache_dir = File.join(Dir.home, ".cache", "vblank", "native")
+          # Where the desktop builds keep what every build shares: zig's global cache and the
+          # packages it fetched.
+          def native_cache_dir = File.join(Dir.home, ".cache", "vblank", "native")
+
+          # Where the desktop builds keep what zig compiled — SDL above all — between builds: in
+          # .native_cache_dir, or the folder VBLANK_CACHE_NATIVE_PATH names. A test that clears
+          # the folder names one of its own, since another build running in the shared one stops
+          # the clearing.
+          def sdl_build_cache_dir = ENV.fetch("VBLANK_CACHE_NATIVE_PATH") { native_cache_dir }
 
           # What zig keeps in a cache folder, one folder for each kind of thing.
           SDL_CACHE_KINDS = Ractor.make_shareable(%w[args c h o tmp z])
@@ -274,10 +281,10 @@ module VBlank
           # One run of zig's build, keeping its compiled files in +cache+.
           def zig_build_with_sdl(cache, src_dir, sources, name:, prefix:, target:, strip:)
             # zig 0.17's build takes no --global-cache-dir; the setting is how it is told.
-            capture_command({ "ZIG_GLOBAL_CACHE_DIR" => File.join(sdl_build_cache_dir, "global") },
+            capture_command({ "ZIG_GLOBAL_CACHE_DIR" => File.join(native_cache_dir, "global") },
                             "zig", "build", "--build-file", BUILD_FILE,
                             "--cache-dir", cache,
-                            "--pkg-dir", File.join(sdl_build_cache_dir, "packages"),
+                            "--pkg-dir", File.join(native_cache_dir, "packages"),
                             "-p", prefix, "-Dsrc_dir=#{src_dir}", *sources.map { |file| "-Dsources=#{file}" },
                             "-Dname=#{name}", "-Doptimize=ReleaseFast", *(target ? ["-Dtarget=#{target}"] : []),
                             *(strip ? ["-Dstrip=true"] : []))
@@ -362,7 +369,7 @@ module VBlank
           # the first desktop build. An older SDL left beside it is not named: headers from two
           # of them, with the old ones found first, is what a checker must not be given.
           def sdl_include_dir
-            Dir.glob(File.join(sdl_build_cache_dir, "packages", "*", "include"))
+            Dir.glob(File.join(native_cache_dir, "packages", "*", "include"))
                .select { |dir| File.exist?(File.join(dir, "SDL3", "SDL.h")) }
                .max_by { |dir| File.mtime(dir) }
           end
