@@ -814,7 +814,14 @@ class TestCLI < Minitest::Test
   # alone, on Windows too.
   def test_the_text_files_a_build_writes_end_their_lines_with_a_line_feed_alone
     Dir.mktmpdir do |dir|
-      cli("new", "demo", dir: dir)
+      File.write(File.join(dir, "demo.rb"), <<~RUBY)
+        require "vblank"
+        VBlank.game "DEMO", consoles: %i[gba] do
+          screen :bitmap
+          steps = 0
+          game_loop { steps += 1 }
+        end
+      RUBY
       cartridge, status = cli("build", "demo.rb", "--console", "gba", dir: dir)
       assert status.success?, cartridge
       dump, dumped = cli("build", "demo.rb", "--format=ir", "-o", "demo_ir.rb", dir: dir)
