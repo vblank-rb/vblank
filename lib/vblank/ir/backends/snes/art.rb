@@ -60,8 +60,8 @@ module VBlank
           # bits, the palette in the next three.
           PALETTE_SHIFT = 10
 
-          # A cell's priority bit: with it, BG1's cells are drawn in front of a sprite of priority
-          # 2, which is in front of BG2's (Mode 1's order, front first: sprites of priority 3, BG1
+          # A cell's priority bit: with it, a cell of BG1 or BG2 is drawn in front of a sprite of
+          # priority 2, BG1's over BG2's (Mode 1's order, front first: sprites of priority 3, BG1
           # high, BG2 high, sprites of 2, BG1 low, BG2 low, sprites of 1).
           CELL_IN_FRONT = 0x2000
 
@@ -738,16 +738,16 @@ module VBlank
           end
 
           # The map +cells+ ([tile, palette] or nil, by row and column) made into the console's grid
-          # of +columns+ × +rows+ cells, and its number; +in_front+ gives every cell drawn the
-          # priority bit (CELL_IN_FRONT).
-          def grid(cells, columns, rows, in_front: false)
+          # of +columns+ × +rows+ cells, and its number. A cell given as [tile, palette, true] has
+          # the priority bit (CELL_IN_FRONT).
+          def grid(cells, columns, rows)
             bytes = +"".b
             (rows / 32).times do |screen_row|
               (columns / 32).times do |screen_column|
                 32.times do |row|
                   32.times do |column|
                     cell = cells.dig((screen_row * 32) + row, (screen_column * 32) + column)
-                    word = cell ? cell[0] | (cell[1] << PALETTE_SHIFT) | (in_front ? CELL_IN_FRONT : 0) : 0
+                    word = cell ? cell[0] | (cell[1] << PALETTE_SHIFT) | (cell[2] ? CELL_IN_FRONT : 0) : 0
                     bytes << [word].pack("v")
                   end
                 end

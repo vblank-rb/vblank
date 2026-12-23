@@ -1233,7 +1233,7 @@ module VBlank
               data.label(pieces_label(picture.number))
               data.data_words(picture.pieces.length)
               picture.pieces.each do |piece|
-                data.data_words(piece.dx, piece.dy, piece.tile | (piece.palette << 9) | SPRITE_IN_FRONT)
+                data.data_words(piece.dx, piece.dy, piece.tile | (piece.palette << 9) | sprite_row_priority)
                 data.data_words(piece.big ? Runtime::Picture::SPRITE_SIZE_BIT : 0) if sprite_squares?
               end
             end
@@ -1463,6 +1463,24 @@ module VBlank
             # (#sprite_depths) taken off as it is placed.
             SPRITE_IN_FRONT = 0x3000
 
+            # Priority 2, for every sprite of a game with cells in front of the sprites: over every
+            # cell of BG1 and BG2 without the priority bit, and under every cell with it
+            # (Art::CELL_IN_FRONT). It is written in the pictures' own rows, so placing a sprite
+            # costs what it costs in any other game.
+            SPRITE_UNDER_MARKED_CELLS = 0x2000
+
+            # The priority each sprite row is written with in the cartridge.
+            def sprite_row_priority = marks_cells_in_front? ? SPRITE_UNDER_MARKED_CELLS : SPRITE_IN_FRONT
+
+            # Whether any background of the game has cells in front of the sprites.
+            def marks_cells_in_front?
+              return @marks_cells_in_front if defined?(@marks_cells_in_front)
+
+              @marks_cells_in_front = !backgrounds_with_cells_in_front.empty?
+            end
+
+            def backgrounds_with_cells_in_front = @program.walk.select { |node| node.kind == :background && node.cells_in_front? }
+
             # The priority bits of a sprite row.
             SPRITE_PRIORITY_SHIFT = 12
 
@@ -1511,8 +1529,14 @@ module VBlank
               end
             end
 
-            # Whether +bg+'s cells are drawn high, in front of the sprites of priority 2.
-            def cells_in_front?(bg) = layer_of(bg).zero? && sprite_depths.value?(2)
+            # Whether all of +bg+'s cells are drawn high, in front of the sprites of priority 2: the
+            # front layer of a game with a sprite behind it (#sprite_depths).
+            def whole_layer_in_front?(bg) = layer_of(bg).zero? && sprite_depths.value?(2)
+
+            # Whether a cell of +bg+ showing its tile +tile+ has the priority bit: its whole layer
+            # is drawn high, or the tile is one of those in front of the sprites
+            # (Nodes::Background#in_front).
+            def cell_in_front?(bg, tile) = whole_layer_in_front?(bg) || bg.in_front&.include?(tile) == true
 
             def pieces_label(number) = "art pieces #{number}"
             def grid_label(number) = "art grid #{number}"
@@ -1715,9 +1739,10 @@ module VBlank
             # IR::SceneHandover hands the scenery over in the order of): so the scenes' own take the
             # front layers, BG1 first, as many as the scene with the most has, and the scenery every
             # screen shows the layers behind those. So a stack that puts a scene's own background
-            # behind one every screen shows is not made yet. (Every sprite is in front of every
-            # background, SPRITE_IN_FRONT: a background in front of a sprite needs the sprite in a
-            # layer, which #refuse_unmade_picture! refuses.)
+            # behind one every screen shows is not made yet. A sprite is in front of every
+            # background unless the layers put it behind one (#sprite_depths) or a background has
+            # cells in front of the sprites (#sprite_row_priority), and not both
+            # (#refuse_unmade_cells_in_front!).
             #
             # A status bar or a background held above a row on the third layer (Picture.third_layer?) is
             # left out of that count and order: it is on THIRD_LAYER whichever screen shows it, and the
@@ -1737,7 +1762,35 @@ module VBlank
               always.each_with_index { |bg, i| @layers[bg] = @scene_layers + (always.length - 1 - i) }
               own.each { |scenery| scenery.each_with_index { |bg, i| @layers[bg] = scenery.length - 1 - i } }
               make_third_layer_art if @third_layer
+              refuse_unmade_cells_in_front!
               refuse_unmade_see_through!
+            end
+
+            # The mixes with cells in front of the sprites that this build cannot draw as the
+            # interpreter does. A sprite behind a background is drawn that way by its priority,
+            # which is also what puts every sprite under the marked cells, and by a whole layer
+            # drawn high. The third layer's cells are behind every sprite. A see-through layer's
+            # marked cell is one pixel to the console's colour math, where the interpreter paints
+            # it a second time over the first.
+            def refuse_unmade_cells_in_front!
+              marked = backgrounds_with_cells_in_front
+              return if marked.empty?
+
+              refuse_unmade_in_front!("a sprite behind a background", "put every sprite in front of every background") unless sprite_depths.empty?
+              marked.each do |bg|
+                if on_third_layer?(bg)
+                  refuse_unmade_in_front!("background :#{bg.name} held above a row beside two other backgrounds", "take one of the other two backgrounds off the screen")
+                end
+                if SeeThrough.layer(@program, bg.layer)
+                  refuse_unmade_in_front!("background :#{bg.name} in a see-through layer", "take that background out of the layer")
+                end
+              end
+            end
+
+            def refuse_unmade_in_front!(what, fix)
+              raise NotMadeYet.new("This game has #{what} and cells in front of the sprites (`cells_in_front: true`). " \
+                                   "The Super Nintendo build does not make that yet. To fix this, remove " \
+                                   "`cells_in_front: true`, or #{fix}.", part: "the picture")
             end
 
             # The layer Runtime::Picture keeps a status bar or a background held above a row on beside
@@ -1949,9 +2002,16 @@ module VBlank
               @grids[[bg.object_id, which]] ||= begin
                 map = bg.every_map.fetch(which)
                 columns, rows = TileMap.grid(map)
-                cells = map.map { |row| Array(row).map { |tile| cell_of(bg, tile) } }
-                @art.grid(cells, columns, rows, in_front: cells_in_front?(bg))
+                cells = map.map { |row| Array(row).map { |tile| placed_cell_of(bg, tile) } }
+                @art.grid(cells, columns, rows)
               end
+            end
+
+            # The cell of +bg+'s map showing tile +tile+ (#cell_of), with whether it has the
+            # priority bit (#cell_in_front?), as Art#grid reads it.
+            def placed_cell_of(bg, tile)
+              cell = cell_of(bg, tile)
+              cell && cell_in_front?(bg, tile) ? [*cell.take(2), true] : cell
             end
 
             # A cell showing tile +tile+ of +bg+'s, as [tile number, palette], or nil for none.
@@ -2121,7 +2181,7 @@ module VBlank
             # number in video memory, its palette and whether it is in front, and nought for no tile.
             def cell_word_of(bg, tile)
               number, palette = cell_of(bg, tile)
-              number ? number | (palette << Art::PALETTE_SHIFT) | (cells_in_front?(bg) ? Art::CELL_IN_FRONT : 0) : 0
+              number ? number | (palette << Art::PALETTE_SHIFT) | (cell_in_front?(bg, tile) ? Art::CELL_IN_FRONT : 0) : 0
             end
 
             # A tile picked as the game runs (Nodes::SetTile#picked_by) is a word read from a table, as

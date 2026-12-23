@@ -173,6 +173,8 @@ module VBlank
     # +sprites_over_cells_in_front+ marks that a sprite told `in_front: true` is drawn over those cells.
     # Where it is false the build refuses such a sprite: a console whose cell covers every sprite
     # (the Color's) has no sprite to put over it.
+    # +no_sprite_over_cells_reason+ is what that refusal gives as the reason, where the console draws
+    # cells in front; nil leaves it to the sprite's answer (Console::Answers).
     #
     # +area_clips_called_routines+ marks that a routine called from inside `inside` has its drawing held to
     # that area, as the interpreter holds it: the console's build keeps the area as numbers in memory
@@ -199,7 +201,7 @@ module VBlank
     # smallest its records fit in (IR::SaveLayout.chosen), never the EEPROM unasked. The Advance's
     # are every size a game can name (ADVANCE_SAVE_MEMORIES), which is the default.
     Description = Data.define(:name, :title, :screen_width, :screen_height, :buttons, :controllers,
-                              :holds_background_above_row, :background_box, :cells_in_front, :sprites_over_cells_in_front, :area_clips_called_routines,
+                              :holds_background_above_row, :background_box, :cells_in_front, :sprites_over_cells_in_front, :no_sprite_over_cells_reason, :area_clips_called_routines,
                               :glides_recordings, :sets_main_volume, :sprites, :sprite_places,
                               :sprites_a_row, :sprite_pieces_drawn_a_line, :sprite_slivers_drawn_a_line,
                               :sprite_pixels_drawn_a_line, :sprite_piece_shape, :sprite_pieces_drawn_a_screen,
@@ -414,6 +416,7 @@ module VBlank
                      gives_up_rows: false, sprite_pieces_drawn_a_screen: nil, sprite_slivers_drawn_a_line: nil,
                      sprite_pixels_drawn_a_line: nil, sprite_piece_shape: :small, sprite_table_filled_from: :front,
                      save_memories: ADVANCE_SAVE_MEMORIES, layer_for_held_rows: false, cells_in_front: false, sprites_over_cells_in_front: false,
+                     no_sprite_over_cells_reason: nil,
                      sprite_rows_settled: false, pool_layouts: %i[lists].freeze, screen_of_its_own: false, largest_list_bytes: nil, sound_unit_hz: nil,
                      cycles_a_line: nil, background_colour_zero_drawn: false, save_snapshots_in_save_memory: false, mix_rates: nil,
                      fm_voices: 0, narrow_list_slots: false, sound_requests_wait_for_pass_end: false,
@@ -652,6 +655,8 @@ module VBlank
                             unused_voice_db: -68.17,
                             buttons: %i[a b select start right left up down].freeze, controllers: 1,
                             holds_background_above_row: false, background_box: nil, cells_in_front: true, sprites_over_cells_in_front: false,
+                            no_sprite_over_cells_reason: "it draws a background cell marked in front over every sprite. " \
+                                                         "To fix this, take away `in_front: true`.",
                             background_colour_zero_drawn: true,
                             # The Color's 8K of work memory has no room beside the record's own lists
                             # for two snapshots of it (Builder::SaveJobs).
@@ -739,6 +744,9 @@ module VBlank
     SUPER_NINTENDO = Description.new(name: :snes, title: "Super Nintendo", screen_width: 256, screen_height: 224,
                                      buttons: %i[a b select start right left up down r l x y].freeze, controllers: 4,
                                      holds_background_above_row: true, background_box: :own_window, glides_recordings: true, sets_main_volume: true, sprites: 128,
+                                     cells_in_front: true,
+                                     no_sprite_over_cells_reason: "its build does not make that yet. To fix this, take away " \
+                                                                  "`in_front: true`.",
                                      # rt_paint_area keeps the area in memory, and a routine on a
                                      # Super FX chip is handed it (SNES::Lowering::Paint#emit_inside,
                                      # SNES::ChipCode#area_places).

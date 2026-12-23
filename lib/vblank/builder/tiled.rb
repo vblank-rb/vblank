@@ -365,7 +365,8 @@ module VBlank
       #   and the size of a cell.
       # * `set_cells:` - for a background from the data pack, the original's cell numbers that
       #   `set_cell` may write later.
-      # * `cells_in_front:` - the cells that are drawn in front of sprites that are `in_front:`.
+      # * `cells_in_front:` - for a background from the data pack, `true` draws each cell the map marks in front of the
+      #   sprites.
       # * `first_color_solid:` - for a background from the data pack, `true` shows each bank's first colour
       #   at place 0 of its tiles, as a Game Boy Color background palette does, in place of what is behind.
       # * `shares_colors_with:` - another background whose `draw_with` this one follows, so the two

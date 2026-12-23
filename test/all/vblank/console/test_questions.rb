@@ -46,10 +46,26 @@ class TestQuestions < Minitest::Test
     end
   end
 
-  # A cell in front covers every sprite on the Color, so a sprite told `in_front: true` has nothing to go
-  # over, and is told why.
+  # A cell in front covers every sprite on the Color, so a sprite told `in_front: true` has nothing
+  # to go over, and is told why.
   def test_a_sprite_in_front_on_the_color_is_refused_saying_why
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
+    words = sprite_in_front_refusal(:gbc, VBlank::Console::ColorAnswers)
+
+    assert_match(/in_front: true/, words)
+    assert_match(/over every sprite/, words)
+  end
+
+  # A Super Nintendo sprite has a priority over marked cells, which its build does not set yet.
+  def test_a_sprite_in_front_on_the_super_nintendo_is_refused_as_not_made_yet
+    words = sprite_in_front_refusal(:snes, VBlank::Console::SNESAnswers)
+
+    assert_match(/in_front: true/, words)
+    assert_match(/does not make that yet/, words)
+    refute_match(/over every sprite/, words)
+  end
+
+  private def sprite_in_front_refusal(console, answers)
+    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: console))
     b.instance_eval do
       screen :tiled
       image(:dot, "#" => :red) { Minitest::Test::SOLID_TILE }
@@ -57,12 +73,8 @@ class TestQuestions < Minitest::Test
       game_loop { nil }
     end
     b.finalize_program
-    program = b.program
 
-    words = VBlank::Console::ColorAnswers.refusals(program.walk, VBlank::Console.described(:gbc)).map(&:words).join(" ")
-
-    assert_match(/in_front: true/, words)
-    assert_match(/over every sprite/, words)
+    answers.refusals(b.program.walk, VBlank::Console.described(console)).map(&:words).join(" ")
   end
 
   # Which background a cell written now is in, a bar or not, is looked up once for all the program's

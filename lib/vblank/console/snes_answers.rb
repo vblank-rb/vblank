@@ -163,7 +163,9 @@ module VBlank
                       "video memory, so those sprites have room for 124 different 8×8 squares of picture. Each " \
                       "list of colours that they use takes 16 of the 256 colours of the painted screen. If the " \
                       "game paints too many colours or its sprites use too many squares, the build stops and " \
-                      "says so. The build refuses such a sprite on a Super FX cartridge: it does not make that yet."),
+                      "says so. The build refuses such a sprite on a Super FX cartridge: it does not make that yet. " \
+                      "`in_front: true` is refused: this build does not yet draw a sprite over a background cell " \
+                      "marked in front."),
         draw_in_order: works,
         hide_sprites: works("on the next frame, no sprite shows. On the frame after, every sprite shows where it is."),
         picture_groups: works,
@@ -173,7 +175,7 @@ module VBlank
         # --- backgrounds and layers ---
         tiles: works("tiles of sixteen colours each."),
         background: works("`first_color_solid: true` is refused: colour 0 of a Super Nintendo background palette is see-through and shows what is behind the background, so no tile can show a colour of its own there. " \
-                          "`cells_in_front: true` is refused: this build does not make it yet. A Super Nintendo keeps a priority bit for each cell of its map. " \
+                          "With `cells_in_front: true`, each cell that the map marks is in front of every sprite, as the console draws a cell with its priority bit set. This build does not make it yet with a sprite behind a background, in a see-through layer, or on a background held above a row beside two others. " \
                           "two backgrounds at a time, and a status bar or a background held above a row beside " \
                           "them. A screen with three backgrounds and neither among them is refused before the " \
                           "build. The backgrounds are scrolled and changed as on the Advance. `above_row:` " \

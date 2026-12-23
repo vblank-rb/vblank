@@ -24,10 +24,6 @@ module VBlank
         def initialize(verb:, words:, can:, reason: nil, unmade: false) = super
       end
 
-      # Why a console that draws a cell in front over every sprite refuses a sprite told `in_front: true`.
-      COVERED_BY_CELLS_IN_FRONT = "it draws a background cell marked in front over every sprite. " \
-                                  "To fix this, take away `in_front: true`."
-
       # What to do about `fade ..., by:` on a console whose build does not make it yet.
       FADE_BY_CHANNEL_NOT_MADE = "To fix this, give `fade` a percentage, or build the game " \
                                  "for the Game Boy Color alone. A game for more consoles can " \
@@ -205,10 +201,8 @@ module VBlank
             Question.new(:sprite, "This sprite turns or resizes (`scale`, `face_angle`, `turn`, `pulse`)",
                          console.turning_sprites)
           elsif node.in_front
-            # A console whose cell covers every sprite has no sprite to put over it (its +cells_in_front+ is
-            # true and its +sprites_over_cells_in_front+ false), and says why.
             Question.new(:sprite, "This sprite is drawn in front of a background's cells marked in front (`in_front: true`)",
-                         console.sprites_over_cells_in_front, console.cells_in_front ? COVERED_BY_CELLS_IN_FRONT : nil)
+                         console.sprites_over_cells_in_front, console.no_sprite_over_cells_reason)
           end
         end
       end
