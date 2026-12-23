@@ -59,6 +59,10 @@ module PublishedComments
 
   # Every handle, by name.
   def self.handles
+    Ractor.current[:published_comments_handles] ||= parsed_handles
+  end
+
+  def self.parsed_handles
     definitions = HANDLE_FILES.flat_map { |file| handle_definitions(file) }
     hidden = definitions.select(&:nodoc).map(&:name)
     shown = definitions.reject { |found| hidden.any? { |name| found.name == name || found.name.start_with?("#{name}::") } }
@@ -107,10 +111,12 @@ module PublishedComments
     end
   end
 
-  # The public methods a game can call on +handle+, as [label, comment lines] for those RDoc
-  # publishes: written with `def` (or `def self.`), or by `attr_reader` and its siblings, and not
-  # marked `# :nodoc:`. A method with no `def` to carry a comment (made by `define_method`) comes
-  # with nil for its comment, so a test can say so.
+  # The methods the page of +handle+ publishes, as [label, comment lines]: the public methods a
+  # game can call on it, its own and those of a module it includes that has no page of its own
+  # (#unpaged_modules), written with `def` (or `def self.`), or by `attr_reader` and its siblings,
+  # and not marked `# :nodoc:`. A method with no `def` to carry a comment (made by
+  # `define_method`) comes with nil for its comment, so a test can say so. The docs' export calls
+  # this for each of #handles.
   def self.handle_methods(handle)
     public_methods_of(handle).filter_map do |name, method, on_class|
       method = written_in_dsl(method)
@@ -141,7 +147,17 @@ module PublishedComments
     klass = Object.const_get(handle.name)
     instance = klass.public_instance_methods(false).map { |name| [name, klass.instance_method(name), false] }
     singleton = klass.singleton_methods(false).map { |name| [name, klass.method(name), true] }
-    instance + singleton
+    instance + singleton + methods_from_unpaged_modules(klass, instance.map(&:first))
+  end
+
+  # [name, method, false] for each public method +klass+ gets from a module with no page, leaving
+  # out +own+ names and those a module with a page already publishes.
+  def self.methods_from_unpaged_modules(klass, own)
+    paged = handles.map(&:name).to_set
+    published, unpaged = klass.included_modules.select { |mod| mod.name&.start_with?("VBlank::DSL::") }
+                              .partition { |mod| paged.include?(mod.name) }
+    taken = own.to_set | published.flat_map { |mod| mod.public_instance_methods(false) }
+    unpaged.flat_map { |mod| mod.public_instance_methods(false).reject { |name| taken.include?(name) }.map { |name| [name, mod.instance_method(name), false] } }
   end
 
   # +method+, or the nearest method it stands over, as written in lib/vblank/dsl; nil where none is.

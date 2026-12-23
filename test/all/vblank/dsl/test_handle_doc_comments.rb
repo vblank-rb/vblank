@@ -51,8 +51,25 @@ class TestHandleDocComments < Minitest::Test
     assert_includes methods_read("VBlank::DSL::Background"), "Background#set_tile"
   end
 
-  def test_counting_a_pool_is_published
-    assert_includes methods_read("VBlank::DSL::PoolCounting"), "PoolCounting#count"
+  # A module that splits up one handle's code has no page: what it gives the handle is on the
+  # handle's page.
+  def test_a_pool_page_has_count
+    assert_includes methods_read("VBlank::DSL::Pool"), "Pool#count"
+    refute_includes HANDLES.map(&:name), "VBlank::DSL::PoolCounting"
+  end
+
+  def test_a_background_page_has_its_cell_blocks
+    read = methods_read("VBlank::DSL::Background")
+
+    %w[Background#fill_tiles Background#fill_cells Background#restore_cells].each { |method| assert_includes read, method }
+    refute_includes HANDLES.map(&:name), "VBlank::DSL::BackgroundCellBlocks"
+  end
+
+  # A module with a page keeps its methods there, and a module that only changes how one of them
+  # answers adds nothing.
+  def test_a_shared_modules_methods_stay_on_its_own_page
+    assert_includes methods_read("VBlank::DSL::Bounds"), "Bounds#overlaps?"
+    refute_includes methods_read("VBlank::DSL::Sprite"), "Sprite#overlaps?"
   end
 
   # The library calls these; no game does.

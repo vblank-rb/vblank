@@ -2,37 +2,33 @@
 
 module VBlank
   module DSL
-    # Blocks of background cells
-    #
-    # A background changes a block of its cells in one line: filled with one tile (#fill_tiles),
-    # with one of the cells a background from the data pack was told (#fill_cells), or put back
-    # to the background's own map (#restore_cells). Every Background has these.
-    #
-    # ```ruby
-    # speech.fill_cells left, top, 27, 1, EDGE          # the box's top edge
-    # speech.fill_cells left + 1, top + 1, 25, 5, BLANK # and its inside
-    # speech.restore_cells left - 1, top - 1, 29, 7     # the box closed: the picture under it again
-    # ```
-    #
-    # A speech box opening, a menu's frame, a panel slid away: a console's own games write each
-    # block with one command, which the gap between frames carries out cell after cell into video
-    # memory. Written as two loops of `set_tile`, the same box is a test and a note for every
-    # cell, and a few hundred of them are more than a pass has time for on a slow processor.
-    #
-    # Each block is `across` cells by `down` from `col` and `row`, counted as Background#set_tile
-    # and Background#set_cell count them, and any of the four may be worked out as the game runs.
-    # A cell off the map is left alone, and a block of no cells changes nothing. The cells change
-    # where the line is, in order with every other change: a letter written into the box after it
-    # is filled shows over it.
-    #--
-    # The block is one step of the program (IR::Nodes::SetTileBlock), and a console whose games
-    # write blocks that way writes it that way; every other console plays the loops, which are the
-    # step's meaning.
-    #
-    # Mixed into Background. Written as plain Ruby, not as game code: what it builds is the game's steps.
-    #++
-    module BackgroundCellBlocks
+    # Background's methods that change a block of cells at once, mixed into it. Written as plain
+    # Ruby, not as game code: what they build is the game's steps. A block is one step of the
+    # program (IR::Nodes::SetTileBlock), and a console whose games write blocks that way writes
+    # it that way; every other console plays the loops, which are the step's meaning.
+    module BackgroundCellBlocks # :nodoc:
       # Fills a block of cells with one tile of the tileset.
+      #
+      # A background changes a block of its cells in one line: filled with one tile, filled with
+      # one of the cells a background from the data pack was told (#fill_cells), or put back to
+      # the background's own map (#restore_cells).
+      #
+      # ```ruby
+      # speech.fill_cells left, top, 27, 1, EDGE          # the box's top edge
+      # speech.fill_cells left + 1, top + 1, 25, 5, BLANK # and its inside
+      # speech.restore_cells left - 1, top - 1, 29, 7     # the box closed: the picture again
+      # ```
+      #
+      # A speech box opening, a menu's frame, a panel slid away: a console's own games write each
+      # block with one command, which the gap between frames carries out cell after cell into video
+      # memory. Written as two loops of `set_tile`, the same box is a test and a note for every
+      # cell, and a few hundred of them are more than a pass has time for on a slow processor.
+      #
+      # Each block is `across` cells by `down` from `col` and `row`, counted as Background#set_tile
+      # and Background#set_cell count them, and any of the four may be worked out as the game runs.
+      # A cell off the map is left alone, and a block of no cells changes nothing. The cells change
+      # where the line is, in order with every other change: a letter written into the box after it
+      # is filled shows over it.
       #
       # The tile is named as Background#set_tile names it: a key the map was written in, or a
       # number the game works out, counting through the keys from 0.

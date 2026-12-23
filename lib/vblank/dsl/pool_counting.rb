@@ -2,16 +2,10 @@
 
 module VBlank
   module DSL
-    # Counting the things in a pool
-    #
-    # A pool answers `count`: how many of its things are live, or how many of them a block is
-    # true of.
-    #--
-    # Mixed into Pool. It is its own file, not pool.rb, because pool.rb is read as game code by
-    # the plain Ruby compiler, where the count a block asks for would not be built: this one runs
-    # as Ruby, handed the game's block walked.
-    #++
-    module PoolCounting
+    # How many things of a Pool are live, or how many a block is true of. It is its own file, not
+    # pool.rb, because pool.rb is read as game code by the plain Ruby compiler, where the count a
+    # block asks for would not be built: this one runs as Ruby, handed the game's block walked.
+    module PoolCounting # :nodoc:
       # How many things are live right now, as a Value.
       #
       # Given a block, how many live things the block is true of, as Ruby's `count` counts. The
