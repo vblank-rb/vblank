@@ -14,23 +14,24 @@ class TestTowerExample < Minitest::Test
   BLUE = VBlank::Testing.shown(:blue)
   YELLOW = VBlank::Testing.shown(:yellow)
   WHITE = VBlank::Testing.shown(:white)
+  BLACK = VBlank::Testing.shown(:black)
 
   # A route is legs of [key, passes], each held until the hero is stopped by a wall and a few
   # passes over, so it is the walls that say where the hero ends up, not the count. A leg of nil
-  # holds nothing.
+  # holds nothing. The pause after a staircase is long enough for the fade out and back.
   #
   # The ground floor: right to the far wall, then up to the top, onto the stairs in the corner.
-  TO_GROUND_STAIRS = Ractor.make_shareable([[:right, 70], [:up, 62], [nil, 6]])
+  TO_GROUND_STAIRS = Ractor.make_shareable([[:right, 70], [:up, 62], [nil, 40]])
 
   # Upstairs: up through the doorway above the door to the wall across the floor, right along it
   # to the wall by the second doorway, then up through that onto the stairs.
-  TO_UPSTAIRS_STAIRS = Ractor.make_shareable([[:up, 42], [:right, 70], [:up, 30], [nil, 6]])
+  TO_UPSTAIRS_STAIRS = Ractor.make_shareable([[:up, 42], [:right, 70], [:up, 30], [nil, 40]])
 
   # The roof: right to the wall under the gate, then up toward it.
   UNDER_THE_GATE = Ractor.make_shareable([[:right, 40], [:up, 62]])
 
   # The player, holding each leg's key for its passes in turn, then nothing for +extra+ passes.
-  private def played(legs, extra = 4)
+  private def played(legs, extra = 4, &each_frame)
     skip_unless_written_for Tower::GAME
     keys = legs.flat_map { |key, passes| [key] * passes }
     player = game_player
@@ -40,6 +41,7 @@ class TestTowerExample < Minitest::Test
       frame += 1
       key ? [key] : []
     end
+    player.each_vblank { each_frame.call(player) } if each_frame
     player.run(Tower::GAME.program(console: game_console), frames: keys.length + extra)
   end
 
@@ -59,6 +61,27 @@ class TestTowerExample < Minitest::Test
     assert_equal 1, run[:level], "the hero climbed the ground floor's stairs"
     assert_equal RED, cell(run.screen, 0, 5), "upstairs is wood, with a wall across row 5"
     assert_equal ORANGE, cell(run.screen, 4, 4), "where the ground floor has a wall, upstairs has floor"
+  end
+
+  # The red, green and blue of a colour read off the screen.
+  private def channels(colour) = [0, 5, 10].map { |at| (colour >> at) & 31 }
+
+  private def gray_shade?(colour) = channels(colour).uniq.size == 1 && colour.positive?
+
+  private def red_shade?(colour) = channels(colour).drop(1) == [0, 0] && colour.positive?
+
+  # Cell (0, 5) is wall on both floors, gray below and red above, and the fade keeps each a shade
+  # of itself, so every frame shows which floor is up. The first look comes before the first pass,
+  # so the fade out is looked for from the first gray frame on.
+  def test_the_screen_goes_black_before_the_floor_above_comes_up
+    walls = []
+    played(TO_GROUND_STAIRS) { |run| walls << cell(run.screen, 0, 5) }
+    drawn = walls.index(GRAY)
+    black = drawn + walls.drop(drawn).index(BLACK)
+
+    assert_empty walls[drawn...black].select { |colour| red_shade?(colour) }, "no floor above before the black"
+    assert_empty walls.drop(black).select { |colour| gray_shade?(colour) }, "no floor below after it"
+    assert_equal RED, walls.last
   end
 
   def test_the_second_stairs_lead_to_the_roof_and_a_opens_its_gate

@@ -390,19 +390,19 @@
       "data": 6855
     },
     "tower": {
-      "code": 16028,
+      "code": 18404,
       "data": 0
     },
     "tower@gbc": {
-      "code": 8565,
-      "data": 15664
+      "code": 8879,
+      "data": 17136
     },
     "tower@genesis": {
-      "code": 6332,
-      "data": 3748
+      "code": 8518,
+      "data": 3884
     },
     "tower@snes": {
-      "code": 11414,
+      "code": 12682,
       "data": 8099
     },
     "two_rooms": {

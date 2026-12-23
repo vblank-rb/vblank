@@ -5,7 +5,8 @@
 # Super Nintendo and the Sega Genesis alike.
 #
 # Walk with the arrows. Each floor has a staircase somewhere; stand on it and you are on the floor
-# above, back at the door. The roof has a gate in its wall, and A opens it.
+# above, back at the door. The screen fades to black on the way, the floor changes while nothing
+# can be seen, and it fades back. The roof has a gate in its wall, and A opens it.
 #
 # Every floor is a scene, and every scene declares a background by the same name, :floor — the
 # way a game writes its levels. Each one has a map of its own, tiles of its own (stone, then
@@ -128,6 +129,7 @@ module Tower
 
     hero = sprite :hero, at: START
     level = 0
+    climbing = false # true while the screen fades out under a hero on the stairs
 
     # Each floor's stairs, a table of its column and row, kept in a group of the floor's own, the
     # way a game keeps each level's data apart. `floors.load level` brings in the group of the
@@ -139,12 +141,24 @@ module Tower
     floors = table_groups :floors, { 0 => [:ground_stairs], 1 => [:upstairs_stairs] }
 
     # One floor: its own :floor, the hero walking it and stopped by its walls, and the stairs
-    # up, where it has any. Climbing them sends the hero to the door at once, but the floor
-    # above only comes up on the next pass, so for one frame the hero would stand at that door
-    # on the old floor. `hide_sprites` takes every sprite off the screen for that one frame, and
-    # they come back by themselves on the frame after, with the new floor under them.
+    # up, where it has any.
+    #
+    # On the stairs, `fade_out` starts the screen going black and the hero stands still. It takes
+    # 0.3 seconds and needs no more lines: the fade moves on by itself each frame, and
+    # `fade_level` reads how far it is, up to 100. `by_channel: true` takes the red, green and
+    # blue of every colour down by the same steps, so dim colours go out before bright ones. Once
+    # the screen is black the floor can change unseen, and `fade_in` brings it back the same way.
     climb = lambda do |floor, stairs|
       hero.blocked_by floor
+      if climbing
+        next unless fade_level == 100
+
+        level += 1
+        hero.move_to(*START)
+        climbing = false
+        fade_in
+        next
+      end
       hero.move :left, by: 2 if held(:left)
       hero.move :right, by: 2 if held(:right)
       hero.move :up, by: 2 if held(:up)
@@ -152,9 +166,8 @@ module Tower
       next unless stairs
 
       if (hero.x + 4) / 8 == stairs[0] && (hero.y + 4) / 8 == stairs[1]
-        level += 1
-        hero.move_to(*START)
-        hide_sprites
+        climbing = true
+        fade_out :black, duration: 0.3, by_channel: true
       end
     end
 
