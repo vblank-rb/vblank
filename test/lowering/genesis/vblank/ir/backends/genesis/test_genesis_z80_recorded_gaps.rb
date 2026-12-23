@@ -40,7 +40,8 @@ class TestGenesisZ80RecordedGaps < Minitest::Test
   ONE_PAD_PIN_TSTATES = 951
   TEAM_PLAYER_PIN_TSTATES = 1_583
   PICTURE_PIN_TSTATES = 951
-  BIG_PICTURE_PIN_TSTATES = 1_196
+  # A big painted copy goes in runs of a few tiles, so no stop for it is longer than a pad read's.
+  BIG_PICTURE_PIN_TSTATES = 951
 
   private def song
     Score.new(tempo: 60, ticks_per_beat: 24, length: 60, plays_once: true,
