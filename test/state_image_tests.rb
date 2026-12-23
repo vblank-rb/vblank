@@ -398,7 +398,7 @@ module StateImageTests
       song :tune do
         tempo 150
         voice(:melody) { duty :half; note :A4, :quarter; note :C5, :eighth; rest :eighth; note :E5, :quarter, slide_up: { every: 2, shift: 7 } }
-        voice(:bass) { duty :eighth; volume 8; note :A3, :half; note :E3, :half, pan: :right }
+        voice(:bass) { duty %i[eighth half]; vibrato depth: 3, speed: 4; volume 8; note :A3, :half; note :E3, :half, pan: :right }
         voice(:pad, plays: :wave) { note :A3, :half; note :C4, :half }
         voice(:drums, plays: :noise) { note :C3, :quarter; rest :quarter; note :C5, :quarter, pan: :left; rest :quarter }
       end

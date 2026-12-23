@@ -37,7 +37,9 @@
  * again, highest rank first (IR::Tunes.effects_by_rank). An effect plays its parts' notes once each as
  * written, so only the first list of each part of its entry is walked. For a driver, on the timer or woken by the blank, the clock's
  * numbers follow (Computer::Sound#driver_wake_clock_numbers): a wake and a frame in its units, the first wake
- * in two halves, the high first, then for each song where its tempo's stretches are, and the stretches.
+ * in two halves, the high first, how many units before a blank its slice is made, what a wake adds to the
+ * count of the frames of a note's shapes (0 where they step once a wake), then for each song where its
+ * tempo's stretches are, and the stretches.
  *
  * rg_game_music:
  *
@@ -570,6 +572,8 @@ static void drop_held_note(int32_t voice) {
  * mixer voice take one while they play, so their notes carry on — a recorded part's only while
  * the mixer is still sounding it, since its recording may have run out or its note be falling
  * away after a rest. */
+static void square_restrike(const held_note *note, int32_t volume);
+
 static void follow_level(int32_t now) {
   if (now == level) return;
   level = now;
@@ -582,7 +586,7 @@ static void follow_level(int32_t now) {
     if (note->voice == RG_WAVE_VOICE) {
       wave_set_loudness(wave_quarters_at(scaled_volume(note->volume)));
     } else {
-      square_start(note->voice, note->wave_ticks, note->eighths_high, scaled_volume(note->volume), note->fade, 0);
+      square_restrike(note, scaled_volume(note->volume));
     }
   }
 }
@@ -718,8 +722,8 @@ static void shape_stop(int32_t voice) {
 
 /* Every square note that steps its shapes given the shape of the frame it is on, at the end of the
  * player's frame after the wobbles, the voices in order (Reference::Player#step_shapes), and logged
- * as it changes. The shape is written every frame, so a held note sounded again at a new music
- * volume is back in its frame's shape. */
+ * as it changes. A held note sounded again at a new music volume is struck in its frame's shape
+ * already (square_restrike). */
 static bool held_still(int32_t voice);
 
 static void step_shapes(void) {
@@ -739,8 +743,8 @@ static void wobble_stop(int32_t voice) {
 
 /* Every wobbling voice moved on, once at the end of the player's frame, the voices in order
  * (Reference::Player#step_wobbles), and logged as each moves its pitch. Once its wait is over a
- * voice is put at its note's pitch moved by its steps every frame, so a held note sounded again at
- * a new music volume, at its own pitch, is back where its wobble has it. A square voice takes the
+ * voice is put at its note's pitch moved by its steps every frame. A held note sounded again at a
+ * new music volume is struck where its wobble has it (square_restrike). A square voice takes the
  * pitch up at the start of its next eighth of a wave, as the chip does; the pitch number never
  * goes past the voice's ends. */
 static void step_wobbles(void) {
@@ -770,6 +774,19 @@ static void step_wobbles(void) {
     } else if (squares[voice - 1].wave_ticks != 0) {
       squares[voice - 1].slid_ticks = PITCH_COUNT_TOP - count;
     }
+  }
+}
+
+/* A held square note struck again at a new music volume, at the duty and the pitch its shapes and
+ * wobble have it at: on a wake with no frame of them due, nothing else puts them back. */
+static void square_restrike(const held_note *note, int32_t volume) {
+  square_voice *square = &squares[note->voice - 1];
+  square_voice was = *square;
+  square_start(note->voice, note->wave_ticks, note->eighths_high, volume, note->fade, 0);
+  if (shapes[note->voice].steps) square->eighths_high = was.eighths_high;
+  if ((wobbles[note->voice].vibrato & VIBRATO_FOUR_BITS) && was.wave_ticks != 0) {
+    square->wave_ticks = was.wave_ticks;
+    square->slid_ticks = was.slid_ticks;
   }
 }
 
@@ -1301,11 +1318,13 @@ static int32_t effects_above_tune(const int32_t *by_rank) {
 }
 
 /* What every wake ends with: the notes that swell, wobble and step their shapes moved on
- * (Reference::Player#finish_frame). */
-static void finish_wake(void) {
-  step_swells();
-  step_wobbles();
-  step_shapes();
+ * +frames+ frames (Reference::Player#finish_frame). */
+static void finish_wake(int32_t frames) {
+  for (int32_t frame = 0; frame < frames; frame++) {
+    step_swells();
+    step_wobbles();
+    step_shapes();
+  }
   mixer_record_peak();
 }
 
@@ -1325,7 +1344,7 @@ static void blank_wake(void) {
   if (playing >= 0) play_song_frame(level_picked);
   for (int32_t at = above; at < EFFECT_COUNT; at++) play_effect_frame(by_rank[at]);
   for (int32_t effect = 0; effect < EFFECT_COUNT; effect++) effect_asked_now[effect] = 0;
-  finish_wake();
+  finish_wake(1);
 }
 
 /* --- the timer clock's tempo counts ---
@@ -1339,6 +1358,7 @@ static void blank_wake(void) {
 #define CLOCK_MODULUS 65536
 static int32_t song_count, song_share, effect_count, effect_share;
 static int32_t kept_step = -1; /* what the song last played added a wake, -1 before any */
+static int32_t shape_count = CLOCK_MODULUS / 2; /* the count of the shapes' frames, started half way */
 
 /* The count after one wake adding +step+, or its share; how many times it came round, the ticks the
  * wake walks. */
@@ -1356,7 +1376,7 @@ static int32_t tempo_stepped(int32_t *count, int32_t *share, int32_t step) {
  * count and then each stretch's first tick and step (IR::Tunes.song_wake_steps), found from the
  * song's place after the timer's numbers. */
 static int32_t song_step(void) {
-  const int32_t *stretches = &rg_game_effects[rg_game_effects[TIMER_NUMBERS_AT + 5 + playing]];
+  const int32_t *stretches = &rg_game_effects[rg_game_effects[TIMER_NUMBERS_AT + 6 + playing]];
   int32_t tick = walked >= 0 ? walked : 0;
   int32_t step = stretches[2];
   for (int32_t i = 0; i < stretches[0]; i++) {
@@ -1438,6 +1458,17 @@ static void walk_song_or_follow_level(int32_t song_tick, int32_t first_tick) {
   else if (first_tick && level_picked >= 0) follow_level(level_picked);
 }
 
+/* The frames of the shapes due on this wake (Reference::Player#advance_shape_count): one where the
+ * table names no step, and else as many whole frames as the count passes, a frame being CLOCK_MODULUS
+ * on it (Audio::ShapeClock). */
+static int32_t advance_shape_count(void) {
+  const int32_t step = rg_game_effects[TIMER_NUMBERS_AT + 5];
+  if (step == 0) return 1;
+  const int32_t total = shape_count + step;
+  shape_count = total % CLOCK_MODULUS;
+  return total / CLOCK_MODULUS;
+}
+
 /* One wake of the timer clock (Reference::Player#timer_wake): the counts stepped, each effect starting
  * keyed, each a group cut off let go, and on an effects' tick every other effect sounding walked a tick;
  * on a song's tick the song walked between the effects that outrank it and the rest; then the voices
@@ -1464,7 +1495,7 @@ static void timer_wake(void) {
     for (int32_t effect = 0; effect < EFFECT_COUNT; effect++) effect_asked_now[effect] = 0;
   }
   for (int32_t effect = 0; effect < EFFECT_COUNT; effect++) effect_asked_now[effect] = 0;
-  finish_wake();
+  finish_wake(advance_shape_count());
 }
 
 /* --- the hooks of the frame (rg_sound_frame) --- */
@@ -1708,6 +1739,7 @@ enum {
   MUSIC_AT_SONG_FRAME, MUSIC_AT_LEVEL, MUSIC_AT_HOLDING_COUNT, MUSIC_AT_HOLDER_COUNT, MUSIC_AT_NEXT_WAKE,
   MUSIC_AT_WOKEN, MUSIC_AT_SONG_COUNT, MUSIC_AT_SONG_SHARE, MUSIC_AT_EFFECT_COUNT, MUSIC_AT_EFFECT_SHARE,
   MUSIC_AT_WALKED, MUSIC_AT_LEVEL_PICKED, MUSIC_AT_REQUEST_COUNT, MUSIC_AT_REQUESTS_SENT, MUSIC_AT_SONG_END, MUSIC_AT_LOOP_FRACTION, MUSIC_AT_VOICES_TAKEN, MUSIC_AT_LOOP_PHASE, MUSIC_AT_KEPT_STEP,
+  MUSIC_AT_SHAPE_COUNT,
   MUSIC_STATE_NUMBERS,
 };
 
@@ -1728,7 +1760,8 @@ static void rg_music_visit_sound_state(void) {
   int64_t general[MUSIC_STATE_NUMBERS] = {wanted,       playing,    ended,       stops,         stops_seen,   music_held, song_frame,
                                           level,        holding_count, holder_count, next_wake,  woken,        song_count, song_share,
                                           effect_count, effect_share, walked,      level_picked, request_count, requests_sent,
-                                          song_end,     loop_fraction, voices_taken, loop_phase, kept_step};
+                                          song_end,     loop_fraction, voices_taken, loop_phase, kept_step,
+                                          shape_count};
   rg_state_numbers("music", general, MUSIC_STATE_NUMBERS);
   if (general[MUSIC_AT_WANTED] < -1 || general[MUSIC_AT_WANTED] >= SONG_COUNT || general[MUSIC_AT_PLAYING] < -1 || general[MUSIC_AT_PLAYING] >= SONG_COUNT || general[MUSIC_AT_ENDED] < -1 ||
       general[MUSIC_AT_ENDED] >= SONG_COUNT || general[MUSIC_AT_HOLDING_COUNT] < 0 || general[MUSIC_AT_HOLDING_COUNT] > PARTS_MOST || general[MUSIC_AT_HOLDER_COUNT] < 0 || general[MUSIC_AT_HOLDER_COUNT] > RG_NOISE_VOICE ||
@@ -1746,6 +1779,7 @@ static void rg_music_visit_sound_state(void) {
   song_end = (int32_t)general[MUSIC_AT_SONG_END], loop_fraction = (int32_t)general[MUSIC_AT_LOOP_FRACTION], voices_taken = (int32_t)general[MUSIC_AT_VOICES_TAKEN];
   loop_phase = (int32_t)general[MUSIC_AT_LOOP_PHASE];
   kept_step = (int32_t)general[MUSIC_AT_KEPT_STEP];
+  shape_count = (int32_t)general[MUSIC_AT_SHAPE_COUNT];
   make_request_room(request_count);
 
   /* The playing tune's parts, read again from the song, each from where the image says. */

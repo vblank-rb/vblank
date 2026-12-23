@@ -659,9 +659,11 @@ module VBlank
           # The numbers of the timer clock, written from +at+ in the effects table: a wake and a
           # frame in the clock's units (IR::SoundTimeline#wake_clock), the first wake in two halves,
           # the high first, and how many units before a blank its slice of mixed sound is made
-          # (SoundTimeline#mix_moment); then for each song, by its number, where its stretches are
-          # in the table; then each song's stretches, how many and then each one's first tick and
-          # what the song's tempo count adds a wake from there (IR::Tunes.song_wake_steps).
+          # (SoundTimeline#mix_moment); what a wake adds to the count of the frames of a note's
+          # shapes, nought where they step once a wake (Console::Description#sound_shape_step);
+          # then for each song, by its number, where its stretches are in the table; then each
+          # song's stretches, how many and then each one's first tick and what the song's tempo
+          # count adds a wake from there (IR::Tunes.song_wake_steps).
           def driver_wake_clock_numbers(clock, at)
             refuse_wake_clock_too_fine!(clock) if SoundTimeline.of(@program).timer?
             songs = @sound_log.songs
@@ -670,12 +672,13 @@ module VBlank
               Tunes.song_wake_steps(song, timeline.wakes_a_second, on_blank: timeline.driver_on_blank?)
             end
             starts = []
-            place = at + 5 + songs.size
+            place = at + 6 + songs.size
+            shape_step = @program.described_console.sound_shape_step(timeline.wakes_a_second)
             stretches.each do |each|
               starts << place
               place += 1 + (each.size * 2)
             end
-            [clock.wake, clock.frame, clock.first >> 32, clock.first & 0xFFFF_FFFF, clock.mix_early, *starts,
+            [clock.wake, clock.frame, clock.first >> 32, clock.first & 0xFFFF_FFFF, clock.mix_early, shape_step || 0, *starts,
              *stretches.flat_map { |each| [each.size, *each.flatten] }].map { |number| number >= 2**31 ? number - 2**32 : number }
           end
 

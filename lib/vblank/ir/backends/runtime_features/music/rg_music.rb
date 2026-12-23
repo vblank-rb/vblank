@@ -131,6 +131,7 @@ def rg_music_setup
   @rg_song_tempo = RgTempoCount.new(0, 0)
   @rg_effects_tempo = RgTempoCount.new(0, 0)
   @rg_kept_step = -1 # what the song last played added a wake, -1 before any
+  @rg_shape_count = RG_CLOCK_MODULUS / 2 # the count of the shapes' frames, started half way
   @rg_requests = []
   @rg_requests_sent = 0
 end
@@ -381,6 +382,21 @@ def rg_hold_note(note)
   rg_log_held_loudness(note)
 end
 
+# A held square note struck again at a new music volume, at the duty and the pitch it has
+# (rg_music.c's square_restrike).
+def rg_square_restrike(note, volume)
+  square = @rg_squares[note.voice - 1]
+  wave_ticks = square.wave_ticks
+  slid_ticks = square.slid_ticks
+  eighths_high = square.eighths_high
+  rg_square_start(note.voice, note.wave_ticks, note.eighths_high, volume, note.fade, 0)
+  square.eighths_high = eighths_high if @rg_shapes[note.voice].steps
+  return unless @rg_wobbles[note.voice].vibrato.anybits?(RG_VIBRATO_FOUR_BITS) && wave_ticks != 0
+
+  square.wave_ticks = wave_ticks
+  square.slid_ticks = slid_ticks
+end
+
 def rg_follow_level(now)
   return if now == @rg_level
 
@@ -395,7 +411,7 @@ def rg_follow_level(now)
     if note.voice == RG_WAVE_VOICE
       rg_wave_set_loudness(rg_wave_quarters_at(rg_scaled_volume(note.volume)))
     else
-      rg_square_start(note.voice, note.wave_ticks, note.eighths_high, rg_scaled_volume(note.volume), note.fade, 0)
+      rg_square_restrike(note, rg_scaled_volume(note.volume))
     end
   end
 end
@@ -991,10 +1007,13 @@ def rg_effects_above_tune(by_rank)
   at
 end
 
-def rg_finish_wake
-  rg_step_swells
-  rg_step_wobbles
-  rg_step_shapes
+# The notes that swell, wobble and step their shapes moved on +frames+ frames.
+def rg_finish_wake(frames)
+  frames.times do
+    rg_step_swells
+    rg_step_wobbles
+    rg_step_shapes
+  end
   rg_mix_record_peak if @rg_music_mixes
 end
 
@@ -1010,13 +1029,23 @@ def rg_blank_wake
   rg_play_song_frame(@rg_level_picked) if @rg_playing >= 0
   (above...rg_effect_count).each { |at| rg_play_effect_frame(@rg_game_effects[by_rank + at]) }
   @rg_effect_asked_now.fill(false)
-  rg_finish_wake
+  rg_finish_wake(1)
 end
 
 # --- the timer clock's tempo counts (rg_music.c's) ---
 
 def rg_effect_step = @rg_game_effects[3]
 RG_CLOCK_MODULUS = 65_536
+
+# rg_music.c's advance_shape_count: the frames of the shapes due on this wake.
+def rg_advance_shape_count
+  step = @rg_game_effects[rg_timer_numbers_at + 5]
+  return 1 if step.zero?
+
+  total = @rg_shape_count + step
+  @rg_shape_count = total % RG_CLOCK_MODULUS
+  total / RG_CLOCK_MODULUS
+end
 
 # A tempo count: where it stands, and the share it adds until it next comes round after a song's start.
 RgTempoCount = Struct.new(:count, :share)
@@ -1033,7 +1062,7 @@ def rg_tempo_stepped(tempo, step)
 end
 
 def rg_song_step
-  stretches = @rg_game_effects[rg_timer_numbers_at + 5 + @rg_playing]
+  stretches = @rg_game_effects[rg_timer_numbers_at + 6 + @rg_playing]
   tick = @rg_walked >= 0 ? @rg_walked : 0
   step = @rg_game_effects[stretches + 2]
   @rg_game_effects[stretches].times do |i|
@@ -1128,7 +1157,7 @@ def rg_timer_wake
     @rg_effect_asked_now.fill(false) # an effect started on the wake starts once: later ticks only walk it
   end
   @rg_effect_asked_now.fill(false)
-  rg_finish_wake
+  rg_finish_wake(rg_advance_shape_count)
 end
 
 # --- the hooks of the frame (rg_sound.rb's rg_sound_frame) ---
@@ -1346,7 +1375,8 @@ RG_EFFECT_STATE_NUMBERS = 6 + RG_PARTS_MOST
 RgMusicFields = Data.define(:wanted, :playing, :ended, :stops, :stops_seen, :held, :song_frame, :level, :held_notes,
                            :held_voices, :next_wake, :woken, :song_count, :song_share, :effect_count, :effect_share,
                            :walked, :level_picked, :requests, :requests_sent,
-                           :song_end, :loop_fraction, :voices_taken, :loop_phase, :kept_step)
+                           :song_end, :loop_fraction, :voices_taken, :loop_phase, :kept_step,
+                           :shape_count)
 
 # "music.requests", one a request kept for a wake (rg_music.c's sound_request).
 RgRequestFields = Data.define(:kind, :value, :rank, :order, :at)
@@ -1367,7 +1397,8 @@ def rg_music_visit_sound_state
                                      walked: @rg_walked, level_picked: @rg_level_picked, requests: @rg_requests.length,
                                      requests_sent: @rg_requests_sent,
                                      song_end: @rg_song_end, loop_fraction: @rg_loop_fraction, voices_taken: @rg_voices_taken,
-                                     loop_phase: @rg_loop_phase, kept_step: @rg_kept_step
+                                     loop_phase: @rg_loop_phase, kept_step: @rg_kept_step,
+                                     shape_count: @rg_shape_count
                                    ))
   songs = (-1...rg_song_count)
   unless [fields.wanted, fields.playing, fields.ended].all? { |song| songs.cover?(song) } &&
@@ -1396,6 +1427,7 @@ def rg_music_visit_sound_state
   @rg_voices_taken = fields.voices_taken
   @rg_loop_phase = fields.loop_phase
   @rg_kept_step = fields.kept_step
+  @rg_shape_count = fields.shape_count
   rg_visit_part_walks
   rg_visit_held_notes(fields.held_notes)
   rg_visit_music_voices(fields.held_voices)
