@@ -160,12 +160,7 @@ module VBlank
         # one that fades by changing its colours changes them for every layer at once (IR::Fading).
         when :fade then fade_question(node, console)
         when :set then timed_fade_question(node, console)
-        when :background
-          if node.above_row
-            Question.new(:background, "This background shows only above a row (`above_row:`)", console.holds_background_above_row)
-          else
-            background_settings_question(node, console)
-          end
+        when :background then background_settings_question(node, console)
         when :box_background
           if node.whole
             Question.new(:background, "This line switches a background off and on (`hide`, `show`)",
@@ -216,11 +211,15 @@ module VBlank
                                   "(`first_color_solid: true`)", console.background_colour_zero_drawn)
       end
 
-      # What a background from the data pack asks of the console by its settings: each cell in front of
-      # the sprites, and each bank's first colour at place 0. Where it asks both, the one this console
-      # cannot do is the question.
+      # What a background asks of the console by its settings: held above a row, and, from the data
+      # pack, cells drawn in front of the sprites or each bank's first colour at place 0. Where it
+      # asks more than one, the first this console cannot do is the question.
       def background_settings_question(node, console)
         questions = []
+        if node.above_row
+          questions << Question.new(:background, "This background shows only above a row (`above_row:`)",
+                                    console.holds_background_above_row)
+        end
         if node.cells_in_front?
           questions << Question.new(:background, "Background :#{node.name} draws some of its cells in front of the sprites " \
                                                  "(`cells_in_front: true`)", console.cells_in_front)
