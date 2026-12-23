@@ -922,8 +922,9 @@ module VBlank
       # pass: its fields put in variables of their own, written on the pass the once runs, which
       # the game may change after. Where the once is reached at another place too (a round of a
       # loop written out), +kept+ is the object that place keeps, and this one writes the same
-      # variables: whichever runs first makes the once's object.
-      def placed_once_answer(node, given, kept)
+      # variables: whichever runs first makes the once's object. +label+ starts the names of those
+      # variables, which a save can keep.
+      def placed_once_answer(node, given, kept, label)
         unless given.fresh?
           refuse_not_built!(node, "A `once` made as the game plays that gives #{Kinds::Variable.kind_words(given.kind)} a local or a field holds too")
         end
@@ -940,10 +941,45 @@ module VBlank
         end
 
         fields = given.fields.keys.to_h do |name|
-          [name, Kinds::Variable.made(@builder, Kinds::MadeVariable.field_label(:once, name), made_field(node, given, name), place(node))]
+          field = Kinds::MadeVariable.field_label(label, name)
+          [name, Kinds::Variable.made(@builder, field, lasting_field(node, field, made_field(node, given, name)), place(node), lasting: true)]
         end
         Kinds::Made.new(given.kind, fields, placed: true)
       end
+
+      # +value+, a field of a `once`'s object, with the numbers of each Array in it that the game
+      # works out kept in variables of their own, named after +label+. The walk holds such a number
+      # in a copy of the pass's, which no save can name. An object in an object is gone through
+      # the same way.
+      def lasting_field(node, label, value)
+        case value
+        when Walk::PlayedArray
+          items = value.items.map.with_index { |item, at| lasting_item(node, :"#{label}_#{at}", settled(item, node)) }
+          Walk::PlayedArray.new(items: items)
+        when Kinds::Made
+          return value unless value.value?
+
+          value.fields.keys.each do |name|
+            held = value.fields[name]
+            next unless held.is_a?(Walk::PlayedArray) || held.is_a?(Kinds::Made)
+
+            value.fields[name] = lasting_field(node, Kinds::MadeVariable.field_label(label, name), held)
+          end
+          value
+        else
+          value
+        end
+      end
+      private :lasting_field
+
+      # One item of an Array in a `once`'s object: a number the game works out in a variable of
+      # its own, and anything else as #lasting_field has it.
+      def lasting_item(node, label, item)
+        return lasting_field(node, label, item) unless item.is_a?(DSL::Value)
+
+        Kinds::Variable.made(@builder, label, item, place(node), lasting: true).read
+      end
+      private :lasting_item
     end
   end
 end

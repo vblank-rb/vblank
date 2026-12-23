@@ -57,6 +57,10 @@ module VBlank
     # back what the half-run block declared or changed. In that build the block is walked as
     # per-frame code behind a flag of its own (#played_once): the first pass that reaches the line
     # runs it, the flag remembers it ran, and every pass gives the answer it gave then.
+    #
+    # A once whose lines record nothing and give a known answer needs no flag. Each is walked
+    # without one first (#unflagged_once), and one found to need a flag has it from the next build
+    # on.
     module Once
       # Where a once is written: the file, and where its block or its `||=` starts in it. The same
       # from one build of the game to the next.
@@ -94,17 +98,18 @@ module VBlank
         end
       end
 
-      # A once made as the game plays, in one build: +ran+, the flag set the pass it runs, and its
-      # answer, kept in +variable+ where it is played and in +known+ where it is known.
+      # A once made as the game plays, in one build: +ran+, the flag set the pass it runs, where it
+      # keeps one, and its answer, kept in +variable+ where it is played and in +known+ where it is
+      # known. +falsy+ says the answer can be nil or false.
       class Played
-        attr_reader :ran
-        attr_accessor :variable, :known, :answered
+        attr_accessor :ran, :variable, :known, :answered, :falsy
 
-        def initialize(ran)
-          @ran = ran
+        def initialize
+          @ran = nil
           @variable = nil
           @known = nil
           @answered = false
+          @falsy = false
         end
 
         # What the once gives where it is written.
@@ -234,7 +239,7 @@ module VBlank
         # Setup code has no loop or pass to jump out of.
         @places.share_make_once(@self, name, place(node)) if leaving_jump(node.value)
         site = Site.new(file: @found.file, offset: node.location.start_offset)
-        return with_once_advice(site) { logical_write_instance_variable(node) } if @places.shared_make_once?(@self, name)
+        return shared_make_once_write(node, site) if @places.shared_make_once?(@self, name)
         return played_make_once(node) if @builder.once_played?(site)
         return logical_write_instance_variable(node) if @places.read_field(@self, name, place(node))
 
@@ -481,9 +486,15 @@ module VBlank
       # The once at +node+, whose +block+ is made as the game plays, keyed by +key+: the block walked
       # as per-frame code on the first pass that reaches it, and its answer kept.
       def played_once(node, block, key)
-        record = played_once_record(node, key)
+        record = played_once_record(key)
         refuse_leaving_once!(block.body) if block.body
-        played_branch(node, !record.ran.read, [block], wanted: false) do |first|
+        site = key[1]
+        unless @places.once_flagged?(site)
+          return unflagged_once(site, record, -> { walk_once_block(site, block) }) { @places.note_once_needs_flag(site) }
+        end
+
+        flag = once_flag(node, record, :once_ran)
+        played_branch(node, !flag.read, [block], wanted: false) do |first|
           next unless first
 
           reached = false
@@ -500,9 +511,122 @@ module VBlank
           refuse_text_kept_by_once!(node, mark)
 
           keep_once_answer(node, record, given)
-          record.ran.write(true, place(node))
+          flag.write(true, place(node))
         end
+        note_once_answer(record, once_words(node, record))
         record.answer
+      end
+
+      # A once's block walked where the line is, its answer given back.
+      def walk_once_block(site, block)
+        given = nil
+        in_scope(block_locals(block, [])) { given = block.body && with_once_advice(site) { value(block.body) } }
+        given
+      end
+
+      # A once walked straight, with no flag: right where its lines record nothing, set no local of
+      # the pass, and give an answer that is known while the game is built, which is what every pass
+      # that reaches it then gets. Where they do not, the once is noted to keep its flag, the block
+      # given notes what else the next build does, and this build is not the last. It runs on, so
+      # that the onces walked after this one are found in the same build, but the answer it goes on
+      # with is one no build gives, so what it learns from here is not carried on
+      # (Places#carried_past_unfit_walk).
+      def unflagged_once(site, record, walk, share: ->(_given) { false })
+        mark = @builder.statement_mark
+        before = pass_slots
+        begin
+          given = walk.call
+        rescue Stopped
+          # Ruby stops on the first pass that reaches the line, so the next build stops the game
+          # behind the flag and not on every pass that walks past.
+          @places.note_once_walk_unfit
+          @places.note_once_needs_flag(site)
+          raise
+        end
+        if !share.call(given) && known_once_answer?(record, given) && walk_left_nothing?(mark, before)
+          record.known = given
+          record.answered = true
+        else
+          @places.note_once_walk_unfit
+          yield given
+        end
+        given
+      end
+
+      # The locals of the pass as they are now, scope by scope.
+      def pass_slots = @scopes.map(&:dup)
+
+      # Has nothing been recorded since +mark+, and no local of the pass been set since +before+
+      # (#pass_slots)? A known local that is set changes in the walk alone, with no statement. A
+      # name the walk adds for itself, which starts with two underscores, is no local of the game's.
+      def walk_left_nothing?(mark, before)
+        @builder.recorded_after(mark)&.empty? &&
+          before.zip(@scopes).all? do |was, now|
+            was.all? { |name, slot| now[name].equal?(slot) } && (now.keys - was.keys).all? { |name| name.start_with?("__") }
+          end
+      end
+
+      # Is +given+ an answer the build knows, and the one every other place that reaches this once
+      # was given?
+      def known_once_answer?(record, given)
+        case given
+        when Integer, Float, Symbol, true, false, nil then !record.answered || record.known.eql?(given)
+        else
+          !Kinds.of(given) && !or_nil?(given) && !made?(given) && !made_here_array?(given) &&
+            !given.is_a?(Walk::PlayedArray) && !given.is_a?(Walk::PlayedRange) && !choice_of(given)&.rooms? &&
+            (!record.answered || record.known.equal?(given))
+        end
+      end
+
+      # The flag of +record+, made the first time it is asked for.
+      def once_flag(node, record, name)
+        record.ran ||= Kinds::Variable.started(@builder, name, false, place(node))
+      end
+
+      # Notes the variables that keep a once's answer and that it ran, where its answer is one the
+      # game works out or an object it makes, and gives their names.
+      def note_once_answer(record, words)
+        names = answer_variable_names(record)
+        return names if names.empty?
+
+        names = [*names, record.ran.handle.name]
+        names.each { |name| @builder.note_once_variable(name, words) }
+      end
+
+      # The variables that keep +record+'s answer: its own, or the fields of the object it is.
+      def answer_variable_names(record)
+        return lasting_names(record.variable) if record.variable
+
+        answer = record.known
+        return [] unless made?(answer) && answer.placed?
+
+        answer.fields.each_value.flat_map { |variable| lasting_names(variable) }
+      end
+
+      # The variables that +variable+ keeps its value in: where it keeps an object, those of each
+      # field, and those of the fields of an object a field holds.
+      def lasting_names(variable)
+        return item_names(variable.read) if variable.is_a?(Kinds::HeldArray)
+        return [*variable.handle&.name, *variable.beside_names] unless variable.is_a?(Kinds::MadeVariable)
+
+        [*variable.fields.each_value.flat_map { |field| lasting_names(field) }, *variable.beside_names]
+      end
+
+      # The variables of the numbers in +array+, held by a kept object (Making#lasting_field).
+      def item_names(array)
+        return [] unless array.is_a?(Walk::PlayedArray)
+
+        array.items.flat_map { |item| item.is_a?(DSL::Value) ? [*item.name] : item_names(item) }
+      end
+
+      # What a message says of the variables a plain `once` keeps. `||=` works out nil and false
+      # again, so it is advice only for an answer that is never one of them.
+      def once_words(node, record)
+        kept = "kept by the `once` at #{place(node)}: no save_data can name it"
+        return "#{kept}, so write `@name ||= ...` there" unless record.falsy
+
+        "#{kept}. It can be nil or false, which `||=` works out again, so set a field of your own " \
+          "there, and a second field that says you set it"
       end
 
       # Refuses +node+, a once made as the game plays, where what it walked since +mark+ declared
@@ -565,38 +689,73 @@ module VBlank
         site = Site.new(file: @found.file, offset: node.location.start_offset)
         return with_once_advice(site) { logical_write_instance_variable(node) } unless @places.note_make_once_field(@self, name, place(node))
 
-        record = played_once_record(node, [:field, @self.__id__, name])
-        played_branch(node, !record.ran.read, [node.value], wanted: false) do |first|
+        record = played_once_record([:field, @self.__id__, name])
+        unless @places.once_flagged?(site)
+          walk = -> { with_once_advice(site) { value(node.value) } }
+          return unflagged_once(site, record, walk, share: ->(given) { shares_make_once?(record, given) }) do |given|
+            # A number the game works out is kept in the field itself, which the game can save and
+            # name.
+            if shares_make_once?(record, given) || Kinds.of(given)
+              @places.share_make_once(@self, name, place(node))
+            else
+              @places.note_once_needs_flag(site)
+            end
+          end
+        end
+
+        flag = once_flag(node, record, @places.memo_flag_name(@self, name))
+        @places.note_memo_variable(flag.handle.name, @self, name)
+        played_branch(node, !flag.read, [node.value], wanted: false) do |first|
           next unless first
 
           mark = @builder.undo_mark
           given = with_once_advice(site) { value(node.value) }
           refuse_text_kept_by_once!(node, mark)
-          if falsy_answer?(given) || made_here_array?(given) || given.is_a?(Walk::PlayedArray) ||
-             (made_array?(given) && record.answered && !record.known.equal?(given)) || choice_of(given)&.rooms? || (made?(given) && (given.in_room? || !given.fresh?))
+          if shares_make_once?(record, given)
             @places.share_make_once(@self, name, place(node))
           else
-            keep_once_answer(node, record, given)
+            keep_once_answer(node, record, given, label: @places.memo_label(@self, name))
           end
-          record.ran.write(true, place(node))
+          flag.write(true, place(node))
         end
+        kept = note_once_answer(record, memo_words(node))
+        kept.each { |variable| @places.note_memo_variable(variable, @self, name) }
         record.answer
+      end
+
+      # Is a `||=` that gave +given+ a test of its field and a write, with no once of its own?
+      def shares_make_once?(record, given)
+        falsy_answer?(given) || made_here_array?(given) || given.is_a?(Walk::PlayedArray) ||
+          (made_array?(given) && record.answered && !record.known.equal?(given)) || choice_of(given)&.rooms? ||
+          (made?(given) && (given.in_room? || !given.fresh?))
+      end
+
+      # A shared `||=` at +node+: the test and the write, and the line noted as what keeps the
+      # field's variable, for a message that names it.
+      def shared_make_once_write(node, site)
+        given = with_once_advice(site) { logical_write_instance_variable(node) }
+        kept = @places.field_variable_name(@self, node.name)
+        @builder.note_once_variable(kept, memo_words(node)) if kept
+        given
+      end
+
+      def memo_words(node)
+        "kept by `#{node.name} ||=` at #{place(node)}; `game_variables :#{node.name.to_s.delete_prefix('@')}, saved: false` leaves it out"
       end
 
       # Can +given+ be nil or false, which `||=` works out again on the next pass?
       def falsy_answer?(given) = given.nil? || or_nil?(given) || false.equal?(given) || Kinds.of(given) == :flag
 
-      # The once keyed by +key+ made as the game plays in this build (Played), its flag made the
-      # first time the walk reaches it: a once in a method walked twice, or in a loop gone round
-      # while building, is one once.
-      def played_once_record(node, key)
-        @builder.made_once([:played, *key]) { Played.new(Kinds::Variable.started(@builder, :once_ran, false, place(node))) }
+      # The once keyed by +key+ made as the game plays in this build (Played): a once in a method
+      # walked twice, or in a loop gone round while building, is one once.
+      def played_once_record(key)
+        @builder.made_once([:played, *key]) { Played.new }
       end
 
       # +given+, a once's answer on the pass it ran, kept in +record+. A number, a flag or a state is
       # kept in a variable, known or played, since a once reached at two places may be given two;
       # anything else, a part or nil, must be the same object wherever the once is reached.
-      def keep_once_answer(node, record, given)
+      def keep_once_answer(node, record, given, label: :once)
         if given.is_a?(Walk::PlayedArray) || given.is_a?(Walk::PlayedRange)
           refuse_not_built!(node, "A `once` made as the game plays whose answer is an #{Kinds::Variable.class_written(given)}")
         end
@@ -605,7 +764,8 @@ module VBlank
         end
         # A slot of a room is made again on every pass that meets its site, so the once keeps a
         # copy of its own: the one object it gives.
-        given = placed_once_answer(node, given, record.known) if made?(given) && (given.value? || given.roomed?)
+        given = placed_once_answer(node, given, record.known, label) if made?(given) && (given.value? || given.roomed?)
+        record.falsy ||= falsy_answer?(given)
         # The once would be one more holder of the slot, kept for ever, which no count has yet.
         if (chosen = choice_of(given))&.rooms?
           refuse_not_built!(node, "A `once` made as the game plays that gives #{chosen.words}, which the game keeps in a room,")
@@ -618,12 +778,29 @@ module VBlank
           refuse_answers_differ!(node) if record.answered
           return record.variable.write(given, place(node)) if record.variable
 
-          record.variable = Kinds::Variable.made(@builder, :once_answer, given, place(node))
+          record.variable = lasting_answer_variable(node, given)
         else
           refuse_answers_differ!(node) if record.variable || (record.answered && !record.known.equal?(given))
           record.known = given
           record.answered = true
         end
+      end
+
+      # The variable that keeps `given`, a once's answer, from pass to pass. Kinds::Variable.made
+      # gives a number the game works out a copy of the pass's, which a later line may take back and
+      # use again, and which no save can name.
+      def lasting_answer_variable(node, given)
+        unless given.is_a?(DSL::Value)
+          return Kinds::Variable.made(@builder, :once_answer, given, place(node), lasting: true)
+        end
+
+        start = if given.boolean?
+                  false
+                else
+                  given.fraction? ? 0.0 : 0
+                end
+        kept = Kinds::Variable.started(@builder, :once_answer, start, place(node))
+        kept.tap { kept.write(given, place(node)) }
       end
 
       # A once walked twice in one build, given a part or nil at one place and another answer at

@@ -279,6 +279,11 @@ module VBlank
       # (#share_make_once).
       SharedMakeOnceKey = Data.define(:path, :name)
 
+      # A `once` made as the game plays whose lines write something, or whose answer is one only the
+      # game knows, so it keeps a flag that it ran (Once::Played). Any other is its answer, with no
+      # flag.
+      OnceFlagKey = Data.define(:site)
+
       # A field of an object setup made that a make-once sets while building, which a once may read before
       # (#note_once_reach).
       WatchedFieldKey = Data.define(:path, :name)
@@ -618,6 +623,41 @@ module VBlank
         path = path_of(object) or return false
         key = SharedMakeOnceKey.new(path: path, name: name)
         @known.include?(key) || @written.include?(key)
+      end
+
+      # A once walked with no flag turned out not to fit that (Once#unflagged_once): what this build
+      # has learnt by now holds, the walk of the once's own lines in it, and nothing learnt later
+      # does.
+      def note_once_walk_unfit = @written_before_unfit_walk ||= @written.dup
+
+      # What the next build carries on from a build that had such a walk, or nil where it had none:
+      # what it had learnt by then, and every once found since to need its flag or its test.
+      def carried_past_unfit_walk
+        @written_before_unfit_walk && (@written_before_unfit_walk | @written.grep(OnceFlagKey) | @written.grep(SharedMakeOnceKey))
+      end
+
+      # The `once` at +site+ keeps a flag, from the next build on.
+      def note_once_needs_flag(site) = @written << OnceFlagKey.new(site: site)
+
+      # Asked of what the builds before found, so every line of one build takes the once the same
+      # way.
+      def once_flagged?(site) = @known.include?(OnceFlagKey.new(site: site))
+
+      # The name of the flag that says +object+'s `#{name} ||=` has run.
+      def memo_flag_name(object, name) = :"#{memo_label(object, name)}_ran"
+
+      # What the names of the variables that keep +object+'s `#{name} ||=` start with.
+      def memo_label(object, name) = chosen_name(object, name) || place_label([*path_of(object), name])
+
+      # +variable+, one that keeps the memo of the field, takes the mark `game_variables` gives it.
+      def note_memo_variable(variable, object, name)
+        @builder.note_unsaved_variable(variable) if marked_unsaved?(object, name)
+      end
+
+      # The variable of +object+'s field +name+, or nil where the walk has made none.
+      def field_variable_name(object, name)
+        path = path_of(object) or return nil
+        @variables[FieldKey.new(path: path, name: name)]&.handle&.name
       end
 
       # Each `||=` of +object+'s field +name+, met at +place+, is a test of it and a write from the next

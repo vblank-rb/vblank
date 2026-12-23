@@ -362,6 +362,9 @@ module VBlank
     def next_build(block, builder)
       return nil unless block.is_a?(GameBlock) && compiling?(builder)
 
+      carried = builder.compiled_places.carried_past_unfit_walk
+      return block.rebuilt_with(known: block.known | carried) if carried
+
       # Every routine is recorded by now, so every call that can come back is known.
       builder.refuse_recursive_calls!
       builder.refuse_drawn_moves_in_walks!
@@ -421,6 +424,8 @@ module VBlank
       # setup's own, or a fault here, and stands at once, but one that finishing the game raised for the lines
       # this build left out.
       builder = block.is_a?(GameBlock) ? block.builder : nil
+      # Nor does a build that walked a once on in the wrong way (Places#carried_past_unfit_walk).
+      carried = known_past_unfit_walk(block, builder) and return block.rebuilt_with(known: carried)
       raise unless builder && (e.is_a?(Refused) || builder.verb_error?(e) || builder.error_for_lines_left_out?(e))
 
       error = builder.kept_error || e
@@ -432,12 +437,14 @@ module VBlank
       block.rebuilt_with(known: block.known | written)
     rescue Once::MadeAsPlayed => e
       raise IR::InvariantError, "#{e.site.inspect} was made as the game plays already" if block.played_onces.include?(e.site)
+      played_onces = block.played_onces.merge(e.site => e.note).freeze
+      carried = known_past_unfit_walk(block, e.builder) and return block.rebuilt_with(known: carried, played_onces: played_onces)
       again = without_finding(block, e.builder) and return again
 
-      block.rebuilt_with(known: block.known | found_with_rooms(e.builder, block.known),
-                        played_onces: block.played_onces.merge(e.site => e.note).freeze)
+      block.rebuilt_with(known: block.known | found_with_rooms(e.builder, block.known), played_onces: played_onces)
     rescue Making::ChangedAfterMade => e
       raise IR::InvariantError, "#{e.sites.inspect} change after they are made already" if e.sites.all? { |site| block.changing_sites.include?(site) }
+      carried = known_past_unfit_walk(block, e.builder) and return block.rebuilt_with(known: carried)
       again = without_finding(block, e.builder) and return again
 
       block.rebuilt_with(known: block.known | found_with_rooms(e.builder, block.known),
@@ -446,6 +453,7 @@ module VBlank
       name = e.kind.name
       raise Refused, "An object of a class with no name, made as the game plays and kept past the pass, is not built yet." unless name
       raise IR::InvariantError, "#{name} has a room of many slots already" if block.room_classes.include?(name)
+      carried = known_past_unfit_walk(block, e.builder) and return block.rebuilt_with(known: carried)
       again = without_finding(block, e.builder) and return again
 
       known = block.known | found_with_rooms(e.builder, block.known)
@@ -453,6 +461,14 @@ module VBlank
       return block.rebuilt_with(known: known) if e.builder.choices.new_choice_of_part?(e.kind, block.known)
 
       block.rebuilt_with(known: known, room_classes: block.room_classes | [name])
+    end
+
+    # What the next build of +block+ knows where the one on +builder+ went on past a once walked in
+    # the wrong way (Places#carried_past_unfit_walk), and nil where it did not. Nothing else that
+    # build met stands: no refusal, and no finding of an object made or changed.
+    def known_past_unfit_walk(block, builder)
+      carried = compiling?(builder) && builder.compiled_places.carried_past_unfit_walk
+      carried ? (block.known | carried).freeze : nil
     end
 
     # The block to build the game with again where the build on +builder+ stopped for a finding after it took a place for

@@ -107,6 +107,9 @@ module VBlank
           make_slots(Template.slots_needed(@strings))
         end
 
+        # A String with numbers in it keeps them in variables of their own too.
+        def beside_names = super + @slots.map(&:name)
+
         # The Strings the place may hold now.
         def held = @strings
 

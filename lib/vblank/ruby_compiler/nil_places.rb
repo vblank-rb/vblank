@@ -143,6 +143,9 @@ module VBlank
         end
 
         def kind = @held&.kind
+
+        # The variables beside the one the place keeps what it holds in.
+        def beside_names = @held ? @held.beside_names : []
         def handle = @held&.handle
 
         # The place's FixedField, or nil where it holds anything else.

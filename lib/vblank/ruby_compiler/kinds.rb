@@ -707,7 +707,10 @@ module VBlank
 
         # A new variable named +name+ (or a free name like it), holding values of +value+'s kind,
         # set to +value+ where it is written.
-        def self.made(builder, name, value, place)
+        #
+        # +lasting+ is for a place that keeps its value from pass to pass, as a field of an object a
+        # `once` keeps does: its variables have names of their own, which a save can keep.
+        def self.made(builder, name, value, place, lasting: false)
           site = builder.variable_site(name, place)
           return ArrayReference.made(builder, name, value, place, site) if array_reference?(builder, value, site)
           return HeldArray.new(builder, value, site) if builder.made_arrays.array?(value)
@@ -718,11 +721,12 @@ module VBlank
             return WordsVariable.made(builder, name, value, place, site)
           end
           return NilVariable.made(builder, name, site, place) if value.nil?
+          return lasting_or_nil(builder, name, value, place) if lasting && number_or_nil?(value)
           return ThingReference.made(builder, name, value, place, site) if ThingReference.holds?(value)
-          return made_or_nil(builder, name, value, place, site) if value.is_a?(OrNil)
+          return made_or_nil(builder, name, value, place, site, lasting: lasting) if value.is_a?(OrNil)
           return ObjectReference.made(builder, name, value, value.room, place, site) if value.is_a?(Made) && value.in_room?
           if value.is_a?(Made)
-            return value.roomed? ? HeldObject.new(builder, value) : MadeVariable.made(builder, name, value, place, site: site)
+            return value.roomed? ? HeldObject.new(builder, value) : MadeVariable.made(builder, name, value, place, site: site, lasting: lasting)
           end
 
           # A value that is either true or false or a number starts a place of the number's kind,
@@ -736,16 +740,16 @@ module VBlank
           handle =
             case value
             when ->(each) { fraction_beside && each } then builder.var(builder.reserve_free_variable_name(name), 0)
-            when DSL::Value then builder.local_copy_for(place, value)
+            when DSL::Value then lasting ? lasting_copy(builder, name, value) : builder.local_copy_for(place, value)
             when Mixed, String, Words then builder.var(builder.reserve_free_variable_name(name), 0)
             when DSL::Condition then builder.var(builder.reserve_free_variable_name(name), false)
             when Symbol, State
               symbol_beside ? builder.var(builder.reserve_free_variable_name(name), 0) : state_variable(builder, name, 0, place)
             else builder.var(builder.reserve_free_variable_name(name), value)
             end
-          builder.note_variable_with_no_var_line(handle.name) unless value.is_a?(DSL::Value) && !fraction_beside
-          builder.note_pass_local(handle.name)
-          new(builder, handle, kind, site: site).tap { |made| made.become_or_nil!(place) if builder.or_nil?(site) && !builder.mixed_nil?(site) }.tap { |made| made.become_mixed!(place) if builder.mixed?(site) }.tap { |made| made.become_mixed_words!(place) if builder.mixed_words?(site) }.tap { |made| made.become_mixed_symbol!(place) if builder.mixed_symbol?(site) }.tap { |made| made.become_mixed_fraction!(place) if builder.mixed_fraction?(site) }.tap { |made| made.become_mixed_nil!(place) if builder.mixed_nil?(site) }.tap(&:note_set_each_pass).write(value, place)
+          builder.note_variable_with_no_var_line(handle.name) unless value.is_a?(DSL::Value) && !fraction_beside && !lasting
+          builder.note_pass_local(handle.name) unless lasting
+          new(builder, handle, kind, site: site).tap { |made| made.become_or_nil!(place) if builder.or_nil?(site) && !builder.mixed_nil?(site) }.tap { |made| made.become_mixed!(place) if builder.mixed?(site) }.tap { |made| made.become_mixed_words!(place) if builder.mixed_words?(site) }.tap { |made| made.become_mixed_symbol!(place) if builder.mixed_symbol?(site) }.tap { |made| made.become_mixed_fraction!(place) if builder.mixed_fraction?(site) }.tap { |made| made.become_mixed_nil!(place) if builder.mixed_nil?(site) }.tap { |made| made.note_set_each_pass unless lasting }.write(value, place)
         end
 
         # Refuses a variable made holding a known whole number past what the console keeps: it would
@@ -785,10 +789,39 @@ module VBlank
           Kinds.read_only_handle?(value) || (MadeVariable.keepable?(value) && !builder.room_class?(value.class))
         end
 
+        # Is +value+ a number, or nil, that is no object, Array or choice of several?
+        def self.number_or_nil?(value)
+          value.is_a?(OrNil) && %i[number fraction].include?(value.kind) && !value.made && !value.array && !value.choice
+        end
+
+        # A variable named +name+ (or a free name like it) for +value+, a number the game works out.
+        def self.lasting_copy(builder, name, value)
+          start = if value.boolean?
+                    false
+                  else
+                    value.fraction? ? 0.0 : 0
+                  end
+          builder.var(builder.reserve_free_variable_name(name), start)
+        end
+
+        # The variables beside the place's own: whether it is nil, and which kind it holds.
+        def beside_names = [@absent, @tag].compact.map(&:name)
+
+        # A new variable holding +value+, a number that may be nil (OrNil), under a name of its
+        # own: one made for the pass keeps it under a name that a save passes over.
+        def self.lasting_or_nil(builder, name, value, place)
+          site = builder.variable_site(name, place)
+          name = builder.compiled_places.name_beside_setup(name)
+          handle = builder.var(builder.reserve_free_variable_name(name), value.kind == :fraction ? 0.0 : 0)
+          builder.note_variable_with_no_var_line(handle.name)
+          absent = value.absent && absent_variable(builder, handle.name, 0)
+          new(builder, handle, value.kind, site: site, or_nil: true, absent: absent).write(value, place)
+        end
+
         # A new variable holding +value+, which may be nil (OrNil).
-        def self.made_or_nil(builder, name, value, place, site)
+        def self.made_or_nil(builder, name, value, place, site, lasting: false)
           return ObjectReference.made(builder, name, value, value.room, place, site, or_nil: true) if value.kind == :object
-          return MadeVariable.made_or_nil(builder, name, value, place, site) if value.made
+          return MadeVariable.made_or_nil(builder, name, value, place, site, lasting: lasting) if value.made
 
           name = builder.compiled_places.name_beside_setup(name)
           handle =
@@ -1355,8 +1388,8 @@ module VBlank
         end
 
         # A new place holding +value+, an object kept by value or nil.
-        def self.made_or_nil(builder, name, value, place, site)
-          made(builder, name, value.made, place, site: site).tap do |variable|
+        def self.made_or_nil(builder, name, value, place, site, lasting: false)
+          made(builder, name, value.made, place, site: site, lasting: lasting).tap do |variable|
             variable.keep_nil_beside!(0) unless variable.or_nil?
             variable.write_absent(value.absent)
           end
@@ -1377,12 +1410,12 @@ module VBlank
         end
 
         # A new place holding +made+, each field a variable of its own named after +name+.
-        def self.made(builder, name, made, place, site: nil)
+        def self.made(builder, name, made, place, site: nil, lasting: false)
           refuse_placed!(made, place, builder) if made.placed?
           refuse_building!(made, place) if made.building?
           made.escape!
           fields = made.fields.keys.to_h do |field|
-            [field, Variable.made(builder, field_label(name, field), made.value_of(field), place)]
+            [field, Variable.made(builder, field_label(name, field), made.value_of(field), place, lasting: lasting)]
           end
           new(builder, made.kind, fields, made.sites, site: site, name: name).tap do |variable|
             variable.start_beside_nil!(place)

@@ -284,8 +284,9 @@ module VBlank
       end
 
       # On the plain Ruby compiler a round of the build may not know yet every place per-frame
-      # code writes, so what is not kept and a name left out are both judged by
-      # RubyCompiler.next_build, on the round that knows them all (#refuse_except_of_non_state!).
+      # code writes, or how it keeps what a `once` gives, so what is not kept and a name left out
+      # are both judged by RubyCompiler.next_build, on the round that knows them all
+      # (#refuse_except_of_non_state!).
       def defers_names_left_out? = RubyCompiler.compiling?(self)
 
       public
@@ -351,6 +352,9 @@ module VBlank
 
       # "the variable :x", with the line that made it where the compiler named it by that line.
       def variable_words(name)
+        kept_by = @once_kept_words&.fetch(name, nil)
+        return "the variable :#{name} (#{kept_by})" if kept_by
+
         source = made_variable_source(name)
         source ? "the variable :#{name} (made at #{source})" : "the variable :#{name}"
       end
@@ -363,6 +367,14 @@ module VBlank
       public def note_set_each_pass(name) = @set_each_pass << name # :nodoc:
 
       public def set_each_pass?(name) = @set_each_pass.include?(name) # :nodoc:
+
+      # The variable +name+ keeps what a `once` or `||=` made as the game plays gave, or that it
+      # ran: it lasts from pass to pass, though it was made as a local of the pass is. +words+ say
+      # which line keeps it, for a message.
+      public def note_once_variable(name, words) # :nodoc:
+        @set_each_pass.delete(name)
+        (@once_kept_words ||= {})[name] = words
+      end
 
       # Lay the records out, now that every routine the game wrote is built (see
       # SaveRecords#lay_out_save_records), which is also when the cartridge's save memory is
