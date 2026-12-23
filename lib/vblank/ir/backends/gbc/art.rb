@@ -797,6 +797,9 @@ module VBlank
           # The page sprite +wearer+ keeps its lists in, for the lending to be told.
           def page_of_sprite(wearer) = @sprite_pages.fetch(wearer).first
 
+          # Does scene +scene+ keep its lists in more than one page?
+          def scene_in_pages?(scene) = @scene_pages.fetch(scene).length > 1
+
           # --- backgrounds ---
 
           # --- rooms: the tiles a screen brings in (TooManyBackgroundTiles) ---

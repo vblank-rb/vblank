@@ -239,12 +239,14 @@ class TestGBCSpriteLists < Minitest::Test
 
   def self.own_color(n) = VBlank::Graphics::Color.rgb((n * 7) % 32, 4 + (n / 32), 9 + (n % 3))
 
-  # Two scenes, each numbered in pages, the second up from pass 10 to pass 20. Each sprite of each
-  # scene wears a list it shows, in a colour of its own, and 36 it never does. The first scene shows
+  # Two scenes, the second up from pass 10 to pass 20. Each sprite of each
+  # scene wears a list it shows, in a colour of its own, and +fillers+ it never does, a number for
+  # each scene: at 36 eight sprites are more than one page holds. The first scene shows
   # +first+ sprites. The second has +second+, the first +hidden+ of them hidden all the time, so the
   # ones it shows come later in the order than the first scene's. With +outside+, a sprite in no
-  # scene is shown the whole time.
-  def self.changing_scenes(first:, second:, hidden:, outside: false)
+  # scene is shown the whole time. The first +gone+ sprites of the first scene are never shown,
+  # and nothing changes them.
+  def self.changing_scenes(first:, second:, hidden:, outside: false, fillers: [36, 36], gone: 0)
     ship = Array.new(64) { :red }
     VBlank.game("CHANGING", consoles: %i[gbc]) do
       screen :tiled
@@ -257,16 +259,22 @@ class TestGBCSpriteLists < Minitest::Test
         scene :"field#{s}" do
           sprites = (0...count).map do |i|
             colors :"own#{s}_#{i}", [:transparent, TestGBCSpriteLists.own_color((s * 40) + i)]
-            fillers = (0...36).map do |step|
+            unshown = (0...fillers[s]).map do |step|
               colors :"filler#{s}_#{i}_#{step}", [:transparent, VBlank::Graphics::Color.rgb(step % 32, i, 20 + (s * 4) + (step / 32))]
               :"filler#{s}_#{i}_#{step}"
             end
-            [sprite(:"ship#{s}_#{i}", at: [4 + ((i % 9) * 17), 8 + ((i / 9) * 17)], facing: { ship: :ship }),
-             [:"own#{s}_#{i}", *fillers]]
+            [sprite(:"ship#{s}_#{i}", at: [4 + ((i % 9) * 17), 8 + ((i / 9) * 17)], facing: { ship: :ship },
+                                                                           shown: s == 1 || i >= gone),
+             [:"own#{s}_#{i}", *unshown]]
           end
+          off = var :"off#{s}", 0
           sprites.each_with_index do |(place, lists), i|
             place.hide if s == 1 && i < hidden
-            place.draw_with lists, showing: 0
+            if s == 0 && i < gone
+              place.draw_with lists, showing: 0 if off == 1
+            else
+              place.draw_with lists, showing: 0
+            end
           end
         end
       end
@@ -462,6 +470,18 @@ class TestGBCSpriteLists < Minitest::Test
 
   def test_the_first_pass_of_a_scene_with_a_hidden_sprite_waits_on_none_of_the_scene_left
     assert_scene_changes_play(first: 8, second: 9, hidden: 1)
+  end
+
+  # A scene with one page asks for its lists in page nought, and none of its sprites writes a page,
+  # so the page the scene left wrote last must not stay behind: its colours would be read from past
+  # the end of the new scene's lists. The sprites of the first page are never shown, so the last
+  # page written is a later one.
+  def test_a_scene_of_one_page_reads_its_colours_after_a_scene_of_several
+    game = TestGBCSpriteLists.changing_scenes(first: 8, second: 3, hidden: 0, fillers: [36, 1], gone: 4)
+
+    run = game_player.run(game.program(console: :gbc), frames: 16)
+
+    assert_equal TestGBCSpriteLists.own_color(40), run.screen.pixel(5, 9)
   end
 
   def test_a_sprite_stepping_onto_a_list_another_is_leaving_keeps_both_their_colours

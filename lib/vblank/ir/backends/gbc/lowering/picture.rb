@@ -2578,7 +2578,6 @@ module VBlank
               there = at_level(obj, level)
               return if there.nil?
 
-              emit_lend_page(obj)
               return sprite_placement(obj, level) if there == true
 
               elsewhere = fresh("sprite_elsewhere")
@@ -2790,7 +2789,6 @@ module VBlank
             # +shown_known+ for a sprite its draw order's sort found showing on this pass
             # (ShownSort#found_showing_by_sort): its own code places it without asking again.
             def emit_placing_unless_unchanged(obj, shown_known: false)
-              emit_lend_page(obj)
               return sprite_placement(obj, shown_known: shown_known) unless keeps_unchanged_sprites? && kept_sprites.include?(obj.name)
 
               block = posed_sprite_block(obj)
@@ -2799,12 +2797,15 @@ module VBlank
                 @asm.load(:a, [sprite_kept_at(obj) + Runtime::KeptSprites::PLACED])
                 @asm.cp_a(Runtime::KeptSprites::NOT_DRAWN_AS_PLACED)
                 @asm.jump_relative(:z, passed)
+                emit_note_lending_sprite(obj)
                 @asm.load(:hl, sprite_kept_at(obj))
                 @asm.load(:de, block)
                 @bank_pose_tables ? @asm.load_bank_of(:a, block) : @asm.xor_a(:a)
                 @asm.call("rt_place_kept_sprite")
                 return @asm.label(passed)
               end
+              # A sprite left as it is asks for its list from inside rt_sprite_kept.
+              emit_note_lending_sprite(obj)
               @asm.load(:hl, sprite_kept_at(obj))
 
               done = fresh("sprite_left")
@@ -2989,6 +2990,7 @@ module VBlank
             def sprite_placement(obj, level = sprite_level(obj), shown_known: false)
               hidden = fresh("sprite_hidden")
               emit_jump_unless_shown(value_node(obj.active), hidden) unless shown_known
+              emit_note_lending_sprite(obj)
               # A pose the program never changes is used as it is, so the build can see it is in range.
               said = folded(obj.pose)
               pose = said ? Build.int(said) : Build.var_ref(keep_step_local(:pose))
@@ -3184,20 +3186,28 @@ module VBlank
             end
 
             # In a game that numbers a scene's lists in pages, what the lending is told of the
-            # sprite about to be placed, written where it reads it (Runtime::Picture::LENT_PAGES):
-            # its number, and for a scene's sprite the page it keeps its lists in. A sprite in no
-            # scene wears only lists every scene keeps, which are in no page.
-            def emit_lend_page(obj)
+            # sprite about to be placed, written where it reads it: where the record of its number
+            # is (Runtime::Picture::LENT_SPRITE_AT), and, in a scene with more than one page, the
+            # page it keeps its lists in (LENT_SPRITE_PAGE; the arrival of a scene with one leaves
+            # it at nought). A sprite in no scene wears only lists every scene keeps, which are in
+            # no page.
+            # A kept sprite with no posed block writes them before anything asks whether it shows,
+            # since it can ask for its list from inside rt_sprite_kept. Every other sprite that is
+            # not shown writes neither.
+            def emit_note_lending_sprite(obj)
               return unless @art.lists_paged?
 
-              pages = @memory[Runtime::Picture::LENT_PAGES]
-              @asm.load(:a, @art.lent_sprite_number(obj.name))
-              @asm.load([pages + Runtime::Picture::LENT_SPRITE_NUMBER], :a)
-              return unless lists_scene(obj)
+              counts = @memory[Runtime::Picture::LENT_COUNTS]
+              @asm.load(:a, (counts + Runtime::Picture::LENT_PLACED_BY + @art.lent_sprite_number(obj.name)) & 0xFF)
+              @asm.load([counts + Runtime::Picture::LENT_SPRITE_AT], :a)
+              scene = lists_scene(obj)
+              return unless scene
 
               pose_rows(obj, sprite_level(obj))
+              return unless @art.scene_in_pages?(scene)
+
               @asm.load(:a, @art.page_of_sprite(obj.name))
-              @asm.load([pages + Runtime::Picture::LENT_SPRITE_PAGE], :a)
+              @asm.load([@memory[Runtime::Picture::LENT_PAGES] + Runtime::Picture::LENT_SPRITE_PAGE], :a)
             end
 
             # The scene whose own lists sprite +obj+ wears, in a game whose scenes number their own
