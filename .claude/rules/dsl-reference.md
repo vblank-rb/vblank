@@ -1,15 +1,11 @@
 # DSL map — where each part of `VBlank.game` is told
 
 A game is a `VBlank.game "NAME" do … end` block: **plain Ruby** (`.claude/dsl/plain-ruby.md`)
-calling VBlank's verbs. This map names the page for each part. **Open the page before using,
-changing or documenting a verb there**: its **On this page** list has a line per verb, and the
-entries after it tell each in full, with its options, friendly errors, cost and worked example.
-For an option or a handle's method, grep `.claude/dsl/`.
-
-A drift test (`test/all/vblank/test_dsl_reference.rb`) fails if a verb is on no page's list, if a
-verb on a list is not told on that page, or if a page is missing here. A new verb gets a line on
-its page's list and its entry below it. `list` and `pool` are on no list: plain Ruby Arrays build
-into them, and `lists.md` and `pools.md` tell them under "What plain Ruby builds".
+calling VBlank's verbs. This map names the page for each part. **Open the page before you use a
+verb**: its **On this page** list has a line per verb, and the entries after it tell each in
+full, with its options, friendly errors, cost and worked example. For an option or a handle's
+method, search `.claude/dsl/`. `list` and `pool` are on no list: plain Ruby Arrays build into
+them, and `lists.md` and `pools.md` tell them under "What plain Ruby builds".
 
 Coordinates are pixels from the top left of a 240×160 screen. Where a verb takes a number, a
 number the game keeps works too.
@@ -26,7 +22,7 @@ number the game keeps works too.
 
 **Writing a game**
 
-- `plain-ruby.md` — game code: variables, tests, loops, Arrays, what is refused, what builds and means something else. Its published guide for game authors is PLAIN_RUBY.md at the root. **A compiler change edits PLAIN_RUBY.md only if it changes what a newcomer would write**, or makes something there untrue, and then in the same commit. Any other detail goes in the doc comment of the verb or handle concerned, which the docs publish on that verb's own page.
+- `plain-ruby.md` — game code: variables, tests, loops, Arrays, what is refused, what builds and means something else. Its published guide for game authors is PLAIN_RUBY.md at the root.
 - `variables.md` — numbers and fractions, arithmetic and bits, saves (`save_var`, `save_data`), `part` and `start_over`.
 - `control-flow.md` — `game_loop`, `repeat`, `every`/`after`, `once_a_frame`, `each_pass`, timers.
 - `scenes.md` — `func` and `call`, `scene`, game states.

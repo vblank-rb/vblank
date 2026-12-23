@@ -514,6 +514,31 @@ explanation, and leads with what went wrong and where.
 - Underscore prefix (`_cpu_center`) for scratch/temp variables
 - `func` for subroutines, `scene` for game states, a plain `case` that calls scenes (or `call mode`) for dispatch
 
+### The DSL reference pages
+
+The map (`.claude/rules/dsl-reference.md`), its pages (`.claude/dsl/`) and `PLAIN_RUBY.md` ship in
+the gem, and a game's author, or their AI, reads them there. So they speak to that reader, and
+what somebody working on VBlank does with them is written here.
+
+- Open a verb's page before you change or document the verb, as before you use it.
+- A drift test (`test/all/vblank/test_dsl_reference.rb`) fails if a verb is on no page's list, if a
+  verb on a list is not told on that page, or if a page is missing from the map. A new verb gets a
+  line on its page's list and its entry below it.
+- A verb a pack cannot be written from is a gap in the framework, and the answer is a new verb in
+  the framework, not a way round it.
+- **A compiler change edits `PLAIN_RUBY.md` only if it changes what a newcomer would write**, or
+  makes something there untrue, and then in the same commit. Any other detail goes in the doc
+  comment of the verb or handle concerned, which the docs publish on that verb's own page.
+- `test/console/gba/vblank/test_plain_ruby_guide.rb` builds every example in `PLAIN_RUBY.md`, plays
+  the working ones, and fails if a refused one builds or says something else. A fence can name the
+  buttons held while its picture is made (`hold=`; the test says the form).
+- **Every plain-Ruby form is held to Ruby's own answer** by
+  `test/all/vblank/dsl/test_plain_ruby_answers.rb` (runner `test/ruby_answers.rb`): each case runs
+  as plain Ruby and as the game on every lowering, and fails naming the case where the two differ.
+  A new form adds a case there, and each wrong answer a review finds becomes one: `agrees` (the
+  names read the same), `refused` (a friendly refusal, with a key phrase), `stops` (the game stops
+  as it plays) or `known_gap` (wrong today, naming the open work).
+
 ## Examples
 
 `examples/`. Most are cited inline in the DSL reference's group files

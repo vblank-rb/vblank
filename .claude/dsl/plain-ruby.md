@@ -8,18 +8,9 @@ from that Ruby. One compiler (`VBlank::RubyCompiler`; why and what it is in `lib
 it. **Where plain Ruby does not do what Ruby says, that is a fault in VBlank to report**, not a reason to
 write the game another way.
 
-**`PLAIN_RUBY.md` at the repository's root is the published account of this page**, for game authors.
+**`PLAIN_RUBY.md` at VBlank's root is the published account of this page**, for game authors.
 It is a guide for a first week: games that work, set out by what an author wants to do, and the few lines a
-new author is likely to write that do not. `test/console/gba/vblank/test_plain_ruby_guide.rb` builds every example
-in it, plays the working ones, and fails if a refused one builds or says something else. A fence can name
-the buttons held while its picture is made (`hold=`; the test says the form). `.claude/rules/dsl-reference.md`
-says when a change edits `PLAIN_RUBY.md`.
-
-**Every plain-Ruby form is held to Ruby's own answer** by `test/all/vblank/dsl/test_plain_ruby_answers.rb`
-(runner `test/ruby_answers.rb`): each case runs as plain Ruby and as the game on every lowering, and
-fails naming the case where the two differ. A new form adds a case there, and each wrong answer a
-review finds becomes one: `agrees` (the names read the same), `refused` (a friendly refusal, with a key
-phrase), `stops` (the game stops as it plays) or `known_gap` (wrong today, naming the open work).
+new author is likely to write that do not.
 
 ## Built now, or played later
 
