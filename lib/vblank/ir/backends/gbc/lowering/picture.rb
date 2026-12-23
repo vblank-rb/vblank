@@ -3448,6 +3448,18 @@ module VBlank
               @drawing_tables << DrawingTable.new(label: label, bytes: bytes, entries: entries, banked: banked)
               label
             end
+
+            # A table in the part always in view that several steps read the same of, kept once:
+            # the one already made for +what+ with these numbers, or a new one. It is looked for
+            # among the tables themselves, so one taken back with a measurement (#bytes_of) is
+            # not found.
+            def shared_drawing_table(what, bytes, entries)
+              made = @drawing_tables.find do |table|
+                !table.banked && table.label.start_with?("#{what} ") &&
+                  table.bytes == bytes && table.entries == entries
+              end
+              made ? made.label : drawing_table(what, bytes, entries)
+            end
           end
         end
       end

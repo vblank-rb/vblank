@@ -124,7 +124,7 @@ module VBlank
             # played when it names none.
             def emit_play_from_list(node)
               songs = song_list(node.name).songs
-              table = drawing_table("song_list", 1, songs.map { |song| @music.number(song) })
+              table = shared_drawing_table("song_list", 1, songs.map { |song| @music.number(song) })
               past = fresh("past_the_song")
               value(node.which)
               @asm.load(:a, :b)
