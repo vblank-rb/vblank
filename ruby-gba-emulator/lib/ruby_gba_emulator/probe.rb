@@ -630,7 +630,7 @@ module RubyGBAEmulator
     # @return [Array<Integer>]
     def narrow_to(value)
       ensure_open!
-      return @core.narrow_to(Core::HOLDS_THIS, value) unless value.is_a?(Symbol)
+      return @core.narrow_to(Core::HOLDS_VALUE, value) unless value.is_a?(Symbol)
 
       @core.narrow_to(NARROWINGS.fetch(value) { unknown_narrowing!(value) }, 0)
     end

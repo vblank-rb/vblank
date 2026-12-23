@@ -490,7 +490,7 @@ class TestDriveCache < Minitest::Test
     numberless = Struct.new(:ino).new(0)
     file = Struct.new(:stat).new(numberless)
 
-    assert DriveCache.names_this_file?("/no/such/lock/file", file)
+    assert DriveCache.path_names_file?("/no/such/lock/file", file)
   end
 
   def test_clear_deletes_every_entry_nothing_is_using_and_its_lock_file
@@ -514,12 +514,12 @@ class TestDriveCache < Minitest::Test
       refute_path_exists lock_path
       assert racer.flock(File::LOCK_EX | File::LOCK_NB), "the stale file can be locked"
 
-      refute DriveCache.names_this_file?(lock_path, racer), "but the path does not name it"
+      refute DriveCache.path_names_file?(lock_path, racer), "but the path does not name it"
       racer.close
       again = DriveCache.take_lock(lock_path)
 
       assert again, "a fresh lock file is made and locked"
-      assert DriveCache.names_this_file?(lock_path, again)
+      assert DriveCache.path_names_file?(lock_path, again)
       again.close
     end
   end

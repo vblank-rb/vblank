@@ -405,7 +405,7 @@ module RubyDOSEmulator
           file.close
           return nil
         end
-        return file if names_this_file?(path, file)
+        return file if path_names_file?(path, file)
 
         file.close
       end
@@ -419,7 +419,7 @@ module RubyDOSEmulator
 
     # Whether +path+ names +file+. Where the disk gives no file numbers (they read as 0, as on Windows) it
     # cannot be checked, and a lock file is then deleted only under the lock for the whole cache.
-    def names_this_file?(path, file)
+    def path_names_file?(path, file)
       return true if file.stat.ino.zero?
 
       File.stat(path).ino == file.stat.ino

@@ -4307,7 +4307,7 @@ profile_one_frame(struct mgba_core *mc, struct pc_tally *t)
 
     int32_t frame_c = core->frameCycles(core);
     uint64_t start_gc = gba->timing.globalCycles;
-    int slept_this_frame = 0;
+    int did_sleep = 0;
 
     long guard = 0;
     long max_iters = (long)frame_c * 4;
@@ -4373,7 +4373,7 @@ profile_one_frame(struct mgba_core *mc, struct pc_tally *t)
          * this frame's finish, and one frame in a whole run is enough to read
          * 30.3 where the game is doing a clean 30. */
         if (t->awake) {
-            slept_this_frame = 1;
+            did_sleep = 1;
             int line = gba->video.vcount;
             /* A pass that never reached a gap's end the caller named (one whose gap ends in code the
              * caller left out) cannot say where its gap stopped, so what it wrote in the picture may
@@ -4421,7 +4421,7 @@ profile_one_frame(struct mgba_core *mc, struct pc_tally *t)
      * cartridge and nothing is rebuilt, so it can be asked of a ROM that is
      * already built, which is the difference from counting passes with a
      * counter put into the program. */
-    if (slept_this_frame)
+    if (did_sleep)
         t->finished++;
 }
 
@@ -5810,7 +5810,7 @@ Init_ruby_gba_emulator_ext(void)
     rb_define_method(cCore, "narrow_to",           mgba_core_narrow_to, 2);
     /* The ways a search can be narrowed, so the Ruby side names them rather than knowing
      * which number the emulator gives each. */
-    rb_define_const(cCore, "HOLDS_THIS",   INT2NUM(mCORE_MEMORY_SEARCH_EQUAL));
+    rb_define_const(cCore, "HOLDS_VALUE",  INT2NUM(mCORE_MEMORY_SEARCH_EQUAL));
     rb_define_const(cCore, "WENT_UP",      INT2NUM(mCORE_MEMORY_SEARCH_DELTA_POSITIVE));
     rb_define_const(cCore, "WENT_DOWN",    INT2NUM(mCORE_MEMORY_SEARCH_DELTA_NEGATIVE));
     rb_define_const(cCore, "MOVED_AT_ALL", INT2NUM(mCORE_MEMORY_SEARCH_DELTA_ANY));
