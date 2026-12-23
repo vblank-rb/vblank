@@ -1857,7 +1857,7 @@ module VBlank
               emit_lanes(spc, rows_at, lanes, timer: timer) if lanes
               emit_log_routine(spc)
               emit_level_routines(spc) if levels
-              emit_voice_steps(spc, wobbles_at, shapes_at, slides_at, swells_at) if steps
+              emit_voice_steps(spc, wobbles_at, shapes_at, slides_at, swells_at, shape_step: timer&.shape_step) if steps
               if effected
                 weighs_at_wake = !!(timer&.starts_on_tick && plan.effects.any? { |effect| effect.group.positive? })
                 emit_effect_bits_taken(spc, ports, plan, first_voices, keeps_last: keeps_last, waits: !!(keeps_last && timer&.starts_on_tick),
@@ -1881,6 +1881,13 @@ module VBlank
                    song_tick effects_share_low effects_share_high effects_added_low effects_added_high timer_marks timer_first_pending].each do |kept|
                   spc.label(kept)
                   spc.data_bytes([0])
+                end
+                if steps && timer.shape_step
+                  { "shape_count_low" => VBlank::Audio::ShapeClock::START & 0xFF,
+                    "shape_count_high" => VBlank::Audio::ShapeClock::START >> 8, "shape_frames" => 0 }.each do |kept, value|
+                    spc.label(kept)
+                    spc.data_bytes([value])
+                  end
                 end
                 if timer.song_start_can_add_tick?
                   spc.label("effects_tick_foreseen")
@@ -2342,9 +2349,12 @@ module VBlank
             # With +on_song_tempo+ (`effects_tempo: :song`) the effects tick on the song's count, and +effect_step+ is
             # not used.
             #
+            # +shape_step+ is what the count of the shapes' frames adds a wake (Audio::ShapeClock), nil
+            # where a wake is one frame of them.
+            #
             # +at_once+ is the most effects of no group running at once (`sound_driver effects_at_once:`), nil for no cap.
             TimerClock = Data.define(:target, :effect_step, :song_steps, :starts_on_tick, :count_at_song_start, :first_start, :silent_stops,
-                                     :on_song_tempo, :at_once) do
+                                     :on_song_tempo, :at_once, :shape_step) do
               # Can a song's start make a wake tick the effects that the wake before did not expect
               # to?
               def song_start_can_add_tick? = counts_effects? && (on_song_tempo || !count_at_song_start.nil?)
@@ -2379,7 +2389,8 @@ module VBlank
                                      song_steps: song_steps(program, rate), starts_on_tick: IR::Tunes.effects_start_on_tick?(program),
                                      count_at_song_start: IR::Tunes.effect_count_at_song_start(program), first_start: placed,
                                      silent_stops: IR::Tunes.silent_music_stops_ticks?(program) && SNES::Music.follows_level?(program),
-                                     on_song_tempo: IR::Tunes.effects_on_tune_tempo?(program), at_once: IR::Tunes.effects_at_once(program))
+                                     on_song_tempo: IR::Tunes.effects_on_tune_tempo?(program), at_once: IR::Tunes.effects_at_once(program),
+                                     shape_step: (program.described_console.sound_shape_step(rate) if IR::Tunes.steps_by_frame?(program)))
               # Effects of more than one tempo share no count and tick on every wake (Audio::SoundDriver,
               # "The settings that name a count"), so an ask has no later tick to wait for.
               clock.counts_effects? ? clock : clock.with(starts_on_tick: false)
@@ -8151,7 +8162,7 @@ module VBlank
             #
             # With +swells_at+, where the swell table is (CompactSongs, "Fades"), a song's note held
             # swelling under the music volume is counted too (#emit_swells).
-            def emit_voice_steps(spc, wobbles_at, shapes_at, slides_at, swells_at = nil)
+            def emit_voice_steps(spc, wobbles_at, shapes_at, slides_at, swells_at = nil, shape_step: nil)
               raise ArgumentError, "the wobble and shape tables are not a byte apart a row alike" unless
                 CompactSongs::WOBBLE_BYTES == CompactSongs::SHAPE_BYTES
 
@@ -8192,16 +8203,54 @@ module VBlank
                 ret
 
                 label "player_voice_steps"
-                call "player_swells" if swells_at
-                call "player_slides" if slides_at
-                call "player_wobbles" if wobbles_at
-                call "player_shapes" if shapes_at
-                ret
+              end
+              frames = [("player_swells" if swells_at), ("player_wobbles" if wobbles_at), ("player_shapes" if shapes_at)].compact
+              if shape_step && !frames.empty?
+                emit_voice_frames_due(spc, frames, shape_step, slides: !slides_at.nil?)
+              else
+                spc.instance_eval do
+                  call "player_swells" if swells_at
+                  call "player_slides" if slides_at
+                  call "player_wobbles" if wobbles_at
+                  call "player_shapes" if shapes_at
+                  ret
+                end
               end
               emit_swells(spc, swells_at) if swells_at
               emit_slides(spc, slides_at) if slides_at
               emit_wobbles(spc, wobbles_at) if wobbles_at
               emit_shapes(spc, shapes_at) if shapes_at
+            end
+
+            # player_voice_steps in a game whose timer does not wake once a frame: the slides moved
+            # on as on every wake, then +frames+, the routines of the swells, wobbles and shapes,
+            # once for each frame of them due on this wake, none or several
+            # (Reference::Player#advance_shape_count). The count is kept in shape_count, in 65536ths
+            # of a frame, and the frames still to step in shape_frames.
+            def emit_voice_frames_due(spc, frames, shape_step, slides:)
+              whole, fraction = shape_step.divmod(VBlank::Audio::ShapeClock::FRAME)
+              spc.instance_eval do
+                call "player_slides" if slides
+                mov :a, abs("shape_count_low")
+                clrc
+                adc :a, imm(fraction & 0xFF)
+                mov abs("shape_count_low"), :a
+                mov :a, abs("shape_count_high")
+                adc :a, imm(fraction >> 8)
+                mov abs("shape_count_high"), :a
+                mov :a, imm(whole) # a load leaves the carry
+                adc :a, imm(0)
+                label "player_voice_frames"
+                mov abs("shape_frames"), :a
+                mov :a, abs("shape_frames")
+                beq "player_voice_frames_done"
+                frames.each { |routine| call routine }
+                mov :a, abs("shape_frames")
+                dec :a
+                bra "player_voice_frames"
+                label "player_voice_frames_done"
+                ret
+              end
             end
 
             SWELL_FIELDS = %w[step volume counted_low counted_high swelling rate].freeze # Each voice's swell state, a byte a voice (#emit_swells)

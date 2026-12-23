@@ -102,6 +102,7 @@ module VBlank
           SONG_PART = 785        # Each part of the song, its event read and heard: its voice taken, found last among the four first taken, its row and loudness, and its log entry, at its dearest its way back, volume, a row past ROW_LIMIT and a long wait
           SONG_PART_LEVEL = 253  # ...and in a game that sets the music volume, its note at its level
           STEPS = 1_560          # The voices' wobbles and shapes stepped at the end of a wake, both squares and the wave turning
+          SHAPE_COUNT = 62       # ...and on a clock that does not wake once a frame, the count of frames due moved on
           SLIDE_STEP = 145       # ...and in a game whose notes slide, the slide's step: a pitch and a source written
           SWELL_STEP = 130       # ...and in a game that holds swelling notes under the music volume, the voices looked at for a swell
           SWELL_STEP_VOICE = 375 # ...each voice a song's note swells on: struck where the music volume stops it, logged, and counted
@@ -510,7 +511,12 @@ module VBlank
             # it counts their starts ("The asks and the walk together").
             free_decides = free_word_decide_cycles(numbered, effect_songs)
             walk = walk_cycles(numbered, plan.effects.size, effect_songs, effect_voices, free_decides, steps: steps) + song_frame + (heard * each_heard)
-            stepped = (steps ? STEPS : 0) + (slides ? SLIDE_STEP : 0) + (swelling.positive? ? SWELL_STEP + (swelling * SWELL_STEP_VOICE) : 0)
+            # A timer under sixty wakes a second can step the wobbles, shapes and swells for two
+            # frames or more in one wake; one that counts frames pays for the count each wake.
+            counted = timer&.shape_step
+            frames = counted ? (counted + VBlank::Audio::ShapeClock::FRAME - 1) / VBlank::Audio::ShapeClock::FRAME : 1
+            by_frame = (steps ? STEPS : 0) + (swelling.positive? ? SWELL_STEP + (swelling * SWELL_STEP_VOICE) : 0)
+            stepped = (by_frame * frames) + (slides ? SLIDE_STEP : 0) + (counted ? SHAPE_COUNT : 0)
             read_ahead = READ_AHEAD + (song_parts.to_i * READ_AHEAD_PART) + (fades || alone ? square_parts(tunes) * READ_AHEAD_FADE : 0)
             read_ahead += places_ahead_cycles if @places.positive?
             read_ahead += blank_work_cycles if @tick_cycles && @places.positive?

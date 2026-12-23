@@ -8,7 +8,8 @@
 # (Console::Description#sound_shapes_step_by_time). Each such console's test includes this and
 # says which it is (+console+).
 module SongShapesOnWakes
-  RATES = [30, 60, 120, 250].freeze
+  # The wakes a second played. A console whose timer cannot make them all names its own.
+  private def rates = [30, 60, 120, 250]
 
   # A frame, in seconds: the unit of a vibrato's speed and wait, and of each duty of a list.
   FRAME = 1.0 / 60
@@ -71,15 +72,15 @@ module SongShapesOnWakes
   end
 
   def test_a_vibrato_waits_and_turns_in_time
-    RATES.each { |rate| assert_turns_in_time(rate) }
+    rates.each { |rate| assert_turns_in_time(rate) }
   end
 
   def test_a_sound_effects_vibrato_turns_in_time
-    RATES.each { |rate| assert_turns_in_time(rate, effect: true) }
+    rates.each { |rate| assert_turns_in_time(rate, effect: true) }
   end
 
   def test_a_list_of_duties_holds_each_for_a_frame
-    RATES.each do |rate|
+    rates.each do |rate|
       changes = after_strike(heard(rate, duty: %i[eighth half]), :duty).map(&:first)
       one_second = changes.count { |at| at >= 0.5 && at < 1.5 }
 
@@ -90,7 +91,7 @@ module SongShapesOnWakes
   # A swell of 7 climbs a step every 7 64ths of a second. At half music volume a note written at
   # 4 is struck at 2, and the loudest it can be is 7 of 15, so it is held there five steps on.
   def test_a_swell_reaches_the_music_volume_in_time
-    RATES.each do |rate|
+    rates.each do |rate|
       at, entry = after_strike(heard(rate, music_level: 50, volume: 4, swell: 7), :loudness).find { |_, loud| loud[2] == 7 }
 
       assert entry, "#{rate} wakes a second: never held at 7"

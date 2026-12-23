@@ -797,7 +797,7 @@ module VBlank
                                      # blank, so a timer is the Super Nintendo's habit and not a
                                      # change from once a frame. The tempo is added to a count on
                                      # each wake, as N-SPC does.
-                                     sound_timer_rate: Rational(8000, 16),
+                                     sound_timer_rate: Rational(8000, 16), sound_shapes_step_by_time: true,
                                      cycles_a_second: 21_477_270, cycles_a_frame: 357_366, samples_a_copy: nil,
                                      # ...a screen row each, the vertical blank starting at row 225
                                      # (fullsnes, "SNES Timing H/V Counters"); a sound request's row is counted from there.
