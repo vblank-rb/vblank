@@ -135,7 +135,7 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
-const { pathToFileURL } = require("url");
+const { fileURLToPath, pathToFileURL } = require("url");
 
 const FRAME_MS = 1000 * 280896 / 2 ** 24;
 
@@ -630,7 +630,7 @@ const browser = {
   matchMedia: media,
   /* A web server holding the files beside the page: a name, or a file: URL to one of them. */
   fetch: async (url) => {
-    const name = String(url).startsWith("file:") ? new URL(String(url)).pathname : path.resolve(page_dir, String(url));
+    const name = String(url).startsWith("file:") ? fileURLToPath(String(url)) : path.resolve(page_dir, String(url));
     if (!fs.existsSync(name)) return { ok: false, status: 404, statusText: "Not Found" };
     const bytes = fs.readFileSync(name);
     return { ok: true, status: 200, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length) };
