@@ -1555,14 +1555,14 @@ module VBlank
       # What +array+'s `Array.new` was given (ArraySettings::Given).
       def compiled_array_settings(array) = @ruby_compiler_array_settings.fetch(array, ArraySettings::NONE)
 
-      # Where setup made an Array with `capacity:` among the sprites, the layer open there
-      # (+layer+), the setup of the scene being declared there (+scene_setup+, SceneParts::Setup,
-      # or nil outside one) and the game's line that made it (+made_at+): an Array of Structs
-      # drawn as sprites takes that
-      # place when its pool is declared (#declaring_where_made), so its things are in front of the
-      # sprites declared before it and behind those declared after, in that layer and that scene, as
-      # a sprite or a pool declared on that line would be. An object of its own, never equal to
-      # another, so each Array's place is found by identity.
+      # Where setup made an Array, or a thing drawn as a sprite, among the sprites, the layer open
+      # there (+layer+), the setup of the scene being declared there (+scene_setup+,
+      # SceneParts::Setup, or nil outside one) and the game's line that made it (+made_at+): an
+      # Array of Structs drawn as sprites takes that place when its pool is declared
+      # (#declaring_where_made), so its things are in front of the sprites declared before it and
+      # behind those declared after, in that layer and that scene, as a sprite or a pool declared
+      # on that line would be. An object of its own, never equal to another, so each Array's place
+      # is found by identity.
       class SpritePlace
         attr_reader :layer, :scene_setup, :made_at
 
@@ -1575,9 +1575,29 @@ module VBlank
 
       # +array+, made by setup with `capacity:` (ArraySettings.make): its place among the sprites (SpritePlace).
       def note_array_made(array)
+        (@ruby_compiler_sprite_places ||= {}.compare_by_identity)[array] = mark_sprite_place
+      end
+
+      # +thing+, of a Struct `drawn_as` a picture, made (DSL::StructSettings::MadeThing). Where
+      # setup made it is noted, for an Array that holds it and was not made with `capacity:`.
+      def note_thing_made(thing)
+        return unless ArraySettings.keeping?
+
+        (@ruby_compiler_thing_places ||= {}.compare_by_identity)[thing] = mark_sprite_place
+      end
+
+      # Where +array+ stands among the sprites (SpritePlace): where setup made it with
+      # `capacity:`, and otherwise where it made the first of its things, as a literal or `map`
+      # makes them. Nil for things made above the game.
+      def array_sprite_place(array)
+        @ruby_compiler_sprite_places&.[](array) ||
+          array.filter_map { |thing| @ruby_compiler_thing_places&.[](thing) }.first
+      end
+
+      private def mark_sprite_place
         place = SpritePlace.new(@current_layer, @scene_setup, Messages::AuthorSource.author_file_and_line)
         @sprite_objects << place
-        (@ruby_compiler_sprite_places ||= {}.compare_by_identity)[array] = place
+        place
       end
 
       # Did setup make +array+ with `capacity:` (#note_array_made)?
@@ -1589,7 +1609,7 @@ module VBlank
       # Array, which may be the body of a routine built after the scene's setup: there no scene is
       # open, and the pool would be in none.
       def declaring_where_made(array)
-        place = @ruby_compiler_sprite_places&.[](array) or return yield
+        place = array_sprite_place(array) or return yield
         before = @sprite_objects.size
         outer = @current_layer
         @current_layer = place.layer

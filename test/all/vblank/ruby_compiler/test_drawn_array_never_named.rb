@@ -7,6 +7,9 @@ UnnamedDrop = Struct.new(:x, :y) do
   drawn_as :drop
 end
 
+# Where drops start, kept above the game.
+UNNAMED_STARTS = [UnnamedDrop.new(40, 40)].freeze
+
 # A scene that fills its drops as it is made and never names them again.
 class UnnamedDropScene < VBlank::Scene
   def initialize
@@ -75,6 +78,25 @@ class TestDrawnArrayNeverNamed < Minitest::Test
       drops << UnnamedDrop.new(40, 40)
       post = sprite(:drop, at: [100, 40])
       draw_in_order(post, drops) { |thing| thing.y }
+      game_loop {}
+    end)
+  end
+
+  # What setup holds is drawn, so an Array setup only reads to fill another is on the screen.
+  def test_an_array_setup_only_reads_to_fill_another
+    assert_equal WHITE, pixel(drop_game(game_console) do
+      starts = [UnnamedDrop.new(40, 40)]
+      drops = Array.new(capacity: 4)
+      starts.each { |start| drops << UnnamedDrop.new(start.x + 64, start.y) }
+      game_loop {}
+    end)
+  end
+
+  # A constant above the game is made before setup, so it is a table that setup reads.
+  def test_a_constant_above_the_game_is_a_table_not_drawn
+    assert_equal BLACK, pixel(drop_game(game_console) do
+      drops = Array.new(capacity: 4)
+      UNNAMED_STARTS.each { |start| drops << UnnamedDrop.new(start.x + 64, start.y) }
       game_loop {}
     end)
   end

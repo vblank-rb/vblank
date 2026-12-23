@@ -31,6 +31,21 @@ module VBlank
       # The widths `narrow` takes for a field.
       WIDTHS = %i[byte half unsigned_half].freeze
 
+      # On a Struct `drawn_as` a picture: tells a build that is setting up each thing made, so an
+      # Array of them is drawn where it was made (RubyCompiler::PerFrameVerbs#note_thing_made).
+      # It is on `new` and `[]`, not on `initialize`, which the compiler reads as the game wrote it.
+      module MadeThing
+        def new(...) = StructSettings.note_made(super)
+
+        def [](...) = StructSettings.note_made(super)
+      end
+
+      def self.note_made(thing)
+        building = Builder::Session.builder
+        building.note_thing_made(thing) if building.respond_to?(:note_thing_made)
+        thing
+      end
+
       # `drawn_as` and `narrow`, the class macros of a Struct's block. They only keep settings,
       # which needs no rewrite, so they work in any file: one a game brings in with
       # `require_relative` too.
@@ -42,6 +57,7 @@ module VBlank
         # in that layer of the stack.
         def drawn_as(image = nil, **settings)
           keep_setting(DRAWING_CONSTANT, StructSettings.drawing(self, image, settings))
+          singleton_class.prepend(MadeThing)
           # A Struct a game's setup makes as it builds is known to that build by its name (RubyCompiler::PerFrameVerbs#class_named).
           building = Builder::Session.builder
           building.note_drawn_class(self) if building.respond_to?(:note_drawn_class)

@@ -37,10 +37,10 @@ module VBlank
         end
       end
 
-      # What setup asks of an Array made with `capacity:` whose things are drawn as sprites, as a
-      # pool is asked (DSL::Pool). Each is kept by the Array until the pool it is kept as is made
-      # (DrawnArray). Neither is a method of Ruby's Array, so an Array that is not one the game
-      # keeps, or any call outside a build, is the NoMethodError Ruby gives.
+      # What setup asks of an Array whose things are drawn as sprites, as a pool is asked
+      # (DSL::Pool). Each is kept by the Array until the pool it is kept as is made (DrawnArray).
+      # Neither is a method of Ruby's Array, so an Array that holds anything else and was given no
+      # `capacity:`, or any call outside a build, is the NoMethodError Ruby gives.
       module ThingVerbs
         def blocked_by(background)
           ArraySettings.change(self, :blocked_by) { |given| given.with(blocked_by: background) }
@@ -63,16 +63,25 @@ module VBlank
         Thread.current[TABLE] = outside
       end
 
+      # Is setup running (#keeping)?
+      def keeping? = !Thread.current[TABLE].nil?
+
       # Keeps what the block makes of the settings of +array+, asked +verb+, and answers the Array.
       def change(array, verb)
         table = Thread.current[TABLE]
         given = table&.[](array)
-        unless given&.capacity
+        unless given&.capacity || (table && drawn_or_empty?(array))
           raise NoMethodError.new("undefined method '#{verb}' for an instance of Array", verb, receiver: array)
         end
 
-        table[array] = yield(given)
+        table[array] = yield(given || NONE)
         array
+      end
+
+      # Can +array+ come to be drawn: it holds things drawn as sprites, or nothing yet?
+      def drawn_or_empty?(array)
+        first = array.first
+        array.empty? || (Struct === first && !DSL::StructSettings.drawing_of(first.class).empty?)
       end
 
       # Ruby's own `new` of +kind+, with the settings among +keywords+ kept by the Array it makes.

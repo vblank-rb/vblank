@@ -856,7 +856,7 @@ module VBlank
       end
 
       # The `new` a call on +kind+ reaches, found without calling it: which method that is, is what this reads.
-      def new_of(kind) = kind.method(:new) # rubocop:disable VBlank/ReachAround -- the method found, never called
+      def new_of(kind) = InitializeWatch.unwrapped(kind.method(:new)) # rubocop:disable VBlank/ReachAround -- the method found, never called
 
       def set_members(made, positional, keywords)
         names = members(made.kind)

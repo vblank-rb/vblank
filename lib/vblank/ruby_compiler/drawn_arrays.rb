@@ -22,10 +22,12 @@ module VBlank
     class DrawnArray
       attr_reader :array, :pool, :room, :written, :place, :kind
 
-      # +array+ is setup's Array, given +capacity+, of the Struct +kind+; +name+ the pool's name;
-      # +settings+ what setup gave the Array (ArraySettings::Given).
-      def initialize(builder, array, kind, capacity:, name:, written:, place:, settings:)
+      # +array+ is setup's Array of the Struct +kind+; +capacity+ how many things it holds at most,
+      # +sized_by_setup+ where the game gave none and it is the number setup put in; +name+ the
+      # pool's name; +settings+ what setup gave the Array (ArraySettings::Given).
+      def initialize(builder, array, kind, capacity:, sized_by_setup:, name:, written:, place:, settings:)
         @builder = builder
+        @sized_by_setup = sized_by_setup
         @array = array
         @kind = kind
         @written = written
@@ -95,6 +97,9 @@ module VBlank
       def size = @pool.count
 
       def note_sized! = nil
+
+      # Is its size the number of things setup put in it, with no `capacity:`?
+      def sized_by_setup? = @sized_by_setup
       def guessed? = false
       def list_names = []
 
@@ -592,6 +597,11 @@ module VBlank
 
       # +value+, a new object of the Array's Struct, added after the others as a new thing of the pool.
       def add_drawn(node, array, value)
+        if array.sized_by_setup?
+          raise Refused.at(place(node), "`<<` on the Array `#{array.written}` of things drawn as sprites, which was made with no `capacity:`,",
+                           why: "The console keeps a fixed number of sprites for it, set aside before the game starts.",
+                           fix: "To fix this, make it with `Array.new(capacity: 16)`, and add each thing with `<<`.")
+        end
         unless value.is_a?(Kinds::Made) && value.value? && value.fresh? && value.kind.equal?(array.kind)
           refuse_not_built!(node, "#{Kinds::Variable.class_words(value).sub(/\Aa/, 'A')} added to #{drawn_words(array)}, where it is not " \
                                   "a new #{array.kind.name} made on this line,")

@@ -177,6 +177,12 @@ Each thing then also has a collision box (its x and y plus the picture's size), 
 `s.clamp_to_screen` work for each. `drawn_as` on a Struct with no `x` or `y` is refused. An Array
 made inside a `scene` belongs to the scene: its sprites show only while that scene is active.
 
+**An Array is drawn from where it is made**, however you make it (`Array.new`, `[...]`, `map`).
+Its things stand in front of the sprites declared before it and behind those declared after, in the
+layer and the scene open there. What setup holds is drawn, so an Array that setup only reads, to
+fill another one, is on the screen too. Keep a table of starting places as plain numbers, in a
+Struct with no `drawn_as`, or in a constant above the game that the game only reads.
+
 ```ruby
 # Drops drawn as sprites, each falling by its own method
 Drop = Struct.new(:x, :y) do

@@ -172,11 +172,15 @@ module VBlank
       # The `initialize` +kind+ has, as its class wrote it: a wrapper (Wrapper) is looked past.
       def self.written_initialize(kind) = unwrapped(kind.instance_method(:initialize))
 
-      # +method+, an UnboundMethod, or the method it wraps where it is a Wrapper's.
+      # +method+, or the method it wraps where it is a Wrapper's, or the `new` or `[]` that a
+      # `drawn_as` Struct's hook wraps (DSL::StructSettings::MadeThing).
       def self.unwrapped(method)
-        method = method.super_method while method&.owner.equal?(Wrapper)
+        method = method.super_method while method && WRAPPER_MODULES.include?(method.owner)
         method
       end
+
+      # The modules whose methods only note a call and pass it on.
+      WRAPPER_MODULES = [Wrapper, DSL::StructSettings::MadeThing].freeze
 
       # Adds +object+ to each recording open, unless it is a class or module. Public for
       # InitializeWatch.note_made.

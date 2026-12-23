@@ -206,7 +206,7 @@ end
 
 ### With a picture
 
-The game above draws each shot itself. Give the Struct a picture with `drawn_as`, and each thing is shown for you at its `x` and `y`: on the screen when you add it, gone when you take it out. It needs `screen :tiled`. A thing with a picture also knows when it has left the screen, so ask it `off_screen?`.
+The game above draws each shot itself. Give the Struct a picture with `drawn_as`, and each thing is shown for you at its `x` and `y`: on the screen when you add it, gone when you take it out. It needs `screen :tiled`. Every Array of such things that your game holds is shown, so keep a list of starting places as plain numbers, or in a Struct with no picture. A thing with a picture also knows when it has left the screen, so ask it `off_screen?`.
 
 ```ruby picture=loop frames=120
 Shot = Struct.new(:x, :y, :speed) do

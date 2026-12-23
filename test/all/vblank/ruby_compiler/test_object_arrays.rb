@@ -277,9 +277,12 @@ class TestObjectArrays < Minitest::Test
     end
   end
 
-  # One the game changes is drawn (test_drawn_arrays.rb); one it only reads holds setup's things, which no pool draws.
-  def test_an_array_of_things_drawn_as_sprites_read_at_a_place_is_refused
-    refused("drawn_as", /An Array of an ArrayDrop objects drawn as sprites \(`drawn_as`\)/, on: :compiled) do
+  # An Array of drawn things is drawn (test_drawn_array_no_capacity.rb), and a thing of it
+  # has no place to be read at.
+  def test_a_thing_of_a_drawn_array_read_at_a_place_is_refused
+    refused("drawn_as", /`\[\]` on the Array `drops` of things drawn as sprites/, on: :compiled) do
+      screen :tiled
+      image(:drop, "#" => :white) { Minitest::Test::SOLID_TILE }
       drops = [ArrayDrop.new(1, 2), ArrayDrop.new(3, 4)]
       a = 0
       game_loop do

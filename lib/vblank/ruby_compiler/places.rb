@@ -381,7 +381,7 @@ module VBlank
         key = array_key_of(array)
         # Things drawn as sprites are a pool whether or not a line changes the Array: setup's
         # things are put in the pool, and the lines that walk it change the things.
-        return changed_array_room(array, place, sized: false) if key.nil? && drawn_things_array?(array)
+        return changed_array_room(array, place, sized: false) if key.nil? && drawn_things_array?(array) && path_of(array)
 
         # No line met so far changes the Array: it is read as a table (Shortcuts :array_tables).
         return nil if @builder.shortcuts.proved?(:array_tables) { key.nil? }
@@ -389,21 +389,34 @@ module VBlank
         key && make_array_room(array, @paths[array] ||= key.path, place)
       end
 
-      # Makes the pool of each Array in +made+ (setup's Arrays made with `capacity:`, each to its
-      # PerFrameVerbs::SpritePlace) that holds things drawn as sprites and that no line of the game
-      # met. Setup's places still hold it, so Ruby holds its things, and they are shown.
+      # Makes the pool of each Array setup holds that has things drawn as sprites and that no line
+      # of the game met. Setup's places still hold it, so Ruby holds its things, and they are
+      # shown. +made+ is setup's Arrays made with `capacity:`, each to its PerFrameVerbs::SpritePlace;
+      # an Array written without one, as `[Drop.new(1, 2)]` or what `map` makes, stands where setup
+      # made its things (PerFrameVerbs#array_sprite_place).
       def make_unmet_drawn_rooms(made)
-        made.each do |array, place|
+        arrays = made.keys.concat(setup_arrays.reject { |array| made.key?(array) })
+        arrays.each do |array|
           next if @array_rooms.key?(array) || !drawn_things_array?(array) || !path_of(array)
 
-          changed_array_room(array, place.made_at, sized: false)
+          changed_array_room(array, @builder.array_sprite_place(array)&.made_at, sized: false)
         end
       end
+
+      # Every Array the game's own fields and locals lead to, each once. Read at the end of a build
+      # from what the game holds, so it asks no search of a path for any of them.
+      def setup_arrays
+        arrays = []
+        roots = [*root_objects.map(&:first), *own_game_values, *block_self_objects.map(&:first)]
+        each_object_reached(roots) { |object| arrays << object if Array === object }
+        arrays.uniq(&:__id__)
+      end
+      private :setup_arrays
 
       # Does +array+, an Array setup made, hold things of a Struct that is `drawn_as` a picture?
       def drawn_things_array?(array)
         first = array.first
-        first.is_a?(Struct) && !DSL::StructSettings.drawing_of(first.class).empty? && !@builder.compiled_array_settings(array).capacity.nil?
+        Struct === first && !DSL::StructSettings.drawing_of(first.class).empty?
       end
       private :drawn_things_array?
 
@@ -1286,7 +1299,9 @@ module VBlank
       # +array+, of +kind+'s things drawn as sprites, as the pool it is kept as (DrawnArray). It starts empty and is
       # given a room.
       def drawn_array(array, kind, path, place)
-        capacity = @builder.compiled_array_settings(array).capacity
+        given = @builder.compiled_array_settings(array).capacity
+        # With none given, what setup put in the Array is all it holds.
+        capacity = given || (array.size unless array.empty?)
         written = written_place(path)
         unless capacity
           raise Refused.at(place, "The Array `#{written}` of #{kind.name} things drawn as sprites, with no `capacity:`,",
@@ -1305,7 +1320,7 @@ module VBlank
         label = array_field_chosen(array) || place_label(path).to_s.squeeze("_").delete_suffix("_").to_sym
         pool_name = @builder.compiled_array_name(label, array, place)
         note_array_list(array, pool_name, main: true)
-        DrawnArray.new(@builder, array, kind, capacity: capacity, name: pool_name,
+        DrawnArray.new(@builder, array, kind, capacity: capacity, sized_by_setup: given.nil?, name: pool_name,
                                               written: written, place: place,
                                               settings: @builder.compiled_array_settings(array))
                   .tap { |drawn| drawn.fill_from_setup }
@@ -2375,22 +2390,38 @@ module VBlank
       def setup_holdings_of(things)
         counts = {}.compare_by_identity
         things.each { |thing| counts[thing] = 0 }
-        seen = {}.compare_by_identity
-        queue = [*root_objects, *builder_parts.map { |name, part| [part, [:self, name]] }, *@made,
+        roots = [*root_objects, *builder_parts.map { |name, part| [part, [:self, name]] }, *@made,
                  *block_self_objects].map(&:first)
-        queue.each { |start| counts[start] += 1 if counts.key?(start) }
+        each_object_reached(roots) { |object| counts[object] += 1 if counts.key?(object) }
+        counts
+      end
+
+      # Each object +roots+ hold, once for each place that holds it: the roots, then what every
+      # object found holds, each object's own places read once.
+      def each_object_reached(roots)
+        seen = {}.compare_by_identity
+        queue = []
+        roots.each do |start|
+          yield start
+          queue << start unless holds_nothing?(start)
+        end
         until queue.empty?
           object = queue.shift
-          next if seen.key?(object)
+          # A BasicObject answers no question about what it holds.
+          next if seen.key?(object) || !(Object === object)
 
           seen[object] = true
           parts(object).each do |_step, part|
-            counts[part] += 1 if counts.key?(part)
-            queue << part unless part.is_a?(Numeric) || part.nil? || part.is_a?(Symbol) || part.is_a?(String)
+            yield part
+            queue << part unless holds_nothing?(part)
           end
         end
-        counts
       end
+      private :each_object_reached
+
+      # Does +object+ hold no other value, or answer no question about what it holds?
+      def holds_nothing?(object) = Numeric === object || nil.equal?(object) || Symbol === object || String === object
+      private :holds_nothing?
 
       # Does a place of setup hold +number+: a field of the game block or of a part, an item of an
       # Array, or a local of the game's? Asked of a number a line of setup used as a variable
