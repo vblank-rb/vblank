@@ -55,12 +55,12 @@ class TestTapeExport < Minitest::Test
 
   private def file_in_movie(path, name)
     out, status = Open3.capture2("unzip", "-p", path, name)
-    skip_on_this_machine "unzip is not installed" unless status.success?
+    skip_for_machine "unzip is not installed" unless status.success?
     out
   end
 
   def test_the_mgba_script_holds_each_frames_buttons
-    skip_on_this_machine "lua is not installed" unless system("lua", "-v", out: File::NULL, err: File::NULL)
+    skip_for_machine "lua is not installed" unless system("lua", "-v", out: File::NULL, err: File::NULL)
     Dir.mktmpdir do |dir|
       script = tape.write_mgba_script(cartridge, File.join(dir, "walk.lua"), pictures_in: "shots")
       fake = File.join(dir, "fake.lua")

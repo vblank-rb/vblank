@@ -176,7 +176,7 @@ module PackParityTests
   private def assert_registered_refusal(game, refusal)
     assert game.refused, "#{game.name} is refused in a build with its pack left out, and it is not registered as refused " \
                          "(test/pack_games.rb). The refusal: #{refusal.message}"
-    assert refused_on_this_run?(game.refused), "#{game.name} is registered as refused by #{game.refused.by}, and this run " \
+    assert run_refuses?(game.refused), "#{game.name} is registered as refused by #{game.refused.by}, and this run " \
                                                "refused it: #{refusal.message}"
     assert_includes refusal.message, game.refused.phrase
     assert_equal game.refused.names_fix, VBlank::Testing::PackParity.stated_refusal?(refusal),
@@ -186,14 +186,14 @@ module PackParityTests
 
   # A game marked refused that now builds and plays is held alike from here on: its mark comes off.
   private def assert_registered_as_built(game)
-    return unless game.refused && refused_on_this_run?(game.refused)
+    return unless game.refused && run_refuses?(game.refused)
 
     flunk "#{game.name} is registered as refused with its pack left out (#{game.refused.phrase.inspect}), and it now " \
           "builds and plays. Take `refused:` off its line in test/pack_games.rb, so that its two builds are held alike."
   end
 
   # Whether this run is one of those +refusal+ names (PackGames::REFUSED_BY).
-  private def refused_on_this_run?(refusal)
+  private def run_refuses?(refusal)
     case refusal.by
     when :builder then true
     when :computer_build then VBlank::Testing.checked?

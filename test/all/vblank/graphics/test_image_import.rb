@@ -154,7 +154,7 @@ class TestImageImport < Minitest::Test
 
   # Windows has a `convert.exe` of its own, which changes a disk's format: it is never ImageMagick.
   def test_the_convert_program_of_windows_is_never_tried
-    skip_on_this_machine "only Windows has a convert program that is not ImageMagick" unless RUBY_PLATFORM.match?(/mingw|mswin/)
+    skip_for_machine "only Windows has a convert program that is not ImageMagick" unless RUBY_PLATFORM.match?(/mingw|mswin/)
 
     adapter = Image::Adapters::ImageMagick.new
     adapter.define_singleton_method(:available?) { |name| name == "convert" }

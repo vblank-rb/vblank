@@ -698,12 +698,12 @@ module StateImageTests
   def test_a_state_of_another_build_is_refused_naming_both_builds
     _, state = unbroken_with_state(state_game)
     saved_by = VBlank::Network::Fingerprint.of(state_game, title: "").short
-    this_build = VBlank::Network::Fingerprint.of(counting_game, title: "").short
+    counting_build = VBlank::Network::Fingerprint.of(counting_game, title: "").short
 
     error = assert_raises(VBlank::IR::ProgramError) { state_run.starting_from_state(state).run(counting_game, frames: 3) }
     assert_match(/another build/, error.message)
     assert_includes error.message, saved_by
-    assert_includes error.message, this_build
+    assert_includes error.message, counting_build
   end
 
   # The file says first which version of the format it is, then which game and build wrote it, as

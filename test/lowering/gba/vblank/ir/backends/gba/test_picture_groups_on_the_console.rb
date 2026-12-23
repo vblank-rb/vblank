@@ -60,12 +60,12 @@ class TestPictureGroupsOnTheConsole < Minitest::Test
       beside = 0
       up = picture_groups :rooms, rooms.each_with_index.to_h { |name, n| [n, [name]] },
                           up_together: [[0, 1], [1, 2], [2, 3]]
-      this_room = sprite :this_room, facing: rooms.to_h { |name| [name, name] }, at: [8, 8]
+      room_sprite = sprite :room_sprite, facing: rooms.to_h { |name| [name, name] }, at: [8, 8]
       next_room = sprite :next_room, facing: rooms.to_h { |name| [name, name] }, at: [88, 8]
       sprite :hero, facing: { hero: :hero }, at: [168, 8]
       show = lambda do
         up.show here, beside
-        this_room.face rooms, showing: here
+        room_sprite.face rooms, showing: here
         next_room.face rooms, showing: beside
       end
       show.call

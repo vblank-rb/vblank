@@ -13,14 +13,14 @@ class TestEvaluatedGameMemory < Minitest::Test
   MARKER = "class TestEvaluatedGameMemory"
 
   # The parse trees of this file that are still alive after a garbage collection.
-  private def live_trees_of_this_file
+  private def live_trees_in_file
     GC.start
     ObjectSpace.each_object(Prism::ProgramNode).count { |tree| tree.location.slice.include?(MARKER) }
   end
 
   def test_builds_of_a_game_leave_no_parse_tree_of_its_file_alive
     # What earlier tests of this file still hold is not this test's.
-    before = live_trees_of_this_file
+    before = live_trees_in_file
 
     BUILDS.times do
       built_program(:compiled) do
@@ -31,7 +31,7 @@ class TestEvaluatedGameMemory < Minitest::Test
     end
 
     # The builds' own parse trees are collected; one the compiler caches by file may stay.
-    assert_operator live_trees_of_this_file - before, :<=, 2, "each of #{BUILDS} builds left a parse tree of this file alive"
+    assert_operator live_trees_in_file - before, :<=, 2, "each of #{BUILDS} builds left a parse tree of this file alive"
   end
 
   # A game whose block reads a local of the method around it, as a test's own game often does, and

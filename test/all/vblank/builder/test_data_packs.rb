@@ -542,7 +542,7 @@ class TestDataPacks < Minitest::Test
   LOOPED_COPY_BYTES = 16 << 20
 
   def test_an_all_in_one_unpacking_plays_as_c
-    skip_on_this_machine "zig is not installed, so the build plays its unpacking as Ruby" unless VBlank::IR::Backends::Native::Zig.installed?
+    skip_for_machine "zig is not installed, so the build plays its unpacking as Ruby" unless VBlank::IR::Backends::Native::Zig.installed?
 
     Dir.mktmpdir do |folder|
       bytes = Random.new(3).bytes(LOOPED_COPY_BYTES)

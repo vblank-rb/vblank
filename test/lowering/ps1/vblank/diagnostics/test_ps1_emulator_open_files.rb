@@ -13,7 +13,7 @@ class TestPS1EmulatorOpenFiles < Minitest::Test
   include RunningChild
 
   def setup
-    skip_on_this_machine "only Windows refuses to remove a file another process holds" unless RUBY_PLATFORM.match?(/mingw|mswin/)
+    skip_for_machine "only Windows refuses to remove a file another process holds" unless RUBY_PLATFORM.match?(/mingw|mswin/)
     VBlank::Diagnostics::Emulator.load_ps1!
   end
 

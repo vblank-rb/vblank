@@ -231,7 +231,7 @@ class TestCommandLineRun < Minitest::Test
       assert status.success?, out
       assert_includes File.read(File.join(dir, "walk.tape")), "counts: passes\n"
       movie, unzipped = Open3.capture2("unzip", "-p", File.join(dir, "walk.bk2"), "Input Log.txt")
-      skip_on_this_machine "unzip is not installed" unless unzipped.success?
+      skip_for_machine "unzip is not installed" unless unzipped.success?
       assert_operator movie.lines.grep(/\A\|/).length, :>, 60, "sixty passes take more frames on the cartridge"
     end
   end

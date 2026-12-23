@@ -78,7 +78,7 @@ class TestPS1Boot < Minitest::Test
   private def require_sony_bios!
     return if SONY_BIOS
 
-    skip_on_this_machine "this machine names no PlayStation BIOS: set VBLANK_PS1_BIOS to a BIOS file dumped from your own console"
+    skip_for_machine "this machine names no PlayStation BIOS: set VBLANK_PS1_BIOS to a BIOS file dumped from your own console"
   end
 
   # +exe+ with a few instructions in front of it that stand for a console whose processor has already

@@ -234,13 +234,13 @@ module VBlank
     # This test cannot play on the machine running the suite, saying +why+: something that is not
     # installed, another operating system, a copy of a game's data it cannot ship. It says nothing
     # about a lowering, so it is no test in the wrong place (see SkipsByReason).
-    def skip_on_this_machine(why) = raise(NotOnThisMachine, why)
+    def skip_for_machine(why) = raise(MachineSkip, why)
 
     # This test holds what the compiler builds with the shortcut +name+ on (RubyCompiler::Shortcuts): the variables a call keeps,
     # the width of a table, the rows of a pool. Where that shortcut is off (`rake test:compiler PLAIN=1`) it builds something else
     # by design, so the test is left out, saying +why+. A run with every shortcut on plays it.
     def skip_when_shortcut_is_off(name, why)
-      skip_on_this_machine("the shortcut #{name} is off: #{why}") unless RubyCompiler::Shortcuts.default.enabled?(name)
+      skip_for_machine("the shortcut #{name} is off: #{why}") unless RubyCompiler::Shortcuts.default.enabled?(name)
     end
 
     # The player's copy of the original +game+ (an Original::Game) is made from, for a test that reads
@@ -321,7 +321,7 @@ module VBlank
     # The two kinds of skip a run takes. The first: its lowering lacks the feature the test plays —
     # its build does not make it yet, or its hardware cannot. A checked player raises it for what
     # its lowering does not make or answer, and skip_on_<run> for what a test declares it cannot play.
-    # The second is NotOnThisMachine, below. Any other skip is a test in the wrong place, and fails
+    # The second is MachineSkip, below. Any other skip is a test in the wrong place, and fails
     # the run (SkipsByReason).
     #
     # It is a plain Minitest::Skip with a mark on it, not a kind of its own: minitest counts a
@@ -337,12 +337,12 @@ module VBlank
       def self.===(failure) = failure.is_a?(Minitest::Skip) && failure.skip_mark.equal?(MissingFeature)
     end
 
-    # What this machine lacks, marked as MissingFeature is. `skip_on_this_machine "why"` raises one.
-    module NotOnThisMachine
-      def self.exception(message) = Minitest::Skip.new(message).tap { |skip| skip.skip_mark = NotOnThisMachine }
+    # What this machine lacks, marked as MissingFeature is. `skip_for_machine "why"` raises one.
+    module MachineSkip
+      def self.exception(message) = Minitest::Skip.new(message).tap { |skip| skip.skip_mark = MachineSkip }
 
       # Whether +failure+ is one.
-      def self.===(failure) = failure.is_a?(Minitest::Skip) && failure.skip_mark.equal?(NotOnThisMachine)
+      def self.===(failure) = failure.is_a?(Minitest::Skip) && failure.skip_mark.equal?(MachineSkip)
     end
   end
 end
@@ -388,7 +388,7 @@ end
 
 module Minitest
   class Skip
-    # Which kind of skip this is, Testing::MissingFeature or Testing::NotOnThisMachine; nil for
+    # Which kind of skip this is, Testing::MissingFeature or Testing::MachineSkip; nil for
     # any other. An instance variable, because it must outlive the copy a Ractor makes.
     attr_accessor :skip_mark
   end

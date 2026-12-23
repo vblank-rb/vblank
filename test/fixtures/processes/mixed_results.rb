@@ -64,6 +64,6 @@ class ProcessesFixtureMixed < Minitest::Test
 
   def test_skips_three
     note_process
-    skip_on_this_machine "cannot yet: the second reason"
+    skip_for_machine "cannot yet: the second reason"
   end
 end

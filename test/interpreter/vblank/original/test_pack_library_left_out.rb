@@ -429,7 +429,7 @@ class TestPackLibraryLeftOut < Minitest::Test
   private def left_out?(path) = PackLibrary.new.left_out?(path)
 
   def test_nothing_left_out_runs_is_read_or_is_named_while_a_pack_is_made
-    skip_on_this_machine "zig is not installed, so a routine cannot be played as C" unless VBlank::IR::Backends::Native::Zig.installed?
+    skip_for_machine "zig is not installed, so a routine cannot be played as C" unless VBlank::IR::Backends::Native::Zig.installed?
 
     ran, read = ran_and_read
 

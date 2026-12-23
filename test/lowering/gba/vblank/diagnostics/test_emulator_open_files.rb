@@ -18,7 +18,7 @@ class TestEmulatorOpenFiles < Minitest::Test
   BIOS_BYTES = ([0xEA00_0006].pack("V") * 4096).freeze
 
   def setup
-    skip_on_this_machine "only Windows refuses to remove a file another process holds" unless RUBY_PLATFORM.match?(/mingw|mswin/)
+    skip_for_machine "only Windows refuses to remove a file another process holds" unless RUBY_PLATFORM.match?(/mingw|mswin/)
     require_emulator!
   end
 

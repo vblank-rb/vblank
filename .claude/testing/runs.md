@@ -107,4 +107,4 @@ at power-on with no BIOS run. `VBLANK_PS1_BIOS` names a player's own Sony BIOS, 
 console and never in the repository. Only a test that asks plays under it
 (`Diagnostics::Emulator.open_ps1(path, bios: Diagnostics::Emulator.ps1_bios)`), so the rest of the
 run is the same on a machine with a BIOS file and on one without. `test_ps1_boot.rb` has those
-tests; without the setting they skip with `skip_on_this_machine`.
+tests; without the setting they skip with `skip_for_machine`.

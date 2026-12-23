@@ -6,8 +6,8 @@ module VBlank
     #
     # A skip means one of two things in a run: the run's lowering lacks a feature the test plays
     # (MissingFeature), which the checked player marks itself or a test marks with skip_on_native and
-    # its siblings; or the machine lacks what the test needs (NotOnThisMachine), which a test marks
-    # with skip_on_this_machine, as a game does whose data cannot ship with it. What a skip can do
+    # its siblings; or the machine lacks what the test needs (MachineSkip), which a test marks
+    # with skip_for_machine, as a game does whose data cannot ship with it. What a skip can do
     # is pile up unseen: minitest prints one letter for each, so a run that skips forty tests looks
     # much like one that skips four. Said as a count per reason on every run, the pile is in plain
     # sight.
@@ -33,7 +33,7 @@ module VBlank
 
         @reasons[result.failure.message] += 1
         failure = result.failure
-        @strays << "#{result.klass}##{result.name}: #{failure.message}" unless MissingFeature === failure || NotOnThisMachine === failure
+        @strays << "#{result.klass}##{result.name}: #{failure.message}" unless MissingFeature === failure || MachineSkip === failure
       end
 
       def passed? = @strays.empty?
@@ -47,7 +47,7 @@ module VBlank
 
         @io.puts "\nSkipped for a reason that is not a missing feature, which fails the run. Each such test " \
                  "belongs in a folder or a block only the run it is about defines. A test that needs " \
-                 "something this machine lacks says skip_on_this_machine instead:"
+                 "something this machine lacks says skip_for_machine instead:"
         @strays.sort.each { |stray| @io.puts "  #{stray}" }
       end
     end

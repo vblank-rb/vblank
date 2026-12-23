@@ -471,18 +471,18 @@ module PlaceGames
     # the face's last pixel, or a pixel past it, or begins there, the picture is the face drawn on the
     # whole screen, cut to the window, pixel for pixel.
     def test_a_window_hugging_a_face_shows_the_face_as_drawn_on_the_whole_screen
-      refuse_window_hugging_on_this_run!
+      refuse_unsupported_window_hugging!
       assert_windows_hugging_show_the_whole_screens_picture(:square)
     end
 
     # ...and the same for a face the near limit cuts, tested on the corners the cut made.
     def test_a_window_hugging_a_face_cut_at_the_near_limit_shows_the_face_as_drawn_on_the_whole_screen
-      refuse_window_hugging_on_this_run!
+      refuse_unsupported_window_hugging!
       assert_windows_hugging_show_the_whole_screens_picture(:side)
     end
 
     # Where a run cannot play these yet, a class including them says so here; by default every run can.
-    private def refuse_window_hugging_on_this_run! = nil
+    private def refuse_unsupported_window_hugging! = nil
   end
 
   # What the window-hugging tests are made of: the windows hugging a face, and the comparison.

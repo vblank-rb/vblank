@@ -265,7 +265,7 @@ class TestFilm < Minitest::Test
 
   # A test of sides played at once: each in a copy of this process, which Windows cannot make.
   private def need_fork
-    skip_on_this_machine "this system cannot copy a process (fork), so a film plays its sides one after another" unless Process.respond_to?(:fork)
+    skip_for_machine "this system cannot copy a process (fork), so a film plays its sides one after another" unless Process.respond_to?(:fork)
   end
 
   private def logged_sides(log)
@@ -432,7 +432,7 @@ class TestFilm < Minitest::Test
 
   # Windows has a `convert.exe` of its own, which changes a disk's format: it is never ImageMagick.
   def test_the_convert_program_of_windows_is_not_taken_for_imagemagick
-    skip_on_this_machine "only Windows has a convert program that is not ImageMagick" unless windows?
+    skip_for_machine "only Windows has a convert program that is not ImageMagick" unless windows?
 
     tools = Dir.mktmpdir("film-path", scratch)
     %w[convert.exe ffmpeg.exe].each { |name| File.write(File.join(tools, name), "") }

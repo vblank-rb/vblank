@@ -39,7 +39,7 @@ class TestYJIT < Minitest::Test
     end
   end
 
-  private def skip_without_yjit = (skip_on_this_machine("this Ruby is built without YJIT") unless defined?(RubyVM::YJIT))
+  private def skip_without_yjit = (skip_for_machine("this Ruby is built without YJIT") unless defined?(RubyVM::YJIT))
 
   def test_the_shell_check_plays_with_yjit
     skip_without_yjit

@@ -158,7 +158,7 @@ class TestNativeBIOSBoot < Minitest::Test
   private def player_bios
     found = VBlank::Live::ConsoleBIOS.find(environment: ENV.fetch("VBLANK_GBA_BIOS", nil), setting: nil, shared_folder: nil)
     unless found.is_a?(VBlank::Live::ConsoleBIOS::Found)
-      skip_on_this_machine "the console's start-up is checked against the player's Game Boy Advance BIOS, and " \
+      skip_for_machine "the console's start-up is checked against the player's Game Boy Advance BIOS, and " \
                            "VBLANK_GBA_BIOS does not name one here"
     end
     found.path

@@ -163,12 +163,12 @@ class TestUnpackingAsC < Minitest::Test
 
   # The block, played on a machine where Zig.installed? answers false.
   private def without_zig
-    Zig.singleton_class.alias_method(:installed_on_this_machine?, :installed?)
+    Zig.singleton_class.alias_method(:installed_for_real?, :installed?)
     Zig.define_singleton_method(:installed?) { false }
     yield
   ensure
-    Zig.singleton_class.alias_method(:installed?, :installed_on_this_machine?)
-    Zig.singleton_class.remove_method(:installed_on_this_machine?)
+    Zig.singleton_class.alias_method(:installed?, :installed_for_real?)
+    Zig.singleton_class.remove_method(:installed_for_real?)
   end
 
   def test_the_fastest_run_is_ruby_where_zig_is_not_installed
