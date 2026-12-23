@@ -40,27 +40,29 @@ module VBlank
 
           module_function
 
-          # The runtime's own places in RAM, asked for before the game's; Faces's only for a game that
-          # fills faces (+faces+), Sound's for one that makes sound (+sound+), and Music's for one with songs
-          # (+songs+): as much of them as its songs ask for, by whether it sets the music volume
-          # (+follows_level+), how many sound +effects+ it has, whether it holds its tune (+holds_music+), and
-          # what its notes do as they play (+notes+, Music.reserve's wobbles:, steps_shapes:, swells:, slides:);
-          # and Recordings' for one that plays recordings (+samples+), with each place's sides for one with a
-          # recorded note off the middle of the speakers (+recorded_pans+); and Tiles' for one whose screen is
-          # drawn from tiles (+tiles+), and Colors' for one whose colours change as it runs (+colors+); and
-          # Paint's for a painted screen drawn by number (+by_number+, PS1::PaintedNumbers) or with sprites over
-          # it (+over_picture+), each shown from pages of its own; and Frame's count of the frames setting up
-          # took for one that reads how many frames it has shown since power-on (+counted+); and the places of
-          # the pads it reads (+pads+, Pads.pads_read).
+          # The runtime's own places in RAM, asked for before the game's; Faces's only for a game
+          # that fills faces (+faces+), Sound's for one that makes sound (+sound+), and Music's for
+          # one with songs (+songs+): as much of them as its songs ask for, by whether it sets the
+          # music volume (+follows_level+), how many sound +effects+ it has, whether it holds its
+          # tune (+holds_music+), and what its notes do as they play (+notes+, Music.reserve's
+          # wobbles:, steps_shapes:, swells:, slides:); and Recordings' for one that plays
+          # recordings (+samples+), with each place's sides for one with a recorded note off the
+          # middle of the speakers (+recorded_pans+); and Tiles' for one whose screen is drawn from
+          # tiles (+tiles+), and Colors' for one whose colours change as it runs (+colors+); and
+          # Paint's for a painted screen drawn by number (+by_number+, PS1::PaintedNumbers) or with
+          # sprites over it (+over_picture+) or a camera (+camera+), each shown from pages of its
+          # own; and Frame's count of the frames setting up took for one that reads how many frames
+          # it has shown since power-on (+counted+); and the places of the pads it reads (+pads+,
+          # Pads.pads_read).
           def reserve(memory, faces:, sound: false, songs: false, follows_level: false, effects: 0, holds_music: false, notes: {},
                       samples: false, recorded_pans: false, glides: false, tiles: false, colors: false, by_number: false,
-                      over_picture: false, counted: false, pads: 1, timer: false, effects_at_once: nil, counts_shape_frames: false,
-                      stamps_calls: false,
+                      over_picture: false, camera: false, counted: false, pads: 1, timer: false, effects_at_once: nil,
+                      counts_shape_frames: false, stamps_calls: false,
                       keeps_step: false)
             Faces.reserve(memory) if faces
             Frame.reserve(memory, counted: counted)
             Pads.reserve(memory, pads: pads)
-            Paint.reserve(memory, shown_apart: by_number || over_picture)
+            Paint.reserve(memory, shown_apart: by_number || over_picture, camera: camera)
             Tiles.reserve(memory) if tiles
             Tiles.reserve_sprites(memory) if over_picture
             Colors.reserve(memory) if colors
@@ -88,16 +90,18 @@ module VBlank
           # its colours change as it runs, so carries Colors, which reads the game's tables of colours;
           # +collides+ whether it asks whether two sprites' pixels touch, so carries Collide; +by_number+ whether its
           # painted screen is drawn by number (PS1::PaintedNumbers), so is copied onto the screen as each pass ends;
-          # +over_picture+ whether it shows sprites over its painted screen, so is copied onto the screen as each
-          # pass ends and has the pass's sprites drawn over the copy. +count_at+ is where a game that reads how
-          # many frames it has shown since power-on keeps that count, which then counts setting up too
-          # (Boot#emit), and nil for any other. +disc+ is whether it keeps tables in groups on a disc, so
+          # +over_picture+ whether it shows sprites over its painted screen, so is copied onto the
+          # screen as each pass ends and has the pass's sprites drawn over the copy. +camera+
+          # whether it moves the camera, so what is shown is a copy of the page from where the
+          # camera is. +count_at+ is where a game that reads how many frames it has shown since
+          # power-on keeps that count, which then counts setting up too (Boot#emit), and nil for any
+          # other. +disc+ is whether it keeps tables in groups on a disc, so
           # carries Disc. +channel_fades+ is whether it fades by steps of a channel
           # (`fade ..., by:`), which Colors then works out too.
           def sections(memory, main:, frame_begins: nil, faces: false, sound: false, songs: false, effects: 0, music_level_at: nil,
                        samples: false, tiled: nil, colors: false, collides: false, by_number: false, over_picture: false,
                        count_at: nil, timer: nil, effects_cut_notes: false, disc: false,
-                       channel_fades: false)
+                       channel_fades: false, camera: false)
             asm = R3000.new("runtime")
             Faces.reserve_pieces(memory) if faces
             # A game with timers whose screen can be a tear-free painted one: its handlers paint ahead, on the page
@@ -105,7 +109,7 @@ module VBlank
             # the game also hands over to a painted one.
             ticks_paint_ahead = !frame_begins.nil? && (tiled.nil? || tiled.crosses)
             DrawList.reserve_late(memory, held_back: ticks_paint_ahead)
-            shown_by = Paint.shown_by(by_number: by_number, over_picture: over_picture)
+            shown_by = Paint.shown_by(by_number: by_number, over_picture: over_picture, camera: camera)
             Boot.emit(asm, memory, main: main, counted: !count_at.nil?)
             DrawList.emit(asm, memory, faces: faces, triangles: by_number)
             Int32.emit(asm)
@@ -114,7 +118,7 @@ module VBlank
             Pads.emit(asm, memory)
             Lists.emit(asm, memory)
             # The wait places the sprites over a tear-free picture before the timers (Frame#emit_ticks_on_next_page).
-            Paint.emit(asm, memory, faces: faces, shown_by: shown_by, placed_before_ticks: ticks_paint_ahead)
+            Paint.emit(asm, memory, faces: faces, shown_by: shown_by, placed_before_ticks: ticks_paint_ahead, camera: camera)
             Tiles.emit(asm, memory, screen: tiled, faces: faces, colors: colors) if tiled
             Tiles.emit_sprite_places(asm, memory) if over_picture
             Colors.emit(asm, memory, backdrop: !tiled.nil?, channel_fades: channel_fades) if colors

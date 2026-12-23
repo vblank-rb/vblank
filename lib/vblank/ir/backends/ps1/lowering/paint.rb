@@ -79,19 +79,27 @@ module VBlank
               end
             end
 
+            # Whether +program+ moves the camera. A game whose every screen is drawn from tiles has
+            # had the builder move its backgrounds and sprites instead, and has no `camera` left.
+            def self.moves_camera?(program) = program.walk.any? { |node| node.kind == :camera }
+
+            # Reference#exec_camera: the picture shown from there (Runtime::Paint#emit_camera).
+            def emit_camera(node) = runtime_call("rt_paint_camera", [build_value_node(node.x), build_value_node(node.y)])
+
             # Whether +program+'s painted screen is drawn by number (PS1::PaintedNumbers): it is painted, and it
             # fades or tints it.
             def self.by_number?(program)
               !Picture.tiled?(program) && program.walk.any? { |node| %i[fade tint].include?(node.kind) }
             end
 
-            # A painted screen drawn by number: its numbers' colour table, and two pages to show it from, right of
-            # the pages it is drawn in (Runtime::Paint::PAGE_X), each kept from power-on where the runtime reads it.
-            # A place's faces are drawn in colours the graphics chip works out as it draws, which have no number.
-            # A painted screen with sprites over it is shown from two pages of its own too (Runtime::Paint's
-            # rt_paint_sprites_shown), with no table.
+            # A painted screen drawn by number: its numbers' colour table, and two pages to show it
+            # from, right of the pages it is drawn in (Runtime::Paint::PAGE_X), each kept from
+            # power-on where the runtime reads it. A place's faces are drawn in colours the graphics
+            # chip works out as it draws, which have no number. A painted screen with sprites over
+            # it, or one with a camera, is shown from two pages of its own too (Runtime::Paint's
+            # rt_paint_sprites_shown, rt_paint_camera_shown), with no table.
             def reserve_painted_numbers!
-              reserve_shown_pages! if Picture.over_picture?(@program)
+              reserve_shown_pages! if Picture.over_picture?(@program) || Paint.by_number?(@program) || Paint.moves_camera?(@program)
               return unless Paint.by_number?(@program)
 
               if @program.walk.any? { |node| node.kind == :fill_face }
@@ -102,7 +110,6 @@ module VBlank
               end
               @painted_numbers = PaintedNumbers.new
               @numbers_table = texture_memory.reserve_table(capacity: PaintedNumbers::TABLE_COLORS, entries: [])
-              reserve_shown_pages!
               @starts << [runtime_place(Runtime::Paint::NUMBERS_TABLE), @numbers_table.field]
             end
 

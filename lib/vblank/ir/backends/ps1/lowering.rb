@@ -51,7 +51,7 @@ module VBlank
           # every cartridge lowering shares, ControlFlow), which each part writes in a case of its own.
           # A declaration writes nothing where it is. Read by test_ps1_kind_coverage.rb.
           STATEMENT_KINDS = (%i[
-            program set add sub copy negate abs negate_abs clamp call call_one_of
+            program set add sub copy negate abs negate_abs clamp call call_one_of camera
             halt stop wait_vblank list_new list_push list_drop list_set list_fill list_copy list_sort list_pack
             timer_start timer_stop on_timer show_light_now rumble load_table_group
           ] + ControlFlow::STATEMENT_KINDS + Paint::STATEMENT_KINDS + Picture::STATEMENT_KINDS + Faces::STATEMENT_KINDS + Sound::STATEMENT_KINDS +
@@ -68,6 +68,7 @@ module VBlank
             when :abs then emit_abs(node)
             when :negate_abs then emit_negate_abs(node)
             when :clamp then emit_clamp(node)
+            when :camera then emit_camera(node)
             when :repeat then stepped_walk?(node) ? emit_stepped_walk(node) : emit_control_flow_statement(node)
             when *ControlFlow::STATEMENT_KINDS then emit_control_flow_statement(node)
             when :call then emit_call(node)
@@ -145,7 +146,7 @@ module VBlank
           # the PlayStation does it; test_ps1_kind_coverage.rb holds the list and the kind lists above to every
           # kind there is.
           NOT_LOWERED_YET = Ractor.make_shareable({
-                                                    "the painted (bitmap) screen" => %i[draw_column_at camera],
+                                                    "the painted (bitmap) screen" => %i[draw_column_at],
                                                     "fades, lights and screen effects" => %i[pixelate shade_outside],
                                                     "sprites and tiled backgrounds" => %i[copy_tiles box_background
                                                                                           copy_owed_tiles load_sprite_tiles affine_background

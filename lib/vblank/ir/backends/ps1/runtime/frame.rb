@@ -149,9 +149,9 @@ module VBlank
                 emit_ticks_on_next_page(asm, memory, crosses, shown_by)
                 emit_show_owed(asm, memory, sound, shown_by)
               end
-              emit_show_pass(asm, at, count_at && count_place(count_at))
+              emit_show_pass(asm, at, count_at && count_place(count_at), column: memory.reserved?(Paint::SHOWN_PAGE_X))
               emit_read_buttons(asm, memory, at)
-              emit_stopping(asm, at, tiles, shown_by, sound)
+              emit_stopping(asm, at, tiles, shown_by, sound, crosses)
             end
 
             # The interrupt. Every register the handler or the routines it calls may change is kept first,
@@ -284,8 +284,17 @@ module VBlank
               asm.sw(:t0, at.call(Paint::PASS_PAGE_Y), :gp)
               # ...and on a screen shown from pages of its own, the page shown it was copied onto.
               if shown_by
+                # A camera's copy goes to the chip now, and a list held back for the next pass must
+                # not go with it (#emit_ticks_on_next_page), so it is parked meanwhile
+                # (DrawList#emit_park).
+                parks = paint_ahead && shown_by == Paint::CAMERA_SHOWN
+                if parks
+                  asm.jal("rt_draw_list_park")
+                  asm.lw(:t0, at.call(Paint::PAGE_Y), :gp)
+                end
                 asm.li(:a1, 1) # a pass's page published
                 asm.jal(shown_by) { asm.move(:a0, :t0) }
+                asm.jal("rt_draw_list_unpark") if parks
               end
               asm.li(:t0, 1)
               asm.sw(:t0, at.call(Paint::FLIP_OWED), :gp) # the page this pass drew is shown
@@ -465,7 +474,7 @@ module VBlank
             # as the picture first shows, with that frame as the first, so a game counting frames counts
             # the same ones. +count+ is where a game that reads how many frames it has shown since power-on
             # keeps that count, as #count_place gives it (#emit_setting_up_counted).
-            def emit_show_pass(asm, at, count)
+            def emit_show_pass(asm, at, count, column: false)
               h = Console::PS1Hardware
               asm.label("rt_show_pass")
               asm.addiu(:sp, :sp, -4)
@@ -489,6 +498,10 @@ module VBlank
               asm.jal("rt_paint_flip")
               asm.lw(:t0, at.call(Paint::SHOWN_PAGE_Y), :gp)
               asm.sw(:t0, at.call(Paint::PASS_SHOWN_PAGE_Y), :gp)
+              if column # a camera's page may start at another column (Paint::PASS_SHOWN_PAGE_X)
+                asm.lw(:t0, at.call(Paint::SHOWN_PAGE_X), :gp)
+                asm.sw(:t0, at.call(Paint::PASS_SHOWN_PAGE_X), :gp)
+              end
               asm.lw(:t0, at.call(PASSES), :gp)
               asm.sw(:t0, at.call(SHOWN), :gp)
               asm.lw(:ra, 0, :sp)
@@ -585,7 +598,7 @@ module VBlank
             # again, in the colours of the fade in force as it stops, with the sprites over it: on one page the
             # page the stopping pass drew on, and on a tear-free screen the other, which the stopping pass never
             # trades for it.
-            def emit_stopping(asm, at, tiles, shown_by, sound)
+            def emit_stopping(asm, at, tiles, shown_by, sound, crosses)
               asm.label("rt_halt")
               if tiles
                 asm.jal("rt_tiles_draw")
@@ -597,7 +610,7 @@ module VBlank
               asm.sw(:t0, at.call(STATE), :gp)
               asm.jal("rt_sound_stopping") if sound
               asm.jal("rt_draw_list_finish") # what the stopping pass drew, drawn before it is shown
-              emit_stopping_page_shown(asm, at, shown_by) if shown_by
+              emit_stopping_page_shown(asm, at, shown_by, tiles && crosses) if shown_by
               asm.sw(:zero, at.call(VBLANK), :gp)
               asm.jal("rt_show_pass")
               asm.li(:t0, END_SHOWN)
@@ -610,10 +623,15 @@ module VBlank
               asm.b("rt_stop_with_state") { asm.li(:t0, WENT_WRONG) }
             end
 
-            # The page a stopping game shows, copied again by Paint's routine +shown_by+: PAGE_Y, or on a
-            # tear-free screen the page that is not it.
-            def emit_stopping_page_shown(asm, at, shown_by)
+            # The page a stopping game shows, copied again by Paint's routine +shown_by+: PAGE_Y, or
+            # on a tear-free screen the page that is not it. In a game that also shows screens drawn
+            # from tiles (+crosses+), one up as it stops has just been drawn whole on PAGE_Y.
+            def emit_stopping_page_shown(asm, at, shown_by, crosses)
               asm.lw(:a0, at.call(Paint::PAGE_Y), :gp)
+              if crosses
+                asm.lw(:t0, at.call(Tiles::TILES_UP), :gp)
+                asm.bne(:t0, :zero, "rt_stop_page_shown")
+              end
               asm.lw(:t0, at.call(Paint::PAGED), :gp)
               asm.beq(:t0, :zero, "rt_stop_page_shown")
               asm.xori(:a0, :a0, Paint::SECOND_PAGE_TOP_LINE)

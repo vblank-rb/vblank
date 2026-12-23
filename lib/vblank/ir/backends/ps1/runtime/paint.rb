@@ -63,6 +63,24 @@ module VBlank
             PAGE_X = "rt paint page x"
             NUMBERS_TABLE = "rt paint numbers table"
             SHOWN_COPY_PENDING = "rt paint shown copy pending"
+            # Where the camera is, across then down, as the game last set it (`camera`,
+            # Reference#exec_camera): the screen shows the picture from that place, black past its
+            # edges, and nothing the game painted moves. A screen with a camera is shown from pages
+            # of its own like the two above (#emit_camera).
+            CAMERA_X = "rt paint camera x"
+            CAMERA_Y = "rt paint camera y"
+            # A screen with a camera and nothing else shown apart is shown from the pages it is
+            # drawn in while the camera is at (0, 0), and from a copy while it is anywhere else
+            # (#emit_camera_shown), so the column each page starts at is kept too: of the page the
+            # pass's picture is on (PASS_PAGE_X), of the page the chip was last told to show
+            # (SHOWN_PAGE_X), and of the one it showed as the last pass went on the screen
+            # (PASS_SHOWN_PAGE_X).
+            PASS_PAGE_X = "rt paint pass page x"
+            SHOWN_PAGE_X = "rt paint shown page x"
+            PASS_SHOWN_PAGE_X = "rt paint pass shown page x"
+            # #shown_by's routine for a screen with a camera alone.
+            CAMERA_SHOWN = "rt_paint_camera_shown"
+
             # How wide a copy's piece is: half a texture page of bytes, its two triangles one texture page.
             NUMBERS_PIECE_PIXELS = 64
 
@@ -73,21 +91,28 @@ module VBlank
 
             module_function
 
-            # +shown_apart+ for a screen shown from pages of its own (#shown_by).
-            def reserve(memory, shown_apart: false)
+            # +shown_apart+ for a screen whose every pass is shown from pages of its own (#shown_by), and +camera+
+            # for a game that moves the camera.
+            def reserve(memory, shown_apart: false, camera: false)
               memory.reserve(AREA, 16)
               [PAGE_Y, PAGED, FLIP_OWED, PASS_PAGE_Y, SHOWN_PAGE_Y, PASS_SHOWN_PAGE_Y].each { |name| memory.reserve(name, 4) }
-              [PAGE_X, NUMBERS_TABLE, SHOWN_COPY_PENDING].each { |name| memory.reserve(name, 4) } if shown_apart
+              [PAGE_X, SHOWN_COPY_PENDING].each { |name| memory.reserve(name, 4) } if shown_apart || camera
+              memory.reserve(NUMBERS_TABLE, 4) if shown_apart
+              [CAMERA_X, CAMERA_Y].each { |name| memory.reserve(name, 4) } if camera
+              [PASS_PAGE_X, SHOWN_PAGE_X, PASS_SHOWN_PAGE_X].each { |name| memory.reserve(name, 4) } if camera && !shown_apart
             end
 
-            # The routine that copies a pass's page onto the page shown, for a painted screen shown from pages of its
-            # own, from PAGE_X: a screen drawn by number (+by_number+, rt_paint_numbers_shown), or one with sprites
-            # over it (+over_picture+, rt_paint_sprites_shown); nil for one shown from the pages it is drawn in.
-            def shown_by(by_number:, over_picture:)
+            # The routine that copies a pass's page onto the page shown, for a painted screen shown
+            # from pages of its own, from PAGE_X: a screen drawn by number (+by_number+,
+            # rt_paint_numbers_shown), one with sprites over it (+over_picture+,
+            # rt_paint_sprites_shown), or one with a camera and neither (+camera+, CAMERA_SHOWN);
+            # nil for one shown from the pages it is drawn in.
+            def shown_by(by_number:, over_picture:, camera: false)
               raise LoweringError, "a painted screen drawn by number has no sprites over it" if by_number && over_picture
               return "rt_paint_numbers_shown" if by_number
+              return "rt_paint_sprites_shown" if over_picture
 
-              "rt_paint_sprites_shown" if over_picture
+              CAMERA_SHOWN if camera
             end
 
             # +faces+ is whether the game fills the faces of a place, which leave the chip's drawing area
@@ -95,15 +120,19 @@ module VBlank
             # blit give the chip its own back first. +shown_by+ is #shown_by's routine, or nil. +placed_before_ticks+
             # for a game whose wait places the sprites over a tear-free picture itself, before its timers
             # (Frame#emit_ticks_on_next_page), so rt_paint_sprites_shown places none.
-            def emit(asm, memory, faces: false, shown_by: nil, placed_before_ticks: false)
+            #
+            # +camera+ for a game that moves the camera.
+            def emit(asm, memory, faces: false, shown_by: nil, placed_before_ticks: false, camera: false)
               at = ->(name) { Runtime.at(memory, name) }
               emit_start(asm, at)
               emit_area(asm, at)
               emit_fill(asm, at, faces)
               emit_blit(asm, at, faces)
-              emit_pages(asm, at, !shown_by.nil?)
-              emit_numbers_shown(asm, at) if shown_by == "rt_paint_numbers_shown"
-              emit_sprites_shown(asm, at, placed_before_ticks) if shown_by == "rt_paint_sprites_shown"
+              emit_pages(asm, at, pages_shown_from(shown_by))
+              emit_camera(asm, memory, at, faces) if camera
+              emit_camera_shown(asm, at) if shown_by == CAMERA_SHOWN
+              emit_numbers_shown(asm, at, camera) if shown_by == "rt_paint_numbers_shown"
+              emit_sprites_shown(asm, at, placed_before_ticks, camera) if shown_by == "rt_paint_sprites_shown"
               emit_upload(asm)
               emit_patches(asm, at)
             end
@@ -127,7 +156,7 @@ module VBlank
             # drawn on.
             SPRITES_SHOWN_STACK_WORDS = 5
 
-            def emit_sprites_shown(asm, at, placed_before_ticks)
+            def emit_sprites_shown(asm, at, placed_before_ticks, camera)
               h = Console::PS1Hardware
               word = ->(index) { DrawList.word_offset_bytes(index) }
               drawn = at.call(Tiles::DRAWN)
@@ -162,15 +191,23 @@ module VBlank
               asm.lw(:s2, at.call(SHOWN_PAGE_Y), :gp)
               asm.xori(:s2, :s2, SECOND_PAGE_TOP_LINE)
               asm.sw(:s2, at.call(PASS_PAGE_Y), :gp)
-              DrawList.emit_command(asm, 4) { asm.lui(:a0, h::GP0_COPY_IN_VRAM >> 16) }
-              asm.sll(:t0, :s3, 16)
-              asm.sw(:t0, word.call(1), :t1)
-              asm.lw(:t0, at.call(PAGE_X), :gp)
-              asm.sll(:t2, :s2, 16)
-              asm.or(:t0, :t0, :t2)
-              asm.sw(:t0, word.call(2), :t1)
-              asm.li(:t0, (h::SCREEN_HEIGHT << 16) | h::SCREEN_WIDTH)
-              asm.sw(:t0, word.call(3), :t1)
+              # The pass's page copied, from where the camera is in a game that moves it
+              # (#emit_camera_page): the sprites stay at their places on the screen
+              # (Reference::Framebuffer#pixel).
+              if camera
+                asm.move(:a0, :s3)
+                asm.jal("rt_paint_camera_page") { asm.move(:a1, :s2) }
+              else
+                DrawList.emit_command(asm, 4) { asm.lui(:a0, h::GP0_COPY_IN_VRAM >> 16) }
+                asm.sll(:t0, :s3, 16)
+                asm.sw(:t0, word.call(1), :t1)
+                asm.lw(:t0, at.call(PAGE_X), :gp)
+                asm.sll(:t2, :s2, 16)
+                asm.or(:t0, :t0, :t2)
+                asm.sw(:t0, word.call(2), :t1)
+                asm.li(:t0, (h::SCREEN_HEIGHT << 16) | h::SCREEN_WIDTH)
+                asm.sw(:t0, word.call(3), :t1)
+              end
               # The sprites, at the screen's places moved across onto the page shown, kept to the whole screen.
               asm.lw(:a0, at.call(PAGE_X), :gp)
               asm.lui(:t0, h::GP0_DRAWING_OFFSET >> 16)
@@ -219,7 +256,7 @@ module VBlank
             # page was drawn into, so the cache is emptied first.
             NUMBERS_KEPT = %i[s0 s1 s2 s3 s4].freeze
 
-            def emit_numbers_shown(asm, at)
+            def emit_numbers_shown(asm, at, camera)
               h = Console::PS1Hardware
               piece = NUMBERS_PIECE_PIXELS
               bottom = h::SCREEN_HEIGHT
@@ -242,6 +279,8 @@ module VBlank
               asm.sll(:s4, :s4, 16)
               asm.li(:s3, h::SCREEN_WIDTH / piece)
               DrawList.emit_command(asm, 1) { asm.lui(:a0, h::GP0_CLEAR_CACHE >> 16) }
+              # A camera moves every piece the same way, so the chip is told once, before them.
+              emit_numbers_moved_by_camera(asm, at) if camera
               asm.label("rt_paint_numbers_piece")
               # The top left, top right and bottom left corners, then the bottom right.
               asm.or(:t4, :s1, :s2)
@@ -275,6 +314,7 @@ module VBlank
               asm.addu(:s0, :s0, :t0)
               asm.addiu(:s3, :s3, -1)
               asm.bgtz(:s3, "rt_paint_numbers_piece")
+              emit_numbers_camera_put_back(asm, at) if camera
               # The copy sent, and drawn while the processor goes on: the blank waits for it before showing it
               # (rt_paint_flip).
               asm.jal("rt_draw_list_send")
@@ -590,11 +630,21 @@ module VBlank
             # rt_paint_flip: at the frame boundary, once the blank has begun, a tear-free screen shows the
             # page just drawn and draws into the other. Only after a pass's wait (FLIP_OWED).
             #
-            # A screen shown from pages of its own (+shown_apart+: drawn by number, or with sprites over it) never shows the pages it is drawn in: rt_paint_screen changes
-            # which page is drawn into and shows nothing, and rt_paint_flip trades the pages drawn into as it
+            # A screen shown from pages of its own (+shown_apart+: drawn by number, or with sprites
+            # over it) never shows the pages it is drawn in: rt_paint_screen changes which page is
+            # drawn into and shows nothing, and rt_paint_flip trades the pages drawn into as it
             # does, then shows the page from PAGE_X its pass's copy went into (SHOWN_COPY_PENDING).
-            def emit_pages(asm, at, shown_apart)
+            # Which pages the chip shows the screen from: the ones drawn in (:drawn), its own from
+            # PAGE_X (:apart), or either, by where the camera is (:camera).
+            def pages_shown_from(shown_by)
+              return :drawn unless shown_by
+
+              shown_by == CAMERA_SHOWN ? :camera : :apart
+            end
+
+            def emit_pages(asm, at, from)
               h = Console::PS1Hardware
+              shown_apart = from == :apart
               asm.label("rt_paint_screen")
               asm.lw(:t0, at.call(PAGED), :gp)
               asm.beq(:t0, :a0, "rt_paint_screen_same")
@@ -617,9 +667,22 @@ module VBlank
               asm.lw(:ra, 0, :sp)
               asm.addiu(:sp, :sp, 4)
               asm.jr(:ra) if shown_apart
-              # Show the page whose top line is in t0.
+              if from == :camera
+                # With the camera off the drawn page the pass's copy is what shows, so the page
+                # shown waits for it.
+                asm.lw(:t3, at.call(CAMERA_X), :gp)
+                asm.lw(:t2, at.call(CAMERA_Y), :gp)
+                asm.or(:t3, :t3, :t2)
+                asm.bne(:t3, :zero, "rt_paint_screen_same") { asm.move(:t3, :zero) }
+              end
+              # Show the page whose top line is in t0, and whose column is in t3 in a game with a
+              # camera alone.
               asm.label("rt_paint_show_t0")
               asm.sll(:t1, :t0, 10)
+              if from == :camera
+                asm.or(:t1, :t1, :t3)
+                asm.sw(:t3, at.call(SHOWN_PAGE_X), :gp)
+              end
               if shown_apart
                 asm.lw(:t2, at.call(PAGE_X), :gp)
                 asm.or(:t1, :t1, :t2)
@@ -633,6 +696,8 @@ module VBlank
               asm.jr(:ra)
 
               asm.label("rt_paint_flip")
+              return emit_camera_flip(asm, at) if from == :camera
+
               asm.lw(:t0, at.call(FLIP_OWED), :gp)
               asm.sw(:zero, at.call(FLIP_OWED), :gp)
               asm.beq(:t0, :zero, shown_apart ? "rt_paint_flip_shown_apart" : "rt_paint_screen_same")
@@ -656,6 +721,294 @@ module VBlank
               asm.addiu(:sp, :sp, 4)
               asm.lw(:t0, at.call(PASS_PAGE_Y), :gp)
               asm.b("rt_paint_show_t0")
+            end
+
+            # rt_paint_flip for a screen with a camera alone: the pages trade places as any screen's
+            # do, and then the page the pass's picture is on, the drawn one or its copy, is shown
+            # (rt_paint_camera_shown).
+            def emit_camera_flip(asm, at)
+              asm.lw(:t0, at.call(FLIP_OWED), :gp)
+              asm.sw(:zero, at.call(FLIP_OWED), :gp)
+              asm.beq(:t0, :zero, "rt_paint_camera_flip_show")
+              asm.lw(:t0, at.call(PAGED), :gp)
+              asm.beq(:t0, :zero, "rt_paint_camera_flip_show")
+              asm.lw(:t0, at.call(PAGE_Y), :gp)
+              asm.xori(:t0, :t0, SECOND_PAGE_TOP_LINE)
+              asm.sw(:t0, at.call(PAGE_Y), :gp)
+              asm.label("rt_paint_camera_flip_show")
+              asm.lw(:t1, at.call(SHOWN_COPY_PENDING), :gp)
+              asm.beq(:t1, :zero, "rt_paint_screen_same")
+              asm.sw(:zero, at.call(SHOWN_COPY_PENDING), :gp)
+              # A copy is drawn while the processor goes on, so it is whole before it is shown.
+              asm.lw(:t0, at.call(PASS_PAGE_X), :gp)
+              asm.beq(:t0, :zero, "rt_paint_camera_flip_drawn")
+              asm.addiu(:sp, :sp, -4)
+              asm.sw(:ra, 0, :sp)
+              asm.jal("rt_draw_list_finish")
+              asm.lw(:ra, 0, :sp)
+              asm.addiu(:sp, :sp, 4)
+              asm.label("rt_paint_camera_flip_drawn")
+              asm.lw(:t3, at.call(PASS_PAGE_X), :gp)
+              asm.lw(:t0, at.call(PASS_PAGE_Y), :gp)
+              asm.b("rt_paint_show_t0")
+            end
+
+            # The camera: where the picture is shown from, never a change to what the game painted
+            # (Reference::Framebuffer#pixel). The chip's display start cannot do it, since what lies
+            # next to a page in video RAM is the game's pictures and colour tables, and a camera may
+            # be anywhere. So the picture as it is shown is made on a page of its own: the part of
+            # the drawn page the window still covers is copied there inside video RAM (GP0 80h), and
+            # the rest of the page is filled with black (GP0 60h). The processor works out the two
+            # places and touches no pixel.
+            #
+            #   rt_paint_camera         a0, a1 = x, y: kept, and nothing is drawn
+            #   rt_paint_camera_page    a0 = the top line of the page drawn on, a1 = of the page shown to make,
+            #                           from PAGE_X
+            #   rt_paint_camera_clamped t4, t5 = the camera kept to a screen each way, past which nothing of the
+            #                           picture is in the window. Changes t0.
+            #   rt_paint_camera_strips  a3 = the top line of the page shown, t4, t5 = the camera kept so: what
+            #                           the window shows past the picture, black, walked as the colours are in a
+            #                           game that fades or tints (Colors::WALK_TABLES)
+            #
+            # rt_paint_camera_page changes t0 to t9, v0, v1 and a0 to a3.
+            def emit_camera(asm, memory, at, faces)
+              emit_camera_kept(asm, at)
+              emit_camera_clamped(asm, at)
+              emit_camera_page(asm, at, faces)
+              emit_camera_strips(asm, memory, at)
+            end
+
+            def emit_camera_kept(asm, at)
+              asm.label("rt_paint_camera")
+              asm.sw(:a0, at.call(CAMERA_X), :gp)
+              asm.jr(:ra) { asm.sw(:a1, at.call(CAMERA_Y), :gp) }
+            end
+
+            def emit_camera_clamped(asm, at)
+              h = Console::PS1Hardware
+              asm.label("rt_paint_camera_clamped")
+              asm.lw(:t4, at.call(CAMERA_X), :gp)
+              asm.lw(:t5, at.call(CAMERA_Y), :gp)
+              { t4: h::SCREEN_WIDTH, t5: h::SCREEN_HEIGHT }.each do |register, most|
+                tag = "rt_paint_camera_#{register}"
+                asm.slti(:t0, register, most)
+                asm.bne(:t0, :zero, "#{tag}_under")
+                asm.li(register, most)
+                asm.label("#{tag}_under")
+                asm.slti(:t0, register, -most)
+                asm.beq(:t0, :zero, "#{tag}_over")
+                asm.li(register, -most)
+                asm.label("#{tag}_over")
+              end
+              asm.jr(:ra)
+            end
+
+            def emit_camera_page(asm, at, faces)
+              h = Console::PS1Hardware
+              word = ->(index) { DrawList.word_offset_bytes(index) }
+              asm.label("rt_paint_camera_page")
+              asm.addiu(:sp, :sp, -4)
+              asm.sw(:ra, 0, :sp)
+              Faces.emit_chip_put_back_call(asm) if faces # the strips are drawn, so inside the drawing area
+              asm.move(:a2, :a0)
+              asm.jal("rt_paint_camera_clamped") { asm.move(:a3, :a1) }
+              # t6, t7: how far across and down the part of the page still in the window starts on
+              # it (the camera, where it is past nought), and t8, t9: on the page shown (where it is
+              # before it).
+              { t6: %i[t4 t8], t7: %i[t5 t9] }.each do |from, (camera, to)|
+                tag = "rt_paint_camera_page_#{from}"
+                asm.bltz(camera, "#{tag}_before")
+                asm.move(from, camera)
+                asm.b("#{tag}_end") { asm.move(to, :zero) }
+                asm.label("#{tag}_before")
+                asm.move(from, :zero)
+                asm.subu(to, :zero, camera)
+                asm.label("#{tag}_end")
+              end
+              # v0, v1: the part's width and height, the screen less how far the camera has gone
+              # either way.
+              asm.li(:v0, h::SCREEN_WIDTH)
+              asm.subu(:v0, :v0, :t6)
+              asm.subu(:v0, :v0, :t8)
+              asm.li(:v1, h::SCREEN_HEIGHT)
+              asm.subu(:v1, :v1, :t7)
+              asm.subu(:v1, :v1, :t9)
+              asm.blez(:v0, "rt_paint_camera_page_black")
+              asm.blez(:v1, "rt_paint_camera_page_black")
+              DrawList.emit_command(asm, 4) { asm.lui(:a0, h::GP0_COPY_IN_VRAM >> 16) }
+              asm.addu(:t0, :a2, :t7)
+              asm.sll(:t0, :t0, 16)
+              asm.or(:t0, :t0, :t6)
+              asm.sw(:t0, word.call(1), :t1)
+              asm.addu(:t0, :a3, :t9)
+              asm.sll(:t0, :t0, 16)
+              asm.lw(:t2, at.call(PAGE_X), :gp)
+              asm.addu(:t2, :t2, :t8)
+              asm.or(:t0, :t0, :t2)
+              asm.sw(:t0, word.call(2), :t1)
+              asm.sll(:t0, :v1, 16)
+              asm.or(:t0, :t0, :v0)
+              asm.sw(:t0, word.call(3), :t1)
+              asm.label("rt_paint_camera_page_black")
+              asm.jal("rt_paint_camera_strips")
+              asm.lw(:ra, 0, :sp)
+              asm.jr(:ra) { asm.addiu(:sp, :sp, 4) }
+            end
+
+            # The window past the picture: a column of black down the side the camera left, the
+            # camera's distance wide, and a row of it along the top or bottom, as tall. They meet at
+            # a corner, which is filled twice. Changes t0 to t3, t6, t7, v0 and v1.
+            def emit_camera_strips(asm, memory, at)
+              h = Console::PS1Hardware
+              word = ->(index) { DrawList.word_offset_bytes(index) }
+              asm.label("rt_paint_camera_strips")
+              asm.addiu(:sp, :sp, -4)
+              asm.sw(:ra, 0, :sp)
+              emit_camera_black(asm, memory)
+              # The column: across from the camera, the whole height.
+              asm.beq(:t4, :zero, "rt_paint_camera_row")
+              # t6 = the width, t7 = where across it starts.
+              asm.bltz(:t4, "rt_paint_camera_column_left") { asm.subu(:t6, :zero, :t4) }
+              asm.li(:t6, h::SCREEN_WIDTH)
+              asm.subu(:t7, :t6, :t4)
+              asm.b("rt_paint_camera_column_draw") { asm.move(:t6, :t4) }
+              asm.label("rt_paint_camera_column_left")
+              asm.move(:t7, :zero)
+              asm.label("rt_paint_camera_column_draw")
+              DrawList.emit_command(asm, 3) { asm.move(:a0, :v0) }
+              asm.lw(:t0, at.call(PAGE_X), :gp)
+              asm.addu(:t0, :t0, :t7)
+              asm.sll(:t2, :a3, 16)
+              asm.or(:t0, :t0, :t2)
+              asm.sw(:t0, word.call(1), :t1)
+              asm.lui(:t0, h::SCREEN_HEIGHT)
+              asm.or(:t0, :t0, :t6)
+              asm.sw(:t0, word.call(2), :t1)
+              # The row: down from the camera, the whole width.
+              asm.label("rt_paint_camera_row")
+              asm.beq(:t5, :zero, "rt_paint_camera_strips_done")
+              # t6 = the height, t7 = where down it starts.
+              asm.bltz(:t5, "rt_paint_camera_row_top") { asm.subu(:t6, :zero, :t5) }
+              asm.li(:t6, h::SCREEN_HEIGHT)
+              asm.subu(:t7, :t6, :t5)
+              asm.b("rt_paint_camera_row_draw") { asm.move(:t6, :t5) }
+              asm.label("rt_paint_camera_row_top")
+              asm.move(:t7, :zero)
+              asm.label("rt_paint_camera_row_draw")
+              DrawList.emit_command(asm, 3) { asm.move(:a0, :v0) }
+              asm.addu(:t0, :a3, :t7)
+              asm.sll(:t0, :t0, 16)
+              asm.lw(:t2, at.call(PAGE_X), :gp)
+              asm.or(:t0, :t0, :t2)
+              asm.sw(:t0, word.call(1), :t1)
+              asm.sll(:t0, :t6, 16)
+              asm.ori(:t0, :t0, h::SCREEN_WIDTH)
+              asm.sw(:t0, word.call(2), :t1)
+              asm.label("rt_paint_camera_strips_done")
+              asm.lw(:ra, 0, :sp)
+              asm.jr(:ra) { asm.addiu(:sp, :sp, 4) }
+            end
+
+            # v0 = the flat rectangle's command in black, as the game's fade or tint shows black
+            # where it has one: nought walked is each channel's first entry. Each five-bit channel
+            # goes at the top of its byte (Console::PS1Hardware.command_color). Changes t0 and v1.
+            def emit_camera_black(asm, memory)
+              h = Console::PS1Hardware
+              asm.li(:v0, h::GP0_RECTANGLE)
+              return unless memory.reserved?(Colors::WALK_TABLES)
+
+              tables = Runtime.at(memory, Colors::WALK_TABLES)
+              asm.lhu(:v1, tables, :gp)
+              asm.lhu(:t0, tables + Colors::WALK_TABLE_BYTES, :gp)
+              asm.or(:v1, :v1, :t0)
+              asm.lhu(:t0, tables + (2 * Colors::WALK_TABLE_BYTES), :gp)
+              asm.or(:v1, :v1, :t0)
+              [0x001F, 0x03E0, 0x7C00].each_with_index do |channel, i|
+                asm.andi(:t0, :v1, channel)
+                asm.sll(:t0, :t0, 3 + (3 * i))
+                asm.or(:v0, :v0, :t0)
+              end
+            end
+
+            # rt_paint_camera_shown: the CAMERA_SHOWN routine. a0 = the top line of the page drawn
+            # on, a1 = not nought where a pass's page is published. With the camera at (0, 0) the
+            # drawn page is the picture, and nothing is copied; anywhere else the copy is made on
+            # the page from PAGE_X that is not up.
+            def emit_camera_shown(asm, at)
+              asm.label(CAMERA_SHOWN)
+              asm.lw(:t0, at.call(CAMERA_X), :gp)
+              asm.lw(:t1, at.call(CAMERA_Y), :gp)
+              asm.sw(:a0, at.call(PASS_PAGE_Y), :gp)
+              asm.or(:t0, :t0, :t1)
+              asm.bne(:t0, :zero, "rt_paint_camera_shown_copied")
+              asm.sw(:zero, at.call(PASS_PAGE_X), :gp)
+              asm.li(:t0, 1)
+              asm.jr(:ra) { asm.sw(:t0, at.call(SHOWN_COPY_PENDING), :gp) }
+              asm.label("rt_paint_camera_shown_copied")
+              asm.addiu(:sp, :sp, -4)
+              asm.sw(:ra, 0, :sp)
+              asm.lw(:a1, at.call(SHOWN_PAGE_Y), :gp)
+              asm.xori(:a1, :a1, SECOND_PAGE_TOP_LINE)
+              asm.sw(:a1, at.call(PASS_PAGE_Y), :gp)
+              asm.lw(:t0, at.call(PAGE_X), :gp)
+              asm.sw(:t0, at.call(PASS_PAGE_X), :gp)
+              asm.jal("rt_paint_camera_page")
+              asm.jal("rt_draw_list_send")
+              asm.li(:t0, 1)
+              asm.sw(:t0, at.call(SHOWN_COPY_PENDING), :gp)
+              asm.lw(:ra, 0, :sp)
+              asm.jr(:ra) { asm.addiu(:sp, :sp, 4) }
+            end
+
+            # A screen drawn by number moved by the camera: the copy's triangles drawn that far the
+            # other way by the chip's drawing offset (GP0 E5h), held to the page shown by its
+            # drawing area (E3h, E4h), in a game whose camera is off the picture. s1 holds the page
+            # shown's top line in its top half, as the copy's loop has it; s2 its first column.
+            # Changes t0, t4, t5 and t6.
+            def emit_numbers_moved_by_camera(asm, at)
+              h = Console::PS1Hardware
+              asm.lw(:t0, at.call(CAMERA_X), :gp)
+              asm.lw(:t4, at.call(CAMERA_Y), :gp)
+              asm.or(:t0, :t0, :t4)
+              asm.beq(:t0, :zero, "rt_paint_numbers_unmoved")
+              asm.jal("rt_paint_camera_clamped")
+              # The area's first corner is the page's: x | y << 10, the y from s1's top half (y <<
+              # 16 >> 6).
+              asm.srl(:t6, :s1, 6)
+              asm.or(:t6, :t6, :s2)
+              asm.lui(:t0, h::GP0_DRAWING_AREA_TOP_LEFT >> 16)
+              DrawList.emit_command(asm, 1) { asm.or(:a0, :t6, :t0) }
+              asm.li(:t0, (h::SCREEN_WIDTH - 1) | ((h::SCREEN_HEIGHT - 1) << 10))
+              asm.addu(:t6, :t6, :t0)
+              asm.lui(:t0, h::GP0_DRAWING_AREA_BOTTOM_RIGHT >> 16)
+              DrawList.emit_command(asm, 1) { asm.or(:a0, :t6, :t0) }
+              # Each of -x and -y in eleven bits: E5h is x | y << 11.
+              asm.subu(:t6, :zero, :t4)
+              asm.andi(:t6, :t6, 0x7FF)
+              asm.subu(:t0, :zero, :t5)
+              asm.andi(:t0, :t0, 0x7FF)
+              asm.sll(:t0, :t0, 11)
+              asm.or(:t6, :t6, :t0)
+              asm.lui(:t0, h::GP0_DRAWING_OFFSET >> 16)
+              DrawList.emit_command(asm, 1) { asm.or(:a0, :t6, :t0) }
+              asm.label("rt_paint_numbers_unmoved")
+            end
+
+            # The drawing area and offset given back their own, the whole of video RAM and none
+            # (Runtime::Boot), and the window past the picture black.
+            def emit_numbers_camera_put_back(asm, at)
+              h = Console::PS1Hardware
+              asm.lw(:t0, at.call(CAMERA_X), :gp)
+              asm.lw(:t4, at.call(CAMERA_Y), :gp)
+              asm.or(:t0, :t0, :t4)
+              asm.beq(:t0, :zero, "rt_paint_numbers_put_back_done")
+              DrawList.emit_command(asm, 1) { asm.lui(:a0, h::GP0_DRAWING_OFFSET >> 16) }
+              DrawList.emit_command(asm, 1) { asm.lui(:a0, h::GP0_DRAWING_AREA_TOP_LEFT >> 16) }
+              asm.li(:a0, h::GP0_DRAWING_AREA_BOTTOM_RIGHT | (h::VRAM_WIDTH - 1) | ((h::VRAM_HEIGHT - 1) << 10))
+              DrawList.emit_command(asm, 1)
+              asm.jal("rt_paint_camera_clamped")
+              asm.jal("rt_paint_camera_strips") { asm.srl(:a3, :s1, 16) }
+              asm.label("rt_paint_numbers_put_back_done")
             end
 
             # rt_paint_upload: every texture and colour table copied into video RAM, at power-on, from the

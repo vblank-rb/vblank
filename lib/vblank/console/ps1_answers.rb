@@ -105,8 +105,9 @@ module VBlank
         clear_screen: works,
         inside: works,
         grid: works,
-        camera: works("on a screen drawn from tiles, the camera moves every background and every sprite. On a " \
-                     "painted (bitmap) screen, #{NOT_MADE}"),
+        camera: works("on a screen drawn from tiles, the camera moves every background and every sprite. A painted " \
+                      "(bitmap) screen is the size of the screen, so moving the view over it shows black past the " \
+                      "picture's edge. Sprites over the picture (`over_picture: true`) stay where they are."),
         redraw_on_change: works,
 
         # --- fades, tints and screen effects ---
@@ -389,7 +390,7 @@ module VBlank
       # (Lowering#refuse_unmade_parts!). A verb is here when a game that uses it reaches a step of the
       # part; test_ps1_kind_coverage.rb holds the parts to the lowering's.
       VERBS_NOT_MADE_YET = Ractor.make_shareable({
-        "the painted (bitmap) screen" => %i[draw_column_at camera camera_follows shake_screen],
+        "the painted (bitmap) screen" => %i[draw_column_at],
         "fades, lights and screen effects" => %i[pixelate pixelate_in pixelate_out spotlight iris_in iris_out],
         "sprites and tiled backgrounds" => %i[canvas tile_pictures sprite_tiles picture_groups pulse],
         "save memory" => %i[save_var save_data save_list saves_keep_everything],

@@ -58,8 +58,6 @@ class TestPS1KindCoverage < Minitest::Test
   private def not_made_yet_games
     {
       draw_column_at: on_paint { game_loop { draw_column_at :pic, slice: 0, x: 10, top: 10, height: 8 } },
-      camera: on_paint { game_loop { camera 2, 2 } },
-      shake_screen: on_paint { game_loop { shake_screen intensity: 3, frames: 8 } },
       pixelate: on_tiles { game_loop { pixelate 4 } },
       pixelate_in: on_tiles { game_loop { pixelate_in } },
       pixelate_out: on_tiles { game_loop { pixelate_out } },
@@ -145,15 +143,12 @@ class TestPS1KindCoverage < Minitest::Test
     end
   end
 
-  # Verbs whose one-line game is another's: camera_follows moves the camera that `camera` does.
-  SAME_GAME_AS_ANOTHER = %i[camera_follows].freeze
-
   # A one-line game of each verb the page says waits on a part is refused, naming that part, so the
   # page cannot keep a verb on the list after the build makes it, nor list a verb the build makes.
   def test_a_game_of_each_verb_not_made_yet_is_refused_naming_its_part
     verbs = VBlank::Console::PS1Answers::VERBS_NOT_MADE_YET
 
-    assert_empty verbs.values.flatten - not_made_yet_games.keys - SAME_GAME_AS_ANOTHER
+    assert_empty verbs.values.flatten - not_made_yet_games.keys
     not_made_yet_games.each do |verb, game|
       error = assert_raises(Lowering::NotMadeYet, "a game of `#{verb}`") { PS1.new.build(ps1_program(&game)) }
 

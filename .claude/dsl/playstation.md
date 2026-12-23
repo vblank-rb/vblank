@@ -46,7 +46,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `clear_screen` — works: the same as on the Advance.
 - `inside` — works: the same as on the Advance.
 - `grid` — works: the same as on the Advance.
-- `camera` — works: on a screen drawn from tiles, the camera moves every background and every sprite. On a painted (bitmap) screen, this build does not make it yet. The build refuses a game that uses it and says why (see Not made yet).
+- `camera` — works: on a screen drawn from tiles, the camera moves every background and every sprite. A painted (bitmap) screen is the size of the screen, so moving the view over it shows black past the picture's edge. Sprites over the picture (`over_picture: true`) stay where they are.
 - `redraw_on_change` — works: the same as on the Advance.
 - `fade` — works: `fade` and `tint` change the colours the console shows. On a screen drawn from tiles every list of colours the graphics chip reads is worked out again, once, on a pass that changes them. A painted screen that fades is drawn with a number for each colour, 256 colours at most. At the end of each pass, the graphics chip copies it onto the screen through a list of those colours. When the fade changes, the game changes that list. How the chip fades part of the screen (`inside:`, `outside:`, `under:`) is decided when that is made: until then the build refuses it and says so. `fade ..., by:` and `back_by:` move each of red, green and blue by the same number of its 31, in the same lists of colours.
 - `tint` — works: the same as on the Advance.
@@ -171,7 +171,7 @@ and shape that much faster.
 An answer above is what the PlayStation does with a verb. The build for it is still growing,
 and a game that reaches one of these steps is refused, naming the step, until it is made.
 
-- the painted (bitmap) screen: the verbs `draw_column_at`, `camera`, `camera_follows`, `shake_screen`; the steps `draw_column_at`, `camera`
+- the painted (bitmap) screen: the verbs `draw_column_at`; the steps `draw_column_at`
 - fades, lights and screen effects: the verbs `pixelate`, `pixelate_in`, `pixelate_out`, `spotlight`, `iris_in`, `iris_out`; the steps `pixelate`, `shade_outside`
 - sprites and tiled backgrounds: the verbs `canvas`, `tile_pictures`, `sprite_tiles`, `picture_groups`, `pulse`; the steps `copy_tiles`, `box_background`, `copy_owed_tiles`, `load_sprite_tiles`, `affine_background`, `scroll_rows`, `show_held_tiles`, `show_picture_group`
 - save memory: the verbs `save_var`, `save_data`, `save_list`, `saves_keep_everything`; the steps `save_init`, `save_store`, `save_write`, `save_erase`, `save_read`, `save_sum`, `save_load_list`, `save_store_list`

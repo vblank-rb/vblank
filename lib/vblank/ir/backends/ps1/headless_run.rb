@@ -406,22 +406,32 @@ module VBlank
 
           def next_screen_frame = screen_on? ? super : 1
 
-          # A page of the screen in video RAM: its top line, and its pixels as they were read.
-          PageRead = Data.define(:top_line, :colors)
+          # A page of the screen in video RAM: its left column, its top line, and its pixels as they
+          # were read.
+          PageRead = Data.define(:left_column, :top_line, :colors)
 
           # The picture a pass drew is read as the game waits at its end, from the page it drew into
           # (Runtime::Paint::PASS_PAGE_Y). The graphics chip draws into video RAM the moment it is told
           # to, and on a screen of one page that is the page shown: by the time the reader finds the pass
           # on the screen, the game has gone on into the next pass and drawn some of it there.
           #
-          # A screen shown from pages of its own (Runtime::Paint::PAGE_X) is the exception: the pass's page is
-          # the copy the chip makes as it ends, which may still be being drawn as the game is found waiting,
-          # and is whole before it is shown (Runtime::Paint's rt_paint_flip). Nothing draws on it until the
-          # pass after next, the next pass's copy going into the other page shown, so it is read once it is
-          # shown (#picture_of_pass).
+          # A screen shown from pages of its own (Runtime::Paint::PAGE_X) is the exception: the
+          # pass's page is the copy the chip makes as it ends, which may still be being drawn as the
+          # game is found waiting, and is whole before it is shown (Runtime::Paint's rt_paint_flip).
+          # Nothing draws on it until the pass after next, the next pass's copy going into the other
+          # page shown, so it is read once it is shown (#picture_of_pass). A camera's copy
+          # (Runtime::Paint#emit_camera) is such a page too.
           def read_picture_drawn
+            column = drawn_page_column
             top = read32(runtime_place(Runtime::Paint::PASS_PAGE_Y))
-            PageRead.new(top_line: top, colors: shown_apart? ? nil : read_page_colors(top))
+            PageRead.new(left_column: column, top_line: top, colors: column.zero? ? read_page_colors(column, top) : nil)
+          end
+
+          # Where the camera was as the game waited, which the pass's picture was copied from.
+          def read_camera
+            return [0, 0] unless @places.runtime.key?(Runtime::Paint::CAMERA_X)
+
+            [word(runtime_place(Runtime::Paint::CAMERA_X)), word(runtime_place(Runtime::Paint::CAMERA_Y))]
           end
 
           # ...AND it counts only if it is the page shown. As the pass went on the screen the runtime kept
@@ -432,13 +442,15 @@ module VBlank
           # next pass may already have changed it, as a screen becoming tear-free does. Where either does not
           # hold — a tear-free screen whose pages did not trade places — the picture is the one the chip
           # showed or shows, which the interpreter never drew.
-          def picture_of_pass(_camera, drawn)
+          def picture_of_pass(camera, drawn)
             state = @core.gpu_state
             told = read32(runtime_place(Runtime::Paint::SHOWN_PAGE_Y))
-            return picture_now(nil) unless state.fetch(:display_x) == page_x && state.fetch(:display_y) == told
+            return picture_now(camera) unless state.fetch(:display_x) == told_page_column && state.fetch(:display_y) == told
 
-            shown_top = read32(runtime_place(Runtime::Paint::PASS_SHOWN_PAGE_Y))
-            picture_of_colors(shown_top == drawn.top_line ? drawn.colors || read_page_colors(shown_top) : read_page_colors(shown_top))
+            column = passed_page_column
+            top = read32(runtime_place(Runtime::Paint::PASS_SHOWN_PAGE_Y))
+            colors = (drawn.colors if column == drawn.left_column && top == drawn.top_line) || read_page_colors(column, top)
+            picture_of_colors(colors, camera)
           end
 
           # The sprites the pass placed, as the runtime keeps them (Runtime::Tiles::DRAWN): none on a painted
@@ -549,26 +561,38 @@ module VBlank
 
           def screen_on? = read32(runtime_place(Runtime::Frame::DISPLAY_ON)) == 1
 
-          # The picture the chip shows now. The painted screen has no camera yet.
-          def picture_now(_camera) = picture_of_colors(@core.colors)
+          # The picture the chip shows now, taken with the camera at +camera+, or where it is now
+          # for nil.
+          def picture_now(camera) = picture_of_colors(@core.colors, camera)
 
           # +colors+ as a Picture: each pixel the 15-bit colour video RAM holds, which is the library's own
           # layout (red in the low five bits).
-          def picture_of_colors(colors)
-            Picture.new(shown: colors, width: @core.width, height: @core.height, camera_x: 0, camera_y: 0)
+          def picture_of_colors(colors, camera)
+            x, y = camera || read_camera
+            Picture.new(shown: colors, width: @core.width, height: @core.height, camera_x: x, camera_y: y)
           end
 
-          # The screen's page whose top line is +top+, read from video RAM: the picture's size from the
-          # chip's display mode, from the column the pages shown start at (#page_x), the top bit of each pixel
-          # dropped as the chip shows it.
-          def read_page_colors(top) = @core.colors_at(page_x, top, @core.width, @core.height)
+          # The screen's page whose left column is +column+ and top line +top+, read from video RAM:
+          # the picture's size from the chip's display mode, the top bit of each pixel dropped as
+          # the chip shows it.
+          def read_page_colors(column, top) = @core.colors_at(column, top, @core.width, @core.height)
 
-          # The column the pages shown start at: the left edge, or for a painted screen drawn by number the
-          # column its own pages shown start at (Runtime::Paint::PAGE_X).
-          def page_x = shown_apart? ? read32(runtime_place(Runtime::Paint::PAGE_X)) : 0
+          # The column of the page the pass's picture is on (#read_picture_drawn), of the page the
+          # chip was last told to show, and of the one it showed as the last pass went on the
+          # screen. They are the left edge, or for a screen shown from pages of its own the column
+          # those start at (Runtime::Paint::PAGE_X). A screen with a camera alone shows either, and
+          # keeps each column.
+          def drawn_page_column = camera_pages? ? read32(runtime_place(Runtime::Paint::PASS_PAGE_X)) : own_pages_column
 
-          # Whether the painted screen is shown from pages of its own (Runtime::Paint::PAGE_X).
-          def shown_apart? = @places.runtime.key?(Runtime::Paint::PAGE_X)
+          def told_page_column = camera_pages? ? read32(runtime_place(Runtime::Paint::SHOWN_PAGE_X)) : own_pages_column
+
+          def passed_page_column = camera_pages? ? read32(runtime_place(Runtime::Paint::PASS_SHOWN_PAGE_X)) : own_pages_column
+
+          def own_pages_column
+            @places.runtime.key?(Runtime::Paint::PAGE_X) ? read32(runtime_place(Runtime::Paint::PAGE_X)) : 0
+          end
+
+          def camera_pages? = @places.runtime.key?(Runtime::Paint::SHOWN_PAGE_X)
 
           # The picture's check, worked out once for a picture shown frame after frame.
           def picture_check_of(shown)
