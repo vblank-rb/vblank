@@ -121,22 +121,22 @@ module VBlank
 
           kinds = bar == :layer_note ? %i[scroll_background place_bar] : %i[scroll_background]
           if @plan.places_at_pass_end?(*kinds)
-            @put_up_this_pass = layers.to_h { |layer| [layer, keep_local(:"put_up_this_pass_#{layer}")] }
+            @put_up_notes = layers.to_h { |layer| [layer, keep_local(:"put_up_note_#{layer}")] }
           end
-          @bar_up_this_pass = keep_local(:bar_up_this_pass) if bar == :own_note && @plan.places_at_pass_end?(:place_bar)
+          @bar_put_up_note = keep_local(:bar_put_up_note) if bar == :own_note && @plan.places_at_pass_end?(:place_bar)
           @bar_shown_early_note = keep_local(:bar_shown_early) if @plan.handover.bar_shown_early
         end
 
         # The note a background put up on layer +layer+ sets this pass, or nil where none is kept or the bar is
         # being put up early (#emit_bar_beside).
-        def corner_note(layer) = (@put_up_this_pass&.fetch(layer) unless @corner_notes_off)
+        def corner_note(layer) = (@put_up_notes&.fetch(layer) unless @corner_notes_off)
 
         # The note a status bar put up sets this pass, where it has one of its own, or nil.
-        def bar_note = (@bar_up_this_pass unless @corner_notes_off)
+        def bar_note = (@bar_put_up_note unless @corner_notes_off)
 
         # The notes forgotten at a wait: the pass that put a background up has ended.
         def emit_corners_forgotten
-          [*@put_up_this_pass&.values, @bar_up_this_pass].compact.each { |note| emit_store_zero(note) }
+          [*@put_up_notes&.values, @bar_put_up_note].compact.each { |note| emit_store_zero(note) }
         end
 
         # +node+'s write, unless it is written at the end of a pass that put its background or bar up (+note+,

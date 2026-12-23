@@ -85,7 +85,7 @@ module VBlank
           emit_own_routine(FRAME_ROUTINE) do
             (1..timers.size).each do |place_in_order|
               timers.each_key do |name|
-                skip = fresh_label("not_this_one")
+                skip = fresh_label("next_timer")
                 jump_unless(Build.binop(:==, Build.var_ref(timer_number(name, :order)), Build.int(place_in_order)), skip)
                 jump_unless(Build.var_ref(timer_number(name, :running)), skip)
                 call_routine(timer_label(name))

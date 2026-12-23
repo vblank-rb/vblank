@@ -44,13 +44,13 @@ module VBlank
           local folder = #{pictures_in ? pictures_in.to_s.inspect : 'nil'}
           local run, left, frame
 
-          local function hold_this_run()
+          local function hold_run_buttons()
             emu:setKeys(run <= #runs and runs[run][2] or 0)
           end
 
           local function start()
             run, left, frame = 1, runs[1][1], 0
-            hold_this_run()
+            hold_run_buttons()
           end
 
           callbacks:add("reset", start)
@@ -64,7 +64,7 @@ module VBlank
             if left == 0 then
               run = run + 1
               left = run <= #runs and runs[run][1] or 0
-              hold_this_run()
+              hold_run_buttons()
               if run > #runs then console:log("The tape has ended, on frame " .. frame .. ".") end
             end
           end)

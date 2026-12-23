@@ -323,7 +323,7 @@ module VBlank
             # back as the runtime keeps their frames.
             [*missed, passes - 1].uniq.last(runtime::Frame::STEPS_KEPT).each { |pass| note_frames_took(pass) if pass.positive? }
             mark_last_pass_taken if passes == frames
-            hold_after_this_pass if passes > frames
+            hold_at_last_pass if passes > frames
             waited = 0
             @deciding = passes <= frames
             first_pass_ended if passes == 1
@@ -364,7 +364,7 @@ module VBlank
         # white (Reference::Framebuffer::HELD_OFF). Anything else is reported as shown, so a runtime
         # that lets the screen come on while it sets up disagrees with the interpreter.
         def end_before_first_picture(variables, lists, sprites, sounds, camera)
-          hold_after_this_pass
+          hold_at_last_pass
           @sprites = sprites
           record_moment(:end, variables, lists, picture_before_first_pass(camera), sounds)
         end
@@ -518,7 +518,7 @@ module VBlank
         def runtime_place(name) = @places.runtime.fetch(name)
 
         # The last pass the run reads: the game is told to show it and go no further.
-        def hold_after_this_pass = write32(runtime_place(runtime::Frame::HOLD), 1)
+        def hold_at_last_pass = write32(runtime_place(runtime::Frame::HOLD), 1)
         # The interpreter stops a run at the boundary after the last pass compared, before it
         # moves its timers on (Frame::LAST_PASS_TAKEN).
         def mark_last_pass_taken = write32(runtime_place(runtime::Frame::LAST_PASS_TAKEN), 1)

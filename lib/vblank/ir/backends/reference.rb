@@ -3858,10 +3858,10 @@ module VBlank
         def refuse_pictures_not_up!(drawn)
           return if @picture_groups.empty?
 
-          @picture_groups.each_value { |groups| refuse_groups_not_together!(groups) if up_in_this_scene?(groups.scene) }
+          @picture_groups.each_value { |groups| refuse_groups_not_together!(groups) if scene_up?(groups.scene) }
           drawn.each do |on|
             scene = on[:object].scene
-            next unless up_in_this_scene?(scene)
+            next unless scene_up?(scene)
 
             @picture_groups.each_value do |groups|
               next unless groups.scene.nil? || groups.scene == scene
@@ -3875,7 +3875,7 @@ module VBlank
         end
 
         # Is what belongs to +scene+ (nil: every screen) up now?
-        def up_in_this_scene?(scene) = scene.nil? || scene == @scene
+        def scene_up?(scene) = scene.nil? || scene == @scene
 
         # The numbers of the groups of +groups+ up now: the slots' that name a group.
         def up_numbers(groups) = @groups_up.fetch(groups.name).select { |number| groups.names_group?(number) }.uniq

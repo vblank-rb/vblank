@@ -501,7 +501,7 @@ module VBlank
                                           fade: IR::Tunes.said_fade(part, event),
                                           slide: IR::Tunes.said_slide(part, event), vibrato: vibrato,
                                           side: IR::Tunes.note_side(part, event), duty: duty,
-                                          fall: (fall_this_round(part, event) if frequency.positive?))
+                                          fall: (shifted_fall(part, event) if frequency.positive?))
             if Audio::Vibrato.moves?(vibrato)
               @wobbles[channel] = IR::Tunes::Wobble.starting(vibrato, @wobbles[channel] || @swings[channel])
             else
@@ -804,7 +804,7 @@ module VBlank
           # The fall of a note struck in this time round: its first drop moved by where the loop's count stands now
           # against where it stood as the first time round started (IR::Tunes.fall_shift), so the drops land on the frames
           # of their own ticks on every time round.
-          def fall_this_round(part, event)
+          def shifted_fall(part, event)
             fall = IR::Tunes.said_fall(event)
             exact, phase = exact_and_phase(part)
             return fall unless fall && fall.steps.positive? && exact && part.places

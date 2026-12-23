@@ -45,7 +45,7 @@ module VBlank
             NOTHING_YET = 0xFE
 
             # A slot of a scene that was not up as the sprites were placed. The interpreter asks
-            # nothing of such a scene's sprites (Reference#up_in_this_scene?), and the scene can
+            # nothing of such a scene's sprites (Reference#scene_up?), and the scene can
             # take over later in the same pass and set which groups are up, as it does on its first
             # pass: so the blank copies in the group the game sets up by then.
             FOLLOW = 0xFD

@@ -222,7 +222,7 @@ module VBlank
           def ends_before_first_picture?(frames) = frames.zero?
 
           def end_before_first_picture(variables, lists, sprites, sounds, camera)
-            hold_after_this_pass
+            hold_at_last_pass
             @sprites = sprites
             width, height = screen_size
             off = Array.new(width * height, Reference::Framebuffer::HELD_OFF)

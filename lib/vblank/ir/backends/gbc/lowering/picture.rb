@@ -656,7 +656,7 @@ module VBlank
             # say it in the interpreter's words, naming the sprite the interpreter names.
             #
             # A sprite of a scene that has not taken over yet is asked nothing, as the interpreter
-            # asks nothing of it (Reference#up_in_this_scene?): its scene sets which groups are up
+            # asks nothing of it (Reference#scene_up?): its scene sets which groups are up
             # as it takes over (#emit_groups_wanted).
             def emit_refuse_pictures_not_up(obj, said, pose)
               asked = fresh("pictures_asked")
