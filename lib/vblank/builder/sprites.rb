@@ -662,7 +662,7 @@ module VBlank
         @pose_rows_tables ||= {}
         @pose_rows_tables[rows] ||= begin
           name = Messages::MadeNames.make(:pose_rows, number: @pose_rows_tables.size)
-          table(name, rows, width: rows.max < 128 ? :byte : :half)
+          declare_pinned_table(name, rows, width: rows.max < 128 ? :byte : :half)
         end
       end
 

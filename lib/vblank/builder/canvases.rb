@@ -88,9 +88,10 @@ module VBlank
           end
           widths = (0...LETTER_CODES).map { |code| face.glyph(code.chr) ? face.glyph_width(code.chr) : 0 }
           FontTables.new(
-            rows: table(Messages::MadeNames.make(:canvas_font, font: font, part: :rows), rows, width: :half, signed: false),
-            widths: table(Messages::MadeNames.make(:canvas_font, font: font, part: :widths), widths, width: :byte,
-                                                                                                     signed: false),
+            rows: declare_pinned_table(Messages::MadeNames.make(:canvas_font, font: font, part: :rows), rows,
+                                       width: :half, signed: false),
+            widths: declare_pinned_table(Messages::MadeNames.make(:canvas_font, font: font, part: :widths), widths,
+                                         width: :byte, signed: false),
             height: face.height, widest: face.width, spacing: face.spacing, cell: face.cell_w
           )
         end

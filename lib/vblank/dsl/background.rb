@@ -756,7 +756,7 @@ module VBlank
       def solid_lookup # :nodoc:
         return nil if @solid_cells.compact.empty?
 
-        @solid_lookup ||= SolidCells.new(table: @builder.table(walls_table_name, flat_walls, width: :byte),
+        @solid_lookup ||= SolidCells.new(table: walls_table,
                                          cols: cols, rows: rows,
                                          tile_w: @tile_size[0], tile_h: @tile_size[1],
                                          name: @name, maps: @solid_cells.length,
@@ -1112,6 +1112,11 @@ module VBlank
         @solid_cells.flat_map do |grid|
           (0...rows).flat_map { |r| (0...cols).map { |c| grid&.dig(r, c) ? 1 : 0 } }
         end
+      end
+
+      # The table #solid_lookup reads the walls from, declared as it is asked for.
+      def walls_table
+        @builder.declare_pinned_table(walls_table_name, flat_walls, width: :byte)
       end
 
       # The name of the table #solid_lookup keeps the walls in.

@@ -863,8 +863,10 @@ module VBlank
           data = Array.new(HUD_GLYPH_PX * HUD_GLYPH_PX, Images::TRANSPARENT_PIXEL)
           font.each_pixel(char.to_s) { |dx, dy| data[(dy * HUD_GLYPH_PX) + dx] = color }
           name = :"__glyph#{@glyph_images.size}"
-          define_pixel_image(name, width: HUD_GLYPH_PX, height: HUD_GLYPH_PX,
-                                   data: data, transparent: Images::TRANSPARENT_PIXEL)
+          pin_declarations do
+            define_pixel_image(name, width: HUD_GLYPH_PX, height: HUD_GLYPH_PX,
+                                     data: data, transparent: Images::TRANSPARENT_PIXEL)
+          end
           name
         end
       end
@@ -873,8 +875,10 @@ module VBlank
       def blank_glyph_image
         @blank_glyph_image ||= begin
           data = Array.new(HUD_GLYPH_PX * HUD_GLYPH_PX, Images::TRANSPARENT_PIXEL)
-          define_pixel_image(:__glyph_blank, width: HUD_GLYPH_PX, height: HUD_GLYPH_PX,
-                                             data: data, transparent: Images::TRANSPARENT_PIXEL)
+          pin_declarations do
+            define_pixel_image(:__glyph_blank, width: HUD_GLYPH_PX, height: HUD_GLYPH_PX,
+                                               data: data, transparent: Images::TRANSPARENT_PIXEL)
+          end
           :__glyph_blank
         end
       end

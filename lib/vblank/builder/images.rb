@@ -852,7 +852,7 @@ module VBlank
                                     pieces: turned.pieces, piece_groups: turned.piece_groups,
                                     bank_places: turned.bank_places)
           read_turned_picture_from_start_file(node, source, way)
-          record_picture(node)
+          pin_declarations { record_picture(node) }
           box_x, box_y, box_w, box_h = @image_bounds[source] || [0, 0, turned.width, turned.height]
           @image_bounds[name] = if way == :mirrored
                                   [turned.width - box_x - box_w, box_y, box_w, box_h]

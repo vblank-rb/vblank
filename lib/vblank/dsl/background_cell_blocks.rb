@@ -124,7 +124,8 @@ module VBlank
         @restore_table ||= begin
           cells = @declaration.map.flatten
           place_of = cells.compact.uniq.each_with_index.to_h
-          @builder.table(:"__restore_#{@name}", cells.map { |tile| tile ? place_of.fetch(tile) : -1 }, width: :half)
+          places = cells.map { |tile| tile ? place_of.fetch(tile) : -1 }
+          @builder.declare_pinned_table(:"__restore_#{@name}", places, width: :half)
         end
       end
 

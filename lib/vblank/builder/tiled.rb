@@ -259,9 +259,11 @@ module VBlank
             (1...table.length).find { |place| table[place] == color }
           end
           name = free_name_after(source, :solid_black)
-          define_placed_image(name, places: places, width: picture.width, height: picture.height,
-                                    colors: table.map { |color| color || :transparent },
-                                    colors_name: (picture.colors_name unless unplaced))
+          pin_declarations do
+            define_placed_image(name, places: places, width: picture.width, height: picture.height,
+                                      colors: table.map { |color| color || :transparent },
+                                      colors_name: (picture.colors_name unless unplaced))
+          end
           name
         end
       end

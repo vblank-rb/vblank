@@ -361,7 +361,7 @@ module VBlank
                   "(#{Graphics::Color.name_for(color)}). To fix this, add it to the canvas's colors:.")
         end
         @tables ||= {}
-        @tables[image] ||= @builder.table(name, places, width: :byte, signed: false)
+        @tables[image] ||= @builder.declare_pinned_table(name, places, width: :byte, signed: false)
       end
 
       def place_of(color)

@@ -271,6 +271,7 @@ module VBlank
       @pool_animations = []    # ...and posed pools, which step every instance on their own beat
       @prng_used = false       # whether the program draws random numbers (seeds the stream once)
       @boot_inits = []         # statements hoisted to program start (hidden state that must start known)
+      @pinned_declarations = [] # tables and pictures declared where first asked for (#pin_declarations)
       @kept_widths = {}        # the variables kept a byte or two wide, and at which (see Builder::Variables#keep_narrow)
       @pending_conditions = [] # Conditions built but not yet used; leftovers are orphans
       @tests_thrown_away = [] # Conditions the walk met on a line of their own (see #note_test_thrown_away)
@@ -808,6 +809,7 @@ module VBlank
       check_saves_keep_everything!
       lay_out_save_records
       emit_bodies(emitted, default_screen_mode)
+      restore_pinned_declarations # every routine is built by now, so nothing more is taken back
       lay_effects_on_wakes_unless_count_named # every sound effect list is declared by now
       complete_late_scene_names # `call` of a Symbol in a body walked after the scene dispatches
       refuse_loop_gates_unmet! # ...and a game loop walked late picks the scenes it was given gates for
@@ -3262,6 +3264,39 @@ module VBlank
       place_in_layer(node)
       attach(node)
     end
+
+    # Runs the block, which declares a table or a picture where a line of the game first asks for
+    # it, and returns what the block returns.
+    #
+    # Whatever asked keeps what it was given and does not ask again, but the walk of the asking
+    # line can be taken back (RubyCompiler::PerFrameVerbs#undo_to) and the declaration with it.
+    # #restore_pinned_declarations puts such a one back.
+    def pin_declarations
+      children = @container_stack.last.children
+      before = children.size
+      asked = yield
+      @pinned_declarations.concat(children.drop(before).select { |node| %i[table bitmap].include?(node.kind) })
+      asked
+    end
+
+    # A table declared where a line of the game first asks for it (#pin_declarations). The
+    # handles ask through this one call rather than with a block, since the plain Ruby compiler
+    # walks their code.
+    public def declare_pinned_table(name, values, width:, signed: nil) # :nodoc:
+      pin_declarations { table(name, values, width: width, signed: signed) }
+    end
+
+    # Puts back each declaration of #pin_declarations that the program no longer holds, at the
+    # end of it. A backend reads every declaration before it runs or builds anything, so where
+    # one stands does not matter.
+    def restore_pinned_declarations
+      return if @pinned_declarations.empty?
+
+      held = {}.compare_by_identity
+      @program.walk { |node| held[node] = true }
+      @pinned_declarations.each { |node| @program.add_child(node) unless held.key?(node) }
+    end
+    private :restore_pinned_declarations
 
     # Put a node in the open container. Stamp it with the DSL call site that built it
     # (unless it already carries one), so a later guardrail finding can point the

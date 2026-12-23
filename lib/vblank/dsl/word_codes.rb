@@ -45,8 +45,8 @@ module VBlank
       end
 
       def table
-        @table ||= @builder.table(Messages::MadeNames.make(:canvas_font, font: @font, part: :codes), @codes,
-                                  width: :byte, signed: false)
+        @table ||= @builder.declare_pinned_table(Messages::MadeNames.make(:canvas_font, font: @font, part: :codes),
+                                                 @codes, width: :byte, signed: false)
       end
     end
   end
