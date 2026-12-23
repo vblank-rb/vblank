@@ -7,6 +7,7 @@ require_relative "runtime/frame"
 require_relative "runtime/pads"
 require_relative "runtime/lists"
 require_relative "runtime/paint"
+require_relative "runtime/painted_blocks"  # A painted screen shown in flat blocks
 require_relative "runtime/columns"  # A column of a picture stretched to a height
 require_relative "runtime/tiles"
 require_relative "runtime/colors"
@@ -57,13 +58,14 @@ module VBlank
           # Pads.pads_read).
           def reserve(memory, faces:, sound: false, songs: false, follows_level: false, effects: 0, holds_music: false, notes: {},
                       samples: false, recorded_pans: false, glides: false, tiles: false, colors: false, by_number: false,
-                      over_picture: false, camera: false, counted: false, pads: 1, timer: false, effects_at_once: nil,
+                      over_picture: false, camera: false, pixelates: false, counted: false, pads: 1, timer: false,
+                      effects_at_once: nil,
                       counts_shape_frames: false, stamps_calls: false,
                       keeps_step: false)
             Faces.reserve(memory) if faces
             Frame.reserve(memory, counted: counted)
             Pads.reserve(memory, pads: pads)
-            Paint.reserve(memory, shown_apart: by_number || over_picture, camera: camera)
+            Paint.reserve(memory, shown_apart: by_number || over_picture, camera: camera, pixelates: pixelates)
             Tiles.reserve(memory) if tiles
             Tiles.reserve_sprites(memory) if over_picture
             Colors.reserve(memory) if colors
@@ -94,25 +96,27 @@ module VBlank
           # +over_picture+ whether it shows sprites over its painted screen, so is copied onto the
           # screen as each pass ends and has the pass's sprites drawn over the copy. +camera+
           # whether it moves the camera, so what is shown is a copy of the page from where the
-          # camera is. +count_at+ is where a game that reads how many frames it has shown since
-          # power-on keeps that count, which then counts setting up too (Boot#emit), and nil for any
-          # other. +disc+ is whether it keeps tables in groups on a disc, so
-          # carries Disc. +channel_fades+ is whether it fades by steps of a channel
+          # camera is. +pixelates+ whether it shows its painted screen in blocks, so what is shown
+          # in blocks is a copy too (PaintedBlocks). +count_at+ is where a game that reads how many
+          # frames it has shown since power-on keeps that count, which then counts setting up too
+          # (Boot#emit), and nil for any other. +disc+ is whether it keeps tables in groups on a
+          # disc, so carries Disc. +channel_fades+ is whether it fades by steps of a channel
           # (`fade ..., by:`), which Colors then works out too.
           def sections(memory, main:, frame_begins: nil, faces: false, sound: false, songs: false, effects: 0, music_level_at: nil,
                        samples: false, tiled: nil, colors: false, collides: false, by_number: false, over_picture: false,
                        count_at: nil, timer: nil, effects_cut_notes: false, disc: false,
-                       channel_fades: false, camera: false, columns: false)
+                       channel_fades: false, camera: false, columns: false, pixelates: false)
             asm = R3000.new("runtime")
             Faces.reserve_pieces(memory) if faces
             # A game with timers whose screen can be a tear-free painted one: its handlers paint ahead, on the page
             # after the pass's (Frame#emit_ticks_on_next_page). A screen drawn from tiles is never painted on, unless
             # the game also hands over to a painted one.
             ticks_paint_ahead = !frame_begins.nil? && (tiled.nil? || tiled.crosses)
-            DrawList.reserve_late(memory, held_back: ticks_paint_ahead, columns: columns)
-            shown_by = Paint.shown_by(by_number: by_number, over_picture: over_picture, camera: camera)
+            list_bytes = DrawList.list_bytes(columns: columns, pixelates: pixelates)
+            DrawList.reserve_late(memory, held_back: ticks_paint_ahead, list_bytes: list_bytes)
+            shown_by = Paint.shown_by(by_number: by_number, over_picture: over_picture, camera: camera, pixelates: pixelates)
             Boot.emit(asm, memory, main: main, counted: !count_at.nil?)
-            DrawList.emit(asm, memory, faces: faces, triangles: by_number, columns: columns,
+            DrawList.emit(asm, memory, faces: faces, triangles: by_number, columns: columns, list_bytes: list_bytes,
                                       copies: !shown_by.nil?)
             Int32.emit(asm)
             Frame.emit(asm, memory, sound: sound, tiles: !tiled.nil?, shown_by: shown_by, ticks_paint_ahead: ticks_paint_ahead,
@@ -120,7 +124,8 @@ module VBlank
             Pads.emit(asm, memory)
             Lists.emit(asm, memory)
             # The wait places the sprites over a tear-free picture before the timers (Frame#emit_ticks_on_next_page).
-            Paint.emit(asm, memory, faces: faces, shown_by: shown_by, placed_before_ticks: ticks_paint_ahead, camera: camera)
+            Paint.emit(asm, memory, faces: faces, shown_by: shown_by, placed_before_ticks: ticks_paint_ahead, camera: camera,
+                                    pixelates: pixelates)
             Columns.emit(asm, memory, faces: faces) if columns
             Tiles.emit(asm, memory, screen: tiled, faces: faces, colors: colors) if tiled
             Tiles.emit_sprite_places(asm, memory) if over_picture

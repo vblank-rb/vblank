@@ -69,17 +69,22 @@ module VBlank
             # of its own like the two above (#emit_camera).
             CAMERA_X = "rt paint camera x"
             CAMERA_Y = "rt paint camera y"
-            # A screen with a camera and nothing else shown apart is shown from the pages it is
-            # drawn in while the camera is at (0, 0), and from a copy while it is anywhere else
-            # (#emit_camera_shown), so the column each page starts at is kept too: of the page the
+            # How big a block of the picture is each way (`pixelate`): 0 or 1 for the picture as
+            # painted. A screen in a game that pixelates is shown from pages of its own like a
+            # camera's (PaintedBlocks).
+            BLOCK = "rt paint block"
+            # A screen with a camera or blocks and nothing else shown apart is shown from the pages
+            # it is drawn in while the camera is at (0, 0) and the blocks are of one pixel, and from
+            # a copy while either is anything else (#emit_view_shown), so the column each page
+            # starts at is kept too: of the page the
             # pass's picture is on (PASS_PAGE_X), of the page the chip was last told to show
             # (SHOWN_PAGE_X), and of the one it showed as the last pass went on the screen
             # (PASS_SHOWN_PAGE_X).
             PASS_PAGE_X = "rt paint pass page x"
             SHOWN_PAGE_X = "rt paint shown page x"
             PASS_SHOWN_PAGE_X = "rt paint pass shown page x"
-            # #shown_by's routine for a screen with a camera alone.
-            CAMERA_SHOWN = "rt_paint_camera_shown"
+            # #shown_by's routine for a screen with a camera or blocks alone.
+            VIEW_SHOWN = "rt_paint_view_shown"
 
             # How wide a copy's piece is: half a texture page of bytes, its two triangles one texture page.
             NUMBERS_PIECE_PIXELS = 64
@@ -91,28 +96,31 @@ module VBlank
 
             module_function
 
-            # +shown_apart+ for a screen whose every pass is shown from pages of its own (#shown_by), and +camera+
-            # for a game that moves the camera.
-            def reserve(memory, shown_apart: false, camera: false)
+            # +shown_apart+ for a screen whose every pass is shown from pages of its own
+            # (#shown_by), +camera+ for a game that moves the camera, and +pixelates+ for one that
+            # shows its picture in blocks.
+            def reserve(memory, shown_apart: false, camera: false, pixelates: false)
+              view = camera || pixelates
               memory.reserve(AREA, 16)
               [PAGE_Y, PAGED, FLIP_OWED, PASS_PAGE_Y, SHOWN_PAGE_Y, PASS_SHOWN_PAGE_Y].each { |name| memory.reserve(name, 4) }
-              [PAGE_X, SHOWN_COPY_PENDING].each { |name| memory.reserve(name, 4) } if shown_apart || camera
+              [PAGE_X, SHOWN_COPY_PENDING].each { |name| memory.reserve(name, 4) } if shown_apart || view
               memory.reserve(NUMBERS_TABLE, 4) if shown_apart
               [CAMERA_X, CAMERA_Y].each { |name| memory.reserve(name, 4) } if camera
-              [PASS_PAGE_X, SHOWN_PAGE_X, PASS_SHOWN_PAGE_X].each { |name| memory.reserve(name, 4) } if camera && !shown_apart
+              memory.reserve(BLOCK, 4) if pixelates
+              [PASS_PAGE_X, SHOWN_PAGE_X, PASS_SHOWN_PAGE_X].each { |name| memory.reserve(name, 4) } if view && !shown_apart
             end
 
             # The routine that copies a pass's page onto the page shown, for a painted screen shown
             # from pages of its own, from PAGE_X: a screen drawn by number (+by_number+,
             # rt_paint_numbers_shown), one with sprites over it (+over_picture+,
-            # rt_paint_sprites_shown), or one with a camera and neither (+camera+, CAMERA_SHOWN);
-            # nil for one shown from the pages it is drawn in.
-            def shown_by(by_number:, over_picture:, camera: false)
+            # rt_paint_sprites_shown), or one with a camera or blocks and neither (+camera+,
+            # +pixelates+, VIEW_SHOWN); nil for one shown from the pages it is drawn in.
+            def shown_by(by_number:, over_picture:, camera: false, pixelates: false)
               raise LoweringError, "a painted screen drawn by number has no sprites over it" if by_number && over_picture
               return "rt_paint_numbers_shown" if by_number
               return "rt_paint_sprites_shown" if over_picture
 
-              CAMERA_SHOWN if camera
+              VIEW_SHOWN if camera || pixelates
             end
 
             # +faces+ is whether the game fills the faces of a place, which leave the chip's drawing area
@@ -121,8 +129,8 @@ module VBlank
             # for a game whose wait places the sprites over a tear-free picture itself, before its timers
             # (Frame#emit_ticks_on_next_page), so rt_paint_sprites_shown places none.
             #
-            # +camera+ for a game that moves the camera.
-            def emit(asm, memory, faces: false, shown_by: nil, placed_before_ticks: false, camera: false)
+            # +camera+ for a game that moves the camera, +pixelates+ for one that shows its picture in blocks.
+            def emit(asm, memory, faces: false, shown_by: nil, placed_before_ticks: false, camera: false, pixelates: false)
               at = ->(name) { Runtime.at(memory, name) }
               emit_start(asm, at)
               emit_area(asm, at)
@@ -130,9 +138,12 @@ module VBlank
               emit_blit(asm, at, faces)
               emit_pages(asm, at, pages_shown_from(shown_by))
               emit_camera(asm, memory, at, faces) if camera
-              emit_camera_shown(asm, at) if shown_by == CAMERA_SHOWN
-              emit_numbers_shown(asm, at, camera) if shown_by == "rt_paint_numbers_shown"
-              emit_sprites_shown(asm, at, placed_before_ticks, camera) if shown_by == "rt_paint_sprites_shown"
+              emit_pixelation(asm, memory, at, faces: faces, camera: camera) if pixelates
+              emit_view_shown(asm, at, camera: camera, pixelates: pixelates) if shown_by == VIEW_SHOWN
+              emit_numbers_shown(asm, at, camera: camera, pixelates: pixelates) if shown_by == "rt_paint_numbers_shown"
+              if shown_by == "rt_paint_sprites_shown"
+                emit_sprites_shown(asm, at, placed_before_ticks, camera: camera, pixelates: pixelates)
+              end
               emit_upload(asm)
               emit_patches(asm, at)
             end
@@ -156,7 +167,7 @@ module VBlank
             # drawn on.
             SPRITES_SHOWN_STACK_WORDS = 5
 
-            def emit_sprites_shown(asm, at, placed_before_ticks, camera)
+            def emit_sprites_shown(asm, at, placed_before_ticks, camera:, pixelates:)
               h = Console::PS1Hardware
               word = ->(index) { DrawList.word_offset_bytes(index) }
               drawn = at.call(Tiles::DRAWN)
@@ -191,12 +202,12 @@ module VBlank
               asm.lw(:s2, at.call(SHOWN_PAGE_Y), :gp)
               asm.xori(:s2, :s2, SECOND_PAGE_TOP_LINE)
               asm.sw(:s2, at.call(PASS_PAGE_Y), :gp)
-              # The pass's page copied, from where the camera is in a game that moves it
-              # (#emit_camera_page): the sprites stay at their places on the screen
-              # (Reference::Framebuffer#pixel).
-              if camera
+              # The pass's page copied, in blocks in a game that pixelates (#emit_view_page), or
+              # from where the camera is in one that moves it (#emit_camera_page): the sprites stay
+              # as drawn at their places on the screen (Reference::Framebuffer#pixel).
+              if camera || pixelates
                 asm.move(:a0, :s3)
-                asm.jal("rt_paint_camera_page") { asm.move(:a1, :s2) }
+                asm.jal(pixelates ? "rt_paint_view_page" : "rt_paint_camera_page") { asm.move(:a1, :s2) }
               else
                 DrawList.emit_command(asm, 4) { asm.lui(:a0, h::GP0_COPY_IN_VRAM >> 16) }
                 asm.sll(:t0, :s3, 16)
@@ -256,7 +267,7 @@ module VBlank
             # page was drawn into, so the cache is emptied first.
             NUMBERS_KEPT = %i[s0 s1 s2 s3 s4].freeze
 
-            def emit_numbers_shown(asm, at, camera)
+            def emit_numbers_shown(asm, at, camera:, pixelates:)
               h = Console::PS1Hardware
               piece = NUMBERS_PIECE_PIXELS
               bottom = h::SCREEN_HEIGHT
@@ -315,6 +326,7 @@ module VBlank
               asm.addiu(:s3, :s3, -1)
               asm.bgtz(:s3, "rt_paint_numbers_piece")
               emit_numbers_camera_put_back(asm, at) if camera
+              emit_numbers_in_blocks(asm, at) if pixelates
               # The copy sent, and drawn while the processor goes on: it is waited for before it is
               # shown (Frame#emit_show_pass).
               asm.jal("rt_draw_list_send")
@@ -639,7 +651,7 @@ module VBlank
             def pages_shown_from(shown_by)
               return :drawn unless shown_by
 
-              shown_by == CAMERA_SHOWN ? :camera : :apart
+              shown_by == VIEW_SHOWN ? :camera : :apart
             end
 
             def emit_pages(asm, at, from)
@@ -712,9 +724,9 @@ module VBlank
               asm.b("rt_paint_show_t0")
             end
 
-            # rt_paint_flip for a screen with a camera alone: the pages trade places as any screen's
-            # do, and then the page the pass's picture is on, the drawn one or its copy, is shown
-            # (rt_paint_camera_shown).
+            # rt_paint_flip for a screen with a camera or blocks alone: the pages trade places as
+            # any screen's do, and then the page the pass's picture is on, the drawn one or its
+            # copy, is shown (rt_paint_view_shown).
             def emit_camera_flip(asm, at)
               asm.lw(:t0, at.call(FLIP_OWED), :gp)
               asm.sw(:zero, at.call(FLIP_OWED), :gp)
@@ -912,21 +924,30 @@ module VBlank
               end
             end
 
-            # rt_paint_camera_shown: the CAMERA_SHOWN routine. a0 = the top line of the page drawn
-            # on, a1 = not nought where a pass's page is published. With the camera at (0, 0) the
-            # drawn page is the picture, and nothing is copied; anywhere else the copy is made on
-            # the page from PAGE_X that is not up.
-            def emit_camera_shown(asm, at)
-              asm.label(CAMERA_SHOWN)
-              asm.lw(:t0, at.call(CAMERA_X), :gp)
-              asm.lw(:t1, at.call(CAMERA_Y), :gp)
+            # rt_paint_view_shown: the VIEW_SHOWN routine. a0 = the top line of the page drawn on,
+            # a1 = not nought where a pass's page is published. With the camera at (0, 0) and
+            # blocks of one pixel the drawn page is the picture, and nothing is copied; anywhere
+            # else the copy is made on the page from PAGE_X that is not up.
+            def emit_view_shown(asm, at, camera:, pixelates:)
+              asm.label(VIEW_SHOWN)
               asm.sw(:a0, at.call(PASS_PAGE_Y), :gp)
-              asm.or(:t0, :t0, :t1)
-              asm.bne(:t0, :zero, "rt_paint_camera_shown_copied")
+              asm.move(:t0, :zero)
+              if camera
+                asm.lw(:t0, at.call(CAMERA_X), :gp)
+                asm.lw(:t1, at.call(CAMERA_Y), :gp)
+                asm.or(:t0, :t0, :t1)
+              end
+              if pixelates
+                asm.lw(:t1, at.call(BLOCK), :gp)
+                asm.slti(:t1, :t1, 2)
+                asm.xori(:t1, :t1, 1)
+                asm.or(:t0, :t0, :t1)
+              end
+              asm.bne(:t0, :zero, "rt_paint_view_shown_copied")
               asm.sw(:zero, at.call(PASS_PAGE_X), :gp)
               asm.li(:t0, 1)
               asm.jr(:ra) { asm.sw(:t0, at.call(SHOWN_COPY_PENDING), :gp) }
-              asm.label("rt_paint_camera_shown_copied")
+              asm.label("rt_paint_view_shown_copied")
               asm.addiu(:sp, :sp, -4)
               asm.sw(:ra, 0, :sp)
               asm.lw(:a1, at.call(SHOWN_PAGE_Y), :gp)
@@ -934,12 +955,69 @@ module VBlank
               asm.sw(:a1, at.call(PASS_PAGE_Y), :gp)
               asm.lw(:t0, at.call(PAGE_X), :gp)
               asm.sw(:t0, at.call(PASS_PAGE_X), :gp)
-              asm.jal("rt_paint_camera_page")
+              asm.jal(pixelates ? "rt_paint_view_page" : "rt_paint_camera_page")
               asm.jal("rt_draw_list_send")
               asm.li(:t0, 1)
               asm.sw(:t0, at.call(SHOWN_COPY_PENDING), :gp)
               asm.lw(:ra, 0, :sp)
               asm.jr(:ra) { asm.addiu(:sp, :sp, 4) }
+            end
+
+            # What a game that pixelates adds: the verb, the blocks (PaintedBlocks), and the copy of
+            # a pass's page onto a page shown, in blocks or not.
+            def emit_pixelation(asm, memory, at, faces:, camera:)
+              PaintedBlocks.emit_pixelate(asm, at)
+              PaintedBlocks.emit_blocks(asm, memory, at, faces: faces, camera: camera)
+              emit_view_page(asm, at, camera: camera)
+            end
+
+            # rt_paint_view_page: a0 = the top line of the page drawn on, a1 = of the page shown to
+            # make, from PAGE_X: the pass's page in blocks (PaintedBlocks), or as it is, from where
+            # the camera is in a game that moves it. Changes t0 to t9, v0, v1 and a0 to a3.
+            def emit_view_page(asm, at, camera:)
+              h = Console::PS1Hardware
+              word = ->(index) { DrawList.word_offset_bytes(index) }
+              asm.label("rt_paint_view_page")
+              asm.lw(:t0, at.call(BLOCK), :gp)
+              asm.slti(:t0, :t0, 2)
+              asm.bne(:t0, :zero, "rt_paint_view_page_as_drawn")
+              asm.sll(:a0, :a0, 16)
+              asm.sll(:a1, :a1, 16)
+              asm.lw(:t0, at.call(PAGE_X), :gp)
+              asm.li(:a2, 1)
+              asm.or(:a1, :a1, :t0)
+              asm.j("rt_paint_blocks")
+              asm.label("rt_paint_view_page_as_drawn")
+              return asm.j("rt_paint_camera_page") if camera
+
+              asm.addiu(:sp, :sp, -4)
+              asm.sw(:ra, 0, :sp)
+              asm.move(:a2, :a0)
+              DrawList.emit_command(asm, 4) { asm.lui(:a0, h::GP0_COPY_IN_VRAM >> 16) }
+              asm.sll(:t0, :a2, 16)
+              asm.sw(:t0, word.call(1), :t1)
+              asm.lw(:t0, at.call(PAGE_X), :gp)
+              asm.sll(:t2, :a1, 16)
+              asm.or(:t0, :t0, :t2)
+              asm.sw(:t0, word.call(2), :t1)
+              asm.li(:t0, (h::SCREEN_HEIGHT << 16) | h::SCREEN_WIDTH)
+              asm.sw(:t0, word.call(3), :t1)
+              asm.lw(:ra, 0, :sp)
+              asm.jr(:ra) { asm.addiu(:sp, :sp, 4) }
+            end
+
+            # A screen drawn by number in blocks: its copy, moved and filled already, made into
+            # blocks where it is. s1 holds the page shown's top line in its top half.
+            def emit_numbers_in_blocks(asm, at)
+              asm.lw(:t0, at.call(BLOCK), :gp)
+              asm.slti(:t0, :t0, 2)
+              asm.bne(:t0, :zero, "rt_paint_numbers_whole")
+              asm.lw(:a0, at.call(PAGE_X), :gp)
+              asm.move(:a2, :zero)
+              asm.or(:a0, :a0, :s1)
+              asm.move(:a1, :a0)
+              asm.jal("rt_paint_blocks")
+              asm.label("rt_paint_numbers_whole")
             end
 
             # A screen drawn by number moved by the camera: the copy's triangles drawn that far the

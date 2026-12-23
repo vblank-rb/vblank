@@ -130,6 +130,28 @@ class TestPS1PaintedScreen < Minitest::Test
     end
   end
 
+  # A painted screen in blocks is shown from a copy of the picture too, in the same place. Pictures
+  # that fit beside the screen alone, and leave no room for it, are refused.
+  def test_blocks_with_no_room_for_their_picture_are_refused
+    crowded = lambda do |pixelates|
+      program_of do
+        5.times do |n|
+          image :"big#{n}", data: Array.new(192 * 256) { |i| (i + n) | 1 }, width: 192, height: 256
+        end
+        game_loop do
+          5.times { |n| blit :"big#{n}", 0, 0 }
+          pixelate 4 if pixelates
+        end
+      end
+    end
+
+    assert PS1.new.build(crowded.call(false))
+    error = assert_raises(VBlank::BuildError) { PS1.new.build(crowded.call(true)) }
+
+    assert_match(/video memory/, error.message)
+    assert_match(/in blocks/, error.message)
+  end
+
   def test_a_camera_with_room_beside_the_maps_is_built
     assert PS1.new.build(camera_beside_maps(32, 2))
   end

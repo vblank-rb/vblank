@@ -25,7 +25,15 @@ class TestPS1PageChange < Minitest::Test
   FEWEST_COPY_LINES = 34
 
   def test_a_page_copied_for_the_camera_is_changed_in_the_blank
-    assert_copied_page_changes_in_the_blank("rt_paint_camera_shown", camera: true, fades: false)
+    assert_copied_page_changes_in_the_blank("rt_paint_view_shown", camera: true, fades: false)
+  end
+
+  def test_a_page_copied_in_blocks_is_changed_in_the_blank
+    assert_copied_page_changes_in_the_blank("rt_paint_view_shown", camera: false, fades: false, blocks: true)
+  end
+
+  def test_a_page_copied_in_a_fades_colours_and_made_into_blocks_is_changed_in_the_blank
+    assert_copied_page_changes_in_the_blank("rt_paint_numbers_shown", camera: false, fades: true, blocks: true)
   end
 
   def test_a_page_copied_in_a_fades_colours_is_changed_in_the_blank
@@ -36,7 +44,7 @@ class TestPS1PageChange < Minitest::Test
     assert_copied_page_changes_in_the_blank("rt_paint_numbers_shown", camera: true, fades: true)
   end
 
-  private def swept_game(camera:, fades:)
+  private def swept_game(camera:, fades:, blocks:)
     VBlank.game("PAGE CHANGE", consoles: %i[ps1]) do
       screen :bitmap, tear_free: true
       turns = var :turns, 0
@@ -50,6 +58,7 @@ class TestPS1PageChange < Minitest::Test
         turns += TURNS_MORE_A_PASS
         repeat(turns) { sum += side }
         camera side, 0 if camera
+        pixelate 2 if blocks
       end
     end
   end
@@ -75,8 +84,8 @@ class TestPS1PageChange < Minitest::Test
     (clock - before).fdiv(LINE_CYCLES) if before
   end
 
-  private def assert_copied_page_changes_in_the_blank(copy, camera:, fades:)
-    copies, changes, blanks = clocks_of(swept_game(camera: camera, fades: fades), copy)
+  private def assert_copied_page_changes_in_the_blank(copy, camera:, fades:, blocks: false)
+    copies, changes, blanks = clocks_of(swept_game(camera: camera, fades: fades, blocks: blocks), copy)
     longest = changes.each_cons(2).map { |one, next_one| next_one - one }.max
     after_blank = changes.filter_map { |clock| lines_since(blanks, clock) }
     after_copy = changes.filter_map { |clock| lines_since(copies, clock) }

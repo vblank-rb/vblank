@@ -206,6 +206,7 @@ module VBlank
               refuse_unmade_see_through!
               return refuse_unmade_painted! unless @tiled
 
+              refuse_unmade_blocks!
               others = @program.walk.select { |node| node.kind == :screen }.map(&:mode).uniq - %i[tiled bitmap]
               refuse_unmade!(TILED_SCREEN, "shows a `screen :#{others.first}`") unless others.empty?
               refuse_unmade_crossing! if @crosses
@@ -215,6 +216,15 @@ module VBlank
               refuse_backdrops_of_its_own!
               refuse_unmade_backgrounds!
               refuse_unmade_sprites!
+            end
+
+            # `pixelate` on a game that draws from tiles, at all or as well as painting: the picture
+            # in blocks is made of copies of a painted screen's page (Runtime::PaintedBlocks), which
+            # a screen drawn from tiles has not.
+            def refuse_unmade_blocks!
+              return unless @program.walk.any? { |node| node.kind == :pixelate }
+
+              refuse_unmade!(FADES, "shows a screen drawn from tiles in blocks (`pixelate`)")
             end
 
             # The steps that make the interpreter paint a painted screen's backgrounds again as it runs

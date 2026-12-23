@@ -55,7 +55,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `flash_screen` — works: the same as on the Advance.
 - `fade_level` — works: the same as on the Advance.
 - `shake_screen` — works: see `camera`.
-- `pixelate` — works: this build does not make it yet. The build refuses a game that uses it and says why (see Not made yet).
+- `pixelate` — works: on a painted screen, the picture stays as the game painted it. As the screen is shown, the graphics chip copies it in blocks, because the chip has no mosaic. Sprites over the picture (`over_picture: true`) are not in blocks. On a screen drawn from tiles, this build does not make `pixelate` yet, and refuses it.
 - `pixelate_in` — works: see `pixelate`.
 - `pixelate_out` — works: see `pixelate`.
 - `pixelate_size` — works: the same as on the Advance.
@@ -171,7 +171,7 @@ and shape that much faster.
 An answer above is what the PlayStation does with a verb. The build for it is still growing,
 and a game that reaches one of these steps is refused, naming the step, until it is made.
 
-- fades, lights and screen effects: the verbs `pixelate`, `pixelate_in`, `pixelate_out`, `spotlight`, `iris_in`, `iris_out`; the steps `pixelate`, `shade_outside`
+- fades, lights and screen effects: the verbs `spotlight`, `iris_in`, `iris_out`; the steps `shade_outside`
 - sprites and tiled backgrounds: the verbs `canvas`, `tile_pictures`, `sprite_tiles`, `picture_groups`, `pulse`; the steps `copy_tiles`, `box_background`, `copy_owed_tiles`, `load_sprite_tiles`, `affine_background`, `scroll_rows`, `show_held_tiles`, `show_picture_group`
 - save memory: the verbs `save_var`, `save_data`, `save_list`, `saves_keep_everything`; the steps `save_init`, `save_store`, `save_write`, `save_erase`, `save_read`, `save_sum`, `save_load_list`, `save_store_list`
 - a sound driver clock that changes: the verbs `sound_driver_clock`; the steps `sound_clock`

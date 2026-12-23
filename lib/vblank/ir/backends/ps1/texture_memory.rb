@@ -59,6 +59,7 @@ module VBlank
           TILE_SHEET = ColumnUse.new(name: "the tiles of the backgrounds", fix: "use fewer different tiles")
           SAVED_PATCHES = ColumnUse.new(name: "the saved parts of the screen", fix: "save a smaller part of the screen")
           CAMERA_PICTURE = ColumnUse.new(name: "the picture the camera shows", fix: "do not move the camera")
+          BLOCKS_PICTURE = ColumnUse.new(name: "the picture shown in blocks", fix: "do not pixelate the screen")
           SPRITES_PICTURE = ColumnUse.new(name: "the picture with sprites over it",
                                           fix: "do not put sprites over the picture")
           FADED_PICTURE = ColumnUse.new(name: "the faded or tinted picture", fix: "do not fade or tint the screen")

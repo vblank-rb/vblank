@@ -47,9 +47,15 @@ module VBlank
       FILE_NAME = "game.exe"
 
       # The routines that show a tear-free screen from a copy the graphics chip draws after the
-      # pass, and what each copy is for. A fade's or a tint's copy draws the screen through its
-      # colours, so it comes first where a game has both.
-      COPY_ROUTINES = { "rt_paint_numbers_shown" => "fade or tint", "rt_paint_camera_shown" => "camera" }.freeze
+      # pass, and what each copy is for. A game is told of the first set of routines it has all of:
+      # a fade's or a tint's copy draws the screen through its colours and blocks are made of that
+      # copy, so a game with both is told of both, and a camera's copy is part of either.
+      COPY_ROUTINES = Ractor.make_shareable({
+        %w[rt_paint_numbers_shown rt_paint_blocks] => "fade or tint and pixelate",
+        %w[rt_paint_numbers_shown] => "fade or tint",
+        %w[rt_paint_blocks] => "pixelate",
+        %w[rt_paint_view_shown] => "camera"
+      })
 
       # What the report says of each: the copy draws while the processor sleeps, so the lines to
       # spare leave its time out.
@@ -59,7 +65,14 @@ module VBlank
                           "that takes a frame more.",
         "camera" => "While the camera is away from (0, 0), the graphics chip copies the screen after each pass to " \
                     "show it. The copy takes about 36 of those lines. A pass with fewer lines to spare than that " \
-                    "takes a frame more."
+                    "takes a frame more.",
+        "pixelate" => "This game pixelates, so while a block is bigger than one pixel, the graphics chip copies the " \
+                      "screen in blocks after each pass to show it. The copies take from about 37 to 52 of those " \
+                      "lines. A pass with fewer lines to spare than that takes a frame more.",
+        "fade or tint and pixelate" => "This game has a fade or a tint and pixelates, so after each pass the graphics " \
+                                       "chip copies the screen to show it, and then makes its blocks while a block is " \
+                                       "bigger than one pixel. The copy takes about 55 of those lines, and the blocks " \
+                                       "up to 52 more. A pass with fewer lines to spare than that takes a frame more."
       }.freeze
 
       # What a run came to: the +passes+ measured, the +frames+ they took, the frame rate that is, the
@@ -76,7 +89,7 @@ module VBlank
       # (Profiler::Result#late_passes): a game whose rate halves for a few lines of work says why there.
       # +slowest_pass_frames+ is the frames from power-on the slowest pass ran over, counted as a tape
       # counts them, so a tape reads them one by one. +shown_copy+ is what the screen is copied
-      # for to be shown, "camera" or "fade or tint", or nil where it is not copied (COPY_NOTES).
+      # for to be shown (a key of COPY_NOTES), or nil where it is not copied.
       Result = Data.define(:passes, :frames, :fps, :slowest_frames, :slowest_pass, :slowest_pass_frames, :passes_by_frames,
                            :late_passes, :lines_past_blank, :idle_share, :fewest_lines_spare,
                            :fewest_lines_spare_unrounded, :game, :runtime, :gpu_share, :measured_frames, :shown_copy) do
@@ -92,7 +105,7 @@ module VBlank
         Emulator.load_ps1!
         headless = IR::Backends::PS1::HeadlessRun.new.hold(*keys).run(built.source_program, frames: settle + frames + 1)
         took = ((settle + 1)..(settle + frames)).to_h { |pass| [pass, headless.frames_took(pass)] }
-        copy = COPY_ROUTINES.find { |label, _| built.code.key?(label) }&.last
+        copy = COPY_ROUTINES.find { |labels, _| labels.all? { |label| built.code.key?(label) } }&.last
         result_of(took, lines_past_blank(headless, took), *time_of(rom, frames: frames, settle: settle, keys: keys), copy)
       end
 

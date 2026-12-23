@@ -48,9 +48,6 @@ class TestPS1KindCoverage < Minitest::Test
   # A one-line game of each verb VERBS_NOT_MADE_YET lists.
   private def not_made_yet_games
     {
-      pixelate: on_tiles { game_loop { pixelate 4 } },
-      pixelate_in: on_tiles { game_loop { pixelate_in } },
-      pixelate_out: on_tiles { game_loop { pixelate_out } },
       spotlight: on_tiles { game_loop { spotlight at: [120, 80], radius: 40, dark: 75 } },
       iris_in: on_tiles { game_loop { iris_in } },
       iris_out: on_tiles { game_loop { iris_out } },

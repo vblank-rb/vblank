@@ -135,6 +135,7 @@ module VBlank
           by_number = Lowering::Paint.by_number?(program)
           over_picture = Lowering::Picture.over_picture?(program)
           camera = Lowering::Paint.moves_camera?(program)
+          pixelates = Lowering::Paint.pixelates?(program)
           colors = by_number || Lowering::Picture.changes_colors?(program)
           counted = IR::Frames.counts_from_power_on?(program)
           Runtime.reserve(memory, faces: program.walk.any? { |node| node.kind == :fill_face }, sound: sound, counted: counted,
@@ -150,6 +151,7 @@ module VBlank
                                   glides: samples && Music.glides?(program),
                                   tiles: Lowering::Picture.tiled?(program),
                                   colors: colors, by_number: by_number, over_picture: over_picture, camera: camera,
+                                  pixelates: pixelates,
                                   pads: Runtime::Pads.pads_read(program))
           Runtime::Frame.reserve_last_pass(memory) if cache.plan.keeps_last_pass_number?
           Runtime::Tiles.reserve_plane_mixes(memory) if Lowering::Picture.mixes_see_through?(program)
@@ -165,7 +167,7 @@ module VBlank
                                              tiled: lowering.tiled_screen, colors: colors,
                                              channel_fades: PaletteWalk.channel_fades?(program),
                                              collides: lowering.collides?, by_number: by_number, over_picture: over_picture,
-                                             camera: camera,
+                                             camera: camera, pixelates: pixelates,
                                              columns: program.walk.any? { |node| node.kind == :draw_column_at },
                                              count_at: (lowering.variables.fetch(IR::Frames::COUNT) if counted), disc: rooms.any?)
           # Everything has its place by now, so the program goes where the places end (Memory#program_at).

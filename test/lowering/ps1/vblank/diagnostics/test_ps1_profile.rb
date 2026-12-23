@@ -229,8 +229,8 @@ class TestPS1Profile < Minitest::Test
     assert_match(/walk/, result.frame(110).game.first.routine.to_s)
   end
 
-  # A tear-free screen with a camera or a fade is shown from a copy the chip draws after the pass,
-  # which a pass's lines to spare leave out. The report says so, and by how much.
+  # A tear-free screen with a camera, a fade or blocks is shown from a copy the chip draws after the
+  # pass, which a pass's lines to spare leave out. The report says so, and by how much.
   CAMERA_SHOWN = VBlank.game("CAMERA SHOWN", consoles: %i[ps1]) do
     screen :bitmap, tear_free: true
     game_loop do
@@ -247,6 +247,23 @@ class TestPS1Profile < Minitest::Test
     end
   end
 
+  PIXELATE_SHOWN = VBlank.game("PIXELATE SHOWN", consoles: %i[ps1]) do
+    screen :bitmap, tear_free: true
+    game_loop do
+      clear_screen :blue
+      pixelate 4
+    end
+  end
+
+  FADE_PIXELATE_SHOWN = VBlank.game("FADE PIXELATE SHOWN", consoles: %i[ps1]) do
+    screen :bitmap, tear_free: true
+    game_loop do
+      clear_screen :blue
+      fade :black, 20
+      pixelate 4
+    end
+  end
+
   private def report_of(game)
     out = StringIO.new
     rom(game).profile(out: out, frames: 20)
@@ -259,6 +276,15 @@ class TestPS1Profile < Minitest::Test
 
   def test_the_report_says_the_fade_copy_takes_lines_to_spare
     assert_match(/copies the screen.*about 55 of those lines/m, report_of(FADE_SHOWN))
+  end
+
+  def test_the_report_says_the_copies_in_blocks_take_lines_to_spare
+    assert_match(/copies the screen in blocks.*from about 37 to 52 of those lines/m, report_of(PIXELATE_SHOWN))
+  end
+
+  def test_the_report_says_a_faded_game_in_blocks_copies_twice
+    assert_match(/copies the screen.*about 55 of those lines, and the blocks up to 52 more/m,
+                 report_of(FADE_PIXELATE_SHOWN))
   end
 
   def test_a_game_shown_from_the_pages_it_draws_says_nothing_of_a_copy

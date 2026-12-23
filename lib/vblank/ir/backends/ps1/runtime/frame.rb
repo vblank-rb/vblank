@@ -287,10 +287,11 @@ module VBlank
               # ...and on a screen shown from pages of its own, the page shown it was copied onto.
               if shown_by
                 # A pass whose timers drew ahead comes here with their commands still in the list,
-                # held back for the next pass (#emit_ticks_on_next_page). A camera's copy goes to
-                # the chip now, and they must not go with it: at (0, 0) the page they are for is
-                # the one still shown. So the list is parked meanwhile (DrawList#emit_park).
-                parks = paint_ahead && shown_by == Paint::CAMERA_SHOWN
+                # held back for the next pass (#emit_ticks_on_next_page). A copy for the camera or
+                # the blocks goes to the chip now, and they must not go with it: where nothing is
+                # copied, the page they are for is the one still shown. So the list is parked
+                # meanwhile (DrawList#emit_park).
+                parks = paint_ahead && shown_by == Paint::VIEW_SHOWN
                 if parks
                   asm.jal("rt_draw_list_park")
                   asm.lw(:t0, at.call(Paint::PAGE_Y), :gp)

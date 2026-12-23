@@ -126,7 +126,10 @@ module VBlank
         flash_screen: works,
         fade_level: works,
         shake_screen: works("see `camera`."),
-        pixelate: works(NOT_MADE),
+        pixelate: works("on a painted screen, the picture stays as the game painted it. As the screen is shown, the " \
+                        "graphics chip copies it in blocks, because the chip has no mosaic. Sprites over the picture " \
+                        "(`over_picture: true`) are not in blocks. On a screen drawn from tiles, this build does not " \
+                        "make `pixelate` yet, and refuses it."),
         pixelate_in: works("see `pixelate`."),
         pixelate_out: works("see `pixelate`."),
         pixelate_size: works,
@@ -391,7 +394,7 @@ module VBlank
       # (Lowering#refuse_unmade_parts!). A verb is here when a game that uses it reaches a step of the
       # part; test_ps1_kind_coverage.rb holds the parts to the lowering's.
       VERBS_NOT_MADE_YET = Ractor.make_shareable({
-        "fades, lights and screen effects" => %i[pixelate pixelate_in pixelate_out spotlight iris_in iris_out],
+        "fades, lights and screen effects" => %i[spotlight iris_in iris_out],
         "sprites and tiled backgrounds" => %i[canvas tile_pictures sprite_tiles picture_groups pulse],
         "save memory" => %i[save_var save_data save_list saves_keep_everything],
         "a sound driver clock that changes" => %i[sound_driver_clock]

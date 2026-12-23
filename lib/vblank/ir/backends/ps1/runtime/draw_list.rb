@@ -79,6 +79,13 @@ module VBlank
             # list if the DMA is free (rt_draw_list_kick), so the chip starts on the first at once.
             COLUMN_LIST_BYTES = LIST_BYTES + (h::SCREEN_WIDTH * 2 * (HEADER_BYTES + (COLUMN_WORDS * 4)))
 
+            # ...and more again in a game that shows a painted screen in blocks: a list holds the
+            # copies that make the blocks of one screen (PaintedBlocks), so the processor works
+            # them all out and goes on while the chip makes them. A screen's blocks take under
+            # MOST_BLOCK_COPIES copies at every size, most of them for the smallest blocks.
+            MOST_BLOCK_COPIES = 640
+            BLOCKS_BYTES = MOST_BLOCK_COPIES * (HEADER_BYTES + 16)
+
             # The two lists, one after the other in the region (#reserve_late).
             LISTS = "draw lists"
 
@@ -148,19 +155,20 @@ module VBlank
 
             module_function
 
-            # Each list's room, for a game that draws stretched columns or not.
-            def list_bytes(columns) = columns ? COLUMN_LIST_BYTES : LIST_BYTES
+            # Each list's room, for a game that draws stretched columns or not, and one that shows a
+            # painted screen in blocks or not.
+            def list_bytes(columns:, pixelates:) = (columns ? COLUMN_LIST_BYTES : LIST_BYTES) + (pixelates ? BLOCKS_BYTES : 0)
 
-            # Where in a list the last node may start: room is left for the longest, and for the
-            # node that ends it.
-            def limit_bytes(columns) = list_bytes(columns) - MOST_NODE_BYTES - HEADER_BYTES
+            # Where in a list of +list_bytes+ the last node may start: room is left for the longest,
+            # and for the node that ends it.
+            def limit_bytes(list_bytes) = list_bytes - MOST_NODE_BYTES - HEADER_BYTES
 
             # The state and the two lists, asked for once the game's numbers have their places; the
             # region cleared at power-on takes them in. +held_back+ for a game whose timers draw
-            # ahead (HELD_BACK), +columns+ for one that draws stretched columns (COLUMN_LIST_BYTES).
-            def reserve_late(memory, held_back: false, columns: false)
+            # ahead (HELD_BACK); +list_bytes+ is each list's room (#list_bytes).
+            def reserve_late(memory, list_bytes:, held_back: false)
               memory.reserve(STATE_BLOCK, STATE_BYTES + (held_back ? HELD_BACK_STATE_BYTES : 0))
-              memory.reserve(LISTS, list_bytes(columns) * 2)
+              memory.reserve(LISTS, list_bytes * 2)
               memory.reserve(HELD_BACK, HELD_BACK_BYTES) if held_back
             end
 
@@ -206,11 +214,11 @@ module VBlank
             # so only it carries their routine, +columns+ whether it draws stretched columns, and
             # +copies+ whether its screen is shown from a copy the chip makes (#emit_wait_sent),
             # each the same way.
-            def emit(asm, memory, faces:, triangles: false, columns: false, copies: false)
+            def emit(asm, memory, faces:, list_bytes:, triangles: false, columns: false, copies: false)
               state = StatePlace.for_address(memory[STATE_BLOCK])
               face_window = faces ? face_window_offset_bytes(memory) : nil
               held_back = memory.reserved?(HELD_BACK)
-              emit_start(asm, memory, state, columns)
+              emit_start(asm, memory, state, list_bytes)
               COMMAND_WORDS.each do |words|
                 next if (words == TRIANGLE_WORDS && !triangles) || ([BARE_COLUMN_WORDS, COLUMN_WORDS].include?(words) && !columns)
 
@@ -218,9 +226,9 @@ module VBlank
               end
               if held_back
                 emit_held_back_go_on(asm, state)
-                emit_park(asm, state, limit_bytes(columns))
+                emit_park(asm, state, limit_bytes(list_bytes))
               end
-              emit_send(asm, state, held_back, limit_bytes(columns))
+              emit_send(asm, state, held_back, limit_bytes(list_bytes))
               emit_kick(asm, (state if held_back))
               emit_finish(asm, state)
               emit_wait_sent(asm) if copies
@@ -228,7 +236,7 @@ module VBlank
 
             # rt_draw_list_start: the first list to be filled, the DMA's channel for the chip on,
             # and the chip told to take words from it.
-            def emit_start(asm, memory, state, columns)
+            def emit_start(asm, memory, state, list_bytes)
               h = Console::PS1Hardware
               first = memory[LISTS] & PHYSICAL_MASK
               asm.label("rt_draw_list_start")
@@ -236,9 +244,9 @@ module VBlank
               asm.li(:t0, first)
               asm.sw(:t0, state.at(START_OFFSET_BYTES), :t2)
               asm.sw(:t0, state.at(CURSOR_OFFSET_BYTES), :t2)
-              asm.li(:t0, first + limit_bytes(columns))
+              asm.li(:t0, first + limit_bytes(list_bytes))
               asm.sw(:t0, state.at(LIMIT_OFFSET_BYTES), :t2)
-              asm.li(:t0, first + list_bytes(columns))
+              asm.li(:t0, first + list_bytes)
               asm.sw(:t0, state.at(OTHER_OFFSET_BYTES), :t2)
               asm.lui(:t1, h::IO >> 16)
               asm.lw(:t0, h::DPCR & 0xFFFF, :t1)

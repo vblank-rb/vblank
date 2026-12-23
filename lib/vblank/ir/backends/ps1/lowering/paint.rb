@@ -16,7 +16,7 @@ module VBlank
           module Paint
             STATEMENT_KINDS = %i[
               screen clear_screen fill_rect draw_rect_at pixel inside blit blit_pose draw_text
-              draw_digit save_region restore_region draw_column_at
+              draw_digit save_region restore_region draw_column_at pixelate
             ].freeze
 
             def emit_paint_statement(node)
@@ -34,6 +34,7 @@ module VBlank
               when :save_region then emit_save_region(node)
               when :restore_region then emit_restore_region(node)
               when :draw_column_at then emit_draw_column_at(node)
+              when :pixelate then emit_pixelate(node)
               else raise LoweringError, "no writer here for #{node.kind.inspect}"
               end
             end
@@ -127,6 +128,14 @@ module VBlank
             # had the builder move its backgrounds and sprites instead, and has no `camera` left.
             def self.moves_camera?(program) = program.walk.any? { |node| node.kind == :camera }
 
+            # Whether +program+ shows its picture in blocks. A screen drawn from tiles in blocks is
+            # refused before anything is built (Picture#refuse_unmade_blocks!).
+            def self.pixelates?(program) = program.walk.any? { |node| node.kind == :pixelate }
+
+            # Reference#exec_pixelate: the size a block is, for the screen shown from now on
+            # (Runtime::PaintedBlocks).
+            def emit_pixelate(node) = runtime_call("rt_paint_pixelate", [build_value_node(node.size)])
+
             # Reference#exec_camera: the picture shown from there (Runtime::Paint#emit_camera).
             def emit_camera(node) = runtime_call("rt_paint_camera", [build_value_node(node.x), build_value_node(node.y)])
 
@@ -140,10 +149,10 @@ module VBlank
             # from, right of the pages it is drawn in (Runtime::Paint::PAGE_X), each kept from
             # power-on where the runtime reads it. A place's faces are drawn in colours the graphics
             # chip works out as it draws, which have no number. A painted screen with sprites over
-            # it, or one with a camera, is shown from two pages of its own too (Runtime::Paint's
-            # rt_paint_sprites_shown, rt_paint_camera_shown), with no table.
+            # it, or one with a camera or blocks, is shown from two pages of its own too
+            # (Runtime::Paint's rt_paint_sprites_shown, rt_paint_view_shown), with no table.
             def reserve_painted_numbers!
-              reserve_shown_pages! if Picture.over_picture?(@program) || Paint.by_number?(@program) || Paint.moves_camera?(@program)
+              reserve_shown_pages! if shown_apart?
               return unless Paint.by_number?(@program)
 
               if @program.walk.any? { |node| node.kind == :fill_face }
@@ -163,10 +172,17 @@ module VBlank
               @starts << [runtime_place(Runtime::Paint::PAGE_X), column]
             end
 
-            # Why the game shows its picture from pages of its own, for a refusal: the camera first,
-            # since a game can leave it where it is and keep the other two.
+            # Whether the game's painted screen is shown from pages of its own, for any reason.
+            def shown_apart?
+              Picture.over_picture?(@program) || Paint.by_number?(@program) || Paint.moves_camera?(@program) ||
+                Paint.pixelates?(@program)
+            end
+
+            # Why the game shows its picture from pages of its own, for a refusal: the camera or the
+            # blocks first, since a game can leave them out and keep the other two.
             def shown_pages_use
               return TextureMemory::CAMERA_PICTURE if Paint.moves_camera?(@program)
+              return TextureMemory::BLOCKS_PICTURE if Paint.pixelates?(@program)
 
               Picture.over_picture?(@program) ? TextureMemory::SPRITES_PICTURE : TextureMemory::FADED_PICTURE
             end
