@@ -896,6 +896,9 @@ module VBlank
     option :out, banner: "FILE"
     option :slice, type: :array, banner: "NAME", default: []
     def film(target = nil)
+      # The words are read by now. A film's code or a game's can require minitest/autorun
+      # (vblank/testing does), which reads ARGV as the process exits and would refuse the options.
+      ARGV.clear
       build = lambda do |file|
         game = load_game(file)
         say "Building #{game.title} - Please wait."

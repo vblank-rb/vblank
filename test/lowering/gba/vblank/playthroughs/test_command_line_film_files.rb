@@ -363,6 +363,19 @@ class TestCommandLineFilmFiles < Minitest::Test
     end
   end
 
+  # A film can require what its game's tests use. vblank/testing loads minitest/autorun, which reads
+  # the command line's words as the process exits, and would refuse the film's options.
+  def test_a_film_that_requires_the_test_library_ends_well_with_options
+    film_project do |dir|
+      write_dot_cartridge(dir)
+      write(dir, "films/walk.rb", "require \"vblank/testing\"\nparts 1..2\nside \"ours\", \"dot.gba\"\n")
+
+      out = assert_film(dir, "walk", "--console", "gba", "--sound")
+
+      refute_includes out, "invalid option"
+    end
+  end
+
   # A lowering heard beside the cartridge of the same game, one on each speaker: the lowering is
   # held back the frames the cartridge takes to start, silent meanwhile, so the two tones begin
   # together.
