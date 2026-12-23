@@ -2,6 +2,21 @@
 
 require "test_helper"
 
+# The same bend as a scene of the game's: the console is told where each band starts from
+# `initialize`, and `update` moves the lower band.
+class SNESRowBandsTitle < VBlank::Scene
+  def initialize(split)
+    @upper = 0
+    @lower = 0
+    layer = background :logo, tiles: :set, map: "####"
+    layer.scroll_each_row { |row| row >= split ? @lower - @upper : 0 }
+  end
+
+  def update
+    @lower += 1
+  end
+end
+
 # A background split into bands of rows costs a game little, in a scene or out of one: the console
 # is told where each band starts, and not every line. This pass nearly fills its frame with no bend
 # at all, and it keeps its frame with one.
@@ -17,21 +32,23 @@ class TestSNESRowBands < Minitest::Test
       screen :tiled
       image(:dot, "#" => :white, "." => :blue) { ART }
       tiles :set, "#" => :dot
-      upper = var :upper, 0
-      lower = var :lower, 0
       split = 100
       work = var :work, 0
-      put_up = lambda do
+      if inside_scene
+        title = scene SNESRowBandsTitle, split
+        game_loop do
+          title.update
+          repeat(steps) { work += 1 }
+        end
+      else
+        upper = var :upper, 0
+        lower = var :lower, 0
         layer = background :logo, tiles: :set, map: "####"
         layer.scroll_each_row { |row| row >= split ? lower - upper : 0 }
-      end
-      put_up.call unless inside_scene
-      scene(:title) { put_up.call } if inside_scene
-      var :state, 0
-      game_loop do
-        call({ 0 => :title }, number: :state) if inside_scene
-        repeat(steps) { work += 1 }
-        lower += 1
+        game_loop do
+          repeat(steps) { work += 1 }
+          lower += 1
+        end
       end
     end
     b.finalize_program
