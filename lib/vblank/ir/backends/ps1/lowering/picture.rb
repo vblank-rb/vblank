@@ -179,7 +179,9 @@ module VBlank
               @crosses = Picture.crosses?(@program)
               @over_picture = Picture.over_picture?(@program)
               @objects = @program.walk.select { |node| node.kind == :object }.to_h { |node| [node.name, node] }
-              @backgrounds = @program.walk.select { |node| node.kind == :background }
+              # One on no screen, declared only in a scene never picked, takes no room: none of
+              # it is made, or checked for what this build makes (IR::Stacking.scenery_reached).
+              @backgrounds = IR::Stacking.scenery_reached(@program)
               @sprite_names = SpriteNames.new(@program)
               @layers = {}.compare_by_identity
               @grids = {}

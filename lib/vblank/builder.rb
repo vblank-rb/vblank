@@ -2702,8 +2702,13 @@ module VBlank
     # The declared backgrounds the block returns true for, in declaration order —
     # `backgrounds_that(&:scrolls?)`.
     def backgrounds_that
-      @backgrounds.select { |_name, background| yield(background) }
+      @backgrounds.select { |_name, background| !declared_on_no_screen?(background) && yield(background) }
     end
+
+    # Declared only in scenes never picked, so no line of the game puts it up. It gets nothing
+    # written each frame: a write names it, and a background the game names is one every backend
+    # keeps room for (IR::Stacking.scenery_reached).
+    def declared_on_no_screen?(background) = background.scene_gates&.empty?
 
     # Put a write per thing in the gap between frames, at every frame boundary there is — the
     # shared half of the passes above and below, which differ only in what they are about

@@ -287,11 +287,11 @@ module VBlank
                              background_tiles: @scene_background_tiles, lean_square_scenes: @lean_square_scenes,
                              small_sprite_scenes: @small_sprite_scenes,
                              third_layer: @third_layer, shared_held_lists: @shared_held_lists, tile_memo: @tile_memo)
-              sizes = @program.walk.select { |node| node.kind == :background }.map(&:tile_w).uniq
+              sizes = backgrounds_declared.map(&:tile_w).uniq
               @art.reserve_blank_big_tile if sizes.length > 1
               @pictures = by_kind(:bitmap)
               @objects = by_kind(:object)
-              @backgrounds = by_kind(:background)
+              @backgrounds = backgrounds_declared.to_h { |node| [node.name, node] }
               @set_tiles_by_name = @program.walk.select { |node| node.kind == :set_tile }.group_by(&:name)
               @sprite_names = SpriteNames.new(@program)
               @grids = {}
@@ -323,7 +323,7 @@ module VBlank
               if Picture.boxes?(@program) && !SeeThrough.layers(@program).empty?
                 refuse_unmade!("a background held to a box (`show_only_inside`) beside a see-through layer")
               end
-              @program.walk.select { |node| node.kind == :background }.each do |bg|
+              backgrounds_declared.each do |bg|
                 unless bg.tile_w == bg.tile_h && [8, BIG_TILE].include?(bg.tile_w)
                   refuse_unmade!("background tiles of #{bg.tile_w}×#{bg.tile_h}")
                 end
@@ -868,8 +868,10 @@ module VBlank
               end
             end
 
-            # Every background of the game, a name two scenes declare once for each.
-            def backgrounds_declared = @backgrounds_declared ||= @program.walk.select { |node| node.kind == :background }
+            # Every background of the game, a name two scenes declare once for each. One on no
+            # screen, declared only in a scene never picked, takes no room: none of it is made, or
+            # checked for what this build makes (IR::Stacking.scenery_reached).
+            def backgrounds_declared = IR::Stacking.scenery_reached(@program)
 
             # The scene whose colours +bg+ is drawn from, in a game of screen colours; nil for the sets
             # every screen keeps.

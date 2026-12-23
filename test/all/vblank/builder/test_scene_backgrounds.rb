@@ -963,6 +963,44 @@ class TestSceneBackgrounds < Minitest::Test
     assert_backends_agree(prog, frames: [4], name: "SCNNEVER")
   end
 
+  # A field every screen shows, and a scene the game never picks holding a background that asks
+  # more of a console than the field does: the block makes it, given the builder.
+  private def a_field_and_a_scene_never_picked_holding(&cover)
+    tile = SOLID_TILE
+    program do
+      screen :tiled
+      image(:red_art, "#" => :red) { tile }
+      image(:blue_art, "#" => :blue) { tile }
+      tiles :red_set, "#" => :red_art
+      tiles :blue_set, "#" => :blue_art
+      background :field, tiles: :red_set, map: Array.new(20) { "#" * 30 }
+      var :state, 0
+      builder = self
+      scene(:play) { nil }
+      scene(:never) { cover.call(builder) }
+      game_loop { call({ 0 => :play }, number: :state) }
+    end
+  end
+
+  # A map wider than the screen is brought into view a strip at a time, which the build writes
+  # every frame. One never on a screen has no such write, and counts for nothing.
+  def test_a_long_background_in_a_scene_never_picked_is_on_no_screen
+    wide = Array.new(20) { "#" * 200 }
+    prog = a_field_and_a_scene_never_picked_holding { |game| game.background(:cover, tiles: :blue_set, map: wide) }
+
+    assert_equal RED, game_player.run(prog, frames: 4).screen.pixel(*MIDDLE)
+  end
+
+  def test_a_background_of_big_tiles_in_a_scene_never_picked_is_on_no_screen
+    prog = a_field_and_a_scene_never_picked_holding do |game|
+      game.image(:big_art, "#" => :blue) { Array.new(32) { "#" * 32 }.join("\n") }
+      game.tiles(:big_set, "#" => :big_art)
+      game.background(:cover, tiles: :big_set, map: %w[## ##])
+    end
+
+    assert_equal RED, game_player.run(prog, frames: 4).screen.pixel(*MIDDLE)
+  end
+
   # One name declared in a scene the game picks and in one it never picks, in either order. The
   # never-picked scene's line never runs, so the name is the picked scene's alone.
   private def a_name_in_a_picked_and_a_never_picked_scene(never_first:)
