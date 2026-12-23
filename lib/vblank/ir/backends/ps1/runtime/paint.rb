@@ -739,7 +739,9 @@ module VBlank
             # be anywhere. So the picture as it is shown is made on a page of its own: the part of
             # the drawn page the window still covers is copied there inside video RAM (GP0 80h), and
             # the rest of the page is filled with black (GP0 60h). The processor works out the two
-            # places and touches no pixel.
+            # places and touches no pixel. The copy costs the chip a screenful of pixels a pass,
+            # under a seventh of a frame, and the pass waits for it only where it ends too late
+            # in its frame for the copy to be drawn by the blank (Frame#emit_show_pass).
             #
             #   rt_paint_camera         a0, a1 = x, y: kept, and nothing is drawn
             #   rt_paint_camera_page    a0 = the top line of the page drawn on, a1 = of the page shown to make,

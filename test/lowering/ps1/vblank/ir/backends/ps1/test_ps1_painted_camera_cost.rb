@@ -4,11 +4,11 @@ require "test_helper"
 require "stringio"
 
 # What a camera over a painted screen costs the PlayStation, read from where Beetle PSX says the
-# time went. The console's games redraw the whole screen every frame, so a shake costs them nothing:
-# they draw that frame a little to one side. A painted screen keeps what was painted and cannot be
-# drawn again, and the chip's display start cannot move over it (the game's pictures lie beside it
-# in video RAM), so while the camera is off (0, 0) the graphics chip copies the page to another,
-# shifted: one command for the copy and one a black edge, the processor touching no pixel. While the
+# time went. A painted screen keeps what was painted and cannot be drawn again, and the chip's
+# display start cannot move over it (the game's pictures lie beside it in video RAM), so while the
+# camera is off (0, 0) the graphics chip copies the page to another, shifted: one command for the
+# copy and one a black edge, the processor touching no pixel. The chip's part is a screenful of
+# pixels copied inside video RAM, which is under a seventh of a frame of its time. While the
 # camera is at (0, 0) the drawn page is shown as it is, and nothing is copied.
 class TestPS1PaintedCameraCost < Minitest::Test
   CAMERA_WORK = /\Art_paint_camera_(page|strips|clamped)/
@@ -33,6 +33,15 @@ class TestPS1PaintedCameraCost < Minitest::Test
       at = 0 if at >= 16
       camera at - 8, 5
     end
+  end
+
+  # The budget is a screenful copied once a frame: what the game draws is the same in both, so
+  # what the chip draws more is the copy.
+  def test_the_copy_of_a_moved_camera_takes_the_chip_under_a_seventh_of_a_frame
+    copying = profiled(MOVING).gpu_share - profiled(STILL).gpu_share
+
+    assert_operator copying, :>, 0.05, "no copy of the screen was seen in the chip's time"
+    assert_operator copying, :<, 1.0 / 7, "the copy took the chip #{copying.round(4)} of each frame"
   end
 
   private def profiled(game)
