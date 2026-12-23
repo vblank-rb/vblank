@@ -17,4 +17,18 @@ class TestSceneBackgroundNeverPickedOnTheAdvance < Minitest::Test
     assert_equal RED, game_player.run(prog, frames: 4).screen.pixel(*MIDDLE)
     assert_backends_agree(prog, frames: [4], name: "SCNBENT")
   end
+
+  def test_a_resized_background_in_a_scene_never_picked_is_on_no_screen
+    prog = a_resized_background_in_a_scene_never_picked
+
+    assert_equal RED, game_player.run(prog, frames: 4).screen.pixel(*MIDDLE)
+    assert_backends_agree(prog, frames: [4], name: "SCNSIZE")
+  end
+
+  def test_a_turned_background_in_a_scene_never_picked_is_on_no_screen
+    prog = a_turned_background_in_a_scene_never_picked
+
+    assert_equal RED, game_player.run(prog, frames: 4).screen.pixel(*MIDDLE)
+    assert_backends_agree(prog, frames: [4], name: "SCNTURN")
+  end
 end

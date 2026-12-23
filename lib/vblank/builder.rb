@@ -1085,12 +1085,13 @@ module VBlank
     # never inert the way a plain scroll's are: `screen :bitmap`'s Mode 3/4 framebuffer
     # is itself rendered through these same registers, so an untouched write from an
     # affine title screen would keep distorting a bitmap gameplay scene that never asked
-    # for it.
+    # for it. A first turn in a scene never picked runs on no screen, and leaves the scenes the
+    # background is declared in as they are.
     def defer_affine_write(name, angle_var, scale_var)
       background = declared_background(name)
       background.angle = angle_var
       background.scale = scale_var
-      background.scene_gates = [@current_scene_gate]
+      background.scene_gates = [@current_scene_gate] unless body_of_unpicked_scene?
     end
 
     # Does :+name+ turn and resize rather than scroll? True from the line that declares
