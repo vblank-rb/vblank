@@ -1626,7 +1626,7 @@ module VBlank
           # (Reference#place_pass_end_before_halt), and nothing before any runs.
           def emit_halt(_node)
             loops_ending_passes.each_with_index do |ending, i|
-              other = fresh("not_this_loop")
+              other = fresh("next_loop")
               jump_unless(Build.binop(:==, Build.var_ref(@loop_running), Build.int(i + 1)), other)
               console_loop(ending).pass_end.each { |child| statement(child) }
               @asm.label(other)
@@ -3822,7 +3822,7 @@ module VBlank
               with_call_numbers_kept(numbers_kept_around_timers(@timer_crossed)) do
                 (1..@timers.size).each do |place_in_order|
                   @timers.each_key do |name|
-                    skip = fresh("not_this_one")
+                    skip = fresh("next_timer")
                     jump_unless(Build.binop(:==, Build.var_ref(timer_number(name, :order)), Build.int(place_in_order)), skip)
                     jump_unless(Build.var_ref(timer_number(name, :running)), skip)
                     call_routine(timer_label(name))
