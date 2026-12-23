@@ -152,6 +152,34 @@ class TestPS1PaintedScreen < Minitest::Test
     assert_match(/in blocks/, error.message)
   end
 
+  # The one copy of the picture is kept for every reason the game has to show it from a copy, so a
+  # refusal that asks for only one of them gone would free nothing: it asks for each.
+  def test_a_refusal_for_the_picture_shown_asks_for_every_reason_for_it_to_go
+    crowded = lambda do |extra|
+      program_of do
+        5.times do |n|
+          image :"big#{n}", data: Array.new(192 * 256) { |i| (i + n) | 1 }, width: 192, height: 256
+        end
+        if extra == :sprites
+          image(:hero, "#" => :green) { (["########"] * 8).join("\n") }
+          sprite :hero, at: [10, 10], over_picture: true
+        end
+        game_loop do
+          5.times { |n| blit :"big#{n}", 0, 0 }
+          camera 1, 0 if extra == :camera
+          pixelate 4
+        end
+      end
+    end
+
+    { camera: [/do not move the camera/, /do not pixelate/],
+      sprites: [/do not put sprites over the picture/, /do not pixelate/] }.each do |extra, asked|
+      error = assert_raises(VBlank::BuildError, extra.to_s) { PS1.new.build(crowded.call(extra)) }
+
+      asked.each { |words| assert_match(words, error.message, extra.to_s) }
+    end
+  end
+
   def test_a_camera_with_room_beside_the_maps_is_built
     assert PS1.new.build(camera_beside_maps(32, 2))
   end

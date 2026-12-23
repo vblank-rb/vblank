@@ -405,13 +405,19 @@ module VBlank
             "The pictures and words of this game need more video memory than the PlayStation has beside the " \
               "screen. A picture with 16 colours or fewer uses the least memory. A picture with more than 256 " \
               "colours uses the most.#{kept_columns_note} To fix this, use fewer pictures, smaller pictures, or fewer " \
-              "colours in each picture."
+              "colours in each picture.#{kept_columns_fix}"
           end
 
           def kept_columns_note
             return "" if @column_uses.empty?
 
             " Some of that memory is kept for #{@column_uses.map(&:name).join(" and ")}."
+          end
+
+          def kept_columns_fix
+            return "" if @column_uses.empty?
+
+            " To get the kept memory back, #{@column_uses.map(&:fix).join(" and ")}."
           end
         end
       end

@@ -173,18 +173,24 @@ module VBlank
             end
 
             # Whether the game's painted screen is shown from pages of its own, for any reason.
-            def shown_apart?
-              Picture.over_picture?(@program) || Paint.by_number?(@program) || Paint.moves_camera?(@program) ||
-                Paint.pixelates?(@program)
+            def shown_apart? = shown_apart_reasons.any?
+
+            # Every reason the game has to show its painted screen from pages of its own.
+            def shown_apart_reasons
+              { TextureMemory::CAMERA_PICTURE => Paint.moves_camera?(@program),
+                TextureMemory::BLOCKS_PICTURE => Paint.pixelates?(@program),
+                TextureMemory::SPRITES_PICTURE => Picture.over_picture?(@program),
+                TextureMemory::FADED_PICTURE => Paint.by_number?(@program) }.select { |_use, holds| holds }.keys
             end
 
-            # Why the game shows its picture from pages of its own, for a refusal: the camera or the
-            # blocks first, since a game can leave them out and keep the other two.
+            # What those pages are kept for, for a refusal. There is one pair of them for every
+            # reason, so they are given back only where the game has none left.
             def shown_pages_use
-              return TextureMemory::CAMERA_PICTURE if Paint.moves_camera?(@program)
-              return TextureMemory::BLOCKS_PICTURE if Paint.pixelates?(@program)
+              reasons = shown_apart_reasons
+              return reasons.first if reasons.length == 1
 
-              Picture.over_picture?(@program) ? TextureMemory::SPRITES_PICTURE : TextureMemory::FADED_PICTURE
+              TextureMemory::ColumnUse.new(name: "the copy of the screen that is shown",
+                                           fix: reasons.map(&:fix).join(" and "))
             end
 
             # +color+ as the painted screen holds it: the colour, or on a screen drawn by number its number.
