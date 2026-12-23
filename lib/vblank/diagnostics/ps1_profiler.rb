@@ -46,6 +46,22 @@ module VBlank
 
       FILE_NAME = "game.exe"
 
+      # The routines that show a tear-free screen from a copy the graphics chip draws after the
+      # pass, and what each copy is for. A fade's or a tint's copy draws the screen through its
+      # colours, so it comes first where a game has both.
+      COPY_ROUTINES = { "rt_paint_numbers_shown" => "fade or tint", "rt_paint_camera_shown" => "camera" }.freeze
+
+      # What the report says of each: the copy draws while the processor sleeps, so the lines to
+      # spare leave its time out.
+      COPY_NOTES = {
+        "fade or tint" => "This game has a fade or a tint, so after each pass the graphics chip copies the screen to " \
+                          "show it. The copy takes about 55 of those lines. A pass with fewer lines to spare than " \
+                          "that takes a frame more.",
+        "camera" => "While the camera is away from (0, 0), the graphics chip copies the screen after each pass to " \
+                    "show it. The copy takes about 36 of those lines. A pass with fewer lines to spare than that " \
+                    "takes a frame more."
+      }.freeze
+
       # What a run came to: the +passes+ measured, the +frames+ they took, the frame rate that is, the
       # frames the slowest took and which pass of the game it was, and how many passes took each number
       # of frames; TimeByRoutine::Report's five; +gpu_share+, the graphics chip's time drawing out of all
@@ -59,10 +75,11 @@ module VBlank
       # sleep inside the blank itself, a few lines late, as the Advance's profile has it
       # (Profiler::Result#late_passes): a game whose rate halves for a few lines of work says why there.
       # +slowest_pass_frames+ is the frames from power-on the slowest pass ran over, counted as a tape
-      # counts them, so a tape reads them one by one.
+      # counts them, so a tape reads them one by one. +shown_copy+ is what the screen is copied
+      # for to be shown, "camera" or "fade or tint", or nil where it is not copied (COPY_NOTES).
       Result = Data.define(:passes, :frames, :fps, :slowest_frames, :slowest_pass, :slowest_pass_frames, :passes_by_frames,
                            :late_passes, :lines_past_blank, :idle_share, :fewest_lines_spare,
-                           :fewest_lines_spare_unrounded, :game, :runtime, :gpu_share, :measured_frames) do
+                           :fewest_lines_spare_unrounded, :game, :runtime, :gpu_share, :measured_frames, :shown_copy) do
         def to_h = super.merge(game: game.map(&:to_h), runtime: runtime.map(&:to_h),
                                measured_frames: [measured_frames.begin, measured_frames.end],
                                slowest_pass_frames: [slowest_pass_frames.begin, slowest_pass_frames.end])
@@ -75,7 +92,8 @@ module VBlank
         Emulator.load_ps1!
         headless = IR::Backends::PS1::HeadlessRun.new.hold(*keys).run(built.source_program, frames: settle + frames + 1)
         took = ((settle + 1)..(settle + frames)).to_h { |pass| [pass, headless.frames_took(pass)] }
-        result_of(took, lines_past_blank(headless, took), *time_of(rom, frames: frames, settle: settle, keys: keys))
+        copy = COPY_ROUTINES.find { |label, _| built.code.key?(label) }&.last
+        result_of(took, lines_past_blank(headless, took), *time_of(rom, frames: frames, settle: settle, keys: keys), copy)
       end
 
       # The lines of the frame below the picture, the blank: the lines a frame has past those shown.
@@ -159,8 +177,9 @@ module VBlank
 
       # What the frames each pass took (+took+, by pass), the lines each pass of more than a frame ran past
       # the blank (+past+, by pass), the +time+ and the +gpu_share+ come to, over +measured_frames+;
-      # +settled_on+ is the frame the first pass of +took+ ended on.
-      def self.result_of(took, past, time, gpu_share, measured_frames, settled_on)
+      # +settled_on+ is the frame the first pass of +took+ ended on, and +copy+ what the screen is
+      # copied for (COPY_ROUTINES), or nil.
+      def self.result_of(took, past, time, gpu_share, measured_frames, settled_on, copy)
         frames = took.values.sum
         counted, slowest_frames = took.max_by { |pass, count| [count, -pass] }
         by_frames = past.group_by { |pass, _| took.fetch(pass) }.sort.to_h
@@ -171,7 +190,7 @@ module VBlank
                    passes_by_frames: took.values.tally.sort.to_h,
                    late_passes: past.values.select { |lines| lines <= BLANK_LINES },
                    lines_past_blank: by_frames.transform_values { |passes| passes.map(&:last) },
-                   gpu_share: gpu_share, measured_frames: measured_frames, **time.to_h)
+                   gpu_share: gpu_share, measured_frames: measured_frames, shown_copy: copy, **time.to_h)
       end
 
       # The report, for a person.
@@ -179,6 +198,7 @@ module VBlank
         out.puts "PlayStation: #{result.passes} passes of the game loop in #{result.frames} frames " \
                  "(#{format('%.1f', result.fps)} a second), waiting #{format('%.1f%%', result.idle_share * 100)} of " \
                  "the time. The tightest frame had #{result.fewest_lines_spare} lines to spare."
+        out.puts COPY_NOTES.fetch(result.shown_copy) if result.shown_copy
         out.puts "The graphics chip was drawing for #{format('%.1f%%', result.gpu_share * 100)} of the time, beside " \
                  "the processor. Where the processor waited for it, the wait is in the runtime's lines below."
         out.puts "The time was measured over frames #{result.measured_frames.begin} to #{result.measured_frames.end} " \
