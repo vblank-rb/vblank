@@ -42,7 +42,7 @@ module ScoresGames
       enable_sound
       recorded.each { |name| instrument name, pcm: INSTRUMENT_SAMPLES.fetch(name), rate: 8000, note: :C4 }
       music = songs :music, scores
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         instance_exec(music, pass, &body)
@@ -187,7 +187,7 @@ class TestScores < Minitest::Test
       enable_sound
       music = songs :music, [song]
       sfx = sound_effects :sfx, { ping: effect }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music.play 0
@@ -257,8 +257,8 @@ class TestScores < Minitest::Test
 
   # ...or name another song first.
   def test_a_song_that_ended_starts_over_after_another_song
+    track = 0
     program = game([two_notes_once, notes_every_ten_ticks(:G4)]) do |music, pass|
-      track = var :track, 0
       track = 1 if pass == 40
       track = 0 if pass == 45
       music.play track

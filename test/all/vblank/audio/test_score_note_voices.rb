@@ -63,7 +63,7 @@ module ScoreNoteVoicesGames
       screen :bitmap
       enable_sound
       effects = sound_effects :sfx, { hit: song }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         effects.play :hit if pass == 1

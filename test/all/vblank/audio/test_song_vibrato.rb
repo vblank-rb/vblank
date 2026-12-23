@@ -196,7 +196,7 @@ class TestSongVibrato < Minitest::Test
         voice(:harmony) { |v| v.vibrato depth: 4, speed: 2; v.note :E4, :whole }
       end
       play_song :tune
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         beep 880 if count == 10

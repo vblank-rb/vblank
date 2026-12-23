@@ -112,7 +112,7 @@ class TestSongPitchSlides < Minitest::Test
         voice(:bass) { |v| v.note :C3, :whole }
       end
       play_song :tune
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         music_volume 50 if count == 10

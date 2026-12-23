@@ -40,7 +40,7 @@ class TestEffectsAcrossASongsStart < Minitest::Test
       sound_driver(interrupts_per_second: WAKES, **driver)
       effects = sound_effects :sfx, { chime: effect }
       music = songs :music, tunes
-      count = var(:count, 0)
+      count = 0
       game_loop do
         acts.each do |pass, act|
           case act

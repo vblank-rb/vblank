@@ -23,11 +23,13 @@ class TestGameSlices < Minitest::Test
     VBlank.game("SLICES", consoles: %i[gba gbc snes genesis ps1 dos], features: { hero: %i[lamp], lamp: [], bat: [] },
                           slices: slices) do
       screen :bitmap
-      var :room, setting(:room, 1)
-      hero_x = var :hero_x, 20 if feature?(:hero)
-      var :lamp, 7 if feature?(:lamp)
-      bat_x = var :bat_x, 0 if feature?(:bat)
+      room = setting(:room, 1)
+      hero_x = 20 if feature?(:hero)
+      lamp = 7 if feature?(:lamp)
+      bat_x = 0 if feature?(:bat)
       game_loop do
+        room += 1 if pressed(:a) # writes, so that the tests can read both by name
+        lamp += 1 if feature?(:lamp) && pressed(:a)
         hero_x += 1 if feature?(:hero)
         bat_x += 2 if feature?(:bat)
       end

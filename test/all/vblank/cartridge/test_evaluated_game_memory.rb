@@ -39,7 +39,7 @@ class TestEvaluatedGameMemory < Minitest::Test
   private def build_game_and_drop_it(rows)
     held = []
     game = VBlank.game("MEMORY", consoles: [:gba]) do
-      x = var :x, rows + held.size
+      x = rows + held.size
       game_loop { x += 1 }
     end
     held << game << game.program(console: :gba)

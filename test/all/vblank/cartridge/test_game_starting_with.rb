@@ -60,9 +60,9 @@ class TestGameStartingWith < Minitest::Test
     def self.game
       VBlank.game("RESTART", consoles: %i[gba gbc snes genesis ps1 dos]) do
         screen :bitmap
-        passes = var :_passes, 0
+        passes = 0
         part :play
-        lives = var :lives, 3
+        lives = 3
         trail = list :trail, capacity: 4, full_of: 3
         game_loop do
           passes += 1
@@ -85,8 +85,8 @@ class TestGameStartingWith < Minitest::Test
   def test_a_save_records_new_game_puts_back_the_chosen_start
     game = VBlank.game("RESET", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
-      passes = var :_passes, 0
-      lives = var :lives, 3
+      passes = 0
+      lives = 3
       trail = list :trail, capacity: 4, full_of: 3
       files = save_data(:file, copies: 1) { keep lives, trail }
       game_loop do
@@ -112,9 +112,9 @@ class TestGameStartingWith < Minitest::Test
     def self.game
       VBlank.game("PLAY", consoles: %i[gba gbc snes genesis ps1 dos]) do
         screen :bitmap
-        mode = var :mode, :title
+        mode = :title
+        waited = 0
         scene :title do
-          waited = var :waited, 0
           waited += 1
           mode = :playing if waited == 2
         end
@@ -160,7 +160,7 @@ class TestGameStartingWith < Minitest::Test
   def test_a_start_for_a_list_a_scene_makes_each_time_it_starts_is_refused
     game = VBlank.game("SCENES", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
-      mode = var :mode, :level
+      mode = :level
       scene :level do
         screen :bitmap
         bag = list :bag, capacity: 2

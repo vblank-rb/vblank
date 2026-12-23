@@ -34,7 +34,7 @@ module ScreenFadeGames
   private def after_a_slow_fade(flash_frames: nil)
     program do
       screen :bitmap
-      frame = var :frame, 0
+      frame = 0
       game_loop do
         clear_screen :red
         frame += 1
@@ -87,7 +87,7 @@ class TestScreenFade < Minitest::Test
   private def fading_game(verb, color = nil, frames: nil, duration: nil)
     program do
       screen :bitmap
-      frame = var :frame, 0
+      frame = 0
       game_loop do
         clear_screen :red
         frame += 1
@@ -117,7 +117,7 @@ class TestScreenFade < Minitest::Test
   def test_a_bare_fade_in_comes_back_in_the_same_colour_at_the_same_speed
     prog = program do
       screen :bitmap
-      frame = var :frame, 0
+      frame = 0
       game_loop do
         clear_screen :red
         frame += 1
@@ -184,7 +184,7 @@ class TestScreenFade < Minitest::Test
   def test_a_bare_fade_out_after_a_quick_flash_takes_the_default_half_second
     quick_then_bare = program do
       screen :bitmap
-      frame = var :frame, 0
+      frame = 0
       game_loop do
         clear_screen :red
         frame += 1
@@ -215,7 +215,7 @@ class TestScreenFade < Minitest::Test
   def test_a_scene_change_can_wait_for_the_fade_to_arrive
     prog = program do
       screen :bitmap
-      frame = var :frame, 0
+      frame = 0
       scene_id = 0
       leaving = 0
       game_loop do
@@ -293,7 +293,7 @@ class TestScreenFade < Minitest::Test
   def test_two_colours_in_one_game_each_get_their_own_flash
     prog = program do
       screen :bitmap
-      frame = var :frame, 0
+      frame = 0
       game_loop do
         clear_screen :red
         frame += 1
@@ -351,7 +351,7 @@ class TestScreenFade < Minitest::Test
   def test_a_fade_out_that_is_brought_back_is_not_flagged
     prog = program do
       screen :bitmap
-      frame = var :frame, 0
+      frame = 0
       game_loop do
         clear_screen :red
         frame += 1
@@ -367,8 +367,9 @@ class TestScreenFade < Minitest::Test
   def test_a_fade_out_brought_back_in_an_else_branch_is_not_flagged
     prog = program do
       screen :bitmap
-      over = var :over, 0
+      over = 0
       game_loop do
+        over = 1 if pressed(:a) # a write, so that the build cannot choose a side of the test
         clear_screen :red
         if over == 1
           fade_out
@@ -436,7 +437,7 @@ class TestScreenFade < Minitest::Test
   def test_a_fade_inside_a_game_loop_is_not_flagged
     prog = program do
       screen :bitmap
-      frame = var :frame, 0
+      frame = 0
       game_loop { clear_screen :red; frame += 1; fade_out if frame == 2; fade_in if frame == 9 }
     end
 
@@ -484,7 +485,7 @@ class TestScreenFade < Minitest::Test
       image(:red_art, "#" => :red) { tile }
       tiles :set, "#" => :red_art
       background :field, tiles: :set, map: Array.new(20) { "#" * 30 }
-      frame = var :frame, 0
+      frame = 0
       game_loop do
         frame += 1
         fade_out :white if frame == 2

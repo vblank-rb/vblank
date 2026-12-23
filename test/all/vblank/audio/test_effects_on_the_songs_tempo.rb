@@ -37,7 +37,7 @@ class TestEffectsOnTheSongsTempo < Minitest::Test
       effects = sound_effects :sfx, { chime: effect }
       music = songs :music, { tune: song } if song
       music.play :tune if song && started
-      count = var(:count, 0)
+      count = 0
       game_loop do
         effects.play :chime if count == asked_on
         stop_music if count == stopped_on

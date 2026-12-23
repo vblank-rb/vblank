@@ -137,8 +137,9 @@ class TestEvaluatedGame < Minitest::Test
   def test_it_carries_what_the_run_learned_that_the_tree_cannot_hold
     evaluated = VBlank::Cartridge::EvaluatedGame.new(proc do
       screen :bitmap
-      x = var :x, 0
+      x = 0
       game_loop do
+        x += 1 if pressed(:a) # a write, so that the test below reads a number the game keeps
         wait_vblank # the loop already covers this one
         x > 3       # a test nothing branches on: the walk drops it and notes it
       end

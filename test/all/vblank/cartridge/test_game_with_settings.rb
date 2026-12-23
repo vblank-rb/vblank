@@ -11,8 +11,8 @@ class TestGameWithSettings < Minitest::Test
     def self.game
       VBlank.game("ROOM", consoles: %i[gba gbc snes genesis ps1 dos]) do
         screen :bitmap
-        room = var :room, setting(:room, 1)
-        hero_x = var :hero_x, setting(:hero_x, 10)
+        room = setting(:room, 1)
+        hero_x = setting(:hero_x, 10)
         game_loop do
           hero_x += 1
           room += 0

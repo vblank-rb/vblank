@@ -8,12 +8,16 @@ require "test_helper"
 # refused for the Color in plain words.
 class TestGameConsoles < Minitest::Test
   GAME = VBlank.game("BOTH", consoles: %i[gba gbc]) do
-    var :wide, screen_width
-    var :tall, screen_height
-    game_loop { wait_vblank }
+    wide = screen_width
+    tall = screen_height
+    game_loop do
+      wide += 1 if pressed(:a) # writes, so that the tests can read both by name
+      tall += 1 if pressed(:a)
+      wait_vblank
+    end
   end
 
-  ADVANCE_ONLY = VBlank.game("ADVANCE", consoles: %i[gba]) { var :x, 1 }
+  ADVANCE_ONLY = VBlank.game("ADVANCE", consoles: %i[gba]) { _x = 1 }
 
   private def interpreted(program) = Reference.new.run(program, frames: 1)
 
@@ -45,12 +49,12 @@ class TestGameConsoles < Minitest::Test
     assert_match(/consoles: %i\[gba gbc\]/, error.message)
   end
 
-  COLOR_ONLY = VBlank.game("COLOR", consoles: %i[gbc]) { var :x, 1 }
+  COLOR_ONLY = VBlank.game("COLOR", consoles: %i[gbc]) { _x = 1 }
 
   # A PlayStation program and a DOS program both end .exe, so a game for both would write one of
   # them over the other.
   def test_a_game_for_two_consoles_whose_files_end_alike_names_each_file_for_its_console
-    game = VBlank.game("TWO EXE", consoles: %i[gba ps1 dos]) { var :x, 1 }
+    game = VBlank.game("TWO EXE", consoles: %i[gba ps1 dos]) { _x = 1 }
     names = game.consoles.map { |console| game.default_filename(console: console) }
 
     assert_equal %w[two_exe.gba two_exe-ps1.exe two_exe-dos.exe], names
@@ -59,9 +63,13 @@ class TestGameConsoles < Minitest::Test
   # A game laid out for the color, on the Advance (Console::AdvanceKit::COLOR_SCREEN): it keeps
   # the Color's screen, and the Advance shows that screen in a border.
   COLOR_ON_ADVANCE = VBlank.game("FRAMED", consoles: %i[gbc gba], variants: { gba: :color_screen }) do
-    var :wide, screen_width
-    var :tall, screen_height
-    game_loop { wait_vblank }
+    wide = screen_width
+    tall = screen_height
+    game_loop do
+      wide += 1 if pressed(:a) # writes, so that the tests can read both by name
+      tall += 1 if pressed(:a)
+      wait_vblank
+    end
   end
 
   def test_a_game_for_the_color_alone_is_told_how_to_keep_its_screen_on_the_advance
@@ -84,7 +92,7 @@ class TestGameConsoles < Minitest::Test
   # Nothing is taken to be for the Advance: a game that names no console is refused where it is
   # named, saying what to write.
   def test_a_game_that_names_no_console_is_refused_saying_what_to_write
-    error = assert_raises(ArgumentError) { VBlank.game("SILENT") { var :x, 1 } }
+    error = assert_raises(ArgumentError) { VBlank.game("SILENT") { _x = 1 } }
 
     assert_match(/SILENT does not say which consoles it is for/, error.message)
     assert_match(/consoles: %i\[gba\]/, error.message)
@@ -92,13 +100,13 @@ class TestGameConsoles < Minitest::Test
   end
 
   def test_a_console_there_is_not_is_refused_naming_the_ones_there_are
-    error = assert_raises(ArgumentError) { VBlank.game("X", consoles: %i[gba nes]) { var :x, 1 } }
+    error = assert_raises(ArgumentError) { VBlank.game("X", consoles: %i[gba nes]) { _x = 1 } }
 
     assert_match(/no console named :nes/, error.message)
   end
 
   def test_a_chip_is_named_beside_the_consoles
-    game = VBlank.game("CHIPPED", consoles: %i[gba snes], variants: { snes: :superfx }) { var :x, 1 }
+    game = VBlank.game("CHIPPED", consoles: %i[gba snes], variants: { snes: :superfx }) { _x = 1 }
 
     assert_equal :superfx, game.variant_for(:snes)
     assert_nil game.variant_for(:gba)
@@ -107,14 +115,14 @@ class TestGameConsoles < Minitest::Test
   end
 
   def test_a_variant_the_console_does_not_have_is_refused_naming_the_ones_it_has
-    error = assert_raises(ArgumentError) { VBlank.game("X", consoles: %i[snes], variants: { snes: :dsp1 }) { var :x, 1 } }
+    error = assert_raises(ArgumentError) { VBlank.game("X", consoles: %i[snes], variants: { snes: :dsp1 }) { _x = 1 } }
 
     assert_match(/has no variant named :dsp1/, error.message)
     assert_match(/:superfx/, error.message)
   end
 
   def test_a_variant_for_a_console_the_game_is_not_for_is_refused
-    error = assert_raises(ArgumentError) { VBlank.game("X", consoles: %i[gba], variants: { snes: :superfx }) { var :x, 1 } }
+    error = assert_raises(ArgumentError) { VBlank.game("X", consoles: %i[gba], variants: { snes: :superfx }) { _x = 1 } }
 
     assert_match(/not for it/, error.message)
     assert_match(/add :snes to consoles:/, error.message)
@@ -122,7 +130,7 @@ class TestGameConsoles < Minitest::Test
 
   # Each console reads its own size of sprite piece; a console not named keeps 8×8.
   def test_a_sprite_piece_size_is_named_by_console
-    game = VBlank.game("TALL", consoles: %i[gba gbc], sprite_piece_size: { gbc: [8, 16] }) { var :x, 1 }
+    game = VBlank.game("TALL", consoles: %i[gba gbc], sprite_piece_size: { gbc: [8, 16] }) { _x = 1 }
 
     assert_equal [8, 16], game.program(console: :gbc).sprite_piece_size_on(:gbc)
     assert_nil game.program(console: :gba).sprite_piece_size_on(:gba)
@@ -130,7 +138,7 @@ class TestGameConsoles < Minitest::Test
 
   def test_a_sprite_piece_size_for_a_console_the_game_is_not_for_is_refused
     error = assert_raises(ArgumentError) do
-      VBlank.game("X", consoles: %i[gba], sprite_piece_size: { gbc: [8, 16] }) { var :x, 1 }
+      VBlank.game("X", consoles: %i[gba], sprite_piece_size: { gbc: [8, 16] }) { _x = 1 }
     end
 
     assert_match(/not for it/, error.message)
@@ -138,7 +146,7 @@ class TestGameConsoles < Minitest::Test
   end
 
   def test_variants_that_are_not_a_hash_are_refused
-    error = assert_raises(ArgumentError) { VBlank.game("X", consoles: %i[snes], variants: :superfx) { var :x, 1 } }
+    error = assert_raises(ArgumentError) { VBlank.game("X", consoles: %i[snes], variants: :superfx) { _x = 1 } }
 
     assert_match(/variants: \{ snes: :superfx \}/, error.message)
   end

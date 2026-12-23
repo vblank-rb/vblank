@@ -40,7 +40,7 @@ class TestMenu < Minitest::Test
   private def menu_program(press: :a, repeat_every: HELD_REPEAT, on: :bitmap, starts_on: nil, reacting: nil)
     build_program do
       screen on
-      chose = var :chose, 0
+      chose = 0
       game_loop do
         clear_screen :black if on == :bitmap
         m = menu(:main, at: [X, Y], spacing: SPACING, color: :gray, picked: :white,
@@ -258,10 +258,10 @@ class TestMenu < Minitest::Test
   def test_the_pick_survives_leaving_the_scene_and_coming_back
     program = build_program do
       screen :bitmap
-      state = var :state, 0
+      state = 0
       game_loop do
         clear_screen :black
-        call({ 0 => :picking, 1 => :away }, number: :state)
+        call({ 0 => :picking, 1 => :away }, number: state)
       end
       scene :picking do
         menu(:main, at: [X, Y], spacing: SPACING) do |rows|
@@ -287,10 +287,10 @@ class TestMenu < Minitest::Test
   def test_a_named_start_is_the_power_on_row_and_not_where_it_returns_to
     program = build_program do
       screen :bitmap
-      state = var :state, 0
+      state = 0
       game_loop do
         clear_screen :black
-        call({ 0 => :picking, 1 => :away }, number: :state)
+        call({ 0 => :picking, 1 => :away }, number: state)
       end
       scene :picking do
         menu(:main, at: [X, Y], spacing: SPACING, starts_on: 2) do |rows|
@@ -354,7 +354,7 @@ class TestMenu < Minitest::Test
   private def settings_menu(&extra)
     build_program do
       screen :bitmap
-      music = var :music, 1
+      music = 1
       game_loop do
         clear_screen :black
         menu(:main, at: [X, Y], spacing: SPACING, color: :gray, picked: :white) do |rows|
@@ -401,8 +401,9 @@ class TestMenu < Minitest::Test
   def test_a_showing_value_can_be_named_as_a_symbol
     program = build_program do
       screen :bitmap
-      var :music, 0
+      music = 0
       game_loop do
+        music += 1 if pressed(:b) # a write, so that :music names a number the game keeps
         clear_screen :black
         menu(:main, at: [X, Y]) { |r| r.item(%w[OFF ON], showing: :music) }
       end
@@ -439,7 +440,7 @@ class TestMenu < Minitest::Test
     error = assert_raises(ArgumentError) do
       build_program do
         screen :bitmap
-        music = var :music, 0
+        music = 0
         game_loop { menu(:main, at: [X, Y]) { |r| r.item("MUSIC", showing: music) } }
       end
     end
@@ -451,7 +452,7 @@ class TestMenu < Minitest::Test
     error = assert_raises(ArgumentError) do
       build_program do
         screen :bitmap
-        music = var :music, 0
+        music = 0
         game_loop { menu(:main, at: [X, Y]) { |r| r.item([1, 2], showing: music) } }
       end
     end
@@ -604,9 +605,9 @@ class TestMenu < Minitest::Test
   def test_a_tiled_menu_in_a_scene_shows_only_while_that_scene_is_active
     program = build_program do
       screen :tiled
-      state = var :state, 0
+      state = 0
       game_loop do
-        call({ 0 => :picking, 1 => :away }, number: :state)
+        call({ 0 => :picking, 1 => :away }, number: state)
       end
       scene :picking do
         menu(:main, at: [X, Y], spacing: SPACING, color: :gray, picked: :white) do |rows|
@@ -763,8 +764,8 @@ class TestMenu < Minitest::Test
   private def changing_menu(on: :bitmap, opens_at: nil, repeat_every: HELD_REPEAT)
     build_program do
       screen on
-      chose = var :chose, 0
-      open = var :open, 0
+      chose = 0
+      open = 0
       t = 0
       game_loop do
         clear_screen :black if on == :bitmap
@@ -830,8 +831,9 @@ class TestMenu < Minitest::Test
   def test_a_menu_whose_rows_are_all_shut_holds_still
     program = build_program do
       screen :bitmap
-      open = var :open, 0
+      open = 0
       game_loop do
+        open = 1 if pressed(:b) # a write, so that the rows are shut by the game and not as built
         clear_screen :black
         menu(:m, at: [X, Y], spacing: SPACING) do |rows|
           rows.item("ONE", enabled: open)

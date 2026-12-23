@@ -19,8 +19,11 @@ module RoomsGameFile
         rooms = setting(:rooms, 0)
         raise VBlank::BuildError, "The rooms feature needs the setting :rooms." if rooms.zero?
       end
-      var :rooms_told, rooms + 4320
-      game_loop { wait_vblank }
+      rooms_told = rooms + 4320
+      game_loop do
+        rooms_told += 1 if pressed(:a) # a write, so that rooms_told can be read by name
+        wait_vblank
+      end
     end
   RUBY
 
@@ -38,8 +41,11 @@ class TestGameRegister < Minitest::Test
   private def counter
     VBlank.game("COUNTER", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
-      var :start, setting(:start, 1)
-      game_loop { wait_vblank }
+      start = setting(:start, 1)
+      game_loop do
+        start += 1 if pressed(:a) # a write, so that start can be read by name
+        wait_vblank
+      end
     end
   end
 

@@ -57,7 +57,9 @@ class TestGame < Minitest::Test
     def self.declare(title, &subject)
       VBlank.game(title, consoles: [VBlank::Testing.console]) do
         screen :bitmap
-        var :made, subject ? subject.call : -1
+        made = subject ? subject.call : -1
+        func(:keep) { made += 1 if pressed(:a) } # a write, so that made can be read by name
+        call :keep
         halt
       end
     end
@@ -78,7 +80,9 @@ class TestGame < Minitest::Test
       [title].map do |name|
         VBlank.game(name, consoles: [VBlank::Testing.console]) do
           screen :bitmap
-          var :made, subject ? subject.call : -1
+          made = subject ? subject.call : -1
+          func(:keep) { made += 1 if pressed(:a) } # a write, so that made can be read by name
+          call :keep
           halt
         end
       end.first
@@ -88,7 +92,9 @@ class TestGame < Minitest::Test
     def self.declare_beside_a_block(title, &_unread)
       VBlank.game(title, consoles: %i[gba]) do
         screen :bitmap
-        var :made, 3
+        made = 3
+        func(:keep) { made += 1 if pressed(:a) } # a write, so that made can be read by name
+        call :keep
         halt
       end
     end
