@@ -47,6 +47,9 @@ class AllowBox
   def hand = yield(@v)
   def keep(*given) = given
   def take(&given) = given
+  def listed = [to_enum(:hand)]
+  def pair = yield(self, 1)
+  def first_pair_is?(other) = to_enum(:pair).first == other
 
   private def hidden = 1
 end
@@ -179,6 +182,202 @@ class AllowBlockAbove < AllowBox
   def hand = super { |v| v }
 end
 
+# Methods entered again from inside themselves with other values.
+class AllowMixer
+  def mix(a, b, c, times) = times == 0 ? 1 : mix(b, c, a, times - 1) + mix([a], [b], [c], times - 1)
+  def wrap(value, times) = times == 0 ? 1 : wrap(AllowPoint.new(value, 0), times - 1)
+end
+
+# A part that does nothing when marked.
+class AllowDud
+  def mark = 0
+end
+
+# Methods with a `return` in a block that never runs.
+class AllowUnrunReturn
+  def initialize
+    @box = AllowBox.new
+    @dud = AllowDud.new
+    @none = []
+  end
+
+  def target
+    [AllowDud.new].select { false }.filter_map { |dud| return dud }.first
+    @box
+  end
+
+  def mark_target = target.mark
+
+  # Ruby gives nil here, so the build must not read `mark` as the dud's and run it.
+  def mark_nothing = (@dud && @none.map { |each| return each }.first).mark
+end
+
+# A part that hands on an Enumerator where a block answers one.
+class AllowKeeper
+  def initialize = @count = 2
+  def pass = yield
+  def counts = enum_for(:each_count)
+  def each_count = yield(@count)
+  def from_new = Array.new(1) { counts }
+  def from_yield = pass { counts }
+end
+
+# A part whose yields leave a block's second name nil on some or all of them.
+class AllowRows
+  attr_reader :item
+
+  def initialize = @item = AllowBox.new
+
+  def short_array = yield([@item])
+
+  def short_yield
+    yield 1
+    yield 2, @item
+  end
+
+  def from_short_array = short_array { |_one, two| two.mark if two }
+  def from_short_yield = short_yield { |_one, two| two.mark if two }
+end
+
+# Methods whose last line leaves on every side.
+class AllowEverySide
+  def initialize = @number = 2
+
+  def by_if
+    if @number > 1
+      return 2
+    else
+      return 3
+    end
+  end
+
+  def by_unless
+    unless @number > 1
+      return 2
+    else
+      return 3
+    end
+  end
+
+  def by_case
+    case @number
+    when 1 then return 2
+    else return 3
+    end
+  end
+
+  def by_ternary
+    @number > 1 ? (return 2) : (return 3)
+  end
+
+  def by_begin
+    begin
+      return 3
+    end
+  end
+
+  def total = [by_if, by_unless, by_case, by_ternary, by_begin].sum * 2
+end
+
+# `next` in a block gives the block's answer, and a `break` in a block inside belongs to that call.
+class AllowNexts
+  def initialize
+    @box = AllowBox.new
+  end
+
+  def selected
+    Array.new(3) { |at| AllowPoint.new(at, 0) }.select do |point|
+      next false if point.x == 0
+
+      point.x > 0
+    end.length
+  end
+
+  def mapped
+    [0, 1, 2].map do |each|
+      next 5 if each == 0
+
+      each
+    end.sum
+  end
+
+  def walked
+    list = []
+    walk = [1, 0, 3].each do |each|
+      next if each == 0
+
+      list << AllowPoint.new(each, 0)
+    end
+    walk.length + list.length
+  end
+
+  def made
+    Array.new(3) do |at|
+      next 0 if at == 0
+
+      at * 2
+    end.sum
+  end
+
+  def both_sides
+    [1, 2].map do |each|
+      if each > 1
+        next 3
+      else
+        next 4
+      end
+    end.sum
+  end
+
+  def inner_break
+    [1, 2, 3].map do |each|
+      [1, 2].each { |inner| break if inner == 1 }
+      each
+    end.sum
+  end
+
+  def pair_size = [1].map { |each| next each, each }.first.size
+
+  # The `next` hands on what play changes, so the answers of the block are of two kinds.
+  def next_of_another_kind
+    [1, 2].map do |each|
+      next @box if each > 1
+
+      AllowDud.new
+    end.first.mark
+  end
+end
+
+# Parts that read what an Array taken apart into a block's names, or a call with two values, gives.
+class AllowValues
+  def initialize
+    @box = AllowBox.new
+  end
+
+  def zipped
+    one = Array.new(2) { |at| AllowPoint.new(at + 1, 0) }
+    two = Array.new(2) { |at| AllowPoint.new(at + 5, 0) }
+    one.zip(two).map { |left, right| left.x * right.x }.sum
+  end
+
+  def fetched = { 1 => 5 }.fetch(1, 0) + 2
+  def sliced = Array.new(3) { |at| AllowPoint.new(at, 0) }[0, 2].length
+  def sliced_rows = [[1], [2], [3]][0, 2].length
+  def fetched_default_of_another_kind = { 1 => 5 }.fetch(1, :none).abs
+
+  def one_value = yield([AllowNilMarked.new])
+  def nil_named = one_value { |_first, second| second.vblank_nil_mark }
+end
+
+class AllowNilMarked
+  def vblank_nil_mark = 1
+end
+
+# The game gave nil a method, so a call on a name an Array may leave nil runs it.
+class NilClass
+  def vblank_nil_mark = 2
+end
+
 # A once runs while the game builds only where its code, read and never run, is on the list
 # (OnceAllowList): anything else runs as the game plays, as Ruby runs it, on the first pass that
 # reaches it. Each case below gave a wrong answer while it ran as the game was built.
@@ -200,6 +399,90 @@ class TestOnceAllowList < Minitest::Test
 
   private def assert_played(reason, &game) = assert_match(reason, played_reasons(&game).join("\n"))
   private def assert_built(&game) = assert_empty(played_reasons(&game))
+
+  # Worked out while building, and what the game then answers is what Ruby answers.
+  private def assert_built_as_ruby(name, reads, &game)
+    assert_built(&game)
+    agrees(name, reads: reads, passes: 3, &game)
+  end
+
+  def test_a_last_line_that_returns_on_every_side_leaves_for_certain
+    assert_built_as_ruby("every side returns", %i[n]) do
+      part = AllowEverySide.new
+      n = 0
+      game_loop do
+        n = once { part.total }
+      end
+    end
+  end
+
+  def test_a_next_gives_the_answer_of_the_block_and_not_of_the_call
+    assert_built_as_ruby("next in a block", %i[a b c d e f g]) do
+      part = AllowNexts.new
+      a = b = c = d = e = f = g = 0
+      game_loop do
+        a = once { part.selected }
+        b = once { part.mapped }
+        c = once { part.walked }
+        d = once { part.made }
+        e = once { part.both_sides }
+        f = once { part.inner_break }
+        g = once { part.pair_size }
+      end
+    end
+  end
+
+  def test_what_a_next_hands_on_is_joined_to_what_the_block_answers
+    assert_played(/calls `mark` on what this reading cannot tell/) do
+      part = AllowNexts.new
+      n = 0
+      game_loop do
+        n = once { part.next_of_another_kind }
+      end
+    end
+  end
+
+  def test_the_names_an_array_is_taken_apart_into_are_read_as_its_items
+    assert_built_as_ruby("an Array taken apart", %i[n]) do
+      part = AllowValues.new
+      n = 0
+      game_loop do
+        n = once { part.zipped }
+      end
+    end
+  end
+
+  def test_a_name_an_array_may_leave_nil_is_not_an_item_where_the_game_gave_nil_that_method
+    assert_played(/calls `vblank_nil_mark` on what this reading cannot tell/) do
+      part = AllowValues.new
+      n = 0
+      game_loop do
+        n = once { part.nil_named }
+      end
+    end
+  end
+
+  def test_a_call_with_two_values_gives_what_its_values_say
+    assert_built_as_ruby("a default and a slice", %i[a b c]) do
+      part = AllowValues.new
+      a = b = c = 0
+      game_loop do
+        a = once { part.fetched }
+        b = once { part.sliced }
+        c = once { part.sliced_rows }
+      end
+    end
+  end
+
+  def test_a_default_of_another_kind_than_the_items_is_not_known
+    assert_played(/calls `abs` on what this reading cannot tell/) do
+      part = AllowValues.new
+      n = 0
+      game_loop do
+        n = once { part.fetched_default_of_another_kind }
+      end
+    end
+  end
 
   # --- what Ruby answers ---
 
@@ -314,6 +597,97 @@ class TestOnceAllowList < Minitest::Test
     end
   end
 
+  # --- what a block gives, and what it is not handed ---
+
+  def test_a_method_entered_again_with_values_of_another_shape_is_played
+    assert_played(/calls `mix` from inside itself/) do
+      part = AllowMixer.new
+      n = 0
+      game_loop do
+        n = once { part.mix(1, :a, "s", 2) }
+      end
+    end
+  end
+
+  # `filter_map` gave no item, so what `target` gives is the box: the reading must not take the
+  # `return` for a line that always leaves, and it cannot tell which the method gives.
+  def test_a_return_in_a_block_is_not_a_line_that_leaves
+    assert_played(/calls `mark` on what this reading cannot tell/) do
+      part = AllowUnrunReturn.new
+      n = 0
+      game_loop do
+        once { part.mark_target }
+        n += 1
+      end
+    end
+  end
+
+  def test_a_block_that_returns_gives_a_value_that_is_not_known
+    assert_played(/calls `mark` on what this reading cannot tell/) do
+      part = AllowUnrunReturn.new
+      n = 0
+      game_loop do
+        once { part.mark_nothing }
+        n += 1
+      end
+    end
+  end
+
+  def test_an_enumerator_a_new_array_is_given_by_its_block_is_not_kept
+    assert_played(/keeps an Enumerator/) do
+      part = AllowKeeper.new
+      n = 0
+      game_loop do
+        n = once { part.from_new.size }
+      end
+    end
+  end
+
+  def test_an_enumerator_a_yield_is_given_by_its_block_is_not_kept
+    assert_played(/keeps an Enumerator/) do
+      part = AllowKeeper.new
+      n = 0
+      game_loop do
+        once { part.from_yield }
+        n += 1
+      end
+    end
+  end
+
+  def test_a_method_entered_again_with_another_part_that_holds_no_items_is_made_while_building
+    assert_built do
+      part = AllowMixer.new
+      n = 0
+      game_loop do
+        n = once { part.wrap(1, 3) }
+      end
+    end
+  end
+
+  # The name is read as the item, which reads more than Ruby runs: the call it makes on a part
+  # setup made is found.
+  def test_a_name_an_array_is_too_short_for_is_read_as_its_item
+    assert_played(/changes `@marked` of an object it did not make/) do
+      part = AllowRows.new
+      n = 0
+      game_loop do
+        once { part.from_short_array }
+        n += 1
+      end
+    end
+  end
+
+  def test_a_name_one_yield_hands_no_value_is_not_taken_for_the_others_value
+    assert_played(/calls `mark` on what this reading cannot tell/) do
+      part = AllowRows.new
+      n = 0
+      game_loop do
+        once { part.from_short_yield }
+        n += 1
+      end
+    end
+  end
+
   # --- made while building ---
 
   def test_a_part_made_of_what_it_is_handed_is_made_while_building
@@ -389,11 +763,23 @@ class TestOnceAllowList < Minitest::Test
     end
   end
 
-  def test_a_once_that_hands_a_block_is_played
-    assert_played(/hands `hand` a block/) do
+  def test_a_once_that_hands_a_method_of_the_game_a_block_is_built
+    assert_built do
       box = AllowBox.new
       game_loop { once { box.hand { |v| v } } }
     end
+  end
+
+  # What a `yield` answers is not followed, so the once may not ask it anything of its own class.
+  def test_a_once_that_asks_what_a_yield_answered_is_played
+    assert_played(/calls `succ` on what this reading cannot tell/) do
+      box = AllowBox.new
+      game_loop { once { box.hand { |v| v }.succ } }
+    end
+  end
+
+  def test_a_once_that_hands_a_block_to_new_is_played
+    assert_played(/hands `new` a block/) { game_loop { once { AllowBox.new { 1 } } } }
   end
 
   def test_a_once_that_spreads_arguments_is_played
@@ -418,8 +804,39 @@ class TestOnceAllowList < Minitest::Test
     end
   end
 
-  def test_a_once_that_calls_with_safe_navigation_is_played
-    assert_played(/calls `size` with `&\.`/) { game_loop { once { [1]&.size } } }
+  def test_a_once_that_calls_with_safe_navigation_is_built
+    assert_built { game_loop { once { [1]&.size } } }
+  end
+
+  def test_a_once_that_calls_with_safe_navigation_on_nil_is_played
+    reasons = played_reasons { game_loop { once { nil&.size } } }
+
+    assert_match(/with `&\.` on what may be nil/, reasons.join("\n"))
+  end
+
+  def test_a_once_that_asks_an_equals_of_values_yielded_together_is_played
+    reasons = played_reasons do
+      box = AllowBox.new
+      game_loop { once { box.first_pair_is?([box, 1]) ? 1 : 0 } }
+    end
+
+    assert_match(/calls `==`/, reasons.join("\n"))
+  end
+
+  def test_a_once_that_keeps_an_enumerator_is_played
+    reasons = played_reasons do
+      box = AllowBox.new
+      game_loop { once { box.listed } }
+    end
+
+    assert_match(/keeps an Enumerator/, reasons.join("\n"))
+  end
+
+  def test_a_once_that_changes_by_safe_navigation_what_it_did_not_make_is_played
+    assert_played(/calls `<<` with what it cannot read|changes|asks `<<`/) do
+      list = [1]
+      game_loop { once { list&.<<(2) } }
+    end
   end
 
   def test_a_once_that_makes_what_it_cannot_follow_is_played

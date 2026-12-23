@@ -80,7 +80,21 @@ and class variables it names hold. A method of VBlank's that the block reaches t
 or a verb is not looked at: VBlank's code reads no place of the game's, and where it calls back
 into the game's own code, that code is a frame of a game file and is held to the rule.
 A verb of the builder or a handle's method that answers a value the game works out (`pressed(:a)`)
-makes it played too.
+makes it played too. A method or block is held to the rule one time for each object setup made that
+it runs on, where the values it is handed are numbers, names, nil, true or false: a once changes no
+such object, and a method asked of every cell of a map would else read the whole map again at each.
+
+Before that rule is asked, OnceAllowList reads the once and names what it may do. An `each`
+of the game's own is on the list: a method handed a block may `yield` to it and ask
+`block_given?`, and `enum_for` or `to_enum` of such a method, by its written name, gives what it
+yields. `map`, `select`, `filter_map`, `count`, `sum` and the list's other Enumerable calls walk
+that, `&.` and `then` are calls like any other, and what walks a step at a time (`next`,
+`lazy`) is not on the list. Where the list cannot tell what a value is, it refuses a call on it.
+It reads every line, whatever it takes a value's class to be; only the side `block_given?` does not
+take is left unread. A method that calls itself before its reading ends is followed only where its
+Arrays and Hashes hold what they held in the reading outside. An Enumerator that a block gives is
+refused.
+The `||=` of an item of a Hash has none of `yield`, `block_given?`, `enum_for` or `then`.
 
 The rule asks what the block could read, never what it does read: a once that reaches a played
 place and never looks at it is made as the game plays as well, which costs a flag and a test on

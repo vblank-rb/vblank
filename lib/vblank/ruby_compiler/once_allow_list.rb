@@ -1,11 +1,23 @@
 # frozen_string_literal: true
 
+require "rbconfig"
+
 module VBlank
   module RubyCompiler
     # Whether a once may run while the game builds, told by reading its code: the once's block (or the right
     # side of a make-once) and every method of the game's it can call. Nothing is run and no value is worked
     # out, so no branch is chosen: every branch, loop body and block is read, and one line that is not on the
     # list below anywhere makes the once one Ruby runs as the game plays.
+    #
+    # ### No code is skipped because of what a value is taken to be
+    #
+    # What the reading takes a value's class to be can be wrong: a `break` gives a call another
+    # value, an item of an Array may be nil, and a writer answers one thing where `x = (a.b = c)`
+    # is `c`. Code left unread because of a wrong class would run, while
+    # building, without any check. So every line is read, a `&.` on what looks like nil is refused,
+    # and a value of more than one kind is unknown, on which a call is refused. The one code
+    # left unread is what `block_given?` decides, which the call being read settles
+    # (#given_block_side).
     #
     # Setup runs a once while building, and Ruby on the pass that first reaches it. The two agree when the
     # once only makes new things out of values that cannot change in between, so the list is what does that:
@@ -17,14 +29,17 @@ module VBlank
     #   String made;
     # - a short list of Ruby's own methods (CORE) that make a new value from their receiver and arguments
     #   and change nothing but what the once made, with blocks that are on the list too;
+    # - a method of the game's handed a block, which it may `yield` to and ask about with `block_given?`, and
+    #   `enum_for` or `to_enum` of such a method by its written name, whose items are what it yields;
     # - the verbs that declare a picture, colours, a table, a sound, a song, a font or tiles (DECLARATIONS),
     #   and `func`, whose body is not run by the once.
     #
     # Anything else makes the once played: changing an object it did not make, a constant, a global or a
-    # class variable, reading what may change (an object setup made and has not frozen), `yield` or a
-    # block given, `send`, `define_method`, `rescue`, Enumerators, Random (the list does not follow its numbers; a `Random` in per-frame code
-    # is the game's own random numbers, see StandIns), Set, and every method this
-    # cannot follow to one `def` of the game's or one entry of CORE. It can refuse too much; it cannot let
+    # class variable, reading what may change (an object setup made and has not frozen), `yield` in
+    # the once's own code, `send`, `define_method`, `rescue`, an Enumerator kept or walked a step at
+    # a time, Random (the list does not follow its numbers; a `Random` in per-frame code is the
+    # game's own random numbers, see StandIns), Set, and every method this cannot follow to one
+    # `def` of the game's or one entry of CORE. It can refuse too much; it cannot let
     # through what changes or reads a place another line can see.
     class OnceAllowList
       # What the reading knows of a value: its exact class (+kind+), the one +object+ it is where that is
@@ -41,10 +56,18 @@ module VBlank
       # block (+yields+), each a Symbol #core_call reads.
       Rule = Data.define(:gives, :needs, :yields)
 
+      # The kind of what a `yield` of several values hands an Enumerator: an Array where a block
+      # takes it apart, and something not known where one parameter takes it (Ruby hands `map` the
+      # first value and `select` all of them). Its +item+ is what the values are.
+      Yielded = Class.new
+
       def self.rule(gives, *needs, yields: nil) = Rule.new(gives, needs.freeze, yields)
 
       # The classes whose values a core method may read inside, since Ruby's own code reads them.
       PLAIN = [Integer, Float, Symbol, String, NilClass, TrueClass, FalseClass].freeze
+
+      # Where Ruby's own library is, whose methods are written in Ruby and are not the game's.
+      RUBY_LIBRARY = RbConfig::CONFIG.fetch("rubylibdir").dup.freeze
 
       # The verbs that declare something the cartridge holds, run where the once is.
       DECLARATIONS = %i[image mirror upside_down colors color rgb rgb8 table define_sound song songs sound_effects
@@ -58,7 +81,8 @@ module VBlank
                 any?: rule(:boolean, :no_args, yields: :items), all?: rule(:boolean, :no_args, yields: :items),
                 count: rule(:int, :no_args, yields: :items), to_a: rule(:list_items, :no_args), first: rule(:item, :no_args),
                 sum: rule(:sum, :plain_items, :no_args, yields: :items), min: rule(:item, :plain_items, :no_args, :no_block),
-                max: rule(:item, :plain_items, :no_args, :no_block), include?: rule(:boolean, :plain_items, :plain_args) }.freeze
+                max: rule(:item, :plain_items, :no_args, :no_block), include?: rule(:boolean, :plain_items, :plain_args),
+                filter_map: rule(:mapped, :block, yields: :items) }.freeze
 
       CORE = Ractor.make_shareable({
         Integer => { **ARITHMETIC, **COMPARING, **ROUNDING, to_f: rule(:float, :no_args), to_s: rule(:string, :no_args),
@@ -87,7 +111,10 @@ module VBlank
         Range => { **ITEMS.slice(:each, :sum, :first, :include?), to_a: rule(:list_items), size: rule(:int),
                    step: rule(:same, :int_args, yields: :items), :=== => rule(:boolean, :plain_args) },
         Enumerable => { **ITEMS, each_slice: rule(:unknown, :int_args, yields: :slices) },
+        # An Enumerator's own `each` answers what the method it walks answers.
+        Enumerator => { each: rule(:unknown, :block, yields: :items) },
         Kernel => { freeze: rule(:frozen, :made), itself: rule(:same, :any_receiver), nil?: rule(:boolean, :any_receiver),
+                    then: rule(:block_result, :any_receiver, :block, yields: :receiver),
                     dup: rule(:copy, :core_kind) },
         Math.singleton_class => %i[sqrt sin cos atan2 hypot].to_h { |name| [name, rule(:float, :number_args, :any_receiver)] },
         BasicObject => { :! => rule(:boolean, :any_receiver), :== => rule(:boolean, :any_receiver), equal?: rule(:boolean, :any_receiver) },
@@ -97,15 +124,22 @@ module VBlank
       # A method or block being read: what `self` is, the names its own locals have (+own+), what each
       # holds so far, each read's [name, Type] as it was assumed, the modules it is written in, the
       # method it is (for `super`) and its +parameters+ ([positional names, keyword names]), what
-      # `return` gives, and the `next` and `break` met (+leaves+).
-      Frame = Struct.new(:self_type, :own, :locals, :assumed, :nesting, :method, :parameters, :returns, :leaves)
+      # `return` gives, what each `break` and `next` hands on (+breaks+, +nexts+), whether the
+      # call handed the method a block (+blocked+), and the Types each `yield` handed it (+yields+).
+      Frame = Struct.new(:self_type, :own, :locals, :assumed, :nesting, :method, :parameters, :returns, :breaks, :nexts, :blocked, :yields)
+
+      # A method of the game's read once: what it was read with (+key+), what it gives, the Types of
+      # its yields, and whether the reading of it has ended (+done+).
+      Entered = Struct.new(:key, :type, :yields, :done)
 
       # +builder+ is the game's builder, +self_object+ the once's `self`, +nesting+ the modules its block
       # is written in, and +outer+ gives what a local of the code around the block holds, or one of
       # +missing+ where it holds none the reading can take.
-      def initialize(builder:, self_object:, nesting:, outer:, missing:)
+      # With +blocks+ false, none of `yield`, `block_given?`, `enum_for` or `then` is on the list.
+      def initialize(builder:, self_object:, nesting:, outer:, missing:, blocks: true)
+        @blocks = blocks
         @builder = builder
-        @top = Frame.new(known(self_object), [], {}, [], nesting, nil, [[], []], [], [])
+        @top = Frame.new(known(self_object), [], {}, [], nesting, nil, [[], []], [], [], [], false, [])
         @outer = outer
         @missing = missing
         @fields = {}
@@ -117,7 +151,9 @@ module VBlank
       def reason(node)
         catch(:disallowed) do
           @top.own = node.is_a?(Prism::BlockNode) ? node.locals : []
-          value(node.is_a?(Prism::BlockNode) ? node.body : node, @top)
+          given = value(node.is_a?(Prism::BlockNode) ? node.body : node, @top)
+          given = @top.nexts.reduce(given) { |one, other| join(one, other) }
+          disallow!("keeps an Enumerator") if kind_of(given) == Enumerator
           check_assumed!(@top.assumed) { |name| @top.locals.fetch(name, UNSET) }
           check_assumed!(@field_reads) { |key| @fields.fetch(key, UNSET) }
           nil
@@ -152,11 +188,27 @@ module VBlank
 
       def same?(one, other)
         return one.equal?(other) if one.nil? || other.nil? || UNSET.equal?(one) || UNSET.equal?(other)
+        # What each of several yielded values is.
+        return one.is_a?(Array) && other.is_a?(Array) && one.size == other.size && one.zip(other).all? { |x, y| same?(x, y) } if one.is_a?(Array) || other.is_a?(Array)
 
         one.kind == other.kind && one.object.equal?(other.object) && one.held == other.held && same?(one.item, other.item)
       end
 
-      def join(one, other) = UNSET.equal?(one) || same?(one, other) ? other : nil
+      def join(one, other)
+        return other if UNSET.equal?(one) || same?(one, other)
+        return one if UNSET.equal?(other)
+
+        refuse_kept_enumerator!(one)
+        refuse_kept_enumerator!(other)
+        nil
+      end
+
+      # An Enumerator may be what a call is asked of, or what a method answers, and nothing else:
+      # kept anywhere, or handed on, it can be walked where this reading does not see it.
+      def refuse_kept_enumerator!(type)
+        disallow!("keeps an Enumerator") if kind_of(type) == Enumerator
+        type
+      end
 
       def plain?(type) = PLAIN.include?(kind_of(type))
       def readable?(type) = type.is_a?(Type) && type.held != :held
@@ -168,7 +220,7 @@ module VBlank
       def value(node, frame)
         case node
         when nil then of(NilClass)
-        when Prism::StatementsNode then node.body.map { |each| value(each, frame) }.last
+        when Prism::StatementsNode then statements(node, frame)
         when Prism::ParenthesesNode then value(node.body, frame)
         when Prism::BeginNode
           disallow!("uses `rescue` or `ensure`") if node.rescue_clause || node.ensure_clause || node.else_clause
@@ -187,14 +239,20 @@ module VBlank
         when Prism::RangeNode then range(node, frame)
         when Prism::SelfNode then frame.self_type
         when Prism::IfNode, Prism::UnlessNode
+          return given_block_side(node, frame) if asks_block_given?(node.predicate, frame)
+
           value(node.predicate, frame)
           either([node.statements, node.is_a?(Prism::IfNode) ? node.subsequent : node.else_clause], frame)
         when Prism::ElseNode then value(node.statements, frame)
         when Prism::AndNode, Prism::OrNode then either([node.left, node.right], frame)
         when Prism::WhileNode, Prism::UntilNode
+          breaks = frame.breaks.size
+          nexts = frame.nexts.size
           value(node.predicate, frame)
           value(node.statements, frame)
-          of(NilClass)
+          frame.nexts.slice!(nexts..)
+          # A `break` gives the loop a value of its own.
+          frame.breaks.slice!(breaks..).empty? ? of(NilClass) : nil
         when Prism::CaseNode then case_value(node, frame)
         when Prism::ReturnNode, Prism::NextNode, Prism::BreakNode then leave(node, frame)
         when Prism::LocalVariableReadNode then read_local(node.name, frame)
@@ -216,6 +274,7 @@ module VBlank
         when Prism::IndexOperatorWriteNode then index_operator_write(node, frame)
         when Prism::MultiWriteNode then multi_write(node, frame)
         when Prism::SuperNode, Prism::ForwardingSuperNode then super_call(node, frame)
+        when Prism::YieldNode then yielding(node, frame)
         else disallow!("uses `#{node.slice[/\A[\w@$:]+|\A\S+/]}`, which a once that runs while the game builds cannot use")
         end
       end
@@ -233,7 +292,61 @@ module VBlank
         given
       end
 
-      def either(paths, frame) = paths.map { |path| value(path, frame) }.reduce { |one, other| join(one, other) }
+      # What the lines of +node+ give: the last one's. Every line is read, but those after a
+      # `return` that `block_given?` makes certain.
+      #
+      # UNSET says that a line leaves, so it gives no value of its own. It comes from a jump, and
+      # from an `if`, `unless` or `case` each of whose sides is there and ends in one. No other line
+      # gives it: a jump used as a value does not parse, and a block that returns gives nil, a value
+      # not known (#own_block).
+      def statements(node, frame)
+        given = of(NilClass)
+        node.body.each do |line|
+          given = value(line, frame)
+          return UNSET if given_block_return?(line, frame)
+        end
+        given
+      end
+
+      # Is +line+ an `if` or `unless` on `block_given?` whose side taken has a `return` as one of
+      # its lines?
+      def given_block_return?(line, frame)
+        return false unless (line.is_a?(Prism::IfNode) || line.is_a?(Prism::UnlessNode)) && asks_block_given?(line.predicate, frame)
+
+        side = block_given_side(line, frame)
+        side.is_a?(Prism::StatementsNode) && side.body.any?(Prism::ReturnNode)
+      end
+
+      # `block_given?` of the method being read. Ruby's own: a method of the game's by that name is
+      # read as any other.
+      def asks_block_given?(node, frame)
+        @blocks && frame.method && node.is_a?(Prism::CallNode) && node.name == :block_given? && node.receiver.nil? &&
+          node.arguments.nil? && node.block.nil? && rubys?(frame.self_type, :block_given?)
+      end
+
+      def rubys?(receiver, name) = method_of(receiver, name).owner.equal?(Kernel)
+
+      # An `if` or `unless` that asks only whether a block was handed. The call being read says
+      # which side runs, so only that side is read. A method that answers an Enumerator of itself
+      # when it has no block then goes on to its `yield` only where it has one.
+      def given_block_side(node, frame) = value(block_given_side(node, frame), frame)
+
+      def block_given_side(node, frame)
+        other = node.is_a?(Prism::IfNode) ? node.subsequent : node.else_clause
+        frame.blocked == node.is_a?(Prism::IfNode) ? node.statements : other
+      end
+
+      # `yield` in a method of the game's: notes what it hands the block. What the block gives back
+      # is not known.
+      def yielding(node, frame)
+        disallow!("uses `yield`, which a once that runs while the game builds cannot use") unless frame.method && frame.blocked
+        positional, keywords = arguments(node.arguments, frame)
+        disallow!("yields keywords") unless keywords.empty?
+        frame.yields << positional
+        nil
+      end
+
+      def either(paths, frame) = paths.map { |path| refuse_kept_enumerator!(value(path, frame)) }.reduce { |one, other| join(one, other) }
 
       def interpolated(node, frame)
         node.parts.each do |part|
@@ -246,7 +359,7 @@ module VBlank
 
       def items(nodes, frame)
         disallow!("spreads an Array with `*`") if nodes.any?(Prism::SplatNode)
-        nodes.map { |each| value(each, frame) }.reduce(UNSET) { |one, other| join(one, other) }.then { |item| UNSET.equal?(item) ? nil : item }
+        nodes.map { |each| refuse_kept_enumerator!(value(each, frame)) }.reduce(UNSET) { |one, other| join(one, other) }.then { |item| UNSET.equal?(item) ? nil : item }
       end
 
       def hash_literal(elements, frame)
@@ -270,9 +383,25 @@ module VBlank
       end
 
       def leave(node, frame)
-        given = node.arguments ? items(node.arguments.arguments, frame) : of(NilClass)
-        node.is_a?(Prism::ReturnNode) ? frame.returns << given : frame.leaves << node
+        given = answered(node, frame)
+        case node
+        when Prism::ReturnNode then frame.returns << given
+        when Prism::BreakNode then frame.breaks << given
+        else frame.nexts << given
+        end
         UNSET # Nothing after a jump runs, so it gives nothing to join with the paths that do.
+      end
+
+      # What a jump at +node+ hands on: more than one value is an Array of them. `return` with one
+      # value is the answer of a method, which an Enumerator may be.
+      def answered(node, frame)
+        return of(NilClass) unless node.arguments
+
+        values = node.arguments.arguments
+        return of(Array, :made, items(values, frame)) unless values.one? && values.none?(Prism::SplatNode)
+
+        given = value(values.first, frame)
+        node.is_a?(Prism::ReturnNode) ? given : refuse_kept_enumerator!(given)
       end
 
       # --- locals and fields ---
@@ -288,6 +417,7 @@ module VBlank
 
       def write_local(name, type, frame)
         disallow!("changes `#{name}`, a local of the code around it") unless frame.own.include?(name)
+        refuse_kept_enumerator!(type)
         frame.locals[name] = join(frame.locals.fetch(name, UNSET), type)
         type
       end
@@ -305,6 +435,7 @@ module VBlank
 
       def write_field(owner, name, type)
         owner.held == :made or disallow!("changes `#{name}` of an object it did not make")
+        refuse_kept_enumerator!(type)
         @fields[[owner.kind, name]] = join(@fields.fetch([owner.kind, name], UNSET), type)
         type
       end
@@ -337,14 +468,84 @@ module VBlank
       # --- calls ---
 
       def call(node, frame)
-        disallow!("calls `#{node.name}` with `&.`") if node.safe_navigation?
+        return of(TrueClass) if asks_block_given?(node, frame)
+
         receiver = node.receiver ? value(node.receiver, frame) : frame.self_type
+        # `&.` calls nothing on nil, and what looks like nil may not be, so there it cannot be read.
+        disallow!("calls `#{node.name}` with `&.` on what may be nil") if node.safe_navigation? && kind_of(receiver) == NilClass
+
         positional, keywords = arguments(node.arguments, frame)
+        breaks = frame.breaks.size
         block = node.block
         disallow!("hands `#{node.name}` a block made elsewhere") if block.is_a?(Prism::BlockArgumentNode)
         explicit = node.receiver && !node.receiver.is_a?(Prism::SelfNode)
-        call_type(receiver, node.name, positional, keywords, block, frame, explicit: explicit)
+        given = enumerator_of(node, receiver, positional, keywords, frame, explicit: explicit) ||
+                call_type(receiver, node.name, positional, keywords, block, frame, explicit: explicit)
+        # A write answers what was written, whatever the writer does, and a `break` in this call's
+        # block answers the call with a value of its own.
+        given = positional.last if node.attribute_write?
+        given = nil if block && !frame.breaks.slice!(breaks..).empty?
+        node.safe_navigation? ? join(given, of(NilClass)) : given
       end
+
+      # `enum_for(:name, ...)` or `to_enum` of a method of the game's on `self`: an Enumerator whose
+      # items are what that method yields when handed a block, so the method is read here. Nil for
+      # any other call, which is then read as a call.
+      def enumerator_of(node, receiver, positional, keywords, frame, explicit:)
+        return unless @blocks && %i[enum_for to_enum].include?(node.name) && !explicit && node.block.nil?
+
+        name, = node.arguments&.arguments
+        return unless name.is_a?(Prism::SymbolNode) && receiver && rubys?(receiver, node.name)
+
+        found = method_of(receiver, name.unescaped.to_sym)
+        disallow!("walks `#{name.unescaped}`, which is not a method of the game's") unless game_method?(found)
+        entered = enter(found, receiver, positional.drop(1), keywords, blocked: true)
+        disallow!("walks `#{found.name}` from inside itself") unless entered.done
+        of(Enumerator, :made, one_item(entered.yields))
+      end
+
+      # What one item of the Enumerator of a method with these +yields+ is, or nil where not known.
+      def one_item(yields)
+        return nil if yields.empty?
+        return of(Yielded, :made, per_value(yields).freeze) if yields.all? { |values| values.size > 1 }
+
+        yields.all?(&:one?) ? together(yields.map(&:first)) : nil
+      end
+
+      # What +count+ parameters take from +several+, one Array or the values of the yields.
+      #
+      # An Array may hold fewer, and give a parameter nil. A call on nil runs no code of the game's,
+      # so each parameter is read as an item, which reads more than runs. That is not so where the
+      # game gave nil a method of its own (#nil_runs_game_code?).
+      def destructure_types(several, count)
+        return Array.new(count) { |at| several.item[at] } if several.kind == Yielded
+
+        Array.new(count, nil_runs_game_code?(several.item) ? nil : several.item)
+      end
+
+      # Did the game give nil a method of its own, of a name the class of +item+ (a Type, or nil)
+      # answers another way? Then a name that is nil, read as that item, runs code the reading does
+      # not see.
+      def nil_runs_game_code?(item)
+        return false unless item
+
+        item.kind.public_instance_methods.any? do |name|
+          next false unless NilClass.public_method_defined?(name)
+
+          found = NilClass.instance_method(name)
+          found.owner != item.kind.instance_method(name).owner && game_method?(found) && !found.source_location.first.start_with?(RUBY_LIBRARY)
+        end
+      end
+
+      # What the block's parameters take from +yields+, one Type for each place among the values. A
+      # place that not every yield hands a value is not known.
+      def per_value(yields) = Array.new(yields.map(&:size).max || 0) { |at| together(yields.map { |values| values.fetch(at) { nil } }) }
+
+      # +type+, or nil where it stands for several values, which one place cannot be told from.
+      def drop_value_group(type) = kind_of(type) == Yielded ? nil : type
+
+      # The one Type that is every one of +types+, or nil.
+      def together(types) = types.reduce(UNSET) { |one, other| join(one, other) }.then { |type| UNSET.equal?(type) ? nil : type }
 
       # `list[at] += given`: read and written as `[]` and `[]=`, by the rules of each.
       def index_operator_write(node, frame)
@@ -387,6 +588,7 @@ module VBlank
           else positional << value(argument, frame)
           end
         end
+        [*positional, *keywords.values].each { |type| refuse_kept_enumerator!(type) }
         [positional, keywords]
       end
 
@@ -397,7 +599,7 @@ module VBlank
         found = method_of(receiver, name)
         visibility = found.owner.private_method_defined?(name) || found.owner.protected_method_defined?(name)
         disallow!("calls `#{name}`, which is private") if explicit && visibility
-        return game_method(found, receiver, positional, keywords, block) if game_method?(found)
+        return game_method(found, receiver, positional, keywords, block, frame) if game_method?(found)
         return declaration(name, block, frame) if receiver.object.equal?(@builder) && !ruby_own?(found)
 
         pack_lookup = found.owner == DSL::DataPack && name == :[]
@@ -482,9 +684,11 @@ module VBlank
 
       def core_call(found, receiver, name, positional, keywords, block, frame)
         rule = CORE[found.owner]&.[](name)
+        rule = nil if rule&.gives == :block_result && !@blocks
         rule && keywords.empty? or disallow!("calls `#{name}`, which a once that runs while the game builds cannot call")
-        [Enumerable, Comparable].include?(found.owner) && ![Array, Range, Hash, Integer, Float].include?(receiver.kind) and
+        [Enumerable, Comparable].include?(found.owner) && ![Array, Range, Hash, Integer, Float, Enumerator].include?(receiver.kind) and
           disallow!("calls `#{name}` of a class that walks itself its own way")
+        disallow!("walks an Enumerator it did not make") if receiver.kind == Enumerator && receiver.held != :made
         refuse_contents_read!(receiver, name, rule) unless receiver.held == :made || rule.needs.include?(:any_receiver)
         disallow!("hands `#{name}` a block") if block && !rule.yields
         yielded = yielded(rule.yields, receiver)
@@ -495,6 +699,8 @@ module VBlank
         needs.each { |need| need_met?(need, receiver, positional, block) or disallow!("calls `#{name}` with what it cannot read") }
         given = block ? own_block(block, frame, yielded) : nil
         disallow!("adds up what may add itself its own way") if needs != rule.needs && !plain?(given)
+        # Items of another kind than numbers stop the game with Ruby's TypeError.
+        given = receiver.item if rule.gives == :sum && !block
         gives(rule.gives, receiver, positional, given)
       end
 
@@ -502,6 +708,7 @@ module VBlank
         case need
         when :no_args then positional.empty?
         when :no_block then block.nil?
+        when :block then !block.nil?
         when :plain_args then positional.all? { |each| plain?(each) }
         when :number_args then positional.all? { |each| [Integer, Float].include?(kind_of(each)) }
         when :int_args then positional.all? { |each| kind_of(each) == Integer }
@@ -522,7 +729,7 @@ module VBlank
       def yielded(yields, receiver)
         yields = :pairs if receiver.kind == Hash && yields == :items
         { items: [receiver.item], item_index: [receiver.item, of(Integer)], ints: [of(Integer)], pairs: [nil, receiver.item],
-          slices: [of(Array, :made, receiver.item)], nil => [] }.fetch(yields)
+          slices: [of(Array, :made, receiver.item)], receiver: [receiver], nil => [] }.fetch(yields)
       end
 
       def gives(gives, receiver, positional, given)
@@ -530,7 +737,7 @@ module VBlank
         when :same then receiver
         when :frozen then receiver.with(held: :fixed)
         when :boolean then of(TrueClass) # true and false answer the same methods of the list
-        when :item then receiver.item
+        when :item then item_answer(receiver, positional)
         when :int then of(Integer)
         when :float then of(Float)
         when :string then of(String, :made)
@@ -538,14 +745,24 @@ module VBlank
         when :list_items then of(Array, :made, receiver.item)
         when :bytes then of(Array, :made, of(Integer))
         when :mapped then of(Array, :made, given)
+        when :block_result then given
         when :copy then of(receiver.kind, :made, receiver.item)
         when :rows then of(Array, :made, of(Array, :made, receiver.item))
         # Ruby flattens what answers to_ary, so the items flattened must be plain or Arrays of plain ones.
         when :flat then plain?(receiver.item) || plain?(receiver.item&.item) ? of(Array, :made, nil) : disallow!("flattens what may run code of the game's")
         when :unknown then nil
-        when :sum then given || receiver.item # Items of another kind than numbers stop the game with Ruby's TypeError
+        when :sum then drop_value_group(given)
         else [receiver, *positional].all? { |each| kind_of(each) == Integer } ? of(Integer) : of(Float) # :number
         end
+      end
+
+      # What a call that gives an item of +receiver+ answers. With two values, `fetch` of a Hash
+      # answers an item or the default, and `[]` of an Array answers an Array of its items.
+      def item_answer(receiver, positional)
+        item = drop_value_group(receiver.item)
+        return item if positional.size < 2
+
+        receiver.kind == Hash ? join(item, positional.last) : of(Array, :made, item)
       end
 
       def core_operator(receiver, operator, argument, frame)
@@ -563,14 +780,19 @@ module VBlank
                 end
         if names.size > 1 && yielded.size == 1
           # Ruby spreads one Array handed to a block of several parameters over them.
-          kind_of(yielded.first) == Array or disallow!("takes more from a block than it is handed")
-          yielded = Array.new(names.size, yielded.first.item)
+          [Array, Yielded].include?(kind_of(yielded.first)) or disallow!("takes more from a block than it is handed")
+          yielded = destructure_types(yielded.first, names.size)
         end
+        yielded = yielded.map { |type| drop_value_group(type) }
         type = in_block_scope(frame, block.locals | names) do
           names.each_with_index { |name, at| write_local(name, yielded[at], frame) }
-          leaves = frame.leaves.size
+          nexts = frame.nexts.size
           given = value(block.body, frame)
-          frame.leaves.size == leaves ? given : nil
+          # A `next` gives the block's answer too.
+          given = frame.nexts.slice!(nexts..).reduce(given) { |one, other| join(one, other) }
+          # What yields to a block can keep what it gives, so it is held to the rule of an item.
+          refuse_kept_enumerator!(given)
+          UNSET.equal?(given) ? nil : given
         end
         type
       end
@@ -611,7 +833,7 @@ module VBlank
         init = InitializeWatch.written_initialize(kind)
         simple = keywords.empty? && block.nil?
         if rubys && game_method?(init) || [Struct, Data].any? { |base| kind < base } && ruby_own?(new_of(kind))
-          game_method?(init) ? game_method(init, made, positional, keywords, block) : set_members(made, positional, keywords)
+          game_method?(init) ? (block ? disallow!("hands `new` a block") : game_method(init, made, positional, keywords, nil, frame)) : set_members(made, positional, keywords)
         elsif rubys && kind == Array && init.owner == Array && (keywords.keys - %i[capacity width fast]).empty? &&
               keywords.values.all? { |each| plain?(each) } && positional.size <= (block ? 1 : 2) &&
               positional.first(1).all? { |each| kind_of(each) == Integer }
@@ -644,26 +866,66 @@ module VBlank
         made
       end
 
-      # A `def` of the game's +found+, called on +receiver+ with +positional+ and +keywords+: read once for each
-      # self and arguments, and what it gives.
-      def game_method(found, receiver, positional, keywords, block)
-        disallow!("hands `#{found.name}` a block") if block
-        key = [found, receiver, positional, keywords]
-        entered = @entered.find { |each| each.first.first == found && same_key?(each.first, key) }
-        return entered.last if entered
+      # A `def` of the game's +found+, called on +receiver+ with +positional+ and +keywords+: read
+      # once for each self and arguments, and what it gives. A block handed to it is read in
+      # +frame+, where it is written, given what the method yields.
+      def game_method(found, receiver, positional, keywords, block, frame)
+        disallow!("hands `#{found.name}` a block") if block && !@blocks
+        entered = enter(found, receiver, positional, keywords, blocked: !block.nil?)
+        return entered.type unless block
 
-        record = [key, nil]
+        disallow!("hands `#{found.name}` a block, and `#{found.name}` calls itself") unless entered.done
+        yielded = per_value(entered.yields)
+        own_block(block, frame, yielded.empty? ? [nil] : yielded)
+        entered.type
+      end
+
+      def enter(found, receiver, positional, keywords, blocked:)
+        key = [found, receiver, positional, keywords, blocked]
+        refuse_new_items_inside!(found, key)
+        entered = @entered.find { |each| each.key.first == found && same_key?(each.key, key) }
+        return entered if entered
+
+        record = Entered.new(key, nil, [], false)
         @entered << record
         tree = method_tree(found)
-        frame = Frame.new(receiver, tree.node.locals, {}, [], tree.nesting, found, [[], []], [], [])
+        frame = Frame.new(receiver, tree.node.locals, {}, [], tree.nesting, found, [[], []], [], [], [], blocked, record.yields)
         parameters(tree.node.parameters, positional, keywords, frame)
         type = value(tree.node.body, frame)
         check_assumed!(frame.assumed) { |name| frame.locals.fetch(name, UNSET) }
-        record[1] = frame.returns.reduce(type) { |one, other| join(one, other) }
+        record.type = frame.returns.reduce(type) { |one, other| join(one, other) }
+        record.done = true
+        record
+      end
+
+      # A method entered again from inside itself can be handed an Array of an Array, without end,
+      # and an inner call can add to an Array that the call outside still takes to hold what it
+      # held. So it is followed only where what each Array and Hash it is given holds is what it was
+      # in the reading outside. Other values make only so many readings, so the reading ends.
+      def refuse_new_items_inside!(found, key)
+        reading = @entered.find { |each| each.key.first == found && !each.done }
+        return unless reading
+
+        same?(item_shapes(reading.key), item_shapes(key)) or disallow!("calls `#{found.name}` from inside itself with another kind of value")
+      end
+
+      # What the receiver and each argument of +key+ holds, as shapes.
+      def item_shapes(key)
+        _, receiver, positional, keywords, = key
+        [receiver, *positional, *keywords.values].map { |type| shape_of(type.item) if type.is_a?(Type) }
+      end
+
+      # +type+ with no word of which object it is. The values of a +Yielded+ are an Array.
+      def shape_of(type)
+        case type
+        when Type then type.with(object: ANY, item: shape_of(type.item))
+        when Array then type.map { |each| shape_of(each) }
+        else type
+        end
       end
 
       def same_key?(one, other)
-        same?(one[1], other[1]) && one[2].size == other[2].size && one[2].zip(other[2]).all? { |a, b| same?(a, b) } &&
+        one[4] == other[4] && same?(one[1], other[1]) && one[2].size == other[2].size && one[2].zip(other[2]).all? { |a, b| same?(a, b) } &&
           one[3].keys == other[3].keys && one[3].all? { |name, type| same?(type, other[3][name]) }
       end
 
@@ -700,13 +962,14 @@ module VBlank
       def super_call(node, frame)
         above = InitializeWatch.unwrapped(frame.method.super_method) or disallow!("calls `super` with no method above")
         disallow!("hands `super` a block") if node.block
+        disallow!("calls `super` from a method handed a block") if frame.blocked
         positional, keywords =
           if node.is_a?(Prism::ForwardingSuperNode)
             [frame.parameters.first.map { |name| read_local(name, frame) }, frame.parameters.last.to_h { |name| [name, read_local(name, frame)] }]
           else
             arguments(node.arguments, frame)
           end
-        return game_method(above, frame.self_type, positional, keywords, nil) if game_method?(above)
+        return game_method(above, frame.self_type, positional, keywords, nil, frame) if game_method?(above)
         return set_members(frame.self_type, positional, keywords) if [Struct, Data].include?(above.owner)
         return frame.self_type if above.owner == BasicObject && positional.empty? && keywords.empty?
 

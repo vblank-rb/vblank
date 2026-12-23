@@ -48,7 +48,7 @@ module VBlank
 
       # Ruby's own methods that read no field of the object they are asked of.
       READ_NO_FIELD = %i[class nil? is_a? kind_of? instance_of? === == != ! equal? eql? hash object_id __id__ respond_to? frozen?
-                         itself initialize singleton_class respond_to_missing? method_missing].freeze
+                         itself initialize singleton_class respond_to_missing? method_missing block_given? enum_for to_enum].freeze
 
       # +places+ are the build's (Places), and +place+ is where the once is. The fields make-onces set that it
       # reads, each [object, name], go in +read+.
@@ -58,7 +58,14 @@ module VBlank
         @read = read
         # The fields, each [object, name], that a once may read while Ruby has nil in them.
         @watched = places.watched_fields
+        # The same, the names by object: every call of Ruby's own asks it, and there is a field or
+        # more for each part of a kind.
+        @watched_names = {}.compare_by_identity
+        @watched.each { |object, name| (@watched_names[object] ||= []) << name }
         @trees = {}
+        # The methods and blocks this run has held to the played places, by the object each ran on
+        # (#refuse_played_frame!).
+        @checked = {}
         # Objects whose `initialize` the watched code ran: the game has no hold on them yet, so a
         # room's class does not make them played.
         @made_here = {}.compare_by_identity
@@ -115,6 +122,15 @@ module VBlank
       def refuse_played_frame!(point)
         reads = frame_reads(point) or return
         receiver = point.self
+        binding = point.binding
+        # A once changes no object setup made, so what a method reaches from its object stays as it
+        # was while the once runs, where the values it is given hold nothing. Without this, a method
+        # asked of every cell of a map reads the whole map again at each cell.
+        repeats = same_check_again?(receiver, reads, binding)
+        checked = @checked[[point.path, point.lineno, point.event]] ||= {}.compare_by_identity
+        return if repeats && checked.key?(receiver)
+
+        checked[receiver] = true if repeats
         reached = reads.locals.find { |name| @places.played_local_named?(point.path, name) }
         reached ||= reads.fields.find { |name| @places.played_field?(receiver, name) }
         raise Once::ReachesPlayed, "reads `#{reached}`, which the game changes as it plays" if reached
@@ -122,7 +138,6 @@ module VBlank
         # An `initialize` sets the fields of an object no line holds yet. A block written in one may run later.
         reads.read_fields.each { |name| note_read!(receiver, name) } unless point.event == :call && point.method_id == :initialize
 
-        binding = point.binding
         roots = reads.looked_up.filter_map { |written| SetupWatch.looked_up_root(binding, written) }
         reads.locals.each { |name| roots << [binding.local_variable_get(name), [name]] if binding.local_variable_defined?(name) }
         reads.fields.each { |name| roots << [Places.field_start(receiver, name), [name]] }
@@ -132,6 +147,20 @@ module VBlank
         raise Once::ReachesPlayed, "reaches #{found}, which the game changes as it plays" if found
       end
 
+      # Does a second check of this method or block on +receiver+ find what the first one did?
+      def same_check_again?(receiver, reads, binding)
+        return false unless reads.locals.all? { |name| !binding.local_variable_defined?(name) || holds_nothing?(binding.local_variable_get(name)) }
+
+        !@made_here.key?(receiver) && !!@places.path_of(receiver)
+      end
+
+      def holds_nothing?(value)
+        case value
+        when Integer, Float, Symbol, NilClass, TrueClass, FalseClass then true
+        else false
+        end
+      end
+
       def note_made_here!(point)
         @made_here[point.self] = true if point.method_id == :initialize && %i[return c_return].include?(point.event)
       end
@@ -139,8 +168,8 @@ module VBlank
       # A method of Ruby's own asked of an object with a watched field: the reader of one, or one that may read
       # them all (`dup`, `inspect`).
       def refuse_watched_read!(point)
-        names = @watched.filter_map { |object, name| name if object.equal?(point.self) }
-        return if names.empty? || READ_NO_FIELD.include?(point.method_id) || point.method_id.end_with?("=")
+        names = @watched_names[point.self]
+        return if names.nil? || READ_NO_FIELD.include?(point.method_id) || point.method_id.end_with?("=")
 
         read = :"@#{point.method_id}"
         names.each { |name| note_read!(point.self, name) if name == read || !reader?(point) }
@@ -201,15 +230,18 @@ module VBlank
         raise Once::ReachesPlayed, "asks `#{point.method_id}`, which the game answers as it plays"
       end
 
-      # What the method or block +point+ entered reads: every `def`, block and lambda that starts
-      # on its line, or nil where its file cannot be read.
+      # What the method or block +point+ entered reads, or nil where its file cannot be read: of the
+      # `def`s, blocks and lambdas that start on its line, those of its own kind. A block on the
+      # line of a one-line `def` does not read what the rest of that `def` does.
       def frame_reads(point)
         path = point.path
-        @trees.fetch([path, point.lineno]) do |key|
+        @trees.fetch([path, point.lineno, point.event]) do |key|
           @trees[key] =
             if File.file?(path)
               openings = Source.openings_by_line(path).fetch(point.lineno, [])
-              openings.map { |opening| SetupWatch.reads_of(opening.node) }.reduce { |one, other| merged(one, other) }
+              blocks, defs = openings.partition { |opening| !opening.node.is_a?(Prism::DefNode) }
+              kind = point.event == :b_call ? blocks : defs
+              (kind.empty? ? openings : kind).map { |opening| SetupWatch.reads_of(opening.node) }.reduce { |one, other| merged(one, other) }
             end
         end
       end

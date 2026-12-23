@@ -280,7 +280,8 @@ module VBlank
         return logical_write_item(node) if @builder.once_played?(site)
 
         hash, key = once_item_hash_and_key(node)
-        return logical_write_item(node) unless hash
+        # Setup code has no loop or pass to jump out of.
+        return logical_write_item(node) unless hash && !leaving_jump(node.value)
 
         kept = hash[key]
         return kept if kept
@@ -384,10 +385,15 @@ module VBlank
       # The code of the once or the make-once at +node+ that runs as setup.
       def once_code(node) = node.is_a?(Prism::CallNode) ? node.block : node.value
 
-      # Why the once at +node+, whose setup code would run in +binding+, does what only the game playing can
-      # do, read from its code (OnceAllowList), or nil where it may run while the game builds.
+      # Why the once at +node+, whose setup code would run in +binding+, does what only the game
+      # playing can do, read from its code (OnceAllowList), or nil where it may run while the game
+      # builds.
+      #
+      # The `||=` of an item runs while building with none of the calls that hand a block on: the
+      # build does not yet know which lines read the item before it is asked for, or what the right
+      # side was worked out from, as it does for a field.
       def allow_list_reason(node, binding)
-        OnceAllowList.new(builder: @builder, self_object: @self, nesting: @found.nesting,
+        OnceAllowList.new(builder: @builder, self_object: @self, nesting: @found.nesting, blocks: !node.is_a?(Prism::IndexOrWriteNode),
                           outer: ->(name) { local_held(name, binding) }, missing: [PLAYED_LOCAL, NOT_A_LOCAL]).reason(once_code(node))
       end
 
