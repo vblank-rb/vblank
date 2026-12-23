@@ -163,6 +163,15 @@ class TestNewProject < Minitest::Test
     end
   end
 
+  def test_the_readme_lines_up_the_comments_beside_its_commands
+    project("sample-game", folder: "sample-game") do |folder, _out, _dir|
+      lines = File.read(File.join(folder, "README.md")).lines.grep(/^    bundle [^#]*# /)
+
+      assert_equal 3, lines.size
+      assert_equal 1, lines.map { |line| line.index("#") }.uniq.size, lines.join
+    end
+  end
+
   def test_a_dos_game_is_given_no_command_its_console_lacks
     project("checkers", "--consoles", "dos") do |folder, _out, _dir|
       notes = %w[README.md AGENTS.md].map { |file| File.read(File.join(folder, file)) }.join
