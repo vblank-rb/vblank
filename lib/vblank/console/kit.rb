@@ -682,6 +682,15 @@ module VBlank
       def load_emulator! = Diagnostics::Emulator.load_dos!
       def screen_questions = Diagnostics::ScreenQuestions
 
+      # DOSBox saves no state of the machine, so a DOS program has no snapshot to keep.
+      # A snapshot is kept under the emulator's build, which is asked for first, so a run that
+      # wants one is told so here, before anything is played or written.
+      def emulator_build
+        raise ArgumentError, "A DOS program has no snapshot, because its emulator cannot save the state of " \
+                             "the machine. To start deep in the tape, remove `snapshots:`. The program " \
+                             "is then played to the start."
+      end
+
       # Its build is not measured (Kit#measured_builds?, left false): a program's code is one segment with no
       # quick memory to fill, so running the game would choose nothing. A profile is asked for by
       # `rom.profile` (Diagnostics::DOSProfiler), and works from the record the build keeps
