@@ -16,16 +16,20 @@
 # Ruby number. That one habit is most of what fitting a game to several consoles takes, and there
 # is ONE game loop.
 #
-# The rest is a choice the game makes while it is built, by asking `built_for?(:snes)` or
-# `built_for?(:dos)`. It is a plain Ruby true or false, worked out once, before any of the game
-# runs, so each console's cartridge holds only what that console was given:
+# The rest is a choice for each console, made while the game is built, and all of it is in one
+# table, FOR_CONSOLE: a line for each console, with a name for each value. The game finds its line
+# once, by asking `built_for?`, and reads the values from then on. So each console's cartridge holds
+# only what that console was given:
 #
 #   - The Super Nintendo's title says SUPER BOUNCE, as its games liked to.
 #   - The Super Nintendo's cartridge has no tune. A game whose music is long recordings might do
 #     this, since a Super Nintendo keeps every sound it plays in 64 kilobytes of its own memory.
 #     Here the tune is a few notes, and it is left out only to show how.
 #   - DOS's program has a second ball going the other way, added only to show how. The game loop
-#     moves however many balls the setting at the top made, so it is the same code on every console.
+#     moves however many balls the table gave, so it is the same code on every console.
+#
+# Ask first what a console can do, where that answers the question (`console.list_colors`,
+# `console.sprites`): none of these three is such a question, so they are in the table.
 #
 # The game as C, in a web page or as Ruby (`vblank run`) answers for the console it was built as,
 # so all of them play the same game that console's cartridge does.
@@ -49,6 +53,17 @@ module Everywhere
   # How far each ball moves a pass, right and down. A negative number goes left or up.
   BALL_SPEEDS = [[2, 1], [-2, 2]].freeze
 
+  # What one console's build is given.
+  ForConsole = Data.define(:title, :tune, :balls)
+
+  FOR_CONSOLE = {
+    gba: ForConsole.new(title: "BOUNCE", tune: true, balls: 1),
+    gbc: ForConsole.new(title: "BOUNCE", tune: true, balls: 1),
+    snes: ForConsole.new(title: "SUPER BOUNCE", tune: false, balls: 1),
+    genesis: ForConsole.new(title: "BOUNCE", tune: true, balls: 1),
+    dos: ForConsole.new(title: "BOUNCE", tune: true, balls: 2)
+  }.freeze
+
   # One ball: its picture and the numbers that say where it is and how fast it moves.
   Ball = Struct.new(:sprite, :x, :y, :dx, :dy)
 
@@ -58,15 +73,11 @@ module Everywhere
     enable_sound
     sound_driver
 
-    # --- What this console gets: choices made once, while the game is built ---
-    super_nintendo = built_for?(:snes)
-    title = super_nintendo ? "SUPER BOUNCE" : "BOUNCE"
-    music = !super_nintendo
-    # DOS is given a second ball, only to show `built_for?(:dos)`.
-    ball_count = built_for?(:dos) ? 2 : 1
+    # --- What this console gets: its line of the table, found once, while the game is built ---
+    here = FOR_CONSOLE.find { |console, _| built_for?(console) }.last
 
     define_sound :click, frequency: 660, duty: :quarter, decay: :fast
-    if music
+    if here.tune
       song :tune do
         tempo 120
         note :C4, :eighth
@@ -79,20 +90,20 @@ module Everywhere
     # --- Laid out from the screen this build is for ---
     right  = screen_width - BALL_SIZE  # the furthest right a ball's corner can go
     bottom = screen_height - BALL_SIZE # ...and the furthest down
-    draw_text title, :center, TITLE_ROW, :yellow
+    draw_text here.title, :center, TITLE_ROW, :yellow
 
     image(:ball, "#" => :white, "." => :transparent) { BALL }
-    # A Ball for each ball the console is given. The Array is Ruby's, made while the game is built, so
-    # the loop below is written out once for each ball.
-    balls = Array.new(ball_count) do |i|
+    # A Ball for each ball the console is given. The Array is Ruby's, made while the game is
+    # built, so the loop below is written out once for each ball.
+    balls = Array.new(here.balls) do |i|
       dx, dy = BALL_SPEEDS[i]
       Ball.new(sprite(:ball, at: [screen_width / 2, screen_height / 2]),
                screen_width / 2, screen_height / 2, dx, dy)
     end
 
-    # The loop is the same on every console: it moves however many balls the settings above made.
+    # The loop is the same on every console: it moves however many balls the table gave.
     game_loop do
-      play_song :tune if music
+      play_song :tune if here.tune
 
       balls.each do |ball|
         ball.x += ball.dx

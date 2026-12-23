@@ -56,6 +56,32 @@ In that folder, read:
 All the pages together are about 200,000 words. Open only the pages that you need.
 The same reference is at https://vblank.app/docs/.
 
+## A game for several consoles
+
+The screens are different sizes, and some consoles can do less. Do these three
+things, in this order:
+
+1. Lay the game out from `screen_width` and `screen_height`. Do not write the
+   numbers of one screen.
+2. Ask what the console can do, not which console it is: `console.list_colors`,
+   `console.sprites`, `console.backgrounds`, `console.blends`.
+3. Put what is left in one table, with a line for each console of the game: a
+   `Data` with a name for each value. Find the line once, then read its values.
+   No other part of the game asks which console it is.
+
+```ruby
+Cut = Data.define(:title, :tune)
+CUTS = {
+<%- project.consoles.each do |console| -%>
+  <%= console %>: Cut.new(title: "BOUNCE", tune: true),
+<%- end -%>
+}.freeze
+
+# in the game block
+here = CUTS.find { |console, _| built_for?(console) }.last
+draw_text here.title, :center, 8, :white
+```
+
 ## How to write the game
 
 - Game code is plain Ruby: variables, `if`, loops, Arrays, Structs and methods.

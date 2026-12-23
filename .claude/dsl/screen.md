@@ -46,3 +46,34 @@ verb here; the entries after it tell each one in full.
 - `VBlank.game "NAME", consoles: %i[gba] do … end` — **the game built by the compiler from plain Ruby to the IR** (`RubyCompiler`, `docs/plain-ruby-compiler.md` and the pages under `docs/plain-ruby-compiler/`), the only way a game builds; `plain_ruby:` was removed and is an ArgumentError. Setup runs as real Ruby; the blocks of the game verbs (`game_loop`, `scene`, `func`, `once_a_frame`, `every`, `after`, `repeat`, `each_pass`) are compiled from their Prism tree with the real objects setup made in hand, and a local of setup they write is a game variable of that name, starting from what setup left in it. So far the walk builds numbers, fractions, flags and states (a Symbol a place holds is a number given while building), setup locals the game changes (`+=` and `-=` as the variable's own changing words), locals of the pass (a variable of their own where a played test or loop may write them; one first set to a whole number, true or false on a side of a played test is that value on the side, so `draw_number n, left, ...` takes it, and a variable after), `if`, `unless`, `elsif`, `?:`, `case` and `when` (values, ranges, classes, Symbols), `&&`, `||` and `!` with Ruby's truth (a number, 0 too, is true), `while`, `until`, `loop`, `for` and `times`, `upto`, `downto`, `step`, `each` and `each_with_index` over known or played counts (also `each.with_index(n)`, `step(n).each`, a known String's `each_char`, and a block's names that take an Array apart, `|(x, y), at|`, nil past its end), with `break` and `next` (a known count of up to 64 rounds is written out, a longer or played one is a loop the game runs), `every`, `after` and `repeat` written inside, a proc or lambda made on a line of its own in per-frame code and called or handed on with `&` on that pass (one kept past the pass, in a local of setup, a field or an Array, is refused), the methods of the game's own objects (a `def` walked with `self` the real object; `attr_*` methods and Struct members are its fields, and a field per-frame code writes is a variable of that object alone), verbs and handle methods, pure operators on known values, and constants. `/` and `%` on whole numbers are Ruby's, rounding down, and dividing by 0 stops the game with Ruby's words; `division: :toward_zero` on `VBlank.game` rounds toward zero instead. What it does not build yet stops with `RubyCompiler::Refused`, "cannot run on the console yet", naming the line. `eval` and its relatives, `system`, backticks, `require`, a class or method made in per-frame code, and the kinds the node table (`RubyCompiler::NodeTable`) refuses stop with the one compiler error, three lines: the file and line and "cannot run on the console", why, and "To fix this". A constant in per-frame code keeps today's rule and words, and `allow:` lets one through; `File`, `Dir`, `IO`, `Thread`, `Ractor`, `Fiber`, `Time`, `Date`, `DateTime` and `Random` have words of their own.
 - `wait_vblank` — wait for the safe window to draw. A `game_loop` already does this each pass, so written straight in a `game_loop` or a `scene` it does nothing, and the build says so once. Anywhere else it is a pause that takes the frame it asks for: in a `repeat`, a `while`, an `if`, `every`, `after` or a `func`. For example, `repeat(3) { wait_vblank }` makes the pass three frames longer. A wait of the game's own moves each `each_pass` job on a step, so `while job.running? do wait_vblank end` ends. A pass that only runs late still takes one step. A `func` the loop calls on every pass that waits each time makes every pass two frames, and the build says so once (`hold_frame` in its place says it is meant). It is refused in `once_a_frame` and in an `each_pass` step. Both run after each wait, so a wait there never ends. Use `hold_frame` there. A wait written in a timer's `on_tick` above the `game_loop` runs in the handler. In a game with a `game_loop`, a wait in a `func` the handler calls is left out, for every caller of the `func`. To place every wait yourself, build with `frame_sync: :manual`.
 - `halt` — stop (branch to self). `debug_halt` — truncate the ROM here (bisecting).
+
+## A game for several consoles
+
+The screens are different sizes, and some consoles can do less. Do these three things, in this
+order.
+
+1. **Lay the game out from `screen_width` and `screen_height`.** Do not write the numbers of one
+   screen.
+2. **Ask what the console can do, not which console it is**: `console.list_colors`,
+   `console.sprites`, `console.backgrounds`, `console.blends`, `console.mixes_by_half`. A game
+   that asks `console.list_colors <= 4` draws its few colours on every console that has few, a
+   console it adds later too.
+3. **Put what is left in one table**, with a line for each console of the game: a `Data` with a
+   name for each value. Find the line once, and read its values in the rest of the game. No other
+   part of the game asks which console it is.
+
+```ruby
+Cut = Data.define(:title, :tune)
+CUTS = {
+  gba: Cut.new(title: "BOUNCE", tune: true),
+  snes: Cut.new(title: "SUPER BOUNCE", tune: false)
+}.freeze
+
+VBlank.game "BOUNCE", consoles: %i[gba snes] do
+  here = CUTS.find { |console, _| built_for?(console) }.last
+  draw_text here.title, :center, 8, :white
+  game_loop {}
+end
+```
+
+Worked example: `examples/everywhere.rb`.
