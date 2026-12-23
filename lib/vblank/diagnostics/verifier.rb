@@ -218,6 +218,13 @@ module VBlank
         @probe.motor_on?
       end
 
+      # The voices a chip's noise generator is playing as this frame ends, on a console that has one
+      # on the voices its recordings play on (the Super Nintendo's).
+      def noise_voices
+        ensure_rendered!
+        @probe.noise_voices
+      end
+
       # Get the 8-bit RGB color at a screen coordinate.
       # @return [Hash] { r:, g:, b: } with 0-255 values
       def pixel(x, y)

@@ -113,14 +113,15 @@ module VBlank
 
       # What a comparison measured of each side: both speakers mixed and each alone, and how many
       # frames its emulator stepped to make them (Verifier#frames_played).
-      Side = Data.define(:mixed, :left, :right, :frames_stepped) do
+      Side = Data.define(:mixed, :left, :right, :frames_stepped, :generated) do
         # The Side of +played+ (a played playthrough or tape: its +game+ and its +frames+), heard
-        # from the frame after +starts_after+.
-        def self.of(played, starts_after = 0)
+        # from the frame after +starts_after+. +generated+ is where a chip's noise generator played
+        # (SoundMatch.compare, +generated:+).
+        def self.of(played, starts_after = 0, generated: [])
           counted = played.frames - starts_after
           by_speaker = SPEAKERS.to_h { |speaker| [speaker, Diagnostics::SoundRecording.heard_in(played.game, frames: counted, speaker: speaker)] }
           new(mixed: Diagnostics::SoundRecording.heard_in(played.game, frames: counted), **by_speaker,
-              frames_stepped: played.game.frames_played)
+              frames_stepped: played.game.frames_played, generated: generated)
         end
       end
       private_constant :Side
@@ -243,7 +244,7 @@ module VBlank
       # judged and the game did not name every one of them as such.
       def self.with_unjudged(compared, voices, not_judged)
         mixed = compared.mixed
-        return compared if voices.empty? || mixed.judged.positive? || mixed.not_compared.empty?
+        return compared if voices.empty? || mixed.judged.positive? || mixed.not_compared.none?(&:too_short?)
         return compared if voices.all? { |voice| not_judged.key?(voice) }
 
         found = Diagnostics::SoundMatch::Difference.new(at: mixed.not_compared.first.at, kind: :not_judged, expected: nil, got: voices)
@@ -292,6 +293,7 @@ module VBlank
       # The comparison of two Sides by SoundMatch's rules (+match+ are its settings), the speakers
       # mixed and, where the two are alike, each speaker alone.
       def self.between(sides, match, each_speaker:, hiss: false)
+        match = match.merge(generated: sides.map(&:generated))
         mixed = compare_sound(sides.map(&:mixed), match, hiss)
         found = [never_heard(mixed)].compact + mixed.differences.map { |difference| HeardDifference.new(found: difference) }
         speakers = nil
@@ -561,12 +563,36 @@ module VBlank
           return effects_side(tape, start) if voices == SOUND_EFFECTS
 
           reader = opened(tape, start, voices)
-          tape.presses_within((start + 1)..tape.frames).each do |stretch|
-            reader.step(stretch.frames.size, keys: IR::Buttons.mask(stretch.buttons))
-          end
-          Side.of(Played.new(game: reader, frames: tape.frames), start)
+          generated = step_noting_generator(reader, tape, (start + 1)..tape.frames, voices)
+          Side.of(Played.new(game: reader, frames: tape.frames), start, generated: generated)
         ensure
           reader&.close
+        end
+
+        # +reader+ pressed through +frames+ of +tape+, answering the stretches [from, to] in seconds
+        # after the first of them in which one of +voices+ played a chip's noise generator. A
+        # console whose recording voices can play one is stepped a frame at a time and read after
+        # each (Console::Kit#recording_voices_play_noise?).
+        def step_noting_generator(reader, tape, frames, voices)
+          kit = Console.for(cartridge.console)
+          unless voices && kit.recording_voices_play_noise?
+            step_through(reader, tape, frames)
+            return []
+          end
+
+          seconds = Console.described(cartridge.console).frame_seconds
+          at = 0
+          noisy = false
+          tape.presses_within(frames).flat_map do |stretch|
+            keys = IR::Buttons.mask(stretch.buttons)
+            stretch.frames.size.times.filter_map do
+              was = noisy
+              noisy = reader.step(1, keys: keys).noise_voices.intersect?(voices)
+              span = [(at * seconds).to_f, ((at + 1) * seconds).to_f] if was || noisy
+              at += 1
+              span
+            end
+          end
         end
 
         # A console of this cartridge hearing +voices+ (every voice where nil), on frame +start+ of

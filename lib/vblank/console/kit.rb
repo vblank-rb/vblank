@@ -139,6 +139,10 @@ module VBlank
       # voice of its own.
       def voices_playing_recordings = []
 
+      # Whether one of those voices can play a chip's noise generator instead, which the console's
+      # reader then answers (Diagnostics::Verifier#noise_voices).
+      def recording_voices_play_noise? = false
+
       # A plain refusal of a question about sprites, for a console whose reader cannot answer it.
       def refuse_unreadable_sprites!
         return if reads_back_sprites?
@@ -500,6 +504,7 @@ module VBlank
       def cartridge = Cartridge::SNESROM
       def reading = Diagnostics::SNESReading
       def voices_playing_recordings = Diagnostics::SNESProbe::VOICE_NAMES # Its sound chip plays nothing but recordings
+      def recording_voices_play_noise? = true
       def open_core(path, save_dir:) = Diagnostics::Emulator.open_snes(path, save_dir: save_dir)
       def open_probe(_cartridge, path, save_dir:, multitap: false) = Diagnostics::SNESProbe.new(path, save_dir: save_dir, multitap: multitap)
       def multitap_name = "Super Multitap"

@@ -10,4 +10,32 @@ class TestHeardRecordingsOnTheSuperNintendo < Minitest::Test
   private def console = :snes
 
   private def recording_voice = :voice4 # Where this console's player puts a game's one sample
+
+  # Two builds that strike the same hiss, after playing it different times before: the chip's noise
+  # generator stands elsewhere in its course, so no two of its sounds are alike sample by sample.
+  private def noise_game(first_strike)
+    VBlank.build("HISS", console: console, out: nil, err: nil) do
+      enable_sound
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        noise pitch: :high, decay: :none, volume: 12 if pass == first_strike
+        noise pitch: :high, decay: :none, volume: 0 if pass == 45
+        noise pitch: :high, decay: :none, volume: 12 if pass == 72
+      end
+    end
+  end
+
+  def test_the_noise_generators_sound_is_listed_as_not_compared_and_not_failed_for_pitch
+    Dir.mktmpdir("cartridges") do |folder|
+      path = File.join(folder, "original#{VBlank::Console.for(console).description.extension}")
+      noise_game(17).write(path)
+      tape = VBlank.playthrough("listen") { wait frames: 100 }.play(noise_game(6)).tape
+      compared = VBlank::Playthroughs::HeardComparison.play(tape, noise_game(6), path, hearing: [[:voice3], [:voice3]],
+                                                            each_speaker: false, starting_after: 60)
+
+      assert_predicate compared, :alike?, VBlank::Testing::HeardAlike.difference_message(compared)
+      assert_match "noise generator", VBlank::Playthroughs::HeardReport.not_compared_lines(compared).join(" ")
+    end
+  end
 end

@@ -225,10 +225,23 @@ module VBlank
 
       Difference = Data.define(:at, :kind, :expected, :got)
 
-      # A stretch of a recording's note that no pitch could be read from: where it starts and how
-      # long it is, in seconds. It is neither alike nor different.
-      NotCompared = Data.define(:at, :seconds) do
-        def words = "Not compared: the sound at #{format('%.3f', at)} s is too short to read a pitch from (#{format('%.0f', seconds * 1000)} ms)."
+      # A stretch of a recording's note that no pitch was read from: where it starts, how long it is
+      # in seconds, and +why+ (:too_short, or :noise_generator for a note a chip's noise generator
+      # plays). It is neither alike nor different.
+      NotCompared = Data.define(:at, :seconds, :why) do
+        def initialize(at:, seconds:, why: :too_short) = super
+
+        def too_short? = why == :too_short
+
+        def words
+          "Not compared: the sound at #{format('%.3f', at)} s is #{reason_words} (#{format('%.0f', seconds * 1000)} ms)."
+        end
+
+        private def reason_words
+          return "too short to read a pitch from" if too_short?
+
+          "from the chip's noise generator, which plays no recording"
+        end
       end
 
       # A pitch read over a stretch, and how far it moves between the stretch's two halves.
@@ -285,9 +298,15 @@ module VBlank
       #
       # +recorded:+ says the recordings are of a voice that plays recordings, heard alone. Each note's pitch is then
       # read from its whole course too (#compare_recorded_pitch).
+      #
+      # +generated:+ is, for each recording, the stretches [from, to] in seconds on its own clock in
+      # which the voice heard played a chip's noise generator. A generator's hiss is no recording,
+      # and two right builds find it at different places in its course, so a note that sounds in
+      # such a stretch has no pitch read and is listed as not compared.
       def self.compare(expected, got, max_lag_seconds: MAX_LAG_SECONDS, gain_db: 0.0, hiss: false,
-                      pops: [], harmonics_to_hz: nil, silent_below_db: nil, recorded: false)
-        new(expected, got, max_lag_seconds, Allowances.new(gain_db, hiss, pops, harmonics_to_hz, silent_below_db, recorded)).result
+                      pops: [], harmonics_to_hz: nil, silent_below_db: nil, recorded: false, generated: [[], []])
+        allowances = Allowances.new(gain_db, hiss, pops, harmonics_to_hz, silent_below_db, recorded, generated)
+        new(expected, got, max_lag_seconds, allowances).result
       end
 
       # How loud a stretch of +recording+ is, in decibels from full scale: the standard deviation of
@@ -323,6 +342,7 @@ module VBlank
         @judged = 0
         @not_compared = []
         @note_pairs = []
+        @generated = allowances.generated
         return (@result = silent_result) if allowances.silent_below_db && @sides.all? { |side| side.quiet_after_settling?(allowances.silent_below_db) }
         # The loudness over time lines the two up roughly (within a few blocks of the most they
         # may be apart), and the notes' starts then place the lag to a sample. A rough lag past the
@@ -458,11 +478,25 @@ module VBlank
       # them.
       def compare_recorded_pitch
         @note_pairs.flat_map do |first, second|
+          next list_generated(first) if [first, second].each_with_index.any? { |span, side| generated?(side, span) }
+
           notes = [@sides[0].note_samples(first), @sides[1].note_samples(second)]
           seconds = notes.zip(@sides).map { |samples, side| samples.size.fdiv(side.rate) }
           count = [(seconds.min / RECORDED_STRETCH_SECONDS).floor, 1].max
           Array.new(count) { |at| compare_stretch(first.start, notes, at, count) }.compact
         end
+      end
+
+      # Whether the generator plays on side +side+ at any moment of the note +span+ starts.
+      def generated?(side, span)
+        stop = @sides[side].note_end(span)
+        @generated[side].any? { |from, to| from < stop && to > span.start }
+      end
+
+      # The note +span+ of the first, listed as one the generator plays; nothing else to say of it.
+      def list_generated(span)
+        @not_compared << NotCompared.new(at: span.start, seconds: @sides[0].note_end(span) - span.start, why: :noise_generator)
+        []
       end
 
       # Stretch +at+ of +count+ of a note, the last running to each recording's end of it.
@@ -654,7 +688,7 @@ module VBlank
       # What a caller that knows the console says differs between its two recordings by the make of
       # what played them and not by the sound (SoundMatch.compare says each). Nothing here is
       # assumed.
-      Allowances = Data.define(:gain_db, :hiss, :pops, :harmonics_to_hz, :silent_below_db, :recorded)
+      Allowances = Data.define(:gain_db, :hiss, :pops, :harmonics_to_hz, :silent_below_db, :recorded, :generated)
       private_constant :Allowances
 
       # One recording, read: its envelope, its note starts and the windows of it.
@@ -685,11 +719,14 @@ module VBlank
           decibels(Math.sqrt(first.sum { |sample| (sample - mean)**2 } / first.size)) > silence_level
         end
 
+        # Where the note +span+ starts ends: where it falls silent, or the next note starts, or the
+        # recording ends.
+        def note_end(span) = span.stop || note_spans.find { |other| other.start > span.start }&.start || seconds
+
         # The samples of the note +span+ starts: to where it falls silent or the next note starts,
         # and no further than where it was last within RECORDED_TAIL_DB of the recording's loudest.
         def note_samples(span)
-          following = note_spans.find { |other| other.start > span.start }
-          part = samples_between(span.start, span.stop || following&.start || seconds)
+          part = samples_between(span.start, note_end(span))
           least = (envelope.max || 0.0) * (10**(-RECORDED_TAIL_DB / 20.0))
           last = part.each_slice(@hop).with_index.reduce(0) do |found, (block, at)|
             Math.sqrt(block.sum { |sample| sample * sample } / block.size) > least ? at + 1 : found

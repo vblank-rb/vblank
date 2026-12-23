@@ -410,6 +410,18 @@ class TestSoundMatch < Minitest::Test
     refute_match(/same recording/, result.report)
   end
 
+  # A note the chip's noise generator plays is no recording, so its pitch is not read: it is listed.
+  def test_a_note_the_noise_generator_plays_is_listed_and_not_judged
+    ours = recorded(three_of_a_recording)
+    flat = recorded(three_of_a_recording(cents: -300))
+    result = SoundMatch.compare(ours, flat, recorded: true, generated: [[[0.7, 0.8]], []])
+
+    assert_equal [:noise_generator], result.not_compared.map(&:why)
+    assert_equal 2, result.judged
+    assert_equal 2, result.differences.count { _1.kind == :transposed }, result.report
+    assert_match(/noise generator/, result.report)
+  end
+
   private
 
   # A square struck, stepped down 8 dB after TAIL_STEP seconds and silenced as long after, and then

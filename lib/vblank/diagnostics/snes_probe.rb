@@ -83,6 +83,15 @@ module VBlank
 
       def channels = VOICE_NAMES
 
+      # The voices the chip's noise generator plays in place of their recordings, from NON, a bit
+      # for each voice (fullsnes, "SNES APU DSP Registers").
+      def noise_voices
+        on = sound_registers.getbyte(NOISE_ON_REGISTER)
+        channels.select.with_index { |_, voice| on[voice] == 1 }
+      end
+
+      NOISE_ON_REGISTER = 0x3D
+
       # Hear only the voices +only+ names, or every voice but those +without+ names, from the next
       # sample on, with a block for the length of the block. The others are left out where the chip
       # adds each voice into the mix, and go on running (RubySNESEmulator::Core#silence_voices), so
