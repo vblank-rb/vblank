@@ -6,15 +6,20 @@ module VBlank
       module Checks
         # An error about a sound driver's wake rate or first wake that cannot be counted exactly:
         #
-        # > The sound driver's timer wakes 54.577 times a second. This build cannot count that rate
-        # > exactly against the frame of the Sega Genesis. To fix this, use 54.576995 wakes a second.
-        # > Each wake at that rate is a whole number of the console's cycles.
+        # > The sound driver's timer wakes 54.577 times a second. This build cannot count that
+        # > rate exactly against the frame of the Sega Genesis. To fix this, use 54.576995 wakes a
+        # > second. Each wake at that rate is a whole number of the console's cycles.
         #
-        # The games built as C, JavaScript and Ruby keep the timer in whole units, the smallest that
-        # makes a wake and the first wake whole (SoundTimeline#wake_clock). A rate that is not a
-        # whole number of cycles can need a unit so small that a frame holds more of them than 32
-        # bits count. Those builds refuse it, so every build of the game refuses it the same way,
-        # and a game is never played on one console and refused on another.
+        # A game must play the same on every console and every computer build. A rate that is not
+        # a whole number of the console's cycles can be too fine for some of them to count, so
+        # every build refuses it. Use the rate the message gives, or a first wake on a whole
+        # cycle.
+        #--
+        # The games built as C, JavaScript and Ruby keep the timer in whole units, the smallest
+        # that makes a wake and the first wake whole (SoundTimeline#wake_clock). A rate that is
+        # not a whole number of cycles can need a unit so small that a frame holds more of them
+        # than 32 bits count.
+        #++
         class SoundDriverRateTooFine
           NAME = :sound_driver_rate_too_fine
           PLAIN_NAME = "a sound driver wake rate that cannot be counted exactly"
