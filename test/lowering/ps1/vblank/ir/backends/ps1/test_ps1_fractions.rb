@@ -10,6 +10,7 @@ require "test_helper"
 # divisors near nought, and products and quotients too big for 32 bits.
 class TestPS1Fractions < Minitest::Test
   PS1 = VBlank::IR::Backends::PS1
+  Build = VBlank::IR::Build
 
   # 0x0FFF_FFFF is the biggest number of 28 bits: big enough that its products pass 32 bits at every size
   # of fraction, and not one of the ends of the range, which are here already.
@@ -37,34 +38,32 @@ class TestPS1Fractions < Minitest::Test
       mul8 = 0
       mul31 = 0
       mul32 = 0
-      div0 = 0
-      div1 = 0
-      div8 = 0
-      div31 = 0
       game_loop do
         a = as[i]
         b = bs[i]
         # Sixteen bits, as a game writes it: a Float in a Value, `*` and `/`. A whole number over a
         # fraction is widened by both scales, 32 bits.
         times = fraction_as[i] * fraction_bs[i]
-        over = fraction_as[i] / fraction_bs[i]
-        whole_over = a / fraction_bs[i]
+        # A game's divide of a fraction by nought stops it: those pairs are divided by hand below.
+        over = fraction_as[i] / fraction_bs[i] if b != 0
+        whole_over = a / fraction_bs[i] if b != 0
         mul0 = a.times_fraction(b, fraction_bits: 0)
         mul1 = a.times_fraction(b, fraction_bits: 1)
         mul8 = a.times_fraction(b, fraction_bits: 8)
         mul31 = a.times_fraction(b, fraction_bits: 31)
         mul32 = a.times_fraction(b, fraction_bits: 32)
-        # The DSL divides only at sixteen bits and 32, so the other sizes are the step built by hand.
-        div0 = VBlank::DSL::Value.new(self, VBlank::IR::Build.div_fix(a.node, b.node, 0))
-        div1 = VBlank::DSL::Value.new(self, VBlank::IR::Build.div_fix(a.node, b.node, 1))
-        div8 = VBlank::DSL::Value.new(self, VBlank::IR::Build.div_fix(a.node, b.node, 8))
-        div31 = VBlank::DSL::Value.new(self, VBlank::IR::Build.div_fix(a.node, b.node, 31))
         i += 1
       end
     end
     run = PS1::CheckedRun.new.run(program, frames: PAIRS.length + 1)
 
     assert_operator run[:i], :>=, PAIRS.length, "every pair was worked out"
+  end
+
+  # A game divides only at sixteen bits and 32, and stops at a divisor of nought: every size of
+  # fraction, over every pair, is a tree built by hand.
+  def test_quotients_at_every_size_of_fraction_agree_with_the_interpreter_on_the_awkward_pairs
+    assert_quotients_agree(PAIRS, fraction_bits: [0, 1, 8, 16, 31, 32])
   end
 
   # A divide whose numerator passes 32 bits is worked out a digit of sixteen bits at a time, each digit
@@ -74,29 +73,28 @@ class TestPS1Fractions < Minitest::Test
     random = Random.new(20_261_105)
     size = -> { random.rand(1..31).then { |bits| random.rand(1 << bits) * (random.rand(2).zero? ? 1 : -1) } }
     pairs = Array.new(300) { [size.call, size.call] }.reject { |_, b| b.zero? }
-    program = program_of do
-      screen :bitmap
-      as = table :as, pairs.map(&:first), width: :word
-      bs = table :bs, pairs.map(&:last), width: :word
-      i = 0
-      div16 = 0
-      div26 = 0
-      div31 = 0
-      game_loop do
-        a = as[i]
-        b = bs[i]
-        div16 = VBlank::DSL::Value.new(self, VBlank::IR::Build.div_fix(a.node, b.node, 16))
-        div26 = VBlank::DSL::Value.new(self, VBlank::IR::Build.div_fix(a.node, b.node, 26))
-        div31 = VBlank::DSL::Value.new(self, VBlank::IR::Build.div_fix(a.node, b.node, 31))
-        i += 1
-      end
+    assert_quotients_agree(pairs, fraction_bits: [16, 26, 31])
+  end
+
+  private
+
+  # A pair a pass, each divided at every size in +fraction_bits+, held to the interpreter.
+  def assert_quotients_agree(pairs, fraction_bits:)
+    divides = fraction_bits.map do |bits|
+      Build.set(:"div#{bits}", Build.div_fix(Build.table_get(:as, Build.var_ref(:i)),
+                                             Build.table_get(:bs, Build.var_ref(:i)), bits))
     end
+    program = Build.program(
+      Build.table(:as, pairs.map(&:first), width: :word, signed: true),
+      Build.table(:bs, pairs.map(&:last), width: :word, signed: true),
+      Build.set(:i, 0),
+      Build.loop_(*divides, Build.add(:i, 1), Build.wait_vblank),
+      console: :ps1,
+    )
     run = PS1::CheckedRun.new.run(program, frames: pairs.length + 1)
 
     assert_operator run[:i], :>=, pairs.length, "every pair was worked out"
   end
-
-  private
 
   def program_of(&game)
     builder = Builder.new
