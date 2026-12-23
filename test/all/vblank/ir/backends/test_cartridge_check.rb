@@ -82,6 +82,11 @@ class TestCartridgeCheck < Minitest::Test
     def moments = super.reject { |moment| moment.frame == 3 }
   end
 
+  # The same, reading passes three and four only after the next pass was shown.
+  class ReadLate < CheckedStandIn
+    def moments_read_late = [3, 4]
+  end
+
   # The same, with every variable a walk of a pool keeps of its own (its thing, the next, the
   # last and its count of turns, read off the walk's repeat) holding a number of its own.
   class WrongWalkNumbers < CheckedStandIn
@@ -198,6 +203,12 @@ class TestCartridgeCheck < Minitest::Test
 
     assert_match(/Super Nintendo lowering and the interpreter disagree at frame 3/, error.message)
     assert_match(/n: cartridge has 3, Reference 2/, error.message)
+  end
+
+  def test_a_pass_read_late_is_refused_by_number_and_counted
+    error = assert_raises(Comparison::Disagreement) { ReadLate.new(save: SaveImage.new).run(counting, frames: 6) }
+
+    assert_match(/pass 3, whose sounds the cartridge counted only after the next pass was shown \(and 1 more\)/, error.message)
   end
 
   # A pass the interpreter reports and the cartridge never read is a fault of the cartridge's. One the
