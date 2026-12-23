@@ -51,7 +51,9 @@ module VBlank
               @art = Art.new(backdrop: @cache.handover.game_backdrop, exact: self.class.fading?(@program),
                              beside_painting: painted?, scene_tiles: @scene_tiles, scene_colors: @scene_colors)
               @objects = by_kind(:object)
-              @backgrounds = @program.walk.select { |node| node.kind == :background }
+              # One on no screen, declared only in a scene never picked, is put on no plane and
+              # takes no room: none of its tiles or colours are made (IR::Stacking.scenery_reached).
+              @backgrounds = IR::Stacking.scenery_reached(@program)
               @sprite_names = SpriteNames.new(@program)
               @grids = {}
               @cells_made = {}
