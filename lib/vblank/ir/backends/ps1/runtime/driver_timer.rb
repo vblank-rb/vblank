@@ -86,6 +86,11 @@ module VBlank
             SONG_BY_PASS = "rt timer song by pass" # The song playing as each pass's end was served, a half each
             ON_BLANK = "rt timer on blank" # 1 while the wake due on a blank is played ahead of its work
 
+            # On a timer that does not wake once a frame: where the count of the shapes' frames
+            # stands, and the frames of the wake still to step.
+            SHAPE_COUNT = "rt timer shape count"
+            SHAPE_FRAMES = "rt timer shape frames"
+
             PLACES = [ON, NOW, COUNT_READ, LINE, FRACTION, FRAME, FRAME_END, END_FRAME, SONG_COUNT, SONG_SHARE, EFFECT_COUNT,
                       EFFECT_SHARE, SONG_TICK, EFFECT_TICK, WALKED, PUBLISHED, ROW, ROW_FRACTION, LEVEL_SENT,
                       ON_BLANK].freeze
@@ -110,8 +115,9 @@ module VBlank
 
             # +stamps_calls+ for a game that asks for a sound with `now: true`, which keeps
             # the row it stamped last (CALL_ROW) and takes in what such a request needs.
-            def reserve(memory, stamps_calls: false, keeps_step: false)
+            def reserve(memory, stamps_calls: false, keeps_step: false, counts_shape_frames: false)
               PLACES.each { |name| memory.reserve(name, 4) }
+              [SHAPE_COUNT, SHAPE_FRAMES].each { |name| memory.reserve(name, 4) } if counts_shape_frames
               memory.reserve(KEPT_STEP, 4) if keeps_step
               memory.reserve(CALL_ROW, 4) if stamps_calls
               memory.reserve(SONG_BY_PASS, Frame::STEPS_KEPT * 2)
@@ -160,6 +166,10 @@ module VBlank
               whole = plan.first.floor
               asm.label("rt_timer_start")
               asm.sw(:zero, at.call(NOW), :gp)
+              if plan.shape_step
+                asm.li(:t0, Audio::ShapeClock::START)
+                asm.sw(:t0, at.call(SHAPE_COUNT), :gp)
+              end
               asm.lw(:t0, at.call(Frame::BLANK_LINE), :gp)
               asm.sw(:t0, at.call(COUNT_READ), :gp)
               # t0 = the line of blank 1: a frame back for each frame the pass took after its first.
@@ -865,9 +875,32 @@ module VBlank
               asm.label("rt_timer_wake_song_done")
               emit_effect_side(asm, at, plan, "rt_sfx_below") if effects.positive?
               emit_next_tick(asm, at) if plan.multiple_ticks_per_wake?
-              asm.jal("rt_music_swells") if Music.swells?(memory)
-              asm.jal("rt_music_wobbles") if Music.wobbles?(memory)
-              asm.jal("rt_music_shapes") if Music.steps_shapes?(memory)
+              emit_shape_steps(asm, at, memory, plan)
+            end
+
+            # The swells, wobbles and shapes moved on a frame: once a wake where the game wakes
+            # once a frame, and else once for each frame of them due on the wake, none or several
+            # (Reference::Player#advance_shape_count).
+            def emit_shape_steps(asm, at, memory, plan)
+              steps = [*("rt_music_swells" if Music.swells?(memory)), *("rt_music_wobbles" if Music.wobbles?(memory)),
+                       *("rt_music_shapes" if Music.steps_shapes?(memory))]
+              return steps.each { |step| asm.jal(step) } if plan.shape_step.nil? || steps.empty?
+
+              asm.lw(:t0, at.call(SHAPE_COUNT), :gp)
+              asm.li(:t1, plan.shape_step)
+              asm.addu(:t0, :t0, :t1)
+              asm.srl(:t1, :t0, Audio::ShapeClock::FRAME.bit_length - 1)
+              asm.andi(:t0, :t0, Audio::ShapeClock::FRAME - 1)
+              asm.sw(:t0, at.call(SHAPE_COUNT), :gp)
+              asm.sw(:t1, at.call(SHAPE_FRAMES), :gp)
+              asm.label("rt_timer_shape_frame")
+              asm.lw(:t0, at.call(SHAPE_FRAMES), :gp)
+              asm.beq(:t0, :zero, "rt_timer_shape_frames_done")
+              asm.addiu(:t0, :t0, -1)
+              asm.sw(:t0, at.call(SHAPE_FRAMES), :gp)
+              steps.each { |step| asm.jal(step) }
+              asm.b("rt_timer_shape_frame")
+              asm.label("rt_timer_shape_frames_done")
             end
 
             # Takes one tick off the song's count and the effects' that is not nought, and walks the

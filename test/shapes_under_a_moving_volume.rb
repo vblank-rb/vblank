@@ -6,12 +6,11 @@
 # the duty the note is on. The sound log tells nothing of this, so the recorded sound is measured.
 #
 # Each player's test includes this and says which it is (+player+, a SoundRecording's +on:+), and
-# +console+ where it is not the Advance.
+# +console+ where it is not the Advance, +wakes+ where its timer cannot make these rates, and
+# +only+ where its reader cannot hear one voice alone (the game plays one).
 module ShapesUnderAMovingVolume
-  WAKES = [120, 250].freeze
-
   def test_a_vibrato_stays_off_its_own_pitch_while_the_volume_moves
-    WAKES.each do |rate|
+    wakes.each do |rate|
       still, moving = [false, true].map { |moves| share_at_own_pitch(samples_of(rate, moves, vibrato: { depth: 15, speed: 8 })) }
 
       assert_operator moving, :<=, still + 1.0, "#{rate} wakes a second: percent of the time at the note's own pitch"
@@ -19,7 +18,7 @@ module ShapesUnderAMovingVolume
   end
 
   def test_a_list_of_duties_keeps_its_shapes_while_the_volume_moves
-    WAKES.each do |rate|
+    wakes.each do |rate|
       still, moving = [false, true].map { |moves| share_high(samples_of(rate, moves, duty: %i[eighth half half half])) }
 
       assert_in_delta still, moving, 1.0, "#{rate} wakes a second: percent of the wave that is high"
@@ -27,6 +26,8 @@ module ShapesUnderAMovingVolume
   end
 
   private def console = :gba
+  private def wakes = [120, 250]
+  private def only = :square1
 
   private def samples_of(rate, moves, **part)
     notes = [VBlank::Audio::Score::Note.new(at: 0, key: :C5, length: 4000)]
@@ -49,7 +50,7 @@ module ShapesUnderAMovingVolume
       end
     end
     b.finalize_program
-    recording = VBlank::Diagnostics::SoundRecording.of(b.program, on: player, frames: 180, only: :square1)
+    recording = VBlank::Diagnostics::SoundRecording.of(b.program, on: player, frames: 180, only: only)
     recording.samples.drop(recording.rate) # the first second: the note starting
              .then { |samples| [samples, recording.rate] }
   end

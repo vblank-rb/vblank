@@ -1008,11 +1008,11 @@ module VBlank
                                   # SS_TICK60): sotn-decomp, src/dra/sound.c; psx_tomba,
                                   # src/main/audio/sound.c). A frame comes a little under 60 times
                                   # a second and a Score ticks 60 times (Audio::Score::FRAME_RATE),
-                                  # which a wake that walks every tick that is due keeps. A wobble,
-                                  # a swell and a shape are stepped once a wake, so they move as
-                                  # fast as they did when the sound was walked once a frame.
+                                  # which a wake that walks every tick that is due keeps. At that
+                                  # one wake a frame a wobble, a swell and a shape are stepped once
+                                  # a wake; a game's own rate steps them by time (Audio::ShapeClock).
                                   sound_timer_rate: Rational(33_868_800, 566_122), sound_walks_every_due_tick: true,
-                                  sound_timer_by_default: true,
+                                  sound_timer_by_default: true, sound_shapes_step_by_time: true,
                                   sound_most_ticks_a_wake: 12,
                                   cycles_a_second: 33_868_800, cycles_a_frame: 566_122,
                                   # A pass's sound requests are applied at the blank that ends it
