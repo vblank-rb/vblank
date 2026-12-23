@@ -352,13 +352,20 @@ module VBlank
       # back. Call it on each pass to keep them off for longer. On a tiled screen the text is sprites
       # too, and it goes with them.
       #
-      # It is for the one frame where some sprites are not where they will be yet, such as the first
-      # frame after a room loads behind a fade, or a map screen opening, so that none shows half
-      # moved.
+      # Use it for the one frame where some sprites are not where they will be yet, such as the
+      # frame a new room comes up, or a map screen opens. Without it that frame can show the
+      # screen half moved. Here the hero goes through a door on the right and comes in on the
+      # left, and no sprite shows while the move is under way:
       #
       # ```ruby
-      # hide_sprites if room_loaded
+      # if hero.x > 232
+      #   room += 1
+      #   hero.move_to 0, hero.y
+      #   hide_sprites
+      # end
       # ```
+      #
+      # A game that fades between rooms needs none of this, since the fade hides that frame.
       #
       # A bitmap screen paints its sprites into the picture and has no layer of sprites to switch
       # off, so there it is an error.
