@@ -61,7 +61,7 @@ module VBlank
           return test ? side_binding(clause, binds, wanted) : in_clauses(node, rest, subject, otherwise, wanted)
         end
 
-        played_branch(node, test, [clause, *rest, otherwise], wanted: wanted) do |yes|
+        played_branch(node, test, [clause, *rest, otherwise], wanted: wanted, of_game: true) do |yes|
           yes ? side_binding(clause, binds, wanted) : in_clauses(node, rest, subject, otherwise, wanted)
         end
       end

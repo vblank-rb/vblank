@@ -2260,7 +2260,7 @@ module VBlank
 
       # +state+ with its number in a variable, which the calls of a colour by name test. A field of
       # a thing the game added to an Array is read from the Array, not from a variable, and which
-      # names it can hold is not followed.
+      # names it can hold is followed once the program is built (StateFlow).
       def state_in_variable(state)
         return state if state.handle.handle?
 

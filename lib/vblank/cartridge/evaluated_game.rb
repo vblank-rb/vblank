@@ -172,6 +172,7 @@ module VBlank
            IR::Guardrails::Checks::OnceMadeAsPlayed.new(onces_made_as_played),
            IR::Guardrails::Checks::ObjectRoomGuessed.new(guessed_object_rooms),
            IR::Guardrails::Checks::ArrayRoomGuessed.new(guessed_array_rooms),
+           IR::Guardrails::Checks::NoColourInField.new(colours_no_field_can_draw),
            IR::Guardrails::Checks::PlayedTextLarge.new(large_played_texts),
            IR::Guardrails::Checks::OutsideDataCopied.new(copied_outside_data),
            IR::Guardrails::Checks::ChangingNumberHandedOn.new(changing_numbers_handed_on),
@@ -207,6 +208,7 @@ module VBlank
       # The Arrays of a game on the plain Ruby compiler that it adds to and gave no room
       # (RubyCompiler::ArrayRoom), and none for a builder that is not on the compiler.
       def guessed_array_rooms = RubyCompiler.compiling?(@builder) ? @builder.guessed_array_rooms : []
+      def colours_no_field_can_draw = RubyCompiler.compiling?(@builder) ? @builder.colours_fields_cannot_draw : []
 
       # The texts of a game on the plain Ruby compiler that can be long (RubyCompiler::TextRoom),
       # and none for a builder that is not on the compiler.

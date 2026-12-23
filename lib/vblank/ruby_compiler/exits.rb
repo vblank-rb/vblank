@@ -277,7 +277,7 @@ module VBlank
         before = scope.keys
         unset = unset_locals
         kept = nil
-        (!@exit.flag.read).open_branch
+        @builder.note_game_test((!@exit.flag.read).open_branch)
         made = recorded_side(scope, before) do
           given = walk_lines(Lines.of(lines, node), wanted)
           next unless wanted
@@ -303,7 +303,7 @@ module VBlank
       def guarded_answer(node, line, given)
         return given unless method_body?(node)
 
-        (!@exit.flag.read).open_branch
+        @builder.note_game_test((!@exit.flag.read).open_branch)
         begin
           keep_exit_answer(line, given)
         ensure

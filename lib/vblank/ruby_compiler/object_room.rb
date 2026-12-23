@@ -819,14 +819,24 @@ module VBlank
           if slotted
             made = (@slot_lists[name] ||= [])
             (made.size...Kinds::Template.slots_needed(words_of(name))).each do |at|
-              made << @builder.declare_list(:"#{named}_slot#{at}", capacity: @capacity, width: :word, full_of: 0)
+              made << declare_field_list(:"#{named}_slot#{at}", width: :word)
             end
           end
-          @lists[name] ||= @builder.declare_list(named, capacity: @capacity, width: width_of_field(name, kind), holds: kind == :fraction ? 0.0 : nil, full_of: 0)
-          @absent_lists[name] = @builder.declare_list(:"#{named}_is_nil", capacity: @capacity, width: :byte, full_of: 0) if beside
-          @tags[name] = @builder.declare_list(:"#{named}_kind", capacity: @capacity, width: :byte, full_of: 0) if tagged
+          holds = (0.0 if kind == :fraction)
+          @lists[name] ||= declare_field_list(named, width: width_of_field(name, kind), holds: holds)
+          absent = :"#{named}_is_nil"
+          @absent_lists[name] = declare_field_list(absent, width: :byte) if beside
+          @tags[name] = declare_field_list(:"#{named}_kind", width: :byte) if tagged
         end
       end
+
+      # A list of the room, +options+ as Builder#declare_list takes them: filled with nought, as
+      # an object writes a slot's fields when it takes it.
+      def declare_field_list(name, **options)
+        @builder.note_zero_filled_list(name)
+        @builder.declare_list(name, capacity: @capacity, full_of: 0, **options)
+      end
+      private :declare_field_list
 
       # Does writing +value+ into the field +name+, of kind +field+, make the field hold true or
       # false and a whole number at different times, or is it one that already does?

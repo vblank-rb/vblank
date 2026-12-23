@@ -1380,7 +1380,7 @@ module VBlank
       def complete_late_scene_names
         complete_made_names
         complete_blits_by_name
-        complete_colours_by_name
+        complete_colours_by_name(final: true)
         @ruby_compiler_late_scenes_by_name.each { |by_name| complete_scene_by_name(by_name) }
         @ruby_compiler_late_scenes_by_name.clear
         @ruby_compiler_scenes_by_name.each { |by_name| complete_scene_by_name(by_name) }
@@ -2462,46 +2462,138 @@ module VBlank
 
       # Makes the calls of each drawing verb given a Symbol the game works out for its colour: a
       # test on the Symbol's number and the verb called in that colour, for each name it can hold.
-      # Where the build knows the names, every one must be a colour (Graphics::Color::PRESETS), and
-      # one that is not is refused. Where it does not (a field of a thing in an Array), the verb is
-      # called for each colour the game names anywhere, and the game stops at a name that is none.
-      def complete_colours_by_name
+      # Where the variables say the names, every one must be a colour (Graphics::Color::PRESETS),
+      # and one that is not is refused. Where they do not (a field of a thing in an Array), the
+      # call waits until +final+, when every body is built and the program says what is written
+      # where (#complete_colour_of_field).
+      def complete_colours_by_name(final: false)
         pending = @ruby_compiler_colours_by_name.dup
         @ruby_compiler_colours_by_name.clear
+        flow = nil
         pending.each do |each|
           # One that was taken back with the lines it is in (#undo_to) is in none.
           next unless each.body.parent&.children&.any? { |child| child.equal?(each.body) }
 
           state = each.given.fetch(each.slot)
           held = @state_names.held_by(state.handle.name)&.to_a
-          colours = held || @ruby_compiler_states.keys.compact.select { |name| Graphics::Color::PRESETS.key?(name) }
-          unless !colours.empty? && colours.all? { |name| Graphics::Color::PRESETS.key?(name) }
-            raise Refused.not_built_yet(each.place, "`#{each.verb}` given a Symbol the game works out, which can hold a name that is not a colour")
-          end
-
-          record_in_place_of(each.body) do
-            stop_at_no_colour(each, state.handle, colours) unless held
-            colours.each do |name|
-              DSL::Condition.new(self, IR::Build.binop(:==, state.handle.node, IR::Build.int(state_number(name, each.place)))).open_branch
-              given = each.given.dup
-              given[each.slot] = name
-              Calls.apply(self, each.verb, given, each.keywords)
-              close_branch
+          if held
+            unless !held.empty? && held.all? { |name| Graphics::Color::PRESETS.key?(name) }
+              raise Refused.not_built_yet(each.place, "`#{each.verb}` given a Symbol the game works out, which can hold a name that is not a colour")
             end
+
+            record_colour_calls(each, state.handle, held, stop_at_none: false)
+          elsif final
+            flow ||= StateFlow.new([@program, *@boot_inits], @zero_filled_lists || []) { |write| under_game_test?(write) }
+            complete_colour_of_field(each, state.handle, flow)
+          else
+            @ruby_compiler_colours_by_name << each
           end
         end
       end
+
+      # A colour read from a field: the verb is called for each colour the field is ever given, or,
+      # where that cannot be followed, for each colour the game names anywhere. A field can hold a
+      # name that is no colour, such as `:none`, so it is never refused: the game stops if it draws
+      # it, and the build warns where the draw is under no test of the game's own.
+      def complete_colour_of_field(call, handle, flow)
+        trace = flow.trace(handle.name)
+        names = @ruby_compiler_states.invert
+        warn_of_no_colour_written(call, trace.literals, names) unless under_game_test?(call.body)
+        colour = ->(name) { name && Graphics::Color::PRESETS.key?(name) }
+        colours = trace.numbers&.map { |number| names[number] }&.select(&colour) || []
+        colours = @ruby_compiler_states.keys.select(&colour) if colours.empty?
+        if colours.empty?
+          raise Refused.not_built_yet(call.place, "`#{call.verb}` given a Symbol the game works out, which can hold a name that is not a colour")
+        end
+
+        record_colour_calls(call, handle, colours, stop_at_none: true)
+      end
+      private :complete_colour_of_field
+
+      def warn_of_no_colour_written(call, literals, names)
+        literals.each do |literal|
+          name = names[literal.number]
+          next if name.nil? || Graphics::Color::PRESETS.key?(name)
+
+          written = literal.statement.source ? File.basename(literal.statement.source) : call.place
+          note = IR::Guardrails::Checks::NoColourInField::Note.new(name: name, written: written, verb: call.verb, drawn: call.place)
+          colours_fields_cannot_draw << note unless colours_fields_cannot_draw.any? { |each| each.name == name && each.drawn == call.place }
+        end
+      end
+      private :warn_of_no_colour_written
+
+      # The names that are no colour, each given to a field that a draw under no test reads
+      # (IR::Guardrails::Checks::NoColourInField).
+      def colours_fields_cannot_draw = @ruby_compiler_colours_not_drawn ||= [] # :nodoc:
+
+      public :colours_fields_cannot_draw
+
+      # +if_node+ is a branch on a test the game wrote.
+      def note_game_test(if_node) = (@ruby_compiler_game_tests ||= Set.new.compare_by_identity) << if_node # :nodoc:
+
+      public :note_game_test
+
+      # Does +statement+ run only where a test of the game's own lets it: inside a branch on one, or
+      # after one that leaves (`next if`, `return if`)? A walk of an Array is no test of the game's.
+      def under_game_test?(statement)
+        while (parent = statement.parent)
+          return true if game_test?(parent)
+
+          before = parent.children.take_while { |each| !each.equal?(statement) }
+          return true if parent.children.size > before.size && before.any? { |each| leaving_test?(each) }
+
+          statement = parent
+        end
+        false
+      end
+      private :under_game_test?
+
+      def game_test?(node) = @ruby_compiler_game_tests&.include?(node) || false
+      private :game_test?
+
+      # Does +statement+ hold a `next` or `break` under a test of the game's that leaves a loop the
+      # statement is in? One in a loop of its own inside +statement+ leaves only that loop.
+      def leaving_test?(statement)
+        inner = Set.new.compare_by_identity
+        statement.walk.each { |node| node.walk.each { |each| inner << each } if node.kind == :repeat || node.kind == :loop }
+        statement.walk.any? do |node|
+          game_test?(node) && node.walk.any? { |each| !inner.include?(each) && (each.kind == :break_repeat || each.kind == :next_repeat) }
+        end
+      end
+      private :leaving_test?
+
+      def known_colour_words = Graphics::Color::PRESETS.keys.map(&:inspect).join(", ")
+      private :known_colour_words
+
+      def record_colour_calls(call, handle, colours, stop_at_none:)
+        record_in_place_of(call.body) do
+          stop_at_no_colour(call, handle, colours) if stop_at_none
+          colours.each do |name|
+            DSL::Condition.new(self, IR::Build.binop(:==, handle.node, IR::Build.int(state_number(name, call.place)))).open_branch
+            given = call.given.dup
+            given[call.slot] = name
+            Calls.apply(self, call.verb, given, call.keywords)
+            close_branch
+          end
+        end
+      end
+      private :record_colour_calls
 
       # Stops the game where the Symbol's number, +handle+, is none of +colours+'. A check of a
       # number the game works out, so no warning says the game can stop.
       def stop_at_no_colour(call, handle, colours)
         none = colours.map { |name| IR::Build.binop(:!=, handle.node, IR::Build.int(state_number(name, call.place))) }
         DSL::Condition.new(self, none.reduce { |one, other| IR::Build.binop(:and, one, other) }).open_branch
-        record_stop("#{call.place}: `#{call.verb}` was given a Symbol that is no colour. To fix this, give it the name " \
-                    "of a colour, such as `:red`.", checked: true)
+        record_stop("#{call.place}: `#{call.verb}` was given a Symbol that is no colour. To fix this, give it one of " \
+                    "these colours: #{known_colour_words}.", checked: true)
         close_branch
       end
       private :stop_at_no_colour
+
+      # The Array +name+ is filled with nought only so the console holds no old number (StateFlow).
+      def note_zero_filled_list(name) = (@zero_filled_lists ||= Set.new) << name # :nodoc:
+
+      public :note_zero_filled_list
 
       # Makes the draws of each `blit` of a Symbol the game works out: a test and a draw for each
       # picture the Symbol may hold. The game stops where it holds none of them.

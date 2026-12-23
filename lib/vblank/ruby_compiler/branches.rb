@@ -123,7 +123,7 @@ module VBlank
 
         # With the shortcut off a test on a known value is a test the game makes, on the number Ruby's truth gives it.
         test = DSL::Condition.new(@builder, IR::Build.int(test ? 1 : 0)) unless test.is_a?(DSL::Condition)
-        played_branch(node, test, [met, other], wanted: wanted) { |yes| side(yes ? met : other, wanted) }
+        played_branch(node, test, [met, other], wanted: wanted, of_game: true) { |yes| side(yes ? met : other, wanted) }
       end
 
       # The test of an `if`'s +predicate+, or NOT_JOINED where it joins +tests+ by `&&` and a test after the first
@@ -227,7 +227,7 @@ module VBlank
 
         other_goes_on = false
 
-        played_branch(node, !taken.read, [other], wanted: false) do |holds|
+        played_branch(node, !taken.read, [other], wanted: false, of_game: true) do |holds|
           next unless holds
 
           given = side(other, wanted)
@@ -251,7 +251,7 @@ module VBlank
           return rest.empty? ? yield : branch_where_all(node, test_of(rest.first), rest.drop(1), met, &block)
         end
 
-        played_branch(node, test, [*rest, met], wanted: false) do |holds|
+        played_branch(node, test, [*rest, met], wanted: false, of_game: true) do |holds|
           next unless holds
 
           rest.empty? ? yield : branch_where_all(node, test_of(rest.first), rest.drop(1), met, &block)
@@ -281,8 +281,9 @@ module VBlank
       # A branch the game takes as it plays, on +test+: the block is called with true for the side
       # where the test holds and false for the other, each recorded on its side. +written+ are the
       # nodes whose writes of locals the branch holds. The variable its answer is kept in, where it is
-      # +wanted+, is named +answer_name+.
-      def played_branch(node, test, written, wanted:, answer_name: :answer)
+      # +wanted+, is named +answer_name+. +of_game+ where the test is one the game wrote, and not
+      # one the compiler makes for itself (PerFrameVerbs#under_game_test?).
+      def played_branch(node, test, written, wanted:, answer_name: :answer, of_game: false)
         promote_written!(node, *written)
         scope = @scopes.last
         before = scope.keys
@@ -292,6 +293,7 @@ module VBlank
         noted = @builder.present_notes(self).size
         present_met = present_other = [].freeze
         if_node = test.open_branch
+        @builder.note_game_test(if_node) if of_game
         met_goes_on = other_goes_on = false
         made_met = recorded_side(scope, before) do
           note_on_side(asked.held)
@@ -547,7 +549,7 @@ module VBlank
           return test ? side(clause.statements, wanted) : case_clauses(node, rest, subject, otherwise, wanted)
         end
 
-        played_branch(node, test, [clause.statements, *rest, otherwise], wanted: wanted) do |yes|
+        played_branch(node, test, [clause.statements, *rest, otherwise], wanted: wanted, of_game: true) do |yes|
           yes ? side(clause.statements, wanted) : case_clauses(node, rest, subject, otherwise, wanted)
         end
       end
@@ -832,7 +834,7 @@ module VBlank
         @joined_by_branch = true
         known = [].freeze
         # Its answer is no object's, which the place of an `if` that starts with this test may be.
-        answer = truth(played_branch(node, left, [written], wanted: true, answer_name: :joined_test) do |holds|
+        answer = truth(played_branch(node, left, [written], wanted: true, answer_name: :joined_test, of_game: true) do |holds|
           next either if holds == either
 
           yield.tap do |right|
@@ -863,7 +865,7 @@ module VBlank
           return
         end
 
-        played_branch(node, left, [node.right], wanted: false) { |holds| statement(node.right) unless holds == either }
+        played_branch(node, left, [node.right], wanted: false, of_game: true) { |holds| statement(node.right) unless holds == either }
       end
     end
   end
