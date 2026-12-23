@@ -2,6 +2,20 @@
 
 require "test_helper"
 
+# The scene that steps two dozen sprites along each pass: the ones +outside+ it declared where it
+# is handed them, else two dozen of its own, which belong to it.
+class SteppingDots < VBlank::Scene
+  def initialize(outside)
+    @t = 0
+    @dots = outside || Array.new(24) { |i| sprite :"dot_#{i}", at: [0, 0], facing: { down: :dot } }
+  end
+
+  def update
+    @t += 1
+    @dots.each_with_index { |dot, i| dot.move_to ((i % 8) * 30) + (@t & 7), (i / 8) * 40 }
+  end
+end
+
 # A sprite whose numbers have to be worked out. The Genesis places a pass's sprites in one walk
 # that keeps its place in registers, and a game's sprites give their place, their picture and
 # whether they show as variables, read where they live. A program built by hand can give any of
@@ -18,18 +32,11 @@ class TestGenesisSpriteNumbers < Minitest::Test
     VBlank.game("WALKERS", consoles: %i[genesis]) do
       screen :tiled
       image(:dot, "#" => :red, "." => :blue) { (["#.#.#..#"] * 8).join("\n") }
-      declared = -> { Array.new(24) { |i| sprite :"dot_#{i}", at: [0, 0], facing: { down: :dot } } }
-      dots = declared.call unless inside_scene
-      t = var :t, 0
-      scene(:play) do
-        dots = declared.call if inside_scene
-        dots.each_with_index { |dot, i| dot.move_to ((i % 8) * 30) + (t & 7), (i / 8) * 40 }
+      unless inside_scene
+        outside = Array.new(24) { |i| sprite :"dot_#{i}", at: [0, 0], facing: { down: :dot } }
       end
-      state = var :state, 0
-      game_loop do
-        t += 1
-        call({ 0 => :play }, number: :state)
-      end
+      play = scene SteppingDots, outside
+      game_loop { play.update }
     end
   end
 
