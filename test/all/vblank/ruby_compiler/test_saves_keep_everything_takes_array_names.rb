@@ -223,6 +223,25 @@ class TestSavesKeepEverythingTakesArrayNames < Minitest::Test
     assert_match(/the list :marked_bug_room_x\b/, error.message)
   end
 
+  # A number that may be nil is kept in variables of the pass, which no game can name.
+  def test_an_item_given_nil_or_a_number_asks_for_no_variable_of_its_own
+    error = assert_raises(ArgumentError) do
+      built do
+        numbers = [0, 0]
+        m = 0
+        save_data(:game) { keep m }
+        saves_keep_everything
+        game_loop do
+          m += 1
+          numbers[m % 2] = m > 3 ? nil : m
+        end
+      end
+    end
+
+    assert_match(/the list :numbers\b/, error.message)
+    refute_match(/:answer/, error.message)
+  end
+
   def test_a_chosen_name_that_another_variable_has_is_refused
     error = assert_raises(StandardError) do
       built do

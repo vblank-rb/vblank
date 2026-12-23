@@ -140,6 +140,7 @@ module VBlank
           @counted = counted
           kind = builder.held_kind(site, place)
           @held = kind && variable_of(kind)
+          note_held_set_each_pass
         end
 
         def kind = @held&.kind
@@ -202,6 +203,7 @@ module VBlank
           kind = kind_given(value, place)
           kind == :choice ? @builder.choices.note_choice_found(@site) : @builder.note_held_kind(@site, kind)
           @held = variable_of(kind)
+          note_held_set_each_pass
           # It held nil before, as code walked again will read it.
           @held.become_or_nil!(place) if kind == :choice
         end
@@ -215,6 +217,14 @@ module VBlank
           kind = ThingKind.new(pool_name: pool_of(value).name)
           @builder.note_held_kind(@site, kind)
           @held = variable_of(kind)
+          note_held_set_each_pass
+        end
+
+        # A place the walk makes (a local of the pass, a test's answer) is set on every pass before
+        # it is read, so a load has nothing to put back in the variable it keeps. One of setup's
+        # (+counted+) lasts.
+        def note_held_set_each_pass
+          @held.note_set_each_pass if !@counted && @held.is_a?(Variable) && @held.handle
         end
 
         # The pool of the thing +value+ is, or of the thing it may be.
