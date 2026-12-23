@@ -310,7 +310,16 @@ module VBlank
       rescue SystemCallError
         nil
       ensure
+        delete_temporary(temporary)
+      end
+
+      # Removes a half-written entry that did not get its name. Windows refuses to remove a file
+      # somebody holds open, as a virus scanner does a moment after it is written; the pruner
+      # removes one left behind.
+      def delete_temporary(temporary)
         File.delete(temporary) if temporary && File.exist?(temporary)
+      rescue SystemCallError
+        nil
       end
 
       # A hit's pack, its use marked so pruning keeps it; nil on a miss or an entry that cannot be read.
@@ -320,7 +329,7 @@ module VBlank
         cached = FilesRead.unrecorded { Pack.read(path) }
         File.utime(Time.now, Time.now, path)
         cached
-      rescue WrongPack, ArgumentError, Errno::ENOENT
+      rescue WrongPack, ArgumentError, Errno::ENOENT, Errno::EACCES
         nil
       end
 
@@ -344,16 +353,25 @@ module VBlank
         store_entry(temporary, path)
         made
       ensure
-        File.delete(temporary) if temporary && File.exist?(temporary)
+        delete_temporary(temporary)
       end
 
-      # The whole entry at +temporary+ renamed to +path+, and the old entries pruned.
+      # The whole entry at +temporary+ renamed to +path+, and the old entries pruned. Windows
+      # refuses a rename over a file somebody has open, or one another rename is replacing, so
+      # builds that miss together can be refused. Where the whole entry is there already, another
+      # build stored it: nothing is lost and nothing is said.
       def store_entry(temporary, path)
         File.rename(temporary, path)
         prune
       rescue SystemCallError => e
-        warn_not_cached(e)
+        warn_not_cached(e) unless stored_by_another_build?(temporary, path)
       end
+
+      # Whether the entry at +path+ is the one at +temporary+, stored by a build of the same key.
+      # The key is everything the bytes are made from, and an entry gets its name only once whole,
+      # so the size tells; the entry itself is not opened, which Windows refuses while a rename
+      # replaces it.
+      def stored_by_another_build?(temporary, path) = File.file?(path) && File.size(path) == File.size(temporary)
 
       def warn_not_cached(error)
         warn "The data pack was not cached in #{@folder}: #{error.message}. The next build unpacks the copy again."

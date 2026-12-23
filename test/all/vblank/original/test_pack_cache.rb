@@ -155,14 +155,96 @@ class TestPackCache < Minitest::Test
     end
   end
 
+  # Windows refuses a rename over a file somebody has open. Where another build stored the entry
+  # for the same key first and still has it open, that entry holds the same bytes: a hit.
+  def test_a_build_whose_entry_another_stored_first_and_holds_open_says_nothing
+    Dir.mktmpdir do |folder|
+      cache = VBlank::Original::PackCache.new(folder)
+      unpacking = UnpackingOfCopy.new(program: halting_program, copy_bytes: "a copy")
+      walls = nil
+      said = warnings_from do
+        held = nil
+        walls = cached_walls(cache, unpacking) do
+          cached_walls(cache, unpacking) { "walls" }
+          held = File.open(kept_entries(folder).fetch(0), "rb")
+          "walls"
+        end
+      ensure
+        held&.close
+      end
+
+      assert_equal "walls", walls
+      assert_empty said
+      assert_equal 1, Dir.glob(File.join(folder, "*")).size, "the other build's entry, and nothing half-written"
+    end
+  end
+
+  # A folder standing where the entry goes is a rename no build can make, with no entry to read.
+  def test_an_entry_that_cannot_be_written_is_said_and_the_build_goes_on
+    Dir.mktmpdir do |folder|
+      cache = VBlank::Original::PackCache.new(folder)
+      unpacking = UnpackingOfCopy.new(program: halting_program, copy_bytes: "a copy")
+      cached_walls(cache, unpacking) { "walls" }
+      entry = kept_entries(folder).fetch(0)
+      File.delete(entry)
+      Dir.mkdir(entry)
+
+      walls = nil
+      said = warnings_from { walls = cached_walls(cache, unpacking) { "walls" } }
+
+      assert_equal "walls", walls
+      assert_includes said, "The data pack was not cached"
+    end
+  end
+
+  # A file somebody holds open, as a virus scanner does a moment after it is written, can be
+  # neither renamed nor removed on Windows. The build goes on with the pack it made.
+  def test_a_build_goes_on_where_its_half_written_entry_is_held_open
+    Dir.mktmpdir do |folder|
+      cache = VBlank::Original::PackCache.new(folder)
+      unpacking = UnpackingOfCopy.new(program: halting_program, copy_bytes: "a copy")
+      made = nil
+      held = nil
+      warnings_from do
+        made = cache.pack(unpacking, sha1: CACHED_SHA1, build_version: "1") do |path|
+          Pack.holding({ walls: "walls" }, sha1: CACHED_SHA1, build_version: "1").write(path)
+          held = File.open(path, "rb")
+        end
+      ensure
+        held&.close
+      end
+
+      assert_equal "walls", made.bytes_of(:walls)
+    end
+  end
+
+  # Windows also refuses to open an entry while a rename replaces it, so a build that reads as
+  # others store takes that for a miss and goes on. A race reaches it, so it tries several copies.
+  def test_a_build_reading_an_entry_while_others_store_it_goes_on
+    Dir.mktmpdir do |folder|
+      cache = VBlank::Original::PackCache.new(folder)
+      program = halting_program
+      said = warnings_from do
+        COPIES_TRIED.times do |copy|
+          unpacking = UnpackingOfCopy.new(program: program, copy_bytes: "copy-#{copy}")
+          store_on_threads_at_once(cache, unpacking) { 20.times { cached_walls(cache, unpacking) { "\1".b * 65_536 } } }
+        end
+      end
+
+      assert_empty said
+    end
+  end
+
   COPIES_TRIED = 10
   THREADS_STORING = 8
+  THREADS_READING = 3
 
   # What the cache asks of an unpacking: its program and the copy it reads.
   UnpackingOfCopy = Data.define(:program, :copy_bytes)
 
-  # THREADS_STORING builds of one copy on threads, every one missing before any stores.
-  private def store_on_threads_at_once(cache, unpacking)
+  # THREADS_STORING builds of one copy on threads, every one missing before any stores. A block is
+  # run on THREADS_READING more threads while they store.
+  private def store_on_threads_at_once(cache, unpacking, &reading)
     missed = Queue.new
     go = Queue.new
     threads = Array.new(THREADS_STORING) do
@@ -175,6 +257,7 @@ class TestPackCache < Minitest::Test
       end
     end
     THREADS_STORING.times { missed.pop }
+    threads += Array.new(THREADS_READING) { Thread.new(&reading) } if reading
     THREADS_STORING.times { go << true }
     threads.each(&:join)
   end
