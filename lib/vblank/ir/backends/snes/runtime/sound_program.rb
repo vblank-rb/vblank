@@ -1594,10 +1594,10 @@ module VBlank
               asm.lsr
               asm.ora(EFFECT_BITS)
               asm.tay
+              asm.lda(0) # cleared before the call, which loses X, the word's place
+              asm.sta(memory.indexed(asm, PASS_BITS))
               asm.pla
               asm.jsr(asm.abs(stages_asks?(memory) ? "rt_spc_ask_listed" : "rt_spc_ring_put"))
-              asm.lda(0)
-              asm.sta(memory.indexed(asm, PASS_BITS))
               asm.label("rt_spc_publish_asks_next")
               asm.plx
               asm.inx
