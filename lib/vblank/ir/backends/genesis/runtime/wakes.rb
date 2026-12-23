@@ -64,6 +64,10 @@ module VBlank
             STOP_FROM = "rt wakes stop from" # How many entries the sound log held as the game stopped
             SONG_COUNT = "rt wakes song count" # The song's tempo count, in 65536ths of a tick
             KEPT_STEP = "rt wakes kept step" # The last song's step, nought before any
+            # On a timer that does not wake once a frame: where the count of the shapes' frames
+            # stands, and the frames of the wake still to step.
+            SHAPE_COUNT = "rt wakes shape count"
+            SHAPE_FRAMES = "rt wakes shape frames"
             SONG_SHARE = "rt wakes song share" # What the count adds each wake until it comes round after a song's start, or nought
             SONG_TICK = "rt wakes song tick" # 1 when this wake is a tick of the song's
             WALKED = "rt wakes walked" # The song's tick walked last (nought before the first)
@@ -195,6 +199,7 @@ module VBlank
             def reserve(memory, plan, effects:, level:)
               [SONG_COUNT, SONG_SHARE, SONG_TICK, WALKED, QUEUED, APPLYING].each { |name| memory.reserve(name, 2) }
               memory.reserve(NEXT, 4)
+              [SHAPE_COUNT, SHAPE_FRAMES].each { |name| memory.reserve(name, 2) } if plan.shape_step
               memory.reserve(KEPT_STEP, 4) if plan.on_song_tempo
               [NEXT_LINE, STARTED, ENDING, PENDING, APPLY, DIRECT, STOP_FROM].each { |name| memory.reserve(name, 2) }
               memory.reserve(QUEUE, MOST_REQUESTS * ENTRY_BYTES)
@@ -239,7 +244,7 @@ module VBlank
               clock_driver = !samples && ClockDriver.wanted?
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
               level = memory.reserved?(LEVEL)
-              emit_start(asm, at, plan, level: level)
+              emit_start(asm, at, plan, level: level, counts_frames: counts_shape_frames?(memory, plan))
               emit_stubs(asm, at, memory, effects: effects.positive?, clock_driver: clock_driver)
               emit_apply(asm, at, level_from, clock_driver: clock_driver)
               ClockDriver.emit_publish(asm, at, request_routines(memory, effects: effects.positive?)) if clock_driver
@@ -270,9 +275,10 @@ module VBlank
             # rt_wakes_start: the music volume at full (a game that never sets one plays at full, as
             # the interpreter's program does until a pass sets one). The clock starts as the first
             # pass is shown (rt_wakes_begin).
-            def emit_start(asm, at, _plan, level:)
+            def emit_start(asm, at, plan, level:, counts_frames:)
               asm.label("rt_wakes_start")
               asm.move(:w, asm.imm(NEVER), at.call(NEXT_LINE))
+              asm.move(:w, asm.imm(Audio::ShapeClock::START), at.call(SHAPE_COUNT)) if counts_frames
               asm.move(:l, asm.imm(IR::Tunes::FULL_LEVEL), at.call(LEVEL)) if level
               asm.move(:l, asm.imm(IR::Tunes::FULL_LEVEL), at.call(PUBLISHED_LEVEL)) if level && ClockDriver.plays_songs?
               asm.rts
@@ -948,15 +954,46 @@ module VBlank
               asm.label("rt_wake_walked")
               asm.jsr(asm.abs_l("rt_sfx_below")) if effects.positive?
               emit_next_tick(asm, at, effects: effects.positive?) if plan.wide_steps?
-              asm.jsr(asm.abs_l("rt_music_swells")) if Music.swells?(memory)
-              asm.jsr(asm.abs_l("rt_music_slides")) if Music.slides?(memory)
-              asm.jsr(asm.abs_l("rt_music_wobbles")) if Music.wobbles?(memory)
-              asm.jsr(asm.abs_l("rt_music_shapes")) if Music.steps_shapes?(memory)
+              emit_shape_steps(asm, at, memory, plan)
               asm.jsr(asm.abs_l("rt_sound_falls")) if falls
               # Where the wake is about to return: the emulator reads when the processor reaches it
               # (SoundClock). A label costs no bytes.
               asm.label("rt_music_wake_done")
               asm.rts
+            end
+
+            # The swells, slides, wobbles and shapes moved on. Where the game wakes once a frame,
+            # each once a wake; else the slides once a wake, and the others once for each frame of
+            # them due on the wake, none or several (Reference::Player#advance_shape_count).
+            def emit_shape_steps(asm, at, memory, plan)
+              slides = "rt_music_slides" if Music.slides?(memory)
+              frames = [("rt_music_swells" if Music.swells?(memory)), ("rt_music_wobbles" if Music.wobbles?(memory)),
+                        ("rt_music_shapes" if Music.steps_shapes?(memory))].compact
+              unless counts_shape_frames?(memory, plan)
+                order = [frames.grep(/swells/).first, slides, *frames.grep_v(/swells/)].compact
+                return order.each { |routine| asm.jsr(asm.abs_l(routine)) }
+              end
+
+              asm.jsr(asm.abs_l(slides)) if slides
+              asm.moveq(0, asm.d(0))
+              asm.move(:w, at.call(SHAPE_COUNT), asm.d(0))
+              asm.add(:l, asm.imm(plan.shape_step), asm.d(0))
+              asm.move(:w, asm.d(0), at.call(SHAPE_COUNT))
+              asm.swap(asm.d(0))
+              asm.move(:w, asm.d(0), at.call(SHAPE_FRAMES))
+              asm.label("rt_wake_shape_frame")
+              asm.tst(:w, at.call(SHAPE_FRAMES))
+              asm.branch(:eq, "rt_wake_shape_frames_done")
+              asm.subq(:w, 1, at.call(SHAPE_FRAMES))
+              frames.each { |routine| asm.jsr(asm.abs_l(routine)) }
+              asm.bra("rt_wake_shape_frame")
+              asm.label("rt_wake_shape_frames_done")
+            end
+
+            # Whether a wake counts the frames due to the swells, wobbles and shapes: the timer
+            # does not wake once a frame, and the game has one of them to step.
+            def counts_shape_frames?(memory, plan)
+              !plan.shape_step.nil? && (Music.swells?(memory) || Music.wobbles?(memory) || Music.steps_shapes?(memory))
             end
 
             # With one count for songs and effects (`effects_tempo: :song`), D0 is kept while a song

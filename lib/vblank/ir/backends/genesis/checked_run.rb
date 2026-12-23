@@ -25,6 +25,8 @@ module VBlank
           # logged then (ChipWrites.after). The log agreeing is not enough: a write dropped on the
           # way or sent to the wrong register would leave the log right and the sound wrong.
           def further_difference(program, before)
+            timeline = IR::SoundTimeline.of(program)
+            @shape_step = program.described_console.sound_shape_step(timeline.wakes_a_second)
             difference = self.class.sounds_difference(@interpreter_sounds, audio_played)
             difference ||= chip_difference
             difference ||= wake_moments_difference
@@ -331,14 +333,21 @@ module VBlank
               next if (fading.per_wake || fading.own) && wakes.nil?
 
               # A swell the music volume holds is counted a wake at a time, the strike's wake
-              # included; a fade of the game's own sound a wake at a time too, from the wake after
-              # the one that took its request (the entry is made before that wake's song step, so
-              # the wake it counts from is the next one); the other fades a song tick.
+              # included (on a clock that does not wake once a frame, once for each frame due on
+              # those wakes); a fade of the game's own sound a wake at a time too, from the wake
+              # after the one that took its request (the entry is made before that wake's song
+              # step, so the wake it counts from is the next one); the other fades a song tick.
               since = if fading.own then wakes - woken_in.fetch(fading.entry) - 1
                       elsif fading.per_wake then wakes - woken_in.fetch(fading.entry)
                       else song_ticks - struck_in.fetch(fading.entry)
                       end
-              volume = fading.per_wake ? fading.volume_after_wakes(since) : fading.volume_after(since)
+              volume = if fading.per_wake && @shape_step
+                         woken = woken_in.fetch(fading.entry)
+                         frames = ->(by) { Audio::ShapeClock.frames_by_wake(by, @shape_step) }
+                         fading.volume_after(frames.(wakes) - frames.(woken - 1))
+                       elsif fading.per_wake then fading.volume_after_wakes(since)
+                       else fading.volume_after(since)
+                       end
               expected = ChipWrites::ATTENUATION.fetch(volume)
               got = psg.fetch(ChipWrites.psg_volume_register(voice))
               next if got == expected

@@ -97,7 +97,8 @@ class TestGenesisZ80RamMap < Minitest::Test
   def test_each_kind_keeps_to_its_own_bytes_of_a_voices_record
     kinds = [[:fall, Player::RECORD_FALL, Player::FALL_BYTES], [:fade, Player::RECORD_FADE, Player::FADE_BYTES],
              [:shapes, Player::RECORD_SHAPES, Player::SHAPE_BYTES], [:wobble, Player::RECORD_WOBBLE, Player::WOBBLE_BYTES],
-             [:swell, Player::RECORD_SWELL, Player::SWELL_KEPT], [:slide, Player::RECORD_SLIDE, Player::SLIDE_BYTES]]
+             [:swell, Player::RECORD_SWELL, Player::SWELL_KEPT], [:slide, Player::RECORD_SLIDE, Player::SLIDE_BYTES],
+             [:shape_count, Player::SHAPE_COUNT_LOW - Player::VOICE_RECORDS, 1]]
 
     kinds.combination(2) do |(name, from, bytes), (other, other_from, other_bytes)|
       refute from < other_from + other_bytes && other_from < from + bytes, "#{name} and #{other} share a byte of a voice's record"

@@ -4,12 +4,12 @@ require "test_helper"
 
 # A square note that wobbles its pitch (`vibrato:` on a Score::Part or a Score::Note,
 # Audio::Vibrato) played by the Z80 (Runtime::ClockPlayer). No voice of the console wobbles by
-# itself, so the player steps the wobble once a wake as the interpreter does (IR::Tunes::Wobble,
-# Reference::Player#step_wobbles): it logs [:wobble, channel, steps] when the pitch moves, and the
-# chip's tone is the note's moved by that many steps (Genesis::ChipWrites.wobble). The checked run
-# holds the chip to the interpreter's log, so what is tested here is what that cannot see: on which
-# wake each write is made, a swing that carries from one note to the next, and a wobble that stops
-# with its note.
+# itself, so the player steps the wobble once a frame of the time its wakes pass
+# (Audio::ShapeClock), as the interpreter does (IR::Tunes::Wobble, Reference::Player#step_wobbles):
+# it logs [:wobble, channel, steps] when the pitch moves, and the chip's tone is the note's moved
+# by that many steps (Genesis::ChipWrites.wobble). The checked run holds the chip to the
+# interpreter's log, so what is tested here is what that cannot see: on which wake each write is
+# made, a swing that carries from one note to the next, and a wobble that stops with its note.
 class TestGenesisZ80SongWobbles < Minitest::Test
   Genesis = VBlank::IR::Backends::Genesis
   Driver = Genesis::Runtime::ClockDriver
@@ -74,6 +74,15 @@ class TestGenesisZ80SongWobbles < Minitest::Test
     end
   end
 
+  # The wake, counted from nought, in which the frame +after+ frames past the first one of wake
+  # +strike+ falls.
+  private def wake_of_frame(strike, after)
+    step = VBlank::Audio::ShapeClock.step(WAKES)
+    passed = ->(wakes) { VBlank::Audio::ShapeClock.frames_by_wake(wakes, step) }
+
+    (strike..).find { |wake| passed.(wake + 1) - passed.(strike) > after }
+  end
+
   private def frequency_of(key) = VBlank::Audio::Music::NOTE_FREQUENCIES.fetch(key)
 
   private def z80_and_interpreter_logs(score, frames: 90)
@@ -96,8 +105,9 @@ class TestGenesisZ80SongWobbles < Minitest::Test
     assert_operator z80.count { |entry| entry.first == :wobble }, :>=, 6
   end
 
-  # The wobble waits `after` wakes, counting the wake the note struck in, turns, and turns again
-  # every `speed` wakes; each turn writes the note's pitch moved by the swing's steps.
+  # The wobble waits `after` frames, counting the one the note struck in, turns, and turns again
+  # every `speed` frames, each on the wake its frame falls in; each turn writes the note's pitch
+  # moved by the swing's steps.
   def test_a_wobbling_note_writes_its_tone_on_the_wake_of_each_turn
     vibrato = VBlank::Audio::Vibrato.new(depth: 8, speed: SPEED, after: AFTER)
     strike, *turns = tone_writes(wobble_score, WOBBLING_VOICE)
@@ -106,7 +116,8 @@ class TestGenesisZ80SongWobbles < Minitest::Test
 
     assert_equal Chip.tone_length(frequency_of(:C4)), strike.value
     assert_equal expected, turns.first(6).map(&:value)
-    assert_equal (0...6).map { |turn| strike.wake + AFTER + (turn * SPEED) }, turns.first(6).map(&:wake)
+    due = (0...6).map { |turn| wake_of_frame(strike.wake, AFTER + (turn * SPEED)) }
+    assert_equal due, turns.first(6).map(&:wake)
   end
 
   def test_a_note_after_a_wobble_that_does_not_wobble_holds_its_own_pitch

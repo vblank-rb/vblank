@@ -281,6 +281,13 @@ module VBlank
             FALL_ATTENUATION = 3
             NAMED_ATTENUATION = 16
             FALLING = PLAYER + 0x4B
+            # On a clock that does not wake once a frame (Audio::ShapeClock): where the count of
+            # the swells', wobbles' and shapes' frames stands, 65536ths in two bytes, and the
+            # frames of the wake still to step, one byte. Each is the last byte of one of the first
+            # three voices' records, which no kind of note uses.
+            SHAPE_COUNT_LOW = VOICE_RECORDS + RECORD_BYTES - 1
+            SHAPE_COUNT_HIGH = SHAPE_COUNT_LOW + RECORD_BYTES
+            SHAPE_FRAMES = SHAPE_COUNT_HIGH + RECORD_BYTES
             # What a noise or square voice that fades keeps, FADE_BYTES for each of the four PSG
             # voices, in the voice's record after the fall: the step it fades by (nought where the
             # voice does not fade), its volume (1 to 15), and the 256ths of a 64th counted toward
@@ -436,14 +443,14 @@ module VBlank
             # assembled.
             def emit(z, plan = nil)
               emit_commands(z)
-              emit_song_tick(z)
+              emit_song_tick(z, shape_step: plan&.shape_step)
               emit_switch(z)
               emit_load(z)
               emit_count(z, whole_tick: plan ? whole_tick_step?(plan) : false)
               emit_frame(z)
               emit_part_step(z)
               emit_part_finish(z)
-              emit_effects(z)
+              emit_effects(z, shape_step: plan&.shape_step)
               emit_own_commands(z) if own?
               emit_wave_flush(z) if ClockDriver.takes_wave?
               emit_shared_tone(z) if holds_voices?
@@ -457,7 +464,7 @@ module VBlank
               end
               z.label :fm_volume_down
               z.data_bytes(FM_VOLUME_DOWN)
-              emit_level(z) if level?
+              emit_level(z, shape_step: plan&.shape_step) if level?
             end
 
             # The byte at HL as A and on one, as :fetch does it. A game with sound effects reads it
@@ -522,7 +529,7 @@ module VBlank
             def own_request_base = 5 + (level? ? 1 : 0) + (holds_voices? ? 1 : 0)
 
             # The player's memory cleared, as the program starts.
-            def emit_cleared(z)
+            def emit_cleared(z, shape_step: nil)
               z.load :hl, PLAYER
               z.load :de, PLAYER + 1
               # A game with sound effects clears the top of the memory too: their channel records
@@ -549,6 +556,15 @@ module VBlank
               z.load :bc, (RECORD_VOICES * RECORD_BYTES) - 1
               z.load [:hl], 0
               z.ldir
+              return unless shape_step
+
+              count, frames = Audio::ShapeClock.after_wake(Audio::ShapeClock::START, shape_step) # the first wake's
+              z.load :a, count & 0xFF
+              z.load [SHAPE_COUNT_LOW], :a
+              z.load :a, count >> 8
+              z.load [SHAPE_COUNT_HIGH], :a
+              z.load :a, frames
+              z.load [SHAPE_FRAMES], :a
             end
 
             # :take_player_command, for the command whose request byte HL points to (a batch's
@@ -640,7 +656,7 @@ module VBlank
             # the count adds its step, and on a tick the song walks. The tone shapes step on every
             # wake, a tick or not, as the interpreter's end of a frame does
             # (Reference::Player#finish_frame), and so does a slide's pitch.
-            def emit_song_tick(z)
+            def emit_song_tick(z, shape_step: nil)
               z.label :song_tick
               z.load :a, 1
               z.load [TICKING], :a
@@ -722,8 +738,26 @@ module VBlank
               z.call :nz, :voices_step
               z.xor_a :a
               z.load [TICKING], :a
+              # Counted for the next wake, once this one has stepped, so that the count delays none
+              # of its writes.
+              emit_shape_count(z, shape_step) if shape_step
               z.label :song_tick_over # where the checked run counts the wakes stepped
               z.jump :rom_close
+            end
+
+            # The count of shapes' frames moved on a wake (Audio::ShapeClock.after_wake):
+            # the whole frames it passes go to SHAPE_FRAMES, none or several.
+            def emit_shape_count(z, shape_step)
+              whole, part = shape_step.divmod(Audio::ShapeClock::FRAME)
+              z.load :a, [SHAPE_COUNT_LOW]
+              z.add_a part & 0xFF
+              z.load [SHAPE_COUNT_LOW], :a
+              z.load :a, [SHAPE_COUNT_HIGH]
+              z.adc_a part >> 8
+              z.load [SHAPE_COUNT_HIGH], :a
+              z.load :a, 0 # LD leaves the carry of the sum as it was
+              z.adc_a whole
+              z.load [SHAPE_FRAMES], :a
             end
 
             # :song_switch (Reference::Player#switch_to_wanted_song): the song asked for taken up.
@@ -2004,7 +2038,7 @@ module VBlank
             # Genesis::ChipWrites.song_note
             # and .noise mean, for a note with no fall or fade), and :part_logged logs its entries
             # afterwards: a note is heard from its write, and the log is the Z80's own bookkeeping.
-            def emit_effects(z)
+            def emit_effects(z, shape_step: nil)
               emit_part_logged(z) if ClockDriver.logs_sound?
               if holds_voices?
                 # :claim_channel, for the PSG part IX points to (Reference::Player#claim_channel):
@@ -2191,7 +2225,7 @@ module VBlank
               emit_falls(z)
               emit_fades(z)
               emit_shapes(z)
-              emit_slides(z)
+              emit_slides(z, shape_step: shape_step)
               emit_wobbles(z)
               emit_fm_effects(z)
             end
@@ -2643,11 +2677,20 @@ module VBlank
             # note's record read (an end leaves the voice where it is, and SLIDE_SILENCE switches it
             # off), and where it is a length of wave, written to the voice's tone. The strike's own
             # wake reads the first word, as the table counts it (ChipWrites.slide_words).
-            def emit_slides(z)
+            def emit_slides(z, shape_step: nil)
               # :voices_step, what the wake steps after the song, as STEPPING says.
               # The wobbles first, then the shapes, the order the interpreter logs them in
               # (Reference::Player#finish_frame).
               z.label :voices_step
+              if shape_step
+                # Once for each frame due, then the slide once.
+                z.label :voices_frame
+                z.load :a, [SHAPE_FRAMES]
+                z.or_a :a
+                z.jump :z, :voices_slide
+                z.dec :a
+                z.load [SHAPE_FRAMES], :a
+              end
               if level?
                 z.load :a, [STEPPING]
                 z.bit SWELLING_BIT, :a
@@ -2656,7 +2699,7 @@ module VBlank
               unless holds_voices? # a voice an effect holds is stepped anyway (:voice_held_still)
                 z.load :a, [HELD]
                 z.or_a :a
-                z.jump :nz, :voices_slide
+                z.jump :nz, shape_step ? :voices_frame : :voices_slide
               end
               z.load :a, [STEPPING]
               z.bit WOBBLING_BIT, :a
@@ -2664,6 +2707,7 @@ module VBlank
               z.load :a, [STEPPING]
               z.bit SHAPING_BIT, :a
               z.call :nz, :shapes_step
+              z.jump :voices_frame if shape_step
               z.label :voices_slide
               z.load :a, [STEPPING]
               z.bit SLIDING_BIT, :a
@@ -3318,7 +3362,7 @@ module VBlank
             # :level_table builds SCALED, the volume of each written volume at the level, so that a
             # volume at the level is one read.
             # :scale_a gives A at the level, keeping every other register.
-            def emit_level(z)
+            def emit_level(z, shape_step: nil)
               z.label :level_table
               z.load :hl, SCALED
               z.load :b, 16
@@ -3377,7 +3421,7 @@ module VBlank
               z.pop :bc
               z.ret
               emit_sounding(z)
-              emit_swells(z)
+              emit_swells(z, shape_step: shape_step)
               emit_level_apply(z)
               emit_level_note(z)
             end
@@ -3674,7 +3718,7 @@ module VBlank
             # (Reference::Player#step_swells): each voice that swells is held to the level as
             # IR::Tunes::Swell#held_under says, which writes the voice and logs the entry, then
             # counted on a wake as Swell#stepped does, which writes the voice where it climbed.
-            def emit_swells(z)
+            def emit_swells(z, shape_step: nil)
               z.label :swells_step
               z.push :ix
               z.xor_a :a
@@ -3844,6 +3888,11 @@ module VBlank
               z.load :a, [STEPPING]
               z.bit SWELLING_BIT, :a
               z.ret :z
+              if shape_step
+                z.load :a, [SHAPE_FRAMES]
+                z.or_a :a
+                z.ret :z
+              end
               z.call :swells_step
               z.load :a, 1
               z.load [SWELL_DONE], :a

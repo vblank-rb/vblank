@@ -914,6 +914,7 @@ module VBlank
                               # volume and a wave sounding, at 60 wakes a second, 15 made a pass
                               # late, and 17 disagreed with the interpreter without the wave.
                               sound_timer_rate: Rational(53_693_175, 448_020),
+                              sound_shapes_step_by_time: true,
                               sound_walks_every_due_tick: true, sound_most_ticks_a_wake: 14,
                               cycles_a_second: 53_693_175, cycles_a_frame: 896_040,
                               # The sound program's requests wait for their pass's end in a game on

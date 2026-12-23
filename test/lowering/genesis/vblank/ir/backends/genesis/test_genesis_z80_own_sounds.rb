@@ -23,6 +23,7 @@ class TestGenesisZ80OwnSounds < Minitest::Test
   WAKES = 50
   FRAMES = 110
   BEEP_AT = 10
+  SWELLING_BEEP_AT = 9 # before the second voice's swell, counted by time, has finished
 
   private def note(at, key, length = 1, **options) = Score::Note.new(at: at, key: key, length: length, **options)
 
@@ -247,11 +248,11 @@ class TestGenesisZ80OwnSounds < Minitest::Test
 
   def test_a_beep_in_a_game_that_sets_the_music_volume_stops_the_swell_of_its_voice
     score = long_note_score(swell: :fast)
-    z80 = assert_logs_alike(score, beep_at: BEEP_AT, level_at: 4)
+    z80 = assert_logs_alike(score, beep_at: SWELLING_BEEP_AT, level_at: 4)
     unbeeped = z80_log(program_of(score, level_at: 4))
 
     assert_operator unbeeped.count { |entry| entry.first == :loudness && entry[1] == 2 }, :>, z80.count { |entry| entry.first == :loudness && entry[1] == 2 }
-    checked_run(program_of(score, beep_at: BEEP_AT, level_at: 4))
+    checked_run(program_of(score, beep_at: SWELLING_BEEP_AT, level_at: 4))
   end
 
   # The wake that takes a beep, a noise and a stopped wave in one batch, with a beep fading each

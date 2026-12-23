@@ -36,6 +36,10 @@ module VBlank
         (Rational(Score::FRAME_RATE) / wakes_a_second * FRAME).floor
       end
 
+      # The whole frames the count has passed once +wakes+ wakes have added +step+ to it from
+      # its start.
+      def self.frames_by_wake(wakes, step) = (START + (wakes * step)) / FRAME
+
       # The count one wake on from +count+ adding +step+, and the frames that came due in it.
       def self.after_wake(count, step)
         total = count + step

@@ -535,7 +535,7 @@ module VBlank
                 # The player's parts and variables take the top of the Z80's memory, so a build that
                 # plays songs keeps its stack below them (ClockPlayer::STACK_TOP).
                 z.load :sp, plays_songs? ? ClockPlayer::STACK_TOP : 0x1FF0
-                ClockPlayer.emit_cleared(z) if plays_songs?
+                ClockPlayer.emit_cleared(z, shape_step: plan&.shape_step) if plays_songs?
                 ClockRecordings.emit_cleared(z) if takes_recordings?
                 emit_wave_voice_setup(z) if takes_wave?
                 emit_moment_start(z, first)
