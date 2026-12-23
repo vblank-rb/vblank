@@ -180,10 +180,10 @@ class TestGenesisZ80SongSwells < Minitest::Test
 
   # One part, or two, of notes that swell from the quietest and are held under the music volume,
   # on a timer of +rate+ wakes a second.
-  private def held_swells(rate, parts: 1)
+  private def held_swells(rate, parts: 1, **part)
     keys = [%i[C5 E5], %i[E4 G4]].first(parts)
     score = Score.new(tempo: 60, ticks_per_beat: 24, parts: keys.map do |pair|
-      Score::Part.new(notes: Array.new(20) { |i| note(i * 6, pair[i % 2], 6) }, swell: 1, volume: 1)
+      Score::Part.new(notes: Array.new(20) { |i| note(i * 6, pair[i % 2], 6) }, swell: 1, volume: 1, **part)
     end)
     VBlank.game("HELD SWELLS", consoles: %i[genesis]) do
       enable_sound
@@ -195,14 +195,36 @@ class TestGenesisZ80SongSwells < Minitest::Test
     end.program(console: :genesis)
   end
 
-  private def checked_held_swells(rate, parts: 1)
-    Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(held_swells(rate, parts: parts), frames: 200) }
+  private def checked_held_swells(rate, parts: 1, **part)
+    Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(held_swells(rate, parts: parts, **part), frames: 200) }
   end
 
   # At 120 wakes a second every other wake has no frame due: the swell is not counted on it, so it
   # neither climbs nor logs a hold a wake early. The checked run holds the log and the chip.
   def test_a_held_swell_on_a_timer_faster_than_the_frame_is_counted_only_on_frames_due
     assert_operator checked_held_swells(120).audio.count { |entry| entry.first == :loudness }, :>=, 20
+  end
+
+  # A timer slower than the frame has two frames or more due on a wake, and each of them writes
+  # its swells' loudness before the notes' log entries are read, so a second frame's write is no
+  # later than the first's. The checked run holds each write to the retail driver's lateness.
+  def test_held_swells_on_a_timer_slower_than_the_frame_are_written_in_time
+    [25, 30, 35, 40, 50, 59].each do |rate|
+      run = checked_held_swells(rate, parts: 2)
+
+      assert_operator run.audio.count { |entry| entry.first == :loudness }, :>=, 20, "#{rate} wakes a second"
+    end
+  end
+
+  # A wake that steps a wobble and a swell is long enough for the checked run to read the chips
+  # near its end: it must be told the wake is part way through until the wake is counted, or it
+  # holds the chips of one wake to the count of the one before.
+  def test_the_chips_are_not_read_between_a_wake_and_its_count
+    [25, 30, 40].each do |rate|
+      run = checked_held_swells(rate, vibrato: { depth: 15, speed: 1 })
+
+      assert_operator run.audio.count { |entry| entry.first == :wobble }, :>=, 20, "#{rate} wakes a second"
+    end
   end
 
   private def checked_run_with_chip_reads_changed(&change)

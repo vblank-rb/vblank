@@ -257,6 +257,17 @@ module VBlank
             SWELL_VOICE = TOP_STATE
             SWELL_ANY = TOP_STATE + 1
             SWELL_DONE = TOP_STATE + 2 # one once this wake's swells are counted (:swells_step), before the notes' entries
+            # On a clock that does not wake once a frame, a wake can have several frames due, and
+            # each voice counts them all at once, before the notes' bookkeeping (:swells_prestep).
+            # Their entries are logged a frame at a time (:swells_wake). SWELL_PENDING keeps the
+            # first frame's entry. A voice has at most one more on a wake, where it reaches the
+            # level while climbing, kept here for each of the SWELL_VOICES with the frame it was
+            # made in (SWELL_LATER_BYTES: the frame from 1, nought for none, then the entry).
+            # SWELL_FRAME is the frame a voice's entry is made in as they are counted, then counts
+            # the wake's frames as they are logged.
+            SWELL_LATER = SCALARS + 0x70
+            SWELL_LATER_BYTES = 3
+            SWELL_FRAME = SWELL_LATER + (SWELL_VOICES * SWELL_LATER_BYTES)
             SWELLING_BIT = 3 # in STEPPING: a voice swells under the music volume
             # In a game that makes sounds of its own (ClockDriver.takes_own_sounds?): how many
             # voices the game's own sound is fading, which the wake steps (:own_fades_step, a step
@@ -736,12 +747,14 @@ module VBlank
               z.load :a, [STEPPING]
               z.or_a :a
               z.call :nz, :voices_step
-              z.xor_a :a
-              z.load [TICKING], :a
               # Counted for the next wake, once this one has stepped, so that the count delays none
               # of its writes.
               emit_shape_count(z, shape_step) if shape_step
+              z.xor_a :a
+              # The wake is counted before it stops being part way through (TICKING), so no read of
+              # the chips finds this wake's writes and an older count.
               z.label :song_tick_over # where the checked run counts the wakes stepped
+              z.load [TICKING], :a
               z.jump :rom_close
             end
 
@@ -2683,6 +2696,7 @@ module VBlank
               # (Reference::Player#finish_frame).
               z.label :voices_step
               if shape_step
+                z.call :swells_prestep_due if level?
                 # Once for each frame due, then the slide once.
                 z.label :voices_frame
                 z.load :a, [SHAPE_FRAMES]
@@ -3733,6 +3747,11 @@ module VBlank
               z.jump :z, :swells_next
               z.load :a, 1
               z.load [SWELL_ANY], :a
+              if shape_step
+                z.load :a, 1
+                z.load [SWELL_FRAME], :a
+                z.label :swells_frame_held
+              end
               z.load :a, [SWELL_CEILING]
               z.load :d, :a
               z.load :a, [:ix, SWELL_VOLUME]
@@ -3792,37 +3811,41 @@ module VBlank
               z.load :a, [:ix, SWELL_RISING]
               z.or_a :a
               z.jump :z, :swells_next
-              z.load :a, [:ix, SWELL_VOLUME]
-              z.cp_a IR::Tunes::LOUDEST
-              z.jump :nc, :swells_next
-              z.load :a, [:ix, SWELL_COUNT]
-              z.add_a IR::Tunes::COUNTED_A_FRAME & 0xFF
-              z.load [:ix, SWELL_COUNT], :a
-              z.load :a, [:ix, SWELL_COUNT + 1]
-              z.adc_a IR::Tunes::COUNTED_A_FRAME >> 8
-              z.load [:ix, SWELL_COUNT + 1], :a
-              z.load :a, [:ix, SWELL_STEP]
-              z.and_a 7
-              z.load :e, :a
-              z.load :h, 0 # 1 once the voice has climbed
-              z.label :swells_take
-              z.load :a, [:ix, SWELL_VOLUME]
-              z.cp_a IR::Tunes::LOUDEST
-              z.jump :z, :swells_taken
-              z.load :a, [:ix, SWELL_COUNT + 1]
-              z.cp_a :e
-              z.jump :c, :swells_taken
-              z.sub_a :e
-              z.load [:ix, SWELL_COUNT + 1], :a
-              z.load :a, [:ix, SWELL_VOLUME]
-              z.inc :a
-              z.load [:ix, SWELL_VOLUME], :a
-              z.load :h, 1
-              z.jump :swells_take
-              z.label :swells_taken
-              z.load :a, :h
-              z.or_a :a
-              z.call :nz, :swells_write
+              if shape_step
+                emit_swells_run(z)
+              else
+                z.load :a, [:ix, SWELL_VOLUME]
+                z.cp_a IR::Tunes::LOUDEST
+                z.jump :nc, :swells_next
+                z.load :a, [:ix, SWELL_COUNT]
+                z.add_a IR::Tunes::COUNTED_A_FRAME & 0xFF
+                z.load [:ix, SWELL_COUNT], :a
+                z.load :a, [:ix, SWELL_COUNT + 1]
+                z.adc_a IR::Tunes::COUNTED_A_FRAME >> 8
+                z.load [:ix, SWELL_COUNT + 1], :a
+                z.load :a, [:ix, SWELL_STEP]
+                z.and_a 7
+                z.load :e, :a
+                z.load :h, 0 # 1 once the voice has climbed
+                z.label :swells_take
+                z.load :a, [:ix, SWELL_VOLUME]
+                z.cp_a IR::Tunes::LOUDEST
+                z.jump :z, :swells_taken
+                z.load :a, [:ix, SWELL_COUNT + 1]
+                z.cp_a :e
+                z.jump :c, :swells_taken
+                z.sub_a :e
+                z.load [:ix, SWELL_COUNT + 1], :a
+                z.load :a, [:ix, SWELL_VOLUME]
+                z.inc :a
+                z.load [:ix, SWELL_VOLUME], :a
+                z.load :h, 1
+                z.jump :swells_take
+                z.label :swells_taken
+                z.load :a, :h
+                z.or_a :a
+                z.call :nz, :swells_write
+              end
               z.label :swells_next
               z.load :de, RECORD_BYTES
               z.add_index :ix, :de
@@ -3842,10 +3865,16 @@ module VBlank
               if ClockDriver.logs_sound?
                 # :swells_keep_entry: the entry in DE kept for :swells_logged.
                 z.label :swells_keep_entry
+                if shape_step
+                  z.load :a, [SWELL_FRAME]
+                  z.cp_a 2
+                  z.jump :nc, :swells_keep_later
+                end
                 z.load [:ix, SWELL_PENDING + 1], :e
                 z.load [:ix, SWELL_PENDING + 2], :d
                 z.load [:ix, SWELL_PENDING], 1
                 z.ret
+                emit_swells_keep_later(z) if shape_step
                 # :swells_logged, once the wake's notes have logged: each voice's kept entry logged,
                 # in
                 # the voices' order.
@@ -3873,30 +3902,30 @@ module VBlank
                 z.pop :ix
                 z.ret
               end
-              # :swells_wake, in a wake's step after the song: the swells counted where the song's
-              # tick has not (a held tune or a wake that is no tick), then their entries logged.
-              z.label :swells_wake
-              z.load :a, [SWELL_DONE]
-              z.or_a :a
-              z.call :z, :swells_step
-              z.xor_a :a
-              z.load [SWELL_DONE], :a
-              ClockDriver.logs_sound? ? z.jump(:swells_logged) : z.ret
-              # :swells_step_in_tick, after the notes of a tick have written their chips and before
-              # they log: the swells counted.
-              z.label :swells_step_in_tick
-              z.load :a, [STEPPING]
-              z.bit SWELLING_BIT, :a
-              z.ret :z
               if shape_step
-                z.load :a, [SHAPE_FRAMES]
+                emit_counted_swell_wakes(z)
+              else
+                # :swells_wake, in a wake's step after the song: the swells counted where the
+                # song's tick has not (a held tune or a wake that is no tick), then their entries
+                # logged.
+                z.label :swells_wake
+                z.load :a, [SWELL_DONE]
                 z.or_a :a
+                z.call :z, :swells_step
+                z.xor_a :a
+                z.load [SWELL_DONE], :a
+                ClockDriver.logs_sound? ? z.jump(:swells_logged) : z.ret
+                # :swells_step_in_tick, after the notes of a tick have written their chips and
+                # before they log: the swells counted.
+                z.label :swells_step_in_tick
+                z.load :a, [STEPPING]
+                z.bit SWELLING_BIT, :a
                 z.ret :z
+                z.call :swells_step
+                z.load :a, 1
+                z.load [SWELL_DONE], :a
+                z.ret
               end
-              z.call :swells_step
-              z.load :a, 1
-              z.load [SWELL_DONE], :a
-              z.ret
               # :swells_write: the voice IX points to written at its volume.
               z.label :swells_write
               z.load :a, [:ix, SWELL_VOLUME]
@@ -3911,6 +3940,145 @@ module VBlank
               3.times { z.rrca }
               z.or_a :d
               z.load [PSG], :a
+              z.ret
+            end
+
+            # A rising voice's count for all the wake's frames, in registers: C its volume, D the
+            # level, E its step, HL its count and B the frames left. Where the voice reaches the
+            # level with frames left, the first of those holds it (:swells_frame_held), and it has
+            # nothing more to do in the rest.
+            def emit_swells_run(z)
+              z.load :c, [:ix, SWELL_VOLUME]
+              z.load :a, [:ix, SWELL_STEP]
+              z.and_a 7
+              z.load :e, :a
+              z.load :l, [:ix, SWELL_COUNT]
+              z.load :h, [:ix, SWELL_COUNT + 1]
+              z.load :a, [SWELL_CEILING]
+              z.load :d, :a
+              z.load :a, [SHAPE_FRAMES]
+              z.load :b, :a
+              z.label :swells_run
+              z.load :a, :c
+              z.cp_a :d
+              z.jump :nc, :swells_ran
+              z.load :a, :l
+              z.add_a IR::Tunes::COUNTED_A_FRAME & 0xFF
+              z.load :l, :a
+              z.load :a, :h
+              z.adc_a IR::Tunes::COUNTED_A_FRAME >> 8
+              z.load :h, :a
+              z.label :swells_run_take
+              z.load :a, :c
+              z.cp_a IR::Tunes::LOUDEST
+              z.jump :z, :swells_run_taken
+              z.load :a, :h
+              z.cp_a :e
+              z.jump :c, :swells_run_taken
+              z.sub_a :e
+              z.load :h, :a
+              z.inc :c
+              z.jump :swells_run_take
+              z.label :swells_run_taken
+              z.decrement_jump_not_zero :swells_run
+              z.label :swells_ran
+              z.load [:ix, SWELL_COUNT], :l
+              z.load [:ix, SWELL_COUNT + 1], :h
+              z.load :a, [:ix, SWELL_VOLUME]
+              z.cp_a :c
+              z.load [:ix, SWELL_VOLUME], :c
+              z.call :nz, :swells_write
+              z.load :a, :b
+              z.or_a :a
+              z.jump :z, :swells_next
+              z.load :a, [SWELL_CEILING]
+              z.cp_a IR::Tunes::LOUDEST
+              z.jump :nc, :swells_next # the loudest level holds nothing
+              z.load :a, [SHAPE_FRAMES]
+              z.sub_a :b
+              z.inc :a
+              z.load [SWELL_FRAME], :a
+              z.jump :swells_frame_held
+            end
+
+            # :swells_keep_later: the entry in DE that a frame past the first made, kept with the
+            # frame for the voice (SWELL_LATER).
+            def emit_swells_keep_later(z)
+              z.label :swells_keep_later
+              z.load :a, [SWELL_VOICE]
+              z.load :c, :a
+              z.add_a :a
+              z.add_a :c # SWELL_LATER_BYTES a voice
+              z.load :c, :a
+              z.load :b, 0
+              z.load :hl, SWELL_LATER
+              z.add_hl :bc
+              z.load :a, [SWELL_FRAME]
+              z.load [:hl], :a
+              z.inc :hl
+              z.load [:hl], :e
+              z.inc :hl
+              z.load [:hl], :d
+              z.ret
+            end
+
+            # The swells on a clock that does not wake once a frame. Each frame due on a wake counts
+            # them once, and all of those counts write their chips before the wake's notes are read
+            # and logged (in a tick) or before the frames' wobbles and shapes (in a wake that walks
+            # no tick), so no frame's write waits for another's bookkeeping. Their entries are
+            # logged later, a frame's at a time, ahead of that frame's wobbles and shapes, as the
+            # interpreter orders them (Reference::Player#finish_frame).
+            def emit_counted_swell_wakes(z)
+              # :swells_step_in_tick, after the notes of a tick have written their chips and before
+              # they log.
+              z.label :swells_step_in_tick
+              z.load :a, [STEPPING]
+              z.bit SWELLING_BIT, :a
+              z.ret :z
+              z.jump :swells_prestep
+              # :swells_prestep_due, before the wake's frames are stepped: the same, where no tick
+              # has counted them.
+              z.label :swells_prestep_due
+              z.load :a, [SWELL_DONE]
+              z.or_a :a
+              z.ret :nz
+              # :swells_prestep: the swells counted, for all the frames due (none where none is).
+              z.label :swells_prestep
+              z.xor_a :a
+              SWELL_VOICES.times { |voice| z.load [SWELL_LATER + (voice * SWELL_LATER_BYTES)], :a }
+              z.load :a, [SHAPE_FRAMES]
+              z.or_a :a
+              z.jump :z, :swells_prestepped
+              z.load :a, [STEPPING]
+              z.bit SWELLING_BIT, :a
+              z.call :nz, :swells_step
+              z.label :swells_prestepped
+              z.load :a, 1
+              z.load [SWELL_DONE], :a
+              z.xor_a :a
+              z.load [SWELL_FRAME], :a # ...which now counts the frames logged
+              z.ret
+              # :swells_wake, once for each frame as the wake steps them: that frame's entries
+              # logged.
+              z.label :swells_wake
+              return z.ret unless ClockDriver.logs_sound?
+
+              z.load :a, [SWELL_FRAME]
+              z.inc :a
+              z.load [SWELL_FRAME], :a
+              z.cp_a 1
+              z.jump :z, :swells_logged
+              SWELL_VOICES.times do |voice|
+                kept = SWELL_LATER + (voice * SWELL_LATER_BYTES)
+                z.load :a, [SWELL_FRAME]
+                z.load :b, :a
+                z.load :a, [kept]
+                z.cp_a :b
+                z.jump :nz, :"swells_later_#{voice}"
+                z.load :de, [kept + 1]
+                z.call :log_entry
+                z.label :"swells_later_#{voice}"
+              end
               z.ret
             end
 
