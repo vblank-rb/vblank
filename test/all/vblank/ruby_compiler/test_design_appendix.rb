@@ -852,7 +852,7 @@ class TestDesignAppendix < Minitest::Test
   ensure
     VBlank.logger = logger
   end
-  # --- What the games write today (gba-0fzvl.21's checks) ---
+  # --- What the games write today ---
 
   def test_a_frozen_array_of_flags_read_at_a_game_number
     agrees("flags[k & 3] and flags[k % 4] == false", reads: %i[k m], passes: 8, on: COMPILER) do

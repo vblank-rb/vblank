@@ -327,7 +327,7 @@ class TestGenesisZ80RecordingsSkeleton < Minitest::Test
   # The DAC is quiet for the length of the wake and a tick at its two ends. Retail's gap across a
   # music tick, in its own driver on this console: 4,053 T-states with its title tune, 9,000 to
   # 19,000 playing, 29,256 for the tick that loads an instrument (traced in Genesis Plus GX,
-  # 2026-12-19, gba-krba.279.108).
+  # 2026-12-19).
   def test_a_wake_silences_the_dac_for_its_own_length_and_no_more_than_two_ticks_over
     played = play(light_song)
     gaps = played.wakes.each_index.filter_map do |wake|
