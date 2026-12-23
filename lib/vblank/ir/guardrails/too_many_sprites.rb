@@ -73,6 +73,13 @@ module VBlank
           # of its own (SpriteRows.plan), and one whose runtime hands rows out on every pass gives them to
           # the sprites that show, so two scenes never up together share the places whatever their order
           # (SpriteRows.plan_shown_together; Console::Description#sprite_rows_settled).
+          # +arrays+ is Builder#collections_from_arrays (#told_of), so a message names the Array.
+          def initialize(arrays: {})
+            @arrays = arrays
+          end
+
+          def told_of(facts) = TooManySprites.new(arrays: facts.collections_from_arrays)
+
           def detect(program)
             console = program.described_console
             most = console.sprite_places
@@ -158,7 +165,7 @@ module VBlank
 
           def pool_sentences(pooled)
             pooled.group_by(&:declared).map do |pool, slots|
-              "#{slots.size} are the places of pool :#{pool}."
+              "#{slots.size} are the places of #{Messages::MadeNames.array_words(pool, @arrays) || "pool :#{pool}"}."
             end
           end
 
@@ -179,7 +186,8 @@ module VBlank
           def pool_hint(pooled)
             return "" if pooled.empty?
 
-            " A pool takes one place for each instance it can hold. For a pool, give it a " \
+            many = pooled.all? { |node| SpriteWords.array_local(node, @arrays) } ? "an Array" : "a pool"
+            " #{many.capitalize} takes one place for each thing it can hold. For #{many}, give it a " \
               "smaller `capacity:`."
           end
         end

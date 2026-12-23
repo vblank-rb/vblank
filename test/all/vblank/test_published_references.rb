@@ -33,6 +33,20 @@ class TestPublishedReferences < Minitest::Test
 
   CONSTANT_ALONE = /\A#{CONSTANT}\z/
 
+  # A call of `list` or `pool`, one quoted in a message, or the list a `from:` is given. A game
+  # writes an Array for both, and no page of the docs tells of either verb. A sound effect list is
+  # neither.
+  LIST_OR_POOL_WRITTEN = /(?<![\w.:])(?<!effect )(?:list|pool)[ (]\s*(?::[a-z_<]|\.\.\.)|\bfrom: list\b/
+
+  def test_no_published_text_writes_list_or_pool
+    written = (published_texts + example_texts + guide_texts).flat_map do |where, _, lines|
+      lines_on_the_page(lines).grep(LIST_OR_POOL_WRITTEN).map { |line| "#{where}): #{line.strip[0, 70]}" }
+    end
+
+    assert_empty written, "These write list or pool, which no page tells of. Write the Array instead:\n  " \
+                          "#{written.join("\n  ")}"
+  end
+
   def test_every_method_named_is_one_a_reader_can_follow
     broken = published_texts.flat_map do |where, page, lines|
       unfollowable(page, lines).map { |name| "#{where}): #{name}" }
@@ -110,6 +124,24 @@ class TestPublishedReferences < Minitest::Test
     Dir.glob(VBlank.root.join("examples/**/*.rb").to_s).sort.map do |file|
       lines = File.readlines(file, chomp: true).grep(/\A\s*#/).map { |line| line.sub(/\A\s*# ?/, "") }
       ["example (#{relative_path(file)}", "Builder", lines]
+    end
+  end
+
+  # The guides a game's author reads, as they are written.
+  private def guide_texts
+    [VBlank.root.join("PLAIN_RUBY.md").to_s, *Dir.glob(VBlank.root.join("guides/**/*.md").to_s)].map do |file|
+      ["guide (#{relative_path(file)}", "Builder", File.readlines(file, chomp: true)]
+    end
+  end
+
+  # +lines+ without the engineer notes: the text and the code a reader sees.
+  private def lines_on_the_page(lines)
+    engineer = false
+    lines.reject do |line|
+      engineer = true if line.match?(ENGINEER_NOTES_START)
+      closing = line.match?(ENGINEER_NOTES_END)
+      engineer = false if closing
+      engineer || closing
     end
   end
 

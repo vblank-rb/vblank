@@ -4,19 +4,19 @@ module VBlank
   module IR
     module Guardrails
       module Checks
-        # A warning about a `list` declared where it runs again every frame:
+        # A warning about an Array made where it is made again every frame:
         #
-        # > The list :<name> is declared inside <your game loop>. So it is re-created empty
-        # > every frame. Whatever you push onto it is lost on the next frame, and its length
-        # > never grows. You declare a list one time. To fix this, declare it in setup, above
-        # > the loop or outside the scene. Then push to it and read it inside the loop.
+        # > The Array `<name>` is made inside <your game loop>. So it is made again, empty,
+        # > every frame. What you add to it is lost on the next frame, and its size never grows.
+        # > To fix this, make the Array above the loop or outside the scene. Then add to it and
+        # > read it inside the loop.
         #
-        # Where the list is can also read "a repeat loop", "an every(...) timer", "the scene
+        # Where the Array is can also read "a repeat loop", "an every(...) timer", "the scene
         # :<name>" or "the :<name> routine (it runs every frame)".
         #
-        # The game does not crash, but the list never fills. Move the `list` line above the
-        # loop. A list declared only when something happens (inside an `if`) is not warned
-        # about, and pushing to a list or reading it inside the loop is normal.
+        # The game does not crash, but the Array never fills. Move the line that makes it above
+        # the loop. An Array made only when something happens (inside an `if`) is not warned
+        # about, and adding to an Array or reading it inside the loop is normal.
         #
         #--
         # A one-time-setup footgun, sibling to {SeedInLoop}. `list :name, capacity:`
@@ -36,7 +36,7 @@ module VBlank
           include PerFrameScope
 
           NAME = :list_in_loop
-          PLAIN_NAME = "a list declared every frame"
+          PLAIN_NAME = "an Array made again every frame"
 
           # +arrays+ are the lists a plain Ruby Array made, by name, with the local the game wrote
           # (Guardrails::BuildFacts), so the warning names the Array and not a `list` line.

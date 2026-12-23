@@ -9,7 +9,7 @@ module VBlank
         # An error for a sprite, or an Array of sprites, whose pictures have different `colors:`
         # lists, on a console whose build draws all of one sprite's pictures from one list:
         #
-        # > <The sprite :name, or The pool :name> shows pictures that have different `colors:`
+        # > <The sprite :name, or The Array `name`> shows pictures that have different `colors:`
         # > lists (<names>). The <console> build draws all the pictures of one sprite from one list
         # > of colors.
         #
@@ -17,7 +17,7 @@ module VBlank
         # has a `colors:` list (:<name>) and a picture that has none (:<name>)". Poses from a data
         # pack that name different banks of colours are told:
         #
-        # > <The sprite :name, or The pool :name> shows poses that name different banks of colors
+        # > <The sprite :name, or The Array `name`> shows poses that name different banks of colors
         # > (<names>). The <console> build draws all the pictures of one sprite from the same
         # > colors.
         #
@@ -30,7 +30,7 @@ module VBlank
         # A console whose build shows each pose in its own list's colours does not refuse this, but
         # one that cannot yet follow the lists refuses a sprite told to:
         #
-        # > <The sprite :name, or The pool :name> shows pictures that have different `colors:`
+        # > <The sprite :name, or The Array `name`> shows pictures that have different `colors:`
         # > lists, and it was told to follow them with `draw_with({ <lists> })`. The <console> build
         # > does not make that yet.
         #
@@ -61,6 +61,13 @@ module VBlank
         class PosesWithDifferentColors
           NAME = :poses_with_different_colors
           PLAIN_NAME = "a sprite whose pictures have different lists of colors"
+
+          # +arrays+ is Builder#collections_from_arrays (#told_of), so a message names the Array.
+          def initialize(arrays: {})
+            @arrays = arrays
+          end
+
+          def told_of(facts) = PosesWithDifferentColors.new(arrays: facts.collections_from_arrays)
 
           # +as_built+ is the program before the file it is handed was read into it (StartFile.filled),
           # where +program+ is the filled one: it tells which poses are drawn in their frames' banks,
@@ -143,7 +150,7 @@ module VBlank
 
           def following_message(node, console)
             lists = node.follows_each.map { |name| "#{name}: :#{name}" }.join(", ")
-            "#{SpriteWords.owner_capitalized(node)} shows pictures that have different `colors:` lists, and it " \
+            "#{SpriteWords.owner_capitalized(node, @arrays)} shows pictures that have different `colors:` lists, and it " \
               "was told to follow them with `draw_with({ #{lists} })`. The #{console.title} build does not make " \
               "that yet. It draws each picture in the colors of its own list. To fix this, give all the pictures " \
               "of the #{SpriteWords.member_word(node)} the same `colors:` list. Then tell it to `draw_with` that list."
@@ -177,7 +184,7 @@ module VBlank
           end
 
           def message(node, by_list, list_names, console)
-            "#{SpriteWords.owner_capitalized(node)} #{disagreement_sentence(by_list, list_names)} The #{console.title} " \
+            "#{SpriteWords.owner_capitalized(node, @arrays)} #{disagreement_sentence(by_list, list_names)} The #{console.title} " \
               "build draws all the pictures of one sprite from one list of colors.#{pool_note(node)} To fix this, give all " \
               "its pictures the same `colors:` list. Or give none of them a `colors:` list. Then the " \
               "framework makes the list. Or use one #{SpriteWords.member_word(node)} for the pictures of each list. " \
@@ -190,7 +197,7 @@ module VBlank
           # that is the same. The banks the poses name are what differ.
           def banks_message(node, by_list, console)
             named = by_list.values.first(3).map { |picture| ":#{picture}" }.join(" and ")
-            "#{SpriteWords.owner_capitalized(node)} shows poses that name different banks of colors (#{named}). The " \
+            "#{SpriteWords.owner_capitalized(node, @arrays)} shows poses that name different banks of colors (#{named}). The " \
               "#{console.title} build draws all the pictures of one sprite from the same colors.#{pool_note(node)} To fix " \
               "this, give every pose of the #{SpriteWords.member_word(node)} the same banks:, the banks that all their " \
               "frames use. Or use one #{SpriteWords.member_word(node)} for the poses of each set of banks."
@@ -217,7 +224,9 @@ module VBlank
           end
 
           def pool_note(node)
-            SpriteWords.pool?(node) ? " Each instance of a pool is one sprite." : ""
+            return "" unless SpriteWords.pool?(node)
+
+            " Each thing of #{SpriteWords.array_local(node, @arrays) ? 'an Array' : 'a pool'} is one sprite."
           end
         end
       end

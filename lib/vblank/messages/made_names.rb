@@ -275,9 +275,13 @@ module VBlank
       # field and several of its own, and reads as its pool. A save_data record keeps lists of
       # its own too — the buffer a save is copied into first, the place each copy is in — and
       # reads as the record. A canvas keeps its pixels in one, and a draw order its order.
-      # Any other list reads as itself.
-      def self.collection_words(list_name)
+      # Any other list reads as itself. +arrays+ is Builder#collections_from_arrays: a list or
+      # pool a plain Ruby Array made reads as that Array.
+      def self.collection_words(list_name, arrays = {})
         kind, parts = read(list_name)
+        of_array = array_words(%i[pool_field pool_part].include?(kind) ? parts[:pool] : list_name, arrays)
+        return of_array if of_array
+
         case kind
         when :pool_field, :pool_part then "pool :#{parts[:pool]}"
         when :save_record, :save_directory then save_record_words(parts[:record])
@@ -290,6 +294,12 @@ module VBlank
         when :unpacking_part then "the data pack"
         else "list :#{list_name}"
         end
+      end
+
+      # "the Array `drops`" where a plain Ruby Array made the list or pool +name+ (+arrays+,
+      # Builder#collections_from_arrays), or nil.
+      def self.array_words(name, arrays)
+        local = arrays[name.to_s.to_sym] and "the Array `#{local}`"
       end
 
       # Is +list_name+ one a save_data record keeps for itself? Its size follows what the record

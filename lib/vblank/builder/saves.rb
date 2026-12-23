@@ -346,7 +346,11 @@ module VBlank
             state[node.name] = "the list :#{node.name}" if node.kind == :list_new && !scratch?(node.name) && !unsaved_variable?(node.name)
           end
         end
-        declared_pools.each { |pool| state[pool.name] = "the pool :#{pool.name}" unless scratch?(pool.name) || unsaved_variable?(pool.name) }
+        declared_pools.each do |pool|
+          next if scratch?(pool.name) || unsaved_variable?(pool.name)
+
+          state[pool.name] = collections_from_arrays.key?(pool.name) ? pool_words(pool.name) : "the pool :#{pool.name}"
+        end
         state[:random_numbers] = "the random numbers (:random_numbers)" if @prng_used
         state
       end

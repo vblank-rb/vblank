@@ -549,7 +549,7 @@ module VBlank
       end
 
       def order_thing_name(thing)
-        return "pool :#{thing.name}" if thing.is_a?(DSL::Pool)
+        return thing.subject_words if thing.is_a?(DSL::Pool)
 
         "sprite :#{thing.object_node.declared || thing.object_name}"
       end
@@ -558,7 +558,7 @@ module VBlank
         return unless draw_orders.any? { |order| order.things.any? { |other| other.equal?(thing) } }
 
         raise ArgumentError,
-              "#{order_thing_name(thing)} is in two draw_in_order calls. A thing can be in one order only, " \
+              "#{order_thing_name(thing).sub(/\Athe /, 'The ')} is in two draw_in_order calls. A thing can be in one order only, " \
               "because one number decides where it is drawn. Put everything that passes it in one draw_in_order."
       end
 

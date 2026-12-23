@@ -4,20 +4,20 @@ module VBlank
   module IR
     module Guardrails
       module Checks
-        # A warning about a list that setup fills with one value, an item at a time, such as
-        # `repeat(64) { enemies.push 0 }`:
+        # A warning about an Array that setup fills with one value, an item at a time, such as
+        # `64.times { enemies << 0 }`:
         #
-        # > The list :<name> is filled one item at a time in a loop in setup<at file:line>.
-        # > Each push finds the place for its item and stores the length again, so the loop
-        # > costs much more than one fill, and the game shows its first picture later. To fill
-        # > the list in one step, declare it with <`full_of: 0`>, and remove the loop.
+        # > The Array `<name>` is filled one item at a time in a loop in setup<at file:line>.
+        # > Each item added finds its place and stores the size again, so the loop costs much
+        # > more than one fill, and the game shows its first picture later. To fill the Array in
+        # > one step, make it full where it is made: <`Array.new(64, 0)`>, with the other
+        # > settings it has now. Then remove the loop.
         #
-        # Where the value pushed is not 0, the fix reads "declare it with `full_of:` and the
-        # value the loop pushes". The place in the game's file is left out where it is not
-        # known.
+        # Where the value added is not 0, the fix reads "`Array.new(64, n)`, where n is the
+        # number the loop adds". The place in the game's file is left out where it is not known.
         #
-        # The game works, but starts more slowly than it needs to. Declare the list with
-        # `full_of:` and remove the loop. A loop that fills only part of a list, or pushes a
+        # The game works, but starts more slowly than it needs to. Make the Array full where it
+        # is made and remove the loop. A loop that fills only part of an Array, or adds a
         # different value each time, is not warned about.
         #
         #--
@@ -40,7 +40,7 @@ module VBlank
         #++
         class ListFilledByLoop
           NAME = :list_filled_by_loop
-          PLAIN_NAME = "a list filled one item at a time"
+          PLAIN_NAME = "an Array filled one item at a time"
 
           # +arrays+ are the lists a plain Ruby Array made, by name, with the local the game wrote
           # (Guardrails::BuildFacts), so the advice is the Array's start and not `full_of:`.

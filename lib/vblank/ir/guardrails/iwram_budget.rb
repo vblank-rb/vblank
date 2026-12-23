@@ -12,8 +12,8 @@ module VBlank
         # ### Everything together does not fit
         #
         # > This program reserves about <size> of memory for its data. But <what the console
-        # > has.> The biggest users are <list :name (size), ...>. To fix this, use a smaller
-        # > capacity for a pool or a list. Or use fewer fields. Or use narrower items
+        # > has.> The biggest users are <the Array `name` (size), ...>. To fix this, use a smaller
+        # > capacity for an Array. Or use fewer fields. Or use narrower items
         # > (`width: :byte`). <Or use fewer variables.> Then it all fits.
         #
         # The advice to use fewer variables is left out where variables cannot be what
@@ -27,37 +27,37 @@ module VBlank
         # > This program reserves about <size> of the console's quick memory for things that
         # > can only live there. But the console has only <size> of it, and about <size> of
         # > that is free for your data — the rest holds the call stack and the framework's own
-        # > state. A list or a pool can move to the roomier memory; a variable cannot, because
+        # > state. An Array can move to the roomier memory; a variable cannot, because
         # > a variable is reached by its distance from the start of the quick one. The biggest
-        # > users are <list>. To fix this, use fewer variables. Or keep the same numbers in a
-        # > list, which can move.
+        # > users are <the variables>. To fix this, use fewer variables. Or keep the same numbers
+        # > in an Array, which can move.
         #
-        # ### The lists kept out of the quick memory do not fit
+        # ### The Arrays kept out of the quick memory do not fit
         #
-        # > This program keeps about <size> of lists and pools out of the quick memory. These
-        # > are the lists and pools with `fast: false`, and the pools that are bigger than
+        # > This program keeps about <size> of Arrays out of the quick memory. These
+        # > are the Arrays with `fast: false`, and the Arrays of things that are bigger than
         # > <size>. They can only go in the roomier memory. The console has only <size> of
         # > roomier memory.
         #
-        # It goes on to name the biggest of them and ends "If a list or a pool is small,
+        # It goes on to name the biggest of them and ends "If an Array is small,
         # remove `fast: false` from it. Then the build can put it in the quick memory."
         #
-        # ### One list does not fit in one part of the memory
+        # ### One Array does not fit in one part of the memory
         #
-        # On a console that keeps all of a list in one part of its work memory (the Color), the
-        # whole can fit while one list does not. The error is at that list's line:
+        # On a console that keeps all of an Array in one part of its work memory (the Color), the
+        # whole can fit while one Array does not. The error is at that Array's line:
         #
-        # > list :<name> needs about <size>. A <console> keeps all of a list in one part of its
-        # > work memory. The largest part holds <size>. To fix this, give the list a smaller
-        # > capacity. Or use narrower items (`width: :byte`).
+        # > The Array `<name>` needs about <size>. A <console> keeps all of an Array in one part
+        # > of its work memory. The largest part holds <size>. To fix this, give the Array a
+        # > smaller capacity. Or use narrower items (`width: :byte`).
         #
-        # Where the list fits in a part but the lists declared before it left no part room enough,
+        # Where the Array fits in a part but the Arrays made before it left no part room enough,
         # it reads:
         #
-        # > list :<name> needs about <size>. A <console> keeps all of a list in one part of its
-        # > work memory. The lists before it fill the parts, and the most room left in one part is
-        # > about <size>. To fix this, give this list or an earlier list a smaller capacity. Or use
-        # > narrower items (`width: :byte`).
+        # > The Array `<name>` needs about <size>. A <console> keeps all of an Array in one part
+        # > of its work memory. The Arrays before it fill the parts, and the most room left in one
+        # > part is about <size>. To fix this, give this Array or an earlier one a smaller
+        # > capacity. Or use narrower items (`width: :byte`).
         #
         # ### What else the message can say
         #
@@ -141,9 +141,12 @@ module VBlank
           # +made_names+ are the variables that came from no line of the author's, names normal
           # Ruby made variables of, and +hidden_notes+ the hidden ones (Builder#hidden_variable_notes,
           # #told_of), each with the game's line that made it.
-          def initialize(made_names: [], hidden_notes: [])
+          # +arrays+ is Builder#collections_from_arrays: a list or pool a plain Ruby Array made is
+          # named as that Array.
+          def initialize(made_names: [], hidden_notes: [], arrays: {})
             @made_names = made_names
             @hidden_notes = hidden_notes
+            @arrays = arrays
           end
 
           # The same check, knowing which variables came from no line of the author's. A game can
@@ -151,11 +154,12 @@ module VBlank
           # it look. The class is named rather than asked of self (`self.class`), which crashed
           # Ruby once with several Ractors building at once (Validator#plain_name says why).
           def told_of(facts)
-            IwramBudget.new(made_names: facts.variables_with_no_var_line, hidden_notes: facts.hidden_variable_notes)
+            IwramBudget.new(made_names: facts.variables_with_no_var_line, hidden_notes: facts.hidden_variable_notes,
+                            arrays: facts.collections_from_arrays)
           end
 
-          # One thing the program keeps in memory, as the messages name it: its +label+ ("pool
-          # :enemy", "120 variables"), its +bytes+, and the +node+ of the line that declared it
+          # One thing the program keeps in memory, as the messages name it: its +label+ ("the Array
+          # `enemies`", "120 variables"), its +bytes+, and the +node+ of the line that declared it
           # (nil for a sum over the whole program). +movable+ marks one that can go in the roomier
           # memory; +saved+ a save_data record's lists, whose fix is different (#save_record_advice);
           # +cold_bytes+ how much of it is in lists set `fast: false` (#cold_overflow_findings).
@@ -225,14 +229,19 @@ module VBlank
           end
 
           # What to do about a save_data record that is among the biggest users of memory.
-          def self.save_record_sentence(label)
+          def self.save_record_sentence(label, arrays: false)
             "A save_data record holds a copy of everything it keeps, so for #{label}, " \
-              "keep fewer variables and lists in it, or make its lists narrower."
+              "keep fewer variables and #{arrays ? 'Arrays' : 'lists'} in it, or make its " \
+              "#{arrays ? 'Arrays' : 'lists'} narrower."
           end
 
           private
 
           include Messages::SizeWords
+
+          # Whether the game wrote Arrays, so the advice speaks of Arrays and not of `list` and
+          # `pool` lines it does not have.
+          def arrays_written? = !@arrays.empty?
 
           # A console that keeps each list whole in one part of its work memory (the Color, whose
           # parts are its two halves: Console::Description#largest_list_bytes is the larger) can
@@ -246,7 +255,7 @@ module VBlank
             rooms = [free - most - fixed_bytes, most]
             rooms = [0, rooms.sum] if rooms.first.negative?
             list_declarations(program, kit).filter_map do |name, (bytes, node)|
-              label = Messages::MadeNames.collection_words(name)
+              label = Messages::MadeNames.collection_words(name, @arrays)
               next list_finding(node, list_too_big_message(label, bytes, most, console)) if bytes > most
 
               part = rooms.index { |room| room >= bytes }
@@ -260,16 +269,20 @@ module VBlank
           def list_finding(node, message) = Finding.new(check: NAME, severity: :error, node: node, message: message)
 
           def list_too_big_message(label, bytes, most, console)
-            "#{label} needs about #{human_size(bytes)}. A #{console.title} keeps all of a list in one part of its " \
-              "work memory. The largest part holds #{human_size(most)}. To fix this, give the list a smaller " \
-              "capacity. Or use narrower items (`width: :byte`)."
+            array = label.start_with?("the Array")
+            "#{label.sub(/\Athe /, 'The ')} needs about #{human_size(bytes)}. A #{console.title} keeps all of " \
+              "#{array ? 'an Array' : 'a list'} in one part of its work memory. The largest part holds " \
+              "#{human_size(most)}. To fix this, give the #{array ? 'Array' : 'list'} a smaller capacity. Or use " \
+              "narrower items (`width: :byte`)."
           end
 
           def list_unplaced_message(label, bytes, left, console)
-            "#{label} needs about #{human_size(bytes)}. A #{console.title} keeps all of a list in one part of its " \
-              "work memory. The lists before it fill the parts, and the most room left in one part is about " \
-              "#{human_size(left)}. To fix this, give this list or an earlier list a smaller capacity. Or use " \
-              "narrower items (`width: :byte`)."
+            array = label.start_with?("the Array")
+            "#{label.sub(/\Athe /, 'The ')} needs about #{human_size(bytes)}. A #{console.title} keeps all of " \
+              "#{array ? 'an Array' : 'a list'} in one part of its work memory. The #{array ? 'Arrays' : 'lists'} " \
+              "before it fill the parts, and the most room left in one part is about #{human_size(left)}. To fix " \
+              "this, give this #{array ? 'Array or an earlier one' : 'list or an earlier list'} a smaller capacity. " \
+              "Or use narrower items (`width: :byte`)."
           end
 
           # The cold collections are over the roomier memory on their own. A collection marked
@@ -308,7 +321,7 @@ module VBlank
           def list_and_pool_items(program, kit)
             grouped = {}
             list_declarations(program, kit).each do |name, (bytes, node)|
-              label = Messages::MadeNames.collection_words(name)
+              label = Messages::MadeNames.collection_words(name, @arrays)
               item = grouped[label] || MemoryUser.new(label: label, bytes: 0, node: node, movable: true,
                                                       saved: Messages::MadeNames.save_list?(name))
               grouped[label] = item.with(bytes: item.bytes + bytes,
@@ -372,7 +385,7 @@ module VBlank
           def message(total, users, reserved, console, work_reserved, copy_bytes)
             "This program reserves about #{human_size(total)} of memory for its data. But " \
               "#{memory_message(console)}#{reserved_message(reserved)}#{work_reserved_message(work_reserved)} The biggest users are #{top_users(users)}. To fix this, use a " \
-              "smaller capacity for a pool or a list. Or use fewer fields. Or use narrower items " \
+              "smaller capacity for #{arrays_written? ? 'an Array' : 'a pool or a list'}. Or use fewer fields. Or use narrower items " \
               "(`width: :byte`).#{variables_advice(console)}#{save_record_advice(users)} Then it all " \
               "fits.#{made_variables_message(copy_bytes)}"
           end
@@ -433,7 +446,7 @@ module VBlank
           def save_record_advice(users)
             record = top(users).find { |user| user.saved } or return ""
 
-            " #{IwramBudget.save_record_sentence(record.label)}"
+            " #{IwramBudget.save_record_sentence(record.label, arrays: arrays_written?)}"
           end
 
           def top(users) = users.first(TOP_USERS)
@@ -444,25 +457,32 @@ module VBlank
             "This program reserves about #{human_size(pinned)} of the console's #{Messages::PlainWords::QUICK_MEMORY} for " \
               "things that can only live there. But the console has only #{human_size(console.work_memory_bytes)} of it, " \
               "and about #{human_size(console.free_work_memory_bytes)} of that is free for your data — the rest holds the call stack " \
-              "and the framework's own state. A list or a pool can move to the roomier memory; a variable " \
+              "and the framework's own state. #{arrays_written? ? 'An Array' : 'A list or a pool'} can move to " \
+              "the roomier memory; a variable " \
               "cannot, because a variable is reached by its distance from the start of the quick one. The " \
               "biggest users are #{top_users(users.reject { |u| u.movable })}. To fix this, use fewer " \
-              "variables. Or keep the same numbers in a list, which can move.#{made_variables_message(->(names) { names.size * WORD })}"
+              "variables. Or keep the same numbers in #{arrays_written? ? 'an Array' : 'a list'}, which can move." \
+              "#{made_variables_message(->(names) { names.size * WORD })}"
           end
 
-          # The lists and pools kept out of the quick memory, against the roomier memory alone.
+          # What is kept out of the quick memory, against the roomier memory alone.
           def cold_message(cold, cold_bytes, roomier, reserved, console)
             quick = Messages::PlainWords::QUICK_MEMORY
             biggest = top(cold).map { |user| "#{user.label} (#{human_size(user.cold_bytes)})" }.join(", ")
-            "This program keeps about #{human_size(cold_bytes)} of lists and pools out of the #{quick}. These are " \
-              "the lists and pools with `fast: false`, and the pools that are bigger than " \
+            all, one, big = if arrays_written?
+                              ["Arrays", "an Array", "the Arrays of things"]
+                            else
+                              ["lists and pools", "a list or a pool", "the pools"]
+                            end
+            "This program keeps about #{human_size(cold_bytes)} of #{all} out of the #{quick}. These are " \
+              "the #{all} with `fast: false`, and #{big} that are bigger than " \
               "#{human_size(VBlank::Builder::Composition::POOL_MAX_QUICK_BYTES)}. They can only go in the roomier memory. The " \
               "console has only #{human_size(console.roomier_memory_bytes)} of roomier memory.#{reserved_message(reserved)}" \
-              "#{reserved.empty? ? '' : " So about #{human_size(roomier)} is free for these lists and pools."} " \
+              "#{reserved.empty? ? '' : " So about #{human_size(roomier)} is free for these #{all}."} " \
               "#{cold.one? ? 'It is' : 'The biggest of them are'} #{biggest}. " \
-              "To fix this, use a smaller capacity for a pool or a list. Or use fewer fields. Or use narrower items " \
-              "(`width: :byte`). If a list or a pool is small, remove `fast: false` from it. Then the build can put " \
-              "it in the #{quick}."
+              "To fix this, use a smaller capacity for #{arrays_written? ? 'an Array' : 'a pool or a list'}. Or use " \
+              "fewer fields. Or use narrower items (`width: :byte`). If #{one} is small, remove `fast: false` " \
+              "from it. Then the build can put it in the #{quick}."
           end
 
           # What the build reserves in the roomier memory for itself, where it reserves anything there.

@@ -80,7 +80,7 @@ module VBlank
         @field_names = fields.filter_map do |field, default|
           next unless default.is_a?(Symbol)
 
-          held = NameSet.new("the #{field.inspect} field of `pool :#{name}`")
+          held = NameSet.new("the #{field.inspect} field of #{author_words}")
           held.number_for(default) # the name it was declared with is the first of them
           [field, held]
         end.to_h
@@ -457,12 +457,12 @@ module VBlank
       def put_in_layer(which, showing: nil)
         unless spriteful?
           raise ArgumentError,
-                "pool :#{@name} was told to put_in_layer, but its instances draw nothing. " \
-                "Give the pool pictures with image:, facing: or frames:."
+                "#{subject_words(opening: true)} was told to put_in_layer, but its things draw nothing. " \
+                "#{pictures_fix}"
         end
 
         @builder.put_objects_in_layer(stacked_objects, :"__pool_#{@name}_layer", which, showing: showing,
-                                                                                       subject: "The pool :#{@name}")
+                                                                                       subject: subject_words(opening: true))
         self
       end
 
@@ -508,7 +508,7 @@ module VBlank
                   "nothing. #{pictures_fix}"
           end
           @builder.make_pool_recolorable(self)
-          recolors = Recolors.new(@builder, subject: "pool :#{@name}", poses: @art.poses)
+          recolors = Recolors.new(@builder, subject: subject_words, poses: @art.poses)
           stacked_objects.each { |node| recolors.attach_object(node) }
           recolors
         end
@@ -536,7 +536,7 @@ module VBlank
         end
         refuse_following_and_drawing_with! if @recolors
         stacked_objects.each do |node|
-          @builder.follow_pose_lists(node, lists, poses: @art.poses, showing: showing, subject: "pool :#{@name}")
+          @builder.follow_pose_lists(node, lists, poses: @art.poses, showing: showing, subject: subject_words)
         end
         @following = true
         self
@@ -544,9 +544,9 @@ module VBlank
 
       private def refuse_following_and_drawing_with!
         raise ArgumentError,
-              "pool :#{@name} was told to draw_with the list that a frame picks, and to draw_with another list. " \
-              "This build reads its pack as the game starts. So the pool follows the lists of its frames for all " \
-              "its instances. It cannot also draw with another list. To fix this, change the colors of the list " \
+              "#{subject_words(opening: true)} was told to draw_with the list that a frame picks, and to draw_with " \
+              "another list. This build reads its pack as the game starts. So it follows the lists of its frames for all " \
+              "its things. It cannot also draw with another list. To fix this, change the colors of the list " \
               "with `recolor`. Or build the game all-in-one."
       end
 
@@ -572,7 +572,7 @@ module VBlank
       # files.keep guards.field(:hp)
       # ```
       Column = Data.define(:pool, :field) do # :nodoc:
-        def inspect = "field :#{field} of pool :#{pool.name}" # :nodoc:
+        def inspect = "field :#{field} of #{pool.subject_words}" # :nodoc:
       end
 
       # One field of every thing in the pool, as a Pool::Column for a SaveData record to keep.
@@ -586,7 +586,7 @@ module VBlank
       def field(name)
         return Column.new(pool: self, field: name) if field?(name)
 
-        raise ArgumentError, "pool :#{@name} has no field :#{name}. It has " \
+        raise ArgumentError, "#{subject_words(opening: true)} has no field :#{name}. It has " \
                              "#{field_names.map { |one| ":#{one}" }.join(', ')}. To fix this, use one of those."
       end
 
@@ -607,7 +607,7 @@ module VBlank
         [lists, vars]
       end
 
-      def inspect = "pool :#{@name}" # :nodoc:
+      def inspect = subject_words # :nodoc:
 
       # The field names, in declaration order.
       def field_names = @fields.keys # :nodoc:
@@ -640,7 +640,7 @@ module VBlank
         unknown = values.keys - @fields.keys
         unless unknown.empty?
           raise ArgumentError,
-                "pool :#{@name} has no field #{unknown.first.inspect} — its fields are #{@fields.keys.join(', ')}"
+                "#{subject_words(opening: true)} has no field #{unknown.first.inspect} — its fields are #{@fields.keys.join(', ')}"
         end
 
         record(release_when_idle)
@@ -744,7 +744,7 @@ module VBlank
         return if [true, false].include?(newest_first)
 
         raise ArgumentError,
-              "`each` on pool :#{@name} was given newest_first: #{newest_first.inspect}. It needs true or false. " \
+              "`each` on #{subject_words} was given newest_first: #{newest_first.inspect}. It needs true or false. " \
               "With true, the walk " \
               "starts at the thing added last. With false, or with nothing said, it starts at the thing added first."
       end
@@ -1135,7 +1135,7 @@ module VBlank
 
       # What a field keeps, without building a handle to ask it (see FieldRef.scale).
       def field_scale(field) # :nodoc:
-        FieldRef.scale(pool: @name, field: field, bits: field_bits(field), names: @field_names[field],
+        FieldRef.scale(pool: author_words, field: field, bits: field_bits(field), names: @field_names[field],
                        advice: @kind_advice&.call(field))
       end
 
@@ -1156,6 +1156,14 @@ module VBlank
       # How a message names this pool to the author: the Array of Structs the game wrote, or its
       # `pool` line (Builder#collection_words). Public for Instance, whose messages name it too.
       def author_words(opening: false) = @builder.collection_words(@name, verb: :pool, opening: opening) # :nodoc:
+
+      # The pool where a message starts to speak of it: "the Array `drops`" for one an Array of
+      # Structs made, else "pool :drops".
+      def subject_words(opening: false) # :nodoc:
+        return author_words(opening: opening) if @builder.collections_from_arrays.key?(@name)
+
+        opening ? "The pool :#{@name}" : "pool :#{@name}"
+      end
 
       # How to give this pool's things pictures: `drawn_as` in the Struct, or a `pool` setting.
       def pictures_fix # :nodoc:
@@ -1463,7 +1471,7 @@ module VBlank
         #   out for each thing.
         def face(direction, showing: nil)
           unless showing.nil?
-            @pool.builder.write_picked_pose(direction, showing, subject: "pool :#{@pool.name}",
+            @pool.builder.write_picked_pose(direction, showing, subject: @pool.subject_words,
                                                                 row_of: ->(name) { @pool.facing_row(name) }) do |row|
               @pool.set_facing(@index, row)
             end
@@ -1564,8 +1572,8 @@ module VBlank
         # * `by:` - how many pixels the step is.
         def can_move?(direction, by: 1)
           cells = @pool.solid_cells or raise ArgumentError,
-                                            "pool :#{@pool.name} was not told `blocked_by` a background, so an " \
-                                            "instance has no solid tiles to test against."
+                                            "#{@pool.subject_words(opening: true)} was not told `blocked_by` a " \
+                                            "background, so a thing has no solid tiles to test against."
 
           step_x, step_y = Direction.unit(direction)
           emit_tile_check(cells, field(:x) + (step_x * by), field(:y) + (step_y * by))

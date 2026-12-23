@@ -70,8 +70,8 @@ module VBlank
       # which is the same way a variable declares it.
       def self.fraction_declaration_advice(pool, field) # :nodoc:
         lambda { |other|
-          "declare the field with one — `pool :#{pool}, #{field}: #{other}` rather than " \
-            "`#{field}: #{other.to_i}`"
+          "declare the field with one — `#{field}: #{other}` rather than " \
+            "`#{field}: #{other.to_i}` where #{pool} is made"
         }
       end
 
@@ -84,7 +84,7 @@ module VBlank
                          else
                            ["whole numbers", "a number with a fraction"]
                          end
-          "`pool :#{pool}` keeps #{holds} in its #{field.inspect} field, and this is " \
+          "#{pool.to_s.sub(/\Athe /, 'The ')} keeps #{holds} in its #{field.inspect} field, and this is " \
             "#{given}. There is no way to tell what it counts. Use `.to_f` on the whole " \
             "number to give it a fraction, or `.to_i` on the other one to drop its fraction."
         }
