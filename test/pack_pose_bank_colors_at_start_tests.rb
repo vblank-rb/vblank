@@ -17,6 +17,10 @@ module PackPoseBankColorsAtStartTests
 
   LEFT_OUT = VBlank::Cartridge::Options.new(for_computer: true, pack_at_start: true)
 
+  # What plays a game of a console a test names. The native, JavaScript and Ruby runs' classes give
+  # NamedConsoleRuns, since their run's player refuses a game built for another console.
+  private def named_console_run = game_player
+
   # The file is the player's, so a frame whose pieces name two banks does not stop the game: the
   # pose is drawn whole in the bank its front piece names, here bank 1.
   def test_a_frame_of_two_banks_is_drawn_in_its_front_pieces_bank_with_the_pack_left_out
@@ -104,8 +108,8 @@ module PackPoseBankColorsAtStartTests
         [program.copy.tap { |copy| copy.console = :genesis }, file]
       end
       (whole, file), (left_out, _) = programs
-      wanted = game_player.run(whole, frames: 6).screen
-      shown = game_player.hand_file(file).run(left_out, frames: 6).screen
+      wanted = named_console_run.run(whole, frames: 6).screen
+      shown = named_console_run.hand_file(file).run(left_out, frames: 6).screen
 
       assert_equal wanted.to_a, shown.to_a
       TILES.fetch(0).each_with_index do |place, at|
@@ -163,7 +167,7 @@ module PackPoseBankColorsAtStartTests
         end
       end
       %i[gbc snes].each do |console|
-        shown = game_player.hand_file(file).run(program.copy.tap { |copy| copy.console = console }, frames: 6).screen
+        shown = named_console_run.hand_file(file).run(program.copy.tap { |copy| copy.console = console }, frames: 6).screen
 
         TILES.fetch(0).each_with_index do |place, at|
           assert_equal OTHER.fetch(place), shown.pixel(80 + (at % 8), 40 + (at / 8)), "#{console}: the frame of bank 2, pixel #{at}"
