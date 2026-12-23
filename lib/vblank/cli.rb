@@ -294,6 +294,8 @@ module VBlank
         vblank new NAME              Write a starter game to NAME.rb.
         vblank build GAME_FILE       Build a cartridge for each console, a
                                        program for this computer, or a web page.
+        vblank slices GAME_FILE      List the slices: smaller builds of the game
+                                       that you name, to work on one part.
         vblank preview GAME_FILE     Play the game in a browser. Reload the page
                                        to build it again.
         vblank run GAME_FILE         Play the game in a window, as Ruby with
@@ -305,6 +307,8 @@ module VBlank
 
       Check a game:
         vblank profile GAME_FILE     Run the game and report what it costs.
+        vblank memory GAME_FILE      List what the game keeps in each memory and
+                                       how many bytes it takes.
         vblank compare FIRST SECOND  Play two games on the same presses and say
                                        where their screens differ.
         vblank inspect ROM_FILE      Print a .gba's header and first instructions.

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "vblank/cli"
 
 require "open3"
 require "tmpdir"
@@ -129,6 +130,8 @@ class TestCLIHelp < Minitest::Test
     assert_fits listed, "vblank help"
     refute_includes listed, "...", "no description is cut short"
     COMMANDS.each { |command| assert_match(/^  vblank #{command}\b/, listed) }
+    unlisted = VBlank::CLI::HELP_PAGES.keys.reject { |command| listed.match?(/^  vblank #{command}\b/) }
+    assert_empty unlisted, "these commands have a help page and are not in the list of commands"
 
     [[], ["--help"], ["-h"]].each do |args|
       out, = cli(*args)
