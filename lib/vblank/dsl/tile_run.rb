@@ -8,13 +8,13 @@ module VBlank
     # as it runs. For shapes, stamps, letters and numbers, use Builder#canvas instead, which has
     # a word for each.
     #
-    # `tiles :box, from: list, count: n` hands one back: a run of tiles whose pixels live in the
-    # game's own list.
+    # `tiles :box, from: pixels, count: n` hands one back: a run of tiles whose pixels live in an
+    # Array of bytes of the game's own.
     #
-    # Writing into the list changes nothing on screen by itself, because the screen draws its tiles
-    # out of video memory, not out of the list. #changed asks for the list to be copied there in the
-    # gap before the next frame, so the player never sees a picture half copied. Here a wave rolls
-    # through a small box: each frame the game works out every pixel, then says `changed`.
+    # Writing into the Array changes nothing on screen by itself, because the screen draws its tiles
+    # out of video memory, not out of the Array. #changed asks for the bytes to be copied there in
+    # the gap before the next frame, so the player never sees a picture half copied. Here a wave
+    # rolls through a small box: each frame the game works out every pixel, then says `changed`.
     #
     # ```ruby picture=loop frames=64
     # # Where the top of the water is at each of
@@ -30,8 +30,7 @@ module VBlank
     #   # A box 8 tiles wide and 4 high. A tile
     #   # is 32 bytes, and a byte is two pixels
     #   # side by side.
-    #   pixels = list :pixels, capacity: 1024,
-    #                 width: :byte, full_of: 0
+    #   pixels = Array.new(1024, 0, width: :byte)
     #   box = tiles :box, from: pixels, count: 32,
     #       colors: %i[transparent blue white]
     #   map = (0..3).map do |row|
@@ -73,7 +72,7 @@ module VBlank
         @name = name
       end
 
-      # Shows the list's pixels on the next frame.
+      # Shows the Array's pixels on the next frame.
       #
       # Saying it several times in one frame is still one copy, and saying it every frame copies
       # every frame, which is what a box typing a letter a frame wants.

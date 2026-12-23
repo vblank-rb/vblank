@@ -121,6 +121,9 @@ module VBlank
         tile_run_tile: Kind.new(spelling: "__tile_run_%{run}__%{number}", parts: { run: ANY, number: "\\d+" },
                                 words: nil),
         tile_pictures_part: Kind.new(spelling: "__tile_pictures_%{group}__%{part}", parts: { group: ANY, part: PLAIN }, words: nil),
+        # The list an Array of pixels that never changes is kept in, and its first bytes.
+        tile_run_pixels: Kind.new(spelling: "__tile_run_pixels_%{run}__%{part}", parts: { run: ANY, part: PLAIN },
+                                  words: nil),
         # A picture's tiles kept as a table, for `copy_from` on a set of sprite tiles to load from.
         sprite_tiles_source: Kind.new(spelling: "__sprite_tiles_from_%{picture}", parts: { picture: ANY }, words: nil),
         # The words a tile picked as the game runs (Nodes::SetTile#picked_by) writes into a cell, as a table.

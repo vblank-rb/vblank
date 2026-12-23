@@ -383,7 +383,7 @@ module VBlank
         "background tiles that are not 8×8, or backgrounds of different sizes on one screen",
         "a map too big to hold",
         "more lists of colours than the console's four",
-        "a sprite's picture painted from a list (`image ..., from: list`), and tiles of 16x16 painted from one"
+        "a sprite's picture painted as the game runs (`image ..., from:` an Array), and tiles of 16x16 painted so"
       ].freeze
 
       # What the page says of the steps the Genesis's build does not make yet.

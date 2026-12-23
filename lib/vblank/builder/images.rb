@@ -130,7 +130,7 @@ module VBlank
       # * `shading:` - the name of a shading, for a picture a place is lit by.
       # * `pieces:`, `tiles_from:` and `frame:` - build a picture from pieces, from a set of
       #   `sprite_tiles`, or from one of an original's frames in a `data_pack`.
-      # * `from: list` - a list the game paints into itself.
+      # * `from:` an Array - an Array of bytes that the game paints into.
       #--
       # The options are one trailing hash, not keywords, so that the character map's string keys
       # (like "#") pass through cleanly. Either way the pixels are packed to 15-bit colour and
@@ -142,7 +142,7 @@ module VBlank
       def image(name, opts = {}, &block)
         solid = refuse_bad_image_first_color_solid!(name, opts)
         # A picture the game paints itself, kept in a list of its own (see TileRuns).
-        return define_picture_run(name, opts) if opts[:from].is_a?(DSL::List)
+        return define_picture_run(name, opts) if opts[:from].is_a?(DSL::List) || opts[:from].is_a?(Array)
         # A pose drawn from tiles of a set the game loads (see SpriteTiles).
         return define_tile_pose(name, opts) if opts.key?(:tiles_from)
         # A pose that is one of the original's own frames, from the data pack (see PackPoses).

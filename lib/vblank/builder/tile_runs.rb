@@ -29,6 +29,12 @@ module VBlank
       # Bytes one tile of a run takes in its list: 8 rows of 8 pixels, two pixels a byte.
       TILE_BYTES = 32  # :nodoc:
 
+      # A plain Array of bytes given to `from:`: the statement of its run, which names the list the
+      # Array is kept in once every line of the game has been read (#finalize_array_pixel_lists),
+      # and what that check asks of the Array again then: +needed+ bytes for +what+, a run that
+      # `tiles` or `image` declared +at+ a line of the game.
+      ArrayPixels = Data.define(:node, :array, :name, :what, :count, :own_form, :at)  # :nodoc:
+
       # The game marks the list as moved (see DSL::TileRun#changed). Where the program is paced by
       # frames the copy waits for the gap after this frame — see #finalize_tile_copies — and
       # the flag set here is what tells it to; where it is not, the copy stays where it was
@@ -52,6 +58,66 @@ module VBlank
       end
 
       private
+
+      def keep_array_pixels(node, array, name, what:, count:, own_form:)
+        return unless array
+
+        (@array_pixels ||= []) << ArrayPixels.new(node: node, array: array, name: name, what: what, count: count,
+                                                 own_form: own_form, at: Messages::AuthorSource.at_author_line)
+      end
+
+      # The compiler keeps an Array the game changes as a list of its own, which it makes where the
+      # walk of the game's lines first changes the Array, after this run was declared. So the run
+      # is pointed at that list once the walk is over. An Array no line changes has no such list,
+      # and one is made here holding what setup left in the Array. (The compiler refuses to put an
+      # Array with a `width:` where another Array can be, so the list found is the only one.)
+      def finalize_array_pixel_lists
+        (@array_pixels || []).each do |pixels|
+          # Setup can change the Array after the run is declared, and it is the Array as setup
+          # leaves it that the game starts with.
+          refuse_unfit_pixel_items!(pixels.name, pixels.array, pixels.count, what: pixels.what, own_form: pixels.own_form, at: pixels.at)
+          room = @ruby_compiler_places&.room_held(pixels.array)
+          pixels.node.list = room ? room.list_names.first : fixed_pixel_list(pixels)
+        end
+      end
+
+      def fixed_pixel_list(pixels)
+        list, start = %w[list start].map { |part| Messages::MadeNames.make(:tile_run_pixels, run: pixels.name, part: part) }
+        count = pixels.array.size
+        at_boot(Build.list_new(list, count, width: :byte, full_of: 0))
+        at_boot(Build.table(start, pixels.array.map { |byte| byte & 0xFF }, width: :byte, signed: false))
+        at_boot(Build.list_copy(list, table: start, at: Build.int(0), count: count))
+        list
+      end
+
+      # Refuses a plain Array given as pixels that does not hold +count+ tiles of bytes.
+      def refuse_unfit_pixel_array!(name, array, count, what: "tiles", own_form: false)
+        refuse_unfit_pixel_items!(name, array, count, what: what, own_form: own_form)
+        return unless RubyCompiler.compiling?(self) && compiled_array_settings(array).width != :byte
+
+        raise ArgumentError, "#{what} :#{name} gets its pixels from an Array, which must hold bytes. " \
+                             "To fix this, #{make_pixel_array_words(pixel_array_bytes(count, own_form))}."
+      end
+
+      # Refuses a plain Array of pixels whose items are not bytes, or which holds too few of them.
+      # +at+ names the line of the game, where the game is no longer on it.
+      def refuse_unfit_pixel_items!(name, array, count, what:, own_form:, at: "")
+        needed = pixel_array_bytes(count, own_form)
+        unless array.all? { |byte| byte.is_a?(Integer) && byte.between?(-128, 255) }
+          raise ArgumentError, "#{what} :#{name} gets its pixels from an Array, which must hold whole numbers from " \
+                               "-128 to 255, two pixels in each. To fix this, #{make_pixel_array_words(needed)}.#{at}"
+        end
+        return if array.size >= needed
+
+        raise ArgumentError, "#{what} :#{name} has #{count} #{count == 1 ? 'tile' : 'tiles'}, and each tile is #{pixel_tile_bytes(own_form)} bytes, so its " \
+                             "Array needs #{needed} items. It has #{array.size}. To fix this, #{make_pixel_array_words(needed)}.#{at}"
+      end
+
+      def pixel_tile_bytes(own_form) = own_form && console.tile_planes ? console.tile_planes * 8 : TILE_BYTES
+
+      def pixel_array_bytes(count, own_form) = count * pixel_tile_bytes(own_form)
+
+      def make_pixel_array_words(needed) = "make it with `Array.new(#{needed}, 0, width: :byte)`"
 
       # Which runs are owed a copy, as bits of a few variables rather than a flag apiece: a bit
       # per run, thirty to a variable so a mask never reaches the sign bit. That is what lets
@@ -104,7 +170,12 @@ module VBlank
         colors_name = given if given.is_a?(Symbol)
         refuse_tile_run_on_bitmap_screen!(name)
         refuse_bad_tile_run_count!(name, count)
-        refuse_tile_run_list_unfit!(name, list, count * ((side / 8)**2), own_form: own_form)
+        array = list if list.is_a?(Array)
+        if array
+          refuse_unfit_pixel_array!(name, array, count * ((side / 8)**2), own_form: own_form)
+        else
+          refuse_tile_run_list_unfit!(name, list, count * ((side / 8)**2), own_form: own_form)
+        end
         refuse_tile_run_key_taken!(name, tile_map, count)
 
         images = (1..count).map { |number| Messages::MadeNames.make(:tile_run_tile, run: name, number: number) }
@@ -113,8 +184,10 @@ module VBlank
           @painted_colors[image] = colors
           @painted_colors_names[image] = colors_name
         end
-        record(Build.tile_run(name, list: list.name, tiles: images, colors: colors, colors_name: colors_name,
-                                    console_format: own_form, held_in: held_in, tile_side: side))
+        node = record(Build.tile_run(name, list: array ? name : list.name, tiles: images, colors: colors,
+                                           colors_name: colors_name, console_format: own_form, held_in: held_in,
+                                           tile_side: side))
+        keep_array_pixels(node, array, name, what: "tiles", count: count * ((side / 8)**2), own_form: own_form)
         register_tile_run(name)
 
         tiles(name, images.each_with_index.to_h { |image, i| [i + 1, image] }.merge(tile_map))
@@ -131,12 +204,12 @@ module VBlank
         unless sizes
           return if [width, height].all? { |side| side.is_a?(Integer) && side.positive? && (side % 8).zero? }
 
-          raise ArgumentError, "image :#{name} gets its pixels from a list, so it is drawn in whole 8x8 pieces. " \
+          raise ArgumentError, "The game paints image :#{name}, so it is drawn in whole 8x8 pieces. " \
                                "It is #{width.inspect}x#{height.inspect}. To fix this, make each side a multiple of 8."
         end
         return if sizes.include?([width, height])
 
-        raise ArgumentError, "image :#{name} gets its pixels from a list, so it must be a size the console " \
+        raise ArgumentError, "The game paints image :#{name}, so it must be a size the console " \
                              "draws a sprite at. It is #{width.inspect}x#{height.inspect}. The sizes are " \
                              "#{sizes.map { |w, h| "#{w}x#{h}" }.join(', ')}."
       end
@@ -153,13 +226,20 @@ module VBlank
         refuse_tile_run_on_bitmap_screen!(name, what: "image")
         refuse_picture_run_size!(name, width, height)
         own_form = opts[:console_format] == true
-        refuse_tile_run_list_unfit!(name, list, (width / 8) * (height / 8), what: "image", own_form: own_form)
+        array = list if list.is_a?(Array)
+        if array
+          refuse_unfit_pixel_array!(name, array, (width / 8) * (height / 8), what: "image", own_form: own_form)
+        else
+          refuse_tile_run_list_unfit!(name, list, (width / 8) * (height / 8), what: "image", own_form: own_form)
+        end
 
         @images[name] = [width, height]
         @painted_colors[name] = colors
         @painted_colors_names[name] = colors_name
-        record(Build.tile_run(name, list: list.name, tiles: [], colors: colors, picture: name, width: width,
-                                    height: height, colors_name: colors_name, console_format: own_form))
+        node = record(Build.tile_run(name, list: array ? name : list.name, tiles: [], colors: colors, picture: name,
+                                           width: width, height: height, colors_name: colors_name,
+                                           console_format: own_form))
+        keep_array_pixels(node, array, name, what: "image", count: (width / 8) * (height / 8), own_form: own_form)
         register_tile_run(name)
         DSL::TileRun.new(self, name)
       end
@@ -213,17 +293,37 @@ module VBlank
       # bytes are no longer in the order the tiles read them. Refused here, once every routine
       # is built, so that a `shift` anywhere in the game is seen and both backends refuse it
       # alike rather than the interpreter drawing the shifted order and the console stopping.
+      #
+      # An Array a run paints from must keep every item too: a byte taken from it is read by the
+      # console as it was left in memory, and by the interpreter as none
+      # (#refuse_shrunk_pixel_arrays!).
       def refuse_shifted_tile_run_lists!
         return if @tile_runs.empty?
 
         runs = @program.walk.select { |node| node.kind == :tile_run }
+        refuse_shrunk_pixel_arrays!(runs)
         shifted = @program.walk.filter_map { |node| node.name if node.kind == :list_drop && node.from == :front }
         run = runs.find { |node| shifted.include?(node.list) } or return
         what = run.picture ? "image" : "tiles"
-        raise ArgumentError, "#{what} :#{run.name} gets its pixels from list :#{run.list}, and the game also " \
-                             "uses `shift` on that list. A shift moves the first item, so the bytes are no longer " \
-                             "in the order that #{what} :#{run.name} reads them. To fix this, do not use `shift` " \
-                             "on list :#{run.list}."
+        raise ArgumentError, "#{what} :#{run.name} gets its pixels from list :#{run.list}, and the game also uses " \
+                             "`shift` on it. A shift moves the first item, so the bytes are no longer in the order " \
+                             "that #{what} :#{run.name} reads them. To fix this, do not use `shift` on list :#{run.list}."
+      end
+
+      # An Array the game changes is kept as a list of its own, so what takes items out of it is a
+      # list_drop of that list, or the list emptied.
+      def refuse_shrunk_pixel_arrays!(runs)
+        arrays = (@array_pixels || []).to_h { |pixels| [pixels.node.list, pixels] }
+        return if arrays.empty?
+
+        taken = @program.walk.find do |node|
+          (node.kind == :list_drop || (node.kind == :list_new && node.empties)) && arrays.key?(node.name)
+        end or return
+        pixels = arrays.fetch(taken.name)
+        raise ArgumentError, "#{pixels.what} :#{pixels.name} gets its pixels from an Array, and the game also takes " \
+                             "items out of that Array, with `shift`, `pop`, `delete_at`, `clear` or a verb like them. " \
+                             "#{pixels.what} :#{pixels.name} reads each byte by its place, so the Array must keep all " \
+                             "of its items. To fix this, change the items with `pixels[i] = value` or with `fill`.#{pixels.at}"
       end
 
       # The run's colours, place 0 first: a list declared with `colors`, by name, or the
@@ -257,8 +357,8 @@ module VBlank
       def refuse_tile_run_on_bitmap_screen!(name, what: "tiles")
         return unless @screen_mode == :bitmap
 
-        raise ArgumentError, "#{what} :#{name} gets its pixels from a list, and this screen is a bitmap. A bitmap " \
-                             "screen has no tiles to copy the list into. To draw pixels the game works out " \
+        raise ArgumentError, "The game paints #{what} :#{name}, and this screen is a bitmap. A bitmap " \
+                             "screen has no tiles to copy the pixels into. To draw pixels the game works out " \
                              "on it, use `pixel` or `blit`."
       end
 

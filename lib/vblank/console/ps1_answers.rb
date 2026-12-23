@@ -175,7 +175,7 @@ module VBlank
         box: works,
 
         # --- backgrounds and layers ---
-        tiles: works("the build does not make tiles that the game paints from a list (`changed`) yet. It refuses " \
+        tiles: works("the build does not make tiles that the game paints as it runs (`changed`) yet. It refuses " \
                      "them and says so."),
         background: works("`first_color_solid: true` is refused: this build does not make it yet. " \
                           "a background is a picture kept in video RAM, drawn by the graphics chip at its scroll. " \

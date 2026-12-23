@@ -153,8 +153,8 @@ module VBlank
       # * `tile_map` - one entry for each tile, from its key to an image name or, with `from:`, to
       #   a cell. Leave it empty with `from:` to import the whole sheet as numbered tiles. These
       #   options go in the same hash:
-      # * `from:` - an image file holding the tiles in a grid, found next to your script. With a
-      #   list the game owns, a set of tiles whose pixels the game paints while it runs.
+      # * `from:` - an image file holding the tiles in a grid, found next to your script. With an
+      #   Array of bytes in its place, a set of tiles whose pixels the game paints while it runs.
       # * `tile:` - each tile's size in the sheet, in pixels.
       # * `transparent:` - `true` to honour a cut-out background.
       # * `solid:` - the keys of the tiles that are walls.
@@ -170,7 +170,7 @@ module VBlank
       #++
       def tiles(name, tile_map)
         # Pixels the game paints itself, kept in a list of its own (see TileRuns).
-        return define_tile_run(name, tile_map) if tile_map[:from].is_a?(DSL::List)
+        return define_tile_run(name, tile_map) if tile_map[:from].is_a?(DSL::List) || tile_map[:from].is_a?(Array)
 
         tile_map = tile_map.dup
         solid = Array(tile_map.delete(:solid)) # tiles that block movement, named by their keys

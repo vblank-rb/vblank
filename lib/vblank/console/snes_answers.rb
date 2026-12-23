@@ -218,7 +218,7 @@ module VBlank
                           "tile of the bar must show 3 colours or fewer, and all its tiles together use 8 lists " \
                           "of 3 colours or fewer. The game then has room for 960 background tiles, not 1024. " \
                           "On the third layer, a bar of 16×16 tiles " \
-                          "and a bar of tiles painted from a list are refused: this build does not make them yet. " \
+                          "and a bar of tiles painted as the game runs are refused: this build does not make them yet. " \
                           "`set_tile` with `now: true` is refused: " \
                           "a Super Nintendo writes its video memory only between frames, so a change " \
                           "shows on the frame after the pass."),
