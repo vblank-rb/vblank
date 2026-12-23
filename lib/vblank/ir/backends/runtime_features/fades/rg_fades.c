@@ -13,7 +13,9 @@
 
 /* What a display does to the finished picture: one effect at a time (Framebuffer#fade_to). */
 static int32_t fade_white, fade_steps;
-typedef enum { TINT_NONE, TINT_TOWARD, TINT_COLOR } tint_modes;
+/* TINT_CHANNELS is a fade that counts a channel's steps: tint_white is which way, tint_steps the
+ * number and tint_color 1 for `back_by:`. */
+typedef enum { TINT_NONE, TINT_TOWARD, TINT_COLOR, TINT_CHANNELS } tint_modes;
 static tint_modes tint_mode;
 static int32_t tint_white, tint_color, tint_steps, tint_by_display;
 
@@ -95,9 +97,23 @@ static uint16_t mixed(uint16_t color, int32_t toward, int32_t steps, int32_t by_
   return (uint16_t)out;
 }
 
+/* Framebuffer#walked_by_channel: each channel walked toward the far end by the number, or with
+ * `back_by:` the far end walked back toward the channel, stopping where it was going. */
+static uint16_t walked_by_channel(uint16_t color, int32_t white, int32_t number, int32_t back) {
+  int32_t far = white ? 31 : 0, out = 0;
+  for (int32_t channel = 0; channel < 3; channel++) {
+    int32_t have = (color >> (5 * channel)) & 0x1F;
+    int32_t from = back ? far : have, to = back ? have : far;
+    int32_t moved = from < to ? (from + number < to ? from + number : to) : (from - number > to ? from - number : to);
+    out |= moved << (5 * channel);
+  }
+  return (uint16_t)out;
+}
+
 /* Framebuffer#faded, for a pixel the fade reaches (the screen asks only the pixels the filter's
  * rows say it does reach, see fill_fade_rows). */
 static uint16_t color_through_fade(uint16_t color) {
+  if (tint_mode == TINT_CHANNELS) return walked_by_channel(color, tint_white, tint_steps, tint_color);
   /* On the plain bitmap screen the display does a walked fade, in sixteenths. */
   if (tint_mode == TINT_TOWARD && tint_by_display) return faded_by_display(color, tint_white, tint_steps / WALK_PER_DISPLAY);
   if (tint_mode == TINT_TOWARD) return walked_toward(color, tint_white, tint_steps);
@@ -273,6 +289,22 @@ void rg_screen_tint(int32_t color, int32_t steps) {
   if (was_placed || blend_changed_hands) request_repaint();
 }
 
+/* Reference#fade_by_channel. It takes the place of whatever fade or tint was in force, one placed
+ * in the stack included, as a tint does. */
+void rg_screen_fade_channels(int32_t toward_white, int32_t number, int32_t back) {
+  int32_t took_the_blend = rg_fades_blend_held_by_fade(), was_placed = placed_fade.in_force;
+  placed_fade.in_force = 0;
+  tint_mode = TINT_CHANNELS;
+  tint_white = toward_white;
+  tint_color = back;
+  tint_steps = clamp32(number, 0, 31);
+  tint_by_display = 0;
+  fade_steps = 0;
+  fade_filter_stale = 1;
+  int32_t blend_changed_hands = see_through_layers() > 0 && rg_fades_blend_held_by_fade() != took_the_blend;
+  if (was_placed || blend_changed_hands) request_repaint();
+}
+
 /* rg_hook_visit_state: the fade, the tint, a fade placed in the stack and where the fade reaches
  * (Computer::StateFields "fades"). The tables are made again from them as the picture is next read. */
 static void rg_fades_visit_state(void) {
@@ -282,7 +314,7 @@ static void rg_fades_visit_state(void) {
     fade_side, fade_area[0], fade_area[1], fade_area[2], fade_area[3],
   };
   rg_state_numbers("fades", numbers, (int32_t)(sizeof numbers / sizeof numbers[0]));
-  if (numbers[2] < 0 || numbers[2] > (int64_t)TINT_COLOR)
+  if (numbers[2] < 0 || numbers[2] > (int64_t)TINT_CHANNELS)
     rg_state_refuse_damaged("the screen names a tint it does not have");
   fade_white = (int32_t)numbers[0], fade_steps = (int32_t)numbers[1], tint_mode = (tint_modes)numbers[2];
   tint_white = (int32_t)numbers[3], tint_color = (int32_t)numbers[4], tint_steps = (int32_t)numbers[5];

@@ -166,7 +166,7 @@ module VBlank
                        count_at: nil, banked_colors: false, fills: false, queues: false, half_queues: false,
                        queue_sets: false, half_queue_sets: false,
                        sprites_over_picture: false, indexes_in_banks: false, byte_divides: false, saves: false, save_list_moves: false, list_packs: false,
-                       clamps_outside: false, clamps_to_floor: false, far_words: false, walks_colors: false,
+                       clamps_outside: false, clamps_to_floor: false, far_words: false, walks_colors: false, channel_fades: false,
                        sprite_roles: nil, shadow_map: false, drops_cells: false, rects_by_edges: false, rects_by_size: false)
             # A game whose songs are kept in banks notes every bank the runtime puts in view, for the
             # music player to put back (SM83#select_rom_bank, Music::BANK_NOTED); one that plays a
@@ -193,7 +193,7 @@ module VBlank
                                       backdrop: art.first_screen_backdrop, banked_colors: banked_colors,
                                       first_kept_list: art.first_kept_list, tall_pieces: art.tall_pieces?,
                                       sprites_over_picture: sprites_over_picture, indexes_in_banks: indexes_in_banks,
-                                      walks_colors: walks_colors, shadow_map: shadow_map,
+                                      walks_colors: walks_colors, channel_fades: channel_fades, shadow_map: shadow_map,
                                       lent_sprites: (art.lent_sprite_count if art.lists_paged?),
                                       drops_cells: drops_cells)
             BigMaps.emit(asm, memory, buffer: big_maps&.first, staged: big_maps&.last, repeats: art.big_maps_repeat?)

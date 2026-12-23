@@ -438,7 +438,7 @@ module VBlank
                                              clamps_outside: lowering.clamps_outside?,
                                              clamps_to_floor: lowering.clamps_to_floor?,
                                              far_words: lowering.reads_far_words?,
-                                             walks_colors: lowering.walks_colors?,
+                                             walks_colors: lowering.walks_colors?, channel_fades: lowering.fades_by_channel?,
                                              sprite_roles: lowering.sprite_roles,
                                              shadow_map: lowering.shadow_map?,
                                              drops_cells: lowering.drops_cells_on_put_up?,

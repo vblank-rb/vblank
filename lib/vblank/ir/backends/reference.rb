@@ -3076,6 +3076,8 @@ module VBlank
         # Any other fade leaves an owed repaint owed (see #request_repaint), since
         # nothing the paint reads has changed.
         def exec_fade(node)
+          return fade_by_channel(node) if node.channel_direction
+
           amount = eval_value(node.amount)
           was_fading = fading?
           was_placed = @fade_placed
@@ -3092,6 +3094,18 @@ module VBlank
           # moments — the layer is drawn solid on one side of them and see-through on the
           # other.
           request_repaint if was_placed || @fade_placed || (@see_through && fading? != was_fading)
+        end
+
+        # `fade ..., by:` and `back_by:`: each channel of every colour a number of its 31 steps
+        # toward black or white, or that many back from it (Framebuffer#walked_by_channel). Only a
+        # console that walks the colours makes it, so it takes the walk's place as a tint does.
+        def fade_by_channel(node)
+          was_fading = fading?
+          was_placed = @fade_placed
+          @fade_placed = nil
+          number = eval_value(node.amount).clamp(0, Graphics::Color::CHANNEL_STEPS)
+          @screen.fade_channels_to(node.toward, number, back: node.channel_direction == :back_by)
+          request_repaint if was_placed || (@see_through && fading? != was_fading)
         end
 
         # A fade that moves the colors instead of asking the display to blend (see

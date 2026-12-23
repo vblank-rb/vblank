@@ -25,6 +25,9 @@ void rg_lift_placed_fade_for_light(int32_t on);
 #define RG_FADE_OUTSIDE 2
 void rg_screen_fade_in_area(int32_t reaches, int32_t left, int32_t top, int32_t right, int32_t bottom,
                             int32_t toward_white, int32_t steps);
+/* A fade that moves each channel of every colour +number+ of its 31 steps toward black (0) or
+ * white (1), or with +back+ 1 that many back from it (`fade ..., by:`). The number is held to 0..31. */
+void rg_screen_fade_channels(int32_t toward_white, int32_t number, int32_t back);
 /* A tint toward +color+, in 256ths. On the plain bitmap screen the display mixes it in as
  * it draws, at eight bits a channel; on every other screen the game writes the tinted colors
  * itself. That follows the screen up, so a tint kept across a change of screen changes with it. */

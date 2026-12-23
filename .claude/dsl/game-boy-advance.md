@@ -18,6 +18,7 @@ and a test fails when the two differ.
 - `border` — works: with `variants: { gba: :color_screen }`, the build shows the game's 160×144 screen at its own size in the middle of the screen, and the border fills the 40 columns at each side and the 8 rows above and below. Without `border`, the build draws a border of its own. A fade or a tint does not change the border, and `hide_sprites` does not hide it. A status bar is in the game's screen. That build does not make a light, a fade held to a rectangle or under a layer, a background bent row by row or one that turns, `pixelate` or `read_scanline` yet, and refuses each. It gives the game 32 fewer sprites, which draw the border. Without the variant, `border` does nothing.
 - `draw_place` — works: on `screen :bitmap, tear_free: true` only. The processor turns each point and fills each face a pixel at a time. Each `perspective:` setting is made.
 - `shading` — works: the processor finds each lit pixel's colour in a table the build makes from the shading, one load a pixel. Each pixel is the colour the shading gives, exactly.
+- `fade` — works: `fade ..., by:` and `back_by:` are not made yet: the build refuses them and says so.
 - `recolor` — works: a background that draws with more than one list the game changes has one group of 16 background colors for each of those lists. When a list changes, the build copies its colors into that group. A background that walks between areas is refused there: this build does not make it yet.
 - `sprite` — works: a sprite with `over_picture: true` on a painted screen is the console's own sprite. The painted picture uses half of the sprites' memory, so their pictures have 16K, not 32K. A sprite whose poses are drawn from different lists of colors is refused: this build draws all the poses of one sprite from one list. Use one sprite for the poses of each list.
 - `layers` — works: `subtract: true` is refused: an Advance's display can add a layer to what is behind it, and can make the whole picture darker or brighter. It cannot take what is behind a layer away from the layer. A see-through layer cannot hold a background and a sprite on one screen. The display mixes a see-through sprite with one thing behind it, not two. Over the layer's own background, the sprite cannot also show what is behind the layer. The build refuses such a layer.
@@ -54,15 +55,15 @@ These work as their group files say:
 `setting`, `feature?`, `wait_vblank`, `halt`, `debug_halt`, `game_loop`, `once_a_frame`,
 `frames_since_power_on`, `hold_frame`, `each_pass`, `every`, `after`, `repeat`, `timer`,
 `pixel`, `fill_rect`, `draw_rect_at`, `draw_column_at`, `clear_screen`, `inside`, `grid`,
-`camera`, `redraw_on_change`, `place`, `viewer`, `screen_spot`, `change_picture`, `fade`,
-`tint`, `fade_in`, `fade_out`, `flash_screen`, `fade_level`, `shake_screen`, `pixelate`,
-`pixelate_in`, `pixelate_out`, `pixelate_size`, `spotlight`, `iris_in`, `iris_out`,
-`iris_shut?`, `pulse`, `camera_follows`, `image`, `color`, `rgb`, `rgb8`, `colors`,
-`colors_in_use`, `colors_name_of`, `color_walk`, `mirror`, `upside_down`, `blit`,
-`draw_in_order`, `hide_sprites`, `picture_groups`, `pool`, `box`, `tiles`, `canvas`,
-`tile_pictures`, `sprite_tiles`, `draw_text`, `draw_number`, `text_width`, `text_height`,
-`menu`, `var`, `save_var`, `save_data`, `save_list`, `clock`, `saves_keep_everything`, `part`,
-`start_over`, `list`, `func`, `call`, `scene`, `max_players`, `seed`, `randomize`, `roll`,
-`rand`, `chance`, `random_numbers`, `define_sound`, `beep`, `noise`, `wave`, `stop_wave`,
-`play_song`, `stop_music`, `hold_music`, `release_music`, `music_volume`, `fade_music_in`,
-`fade_music_out`, `legacy_sound`, `sample`, `instrument`.
+`camera`, `redraw_on_change`, `place`, `viewer`, `screen_spot`, `change_picture`, `tint`,
+`fade_in`, `fade_out`, `flash_screen`, `fade_level`, `shake_screen`, `pixelate`, `pixelate_in`,
+`pixelate_out`, `pixelate_size`, `spotlight`, `iris_in`, `iris_out`, `iris_shut?`, `pulse`,
+`camera_follows`, `image`, `color`, `rgb`, `rgb8`, `colors`, `colors_in_use`, `colors_name_of`,
+`color_walk`, `mirror`, `upside_down`, `blit`, `draw_in_order`, `hide_sprites`,
+`picture_groups`, `pool`, `box`, `tiles`, `canvas`, `tile_pictures`, `sprite_tiles`,
+`draw_text`, `draw_number`, `text_width`, `text_height`, `menu`, `var`, `save_var`, `save_data`,
+`save_list`, `clock`, `saves_keep_everything`, `part`, `start_over`, `list`, `func`, `call`,
+`scene`, `max_players`, `seed`, `randomize`, `roll`, `rand`, `chance`, `random_numbers`,
+`define_sound`, `beep`, `noise`, `wave`, `stop_wave`, `play_song`, `stop_music`, `hold_music`,
+`release_music`, `music_volume`, `fade_music_in`, `fade_music_out`, `legacy_sound`, `sample`,
+`instrument`.

@@ -32,7 +32,7 @@ def rg_fades_setup
   # What a display does to the finished picture: one effect at a time (Framebuffer#fade_to).
   @rg_fade_white = 0
   @rg_fade_steps = 0
-  @rg_tint_mode = :none # :none, :toward or :color
+  @rg_tint_mode = :none # :none, :toward, :color or :channels (rg_screen_fade_channels)
   @rg_tint_white = 0
   @rg_tint_color = 0
   @rg_tint_steps = 0
@@ -130,10 +130,26 @@ def rg_mixed_channel(have, want, keep, steps, by_display)
   (((((have << 3) | (have >> 2)) * keep) + (((want << 3) | (want >> 2)) * steps)) / RG_WALK_STEPS) >> 3
 end
 
+# Framebuffer#walked_by_channel. +back+ is 1 for `back_by:`.
+def rg_walked_by_channel(color, white, number, back)
+  far = white == 0 ? 0 : 31
+  rg_walked_channel(color & 0x1F, far, number, back) |
+    (rg_walked_channel((color >> 5) & 0x1F, far, number, back) << 5) |
+    (rg_walked_channel((color >> 10) & 0x1F, far, number, back) << 10)
+end
+
+def rg_walked_channel(have, far, number, back)
+  from, to = back == 0 ? [have, far] : [far, have]
+  return [from + number, to].min if from < to
+
+  [from - number, to].max
+end
+
 # Framebuffer#faded, for a pixel the fade reaches (the screen asks only the pixels the filter's
 # rows say it does reach, see rg_fades_fill_rows).
 def rg_fades_color_through_fade(color)
   case @rg_tint_mode
+  when :channels then return rg_walked_by_channel(color, @rg_tint_white, @rg_tint_steps, @rg_tint_color)
   when :toward
     # On the plain bitmap screen the display does a walked fade, in sixteenths.
     return rg_faded_by_display(color, @rg_tint_white, @rg_tint_steps / RG_WALK_PER_DISPLAY) if @rg_tint_by_display
@@ -332,7 +348,23 @@ def rg_screen_tint(color, steps)
   rg_request_repaint if was_placed || blend_changed_hands
 end
 
-RG_TINT_MODES = %i[none toward color].freeze # The tint's way, by its number in the state image
+# Reference#fade_by_channel
+def rg_screen_fade_channels(toward_white, number, back)
+  took_the_blend = rg_fades_blend_held_by_fade
+  was_placed = @rg_placed_fade.in_force
+  @rg_placed_fade.in_force = false
+  @rg_tint_mode = :channels
+  @rg_tint_white = toward_white
+  @rg_tint_color = back
+  @rg_tint_steps = rg_clamp_wide(number, 0, 31)
+  @rg_tint_by_display = false
+  @rg_fade_steps = 0
+  @rg_fade_filter_stale = true
+  blend_changed_hands = rg_see_through_layers > 0 && rg_fades_blend_held_by_fade != took_the_blend
+  rg_request_repaint if was_placed || blend_changed_hands
+end
+
+RG_TINT_MODES = %i[none toward color channels].freeze # The tint's way, by its number in the state image
 
 # "fades" (Computer::StateFields says what each holds).
 RgFadesFields = Data.define(:fade_white, :fade_steps, :tint_mode, :tint_white, :tint_color, :tint_steps, :tint_by_display,

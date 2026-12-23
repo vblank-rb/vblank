@@ -18,13 +18,20 @@ module VBlank
       # +verb+ whose answer has the words, what the line asks for in +words+, and +can+: whether the
       # console has the part asked for, or nil where the verb's own answer decides.
       # +reason+, when given, is what the refusal says in place of the verb's whole answer.
-      Question = Data.define(:verb, :words, :can, :reason) do
-        def initialize(verb:, words:, can:, reason: nil) = super
+      # +unmade+ marks a part the console's build does not make yet, which the refusal says in those
+      # words, with +reason+ as what to do, rather than that the console cannot.
+      Question = Data.define(:verb, :words, :can, :reason, :unmade) do
+        def initialize(verb:, words:, can:, reason: nil, unmade: false) = super
       end
 
       # Why a console that draws a cell in front over every sprite refuses a sprite told `in_front: true`.
       COVERED_BY_CELLS_IN_FRONT = "it draws a background cell marked in front over every sprite. " \
                                   "To fix this, take away `in_front: true`."
+
+      # What to do about `fade ..., by:` on a console whose build does not make it yet.
+      FADE_BY_CHANNEL_NOT_MADE = "To fix this, give `fade` a percentage, or build the game " \
+                                 "for the Game Boy Color alone. A game for more consoles can " \
+                                 "choose with `built_for?(:gbc)`."
 
       # Why a console with no FM chip refuses a song part that plays an FM instrument.
       NO_FM_CHIP = "it has no FM chip. Only the Sega Genesis has one. To fix this, give the part a recording, " \
@@ -80,6 +87,18 @@ module VBlank
       # The names of the status bars of the program +root+.
       def bar_names(root) = root.walk.filter_map { |named| named.name if named.kind == :background && named.bar? }
 
+      # A fade held to part of the screen, or one that counts a channel's steps (`by:`, `back_by:`).
+      def fade_question(node, console)
+        if node.channel_direction
+          words = "This line fades each of red, green and blue by a number of steps " \
+                  "(`#{node.channel_direction}:`)"
+          return Question.new(verb: :fade, words: words, can: console.fades_by_channel,
+                              reason: FADE_BY_CHANNEL_NOT_MADE, unmade: true)
+        end
+
+        Question.new(:fade, "This line fades part of the screen", console.blends) if node.under || node.reaches
+      end
+
       # The verb whose steps +verb+ is made of, or nil for a verb with steps of its own.
       def made_of(verb) = WRITTEN_VERBS[verb]&.made_of
 
@@ -115,8 +134,7 @@ module VBlank
         when :program then program_question(node, console)
         # A fade placed under a layer, or held to part of the screen, needs a display that blends:
         # one that fades by changing its colours changes them for every layer at once (IR::Fading).
-        when :fade
-          Question.new(:fade, "This line fades part of the screen", console.blends) if node.under || node.reaches
+        when :fade then fade_question(node, console)
         when :background
           if node.above_row
             Question.new(:background, "This background shows only above a row (`above_row:`)", console.holds_background_above_row)

@@ -333,12 +333,13 @@ module VBlank
             # the number, one up, of the first list every scene keeps (Art#first_kept_list).
             # +tall_pieces+ means the console draws every sprite piece 8×16 (Art#tall_pieces?).
             # +bar_maps+ means a status bar has several maps to show (#emit_bar_show).
-            # +walks_colors+ means the game fades or tints (#emit_tint).
+            # +walks_colors+ means the game fades or tints (#emit_tint), and +channel_fades+ that one of
+            # its fades counts a channel's steps (#emit_tint_channel_tables).
             def emit(asm, memory, sprite_tiles:, background_tiles:, runs: [], drawn_palettes: nil, lends: false,
                      palettes_in_use:, groups: false, bar_rows: nil, bar_maps: false, rooms: false,
                      room_colors: false, lent_families: false, backdrop: nil, banked_colors: false, first_kept_list: nil,
                      tall_pieces: false, sprites_over_picture: false, indexes_in_banks: false, walks_colors: false,
-                     shadow_map: false, drops_cells: false, lent_sprites: 0)
+                     channel_fades: false, shadow_map: false, drops_cells: false, lent_sprites: 0)
               emit_start(asm, memory, sprite_tiles: sprite_tiles, background_tiles: background_tiles,
                                       drawn_palettes: drawn_palettes, bar: !bar_rows.nil?, backdrop: backdrop,
                                       tall_pieces: tall_pieces)
@@ -367,7 +368,7 @@ module VBlank
               emit_bar_show(asm, memory, far_to_near_emitted: drops_cells) if bar_maps
               emit_choices(asm, memory)
               emit_overlap(asm, memory, index_in_bank: indexes_in_banks)
-              emit_tint(asm, memory, drawn_palettes, palettes_in_use, walks: walks_colors)
+              emit_tint(asm, memory, drawn_palettes, palettes_in_use, walks: walks_colors, channel_fades: channel_fades)
               emit_background_colors(asm, memory, drawn_palettes) if drawn_palettes
               emit_background_colors_far(asm) if banked_colors
             end
@@ -4517,7 +4518,7 @@ module VBlank
             # instructions a colour, which is what lets a game that fades by stepping its lists itself
             # (`draw_with` every frame) keep a pass a frame. A game that never fades or tints (+walks+
             # false) has only that copy.
-            def emit_tint(asm, memory, drawn_palettes, palettes_in_use, walks:)
+            def emit_tint(asm, memory, drawn_palettes, palettes_in_use, walks:, channel_fades:)
               at = memory[TINT]
               owed = at + TINT_COLORS_OWED
               changed = memory[PALETTES_CHANGED]
@@ -4577,7 +4578,9 @@ module VBlank
 
               emit_tint_walk_owed(asm, memory[WALK_TABLES], memory[WALK_END])
               emit_tint_set(asm, memory, at, palettes_in_use)
-              emit_tint_tables(asm, at, memory[WALK_TABLES])
+              # Must be just before rt_tint_tables, whose jump to it is a short one.
+              emit_tint_channel_tables(asm, at, memory[WALK_TABLES]) if channel_fades
+              emit_tint_tables(asm, at, memory[WALK_TABLES], channel_fades: channel_fades)
               emit_tint_colors(asm, memory[WALK_TABLES], memory[WALK_END])
             end
 
@@ -4723,10 +4726,15 @@ module VBlank
             #   red    the value, the low byte's bits 0 to 4
             #   green  the value turned right by three: bits 5 to 7 are the low byte's, 0 and 1 the high byte's
             #   blue   the value shifted up by two, the high byte's bits 2 to 6
-            def emit_tint_tables(asm, at, tables)
+            def emit_tint_tables(asm, at, tables, channel_fades:)
               asm.label("rt_tint_tables")
               asm.xor_a(:a)
               asm.load([at + TINT_TABLES_OWED], :a)
+              if channel_fades
+                asm.load(:a, [at])
+                asm.cp_a(PaletteWalk::TOWARD_BLACK_BY)
+                asm.jump_relative(:nc, "rt_tint_channels")
+              end
               # E = keep, 256 - steps: nought for steps of 256, and otherwise nought less the low byte.
               asm.load(:a, [at + TINT_STEPS + 1])
               asm.and_a(:a)
@@ -4809,6 +4817,96 @@ module VBlank
               asm.label("rt_tint_wanted_shifted")
               asm.load(:a, :l)
               asm.and_a(CHANNEL_MAX)
+              asm.ret
+            end
+
+            # rt_tint_channels: WALK_TABLES for a fade that counts a channel's steps, of which
+            # TINT_STEPS holds how many are faded, k (1 to 31). rt_tint_tables jumps here with A the
+            # kind of walk, and that routine sits just after this one, so the jump there is a short
+            # one. All four kinds are one sum held between two ends, clamp(value + offset, floor,
+            # ceiling):
+            #
+            #   toward white by k        offset k,  floor 0, ceiling 31
+            #   back from white to 31-k  offset 0,  floor k, ceiling 31
+            #   toward black by k        offset -k, floor 0, ceiling 31
+            #   back from black to 31-k  offset 0,  floor 0, ceiling 31 - k
+            #
+            # Offset, floor and ceiling are each kept 32 higher, in E, D and B, so the sum is never
+            # below nought and two unsigned compares hold it. A first loop over the 32 values fills
+            # red's table, and a second makes green's and blue's from it, each value moved to where
+            # a colour keeps that channel, as #emit_tint_tables keeps them. Neither multiplies.
+            def emit_tint_channel_tables(asm, at, tables)
+              bias = 32
+              red, green, blue = (0...3).map { |channel| tables + (channel * WALK_TABLE_BYTES) }
+              asm.label("rt_tint_channels")
+              asm.load(:hl, at + TINT_STEPS)
+              asm.load(:c, [:hl]) # C = k, read through HL so that A still holds the kind
+              asm.load(:e, bias)
+              asm.load(:d, :e)
+              asm.load(:b, bias + CHANNEL_MAX)
+              # One compare tells three ways apart: the kind is toward white (zero), toward black
+              # (below it, so carry) or one of the two ways back.
+              asm.cp_a(PaletteWalk::TOWARD_WHITE_BY)
+              asm.jump_relative(:z, "rt_tint_channels_white")
+              asm.jump_relative(:c, "rt_tint_channels_black")
+              asm.cp_a(PaletteWalk::TOWARD_BLACK_BACK_BY)
+              asm.jump_relative(:z, "rt_tint_channels_black_back")
+              asm.load(:a, :e) # back from white: floor = bias + k
+              asm.add_a(:c)
+              asm.load(:d, :a)
+              asm.jump_relative("rt_tint_channels_fill")
+              asm.label("rt_tint_channels_white") # offset = bias + k
+              asm.load(:a, :e)
+              asm.add_a(:c)
+              asm.load(:e, :a)
+              asm.jump_relative("rt_tint_channels_fill")
+              asm.label("rt_tint_channels_black_back") # ceiling = bias + 31 - k
+              asm.load(:a, :b)
+              asm.sub_a(:c)
+              asm.load(:b, :a)
+              asm.jump_relative("rt_tint_channels_fill")
+              asm.label("rt_tint_channels_black") # offset = bias - k
+              asm.load(:a, :e)
+              asm.sub_a(:c)
+              asm.load(:e, :a)
+
+              asm.label("rt_tint_channels_fill")
+              asm.load(:hl, red)
+              asm.load(:c, 0) # C = the value
+              asm.label("rt_tint_channels_value")
+              asm.load(:a, :c)
+              asm.add_a(:e)
+              asm.cp_a(:d)
+              asm.jump_relative(:nc, "rt_tint_channels_floored")
+              asm.load(:a, :d)
+              asm.label("rt_tint_channels_floored")
+              asm.cp_a(:b)
+              asm.jump_relative(:c, "rt_tint_channels_held")
+              asm.load(:a, :b)
+              asm.label("rt_tint_channels_held")
+              asm.sub_a(bias)
+              asm.load([:hli], :a)
+              asm.inc(:c)
+              asm.bit(5, :c) # set once C reaches 32, the values in a table
+              asm.jump_relative(:z, "rt_tint_channels_value")
+
+              # HL is now at green's table, which follows red's in the same page.
+              asm.load(:d, :h)
+              asm.load(:e, :l)
+              asm.load(:l, red & 0xFF)
+              asm.load(:bc, blue)
+              asm.label("rt_tint_channels_moved")
+              asm.load(:a, [:hl])
+              2.times { asm.add_a(:a) }
+              asm.load([:bc], :a)
+              asm.inc(:c)
+              asm.load(:a, [:hli])
+              3.times { asm.rrca }
+              asm.load([:de], :a)
+              asm.inc(:e)
+              asm.load(:a, :l)
+              asm.cp_a(green & 0xFF)
+              asm.jump_relative(:nz, "rt_tint_channels_moved")
               asm.ret
             end
 

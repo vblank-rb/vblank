@@ -115,7 +115,8 @@ module VBlank
                     "A painted screen that fades is drawn with a number for each colour, 256 colours at most. At the " \
                     "end of each pass, the graphics chip copies it onto the screen through a list of those colours. " \
                     "When the fade changes, the game changes that list. How the chip fades part of the screen (`inside:`, " \
-                    "`outside:`, `under:`) is decided when that is made: until then the build refuses it and says so."),
+                    "`outside:`, `under:`) is decided when that is made: until then the build refuses it and says so. " \
+                    "`fade ..., by:` and `back_by:` are not made yet: the build refuses them and says so."),
         tint: works,
         fade_in: works,
         fade_out: works,
@@ -296,7 +297,9 @@ module VBlank
       def self.refusals(nodes, console)
         nodes = nodes.to_a
         super.reject do |refusal|
-          UNMADE_VERBS.include?(Questions.question_for(refusal.node, console)&.verb)
+          question = Questions.question_for(refusal.node, console)
+          # a question marked unmade says so in its own words already, so it stands
+          UNMADE_VERBS.include?(question&.verb) && !question.unmade
         end + see_through_refusals(see_through_layers(nodes))
       end
 

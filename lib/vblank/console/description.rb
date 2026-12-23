@@ -71,7 +71,10 @@ module VBlank
     # +blends+ marks whether its display can mix colours as it draws —
     # fade the finished picture, mix one layer into another — rather than only change the colours
     # in its lists. +fades_by_brightness+ marks whether a fade to black is its display's own brightness,
-    # in the sixteen levels Backends::FadeSteps.dimmed gives. +mixes_by_half+ marks whether, without blending by degrees, it can still show a
+    # in the sixteen levels Backends::FadeSteps.dimmed gives. +fades_by_channel+ marks whether its
+    # build makes `fade ..., by:` and `back_by:`, which move every channel of every colour the same
+    # number of steps.
+    # +mixes_by_half+ marks whether, without blending by degrees, it can still show a
     # layer half see-through — the Super Nintendo's colour math adds what is behind a layer to it
     # and halves the sum — which an amount the build rounds to an even half asks for, and nothing
     # else. +subtracts_behind+ marks whether its display can take what is behind a layer away from
@@ -216,7 +219,7 @@ module VBlank
                               :screen_of_its_own, :largest_list_bytes, :sound_unit_hz, :cycles_a_line,
                               :background_colour_zero_drawn, :save_snapshots_in_save_memory, :mix_rates, :fm_voices,
                               :sound_requests_wait_for_pass_end, :timer_requests_wait_for_pass_end,
-                              :sound_phase_read, :unused_voice_db,
+                              :sound_phase_read, :unused_voice_db, :fades_by_channel,
                               :timer_plays_this_frame, :blank_wake_plays_this_frame, :timer_this_frame_plays_at_call, :timer_takes_effects_at_call, :call_rounds_ticks, :timer_hears_last_request_alone,
                               :timer_rows_end_with_frame, :sound_timer_rate, :sound_timer_by_default, :frame_rate_wake_from_blank,
                               :mix_lines_before_blank, :sound_walks_every_due_tick, :sound_most_ticks_a_wake) do
@@ -410,7 +413,7 @@ module VBlank
                      timer_requests_wait_for_pass_end: false, timer_plays_this_frame: true,
                      blank_wake_plays_this_frame: false, timer_this_frame_plays_at_call: false,
                      timer_takes_effects_at_call: false, call_rounds_ticks: false,
-                     timer_hears_last_request_alone: true, timer_rows_end_with_frame: false,
+                     timer_hears_last_request_alone: true, timer_rows_end_with_frame: false, fades_by_channel: false,
                      sound_timer_rate: nil, sound_timer_by_default: false, frame_rate_wake_from_blank: false, mix_lines_before_blank: 0, sound_walks_every_due_tick: false,
                      sound_most_ticks_a_wake: nil,
                      sound_phase_read: nil, unused_voice_db: nil,
@@ -613,6 +616,7 @@ module VBlank
     # background, nothing that turns, lists of four colours, and a clock that counts days. What
     # each verb does on it is Console::ColorAnswers's to say.
     COLOR = Description.new(name: :gbc, title: "Game Boy Color", screen_width: 160, screen_height: 144, narrow_list_slots: true,
+                            fades_by_channel: true,
                             sound_phase_read: :color,
                             # The pop of the Color's chip as a voice's sound is switched on,
                             # measured in libmgba beside the power-on settling on a voice the game

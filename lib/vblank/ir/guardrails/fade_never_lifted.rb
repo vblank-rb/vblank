@@ -25,6 +25,10 @@ module VBlank
         # and forget to fade back in. Add `fade :<color>, 0` where the new scene starts. A fade
         # whose amount the game works out as it runs is not warned about.
         #
+        # A written `by:` or `back_by:` is judged the same way, by how much of a channel's 31 steps
+        # it leaves faded: `by: 31` and `back_by: 0` are a full fade, `by: 0` and `back_by: 31`
+        # lift it.
+        #
         #--
         # A screen faded all the way out and never brought back.
         #
@@ -65,10 +69,21 @@ module VBlank
 
           def message(node)
             color = node.toward
+            lift, most, given = fix_words(node)
             "This game fades the screen fully to #{color} and never fades back. " \
-              "#{coverage_sentence(node)} To fix this, use `fade :#{color}, 0` when the fade " \
-              "is finished. For a fade over time, move a variable from 0 to 100 and give " \
-              "it to `fade`."
+              "#{coverage_sentence(node)} To fix this, use `fade :#{color}, #{lift}` when the fade " \
+              "is finished. For a fade over time, move a variable from 0 to #{most} and give " \
+              "it to #{given}."
+          end
+
+          # What lifts +node+'s fade, the far end of a fade over time of its kind, and what that
+          # variable is given to.
+          def fix_words(node)
+            case node.channel_direction
+            when :by then ["by: 0", Graphics::Color::CHANNEL_STEPS, "`by:`"]
+            when :back_by then ["back_by: 31", Graphics::Color::CHANNEL_STEPS, "`back_by:`"]
+            else ["0", FULL, "`fade`"]
+            end
           end
 
           # A fade placed in the stack is still this bug, and the screen it leaves is not
@@ -91,9 +106,20 @@ module VBlank
           def amount_of(node)
             value = node.amount
             return nil unless value.is_a?(Node) && value.kind == :int
+            direction = node.channel_direction
+            return percentage_of_channel_fade(direction, value.value) if direction
 
             # A fraction is still a percentage.
             node.fraction_bits ? value.value.fdiv(1 << node.fraction_bits) : value.value
+          end
+
+          # A written `by:` or `back_by:` as this check needs it, by how many of the 31 steps it
+          # leaves faded: none lifts the fade and all of them is all the way.
+          def percentage_of_channel_fade(direction, number)
+            faded = direction == :back_by ? Graphics::Color::CHANNEL_STEPS - number : number
+            return FULL if faded >= Graphics::Color::CHANNEL_STEPS
+
+            faded <= 0 ? 0 : 1
           end
         end
       end

@@ -81,7 +81,8 @@ module VBlank
                     "A fade under a layer (`under:`) is refused: the card's 320 × 200 screen shows each pixel as one of " \
                     "256 palette colours and cannot mix a faded colour with one that is not. How a fade of part of the " \
                     "screen (`inside:`, `outside:`) is made is decided when that is made: until then the build " \
-                    "refuses it and says so."),
+                    "refuses it and says so. " \
+                    "`fade ..., by:` and `back_by:` are not made yet: the build refuses them and says so."),
         tint: works("see `fade`."),
         fade_in: works,
         fade_out: works,
@@ -235,7 +236,11 @@ module VBlank
 
       # Answers#refusals, less the lines whose verb is one of UNMADE_VERBS.
       def self.refusals(nodes, console)
-        super.reject { |refusal| UNMADE_VERBS.include?(Questions.question_for(refusal.node, console)&.verb) }
+        super.reject do |refusal|
+          question = Questions.question_for(refusal.node, console)
+          # a question marked unmade says so in its own words already, so it stands
+          UNMADE_VERBS.include?(question&.verb) && !question.unmade
+        end
       end
 
       # WHAT .claude/dsl/dos.md SAYS: every answer, in the order ANSWERS gives them, and what the

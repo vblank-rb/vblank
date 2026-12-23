@@ -1132,11 +1132,17 @@ module VBlank
       # part of the screen instead — :inside the rectangle +area+ holds, or :outside it — with
       # +area+ as [left, top, right, bottom] in screen pixels, already clipped to the screen,
       # the right and bottom one past the last column and row.
+      #
+      # +channel_direction+ makes +amount+ a number of the 31 steps a channel has, in place of a
+      # percentage, and is which way they are counted: :by moves each of red, green and blue that
+      # many toward +toward+, and :back_by
+      # brings each that many back from +toward+ toward its own colour (`fade ..., by:`).
       class Fade
         include Node
         kind :fade
         category :draw
-        operands toward: :option, amount: :value, under: :name, fraction_bits: :int, reaches: :option, area: :list
+        operands toward: :option, amount: :value, under: :name, fraction_bits: :int, reaches: :option, area: :list,
+                 channel_direction: :option
       end
 
       # No sprite is drawn on the next frame drawn after this pass, and on the frame after that

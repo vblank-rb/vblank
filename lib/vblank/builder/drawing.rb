@@ -772,6 +772,7 @@ module VBlank
       # The colors a fade can go to. Black and white are what the display can blend
       # the whole screen toward without redrawing anything.
       FADE_COLORS = %i[black white].freeze  # :nodoc:
+      AMOUNT_LEFT_OUT = :amount_left_out    # :nodoc: No amount, told apart from a written 100
 
       # Fades the whole screen toward black or white.
       #
@@ -815,9 +816,51 @@ module VBlank
       # fade :black, 50, outside: [60, 40, 120, 80]
       # ```
       #
+      # ### Each channel by the same number of steps
+      #
+      # A colour is made of red, green and blue, each a number from 0 to 31. A percentage moves
+      # every channel by a share of the way it has to go. `by:` and `back_by:` move every channel
+      # by the same number of its 31 and stop it at the end. So toward white the bright channels
+      # arrive first, and toward black the dim ones do. That is how many console games fade.
+      #
+      # ```ruby
+      # fade :white, by: n        # each channel has gone n of its 31 toward white
+      # fade :white, back_by: n   # each channel has come n of its 31 back from white
+      # ```
+      #
+      # `by: 0` and `back_by: 31` are the picture as drawn. `by: 31` and `back_by: 0` are all
+      # white, or all black with `:black`. Go out with `by:` and come back with `back_by:`: at the
+      # same distance from white, the two are different pictures.
+      #
+      # The number is a whole number from 0 to 31, or a variable or a calculation that is one. A
+      # number the game works out is held to 0..31. The fade covers every colour on the screen,
+      # also one that `draw_with` or `recolor` puts on while the fade is on. Only the Game Boy
+      # Color makes it: every other console refuses it.
+      #
+      # In one pass, the last `fade` or `tint` written is the one in force, of any kind. A running
+      # `fade_out`, `fade_in` or `flash_screen` writes its own fade once a frame, before your
+      # lines. So a `fade` line that runs on every pass wins over it, and a line that runs once is
+      # replaced on the next frame. These verbs and `fade_level` count in percentages and do not
+      # read `by:`. To bring the screen back from `by:`, use `back_by:` or `by: 0`. A `fade_in`
+      # after `by: 31` shows the whole picture at once, as it does after `fade :white, 100`.
+      #
+      # A game for more consoles can choose with `built_for?`:
+      #
+      # ```ruby
+      # if built_for?(:gbc)
+      #   fade :white, by: n
+      # else
+      #   fade :white, n * 100 / 31
+      # end
+      # ```
+      #
       # * `toward` - `:black` or `:white`.
       # * `amount` - how far, from 0 to 100: a number, a variable or a calculation. A fraction asks
       #   for finer steps.
+      # * `by:` - how many of a channel's 31 steps to move toward the colour. Give it in place of
+      #   `amount`.
+      # * `back_by:` - how many of the 31 steps to come back from the colour. Give it in place of
+      #   `amount`.
       # * `under:` - a layer this fade sits under. The default is the whole screen.
       # * `inside:` - the rectangle `[x, y, width, height]` the fade is held to.
       # * `outside:` - the rectangle the fade leaves alone.
@@ -825,11 +868,19 @@ module VBlank
       # The display does a rectangle with a window, a rectangle it is told about, and its darkening
       # switched on in one part and off in the other, so it is as free as a whole-screen fade.
       #++
-      def fade(toward, amount = 100, under: nil, inside: nil, outside: nil)
+      def fade(toward, amount = AMOUNT_LEFT_OUT, under: nil, inside: nil, outside: nil, by: nil, back_by: nil)
         unless FADE_COLORS.include?(toward)
           raise ArgumentError,
                 "fade goes to :black or :white. You gave #{toward.inspect}."
         end
+        unless by.nil? && back_by.nil?
+          refuse_channel_fade_beside!(amount, by: by, back_by: back_by,
+                                              under: under, inside: inside, outside: outside)
+          direction, number = by.nil? ? [:back_by, back_by] : [:by, by]
+          return record_channel_fade(toward, direction, number)
+        end
+
+        amount = 100 if AMOUNT_LEFT_OUT.equal?(amount)
         node, bits = effect_amount(:fade, amount)
         reaches, area = fade_area(under, inside, outside)
         check_effect_layer!(:fade, under) if under
@@ -840,6 +891,44 @@ module VBlank
       end
 
       private
+
+      # `fade` told `by:` or `back_by:` (+direction+), which counts a channel's steps rather than a
+      # percentage.
+      def record_channel_fade(toward, direction, number)
+        refuse_channel_fade_number!(direction, number)
+
+        amount = DSL::Value.node_for(number)
+        record(Build.fade(toward: toward, amount: amount, channel_direction: direction))
+        ensure_var(number)
+      end
+
+      def refuse_channel_fade_beside!(amount, by:, back_by:, under:, inside:, outside:)
+        word = by.nil? ? :back_by : :by
+        unless by.nil? || back_by.nil?
+          raise ArgumentError, "fade takes `by:` or `back_by:`, not both. `by:` goes toward the colour and " \
+                               "`back_by:` comes back from it. To fix this, give one of them."
+        end
+        unless AMOUNT_LEFT_OUT.equal?(amount)
+          raise ArgumentError, "fade takes a percentage or `#{word}:`, not both. To fix this, give one of them."
+        end
+        place = (:under unless under.nil?) || (:inside unless inside.nil?) ||
+                (:outside unless outside.nil?)
+        return unless place
+
+        raise ArgumentError, "fade takes `#{word}:` for the whole screen only, and this line has `#{place}:`. " \
+                             "To fix this, remove `#{place}:`, or give `fade` a percentage."
+      end
+
+      def refuse_channel_fade_number!(word, number)
+        if number.is_a?(Float) || DSL::Fraction.bits_of(number)
+          raise ArgumentError, "fade `#{word}:` takes a whole number from 0 to 31, and this one is a fraction. " \
+                               "To fix this, give a whole number."
+        end
+        written = DSL::Value.fixed_number(number)
+        return if written.nil? || (0..Graphics::Color::CHANNEL_STEPS).cover?(written)
+
+        raise ArgumentError, "fade `#{word}:` is a number of a channel's steps, from 0 to 31. You gave #{written}."
+      end
 
       # Which side of a rectangle a fade reaches, and the rectangle as the display's window
       # takes it: [left, top, right, bottom], the right and bottom one past the last column and

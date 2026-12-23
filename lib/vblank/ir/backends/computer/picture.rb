@@ -1573,11 +1573,20 @@ module VBlank
           # Reference#exec_fade: over the whole screen, or placed in the stack under a layer, which
           # rg_screen.c knows by how far forward it is (IR::Stacking.at_or_above).
           def lower_fade(node)
+            return [lower_channel_fade(node)] if node.channel_direction
+
             fade = [Statements::Int.new(node.toward == :white ? 1 : 0), fade_steps(node), walks_colors(node)]
             return [eval_call("rg_screen_fade_in_area", *fade_area(node), *fade.first(2))] if node.reaches
             return [eval_call("rg_screen_fade", *fade)] unless node.under
 
             [eval_call("rg_screen_fade_under", Statements::Int.new(stack_place(node.under)), *fade)]
+          end
+
+          # Reference#fade_by_channel: toward black or white, how many of a channel's steps, and 1
+          # for `back_by:`, which the runtime holds to their range.
+          def lower_channel_fade(node)
+            eval_call("rg_screen_fade_channels", Statements::Int.new(node.toward == :white ? 1 : 0), value(node.amount),
+                      Statements::Int.new(node.channel_direction == :back_by ? 1 : 0))
           end
 
           # Which side of its rectangle a fade reaches, then the rectangle's four edges, as

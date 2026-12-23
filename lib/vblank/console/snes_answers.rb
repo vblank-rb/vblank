@@ -86,7 +86,8 @@ module VBlank
         fade: works("`fade` to black is the display's own brightness, in sixteen levels, and costs no time. " \
                     "`tint`, and `fade` to white, change the colours the console shows, not the picture. " \
                     "`inside:`, `outside:` and `under:` are refused: the build cannot fade part of the " \
-                    "screen on a Super Nintendo."),
+                    "screen on a Super Nintendo. " \
+                    "`fade ..., by:` and `back_by:` are not made yet: the build refuses them and says so."),
         tint: works,
         fade_in: works,
         fade_out: works,

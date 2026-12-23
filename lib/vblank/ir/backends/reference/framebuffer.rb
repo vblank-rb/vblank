@@ -164,6 +164,17 @@ module VBlank
             @fade_side == :inside ? within : !within
           end
 
+          # A fade that counts a channel's steps: toward +far+ (a colour) by +number+, or with
+          # +back+ that many back from it. A tint holds one of these as it holds a colour, and its
+          # steps are how much of the 31 is faded, so nought is the picture as drawn.
+          ChannelFade = Data.define(:far, :number, :back)
+
+          def fade_channels_to(toward, number, back:)
+            far = Graphics::Color.resolve(toward == :white ? :white : :black)
+            tint_steps_to(ChannelFade.new(far: far, number: number, back: back),
+                          back ? Graphics::Color::CHANNEL_STEPS - number : number)
+          end
+
           # Blend everything shown toward +color+ by +amount+, 0 to 100. Same idea as
           # fade_to, for the colors a fade cannot reach: moving a picture toward black or
           # white is a change of brightness, which a display can do to a finished picture,
@@ -606,6 +617,8 @@ module VBlank
           # and the two round in opposite directions: a channel at the top taken a quarter of
           # the way to black comes back 24, where keeping three quarters would leave 23.
           def faded(color, fade_here: true)
+            return walked_by_channel(color, @tint_color) if @tint_color.is_a?(ChannelFade)
+
             if @tint_color.is_a?(Symbol)
               # On the plain bitmap screen the display does a walked fade, in sixteenths.
               return faded_by_display(color, @tint_color, @tint_steps / WALK_PER_DISPLAY) if @tint_by_display
@@ -801,6 +814,14 @@ module VBlank
           # that repaints a whole scrolling scene.
           def blending?
             !@paint_toward.nil? || !@through.nil?
+          end
+
+          # Color.walked_toward used both ways round: `by:` walks the colour toward the far end, and
+          # `back_by:` walks the far end back toward the colour.
+          def walked_by_channel(color, fade)
+            return Graphics::Color.walked_toward(fade.far, color & 0x7FFF, fade.number) if fade.back
+
+            Graphics::Color.walked_toward(color & 0x7FFF, fade.far, fade.number)
           end
 
           # A color walked +steps+ 256ths toward black or white in five bits a

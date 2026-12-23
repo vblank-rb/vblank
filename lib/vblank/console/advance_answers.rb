@@ -53,7 +53,8 @@ module VBlank
                        "shading, one load a pixel. Each pixel is the colour the shading gives, exactly."),
 
         # --- fades, tints and screen effects ---
-        fade: works, tint: works, fade_in: works, fade_out: works, flash_screen: works, fade_level: works,
+        fade: works("`fade ..., by:` and `back_by:` are not made yet: the build refuses them and says so."),
+        tint: works, fade_in: works, fade_out: works, flash_screen: works, fade_level: works,
         shake_screen: works, pixelate: works, pixelate_in: works, pixelate_out: works, pixelate_size: works,
         spotlight: works, iris_in: works, iris_out: works, iris_shut?: works, pulse: works,
         camera_follows: works,

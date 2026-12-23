@@ -159,6 +159,11 @@ module VBlank
       end
 
       def refusal_words(question, console)
+        if question.unmade
+          return "#{question.words}, and the #{console.title}'s build does not make that yet. " \
+                 "#{question.reason}"
+        end
+
         "#{question.words}, and a #{console.title} cannot: #{question.reason || words_of(question.verb)}"
       end
 

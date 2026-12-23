@@ -377,6 +377,12 @@ module VBlank
           # neither builds without them.
           def walks_colors? = @reachable.any? { |node| %i[fade tint].include?(node.kind) }
 
+          # Does a fade of the game count a channel's steps (`fade ..., by:`)? Its tables are filled
+          # by a routine only such a game carries.
+          def fades_by_channel?
+            @reachable.any? { |node| node.kind == :fade && node.channel_direction }
+          end
+
           # Whether the game divides by a byte written in it (Division#emit_divide_by_number), so its
           # runtime carries the routines that do that. Asked once the game's routines are made.
           def divides_by_written_bytes? = @divides_by_written_bytes || false

@@ -1003,9 +1003,14 @@ module VBlank
       # +fraction_bits+ means the amount carries a fraction with that many bits, and nil a
       # whole percentage. A fraction is also a request for finer steps than a hundredth can
       # give over a long fade (see IR::Fading).
-      def fade(toward:, amount:, under: nil, fraction_bits: nil, reaches: nil, area: nil)
+      #
+      # +channel_direction+ (:by or :back_by) means +amount+ counts a channel's steps (see
+      # Nodes::Fade).
+      def fade(toward:, amount:, under: nil, fraction_bits: nil, reaches: nil, area: nil,
+               channel_direction: nil)
         Nodes.build(:fade, toward: toward, amount: to_value_node(amount), **under_field(under),
-                           **fraction_bits_field(fraction_bits), **(reaches ? { reaches: reaches, area: area } : {}))
+                           **fraction_bits_field(fraction_bits), **(reaches ? { reaches: reaches, area: area } : {}),
+                           **(channel_direction ? { channel_direction: channel_direction } : {}))
       end
 
       # Blend the whole displayed picture toward any color, not only black or white.
