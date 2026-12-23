@@ -146,7 +146,7 @@ module VBlank
     module SaveData
       # Declares a record of the game's state, kept in save memory, and returns a handle to it.
       #
-      # The block, if given, names what the record keeps with `keep`, and the handle's `keep` adds
+      # The block, if given, names what the record keeps with `keep`, and SaveData#keep adds
       # more later. `files[n]` is one copy, and a copy saves, loads, erases and reports whether it
       # is good.
       #
@@ -167,9 +167,9 @@ module VBlank
       # * `copies:` - how many numbered copies the record holds.
       # * `when_busy:` - what happens when a save of this record is asked for while another is
       #   still in hand. `:wait` (the default) goes in line behind it. `:refuse` does nothing and
-      #   reports it through `failed?`. `:replace` takes the place of a save of the same copy that
-      #   is still waiting, or abandons one of the same copy that is being written, which is safe
-      #   because the copy's last save is still there until the new one is complete.
+      #   reports it through SaveData#failed?. `:replace` takes the place of a save of the same copy
+      #   that is still waiting, or abandons one of the same copy that is being written, which is
+      #   safe because the copy's last save is still there until the new one is complete.
       # * `fast:` - where the record's save routines are kept, as for `func`. `true` insists on
       #   the console's quick memory, `false` keeps them in the cartridge, and left out the
       #   framework decides.
@@ -186,10 +186,11 @@ module VBlank
 
       # A list of what to save, kept before the record exists and given to it later.
       #
-      # The code that owns a number can `keep` it where it is made, and another part of the game
-      # gives the whole list to a `save_data` record once that record exists, with `keep_in`. The
-      # record keeps the things in the order they were kept. Where a record is declared first, its
-      # own `keep` does the same, so a list is for code that cannot see the record.
+      # The code that owns a number can keep it where it is made (SaveList#keep), and another part
+      # of the game gives the whole list to a `save_data` record once that record exists, with
+      # SaveList#keep_in. The record keeps the things in the order they were kept. Where a record is
+      # declared first, its own `keep` does the same, so a list is for code that cannot see the
+      # record.
       #
       # ```ruby
       # to_save = save_list

@@ -7,7 +7,7 @@ module VBlank
     # A sprite is a named picture that moves around the screen. `sprite` makes one, and the handle
     # it returns moves it, turns it, hides it and shows it. A sprite can face the way it moves, with
     # a picture for each direction, or cycle through frames as an animation, and it has a collision
-    # box for `overlaps?`. `hide_sprites` keeps every sprite off the screen for one frame.
+    # box for Bounds#overlaps?. `hide_sprites` keeps every sprite off the screen for one frame.
     #
     # ```ruby picture=once frames=60
     # VBlank.game "SPRITES", consoles: %i[gba] do
@@ -69,12 +69,13 @@ module VBlank
       # software sprite, which remembers the pixels under itself and paints them back when it moves.
       # On a `screen :tiled` it is a hardware sprite: the console puts it over the background for
       # you, so it costs no per-pixel work and can stack cleanly over other sprites. The handle is
-      # the same either way, `x`, `y`, `move` and `move_to`, so the game code does not change.
+      # the same either way, Sprite#x, Sprite#y, Sprite#move and Sprite#move_to, so the game code
+      # does not change.
       #
       # Pass `shown: false` for a sprite that starts hidden and appears later, such as a boss, a
       # power-up or a second player who joins mid-game. Its memory is reserved up front, because a
-      # console has no allocating memory mid-game. Nothing is drawn until you `show` it, and while
-      # it is hidden the per-frame repaint skips it for almost nothing.
+      # console has no allocating memory mid-game. Nothing is drawn until you show it (Sprite#show),
+      # and while it is hidden the per-frame repaint skips it for almost nothing.
       #
       # ```ruby
       # boss = sprite :boss, at: [200, 40], shown: false
@@ -128,7 +129,7 @@ module VBlank
       # * `shown:` - `false` to start hidden until `show`. The default is `true`.
       # * `colors:` - the list of colours every picture imported from a file is drawn from, as in
       #   `image ..., colors:`: a list, or the name of one declared with `colors`. It lets such a
-      #   sprite be drawn with another list (`draw_with`). It goes only with `frames_from:`,
+      #   sprite be drawn with another list (Sprite#draw_with). It goes only with `frames_from:`,
       #   `facing_from:` and `from_aseprite:`, since pictures you declared yourself carry their own.
       # * `hitbox:` - the collision box, `:full`, a number to inset it by, or `[x, y, w, h]`.
       # * `over_picture:` - `true` on a `screen :bitmap` for the console's own sprite there too. The
@@ -143,9 +144,10 @@ module VBlank
       #   `shake_screen` move everything else, as a score bar stays still. Its `x` and `y` are screen
       #   places, not places in the world. Only on a `screen :tiled`.
       # * `draw_with:` - the name of a list declared with `colors` that the sprite is drawn with from
-      #   power-on, as `draw_with` draws it from where it is written: a second player in colours of
-      #   their own. It never shows its own colours, so a console that keeps its colours by screen
-      #   keeps none for them on a screen of only such sprites. A later `draw_with` changes it as ever.
+      #   power-on, as Sprite#draw_with draws it from where it is written: a second player in
+      #   colours of their own. It never shows its own colours, so a console that keeps its colours
+      #   by screen keeps none for them on a screen of only such sprites. A later `draw_with`
+      #   changes it as ever.
       #--
       # A sprite's `hitbox:` default is per-pixel collision, gated by the visible-pixel box. The
       # in_front frame draws the sprite after every sprite not in front

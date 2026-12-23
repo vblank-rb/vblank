@@ -17,7 +17,7 @@ module VBlank
       # Each of the four numbers can be fixed, a variable or a calculation, so a box can follow a
       # moving thing, such as a ball at its live position, or pin a fixed one, such as a wall. A
       # box draws nothing. It is only a shape to test, so make one wherever it reads best and
-      # reuse it. Test two with `overlaps?`.
+      # reuse it. Test two with Bounds#overlaps?.
       #
       # ```ruby
       # ball   = box(ball_x, ball_y, 4, 4)   # follows the ball's variables

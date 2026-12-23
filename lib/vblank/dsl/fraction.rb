@@ -22,7 +22,7 @@ module VBlank
     #   one faster.
     # * A number holding a fraction and a whole number the game works out cannot be added or
     #   compared, since nothing can tell what the whole number counts. The build stops and
-    #   says to write `to_f` on the whole number or `to_i` on the other.
+    #   says to use Value#to_f on the whole number or Value#to_i on the other.
     # * Bit operations (`&`, `|`, `<<` and the rest) take whole numbers only.
     #
     # A fraction is kept to 16 bits, about four decimal places, with room left for positions

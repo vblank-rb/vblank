@@ -73,13 +73,13 @@ module VBlank
 
       # Sets which lists of sprite colours are in use now, as the game enters a room.
       #
-      # Every list a sprite can `draw_with` takes one of the console's groups of sprite colours for
-      # as long as its scene is up, so a scene whose things between them wear more lists than there
-      # are groups does not fit, though no one room of it shows more than a few. Named here, the
-      # lists of one set are the only ones that have to be in the console at once. Lists never in
-      # use together take turns in one group, and the colours of the set in use are copied in
-      # between frames, on the frame it changes. So it is the biggest set that has to fit, not the
-      # scene.
+      # Every list a sprite can be drawn with (Sprite#draw_with) takes one of the console's groups
+      # of sprite colours for as long as its scene is up, so a scene whose things between them wear
+      # more lists than there are groups does not fit, though no one room of it shows more than a
+      # few. Named here, the lists of one set are the only ones that have to be in the console at
+      # once. Lists never in use together take turns in one group, and the colours of the set in use
+      # are copied in between frames, on the frame it changes. So it is the biggest set that has to
+      # fit, not the scene.
       #
       # A sprite drawn with a list that is not in use shows whatever its group holds now, which is
       # the colours of another list. So a room's things are the ones to take away as the room is
@@ -140,8 +140,8 @@ module VBlank
         name
       end
 
-      # Makes the steps of a colour walk, each a list of colours, for `draw_with` or `recolor` to
-      # show one at a time.
+      # Makes the steps of a colour walk, each a list of colours, for Sprite#draw_with or `recolor`
+      # to show one at a time.
       #
       # A fade mixes every colour toward another by a share of the way, so the dark colours of a
       # picture show almost at once. The console's own games walk instead, and this is that walk:

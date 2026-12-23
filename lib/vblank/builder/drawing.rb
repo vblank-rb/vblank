@@ -635,11 +635,12 @@ module VBlank
       #
       # On a tiled screen there is no one picture to slide. The camera moves every background and
       # every sprite by the same amount. The game's own numbers never change: a sprite's `x` is
-      # still where the game put it, and `blocked_by` still reads the world. Past a background's
-      # edge shows what a scroll there shows. A status bar and the letters of `draw_text` and
-      # `draw_number` stay where they are, as the part of the screen that holds the score, and so
-      # does a sprite declared `fixed: true`, and a turning background, which turns about a point
-      # and does not scroll. A game with a painted screen too keeps the camera for its painted one.
+      # still where the game put it, and Sprite#blocked_by still reads the world. Past a
+      # background's edge shows what a scroll there shows. A status bar and the letters of
+      # `draw_text` and `draw_number` stay where they are, as the part of the screen that holds the
+      # score, and so does a sprite declared `fixed: true`, and a turning background, which turns
+      # about a point and does not scroll. A game with a painted screen too keeps the camera for its
+      # painted one.
       #
       # * `x` - the window's left edge, in pixels.
       # * `y` - the window's top edge, in pixels.
@@ -834,9 +835,9 @@ module VBlank
       #
       # The number is a whole number from 0 to 31, or a variable or a calculation that is one. A
       # number the game works out is held to 0..31. The fade covers every colour on the screen,
-      # also one that `draw_with` or `recolor` puts on while the fade is on. Every console makes it.
-      # The one screen that cannot is the Advance's plain `screen :bitmap`, which keeps a colour in
-      # every pixel, so there write `screen :bitmap, tear_free: true`.
+      # also one that Sprite#draw_with or `recolor` puts on while the fade is on. Every console
+      # makes it. The one screen that cannot is the Advance's plain `screen :bitmap`, which keeps a
+      # colour in every pixel, so there write `screen :bitmap, tear_free: true`.
       #
       # In one pass, the last `fade` or `tint` written is the one in force, of any kind. A running
       # `fade_out`, `fade_in` or `flash_screen` writes its own fade once a frame, before your
@@ -1072,9 +1073,9 @@ module VBlank
       # ```
       #
       # `at:`, `radius:` and `dark:` are where the light starts, applied once at power-on, the way
-      # `var` takes its starting value. The handle's `x`, `y`, `radius` and `dark` are what the game
-      # changes. Nothing is redrawn. The console darkens the picture as it draws it, so a light costs
-      # the same however much is on screen.
+      # `var` takes its starting value. The game changes the light with Spotlight#x, Spotlight#y,
+      # Spotlight#radius and Spotlight#dark. Nothing is redrawn. The console darkens the picture as
+      # it draws it, so a light costs the same however much is on screen.
       #
       # `spotlight` with nothing after it gives back the game's light, which is how anything that
       # works on the light finds it, such as an `iris_out` or a routine in another file. A game with
@@ -1255,7 +1256,7 @@ module VBlank
       # arithmetic, so a tile game reads as a tile game and each step touches only the cells that
       # changed.
       #
-      # A snake and its food on a board of 8 columns and 5 rows. `set_cell` takes a column and a
+      # A snake and its food on a board of 8 columns and 5 rows. Grid#set_cell takes a column and a
       # row, not pixels:
       #
       # ```ruby picture=still
@@ -1295,7 +1296,7 @@ module VBlank
       # * `cell:` - a cell's size in pixels. It must be even.
       # * `over:` - the background colour a cleared cell shows.
       #
-      # Returns a handle that answers `set_cell` and `clear_cell`.
+      # Returns a handle that answers Grid#set_cell and Grid#clear_cell.
       def grid(name, cols:, rows:, cell:, over:)
         DSL::Grid.new(self, name: name, cols: cols, rows: rows, cell: cell, over: over)
       end

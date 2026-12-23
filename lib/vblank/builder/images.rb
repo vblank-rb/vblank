@@ -434,7 +434,8 @@ module VBlank
       # the game did not write down itself.
       #
       # An example is a pose that takes its colours from the bank its frame names, which is in the
-      # player's copy. A sprite told to `draw_with` that name follows `recolor` of that list.
+      # player's copy. A sprite told to draw with that name (Sprite#draw_with) follows `recolor` of
+      # that list.
       #
       # ```ruby
       # part = sprite :part_12, at: [80, 40]

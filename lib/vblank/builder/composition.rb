@@ -6,8 +6,8 @@ module VBlank
     #
     # A pool declares a kind of thing with named fields, and room for a fixed number of them, in one
     # call. It is the unit for many of a thing that has state and behaves, such as bullets, enemies
-    # or sparks. The handle `pool` returns spawns instances, goes through the live ones with `each`,
-    # and answers `count` and `full?`.
+    # or sparks. The handle `pool` returns spawns instances, goes through the live ones with
+    # Pool#each, and answers Pool#count and Pool#full?.
     #
     # ```ruby
     # bullets = pool :bullet, x: 0, y: 0, vy: 0, capacity: 64
@@ -42,7 +42,7 @@ module VBlank
       #
       # Name the fields with their starting values and give a `capacity`, the most instances that
       # are live at once. It returns a handle to spawn instances, to go through the live ones with
-      # `each`, and to ask its `count` and `full?`.
+      # Pool#each, and to ask its Pool#count and Pool#full?.
       #
       # ```ruby
       # bullets = pool :bullet, x: 0, y: 0, vy: 0, capacity: 64

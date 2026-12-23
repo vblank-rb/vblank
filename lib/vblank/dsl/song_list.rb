@@ -16,7 +16,7 @@ module VBlank
     # Playing works the way `play_song` does: it sets which song plays now. Naming the song
     # already playing changes nothing, and naming another starts that one from its first note.
     # A number the game works out that names no song leaves the music as it is, the same as
-    # `show_map` with a number that names no map.
+    # Background#show_map with a number that names no map.
     class SongList
       include ScoreList
 

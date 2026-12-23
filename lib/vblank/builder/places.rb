@@ -95,10 +95,10 @@ module VBlank
       # pixel is the colour the shading gives for the light it has reached.
       #
       # A place can also come from data, as a game reads a level from a file. Leave out the block,
-      # and give `points`, each `[x, y, z]`, and `faces`, each a hash of what `face` takes with its
-      # points named by their number in `points`. A port reading a level from the player's copy
-      # gives `points` and `faces` as slots of the data pack, and says how many faces are used
-      # with `faces_used:`.
+      # and give `points`, each `[x, y, z]`, and `faces`, each a hash of what Place#face takes with
+      # its points named by their number in `points`. A port reading a level from the player's copy
+      # gives `points` and `faces` as slots of the data pack, and says how many faces are used with
+      # `faces_used:`.
       #
       # ```ruby
       # place :mine, points: [[-1.0, 1.0, 2.0], ...], pictures: %i[rock moss],
@@ -230,8 +230,8 @@ module VBlank
       # ```
       #
       # A game that knows what it can see draws only that. `faces:` is a list of face numbers, which
-      # `face` gives back, that the game fills as it runs. They are drawn in its order, a later face
-      # over an earlier one. `window:` is the rectangle they are held to, four numbers the game
+      # Place#face gives back, that the game fills as it runs. They are drawn in its order, a later
+      # face over an earlier one. `window:` is the rectangle they are held to, four numbers the game
       # works out: left, top, right and bottom, with the right and bottom just past the last pixel
       # drawn. A game made of rooms finds the rooms seen through each doorway with `screen_spot`,
       # and draws each with its own faces and window, far rooms first.
@@ -300,12 +300,12 @@ module VBlank
       # `facing:`.
       #
       # * `name` - the place's name.
-      # * `point` - a point's number, which `point` gave back.
+      # * `point` - a point's number, which Place#point gave back.
       # * `seen_by:` - the viewer.
       # * `near:` and `view_angle:` - the same as for `draw_place`.
       # * `at:` and `facing:` - the same as for `draw_place`.
       #
-      # Returns the spot, which answers `x` and `y`.
+      # Returns the spot, which answers ScreenSpot#x and ScreenSpot#y.
       def screen_spot(name, point, seen_by:, near: NEAR, view_angle: VIEW_ANGLE, at: nil, facing: nil)
         shape = known_place(name, "screen_spot")
         refuse_unknown_viewer!(name, seen_by)

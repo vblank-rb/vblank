@@ -715,7 +715,7 @@ module VBlank
       def rows = @cells[1]
 
       # The background's walls as a list of Box, each one a sprite can be tested against with
-      # `overlaps?`.
+      # Bounds#overlaps?.
       #
       # They are the rectangles the `solid:` tiles of its first map make, joined where they
       # touch. The list is empty if nothing is solid.
@@ -933,7 +933,7 @@ module VBlank
       # Turns the whole background to point `degrees` clockwise from upright, about the middle
       # of the screen or the point #turns_around set.
       #
-      # It does to a background what a sprite's `face_angle` does to one picture. `degrees` can
+      # It does to a background what Sprite#face_angle does to one picture. `degrees` can
       # be a whole number or an angle the game works out. It needs `screen :rotozoom`.
       #
       # ```ruby

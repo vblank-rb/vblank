@@ -7,10 +7,10 @@ module VBlank
       #
       # `camera_follows` is the view almost every adventure game uses, for a world bigger than the
       # screen. The hero stays put and the world slides past underneath. Move the hero like any other
-      # sprite, with `move`, and the world slides instead. Moving, facing, animating and turning all
-      # work. The sprite's position is where it sits on the screen and not where it stands in the
-      # world, so `blocked_by` and `overlaps?` against something placed in the world do not line up
-      # with it.
+      # sprite, with Sprite#move, and the world slides instead. Moving, facing, animating and
+      # turning all work. The sprite's position is where it sits on the screen and not where it
+      # stands in the world, so Sprite#blocked_by and Bounds#overlaps? against something placed in
+      # the world do not line up with it.
       #
       # ```ruby picture=loop frames=64
       # VBlank.game "FOLLOW", consoles: %i[gba] do

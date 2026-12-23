@@ -69,7 +69,7 @@ module VBlank
       # ```
       #
       # In the `initialize` of a part made by game code that made this list there, the push is made
-      # on the part's first pass alone (Builder#once_for_part), since the part is made once.
+      # on the part's first pass alone, since the part is made once.
       def push(value)
         @builder.once_for_part(@name) { record(Build.list_push(@name, item_node(value, "hold"))) }
         self

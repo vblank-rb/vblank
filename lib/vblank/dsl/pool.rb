@@ -665,7 +665,7 @@ module VBlank
       #   the last thing added has to act first. A thing spawned during that walk is also first
       #   visited by the next one.
       # * `reach_pushed:` - true for the walk of an Array in game code, which reaches a thing added
-      #   during it, as Ruby's own does. Only a walk whose body adds a thing pays for it (see #step_past_pushed).
+      #   during it, as Ruby's own does. Only a walk whose body adds a thing pays for it.
       #--
       # The walk follows the chain from its first thing. It looks one step ahead before running
       # the block, and nothing the block does can change that step: a removal during a walk

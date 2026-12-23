@@ -456,8 +456,8 @@ module VBlank
       # and sound effects (Audio::SoundDriver says what each setting is). A port reads these from its
       # original, and every build then plays the effects and songs on the beats the original did. Every
       # setting left out keeps VBlank's own way, except the timer: a plain `sound_driver` puts the
-      # game's sound on the console's own sound timer, at the rate its description gives
-      # (Console::Description#sound_timer_rate). Name `interrupts_per_second:` only to match an
+      # game's sound on the console's own sound timer, at a rate chosen for that console.
+      # Name `interrupts_per_second:` only to match an
       # original's driver.
       #
       # A game that only beeps, with no song and no sound effect, starts no timer, so the rate means
@@ -489,7 +489,7 @@ module VBlank
 
       # Keeps the game's sound walked once a frame, in step with the picture, with no timer of the
       # sound chip. It is for a game that must sound as it did before its console put a game's
-      # sound on the sound timer by default (Console::Description#sound_timer_by_default), and it
+      # sound on the sound timer by default, and it
       # will go away. It goes before the game's first sound, and not with `sound_driver`. On a
       # console that has no such default yet it changes nothing.
       #

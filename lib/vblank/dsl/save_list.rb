@@ -60,14 +60,14 @@ module VBlank
       # What the list holds, for the record it is given to (Builder::SaveRecords#save_list_give).
       def entries = @entries.dup # :nodoc:
 
-      # The name of the record the list was given to, or nil. # :nodoc:
-      def record_name = @record&.record_name
+      # The name of the record the list was given to, or nil.
+      def record_name = @record&.record_name # :nodoc:
 
-      # Adds +entries+ (Builder::SaveRecords#kept_entries) to what the list holds. # :nodoc:
-      def hold(entries) = @entries.concat(entries)
+      # Adds +entries+ (Builder::SaveRecords#kept_entries) to what the list holds.
+      def hold(entries) = @entries.concat(entries) # :nodoc:
 
-      # Takes +entries+ out of what the list holds. # :nodoc:
-      def release(entries) = @entries.reject! { |each| entries.any? { |one| one.equal?(each) } }
+      # Takes +entries+ out of what the list holds.
+      def release(entries) = @entries.reject! { |each| entries.any? { |one| one.equal?(each) } } # :nodoc:
     end
   end
 end

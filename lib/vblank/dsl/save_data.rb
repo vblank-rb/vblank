@@ -21,8 +21,8 @@ module VBlank
         @layout = layout
       end
 
-      # The record's name, for a SaveList given to it (SaveList#keep_in). # :nodoc:
-      def record_name = @layout.name
+      # The record's name, for a SaveList given to it (SaveList#keep_in).
+      def record_name = @layout.name # :nodoc:
 
       # One copy of the record, as a SaveDataCopy, counted from 0.
       #

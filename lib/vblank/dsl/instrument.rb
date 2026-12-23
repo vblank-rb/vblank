@@ -42,7 +42,7 @@ module VBlank
       # piano.play(:C4, :E4, :G4, volume: :half)
       # ```
       #
-      # It takes no `now:`, as a recording's `play` takes none (`Sample#play`).
+      # It takes no `now:`, as a recording's `play` takes none (Sample#play).
       #
       # * `notes` - the notes to play, such as `:C4` or `:Fs4`. At least one.
       # * `volume:` - how loud they play: `:full`, `:three_quarter`, `:half`, `:quarter` or `:mute`.

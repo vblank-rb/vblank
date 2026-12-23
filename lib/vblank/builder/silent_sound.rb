@@ -4,7 +4,7 @@ module VBlank
   class Builder
     # Sound, left out
     #
-    # A build with sound left out (the slice `silent`; Cartridge::Options#left_out) builds every
+    # A build with sound left out (the slice `silent`) builds every
     # sound verb as nothing, so a game can be worked on without waiting for its sound. A declaration
     # stores nothing and hands back a stand-in; a play records no statement; a question about sound
     # answers that nothing is playing. No lowering sees a sound node, so none adds its sound

@@ -146,8 +146,8 @@ module VBlank
       # Add `solid:` to mark which tiles are walls that a sprite cannot move through. It takes the
       # keys that block, whichever kind this tile set has: characters (`solid: ["#"]`, or one
       # character `solid: "#"`) or tile numbers (`solid: [1, 2]`). A background built from this
-      # tile set then knows where its walls are, so a sprite told to be `blocked_by` it stops at
-      # them.
+      # tile set then knows where its walls are, so a sprite blocked by it (Sprite#blocked_by) stops
+      # at them.
       #
       # * `name` - the tile set's name, which `background(tiles:)` refers to.
       # * `tile_map` - one entry for each tile, from its key to an image name or, with `from:`, to
@@ -338,10 +338,10 @@ module VBlank
       # background :bar, tiles: :hud, map: BAR_ROWS, above_row: 32, alone: :without_sprites
       # ```
       #
-      # `held: true` keeps every `set_tile` of a pass and shows them all on the next frame, for
-      # cells that change together, such as a message box that grows a size a frame. Without it a
-      # cell is written where the game asks for it, which is the cheapest thing and right for a door
-      # or a pot, and a box of seventy cells can show part of each size.
+      # `held: true` keeps every Background#set_tile of a pass and shows them all on the next frame,
+      # for cells that change together, such as a message box that grows a size a frame. Without it
+      # a cell is written where the game asks for it, which is the cheapest thing and right for a
+      # door or a pot, and a box of seventy cells can show part of each size.
       #
       # ```ruby
       # box = background :box, tiles: :frame, map: EMPTY_BOX, held: true
@@ -369,8 +369,8 @@ module VBlank
       #   sprites.
       # * `first_color_solid:` - for a background from the data pack, `true` shows each bank's first colour
       #   at place 0 of its tiles, as a Game Boy Color background palette does, in place of what is behind.
-      # * `shares_colors_with:` - another background whose `draw_with` this one follows, so the two
-      #   change colors together. See #status_bar, which takes it too.
+      # * `shares_colors_with:` - another background whose Background#draw_with this one follows,
+      #   so the two change colors together. See #status_bar, which takes it too.
       #--
       # Why `held:` is a setting, and why it is off unless asked for. The display reads the map while
       # it draws, so a change shows on this frame or the next by where on the screen the display has
@@ -421,8 +421,8 @@ module VBlank
       # of a dungeon. It does not scroll. It hides the backgrounds under it from its top to the
       # bottom of the screen, so its see-through pixels, and the rows past the end of its map, show
       # the backdrop and never the field. Sprites, and text on a tiled screen, are drawn over it.
-      # Its map is written the way a `background`'s is, and `set_tile` changes one of its cells. One
-      # status bar shows at a time, and it needs a `screen :tiled`.
+      # Its map is written the way a `background`'s is, and StatusBar#set_tile changes one of its
+      # cells. One status bar shows at a time, and it needs a `screen :tiled`.
       #
       # ```ruby
       # bar = status_bar :score, tiles: :hud, map: SCORE_BAR, top: screen_height - 16
@@ -439,11 +439,12 @@ module VBlank
       # * `top:` - the screen row its top is at to begin with.
       # * `shares_colors_with:` - the background this bar changes colors with, for a bar that fades
       #   or shimmers with its field. For each list the bar's tiles are drawn from that the field's
-      #   `draw_with` walks, the bar shows the field's step. Lists are matched by name. The bar is
-      #   never told `draw_with` itself. On the Game Boy Color two that are up in the same scenes
-      #   take one palette for the same colors.
+      #   Background#draw_with walks, the bar shows the field's step. Lists are matched by name.
+      #   The bar is never told `draw_with` itself. On the Game Boy Color two that are up in the
+      #   same scenes take one palette for the same colors.
       #
-      # Returns a handle that answers `move_to`, `top`, `set_tile` and `show_map`.
+      # Returns a handle that answers StatusBar#move_to, StatusBar#top, StatusBar#set_tile and
+      # StatusBar#show_map.
       #--
       # On the Game Boy Color it is the console's window, a second layer that every Color has beside
       # its one background, so it takes nothing from the field. On the Advance it is one of the four

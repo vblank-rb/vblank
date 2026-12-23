@@ -19,7 +19,7 @@
 # `screen :rotozoom` is its own screen mode — not a flag on `screen :tiled` — because
 # the console gives rotate/scale hardware to a different pair of layers than the four
 # `screen :tiled` scrolls on, and a plain scroll on this layer is a friendly error (see
-# `Background#scroll_by`) telling you to `rotate!`/`scale` here instead.
+# Background#scroll_by) telling you to `rotate!`/`scale` here instead.
 #
 # Run it to build examples/rotozoom_bg.gba:
 #   ruby examples/rotozoom_bg.rb

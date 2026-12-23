@@ -91,8 +91,8 @@ module VBlank
       #
       # The order is among the things named: each takes the place of the backmost of them, and
       # anything else keeps its own place in front of or behind the whole run. So the things of
-      # one order are declared in one layer, and a sprite is in one order at most. One told
-      # `put_in_layer` is drawn in the layer it is in now, and the order holds inside each.
+      # one order are declared in one layer, and a sprite is in one order at most. One moved with
+      # Sprite#put_in_layer is drawn in the layer it is in now, and the order holds inside each.
       #
       # Many console games draw their sprites in one order on one frame and the other way round on
       # the next, so that where two overlap each shows half the time and neither hides the other

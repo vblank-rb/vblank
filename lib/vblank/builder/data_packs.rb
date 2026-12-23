@@ -100,8 +100,9 @@ module VBlank
       #   those of the original's platform.
       # * `cache:` - a folder, which git must ignore, to keep what the unpacking routine writes in,
       #   so a later build with the same copy and routine reads it back instead of running the
-      #   routine again. Without it every build keeps packs in the game's own cache folder
-      #   (Original::PackCache.default_folder); `cache: false` keeps none.
+      #   routine again. Without it every build keeps packs in the cache folder of the game's
+      #   repository, or in your own cache folder for a game outside one;
+      #   `cache: false` keeps none.
       def data_pack(from:, version: nil, formats: [], cache: nil, &declare)
         refuse_verb_in_scene_setup!(:data_pack, :game)
         refuse_second_data_pack!

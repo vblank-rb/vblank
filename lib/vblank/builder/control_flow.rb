@@ -75,7 +75,7 @@ module VBlank
       # `repeat(3) { wait_vblank }`, and the pass takes three frames more. A wait of the game's own
       # moves each `each_pass` job on a step, so a game can wait for a job to finish; a pass that
       # only runs late still takes one step. It cannot be in `once_a_frame` or an `each_pass`
-      # step, which run after each wait. In a timer's `on_tick` above the loop it runs in the
+      # step, which run after each wait. In Timer#on_tick above the loop it runs in the
       # handler; in a `func` a handler calls it is left out, for every caller of the `func`.
       #
       # A game built with `frame_sync: :manual` has no wait of its own, so it writes the wait out:
@@ -440,7 +440,7 @@ module VBlank
       #
       # * `name` - the job's name, to ask for it again.
       #
-      # Returns the job, which answers `start` and `stop`.
+      # Returns the job, which answers PassJob#start and PassJob#stop.
       def each_pass(name = nil, &block)
         return pass_job_named(name) unless block
 
