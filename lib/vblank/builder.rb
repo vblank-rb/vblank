@@ -2548,11 +2548,10 @@ module VBlank
 
     # +node+, run while any scene of +gates+ is up: a background of one name declared in
     # several scenes is written for while any of them is. A nil among them is a declaration
-    # outside every scene, which is there in all of them.
+    # outside every scene, which is there in all of them. +gates+ is never empty: a background
+    # declared only in scenes never picked gets no write at all (#backgrounds_that).
     def while_any_scene_up(gates, node)
-      # A background declared only in scenes never picked has no gates, and is written as one
-      # outside every scene is.
-      return node if gates.empty? || gates.include?(nil)
+      return node if gates.include?(nil)
 
       Build.if_(gates.map { |gate| scene_up(gate) }.reduce { |either, other| Build.binop(:or, either, other) }, node)
     end
