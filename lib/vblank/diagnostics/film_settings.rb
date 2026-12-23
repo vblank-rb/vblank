@@ -34,8 +34,18 @@ module VBlank
       FILE = "film_settings.rb"
       DEFAULT_FOLDER = "films"
 
+      # The file's words, and what a mistake in it calls it (FilmFileError).
+      WORDS = %w[folder out libs requires side shell console lowering sound].freeze
+      KIND = "a settings file"
+
       # What the films in the folder +path+ get, +path+ as the settings file gives it.
       Folder = Data.define(:path, :out, :libs, :requires, :sides, :shell, :console, :lowering, :sound)
+
+      # A file `requires` names, and the line of the settings file that names it.
+      Requirement = Data.define(:name, :line)
+
+      # A side to hear, as `sound` gives it, and where: the file and the line.
+      Heard = Data.define(:setting, :path, :line)
 
       # What one block, or the top of the file, has said so far.
       Words = Struct.new(:out, :libs, :requires, :sides, :shell, :console, :lowering, :sound) do
@@ -96,7 +106,10 @@ module VBlank
 
       def libs(*paths) = @words.libs += paths.flatten.map(&:to_s)
 
-      def requires(*names) = @words.requires += names.flatten.map(&:to_s)
+      def requires(*names)
+        line = caller_locations(1, 1).first.lineno
+        @words.requires += names.flatten.map { |name| Requirement.new(name: name.to_s, line: line) }
+      end
 
       def side(label, cartridge = nil, &block)
         unless cartridge.nil? ^ block.nil?
@@ -112,11 +125,19 @@ module VBlank
         @words.shell = block
       end
 
-      def console(name) = @words.console = name
+      # A console or a way to show a game that is not one is refused as it is named, so the
+      # mistake has its line.
+      def console(name) = @words.console = Console.named(name)
 
-      def lowering(way) = @words.lowering = way
+      def lowering(way)
+        Playthroughs::CommandLine.shown_way_named(way)
+        @words.lowering = way.to_s
+      end
 
-      def sound(heard) = @words.sound = heard
+      def sound(heard)
+        at = caller_locations(1, 1).first
+        @words.sound = Heard.new(setting: heard, path: at.path, line: at.lineno)
+      end
     end
   end
 end

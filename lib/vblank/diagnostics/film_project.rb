@@ -22,18 +22,48 @@ module VBlank
       FilmFile = Data.define(:name, :path, :folder)
 
       # The project of the folder +from+: the nearest folder at or above it that holds the settings
-      # file, else +from+ itself, with its films in films/.
-      def self.find(from = Dir.pwd)
-        start = Pathname(File.realpath(from))
-        root = start.ascend.find { |dir| dir.join(FilmSettings::FILE).file? } || start
-        new(root.to_s)
+      # file, looking no higher than the top of its repository, else +from+ itself, with its films
+      # in films/.
+      def self.find(from = Dir.pwd) = new(folder_of_settings(from) || File.realpath(from))
+
+      # The project the film file at +path+ is in: the one of its folder (.find), or where there is
+      # no settings file and it is in a films folder, the folder that holds films/.
+      def self.of_film_file(path)
+        folder = File.dirname(File.realpath(path))
+        root = folder_of_settings(folder)
+        root ||= File.dirname(folder) if File.basename(folder) == FilmSettings::DEFAULT_FOLDER
+        new(root || folder)
       end
+
+      # Whether the .rb file at +path+ can be a film file, so that settings are read for it. A game
+      # file declares a game and names no `parts`, and filming one reads no settings file, unless it
+      # is in a films folder.
+      def self.can_be_film_file?(path)
+        return true if File.basename(File.dirname(File.expand_path(path))) == FilmSettings::DEFAULT_FOLDER
+
+        says_parts?(path) || !File.read(path).match?(/\bVBlank\.game\b/)
+      end
+
+      # Every film file says which frames it shows.
+      def self.says_parts?(path) = File.read(path).match?(/^\s*parts\b/)
+
+      def self.folder_of_settings(from)
+        Pathname(File.realpath(from)).ascend do |folder|
+          return folder.to_s if folder.join(FilmSettings::FILE).file?
+          return nil if folder.join(".git").exist?
+        end
+        nil
+      end
+      private_class_method :folder_of_settings
 
       attr_reader :root, :folders
 
+      # Mistakes in the project's files are told with their names from the folder the process is
+      # in now (FilmFileError).
       def initialize(root)
         @root = root
-        @folders = FilmSettings.folders(File.join(root, FilmSettings::FILE))
+        @typed_from = File.realpath(Dir.pwd)
+        @folders = telling_mistakes(settings_path) { FilmSettings.folders(settings_path) }
       end
 
       # Every film, folder by folder in the order the settings name them, each folder's by name.
@@ -66,14 +96,35 @@ module VBlank
       def make(film, out: nil, console: nil, lowering: nil, sound: nil, search_path: ENV.fetch("PATH", ""))
         out &&= File.expand_path(out)
         folder = film.folder
-        Dir.chdir(@root) do
-          load_requirements(folder)
-          plan = FilmScript.read(film.path, sides: folder.sides, console: console || folder.console,
-                                            lowering: lowering || folder.lowering, shell: folder.shell, sound: folder.sound)
-          plan = plan.with(sound: FilmSound.setting_named(sound, plan.side_openers.keys)) if sound
-          path = out || File.join(out_folder(folder), "#{film.name}.mp4")
-          plan.make(path, search_path: search_path)
+        telling_mistakes(film.path, settings_path) do
+          Dir.chdir(@root) do
+            load_requirements(folder)
+            plan = FilmScript.read(film.path, sides: folder.sides, console: console || folder.console,
+                                              lowering: lowering || folder.lowering, shell: folder.shell,
+                                              sound: folder.sound, sound_asked: sound)
+            path = out || File.join(out_folder(folder), video_name(film))
+            plan.make(path, search_path: search_path)
+          end
         end
+      end
+
+      private def settings_path = File.join(@root, FilmSettings::FILE)
+
+      # The block, which runs code of the project's files +paths+, its mistakes told with the file
+      # and line.
+      private def telling_mistakes(*paths, &block)
+        FilmFileError.naming_file_and_line(paths, &block)
+      rescue FilmFileError => e
+        raise e.relative_to(@typed_from)
+      end
+
+      # NAME.mp4, or where another folder's film of that name is written to the same folder, with
+      # this film's folder in front, so that neither video is written over the other.
+      private def video_name(film)
+        shared = named(film.name).any? { |other| other.path != film.path && other.folder.out == film.folder.out }
+        return "#{film.name}.mp4" unless shared
+
+        "#{film.folder.path.split('/').reject { |step| ['', '.', '..'].include?(step) }.join('-')}-#{film.name}.mp4"
       end
 
       # Where the MP4s of +folder+ go: the folder the settings name, which is the person's own and
@@ -93,7 +144,12 @@ module VBlank
           full = File.expand_path(lib, @root)
           $LOAD_PATH.unshift(full) unless $LOAD_PATH.include?(full)
         end
-        folder.requires.each { |name| require name }
+        folder.requires.each do |needed|
+          require needed.name
+        rescue LoadError => e
+          raise FilmFileError.new(settings_path, needed.line, "#{needed.name.inspect} cannot be loaded: #{e.message}. " \
+                                                             "Check the name, and the folders `libs` names.")
+        end
       end
     end
   end

@@ -48,6 +48,33 @@ module VBlank
         labels.size == 2 ? SIDE_BY_SIDE : IN_TURN
       end
 
+      # The +sound:+ setting for +word+, given to `vblank film --sound` for a film whose sides are
+      # +labels+, refused in the command's words where it does not fit them.
+      def self.setting_asked(word, labels)
+        setting = setting_named(word, labels)
+        case setting
+        when SIDE_BY_SIDE then refuse_asked_side_by_side!(labels)
+        when IN_TURN then nil
+        else refuse_asked_unknown_side!(setting, labels)
+        end
+        setting
+      end
+
+      def self.refuse_asked_side_by_side!(labels)
+        return if labels.size == 2
+
+        raise ArgumentError, "--sound side_by_side puts one picture's sound on each speaker, so it needs two pictures. " \
+                             "This video has #{labels.size}. To hear #{labels.size == 1 ? 'it' : 'each in turn'}, give " \
+                             "--sound with no word."
+      end
+
+      def self.refuse_asked_unknown_side!(word, labels)
+        return if labels.include?(word)
+
+        raise ArgumentError, "--sound #{word} names no picture of this video. The pictures are #{labels.join(', ')}. " \
+                             "Give one of those names, side_by_side or in_turn, or --sound with no word."
+      end
+
       # Each heard side's label, given +setting+ (Film.make's +sound:+) and the film's side
       # +labels+, in the order they are heard; refused in plain words before any side opens.
       def self.heard_labels(setting, labels)
@@ -82,7 +109,8 @@ module VBlank
                              "(`sound: #{labels.first.inspect}`), `sound: :side_by_side` for two sides, one on each " \
                              "speaker, or `sound: :in_turn` to show the film once for each side."
       end
-      private_class_method :refuse_side_by_side_count!, :refuse_unknown_side!, :refuse_unknown_setting!
+      private_class_method :refuse_side_by_side_count!, :refuse_unknown_side!, :refuse_unknown_setting!,
+                           :refuse_asked_side_by_side!, :refuse_asked_unknown_side!
 
       # +setting+ is Film.make's +sound:+, already checked (FilmSound.heard_labels); +parts+ the
       # film's ranges of frames and +holds+ how many film frames each shown frame is held for

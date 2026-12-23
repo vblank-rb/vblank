@@ -110,8 +110,8 @@ module VBlank
 
       def initialize(sides:, parts:, keys:, scale:, search_path:, sound: nil, frame_rate: FRAME_RATE)
         refuse_bad_sides!(sides)
-        refuse_bad_parts!(parts)
-        refuse_bad_scale!(scale)
+        Film.refuse_bad_parts!(parts)
+        Film.refuse_bad_scale!(scale)
         @sides = sides.transform_keys(&:to_s)
         @parts = parts
         @keys = keys
@@ -147,6 +147,26 @@ module VBlank
           close_side(@last_side)
         end
         path
+      end
+
+      # +parts+ that is not a list of ranges of frames from 1 is refused. A FilmScript asks as it
+      # reads each word, so a mistake has its line.
+      def self.refuse_bad_parts!(parts)
+        good = parts.is_a?(Array) && !parts.empty? && parts.all? do |part|
+          part.is_a?(Range) && part.begin.is_a?(Integer) && part.end.is_a?(Integer) && part.begin >= 1 && part.any?
+        end
+        return if good
+
+        raise ArgumentError, "`parts:` was #{parts.inspect}. Give a list of frame ranges, counted from 1: " \
+                             "`parts: [1..90, 200..240]`. Each range must hold one frame or more."
+      end
+
+      # +scale+ that is not a whole number from 1 is refused.
+      def self.refuse_bad_scale!(scale)
+        return if scale.is_a?(Integer) && scale.positive?
+
+        raise ArgumentError, "`scale:` was #{scale.inspect}. Give a whole number, 1 or more: `scale: 3` shows each " \
+                             "picture at three times the size of the console's screen."
       end
 
       # The command of each program a film needs, ImageMagick and ffmpeg, found in +search_path+ (a
@@ -483,29 +503,12 @@ module VBlank
                              "`sides: { \"ours\" => -> { Verifier.new(rom, frames: 0) } }`."
       end
 
-      def refuse_bad_scale!(scale)
-        return if scale.is_a?(Integer) && scale.positive?
-
-        raise ArgumentError, "`scale:` was #{scale.inspect}. Give a whole number, 1 or more: `scale: 3` shows each " \
-                             "picture at three times the size of the console's screen."
-      end
-
       # +frame_rate+ when it is a whole number of frames a second, 1 or more; else refused in plain words.
       def refuse_bad_frame_rate!(frame_rate)
         return frame_rate if frame_rate.is_a?(Integer) && frame_rate.positive?
 
         raise ArgumentError, "`frame_rate:` was #{frame_rate.inspect}. Give a whole number of frames a second, 1 or " \
                              "more: `frame_rate: 70` for a PC's card in mode 13h, which draws seventy a second."
-      end
-
-      def refuse_bad_parts!(parts)
-        good = parts.is_a?(Array) && !parts.empty? && parts.all? do |part|
-          part.is_a?(Range) && part.begin.is_a?(Integer) && part.end.is_a?(Integer) && part.begin >= 1 && part.any?
-        end
-        return if good
-
-        raise ArgumentError, "`parts:` was #{parts.inspect}. Give a list of frame ranges, counted from 1: " \
-                             "`parts: [1..90, 200..240]`. Each range must hold one frame or more."
       end
     end
   end

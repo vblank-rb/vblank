@@ -47,6 +47,10 @@ module VBlank
     # a cartridge side beside them still starts from power-on. A side the file names replaces the
     # settings' side of the same label, and is added if the settings have none.
     class FilmScript
+      # The file's words, and what a mistake in it calls it (FilmFileError).
+      WORDS = %w[parts hold keys start_from side scale sound].freeze
+      KIND = "a film file"
+
       # What a film file asks for, once read: made into an MP4 by #make.
       Plan = Data.define(:parts, :holds, :keys, :sides, :tape, :starting_after, :snapshots, :states, :scale, :console,
                          :lowering, :shell, :shell_from, :sound) do
@@ -131,11 +135,12 @@ module VBlank
       # opens. +shell+ is a port (or a lambda answering one) whose shell is filmed as two sides,
       # SHELL_LABEL and ALL_IN_ONE_LABEL, before the others (FilmShell); always played as Ruby,
       # whatever +lowering+. +sound+ is which side is heard (Film.make's +sound:+) unless the file
-      # says: none if nil.
-      def self.read(path, sides: {}, console: nil, lowering: nil, shell: nil, sound: nil)
+      # says: none if nil. It is a FilmSettings::Heard where the settings file gave it, so a mistake
+      # in it names that line. +sound_asked+ is the word `vblank film --sound` was given, over both.
+      def self.read(path, sides: {}, console: nil, lowering: nil, shell: nil, sound: nil, sound_asked: nil)
         script = new(path, sides: sides, console: console, lowering: lowering, shell: shell, sound: sound)
         script.evaluate_file
-        script.plan
+        script.plan(sound_asked: sound_asked)
       end
 
       # The film file's words run on this script. Evaluated here, where no local variable is in
@@ -149,7 +154,8 @@ module VBlank
         @lowering = lowering_named(lowering)
         @sides = sides.transform_keys(&:to_s)
         @shell = shell
-        @sound = sound
+        @sound = sound.is_a?(FilmSettings::Heard) ? sound.setting : sound
+        @sound_place = (sound if sound.is_a?(FilmSettings::Heard))
         @shell_from = :menu
         @parts = nil
         @holds = []
@@ -163,6 +169,7 @@ module VBlank
 
       def parts(*ranges)
         @parts = ranges.flatten
+        Film.refuse_bad_parts!(@parts)
       end
 
       def hold(buttons, on:)
@@ -194,15 +201,19 @@ module VBlank
       end
 
       def scale(times)
+        Film.refuse_bad_scale!(times)
         @scale = times
       end
 
       def sound(heard)
+        at = caller_locations(1, 1).first
+        @sound_place = FilmSettings::Heard.new(setting: heard, path: at.path, line: at.lineno)
         @sound = heard
       end
 
-      # What the file asks for, refused here if it never names which frames to show.
-      def plan
+      # What the file asks for, refused here if it never names which frames to show. +sound_asked+
+      # is the word `vblank film --sound` was given, which is heard in place of +sound+.
+      def plan(sound_asked: nil)
         if @parts.nil?
           raise ArgumentError, "The film #{@path} does not say which frames to show. Add a line like `parts 1..90`."
         end
@@ -212,15 +223,34 @@ module VBlank
         end
         refuse_bad_shell_start!
         refuse_start_past_tape_end!
+        ask_to_hear(sound_asked) if sound_asked
 
         plan = Plan.new(parts: @parts, holds: @holds, keys: @keys, sides: @sides, tape: @tape, starting_after: @starting_after,
                         snapshots: @snapshots, states: @states, scale: @scale, console: @console, lowering: @lowering,
                         shell: @shell, shell_from: @shell_from, sound: @sound)
-        plan.heard_labels # a +sound+ naming no side is refused before any side opens
+        refuse_sound_of_no_side!(plan)
         plan
       end
 
       private
+
+      # The sides of the film, the shell's two first where there is a shell.
+      def side_labels = (@shell ? [SHELL_LABEL, ALL_IN_ONE_LABEL] : []) | @sides.keys
+
+      # The word of --sound, over what a file says. A mistake in it is the command's, not a line's.
+      def ask_to_hear(word)
+        @sound = FilmSound.setting_asked(word, side_labels)
+        @sound_place = nil
+      end
+
+      # A `sound` naming no side is refused before any side opens, with the line that wrote it.
+      def refuse_sound_of_no_side!(plan)
+        plan.heard_labels
+      rescue ArgumentError => e
+        raise unless @sound_place
+
+        raise FilmFileError.new(@sound_place.path, @sound_place.line, e.message)
+      end
 
       # A console's name as its Symbol, or nil for none; one no console has is refused here, before
       # any side opens, by the list of consoles (Console.named).

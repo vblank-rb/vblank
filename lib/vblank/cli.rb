@@ -246,7 +246,9 @@ module VBlank
     def self.wrong_words_message(args)
       name = args.first
       command = command_named(name)
-      wanted = command.usage.split.drop(1)
+      # A part of the usage in brackets is one word that can be left out, whatever it can be.
+      usage = command.usage.split(" ", 2).last.to_s
+      wanted = usage.start_with?("[") ? [usage.delete("[]")] : usage.split
       plain = wanted.size == 1 ? "one #{wanted.first}" : wanted.join(" and ")
       said = "vblank #{name} takes #{plain}. Write it as: vblank #{command.usage} [options]."
       taken = words_taken_by_lists(args, command, wanted.size)
@@ -841,14 +843,15 @@ module VBlank
                                  the same frames. Each picture has its file name
                                  above it.
         #{SET}
-        #{SLICE}
+        #{SLICE.gsub("\n", "\n  ")}
 
       Options for a game file and for a film:
         --sound [WHICH]          Put the sound of the game in the video. WHICH is
                                  a name above a picture, side_by_side or in_turn.
                                  With no WHICH, you hear each picture: two, one
                                  on each speaker; more than two, one after the
-                                 other.
+                                 other. A game shown with --on interpreter
+                                 makes no sound.
         --out FILE               Where to write the video. FILE must end in .mp4.
         --console NAME           #{CONSOLE_CHOICES}:
                                  which console to build a game file for.
@@ -868,13 +871,16 @@ module VBlank
       same video again.
         vblank film              lists the films
         vblank film door         makes films/door.rb
-      A word with no ending is the name of a film. A file name is a game file or
-      a cartridge file.
+      A .rb file in a films folder is that film. Any other file is a game file or
+      a cartridge file. A word that is not a file is the name of a film.
 
         # films/door.rb
         side "new", "game.gba"
         parts 1..90, 200..240    # the frames to show
         hold :right, on: 10..80  # a button held on those frames
+        keys { |frame| :a if frame == 30 }     # or buttons worked out in Ruby
+        start_from tape: "walk.tape"           # start after the presses of a tape
+        scale 3                  # pictures three times the console's size
 
       Put what every film needs in film_settings.rb, in the folder of the project:
 

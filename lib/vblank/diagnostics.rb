@@ -25,6 +25,7 @@ require_relative "diagnostics/verifier"          # Real pixels and real sound re
 require_relative "diagnostics/film"              # A film of one cartridge running, or two side by side, as an MP4
 require_relative "diagnostics/film_reel"         # A film's pictures put together and handed to ffmpeg as they arrive
 require_relative "diagnostics/film_cartridge"    # One side of a film, brought to its first frame with a save folder of its own
+require_relative "diagnostics/film_file_error"   # A mistake in a film or settings file, with its line
 require_relative "diagnostics/film_script"       # A film written as a small file
 require_relative "diagnostics/film_settings"     # What a project's film_settings.rb sets
 require_relative "diagnostics/film_project"      # A project's films, made by name

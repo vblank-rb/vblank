@@ -134,7 +134,7 @@ module VBlank
             next list_films(Diagnostics::FilmProject.find)
           end
 
-          project, film_file = film_file_given(target)
+          project, film_file = film_file_given(target, search_path)
           next make_film_file(project, film_file, search_path) if film_file
 
           film_game(target, progress, search_path)
@@ -154,12 +154,14 @@ module VBlank
         path = film_path(game_file)
         part = film_part_asked
         refuse_two_sources_of_presses!
+        labels = film_labels(files)
+        sound = film_sound_asked(labels)
         Diagnostics::Film.find_commands!(search_path)
         presses = film_presses
         cartridges = film_cartridges(files)
         tape = film_tape(presses, cartridges.first, progress)
         part ||= 1..(tape&.frames || FILM_FRAMES_WITH_NO_PRESSES)
-        write_film(path, files, cartridges, part, tape, search_path)
+        write_film(path, labels.zip(cartridges), sound, part, tape, search_path)
       end
 
       private
@@ -183,24 +185,47 @@ module VBlank
       def option_given?(name) = Array(options[name]).any?
 
       # The film file +target+ asks for, as [project, FilmProject::FilmFile], or nil where it is a
-      # game or cartridge file. A word with no slash and no ending is a film's name; anything else
-      # is a file, and a .rb of a films folder is that film.
-      def film_file_given(target)
-        file = target.include?("/") || !File.extname(target).empty?
-        return nil if file && !target.end_with?(".rb")
+      # game or cartridge file. ImageMagick and ffmpeg are looked for before any of the project's
+      # files are read, since reading them runs its code.
+      def film_file_given(target, search_path)
+        file = film_target_file?(target)
+        return nil if file && !film_file_path?(target)
 
-        project = Diagnostics::FilmProject.find
-        film = file ? film_at_path(project, target) : film_named(project, target)
+        Diagnostics::Film.find_commands!(search_path)
+        project, film = file ? film_at_path(target) : film_named(Diagnostics::FilmProject.find, target)
         return nil unless film
 
         refuse_film_file_words!(film)
         [project, film]
       end
 
-      def film_at_path(project, path)
-        film = project.film_at(path) or return nil
+      # A word is a file, not a film's name, where it has a slash, ends as a game or a cartridge
+      # file does, or names a file that is there.
+      def film_target_file?(target)
+        endings = [".rb", *Console.kits.map { |kit| kit.description.extension }]
+        target.include?("/") || target.end_with?(*endings) || (!File.extname(target).empty? && File.file?(target))
+      end
+
+      def film_file_path?(path)
+        path.end_with?(".rb") && File.file?(path) && Diagnostics::FilmProject.can_be_film_file?(path)
+      end
+
+      # The project of the film file at +path+ and the film, or nil where the file is a game file.
+      def film_at_path(path)
+        project = Diagnostics::FilmProject.of_film_file(path)
+        film = project.film_at(path)
+        unless film
+          refuse_film_outside_folders!(project, path) if Diagnostics::FilmProject.says_parts?(path)
+          return nil
+        end
         say "#{path} is a film file in #{film.folder.path}/, so this makes the film #{film.name}."
-        film
+        [project, film]
+      end
+
+      def refuse_film_outside_folders!(project, path)
+        folders = project.folders.map { |folder| "#{folder.path}/" }.join(" or ")
+        raise Refused, "#{path} says which frames to show, so it is a film file. It is not in a folder of films. Move " \
+                       "it into #{folders}, or name its folder with `folder` in film_settings.rb."
       end
 
       def film_named(project, name)
@@ -211,7 +236,7 @@ module VBlank
         if File.file?(game)
           say "Making the film #{name} (#{shown_path(found.first.path)}). To film the game file #{game}, give #{game}."
         end
-        found.first
+        [project, found.first]
       end
 
       def refuse_unknown_film!(project, name, game)
@@ -364,11 +389,21 @@ module VBlank
         end
       end
 
-      def write_film(path, files, cartridges, part, tape, search_path)
-        labels = film_labels(files)
-        sound = options[:sound] && Diagnostics::FilmSound.setting_named(options[:sound], labels)
-        heard = sound ? Diagnostics::FilmSound.heard_labels(sound, labels) : []
-        sides = labels.zip(cartridges).to_h do |label, cartridge|
+      # The film's +sound:+ setting for --sound, refused before anything is built; nil where it is
+      # not given.
+      def film_sound_asked(labels)
+        word = options[:sound] or return nil
+        if options[:on] == "interpreter"
+          raise Refused, "--sound cannot go with --on interpreter. The interpreter makes no sound to hear. To hear the " \
+                         "game, remove --on, or give --on ruby, js or native."
+        end
+
+        Diagnostics::FilmSound.setting_asked(word, labels)
+      end
+
+      def write_film(path, labelled_cartridges, sound, part, tape, search_path)
+        heard = sound ? Diagnostics::FilmSound.heard_labels(sound, labelled_cartridges.map(&:first)) : []
+        sides = labelled_cartridges.to_h do |label, cartridge|
           [label, -> { Diagnostics::FilmCartridge.open(cartridge, lowering: options[:on], sound: heard.include?(label)) }]
         end
         down = tape ? tape.presses_within(1..part.end).flat_map { |run| run.frames.map { |frame| [frame, run.buttons] } }.to_h : {}

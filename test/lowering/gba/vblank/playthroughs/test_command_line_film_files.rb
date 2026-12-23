@@ -7,10 +7,10 @@ require "tmpdir"
 require "cli_playing"
 require "heard_film"
 
-# `vblank film NAME`: a project's film files, each a few lines naming frames and buttons, made into
-# MP4s of the sides the project's film_settings.rb names. The games here are small ones of this
-# repository's own, filmed beside themselves.
-class TestCommandLineFilmFiles < Minitest::Test
+# A film project on disk for the tests of `vblank film` and its film files: cartridges, settings and
+# film files written into a folder of their own, the command run there, and the video read back.
+# Including it brings in CLIPlaying and HeardFilm, and the mistakes' tests include it too.
+module FilmProjects
   include CLIPlaying
   include HeardFilm
 
@@ -91,6 +91,17 @@ class TestCommandLineFilmFiles < Minitest::Test
     stream = ffprobe(path, "-show_entries", "stream=width,height")
     [stream["width"], stream["height"]]
   end
+
+  private def frame_count(path)
+    Integer(ffprobe(path, "-count_frames", "-show_entries", "stream=nb_read_frames").fetch("nb_read_frames"))
+  end
+end
+
+# `vblank film NAME`: a project's film files, each a few lines naming frames and buttons, made into
+# MP4s of the sides the project's film_settings.rb names. The games here are small ones of this
+# repository's own, filmed beside themselves.
+class TestCommandLineFilmFiles < Minitest::Test
+  include FilmProjects
 
   # One side a game's own file and the other a block, as the settings name them: two sides, twice
   # the Advance's screen each, written under the film's name in a kept folder of the project.
@@ -258,7 +269,7 @@ class TestCommandLineFilmFiles < Minitest::Test
       assert_includes refused, "vblank film games/a/films/start.rb"
 
       assert_film(dir, "games/b/films/start.rb")
-      assert_path_exists File.join(dir, "made/start.mp4")
+      assert_path_exists File.join(dir, "made/games-b-films-start.mp4")
     end
   end
 
@@ -360,6 +371,104 @@ class TestCommandLineFilmFiles < Minitest::Test
       left, right = film_sound(made)
       assert_in_delta 6, onset(left), 2, "the first side on the left"
       assert_in_delta 20, onset(right), 2, "the second on the right"
+    end
+  end
+
+  # The settings' `sound` is heard by a film that says none of its own.
+  def test_the_settings_sound_is_heard_by_a_film_that_says_none
+    film_project do |dir|
+      write(dir, "film_settings.rb", "sound \"theirs\"\n" + beeping_side("ours", 6) + beeping_side("theirs", 20))
+      write(dir, "films/heard.rb", "parts 1..30\n")
+
+      assert_film(dir, "heard")
+
+      left, right = film_sound(File.join(dir, ".cache/films/heard.mp4"))
+      assert_in_delta 20, onset(left), 2
+      assert_equal onset(left), onset(right)
+    end
+  end
+
+  # --sound with a side's name is over a film that asks for each side in turn: the film is shown
+  # once.
+  def test_sound_of_one_side_is_over_a_films_own_in_turn
+    film_project do |dir|
+      write(dir, "film_settings.rb", beeping_side("ours", 6) + beeping_side("theirs", 20))
+      write(dir, "films/heard.rb", "parts 1..200\nsound :in_turn\n")
+
+      assert_film(dir, "heard", "--sound", "theirs")
+
+      made = File.join(dir, ".cache/films/heard.mp4")
+      assert_equal 200 + 47, frame_count(made)
+      left, = film_sound(made)
+      assert_in_delta 20, onset(left), 2
+    end
+  end
+
+  # --sound alone with three sides shows the film once for each, one heard each time.
+  def test_sound_alone_with_three_sides_hears_each_in_turn
+    film_project do |dir|
+      write(dir, "film_settings.rb", beeping_side("a", 6) + beeping_side("b", 20) + beeping_side("c", 12))
+      write(dir, "films/heard.rb", "parts 1..200\n")
+
+      assert_film(dir, "heard", "--sound")
+
+      made = File.join(dir, ".cache/films/heard.mp4")
+      assert_equal 3 * (200 + 47), frame_count(made)
+      left, = film_sound(made)
+      [6, 20, 12].each_with_index do |beep_on, showing|
+        assert_in_delta beep_on, onset(left.drop(showing * (200 + 47)).first(200)), 2, "showing #{showing + 1}"
+      end
+    end
+  end
+
+  # With --sound, a `sound` of the film or the settings that does not fit stops nothing.
+  def test_sound_is_over_a_default_that_does_not_fit
+    film_project do |dir|
+      write(dir, "film_settings.rb", "sound :side_by_side\n" + beeping_side("a", 6) + beeping_side("b", 20))
+      write(dir, "films/three.rb", "parts 1..30\n" + beeping_side("c", 12))
+
+      assert_film(dir, "three", "--sound", "c")
+      left, = film_sound(File.join(dir, ".cache/films/three.mp4"))
+      assert_in_delta 12, onset(left), 2
+
+      assert_film(dir, "three", "--sound", "in_turn")
+    end
+  end
+
+  def test_a_sides_block_can_use_what_the_settings_require_from_their_libs
+    film_project do |dir|
+      write_dot_cartridge(dir)
+      write(dir, "film_settings.rb", "libs \"lib\"\nrequires \"filmed_sides\"\nside(\"ours\") { FilmedSides.cartridge }\n")
+      write(dir, "lib/filmed_sides.rb", "module FilmedSides\n  def self.cartridge = \"dot.gba\"\nend\n")
+      write(dir, "films/walk.rb", "parts 1..2\n")
+
+      assert_film(dir, "walk")
+    end
+  end
+
+  # A side outside every block is a side of each folder's films, beside the folder's own.
+  def test_a_folders_films_have_the_outside_sides_and_its_own
+    film_project do |dir|
+      write_dot_cartridge(dir)
+      write(dir, "film_settings.rb", "side \"outside\", \"dot.gba\"\nfolder \"films\" do\n  side \"inside\", \"dot.gba\"\nend\n")
+      write(dir, "films/walk.rb", "parts 1..2\n")
+
+      assert_film(dir, "walk")
+
+      assert_equal [2 * 2 * 240, (2 * 160) + STRIP], video_size(File.join(dir, ".cache/films/walk.mp4"))
+    end
+  end
+
+  def test_a_folders_own_out_and_console_are_over_the_outside_ones
+    film_project do |dir|
+      write(dir, "film_settings.rb", "out \"outer\"\nconsole :gbc\nfolder \"films\" do\n  out \"inner\"\n  console :gba\nend\n" +
+                                     built_side("ours", consoles: "gba gbc"))
+      write(dir, "films/walk.rb", "parts 1..2\n")
+
+      assert_film(dir, "walk")
+
+      assert_equal [2 * 240, (2 * 160) + STRIP], video_size(File.join(dir, "inner/walk.mp4"))
+      refute_path_exists File.join(dir, "outer")
     end
   end
 

@@ -132,7 +132,7 @@ class TestFilmShell < Minitest::Test
 
   # A film file with `start_from :game` opens the shell its settings name (FilmScript's +shell:+) as
   # two sides, the shell's and the all-in-one build's, each on the game's first frame.
-  def test_a_film_file_started_from_the_game_opens_the_rakefiles_shell_on_the_games_first_frame
+  def test_a_film_file_started_from_the_game_opens_the_settings_shell_on_the_games_first_frame
     Dir.mktmpdir do |folder|
       game = moving_busy_port(original(folder), steps: 1)
       path = File.join(folder, "start.rb")

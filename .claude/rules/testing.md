@@ -227,7 +227,7 @@ power-on, for the Advance's, the Super Nintendo's, the Genesis's and the PlaySta
 on, for the Super Nintendo's, the Genesis's and the PlayStation's tests of the picture such a run reports),
 `speakers.rb` (which speaker a cartridge's voice is heard from),
 `film_start_tests.rb` (a film's cartridge side and interpreter side of a moving game, painted, tiled, tiled with more to set up, and white for over a second before it moves, held to the same picture from the first pass, played by each console whose cartridge shows the interpreter's pictures pass for pass: the Advance, the Color, the Super Nintendo and the PlayStation; and its `FilmPressTests`, a press moving both sides on the same frame, by those and the Genesis),
-`heard_film.rb` (a film's sound read back by ffmpeg, each speaker's loudness a film frame at a time, and a game that starts a tone on a known pass, for the film's, the film tasks' and the film shell's tests),
+`heard_film.rb` (a film's sound read back by ffmpeg, each speaker's loudness a film frame at a time, and a game that starts a tone on a known pass, for the film's, the film files' and the film shell's tests),
 `many_tiles.rb` (backgrounds of many different tiles, for what a console does when they are too many to
 hold at once), `scene_sprite_pictures.rb` (scenes whose sprite pictures together are more than a console
 holds at once), `scene_color_lists.rb` (lists of fifteen colours, for a Super Nintendo screen's own

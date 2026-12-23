@@ -179,6 +179,29 @@ class TestCommandLineFilm < Minitest::Test
     end
   end
 
+  # Two games beside each other, heard one on each speaker or each in turn, as --sound says.
+  def test_sound_side_by_side_and_in_turn_are_heard_as_they_say
+    with_game_and_scripts do |dir|
+      File.write(File.join(dir, "beep.rb"), BEEP_GAME)
+      File.write(File.join(dir, "late.rb"), BEEP_GAME.sub("== 20", "== 40"))
+      both = %w[beep.rb --beside late.rb --frames 200 --sound]
+
+      out, status = cli("film", *both, "side_by_side", dir: dir)
+      assert status.success?, out
+      film = File.join(dir, "beep.mp4")
+      assert_equal 200 + 47, frame_count(film)
+      left, right = film_sound(film)
+      assert_in_delta 20, onset(right) - onset(left), 2, "the second on the right"
+
+      out, status = cli("film", *both, "in_turn", dir: dir)
+      assert status.success?, out
+      assert_equal 2 * (200 + 47), frame_count(film)
+      left, = film_sound(film)
+      first = onset(left.first(200))
+      assert_in_delta first + 20, onset(left.drop(200 + 47)), 2, "the second on the second showing"
+    end
+  end
+
   def test_a_missing_program_is_named_with_how_to_install_it_before_the_game_is_built
     with_game_and_scripts do |dir|
       File.write(File.join(dir, "shout.rb"), SHOUTING_GAME)
@@ -219,12 +242,16 @@ class TestCommandLineFilm < Minitest::Test
         %w[old.gba --set speed=6] => "--set changes a game file",
         %w[old.gba --slice one] => "--slice changes a game file",
         %w[old.gba --console gbc] => "old.gba is a Game Boy Advance cartridge",
+        %w[shout.rb --sound side_by_side] => "--sound side_by_side puts one picture's sound on each speaker",
+        %w[shout.rb --sound nobody] => "--sound nobody names no picture of this video. The pictures are shout.rb",
+        %w[shout.rb --sound --on interpreter] => "--sound cannot go with --on interpreter",
       }.each do |words, said|
         out, status = cli("film", *words, dir: dir)
 
         refute status.success?, "vblank film #{words.join(' ')}:\n#{out}"
         assert_includes out, said, "vblank film #{words.join(' ')}"
         refute_includes out, "THE GAME WAS BUILT", "vblank film #{words.join(' ')}"
+        refute_includes out, "sound:", "vblank film #{words.join(' ')}"
       end
     end
   end
