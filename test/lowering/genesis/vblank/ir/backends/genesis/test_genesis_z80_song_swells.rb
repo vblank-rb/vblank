@@ -178,6 +178,33 @@ class TestGenesisZ80SongSwells < Minitest::Test
     assert_operator ticks.max, :<=, Driver::COMPILE_TICK_P95_TSTATES
   end
 
+  # One part, or two, of notes that swell from the quietest and are held under the music volume,
+  # on a timer of +rate+ wakes a second.
+  private def held_swells(rate, parts: 1)
+    keys = [%i[C5 E5], %i[E4 G4]].first(parts)
+    score = Score.new(tempo: 60, ticks_per_beat: 24, parts: keys.map do |pair|
+      Score::Part.new(notes: Array.new(20) { |i| note(i * 6, pair[i % 2], 6) }, swell: 1, volume: 1)
+    end)
+    VBlank.game("HELD SWELLS", consoles: %i[genesis]) do
+      enable_sound
+      sound_driver interrupts_per_second: rate
+      music_volume 80
+      tunes = songs :music, [score]
+      tunes.play 0
+      game_loop { wait_vblank }
+    end.program(console: :genesis)
+  end
+
+  private def checked_held_swells(rate, parts: 1)
+    Driver.with_clock_driver_built(plays_songs: true) { Genesis::CheckedRun.new.run(held_swells(rate, parts: parts), frames: 200) }
+  end
+
+  # At 120 wakes a second every other wake has no frame due: the swell is not counted on it, so it
+  # neither climbs nor logs a hold a wake early. The checked run holds the log and the chip.
+  def test_a_held_swell_on_a_timer_faster_than_the_frame_is_counted_only_on_frames_due
+    assert_operator checked_held_swells(120).audio.count { |entry| entry.first == :loudness }, :>=, 20
+  end
+
   private def checked_run_with_chip_reads_changed(&change)
     run = Class.new(Genesis::CheckedRun) { define_method(:chip_reads) { super().map(&change) } }
     Driver.with_clock_driver_built(plays_songs: true) { run.new.run(program_of(swelling_and_ruler), frames: 90) }
