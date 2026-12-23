@@ -97,7 +97,6 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `text_width` — works: the same as on the Advance.
 - `text_height` — works: the same as on the Advance.
 - `menu` — works: the same as on the Advance.
-- `var` — works: a variable is the same 32-bit whole number as on the Advance.
 - `save_var` — works: a PlayStation keeps a save on a memory card, but this build does not make it yet. The build refuses a game that uses it and says why (see Not made yet).
 - `save_data` — works: see `save_var`.
 - `save_list` — works: see `save_var`.

@@ -229,10 +229,11 @@ module VBlank
       # to the display once, and an amount that can change is sent again before every frame.
       #
       # ```ruby
-      # mist = var :mist, 0
+      # mist = 0
       # layer :air, transparency: 100 - mist do
       #   background :fog, tiles: :weather, map: sky
       # end
+      # game_loop { mist += 1 if pressed(:a) && mist < 100 }   # the fog thickens
       # ```
       #
       # To show the layer and what is behind it by different amounts, give `shows:` and
@@ -484,7 +485,6 @@ module VBlank
               "nothing left behind a layer to see through. To fix this, use `screen :tiled`, or " \
               "draw the see-through art into the picture yourself."
       end
-
 
       # Has this layer already set how see-through it is? The same thing set twice is one
       # fact given twice, and is let through. Compared as the author wrote it, since two

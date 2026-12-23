@@ -119,7 +119,7 @@ module VBlank
       def declaring_advice(other)
         return @declaring.call(other) if @declaring
 
-        "declare it with one — `var :name, #{other}` rather than `var :name, #{other.to_i}`"
+        "start it with one — `name = #{other}` rather than `name = #{other.to_i}`"
       end
 
       # One side holds a fraction and the other is a plain whole number the game works

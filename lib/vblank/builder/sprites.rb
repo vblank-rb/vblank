@@ -630,7 +630,7 @@ module VBlank
       def picked_step!(showing, subject, verb)
         if showing.is_a?(Symbol) && !@variables.include?(showing)
           raise ArgumentError, "#{subject} was told to #{verb} picked by :#{showing}, and no variable has " \
-                               "that name. Declare it first with `var :#{showing}, 0`, or correct the name."
+                               "that name. Give it a number first, as `#{showing} = 0`, or correct the name."
         end
         step = showing.is_a?(Symbol) ? DSL::Value.new(self, Build.var_ref(showing), name: showing) : showing
         unless step.is_a?(DSL::Value) && !step.is_a?(DSL::Condition)

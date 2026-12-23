@@ -96,7 +96,6 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `text_width` — works: the same as on the Advance.
 - `text_height` — works: the same as on the Advance.
 - `menu` — works: see `draw_text` for what its rows are made of.
-- `var` — works: a variable is the same 32-bit whole number as on the Advance.
 - `save_var` — works: kept in 32K of battery-backed RAM on the cartridge. A cartridge with a Super FX chip keeps 64K, in RAM of its own beside the chip's.
 - `save_data` — works: kept in 32K of battery-backed RAM on the cartridge. A cartridge with a Super FX chip keeps 64K, in RAM of its own beside the chip's. Records that need more than the cartridge keeps are refused, naming the bytes they need.
 - `save_list` — works: see `save_data`.

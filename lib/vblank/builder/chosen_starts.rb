@@ -157,7 +157,7 @@ module VBlank
                                "holds it, for example `game_player(save: ...)`."
         end
         raise ArgumentError, "The build starts :#{name} at #{given}, and this build of the game declares no variable " \
-                             "or list :#{name} with `var` or `list`. To fix this, use the name of one it declares, or " \
+                             "or Array :#{name}. To fix this, use the name of one it has, or " \
                              "build it with the feature that declares it."
       end
 

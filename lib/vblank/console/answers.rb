@@ -166,9 +166,12 @@ module VBlank
         "#{question.words}, and a #{console.title} cannot: #{question.reason || words_of(question.verb)}"
       end
 
+      # Verbs with an answer that no console's page lists, since a game writes plain Ruby for them.
+      LEFT_OFF_THE_PAGE = %i[var].freeze
+
       # The reference's line for the answer to each verb in +verbs+, in the order ANSWERS gives them.
       def answer_lines(verbs = self::ANSWERS.keys)
-        verbs.map do |verb|
+        (verbs - LEFT_OFF_THE_PAGE).map do |verb|
           answer = self::ANSWERS.fetch(verb)
           words = [answer.words, answer.page_note].compact.join(" ")
           "- `#{verb}` — #{VERDICT_WORDS.fetch(answer.verdict)}: #{words}"

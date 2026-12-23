@@ -249,7 +249,8 @@ never reaches an Array of Structs: a name a pool's thing already answers to (`re
 (`capacity`, `image`, `facing`, `frames`, `rate`, `on_full`, `widths`, `fast`). A pool's own name
 cannot end in an underscore or hold two in a row.
 
-**How big each field is: `narrow`.** A pool is one list per field, so a field left at its full
+**How big each field is: `narrow`.** Use it only when `vblank memory` shows that the game is short of
+room. A pool is one list per field, so a field left at its full
 width costs four bytes a slot to keep a direction or a flag, and a pool is sized for the worst
 moment of a game rather than a normal one. Naming the narrow ones is the single biggest thing a big
 pool can do: measured on a port's guards, ten of thirteen fields narrowed freed about 3.7K of the

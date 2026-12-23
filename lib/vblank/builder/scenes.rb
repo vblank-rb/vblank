@@ -12,7 +12,7 @@ module VBlank
     # ```ruby
     # func(:reset_ball) { ball_x = 120; ball_y = 80 }
     # scene(:title) { draw_text "PRESS START", :center, 80, :white }
-    # mode = var :mode, :title
+    # mode = :title
     # game_loop do
     #   call mode
     #   call :reset_ball if pressed(:select)
@@ -87,7 +87,7 @@ module VBlank
       #   each. The scenes can be declared above the `call` line or below it.
       #
       # ```ruby
-      # mode = var :mode, :title        # a variable that holds one of a set of names
+      # mode = :title                   # a variable that holds one of a set of names
       # game_loop { call mode }         # runs :title, :playing or :over
       # mode = :playing if pressed(:start)
       #
@@ -328,7 +328,7 @@ module VBlank
       def no_names_message(value)
         wrote = value.name ? "the variable :#{value.name}" : "a value"
         "`call` was given #{wrote}, which holds numbers, not names. A value names a routine " \
-          "only when it was declared with a name, like `var :mode, :title`. To call one of " \
+          "only when it was given a name, as in `mode = :title`. To call one of " \
           "several routines by a number instead, give the list: `call [:first, :second], " \
           "number: ...`."
       end

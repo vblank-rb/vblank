@@ -16,7 +16,7 @@ module VBlank
       #
       # ```ruby
       # if feature?(:bat)
-      #   bat_x = var :bat_x, 0
+      #   bat_x = 0
       #   func(:bat_flies) { bat_x += 2 }
       # end
       # ```

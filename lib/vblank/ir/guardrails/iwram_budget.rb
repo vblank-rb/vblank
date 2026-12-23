@@ -65,9 +65,8 @@ module VBlank
         # message adds "The build keeps about <size> of the roomier memory for its own use:
         # <list>." Where it keeps part of the one work memory for a feature the game uses (the
         # Color's color tables for fades), it adds the same sentence about the work memory. Where a `save_data` record is among the biggest users, it adds "A save_data
-        # record holds a copy of everything it keeps". Where the game made variables with no
-        # `var` line, it adds "These names are variables with no `var` line: <names>." and can
-        # say how many are copies, with the advice:
+        # record holds a copy of everything it keeps". Where the game made variables, it adds
+        # "These names are variables: <names>." and can say how many are copies, with the advice:
         #
         # > To need no copy, read the name before the line that changes the number. Or, after
         # > the call that changes it, read the number again.
@@ -127,7 +126,7 @@ module VBlank
           # not so many the message becomes a memory dump.
           TOP_USERS = 3
 
-          # How many names of variables made with no `var` line to give.
+          # How many names of the game's variables to give.
           NAMES_SHOWN = 6
 
           # How many lines of the game's that keep a copy of a name's number to give, most first.
@@ -390,7 +389,7 @@ module VBlank
               "fits.#{made_variables_message(copy_bytes)}"
           end
 
-          # What the author can look for, since no line of theirs writes `var` for these.
+          # What the author can look for in their own lines.
           def made_variables_message(copy_bytes)
             names = @made_names.to_a
             hidden = @hidden_notes.length
@@ -398,7 +397,7 @@ module VBlank
 
             shown = names.first(NAMES_SHOWN).map { |name| "`#{name}`" }.join(", ")
             more = names.length > NAMES_SHOWN ? " and #{names.length - NAMES_SHOWN} more" : ""
-            made = names.empty? ? "" : " These names are variables with no `var` line: #{shown}#{more}."
+            made = names.empty? ? "" : " These names are variables: #{shown}#{more}."
             kept = hidden.zero? ? "" : " The build also made #{pluralize(hidden, 'hidden variable')}."
             "#{made}#{kept}#{copies_message(copy_bytes)}"
           end

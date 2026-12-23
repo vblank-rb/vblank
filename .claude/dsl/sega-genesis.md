@@ -96,7 +96,6 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `text_width` — works: the same as on the Advance.
 - `text_height` — works: the same as on the Advance.
 - `menu` — works: see `draw_text` for what its rows are made of.
-- `var` — works: a variable is the same 32-bit whole number as on the Advance.
 - `save_var` — works: kept in battery-backed RAM on the cartridge.
 - `save_data` — works: kept in battery-backed RAM on the cartridge.
 - `save_list` — works: see `save_data`.

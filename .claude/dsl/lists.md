@@ -36,7 +36,7 @@ for a reader following a build; a game never needs it.
   Array method a list has no meaning for (`unshift`, `insert`, `concat`, `rotate!`, `map`) is a
   friendly error naming the methods a list has.
 - **An Array that stays Ruby's** builds nothing: one only game code reads, one changed only while
-  the game is built, and one of sprites, `var` handles or anything but numbers. `plain-ruby.md`
+  the game is built, and one of sprites, of the game's variables or of anything but numbers. `plain-ruby.md`
   ("Arrays") says which Arrays become lists.
 
 ```ruby
@@ -208,6 +208,8 @@ quarter of the memory, and `:half` is a half. That memory is the console's 32K o
 which is the same 32K the framework keeps hot code in, so on a big collection this is the
 difference between the game's frame running fast and running from the cartridge. Reading and
 writing a narrow slot costs exactly what a wide one costs; only the room differs.
+
+Use `width:` only when `vblank memory` shows that the game is short of room.
 
 A narrow slot always goes below nothing (`:byte` holds -128..127), and there is deliberately no way
 to ask for 0..255 instead. The case that decides it is a countdown, where `wait -= 7` followed by

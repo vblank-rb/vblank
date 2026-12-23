@@ -38,6 +38,20 @@ class TestPublishedReferences < Minitest::Test
   # neither.
   LIST_OR_POOL_WRITTEN = /(?<![\w.:])(?<!effect )(?:list|pool)[ (]\s*(?::[a-z_<]|\.\.\.)|\bfrom: list\b/
 
+  # `var` as a verb: the word in backticks, or a call of it. A game writes `hp = 10`.
+  # `probe.var(:x)` reads a running game, and is another method.
+  VAR_WRITTEN = /(?<![\w.:@])var(?=[ (]:|`)/
+
+  def test_nothing_a_game_author_reads_writes_var
+    texts = published_texts + example_texts + guide_texts + author_page_texts
+    written = texts.flat_map do |where, _, lines|
+      lines_on_the_page(lines).grep(VAR_WRITTEN).map { |line| "#{where}): #{line.strip[0, 70]}" }
+    end
+
+    assert_empty written, "These write `var`, which a game has no use for. Write plain Ruby instead, " \
+                          "as `hp = 10`:\n  #{written.join("\n  ")}"
+  end
+
   def test_no_published_text_writes_list_or_pool
     written = (published_texts + example_texts + guide_texts).flat_map do |where, _, lines|
       lines_on_the_page(lines).grep(LIST_OR_POOL_WRITTEN).map { |line| "#{where}): #{line.strip[0, 70]}" }
@@ -131,6 +145,17 @@ class TestPublishedReferences < Minitest::Test
   private def guide_texts
     [VBlank.root.join("PLAIN_RUBY.md").to_s, *Dir.glob(VBlank.root.join("guides/**/*.md").to_s)].map do |file|
       ["guide (#{relative_path(file)}", "Builder", File.readlines(file, chomp: true)]
+    end
+  end
+
+  # The other pages an author, or an author's AI, reads: each page of the DSL but what it tells
+  # under "What plain Ruby builds", the README, and the files `vblank new` writes.
+  private def author_page_texts
+    files = Dir.glob(VBlank.root.join(".claude/dsl/*.md").to_s) + [VBlank.root.join("README.md").to_s] +
+            Dir.glob(VBlank.root.join("lib/vblank/cli/templates/**/*").to_s).select { |path| File.file?(path) }
+    files.sort.map do |file|
+      text = File.read(file).sub(/^## What plain Ruby builds\n.*?(?=^## |\z)/m, "")
+      ["page (#{relative_path(file)}", "Builder", text.lines(chomp: true)]
     end
   end
 

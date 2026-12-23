@@ -190,7 +190,7 @@ class TestFractionType < Minitest::Test
     end
 
     assert_match(/holds whole numbers/, err.message)
-    assert_match(/var :name, 1.5/, err.message, "it should show how to declare it instead")
+    assert_match(/name = 1.5/, err.message, "it should show how to declare it instead")
   end
 
   # --- the console agrees ---

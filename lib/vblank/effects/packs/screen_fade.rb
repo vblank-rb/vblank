@@ -265,7 +265,7 @@ module VBlank
         # because halfway through is a real place to act too.
         #
         # ```ruby
-        # leaving = var :leaving, 0
+        # leaving = 0
         # if lives <= 0 then fade_out; leaving = 1 end # start dimming
         # if leaving == 1
         #   if fade_level == 100                       # and once it is dark,

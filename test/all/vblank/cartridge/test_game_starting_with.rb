@@ -38,7 +38,7 @@ class TestGameStartingWith < Minitest::Test
     game = Cave.game.with_features(:bat).starting_with(hero_x: 3)
 
     error = assert_raises(ArgumentError) { game.program(console: game_console) }
-    assert_match(/no variable or list :hero_x/, error.message)
+    assert_match(/no variable or Array :hero_x/, error.message)
   end
 
   def test_a_list_started_with_more_than_it_holds_is_refused

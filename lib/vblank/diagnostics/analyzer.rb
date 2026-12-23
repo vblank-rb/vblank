@@ -254,7 +254,7 @@ module VBlank
         unless init
           raise ArgumentError,
                 "cannot boot into a scene: this game never sets its scene variable #{selector.inspect} at " \
-                "start. Declare it with `var #{selector.inspect}, 0` before the game loop."
+                "start. Give it a number before the game loop, such as `#{selector} = 0`."
         end
         init.value = IR::Build.int(value)
         booted

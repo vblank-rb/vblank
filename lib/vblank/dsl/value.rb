@@ -4,8 +4,8 @@ module VBlank
   module DSL
     # Numbers the game keeps and works out
     #
-    # A number the game keeps as it plays is a variable: `hp = 10` in a game block, or
-    # `var :hp, 10`, makes one. Reading a thing's field, an Array's item or a table's entry gives
+    # A number the game keeps as it plays is a variable: `hp = 10` makes one, where game code
+    # changes `hp` later. Reading a thing's field, an Array's item or a table's entry gives
     # a number too, and so does arithmetic on any of these. Each works like a Ruby number:
     # add, multiply and compare it, and change a variable with `=`, `+=` and `-=`.
     #
@@ -301,7 +301,7 @@ module VBlank
       end
 
       # The names this value holds, or nil where it holds plain numbers. A variable declared
-      # with a name — `var :mode, :title` — keeps one of a set of them, and what is stored is
+      # with a name — `mode = :title` — keeps one of a set of them, and what is stored is
       # the number each name was given (see {NameSet}). Read by `call`, which turns "the name
       # this variable holds" into the routine of that name.
       def names = @scale.names # :nodoc:
@@ -750,8 +750,12 @@ module VBlank
       # correctly, so most games never need this.
       #
       # ```ruby
-      # speed = var :speed, (3 * 65536) / 2                       # 1.5, with 16 fraction bits
-      # step  = speed.times_fraction(speed, fraction_bits: 16)    # 2.25, kept the same way
+      # speed = (3 * 65536) / 2        # 1.5, with 16 fraction bits
+      # step = 0
+      # game_loop do
+      #   speed += 65536 if pressed(:a)                          # 1.0 faster
+      #   step = speed.times_fraction(speed, fraction_bits: 16)  # 2.25 at first, kept the same way
+      # end
       # ```
       #
       # * `fraction_bits:` - how many of the low bits hold the fraction, on both sides and in
@@ -966,7 +970,7 @@ module VBlank
 
       # A number worked out on the spot is not somewhere a value can be kept, so neither a
       # changing word nor its `!` form has anything to change.
-      NOT_A_VARIABLE = "only a variable can be changed (one from `var :name`), not an " \
+      NOT_A_VARIABLE = "only a variable can be changed (a name given a number, as `hp = 10`), not an " \
                        "expression — assign the expression to a variable first" # :nodoc:
 
       # Assign a new value: a number, another variable, or an expression Value. A variable

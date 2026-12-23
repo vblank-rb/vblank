@@ -100,7 +100,6 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `text_width` — works: the same as on the Advance.
 - `text_height` — works: the same as on the Advance.
 - `menu` — works: the same as on the Advance.
-- `var` — works: a variable is the same 32-bit whole number as on the Advance.
 - `save_var` — works: kept in a file beside the program.
 - `save_data` — works: kept in a file beside the program.
 - `save_list` — works: see `save_data`.

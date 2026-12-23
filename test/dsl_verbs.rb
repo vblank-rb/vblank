@@ -19,10 +19,11 @@ module DslVerbs
   # framework: program, finalize_program, record_*, the Condition bookkeeping).
   BUILDER_VERBS = %i[list entry].freeze
 
-  # Verbs a game never writes, since plain Ruby builds into them: an Array of numbers into a list
-  # and an Array of Structs into a pool. A game can still call them, so they are verbs, but their
-  # `def` lines are marked `# :nodoc:`, so no page of the website has them.
-  BUILT_FROM_PLAIN_RUBY = %i[list pool].freeze
+  # Verbs a game never writes, since plain Ruby builds into them: a number game code changes into
+  # a `var`, an Array of numbers into a list and an Array of Structs into a pool. A game can still
+  # call them, so they are verbs, but their `def` lines are marked `# :nodoc:`, so no page of the
+  # website has them.
+  BUILT_FROM_PLAIN_RUBY = %i[list pool var].freeze
 
   # Where a verb is written: its file, the line of its `def`, the comment lines directly above it
   # (without their `#`), and whether its `def` line carries `# :nodoc:`.

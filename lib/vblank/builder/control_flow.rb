@@ -355,7 +355,7 @@ module VBlank
       # `shake_screen` is built on this.
       #
       # ```ruby
-      # fade = var :fade, 0
+      # fade = 0
       # once_a_frame { fade -= 1 if fade > 0 }
       # ```
       #

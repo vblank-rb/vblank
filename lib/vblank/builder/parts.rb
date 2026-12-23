@@ -13,8 +13,8 @@ module VBlank
     # ```ruby
     # best = save_var :best, 0
     # part :play                 # what is declared from here on is the play
-    # score = var :score, 0
-    # lives = var :lives, 3
+    # score = 0
+    # lives = 3
     # if lives == 0
     #   best = score if score > best
     #   start_over :play         # everything in the part back as declared, on this pass
@@ -28,7 +28,7 @@ module VBlank
     # What goes back:
     #
     # * A variable is set to its starting value. A start that the game works out is worked out
-    #   again, so `var :x, rand(1..6)` rolls again.
+    #   again, so `x = rand(1..6)` rolls again.
     # * An Array is made again as declared.
     # * An Array of Structs is emptied.
     # * An `every` or `after` counts from 0 again, so an `after` fires again.
@@ -85,7 +85,7 @@ module VBlank
       #
       # ```ruby
       # part :play
-      # score = var :score, 0
+      # score = 0
       # ```
       #
       # * `name` - the part's name, as a symbol. `start_over` takes the same name.

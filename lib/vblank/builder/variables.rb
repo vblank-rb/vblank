@@ -5,9 +5,8 @@ module VBlank
     # Variables and arithmetic
     #
     # A variable is a number your game keeps and changes while it runs: a score, a position, a
-    # speed. You make one with plain Ruby (`hp = 10`, then `hp -= 1`), or with `var` when you want
-    # to say more about it, such as how much room it needs. Fractions, names (`mode = :title`)
-    # and yes or no values (`alive = true`) work too.
+    # speed. You make one with plain Ruby: `hp = 10`, then `hp -= 1`. Fractions, names
+    # (`mode = :title`) and yes or no values (`alive = true`) work too.
     #
     # ```ruby
     # VBlank.game "COUNTER", consoles: %i[gba] do
@@ -77,7 +76,7 @@ module VBlank
       # initial value is applied once, at program start. Names get numbers in the order they
       # first appear (see DSL::NameSet). A narrow width is kept by IR::KeptWidths.
       #++
-      def var(name, value, width: :word)
+      def var(name, value, width: :word) # :nodoc:
         refuse_name_made_by_vblank!(name)
         declare_variable(name, value, width)
       end
@@ -173,8 +172,8 @@ module VBlank
       # Declares a variable whose value is still there after the console is turned off, such as a
       # high score, an unlock or a setting.
       #
-      # It works like `var`: you get the same handle and use it the same way. The difference is
-      # where the value lives. It is kept in the cartridge's save memory, so:
+      # You use it as any other variable of the game. The difference is where the value lives.
+      # It is kept in the cartridge's save memory, so:
       #
       # * At power-on it comes back with the value it had last time, or with `default` the very
       #   first time the game runs, when nothing is saved yet.

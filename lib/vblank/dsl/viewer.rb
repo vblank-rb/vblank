@@ -185,7 +185,7 @@ module VBlank
                        @motion.turned_by_value(kind, direction, turn_node, sines, whole: whole)
                      else
                        raise ArgumentError, "eye.#{kind} was given by: #{degrees.inspect}. A turn is a number of " \
-                                            "degrees. To fix this, give a number, like by: 2, or a value from `var`."
+                                            "degrees. To fix this, give a number, like by: 2, or a number the game keeps."
                      end
         statements.each { |statement| @builder.record_statement(statement) }
         self

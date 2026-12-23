@@ -175,7 +175,7 @@ module VBlank
         # for the walk to arrive.
         #
         # ```ruby
-        # leaving = var :leaving, 0
+        # leaving = 0
         # if lives <= 0 then pixelate_out; leaving = 1 end
         # if leaving == 1 && pixelate_size == 16
         #   state = GAME_OVER

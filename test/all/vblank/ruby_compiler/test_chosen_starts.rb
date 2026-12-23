@@ -42,6 +42,6 @@ class TestChosenStarts < Minitest::Test
   def test_a_start_for_a_name_no_local_has_is_refused
     error = assert_raises(ArgumentError) { started(lives: 3).program(console: game_console) }
 
-    assert_match(/no variable or list :lives/, error.message)
+    assert_match(/no variable or Array :lives/, error.message)
   end
 end

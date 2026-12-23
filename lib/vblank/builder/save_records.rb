@@ -858,7 +858,7 @@ module VBlank
         end
         if save_var?(item.name)
           raise ArgumentError, "save_data :#{record} keeps :#{item.name}, which is a `save_var`. A save_var " \
-                               "saves itself each time it changes. To fix this, declare it with `var`, " \
+                               "saves itself each time it changes. To fix this, give it a number with no `save_var`, " \
                                "or leave it out of the record."
         end
         if @port.handle.unsaved_variable?(item.name)
@@ -889,7 +889,7 @@ module VBlank
       end
 
       # A table read has a place to go back to, a table, but the record needs a number of its own
-      # to write into the save and to restore, so the fix is a `var` set from the table.
+      # to write into the save and to restore, so the fix is a variable set from the table.
       def worked_out_words(table_read:)
         return "a number worked out from other things" unless table_read
 
@@ -898,7 +898,7 @@ module VBlank
 
       def refuse_non_state_keep!(record, what, table_read: false, line: nil)
         subject = record ? "save_data :#{record}" : "A save_list"
-        fix = table_read ? "set a `var` from the table, then keep the `var`" : "give it one of those"
+        fix = table_read ? "give a name the number from the table, then keep the name" : "give it one of those"
         raise ArgumentError, "#{subject} was asked to keep #{what}. A record keeps the game's " \
                              "own state: a number the game changes, an Array the game changes, or an Array " \
                              "of Structs. To fix this, #{fix}." \

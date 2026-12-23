@@ -3529,7 +3529,7 @@ module VBlank
     def refuse_endless_recording!(node)
       raise BuildError, "#{node.source}: This place already holds #{MOST_STATEMENTS_IN_ONE_PLACE} statements, and a " \
                         "loop here never ends. In Ruby, a test the game works out, such as `row < rows` where " \
-                        "`rows` is a `var`, is always true, so a `while` on it never stops while the game is built. " \
+                        "game code changes `rows`, is always true, so a `while` on it never stops while the game is built. " \
                         "To fix this, write the loop inside `game_loop`, or count with a plain Ruby number."
     end
 

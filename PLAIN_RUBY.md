@@ -284,7 +284,7 @@ end
 
 ### Making a big one smaller
 
-Each field of each thing takes room, and a console has little of it. A game with many things can ask for less. `narrow :x, :y` in the Struct keeps those fields in half the room, for numbers from -32768 to 32767. `narrow speed: :byte` keeps one in a quarter of the room, for numbers from -128 to 127. A number too big for its field keeps only its low part, so 200 in a `:byte` reads as -56.
+Each field of each thing takes room, and a console has little of it. A game with many things can ask for less. Do that only when `vblank memory` shows that the game is short of room. `narrow :x, :y` in the Struct keeps those fields in half the room, for numbers from -32768 to 32767. `narrow speed: :byte` keeps one in a quarter of the room, for numbers from -128 to 127. A number too big for its field keeps only its low part, so 200 in a `:byte` reads as -56.
 
 ```ruby
 Shot = Struct.new(:x, :y, :speed) do

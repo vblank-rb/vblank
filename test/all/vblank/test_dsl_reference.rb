@@ -23,7 +23,7 @@ class TestDslReference < Minitest::Test
   # The page of each verb plain Ruby builds into (DslVerbs::BUILT_FROM_PLAIN_RUBY). The verb is told
   # there under "What plain Ruby builds", for a reader of the build, and is on no page's "On this
   # page" list, which is what an author writes.
-  PAGE_OF_BUILT_VERB = { list: "lists.md", pool: "pools.md" }.freeze
+  PAGE_OF_BUILT_VERB = { list: "lists.md", pool: "pools.md", var: "variables.md" }.freeze
 
   # Match the verb name as a whole word (so `set` isn't satisfied by `set_cell`).
   private def mentions?(text, verb) = text.match?(/(?<!\w)#{Regexp.escape(verb.to_s)}(?!\w)/)
@@ -98,7 +98,7 @@ class TestDslReference < Minitest::Test
 
     assert_empty problems, <<~MSG
       #{problems.join("\n")}
-      A game writes a Ruby Array, and the build makes the list or pool, so these verbs are told
+      A game writes plain Ruby, and the build makes the variable, list or pool, so these verbs are told
       under "What plain Ruby builds" on their page and on no author's list.
     MSG
   end

@@ -27,7 +27,7 @@ module VBlank
       # runs as C, in a web page or as Ruby.
       #
       # ```ruby
-      # music = var :music, built_for_computer? ? 1 : 0
+      # music = built_for_computer? ? 1 : 0
       # ```
       def built_for_computer? = @for_computer
 

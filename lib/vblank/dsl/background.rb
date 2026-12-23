@@ -812,7 +812,7 @@ module VBlank
       # scroll shows.
       #
       # ```ruby
-      # tall = var :tall, 0
+      # tall = 0
       # game_loop do
       #   tall += 2 if tall < 48
       #   dialogue.show_only_inside 16, 112 - (tall / 2), 208, tall   # opens out from its middle
@@ -897,7 +897,7 @@ module VBlank
       #
       # ```ruby
       # ripple = table :ripple, (0...64).map { |i| (Math.sin(i / 64.0 * 2 * Math::PI) * 4).round }
-      # phase  = var :phase, 0
+      # phase  = 0
       #
       # water.scroll_each_row { |row| ripple[(row + phase) % ripple.length] }
       # game_loop { phase += 1 }           # the wave travels down the water

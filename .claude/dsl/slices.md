@@ -19,8 +19,11 @@ verb here; the entries after it tell each one in full.
               slices: { hero_room: { features: %i[hero], settings: { room: 2 }, starts: { hero_x: 40 } },
                         bat_only: { features: %i[bat] } } do
     room = setting :room, 1
-    hero_x = var :hero_x, 20 if feature?(:hero)
-    ...
+    hero_x = 20                  # where the hero starts, which `starts:` moves
+    game_loop do
+      hero_x += 1 if feature?(:hero) && held(:right)
+      ...
+    end
   end
   ```
 

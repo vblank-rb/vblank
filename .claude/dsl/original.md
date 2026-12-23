@@ -960,7 +960,7 @@ end
   does not start without its data pack. So the block is not run as the game is built. A shell build
   runs it as game code on the program that is the first screen, the way the unpacking routine has a
   program of its own. A font, a picture or a scene the screen uses is declared **inside the block**,
-  with the verbs a game declares them with (`font`, `image`, `scene`, `func`, `var`); one declared
+  with the verbs a game declares them with (`font`, `image`, `scene`, `func`); one declared
   outside it is the game's and is not there. Share art between the two with a Ruby constant or method.
 - **Nothing here may come from the data pack.** The screen shows before the player's copy is read, so
   the pack holds nothing yet: no font, picture, colour or sound of the original's. A slot given to

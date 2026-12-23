@@ -792,7 +792,7 @@ module VBlank
       # it. This is what `fade_in` and `fade_out` are built on.
       #
       # ```ruby
-      # level = var :level, 0
+      # level = 0
       # game_loop do
       #   level += (100 - level).clamp(-4, 4)   # walk it up over a few frames
       #   fade :black, level
@@ -987,7 +987,7 @@ module VBlank
       # a little each frame:
       #
       # ```ruby
-      # hurt = var :hurt, 0
+      # hurt = 0
       # game_loop do
       #   hurt += (0 - hurt).clamp(-6, 6)   # ease it back off
       #   tint :red, hurt
@@ -1020,7 +1020,7 @@ module VBlank
       # each frame:
       #
       # ```ruby
-      # blocks = var :blocks, 1
+      # blocks = 1
       # game_loop do
       #   blocks += (16 - blocks).clamp(-1, 1)
       #   pixelate blocks
@@ -1112,8 +1112,8 @@ module VBlank
       # end
       # ```
       #
-      # `at:`, `radius:` and `dark:` are where the light starts, applied once at power-on, the way
-      # `var` takes its starting value. The game moves the light with Spotlight#move_to and changes
+      # `at:`, `radius:` and `dark:` are where the light starts, applied once at power-on, as a
+      # variable's start is. The game moves the light with Spotlight#move_to and changes
       # Spotlight#radius and Spotlight#dark. Nothing is redrawn. The console darkens the picture as
       # it draws it, so a light costs the same however much is on screen.
       #

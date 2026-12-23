@@ -54,6 +54,8 @@ from a fraction stops the game with Ruby's `can't iterate from Float (TypeError)
 
 ## When plain Ruby is not enough
 
-`var :name, start` makes a game number directly. A game needs it only to keep a number narrow:
-`width: :byte` or `width: :half`. Anything else that seems to need `var`, a lower-level verb or
-VBlank's own classes is a gap in VBlank. Report it with the line that did the wrong thing.
+Anything that seems to need a lower-level verb or VBlank's own classes is a gap in VBlank. Report it
+with the line that did the wrong thing.
+
+An Array takes `width:` and a Struct takes `narrow`, which keep their numbers in less room. Use them
+only when `vblank memory` shows that the game is short of room.

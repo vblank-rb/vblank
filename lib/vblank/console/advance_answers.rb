@@ -208,7 +208,7 @@ module VBlank
       # What .claude/dsl/game-boy-advance.md says: the answers with words of their own, then every
       # other verb by name.
       def self.reference
-        said, plain = ANSWERS.keys.partition { |verb| answer(verb).words != PLAIN }
+        said, plain = (ANSWERS.keys - Answers::LEFT_OFF_THE_PAGE).partition { |verb| answer(verb).words != PLAIN }
         # The plain ones by name, in lines of about a hundred characters.
         names = "#{plain.map { |verb| "`#{verb}`" }.join(', ')}.".gsub(/(.{1,96})(?:\s+|\z)/, "\\1\n").chomp
         <<~MARKDOWN
