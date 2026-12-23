@@ -58,13 +58,14 @@ module VBlank
         nil
       end
 
-      # Shows a picture over a sprite, such as an arrow over the player's own walker.
+      # Floats a marker just above a sprite, such as an arrow above the player's own character.
       #
-      # The picture is centred just above the sprite, and moved by `offset:` from there. It has no
-      # place of its own: it is shown while the sprite is shown, and while the `if`s it is written
-      # under hold. It is for a match, to mark the player's own walker, and also for a label over a
-      # boss. The sprite must be one the console shows, which is any sprite on a `screen :tiled`,
-      # or one made with `over_picture: true`.
+      # The marker is a picture, centred above the sprite with its bottom edge at the sprite's
+      # top, so it does not cover the sprite. `offset:` moves it from there. It follows the sprite
+      # and has no place of its own: it is shown while the sprite is shown, and while the `if`s it
+      # is written under hold. It is for a match, to mark the player's own character, and also for
+      # a label above a boss. The sprite must be one the console shows, which is any sprite on a
+      # `screen :tiled`, or one made with `over_picture: true`.
       #
       # ```ruby
       # drawing_for_local_player do |me|
@@ -74,7 +75,7 @@ module VBlank
       #
       # * `over:` - the sprite to mark.
       # * `with:` - the name of the picture to show.
-      # * `offset:` - `[dx, dy]`, how far to move it from just above the sprite's centre.
+      # * `offset:` - `[dx, dy]`, how far to move it from its place above the sprite.
       #--
       # Why a mark has no variables. A tiled screen shows only sprites and backgrounds, so the "you"
       # arrow over a walker must be a sprite. But an ordinary sprite's place and its shown flag are
