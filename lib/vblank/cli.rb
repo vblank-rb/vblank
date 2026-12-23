@@ -1085,9 +1085,8 @@ module VBlank
       that button for itself). In the menu, the D-pad moves, A chooses and B
       closes the menu. Pause, fast forward and Escape need the keyboard.
 
-      The window needs SDL3 and the gem `fiddle`. To install SDL3 on macOS, run
-      `brew install sdl3`. On Debian or Ubuntu, run `apt install libsdl3-dev`. If
-      the game has a Gemfile, add `gem "fiddle"` to it.
+      The window needs SDL3. To install it on macOS, run `brew install sdl3`. On
+      Debian or Ubuntu, run `apt install libsdl3-dev`.
 
       The window shows the screen of the console that the game is for. If the
       game names more than one console in consoles:, the window shows the first
