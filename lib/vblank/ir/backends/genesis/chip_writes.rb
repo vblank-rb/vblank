@@ -744,6 +744,27 @@ module VBlank
             nil
           end
 
+          # The register of the square chip a data byte of +byte+ goes to, +latched+ the one the
+          # byte before it went to: a byte with its top bit set names one.
+          def latched_after(latched, byte) = byte.anybits?(0x80) ? (byte >> 4) & 7 : latched
+
+          # One write of Core#take_sound_writes made to the registers +psg+ and +fm+ (as
+          # Core#psg_registers and #fm_registers give them), +latched+ the square chip's register
+          # of the byte before. Answers the register now latched. The FM chip's registers are
+          # named by each write; the square chip's byte is a whole loudness, or a tone's low four
+          # bits with its register, or the tone's upper six.
+          def apply_write(psg, fm, latched, chip, register, value)
+            return latched.tap { fm.setbyte(register, value) } if chip == :fm
+
+            latched = latched_after(latched, value)
+            psg[latched] = if latched.odd? then value & 0x0F
+                           elsif latched == PSG_NOISE_SETTING_REGISTER then value & 0x07
+                           elsif value.anybits?(0x80) then (psg[latched] & 0x3F0) | (value & 0x0F)
+                           else (psg[latched] & 0x00F) | ((value & 0x3F) << 4)
+                           end
+            latched
+          end
+
           # The PSG's register that holds each voice's loudness, and each voice's length of wave.
           def psg_volume_register(voice) = (voice * 2) + 1
           def psg_tone_register(voice) = voice * 2

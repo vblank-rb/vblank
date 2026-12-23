@@ -278,9 +278,45 @@ module VBlank
 
             logged = half(runtime_place(Runtime::Sound::LOGGED))
             read_sound_entries(logged)
-            keep_chip_read(logged, nil, nil) unless inside_interrupt_handler?
+            if !inside_interrupt_handler?
+              keep_chip_read(logged, nil, nil)
+            elsif @sound_clock
+              defer_chip_read
+            end
             logged
           end
+
+          # The chips as a wait found them part way through an interrupt, kept to be read where the
+          # wake it is in returns (#finish_deferred_chip_read): a driver whose wakes fall at every
+          # vertical blank has every wait found there.
+          def defer_chip_read
+            @deferred_chips = chips_now
+            @deferred_from = @sound_clock.arrivals.size
+            @deferred_psg_latch = @psg_latch
+          end
+
+          # A deferred read finished, once a wake has returned: the chips as the wait found them
+          # with each write of +writes+ since, up to the return, beside the entries and wakes there
+          # had been by then. +writes+ are the frame's (Core#take_sound_writes, timed).
+          def finish_deferred_chip_read(writes)
+            return unless @deferred_chips
+
+            since = @sound_clock.arrivals.drop(@deferred_from)
+            at = since.index { |arrival| arrival.kind == :wake_returns }
+            returned = at && since[at].cycle
+            psg, fm = @deferred_chips
+            writes.each do |chip, register, value, clock|
+              @deferred_psg_latch = ChipWrites.apply_write(psg, fm, @deferred_psg_latch, chip, register, value) unless returned && clock > returned
+            end
+            return @deferred_from = @sound_clock.arrivals.size unless at
+
+            after = since.drop(at + 1).map(&:kind)
+            keep_chip_read(@sound_clock.count(:entry) - after.count(:entry), nil, nil, chips: @deferred_chips,
+                                                                                    on_68000: @sound_clock.count(:wake) - after.count(:wake))
+            @deferred_chips = nil
+          end
+
+          def chips_now = [@core.psg_registers, @core.fm_registers.dup]
 
           # Whether the emulator stopped inside one of the cartridge's interrupt handlers, which a
           # frame's end can do: a wake logs an entry and writes the chips as separate steps, so the
@@ -327,11 +363,11 @@ module VBlank
             count
           end
 
-          def keep_chip_read(entries, song_ticks, wakes)
-            @chip_reads << [entries, [@core.psg_registers, @core.fm_registers.dup]]
+          def keep_chip_read(entries, song_ticks, wakes, chips: chips_now, on_68000: (wakes_stepped_on_the_68000 unless wakes))
+            @chip_reads << [entries, chips]
             @song_ticks_at_chip_reads << song_ticks
             @wakes_at_chip_reads << wakes
-            @wakes_68000_at_chip_reads << (wakes_stepped_on_the_68000 unless wakes)
+            @wakes_68000_at_chip_reads << on_68000
           end
 
           # The wakes the 68000 has played: its timer's, or nil where it is part way through one
@@ -965,6 +1001,8 @@ module VBlank
             @song_ticks_at_chip_reads = []
             @wakes_at_chip_reads = []
             @wakes_68000_at_chip_reads = []
+            @psg_latch = 0 # the square chip's register its last byte with one went to
+            @deferred_chips = nil
             @loudest_each_frame = []
             @sound_made = []
           end
@@ -1084,10 +1122,17 @@ module VBlank
             @core.run_frame
             (@sound_clock || @frame_clock)&.read(*@core.take_arrivals)
             read_z80_log
-            @sound_clock&.read_sound_writes(*@core.take_sound_writes(timed: true))
+            take_sound_writes if @sound_clock
             sound = @core.take_audio
             @loudest_each_frame << (sound.map(&:abs).max || 0)
             @sound_made.concat(sound) if @keep_sound
+          end
+
+          def take_sound_writes
+            dropped, writes = @core.take_sound_writes(timed: true)
+            @sound_clock.read_sound_writes(dropped, writes)
+            finish_deferred_chip_read(writes)
+            writes.each { |chip, _, value, _| @psg_latch = ChipWrites.latched_after(@psg_latch, value) if chip == :psg }
           end
 
           def screen_on? = half(runtime_place(Runtime::Frame::DISPLAY_ON)) == 1

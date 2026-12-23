@@ -62,6 +62,46 @@ class TestGenesisSound < Minitest::Test
     assert_in_delta 440, pitch_heard { beep 440, decay: :none, volume: 15 }, 12
   end
 
+  # At 120, 180 and 240 wakes a second a wake falls at every vertical blank, so each pass's wait
+  # is found part way through an interrupt: the chips are read where that wake returns.
+  def test_the_chips_are_read_after_each_pass_where_a_wake_falls_at_every_blank
+    [120, 180, 240].each do |wakes|
+      run = checked(frames: 60) do
+        enable_sound
+        sound_driver interrupts_per_second: wakes
+        song(:tune) { voice(:lead) { |v| v.note :A4, :whole } }
+        play_song :tune
+        game_loop { nil }
+      end
+
+      assert_operator run.chip_reads.size, :>=, 55, "the chips' registers held to the log, at #{wakes} wakes a second"
+    end
+  end
+
+  # A read holds nothing only past the interpreter's log: the last one within it, made where a
+  # wake returned, is held as any other.
+  def test_a_wrong_register_on_the_last_read_the_log_reaches_is_named
+    tone = Genesis::ChipWrites.psg_tone_register(0)
+    wrong = Class.new(Genesis::CheckedRun) do
+      define_method(:chip_reads) do
+        reads = super()
+        logged, (psg, fm) = reads.last
+        reads[0...-1] + [[logged, [psg.dup.tap { |held| held[tone] += 1 }, fm]]]
+      end
+    end
+    game = program_of do
+      enable_sound
+      sound_driver interrupts_per_second: 120
+      song(:tune) { voice(:lead) { |v| v.note :A4, :whole } }
+      play_song :tune
+      game_loop { nil }
+    end
+
+    failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) { wrong.new.run(game, frames: 60) }
+
+    assert_includes failure.message, "psg register $00 holds"
+  end
+
   def test_a_beep_that_fades_goes_silent_by_itself
     run = checked(frames: 60) do
       enable_sound

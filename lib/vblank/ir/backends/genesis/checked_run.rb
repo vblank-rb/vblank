@@ -460,6 +460,15 @@ module VBlank
             slide_wakes = slide_wakes_at_chip_reads
             struck_in = wakes_begun_at_entries
             chip_reads.each_with_index do |(logged, (psg, fm)), i|
+              # The run is cut off in the pass after the interpreter's last, whose sounds the
+              # interpreter's log has none of: the last read, once they were written, is held to
+              # nothing. Any read before it that holds more is a cartridge that logged too much.
+              if logged > logged_entries.size
+                break if i == chip_reads.size - 1
+
+                return "the wait at the end of pass #{i + 1}: the sound log holds #{logged} entries, and Reference's whole log #{logged_entries.size}"
+              end
+
               held = ChipWrites.after(logged_entries.take(logged), voicing)
               off = key_after_slides(logged_entries.take(logged), voicing, slide_wakes.fetch(i), struck_in)
               held[[:fm, ChipWrites::KEY]] = off if off
