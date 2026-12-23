@@ -7,10 +7,9 @@
 # a block chord underneath. On each note the melody hand's right finger stabs the
 # right key; on each downbeat the left hand presses TWO keys at once and, together
 # with the melody note, three notes sound at the same time — a real two-hand chord
-# with no voice cutting out. There's no synthesizer: one recorded piano note
-# (examples/assets/piano.wav) is re-pitched across the keys by `instrument`, and a
-# software mixer sums the sounding voices, so a whole two-handed arrangement comes
-# from a single sample.
+# with no voice cutting out. One short piano-like sound (examples/assets/piano.wav)
+# is re-pitched across the keys by `instrument`, and a software mixer sums the
+# sounding voices, so a whole two-handed arrangement comes from a single sample.
 #
 # Tiled mode: the two hands, their fingers, and the key-lights are hardware sprites
 # the console composites over the keyboard background.
@@ -19,7 +18,7 @@
 # by tools/make_piano_assets.rb (re-run it to change them):
 #   - assets/piano_right_rest.png + piano_right_f0..f3.png — the melody hand
 #   - assets/piano_left_rest.png  + piano_left_chord.png   — the chord hand
-#   - assets/piano.wav                                     — the recorded note
+#   - assets/piano.wav                                     — the one note, a sound the tool computes
 #
 # Run it to build examples/piano.gba:
 #   ruby examples/piano.rb
@@ -133,7 +132,7 @@ module Piano
       ART
     end
 
-    # One recorded note, pitched across the keys by `instrument`; the mixer lets the
+    # One note, pitched across the keys by `instrument`; the mixer lets the
     # two hands' notes sound at once.
     sound_driver
     piano = instrument :piano, from: "assets/piano.wav", note: :C4

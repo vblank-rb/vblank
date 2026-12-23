@@ -45,3 +45,8 @@ for interoperability** â€” it is functionally required for a cartridge to boot â
 it is **NOT** covered by the MIT license above. No rights to the Nintendo logo are
 claimed or granted by this project, and Nintendo retains all rights to it. If you
 distribute ROMs built with this tool, you are responsible for your own compliance.
+
+## Artwork by others
+
+`examples/assets/bird.aseprite` is "Pixelart Crow" by MEITdev and is **NOT** covered by the
+MIT license above. `examples/assets/CREDITS.md` has its source and terms.
