@@ -114,6 +114,10 @@ module VBlank
         # of the first place it draws, 0 for one that draws nothing.
         def part_of_piece(own) = (own.each_byte.find(&:positive?) || 0) / bank_places
 
+        # The colours of part +part+ of a picture of several banks, its see-through place left out,
+        # each its fifteen bits.
+        def bank_colors(part) = colors[(part * bank_places) + 1, bank_places - 1].map { |color| color & 0x7FFF }
+
         # The list this picture was drawn from, as a background's recolouring keeps them apart.
         def list_drawn_from = [colors_name, colors]
 

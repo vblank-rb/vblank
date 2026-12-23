@@ -342,7 +342,8 @@ module VBlank
           # The game's code, as sections for the Linker: its data, every routine a run can reach, and
           # the program itself.
           def sections
-            @plan.refuse_unbuildable!(not_lowered_yet: NOT_LOWERED_YET, not_made_yet: NotMadeYet, makes_followed_lists: false)
+            @plan.refuse_unbuildable!(not_lowered_yet: NOT_LOWERED_YET, not_made_yet: NotMadeYet, makes_followed_lists: false,
+                                      makes_poses_of_banks: true)
             # The see-through amounts a Super Nintendo cannot mix: an even half is made, and
             # Picture#refuse_see_through_amounts! refuses another, explaining why.
             refuse_see_through_amounts!

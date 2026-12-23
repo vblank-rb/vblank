@@ -378,6 +378,10 @@ module VBlank
               refuse_unmade!("a picture shown both by a see-through sprite and by another") if mixed.intersect?(solid)
 
               painted = @tile_runs.filter_map(&:picture)
+              # A painted picture is made of its tiles and has no banks.
+              @art.banked_pictures = (@sprite_pictures - painted).select do |name|
+                @cache.image(picture_named(name)).banks_past_one_list?(Art::PLACES)
+              end
               reserve_shared_sprite_art(mixed, painted)
               reserve_list_places_palettes(mixed, painted)
               @sprite_pictures.each_with_index do |name, number|

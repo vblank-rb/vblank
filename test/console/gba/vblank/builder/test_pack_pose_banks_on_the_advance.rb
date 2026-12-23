@@ -52,13 +52,8 @@ class TestPackPoseBanksOnTheAdvance < Minitest::Test
     end
   end
 
-  # Tiles whose first is see-through on its right half, so where the piece of bank 3 sits behind
-  # the piece of bank 1 it shows through, and the entry of bank 1 must hold nothing there.
-  HALF_SEE_THROUGH = Ractor.make_shareable([
-    (0...64).map { |at| (at % 8) < 4 ? 1 + ((at / 8) % 3) : 0 },
-    (0...64).map { |at| 1 + ((at % 8) % 3) }
-  ])
-
+  # Where the piece of bank 3 sits behind a see-through part of the piece of bank 1 it shows
+  # through, and the entry of bank 1 must hold nothing there.
   def test_a_piece_behind_a_see_through_part_of_another_banks_piece_is_drawn_as_the_interpreter_draws_it
     Dir.mktmpdir do |folder|
       program = game_of(folder, tiles: HALF_SEE_THROUGH) do |pack|

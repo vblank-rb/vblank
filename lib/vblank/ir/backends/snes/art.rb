@@ -154,6 +154,10 @@ module VBlank
 
           attr_reader :background_tiles, :sprite_tiles, :grids, :sprite_pictures
 
+          # The names of the game's pictures whose banks each take room in a set of their own, told
+          # before any picture is made so that a refusal can name them (BankedPictureRefusal).
+          attr_writer :banked_pictures
+
           # What a background tile's pixels come to, worked out once a build. A map names the same
           # tile in many cells, and a build is tried several times over (SNES#build), and each time
           # a cell is made its picture was read pixel by pixel again: which colours it draws, and the
@@ -260,6 +264,7 @@ module VBlank
                          background_tiles: false, lean_square_scenes: {}, small_sprite_scenes: [], third_layer: false,
                          shared_held_lists: false, tile_memo: TileMemo.new, painted_screen_room: false)
             @tile_memo = tile_memo
+            @banked_pictures = []
             @shared_held_lists = shared_held_lists
             @held_offsets = {} # whose list => where in its palette it starts, where not at the first place
             @held_owners = {} # [a scene or nil, a palette] => the background whose held lists may share it
@@ -1315,11 +1320,40 @@ module VBlank
           # lie under another, and its tile still needs them.
           def pieced_sprite_picture(name, image, mixed, held, scenes, number)
             given = (squares_here? ? image.pieces : image.small_pieces).reject { |_, _, own| own.bytes.all?(&:zero?) }
-            palettes, palette = sprite_picture_palette(image, mixed, held, scenes)
+            pieces = if banks_past_one_set?(image)
+                       pieces_in_bank_sets(given, image, mixed, scenes)
+                     else
+                       palettes, palette = sprite_picture_palette(image, mixed, held, scenes)
+                       given.flat_map { |dx, dy, own| sprite_pieces_from_places(dx, dy, own, image, palette, held, palettes) }
+                     end
             # Last given first: sprites go into the table back-most first (Lowering::Picture
             # #emit_present_objects), so the piece placed last is the one in front.
-            pieces = given.flat_map { |dx, dy, own| sprite_pieces_from_places(dx, dy, own, image, palette, held, palettes) }.reverse
-            SpritePicture.new(name: name, number: number, width: image.width, height: image.height, pieces: pieces)
+            SpritePicture.new(name: name, number: number, width: image.width, height: image.height, pieces: pieces.reverse)
+          end
+
+          # Whether +image+ is a pose of several banks (Assets::Image#banked?) whose lists together
+          # are longer than one set of colours. Banks short enough to fit one set together (banks of
+          # four colours) are drawn as any picture's colours are, so another list swaps them by
+          # place (`draw_with`, which the builder allows for a list no longer than a set).
+          def banks_past_one_set?(image) = image.banked? && image.colors.length > PLACES
+
+          # The +given+ pieces of a pose of several banks, each piece drawn from a set holding its
+          # own bank's colours: a piece is rows of the sprite table, and each row names its set
+          # (fullsnes, "SNES PPU Sprites (OBJs)", attribute bits 1-3). A piece is of one bank, being
+          # cut from one piece of the frame. The set is asked for with the bank's whole list, so
+          # every piece and pose drawing from a bank takes the same set. No list of the game's
+          # stands in for such a pose's banks (the builder refuses `draw_with`), so no set here
+          # keeps a list's places.
+          def pieces_in_bank_sets(given, image, mixed, scenes)
+            copies = sprite_palette_copies(scenes)
+            sets = {}
+            given.flat_map do |dx, dy, own|
+              part = image.part_of_piece(own)
+              palette = sets[part] ||= allocate_sprite_palette(mixed, scenes || [nil]) do |within|
+                palette_alike_for(copies, image.bank_colors(part).uniq, "sprites", within)
+              end
+              sprite_pieces_from_places(dx, dy, own, image, palette, nil, copies.first)
+            end
           end
 
           # One piece of a game's own, of 8×8 or 16×16, as the pieces it is drawn with, its tiles
@@ -1436,8 +1470,11 @@ module VBlank
           end
 
           def picture_colors_message(what)
+            fix = BankedPictureRefusal.fix_words(what == "sprites" ? @banked_pictures : [],
+                                                 otherwise: "use fewer colours in those pictures",
+                                                 beside: "use fewer colours in the other pictures")
             "The pictures of the #{what} use more colours than a Super Nintendo can show for them. It holds " \
-              "#{PALETTES} sets of #{OWN_COLORS} colours. To fix this, use fewer colours in those pictures."
+              "#{PALETTES} sets of #{OWN_COLORS} colours. #{fix}"
           end
 
           # The palette of +palettes+ whose first places are a run's +colors+ (past place 0) in their

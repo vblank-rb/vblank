@@ -57,6 +57,13 @@ module PackPoseBankColorGames
   OVERLAPPING = FRAME_BYTES * 3
   FRAMES = (frame_of(1, 1) + frame_of(2, 2) + frame_of(1, 3) + frame_of(1, 3, right_x: -4)).freeze
 
+  # Tiles whose first is see-through on its right half, so in the OVERLAPPING frame the piece of
+  # bank 3 behind shows through the right half of the piece of bank 1 in front.
+  HALF_SEE_THROUGH = Ractor.make_shareable([
+    (0...64).map { |at| (at % 8) < 4 ? 1 + ((at / 8) % 3) : 0 },
+    (0...64).map { |at| 1 + ((at % 8) % 3) }
+  ])
+
   # A piece whose bank is counted from the thing's. Some originals keep a piece's bank as a number
   # added to the bank of the object the frame belongs to, wrapping at the console's sixteen banks
   # (GBATEK, "LCD OBJ - OAM Attributes": attribute 2, bits 12-15), unless a bit of the piece says it
@@ -91,11 +98,14 @@ module PackPoseBankColorGames
   TILES_AT = 0x200
   ORIGIN = [8, 8].freeze
 
+  # The copy's five banks of sixteen colours, each colour as its three levels of red, green and
+  # blue. A test whose banks must hold colours no other bank holds gives its own.
+  private def copy_levels = TURNS.flat_map { |turn| MadeUpOriginalLayouts::LEVELS.rotate(turn) }
+
   # The made-up copy, its two tiles +tiles+ (64 places each).
   private def original(folder, tiles: TILES, platform: :genesis)
     tiles = tiles.map(&MadeUpOriginalLayouts::HIGH_HALF_FIRST).join
-    levels = TURNS.flat_map { |turn| MadeUpOriginalLayouts::LEVELS.rotate(turn) }
-    colors = levels.map { |red, green, blue| (red << 1) | (green << 5) | (blue << 9) }.pack("n*")
+    colors = copy_levels.map { |red, green, blue| (red << 1) | (green << 5) | (blue << 9) }.pack("n*")
     copy = "\0".b * (TILES_AT + tiles.bytesize)
     copy[COLORS_AT, colors.bytesize] = colors
     copy[FRAMES_AT, FRAMES.bytesize] = FRAMES
@@ -447,6 +457,70 @@ class TestPackPoseBankColors < Minitest::Test
 
       assert_tile_drawn_in(BANKS[1], screen, 0, 96, 64, "the piece of bank 1, moved")
       assert_tile_drawn_in(BANKS[3], screen, 1, 104, 64, "the piece of bank 3, moved")
+    end
+  end
+
+  # A sprite at (40, 40) of the OVERLAPPING frame as a pose of banks 1 and 3: the piece of bank 1
+  # covers x 40 to 47, the piece of bank 3 behind it x 44 to 51.
+  private def overlapping_game(folder, **how)
+    game_of(folder, **how) do |pack|
+      image :overlapping, tiles: pack[:video], frame: pack[:frames].frame(OVERLAPPING, layout: FRAME), origin: ORIGIN,
+                          colors: pack[:palette], banks: [1, 3]
+      sprite :overlapping, at: [40, 40]
+    end
+  end
+
+  def test_the_front_piece_covers_the_piece_of_another_bank_behind_it
+    Dir.mktmpdir do |folder|
+      screen = game_player.run(overlapping_game(folder), frames: 4).screen
+
+      assert_tile_drawn_in(BANKS[1], screen, 0, 40, 40, "the piece of bank 1, in front")
+      8.times do |row|
+        (4..7).each do |column|
+          place = TILES[1].fetch((row * 8) + column)
+          assert_equal BANKS[3].fetch(place), screen.pixel(44 + column, 40 + row), "the piece of bank 3 past the front one, row #{row}"
+        end
+      end
+    end
+  end
+
+  def test_a_see_through_pixel_of_the_front_piece_shows_the_piece_of_another_bank_behind
+    Dir.mktmpdir do |folder|
+      screen = game_player.run(overlapping_game(folder, tiles: HALF_SEE_THROUGH), frames: 4).screen
+
+      8.times do |row|
+        front = HALF_SEE_THROUGH[0].fetch(row * 8)
+        assert_equal BANKS[1].fetch(front), screen.pixel(40, 40 + row), "the front piece, row #{row}"
+        4.times do |column|
+          behind = HALF_SEE_THROUGH[1].fetch((row * 8) + column)
+          assert_equal BANKS[3].fetch(behind), screen.pixel(44 + column, 40 + row), "the piece behind, shown through, row #{row}"
+        end
+      end
+    end
+  end
+
+  # Turned round, each piece keeps its bank: mirrored, the piece of bank 3 is on the left; upside
+  # down, its rows run the other way.
+  def test_a_mirrored_and_an_upside_down_pose_of_two_banks_keep_each_pieces_bank
+    Dir.mktmpdir do |folder|
+      program = game_of(folder) do |pack|
+        image :mixed, tiles: pack[:video], frame: pack[:frames].frame(IN_TWO_BANKS, layout: FRAME), origin: ORIGIN,
+                      colors: pack[:palette], banks: [1, 3]
+        sprite mirror(:mixed), at: [40, 40]
+        sprite upside_down(:mixed), at: [40, 80]
+      end
+      screen = game_player.run(program, frames: 4).screen
+
+      8.times do |row|
+        8.times do |column|
+          back = (row * 8) + (7 - column)
+          assert_equal BANKS[3].fetch(TILES[1].fetch(back)), screen.pixel(40 + column, 40 + row), "mirrored, bank 3 on the left"
+          assert_equal BANKS[1].fetch(TILES[0].fetch(back)), screen.pixel(48 + column, 40 + row), "mirrored, bank 1 on the right"
+          up = ((7 - row) * 8) + column
+          assert_equal BANKS[1].fetch(TILES[0].fetch(up)), screen.pixel(40 + column, 80 + row), "upside down, bank 1"
+          assert_equal BANKS[3].fetch(TILES[1].fetch(up)), screen.pixel(48 + column, 80 + row), "upside down, bank 3"
+        end
+      end
     end
   end
 

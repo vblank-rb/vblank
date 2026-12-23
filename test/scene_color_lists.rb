@@ -13,6 +13,14 @@ module SceneColorLists
   # The first colour of list +n+, which the top left pixel of its tile shows.
   def first_color(n) = full_list(n)[1]
 
+  # Declare in +builder+ a picture of 8×8 in all fifteen colours of list +n+, and hand back its
+  # name.
+  def declare_full_picture(builder, n)
+    builder.colors(:"full_list#{n}", full_list(n))
+    builder.image(:"full_picture#{n}", width: 8, height: 8, colors: :"full_list#{n}", places: Array.new(64) { |i| 1 + (i % 15) })
+    :"full_picture#{n}"
+  end
+
   # Declare in +builder+ a tile for each list of +numbers+, drawn in all fifteen of its colours, named
   # +prefix+ and a number; the tileset is +prefix+. Hands back a row of a map showing each tile once.
   def declare(builder, prefix, numbers)

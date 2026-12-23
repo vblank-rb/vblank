@@ -296,7 +296,7 @@ module VBlank
               lines = {}
               blocks = SpritePieces.group_rectangles(image, most: PIECE_SQUARES).reverse.map do |dx, dy, columns, rows, squares|
                 part = image.part_of_piece(squares.find { |own| own.each_byte.any?(&:positive?) } || squares.first)
-                line = lines[part] ||= ordered_palette(bank_colors(image, part), taker: bank_taker(taker, part))
+                line = lines[part] ||= ordered_palette(image.bank_colors(part), taker: bank_taker(taker, part))
                 tiles = squares.map { |own| TileBytes.of(own.bytes.map { |place| place.zero? ? 0 : place % image.bank_places }) }
                 Block.new(dx: dx, dy: dy, columns: columns, rows: rows, tiles: tiles, palette: line)
               end
@@ -663,12 +663,6 @@ module VBlank
           # The colours of bank part +part+ of +taker+, a picture of several banks, for a refusal's words. The
           # game numbers its banks itself, so the bank is named by where it stands in `banks:`, not by number.
           def bank_taker(taker, part) = "the colours of the #{BANK_ORDINALS.fetch(part, "#{part + 1}th")} bank in the `banks:` of #{taker}"
-
-          # The colours of bank part +part+ of a picture of several banks (15-bit), its see-through place left
-          # out, as a palette's places hold them.
-          def bank_colors(image, part)
-            image.colors[(part * image.bank_places) + 1, image.bank_places - 1].map { |color| color & 0x7FFF }
-          end
 
           # The colours +image+'s pixels are drawn in, as places of a palette hold them: for a picture of a
           # console's own pieces every piece's, the ones another piece hides too, since each piece keeps

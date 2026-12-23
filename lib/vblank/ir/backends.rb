@@ -9,6 +9,7 @@ require_relative "backends/blocks"
 require_relative "backends/sprite_cut"
 # Must load before sprite_lines, which names its sizes as it loads.
 require_relative "backends/sprite_pieces"
+require_relative "backends/banked_picture_refusal" # What a refusal says of pictures with banks:
 require_relative "backends/sprite_lines"
 require_relative "backends/game_boy_sound"
 require_relative "backends/reference"
