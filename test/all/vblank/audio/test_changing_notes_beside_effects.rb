@@ -156,4 +156,18 @@ class TestChangingNotesBesideEffects < Minitest::Test
 
     assert_includes logged(game, :loudness, frames: 80), [:loudness, 2, 7]
   end
+
+  # The music volume rises on the pass the effect starts, part way up a long note, so the swell's
+  # loudness under it, still climbing, is logged straight after the effect's note.
+  def test_a_swell_under_a_music_volume_raised_as_an_effect_starts_climbs_on
+    game = swelling_beside_effect_game(length: 96) do |pass|
+      music_volume 50 if pass == 1
+      music_volume 80 if pass == 40
+    end
+
+    audio = game_player.run(game, frames: 80).audio
+    effect = audio.index { |entry| entry.first == :sound_effect }
+
+    assert(audio.drop(effect).any? { |entry| entry.first == :loudness && entry[1] == 2 && entry[3] }, "the swell climbs on")
+  end
 end

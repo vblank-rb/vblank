@@ -293,7 +293,7 @@ module VBlank
 
             note_volume = nil
             loudness = [] # what a new note's loudness has just written
-            previous = nil
+            voice_logged = nil # the channel, where the entry before was its [:voice ...]
             effect_voices = 0 # the voices a sound effect holds, a bit each
             fade = nil # the fade the note just logged named
             side = nil # the speaker it plays from
@@ -308,11 +308,11 @@ module VBlank
               end
               if entry.first == :loudness && rising[entry[1]]
                 # A swell's own start only sets where it starts: the voice climbs by itself from there.
-                strike = previous == :voice ? loudness_at(entry[1], entry[2], voicing, song) : swell_strike(entry, voicing, song)
+                strike = voice_logged == entry[1] ? loudness_at(entry[1], entry[2], voicing, song) : swell_strike(entry, voicing, song)
                 strike = heard_from_one_side(strike, sides[entry[1]]) if sides[entry[1]]
                 yield entry, strike
                 loudness = []
-                previous = entry.first
+                voice_logged = nil
                 next
               end
               if entry.first == :wobble
@@ -339,8 +339,8 @@ module VBlank
               if entry.first == :loudness && !entry[1].is_a?(Array) && sides[entry[1]]
                 writes = heard_from_one_side(writes, sides[entry[1]])
               end
-              loudness = entry.first == :loudness && previous == :voice ? writes : []
-              previous = entry.first
+              loudness = entry.first == :loudness && voice_logged == entry[1] ? writes : []
+              voice_logged = entry.first == :voice ? entry[1] : nil
               yield entry, writes
             end
           end
