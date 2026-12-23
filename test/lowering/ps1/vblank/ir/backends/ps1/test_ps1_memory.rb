@@ -17,7 +17,7 @@ class TestPS1Memory < Minitest::Test
     game_loop do
       total = 0
       numbers.each { |number| total += number }
-      numbers.first = numbers.first + 1
+      numbers[0] += 1
     end
   end
 
