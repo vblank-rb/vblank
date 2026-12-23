@@ -4,41 +4,152 @@ module VBlank
   class Builder
     # Tables in groups
     #
-    # A game whose data is more than the console can hold at once keeps each level's tables in a
-    # group of their own, and loads the group of the level it is on. Only the tables of the group
-    # loaded need room, as the console's own games loaded a level's data when the level began and let
-    # the last level's go. On a cartridge every table is always there, so loading costs nothing; on a
-    # PlayStation the groups wait on the disc, and loading one reads it into memory.
+    # For a game with more data than its console can hold in memory at once, such as the maps,
+    # enemies and numbers of many levels. `table_groups` keeps the tables of each level in a
+    # numbered group, and the game loads the group of the level it is on. Only that group
+    # needs room.
     #
-    # ```ruby picture=still
-    # VBlank.game "LEVELS", consoles: %i[gba] do
-    #   screen :bitmap
-    #   forest = table :forest, [2, 4, 6, 8]
-    #   cave = table :cave, [9, 7, 5, 3]
-    #   groups = { 0 => [:forest], 1 => [:cave] }
-    #   levels = table_groups :levels, groups
-    #   # The forest is in; the cave waits.
-    #   levels.load 0
-    #   fill_rect 0, 0, forest[3] * 10, 20, :green
-    #   levels.load 1
-    #   fill_rect 0, 30, cave[0] * 10, 20, :blue
-    #   game_loop {}
+    # A table is a list of numbers that the game reads and never changes, such as the map of a
+    # level: `table :forest, [1, 0, 1]`.
+    #
+    # In this game each level's map is in a group of its own. It shows the forest, and A loads
+    # the cave in its place.
+    #
+    # ```ruby picture=once frames=150 hold=a:75-77
+    # screen :bitmap
+    # forest = table :forest, [
+    #   1, 0, 0, 0, 0, 1,
+    #   0, 0, 1, 0, 0, 0,
+    #   0, 1, 1, 1, 0, 0,
+    #   1, 1, 1, 1, 1, 1
+    # ]
+    # cave = table :cave, [
+    #   1, 1, 1, 1, 1, 1,
+    #   1, 0, 0, 0, 0, 1,
+    #   0, 0, 1, 1, 0, 0,
+    #   1, 1, 1, 1, 1, 1
+    # ]
+    # levels = table_groups :levels, {
+    #   0 => [:forest], 1 => [:cave]
+    # }
+    # level = 0
+    # shown = -1
+    # game_loop do
+    #   level = 1 if pressed(:a)
+    #   if level != shown
+    #     # Load the level's group, then read it.
+    #     levels.load level
+    #     clear_screen :black
+    #     repeat(24) do |at|
+    #       x = (at % 6) * 32 + 24
+    #       y = (at / 6) * 32 + 16
+    #       if level == 0
+    #         if forest[at] == 1
+    #           fill_rect x, y, 30, 30, :green
+    #         end
+    #       elsif cave[at] == 1
+    #         fill_rect x, y, 30, 30, :blue
+    #       end
+    #     end
+    #     shown = level
+    #   end
     # end
     # ```
+    #
+    # A table in a group can be read only while its group is loaded. No group is loaded until
+    # the game loads one. A table in no group is there the whole time.
+    #
+    # A game that reads a table whose group is not loaded is wrong. The game's tests stop
+    # there, with an error that names the table and the `load` to write. A built game does not
+    # check: on a PlayStation it reads the numbers of another group.
+    #
+    # ### What it costs on each console
+    #
+    # * Game Boy Advance, Game Boy Color, Super Nintendo and Sega Genesis: the cartridge
+    #   holds every table in reach the whole time. `load` reads nothing and costs nothing.
+    # * DOS, and a build for a computer: the program holds every table in memory. `load`
+    #   reads nothing and costs nothing.
+    # * PlayStation: the build makes a disc with each group on it. Each set of groups has
+    #   one room in memory, as big as its biggest group. `load` reads the group from the
+    #   disc into that room, at about 300K a second, and the game waits until it is in. The
+    #   music plays on. If the group is in the room already, `load` reads nothing.
     #--
     # A concern of Builder, mixed in so `table_groups` stays a flat DSL verb.
     #++
     module TableGroups
       # Groups tables by level, and returns a handle to say which group is loaded.
       #
-      # A table in no group is there the whole time. A table in a group can be read only while its
-      # group is loaded. Reading it at any other moment is a mistake, and the game stops with a plain
-      # error on every build. No group is loaded until the game loads one.
+      # For a game with more data than its console can hold in memory at once, such as the maps,
+      # enemies and numbers of many levels. `table_groups` keeps the tables of each level in a
+      # numbered group, and the game loads the group of the level it is on. Only that group
+      # needs room.
       #
-      # ```ruby
-      # levels = table_groups :levels, { 0 => [:forest_map, :birds], 1 => [:cave_map, :birds] }
-      # levels.load level              # this level's tables are in; the last level's are gone
+      # A table is a list of numbers that the game reads and never changes, such as the map of a
+      # level: `table :forest, [1, 0, 1]`.
+      #
+      # In this game each level's map is in a group of its own. It shows the forest, and A loads
+      # the cave in its place.
+      #
+      # ```ruby picture=once frames=150 hold=a:75-77
+      # screen :bitmap
+      # forest = table :forest, [
+      #   1, 0, 0, 0, 0, 1,
+      #   0, 0, 1, 0, 0, 0,
+      #   0, 1, 1, 1, 0, 0,
+      #   1, 1, 1, 1, 1, 1
+      # ]
+      # cave = table :cave, [
+      #   1, 1, 1, 1, 1, 1,
+      #   1, 0, 0, 0, 0, 1,
+      #   0, 0, 1, 1, 0, 0,
+      #   1, 1, 1, 1, 1, 1
+      # ]
+      # levels = table_groups :levels, {
+      #   0 => [:forest], 1 => [:cave]
+      # }
+      # level = 0
+      # shown = -1
+      # game_loop do
+      #   level = 1 if pressed(:a)
+      #   if level != shown
+      #     # Load the level's group, then read it.
+      #     levels.load level
+      #     clear_screen :black
+      #     repeat(24) do |at|
+      #       x = (at % 6) * 32 + 24
+      #       y = (at / 6) * 32 + 16
+      #       if level == 0
+      #         if forest[at] == 1
+      #           fill_rect x, y, 30, 30, :green
+      #         end
+      #       elsif cave[at] == 1
+      #         fill_rect x, y, 30, 30, :blue
+      #       end
+      #     end
+      #     shown = level
+      #   end
+      # end
       # ```
+      #
+      # A table in a group can be read only while its group is loaded. No group is loaded until
+      # the game loads one. A table in no group is there the whole time.
+      #
+      # A game that reads a table whose group is not loaded is wrong. The game's tests stop
+      # there, with an error that names the table and the `load` to write. A built game does not
+      # check: on a PlayStation it reads the numbers of another group.
+      #
+      # ### What it costs on each console
+      #
+      # * Game Boy Advance, Game Boy Color, Super Nintendo and Sega Genesis: the cartridge
+      #   holds every table in reach the whole time. `load` reads nothing and costs nothing.
+      # * DOS, and a build for a computer: the program holds every table in memory. `load`
+      #   reads nothing and costs nothing.
+      # * PlayStation: the build makes a disc with each group on it. Each set of groups has
+      #   one room in memory, as big as its biggest group. `load` reads the group from the
+      #   disc into that room, at about 300K a second, and the game waits until it is in. The
+      #   music plays on. If the group is in the room already, `load` reads nothing.
+      #
+      # ### Arguments
       #
       # * `name` - what the groups are called, in errors and reports.
       # * `groups` - each group's tables, as a hash from the group's number to a list of names. A
