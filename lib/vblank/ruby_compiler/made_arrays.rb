@@ -205,7 +205,7 @@ module VBlank
         items = items.map { |item| apart_from_items(item) }
         if @sized
           clear
-          @builder.note_array_made_each_pass(@list.name)
+          note_made_again
           @made_by = @builder.statement_mark.last
           push_all(items)
         else
@@ -219,9 +219,13 @@ module VBlank
         return if empty_for_good?
 
         clear
-        @builder.note_array_made_each_pass(@list.name)
+        note_made_again
         @made_by = @builder.statement_mark.last
       end
+
+      # Tells the build the Array is emptied where its line runs, so it can warn that what the game
+      # adds is lost (IR::Guardrails::Checks::ListInLoop).
+      def note_made_again = @builder.note_array_made_each_pass(@list.name)
 
       # +making+ where the line that makes the Array adds it.
       def push(value, place = nil, making: false)

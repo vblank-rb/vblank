@@ -30,6 +30,9 @@ module VBlank
 
       def guessed? = false
 
+      # A String is made again wherever its line runs, as Ruby's is, so there is nothing to warn of.
+      def note_made_again = nil
+
       # The list of character codes, declared where the game starts.
       def list
         declare if @list.nil?
