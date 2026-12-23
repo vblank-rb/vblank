@@ -480,7 +480,7 @@ module VBlank
       # recorded voice or a drum often has none, so a recording played at a wrong rate would pass
       # them.
       def compare_recorded_pitch
-        @note_pairs.flat_map do |first, second|
+        [*sounding_at_start_pair, *@note_pairs].flat_map do |first, second|
           next list_generated(first) if [first, second].each_with_index.any? { |span, side| generated?(side, span) }
 
           notes = [@sides[0].note_samples(first), @sides[1].note_samples(second)]
@@ -488,6 +488,20 @@ module VBlank
           count = [(seconds.min / RECORDED_STRETCH_SECONDS).floor, 1].max
           Array.new(count) { |at| compare_stretch(first.start, notes, at, count) }.compact
         end
+      end
+
+      # A recording sounding as either begins has no start of its note, and compare_onsets drops
+      # the starts in the first MAX_START_SECONDS then. So it is read as one stretch: from the start
+      # of what both hold to each one's first note start after those.
+      def sounding_at_start_pair
+        return [] if @sides.none?(&:recording_at_start?)
+
+        froms = [[0.0, -@lag].max, [0.0, @lag].max]
+        spans = @sides.zip(froms).map do |side, from|
+          later = side.onsets.find { |at| at > MAX_START_SECONDS }
+          NoteSpan.new(start: from, stop: later || side.seconds)
+        end
+        [spans]
       end
 
       # Whether the generator plays on side +side+ at any moment of the note +span+ starts.
@@ -716,7 +730,7 @@ module VBlank
         # Whether the recording begins with sound in it: its first note started before it did.
         def sounding_at_start?
           first = @samples.first(@hop)
-          return false if first.size < @hop
+          return false if first.size < @hop || envelope.none?(&:positive?) # A silent recording holds no sound
 
           mean = first.sum / first.size
           decibels(Math.sqrt(first.sum { |sample| (sample - mean)**2 } / first.size)) > silence_level
@@ -725,6 +739,9 @@ module VBlank
         # Where the note +span+ starts ends: where it falls silent, or the next note starts, or the
         # recording ends.
         def note_end(span) = span.stop || note_spans.find { |other| other.start > span.start }&.start || seconds
+
+        # Whether the recording begins with sound in it that is not the click of a pop.
+        def recording_at_start? = sounding_at_start? && !pop?(envelope.map { |value| decibels(value) }, 0)
 
         # The samples of the note +span+ starts: to where it falls silent or the next note starts,
         # and no further than where it was last within RECORDED_TAIL_DB of the recording's loudest.

@@ -410,6 +410,20 @@ class TestSoundMatch < Minitest::Test
     refute_match(/same recording/, result.report)
   end
 
+  # A recording that sounds as the comparison starts has no start to be matched at, and is judged
+  # from the start of what both hold.
+  def test_a_recording_sounding_at_the_start_is_judged
+    ours = recorded(cut_in_then_whole(a_recording))
+    low = recorded(cut_in_then_whole(a_recording(cents: -300)))
+    low_at_start_only = recorded(cut_in_then_whole(a_recording(cents: -300), then_whole: a_recording))
+
+    assert_equal 2, SoundMatch.compare(ours, ours, recorded: true).judged
+    assert_includes SoundMatch.compare(ours, low, recorded: true).differences.map(&:kind), :transposed
+    found = SoundMatch.compare(ours, low_at_start_only, recorded: true).differences.select { _1.kind == :transposed }
+
+    assert_equal [true], found.map { _1.at < 0.067 }
+  end
+
   # The second starts late in full, so its note ends late too: both ends of it are brought back.
   def test_a_short_recording_low_and_late_is_still_judged
     ours = recorded(once(a_recording(length: 0.16), at: 0.1))
@@ -522,6 +536,13 @@ class TestSoundMatch < Minitest::Test
     starts = [0, 1, 2].map { ((0.1 + (_1 * start_apart)) * 44_100).round }
     samples = Array.new(starts.last + one.size + 8_820, 0.0)
     starts.each { |from| one.each_with_index { |value, i| samples[from + i] = value } }
+    samples
+  end
+
+  # +one+ cut in at its 2,000th sample from the very start, and then a whole one.
+  def cut_in_then_whole(one, then_whole: one)
+    samples = once(then_whole, at: 0.5)
+    one.drop(2000).each_with_index { |value, i| samples[i] = value }
     samples
   end
 

@@ -244,13 +244,23 @@ module VBlank
       # judged and the game did not name every one of them as such.
       def self.with_unjudged(compared, voices, not_judged)
         mixed = compared.mixed
-        return compared if voices.empty? || mixed.judged.positive? || mixed.not_compared.none?(&:too_short?)
+        return compared if voices.empty? || mixed.judged.positive? || !unjudged_sound?(mixed)
         return compared if voices.all? { |voice| not_judged.key?(voice) }
 
-        found = Diagnostics::SoundMatch::Difference.new(at: mixed.not_compared.first.at, kind: :not_judged, expected: nil, got: voices)
+        at = mixed.not_compared.first&.at || 0.0
+        found = Diagnostics::SoundMatch::Difference.new(at: at, kind: :not_judged, expected: nil, got: voices)
         compared.with(differences: compared.differences + [HeardDifference.new(found: found)])
       end
-      private_class_method :chosen_recording_voices, :recorded_settings, :with_unjudged
+
+      # Whether +mixed+, of a voice with no stretch judged, has sound that ought to have been: a
+      # stretch too short to read, or sound heard with no stretch listed at all. A voice whose every
+      # sound is a chip's noise generator's has nothing to judge.
+      def self.unjudged_sound?(mixed)
+        return mixed.not_compared.any?(&:too_short?) if mixed.not_compared.any?
+
+        never_heard(mixed).nil?
+      end
+      private_class_method :chosen_recording_voices, :recorded_settings, :with_unjudged, :unjudged_sound?
 
       # +compared+ with each voice played alone beside it. A voice that differs is a difference
       # of the comparison too: the mix can hide it.

@@ -11,6 +11,8 @@ class TestHeardRecordingsOnTheSuperNintendo < Minitest::Test
 
   private def recording_voice = :voice4 # Where this console's player puts a game's one sample
 
+  private def late_pass = 72 # Its sound chip starts a recording some frames after the pass that asks
+
   # Two builds that strike the same hiss, after playing it different times before: the chip's noise
   # generator stands elsewhere in its course, so no two of its sounds are alike sample by sample.
   private def noise_game(first_strike)

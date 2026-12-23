@@ -11,6 +11,9 @@ module HeardRecordingTests
 
   RATE = 13_379
 
+  # The pass a sound struck on is first heard in the last moments of the 80 frames heard.
+  private def late_pass = 76
+
   # A made voice, a pulse and breath through a resonator: a sound with no one pitch to read window
   # by window.
   VOICE = Array.new((RATE * 0.35).round) do |i|
@@ -22,14 +25,14 @@ module HeardRecordingTests
   # A quarter tone under RATE.
   FLAT_RATE = (RATE * (2.0**(-50 / 1200.0))).round
 
-  private def recording_game(rate: RATE, samples: VOICE)
+  private def recording_game(rate: RATE, samples: VOICE, at: 20)
     VBlank.build("HEARD", console: console, out: nil, err: nil) do
       enable_sound mix_rate: 13_379
       ha = sample :ha, pcm: samples, rate: rate
       pass = var :pass, 0
       game_loop do
         pass += 1
-        ha.play if pass == 20
+        ha.play if pass == at
       end
     end
   end
@@ -82,6 +85,16 @@ module HeardRecordingTests
 
     assert_predicate accepted, :alike?, VBlank::Testing::HeardAlike.difference_message(accepted)
     assert_match "Not compared", VBlank::Playthroughs::HeardReport.not_compared_lines(accepted).join(" ")
+  end
+
+  # A sound struck as the run ends starts too late to be matched with the other's, so it is not
+  # listed either; its voice was still not judged.
+  def test_a_recording_voice_heard_with_no_stretch_judged_or_listed_fails
+    late = recording_game(at: late_pass)
+    compared = compared_with(late, late)
+
+    assert_equal 0, compared.voices.fetch(recording_voice).mixed.judged
+    assert_includes compared.differences.map { _1.found.kind }, :not_judged, VBlank::Testing::HeardAlike.difference_message(compared)
   end
 
   def test_a_voice_named_as_not_judged_with_no_reason_is_refused
