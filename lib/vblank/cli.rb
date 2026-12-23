@@ -1506,7 +1506,7 @@ module VBlank
       Start a new project. NAME sets only the names of the files and the title.
       It does not set the kind of game. The project has a small example game, a
       ball and a paddle, so that something runs at once. Replace it with your own
-      game. vblank new checkers does not make a game of checkers.
+      game. `vblank new checkers` does not make a game of checkers.
 
       vblank new writes the folder NAME with the example game, a test for it, and
       the files that build it. It writes README.md for you and AGENTS.md for an AI
