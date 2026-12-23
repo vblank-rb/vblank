@@ -378,6 +378,21 @@ module SceneBackgroundGames
     end
   end
 
+  # A background wider than the screen, and one of 32x32 tiles, in a scene never picked. A console
+  # whose build makes neither on a screen still builds these.
+  private def a_long_background_in_a_scene_never_picked
+    wide = Array.new(20) { "#" * 200 }
+    a_field_and_a_scene_never_picked_holding { |game| game.background(:cover, tiles: :blue_set, map: wide) }
+  end
+
+  private def big_tiles_in_a_scene_never_picked
+    a_field_and_a_scene_never_picked_holding do |game|
+      game.image(:big_art, "#" => :blue) { Array.new(32) { "#" * 32 }.join("\n") }
+      game.tiles(:big_set, "#" => :big_art)
+      game.background(:cover, tiles: :big_set, map: %w[## ##])
+    end
+  end
+
   # A background of blue turned or resized in a scene never picked, over a red field. Only the
   # consoles that turn backgrounds play it, from their own folders.
   private def a_resized_background_in_a_scene_never_picked
@@ -999,18 +1014,13 @@ class TestSceneBackgrounds < Minitest::Test
   # A map wider than the screen is brought into view a strip at a time, which the build writes
   # every frame. One never on a screen has no such write, and counts for nothing.
   def test_a_long_background_in_a_scene_never_picked_is_on_no_screen
-    wide = Array.new(20) { "#" * 200 }
-    prog = a_field_and_a_scene_never_picked_holding { |game| game.background(:cover, tiles: :blue_set, map: wide) }
+    prog = a_long_background_in_a_scene_never_picked
 
     assert_equal RED, game_player.run(prog, frames: 4).screen.pixel(*MIDDLE)
   end
 
   def test_a_background_of_big_tiles_in_a_scene_never_picked_is_on_no_screen
-    prog = a_field_and_a_scene_never_picked_holding do |game|
-      game.image(:big_art, "#" => :blue) { Array.new(32) { "#" * 32 }.join("\n") }
-      game.tiles(:big_set, "#" => :big_art)
-      game.background(:cover, tiles: :big_set, map: %w[## ##])
-    end
+    prog = big_tiles_in_a_scene_never_picked
 
     assert_equal RED, game_player.run(prog, frames: 4).screen.pixel(*MIDDLE)
   end
