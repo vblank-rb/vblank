@@ -48,14 +48,13 @@ class TestJSLowering < Minitest::Test
   # Each piece of the game written out says which line of the game made it, once: lines a Ruby loop
   # made one after another from the same line of the game carry that line's comment above the first.
   def test_a_line_the_game_repeats_is_named_once
-    looped_line = nil
+    looped_line = File.readlines(__FILE__).index { |line| line.strip.start_with?("6.times {") } + 1
     source = JS.new.lower(program_of do
       screen :bitmap
       a = 0
       b = 0
       game_loop do
-        looped_line = __LINE__ + 1
-        6.times { a += 1 }
+        6.times { a += 1 } # one line, six statements
         b += 1
       end
     end)
@@ -189,11 +188,8 @@ class TestJSLowering < Minitest::Test
   # Raw machine code in a routine nothing calls never runs, so there is nothing to refuse, as the
   # interpreter refuses them only when it reaches them.
   def test_raw_machine_code_nothing_reaches_is_left_out
-    program = program_of do
-      screen :bitmap
-      func(:unused) { entry { nop } }
-      game_loop { clear_screen :black }
-    end
+    build = VBlank::IR::Build
+    program = build.program(build.func(:unused, build.raw("\0\0\0\0".b)), build.loop_)
 
     refute_includes JS.new.lower(program), "f_unused"
   end
