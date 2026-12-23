@@ -93,7 +93,7 @@ module VBlank
       # first note swells up from silence is passed over: it is first heard at an envelope step, so
       # the write that struck it does not say where its sound starts.
       def self.first_note(program, frames:, sample_rate:, buttons: {})
-        return nil unless program.described_console.name == :gba
+        return nil unless program.described_console.sound_phase_read == :advance
 
         with_core(program) do |core, cartridge|
           core.record_arrivals([first_pass_address(cartridge)])
@@ -140,7 +140,7 @@ module VBlank
 
       # The samples of one envelope period, at +sample_rate+.
       def self.period_samples(program, sample_rate:)
-        beat = program.described_console.name == :gbc ? COLOR : ADVANCE
+        beat = program.described_console.sound_phase_read == :color ? COLOR : ADVANCE
         (beat.period * sample_rate).fdiv(beat.units_a_second).round
       end
 
@@ -183,11 +183,11 @@ module VBlank
       # MOST_SETUP_FRAMES frames has no phase to read, and says so (ArgumentError) rather than
       # leave the desktop build on a phase of its own that the console does not have.
       def self.of(program, sample_rate:)
-        name = program.described_console.name
-        return nil unless %i[gba gbc].include?(name)
+        read = program.described_console.sound_phase_read
+        return nil unless read
 
         with_core(program) do |core, cartridge|
-          name == :gba ? read_advance(core, cartridge, sample_rate) : read_color(core, cartridge, sample_rate)
+          read == :advance ? read_advance(core, cartridge, sample_rate) : read_color(core, cartridge, sample_rate)
         end
       end
 

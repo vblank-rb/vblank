@@ -228,23 +228,19 @@ module VBlank
 
       private_class_method :with_each_voice_alone
 
-      # How loud a Color voice played alone may be, in decibels from full scale, and be silent: the
-      # level of the pop its chip makes as a voice's sound is switched on, measured in libmgba
-      # beside the power-on settling on a voice the game never plays: -68.1737 dB, which is 12.8
-      # samples in 32,768 (SoundMatch's loudness of the pop's 20 ms), held to two places. The
-      # quietest note the chip plays (the wave voice's smallest wave, at a quarter of its volume,
-      # under the lowest main volume that sounds) measures -57.12 dB, 11 dB over it, so a note is
-      # over it (test_gbc_quietest_note.rb); only a click as quiet as that pop is not a note.
-      COLOR_UNUSED_VOICE_DB = -68.17
+      # The level of the Color chip's switch-on pop (see Console::COLOR), asked by the
+      # comparison's tests.
+      COLOR_UNUSED_VOICE_DB = Console::COLOR.unused_voice_db
 
       # What a voice played alone is held to beyond the game's settings: on the Color, from power-on
       # (+starting_after+ nil or 0, since the first SoundMatch::SETTLING_SECONDS of a recording are
       # the chip settling only there), a voice silent on both sides but for its pop is alike
       # (SoundMatch.compare, +silent_below_db+). Asked by the tests of the comparison.
       def self.silent_voice_settings(console:, starting_after:)
-        return {} unless console == :gbc && (starting_after.nil? || starting_after.zero?)
+        silent = Console.for(console).description.unused_voice_db
+        return {} unless silent && (starting_after.nil? || starting_after.zero?)
 
-        { silent_below_db: COLOR_UNUSED_VOICE_DB }
+        { silent_below_db: silent }
       end
 
       # The comparison of two Sides by SoundMatch's rules (+match+ are its settings), the speakers

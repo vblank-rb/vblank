@@ -216,6 +216,7 @@ module VBlank
                               :screen_of_its_own, :largest_list_bytes, :sound_unit_hz, :cycles_a_line,
                               :background_colour_zero_drawn, :save_snapshots_in_save_memory, :mix_rates, :fm_voices,
                               :sound_requests_wait_for_pass_end, :timer_requests_wait_for_pass_end,
+                              :sound_phase_read, :unused_voice_db,
                               :timer_plays_this_frame, :blank_wake_plays_this_frame, :timer_this_frame_plays_at_call, :timer_hears_last_request_alone,
                               :timer_rows_end_with_frame, :sound_timer_rate, :sound_timer_by_default, :frame_rate_wake_from_blank,
                               :mix_lines_before_blank, :sound_walks_every_due_tick, :sound_most_ticks_a_wake) do
@@ -384,6 +385,12 @@ module VBlank
       # :lists, a list for each field, which every console has; :tables, the fields side by side, each
       # read with one index; :records, a record for each thing. A game may name one
       # (`pool :enemy, ..., layout: :tables`); one the console lacks is refused.
+      #
+      # +sound_phase_read+ is how Diagnostics::SoundPhase reads where the console's sound frame sequencer
+      # falls (:advance or :color), or nil where it is not read.
+      #
+      # +unused_voice_db+ is how loud a voice played alone may be, in decibels from full scale, and be
+      # silent: a pop the chip makes as a voice's sound is switched on, or nil where it makes none.
       def initialize(code_cache_bytes: nil, face_fill_skips_outside_window: false, face_fill_by_row_middles: true,
                      pixel_size: 1, shows_bigger_pixels: false, bigger_pixels_fade_areas: false, bigger_pixels_pixelate: false, bigger_pixels_camera: false, pose_lists: :one, sprites_in_blocks: true,
                      voices_read_sound_memory: false, big_background_tiles: false, shown_rows: nil,
@@ -398,6 +405,7 @@ module VBlank
                      timer_hears_last_request_alone: true, timer_rows_end_with_frame: false,
                      sound_timer_rate: nil, sound_timer_by_default: false, frame_rate_wake_from_blank: false, mix_lines_before_blank: 0, sound_walks_every_due_tick: false,
                      sound_most_ticks_a_wake: nil,
+                     sound_phase_read: nil, unused_voice_db: nil,
                      **rest) = super
 
       # Whether a game whose sound driver has a timer can ask for a sound effect with `this_frame:
@@ -513,6 +521,7 @@ module VBlank
     # The Game Boy Advance.
     ADVANCE = Description.new(name: :gba, title: "Game Boy Advance", screen_width: 240, screen_height: 160,
                               sprite_rows_settled: true,
+                              sound_phase_read: :advance,
                               # What a pass asks of its sound waits in a list until the pass ends
                               # (IR::Backends::GBA::SoundRequests).
                               sound_requests_wait_for_pass_end: true, timer_plays_this_frame: false,
@@ -594,6 +603,17 @@ module VBlank
     # background, nothing that turns, lists of four colours, and a clock that counts days. What
     # each verb does on it is Console::ColorAnswers's to say.
     COLOR = Description.new(name: :gbc, title: "Game Boy Color", screen_width: 160, screen_height: 144, narrow_list_slots: true,
+                            sound_phase_read: :color,
+                            # The pop of the Color's chip as a voice's sound is switched on,
+                            # measured in libmgba beside the power-on settling on a voice the game
+                            # never plays: -68.1737 dB, which is 12.8 samples in 32,768
+                            # (SoundMatch's loudness of the pop's 20 ms), held to two places. The
+                            # quietest note the chip plays (the wave voice's smallest wave, at a
+                            # quarter of its volume, under the lowest main volume that sounds)
+                            # measures -57.12 dB, 11 dB over it, so a note is over it
+                            # (test_gbc_quietest_note.rb); only a click as quiet as that pop is not
+                            # a note.
+                            unused_voice_db: -68.17,
                             buttons: %i[a b select start right left up down].freeze, controllers: 1,
                             holds_background_above_row: false, background_box: nil, cells_in_front: true, sprites_over_cells_in_front: false,
                             background_colour_zero_drawn: true,
