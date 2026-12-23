@@ -122,6 +122,7 @@ module VBlank
             @music_cycles = [] # the same for @music
             @own = [] # the game's own sounds on a timer, since the last wait ended: logged after the pass's wakes
             @own_cycles = [] # the same for @own
+            @coming_back_to = Set.new # [place, stack] of each arrival an interrupt will come back to (#record_new_arrival!)
             @call_cycles = [] # the console's clock as the game made each call to start a song or effect this frame
             @call_stamps = [] # each such call a timer game stamped (CallStamp)
             @line_read = @mode_read = nil
@@ -262,10 +263,10 @@ module VBlank
 
           # Reads +arrivals+ (Core#take_arrivals), oldest first, into the log.
           def read(arrivals)
-            arrivals.each do |pc, af, bc, de, hl, _sp, back, handed, cycle|
+            arrivals.each do |pc, af, bc, de, hl, sp, back, handed, cycle|
               @blank_cycles << cycle if pc == Console::GBCHardware::VBLANK_VECTOR
               @arrivals << Arrival.new(pc == Console::GBCHardware::VBLANK_VECTOR ? :blank : :interrupt, cycle) if INTERRUPT_VECTORS.include?(pc)
-              next unless record_new_arrival!(pc, back)
+              next unless record_new_arrival!(pc, sp, back)
 
               entries_before = @entries.size
               music_before = @music.size
@@ -381,19 +382,18 @@ module VBlank
           # An interrupt taken just as the processor reaches an instruction comes back to it, and the
           # emulator records it reached twice, with one run of it. The interrupt shows it itself:
           # the place it will return to, on top of the stack as its vector is reached, is the
-          # instruction just recorded, which has not run yet. So the next arrival there is that
-          # same one. A vector is never an arrival of its own.
-          def record_new_arrival!(pc, back)
+          # instruction just recorded, which has not run yet. So the arrival there with the stack
+          # as it was is that same one. Interrupts nest, so more than one place can be waiting to
+          # be come back to, and an interrupt's own code can reach the same routine, which the
+          # deeper stack tells apart. A vector is never an arrival of its own.
+          def record_new_arrival!(pc, sp, back)
             if INTERRUPT_VECTORS.include?(pc)
-              @coming_back_to = back if back == @last_arrival
+              @coming_back_to << @last_arrival if @last_arrival == [back, sp + 2]
               return false
             end
-            if pc == @coming_back_to
-              @coming_back_to = nil
-              return false
-            end
-            @last_arrival = pc
-            true
+            first = !@coming_back_to.delete?([pc, sp])
+            @last_arrival = [pc, sp]
+            first
           end
 
           # What a note at +address+ in bank +bank+ is found by: its address alone, unless songs are
