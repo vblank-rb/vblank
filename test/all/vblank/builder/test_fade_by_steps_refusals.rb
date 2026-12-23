@@ -45,7 +45,7 @@ class TestFadeByStepsRefusals < Minitest::Test
   end
 
   def test_a_console_that_does_not_make_it_yet_says_so
-    %i[gba snes genesis dos].each do |console|
+    %i[gba snes genesis].each do |console|
       program = VBlank.game("FADE", consoles: [console]) do
         screen :tiled
         image :brick, width: 8, height: 8, data: Array.new(64, :red)

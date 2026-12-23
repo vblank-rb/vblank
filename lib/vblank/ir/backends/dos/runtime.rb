@@ -161,10 +161,11 @@ module VBlank
           # clock, and +area+ whether it holds drawing to an area: a game that does none has none of them.
           def reserve(memory, saves:, clock:, area:, sprites:, walks:, view: false, turned: false, stacked: false, overlaps: false,
                       sound: false, music: false, effects: 0, music_level: false, music_changes: Music::NO_CHANGES, samples: false, chip_logs: false,
-                      real_call: false, extended_art: false, driver_timer: nil)
+                      real_call: false, extended_art: false, driver_timer: nil,
+                      channel_fades: false)
             Flat.reserve(memory, extended_art: extended_art) if real_call
             Overlap.reserve(memory) if overlaps
-            Fades.reserve(memory) if walks
+            Fades.reserve(memory, channel_fades: channel_fades) if walks
             View.reserve(memory) if view
             Sprites.reserve(memory, sprites, turned: turned, stacked: stacked) if sprites.positive?
             ModeX.reserve(memory) if memory.screen.mode == :mode_x
@@ -199,6 +200,7 @@ module VBlank
           # +sprites+ and +view+ are whether the game has sprites over its picture and whether it moves the
           # view over it or shows it in blocks: with either, the player is shown a second picture made from the game's.
           def emit(asm, memory, palette:, starts:, pictures:, saves:, clock:, area:, sprites:, regions:, walks:, view: false,
+                   channel_fades: false,
                    columns: false, fractions: false, frame_begins: nil, bends: nil, lists: false, sorts: false, packs: false, overlaps: false, scenery: nil, sound: false, music_table_at: nil, effects: 0, driver_timer: nil, music_level: false, main_volume: nil, music_changes: Music::NO_CHANGES, samples: nil, extended_art: nil, real_call: !extended_art.nil?)
             second = sprites || view
             starts += whole_screen_area(memory) if area
@@ -215,7 +217,7 @@ module VBlank
             Music.emit(asm, memory, table_at: music_table_at, effects: effects.positive?, timer: driver_timer, level: music_level, changes: music_changes) if music_table_at
             emit_frame(asm, memory, saves, second, walks, frame_begins, scenery: !scenery.nil?, bends: bends, sound: sound,
                                                                         music: !music_table_at.nil?, samples: !samples.nil?)
-            Fades.emit(asm, memory, palette) if walks
+            Fades.emit(asm, memory, palette, channel_fades: channel_fades) if walks
             emit_picture_shown(asm, memory, sprites: sprites, view: view) if second
             emit_keyboard(asm, memory)
             emit_timer(asm, memory)

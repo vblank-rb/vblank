@@ -88,6 +88,12 @@ module VBlank
 
         module_function
 
+        # Whether +program+ fades by steps of a channel (`fade ..., by:` or `back_by:`), so its
+        # runtime carries the code for those four kinds.
+        def channel_fades?(program)
+          program.walk.any? { |node| node.kind == :fade && node.channel_direction }
+        end
+
         # The Walk a `fade` or `tint` node asks for.
         def walk_for(node)
           if node.kind == :fade && node.channel_direction

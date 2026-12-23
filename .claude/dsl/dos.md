@@ -54,7 +54,7 @@ a test fails when the two differ. The Advance's answers are in `.claude/dsl/game
 - `grid` — works: the same as on the Advance.
 - `camera` — works: the same as on the Advance.
 - `redraw_on_change` — works: the same as on the Advance.
-- `fade` — works: `fade` and `tint` change the palette the card shows, so the whole picture changes at once. A fade under a layer (`under:`) is refused: the card's 320 × 200 screen shows each pixel as one of 256 palette colours and cannot mix a faded colour with one that is not. How a fade of part of the screen (`inside:`, `outside:`) is made is decided when that is made: until then the build refuses it and says so. `fade ..., by:` and `back_by:` are not made yet: the build refuses them and says so.
+- `fade` — works: `fade` and `tint` change the palette the card shows, so the whole picture changes at once. A fade under a layer (`under:`) is refused: the card's 320 × 200 screen shows each pixel as one of 256 palette colours and cannot mix a faded colour with one that is not. How a fade of part of the screen (`inside:`, `outside:`) is made is decided when that is made: until then the build refuses it and says so. `fade ..., by:` and `back_by:` move each of red, green and blue by the same number of its 31, in the same palette.
 - `tint` — works: see `fade`.
 - `fade_in` — works: the same as on the Advance.
 - `fade_out` — works: the same as on the Advance.

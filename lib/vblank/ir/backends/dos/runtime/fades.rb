@@ -25,6 +25,13 @@ module VBlank
           # it lacks, and toward a colour it is the two mixed, each share in 256ths. The card's channel is six
           # bits, so each answer is widened as the palette's colours were at the start (Runtime.dac_of).
           #
+          # A `fade ..., by:` or `back_by:` counts a channel's 31 steps in place of a share
+          # (PaletteWalk's four other kinds, Framebuffer#walked_by_channel): `by:` adds or takes
+          # away the steps and stops at the end, `back_by:` holds the channel to a ceiling or a
+          # floor. It is the same walk with less to work out for each channel, since there is
+          # nothing to multiply. The card does no sum on its palette, so the colours are worked out
+          # here as for any fade.
+          #
           # The game's colours are kept beside the code as it is assembled (rt_palette, a word each of fifteen
           # bits), since the card's own palette cannot be read back as what the game named once it has moved.
           module Fades
@@ -39,22 +46,30 @@ module VBlank
             COLOR = 4
             STEPS = 8
             WALK_BYTES = 12
+            # What a fade by a channel's steps does to every channel, a word each (rt_walk_bounds).
+            MOVE = "rt walk move"
+            SPAN = "rt walk span"
+            OUT = "rt walk out"
+            LIFT = "rt walk lift"
 
             module_function
 
-            def reserve(memory)
+            def reserve(memory, channel_fades: false)
               memory.reserve(ASKED, WALK_BYTES)
               memory.reserve(SENT, WALK_BYTES)
               memory.reserve(LEFT, 4)
               memory.reserve(WAITING, 4)
               memory.reserve(BYTES, MOST_COLORS * 3)
+              [MOVE, SPAN, OUT, LIFT].each { |name| memory.reserve(name, 2) } if channel_fades
             end
 
-            def emit(asm, memory, palette)
+            # +channel_fades+ for a game that fades by steps of a channel; another game's channel
+            # routine is built with no test for it.
+            def emit(asm, memory, palette, channel_fades: false)
               emit_ask(asm, memory)
-              emit_work(asm, memory, palette.size)
+              emit_work(asm, memory, palette.size, channel_fades)
               emit_send(asm, memory)
-              emit_channel(asm, memory)
+              emit_channel(asm, memory, channel_fades)
               asm.label("rt_palette")
               palette.each { |color| asm.word(color) }
             end
@@ -72,7 +87,7 @@ module VBlank
 
             # rt_walk_work: the card's bytes worked out from what is asked, if what is asked is not what they
             # were last worked out from, and left waiting to be sent. Changes EAX, EBX, ECX and DX.
-            def emit_work(asm, memory, colors)
+            def emit_work(asm, memory, colors, channel_fades)
               asked = ->(part) { X86.mem(nil, memory[ASKED] + part, size: 32) }
               sent = ->(part) { X86.mem(nil, memory[SENT] + part, size: 32) }
               left = X86.mem(nil, memory[LEFT], size: 16)
@@ -95,6 +110,7 @@ module VBlank
               asm.mov(sent.call(STEPS), :eax)
               asm.mov(sent.call(TOWARD), :ebx)
               asm.mov(sent.call(COLOR), :ecx)
+              asm.call("rt_walk_bounds") if channel_fades
               asm.push(:si)
               asm.push(:di)
               asm.push(:bp)
@@ -156,13 +172,17 @@ module VBlank
             # rt_walk_channel: AL = the card's six bits for the channel in the low five bits of SI, walked as
             # the walk sent says, toward the channel in the low five bits of DI where it is toward a colour.
             # Changes AX, CX, DX and BP.
-            def emit_channel(asm, memory)
+            def emit_channel(asm, memory, channel_fades)
               sent = ->(part) { X86.mem(nil, memory[SENT] + part, size: 16) }
               asm.label("rt_walk_channel")
               asm.mov(:ax, :si)
               asm.and(:ax, 31)
               asm.mov(:cx, sent.call(STEPS))
               asm.mov(:bp, :ax)
+              if channel_fades
+                asm.cmp(sent.call(TOWARD), PaletteWalk::TOWARD_BLACK_BY)
+                asm.jae("rt_walk_channel_counted")
+              end
               asm.cmp(sent.call(TOWARD), PaletteWalk::TOWARD_WHITE)
               asm.je("rt_walk_channel_white")
               asm.ja("rt_walk_channel_color")
@@ -192,7 +212,84 @@ module VBlank
               asm.add(:ax, :bp)
               asm.shr(:ax, 8)
               asm.label("rt_walk_channel_widen")
-              # Five bits to the card's six, the top bit again at the bottom.
+              emit_widen(asm)
+              return unless channel_fades
+
+              emit_counted_channel(asm, memory)
+              emit_bounds(asm, memory)
+            end
+
+            # rt_walk_bounds: what a counted fade does to every channel, worked out once for the
+            # walk. Each channel c is moved (MOVE); where that leaves nought to SPAN, read with no
+            # sign so that one compare finds both ends, it is OUT instead; then LIFT is added. EAX
+            # is how many of the 31 steps it has faded, n (PaletteWalk::ChannelWalk#steps), EBX the
+            # walk's kind.
+            #
+            #                                              MOVE  SPAN     OUT      LIFT
+            #   by: toward black        max(0, c - n)       -n   31       0        0
+            #   by: toward white        min(31, c + n)       n   31       31       0
+            #   back_by: from black     min(c, 31 - n)       0   31 - n   31 - n   0
+            #   back_by: from white     max(c, n)           -n   31       0        n
+            #
+            # Changes CX and DX.
+            def emit_bounds(asm, memory)
+              steps = Graphics::Color::CHANNEL_STEPS
+              store = ->(name, value) { asm.mov(X86.mem(nil, memory[name], size: 16), value) }
+              asm.label("rt_walk_bounds")
+              asm.cmp(:ebx, PaletteWalk::TOWARD_BLACK_BY)
+              asm.jb("rt_walk_bounds_done")
+              asm.mov(:dx, :ax)
+              asm.cmp(:ebx, PaletteWalk::TOWARD_WHITE_BACK_BY)
+              asm.je("rt_walk_bounds_back_white")
+              asm.cmp(:ebx, PaletteWalk::TOWARD_WHITE_BY)
+              asm.je("rt_walk_bounds_by_white")
+              asm.ja("rt_walk_bounds_back_black")
+              asm.neg(:dx) # by: toward black
+              store.call(MOVE, :dx)
+              store.call(SPAN, steps)
+              store.call(OUT, 0)
+              store.call(LIFT, 0)
+              asm.ret
+              asm.label("rt_walk_bounds_by_white")
+              store.call(MOVE, :dx)
+              store.call(SPAN, steps)
+              store.call(OUT, steps)
+              store.call(LIFT, 0)
+              asm.ret
+              asm.label("rt_walk_bounds_back_black")
+              asm.mov(:cx, steps)
+              asm.sub(:cx, :dx)
+              store.call(MOVE, 0)
+              store.call(SPAN, :cx)
+              store.call(OUT, :cx)
+              store.call(LIFT, 0)
+              asm.ret
+              asm.label("rt_walk_bounds_back_white")
+              store.call(LIFT, :dx)
+              asm.neg(:dx)
+              store.call(MOVE, :dx)
+              store.call(SPAN, steps)
+              store.call(OUT, 0)
+              asm.label("rt_walk_bounds_done")
+              asm.ret
+            end
+
+            # The channel in AX moved and held as rt_walk_bounds worked out, then widened here
+            # rather than by a jump to the other kinds' widening, one instruction fewer a channel.
+            def emit_counted_channel(asm, memory)
+              word = ->(name) { X86.mem(nil, memory[name], size: 16) }
+              asm.label("rt_walk_channel_counted")
+              asm.add(:ax, word.call(MOVE))
+              asm.cmp(:ax, word.call(SPAN))
+              asm.jbe("rt_walk_channel_inside")
+              asm.mov(:ax, word.call(OUT))
+              asm.label("rt_walk_channel_inside")
+              asm.add(:ax, word.call(LIFT))
+              emit_widen(asm)
+            end
+
+            # Five bits in AL to the card's six, the top bit again at the bottom, and back.
+            def emit_widen(asm)
               asm.mov(:ah, :al)
               asm.shl(:al, 1)
               asm.shr(:ah, 4)

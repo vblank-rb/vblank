@@ -82,7 +82,8 @@ module VBlank
                     "256 palette colours and cannot mix a faded colour with one that is not. How a fade of part of the " \
                     "screen (`inside:`, `outside:`) is made is decided when that is made: until then the build " \
                     "refuses it and says so. " \
-                    "`fade ..., by:` and `back_by:` are not made yet: the build refuses them and says so."),
+                    "`fade ..., by:` and `back_by:` move each of red, green and " \
+                    "blue by the same number of its 31, in the same palette."),
         tint: works("see `fade`."),
         fade_in: works,
         fade_out: works,

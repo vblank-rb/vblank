@@ -1068,6 +1068,7 @@ module VBlank
     # Backends::DOS.
     DOS = Description.new(name: :dos, title: "DOS", own_build_name: "the DOS build",
                           own_sentence_name: "DOS",
+                          fades_by_channel: true,
                           screen_width: 320, screen_height: 200,
                           buttons: %i[a b select start right left up down r l].freeze, controllers: 1,
                           # A background is pixels in the processor's own picture, so it is held to a box
