@@ -178,6 +178,138 @@ game_loop do
 end
 ```
 
+A game is often many things of one kind that come and go, such as shots. Here a cannon fires by itself. Each shot has a speed of its own, and a shot that leaves the top is taken out, so there is room for the next one.
+
+```ruby picture=loop frames=120
+Shot = Struct.new(:x, :y, :speed)
+
+screen :bitmap, tear_free: true
+shots = Array.new(capacity: 8)
+tick = 0
+
+game_loop do
+  # four shots, then a rest while they fly
+  tick = (tick + 1) % 120
+  if tick % 15 == 1 && tick < 60
+    shots << Shot.new(118, 142, 2 + tick % 4)
+  end
+  shots.each { |shot| shot.y -= shot.speed }
+  shots.delete_if { |shot| shot.y < 0 }
+
+  clear_screen :black
+  draw_rect_at 108, 148, 24, 10, :green
+  shots.each do |shot|
+    draw_rect_at shot.x, shot.y, 4, 6, :yellow
+  end
+end
+```
+
+### With a picture
+
+The game above draws each shot itself. Give the Struct a picture with `drawn_as`, and each thing is shown for you at its `x` and `y`: on the screen when you add it, gone when you take it out. It needs `screen :tiled`. A thing with a picture also knows when it has left the screen, so ask it `off_screen?`.
+
+```ruby picture=loop frames=120
+Shot = Struct.new(:x, :y, :speed) do
+  drawn_as :shot
+end
+
+screen :tiled
+image(:shot, "#" => :yellow) { "########\n" * 8 }
+image(:cannon, "#" => :green) { "########\n" * 8 }
+sprite :cannon, at: [116, 148]
+shots = Array.new(capacity: 8)
+tick = 0
+
+game_loop do
+  tick = (tick + 1) % 120
+  if tick % 15 == 1 && tick < 60
+    shots << Shot.new(116, 140, 2 + tick % 4)
+  end
+  shots.each { |shot| shot.y -= shot.speed }
+  shots.delete_if { |shot| shot.off_screen? }
+end
+```
+
+A thing with a picture can do more: `overlaps?` to test a hit, `move` and `clamp_to_screen`, and the Array can stop its things at walls with `blocked_by`. The reference pages `ArrayOfThings` and `Thing` tell each of these.
+
+### When the Array is full
+
+The console sets the room aside before the game starts, so a full Array cannot grow. If you add to it anyway, the game stops and names the Array. When that can happen in your game, choose what gives way, and write it in one line.
+
+In the two lines below, the 8 is the number in the Array's `capacity: 8`.
+
+| What happens to a full Array | Write |
+| --- | --- |
+| The game stops (what you get if you write nothing) | `shots << Shot.new(116, 140, 3)` |
+| The oldest goes, and the new one is added | `shots.shift if shots.size == 8` on the line before the `<<` |
+| The new one is left out | `shots << Shot.new(116, 140, 3) if shots.size < 8` |
+
+The oldest one going is what you want for sparks and smoke. Leaving the new one out is what you want for shots that must not vanish while they fly.
+
+### Facing and animation
+
+Give `drawn_as` a list of pictures for a direction, and `rate:` for how many frames each one stays up. You only need to draw them facing right: facing left is the same pictures in a mirror. Then tell each thing which way it faces.
+
+```ruby picture=loop frames=128
+Walker = Struct.new(:x, :y, :step) do
+  drawn_as facing: { right: [:stride, :stand] },
+           rate: 8
+end
+
+screen :tiled
+image(:stand, "#" => :white, "." => :transparent) do
+  %w[..##.... ..###... ..##.... .####...
+     ..##.#.. ..##.... ..##.... ..###...]
+    .join("\n")
+end
+image(:stride, "#" => :white, "." => :transparent) do
+  %w[..##.... ..###... ..##.... .#####..
+     #.##.... ..##.... .#..#... #....##.]
+    .join("\n")
+end
+walkers = Array.new(capacity: 2)
+walkers << Walker.new(40, 60, 1)
+walkers << Walker.new(104, 90, -1)
+
+game_loop do
+  walkers.each do |walker|
+    walker.x += walker.step
+    walker.step = -1 if walker.x >= 104
+    walker.step = 1 if walker.x <= 40
+    walker.face :right if walker.step > 0
+    walker.face :left if walker.step < 0
+  end
+end
+```
+
+### Making a big one smaller
+
+Each field of each thing takes room, and a console has little of it. A game with many things can ask for less. `narrow :x, :y` in the Struct keeps those fields in half the room, for numbers from -32768 to 32767. `narrow speed: :byte` keeps one in a quarter of the room, for numbers from -128 to 127. A number too big for its field keeps only its low part, so 200 in a `:byte` reads as -56.
+
+```ruby
+Shot = Struct.new(:x, :y, :speed) do
+  narrow :x, :y, speed: :byte
+end
+
+screen :bitmap, tear_free: true
+shots = Array.new(capacity: 100)
+
+game_loop do
+  if pressed(:a) && shots.size < 100
+    shots << Shot.new(118, 150, 3)
+  end
+  shots.each { |shot| shot.y -= shot.speed }
+  shots.delete_if { |shot| shot.y < 0 }
+
+  clear_screen :black
+  shots.each do |shot|
+    draw_rect_at shot.x, shot.y, 4, 6, :yellow
+  end
+end
+```
+
+An Array of numbers takes `width: :half` or `width: :byte` in the same way: `Array.new(capacity: 100, width: :byte)`.
+
 ## A class of your own
 
 Split a bigger game into classes. The drawing words belong to the game, so hand your object the game, which is `self` inside the block, and call them on it.
