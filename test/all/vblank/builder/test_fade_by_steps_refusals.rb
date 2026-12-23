@@ -12,7 +12,7 @@ class TestFadeByStepsRefusals < Minitest::Test
       background :field, tiles: :ground, map: ["#" * 32] * 32
       level = var :level, 0
       game_loop { instance_exec(level, &block) }
-    end.build_rom(console: console, profile: false)
+    end.build_rom(console: console, profile: false, err: nil)
   end
 
   private def assert_refused(phrase, &block)
