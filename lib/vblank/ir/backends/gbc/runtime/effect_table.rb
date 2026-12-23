@@ -347,7 +347,7 @@ module VBlank
               asm.xor_a(:a)
               asm.load([:hli], :a)
               asm.inc(:hl)
-              asm.load(:a, memory.reserved?(Music::EFFECTS_STARTING) ? Effects::STARTED_THIS_FRAME : 1)
+              asm.load(:a, memory.reserved?(Music::EFFECTS_STARTING) ? Effects::JUST_STARTED : 1)
               asm.load([:hli], :a) # RUNNING
               asm.xor_a(:a)
               (STATE_STRIDE - Effects::FRAME).times { asm.load([:hli], :a) }

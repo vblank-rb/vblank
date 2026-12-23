@@ -31,7 +31,7 @@ module VBlank
             RUNNING = 2
             # What RUNNING holds, with the effects on a timer, on the frame an effect starts: the tick's
             # passes leave it, and it moves on from the next frame's ticks (Reference::Player#advance).
-            STARTED_THIS_FRAME = 2
+            JUST_STARTED = 2
             FRAME = 3 # 16 bits
             CURSORS = 5 # Each part's next note, 16 bits each
             STATE_BYTES = CURSORS
@@ -233,7 +233,7 @@ module VBlank
             # voices go; and sounding, each part plays its note whose frame this is, on the voice its
             # rank lets it take. With the effects on a timer, one asked for is started by a pass of its
             # own, at once (Music::EFFECTS_STARTING), which plays nothing else, and left by the tick's passes
-            # of that frame (STARTED_THIS_FRAME).
+            # of that frame (JUST_STARTED).
             # Inline, for an effect not asked for, HL at its RUNNING, with the effects on a timer: in the pass
             # that starts what was asked for, nothing played, and one started on the frame before marked as
             # an ordinary one sounding; in a tick's pass, one started this frame left as it is. Goes on at
@@ -243,14 +243,14 @@ module VBlank
               asm.and_a(:a)
               asm.jump_relative(:z, ticking)
               asm.load(:a, [:hl])
-              asm.cp_a(STARTED_THIS_FRAME)
+              asm.cp_a(JUST_STARTED)
               asm.ret(:nz)
               asm.load(:a, 1)
               asm.load([:hl], :a)
               asm.ret
               asm.label(ticking)
               asm.load(:a, [:hl])
-              asm.cp_a(STARTED_THIS_FRAME)
+              asm.cp_a(JUST_STARTED)
               return asm.ret(:z) unless memory.reserved?(Music::STARTED_MOVE_ON)
 
               # On a driver's interrupt, a tick on a later interrupt than the first moves it on.
@@ -287,7 +287,7 @@ module VBlank
               asm.xor_a(:a)
               asm.load([at + ASKED], :a)
               asm.load(:hl, at + RUNNING)
-              asm.load(:a, timed ? STARTED_THIS_FRAME : 1)
+              asm.load(:a, timed ? JUST_STARTED : 1)
               asm.load([:hli], :a)
               asm.xor_a(:a)
               (2 + (2 * effect.parts.length)).times { asm.load([:hli], :a) }

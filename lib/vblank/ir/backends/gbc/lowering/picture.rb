@@ -689,7 +689,7 @@ module VBlank
                   holdings.each_with_index do |holding, i|
                     next unless holding.length > 1
 
-                    another = fresh("not_this_pose")
+                    another = fresh("next_pose")
                     jump_unless(Build.binop(:==, pose, Build.int(i)), another)
                     emit_group_up_check(slots, ints.call(holding), check, pose, asked, fine: another)
                   end
@@ -1371,7 +1371,7 @@ module VBlank
                 next yield(bg) unless bg.scene
                 next unless @scenes.key?(bg.scene) # a scene nothing hands over to is never up
 
-                other = fresh("not_this_scene")
+                other = fresh("next_scene")
                 jump_unless(Build.binop(:==, Build.var_ref(@scene), Build.int(@scenes.fetch(bg.scene))), other)
                 yield bg
                 @asm.label(other)
