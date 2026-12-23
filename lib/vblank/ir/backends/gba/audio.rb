@@ -878,7 +878,12 @@ module VBlank
           end
 
           # A game with a timer's handler can ask for sounds while it sleeps; no other can.
-          def prepare_sleep_publishing(program) = @handlers_run_in_sleep = IR::Nodes::OnTimer.of(program).any?
+          def prepare_sleep_publishing(program)
+            @handlers_run_in_sleep = IR::Nodes::OnTimer.of(program).any?
+            return unless @requests && driver_on_blank?
+
+            @requests.stamps = @handlers_run_in_sleep || IR::Tunes.requests_at_rows?(program)
+          end
 
           # 1 while the game sleeps at the end of a pass. A timer's handler runs through the sleep,
           # and what it asks then is part of that pass, so the blank that ends it publishes it too.

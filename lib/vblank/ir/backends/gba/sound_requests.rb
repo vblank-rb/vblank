@@ -74,6 +74,10 @@ module VBlank
           # The program wakes on +clock+, a sound driver's timer. Set before anything is emitted.
           attr_writer :clock
 
+          # False where every published request is due at the next wake, so none needs a moment: the
+          # wakes fall on blanks, and nothing asks for a screen row or from a handler that waits.
+          attr_writer :stamps
+
           # The variables to set as the game starts.
           def emit_setup
             store_number(ASKED, 0)
@@ -163,6 +167,8 @@ module VBlank
           end
 
           private
+
+          def stamps? = @clock && @stamps != false
 
           def call_send = @placement.emit_call_cold_routine(SEND)
 
@@ -259,7 +265,7 @@ module VBlank
             e.emit(ASM.cmp_imm(ACC, 0))
             e.emit_branch(:bcond, none, cond: :eq)
             emit_hold_off_interrupts
-            emit_stamp_unpublished if @clock
+            emit_stamp_unpublished if stamps?
             @primitives.load_var(ACC, ASKED)
             @primitives.store_var(ACC, PUBLISHED)
             emit_let_interrupts_back
@@ -439,7 +445,7 @@ module VBlank
             done = e.gensym
             e.place_label(PICK_UP)
             e.emit(ASM.push(4, 5, 6, LR))
-            if @clock
+            if stamps?
               emit_count_due
               # A wake with requests waiting for a later one takes none off and moves nothing.
               e.emit(ASM.cmp_imm(4, 0))
