@@ -95,6 +95,17 @@ module VBlank
         RubyGBAEmulator::Core
       end
 
+      # Runs the block, which loads or starts the emulator of a folder of this gem. What that
+      # cannot load is an emulator that is missing, in the words the folder's code gave.
+      def raise_load_errors_as_missing
+        yield
+      rescue Missing
+        raise
+      rescue LoadError => e
+        raise Missing, e.message
+      end
+      private_class_method :raise_load_errors_as_missing
+
       # The Super Nintendo's emulator is a gem of its own too, ruby-snes-emulator: bsnes, built as a
       # libretro core with a patch that hands over the console's memories, played through a small C
       # extension of the gem's own, so a cartridge plays in any Ractor. It is loaded the same way,
@@ -116,7 +127,7 @@ module VBlank
         end
 
         $LOAD_PATH.unshift(lib) unless $LOAD_PATH.include?(lib)
-        require "ruby_snes_emulator"
+        raise_load_errors_as_missing { require "ruby_snes_emulator" }
         true
       end
 
@@ -126,7 +137,7 @@ module VBlank
       # RAM is kept in a .srm file in +save_dir+.
       def open_snes(rom_path, save_dir: nil)
         load_snes!
-        RubySNESEmulator::Core.new(rom_path, save_dir: save_dir)
+        raise_load_errors_as_missing { RubySNESEmulator::Core.new(rom_path, save_dir: save_dir) }
       end
 
       # The Sega Genesis's emulator is a gem of its own too, ruby-genesis-emulator: Genesis Plus GX,
@@ -151,7 +162,7 @@ module VBlank
         end
 
         $LOAD_PATH.unshift(lib) unless $LOAD_PATH.include?(lib)
-        require "ruby_genesis_emulator"
+        raise_load_errors_as_missing { require "ruby_genesis_emulator" }
         true
       end
 
@@ -161,7 +172,9 @@ module VBlank
       # core is told to keep its files.
       def open_genesis(rom_path, save_dir: nil, settings: {})
         load_genesis!
-        RubyGenesisEmulator::Core.new(rom_path, save_dir: save_dir, settings: settings)
+        raise_load_errors_as_missing do
+          RubyGenesisEmulator::Core.new(rom_path, save_dir: save_dir, settings: settings)
+        end
       end
 
       # The PlayStation's emulator is a gem of its own too, ruby-ps1-emulator: Beetle PSX, built as a
@@ -185,7 +198,7 @@ module VBlank
         end
 
         $LOAD_PATH.unshift(lib) unless $LOAD_PATH.include?(lib)
-        require "ruby_ps1_emulator"
+        raise_load_errors_as_missing { require "ruby_ps1_emulator" }
         true
       end
 
@@ -196,7 +209,9 @@ module VBlank
       # OpenBIOS, the free BIOS the core carries, and the program starts at power-on with no BIOS run.
       def open_ps1(exe_path, save_dir: nil, bios: nil)
         load_ps1!
-        RubyPS1Emulator::Core.new(exe_path, save_dir: save_dir, bios: bios)
+        raise_load_errors_as_missing do
+          RubyPS1Emulator::Core.new(exe_path, save_dir: save_dir, bios: bios)
+        end
       end
 
       # The setting that names a player's own PlayStation BIOS, dumped from their console. Nothing
@@ -238,7 +253,7 @@ module VBlank
         end
 
         $LOAD_PATH.unshift(lib) unless $LOAD_PATH.include?(lib)
-        require "ruby_dos_emulator"
+        raise_load_errors_as_missing { require "ruby_dos_emulator" }
         true
       end
 
@@ -250,7 +265,9 @@ module VBlank
       # the program waits at its start until the core's gate is released.
       def open_dos(program_path, hold: false, in_place: false)
         load_dos!
-        RubyDOSEmulator::Core.new(program_path, hold: hold, in_place: in_place)
+        raise_load_errors_as_missing do
+          RubyDOSEmulator::Core.new(program_path, hold: hold, in_place: in_place)
+        end
       end
 
       # ### Which build of each emulator is loaded
