@@ -357,19 +357,19 @@ module VBlank
 
           # A sentence for each voice whose last note slides (ChipWrites.sliding_after) whose
           # registers are not what the shared model says by now (ChipWrites::SlidingVoice#tone_after),
-          # counted in the wakes the Z80 had made since the wake that struck it (as
-          # #falling_difference counts a fall), or, on a clock that does not wake once a frame, in
-          # the frames due on those wakes (Audio::ShapeClock). The interpreter logs a slide only as
-          # the voice entry's slide, never a pitch a frame, so the tone is held to Audio::PitchSlide
-          # itself. A voice the slide switched off must hold silence.
-          def sliding_difference(entries, voicing, psg, wakes)
+          # counted in the wakes made since the wake that struck it, by the Z80 or by the 68000's
+          # timer, or, on a clock that does not wake once a frame, in the frames due on those wakes
+          # (Audio::ShapeClock). The interpreter logs a slide only as the voice entry's slide, never
+          # a pitch a frame, so the tone is held to Audio::PitchSlide itself. A voice the slide
+          # switched off must hold silence.
+          def sliding_difference(entries, voicing, psg, wakes, struck_in)
             return [] unless wakes
 
-            struck_in = z80_wakes_started_at_entries
             ChipWrites.sliding_after(entries, voicing).filter_map do |voice, sliding|
               woken = struck_in.fetch(sliding.entry)
-              # The word of each frame due on the wakes from the strike's on has been read, the
-              # first on the strike's own.
+              # The word of each frame due on the wakes from the one the slide counts from has been
+              # read, the first on that one. Before any has (-1: a note struck between wakes, or
+              # on a wake with no frame due) the voice holds what it was struck with.
               since = @shape_step ? frames_due_on_wakes(woken, wakes) - 1 : wakes - woken
               unit = @shape_step ? "frames" : "wakes"
               expected = sliding.tone_after(since)
@@ -403,6 +403,8 @@ module VBlank
             stop = ChipWrites.misnamed_stop(logged_entries, voicing)
             return "entry #{stop + 1} of the sound log: the cartridge stopped #{logged_entries[stop][1].inspect}, not the tune playing" if stop
 
+            slide_wakes = slide_wakes_at_chip_reads
+            struck_in = wakes_begun_at_entries
             chip_reads.each_with_index do |(logged, (psg, fm)), i|
               wrong = ChipWrites.after(logged_entries.take(logged), voicing).filter_map do |(chip, register), value|
                 got = chip == :psg ? psg.fetch(register) : fm.getbyte(register)
@@ -410,7 +412,7 @@ module VBlank
               end
               wrong += falling_difference(logged_entries.take(logged), voicing, psg, song_ticks_at_chip_reads.fetch(i))
               wrong += fading_difference(logged_entries.take(logged), voicing, psg, song_ticks_at_chip_reads.fetch(i), wakes_at_chip_reads.fetch(i))
-              wrong += sliding_difference(logged_entries.take(logged), voicing, psg, wakes_at_chip_reads.fetch(i))
+              wrong += sliding_difference(logged_entries.take(logged), voicing, psg, slide_wakes.fetch(i), struck_in)
               return "the wait at the end of pass #{i + 1}: the sound chips: #{wrong.join(', ')}" unless wrong.empty?
             end
             nil

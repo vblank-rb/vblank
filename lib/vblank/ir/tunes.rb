@@ -319,6 +319,23 @@ module VBlank
       # needs its own number here.
       COUNTED_A_FRAME = 274
 
+      # The pitch counts a note that slides by +slide+ steps through in each frame from its strike
+      # (frame 0), from +count+: a list a frame (Audio::PitchSlide#counts_until_still), a nil among
+      # them where the voice switches itself off. A frame is COUNTED_A_FRAME 256ths of a 64th, which
+      # is that many 128ths once shifted down seven places. A checked run holds a console that steps
+      # slides itself to this.
+      def slide_counts_by_frame(slide, count)
+        ticks = ->(frame) { (frame * COUNTED_A_FRAME) >> 7 }
+        counts = slide.counts_until_still(count)
+        frames = [counts.first.nil? ? counts.shift(1) : []]
+        (1..).each do |frame|
+          break if counts.empty?
+
+          frames << counts.shift((ticks.call(frame) / slide.every) - (ticks.call(frame - 1) / slide.every))
+        end
+        frames
+      end
+
       # How loud a note struck at +volume+ that fades by itself (Audio::NoteFade) is +frames+ frames
       # after the frame it was struck on: a step of loudness down every +step+ 64ths of a second,
       # counted COUNTED_A_FRAME 256ths of a 64th a frame, the first step no sooner than a frame

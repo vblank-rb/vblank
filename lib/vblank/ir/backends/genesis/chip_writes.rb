@@ -256,33 +256,14 @@ module VBlank
           def slide_frequency(count) = SQUARE_CLOCK / (VBlank::Audio::PitchSlide::COUNT_TOP - count)
           def slide_count(frequency) = VBlank::Audio::PitchSlide::COUNT_TOP - (SQUARE_CLOCK / frequency).round
 
-          # What the voice's pitch count is at each frame of a sliding note: for each frame from the
-          # strike (frame 0), the counts the slide steps through in it
-          # (Audio::PitchSlide#counts_until_still),
-          # a nil among them where the voice switches itself off. A frame is
-          # IR::Tunes::COUNTED_A_FRAME 256ths of a 64th, which is that many 128ths once shifted
-          # down seven places, the way SongTable#slide_record counts the Advance's. The interpreter
-          # logs a slide only as the voice entry's slide, never a pitch a frame, so this shared
-          # model is what the Z80's tone is held to.
-          def slide_frames(slide, count)
-            ticks = ->(frame) { (frame * IR::Tunes::COUNTED_A_FRAME) >> 7 }
-            counts = slide.counts_until_still(count)
-            frames = [counts.first.nil? ? counts.shift(1) : []]
-            (1..).each do |frame|
-              break if counts.empty?
-
-              frames << counts.shift((ticks.call(frame) / slide.every) - (ticks.call(frame - 1) / slide.every))
-            end
-            frames
-          end
-
           # The table's record of a note of +frequency+ Hz that slides: one word for each frame from
           # the strike, the voice's length of wave (1 to PSG_TOP) where the frame moves it, nought
           # where it moves nothing, SLIDE_SILENCE where the voice switches itself off. Frames at the
           # end that write what the frame before wrote are left off, and the voice holds what it has
-          # after the last.
+          # after the last. The interpreter logs a slide only as the voice entry's slide, never a
+          # pitch a frame, so these words are what a player's tone is held to.
           def slide_words(frequency, slide)
-            words = slide_frames(slide, slide_count(frequency)).map do |taken|
+            words = IR::Tunes.slide_counts_by_frame(slide, slide_count(frequency)).map do |taken|
               if taken.empty? then 0
               elsif taken.include?(nil) then SLIDE_SILENCE
               else tone_length(slide_frequency(taken.last))

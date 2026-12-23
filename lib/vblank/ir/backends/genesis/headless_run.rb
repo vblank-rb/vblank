@@ -63,6 +63,13 @@ module VBlank
           # any other game. What the player steps a wake at a time, a slide's pitch, depends on it.
           attr_reader :wakes_at_chip_reads
 
+          # For each of #chip_reads, how many wakes of whichever processor plays the songs had
+          # stepped its slides by then (frames of the player, where the blanks step them), for a
+          # checked run to know how far a slide has got. Nil where that is not known.
+          def slide_wakes_at_chip_reads
+            wakes_at_chip_reads.zip(@wakes_68000_at_chip_reads).map { |z80, on_68000| z80 || on_68000 }
+          end
+
           # What was heard: the loudest sample in each screen frame from power-on, left or right, as
           # a number from 0 to 32768. A frame is the finest it sees.
           attr_reader :loudest_each_frame
@@ -287,13 +294,21 @@ module VBlank
           def sound? = @places.runtime.key?(Runtime::Sound::LOGGED)
 
           # Starts the emulator recording the sound's routines (SoundClock) in a game on a driver's
-          # timer.
+          # timer, and each frame of the player in a game whose songs slide with no timer.
           def start_sound_clock
-            return unless sound? && on_timer?
+            return unless sound?
+            return watch_music_frames unless on_timer?
 
             @sound_clock = SoundClock.new(@places.code)
             @core.watch_arrivals(@sound_clock.addresses)
             @core.take_sound_writes # starts the log
+          end
+
+          def watch_music_frames
+            return if z80_plays? || !@places.code.key?("rt_music_slides")
+
+            @frame_clock = SoundClock.new(@places.code, SoundClock::FRAME_KINDS)
+            @core.watch_arrivals(@frame_clock.addresses)
           end
 
           # Whether the Z80 plays this game's songs (Runtime::ClockPlayer), so the sound log is the
@@ -316,6 +331,16 @@ module VBlank
             @chip_reads << [entries, [@core.psg_registers, @core.fm_registers.dup]]
             @song_ticks_at_chip_reads << song_ticks
             @wakes_at_chip_reads << wakes
+            @wakes_68000_at_chip_reads << (wakes_stepped_on_the_68000 unless wakes)
+          end
+
+          # The wakes the 68000 has played: its timer's, or nil where it is part way through one
+          # (the wait plays wakes outside the interrupts), or else the frames its player has run.
+          # Nil where neither is watched.
+          def wakes_stepped_on_the_68000
+            return @frame_clock&.count(:wake) unless @sound_clock
+
+            @sound_clock.count(:wake) if @sound_clock.count(:wake) == @sound_clock.count(:wake_returns)
           end
 
           def z80_song_ticks_walked = @z80_arrivals.count { |arrival| arrival.kind == :song_tick }
@@ -323,8 +348,27 @@ module VBlank
           # The wakes the Z80 has finished stepping its song through (the end of :song_tick).
           def z80_wakes_stepped = @z80_arrivals.count { |arrival| arrival.kind == :wake_stepped }
 
+          # The wake a slide struck by each entry of the sound log counts from, in order, among the
+          # Z80's, the 68000's timer's, or the frames its player has run: the wake that made the
+          # entry, or the next one for an entry made between two wakes, as a `now: true` call
+          # makes (Runtime::Music, rt_music_play_now).
+          def wakes_begun_at_entries
+            return z80_wakes_started_at_entries if z80_plays?
+
+            clock = @sound_clock || @frame_clock or return []
+            wakes = 0
+            inside = false
+            clock.arrivals.each_with_object([]) do |arrival, counted_from|
+              case arrival.kind
+              when :wake then wakes, inside = wakes + 1, true
+              when :wake_returns then inside = false
+              when :entry then counted_from << (inside ? wakes : wakes + 1)
+              end
+            end
+          end
+
           # The number of wakes the Z80 had begun stepping its song through when it made each entry
-          # of its sound log, in order: the wake a note struck in is the one a slide counts from.
+          # of its sound log, in order.
           def z80_wakes_started_at_entries
             wakes = 0
             @z80_arrivals.each_with_object([]) do |arrival, begun|
@@ -896,6 +940,7 @@ module VBlank
           # those read the buttons the script gave for it.
           def start_run(_program)
             @sound_clock = nil
+            @frame_clock = nil
             @z80_driver = nil
             @z80_arrivals = []
             @z80_batch_tags = []
@@ -919,6 +964,7 @@ module VBlank
             @chip_reads = []
             @song_ticks_at_chip_reads = []
             @wakes_at_chip_reads = []
+            @wakes_68000_at_chip_reads = []
             @loudest_each_frame = []
             @sound_made = []
           end
@@ -1036,7 +1082,7 @@ module VBlank
             @frames_played += 1
             decide_buttons unless @frames_played == 1
             @core.run_frame
-            @sound_clock&.read(*@core.take_arrivals)
+            (@sound_clock || @frame_clock)&.read(*@core.take_arrivals)
             read_z80_log
             @sound_clock&.read_sound_writes(*@core.take_sound_writes(timed: true))
             sound = @core.take_audio

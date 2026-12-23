@@ -57,12 +57,22 @@ module VBlank
             "rt_sound_log_held" => :entry # an entry is put in the sound log
           }.freeze
 
-          # +code+ is where each label of the cartridge went (Places#code).
-          def initialize(code)
-            @kinds = KINDS.filter_map { |label, kind| [code.fetch(label), kind] if code.key?(label) }.to_h
+          # What a game whose songs are stepped by the blanks is watched for, to check its slides:
+          # each frame of the player is its wake, over where the voices' fades begin, and each
+          # entry of the sound log.
+          FRAME_KINDS = { "rt_music_frame" => :wake, "rt_sound_fades" => :wake_returns, "rt_sound_log" => :entry }.freeze
+
+          # +code+ is where each label of the cartridge went (Places#code), and +kinds+ the routines
+          # watched.
+          def initialize(code, kinds = KINDS)
+            @kinds = kinds.filter_map { |label, kind| [code.fetch(label), kind] if code.key?(label) }.to_h
             @arrivals = []
+            @counts = Hash.new(0)
             @sound_writes = []
           end
+
+          # How many arrivals of +kind+ there have been.
+          def count(kind) = @counts[kind]
 
           # Every arrival so far, oldest first.
           attr_reader :arrivals
@@ -83,7 +93,11 @@ module VBlank
                                   "#{dropped}; play fewer frames to check the order of the wakes"
             end
 
-            records.each { |address, clock| @arrivals << Arrival.new(@kinds.fetch(address), clock) }
+            records.each do |address, clock|
+              kind = @kinds.fetch(address)
+              @arrivals << Arrival.new(kind, clock)
+              @counts[kind] += 1
+            end
             self
           end
 
