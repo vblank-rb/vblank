@@ -30,6 +30,21 @@ module VBlank
         # > `fast: false`, or remove `fast: true` from a routine, a scene or a `save_data`
         # > record that matters less.
         #
+        # Where most of the loop's code is copies of the same few lines, the message names the
+        # line in place of that advice. The build writes out a `times` or `each` loop of 64
+        # rounds or fewer, one copy for each round, so one loop inside another is thousands of
+        # lines of code:
+        #
+        # > Most of that code is copies. The line at <file>:<number> is in it <number> times.
+        # > The build writes out a `times` or `each` loop of 64 rounds or fewer, one copy for
+        # > each round, and a method puts a copy at each call. If a `times` loop makes the
+        # > copies, write `repeat(n) do |i|` in place of `n.times do |i|`. If an `each` loop
+        # > makes them, write `repeat(n) do |i|` and read each item as `things[i]`. If the
+        # > build then asks for a bigger room, add the `rooms:` setting that it names. If many
+        # > lines call one method, move its work into a `func` and `call` it. Then the code is
+        # > there once. If the code seldom runs, you can move it into a `func` and mark it
+        # > `fast: false`.
+        #
         # This one is hard to find without the warning. The game slows down evenly, in code
         # the author did not touch, and taking out the new code that pushed the loop over
         # makes it fast again, so the new code looks like the cost. It is not: its size is.
@@ -85,6 +100,12 @@ module VBlank
           # What both warnings say of code left in the cartridge.
           SLOWER = "at about two and a half times slower than it could"
 
+          # How many copies of one line in the loop's code make them worth naming.
+          COPIES_WORTH_NAMING = 16
+
+          # A line of the game's, as "path:number", and how many copies of it the loop's code holds.
+          CopiedLine = Data.define(:line, :count)
+
           def initialize(placement)
             @placement = placement
           end
@@ -94,20 +115,44 @@ module VBlank
             over = @placement&.passed_over&.find { |o| o.name == frame } or return []
             loop_node = program.children.find { |node| node.kind == :loop } or return []
 
-            [Finding.new(check: NAME, severity: :warning, message: message(over), node: loop_node)]
+            [Finding.new(check: NAME, severity: :warning, message: message(over, copied_line(loop_node)), node: loop_node)]
           end
 
           private
 
-          def message(over)
+          # The line with the most copies in +loop_node+'s code, where lines with many copies are
+          # most of that code; else nil. A line's copies are its statements of the commonest kind,
+          # since one round of a written-out loop can make several statements from one line.
+          def copied_line(loop_node)
+            kinds_by_line = Hash.new { |lines, line| lines[line] = Hash.new(0) }
+            statements = 0
+            tally = lambda do |node|
+              node.children.each do |child|
+                statements += 1
+                kinds_by_line[child.source.to_s][child.kind] += 1
+                tally.call(child)
+              end
+            end
+            tally.call(loop_node)
+            kinds_by_line.delete("")
+            many = kinds_by_line.select { |_line, kinds| kinds.values.max >= COPIES_WORTH_NAMING }
+            return nil unless many.values.sum { |kinds| kinds.values.sum } * 2 > statements
+
+            line, kinds = many.max_by { |_line, each_kind| each_kind.values.max }
+            CopiedLine.new(line: line, count: kinds.values.max)
+          end
+
+          def message(over, copies)
             "The game loop's body did not fit in the console's #{Messages::PlainWords::QUICK_MEMORY}. It needs " \
               "#{kilobytes(over.bytes)}, and #{kilobytes(over.room)} was free when its turn came. " \
-              "#{over.measured ? measured_message(over.measured) : unmeasured_message} To see what was kept in the " \
+              "#{over.measured ? measured_message(over.measured, copies) : unmeasured_message(copies)} To see what was kept in the " \
               "#{Messages::PlainWords::QUICK_MEMORY} and what was not, call `rom.profile` on the built ROM."
           end
 
           # Nothing was measured: the loop is taken to be where the frame's work is.
-          def unmeasured_message
+          def unmeasured_message(copies)
+            return "So the whole frame runs from the cartridge, #{SLOWER}. #{copies_message(copies)}" if copies
+
             "So the whole frame runs from the cartridge, #{SLOWER}. The cause is not the work the loop " \
               "does. The cause is how much code is in it. The usual cause is a large piece of code in the " \
               "loop that seldom runs. To fix this, move that code into a `func` of its own, and mark it " \
@@ -116,13 +161,29 @@ module VBlank
           end
 
           # The game was measured: say what the loop's own code was of a frame, and both fixes.
-          def measured_message(measured)
+          def measured_message(measured, copies)
             where = measured.scene ? "In the #{measured.scene.inspect} scene, where a frame does the most work, that" : "That"
-            "So the loop's own code runs from the cartridge, #{SLOWER}. #{where} code is " \
-              "#{share_in_words(measured.percent)} of the work of a frame. To fix this, make the loop's body smaller: " \
+            share = "So the loop's own code runs from the cartridge, #{SLOWER}. #{where} code is " \
+                    "#{share_in_words(measured.percent)} of the work of a frame."
+            return "#{share} #{copies_message(copies)}" if copies
+
+            "#{share} To fix this, make the loop's body smaller: " \
               "move code that seldom runs into a `func` of its own, and mark it `fast: false`. Or give the " \
               "loop more room: mark a routine that matters less `fast: false`, or remove `fast: true` from a " \
               "routine, a scene or a `save_data` record that matters less."
+          end
+
+          # The fix for a loop that is mostly copies of the same lines. The tree does not keep what
+          # made the copies, so each cause is named with the fix that works for it.
+          def copies_message(copies)
+            "Most of that code is copies. The line at #{File.basename(copies.line)} is in it #{copies.count} times. " \
+              "The build writes out a `times` or `each` loop of 64 rounds or fewer, one copy for each round, and " \
+              "a method puts a copy at each call. If a `times` loop makes the copies, write `repeat(n) do |i|` " \
+              "in place of `n.times do |i|`. If an `each` loop makes them, write `repeat(n) do |i|` and read " \
+              "each item as `things[i]`. If the build then asks for a bigger room, add the `rooms:` setting " \
+              "that it names. If many lines call one method, move its work into a `func` and `call` it. Then " \
+              "the code is there once. If the code seldom runs, you can move it into a `func` and mark " \
+              "it `fast: false`."
           end
 
           # The share as the message says it: a loop whose own code is a sliver of a frame is told so.

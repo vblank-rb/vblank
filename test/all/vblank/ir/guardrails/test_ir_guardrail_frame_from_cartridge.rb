@@ -55,6 +55,33 @@ class TestFrameFromCartridgeGuardrail < Minitest::Test
     refute_match(/did not fit/, warnings)
   end
 
+  # A newcomer's first try at painting a grid: `times` inside `times`. The build writes such a
+  # loop out, one copy of its lines for each round, so the loop's code is mostly copies, and the
+  # fix is a `repeat` loop, not code moved elsewhere.
+  def test_a_loop_of_copies_is_told_to_write_repeat
+    err = StringIO.new
+    line = __LINE__ + 8
+    rom = VBlank.build("TIMES", console: :gba, out: StringIO.new, err: err) do
+      screen :bitmap
+      spin = var :spin, 0
+      game_loop do
+        fill_rect 0, 0, 40, 8, :green
+        63.times do |a|
+          63.times do |b|
+            spin += a + b
+          end
+        end
+      end
+    end
+
+    refute rom.built.frame_in_quick_memory?, "the premise: the loop's body was left in the cartridge"
+    assert_match(/test_ir_guardrail_frame_from_cartridge\.rb:#{line} is in it 3969 times/, err.string)
+    assert_match(/write `repeat\(n\) do \|i\|` in place of `n\.times do \|i\|`/, err.string)
+    # Each cause of copies has its own way out: `repeat` does nothing for a method's copies.
+    assert_match(/If an `each` loop makes them.*`things\[i\]`.*`rooms:`/m, err.string)
+    assert_match(/If many lines call one method, move its work into a `func`/, err.string)
+  end
+
   # --- a build that measured its game knows what the loop's own code is worth ---
 
   # A loop too big to fit, in a game the build runs and measures before it places anything.
