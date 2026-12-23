@@ -29,6 +29,14 @@ class TestDataGuardTasks < Minitest::Test
     git(folder, "add", name)
   end
 
+  # What a commit in +folder+ prints, and whether it was made. The hook's `bundle exec` uses this
+  # repository's Gemfile, which a port's own stands in for.
+  private def commit(folder)
+    said, status = Open3.capture2e({ "BUNDLE_GEMFILE" => VBlank.root.join("Gemfile").to_s },
+                                   "git", "-C", folder, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "work")
+    [said, status.success?]
+  end
+
   private def hook_after_install(folder, text)
     FileUtils.mkdir_p(File.join(folder, ".githooks"))
     File.write(File.join(folder, ".githooks", "pre-commit"), text)
@@ -40,8 +48,30 @@ class TestDataGuardTasks < Minitest::Test
       hook = tasks.install(repository(folder))
 
       assert_match LINE, File.read(hook)
-      assert File.executable?(hook)
+      # A shell on macOS or Linux reads a CR as part of the line, and would not run such a hook.
+      refute_includes File.binread(hook), "\r"
       assert_equal ".githooks\n", IO.popen(["git", "-C", folder, "config", "core.hooksPath"], &:read)
+    end
+  end
+
+  # Git itself must run the installed hook: macOS and Linux run it where the file is executable,
+  # Windows by its first line. So the proof is a commit in a port, through its own Rakefile.
+  def test_git_refuses_a_commit_of_a_cartridge_through_the_installed_hook
+    Dir.mktmpdir do |folder|
+      File.write(File.join(repository(folder), "Rakefile"), <<~RUBY)
+        require "vblank/original/data_guard_tasks"
+        VBlank::Original::DataGuardTasks.new { |t| t.consoles = %i[gbc] }
+      RUBY
+      tasks.install(folder)
+
+      stage(folder, "game.rb")
+      said, committed = commit(folder)
+      assert committed, said
+
+      stage(folder, "game.gbc")
+      said, committed = commit(folder)
+      refute committed
+      assert_match "game.gbc", said
     end
   end
 

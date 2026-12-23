@@ -103,7 +103,9 @@ class TestDataGuard < Minitest::Test
   def test_the_staged_files_of_a_repository_are_read_from_its_index
     Dir.mktmpdir do |folder|
       git(folder, "init", "--quiet")
-      File.write(File.join(folder, "game.gbc"), "#{'x' * 20}\nmore")
+      # The bytes are staged as written: git on Windows otherwise drops the CR of a CRLF in text.
+      git(folder, "config", "core.autocrlf", "false")
+      File.binwrite(File.join(folder, "game.gbc"), "#{'x' * 20}\nmore")
       File.binwrite(File.join(folder, "picture.png"), "\x89PNG\r\n#{"\xff" * 2000}".b)
       git(folder, "add", "game.gbc", "picture.png")
 

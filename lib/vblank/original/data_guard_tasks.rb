@@ -70,7 +70,9 @@ module VBlank
         hooks = File.join(folder, HOOKS_FOLDER)
         FileUtils.mkdir_p(hooks)
         hook = File.join(hooks, "pre-commit")
-        File.write(hook, hook_with_check(File.exist?(hook) ? File.read(hook) : ""))
+        # Written with LF on every system: a shell on macOS or Linux reads a CR as part of a line.
+        text = hook_with_check(File.exist?(hook) ? File.read(hook) : "")
+        File.binwrite(hook, text)
         File.chmod(0o755, hook)
         system("git", "-C", folder.to_s, "config", "core.hooksPath", HOOKS_FOLDER, exception: true)
         hook
