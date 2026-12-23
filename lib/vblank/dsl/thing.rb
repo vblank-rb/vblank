@@ -10,6 +10,9 @@ module VBlank
     # Bounds#off_screen? and the other edge tests. Write these words inside a walk of the Array,
     # as `balls.each do |ball|`. To take a thing out, use `delete_if` or `shift` on the Array.
     #
+    # `Thing` is only the name of this page. A game never writes it: its `Struct` makes each thing,
+    # as `Ball.new(40, 8)` makes one ball.
+    #
     # ```ruby
     # balls.each do |ball|
     #   ball.move :right, by: 2

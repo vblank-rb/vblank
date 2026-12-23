@@ -10,6 +10,9 @@ module VBlank
     # and the Array has two words of VBlank's own, told here, beside Ruby's `<<`, `shift`,
     # `each`, `delete_if`, `size` and more. Thing tells what one thing in it has.
     #
+    # `ArrayOfThings` is only the name of this page. A game writes `Array.new(capacity: 30)`, and
+    # never the name.
+    #
     # Say `blocked_by` before `game_loop`. Say `put_in_layer` there too, or inside `game_loop` to
     # move the things as the game plays.
     #
