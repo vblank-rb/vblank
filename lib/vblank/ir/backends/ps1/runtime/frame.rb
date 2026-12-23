@@ -286,8 +286,18 @@ module VBlank
               asm.sw(:t0, at.call(Paint::PASS_PAGE_Y), :gp)
               # ...and on a screen shown from pages of its own, the page shown it was copied onto.
               if shown_by
+                # A pass whose timers drew ahead comes here with their commands still in the list,
+                # held back for the next pass (#emit_ticks_on_next_page). A camera's copy goes to
+                # the chip now, and they must not go with it: at (0, 0) the page they are for is
+                # the one still shown. So the list is parked meanwhile (DrawList#emit_park).
+                parks = paint_ahead && shown_by == Paint::CAMERA_SHOWN
+                if parks
+                  asm.jal("rt_draw_list_park")
+                  asm.lw(:t0, at.call(Paint::PAGE_Y), :gp)
+                end
                 asm.li(:a1, 1) # a pass's page published
                 asm.jal(shown_by) { asm.move(:a0, :t0) }
+                asm.jal("rt_draw_list_unpark") if parks
               end
               asm.li(:t0, 1)
               asm.sw(:t0, at.call(Paint::FLIP_OWED), :gp) # the page this pass drew is shown
