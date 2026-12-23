@@ -367,13 +367,19 @@ module PlaceGames
       end
       drawn = list :drawn, capacity: 4
       order.each { |number| drawn.push number }
-      edges = %i[left top right bottom].map { |edge| var(edge, 0) }
+      left = var :left, 0
+      top = var :top, 0
+      right = var :right, 0
+      bottom = var :bottom, 0
       eye = viewer :eye, at: [0.0, 0.0, 0.0]
       game_loop do
         clear_screen :black
         if window
-          edges.zip(window).each { |edge, number| edge.write_value(number) }
-          draw_place :pair, seen_by: eye, faces: drawn, window: edges
+          left = window[0]
+          top = window[1]
+          right = window[2]
+          bottom = window[3]
+          draw_place :pair, seen_by: eye, faces: drawn, window: [left, top, right, bottom]
         else
           draw_place :pair, seen_by: eye, faces: drawn
         end
@@ -599,22 +605,26 @@ module PlaceGames
       frame = var :frame, 0
       across = var :across, -2.0
       spin = var :spin, 0.0
-      answers = Array.new(2) { |k| [var(:"x#{k}", -1), var(:"y#{k}", -1)] }
+      x0 = var :x0, -1
+      y0 = var :y0, -1
+      x1 = var :x1, -1
+      y1 = var :y1, -1
       game_loop do
         if (frame % passes) == 0
-          spin.write_value(spins[(frame / passes) % ROBOT_SPINS.length])
+          spin = spins[(frame / passes) % ROBOT_SPINS.length]
           bot.turn :left, by: spin
-          across.write_value(across + 0.25)
-          across.write_value(-2.0) if across > -1.25
+          across += 0.25
+          across = -2.0 if across > -1.25
         end
         clear_screen :black
         stances = [{ at: [across, 0.0, 5.0] }, { at: bot.spot, facing: bot.facing }]
         stances.each { |stance| draw_place :robot, seen_by: eye, **stance }
-        stances.zip(answers).each do |stance, (x, y)|
-          spot = screen_spot(:robot, corner, seen_by: eye, **stance)
-          x.write_value(spot.x)
-          y.write_value(spot.y)
-        end
+        first = screen_spot(:robot, corner, seen_by: eye, **stances[0])
+        x0 = first.x
+        y0 = first.y
+        second = screen_spot(:robot, corner, seen_by: eye, **stances[1])
+        x1 = second.x
+        y1 = second.y
         frame += 1
       end
     end
@@ -759,9 +769,12 @@ module PlaceGames
     builder.program
   end
 
-  # The points +spots+ ([x, y, z] each) of a place, each asked where it lands on the screen of a
-  # viewer at the middle facing ahead, the answers kept in variables x0, y0 and behind0 onwards.
+  # The five points +spots+ ([x, y, z] each) of a place, each asked where it lands on the screen of
+  # a viewer at the middle facing ahead, the answers kept in variables x0, y0 and behind0 to x4, y4
+  # and behind4. A game cannot write to a variable it picks by number, so each is written out.
   def self.screen_spots(spots)
+    raise ArgumentError, "screen_spots takes five points, and got #{spots.length}" unless spots.length == 5
+
     builder = VBlank::Builder.new
     builder.instance_eval do
       screen :bitmap, tear_free: true
@@ -773,14 +786,33 @@ module PlaceGames
              picture: :tile, on_picture: [[0, 0], [8, 0], [8, 8]]
       end
       eye = viewer :eye, at: [0.0, 0.0, 0.0]
-      answers = numbers.each_with_index.map { |_, k| [var(:"x#{k}", -1), var(:"y#{k}", -1), var(:"behind#{k}", -1)] }
+      x0 = var :x0, -1
+      y0 = var :y0, -1
+      behind0 = var :behind0, -1
+      x1 = var :x1, -1
+      y1 = var :y1, -1
+      behind1 = var :behind1, -1
+      x2 = var :x2, -1
+      y2 = var :y2, -1
+      behind2 = var :behind2, -1
+      x3 = var :x3, -1
+      y3 = var :y3, -1
+      behind3 = var :behind3, -1
+      x4 = var :x4, -1
+      y4 = var :y4, -1
+      behind4 = var :behind4, -1
       game_loop do
-        numbers.zip(answers).each do |number, (x, y, behind)|
+        numbers.each_with_index do |number, k|
           spot = screen_spot(:marks, number, seen_by: eye)
-          x.write_value(spot.x)
-          y.write_value(spot.y)
-          behind.write_value(0)
-          behind.write_value(1) if spot.behind?
+          behind = 0
+          behind = 1 if spot.behind?
+          case k
+          when 0 then x0, y0, behind0 = spot.x, spot.y, behind
+          when 1 then x1, y1, behind1 = spot.x, spot.y, behind
+          when 2 then x2, y2, behind2 = spot.x, spot.y, behind
+          when 3 then x3, y3, behind3 = spot.x, spot.y, behind
+          else x4, y4, behind4 = spot.x, spot.y, behind
+          end
         end
       end
     end
@@ -857,7 +889,7 @@ module PlaceGames
         end
         clear_screen :black
         draw_place :hall, seen_by: eye
-        drawn.write_value(pass)
+        drawn = pass
         pass += 1
       end
     end
