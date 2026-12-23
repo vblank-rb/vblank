@@ -412,7 +412,7 @@ module VBlank
 
       # Stops every thing of this pool from moving through a background's solid tiles.
       #
-      # It is the same verb a sprite takes (HardwareSprite#blocked_by), written once for the whole
+      # It is the same verb a sprite takes (Sprite#blocked_by), written once for the whole
       # pool. After this, Pool::Instance#move stops at the walls, and Pool::Instance#can_move?
       # answers whether a step is clear.
       #
@@ -436,7 +436,7 @@ module VBlank
       # Puts every thing of this pool in another of the declared layers, from now until it is
       # told otherwise.
       #
-      # It is the verb a sprite has (HardwareSprite#put_in_layer), written once for all of them.
+      # It is the verb a sprite has (Sprite#put_in_layer), written once for all of them.
       # A room whose things walk under its arches and a room whose things stand in front of its
       # furniture can then share one pool, moved as each room takes over.
       #
@@ -486,7 +486,7 @@ module VBlank
       def stacked_objects = @stacked_objects ||= [] # :nodoc:
 
       # Draw the instance at slot +index+ with other colours — the same verb a sprite has, and
-      # the same rules (see HardwareSprite#draw_with). Each instance keeps its own choice, except
+      # the same rules (see Sprite#draw_with). Each instance keeps its own choice, except
       # for the list a pose's frame picks as the game starts, which the whole pool follows.
       def draw_with(index, which, showing) # :nodoc:
         # A list a pose's frame picks as the game starts (Builder#list_chosen_at_start?) is
@@ -1417,7 +1417,7 @@ module VBlank
         # Draws this thing with another list of colours, or one of several picked by a number,
         # or its own again.
         #
-        # It is what HardwareSprite#draw_with does, for one thing of a pool. Each thing keeps its
+        # It is what Sprite#draw_with does, for one thing of a pool. Each thing keeps its
         # own choice.
         #
         # ```ruby
@@ -1445,7 +1445,7 @@ module VBlank
         # Turns this thing to face a direction, among the `facing:` pictures the pool was given.
         #
         # It is the same verb, spelled the same way, that a sprite given `facing:` takes
-        # (HardwareSprite#face). Each thing holds its own direction, so ten guards in one pool
+        # (Sprite#face). Each thing holds its own direction, so ten guards in one pool
         # can face ten ways.
         #
         # ```ruby
@@ -1519,7 +1519,7 @@ module VBlank
         # Moves this thing, stopping at the scenery's solid tiles if the pool was told
         # Pool#blocked_by.
         #
-        # It is the counterpart for one thing to HardwareSprite#move, spelled the same way: a
+        # It is the counterpart for one thing to Sprite#move, spelled the same way: a
         # direction name with `by:`, or a step across and down. Each axis is checked on its own,
         # so a thing slides along a wall it is pressed against instead of sticking to it.
         #

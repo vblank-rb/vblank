@@ -141,8 +141,9 @@ module VBlank
       def refuse_unmarkable_sprite!(over, with)
         return if over.is_a?(DSL::HardwareSprite)
 
-        raise ArgumentError, "`mark over:` needs a sprite that the console shows. The game gave it a " \
-                             "#{over.class.name.split('::').last}. Each sprite on a `screen :tiled` is one. On a " \
+        given = over.is_a?(DSL::Sprite) ? "a sprite that is painted into the picture" : "a #{over.class.name.split('::').last}"
+        raise ArgumentError, "`mark over:` needs a sprite that the console shows. The game gave it " \
+                             "#{given}. Each sprite on a `screen :tiled` is one. On a " \
                              "`screen :bitmap`, make the sprite with `over_picture: true`. Or draw the picture " \
                              "with `blit :#{with}, x, y` at the place of the sprite."
       end

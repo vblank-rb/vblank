@@ -1109,12 +1109,18 @@ module VBlank
           # A game writes `table`, never the class it hands back.
           return "a table" if kind <= DSL::Table
           return "a list" if kind <= DSL::List
+          # A game writes `sprite`, and never chooses which of two classes it is handed.
+          return "a sprite" if kind <= DSL::SpriteHandle
           # The compiler's own classes mean nothing to a game's author.
           return "a value the game works out" if kind.name.start_with?("VBlank::RubyCompiler::")
 
           shown = kind.name.to_s
           "#{shown.match?(/\A[AEIOU]/) ? 'an' : 'a'} #{shown}"
         end
+
+        # What a refusal writes after "on": the class of +value+ as the game wrote it, or "a sprite"
+        # for either of the two sprite classes.
+        def self.receiver_class_words(value) = value.is_a?(DSL::SpriteHandle) ? "a sprite" : class_written(value)
 
         # The class of +value+ as the game wrote it: an Array or a Range holding values the game
         # works out, and a number or a Symbol the game works out, are the compiler's own while it

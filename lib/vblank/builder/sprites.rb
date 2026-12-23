@@ -333,7 +333,7 @@ module VBlank
 
         handle = DSL::Sprite.new(self, x: pos_x, y: pos_y, old_x: old_x, old_y: old_y,
                                   active: active, buffer: buffer, hitbox: box, pixel_perfect: hitbox.nil?,
-                                  image: (has_poses ? nil : name), poses: poses,
+                                  name: name, image: (has_poses ? nil : name), poses: poses,
                                   facing_var: pose_var, facing_dirs: facing_dirs,
                                   frame_var: frame_var, frames_per_dir: frames_per_dir,
                                   layer: current_layer, source: caller_source_location,
@@ -625,7 +625,8 @@ module VBlank
         end
         step = showing.is_a?(Symbol) ? DSL::Value.new(self, Build.var_ref(showing), name: showing) : showing
         unless step.is_a?(DSL::Value) && !step.is_a?(DSL::Condition)
-          raise ArgumentError, "#{subject} was told to #{verb} picked by showing: #{step.class}. showing: needs a " \
+          given = step.is_a?(DSL::SpriteHandle) ? step.inspect : step.class
+          raise ArgumentError, "#{subject} was told to #{verb} picked by showing: #{given}. showing: needs a " \
                                "number, counting from 0, like showing: step."
         end
         if DSL::Fraction.bits_of(step)
@@ -951,7 +952,7 @@ module VBlank
         record(Build.backing_buffer(buffer, width: width, height: height))
         handle = DSL::Sprite.new(self, x: pos_x, y: pos_y, old_x: old_x, old_y: old_y,
                                   active: active, buffer: buffer, hitbox: box, pixel_perfect: hitbox.nil?,
-                                  image: nil, poses: poses, facing_dirs: {},
+                                  name: name, image: nil, poses: poses, facing_dirs: {},
                                   clips: clips, clip_off_var: off, clip_len_var: len, frame_var: frame,
                                   layer: current_layer, source: caller_source_location,
                                   **sprite_painting_state(id))

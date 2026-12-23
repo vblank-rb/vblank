@@ -381,7 +381,10 @@ module VBlank
 
       def rehearsed_both?(reader, maker) = @places.rehearsed_body?(reader) && @places.rehearsed_body?(maker)
 
-      def room_of_part(object) = @builder.object_room_holding(object, "the #{object.class} object that setup made")
+      def room_of_part(object)
+        what = object.is_a?(DSL::SpriteHandle) ? "the sprite" : "the #{object.class} object"
+        @builder.object_room_holding(object, "#{what} that setup made")
+      end
 
       # All the place at +site+ may hold, through any number of places.
       def held_at(site, seen = {})

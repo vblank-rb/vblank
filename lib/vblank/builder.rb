@@ -702,7 +702,8 @@ module VBlank
                              "`list :#{list.name}, capacity: ...`."
       end
       unless table.is_a?(DSL::Table)
-        raise ArgumentError, "#{what} needs a table, made with `table`. It was given #{table.class.name.split("::").last}."
+        given = table.is_a?(DSL::SpriteHandle) ? table.inspect : table.class.name.split("::").last
+        raise ArgumentError, "#{what} needs a table, made with `table`. It was given #{given}."
       end
       unless count.is_a?(Integer) && count.positive?
         raise ArgumentError, "#{what} needs `count:`, a whole number written in the program, 1 or more. " \

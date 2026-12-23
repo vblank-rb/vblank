@@ -1873,7 +1873,7 @@ module VBlank
         return place_menu_pick(node, receiver, arguments.first) if menu_pick_place?(receiver, name, arguments, keywords)
         # The sprite's own writers are setup's, and take a plain number alone
         # (DSL::Sprite.refuse_unplain_place!).
-        refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(receiver)}") if sprite_writer?(receiver, name)
+        refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.receiver_class_words(receiver)}") if sprite_writer?(receiver, name)
         return joined_text(receiver, arguments.first) if joins_played_text?(receiver, name, arguments, keywords)
         return verb_call(node, receiver, name, arguments, keywords) if Calls.verb?(receiver, name) && (!Calls::WRITE_PATH.include?(name) || library_walk? || UnpackingHandles.routine_variable?(receiver))
         refuse_played_text_method!(node, name) if receiver.is_a?(DSL::TextWithNumbers) || arguments.any?(DSL::TextWithNumbers)
@@ -1910,7 +1910,7 @@ module VBlank
         refuse_time_of_setup!(node, name) if StandIns::NOW.keys.any? { |kind| receiver.is_a?(kind) }
         refuse_old_variable_method!(node, name) if OLD_VARIABLE_METHODS.include?(name) && (receiver.is_a?(Numeric) || receiver.is_a?(DSL::Value))
         refuse_in_place_number_method!(node, name) if IN_PLACE_NUMBER_METHODS.include?(name) && (receiver.is_a?(Numeric) || receiver.is_a?(DSL::Value))
-        refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(receiver)}")
+        refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.receiver_class_words(receiver)}")
       end
 
       # A part of a moment that setup read, asked as the game plays: `time.hour` of a

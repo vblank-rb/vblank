@@ -72,6 +72,63 @@ class TestHandleDocComments < Minitest::Test
     refute_includes methods_read("VBlank::DSL::Sprite"), "Sprite#overlaps?"
   end
 
+  # `sprite` hands back one of two classes, by the screen, and an author never chooses one, so
+  # they are one page.
+  def test_a_sprite_is_one_page
+    names = HANDLES.map(&:name)
+
+    assert_includes names, "VBlank::DSL::Sprite"
+    refute_includes names, "VBlank::DSL::HardwareSprite"
+    refute_includes names, "VBlank::DSL::SpriteHandle"
+  end
+
+  SPRITE_CLASSES = [VBlank::DSL::Sprite, VBlank::DSL::HardwareSprite].freeze
+
+  def test_the_sprite_page_lists_every_method_of_both_classes_once
+    entries = PublishedComments.handle_methods(sprite_handle)
+    names = entries.map { |label, _, _| label[/\A\S+/].delete_prefix("Sprite#") }
+
+    assert_equal names.uniq, names, "a method is listed twice"
+    refute_includes names, "method_missing", "what answers a typo is no method of a game's"
+    SPRITE_CLASSES.each do |klass|
+      published = PublishedComments.published_method_names(klass.name)
+      assert_empty published - names.map(&:to_sym), "#{klass} has methods the Sprite page lacks"
+    end
+    %w[move face hide x angle angle= blocked_by can_move? scale= draw_with put_in_layer turn].each do |name|
+      assert_includes names, name
+    end
+  end
+
+  def test_no_entry_of_the_sprite_page_only_refuses
+    refusing = PublishedComments.handle_methods(sprite_handle).select do |_, comment, _|
+      comment.first.to_s.strip.start_with?("Refused")
+    end
+
+    assert_empty refusing.map(&:first)
+  end
+
+  def test_each_entry_comes_with_a_method_its_owner_has
+    entries = HANDLES.flat_map { |handle| PublishedComments.handle_methods(handle) }
+
+    entries.each do |label, _, method|
+      assert_includes [Method, UnboundMethod], method.class, label
+      owner = method.owner
+      assert owner.method_defined?(method.name) || owner.singleton_class.method_defined?(method.name), label
+      assert_equal method.name.to_s, label[/\A\S+/].split(/[#.]/, 2).last
+    end
+  end
+
+  # One copy of the text: two classes documenting a method of one name apart would drift, and
+  # the page would show one of them alone.
+  def test_a_method_both_sprite_classes_have_is_documented_once
+    written = PublishedComments.documented_methods(sprite_handle).group_by { |label, _, _| label[/\A\S+/] }
+    twice = written.select { |_, found| found.map { |_, _, method| method.source_location }.uniq.size > 1 }
+
+    assert_empty twice.keys
+  end
+
+  private def sprite_handle = HANDLES.find { |found| found.name == "VBlank::DSL::Sprite" }
+
   # The library calls these; no game does.
   def test_the_librarys_own_methods_are_not_published
     read = HANDLES.flat_map { |handle| methods_read(handle.name) }
@@ -84,7 +141,7 @@ class TestHandleDocComments < Minitest::Test
     handle = HANDLES.find { |found| found.name == handle_name }
     return [] unless handle
 
-    PublishedComments.handle_methods(handle).map { |where, _| where[/\A\S+/] }
+    PublishedComments.handle_methods(handle).map { |where, _, _| where[/\A\S+/] }
   end
 
   def test_every_handle_has_a_page_for_a_game_author
@@ -116,7 +173,7 @@ class TestHandleDocComments < Minitest::Test
 
   def test_every_public_handle_method_has_text_for_a_game_author
     missing = HANDLES.flat_map do |handle|
-      PublishedComments.handle_methods(handle).filter_map do |where, comment|
+      PublishedComments.handle_methods(handle).filter_map do |where, comment, _|
         next "#{where}): not written with `def`, so it has no comment to read" if comment.nil?
         next "#{where}): no doc comment" if comment.empty?
 

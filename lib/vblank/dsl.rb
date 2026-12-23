@@ -34,6 +34,7 @@ require_relative "dsl/pool_counting"  # How many things of a pool are live, or t
 require_relative "dsl/pool"
 require_relative "dsl/direction"
 require_relative "dsl/grid"
+require_relative "dsl/sprite_handle"   # The methods a game calls on either kind of sprite
 require_relative "dsl/sprite"
 require_relative "dsl/recolors"          # The other colours a sprite or pool can be drawn with
 require_relative "dsl/picture_groups"      # A scene's sprite pictures in groups, some up at a time

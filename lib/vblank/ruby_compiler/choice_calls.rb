@@ -200,10 +200,15 @@ module VBlank
       # stops the game on the passes it is that one.
       def choice_arm_call(node, object, name, arguments, keywords)
         unless made?(object) || object.instance_of?(Hash) || method_of(object, name)
+          # A sprite's `method_missing` answers no name, so a name it lacks is a mistake: say so.
+          if object.is_a?(DSL::SpriteHandle)
+            raise Refused, "#{place(node)}: a sprite has no `#{name}`. Check the spelling of the name."
+          end
+
           unless object.class.instance_method(:method_missing).owner.equal?(BasicObject)
             refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_words(object)}, which answers methods it has not got,")
           end
-          return no_method_stop(node, name, "an instance of #{object.class}")
+          return no_method_stop(node, name, receiver_words(object))
         end
 
         apply(node, object, name, arguments, keywords)

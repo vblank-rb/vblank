@@ -542,6 +542,7 @@ module VBlank
       dsl/list_text
       dsl/canvas
       dsl/recolors
+      dsl/sprite_handle
       dsl/sprite
       dsl/hardware_sprite
       dsl/background
@@ -612,6 +613,7 @@ module VBlank
     SetupHandles.walk_in_setup(DSL::PassJob)
     SetupHandles.walk_in_setup(DSL::StatusBar)
     SetupHandles.walk_in_setup(DSL::Canvas)
+    SetupHandles.walk_in_setup(DSL::SpriteHandle)
     SetupHandles.walk_in_setup(DSL::Sprite)
     SetupHandles.walk_in_setup(DSL::HardwareSprite)
     SetupHandles.walk_in_setup(DSL::Background)

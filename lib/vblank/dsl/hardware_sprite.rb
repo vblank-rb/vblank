@@ -2,36 +2,15 @@
 
 module VBlank
   module DSL
-    # Sprites the console draws
-    #
-    # On `screen :tiled`, `sprite :hero, at: [x, y]` hands back one of these: a moving picture
-    # the console draws over the backgrounds itself. From the game's side it works as a Sprite
-    # on a painted screen does, so the same code steers either.
-    #
-    # ```ruby
-    # screen :tiled
-    # background :room, tiles: :dungeon, map: ROOM
-    # hero = sprite :hero, at: [100, 60]
-    # game_loop do
-    #   wait_vblank
-    #   hero.x += 2 if held(:right)   # steer it the way any number is changed
-    # end
-    # ```
-    #
-    # There is no draw call to write: once a frame, in the short gap between frames, the
-    # framework tells the console where each sprite is, and it shows on the next frame. The
-    # console draws the whole picture again every frame, so a sprite costs nothing to move and
-    # leaves no trail. It can also turn to any angle (#face_angle), change size (#scale), be
-    # drawn with other colours (#draw_with) and move between layers (#put_in_layer).
-    #
-    # On `screen :bitmap` a game gets one of these with `sprite ..., over_picture: true`. It is
-    # then in front of all of the painted picture.
+    # The console's own sprite: what `sprite` hands back on `screen :tiled`, or with
+    # `over_picture: true`. Its methods are on Sprite's page (PublishedComments::ONE_PAGE).
     #--
     # Builder#wait_vblank lists every hardware sprite's object for the per-frame draw.
     #++
     class HardwareSprite
       include Bounds       # gains overlaps? from left / top / right / bottom (its collision box)
       include PixelBounds  # ...and makes that overlaps? shape-accurate (per-pixel) by default
+      include SpriteHandle # the methods a game calls on either kind of sprite
 
       Build = IR::Build
 
@@ -122,104 +101,6 @@ module VBlank
       # as well, so the handle and the program can never disagree about it.
       def layer = @object_node.layer # :nodoc:
 
-      # The sprite's x, the left of its picture in pixels from the left of the screen, as a
-      # number the game changes like any other.
-      #
-      # ```ruby
-      # hero.x += 2 if held(:right)
-      # ```
-      #
-      # The framework reads it every frame to know where the console draws the sprite.
-      def x
-        Value.new(@builder, Build.var_ref(@x_var), name: @x_var)
-      end
-
-      # The sprite's y, the top of its picture in pixels from the top of the screen, as a
-      # number the game changes like any other.
-      #
-      # ```ruby
-      # hero.y -= 2 if held(:up)
-      # ```
-      def y
-        Value.new(@builder, Build.var_ref(@y_var), name: @y_var)
-      end
-
-      # Sets where the sprite starts, above `game_loop`: its x, or its y, to a plain number. In game code, `hero.x = ...`
-      # takes any number the game works out.
-      #
-      # ```ruby
-      # hero.x = 40
-      # ```
-      #--
-      # Reached only from setup on the compiler: per-frame code places a sprite itself (RubyCompiler::Walk#place_sprite),
-      # and Ruby gives the setter's argument as the assignment's
-      # answer, and a number the game works out is read where it is used, so `d.y = (d.x = d.x + 2)` would read x
-      # after the store. A plain number alone is taken (Sprite.refuse_unplain_place!).
-      #++
-      def x=(value)
-        Sprite.refuse_unplain_place!(value)
-        x.write_value(value)
-      end
-
-      def y=(value) # :nodoc:
-        Sprite.refuse_unplain_place!(value)
-        y.write_value(value)
-      end
-
-      # The left edge of the sprite's collision box, in pixels from the left of the screen.
-      #
-      # The collision box is the rectangle round the sprite's visible pixels, or the `hitbox:`
-      # the sprite was given. Its four edges are what Bounds#overlaps? and the screen-edge tests
-      # read, so a sprite needs no box of its own.
-      def left
-        x + @hit_x
-      end
-
-      # The top edge of the sprite's collision box, in pixels from the top of the screen.
-      def top
-        y + @hit_y
-      end
-
-      # The right edge of the sprite's collision box: one pixel past its last column.
-      def right
-        x + @hit_x + @hit_w
-      end
-
-      # The bottom edge of the sprite's collision box: one pixel past its last row.
-      def bottom
-        y + @hit_y + @hit_h
-      end
-
-      # Moves the sprite a step in a direction, or by a number of pixels across and down, and
-      # returns the sprite.
-      #
-      # A direction is one of `:up`, `:down`, `:left`, `:right`, `:up_left`, `:up_right`,
-      # `:down_left` and `:down_right`. A sprite given `facing:` poses also turns to face the
-      # way it moves, when it has a pose for that way. After #blocked_by, a step that would
-      # put the sprite into a wall does not happen.
-      #
-      # ```ruby
-      # hero.move :left              # one pixel left
-      # hero.move :up_right, by: 3   # diagonals, three pixels at a time
-      # hero.move 2, -1              # two right and one up, for a speed the game keeps
-      # ```
-      #
-      # * `by:` - how many pixels a step in a direction is. It is 1 when left out.
-      def move(direction_or_dx, dy = nil, by: 1)
-        if direction_or_dx.is_a?(Symbol)
-          step_x, step_y = Direction.unit(direction_or_dx)
-          step(:x, step_x * by) unless step_x.zero?
-          step(:y, step_y * by) unless step_y.zero?
-          # A sprite with poses turns to face the way it moves — press left, move AND
-          # face left in one call (only for a direction it has a pose for).
-          face(direction_or_dx) if faceted? && @facing_dirs.key?(direction_or_dx)
-        else
-          step(:x, direction_or_dx) if direction_or_dx != 0
-          step(:y, dy) if !dy.nil? && dy != 0
-        end
-        self
-      end
-
       # Stops the sprite moving into a background's walls, the tiles its tileset marked
       # `solid:`, and returns the sprite.
       #
@@ -228,6 +109,8 @@ module VBlank
       # game's own. #can_move? asks before a move, to do something else when the way is
       # blocked. Setting `x` and `y` or calling #move_to is never checked, so a game can still
       # put the sprite anywhere.
+      #
+      # On `screen :tiled`, or with `over_picture: true`.
       #
       # ```ruby
       # world = background :maze, tiles: :bricks, map: MAZE   # bricks marked solid:
@@ -249,6 +132,8 @@ module VBlank
       # The walls are the ones #blocked_by named, so call that first. The answer is a test, as
       # a comparison is, so write it after `if`.
       #
+      # On `screen :tiled`, or with `over_picture: true`.
+      #
       # ```ruby
       # if hero.can_move?(:left)
       #   hero.move :left
@@ -267,90 +152,6 @@ module VBlank
         clear_of_walls(x + (step_x * by), y + (step_y * by))
       end
 
-      # Puts the sprite at an exact place, setting its `x` and `y` in one call, and returns the
-      # sprite.
-      #
-      # ```ruby
-      # hero.move_to 24, 24
-      # ```
-      def move_to(px, py)
-        self.x = px
-        self.y = py
-        self
-      end
-
-      # Keeps the sprite wholly on the screen, and returns the sprite.
-      #
-      # It holds the sprite's place so that its collision box never crosses an edge, worked
-      # out from the sprite's own size, so the game needs no numbers for the edges. Call it
-      # after a move to keep a player inside the screen. A see-through margin round the picture
-      # can still slide off. `stay_on_screen` is the same.
-      #
-      # ```ruby
-      # hero.move :left if held(:left)
-      # hero.clamp_to_screen
-      # ```
-      def clamp_to_screen
-        width, height = @builder.console.screen_size
-        @builder.clamp_variable!(x.name, -@hit_x, width - @hit_x - @hit_w)
-        @builder.clamp_variable!(y.name, -@hit_y, height - @hit_y - @hit_h)
-        self
-      end
-      alias stay_on_screen clamp_to_screen
-
-      # Puts the sprite in the middle of the screen, worked out from its own size, and returns
-      # the sprite.
-      #
-      # It is where a hero stands in a game whose world scrolls under them, or where a logo
-      # sits on a title screen. It centres the sprite's collision box, which is the box round
-      # its visible pixels unless it was given a `hitbox:`, so a picture with a see-through
-      # margin still looks centred.
-      #
-      # ```ruby
-      # hero = sprite :guy, at: [0, 0]
-      # hero.center_on_screen
-      # ```
-      def center_on_screen
-        width, height = @builder.console.screen_size
-        move_to(((width - @hit_w) / 2) - @hit_x, ((height - @hit_h) / 2) - @hit_y)
-      end
-
-      # Turns the sprite to the pose for a direction, where it stands, and returns the sprite.
-      #
-      # It is for a sprite given `facing:` poses, and for a direction it has a pose for. The
-      # pose shows on the next frame. Given a list of poses and `showing:`, it shows the pose
-      # a number the game works out picks, such as an animation step or a state, counting from
-      # 0. That costs the same whatever the number of poses, and a number outside the list
-      # leaves the pose as it was.
-      #
-      # ```ruby
-      # hero.face :left
-      # hero.face [:walk0, :walk1, :walk2], showing: step
-      # ```
-      #
-      # * `showing:` - a number that picks one pose of the list given.
-      #--
-      # See Builder#write_picked_pose.
-      #++
-      def face(direction, showing: nil)
-        unless faceted?
-          raise ArgumentError,
-                "this sprite has no poses to face with — give it `facing: { left: :img_l, right: :img_r, ... }`"
-        end
-        unless showing.nil?
-          @builder.write_picked_pose(direction, showing, subject: "sprite :#{@object_name}",
-                                                         row_of: ->(name) { @facing_dirs[name] }) do |row|
-            record(Build.set(@facing_var, row))
-          end
-          return self
-        end
-        index = @facing_dirs[direction] or
-          raise ArgumentError, "this sprite cannot face #{direction.inspect} — it faces #{@facing_dirs.keys.join(', ')}"
-
-        record(Build.set(@facing_var, Build.int(index)))
-        self
-      end
-
       # Turns the sprite to point at an exact angle, in degrees clockwise from upright, about
       # its own middle, and returns the sprite.
       #
@@ -359,6 +160,9 @@ module VBlank
       # written in the game or one it works out as it runs. It wraps, so 370 is the same as 10
       # and -90 the same as 270. A sprite that never turns is drawn upright and costs nothing
       # more.
+      #
+      # On `screen :tiled`, or with `over_picture: true`. Only the Game Boy Advance and DOS can turn
+      # a sprite.
       #
       # ```ruby
       # ship.face_angle 90    # point to the right
@@ -387,6 +191,9 @@ module VBlank
       # frame to spin steadily or to steer. The angle wraps, so it can keep turning either way
       # (see #face_angle).
       #
+      # On `screen :tiled`, or with `over_picture: true`. Only the Game Boy Advance and DOS can turn
+      # a sprite.
+      #
       # ```ruby
       # ship.turn(-3) if held(:left)
       # ship.turn 3 if held(:right)
@@ -406,12 +213,18 @@ module VBlank
       # ```
       #
       # Reading it makes the sprite one that can turn, as #face_angle does.
+      #
+      # On `screen :tiled`, or with `over_picture: true`. Only the Game Boy Advance and DOS can turn
+      # a sprite.
       def angle
         ensure_rotatable
         Value.new(@builder, Build.var_ref(@angle_var), name: @angle_var)
       end
 
-      # `ship.angle = 90` is `ship.face_angle 90`: the plain Ruby way to point it, wrapped the same.
+      # Points the sprite at an angle: `ship.angle = 90` is `ship.face_angle 90`, wrapped the same.
+      #
+      # On `screen :tiled`, or with `over_picture: true`. Only the Game Boy Advance and DOS can turn
+      # a sprite.
       def angle=(degrees)
         face_angle(degrees)
         degrees
@@ -426,6 +239,9 @@ module VBlank
       # the cost of either. Twice the drawn size is the most: the console gives a turned sprite
       # a box twice as wide and tall to swing its corners through, and past that the picture's
       # edges are cut off.
+      #
+      # On `screen :tiled`, or with `over_picture: true`. Only the Game Boy Advance and DOS can
+      # resize a sprite.
       #
       # ```ruby
       # coin.scale 1.6                    # half again as big
@@ -446,6 +262,9 @@ module VBlank
       end
 
       # Sets the size, so `coin.scale += 0.1` reads as Ruby reads it: the size now plus a tenth.
+      #
+      # On `screen :tiled`, or with `over_picture: true`. Only the Game Boy Advance and DOS can
+      # resize a sprite.
       def scale=(size)
         scale(size)
         size
@@ -458,57 +277,6 @@ module VBlank
                             fraction_bits: Fraction::DEFAULT_BITS)
       end
 
-      # Plays a named animation from the sprite's Aseprite sheet, and returns the sprite.
-      #
-      # The animation is one of the sheet's tags. It runs from its first frame and loops until
-      # the game plays another, showing from the next frame. It is for a sprite made with
-      # `from_aseprite:`, and for a name the sheet has.
-      #
-      # ```ruby
-      # bird = sprite :bird, at: [40, 80], from_aseprite: "bird.aseprite"
-      # bird.play :flap if pressed(:a)
-      # ```
-      def play(clip)
-        raise ArgumentError, "this sprite has no named animations to play — make it with `sprite ..., from_aseprite: \"file.json\"`" unless @clips
-
-        info = @clips[clip] or
-          raise ArgumentError, "this sprite has no animation #{clip.inspect} — it has #{@clips.keys.join(', ')}"
-
-        record(Build.set(@clip_off_var, Build.int(info[:off])))
-        record(Build.set(@clip_len_var, Build.int(info[:len])))
-        record(Build.set(@frame_var, Build.int(0)))
-        self
-      end
-
-      # Takes the sprite off the screen from the next frame, and returns the sprite.
-      #
-      # It keeps its place and its place in the layers, and #show brings it back there. Hiding
-      # a hidden sprite does nothing.
-      #
-      # ```ruby
-      # coin.hide if hero.overlaps?(coin)
-      # ```
-      #--
-      # Setting the flag is all it takes: the per-frame draw reads it and marks the object's
-      # table slot unused.
-      #++
-      def hide
-        record(Build.set(@active, Build.int(0)))
-        self
-      end
-
-      # Brings a hidden sprite back where it is from the next frame, and returns the sprite.
-      #
-      # Showing a sprite that is showing does nothing.
-      #
-      # ```ruby
-      # coin.show if respawn_timer == 0
-      # ```
-      def show
-        record(Build.set(@active, Build.int(1)))
-        self
-      end
-
       # Draws the sprite with a different list of colours from now on, and returns the sprite.
       #
       # The lists are declared with `colors`, see-through first, and matched to the sprite's
@@ -517,6 +285,8 @@ module VBlank
       # picks, counting from 0; a number outside the list draws the sprite in its own colours.
       # `:own` goes back to its own colours. The change shows on the frame the sprite's place
       # and pose next do, never before or after them.
+      #
+      # On `screen :tiled`, or with `over_picture: true`.
       #
       # ```ruby
       # ship.draw_with :hurt                                     # one list
@@ -577,6 +347,8 @@ module VBlank
       # frame the sprite's place and pose next do, never before or after them. A sprite shown
       # `over_picture: true` is in front of all of the painted picture, and is refused.
       #
+      # On `screen :tiled`.
+      #
       # ```ruby
       # hero.put_in_layer :walking                                   # one layer
       # hero.put_in_layer [:upper, :walking, :stairs], showing: floor # one of several, by a number
@@ -595,6 +367,9 @@ module VBlank
                                                                          subject: "The sprite :#{@object_node.declared || @object_name}")
         self
       end
+
+      # The sprite as a message names it: by the name the game gave it, never by its class.
+      def inspect = "sprite :#{@object_node.declared || @poses.first}" # :nodoc:
 
       private
 
@@ -676,6 +451,20 @@ module VBlank
         !@facing_var.nil?
       end
 
+      # The across part of a move by numbers: a 0 moves nothing, and asks the walls nothing.
+      def move_across(dx)
+        step(:x, dx) if dx != 0
+      end
+
+      # What `hide` does first: nothing. The per-frame draw reads the flag and marks the object's
+      # table slot unused.
+      def take_off_screen; end
+
+      # What `show` does: the next frame's draw reads the flag.
+      def put_on_screen
+        record(Build.set(@active, Build.int(1)))
+      end
+
       # Allocate this sprite's rotation-angle variable and attach it to the object the
       # first time the sprite is told to turn — so an object that never turns keeps its
       # constant-0 angle and stays upright for free. Idempotent: later turns reuse it.
@@ -699,10 +488,6 @@ module VBlank
       def wrap_angle
         angle.write_value(angle - (angle / 360 * 360))
         angle.write_increase(360) if angle < 0
-      end
-
-      def record(node)
-        @builder.record_statement(node)
       end
     end
   end

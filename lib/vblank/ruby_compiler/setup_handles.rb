@@ -14,7 +14,13 @@ module VBlank
       # (BlockTakers::HANDLES_TAKING_NONE).
       YIELDING = %i[with_step_being_built].freeze
 
-      # Puts the walk in front of each public method of +handle_class+ that is written as game code.
+      # Methods Ruby calls on a handle, which run no game code: what names it in a message or a
+      # string, and what answers a name it has not got (the walker writes a `method_missing` of
+      # its own over that one, #walk_in_setup).
+      UNWALKED = %i[inspect to_s coerce method_missing].freeze
+
+      # Puts the walk in front of each public method of +handle_class+, a class or a module of a
+      # handle's methods, that is written as game code.
       # A call given a block, or made while no game is being built or while a library method is
       # already walked, runs as Ruby.
       #
@@ -25,7 +31,7 @@ module VBlank
         handle_class.public_instance_methods(false).each do |name|
           next unless Calls.walked_library_method?(handle_class.instance_method(name))
           next unless Source.written_with_def?(Calls.behind_setup_walker(handle_class.instance_method(name)))
-          next if YIELDING.include?(name)
+          next if YIELDING.include?(name) || UNWALKED.include?(name)
 
           walked.module_eval(<<~RUBY, __FILE__, __LINE__ + 1)
             def #{name}(*arguments, **keywords)

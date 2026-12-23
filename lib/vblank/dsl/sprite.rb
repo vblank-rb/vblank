@@ -2,41 +2,114 @@
 
 module VBlank
   module DSL
-    # Sprites on a painted screen
+    # Sprites
     #
-    # A sprite is a named picture with a place of its own that moves round the screen and
-    # leaves no trail. On `screen :bitmap`, `sprite :heart, at: [x, y]` hands one of these back
-    # (on `screen :tiled` it is a HardwareSprite, which the console draws itself).
+    # A sprite is a named picture with a place of its own that moves round the screen and leaves
+    # no trail. `sprite :fish, at: [x, y]` hands one back, and the game moves it by changing its
+    # `x` and `y`. There is no draw call to write: once a frame the framework draws each sprite
+    # where it is now, so the game never clears or draws the screen again.
     #
-    # ```ruby
-    # hero = sprite :heart, at: [100, 60]
+    # This fish swims across the screen and turns round at each side.
+    #
+    # ```ruby picture=loop frames=176
+    # screen :tiled, backdrop: rgb(1, 5, 12)
+    # image :right, "." => :transparent,
+    #               "#" => :orange,
+    #               "o" => :white,
+    #               "*" => :black do
+    #   <<~ART
+    #     .#..............................
+    #     .##..............####...........
+    #     .###........##############......
+    #     .#####....##################....
+    #     .######..####################...
+    #     .######################ooo####..
+    #     ..#####################o**#####.
+    #     ...####################ooo#####.
+    #     ...############################.
+    #     ..#############################.
+    #     .##########################.....
+    #     .######..####################...
+    #     .#####....##################....
+    #     .###........##############......
+    #     .##..............####...........
+    #     .#..............................
+    #   ART
+    # end
+    # image :left, "." => :transparent,
+    #              "#" => :orange,
+    #              "o" => :white,
+    #              "*" => :black do
+    #   <<~ART
+    #     ..............................#.
+    #     ...........####..............##.
+    #     ......##############........###.
+    #     ....##################....#####.
+    #     ...####################..######.
+    #     ..####ooo######################.
+    #     .#####**o#####################..
+    #     .#####ooo####################...
+    #     .############################...
+    #     .#############################..
+    #     .....##########################.
+    #     ...####################..######.
+    #     ....##################....#####.
+    #     ......##############........###.
+    #     ...........####..............##.
+    #     ..............................#.
+    #   ART
+    # end
+    # fish = sprite :fish, at: [24, 24],
+    #               facing: { right: :right, left: :left }
+    # dx = 2
+    # dy = 2
     # game_loop do
-    #   wait_vblank
-    #   hero.x -= 2 if held(:left)    # steer it the way any number is changed
-    #   hero.x += 2 if held(:right)
+    #   fish.move dx, dy
+    #   if fish.x >= 200
+    #     dx = -2
+    #     fish.face :left
+    #   end
+    #   if fish.x <= 24
+    #     dx = 2
+    #     fish.face :right
+    #   end
+    #   dy = -2 if fish.y >= 112
+    #   dy = 2 if fish.y <= 24
     # end
     # ```
     #
-    # There is no draw call to write. Once a frame, in the short gap between frames when the
-    # screen is safe to change, the framework puts back what each sprite covered and draws it
-    # where it is now. A sprite remembers the pixels under itself, so it works over any picture
-    # and never smears a trail, and the game never has to clear and draw the whole screen
-    # again. Sprites can pass over and touch each other: every one is taken off before any is
-    # drawn again. Moving a sprite is changing its `x` and `y`, and the move shows on the next
-    # frame.
+    # ### What works on each screen
     #
-    # `hide` puts back what the sprite covered and stops drawing it; `show` brings it back
-    # where it is. A sprite can slide half off a side of the screen. What a painted sprite
-    # cannot do is stay stacked over another in a set order: that is what the console's own
-    # sprites on `screen :tiled` are for.
+    # | Method | `screen :tiled` | `screen :bitmap` |
+    # |---|---|---|
+    # | `x`, `y`, `move`, `move_to`, `clamp_to_screen`, `center_on_screen` | yes | yes |
+    # | `face`, `play`, `hide`, `show` | yes | yes |
+    # | `overlaps?` and the screen-edge tests | yes | yes |
+    # | `draw_with` | yes | with `over_picture: true` |
+    # | `blocked_by`, `can_move?` | yes | with `over_picture: true` |
+    # | `face_angle`, `turn`, `angle`, `scale` | yes | with `over_picture: true` |
+    # | `put_in_layer` | yes | no |
+    #
+    # Turning and resizing work on Game Boy Advance and DOS only. On Super Nintendo and Sega
+    # Genesis, a painted screen cannot have a `background` yet, so nothing there blocks a sprite.
+    #
+    # On `screen :tiled` the console draws the sprite over the backgrounds itself. On
+    # `screen :bitmap` the sprite is painted into the picture, and the pixels it covered are put
+    # back when it moves. `sprite ..., over_picture: true` on `screen :bitmap` makes a sprite the
+    # console draws instead, in front of all of the painted picture.
+    #
+    # A Ruby backtrace can name the class `HardwareSprite`. It is this same handle, for a sprite
+    # the console draws.
     #--
-    # The repaint is injected after each `wait_vblank` and goes in two passes over all the
-    # sprites (see #erase_node and #draw_node), so each captures clean background and never a
-    # neighbour that has not been erased yet.
+    # The two classes are this one and HardwareSprite, which share SpriteHandle. This one is for a
+    # painted screen. The repaint is injected after each `wait_vblank` and goes in two passes over
+    # all the sprites (see #erase_node and #draw_node), so each captures clean background and never
+    # a neighbour that has not been erased yet.
     #++
     class Sprite
       include Bounds       # gains overlaps? from left / top / right / bottom (its collision box)
       include PixelBounds  # ...and makes that overlaps? shape-accurate (per-pixel) by default
+      include SpriteHandle # the methods a game calls on either kind of sprite
 
       Build = IR::Build
 
@@ -45,6 +118,7 @@ module VBlank
       # the player never sees; the position pair is what `x`/`y` expose.
       #
       # @param builder [Builder] the build these operations record into
+      # @param name [Symbol] what the game called it (#inspect)
       # @param image [Symbol] the defined image drawn for this sprite
       # @param x [Symbol] the variable holding the sprite's current x (exposed as #x)
       # @param y [Symbol] the variable holding its current y (exposed as #y)
@@ -67,11 +141,12 @@ module VBlank
       #   needs to stay off the picture while its scene is not the one running
       # @param scene [Symbol, nil] the scene it was declared inside, if any
       def initialize(builder, x:, y:, old_x:, old_y:, active:, buffer:, hitbox:, pixel_perfect: true,
-                     image: nil, poses: nil, facing_var: nil, facing_dirs: nil,
+                     name: nil, image: nil, poses: nil, facing_var: nil, facing_dirs: nil,
                      frame_var: nil, frames_per_dir: 1,
                      clips: nil, clip_off_var: nil, clip_len_var: nil, layer: nil, source: nil,
                      painted:, painted_while: [], scene: nil)
         @builder = builder
+        @name = name               # what the game called it, for a message
         @source = source
         @painted = painted
         @painted_while = painted_while
@@ -141,51 +216,6 @@ module VBlank
                     Build.var_ref(@frame_var))
       end
 
-      # The sprite's x, the left of its picture in pixels from the left of the screen, as a
-      # number the game changes like any other.
-      #
-      # ```ruby
-      # hero.x += 2 if held(:right)
-      # hero.x = 0 if hero.x < 0
-      # ```
-      #
-      # The framework reads it every frame to know where to draw the sprite.
-      def x
-        Value.new(@builder, Build.var_ref(@x_var), name: @x_var)
-      end
-
-      # The sprite's y, the top of its picture in pixels from the top of the screen, as a
-      # number the game changes like any other.
-      #
-      # ```ruby
-      # hero.y -= 2 if held(:up)
-      # ```
-      def y
-        Value.new(@builder, Build.var_ref(@y_var), name: @y_var)
-      end
-
-      # Sets where the sprite starts, above `game_loop`: its x, or its y, to a plain number. In game code, `hero.x = ...`
-      # takes any number the game works out.
-      #
-      # ```ruby
-      # hero.x = 40
-      # ```
-      #--
-      # Reached only from setup on the compiler: per-frame code places a sprite itself (RubyCompiler::Walk#place_sprite),
-      # and Ruby gives the setter's argument as the assignment's
-      # answer, and a number the game works out is read where it is used, so `d.y = (d.x = d.x + 2)` would read x
-      # after the store. A plain number alone is taken (Sprite.refuse_unplain_place!).
-      #++
-      def x=(value)
-        Sprite.refuse_unplain_place!(value)
-        x.write_value(value)
-      end
-
-      def y=(value) # :nodoc:
-        Sprite.refuse_unplain_place!(value)
-        y.write_value(value)
-      end
-
       # Refuses +value+ for a sprite's `x=` or `y=` unless it is a plain whole number.
       def self.refuse_unplain_place!(value) # :nodoc:
         return if value.is_a?(Integer)
@@ -195,230 +225,65 @@ module VBlank
                              "or set `x` and `y` in the code that runs each frame."
       end
 
-      # The left edge of the sprite's collision box, in pixels from the left of the screen.
+      # What a painted sprite refuses takes any arguments, so that a call written wrongly is refused
+      # in the same words.
       #
-      # The collision box is the rectangle round the sprite's visible pixels, or the `hitbox:`
-      # the sprite was given. Its four edges are what Bounds#overlaps? and the screen-edge tests
-      # read, so a sprite needs no box of its own.
-      def left
-        x + @hit_x
+      # Turning needs the console's sprite rotate/scale; a painted sprite is drawn pixel by pixel.
+      def face_angle(*, **) # :nodoc:
+        raise ArgumentError, turn_refused_message
       end
 
-      # The top edge of the sprite's collision box, in pixels from the top of the screen.
-      def top
-        y + @hit_y
+      def turn(*, **) # :nodoc:
+        raise ArgumentError, turn_refused_message
       end
 
-      # The right edge of the sprite's collision box: one pixel past its last column.
-      def right
-        x + @hit_x + @hit_w
+      def angle # :nodoc:
+        raise ArgumentError, turn_refused_message
       end
 
-      # The bottom edge of the sprite's collision box: one pixel past its last row.
-      def bottom
-        y + @hit_y + @hit_h
+      def angle=(*, **) # :nodoc:
+        raise ArgumentError, turn_refused_message
       end
 
-      # Moves the sprite a step in a direction, or by a number of pixels across and down, and
-      # returns the sprite.
-      #
-      # A direction is one of `:up`, `:down`, `:left`, `:right`, `:up_left`, `:up_right`,
-      # `:down_left` and `:down_right`, so pressing left reads "move left". A sprite given
-      # `facing:` poses also turns to face the way it moves, when it has a pose for that way.
-      #
-      # ```ruby
-      # hero.move :left             # one pixel left
-      # hero.move :left, by: 2      # two pixels at a time
-      # hero.move :up_right, by: 3  # diagonals too
-      # hero.move 2, -1             # two right and one up, for a speed the game keeps
-      # ```
-      #
-      # * `by:` - how many pixels a step in a direction is. It is 1 when left out.
-      def move(direction_or_dx, dy = nil, by: 1)
-        if direction_or_dx.is_a?(Symbol)
-          step_x, step_y = Direction.unit(direction_or_dx)
-          self.x += step_x * by unless step_x.zero?
-          self.y += step_y * by unless step_y.zero?
-          # A sprite with poses turns to face the way it moves — press left, move AND
-          # face left in one call. (Only for a direction it actually has a pose for.)
-          face(direction_or_dx) if faceted? && @facing_dirs.key?(direction_or_dx)
-        else
-          self.x += direction_or_dx
-          self.y += dy if !dy.nil? && dy != 0
-        end
-        self
-      end
-
-      # Puts the sprite at an exact place, setting its `x` and `y` in one call, and returns the
-      # sprite.
-      #
-      # ```ruby
-      # ball.move_to 120, 80
-      # ```
-      def move_to(px, py)
-        self.x = px
-        self.y = py
-        self
-      end
-
-      # Keeps the sprite wholly on the screen, and returns the sprite.
-      #
-      # It holds the sprite's place so that its collision box never crosses an edge, worked
-      # out from the sprite's own size, so the game needs no numbers for the edges. Call it
-      # after a move to keep a player inside the screen. A see-through margin round the picture
-      # can still slide off. `stay_on_screen` is the same.
-      #
-      # ```ruby
-      # hero.move :left if held(:left)
-      # hero.clamp_to_screen
-      # ```
-      def clamp_to_screen
-        width, height = @builder.console.screen_size
-        @builder.clamp_variable!(x.name, -@hit_x, width - @hit_x - @hit_w)
-        @builder.clamp_variable!(y.name, -@hit_y, height - @hit_y - @hit_h)
-        self
-      end
-      alias stay_on_screen clamp_to_screen
-
-      # Puts the sprite in the middle of the screen, worked out from its own size, and returns
-      # the sprite.
-      #
-      # It centres the sprite's collision box, which is the box round its visible pixels unless
-      # it was given a `hitbox:`, so a picture with a see-through margin still looks centred.
-      #
-      # ```ruby
-      # logo.center_on_screen
-      # ```
-      def center_on_screen
-        width, height = @builder.console.screen_size
-        move_to(((width - @hit_w) / 2) - @hit_x, ((height - @hit_h) / 2) - @hit_y)
-      end
-
-      # Turns the sprite to the pose for a direction, where it stands, and returns the sprite.
-      #
-      # It is for a sprite given `facing:` poses, and for a direction it has a pose for. The
-      # pose shows on the next frame. Given a list of poses and `showing:`, it shows the pose
-      # the number picks, counting from 0; a number outside the list leaves the pose as it was.
-      #
-      # ```ruby
-      # hero.face :left
-      # hero.face [:idle, :step1, :step2], showing: step
-      # ```
-      #
-      # * `showing:` - a number that picks one pose of the list given.
-      def face(direction, showing: nil)
-        unless faceted?
-          raise ArgumentError,
-                "this sprite has no poses to face with — give it `facing: { left: :img_l, right: :img_r, ... }`"
-        end
-        unless showing.nil?
-          @builder.write_picked_pose(direction, showing, subject: "this sprite",
-                                                         row_of: ->(name) { @facing_dirs[name] }) do |row|
-            record(Build.set(@facing_var, row))
-          end
-          return self
-        end
-        index = @facing_dirs[direction] or
-          raise ArgumentError, "this sprite cannot face #{direction.inspect} — it faces #{@facing_dirs.keys.join(', ')}"
-
-        record(Build.set(@facing_var, Build.int(index)))
-        self
-      end
-
-      # Refused: a sprite on a painted screen cannot turn to an angle.
-      #
-      # Turning needs a sprite the console draws: one on `screen :tiled`, or one declared with
-      # `over_picture: true` (see HardwareSprite#face_angle). For a few fixed ways, give the
-      # sprite `facing:` poses and use #face.
-      #--
-      # Turning needs the console's sprite rotate/scale; a bitmap sprite is drawn pixel by pixel.
-      #++
-      def face_angle(_degrees)
-        raise ArgumentError, TURN_NEEDS_TILED
-      end
-
-      # Refused: a sprite on a painted screen cannot turn. See #face_angle.
-      def turn(_degrees)
-        raise ArgumentError, TURN_NEEDS_TILED
-      end
-
-      TURN_NEEDS_TILED = # :nodoc:
-        "This sprite cannot turn to an angle. Turning needs a sprite the console draws: one on " \
-        "`screen :tiled`, or one declared with `over_picture: true` on `screen :bitmap`. " \
-        "Or face a few fixed ways with `facing:` poses and `face` instead."
-
-      # Refused: a sprite on a painted screen cannot change size.
-      #
-      # Resizing needs a sprite the console draws, as turning does: one on `screen :tiled`, or
-      # one declared with `over_picture: true` (see HardwareSprite#scale). Or draw the sizes
-      # needed as separate pictures and swap between them with #face.
-      #--
-      # A bitmap sprite is copied to the screen pixel for pixel, with no step where a different
+      # A painted sprite is copied to the screen pixel for pixel, with no step where a different
       # size could come out.
-      #++
-      def scale(_size = nil)
-        raise ArgumentError, SCALE_NEEDS_TILED
+      def scale(*, **) # :nodoc:
+        raise ArgumentError, resize_refused_message
       end
 
-      SCALE_NEEDS_TILED = # :nodoc:
-        "This sprite cannot change size. Resizing needs a sprite the console draws: one on " \
-        "`screen :tiled`, or one declared with `over_picture: true` on `screen :bitmap`. " \
-        "Or draw the sizes you need as separate `image`s and swap between them."
-
-      # Plays a named animation from the sprite's Aseprite sheet, and returns the sprite.
-      #
-      # The animation is one of the sheet's tags. It runs from its first frame and loops until
-      # the game plays another, showing from the next frame. It is for a sprite made with
-      # `from_aseprite:`, and for a name the sheet has.
-      #
-      # ```ruby
-      # hero = sprite :hero, at: [40, 80], from_aseprite: "hero.aseprite"
-      # hero.play :run if held(:right)
-      # ```
-      def play(clip)
-        raise ArgumentError, "this sprite has no named animations to play — make it with `sprite ..., from_aseprite: \"file.json\"`" unless @clips
-
-        info = @clips[clip] or
-          raise ArgumentError, "this sprite has no animation #{clip.inspect} — it has #{@clips.keys.join(', ')}"
-
-        record(Build.set(@clip_off_var, Build.int(info[:off])))
-        record(Build.set(@clip_len_var, Build.int(info[:len])))
-        record(Build.set(@frame_var, Build.int(0)))
-        self
+      def scale=(*, **) # :nodoc:
+        raise ArgumentError, resize_refused_message
       end
 
-      # Takes the sprite off the screen, putting back the pixels it covered, and returns the
-      # sprite.
-      #
-      # It stays where it is, and #show brings it back there. Hiding a hidden sprite does
-      # nothing.
-      #
-      # ```ruby
-      # coin.hide if hero.overlaps?(coin)
-      # ```
-      def hide
-        record(take_off_picture)
-        record(Build.set(@active, Build.int(0)))
-        self
+      def blocked_by(*, **) # :nodoc:
+        raise ArgumentError, walls_refused_message
       end
 
-      # Brings a hidden sprite back where it is, and returns the sprite.
-      #
-      # Showing a sprite that is showing does nothing.
-      #
-      # ```ruby
-      # coin.move_to 100, 40
-      # coin.show
-      # ```
-      #--
-      # Re-captures the pixels there and draws it, then lets the per-frame repaint resume. A
-      # scene's sprite shown while its scene may not paint yet is only marked as shown, and
-      # the repaint before a later frame draws it (see Builder::Sprites#sprite_painting_state).
-      #++
-      def show
-        @show_nodes << record(Build.if_(active_is(0), *show_nodes))
-        self
+      def can_move?(*, **) # :nodoc:
+        raise ArgumentError, walls_refused_message
       end
+
+      # A painted screen keeps a whole colour in every pixel, so there is no list of colours to
+      # swap.
+      def draw_with(*) # :nodoc:
+        raise ArgumentError,
+              "The #{inspect} is on `screen :bitmap`, so it cannot draw_with other colors. That screen keeps a " \
+              "whole color in every pixel, so the sprite has no list of colors to swap. To fix this, use " \
+              "`screen :tiled`, or declare the sprite with `over_picture: true`. Or draw a second picture in " \
+              "the other colors."
+      end
+
+      # This sprite is painted into the one picture, back to front by the layer it was declared in,
+      # so there is nothing for it to go behind later.
+      def put_in_layer(*, **) # :nodoc:
+        raise ArgumentError,
+              "The #{inspect} is on `screen :bitmap`, so it cannot put_in_layer. That screen paints its " \
+              "backgrounds into the picture one time, so a sprite cannot move behind them later. To fix " \
+              "this, use `screen :tiled`."
+      end
+
+      # The sprite as a message names it: by the name the game gave it, never by its class.
+      def inspect = "sprite :#{@name || picture_name}" # :nodoc:
 
       # Make this sprite wait for +name+ to hold +value+ before it is painted, on top of
       # whatever it waits for already. For something only known once the whole game is
@@ -433,32 +298,6 @@ module VBlank
           shown.children.clear
           show_nodes.each { |node| shown.add_child(node) }
         end
-      end
-
-      # Refused: a sprite on a painted screen cannot be drawn with other colours.
-      #
-      # A painted screen keeps a whole colour in every pixel, so the sprite has no list of
-      # colours to swap. Use `screen :tiled`, where HardwareSprite#draw_with does this, or draw
-      # a second picture in the other colours.
-      def draw_with(*)
-        raise ArgumentError,
-              "A sprite on `screen :bitmap` cannot draw_with other colors. That screen keeps a whole color " \
-              "in every pixel, so the sprite has no list of colors to swap. To fix this, use `screen :tiled`, " \
-              "or draw a second picture in the other colors."
-      end
-
-      # Refused: a sprite on a painted screen cannot move to another layer.
-      #
-      # A painted screen paints its backgrounds into the picture once, so there is nothing for
-      # the sprite to go behind later. Use `screen :tiled`, where HardwareSprite#put_in_layer
-      # does this.
-      #--
-      # This sprite is painted into the one picture, back to front by the layer it was declared in.
-      #++
-      def put_in_layer(*, **)
-        raise ArgumentError,
-              "A sprite on `screen :bitmap` cannot put_in_layer. That screen paints its backgrounds into " \
-              "the picture one time, so a sprite cannot move behind them later. To fix this, use `screen :tiled`."
       end
 
       # The per-frame repaint runs in two passes across every sprite (see
@@ -516,6 +355,49 @@ module VBlank
         !@poses.nil?
       end
 
+      def turn_refused_message
+        "The #{inspect} cannot turn to an angle. Turning needs a sprite the console draws: one on " \
+          "`screen :tiled`, or one declared with `over_picture: true` on `screen :bitmap`. " \
+          "Or face a few fixed ways with `facing:` poses and `face` instead."
+      end
+
+      def resize_refused_message
+        "The #{inspect} cannot change size. Resizing needs a sprite the console draws: one on " \
+          "`screen :tiled`, or one declared with `over_picture: true` on `screen :bitmap`. " \
+          "Or draw the sizes you need as separate `image`s and swap between them."
+      end
+
+      def walls_refused_message
+        "The #{inspect} is on `screen :bitmap`, so it cannot stop at walls. To fix this, use " \
+          "`screen :tiled`, or declare the sprite with `over_picture: true`."
+      end
+
+      # One axis of a move, by +delta+ pixels.
+      def step(axis, delta)
+        if axis == :x
+          self.x += delta
+        else
+          self.y += delta
+        end
+      end
+
+      # The across part of a move by numbers, written whether or not it is 0.
+      def move_across(dx)
+        step(:x, dx)
+      end
+
+      # What `hide` does first: put back what the sprite covered, if it is on the picture.
+      def take_off_screen
+        record(take_off_picture)
+      end
+
+      # What `show` does: mark a hidden sprite shown, and paint it now if it may be. A scene's
+      # sprite shown while its scene may not paint yet is only marked as shown, and the repaint
+      # before a later frame draws it (see Builder::Sprites#sprite_painting_state).
+      def put_on_screen
+        @show_nodes << record(Build.if_(active_is(0), *show_nodes))
+      end
+
       # Capture what's under the current spot, draw the sprite there, and record that
       # spot as where it was last drawn (so the next erase targets it).
       def save_and_draw_nodes
@@ -533,10 +415,6 @@ module VBlank
         else
           Build.blit(@image, x_node, y_node)
         end
-      end
-
-      def record(node)
-        @builder.record_statement(node)
       end
 
       def ref(name)

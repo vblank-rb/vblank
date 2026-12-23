@@ -55,7 +55,17 @@ module PublishedComments
   # A handle: a class or module in lib/vblank/dsl that RDoc publishes, so not marked `# :nodoc:`
   # and not inside something that is. One written in several places (reopened, or a `Data.define`
   # given methods by a `class` below it) is one handle, its page the first comment found.
-  Handle = Data.define(:name, :file, :line, :comment)
+  #
+  # +classes+ are the names whose methods the page lists: the handle itself, then any it stands for
+  # (ONE_PAGE).
+  Handle = Data.define(:name, :file, :line, :comment, :classes)
+
+  UNPUBLISHED = %i[nodoc alias].freeze # What #method_comment finds for a method with no entry
+
+  # Classes a game meets as one thing, so they have one page: the page's handle => the other classes
+  # whose methods are on it. `sprite` hands back either of these, by the screen it is drawn on, and
+  # a game never chooses. The page's text is the first one's, and the others have no page.
+  ONE_PAGE = Ractor.make_shareable({ "VBlank::DSL::Sprite" => ["VBlank::DSL::HardwareSprite"] })
 
   # Every handle, by name.
   def self.handles
@@ -66,9 +76,11 @@ module PublishedComments
     definitions = HANDLE_FILES.flat_map { |file| handle_definitions(file) }
     hidden = definitions.select(&:nodoc).map(&:name)
     shown = definitions.reject { |found| hidden.any? { |name| found.name == name || found.name.start_with?("#{name}::") } }
-    shown.group_by(&:name).map do |name, places|
+    merged = ONE_PAGE.values.flatten
+    shown.group_by(&:name).except(*merged).map do |name, places|
       page = places.find { |place| !place.comment.empty? } || places.first
-      Handle.new(name: name, file: page.file, line: page.line, comment: page.comment)
+      Handle.new(name: name, file: page.file, line: page.line, comment: page.comment,
+                 classes: [name, *ONE_PAGE.fetch(name, [])])
     end.sort_by(&:name)
   end
 
@@ -111,40 +123,65 @@ module PublishedComments
     end
   end
 
-  # The methods the page of +handle+ publishes, as [label, comment lines]: the public methods a
-  # game can call on it, its own and those of a module it includes that has no page of its own
-  # (#unpaged_modules), written with `def` (or `def self.`), or by `attr_reader` and its siblings,
-  # and not marked `# :nodoc:`. A method with no `def` to carry a comment (made by
+  # The methods the page of +handle+ publishes, as [label, comment lines, method], one for each
+  # name: the public methods a game can call on its classes, their own and those of a module they
+  # include that has no page of its own (#unpaged_modules), written with `def` (or `def self.`),
+  # or by `attr_reader` and its siblings, and not marked `# :nodoc:`. The method is the Method or
+  # UnboundMethod as written in lib/vblank/dsl, whose owner is the class or module that has it,
+  # so the docs need not look it up on a class. A method with no `def` to carry a comment (made by
   # `define_method`) comes with nil for its comment, so a test can say so. The docs' export calls
   # this for each of #handles.
   def self.handle_methods(handle)
-    public_methods_of(handle).filter_map do |name, method, on_class|
+    documented_methods(handle).uniq { |label, _, _| label[/\A\S+/] }.sort_by(&:first)
+  end
+
+  # #handle_methods, with one entry for each class that has the method, so a test can see two
+  # classes documenting one name apart.
+  def self.documented_methods(handle)
+    handle.classes.flat_map do |class_name|
+      public_methods_of(class_name).filter_map do |name, method, on_class|
+        method = written_in_dsl(method)
+        next unless method
+
+        file, near_line = method.source_location
+        found = method_comment(file, name, on_class, near_line)
+        next if UNPUBLISHED.include?(found)
+
+        label = "#{handle.name.delete_prefix('VBlank::DSL::')}#{on_class ? '.' : '#'}#{name}"
+        ["#{label} (#{file.delete_prefix("#{VBlank.root}/")}:#{near_line}", found, method]
+      end
+    end
+  end
+
+  # The names of the methods of the class named +class_name+ that are published, each to be found
+  # on its handle's page: all public ones but those marked `# :nodoc:` and aliases.
+  def self.published_method_names(class_name)
+    public_methods_of(class_name).filter_map do |name, method, on_class|
       method = written_in_dsl(method)
       next unless method
 
       file, near_line = method.source_location
-      found = method_comment(file, name, on_class, near_line)
-      next if %i[nodoc alias].include?(found)
-
-      label = "#{handle.name.delete_prefix('VBlank::DSL::')}#{on_class ? '.' : '#'}#{name}"
-      ["#{label} (#{file.delete_prefix("#{VBlank.root}/")}:#{near_line}", found]
-    end.sort_by(&:first)
+      name unless UNPUBLISHED.include?(method_comment(file, name, on_class, near_line))
+    end
   end
 
   # The public methods of +handle+ that have a line of source and none in lib/vblank/dsl, by name:
   # the ones #handle_methods cannot read. A method Ruby makes itself has no source and is no
   # comment's business.
   def self.untraced_methods(handle)
-    public_methods_of(handle).filter_map do |name, method, on_class|
-      next if method.source_location.nil? || written_in_dsl(method)
+    handle.classes.flat_map do |class_name|
+      public_methods_of(class_name).filter_map do |name, method, on_class|
+        next if method.source_location.nil? || written_in_dsl(method)
 
-      "#{handle.name.delete_prefix('VBlank::DSL::')}#{on_class ? '.' : '#'}#{name}"
+        "#{class_name.delete_prefix('VBlank::DSL::')}#{on_class ? '.' : '#'}#{name}"
+      end
     end.sort
   end
 
-  # [name, method, whether it is on the class itself] for each public method of +handle+.
-  def self.public_methods_of(handle)
-    klass = Object.const_get(handle.name)
+  # [name, method, whether it is on the class itself] for each public method of the class or module
+  # named +class_name+.
+  def self.public_methods_of(class_name)
+    klass = Object.const_get(class_name)
     instance = klass.public_instance_methods(false).map { |name| [name, klass.instance_method(name), false] }
     singleton = klass.singleton_methods(false).map { |name| [name, klass.method(name), true] }
     instance + singleton + methods_from_unpaged_modules(klass, instance.map(&:first))
@@ -228,7 +265,8 @@ module PublishedComments
   private def handle_comments
     PublishedComments.handles.flat_map do |handle|
       page = ["#{handle.name.delete_prefix('VBlank::DSL::')} (#{relative_path(handle.file)}:#{handle.line}", handle.comment]
-      [page] + PublishedComments.handle_methods(handle).select(&:last)
+      methods = PublishedComments.handle_methods(handle).filter_map { |label, comment, _| [label, comment] if comment }
+      [page] + methods
     end
   end
 

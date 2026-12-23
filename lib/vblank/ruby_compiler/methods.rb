@@ -560,6 +560,7 @@ module VBlank
         case receiver
         when Class then "class #{receiver}"
         when Module then "module #{receiver}"
+        when DSL::SpriteHandle then "a sprite"
         else "an instance of #{made_kind(receiver)}"
         end
       end
