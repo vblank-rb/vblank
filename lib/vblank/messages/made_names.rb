@@ -223,6 +223,9 @@ module VBlank
                              words: lambda do |parts|
                                "drawing place :#{parts[:place]}" if parts[:part] == "draw"
                              end),
+        # An Array of face numbers the game never changes, given to `draw_place faces:`, as the
+        # list it is drawn from.
+        fixed_faces: Kind.new(spelling: "__fixed_faces_%{number}", parts: { number: "\\d+" }, words: nil),
         # The twelve variables a viewer is (DSL::Viewer).
         viewer_part: Kind.new(spelling: "__viewer_%{viewer}__%{part}", parts: { viewer: POOL, part: PLAIN }, words: nil),
         # The table of sines every viewer turned by a worked-out angle reads (IR::ViewerMotion::SINES).
@@ -280,6 +283,7 @@ module VBlank
         when :tile_pictures_part then "tile_pictures :#{parts[:group]}"
         when :draw_order then "draw_in_order ##{parts[:number]}"
         when :place_part then "place :#{parts[:place]}"
+        when :fixed_faces then "an Array given to `draw_place` as faces:"
         when :unpacking_part then "the data pack"
         else "list :#{list_name}"
         end

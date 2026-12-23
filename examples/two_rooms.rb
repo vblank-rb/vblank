@@ -13,7 +13,7 @@
 #   WINDOW the far room is seen through. If the doorway is behind you, the far room is not drawn
 #   at all.
 # - The far room is drawn first, held to its window (`window:`), and then the near room over it.
-#   Each room's faces are a list of face numbers the game keeps (`faces:`).
+#   Each room's faces are an Array of face numbers (`faces:`).
 #
 # Fly with A (ahead) and B (back), turn with LEFT and RIGHT. Fly through the doorway and the rooms
 # change places: the brick room is the near one, and the stone room is seen through the doorway.
@@ -74,7 +74,8 @@ module TwoRooms
       BLOCKS
     end
 
-    # The face numbers of each room, and the doorway's four corners, filled in by the place.
+    # The face numbers of each room, and the doorway's four corners, filled in by the place. The
+    # game never changes a room's Array after this, so each frame draws the same faces.
     stone_faces = []
     brick_faces = []
     doorway = []
@@ -113,11 +114,6 @@ module TwoRooms
       doorway.concat([[DOOR_LEFT, DOOR_TOP], [DOOR_RIGHT, DOOR_TOP], [DOOR_RIGHT, -1.0], [DOOR_LEFT, -1.0]]
                        .map { |x, y| point(x, y, BETWEEN) })
     end
-
-    stone = list :stone_faces, capacity: stone_faces.length
-    stone_faces.each { |number| stone.push number }
-    brick = list :brick_faces, capacity: brick_faces.length
-    brick_faces.each { |number| brick.push number }
 
     eye = viewer :eye, at: [0.0, 0.0, 0.0]
 
@@ -164,15 +160,15 @@ module TwoRooms
       if behind < 4 && left < right && top < bottom
         rooms_drawn = 2
         if here == STONE
-          draw_place :rooms, seen_by: eye, faces: brick, window: [left, top, right, bottom]
+          draw_place :rooms, seen_by: eye, faces: brick_faces, window: [left, top, right, bottom]
         else
-          draw_place :rooms, seen_by: eye, faces: stone, window: [left, top, right, bottom]
+          draw_place :rooms, seen_by: eye, faces: stone_faces, window: [left, top, right, bottom]
         end
       end
       if here == STONE
-        draw_place :rooms, seen_by: eye, faces: stone
+        draw_place :rooms, seen_by: eye, faces: stone_faces
       else
-        draw_place :rooms, seen_by: eye, faces: brick
+        draw_place :rooms, seen_by: eye, faces: brick_faces
       end
 
       # How many rooms this frame drew, in the corner.

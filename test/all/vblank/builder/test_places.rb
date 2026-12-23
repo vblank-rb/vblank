@@ -96,15 +96,17 @@ class TestPlaces < Minitest::Test
     assert_match(/-8191 to 8191/, message)
   end
 
-  def test_faces_that_are_not_a_list_are_refused
+  def test_faces_that_are_not_face_numbers_are_refused
     shape = square
-    message = refusal do
-      place(:room, &shape)
-      eye = viewer :eye, at: [0.0, 0.0, 0.0]
-      game_loop { draw_place :room, seen_by: eye, faces: [0] }
-    end
+    [3, [:front], [1.5], []].each do |faces|
+      message = refusal do
+        place(:room, &shape)
+        eye = viewer :eye, at: [0.0, 0.0, 0.0]
+        game_loop { draw_place :room, seen_by: eye, faces: faces }
+      end
 
-    assert_match(/faces: needs an Array of face numbers/, message)
+      assert_match(/faces: needs an Array of face numbers/, message, "faces: #{faces.inspect}")
+    end
   end
 
   def test_a_window_that_is_not_four_edges_is_refused

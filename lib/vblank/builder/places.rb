@@ -229,12 +229,13 @@ module VBlank
       # draw_place :cube, seen_by: eye
       # ```
       #
-      # A game that knows what it can see draws only that. `faces:` is a list of face numbers, which
-      # Place#face gives back, that the game fills as it runs. They are drawn in its order, a later
-      # face over an earlier one. `window:` is the rectangle they are held to, four numbers the game
-      # works out: left, top, right and bottom, with the right and bottom just past the last pixel
-      # drawn. A game made of rooms finds the rooms seen through each doorway with `screen_spot`,
-      # and draws each with its own faces and window, far rooms first.
+      # A game that knows what it can see draws only that. `faces:` is an Array of face numbers,
+      # which Place#face gives back: one the game fills as it runs, or one it never changes, such
+      # as the faces of one room. They are drawn in its order, a later face over an earlier one.
+      # `window:` is the rectangle they are held to, four numbers the game works out: left, top,
+      # right and bottom, with the right and bottom just past the last pixel drawn. A game made of
+      # rooms finds the rooms seen through each doorway with `screen_spot`, and draws each with its
+      # own faces and window, far rooms first.
       #
       # A shape drawn where the game puts it, such as a robot flying in a room, gives `at:` and
       # `facing:`. Each drawing stands it afresh, so one shape is drawn as many times a pass as the
@@ -251,7 +252,7 @@ module VBlank
       # * `near:` - how near a point may be, in wholes. The default is a quarter of a whole.
       # * `view_angle:` - how wide the view is, in degrees across. The default is 90.
       # * `both_sides:` - `true` to draw a face seen from behind too.
-      # * `faces:` - a list of the face numbers to draw, in order. All of them when not given.
+      # * `faces:` - an Array of the face numbers to draw, in order. All of them when not given.
       # * `window:` - four numbers or values, the edges the faces are held to.
       # * `lit:` - for a place with a shading, `true` (the default) to draw it lit or `false` to
       #   draw it as its pictures are.
@@ -263,6 +264,7 @@ module VBlank
         shape = known_place(name, "draw_place")
         refuse_unknown_viewer!(name, seen_by)
         refuse_unknown_perspective!(perspective)
+        faces = fixed_faces_list(faces) if fixed_face_numbers?(faces)
         refuse_bad_faces!(name, faces)
         window_nodes = window && window_edges(name, window)
         refuse_bad_near!(near)
@@ -388,9 +390,25 @@ module VBlank
         return if faces.nil? || (faces.is_a?(DSL::List) && faces.fraction_bits.nil?)
 
         raise ArgumentError, "draw_place :#{name} was given faces: #{faces.inspect}. faces: needs an Array of face " \
-                             "numbers that the game changes. To fix this, make one with " \
-                             "`seen = Array.new(capacity: 64)`, add the numbers that `face` gives, and give " \
-                             "faces: that Array."
+                             "numbers, one or more. To fix this, put the numbers that `face` gives in an Array, " \
+                             "and give faces: that Array."
+      end
+
+      # Is +faces+ an Array of numbers that the game never changes? One it changes comes here as
+      # a DSL::List.
+      def fixed_face_numbers?(faces) = faces.instance_of?(Array) && !faces.empty? && faces.all?(Integer)
+
+      # The list an Array of face numbers that never changes is drawn from, such as the faces of
+      # one room: made before the game starts, one for each set of numbers. Its name starts with
+      # an underscore, so no save record has to keep it.
+      def fixed_faces_list(numbers)
+        @fixed_faces_lists ||= {}
+        @fixed_faces_lists[numbers] ||= begin
+          name = Messages::MadeNames.make(:fixed_faces, number: @fixed_faces_lists.size)
+          at_boot(Build.list_new(name, numbers.size))
+          numbers.each { |number| at_boot(Build.list_push(name, Build.int(number))) }
+          DSL::List.new(self, name)
+        end
       end
 
       # The window's four edges as values, refused unless they are four whole numbers.

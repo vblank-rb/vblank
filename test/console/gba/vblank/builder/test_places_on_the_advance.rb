@@ -282,6 +282,15 @@ class TestPlacesOnTheAdvance < Minitest::Test
     assert_equal tile(3, 3), small_first.pixel(119, 79), "the big square, drawn last, covers the small one"
   end
 
+  # A room's faces are often the same on every frame, so the Array that holds them is never changed.
+  def test_an_array_of_faces_the_game_never_changes_is_drawn_in_its_order
+    small_last = game_player.run(PlaceGames.listed_faces([0, 1], fixed: true), frames: 2).screen
+    small_first = game_player.run(PlaceGames.listed_faces([1, 0], fixed: true), frames: 2).screen
+
+    assert_includes [shown(:red), shown(:white)], small_last.pixel(120, 80), "the small square, drawn last, is on top"
+    assert_equal tile(3, 3), small_first.pixel(119, 79), "the big square, drawn last, covers the small one"
+  end
+
   def test_a_face_left_out_of_the_list_is_not_drawn
     screen = game_player.run(PlaceGames.listed_faces([1]), frames: 2).screen
 

@@ -352,8 +352,9 @@ module PlaceGames
   # 139 and the small one (face 1, stripes) in its middle, x 90 to 149 and y 50 to 109. The game
   # draws the face numbers in +order+, from a list it fills, so a later face is drawn over an
   # earlier one. +window+, if given, is the rectangle they are held to, worked out as the game
-  # runs: the numbers are put in variables on every pass.
-  def self.listed_faces(order, window: nil)
+  # runs: the numbers are put in variables on every pass. With +fixed+, the game gives draw_place
+  # +order+ itself, a plain Array it never changes, and makes no list.
+  def self.listed_faces(order, window: nil, fixed: false)
     builder = VBlank::Builder.new
     builder.instance_eval do
       screen :bitmap, tear_free: true
@@ -365,8 +366,11 @@ module PlaceGames
         face point(-0.5, 0.5, 2.0), point(0.5, 0.5, 2.0), point(0.5, -0.5, 2.0), point(-0.5, -0.5, 2.0),
              picture: :stripes, on_picture: [[0, 0], [2, 0], [2, 2], [0, 2]]
       end
-      drawn = list :drawn, capacity: 4
-      order.each { |number| drawn.push number }
+      drawn = order
+      unless fixed
+        drawn = list :drawn, capacity: 4
+        order.each { |number| drawn.push number }
+      end
       left = var :left, 0
       top = var :top, 0
       right = var :right, 0
