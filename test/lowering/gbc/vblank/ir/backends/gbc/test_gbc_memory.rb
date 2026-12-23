@@ -224,13 +224,13 @@ class TestGBCMemory < Minitest::Test
 
   def test_a_list_past_the_room_left_is_refused_in_plain_words
     memory = Memory.new
-    memory.reserve("the list :rocks", 3 * 1024)
-    memory.reserve("the list :stones", 4000)
+    memory.reserve("the list :rocks", 3 * 1024, kind: :list, subject: :rocks)
+    memory.reserve("the list :stones", 4000, kind: :list, subject: :stones)
 
-    error = assert_raises(Memory::Full) { memory.reserve("the list :trail", 2 * 1024) }
+    error = assert_raises(Memory::Full) { memory.reserve("the list :trail", 2 * 1024, kind: :list, subject: :trail) }
 
     assert_match(/Game Boy Color's work memory/, error.message)
     assert_match(/The list :trail needs 2048 bytes/, error.message)
-    assert_match(/smaller capacities/, error.message)
+    assert_match(/give list :stones a smaller capacity/, error.message)
   end
 end

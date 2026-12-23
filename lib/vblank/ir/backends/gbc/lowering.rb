@@ -324,7 +324,8 @@ module VBlank
               width = LoweringPlan::SLOT_BYTES.fetch(list_width(node))
               # Named as the game names it, since running out of room says which list asked.
               capacity = @plan.most_list_capacity(node.name)
-              place = @memory.reserve("the list #{node.name.inspect}", Runtime::Lists::HEADER + (capacity * width), kind: :list, subject: node.name)
+              place = @memory.reserve("the list #{node.name.inspect}", Runtime::Lists::HEADER + (capacity * width), kind: :list, subject: node.name,
+                                                                                                   narrow: width == 1)
               @lists[node.name] = [place, capacity, width, node.name.to_s]
             end
             place_pools

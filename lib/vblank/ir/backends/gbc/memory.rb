@@ -80,6 +80,7 @@ module VBlank
             @next_quick = QUICK_FIRST
             @next_sound = HIGH_START
             @sound_names = Set.new
+            @narrow_lists = Set.new
             @sound_view = false
             @switches_banks = false
             @in_view_only = false
@@ -103,7 +104,9 @@ module VBlank
           # With +always_in_view+, or inside #always_in_view, the place must be in the half that
           # is always in view: it is read while another bank is in view, by an interrupt or by
           # the routine that switched the bank. The build stops rather than put it in bank 1.
-          def reserve(name, bytes, kind: :framework, subject: nil, always_in_view: false)
+          # +narrow+ says a list's items are a byte wide already, for the refusal's advice.
+          def reserve(name, bytes, kind: :framework, subject: nil, always_in_view: false, narrow: false)
+            @narrow_lists << subject if narrow
             must = (always_in_view || @in_view_only) && @switches_banks
             address = @places.fetch(name) { @places[name] = place(name, bytes, kind: kind, subject: subject, must_be_in_view: must) }
             return address unless must && address >= LOW_END
@@ -143,9 +146,8 @@ module VBlank
           def reserve_in_sound_bank(name, bytes)
             @places.fetch(name) do
               if @next_sound + bytes > HIGH_END
-                raise Full.new("This game's sound program keeps more than its bank of work memory holds. #{name.sub(/\A./, &:upcase)} " \
-                               "needs #{bytes} bytes, and #{HIGH_END - @next_sound} are left. To fix this, give the game fewer " \
-                               "sound effects.", memory: self, short_by: @next_sound + bytes - HIGH_END)
+                raise Full.new("This game has more sound effects than a Game Boy Color can keep track of at once. " \
+                               "To fix this, give the game fewer sound effects.", memory: self, short_by: @next_sound + bytes - HIGH_END)
               end
 
               @claims << Claim.new(name, bytes, :framework, nil, :sound)
@@ -273,10 +275,17 @@ module VBlank
               return low.tap { @next = low + bytes }
             end
 
-            refuse_out_of_view!(short_by: low + bytes - LOW_END) if must_be_in_view
+            asked = Claim.new(name, bytes, kind, subject, :work)
+            if must_be_in_view
+              raise Full.new(full_message(asked, left: LOW_END - @next, short_by: low + bytes - LOW_END), memory: self,
+                                                                                     short_by: low + bytes - LOW_END)
+            end
 
             high = start_in(@next_high, bytes, in_page)
-            raise Full.new(full_message(name, bytes), memory: self, short_by: high + bytes - HIGH_END) if high + bytes > HIGH_END
+            if high + bytes > HIGH_END
+              left = [LOW_END - @next, HIGH_END - @next_high].max
+              raise Full.new(full_message(asked, left: left, short_by: high + bytes - HIGH_END), memory: self, short_by: high + bytes - HIGH_END)
+            end
 
             claim_with_skip(name, bytes, high - @next_high, kind, subject)
             high.tap { @next_high = high + bytes }
@@ -290,14 +299,103 @@ module VBlank
           # Where +bytes+ start from +at+: there, or at the next page where they would cross one.
           def start_in(at, bytes, in_page) = in_page && (at & 0xFF) + bytes > 0x100 ? (at | 0xFF) + 1 : at
 
-          def refuse_out_of_view!(short_by:)
-            raise Full.new("This game keeps more than a Game Boy Color's work memory holds. To fix this, give the game less to keep.", memory: self, short_by: short_by)
+          # What did not fit, what took the memory, and what to change. The biggest users are named
+          # as the check before the build names them (Guardrails::Checks::IwramBudget): a list or a
+          # pool by its name, the variables as one, and VBlank's own parts as one. What did not fit
+          # is counted with the rest.
+          def full_message(asked, left:, short_by:)
+            users = users_of_memory(asked)
+            named = users.first(NAMED_USERS).map { |user| "#{user.label} (#{size_of(user)})" }.join(", ")
+            "This game keeps more than a Game Boy Color's work memory holds. " \
+              "#{asked_label(asked)} needs #{asked.bytes} bytes, and the most room left in one place is " \
+              "#{Messages::SizeWords.human_size(left)}. The biggest users are #{named}. #{fix_advice(users, short_by, asked)}"
           end
 
-          def full_message(name, bytes)
-            "This game keeps more than a Game Boy Color's work memory holds. #{name.sub(/\A./, &:upcase)} needs #{bytes} " \
-              "bytes, and #{[LOW_END - @next, HIGH_END - @next_high].max} are left in one place. A list is the usual cause. To fix this, give the " \
-              "game's lists smaller capacities."
+          def size_of(user) = Messages::SizeWords.human_size(user.bytes)
+
+          def asked_label(asked)
+            case asked.kind
+            when :variable then "A variable"
+            when :list then "The #{Messages::MadeNames.collection_words(asked.subject)}"
+            else "A part of VBlank"
+            end
+          end
+
+          # A user of work memory as the refusal names it: +kind+ (:list, :saved for a save_data
+          # record, :variable or :framework) and +label+, and its +bytes+.
+          User = Data.define(:kind, :label, :bytes)
+
+          def users_of_memory(asked)
+            claimed = @claims.select { |claim| claim.memory == :work } + [asked]
+            users = claimed.group_by { |claim| user_of(claim) }.map do |(kind, label), claims|
+              label = claims.size == 1 ? "1 variable" : "#{claims.size} variables" if kind == :variable
+              User.new(kind: kind, label: label, bytes: claims.sum(&:bytes))
+            end
+            users.sort_by { |user| -user.bytes }
+          end
+
+          # Who a claim is counted under: one list, pool or record, all the variables, or VBlank.
+          # A variable whose name starts with two underscores is one VBlank made.
+          def user_of(claim)
+            case claim.kind
+            when :variable
+              claim.subject.to_s.start_with?("__") ? [:framework, "VBlank's own parts"] : [:variable, "variables"]
+            when :list
+              owner = ClaimOwner.of_list(claim.subject)
+              return [:list, "pool :#{owner.subject}"] if owner.kind == :pool
+
+              [Messages::MadeNames.save_list?(owner.subject) ? :saved : :list, Messages::MadeNames.collection_words(owner.subject)]
+            else [:framework, "VBlank's own parts"]
+            end
+          end
+
+          # What to change: the game's biggest user where a change to it can free what is short,
+          # and else VBlank's own parts, when they are most of what is used.
+          def fix_advice(users, short_by, asked)
+            own = users.find { |user| user.kind != :framework }
+            return own_advice(own) if own && own.bytes >= short_by
+
+            framework = users.sum { |user| user.kind == :framework ? user.bytes : 0 }
+            return parts_advice(asked) if framework * 2 > users.sum(&:bytes)
+
+            "No one list or variable takes enough to make room. To fix this, give your lists smaller capacities, " \
+              "or use fewer variables."
+          end
+
+          def own_advice(user)
+            case user.kind
+            when :saved then Guardrails::Checks::IwramBudget.save_record_sentence(user.label)
+            when :list then "To fix this, give #{user.label} a smaller capacity.#{narrower_items_sentence(user.label)}"
+            else "To fix this, use fewer variables."
+            end
+          end
+
+          def narrower_items_sentence(label)
+            return "" if @narrow_lists.any? { |name| Messages::MadeNames.collection_words(name) == label }
+
+            " Or use narrower items (`width: :byte`)."
+          end
+
+          # VBlank's parts in words an author knows, with what makes each smaller.
+          VBLANK_PARTS = {
+            sounds: ["The sounds take", "use fewer sound effects and songs", /\Art (sfx|timer|music|clip|sound|wake)/],
+            big_map: ["The big scrolling map takes", "use a map no bigger than the screen's 32 by 32 cells",
+                      /\A(rt big map|the (copy of a big map|cells for the blank|changed map))/],
+            painted: ["The painted screen takes", "use a tiled screen", /\A(rt paint|the (painted|patch))/],
+            colours: ["The fades and tints take", "use fewer fades and tints", /\Athe colours drawn/],
+            bends: ["The bent backgrounds take", "bend fewer backgrounds", /\Athe bend /],
+            sprites: ["The sprites take", "use fewer sprites", /\A(rt (sprite|kept sprites)|the sprite )/]
+          }.freeze
+
+          # Each part's size counts what it has and what it asked for and did not get.
+          def parts_advice(asked)
+            sizes = VBLANK_PARTS.values.filter_map do |words, fix, names|
+              bytes = [*@claims, asked].sum { |claim| claim.memory == :work && claim.kind == :framework && claim.name.match?(names) ? claim.bytes : 0 }
+              [bytes, "#{words} #{Messages::SizeWords.human_size(bytes)}: #{fix}."] if bytes.positive?
+            end
+            return "Most of this memory is VBlank's own. To fix this, give the game less to keep." if sizes.empty?
+
+            "Most of this memory is VBlank's own. #{sizes.sort_by { |bytes, _words| -bytes }.first(2).map(&:last).join(' ')}"
           end
         end
       end

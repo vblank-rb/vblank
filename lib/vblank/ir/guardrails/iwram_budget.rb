@@ -224,7 +224,15 @@ module VBlank
                          message: pinned_message(pinned, users, console))]
           end
 
+          # What to do about a save_data record that is among the biggest users of memory.
+          def self.save_record_sentence(label)
+            "A save_data record holds a copy of everything it keeps, so for #{label}, " \
+              "keep fewer variables and lists in it, or make its lists narrower."
+          end
+
           private
+
+          include Messages::SizeWords
 
           # A console that keeps each list whole in one part of its work memory (the Color, whose
           # parts are its two halves: Console::Description#largest_list_bytes is the larger) can
@@ -423,8 +431,7 @@ module VBlank
           def save_record_advice(users)
             record = top(users).find { |user| user.saved } or return ""
 
-            " A save_data record holds a copy of everything it keeps, so for #{record.label}, " \
-              "keep fewer variables and lists in it, or make its lists narrower."
+            " #{IwramBudget.save_record_sentence(record.label)}"
           end
 
           def top(users) = users.first(TOP_USERS)
@@ -478,13 +485,6 @@ module VBlank
 
           # Bytes as a short human size: whole KB where it's exact, one decimal otherwise,
           # and plain bytes under 1KB (so tiny contributors don't all read "0KB").
-          def human_size(bytes)
-            return "#{bytes}B" if bytes < 1024
-
-            kb = bytes / 1024.0
-            kb == kb.round ? "#{kb.round}KB" : "#{format('%.1f', kb)}KB"
-          end
-
           def pluralize(count, noun) = "#{count} #{noun}#{'s' unless count == 1}"
         end
       end
