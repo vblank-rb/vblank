@@ -63,7 +63,7 @@ module VBlank
           Carries = Data.define(:collides,:board, :painted, :saves, :sound, :songs, :follows_level, :effects, :samples, :recording_voices,
                                 :holds_music, :wobbles, :steps_shapes, :swells, :slides, :sides, :status_bar, :row_held,
                                 :alone_flag_in_line_table, :held_hides_sprites, :bends, :scene_bends, :tile_runs, :straight_tile_runs, :held_runs, :changing_colors,
-                                :scene_backdrops, :backdrop_follows, :dims, :math_turns, :bar_covers, :tile_sizes, :scene_tiles,
+                                :scene_backdrops, :backdrop_follows, :dims, :channel_fades, :only_channel_fades, :math_turns, :bar_covers, :tile_sizes, :scene_tiles,
                                 :scene_background_tiles, :extra_buttons, :controllers, :counts_players, :glides, :text_layer,
                                 :paint_turns, :third_layer, :chip_envelopes, :mosaic, :recorded_pans, :shown_band,
                                 :doubled, :boxes, :sprites_over_picture, :effect_clock_step, :effect_tempo_step,
@@ -100,7 +100,8 @@ module VBlank
                   changing_colors: screen_colors || sprite_colors || backdrops || picture.changing_colors?(program) || walks_areas ||
                                    Lowering::Paint.inks?(program),
                   scene_backdrops: backdrops, backdrop_follows: picture.backdrop_follows_list?(program),
-                  dims: picture.fades_to_black?(program),
+                  dims: picture.fades_to_black?(program), channel_fades: PaletteWalk.channel_fades?(program),
+                  only_channel_fades: PaletteWalk.only_channel_fades?(program),
                   math_turns: picture.see_through_turns_solid?(program, stacking), bar_covers: picture.bar_covers_sprites?(program),
                   tile_sizes: picture.two_tile_sizes?(program), scene_tiles: sprite_tiles,
                   scene_background_tiles: background_tiles || walks_areas, extra_buttons: Frame.reads_extra_buttons?(program),

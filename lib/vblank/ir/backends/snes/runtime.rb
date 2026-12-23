@@ -74,7 +74,7 @@ module VBlank
                                     bar_covers: c.bar_covers, tile_sizes: c.tile_sizes, scene_tiles: c.scene_tiles,
                                     scene_background_tiles: c.scene_background_tiles, third_layer: c.third_layer, boxes: c.boxes)
             BackgroundBox.reserve(memory) if c.boxes
-            Tint.reserve(memory, changing_colors: c.changing_colors, dims: c.dims)
+            Tint.reserve(memory, changing_colors: c.changing_colors, dims: c.dims, channel_fades: c.channel_fades)
             Chip.reserve(memory, extra_buttons: c.extra_buttons, controllers: c.controllers) if c.chip?
             Letterbox.reserve(memory, band: c.shown_band) if c.screen_off_round_picture?
             Sound.reserve(memory, queued: c.songs, effects: c.effects.positive?, strikes: !c.effect_clock_step.nil?,
@@ -138,7 +138,8 @@ module VBlank
               Paint.emit(asm, memory, s.paint, chip: c.chip?, columns: lowering.paints_columns?, sprites: c.sprites_over_picture)
             end
             Tint.emit(asm, memory, s.tint, colors_shown: lowered[:colors_shown], changing_colors: c.changing_colors, dims: c.dims,
-                               scene_backdrops: c.scene_backdrops, backdrop_follows: c.backdrop_follows)
+                               scene_backdrops: c.scene_backdrops, backdrop_follows: c.backdrop_follows, channel_fades: c.channel_fades,
+                               only_channel_fades: c.only_channel_fades)
             Collide.emit(asm, memory, s.collide) if c.collides
             Mosaic.emit(asm, memory, backgrounds: lowering.mosaic_backgrounds) if c.mosaic
             Chip.emit(asm, memory, pad: pad, tap: s.tap, extra_buttons: c.extra_buttons, controllers: c.controllers) if c.chip?

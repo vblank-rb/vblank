@@ -51,7 +51,7 @@ and a test fails when the two differ. The Advance's answers are in
 - `grid` — works: the same as on the Advance.
 - `camera` — works: a painted screen is the size of the screen, so moving the view over it shows black past the picture's edge. To move over a bigger world, use a tiled background and `scroll_to`. On a tiled screen the camera moves the backgrounds and the sprites together.
 - `redraw_on_change` — works: a painted screen is always shown whole, so a picture painted only on a change never tears.
-- `fade` — works: `fade` to black is the display's own brightness, in sixteen levels, and costs no time. `tint`, and `fade` to white, change the colours the console shows, not the picture. `inside:`, `outside:` and `under:` are refused: the build cannot fade part of the screen on a Super Nintendo. `fade ..., by:` and `back_by:` are not made yet: the build refuses them and says so.
+- `fade` — works: `fade` to black is the display's own brightness, in sixteen levels, and costs no time. `tint`, and `fade` to white, change the colours the console shows, not the picture. `inside:`, `outside:` and `under:` are refused: the build cannot fade part of the screen on a Super Nintendo. `fade ..., by:` and `back_by:` move each of red, green and blue by the same number of its 31, toward black also. The display's brightness stays at full for them.
 - `tint` — works: the same as on the Advance.
 - `fade_in` — works: the same as on the Advance.
 - `fade_out` — works: the same as on the Advance.

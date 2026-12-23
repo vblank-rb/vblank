@@ -782,6 +782,7 @@ module VBlank
                                      # Advance's sixteen steps, so a fade is walked colour by colour.
                                      changes_cells_while_drawing: false,
                                      blends: false, fades_by_brightness: true, mixes_by_half: true, subtracts_behind: true, list_colors: 16, color_bits: 5,
+                                     fades_by_channel: true,
                                      # A painted screen is copied whole to the console before it
                                      # is shown, as the Color's is.
                                      painted_pages: 1, clock_keeps_date: false, clock_always_present: false,

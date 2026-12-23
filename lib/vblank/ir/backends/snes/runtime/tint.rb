@@ -32,7 +32,33 @@ module VBlank
           # free to be changed under the fade. Toward white or a colour there is no such thing, and
           # those still walk.
           #
-          #   rt_tint(toward, color, steps)   the fade in force noted, or nothing when nothing changed
+          # ### A fade that counts a channel's steps
+          #
+          # `fade ..., by:` and `back_by:` (PaletteWalk's four kinds, Framebuffer#walked_by_channel)
+          # move each channel a number of its 31 steps and stop it at an end. All four are walked,
+          # the same way as a percentage: the colours moved through the table and sent in the blank.
+          #
+          # The colour maths could make part of this. It adds or takes away a fixed colour
+          # (COLDATA) and stops each channel at 31 or nought (fullsnes, "SNES PPU Color Math",
+          # CGWSEL, CGADSUB and COLDATA), which is `by:` with no walk. It is not used:
+          #
+          # - `back_by:` is a floor or a ceiling on each channel, which no addition makes, so the
+          #   walk is needed whatever `by:` does.
+          # - Sprites in the first four of the eight sprite palettes are never taken into the colour
+          #   maths (fullsnes, CGADSUB's OBJ bit), so they would stay as they are.
+          # - A see-through or subtracting layer uses the same maths, and there is only the one.
+          #
+          # The display's brightness is a share of every channel, so it cannot make `by:` toward
+          # black. A channel fade toward black is walked too, and leaves the display at full.
+          #
+          # The steps are a number of the 31 here, not 256ths, and rt_tint holds them to 0..31.
+          # For `back_by:` it keeps 31 less that, so no steps is the colours as they are for all
+          # four kinds. A channel's 32 values are then each one of the values before it held or one
+          # more: the table starts at a first value, holds it up to a first place, climbs by one up
+          # to a second place, and holds again (rt_tint_table_counted).
+          #
+          #   rt_tint(toward, color, steps)   the fade in force noted, or nothing when nothing
+          #   changed
           #                                   (most frames of a game that sets its fade every frame)
           #   rt_tint_prepare                 as a pass ends (JSL): the colours moved, if the fade changed
           #   rt_tint_upload                  in the blank (JSR): the moved colours, if they changed
@@ -40,6 +66,9 @@ module VBlank
             TOWARD_BLACK = PaletteWalk::TOWARD_BLACK
             TOWARD_WHITE = PaletteWalk::TOWARD_WHITE
             TOWARD_COLOR = PaletteWalk::TOWARD_COLOR
+            TOWARD_BLACK_BY = PaletteWalk::TOWARD_BLACK_BY
+            TOWARD_WHITE_BY = PaletteWalk::TOWARD_WHITE_BY
+            TOWARD_BLACK_BACK_BY = PaletteWalk::TOWARD_BLACK_BACK_BY
             STEPS = FadeSteps::WALK
             CHANNEL_MAX = 31
 
@@ -59,6 +88,12 @@ module VBlank
             LINES_SENT = TABLE + TABLE_BYTES
             LINES_WALKED = LINES_SENT + 2
             STATE_BYTES = LINES_WALKED + 2
+            # For a game that fades by steps of a channel: the last such fade asked for, as it was
+            # handed over (the steps, two words, then the kind), so that a frame asking for the same
+            # again returns at once. A fade or a tint by a share clears the kind.
+            ASKED = "rt tint asked"
+            ASKED_KIND = 4
+            ASKED_BYTES = 6
             ALL_LINES = 0xFFFF
             PALETTES = 16
             PALETTE_BYTES = 32 # A palette's sixteen colours, two bytes each
@@ -92,7 +127,8 @@ module VBlank
             # Nought at power-on, which is full, so it needs no setting up.
             DIMMED = "rt tint dimmed"
 
-            def reserve(memory, changing_colors: false, dims: false)
+            def reserve(memory, changing_colors: false, dims: false, channel_fades: false)
+              memory.reserve(ASKED, ASKED_BYTES) if channel_fades
               memory.reserve_far(SHADOW, 512)
               memory.reserve(STATE, STATE_BYTES)
               memory.reserve_far(COLORS_NOW, 512) if changing_colors
@@ -123,11 +159,15 @@ module VBlank
             # (Lowering::Picture#colors_shown): the colours the fade moves.
             # +changing_colors+ for a game that changes colours as it runs, which then fades from
             # COLORS_NOW and carries rt_colors_start and rt_colors_hold.
-            # +scene_backdrops+ and +backdrop_follows+ carry rt_backdrop_hold, the second rt_backdrop_from too.
+            # +scene_backdrops+ and +backdrop_follows+ carry rt_backdrop_hold, the second
+            # rt_backdrop_from too. +channel_fades+ for a game that fades by steps of a channel,
+            # whose rt_tint and table then know those four kinds; another game's are built with no
+            # test for them. +only_channel_fades+ for one with no other fade and no tint, which
+            # carries nothing that moves a colour by a share.
             def emit(asm, memory, s, colors_shown: [[0, 256]], changing_colors: false, dims: false, scene_backdrops: false,
-                     backdrop_follows: false)
-              emit_tint(asm, memory, s, dims, changing_colors)
-              emit_table(asm, memory, s)
+                     backdrop_follows: false, channel_fades: false, only_channel_fades: false)
+              emit_tint(asm, memory, s, dims, changing_colors, channel_fades, only_channel_fades)
+              emit_table(asm, memory, s, channel_fades, only_channel_fades)
               emit_apply(asm, memory, s, colors_shown, changing_colors ? memory[COLORS_NOW] : "art colors")
               emit_lines_walked(asm, memory, s, colors_shown) if changing_colors
               emit_upload(asm, memory)
@@ -291,22 +331,16 @@ module VBlank
               asm.data_words(*Array.new(PALETTES) { |palette| 1 << palette })
             end
 
-            # The steps held to 0..256 (PaletteWalk's range, held here once rather than at every call:
-            # see PaletteWalk) and, when the fade is not the one in force, the colours moved.
-            def emit_tint(asm, memory, s, dims, changing_colors)
+            # The steps held to 0..256 (PaletteWalk's range, held here once rather than at every
+            # call: see PaletteWalk) and, when the fade is not the one in force, the colours moved.
+            def emit_tint(asm, memory, s, dims, changing_colors, channel_fades, only_channel_fades)
               state = memory[STATE]
               asm.label("rt_tint")
-              asm.lda(asm.direct(R.call(2) + 2))
-              asm.bmi("rt_tint_none")
-              asm.bne("rt_tint_all")
-              asm.lda(asm.direct(R.call(2)))
-              asm.cmp(STEPS + 1)
-              asm.bcc("rt_tint_held")
-              asm.label("rt_tint_all")
-              asm.lda(STEPS)
-              asm.bra("rt_tint_held")
-              asm.label("rt_tint_none")
-              asm.lda(0)
+              if only_channel_fades
+                emit_channel_steps(asm, memory) # every fade is this one, so it goes on to rt_tint_held
+              else
+                emit_share_steps_held(asm, memory, channel_fades)
+              end
               asm.label("rt_tint_held")
               asm.sta(asm.direct(R.call(2)))
               emit_dimming(asm, memory) if dims
@@ -332,6 +366,7 @@ module VBlank
               asm.lda(TO_WORK_OUT)
               asm.sta(asm.abs(state + CHANGED))
               asm.rtl
+              emit_channel_steps(asm, memory) if channel_fades && !only_channel_fades
 
               # rt_tint_prepare (JSL, as a pass ends): the colours moved by the fade in force, if it
               # changed this pass. Only the fade in force as the pass ends is ever sent, so a pass
@@ -366,6 +401,8 @@ module VBlank
               asm.label("rt_tint_prepare_done")
               asm.rtl
 
+              return if only_channel_fades # the multiplier is for a tint's colour alone
+
               # rt_tint_times (JSR): A = the byte at +channel+ times the number at +factor+, by the
               # console's multiplier. The multiplier takes a byte, and a factor of 256 — a fade all
               # the way, or none of it kept — is one more: that product is the channel moved up a
@@ -386,6 +423,185 @@ module VBlank
               4.times { asm.nop } # the eight cycles the multiplier takes
               asm.rep(0x20)
               asm.lda(asm.abs(Console::SNESHardware::RDMPYL))
+              asm.rts
+            end
+
+            # rt_tint's start for a fade or a tint by a share: the steps held to 0..256. A fade that
+            # counts a channel's steps goes to rt_tint_channel instead (+channel_fades+).
+            def emit_share_steps_held(asm, memory, channel_fades)
+              if channel_fades
+                asm.lda(asm.direct(R.call(0)))
+                asm.cmp(TOWARD_BLACK_BY)
+                asm.bcs("rt_tint_channel")
+                asm.stz(asm.abs(memory[ASKED] + ASKED_KIND))
+              end
+              asm.lda(asm.direct(R.call(2) + 2))
+              asm.bmi("rt_tint_none")
+              asm.bne("rt_tint_all")
+              asm.lda(asm.direct(R.call(2)))
+              asm.cmp(STEPS + 1)
+              asm.bcc("rt_tint_held")
+              asm.label("rt_tint_all")
+              asm.lda(STEPS)
+              asm.bra("rt_tint_held")
+              asm.label("rt_tint_none")
+              asm.lda(0)
+            end
+
+            # rt_tint's start for a fade that counts a channel's steps: the steps held to 0..31, and
+            # for `back_by:` taken from 31 (PaletteWalk::ChannelWalk#steps), then on as any fade.
+            def emit_channel_steps(asm, memory)
+              asm.label("rt_tint_channel")
+              emit_return_if_asked_before(asm, memory[ASKED])
+              asm.lda(asm.direct(R.call(2) + 2))
+              asm.bmi("rt_tint_channel_none")
+              asm.bne("rt_tint_channel_all")
+              asm.lda(asm.direct(R.call(2)))
+              asm.cmp(CHANNEL_MAX + 1)
+              asm.bcc("rt_tint_channel_held")
+              asm.label("rt_tint_channel_all")
+              asm.lda(CHANNEL_MAX)
+              asm.bra("rt_tint_channel_held")
+              asm.label("rt_tint_channel_none")
+              asm.lda(0)
+              asm.label("rt_tint_channel_held")
+              asm.sta(asm.direct(R.call(2)))
+              asm.lda(asm.direct(R.call(0)))
+              asm.cmp(TOWARD_BLACK_BACK_BY)
+              asm.bcc("rt_tint_channel_counted")
+              asm.lda(CHANNEL_MAX)
+              asm.sec
+              asm.sbc(asm.direct(R.call(2)))
+              asm.jmp(asm.abs("rt_tint_held"))
+              asm.label("rt_tint_channel_counted")
+              asm.lda(asm.direct(R.call(2)))
+              asm.jmp(asm.abs("rt_tint_held"))
+            end
+
+            # A game asks for its fade every frame, and nearly every frame asks what it asked last.
+            # Then what is in force is the answer, and nothing else need be worked out.
+            def emit_return_if_asked_before(asm, asked)
+              words = [[R.call(2), 0], [R.call(2) + 2, 2], [R.call(0), ASKED_KIND]]
+              words.each do |from, at|
+                asm.lda(asm.direct(from))
+                asm.cmp(asm.abs(asked + at))
+                asm.bne("rt_tint_channel_new")
+              end
+              asm.rtl
+              asm.label("rt_tint_channel_new")
+              words.each do |from, at|
+                asm.lda(asm.direct(from))
+                asm.sta(asm.abs(asked + at))
+              end
+            end
+
+            # rt_tint_table for a fade that counts a channel's steps, s the steps: each table starts
+            # at a first value, holds it up to a first place, climbs by one a place up to a second,
+            # and holds from there. The value is kept as the percentage walk keeps its sum, in the
+            # high byte, so the same words are made of it.
+            #
+            #                       first value   climbs from   to
+            #   by: toward black         0             s         32
+            #   by: toward white         s             0       31 - s
+            #   back_by: from black      0             0       31 - s
+            #   back_by: from white      s             s         32
+            #
+            # +target+ is where the run being written ends and +product+ the second place, both as
+            # red's table counts them, two bytes a value; +factor+ is what each value adds.
+            def emit_counted_table(asm, state, s)
+              steps = asm.abs(state + STEPS_AT)
+              asm.label("rt_tint_table_counted")
+              # Set for `back_by:` from white, and changed below for the other three.
+              asm.lda(steps)
+              asm.asl
+              asm.sta(asm.direct(s.target))
+              asm.lda(32 * 2)
+              asm.sta(asm.direct(s.product))
+              asm.lda(steps)
+              asm.xba
+              asm.sta(asm.direct(s.channel))
+              asm.lda(asm.abs(state + TOWARD))
+              asm.cmp(TOWARD_WHITE_BY)
+              asm.beq("rt_tint_table_white_by")
+              asm.bcc("rt_tint_table_black_by")
+              asm.cmp(TOWARD_BLACK_BACK_BY)
+              asm.bne("rt_tint_table_runs")
+              asm.stz(asm.direct(s.channel))
+              asm.stz(asm.direct(s.target))
+              asm.bra("rt_tint_table_stops_short")
+              asm.label("rt_tint_table_black_by")
+              asm.stz(asm.direct(s.channel))
+              asm.bra("rt_tint_table_runs")
+              asm.label("rt_tint_table_white_by")
+              asm.stz(asm.direct(s.target))
+              asm.label("rt_tint_table_stops_short")
+              asm.lda(CHANNEL_MAX)
+              asm.sec
+              asm.sbc(steps)
+              asm.asl
+              asm.sta(asm.direct(s.product))
+
+              asm.label("rt_tint_table_runs")
+              asm.ldx(0)
+              asm.ldy(0)
+              asm.jsr(asm.abs("rt_tint_table_flat"))
+              asm.lda(0x0100)
+              asm.sta(asm.direct(s.factor))
+              asm.lda(asm.direct(s.product))
+              asm.sta(asm.direct(s.target))
+              asm.jsr(asm.abs("rt_tint_table_run"))
+              asm.lda(32 * 2)
+              asm.sta(asm.direct(s.target))
+              asm.jsr(asm.abs("rt_tint_table_flat"))
+              asm.rts
+              emit_table_run(asm, state, s)
+              emit_table_flat(asm, state, s)
+            end
+
+            # rt_tint_table_flat (JSR): as rt_tint_table_run, for values that are all the same: the
+            # first is made from the sum, and each after it is a copy of the one before.
+            def emit_table_flat(asm, state, s)
+              red = state + TABLE + RED_TABLE
+              green_blue = state + TABLE + GREEN_BLUE_TABLE
+              asm.label("rt_tint_table_flat")
+              asm.cpx(asm.direct(s.target))
+              asm.beq("rt_tint_table_flat_done")
+              emit_table_words(asm, state, s, one_sum: true)
+              asm.bra("rt_tint_table_flat_next")
+              asm.label("rt_tint_table_flat_value")
+              asm.lda(asm.abs_x(red - 2))
+              asm.sta(asm.abs_x(red))
+              asm.lda(asm.abs_y(green_blue - 4))
+              asm.sta(asm.abs_y(green_blue))
+              asm.lda(asm.abs_y(green_blue - 2))
+              asm.sta(asm.abs_y(green_blue + 2))
+              asm.label("rt_tint_table_flat_next")
+              4.times { asm.iny }
+              asm.inx
+              asm.inx
+              asm.cpx(asm.direct(s.target))
+              asm.bne("rt_tint_table_flat_value")
+              asm.label("rt_tint_table_flat_done")
+              asm.rts
+            end
+
+            # rt_tint_table_run (JSR): the values from X up to +target+, none when X is there.
+            def emit_table_run(asm, state, s)
+              asm.label("rt_tint_table_run")
+              asm.cpx(asm.direct(s.target))
+              asm.beq("rt_tint_table_run_done")
+              asm.label("rt_tint_table_run_value")
+              emit_table_words(asm, state, s, one_sum: true)
+              asm.lda(asm.direct(s.channel))
+              asm.clc
+              asm.adc(asm.direct(s.factor))
+              asm.sta(asm.direct(s.channel))
+              4.times { asm.iny }
+              asm.inx
+              asm.inx
+              asm.cpx(asm.direct(s.target))
+              asm.bne("rt_tint_table_run_value")
+              asm.label("rt_tint_table_run_done")
               asm.rts
             end
 
@@ -442,11 +658,21 @@ module VBlank
             GREEN_BLUE_TABLE = 32 * 2
             CHANNEL_WORD_MASKS = [0x001F, 0x03E0, 0x7C00].freeze
 
-            def emit_table(asm, memory, s)
+            def emit_table(asm, memory, s, channel_fades, only_channel_fades)
               state = memory[STATE]
               steps = asm.abs(state + STEPS_AT)
               asm.label("rt_tint_table")
+              # The counted table is all such a game has. A walk of no steps before its first fade
+              # comes out as the colours as they are.
+              return emit_counted_table(asm, state, s) if only_channel_fades
+
               asm.lda(asm.abs(state + TOWARD))
+              if channel_fades
+                asm.cmp(TOWARD_BLACK_BY)
+                asm.bcc("rt_tint_table_by_share")
+                asm.jmp(asm.abs("rt_tint_table_counted"))
+                asm.label("rt_tint_table_by_share")
+              end
               asm.cmp(TOWARD_WHITE)
               asm.beq("rt_tint_table_white")
               asm.bcs("rt_tint_table_color")
@@ -496,6 +722,7 @@ module VBlank
                 asm.sta(asm.direct(sum))
               end
               emit_table_value_done(asm, "rt_tint_table_value")
+              emit_counted_table(asm, state, s) if channel_fades
             end
 
             # Keep, 256 less the steps, into +factor+, and X and Y at the tables' first values.

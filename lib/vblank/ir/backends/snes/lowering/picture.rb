@@ -102,8 +102,11 @@ module VBlank
             # (Runtime::Tint's rt_colors_hold).
             def self.changing_colors?(program) = program.walk.any? { |node| %i[background_colors color_list_holds].include?(node.kind) }
 
-            # Does the game fade to black, which the display's brightness does (Runtime::Tint)?
-            def self.fades_to_black?(program) = program.walk.any? { |node| node.kind == :fade && node.toward != :white }
+            # Does the game fade to black, which the display's brightness does (Runtime::Tint)? A
+            # fade that counts a channel's steps is walked, toward black too.
+            def self.fades_to_black?(program)
+              program.walk.any? { |node| node.kind == :fade && node.toward != :white && !node.channel_direction }
+            end
 
             # Whether a background a scene puts up is bent, whose rows then go straight while that
             # scene is away (Runtime::Picture::LAYERS_STRAIGHT). +row_bends+ is the game's bends
@@ -3160,7 +3163,10 @@ module VBlank
 
             def emit_palette_walk(node)
               walk = PaletteWalk.walk_for(node)
-              runtime_call("rt_tint", [Build.int(walk.toward), Build.int(walk.color), walk.unheld_steps])
+              # For a fade that counts a channel's steps, rt_tint holds the game's own number and
+              # counts `back_by:` from 31 itself.
+              steps = walk.is_a?(PaletteWalk::ChannelWalk) ? walk.amount : walk.unheld_steps
+              runtime_call("rt_tint", [Build.int(walk.toward), Build.int(walk.color), steps])
             end
 
             def sprites_hidden_flag = @sprites_hidden ||= keep_local(:sprites_hidden)
