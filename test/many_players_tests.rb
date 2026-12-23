@@ -63,10 +63,10 @@ module ManyPlayersTests
       taps = var(:taps, 0)
       connected = var(:connected, 0)
       game_loop do
-        places.each.with_index(1) { |x, player| x.write_increase(player) if held(:right, player: player) }
-        anyone.write_increase(1) if held(:left, player: :any)
-        taps.write_increase(1) if pressed(:a, player: :any)
-        connected.write_value(players_connected)
+        (1..players).each { |player| places[player - 1] += player if held(:right, player: player) }
+        anyone += 1 if held(:left, player: :any)
+        taps += 1 if pressed(:a, player: :any)
+        connected = players_connected
       end
     end
     b.finalize_program
