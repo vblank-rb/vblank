@@ -26,6 +26,21 @@ class TestCartridgeRefusals < Minitest::Test
     end
   end
 
+  # A file's ending says it is a cartridge whatever its case, as a Mac reads it.
+  def test_a_cartridge_named_in_capitals_is_refused_too
+    Dir.mktmpdir do |dir|
+      File.binwrite(File.join(dir, "BIRD.GBA"), "\x00.\x00".b)
+      { "memory" => /BIRD\.GBA is a cartridge/, "run" => /BIRD\.GBA is a cartridge/,
+        "profile" => /built cartridge is profiled over a tape/ }.each do |command, words|
+        out, status = cli(command, "BIRD.GBA", dir: dir)
+
+        refute status.success?, out
+        assert_match(words, out, command)
+        refute_match(/from .*:in /, out, command)
+      end
+    end
+  end
+
   # There is no `vblank play`, so the refusal names a command that is there.
   def test_cartridges_that_cannot_be_compared_name_a_command_there_is
     Dir.mktmpdir do |dir|

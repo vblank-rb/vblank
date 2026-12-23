@@ -110,8 +110,12 @@ module VBlank
     def self.cartridge_word?(word)
       return true if %w[--save --write-save emulator --on=emulator].include?(word) || word.start_with?("--save=", "--write-save=")
 
-      VBlank::Console.kits.any? { |kit| word.end_with?(kit.description.extension) }
+      VBlank::Console.kits.any? { |kit| ends_in?(word, kit.description.extension) }
     end
+
+    # Whether the file +name+ has +ending+, whatever its case: a Mac takes BIRD.GBA and bird.gba
+    # for one file.
+    def self.ends_in?(name, ending) = name.downcase.end_with?(ending)
 
     # Why `vblank run` takes no cartridge, and how a console is reached instead.
     NO_CARTRIDGE = <<~TEXT.chomp
@@ -620,7 +624,7 @@ module VBlank
     option :lines, type: :array, banner: "NAME"
     option :set, type: :array, banner: "NAME=VALUE", default: []
     def profile(game_file)
-      return profile_built_cartridge(game_file) if game_file.end_with?(".gba")
+      return profile_built_cartridge(game_file) if self.class.ends_in?(game_file, ".gba")
 
       format = { "human" => :human, "json" => :json }[options[:format]] or
         raise Thor::Error, "#{options[:format].inspect} is not a profile format. The formats are: human, json."
@@ -1552,7 +1556,7 @@ module VBlank
     # The memory listing of a game file (built first) or of a list saved with --format json.
     def memory_listing_of(path)
       raise Thor::Error, "I cannot find #{path}." unless File.file?(path)
-      if path.end_with?(".json")
+      if self.class.ends_in?(path, ".json")
         begin
           return [VBlank::Diagnostics::MemoryListing.from_h(JSON.parse(File.read(path))), nil]
         rescue JSON::ParserError, KeyError
