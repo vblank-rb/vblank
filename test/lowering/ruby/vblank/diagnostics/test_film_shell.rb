@@ -3,7 +3,6 @@
 require "test_helper"
 require "tmpdir"
 require "vblank/live"
-require "vblank/diagnostics/film_tasks"
 require "shell_tests"
 require "heard_film"
 
@@ -13,6 +12,8 @@ require "heard_film"
 # The answer key is the shell played by Live::Shell on a Headless device, as the shell tests play
 # it, and the same game built all-in-one, played live the same way.
 class TestFilmShell < Minitest::Test
+  # A film is made from its project's folder, and the process has one working folder.
+  runs_on_the_main_ractor!
   include ShellTests
   include HeardFilm
 
@@ -37,8 +38,8 @@ class TestFilmShell < Minitest::Test
     device.pictures.map(&:pixels)
   end
 
-  # +side+ stepped until its game shows (+shell+ says when) and GAME_PASSES frames more, each frame's
-  # pixels kept, the film frame the game began on first.
+  # +side+ stepped until its game shows (+shell+ says when) and GAME_PASSES frames more, each
+  # frame's pixels kept, the film frame the game began on first.
   private def film_frames(shell, side)
     frames = []
     until shell.game_began_on && frames.size >= shell.game_began_on - 1 + GAME_PASSES
@@ -50,8 +51,8 @@ class TestFilmShell < Minitest::Test
 
   private def colors_on(pixels, rows) = rows.flat_map { |row| pixels[row * 240, 240] }.uniq - [Color.resolve(:black)]
 
-  # The film opens on the shell's menu, shows the bar while the copy unpacks, and then the game, whose
-  # pictures are the all-in-one build's.
+  # The film opens on the shell's menu, shows the bar while the copy unpacks, and then the game,
+  # whose pictures are the all-in-one build's.
   def test_a_shell_is_filmed_from_the_menu_through_the_unpacking_to_the_game
     Dir.mktmpdir do |folder|
       game = port(original(folder))
@@ -129,8 +130,8 @@ class TestFilmShell < Minitest::Test
     assert_equal expected, films.last
   end
 
-  # A film file with `start_from :game` opens the shell its Rakefile names (FilmTasks#shell) as two
-  # sides, the shell's and the all-in-one build's, each on the game's first frame.
+  # A film file with `start_from :game` opens the shell its settings name (FilmScript's +shell:+) as
+  # two sides, the shell's and the all-in-one build's, each on the game's first frame.
   def test_a_film_file_started_from_the_game_opens_the_rakefiles_shell_on_the_games_first_frame
     Dir.mktmpdir do |folder|
       game = moving_busy_port(original(folder), steps: 1)
@@ -151,28 +152,22 @@ class TestFilmShell < Minitest::Test
     end
   end
 
-  # `rake film` with a shell in the Rakefile writes the film under its name, the sides being the ones
-  # the test above opens.
-  def test_rake_film_films_the_rakefiles_shell_beside_its_all_in_one_build
-    rake_before = Rake.application
-    Rake.application = Rake::Application.new
+  # A project's film_settings.rb that names a shell gets the film of it, under the film's name, the
+  # sides being the ones the test above opens. The port is handed to the settings in this process,
+  # since it is made up by this test.
+  def test_a_project_films_the_settings_shell_beside_its_all_in_one_build
     Dir.mktmpdir do |folder|
-      game = port(original(folder))
+      Ractor.current[:film_shell_port] = port(original(folder))
+      File.write(File.join(folder, "film_settings.rb"), "out \"out\"\nshell { Ractor.current[:film_shell_port] }\n")
       FileUtils.mkdir_p(File.join(folder, "films"))
       File.write(File.join(folder, "films", "start.rb"), "start_from :game\nparts 1..3\n")
-      tasks = VBlank::Diagnostics::FilmTasks.new do |t|
-        t.films = File.join(folder, "films")
-        t.out = File.join(folder, "out")
-        t.shell = -> { game }
-      end
+      project = VBlank::Diagnostics::FilmProject.find(folder)
 
-      film = tasks.make_film("start")
+      film = project.make(project.named("start").first)
 
-      assert_equal File.join(folder, "out", "start.mp4"), film
+      assert_equal File.join(File.realpath(folder), "out", "start.mp4"), film
       assert_operator File.size(film), :>, 0
     end
-  ensure
-    Rake.application = rake_before
   end
 
   # Starting from the game counts from a shell's game, so a film with no shell is told to name one.
@@ -182,7 +177,7 @@ class TestFilmShell < Minitest::Test
       File.write(path, "start_from :game\nparts 1..3\nside \"ours\", \"ours.gba\"\n")
       refused = assert_raises(ArgumentError) { VBlank::Diagnostics::FilmScript.read(path) }
 
-      assert_match "t.shell", refused.message
+      assert_match "shell { MyGame::GAME }", refused.message
     end
   end
 
@@ -255,8 +250,8 @@ class TestFilmShell < Minitest::Test
   end
 
   # A film whose parts end before the shell's game begins has no frame to start the all-in-one side
-  # on. The two sides play at the same time, so the all-in-one side learns it as the shell's side ends,
-  # and the film stops saying so, rather than waiting for a frame that never comes.
+  # on. The two sides play at the same time, so the all-in-one side learns it as the shell's side
+  # ends, and the film stops saying so, rather than waiting for a frame that never comes.
   def test_a_film_ending_before_the_shells_game_begins_is_refused
     Dir.mktmpdir do |folder|
       shell = FilmShell.new(port(original(folder)))
@@ -292,8 +287,8 @@ class TestFilmShell < Minitest::Test
   # The game's pass a beeping port starts its tone on.
   BEEP_PASS = 10
 
-  # Both sides heard, one on each speaker: the shell's game and the all-in-one build start their tone on
-  # the same frame of the film, the pass the game sounds it on.
+  # Both sides heard, one on each speaker: the shell's game and the all-in-one build start their
+  # tone on the same frame of the film, the pass the game sounds it on.
   def test_the_shell_and_the_all_in_one_build_are_heard_on_the_same_frames
     Dir.mktmpdir do |folder|
       shell = FilmShell.new(beeping_port(original(folder)))

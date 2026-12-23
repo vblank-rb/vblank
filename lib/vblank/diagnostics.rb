@@ -30,8 +30,6 @@ require_relative "diagnostics/film_settings"     # What a project's film_setting
 require_relative "diagnostics/film_project"      # A project's films, made by name
 require_relative "diagnostics/film_shell"        # A port's shell filmed from its first start, as a side of a film
 require_relative "diagnostics/film_sound"        # The sound a film asks for, each side's in step with its frames
-# Its rake task, film_tasks.rb, is a Rakefile's and is not required here: a Rakefile requires it alone,
-# and it loads the library when it runs.
 require_relative "diagnostics/sound_recording"   # What a game sounds like on the cartridge, the desktop build or as Ruby
 require_relative "diagnostics/sound_phase"       # Where the Advance's sound sequencer falls against a game's first pass
 require_relative "diagnostics/recording_comparison" # Two recordings held to each other as a person hears them
@@ -72,7 +70,7 @@ require_relative "diagnostics/time_by_routine"   # A frame's time by routine, fr
 require_relative "diagnostics/tape_profile"      # Each frame of a tape read by itself, and which work held its picture
 require_relative "diagnostics/routine_map"        # The names of a cartridge's routines, in a file beside it
 require_relative "diagnostics/advance_hot_spots"  # Where a built Advance cartridge's frames of a tape went
-# Its rake task, profile_tasks.rb, is a Rakefile's and is not required here, as film_tasks.rb is not.
+# A Rakefile requires profile_tasks.rb alone, so it is not required here.
 require_relative "diagnostics/gbc_profiler"      # Where a Game Boy Color cartridge's frames went
 require_relative "diagnostics/snes_profiler"     # Where a Super Nintendo cartridge's frames went
 require_relative "diagnostics/genesis_profiler"  # Where a Genesis cartridge's frames went

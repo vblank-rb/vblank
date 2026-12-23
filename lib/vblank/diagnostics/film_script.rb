@@ -3,8 +3,9 @@
 module VBlank
   module Diagnostics
     # A film written as a small file: which frames to show, the buttons held on each, and how each
-    # side reaches the moment before the first. FilmTasks reads one by name and makes the film, and
-    # the sides it opens are the ones the Rakefile names, unless the file names its own.
+    # side reaches the moment before the first. `vblank film NAME` makes one (FilmProject), and the
+    # sides it opens are the ones film_settings.rb names (FilmSettings), unless the file names its
+    # own.
     #
     #   # films/door.rb
     #   parts 1..90, 200..240           # frames to show, counted from where each side starts
@@ -26,29 +27,25 @@ module VBlank
     #                                   from a snapshot kept in that folder (FilmCartridge)
     #   start_from state: { "ours" => "ours.ss1", "retail" => "retail.ss1" }
     #                                   each side starts from a state an emulator saved of it
-    #   start_from :game                the Rakefile's shell (FilmTasks#shell) is filmed from its game's
+    #   start_from :game                the settings' `shell` is filmed from its game's
     #                                   first frame, with its menu and unpacking played first, unfilmed
     #   side "old", "builds/old.gba"    a side of this film's own: a cartridge's path, a built one, a
     #   side("ours") { ... }            game to build, or a block answering any of them, or a running
     #                                   cartridge (see Film)
     #   side "ps1", GAME, console: :ps1, lowering: "ruby"
     #                                   ...built for that console, played that way (FilmCartridge);
-    #                                   unsaid, the Rakefile's or the command line's
+    #                                   unsaid, the settings' or the command line's
     #   scale 3                         each picture at three times the console's size (two if unsaid)
     #   sound "ours"                    hear that side (Film.make's +sound:+, FilmSound); or
     #   sound :side_by_side             two sides, one on each speaker; or
     #   sound :in_turn                  the film shown once for each side, one heard each time.
-    #                                   Unsaid, the Rakefile's or the command line's; none if unsaid there
+    #                                   Unsaid, the settings' or the command line's; none if unsaid there
     #
     # A frame number counts from where the side starts: from power-on, after the tape, or after the
     # state. A shell's two sides count from its menu, or from its game's first frame after
     # `start_from :game`, which is the same frame on any machine however long the unpacking takes;
     # a cartridge side beside them still starts from power-on. A side the file names replaces the
-    # Rakefile's side of the same label, and is added if the Rakefile has none.
-    #
-    # One more word takes everything at once, for a film already written as a call to Film.make:
-    #
-    #   film sides: { "ours" => -> { ... } }, parts: [1..110], keys: ->(frame) { ... }, sound: "ours"
+    # settings' side of the same label, and is added if the settings have none.
     class FilmScript
       # What a film file asks for, once read: made into an MP4 by #make.
       Plan = Data.define(:parts, :holds, :keys, :sides, :tape, :starting_after, :snapshots, :states, :scale, :console,
@@ -69,8 +66,8 @@ module VBlank
           shell_openers(heard).merge(sides.to_h { |label, side| [label, -> { open_side(label, side, heard.include?(label)) }] })
         end
 
-        # The labels of the sides heard (FilmSound.heard_labels), none without +sound+; a +sound+ naming
-        # no side is refused.
+        # The labels of the sides heard (FilmSound.heard_labels), none without +sound+; a +sound+
+        # naming no side is refused.
         def heard_labels
           return [] if sound.nil?
 
@@ -120,27 +117,30 @@ module VBlank
       # Buttons down on a range of frames.
       Hold = Data.define(:buttons, :frames)
 
-      # A side the film file names, with the console and lowering it names (nil where it names none).
+      # A side the film file names, with the console and lowering it names (nil where it names
+      # none).
       Side = Data.define(:game, :console, :lowering)
 
       # The labels of the two sides a shell is filmed as (FilmShell#open and #all_in_one).
       SHELL_LABEL = "shell"
       ALL_IN_ONE_LABEL = "all-in-one"
 
-      # The film in the file at +path+, with +sides+ (label to cartridge) the ones its Rakefile names.
-      # +console+ and +lowering+ are what every side is opened with unless it sets its own (see
-      # FilmCartridge); a name that is no console's or no lowering's is refused before any side opens.
-      # +shell+ is a port (or a lambda answering one) whose shell is filmed as two sides, SHELL_LABEL
-      # and ALL_IN_ONE_LABEL, before the others (FilmShell); always played as Ruby, whatever +lowering+.
-      # +sound+ is which side is heard (Film.make's +sound:+) unless the file says: none if nil.
+      # The film in the file at +path+, with +sides+ (label to cartridge) the ones the settings
+      # name. +console+ and +lowering+ are what every side is opened with unless it sets its own
+      # (see FilmCartridge); a name that is no console's or no lowering's is refused before any side
+      # opens. +shell+ is a port (or a lambda answering one) whose shell is filmed as two sides,
+      # SHELL_LABEL and ALL_IN_ONE_LABEL, before the others (FilmShell); always played as Ruby,
+      # whatever +lowering+. +sound+ is which side is heard (Film.make's +sound:+) unless the file
+      # says: none if nil.
       def self.read(path, sides: {}, console: nil, lowering: nil, shell: nil, sound: nil)
         script = new(path, sides: sides, console: console, lowering: lowering, shell: shell, sound: sound)
         script.evaluate_file
         script.plan
       end
 
-      # The film file's words run on this script. Evaluated here, where no local variable is in scope:
-      # in a method with a local named like a word (`sound`), the file's word would read the local.
+      # The film file's words run on this script. Evaluated here, where no local variable is in
+      # scope: in a method with a local named like a word (`sound`), the file's word would read the
+      # local.
       def evaluate_file = instance_eval(File.read(@path), @path, 1)
 
       def initialize(path, sides:, console: nil, lowering: nil, shell: nil, sound: nil)
@@ -201,21 +201,14 @@ module VBlank
         @sound = heard
       end
 
-      def film(sides:, parts:, keys: nil, sound: nil)
-        sides.each { |label, cartridge| side(label, cartridge) }
-        parts(*parts)
-        keys(keys) if keys
-        sound(sound) if sound
-      end
-
       # What the file asks for, refused here if it never names which frames to show.
       def plan
         if @parts.nil?
           raise ArgumentError, "The film #{@path} does not say which frames to show. Add a line like `parts 1..90`."
         end
         if @sides.empty? && @shell.nil?
-          raise ArgumentError, "The film #{@path} has no side to film. Name the sides in the Rakefile with `t.sides = " \
-                               "{ \"ours\" => \"game.gba\" }`, or in the film with `side \"ours\", \"game.gba\"`."
+          raise ArgumentError, "The film #{@path} has no side to film. Name one in the film, such as `side \"ours\", " \
+                               "\"game.gba\"`, or one for every film in film_settings.rb."
         end
         refuse_bad_shell_start!
         refuse_start_past_tape_end!
@@ -229,12 +222,12 @@ module VBlank
 
       private
 
-      # A console's name as its Symbol, or nil for none; one no console has is refused here, before any
-      # side opens, by the list of consoles (Console.named).
+      # A console's name as its Symbol, or nil for none; one no console has is refused here, before
+      # any side opens, by the list of consoles (Console.named).
       def console_named(console) = console && Console.named(console)
 
-      # A way to show a game, as given, or nil for none; one that is not a way is refused here by the
-      # list of ways (Playthroughs::CommandLine.shown_way_named).
+      # A way to show a game, as given, or nil for none; one that is not a way is refused here by
+      # the list of ways (Playthroughs::CommandLine.shown_way_named).
       def lowering_named(lowering)
         Playthroughs::CommandLine.shown_way_named(lowering)
         lowering&.to_s
@@ -282,12 +275,12 @@ module VBlank
                              "shell's game: `start_from tape: \"walk.tape\"` or `start_from :game`."
       end
 
-      # A film started from the game counts from where the shell's game begins, so it needs a shell, and
-      # the shell's sides play the shell's menu, not a tape or a saved state.
+      # A film started from the game counts from where the shell's game begins, so it needs a shell,
+      # and the shell's sides play the shell's menu, not a tape or a saved state.
       def refuse_bad_shell_start!
         if @shell_from == :game && @shell.nil?
           raise ArgumentError, "The film #{@path} starts from the game of a shell. It has no shell to film. Name the " \
-                               "port in the Rakefile with `t.shell = -> { GAME }`, or remove `start_from :game`."
+                               "port in film_settings.rb with `shell { MyGame::GAME }`, or remove `start_from :game`."
         end
         return unless @shell && (@tape || states_given?)
 

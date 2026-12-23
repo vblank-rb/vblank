@@ -33,7 +33,8 @@ module VBlank
       #
       # - `packs`, `known` and `builds` are pruned by their own writers (Original::PackCache,
       #   RubyCompiler::KnownSeed, Testing::CartridgeCache).
-      # - `films` is where the film task's MP4s go unless a Rakefile names a folder (FilmTasks).
+      # - `films` is where `vblank film NAME` writes unless film_settings.rb names a folder
+      #   (Diagnostics::FilmProject).
       # - `written-games` is Live::WrittenGames' folder where the computer's cache is `~/.cache`; it
       #   prunes itself.
       # - `native` holds zig's libraries and the kept SDL caches, each capped and removed by

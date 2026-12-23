@@ -5,17 +5,18 @@ require "json"
 require "open3"
 require "stringio"
 require "tmpdir"
-require "vblank/diagnostics/film_tasks"
+require "cli_playing"
 require "heard_film"
 
-# A Genesis cartridge through the one reader: it names its sprites as the interpreter does, and it is
-# filmed as any console's cartridge is, a built one beside its file, at the Genesis's 320 x 224. The
-# game is a small one of this repository's own: a white box that walks right while right is down, and
-# a red mark that stays where it is, on a blue field.
+# A Genesis cartridge through the one reader: it names its sprites as the interpreter does, and it
+# is filmed as any console's cartridge is, a built one beside its file, at the Genesis's 320 x 224.
+# The game is a small one of this repository's own: a white box that walks right while right is
+# down, and a red mark that stays where it is, on a blue field.
 class TestGenesisFilm < Minitest::Test
   # A film is made by ImageMagick and ffmpeg and read back by ffprobe: child processes, which hang
-  # inside a Ractor. And the task is defined in a rake application of the test's own.
+  # inside a Ractor.
   runs_on_the_main_ractor!
+  include CLIPlaying
   include HeardFilm
 
   FilmCartridge = VBlank::Diagnostics::FilmCartridge
@@ -23,18 +24,12 @@ class TestGenesisFilm < Minitest::Test
   RIGHT = VBlank::IR::Buttons.mask(:right)
   STRIP = 28
 
-  def setup
-    @rake_before = Rake.application
-    Rake.application = Rake::Application.new
-  end
-
   def teardown
-    Rake.application = @rake_before
     FileUtils.rm_rf(@scratch) if @scratch
   end
 
-  # The reader's rows are the interpreter's after as many passes with right held: the walked box, and
-  # the mark where it stays. Asked by name, each sprite's rows alone.
+  # The reader's rows are the interpreter's after as many passes with right held: the walked box,
+  # and the mark where it stays. Asked by name, each sprite's rows alone.
   def test_the_reader_names_each_sprite_as_the_interpreter_does
     reader = Verifier.new(game, frames: 0).step(20, keys: RIGHT)
     interpreter = VBlank::IR::Backends::Reference.new
@@ -49,7 +44,8 @@ class TestGenesisFilm < Minitest::Test
     reader&.close
   end
 
-  # A side made from the built cartridge and one from its file show the same picture, at the Genesis's size.
+  # A side made from the built cartridge and one from its file show the same picture, at the
+  # Genesis's size.
   def test_a_side_from_the_file_shows_what_the_built_cartridge_shows
     path = File.join(scratch, "walk.md")
     game.write(path)
@@ -59,8 +55,9 @@ class TestGenesisFilm < Minitest::Test
     assert_equal built, picture_after(FilmCartridge.open(path), 12, "file")
   end
 
-  # A side opened from a cartridge file VBlank only reads takes Film's button mask as the pad's: right
-  # held walks the box, as it does on the built cartridge, and the picture is not the one with nothing down.
+  # A side opened from a cartridge file VBlank only reads takes Film's button mask as the pad's:
+  # right held walks the box, as it does on the built cartridge, and the picture is not the one with
+  # nothing down.
   def test_a_side_from_the_file_reads_the_film_buttons_as_the_pads
     path = File.join(scratch, "walk.md")
     game.write(path)
@@ -70,27 +67,31 @@ class TestGenesisFilm < Minitest::Test
     refute_equal picture_after(FilmCartridge.open(path), 12, "still"), walked
   end
 
-  # `rake film` with two Genesis sides, the built cartridge and a cartridge file VBlank only reads: an
-  # MP4 twice the Genesis's screen on each side.
-  def test_rake_film_films_a_built_genesis_cartridge_beside_a_cartridge_file
+  # `vblank film` with two Genesis sides, one a block answering the built game and one the file of
+  # it: an MP4 twice the Genesis's screen on each side.
+  def test_a_film_of_a_built_genesis_game_beside_its_file
     built = game
     path = File.join(scratch, "walk.md")
     built.write(path)
+    File.write(File.join(scratch, "film_settings.rb"), <<~RUBY)
+      side("built") do
+        VBlank.build("FILMED", console: :genesis, out: nil, err: nil) do
+          game_loop { clear_screen :blue }
+        end
+      end
+      side "file", "walk.md"
+    RUBY
     FileUtils.mkdir_p(File.join(scratch, "films"))
     File.write(File.join(scratch, "films", "walk.rb"), "parts 1..3\nhold :right, on: 2..3\n")
-    tasks = VBlank::Diagnostics::FilmTasks.new do |t|
-      t.films = File.join(scratch, "films")
-      t.out = File.join(scratch, "out")
-      t.sides = { "built" => -> { built }, "file" => path }
-    end
 
-    film = tasks.make_film("walk")
+    out, status = cli("film", "walk", dir: scratch)
 
-    assert_equal [2 * 2 * 320, (2 * 224) + STRIP], video_size(film)
+    assert status.success?, out
+    assert_equal [2 * 2 * 320, (2 * 224) + STRIP], video_size(File.join(scratch, ".cache/films/walk.mp4"))
   end
 
-  # A Genesis cartridge heard in a film: its tone is on the film frames that show the frames it put the
-  # tone out on, as the reader hears them.
+  # A Genesis cartridge heard in a film: its tone is on the film frames that show the frames it put
+  # the tone out on, as the reader hears them.
   def test_a_genesis_side_is_heard_on_the_frames_that_show_its_sound
     rom = beeping_game
     film = VBlank::Diagnostics::Film.make(File.join(scratch, "heard.mp4"), sides: { "ours" => -> { FilmCartridge.open(rom) } },

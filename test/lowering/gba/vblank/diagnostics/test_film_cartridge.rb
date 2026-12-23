@@ -56,6 +56,19 @@ class TestFilmCartridge < Minitest::Test
     assert_equal File.binread(expected), File.binread(shown)
   end
 
+  # The interpreter keeps no samples, so a side it shows cannot be heard.
+  def test_a_side_shown_by_the_interpreter_cannot_be_heard
+    heard = VBlank.game("HEARD", consoles: %i[gba]) do
+      enable_sound
+      game_loop { after(8) { beep 440 } }
+    end
+
+    error = assert_raises(ArgumentError) { FilmCartridge.open(heard, lowering: "interpreter", sound: true) }
+
+    assert_match(/interpreter/, error.message)
+    assert_match(/ruby, js or native/, error.message)
+  end
+
   def test_each_side_has_a_save_folder_of_its_own_taken_away_on_close
     one = FilmCartridge.open(game)
     other = FilmCartridge.open(game)
