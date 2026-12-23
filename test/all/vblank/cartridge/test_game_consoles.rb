@@ -47,6 +47,15 @@ class TestGameConsoles < Minitest::Test
 
   COLOR_ONLY = VBlank.game("COLOR", consoles: %i[gbc]) { var :x, 1 }
 
+  # A PlayStation program and a DOS program both end .exe, so a game for both would write one of
+  # them over the other.
+  def test_a_game_for_two_consoles_whose_files_end_alike_names_each_file_for_its_console
+    game = VBlank.game("TWO EXE", consoles: %i[gba ps1 dos]) { var :x, 1 }
+    names = game.consoles.map { |console| game.default_filename(console: console) }
+
+    assert_equal %w[two_exe.gba two_exe-ps1.exe two_exe-dos.exe], names
+  end
+
   # A game laid out for the color, on the Advance (Console::AdvanceKit::COLOR_SCREEN): it keeps
   # the Color's screen, and the Advance shows that screen in a border.
   COLOR_ON_ADVANCE = VBlank.game("FRAMED", consoles: %i[gbc gba], variants: { gba: :color_screen }) do

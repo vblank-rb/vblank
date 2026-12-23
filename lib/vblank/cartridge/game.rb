@@ -421,10 +421,14 @@ module VBlank
       end
 
       # A friendly output filename from the title, ending as the console's cartridges do:
-      # "BIRD" -> "bird.gba", and for a Game Boy Color "bird.gbc".
+      # "BIRD" -> "bird.gba", and for a Game Boy Color "bird.gbc". Where a game is for two consoles
+      # whose files end alike (a PlayStation program and a DOS program are both .exe), each of those
+      # names its console too, "bird-ps1.exe" and "bird-dos.exe", or one would write over the other.
       def default_filename(console: @consoles.first)
         base = @title.to_s.downcase.gsub(/[^a-z0-9]+/, "_").gsub(/\A_+|_+\z/, "")
-        "#{base.empty? ? 'game' : base}#{Console.described(console).extension}"
+        ending = Console.described(console).extension
+        console_part = "-#{console}" if @consoles.count { |named| Console.described(named).extension == ending } > 1
+        "#{base.empty? ? 'game' : base}#{console_part}#{ending}"
       end
 
       # Build this game and write a cartridge for each console it names beside the file that
