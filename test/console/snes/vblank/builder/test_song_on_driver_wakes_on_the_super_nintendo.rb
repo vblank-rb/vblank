@@ -34,7 +34,10 @@ class TestSongOnDriverWakesOnTheSuperNintendo < Minitest::Test
   TEMPO = Rational(STEP, COUNT) * WAKES * 60 / TICKS_PER_BEAT # the song's beats a minute at that step
   SONG_NOTE_EVERY = 3 # ticks
   SONG_TICKS = 3600
+  # The song's drift needs the long run. The effects' ticks are asked of a short one: the
+  # cartridge is checked frame by frame, which takes far longer the longer it plays.
   FRAMES = 4800
+  EFFECT_FRAMES = 600
   EFFECT_TICKS = [0, 3, 5].freeze
   EFFECT_PITCHES = [880, 659, 880].freeze # A5, E5, A5
   ASKED_EVERY = 120
@@ -83,7 +86,7 @@ class TestSongOnDriverWakesOnTheSuperNintendo < Minitest::Test
   end
 
   # Each note +name+ starts, as [frame, pitch], from the interpreter's log.
-  private def notes_of(program, name)
+  private def notes_of(program, name, frames: FRAMES)
     player = Reference.new
     notes = []
     logged = 0
@@ -91,7 +94,7 @@ class TestSongOnDriverWakesOnTheSuperNintendo < Minitest::Test
       player.audio.drop(logged).each { |entry| notes << [frame, entry[2].round] if entry.first == :note && entry[1] == name && entry[2].positive? }
       logged = player.audio.size
     end
-    player.run(program, frames: FRAMES)
+    player.run(program, frames: frames)
     notes
   end
 
@@ -101,11 +104,11 @@ class TestSongOnDriverWakesOnTheSuperNintendo < Minitest::Test
 
   # Every tick of the count from the song's start, as the wake it is on. The count is set to 255/256 of a tick
   # on the wake the song starts on and adds that share until it comes round, and its step after.
-  private def tick_wakes
+  private def tick_wakes(frames = FRAMES)
     count = until_tick = COUNT - 256
     found = []
     (SONG_STARTS_ON_WAKE..).each do |wake|
-      break if wake_frame(wake) > FRAMES
+      break if wake_frame(wake) > frames
 
       count += until_tick.nonzero? || STEP
       next if count < COUNT
@@ -126,12 +129,12 @@ class TestSongOnDriverWakesOnTheSuperNintendo < Minitest::Test
   # Each of the effect's notes as [frame, pitch]: an effect starts on the first wake past the blank after the one that
   # stamps its request (its pass ends there), and its notes fall on the ticks of the count after that wake.
   private def effect_key
-    all = tick_wakes
+    all = tick_wakes(EFFECT_FRAMES)
     frame_seconds = VBlank::Console::SUPER_NINTENDO.frame_seconds
-    (ASKED_ON...FRAMES).step(ASKED_EVERY).flat_map do |asked|
+    (ASKED_ON...EFFECT_FRAMES).step(ASKED_EVERY).flat_map do |asked|
       start = first_wake_after((asked + 1) * frame_seconds)
       own = [start] + all.select { |wake| wake > start }
-      EFFECT_TICKS.zip(EFFECT_PITCHES).filter_map { |tick, pitch| [wake_frame(own[tick]), pitch] if own[tick] && wake_frame(own[tick]) <= FRAMES }
+      EFFECT_TICKS.zip(EFFECT_PITCHES).filter_map { |tick, pitch| [wake_frame(own[tick]), pitch] if own[tick] && wake_frame(own[tick]) <= EFFECT_FRAMES }
     end
   end
 
@@ -149,8 +152,10 @@ class TestSongOnDriverWakesOnTheSuperNintendo < Minitest::Test
 
   def test_the_effects_notes_fall_on_the_ticks_the_song_counts
     program = game
-    game_player.run(program, frames: FRAMES)
+    game_player.run(program, frames: EFFECT_FRAMES)
+    key = effect_key
 
-    assert_equal effect_key, notes_of(program, :"sfx.chime")
+    assert_operator key.size, :>=, 15, "five chimes of three notes are asked about"
+    assert_equal key, notes_of(program, :"sfx.chime", frames: EFFECT_FRAMES)
   end
 end
