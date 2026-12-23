@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "open3"
+require "rbconfig"
 
 # A program made by hand runs in DOSBox and what it did is read back: the colour it filled the screen
 # with, the card's memory, palette and mode, and a key pressed on the keyboard.
@@ -19,6 +21,81 @@ class TestCore < Minitest::Test
     ensure
       core&.destroy
     end
+  end
+
+  # Each machine is a copy of the library of its own, and a shut machine leaves none behind. Windows
+  # deletes no library that is loaded, so there the copy can only go once the machine is shut.
+  def test_a_shut_machine_leaves_no_copy_of_the_core
+    copies = -> { Dir.glob("ruby-dos-emulator-core-#{Process.pid}-*", base: Dir.tmpdir) }
+    before = copies.call
+
+    played(fill_screen(MAGENTA_INDEX), 1) { nil }
+
+    assert_empty copies.call - before
+  end
+
+  # Windows deletes no library that is loaded, so a process that ends with its machine running leaves its
+  # copy behind, and the next machine of any process deletes it.
+  def test_windows_deletes_the_copy_a_process_that_is_gone_left_behind
+    skip "a system that deletes a loaded library leaves no copy behind" unless Gem.win_platform?
+
+    Dir.mktmpdir("core-copies") do |folder|
+      written(fill_screen(MAGENTA_INDEX)) do |program|
+        first = play_and_leave_running(program, folder)
+        left = Dir.children(folder)
+        assert_equal 1, left.grep(/core-#{first}-/).size, "the first process left its copy"
+
+        wait_until_gone(first)
+        second = play_and_leave_running(program, folder)
+
+        assert_empty Dir.children(folder).grep(/core-#{first}-/)
+        assert_equal 1, Dir.children(folder).grep(/core-#{second}-/).size
+      end
+    end
+  end
+
+  # Another machine of a process that still runs may be about to load its copy.
+  def test_a_new_machine_leaves_the_copy_of_a_process_that_still_runs
+    Dir.mktmpdir("core-copies") do |folder|
+      written("library") do |library|
+        first = RubyDOSEmulator::CoreCopy.make(library, folder: folder)
+        RubyDOSEmulator::CoreCopy.make(library, folder: folder)
+
+        assert_path_exists first.path
+      end
+    end
+  end
+
+  # Plays +program+ in a Ractor of a process of its own, whose temporary files are in +folder+, and ends it
+  # with the machine running. Returns the process's id.
+  private def play_and_leave_running(program, folder)
+    lib = File.expand_path("../lib", __dir__)
+    script = <<~'SCRIPT'
+      require "ruby_dos_emulator"
+      made = Ractor.new(ARGV.fetch(0).freeze) do |program|
+        core = RubyDOSEmulator::Core.new(program)
+        5.times { core.run_frame }
+        Process.pid
+      end
+      puts made.value
+    SCRIPT
+    environment = { "TMPDIR" => folder, "TMP" => folder, "TEMP" => folder }
+    output, status = Open3.capture2e(environment, RbConfig.ruby, "-I", lib, "-e", script, program)
+
+    assert status.success?, "the process ended with #{status}:\n#{output.lines.last(20).join}"
+    Integer(output.lines.last)
+  end
+
+  # Windows keeps a process that has ended for a moment, while something still holds it.
+  private def wait_until_gone(pid)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 30
+    loop do
+      Process.kill(0, pid)
+      flunk "process #{pid} is still there" if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+      sleep 0.05
+    end
+  rescue Errno::ESRCH
+    nil
   end
 
   def test_the_screen_is_the_colour_the_program_filled_it_with

@@ -287,8 +287,8 @@ module RubyDOSEmulator
     # Opens a copy of the core of its own and starts the machine on +program+. A machine that cannot
     # start leaves nothing behind: not its library, and not its folder.
     def start(program)
-      copy = CoreCopy.make
-      @machine = Machine.new(copy.path, @dir)
+      @copy = CoreCopy.make
+      @machine = Machine.new(@copy.path, @dir)
       load_program(program)
       # The core asks for key presses when it is told what is plugged in, which it can only take once it has a machine.
       @machine.set_controller_port_device(0, KEYBOARD)
@@ -299,12 +299,15 @@ module RubyDOSEmulator
       release
       raise
     ensure
-      copy&.delete
+      # At once, so a process that ends with the machine running leaves no file behind. Windows refuses,
+      # and there a later machine deletes it (CoreCopy.make).
+      @copy&.delete
     end
 
     def release
       @machine&.close
       @machine = nil
+      @copy&.delete # Windows deletes no library that is loaded, so there the copy goes now
       FileUtils.rm_rf(@dir)
       lease = @lease
       @lease = nil

@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "digest"
+require "windows_files"
 
 # The drive a program is played on: a copy of its folder, kept in a cache folder between runs and between
 # processes, put back after each run, and cleaned up by age and size. Every test keeps its cache in a folder
@@ -289,16 +290,20 @@ class TestDriveCache < Minitest::Test
     end
   end
 
-  # A link to a file is copied as that file's bytes, so a write goes to the copy. A link to a folder is left out.
-  def test_a_write_cannot_reach_the_original_through_a_link
+  # A link to a file is copied as that file's bytes, so a write goes to the copy.
+  def test_a_write_cannot_reach_the_original_through_a_linked_file
     in_folder do |dir|
-      File.symlink(File.join(dir, "DATA.BIN"), File.join(dir, "LINK.BIN"))
-      File.symlink(File.join(dir, "SUB"), File.join(dir, "LINKDIR"))
+      begin
+        File.symlink(File.join(dir, "DATA.BIN"), File.join(dir, "LINK.BIN"))
+      rescue NotImplementedError, Errno::EACCES
+        raise unless Gem.win_platform?
+
+        skip "Windows lets only some accounts link a file"
+      end
       lease = DriveCache.lease(dir)
 
       refute File.symlink?(File.join(lease.path, "LINK.BIN"))
       assert_equal "data", File.binread(File.join(lease.path, "LINK.BIN"))
-      refute_path_exists File.join(lease.path, "LINKDIR")
       File.binwrite(File.join(lease.path, "LINK.BIN"), "overwritten")
 
       assert_equal "data", File.binread(File.join(dir, "DATA.BIN"))
@@ -307,23 +312,56 @@ class TestDriveCache < Minitest::Test
     end
   end
 
-  # A copy that fails halfway (a file the copier cannot read) leaves no entry anyone uses.
-  def test_a_copy_that_fails_halfway_leaves_no_entry
+  # A link to a folder is left out, so a program has nothing to write through.
+  def test_a_linked_folder_is_left_out_of_the_copy
+    in_folder do |dir|
+      link_folder(File.join(dir, "SUB"), File.join(dir, "LINKDIR"))
+      assert_path_exists File.join(dir, "LINKDIR", "DEEP.BIN")
+      lease = DriveCache.lease(dir)
+
+      assert_path_exists File.join(lease.path, "SUB", "DEEP.BIN")
+      refute_path_exists File.join(lease.path, "LINKDIR")
+    ensure
+      lease&.release
+    end
+  end
+
+  # A symbolic link, or on Windows a junction, which every account can make.
+  private def link_folder(target, link)
+    return File.symlink(target, link) unless Gem.win_platform?
+
+    made = system("cmd", "/c", "mklink", "/J", link.tr("/", "\\"), target.tr("/", "\\"), out: File::NULL)
+    assert made, "mklink made no junction"
+  end
+
+  # Makes the file at +path+ one that cannot be read, and returns what undoes it: on Windows, where a
+  # file's mode cannot take reading away, by holding it open and sharing it with nobody.
+  private def make_unreadable(path)
+    return WindowsFiles.hold_unshared(path) if Gem.win_platform?
+
     skip "a file nobody can read is readable by root" if Process.uid.zero?
 
+    File.chmod(0, path)
+    -> { File.chmod(0o644, path) }
+  end
+
+  # A copy that fails halfway (a file the copier cannot read) leaves no entry anyone uses.
+  def test_a_copy_that_fails_halfway_leaves_no_entry
     in_folder do |dir|
       File.binwrite(File.join(dir, "Z_UNREADABLE.BIN"), "secret")
-      File.chmod(0, File.join(dir, "Z_UNREADABLE.BIN"))
+      readable_again = make_unreadable(File.join(dir, "Z_UNREADABLE.BIN"))
 
       assert_raises(SystemCallError) { DriveCache.lease(dir) }
       refute_path_exists entry_of(dir)
       assert_empty Dir.children(@cache).grep(/\.new-/)
 
-      File.chmod(0o644, File.join(dir, "Z_UNREADABLE.BIN"))
+      readable_again.call
+      readable_again = nil
       lease = DriveCache.lease(dir)
 
       assert_equal "secret", File.binread(File.join(lease.path, "Z_UNREADABLE.BIN"))
     ensure
+      readable_again&.call
       lease&.release
     end
   end
@@ -506,6 +544,8 @@ class TestDriveCache < Minitest::Test
   # An opener that had the lock file open when the entry was deleted gets a lock on a file no path names. It
   # must not take that for the entry's lock.
   def test_an_opener_racing_the_removal_of_a_lock_file_never_holds_a_stale_lock
+    skip "Windows deletes no file that is open, so no opener holds a file no path names" if Gem.win_platform?
+
     in_folder do |dir|
       DriveCache.lease(dir).release
       lock_path = "#{entry_of(dir)}.lock"
@@ -524,19 +564,136 @@ class TestDriveCache < Minitest::Test
     end
   end
 
-  def test_the_lock_file_of_a_copy_that_failed_is_swept_by_the_next_cleanup
-    skip "a file nobody can read is readable by root" if Process.uid.zero?
+  # Where an open file cannot be deleted, the opener keeps the entry's lock file and there is one still.
+  def test_windows_keeps_a_lock_file_that_someone_has_open
+    skip "a system that deletes open files takes the file away" unless Gem.win_platform?
 
+    in_folder do |dir|
+      DriveCache.lease(dir).release
+      lock_path = "#{entry_of(dir)}.lock"
+      File.open(lock_path) do
+        DriveCache.clear
+
+        assert_empty entries
+        assert_path_exists lock_path
+      end
+      DriveCache.clear
+
+      refute_path_exists lock_path
+    end
+  end
+
+  # A cleanup in another process is deleting the lock file as this one comes to open it.
+  def test_windows_waits_for_a_lock_file_that_is_being_deleted
+    skip "only Windows refuses to open a file that is being deleted" unless Gem.win_platform?
+
+    in_folder do |dir|
+      let_go = WindowsFiles.mark_delete_pending("#{entry_of(dir)}.lock")
+      waits = []
+      sleeper = Object.new # lets the file go when the lease first waits for it, so no timing decides
+      sleeper.define_singleton_method(:sleep) do |seconds|
+        waits << seconds
+        let_go.call
+      end
+      lease = DriveCache.lease(dir, sleeper: sleeper)
+
+      assert_equal [DriveCache::LOCK_OPEN_RETRY_SECONDS], waits
+      assert_equal File.join(entry_of(dir), "drive"), lease.path
+    ensure
+      let_go&.call if waits && waits.empty?
+      lease&.release
+    end
+  end
+
+  def test_windows_gives_a_copy_of_its_own_when_a_lock_file_stays_undeletable
+    skip "only Windows refuses to open a file that is being deleted" unless Gem.win_platform?
+
+    in_folder do |dir|
+      let_go = WindowsFiles.mark_delete_pending("#{entry_of(dir)}.lock")
+      lease = DriveCache.lease(dir)
+
+      refute_equal File.join(entry_of(dir), "drive"), lease.path
+      assert_equal "data", File.binread(File.join(lease.path, "DATA.BIN"))
+    ensure
+      lease&.release
+      let_go&.call
+    end
+  end
+
+  # Another program's handle (a viewer, a scanner) keeps an old entry from being renamed away, and that
+  # must not stop the run that came to clean it up.
+  def test_windows_leaves_an_entry_with_a_file_open_for_a_later_cleanup
+    skip "a system that renames a folder with an open file in it deletes the entry" unless Gem.win_platform?
+
+    in_folder do |old|
+      DriveCache.lease(old).release
+      ENV[DriveCache::AGE_SETTING] = "0"
+      File.open(File.join(entry_of(old), "drive", "DATA.BIN")) do
+        in_folder { |dir| DriveCache.lease(dir).release }
+        DriveCache.clear
+
+        assert_path_exists File.join(entry_of(old), "drive", "DATA.BIN")
+      end
+      DriveCache.clear
+
+      refute_path_exists entry_of(old)
+    end
+  end
+
+  # Windows deletes no file that something has open, and says nothing when asked to.
+  def test_a_file_that_could_not_be_deleted_is_not_in_the_next_runs_drive
+    in_folder do |dir|
+      first = DriveCache.lease(dir)
+      made = File.join(first.path, "OUT.BIN")
+      File.binwrite(made, "made")
+      File.open(made) { first.release }
+      lease = DriveCache.lease(dir)
+
+      refute_path_exists File.join(lease.path, "OUT.BIN")
+    ensure
+      lease&.release
+    end
+  end
+
+  def test_a_changed_folder_with_a_file_of_its_copy_open_gets_a_copy_of_its_own
+    in_folder do |dir|
+      DriveCache.lease(dir).release
+      File.open(File.join(entry_of(dir), "drive", "PROGRAM.EXE")) do
+        File.binwrite(File.join(dir, "DATA.BIN"), "changed")
+        lease = DriveCache.lease(dir)
+
+        assert_equal "changed", File.binread(File.join(lease.path, "DATA.BIN"))
+      ensure
+        lease&.release
+      end
+    end
+  end
+
+  def test_a_copy_that_cannot_be_deleted_does_not_replace_the_error_of_putting_it_back
+    in_folder do |dir|
+      lease = DriveCache.lease(dir)
+      File.binwrite(File.join(lease.path, "DATA.BIN"), "changed!!")
+      readable_again = make_unreadable(File.join(dir, "DATA.BIN"))
+      File.open(File.join(lease.path, "PROGRAM.EXE")) do
+        assert_raises(Errno::EACCES) { lease.release }
+      end
+    ensure
+      readable_again&.call
+    end
+  end
+
+  def test_the_lock_file_of_a_copy_that_failed_is_swept_by_the_next_cleanup
     in_folder do |broken|
       File.binwrite(File.join(broken, "Z_UNREADABLE.BIN"), "secret")
-      File.chmod(0, File.join(broken, "Z_UNREADABLE.BIN"))
+      readable_again = make_unreadable(File.join(broken, "Z_UNREADABLE.BIN"))
       assert_raises(SystemCallError) { DriveCache.lease(broken) }
       assert_path_exists "#{entry_of(broken)}.lock"
 
       in_folder { |dir| DriveCache.lease(dir).release }
 
       refute_path_exists "#{entry_of(broken)}.lock"
-      File.chmod(0o644, File.join(broken, "Z_UNREADABLE.BIN"))
+    ensure
+      readable_again&.call
     end
   end
 

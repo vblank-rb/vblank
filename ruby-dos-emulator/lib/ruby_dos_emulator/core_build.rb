@@ -26,6 +26,9 @@ module RubyDOSEmulator
   # nothing else. Without that last part the library exports a copy of every C++ standard-library
   # template it uses, the system's C++ library binds to those copies, and the system then never
   # unloads the core: each machine would leave its static memory behind for as long as the process lives.
+  # On Windows the patch also tells the system where the stack is at each switch to and from the
+  # machine, since DOSBox leaves its machine by a C++ exception, and Windows cannot unwind one on a
+  # stack it was not told of.
   #
   # The core is GPL-2.0, so it is a tool for testing and is never shipped with VBlank's own code,
   # nor named in its gemspec. It needs no BIOS, no DOS and no disk image: it carries its own.
@@ -43,7 +46,11 @@ module RubyDOSEmulator
   # network card, and no translator of 386 code into the host's (the plain interpreter is the same
   # on every machine).
   #
-  # Built and tested on macOS. The Linux build takes the same steps and has not been run.
+  # On Windows the tools are MSYS2's, make is told platform=win, and tar is told that the archive is a
+  # file on this machine.
+  #
+  # Built and tested on macOS, and on Windows with MSYS2's UCRT64 gcc. The Linux build takes the same
+  # steps as the Mac's and has not been run.
   #
   # VBLANK_DOS_CORE points the gem at a core built some other way.
   module CoreBuild
@@ -67,40 +74,47 @@ module RubyDOSEmulator
       tools.reject { |_, tool| on_path.call(tool) }.keys
     end
 
-    def on_path?(tool)
-      ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).any? { |dir| File.executable?(File.join(dir, tool)) }
+    def on_path?(tool, windows: Gem.win_platform?, path: ENV.fetch("PATH", ""))
+      # On Windows a tool is a file with an extension (g++.exe), so those are tried too.
+      names = [tool] + (windows ? ENV.fetch("PATHEXT", ".EXE").split(";").map { |ext| tool + ext.downcase } : [])
+      path.split(File::PATH_SEPARATOR).any? { |dir| names.any? { |name| File.executable?(File.join(dir, name)) } }
     end
 
     # Makes the core and puts it at +target+, or raises CannotBuild saying why and leaves nothing there.
     # Each step that reaches outside Ruby is a parameter, so that what surrounds them can be tested
     # without a download and a compiler.
-    def make(target, on_path: ->(tool) { on_path?(tool) }, run: ->(*command) { run_step(*command) },
-             download: ->(url, path) { download_archive(url, path) })
+    def make(target, windows: Gem.win_platform?, on_path: ->(tool) { on_path?(tool, windows: windows) },
+             run: ->(*command) { run_step(*command) }, download: ->(url, path) { download_archive(url, path) })
       missing = missing_tools(on_path: on_path)
       raise CannotBuild, "#{missing.join(', ')} not installed" unless missing.empty?
 
       Dir.mktmpdir("dosbox-svn") do |dir|
         source = File.join(dir, "source")
-        unpack(ARCHIVE, source, dir, run: run, download: download)
-        unpack(COMMON_ARCHIVE, File.join(source, "libretro", "deps", "common"), dir, run: run, download: download)
+        unpack(ARCHIVE, source, dir, windows: windows, run: run, download: download)
+        common = File.join(source, "libretro", "deps", "common")
+        unpack(COMMON_ARCHIVE, common, dir, windows: windows, run: run, download: download)
         run.call("patch", "--quiet", "-d", source, "-p1", "-i", PATCH)
-        run.call("make", "-C", File.join(source, "libretro"), "-f", "Makefile.libretro", "-j#{Etc.nprocessors}", *MAKE_SETTINGS)
+        # make started from Ruby can take Windows for a Unix (uname reports MSYS), so it is told.
+        run.call("make", "-C", File.join(source, "libretro"), "-f", "Makefile.libretro", "-j#{Etc.nprocessors}",
+                 *MAKE_SETTINGS, *(windows ? ["platform=win"] : []))
         move_into_place(library_in(File.join(source, "libretro")), target)
       end
     end
 
     # Downloads the archive at +url+ and unpacks what its one top folder holds into +folder+.
-    def unpack(url, folder, dir, run:, download:)
+    def unpack(url, folder, dir, windows:, run:, download:)
       archive = File.join(dir, "archive.tar.gz")
       download.call(url, archive)
       FileUtils.mkdir_p(folder)
-      run.call("tar", "xzf", archive, "-C", folder, "--strip-components=1")
+      # On Windows tar reads "C:" as another machine's name unless told the archive is a file here.
+      run.call("tar", "xzf", archive, *(windows ? ["--force-local"] : []), "-C", folder, "--strip-components=1")
     end
 
-    # The Makefile names the library for the platform: .so on Linux, .dylib on macOS. It is kept as the
-    # name +target+ gives it whatever it was built as, since dlopen reads the file and never its name.
+    # The Makefile names the library for the platform: .so on Linux, .dylib on macOS, .dll on Windows. It is
+    # kept as the name +target+ gives it whatever it was built as, since dlopen reads the file and never its
+    # name.
     def library_in(folder)
-      built = Dir[File.join(folder, "dosbox_svn_libretro.{so,dylib}")].first
+      built = Dir[File.join(folder, "dosbox_svn_libretro.{so,dylib,dll}")].first
       built || raise(CannotBuild, "DOSBox built, but left no dosbox_svn_libretro library to copy")
     end
 

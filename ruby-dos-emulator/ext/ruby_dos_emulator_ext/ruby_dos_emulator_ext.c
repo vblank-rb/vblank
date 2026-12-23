@@ -19,13 +19,49 @@
  * library's globals, so each Machine opens a copy of the library of its own (CoreCopy), and two Machines
  * in two Ractors, on two threads, share nothing.
  */
-#include <dlfcn.h>
 #include <ruby.h>
 #include <ruby/thread.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+
+#ifdef _WIN32
+/* Windows has no dlfcn.h: the same four calls over LoadLibrary. windows.h comes after ruby.h, which
+ * includes it behind winsock2.h, the order the two need. A path is UTF-8, as Ruby keeps paths, and
+ * Windows is handed it as UTF-16, so a folder named with letters outside ASCII is found. The error
+ * text is each thread's own, since two machines may be made at once in two Ractors. */
+#include <windows.h>
+#include <stdio.h> // snprintf
+static __thread char dl_error_text[1024];
+
+/* +path+ as UTF-16, to be freed; NULL when it cannot be made. */
+static wchar_t *wide_path(const char *path)
+{
+    int length = MultiByteToWideChar(CP_UTF8, 0, path, -1, NULL, 0);
+    wchar_t *wide = length ? malloc((size_t)length * sizeof(*wide)) : NULL;
+    if (wide) MultiByteToWideChar(CP_UTF8, 0, path, -1, wide, length);
+    return wide;
+}
+
+static void *dlopen(const char *path, int flags)
+{
+    (void)flags;
+    wchar_t *wide = wide_path(path);
+    void *library = wide ? (void *)LoadLibraryW(wide) : NULL;
+    if (!library) snprintf(dl_error_text, sizeof(dl_error_text), "LoadLibrary failed for %s (error %lu)", path, GetLastError());
+    free(wide);
+    return library;
+}
+
+static void *dlsym(void *library, const char *name) { return (void *)GetProcAddress((HMODULE)library, name); }
+static int dlclose(void *library) { return FreeLibrary((HMODULE)library) ? 0 : 1; }
+static const char *dlerror(void) { return dl_error_text; }
+#define RTLD_NOW 0
+#define RTLD_LOCAL 0
+#else
+#include <dlfcn.h>
+#endif
 
 /* libretro's retro_game_info and retro_system_av_info, from its libretro.h. */
 struct retro_game_info {
@@ -428,6 +464,34 @@ static VALUE machine_close(VALUE self)
 
 static VALUE machine_closed_p(VALUE self) { return machine_of(self)->library ? Qfalse : Qtrue; }
 
+#ifdef _WIN32
+/* RubyDOSEmulator.windows_change_time(path): when the file at +path+ last changed, as [seconds since 1970,
+ * nanoseconds]. NTFS keeps that time for itself and a program that sets a file's times does not set it,
+ * which is what DriveCache tells a rewritten file by. Ruby's File::Stat#ctime on Windows is another time,
+ * when the file was made. */
+static VALUE change_time_on_windows(VALUE self, VALUE path)
+{
+    FilePathValue(path);
+    wchar_t *wide = wide_path(StringValueCStr(path));
+    if (!wide) rb_raise(rb_eNoMemError, "no memory to read a file's change time");
+    HANDLE file = CreateFileW(wide, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                              OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    free(wide);
+    if (file == INVALID_HANDLE_VALUE) rb_syserr_fail_str(rb_w32_map_errno(GetLastError()), path);
+
+    FILE_BASIC_INFO info;
+    BOOL read = GetFileInformationByHandleEx(file, FileBasicInfo, &info, sizeof(info));
+    DWORD error = GetLastError();
+    CloseHandle(file);
+    if (!read) rb_syserr_fail_str(rb_w32_map_errno(error), path);
+
+    /* Windows counts hundreds of nanoseconds from 1601. */
+    const long long ticks_a_second = 10000000, seconds_to_1970 = 11644473600LL;
+    long long ticks = info.ChangeTime.QuadPart;
+    return rb_ary_new_from_args(2, LL2NUM(ticks / ticks_a_second - seconds_to_1970), LL2NUM(ticks % ticks_a_second * 100));
+}
+#endif
+
 /*
  * Ractor-safe: a Machine is made and used inside one Ractor, keeps nothing in a process global, and the
  * core it runs calls no Ruby.
@@ -436,6 +500,9 @@ void Init_ruby_dos_emulator_ext(void)
 {
     rb_ext_ractor_safe(true);
     VALUE outer = rb_define_module("RubyDOSEmulator");
+#ifdef _WIN32
+    rb_define_module_function(outer, "windows_change_time", change_time_on_windows, 1);
+#endif
     VALUE machine = rb_define_class_under(outer, "Machine", rb_cObject);
     /* A library without the functions of a core built with the probe patch. */
     rb_define_class_under(machine, "Unpatched", rb_eLoadError);

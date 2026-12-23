@@ -6,6 +6,7 @@
 # plays and reads, and RubyDOSEmulator::CoreLibrary for where the core comes from.
 require_relative "ruby_dos_emulator/version"
 require_relative "ruby_dos_emulator/built_for"
+require_relative "ruby_dos_emulator/on_windows"
 require_relative "ruby_dos_emulator/built_from"
 require_relative "ruby_dos_emulator/core_library"
 

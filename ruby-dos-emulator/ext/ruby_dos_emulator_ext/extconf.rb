@@ -5,7 +5,7 @@ require "mkmf"
 # What DOSBox is played through (RubyDOSEmulator::Machine). It links nothing but the system's dlopen: the
 # core is opened when a machine is made, from the copy CoreCopy makes, and never linked in here.
 # Linux keeps dlopen in libdl before glibc 2.34; elsewhere it is in the C library.
-have_library("dl", "dlopen")
+have_library("dl", "dlopen") unless RUBY_PLATFORM.include?("mingw")
 
 $srcs = %w[ruby_dos_emulator_ext.c]
 

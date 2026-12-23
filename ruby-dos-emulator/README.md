@@ -35,7 +35,9 @@ DOSBox is built as a libretro core with `core/dosbox-vblank-probe.patch`. The pa
 - it carries the frontend's half in C (the `vblank_*` functions), because the core runs the machine
   on a stack of its own and calls its frontend from there, where Ruby cannot be called;
 - it shuts the machine properly when a `Core` is destroyed, so the PC's memory is freed;
-- it makes the build work on a Mac without SDL, and exports only libretro's functions and the probe's.
+- it makes the build work without SDL on a Mac and on Windows, and exports only libretro's functions and
+  the probe's. On Windows it also tells the system where the stack is at each switch to and from the
+  machine, so that any thread can run it.
 
 The frontend asks the core for its "external" timing: the machine keeps no time by the host's clock,
 and every `run_frame` ends when the video card has finished one picture. So a frame is one vertical
@@ -43,8 +45,9 @@ retrace, the same on every run.
 
 `rake compile_core` downloads the core and libretro-common, each at the commit `CoreBuild` names,
 applies the patch and builds it into `core/build/` (tar, patch, make and a C++ compiler). Set
-`VBLANK_DOS_CORE` to use a core built somewhere else. The build is tested on macOS; the Linux build
-takes the same steps and has not been run.
+`VBLANK_DOS_CORE` to use a core built somewhere else. On Windows the tools are MSYS2's. The build is
+tested on macOS and on Windows with MSYS2's UCRT64 gcc; the Linux build takes the Mac's steps and has not
+been run.
 
 The core is GPL-2.0, and `core/LICENSE.md` says what that covers here. This gem is a tool for
 testing, and VBlank's gem carries its source only, never the core: that is downloaded and built at the install.

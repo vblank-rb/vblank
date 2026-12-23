@@ -31,6 +31,10 @@ module RubyDOSEmulator
   #   <cache>/<digest>/dirty           present while a machine runs on the copy
   #   <cache>/<digest>.lock            the entry's lock (File#flock); one machine at a time holds it
   #
+  # The change time is the disk's own record of the last change to a file, which a program cannot set
+  # back. Ruby's File::Stat#ctime is that record, except on Windows, where it is when the file was made,
+  # so there the gem's C extension asks Windows for it.
+  #
   # ### A run
   #
   # A lease takes the entry's lock, makes sure the copy is clean, marks the entry dirty and hands out the
@@ -66,6 +70,12 @@ module RubyDOSEmulator
   #
   # A symbolic link is copied as what it points to, when that is a file. One that points to a folder, or to
   # nothing, is left out, so a program can never write through a link into the original.
+  #
+  # ### A copy something else has open
+  #
+  # Windows deletes no file that is open, nor renames a folder that holds one. A copy such a file keeps from
+  # being put back stays marked dirty, and one that cannot be replaced is left where it is while the machine
+  # gets a temporary copy of its own.
   module DriveCache
     FORMAT_VERSION = 2
 
@@ -76,6 +86,10 @@ module RubyDOSEmulator
     CAP_SETTING = "RUBY_DOS_EMULATOR_CACHE_MB"
     DEFAULT_DAYS = 14
     DEFAULT_MEGABYTES = 4096
+
+    # How often, and how far apart, Windows is asked again for a lock file it refuses to open.
+    LOCK_OPEN_ATTEMPTS = 10
+    LOCK_OPEN_RETRY_SECONDS = 0.01
 
     # The names cleanup is allowed to delete, matched whole. Anything else in the folder is not the cache's.
     ENTRY_NAME = /\A[0-9a-f]{24}\z/
@@ -91,6 +105,9 @@ module RubyDOSEmulator
     # The original changed under a copy that was being put back.
     class OriginalChanged < StandardError; end
 
+    # Something has a file of a copy open, so the file cannot be deleted or its folder renamed.
+    class CopyHeld < StandardError; end
+
     # A machine's lease on a copy: the folder to mount as drive C:, and the way to give it up.
     class Lease
       def initialize(path:, listing:, entry: nil, lock: nil, temporary: nil)
@@ -104,7 +121,8 @@ module RubyDOSEmulator
       attr_reader :path
 
       # Puts a cached copy back as the original looked and frees it; deletes a temporary one. A copy that
-      # cannot be put back is deleted, so the next lease builds a new one.
+      # cannot be put back is deleted, so the next lease builds a new one, and one with a file held open
+      # stays dirty, so the next lease puts it back again.
       def release
         return unless @path
 
@@ -124,27 +142,33 @@ module RubyDOSEmulator
         DriveCache.write_manifest(@entry, @listing) if refreshed
         FileUtils.rm_f(File.join(@entry, "dirty"))
         FileUtils.touch(File.join(@entry, "last_used"))
+      rescue CopyHeld
+        nil # `dirty` is still there
       rescue OriginalChanged
-        DriveCache.delete_entry(@entry) # the next lease builds it again from the changed original
+        DriveCache.delete_entry_unless_held(@entry) # the next lease builds it again from the changed original
       rescue StandardError
-        DriveCache.delete_entry(@entry)
+        DriveCache.delete_entry_unless_held(@entry)
         raise
       end
     end
 
     module_function
 
-    # A lease on a copy of +folder+ no other machine is using.
-    def lease(folder)
+    # A lease on a copy of +folder+ no other machine is using. +sleeper+ sleeps between the tries for a lock
+    # file Windows refuses to open.
+    def lease(folder, sleeper: Kernel)
       original = File.realpath(folder)
       root = directory
       FileUtils.mkdir_p(root)
       digest = Digest::SHA256.hexdigest(original)[0, 24]
-      lock = take_lock(File.join(root, "#{digest}.lock"))
+      lock = take_lock(File.join(root, "#{digest}.lock"), sleeper: sleeper)
       return temporary_lease(original) unless lock
 
       begin
         cached_lease(root, digest, original, lock)
+      rescue CopyHeld
+        lock.close
+        temporary_lease(original)
       rescue Exception # rubocop:disable Lint/RescueException -- the lock is let go whatever stops this
         lock.close
         raise
@@ -222,22 +246,23 @@ module RubyDOSEmulator
     def original_unchanged?(listing)
       sources = {}
       folders = []
-      walk(listing.original) do |relative, stat, _full|
-        stat.directory? ? folders << relative : sources[relative] = signature(stat)
+      walk(listing.original) do |relative, stat, full|
+        stat.directory? ? folders << relative : sources[relative] = signature(stat, full)
       end
       sources == listing.sources && folders == listing.folders
     end
 
-    # Copies +original+ into a folder beside the entry and renames it into place.
+    # Deletes the entry that could not be used, copies +original+ into a folder beside it and renames that
+    # into place.
     def build_entry(root, digest, original)
       entry = File.join(root, digest)
+      delete_entry(entry) if File.exist?(entry)
       FileUtils.rm_rf(Dir.glob("#{entry}.new-*").select { |path| NEW_NAME.match?(File.basename(path)) })
       fresh = "#{entry}.new-#{SecureRandom.hex(6)}"
       FileUtils.mkdir_p(fresh)
       listing = copy_folder(original, File.join(fresh, "drive"))
       write_manifest(fresh, listing)
       FileUtils.touch(File.join(fresh, "last_used"))
-      delete_entry(entry) if File.exist?(entry)
       File.rename(fresh, entry)
       listing
     rescue StandardError
@@ -300,7 +325,7 @@ module RubyDOSEmulator
         next unless lock
 
         FileUtils.rm_rf(File.join(temporary_root, name))
-        FileUtils.rm_f(File.join(temporary_root, "#{name}.lock"))
+        delete_locked_file(File.join(temporary_root, "#{name}.lock"), lock)
         lock.close
       end
     end
@@ -322,8 +347,8 @@ module RubyDOSEmulator
         else
           FileUtils.cp(source, target, preserve: true)
           made = File.stat(target) # the copy's own stat, so a disk that rounds times still compares equal
-          sources[relative] = signature(stat)
-          files[relative] = signature(made)
+          sources[relative] = signature(stat, source)
+          files[relative] = signature(made, target)
           total += made.size
         end
       end
@@ -333,7 +358,14 @@ module RubyDOSEmulator
 
     # A file's size, modification time and change time. The change time is the disk's own: a program can
     # set a modification time back, but not this one.
-    def signature(stat) = [stat.size, stat.mtime.to_i, stat.mtime.nsec, stat.ctime.to_i, stat.ctime.nsec]
+    def signature(stat, path) = [stat.size, stat.mtime.to_i, stat.mtime.nsec, *change_time(stat, path)]
+
+    # The change time as [seconds, nanoseconds]. Ruby's ctime is when a file was made on Windows.
+    def change_time(stat, path)
+      return RubyDOSEmulator.windows_change_time(path) if ON_WINDOWS
+
+      [stat.ctime.to_i, stat.ctime.nsec]
+    end
 
     # Yields each file and folder under +folder+ as [path relative to it, File::Stat, path to read it by].
     # A link is followed when it leads to a file and left out otherwise.
@@ -353,7 +385,8 @@ module RubyDOSEmulator
     # Puts the copy at +drive+ back to +listing+: the program's changes undone, its new files and folders
     # gone, a file it deleted copied back. It reads the copy and the list; the original only for a file that
     # needs copying again, and then the list is changed to the new copy's stat. Returns whether it was.
-    # Raises OriginalChanged when a file to copy again is gone from the original.
+    # Raises OriginalChanged when a file to copy again is gone from the original, and CopyHeld when one to
+    # delete is open elsewhere.
     def restore(drive, listing)
       found = []
       walk(drive) { |relative, stat, full| found << [relative, stat, full] } # listed first: the loop deletes
@@ -361,10 +394,10 @@ module RubyDOSEmulator
       refreshed = false
       found.each do |relative, stat, full|
         if stat.directory?
-          FileUtils.rm_rf(full) unless listing.folders.include?(relative)
+          delete_from_copy(full) unless listing.folders.include?(relative)
         elsif !listing.files.key?(relative)
-          FileUtils.rm_f(full)
-        elsif listing.files.fetch(relative) != signature(stat)
+          delete_from_copy(full)
+        elsif listing.files.fetch(relative) != signature(stat, full)
           copy_back(drive, listing, relative)
           refreshed = true
         else
@@ -381,11 +414,17 @@ module RubyDOSEmulator
       refreshed
     end
 
+    # Windows says nothing when it keeps an open file, so the name is looked for again.
+    def delete_from_copy(path)
+      FileUtils.rm_rf(path)
+      raise CopyHeld, "#{path} is open elsewhere" if File.exist?(path)
+    end
+
     def copy_back(drive, listing, relative)
       target = File.join(drive, relative)
       FileUtils.mkdir_p(File.dirname(target))
       FileUtils.cp(File.join(listing.original, relative), target, preserve: true)
-      listing.files[relative] = signature(File.stat(target))
+      listing.files[relative] = signature(File.stat(target), target)
     rescue Errno::ENOENT
       raise OriginalChanged, "#{relative} is gone from #{listing.original}"
     end
@@ -398,9 +437,11 @@ module RubyDOSEmulator
     # A lock file is deleted while its lock is held (see #delete_if_unlocked), so a process that opened the
     # file just before may get a lock on a file no path names any more. After the lock is taken, the path
     # must still name the file that was locked; if it does not, the file is let go and the path opened again.
-    def take_lock(path)
+    def take_lock(path, sleeper: Kernel)
       loop do
-        file = File.open(path, File::RDWR | File::CREAT, 0o600)
+        file = open_lock_file(path, sleeper)
+        return nil unless file
+
         unless locked_without_waiting?(file)
           file.close
           return nil
@@ -408,6 +449,24 @@ module RubyDOSEmulator
         return file if path_names_file?(path, file)
 
         file.close
+      end
+    end
+
+    # The lock file opened, made if it is not there. Windows refuses to open a file that is being deleted,
+    # until whoever holds it lets go, so there the open is tried again, and the answer is nil if the file
+    # stays refused.
+    def open_lock_file(path, sleeper)
+      attempts = 0
+      begin
+        File.open(path, File::RDWR | File::CREAT, 0o600)
+      rescue Errno::EACCES
+        raise unless ON_WINDOWS
+
+        attempts += 1
+        return nil if attempts == LOCK_OPEN_ATTEMPTS
+
+        sleeper.sleep(LOCK_OPEN_RETRY_SECONDS)
+        retry
       end
     end
 
@@ -428,7 +487,7 @@ module RubyDOSEmulator
     end
 
     # Deletes the entry named +name+ if no machine holds its lock. Returns the bytes it held, or nil when it
-    # was locked.
+    # was locked, or on Windows when something has a file of it open.
     #
     # With +cache_locked+ (the caller holds the lock for the whole cache) the entry's lock file goes too,
     # while the entry's lock is held, so no lock file outlives its entry. A process that opened that file
@@ -440,10 +499,20 @@ module RubyDOSEmulator
 
       size = entry_size(File.join(root, name))
       delete_entry(File.join(root, name))
-      FileUtils.rm_f(lock_path) if cache_locked
+      delete_locked_file(lock_path, lock) if cache_locked
       size
+    rescue CopyHeld
+      nil
     ensure
       lock&.close
+    end
+
+    # Deletes a lock file whose lock +lock+ this process holds. Windows deletes no file that is open, so
+    # there the lock is let go first: the delete then fails, and the file stays, while anyone else has it
+    # open, and no opener is left holding a file that no path names.
+    def delete_locked_file(path, lock)
+      lock.close if ON_WINDOWS
+      FileUtils.rm_f(path)
     end
 
     def entry_size(entry)
@@ -458,6 +527,16 @@ module RubyDOSEmulator
       File.rename(entry, trash)
       FileUtils.rm_rf(trash)
     rescue Errno::ENOENT
+      nil
+    rescue Errno::EXDEV, Errno::EACCES # Windows renames no folder that holds an open file
+      raise unless ON_WINDOWS
+
+      raise CopyHeld, "a file in #{entry} is open elsewhere"
+    end
+
+    def delete_entry_unless_held(entry)
+      delete_entry(entry)
+    rescue CopyHeld
       nil
     end
 
@@ -485,7 +564,7 @@ module RubyDOSEmulator
         next unless digest && !File.exist?(File.join(root, digest))
 
         lock = take_lock(File.join(root, name))
-        FileUtils.rm_f(File.join(root, name)) if lock && !File.exist?(File.join(root, digest))
+        delete_locked_file(File.join(root, name), lock) if lock && !File.exist?(File.join(root, digest))
         lock&.close
       end
     end

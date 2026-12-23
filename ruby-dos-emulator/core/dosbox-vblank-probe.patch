@@ -16,6 +16,79 @@ diff --color -ruN a/libretro/Makefile.libretro b/libretro/Makefile.libretro
  	fpic = -fPIC
  	ifndef ($(UNIVERSAL))
  		CFLAGS += $(ARCHFLAGS)
+@@ -194,6 +200,8 @@
+ 	COMMONFLAGS += -mno-ms-bitfields
+ 	TARGET := $(TARGET_NAME)_libretro.dll
+ 	LDFLAGS += -shared -static-libgcc -static-libstdc++ -Wl,--version-script=link.T -lwinmm
++	# VBlank probe: the names a Windows library shows besides libretro's (see the file)
++	LDFLAGS += link-win.def
+ 	ifeq ($(WITH_FAKE_SDL), 1)
+ 		COMMONFLAGS += -DWITH_FAKE_SDL
+ 		LDFLAGS += -Wl,-Bstatic
+diff --color -ruN a/libretro/deps/common/libco/amd64.c b/libretro/deps/common/libco/amd64.c
+--- a/libretro/deps/common/libco/amd64.c	2026-10-01 15:29:32
++++ b/libretro/deps/common/libco/amd64.c	2026-12-23 09:00:00
+@@ -127,6 +127,30 @@
+   assert(0); /* called only if cothread_t entrypoint returns */
+ }
+ 
++#ifdef _WIN32
++/* VBlank probe: Windows records for each thread where its stack begins and ends, at the front of the
++   thread's information block, and finds no handler for a C++ exception thrown on a stack outside those
++   bounds. DOSBox leaves its machine by one, and the switch moves the stack pointer only. So each side
++   keeps its bounds before it leaves and puts them back when it returns, on whichever thread that is, and
++   a coroutine sets its own on its first entry. */
++#include <stddef.h>
++static void co_stack_bounds(long long base, long long limit)
++{
++   __writegsqword(offsetof(NT_TIB, StackBase), base);
++   __writegsqword(offsetof(NT_TIB, StackLimit), limit);
++}
++
++/* Slots of a coroutine's storage, past the registers the switch keeps there. */
++enum { CO_ENTRY_SLOT = 48, CO_STACK_TOP_SLOT = 49 };
++
++static void co_enter(void)
++{
++   long long *storage = (long long*)co_active_handle;
++   co_stack_bounds(storage[CO_STACK_TOP_SLOT], (long long)storage);
++   ((void (*)(void))storage[CO_ENTRY_SLOT])();
++}
++#endif
++
+ cothread_t co_active(void)
+ {
+   if (!co_active_handle)
+@@ -162,6 +186,14 @@
+    if ((handle = (cothread_t)malloc(size)))
+    {
+       long long *p = (long long*)((char*)handle + size); /* seek to top of stack */
++#ifdef _WIN32
++      /* VBlank probe: the first entry goes through co_enter. A function may write the 32 bytes above its
++         return address, so they are left inside the block. */
++      ((long long*)handle)[CO_ENTRY_SLOT] = (long long)entrypoint;
++      ((long long*)handle)[CO_STACK_TOP_SLOT] = (long long)p;
++      entrypoint = co_enter;
++      p -= 4;
++#endif
+       *--p = (long long)crash;                           /* crash if entrypoint returns */
+       *--p = (long long)entrypoint;                      /* start of function */
+       *(long long*)handle = (long long)p;                /* stack pointer */
+@@ -184,7 +216,14 @@
+ void co_switch(cothread_t handle)
+ {
+   register cothread_t co_previous_handle = co_active_handle;
++#ifdef _WIN32
++  long long base = __readgsqword(offsetof(NT_TIB, StackBase)); /* VBlank probe: see co_stack_bounds */
++  long long limit = __readgsqword(offsetof(NT_TIB, StackLimit));
++#endif
+   co_swap(co_active_handle = handle, co_previous_handle);
++#ifdef _WIN32
++  co_stack_bounds(base, limit);
++#endif
+ }
+ #else
+ #ifdef __APPLE__
 diff --color -ruN a/libretro/libretro.cpp b/libretro/libretro.cpp
 --- a/libretro/libretro.cpp	2026-10-01 15:29:32
 +++ b/libretro/libretro.cpp	2026-12-17 13:54:23
@@ -231,6 +304,28 @@ diff --color -ruN a/libretro/link-macos.txt b/libretro/link-macos.txt
 @@ -0,0 +1,2 @@
 +_retro_*
 +_vblank_*
+diff --color -ruN a/libretro/link-win.def b/libretro/link-win.def
+--- a/libretro/link-win.def	1969-12-31 18:00:00
++++ b/libretro/link-win.def	2026-12-23 08:00:00
+@@ -0,0 +1,18 @@
++; VBlank probe: the probe's functions, for a Windows library, which shows only the names it is told to.
++; libretro's own are told in their declarations.
++EXPORTS
++vblank_set_directory
++vblank_clock_at
++vblank_key_event
++vblank_copy_picture
++vblank_take_sound
++vblank_take_opl_writes
++vblank_take_raises
++vblank_take_arrivals
++vblank_watch
++vblank_environment
++vblank_video_refresh
++vblank_audio_sample
++vblank_audio_batch
++vblank_input_poll
++vblank_input_state
 diff --color -ruN a/libretro/link.T b/libretro/link.T
 --- a/libretro/link.T	2026-10-01 15:29:32
 +++ b/libretro/link.T	2026-12-17 13:54:23
@@ -244,7 +339,7 @@ diff --color -ruN a/libretro/link.T b/libretro/link.T
 diff --color -ruN a/src/cpu/core_normal.cpp b/src/cpu/core_normal.cpp
 --- a/src/cpu/core_normal.cpp	2026-10-01 15:29:32
 +++ b/src/cpu/core_normal.cpp	2026-12-17 13:56:04
-@@ -32,6 +32,146 @@
+@@ -32,6 +32,147 @@
  #include "debug.h"
  #endif
  
@@ -268,6 +363,7 @@ diff --color -ruN a/src/cpu/core_normal.cpp b/src/cpu/core_normal.cpp
 +   one test an instruction. What was counted since it last was is handed over as 12 bytes for each address:
 +   the address as a little-endian word of 32 bits, then its cycles as one of 64. */
 +#include <stdlib.h>
++#include <string.h>
 +extern Bit32s CPU_CycleLeft;
 +#define PROBE_ADDRESSES (1 << 21)
 +static unsigned long long *probe_spent = NULL;
@@ -391,7 +487,7 @@ diff --color -ruN a/src/cpu/core_normal.cpp b/src/cpu/core_normal.cpp
  #if (!C_CORE_INLINE)
  #define LoadMb(off) mem_readb(off)
  #define LoadMw(off) mem_readw(off)
-@@ -139,8 +279,19 @@
+@@ -139,8 +280,19 @@
  #define EALookupTable (core.ea_table)
  
  Bits CPU_Core_Normal_Run(void) {
@@ -411,7 +507,7 @@ diff --color -ruN a/src/cpu/core_normal.cpp b/src/cpu/core_normal.cpp
  		core.opcode_index=cpu.code.big*0x200;
  		core.prefixes=cpu.code.big;
  		core.ea_table=&EATable[cpu.code.big*256];
-@@ -182,6 +333,8 @@
+@@ -182,6 +334,8 @@
  		}
  		SAVEIP;
  	}
