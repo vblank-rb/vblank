@@ -304,6 +304,45 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
     played(recording_game(every: 1, stop_every: 7, work: 89, driver: { interrupts_per_second: 120 }), frames: 84)
   end
 
+  # A wake due in the blank is found by the display's line match, which can come while a sample of
+  # the recording plays. It is asked about again on the next line, not a frame on.
+  def test_a_wake_due_in_the_blank_while_a_sample_plays_is_played_in_that_frame
+    played(recording_game(every: 3, stop_every: 11, work: 20_000, driver: { interrupts_per_second: Game::WAKES }), frames: 40)
+  end
+
+  # Where the wakes are held off, what holds them asks once they are let on, so the line is not
+  # asked about again: the interrupts it would take run the blank's copies into the frame.
+  def test_a_line_match_while_the_wakes_are_held_off_leaves_the_copies_in_the_blank
+    played(recording_game(every: 3, driver: { interrupts_per_second: Game::WAKES }), frames: 285)
+  end
+
+  # How many lines after the start of its line each wake due on the blank's last line was decided.
+  private def lateness_on_last_blank_line(program, frames:)
+    run = played(program, frames: frames)
+    timeline = VBlank::IR::SoundTimeline.of(program)
+    frame = program.described_console.cycles_a_frame * 2 # the processor runs at double speed
+    line = frame / VBlank::Console::GBCHardware::LINES
+    first_blank = run.blank_cycles.each_with_index.map { |cycles, at| cycles - (at * frame) }.min
+    decided = run.sound_arrivals.select { |arrival| arrival.kind == :wake_decided }
+
+    decided.each_with_index.filter_map do |arrival, at|
+      moment = Rational(timeline.timer_wake(at + 1), program.described_console.cycles_a_frame)
+      due = (((moment - 1) * frame) / line).ceil # in lines from the first blank
+      (arrival.cycle - first_blank).fdiv(line) - due if due % VBlank::Console::GBCHardware::LINES == 9
+    end
+  end
+
+  # A wake due on the blank's last line has no line after it to move LYC to, so the drawn rows are
+  # told to ask from the first on: it is found as the screen starts, not at the next blank.
+  def test_a_wake_due_on_the_blanks_last_line_is_found_as_the_screen_starts
+    program = recording_game(every: 1, driver: { interrupts_per_second: 120 })
+    late = lateness_on_last_blank_line(program, frames: 300)
+    blank = VBlank::Console::GBCHardware::LINES - VBlank::Console::GBCHardware::SCREEN_HEIGHT
+
+    refute_empty late
+    assert_operator late.max, :<, blank
+  end
+
   # The nearest wrong cartridge: the same log with the first note after a lap ahead of it, as a lap
   # counted a frame late would have it.
   def test_a_note_logged_ahead_of_the_lap_before_it_is_refused

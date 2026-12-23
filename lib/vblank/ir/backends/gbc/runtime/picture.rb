@@ -3942,13 +3942,13 @@ module VBlank
               asm.and_a(:a)
               asm.jump_relative(:z, "rt_hblank_interrupt_nought")
               asm.cp_a(h::SCREEN_HEIGHT + 1)
-              asm.jump(:nc, "rt_hblank_interrupt_wake")
+              asm.jump(:nc, "rt_hblank_interrupt_blank_wake")
               asm.jump_relative("rt_hblank_interrupt_next")
               asm.label("rt_hblank_interrupt_nought")
               asm.load_high(:a, h::STAT)
               asm.and_a(STAT_MODE)
               asm.cp_a(STAT_MODE_BLANK)
-              asm.jump(:z, "rt_hblank_interrupt_wake")
+              asm.jump(:z, "rt_hblank_interrupt_blank_wake")
               asm.label("rt_hblank_interrupt_next")
               emit_next_row_bent(asm, memory, "rt_hblank_interrupt")
               asm.label("rt_hblank_interrupt_look")
@@ -3974,6 +3974,41 @@ module VBlank
               asm.and_a(h::INT_TIMER)
               asm.jump(:z, "rt_hblank_interrupt_done")
               asm.call("rt_wake_check")
+              asm.jump("rt_hblank_interrupt_done")
+              emit_blank_wake(asm, memory)
+            end
+
+            # The line match of a wake in the blank of a bent screen. One that comes inside a
+            # recording's sample is spent without the wake being asked about, and the blank has no
+            # row's interrupt to ask after it, so the wake would wait a whole frame: LYC is moved
+            # on a line. Where BUSY is set none of that is done: whoever holds the wakes off asks
+            # once they are let on, and every interrupt more in the blank is time the copies can
+            # run past it by. On the frame's last line there is no line to move LYC to, since a
+            # match on line nought would hold the request up through it and lose that row's
+            # interrupt (LineWakes#emit_arm), so there the drawn rows are told to ask from the
+            # first on. On a drawn line the next row's interrupt asks, and none of this is run.
+            def emit_blank_wake(asm, memory)
+              h = Console::GBCHardware
+              asm.label("rt_hblank_interrupt_blank_wake")
+              asm.load_high(:a, h::IE)
+              asm.and_a(h::INT_TIMER)
+              asm.jump_relative(:z, "rt_hblank_interrupt_in_sample")
+              asm.call("rt_wake_check")
+              asm.jump("rt_hblank_interrupt_done")
+              asm.label("rt_hblank_interrupt_in_sample")
+              asm.load(:a, [memory[LineWakes::BUSY]])
+              asm.and_a(:a)
+              asm.jump(:nz, "rt_hblank_interrupt_done")
+              asm.load_high(:a, h::LY)
+              asm.sub_a(h::SCREEN_HEIGHT)
+              asm.cp_a(LineWakes::BLANK_LINES - 1)
+              asm.jump_relative(:nc, "rt_hblank_interrupt_rows_ask")
+              asm.add_a(h::SCREEN_HEIGHT + 1)
+              asm.load_high(h::LYC, :a)
+              asm.jump("rt_hblank_interrupt_done")
+              asm.label("rt_hblank_interrupt_rows_ask")
+              asm.xor_a(:a)
+              asm.load([memory[LineWakes::LOOK_FROM]], :a)
             end
 
             # In the display's interrupt on a screen with bent rows, inline: the row coming next scrolled by its
