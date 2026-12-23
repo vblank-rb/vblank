@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "mkmf"
+require_relative "../../lib/ruby_gba_emulator/msys2"
 
 # This links only libmgba (+ its own deps: zlib, libpng, libzip). No
 # SDL2, no Tk — this is the headless core for dev/test verification. rcheevos
@@ -72,9 +73,11 @@ def static_mgba?
     dirs.none? { |dir| File.exist?("#{dir}/libmgba.#{RbConfig::CONFIG['SOEXT']}") }
 end
 
-# On Windows, where RubyInstaller's build tools (MSYS2) install libraries: its UCRT64 prefix, where
-# `ridk exec pacman -S mingw-w64-ucrt-x86_64-mgba` puts libmgba. nil elsewhere.
+# On Windows, where MSYS2 installs libraries: its UCRT64 prefix, where
+# `ridk exec pacman -S mingw-w64-ucrt-x86_64-mgba` puts libmgba. RubyInstaller's Ruby names the
+# MSYS2 it uses; for another, it is the one around the compiler (see MSYS2). nil elsewhere.
 def msys2_prefix
+  return RubyGBAEmulator::MSYS2.find&.prefix if RUBY_PLATFORM.include?("mingw") && !defined?(RubyInstaller::Runtime)
   return nil unless defined?(RubyInstaller::Runtime)
 
   prefix = File.join(RubyInstaller::Runtime.msys2_installation.msys_path, "ucrt64")

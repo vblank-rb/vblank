@@ -7,12 +7,21 @@ require "bundler/setup"
 require "rake/testtask"
 require "rbconfig"
 
+require_relative "ruby-gba-emulator/lib/ruby_gba_emulator/built_for"
+require_relative "ruby-gba-emulator/lib/ruby_gba_emulator/msys2"
+
 # ON WINDOWS, the compiler, make, pkg-config and the libraries RubyInstaller's build tools (MSYS2)
 # installed are outside PATH unless a shell was set up for them. RubyInstaller puts them on PATH
 # itself while it installs a gem; this does the same for the emulators every test task builds, and
-# for everything those builds start. Nothing elsewhere: only RubyInstaller's Ruby has the module.
-RubyInstaller::Runtime.enable_msys_apps if defined?(RubyInstaller::Runtime)
-require_relative "ruby-gba-emulator/lib/ruby_gba_emulator/built_for"
+# for everything those builds start. A Ruby built with MSYS2 by hand has the compiler on PATH
+# already, and the tools beside it are added in front, behind the compiler's folder: added at the end,
+# Windows' own tar would be found first, and it refuses what the emulator builds ask of tar. Nothing
+# elsewhere.
+if defined?(RubyInstaller::Runtime)
+  RubyInstaller::Runtime.enable_msys_apps
+elsif Gem.win_platform? && (msys2 = RubyGBAEmulator::MSYS2.find)
+  ENV["PATH"] = msys2.search_path(ENV.fetch("PATH"))
+end
 
 # The emulator's built extension and the sources it comes from. The emulator-backed tests run
 # on ruby-gba-emulator (the headless libmgba probe, a gem of its own in this repository), which
