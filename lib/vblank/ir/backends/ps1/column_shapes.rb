@@ -13,33 +13,38 @@ module VBlank
         # ### One shape a column
         #
         # The chip stretches a picture only by filling a shape with it, so a column is a textured
-        # quad as wide as the column and as tall (GP0 2Dh), the way the console's own games drew the
-        # walls of a first-person view (psx-spx, "GPU Render Polygon Commands"; psx-spx, "GPU
-        # Rendering Attributes" for the texture page it names). The processor works out four corners
-        # and touches no pixel.
+        # quad as wide as the column and as tall (GP0 2Dh; psx-spx, "GPU Render Polygon Commands";
+        # psx-spx, "GPU Rendering Attributes" for the texture page it names). The processor works
+        # out four corners and touches no pixel.
         #
         # Which row of the picture a screen row shows is then the chip's to decide. It steps down
         # the texture by a slope with twelve bits of fraction, from half a texel past the corner
         # (PolygonFill says the rule, as Beetle PSX has it). The interpreter steps with sixteen
-        # bits, from the row's start. So a boundary between two picture rows can be a screen row
-        # apart from the interpreter's.
+        # bits, from the row's start. So a screen row can show the picture row before or after the
+        # interpreter's, and never one further.
         #
         # ### Why the texture is upside down
         #
         # The half texel rounds a place down the texture to the nearest row. In a texture stored
         # upside down, the corners running from its last row up to its first, the same rounding goes
         # the other way across the picture: a screen row then shows the interpreter's picture row
-        # wherever it starts no more than half a row into one. A column as tall as its picture, or
-        # twice as tall, shows the interpreter's rows exactly. It costs nothing: the same texture,
-        # stored in the other order, with one row more (#source_row).
+        # wherever it starts no more than half a row into one, and the next where it starts later.
+        # So a picture row starts half a row before the interpreter's does. A column as tall as its
+        # picture, or twice as tall, shows the interpreter's rows exactly. It costs nothing: the
+        # same texture, stored in the other order, with one row more (#source_row).
         #
         # ### Tall columns
         #
         # A shape is at most 511 rows tall, so a column taller than that is drawn from the first
         # picture row on the screen to the last, whose edges the drawing area clips. A column so
         # tall that even that is past the limit shows only a few picture rows, and each is a shape
-        # of its own. A picture of more than 255 rows is kept in bands of 128, since a corner of a
-        # shape names a row in eight bits, and a band is a shape of its own.
+        # of its own, starting half a row early as a single shape would start it.
+        #
+        # ### Tall pictures
+        #
+        # A picture of more than 255 rows is kept in bands of 128, since a corner of a shape names a
+        # row in eight bits, and a band is a shape of its own. Each band's shape starts at the
+        # picture row its first screen row shows and steps at the column's rate.
         module ColumnShapes
           # A picture this tall or less is one texture; a taller one is cut into bands.
           MOST_ROWS_IN_ONE_BAND = 255
@@ -53,6 +58,9 @@ module VBlank
           CHIP_ROWS = 511
           # The fraction bits of the interpreter's step down a picture (Reference::FIXED).
           STEP_BITS = 16
+          # Just under half a picture row: added to a place down the picture, it rounds it as the
+          # half texel rounds a shape's, a half going down.
+          ROUNDING = (1 << (STEP_BITS - 1)) - 1
 
           # One shape: the screen columns it covers (+right+ one past the last), its top row and the
           # row past its bottom, the picture column it shows, the band of the picture it is drawn
@@ -110,6 +118,10 @@ module VBlank
 
             def source(row) = [(row * step) >> STEP_BITS, picture_height - 1].min
 
+            # The picture row a shape shows at a row of the column, rounded as the half texel rounds
+            # it.
+            def rounded_source(row) = [((row * step) + ROUNDING) >> STEP_BITS, picture_height - 1].min
+
             # The first row of the column that shows picture row +picture_row+ or one below it.
             def first_row_showing(picture_row)
               return 0 if picture_row.zero?
@@ -118,16 +130,22 @@ module VBlank
               [((picture_row << STEP_BITS) + step - 1) / step, height].min
             end
 
+            # The same, for #rounded_source.
+            def first_row_rounding_to(picture_row)
+              return 0 if picture_row.zero?
+
+              [((picture_row << STEP_BITS) - ROUNDING + step - 1) / step, height].min
+            end
+
             def band_quads(band, rows)
               first = first_row_showing(band)
               past = band + rows == picture_height ? height : first_row_showing(band + rows)
               from = [shown.begin, first].max
               to = [shown.end, past].min
               return [] if from >= to
+              return whole_band(band, rows, first, past) if past - first <= CHIP_ROWS
 
               end_v = band + rows
-              return [quad(band, first, past, rows, 0)] if past - first <= CHIP_ROWS
-
               first_source = source(from)
               past_source = source(to - 1) + 1
               window_top = first_row_showing(first_source)
@@ -136,9 +154,33 @@ module VBlank
                 return [quad(band, window_top, window_bottom, end_v - first_source, end_v - past_source)]
               end
 
-              (first_source...past_source).filter_map do |picture_row|
-                upper = [first_row_showing(picture_row), from].max
-                lower = picture_row + 1 == past_source ? to : [first_row_showing(picture_row + 1), to].min
+              rows_apart(band, end_v, from, to)
+            end
+
+            # A band that fits the chip, from its first row to its last. Its top corners name the
+            # picture row the first row shows, and its bottom ones the row the column has reached by
+            # the end, so the chip steps down it at the column's rate. A column drawn small steps
+            # over several picture rows a screen row, and can reach past the rows the band's texture
+            # holds: then the last screen row is a shape of its own.
+            def whole_band(band, rows, first, past)
+              end_v = band + rows
+              top_v = end_v - source(first)
+              bottom_source = end_v == picture_height ? end_v : source(past)
+              return [quad(band, first, past, top_v, end_v - bottom_source)] if bottom_source <= end_v
+
+              last = past - 1
+              last_v = end_v - source(last)
+              above = quad(band, first, last, top_v, last_v) if last > first
+              [above, quad(band, last, past, last_v, last_v)].compact
+            end
+
+            # A band of a column too tall for any one shape: each picture row on the screen is a
+            # shape of one texture row, starting where a shape would have started it.
+            def rows_apart(band, end_v, from, to)
+              last_picture_row = rounded_source(to - 1)
+              (rounded_source(from)..last_picture_row).filter_map do |picture_row|
+                upper = [first_row_rounding_to(picture_row), from].max
+                lower = picture_row == last_picture_row ? to : [first_row_rounding_to(picture_row + 1), to].min
                 quad(band, upper, lower, end_v - picture_row, end_v - picture_row) if upper < lower
               end
             end

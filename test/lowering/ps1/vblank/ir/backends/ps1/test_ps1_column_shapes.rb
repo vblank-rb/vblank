@@ -12,6 +12,9 @@ class TestPS1ColumnShapes < Minitest::Test
   SCREEN = [0, 0, 320, 240].freeze
   HEIGHTS = [1, 2, 3, 13, 64, 160, 239, 240, 241, 511, 512, 700, 1200, 5000, 100_000, 3_000_000, 2_147_483_647].freeze
   PICTURES = [1, 2, 4, 13, 64, 255, 256, 400].freeze
+  # Screen rows that may show another picture row as a tall column grows by one: the most the
+  # chip's twelve-bit step moves a boundary by as it steps down by one, a tenth of the screen.
+  MOST_ROWS_CHANGED = 24
 
   # The picture row the chip shows at each [x, y] of one column's shapes.
   private def filled(picture, x:, top:, height:, width:, area: SCREEN)
@@ -53,6 +56,33 @@ class TestPS1ColumnShapes < Minitest::Test
       assert_equal interpreted(picture, **place).keys.sort, rows.keys.sort, "picture #{picture}, #{place}"
       across = rows.group_by { |(_x, y), _| y }.values.map { |pixels| pixels.map(&:last).uniq.size }
       assert_equal [1], across.uniq, "picture #{picture}, #{place}" unless rows.empty?
+    end
+  end
+
+  # Over pictures of one band and of several, drawn small and tall.
+  def test_no_screen_row_is_more_than_a_picture_row_from_the_interpreters
+    random = Random.new(11)
+    heights = (1..120).to_a + Array.new(120) { random.rand(121..1500) } + Array.new(20) { random.rand(1500..100_000) }
+    [2, 4, 13, 64, 256, 300, 400, 512].product(heights).each do |picture, height|
+      place = { x: 10, top: [0, 120 - (height / 2), -(height / 3)].sample(random: random), height: height, width: 1 }
+      rows = filled(picture, **place)
+      far = interpreted(picture, **place).filter_map { |at, row| [at.last, row, rows[at]] if (rows.fetch(at) - row).abs > 1 }
+
+      assert_empty far.first(3), "picture #{picture}, #{place}: [screen row, interpreter's picture row, the shapes']"
+    end
+  end
+
+  # Where one shape gives way to the picture rows on the screen, and those to a shape a row.
+  def test_a_tall_column_grows_without_jumping_however_it_is_drawn
+    [[4, 480..1100], [8, 480..2100]].each do |picture, heights|
+      heights.each do |height|
+        top = 120 - (height / 2)
+        rows = filled(picture, x: 10, top: top, height: height, width: 1)
+        grown = filled(picture, x: 10, top: top, height: height + 1, width: 1)
+        changed = rows.count { |at, row| grown.fetch(at, row) != row }
+
+        assert_operator changed, :<=, MOST_ROWS_CHANGED, "picture #{picture}, from #{height} rows to #{height + 1}"
+      end
     end
   end
 

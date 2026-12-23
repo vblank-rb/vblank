@@ -34,12 +34,13 @@ class TestDrawColumnAtOnThePlayStation < Minitest::Test
   end
 
   # So tall that its few picture rows on the screen are each a shape of one row of the texture,
-  # which no rounding can move: the second picture row starts where the interpreter starts it.
-  def test_a_column_too_tall_for_one_shape_shows_each_picture_row_where_it_starts
-    program = game { draw_column_at :rows, slice: 0, x: 10, top: -924, height: 4096 }
+  # which start half a row early as one shape would: the third of four rows over 4096 screen
+  # rows starts 1537 rows down, and the interpreter starts it 2048 down.
+  def test_a_column_too_tall_for_one_shape_starts_each_picture_row_half_a_row_early
+    program = game { draw_column_at :rows, slice: 0, x: 10, top: -1436, height: 4096 }
     run = game_player.run(program, frames: 4)
 
-    assert_equal shown(:red, :red, :green, :green), colors_down(run, 10, [0, 99, 100, 239])
+    assert_equal shown(:green, :green, :blue, :blue), colors_down(run, 10, [0, 100, 101, 239])
   end
 
   def test_the_largest_height_there_is_ends_where_it_ends

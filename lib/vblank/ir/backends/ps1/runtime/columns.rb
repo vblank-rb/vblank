@@ -360,16 +360,45 @@ module VBlank
               asm.subu(:t3, :v0, :t2)
               asm.sltiu(:t3, :t3, ColumnShapes::CHIP_ROWS + 1)
               asm.beq(:t3, :zero, "rt_column_tall")
-              asm.move(:t4, :t2)
-              asm.move(:t5, :v0)
-              asm.move(:t6, :a2)
-              asm.jal("rt_column_quad") { asm.move(:t7, :zero) }
-              asm.b("rt_column_band_next")
+              emit_whole_band(asm)
               emit_tall(asm)
               asm.label("rt_column_band_next")
               asm.addu(:a1, :a1, :a3)
               asm.slt(:t1, :a1, :v1)
               asm.bne(:t1, :zero, "rt_column_band") { asm.addu(:s2, :s2, :t9) }
+            end
+
+            # ColumnShapes::Column#whole_band: t2 = the band's first row of the column, v0 = the row
+            # past it; t6, t7 = the texture rows its top and bottom corners name, t0 = the picture
+            # row past the band, which its texture's rows are counted back from.
+            def emit_whole_band(asm)
+              asm.move(:t4, :t2)
+              asm.move(:t5, :v0)
+              asm.addu(:t0, :a1, :a2)
+              emit_picture_row(asm, :t4, :t6, "rt_column_band_top")
+              asm.subu(:t6, :t0, :t6)
+              # The last band ends where the picture does; any other where the column has got to.
+              asm.beq(:t0, :v1, "rt_column_band_quad") { asm.move(:t7, :zero) }
+              emit_picture_row(asm, :t5, :t7, "rt_column_band_past")
+              asm.subu(:t7, :t0, :t7)
+              asm.bltz(:t7, "rt_column_band_split")
+              asm.label("rt_column_band_quad")
+              asm.jal("rt_column_quad")
+              asm.b("rt_column_band_next")
+
+              # Past the rows the texture holds: the last screen row is a shape of its own.
+              asm.label("rt_column_band_split")
+              asm.addiu(:t5, :t5, -1)
+              emit_picture_row(asm, :t5, :t7, "rt_column_band_last")
+              asm.subu(:t7, :t0, :t7)
+              asm.slt(:t3, :t4, :t5)
+              asm.beq(:t3, :zero, "rt_column_band_last_shape")
+              asm.jal("rt_column_quad")
+              asm.label("rt_column_band_last_shape")
+              asm.move(:t4, :t5)
+              asm.addiu(:t5, :t5, 1)
+              asm.jal("rt_column_quad") { asm.move(:t6, :t7) }
+              asm.b("rt_column_band_next")
             end
 
             # A band too tall for one shape: t0, t1 = its rows that show. From the first picture row
@@ -414,12 +443,22 @@ module VBlank
               emit_rows_apart(asm)
             end
 
-            # Each picture row from PICTURE_ROW to PICTURE_END_ROW as a shape of one row of the
-            # texture, from its first row shown to the next one's.
+            # ColumnShapes::Column#rows_apart: each picture row on the screen as a shape of one row
+            # of the texture, from the first row rounding to it to the next one's first.
             def emit_rows_apart(asm)
               asm.label("rt_column_rows_apart")
+              asm.lw(:t0, SHOWN_FIRST_OF_BAND, :sp)
+              asm.lw(:t1, SHOWN_END_OF_BAND, :sp)
+              emit_picture_row(asm, :t0, :t4, "rt_column_first_rounded_row", rounding: ColumnShapes::ROUNDING)
+              asm.sw(:t4, PICTURE_ROW, :sp)
+              asm.addiu(:t1, :t1, -1)
+              emit_picture_row(asm, :t1, :t4, "rt_column_end_rounded_row", rounding: ColumnShapes::ROUNDING)
+              asm.addiu(:t4, :t4, 1)
+              asm.sw(:t4, PICTURE_END_ROW, :sp)
+
+              asm.label("rt_column_next_row")
               asm.lw(:a0, PICTURE_ROW, :sp)
-              asm.jal("rt_column_first_row")
+              asm.jal("rt_column_rounding_row")
               asm.lw(:t4, SHOWN_FIRST_OF_BAND, :sp)
               asm.slt(:t3, :t4, :v0)
               asm.beq(:t3, :zero, "rt_column_row_top")
@@ -432,7 +471,7 @@ module VBlank
               asm.lw(:t5, SHOWN_END_OF_BAND, :sp)
               asm.beq(:a0, :t0, "rt_column_row_bottom")
               asm.sw(:t4, WINDOW_FIRST_ROW, :sp)
-              asm.jal("rt_column_first_row")
+              asm.jal("rt_column_rounding_row")
               asm.lw(:t4, WINDOW_FIRST_ROW, :sp)
               asm.lw(:t5, SHOWN_END_OF_BAND, :sp)
               asm.slt(:t3, :v0, :t5)
@@ -449,15 +488,17 @@ module VBlank
               asm.lw(:t0, PICTURE_ROW, :sp)
               asm.lw(:t1, PICTURE_END_ROW, :sp)
               asm.addiu(:t0, :t0, 1)
-              asm.bne(:t0, :t1, "rt_column_rows_apart") { asm.sw(:t0, PICTURE_ROW, :sp) }
+              asm.bne(:t0, :t1, "rt_column_next_row") { asm.sw(:t0, PICTURE_ROW, :sp) }
               asm.b("rt_column_band_next")
             end
 
             # +into+ = the picture row row +row+ of the column shows, the picture's last at most
-            # (ColumnShapes::Column#source). Changes t3, hi and lo.
-            def emit_picture_row(asm, row, into, tag)
+            # (ColumnShapes::Column#source, and #rounded_source when given +rounding+). Changes t3,
+            # hi and lo.
+            def emit_picture_row(asm, row, into, tag, rounding: 0)
               asm.multu(row, :s5)
               asm.mflo(into)
+              asm.addiu(into, into, rounding) unless rounding.zero?
               asm.srl(into, into, ColumnShapes::STEP_BITS)
               asm.slt(:t3, into, :v1)
               asm.bne(:t3, :zero, tag)
@@ -466,7 +507,8 @@ module VBlank
             end
 
             # rt_column_first_row: a0 = a picture row; v0 = the first row of the column showing it
-            # or one below (ColumnShapes::Column#first_row_showing). Changes t0, hi and lo.
+            # or one below (ColumnShapes::Column#first_row_showing). rt_column_rounding_row: the
+            # same for the rounded picture row (#first_row_rounding_to). Change t0, hi and lo.
             def emit_first_row_showing(asm)
               asm.label("rt_column_first_row")
               asm.beq(:a0, :zero, "rt_column_first_row_done") { asm.move(:v0, :zero) }
@@ -474,6 +516,7 @@ module VBlank
               asm.sll(:v0, :a0, ColumnShapes::STEP_BITS)
               asm.addu(:v0, :v0, :s5)
               asm.addiu(:v0, :v0, -1)
+              asm.label("rt_column_divide_by_step")
               asm.divu(:v0, :s5)
               asm.mflo(:v0)
               asm.sltu(:t0, :s0, :v0)
@@ -481,6 +524,13 @@ module VBlank
               asm.move(:v0, :s0)
               asm.label("rt_column_first_row_done")
               asm.jr(:ra)
+
+              asm.label("rt_column_rounding_row")
+              asm.beq(:a0, :zero, "rt_column_first_row_done") { asm.move(:v0, :zero) }
+              asm.beq(:s5, :zero, "rt_column_first_row_done") { asm.move(:v0, :s0) }
+              asm.sll(:v0, :a0, ColumnShapes::STEP_BITS)
+              asm.addu(:v0, :v0, :s5)
+              asm.b("rt_column_divide_by_step") { asm.addiu(:v0, :v0, -(ColumnShapes::ROUNDING + 1)) }
             end
 
             # rt_column_quad: the node for one shape (ColumnShapes::Quad#corners): t4, t5 = its
