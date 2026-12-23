@@ -235,8 +235,8 @@ module VBlank
       # in seconds, and +why+ (:too_short, :noise_generator for a note a chip's noise generator
       # plays, or, for the whole of what was heard, :console where no voice of the console has a
       # recording's pitch read, :mixed_voices where the choice of voices mixes recordings with
-      # others and :sound_effects where it follows the sound effects). It is neither alike nor
-      # different.
+      # others, :several_voices where it names more than one recording voice, and :sound_effects
+      # where it follows the sound effects). It is neither alike nor different.
       NotCompared = Data.define(:at, :seconds, :why) do
         def initialize(at:, seconds:, why: :too_short) = super
 
@@ -247,6 +247,9 @@ module VBlank
           when :console
             return "Not compared: the pitch of the recordings. On this console the comparison reads no recording's pitch. " \
                    "To check one, listen to the two sounds (`wav:`)."
+          when :several_voices
+            return "Not compared: the pitch of a quieter recording. `hearing:` names more than one voice, and the pitch " \
+                   "read is that of the loudest. To compare each, name one voice."
           when :mixed_voices
             return "Not compared: the pitch of the recordings. `hearing:` names a voice that plays them beside one that " \
                    "does not. To compare it, name only voices that play recordings."

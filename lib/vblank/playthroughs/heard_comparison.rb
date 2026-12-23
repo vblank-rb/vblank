@@ -239,14 +239,15 @@ module VBlank
       def self.why_recordings_unread(hearing, replays)
         return :console if replays.any?(&:recordings_beyond_reading?)
         return nil unless replays.all?(&:reads_recording_pitches?)
-        return nil if hearing.nil? || chosen_recording_voices(hearing, replays).any?
+        return nil if hearing.nil?
+        return :sound_effects if hearing.include?(SOUND_EFFECTS)
 
-        chose = hearing.zip(replays).any? do |voices, replay|
-          voices == SOUND_EFFECTS || voices.any? { |voice| replay.voice_plays_recordings?(voice) }
-        end
-        return nil unless chose
+        records = hearing.zip(replays).any? { |voices, replay| voices.any? { |voice| replay.voice_plays_recordings?(voice) } }
+        return nil unless records
+        return :mixed_voices if chosen_recording_voices(hearing, replays).empty?
 
-        hearing.include?(SOUND_EFFECTS) ? :sound_effects : :mixed_voices
+        # One shift of pitch is fitted to the voices together, so only the loudest is read.
+        :several_voices if hearing.any? { |voices| voices.size > 1 }
       end
 
       # +compared+ saying that the pitch of recordings was not compared, and +why+.

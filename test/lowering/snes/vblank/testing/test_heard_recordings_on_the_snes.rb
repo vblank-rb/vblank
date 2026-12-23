@@ -20,6 +20,15 @@ class TestHeardRecordingsOnTheSuperNintendo < Minitest::Test
                  VBlank::Playthroughs::HeardReport.not_compared_lines(compared).join(" "))
   end
 
+  # One shift of pitch is fitted to what is heard, so of two recording voices chosen together the
+  # quieter can be wrong: the result says so.
+  def test_two_recording_voices_chosen_together_are_listed_as_not_compared
+    compared = compared_with(recording_game, recording_game, hearing: [%i[voice4 voice5], %i[voice4 voice5]])
+
+    assert_match(/Not compared: the pitch of a quieter recording/, VBlank::Playthroughs::HeardReport.not_compared_lines(compared).join(" "))
+    assert_empty VBlank::Playthroughs::HeardReport.not_compared_lines(compared_with(recording_game, recording_game, hearing: [[:voice4]] * 2))
+  end
+
   private def late_pass = 72 # Its sound chip starts a recording some frames after the pass that asks
 
   # Two builds that strike the same hiss, after playing it different times before: the chip's noise
