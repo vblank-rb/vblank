@@ -306,14 +306,14 @@ module VBlank
       # the error itself (one may hold a Proc, which cannot be sent), and raised here as Failed.
       class Alongside
         def self.start(&work)
-          forkable? ? Forked.new(work) : InThisProcess.new(work)
+          forkable? ? Forked.new(work) : InCallingProcess.new(work)
         end
 
         # A process is started only from the main Ractor: Ruby refuses a fork from any other.
         def self.forkable? = Process.respond_to?(:fork) && Ractor.current == Ractor.main
 
         # The work, done when its answer is first asked for.
-        class InThisProcess
+        class InCallingProcess
           def initialize(work) = @work = work
           def value = (@value ||= @work.call)
           def stop = nil

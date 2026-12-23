@@ -85,7 +85,7 @@ class TestSessionSaveFile < Minitest::Test
   def test_a_file_that_is_not_the_size_of_the_save_stops_the_game_before_it_starts
     Dir.mktmpdir do |folder|
       File.binwrite(File.join(folder, "save.sav"), "x" * 5)
-      error = assert_raises(SaveFile::NotThisGamesSave) { play(folder, frames: 3) }
+      error = assert_raises(SaveFile::OtherGamesSave) { play(folder, frames: 3) }
 
       assert_match(/not a save of this game/, error.message)
       assert_equal "x" * 5, File.binread(File.join(folder, "save.sav"))

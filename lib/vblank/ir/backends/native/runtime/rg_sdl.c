@@ -882,18 +882,18 @@ static void load_settings(const char *asked, int usual_files_asked) {
 #if RG_CONSOLE_PLAYS_BIOS_START_UP
     if (everyones && start_up_wanted()) find_console_bios_beside(everyones);
 #endif
-    char *this_games = settings_file_in(game);
+    char *own_file = settings_file_in(game);
     if (everyones) read_settings_file(everyones, said, sizeof said);
-    int game_has_its_own = this_games && SDL_GetPathInfo(this_games, NULL);
+    int game_has_its_own = own_file && SDL_GetPathInfo(own_file, NULL);
     if (game_has_its_own) {
       /* What the player's file set is the player's, and the game's file keeps only its own. */
       rg_window_mark_settings_inherited();
-      read_settings_file(this_games, said, sizeof said);
+      read_settings_file(own_file, said, sizeof said);
       settings_written_part = RG_SETTINGS_OWN;
     }
     /* Changes go where the player last looked for them: the game's file when it has one. */
-    settings_path = game_has_its_own ? this_games : everyones;
-    if (settings_path != this_games) SDL_free(this_games);
+    settings_path = game_has_its_own ? own_file : everyones;
+    if (settings_path != own_file) SDL_free(own_file);
     if (settings_path != everyones) SDL_free(everyones);
   }
   if (settings_path && SDL_asprintf(&settings_being_written, "%s.writing", settings_path) < 0) settings_being_written = NULL;

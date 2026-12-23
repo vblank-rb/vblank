@@ -50,12 +50,12 @@ module VBlank
         # The bytes last written, else those it was made with.
         attr_reader :bytes
 
-        # The bytes kept, or nil for none; SaveFile::NotThisGamesSave, as the window's file raises,
+        # The bytes kept, or nil for none; SaveFile::OtherGamesSave, as the window's file raises,
         # when they are not +size+ bytes.
         def read(size)
           return @bytes if @bytes.nil? || @bytes.bytesize == size
 
-          raise SaveFile::NotThisGamesSave, "The save given to the headless device is #{@bytes.bytesize} bytes. It is " \
+          raise SaveFile::OtherGamesSave, "The save given to the headless device is #{@bytes.bytesize} bytes. It is " \
                                             "not a save of this game, whose save is #{size} bytes."
         end
 

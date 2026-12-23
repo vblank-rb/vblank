@@ -76,7 +76,7 @@ class TestHeadless < Minitest::Test
   end
 
   def test_a_save_not_the_size_of_the_games_stops_the_game_before_it_starts
-    error = assert_raises(VBlank::Live::SaveFile::NotThisGamesSave) do
+    error = assert_raises(VBlank::Live::SaveFile::OtherGamesSave) do
       Session.new(counting_program).play(Headless.new(frames: 3, save: "x" * 5))
     end
 

@@ -47,7 +47,6 @@ module VBlank
       # SDL could not do something it was asked, said with SDL's own words.
       class Failed < StandardError; end
 
-
       # Where SDL3 is looked for when neither +library:+ nor VBLANK_SDL3 names it: the names each
       # system's loader finds by itself, then the folders Homebrew installs into on a Mac.
       # On Windows, the bare name, which the loader looks for beside Ruby and on path, and then the
@@ -271,11 +270,8 @@ module VBlank
         @several_players = false # a game for two or more (#seat_players)
         @pad_down = Hash.new { |downs, id| downs[id] = [] } # the buttons down on each, as SDL reported
         @pad_kept = [] # gamepad buttons pressed for the menu, kept from the game until they come up
-        @shown_this_second = 0
-        @second_began = now
+        @second = SecondCounts.new(now)
         @frame_rate = 0 # pictures shown in the last whole second
-        @work_this_second = 0.0 # seconds of the game's own work in the passes of this second
-        @worked_this_second = 0 # ...and how many passes those were
         @frame_work = nil # the game's work a pass over the last whole second, in milliseconds, as words
         @caption = caption || title
         @notice = nil # the line #notice shows, until @notice_ends on #now's clock
@@ -378,6 +374,29 @@ module VBlank
         "#{@title}: the window cannot use some of the settings file:\n#{@settings_problems.join("\n")}"
       end
 
+      # What one second of the window's time has counted, begun again each second.
+      class SecondCounts
+        # When the second began, on the window's clock.
+        attr_reader :began
+
+        # Pictures shown, passes played, and the seconds the game's own work took in them.
+        attr_reader :pictures, :passes, :work_seconds
+
+        def initialize(began)
+          @began = began
+          @pictures = 0
+          @passes = 0
+          @work_seconds = 0.0
+        end
+
+        def add_picture = @pictures += 1
+
+        def add_pass(seconds)
+          @passes += 1
+          @work_seconds += seconds
+        end
+      end
+
       # SDL's names for the keys, which the settings file names keys by.
       class KeyNames
         def initialize(sdl) = @sdl = sdl
@@ -428,8 +447,7 @@ module VBlank
       # How long the game's own work took in a pass that has just been played, in seconds, which
       # Session tells after each pass: the frame time, the developer's reading, is the average of a second's.
       def frame_worked(seconds)
-        @work_this_second += seconds
-        @worked_this_second += 1
+        @second.add_pass(seconds)
       end
 
       # The game whose variables the window of them shows (LiveGame, answering +vars+), which Session
@@ -544,11 +562,11 @@ module VBlank
       end
 
       # What stopped a play, +error+, told in that box where a person can see the window: a save file
-      # that is not the game's (SaveFile::NotThisGamesSave), or a game that went wrong
+      # that is not the game's (SaveFile::OtherGamesSave), or a game that went wrong
       # (IR::ProgramError). Anything else is not the game's to tell, and is left to the terminal.
       def tell_why_play_ended(error)
         title = case error
-                when SaveFile::NotThisGamesSave then "The save file"
+                when SaveFile::OtherGamesSave then "The save file"
                 when IR::ProgramError then "The game stopped"
                 end
         tell_until_answered(error.message, title: title) if title && watched?
@@ -1105,14 +1123,12 @@ module VBlank
       # New pictures shown in the last whole second, for the frame rate the menu can put up, and the
       # game's work a frame over the same second, for the frame time.
       def count_frame_rate
-        @shown_this_second += 1 unless @repeating_picture
-        return if now - @second_began < 1
+        @second.add_picture unless @repeating_picture
+        return if now - @second.began < 1
 
-        @frame_rate = @shown_this_second
-        @frame_work = format("%.2f", @work_this_second * 1000 / @worked_this_second) if @worked_this_second.positive?
-        @shown_this_second = @worked_this_second = 0
-        @work_this_second = 0.0
-        @second_began = now
+        @frame_rate = @second.pictures
+        @frame_work = format("%.2f", @second.work_seconds * 1000 / @second.passes) if @second.passes.positive?
+        @second = SecondCounts.new(now)
       end
 
       # The window made as the menu now sets it, where that is not as it was, and the player's settings
@@ -1384,7 +1400,6 @@ module VBlank
       end
 
       def slot_words(slot) = slot == WindowMenu::QUICK_SLOT ? "the quick slot" : "slot #{slot}"
-
 
       def raise_failed!(what)
         raise Failed, "SDL cannot #{what}: #{@sdl.SDL_GetError}."

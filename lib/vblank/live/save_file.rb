@@ -11,7 +11,7 @@ module VBlank
 
       # A file that is there and is not as big as the game's save memory, said in plain words: the game
       # does not start, since carrying on would write over somebody's file.
-      class NotThisGamesSave < StandardError; end
+      class OtherGamesSave < StandardError; end
 
       # A save that cannot be written, in words for the player.
       class CannotWrite < StandardError; end
@@ -23,14 +23,14 @@ module VBlank
       attr_reader :path
 
       # The bytes the last run left (a String), or nil when there is no file: a new cartridge. Raises
-      # NotThisGamesSave when the file is not +size+ bytes.
+      # OtherGamesSave when the file is not +size+ bytes.
       def read(size)
         return nil unless File.file?(@path)
 
         bytes = File.binread(@path)
         return bytes if bytes.bytesize == size
 
-        raise NotThisGamesSave, "The file at #{@path} is not a save of this game, whose save is #{size} bytes. " \
+        raise OtherGamesSave, "The file at #{@path} is not a save of this game, whose save is #{size} bytes. " \
                                 "Move the file away, and the game starts a new one."
       end
 
