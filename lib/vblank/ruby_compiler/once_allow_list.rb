@@ -870,7 +870,9 @@ module VBlank
       # once for each self and arguments, and what it gives. A block handed to it is read in
       # +frame+, where it is written, given what the method yields.
       def game_method(found, receiver, positional, keywords, block, frame)
-        disallow!("hands `#{found.name}` a block") if block && !@blocks
+        # The reading follows a block through `yield` only. A method that takes it as a value can
+        # keep it.
+        disallow!("hands `#{found.name}` a block") if block && (!@blocks || block_parameter?(found))
         entered = enter(found, receiver, positional, keywords, blocked: !block.nil?)
         return entered.type unless block
 
@@ -879,6 +881,9 @@ module VBlank
         own_block(block, frame, yielded.empty? ? [nil] : yielded)
         entered.type
       end
+
+      # Does the method +found+ take its block as a value (`&asked`)?
+      def block_parameter?(found) = !method_tree(found).node.parameters&.block.nil?
 
       def enter(found, receiver, positional, keywords, blocked:)
         key = [found, receiver, positional, keywords, blocked]
