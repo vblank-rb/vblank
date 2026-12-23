@@ -688,7 +688,10 @@ module VBlank
 
       # The folder of the game's own file, whose constants are the game's in each file it is split
       # into.
-      def note_game_folder(folder) = @ruby_compiler_game_folder = folder
+      def note_game_folder(folder)
+        @ruby_compiler_game_folder = folder
+        @program.game_folder = folder
+      end
 
       # The file the game's block is written in.
       def note_game_file(file) = @ruby_compiler_game_file = file

@@ -124,6 +124,14 @@ class TestJSShell < Minitest::Test
 
   private def said(lines) = lines.grep(/\Asaid /).last
 
+  def test_the_page_names_no_folder_of_the_machine
+    Dir.mktmpdir do |folder|
+      page = shell_page_html(folder)
+
+      [folder, Dir.home].each { |secret| refute page.include?(secret), "the page names #{secret}" }
+    end
+  end
+
   def test_the_first_visit_unpacks_the_copy_keeps_the_pack_and_plays_the_game
     Dir.mktmpdir do |folder|
       out = open_shell(folder, [*CHOOSE_LOAD_ROM, "picker", "choose #{copy_at(folder)}", *unpack_and_play])

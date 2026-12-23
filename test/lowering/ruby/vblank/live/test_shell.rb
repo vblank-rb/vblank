@@ -71,6 +71,16 @@ class TestShell < Minitest::Test
 
   private def kept_pack(folder) = File.binread(File.join(folder, "kept", PACK_FILE))
 
+  def test_the_script_names_no_folder_of_the_machine
+    Dir.mktmpdir do |folder|
+      path = File.join(folder, "port-ruby.rb")
+      VBlank::IR::Backends::Ruby.new.build_script(port_without_copy(folder), path, console: :gba, shell: true, err: nil)
+      script = File.binread(path)
+
+      [folder, Dir.home].each { |secret| refute script.include?(secret), "the script names #{secret}" }
+    end
+  end
+
   def test_the_first_start_unpacks_the_copy_keeps_the_pack_and_plays_the_game
     Dir.mktmpdir do |folder|
       played = play_shell(shell(folder), folder, picked: copy_at(folder))

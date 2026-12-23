@@ -1770,6 +1770,13 @@ module VBlank
                  shown_rows: :list, screen_size: :list, start_file: :start_file, mix_rate: :int, main_volume: :int, computer_controls: :list,
                  pools: :pool_shapes
 
+        # The folder of the game file the program was built from, or nil for one built from no
+        # file. A lowering that writes where each line was written shows it from there
+        # (Messages::ShownPath). No part of what the program does, so it is not an operand.
+        attr_accessor :game_folder
+
+        def copy = super.tap { |made| made.game_folder = game_folder }
+
         # +pools+ is each pool the game declared, as a lowering that keeps a pool its own way reads
         # it (IR::PoolShape), or absent for a program with none.
 

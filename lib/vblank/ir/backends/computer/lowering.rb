@@ -636,9 +636,10 @@ module VBlank
              eval_call("rg_screen_placing_at_pass_end", Statements::Int.new(0))]
           end
 
-          # Where in the game a statement was written, for a person reading the C.
+          # Where in the game a statement was written, for a person reading what was built. The file
+          # is handed on, so it names no folder of the author's machine (Messages::ShownPath).
           def source_comment(node)
-            node.source ? [Statements::Comment.new(node.source)] : []
+            node.source ? [Statements::Comment.new(Messages::ShownPath.of(node.source, @program.game_folder))] : []
           end
 
           def lower_children(node) = body_of(node)
