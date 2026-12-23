@@ -266,13 +266,13 @@ module VBlank
       end
 
       # +value+, whose number is +number+, is held by one more place that lasts past the pass.
-      def hold!(value, number)
+      def hold!(value, number, by:)
         case value
-        when Kinds::Made then value.room.hold!(slots(value.room).first.zero? ? number : value.slot_number)
-        when Kinds::Choice then each_room_slot(number, value.members) { |room, slot| room.hold!(slot) }
+        when Kinds::Made then value.room.hold!(slots(value.room).first.zero? ? number : value.slot_number, by: by)
+        when Kinds::Choice then each_room_slot(number, value.members) { |room, slot| room.hold!(slot, by: by) }
         when Kinds::OrNil
           members = value.choice ? value.choice.members : [slots(value.room)]
-          each_room_slot(number, members, may_be_nil: true) { |room, slot| room.hold!(slot) }
+          each_room_slot(number, members, may_be_nil: true) { |room, slot| room.hold!(slot, by: by) }
         end
       end
 
@@ -461,8 +461,11 @@ module VBlank
         def self.started(builder, name, start, place, site)
           room = start && builder.object_room_holding(start, place)
           builder.choices.note_given(site, start, place)
-          number = room ? builder.choices.number_of(Made.in_room(room, room.counted_start_slot(start, place))) : builder.choices.number_of(start)
-          new(builder, name, site, counted: true, start: number).tap { |made| made.become_or_nil!(place) if start.nil? }
+          made = nil
+          by = -> { [made.handle.name] }
+          number = room ? builder.choices.number_of(Made.in_room(room, room.counted_start_slot(start, place, by: by))) : builder.choices.number_of(start)
+          made = new(builder, name, site, counted: true, start: number)
+          made.tap { made.become_or_nil!(place) if start.nil? }
         end
 
         def initialize(builder, name, site, counted:, start: OrNil::NIL_SLOT)
@@ -576,7 +579,7 @@ module VBlank
         # held first, since they may be one object.
         def count_write(value, number)
           choices = @builder.choices
-          choices.hold!(value, number)
+          choices.hold!(value, number, by: -> { [@handle.name] })
           choices.each_room_slot(@handle, choices.members_at_write(@site), may_be_nil: or_nil?) { |room, slot| room.let_go!(slot) }
         end
       end

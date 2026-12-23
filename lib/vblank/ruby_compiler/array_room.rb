@@ -832,7 +832,8 @@ module VBlank
       # pushed in turn otherwise. The list belongs to the parts setup made the Array in, and `start_over` of one
       # makes it again with the same pushes (PerFrameVerbs#note_list_start_pushes).
       def declare_with_items(name, items, filled, width:, holds: nil)
-        @builder.with_part_owners(@part_owners) do
+        main = @list.nil?
+        made_list = @builder.with_part_owners(@part_owners) do
           @builder.record_at_boot do
             list = @builder.declare_list(name, capacity: [capacity, 1].max, width: width, fast: @settings.fast, holds: holds, full_of: filled)
             @made << @builder.statement_mark.last
@@ -842,6 +843,8 @@ module VBlank
             list
           end
         end
+        @builder.compiled_places.note_array_list(@array, made_list.name, main: main)
+        made_list
       end
 
       # The numbers the list starts with: setup's items, nil a number of no meaning.

@@ -329,6 +329,7 @@ module VBlank
         @once_fields = []
         @field_uses = {}
         @setup_make_onces = {}
+        @array_fields = {}.compare_by_identity
         @routine_reads = []
         @write_stamps = Hash.new(0)
         @known_field_reads = {}
@@ -1147,6 +1148,7 @@ module VBlank
       private
 
       def make_array_room(array, path, place)
+        @array_fields[array] = array_field(array, path)
         pool = @builder.array_pools.pool_of(ArrayPools::Setup.new(path: path))
         return @array_rooms[array] = pool.setup_row(array, path, place) if pool
 
@@ -1160,7 +1162,7 @@ module VBlank
         given = kind ? { object_kind: kind } : {}
         learnt = kind ? nil : array_kind_learnt(path)
         refuse_blocked_by_unless_drawn!(array, place) if kind || learnt
-        @array_rooms[array] = room.new(@builder, array, **given, label: place_label(path), written: written_place(path),
+        @array_rooms[array] = room.new(@builder, array, **given, label: array_field_chosen(array) || place_label(path), written: written_place(path),
                                                                  settings: @builder.compiled_array_settings(array), learnt: learnt,
                                                                  site: [:array_item, path].freeze, sized: @known.include?(ArraySizeKey.new(path: path)),
                                                                  place: place, part_owners: array_part_owners(array, place))
@@ -1203,8 +1205,10 @@ module VBlank
 
         # A pool's name has no two underscores together, which a path from a part of a class inside a module has
         # (`Shop__Counter_1_items`, #block_self_objects), so the name the build frees is of the label without them.
-        label = place_label(path).to_s.squeeze("_").delete_suffix("_").to_sym
-        DrawnArray.new(@builder, array, kind, capacity: capacity, name: @builder.compiled_array_name(label, array, place),
+        label = array_field_chosen(array) || place_label(path).to_s.squeeze("_").delete_suffix("_").to_sym
+        pool_name = @builder.compiled_array_name(label, array, place)
+        note_array_list(array, pool_name, main: true)
+        DrawnArray.new(@builder, array, kind, capacity: capacity, name: pool_name,
                                               written: written, place: place,
                                               blocked_by: @builder.compiled_array_settings(array)
                                                                    .blocked_by)
@@ -1640,7 +1644,7 @@ module VBlank
         HashFieldName.new(owner: held.owner, field: held.field, name: chosen)
       end
 
-      HashFieldHolding = Data.define(:owner, :field)
+      FieldHolding = Data.define(:owner, :field)
 
       # The part and the field that hold +hash+, or nil where no part's field does.
       def hash_field_holding(hash)
@@ -1652,7 +1656,75 @@ module VBlank
         owner = object_at(path[0...-1])
         return nil if owner.nil? || owner.is_a?(Module) || owner.is_a?(Hash)
 
-        HashFieldHolding.new(owner: owner, field: path.last)
+        FieldHolding.new(owner: owner, field: path.last)
+      end
+
+      # The part and the field whose `game_variables` line is +array+'s: the one at +path+, or,
+      # where the Array is held by more fields than one and that one has no name or mark, another
+      # that has. Nil where no field holds it. The path is only the first way to the Array that was
+      # found, so it must not decide which line counts.
+      def array_field(array, path)
+        by_path = field_at(path)
+        return by_path if by_path && field_named?(by_path)
+
+        fields_holding(array).find { |held| field_named?(held) } || by_path
+      end
+
+      def field_named?(held) = !chosen_name(held.owner, held.field).nil? || marked_unsaved?(held.owner, held.field)
+
+      # Every field of a part, or of the game block, that holds +array+.
+      def fields_holding(array)
+        found = builder_fields_holding { |value| value.equal?(array) }.map { |name| FieldHolding.new(owner: @builder, field: name) }
+        reach_everything.each do |object, reached|
+          next if object.is_a?(Array) || object.is_a?(Hash) || object.is_a?(Module) || object.is_a?(Proc)
+
+          each_part(object, reached.held) do |step, part|
+            found << FieldHolding.new(owner: object, field: step) if step.is_a?(Symbol) && part.equal?(array)
+          end
+        end
+        found
+      end
+
+      # The part and the field at the end of +path+, or nil where it does not end at a part's field.
+      def field_at(path)
+        return nil if path.size < 2 || !path.last.is_a?(Symbol)
+
+        owner = object_at(path[0...-1])
+        return nil if owner.nil? || owner.is_a?(Module) || owner.is_a?(Hash) || owner.is_a?(Array)
+
+        FieldHolding.new(owner: owner, field: path.last)
+      end
+
+      # The name `game_variables` gives the field that holds +array+, or nil.
+      def array_field_chosen(array)
+        held = @array_fields[array]
+        held && chosen_name(held.owner, held.field)
+      end
+
+      # The lists of a class's room have the mark where every holder a slot of it was ever given to
+      # has it (ObjectRoom#held_only_by?). Every room is taken to have it until one of its holders
+      # does not, so a room whose objects hold each other can have it too.
+      public def note_unsaved_object_rooms
+        rooms = @builder.object_rooms.select(&:held?)
+        loop do
+          own = rooms.flat_map(&:list_names)
+          left = rooms.select do |room|
+            room.held_only_by? { |name| own.include?(name) || @builder.unsaved_variable?(name) || @builder.set_each_pass?(name) }
+          end
+          break if left.size == rooms.size
+
+          rooms = left
+        end
+        rooms.flat_map(&:list_names).each { |name| @builder.note_unsaved_variable(name) }
+      end
+
+      # +name+, a list or pool made for +array+, takes the mark its field has.
+      # The +main+ one, the items, is the one that has the field's chosen name,
+      # and is refused where another variable of the game has that name.
+      public def note_array_list(array, name, main:)
+        held = @array_fields[array] or return
+        @builder.note_unsaved_variable(name) if marked_unsaved?(held.owner, held.field)
+        note_chosen_name(name, held.owner, held.field) if main
       end
 
       # The label a `game_variables` line files +object+'s field +name+ under: an instance variable's own, and for a
@@ -1676,6 +1748,13 @@ module VBlank
         @builder.part_variables.note(handle.name, object, name)
         @builder.note_unsaved_variable(handle.name) if marked_unsaved?(object, name) || framework_object?(object)
         note_chosen_entry(handle, object, name)
+        note_chosen_name(handle.name, object, name)
+      end
+
+      # +made+ is the name a variable, list or pool was given for +object+'s field +name+: refused where
+      # `game_variables` chose another name for the field and another place of the game has it.
+      def note_chosen_name(made, object, name)
+        marks = DSL::GameVariables
         chosen = chosen_name(object, name) or return
         chooser = if object.is_a?(Builder)
                     GAME_BLOCK_WORDS
@@ -1683,7 +1762,7 @@ module VBlank
                     object.class.ancestors.find { |each| marks.chosen_names_of(each)[mark_label(object, name)] == chosen && each.const_defined?(marks::CHOSEN_NAMES_CONSTANT, false) }
                   end
         owner = (@chosen_owners[chosen] ||= chooser)
-        marks.refuse_chosen_name_taken!(name, chosen) if owner != chooser || (handle.name != chosen && @chosen_made.add?(chosen))
+        marks.refuse_chosen_name_taken!(name, chosen) if owner != chooser || (made != chosen && @chosen_made.add?(chosen))
         @chosen_made << chosen
       end
 

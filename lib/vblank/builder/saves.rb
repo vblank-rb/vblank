@@ -248,7 +248,10 @@ module VBlank
       # laid out.
       def check_saves_keep_everything!
         left_out = @saves_keep_everything or return
-        compiled_places&.note_marks_of_fields_given_a_variable if RubyCompiler.compiling?(self)
+        if RubyCompiler.compiling?(self)
+          compiled_places.note_marks_of_fields_given_a_variable
+          compiled_places.note_unsaved_object_rooms
+        end
         unless @saves&.records?
           raise ArgumentError, "saves_keep_everything checks what the save_data records keep, but this game " \
                                "declares no save_data record. To fix this, declare one with save_data, or " \
@@ -258,32 +261,48 @@ module VBlank
         state = declared_state
         kept_by = @saves.records_by_kept_name
         left_out.each { |name| refuse_bad_except_name!(name, state, kept_by) } unless defers_names_left_out?
-        missing = state.keys - kept_by.keys - left_out
+        missing = state.keys - kept_by.keys - left_out - room_scratch_names
         return if missing.empty?
 
         things = missing.map { |name| state.fetch(name) }
         things = things.one? ? things.first : "#{things[0..-2].join(', ')} or #{things.last}"
-        raise ArgumentError, "saves_keep_everything: no save_data record keeps #{things}. If the game needs " \
-                             "one of these after a load, keep it in a record. If it does not, add its name " \
-                             "to except:."
+        message = "saves_keep_everything: no save_data record keeps #{things}. If the game needs " \
+                  "one of these after a load, keep it in a record. If it does not, add its name " \
+                  "to except:."
+        raise ArgumentError, message unless defers_names_left_out?
+
+        @unkept_state_message = message
+      end
+
+      # The variables a room of objects keeps for its own searching, which no game can name: the
+      # pass number that says which slots this pass has touched, and where a room's search starts
+      # from. A load can start both again. A game may still write one in except:.
+      def room_scratch_names
+        return [] unless RubyCompiler.compiling?(self)
+
+        [@ruby_compiler_pass&.name, *object_rooms.map(&:cursor_name)].compact
       end
 
       # On the plain Ruby compiler a round of the build may not know yet every place per-frame
-      # code writes, so a name left out is judged by RubyCompiler.next_build, on the round that
-      # knows them all (#refuse_except_of_non_state!).
+      # code writes, so what is not kept and a name left out are both judged by
+      # RubyCompiler.next_build, on the round that knows them all (#refuse_except_of_non_state!).
       def defers_names_left_out? = RubyCompiler.compiling?(self)
 
       public
 
       # Refuses a name left out of `saves_keep_everything` that the finished game has no state
-      # under. Called by RubyCompiler.next_build once no later round is needed.
+      # under, and then state that no record keeps. Called by RubyCompiler.next_build once no
+      # later round is needed.
       def refuse_except_of_non_state! # :nodoc:
         left_out = @saves_keep_everything
-        return if left_out.nil? || left_out.empty? || !@saves&.records?
+        return if left_out.nil? || !@saves&.records?
 
-        state = declared_state
-        kept_by = @saves.records_by_kept_name
-        left_out.each { |name| refuse_bad_except_name!(name, state, kept_by) }
+        unless left_out.empty?
+          state = declared_state
+          kept_by = @saves.records_by_kept_name
+          left_out.each { |name| refuse_bad_except_name!(name, state, kept_by) }
+        end
+        raise ArgumentError, @unkept_state_message if @unkept_state_message
       end
 
       private
@@ -322,10 +341,10 @@ module VBlank
         # A list the plain Ruby compiler makes for an Array of setup is a statement run at power-on, not yet in the program.
         [@program, *@boot_inits].each do |tree|
           tree.walk do |node|
-            state[node.name] = "the list :#{node.name}" if node.kind == :list_new && !scratch?(node.name)
+            state[node.name] = "the list :#{node.name}" if node.kind == :list_new && !scratch?(node.name) && !unsaved_variable?(node.name)
           end
         end
-        declared_pools.each { |pool| state[pool.name] = "the pool :#{pool.name}" unless scratch?(pool.name) }
+        declared_pools.each { |pool| state[pool.name] = "the pool :#{pool.name}" unless scratch?(pool.name) || unsaved_variable?(pool.name) }
         state[:random_numbers] = "the random numbers (:random_numbers)" if @prng_used
         state
       end
@@ -343,7 +362,7 @@ module VBlank
       # a name starting with _ is.
       public def note_set_each_pass(name) = @set_each_pass << name # :nodoc:
 
-      def set_each_pass?(name) = @set_each_pass.include?(name)
+      public def set_each_pass?(name) = @set_each_pass.include?(name) # :nodoc:
 
       # Lay the records out, now that every routine the game wrote is built (see
       # SaveRecords#lay_out_save_records), which is also when the cartridge's save memory is

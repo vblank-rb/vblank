@@ -126,6 +126,7 @@ module VBlank
         @starting_holders = {}
         @counted_starts = {}
         @held_for_good = {}
+        @held_by = []
         base = ObjectRoom.list_base(kind)
         @lists = {}
         @absent_lists = {}
@@ -159,6 +160,26 @@ module VBlank
         return nil if holds_objects?
 
         [*@lists.values, *@absent_lists.values, *@tags.values, *@slot_lists.values.flatten, @holders, @made_on]
+      end
+
+      # The name of the variable a search of the room starts from, or nil where it keeps none.
+      def cursor_name = @cursor&.name
+
+      # The names of the room's lists.
+      def list_names
+        [*@lists.values, *@absent_lists.values, *@tags.values, *@slot_lists.values.flatten, @holders, @made_on].map(&:name)
+      end
+
+      # Was a slot of the room ever given to a holder that outlasts the pass?
+      def held? = !@held_by.empty?
+
+      # Does every holder a slot was ever given to have only names that the block answers true for?
+      # One with no name, a name of setup's that the game never changes, never does.
+      def held_only_by?
+        @held_by.all? do |by|
+          names = by.call
+          !names.empty? && names.all? { |name| name && yield(name) }
+        end
       end
 
       # Each field, with its kind, or the name of the class of what it holds (FieldOfKind).
@@ -338,7 +359,11 @@ module VBlank
       # The slot +start+, an object setup made, holds from power-on, one more of whose holders is a
       # place the game counts (Kinds::ObjectReference.started): it lets go of the slot when the game
       # gives it another object.
-      def counted_start_slot(start, place)
+      #
+      # +by+ gives the names of the variables and lists that are the holder, asked once the build
+      # has made them all: every way to give out a slot says who holds it (#held_only_by?).
+      def counted_start_slot(start, place, by:)
+        @held_by << by
         slot = pinned_slot(start, place)
         @counted_starts[slot] += 1
         set_starting_holders(slot)
@@ -349,6 +374,7 @@ module VBlank
       # changes reaches (a local or a field of setup's, a constant): no count knows when that name
       # lets go, so the slot stays held for the whole game.
       def held_start_slot(start, place)
+        @held_by << -> { [nil] }
         slot = pinned_slot(start, place)
         @held_for_good[slot] = true
         set_starting_holders(slot)
@@ -414,15 +440,19 @@ module VBlank
           refuse_other_object!(name, value, place) unless Kinds::MadeVariable.keepable?(value) || Kinds.read_only_handle?(value)
           @builder.choices.note_given(field_site(name), value, place)
           room = @builder.object_room_holding(value, place)
-          value = Kinds::Made.in_room(room, room.counted_start_slot(value, place)) if room
+          value = Kinds::Made.in_room(room, room.counted_start_slot(value, place, by: field_holder(name))) if room
           return @builder.choices.number_of(value)
         end
         return note_choice(name, value, place) || Kinds::OrNil::NIL_SLOT if another_class?(name, value)
 
         refuse_other_object!(name, value, place) unless value.instance_of?(@held_kinds.fetch(name))
-        @builder.object_room_holding(value, place).counted_start_slot(value, place)
+        @builder.object_room_holding(value, place).counted_start_slot(value, place, by: field_holder(name))
       end
       private :starting_number
+
+      # Who holds what the field +name+ holds: the list the field is kept in.
+      def field_holder(name) = -> { [@lists.fetch(name).name] }
+      private :field_holder
 
       def object_field?(name) = %i[object choice].include?(@field_kinds.fetch(name))
       private :object_field?
@@ -531,7 +561,9 @@ module VBlank
       # once each time it is made (no test or loop the game makes since), sets its holders to one
       # rather than adding one. A slot given by another name (a local a test may change) could be
       # any of them, so after it each may be held already.
-      def hold!(slot)
+      # +by+ gives the holder's names, as #counted_start_slot takes them.
+      def hold!(slot, by:)
+        @held_by << by
         known = slot.is_a?(DSL::Value) && slot.handle? && @unheld.key?(slot.name)
         made_in = known ? @unheld.delete(slot.name) : nil
         made_on_set = known ? @made_on_sets.delete(slot.name) : nil
@@ -980,7 +1012,7 @@ module VBlank
         room = held_room(name)
         slot = stepped(:slot, slot)
         @builder.choices.note_given(field_site(name), value, place)
-        branch_if_slot(number, value.is_a?(Kinds::OrNil)) { room.hold!(number) } unless value.nil?
+        branch_if_slot(number, value.is_a?(Kinds::OrNil)) { room.hold!(number, by: field_holder(name)) } unless value.nil?
         each_held_slot(name, slot) { |held_in, held| held_in.let_go!(held) } unless new
         @lists.fetch(name)[slot] = number
       end
@@ -993,7 +1025,7 @@ module VBlank
         choices.note_given(field_site(name), value, place)
         number = stepped(:number, choices.kept_number_of(value))
         slot = stepped(:slot, slot)
-        choices.hold!(value, number)
+        choices.hold!(value, number, by: field_holder(name))
         each_held_slot(name, slot) { |held_in, held| held_in.let_go!(held) } unless new
         @lists.fetch(name)[slot] = number
       end

@@ -469,7 +469,7 @@ module VBlank
       end
 
       # A thing kept by a place that lasts past the pass, in a choice among objects: refused.
-      def hold!(_slot) = refuse_kept!
+      def hold!(_slot, by:) = refuse_kept!
       def let_go!(_slot) = refuse_kept!
 
       # Asked by a place that may be given one of its things (Kinds::NilVariable), which would keep it past the pass.

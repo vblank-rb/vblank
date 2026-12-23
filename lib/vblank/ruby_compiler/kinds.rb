@@ -1157,7 +1157,9 @@ module VBlank
         # A place setup left holding +start+, an object setup made, whose class has +room+: the
         # slot +start+ holds from power-on (ObjectRoom#counted_start_slot).
         def self.started(builder, name, start, room, place, site)
-          new(builder, name, room, counted: true, start: room.counted_start_slot(start, place), site: site, or_nil: !site.nil? && builder.or_nil?(site))
+          made = nil
+          slot = room.counted_start_slot(start, place, by: -> { [made.handle.name] })
+          made = new(builder, name, room, counted: true, start: slot, site: site, or_nil: !site.nil? && builder.or_nil?(site))
         end
 
         def initialize(builder, name, room, counted:, start: 0, site: nil, or_nil: false)
@@ -1220,7 +1222,7 @@ module VBlank
         # The room's counts as +slot+, +value+'s, takes the place of what the place holds: the new one
         # is held first, since they may be one object. nil is no slot, so it counts for none.
         private def count_write(value, slot)
-          @room.branch_if_slot(slot, value.is_a?(OrNil)) { @room.hold!(slot) } unless value.nil?
+          @room.branch_if_slot(slot, value.is_a?(OrNil)) { @room.hold!(slot, by: -> { [@handle.name] }) } unless value.nil?
           @room.branch_if_slot(@handle, or_nil?) { @room.let_go!(@handle) }
         end
 

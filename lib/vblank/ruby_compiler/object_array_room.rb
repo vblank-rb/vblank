@@ -58,7 +58,7 @@ module VBlank
       def write(at, value, place = nil)
         number = object_room.stepped(:number, slot_of(value, place))
         at = stepped(at)
-        object_room.hold!(number)
+        object_room.hold!(number, by: -> { list_names })
         object_room.let_go!(object_room.stepped(:slot, read_number(at)))
         @list[at] = number
       end
@@ -66,7 +66,7 @@ module VBlank
       # +value+ added at the end, held once more.
       def push(value, place = nil)
         number = object_room.stepped(:number, slot_of(value, place))
-        object_room.hold!(number)
+        object_room.hold!(number, by: -> { list_names })
         @added_to = true
         @made.each { |made| made.set_operand(:capacity, capacity) }
         @list.push(number)
@@ -127,7 +127,7 @@ module VBlank
       def start_numbers
         @start_numbers ||= begin
           object_room.note_made_by_setup(@array)
-          @array.map { |item| object_room.counted_start_slot(item, @place) }
+          @array.map { |item| object_room.counted_start_slot(item, @place, by: -> { list_names }) }
         end
       end
 
