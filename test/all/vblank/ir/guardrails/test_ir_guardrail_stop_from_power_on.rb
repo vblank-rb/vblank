@@ -5,6 +5,7 @@ require "test_helper"
 # An error a game on the plain Ruby compiler raises as it plays (Checks::StopFromPowerOn): on
 # every path from power-on it stops the build, and anywhere else it is a warning.
 VBlank.require_game_file "../../../../struct_array_parts"
+VBlank.require_game_file "room_dot_parts"
 
 class TestIRGuardrailStopFromPowerOn < Minitest::Test
   def test_an_error_on_every_path_from_power_on_stops_the_build
@@ -33,6 +34,19 @@ class TestIRGuardrailStopFromPowerOn < Minitest::Test
     end
     assert_match(/can stop as it plays/, err.string)
     assert_match(/too far \(RuntimeError\)/, err.string)
+  end
+
+  # The words of a stop can end in a full stop of their own, as the words for a full room do.
+  def test_a_warning_of_words_that_end_in_a_full_stop_ends_in_one
+    said = build_warnings_of do
+      trail = [RoomDot.new(1)]
+      game_loop do
+        trail << RoomDot.new(4) if pressed(:a)
+      end
+    end
+
+    assert_match(/The room for RoomDot objects is full/, said)
+    refute_match(/\.\.(\s|$)/, said)
   end
 
   # A divide under a test that says the divisor is not 0 can never stop for it, so it is not warned of.

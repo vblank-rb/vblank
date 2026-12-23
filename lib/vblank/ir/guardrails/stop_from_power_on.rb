@@ -58,15 +58,18 @@ module VBlank
           end
 
           def every_time_message(words)
-            "The game stops every time it plays, on its first pass: #{words}. To fix this, change the line that the message names."
+            "The game stops every time it plays, on its first pass: #{sentence(words)} To fix this, change the line that the message names."
           end
 
           def can_stop_message(words)
-            "The game can stop as it plays: #{words}. Ruby raises this error when the line runs. " \
+            "The game can stop as it plays: #{sentence(words)} Ruby raises this error when the line runs. " \
               "Make sure that the line cannot run, or the game stops there."
           end
 
           private
+
+          # +words+ with one full stop at their end, whether or not they came with one.
+          def sentence(words) = "#{words.delete_suffix('.')}."
 
           # What a test says of a number: its expression, the variables it reads, whether it is 0 where the test holds (+zero+) and
           # where it does not (+else_zero+, nil where the test says nothing of it: the other side of `x > 0` is `x <= 0`).
