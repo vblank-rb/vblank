@@ -55,6 +55,7 @@ module VBlank
         setting: works,
         feature?: works,
         built_for_computer?: works("false on a cartridge."),
+        console: works("it gives this console's own numbers (see `screen.md`)."),
         built_for?: works("true when asked about :genesis."),
         screen_width: works("320 on a Genesis."),
         screen_height: works("224 on a Genesis."),

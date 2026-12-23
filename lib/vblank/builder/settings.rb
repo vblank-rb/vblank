@@ -13,7 +13,8 @@ module VBlank
     # floors = setting :floors, 60
     # ```
     #
-    # `built_for?` and `built_for_computer?` answer which machine the game is being built for.
+    # `console` answers what the machine the game is built for can do, and `built_for?` and
+    # `built_for_computer?` which machine it is.
     #--
     # A game used to find these out by reading the environment from inside its own block. That is
     # the whole process's, so a test that built a one-floor cartridge changed what every other
@@ -30,6 +31,30 @@ module VBlank
       # music = built_for_computer? ? 1 : 0
       # ```
       def built_for_computer? = @for_computer
+
+      # Gives what the console of this build can do, to ask while the game is built.
+      #
+      # Each answer is a plain Ruby value, so it can size an Array, choose between two pictures or
+      # leave a part of the screen out:
+      #
+      # * `console.list_colors` - how many colours one list of colours holds.
+      # * `console.sprites` - how many sprites the console shows at once.
+      # * `console.backgrounds` - how many backgrounds it shows at once.
+      # * `console.blends` - true where a layer can be see-through by any amount.
+      # * `console.mixes_by_half` - true where a layer can be half see-through, and no other amount.
+      #
+      # `screen_width` and `screen_height` give the size of the screen. Ask what the console can do
+      # before you ask which console it is (`built_for?`): the answer is then right on a console
+      # that the game adds later.
+      #
+      # ```ruby
+      # stars = console.sprites > 40 ? 64 : 24
+      # ```
+      #--
+      # The Console::Description the builder lays things out on and checks them against. It
+      # answers much more, which the library reads and no page tells.
+      #++
+      def console = @console
 
       # Asks whether this build is for a console, and for one chip variant of it if you name one.
       #

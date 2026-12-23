@@ -60,6 +60,7 @@ module VBlank
         setting: works,
         feature?: works,
         built_for_computer?: works("false on a PlayStation."),
+        console: works("it gives this console's own numbers (see `screen.md`)."),
         built_for?: works("true when asked about :ps1."),
         screen_width: works("320 on a PlayStation."),
         screen_height: works("240 on a PlayStation."),

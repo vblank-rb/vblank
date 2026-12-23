@@ -20,6 +20,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `setting` — works: the same as on the Advance.
 - `feature?` — works: the same as on the Advance.
 - `built_for_computer?` — works: false on DOS.
+- `console` — works: it gives this console's own numbers (see `screen.md`).
 - `built_for?` — works: true when asked about :dos.
 - `screen_width` — works: 320 on DOS, or what the variant says.
 - `screen_height` — works: 200 on DOS, or what the variant says.

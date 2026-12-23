@@ -42,6 +42,7 @@ module VBlank
         setting: works,
         feature?: works,
         built_for_computer?: works("false on a cartridge."),
+        console: works("it gives this console's own numbers (see `screen.md`)."),
         built_for?: works("true when asked about :snes."),
         screen_width: works("256 on a Super Nintendo. 128 with `pixel_size: 2`."),
         screen_height: works("224 on a Super Nintendo. 112 with `pixel_size: 2`."),

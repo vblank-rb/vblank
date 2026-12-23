@@ -348,10 +348,6 @@ module VBlank
     # (Session#take sets it).
     attr_accessor :build_session # :nodoc:
 
-    # The console this game is being built for (a Console::Description): the screen the DSL
-    # lays things out on, clamps them to and checks them against.
-    attr_reader :console
-
     # What this build says it is doing, for whoever is doing real work while it runs.
     #
     #   progress.step "reading the six episodes"
