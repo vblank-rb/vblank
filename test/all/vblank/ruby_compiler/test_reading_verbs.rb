@@ -429,6 +429,25 @@ class TestReadingVerbs < Minitest::Test
     end
   end
 
+  # A sprite reads none of `at:` again, so a `**` of a block local that holds only that is what
+  # Ruby handed it.
+  def test_a_double_splat_holding_nothing_the_verb_reads_again_is_left_to_ruby
+    answer = proc do
+      screen :tiled
+      image(:dot, "#" => :red) { SOLID_TILE }
+      sprite :left, image: :dot, at: [8, 8]
+      sprite :right, image: :dot, at: [30, 8]
+      game_loop { nil }
+    end
+    game = proc do
+      screen :tiled
+      image(:dot, "#" => :red) { SOLID_TILE }
+      { left: { at: [8, 8] }, right: { at: [30, 8] } }.each { |name, spot| sprite name, image: :dot, **spot }
+      game_loop { nil }
+    end
+    shows_alike([0, 0, 48, 16], answer, game, changes: false)
+  end
+
   # --- what reads once, or never changes ---
 
   def test_a_sprites_start_reads_the_number_once

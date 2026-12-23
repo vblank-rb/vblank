@@ -426,6 +426,9 @@ module VBlank
             walked_any = true
             splat = node.is_a?(Prism::AssocSplatNode)
             if ReadingVerbs.locals_read(node).any? { |depth, _local| depth < setup_depth } || SetupWatch.asks_its_frame?(node)
+              # Ruby handed the verb no such keyword, so the `**` holds nothing to read again.
+              next if splat && !as_ruby_gave.key?(what)
+
               ReadingVerbs.refuse_splatted_keywords!(name, place) if splat
               refuse_played_block_local!(name, node, site, location.path, setup_depth, place)
               # A keyword walked from a `**` before this one is not the one Ruby handed the verb.
