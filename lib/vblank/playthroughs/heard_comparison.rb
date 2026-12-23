@@ -215,7 +215,8 @@ module VBlank
         chosen = chosen_recording_voices(hearing, replays)
         settings = chosen.empty? ? match : match.merge(recorded_settings(start))
         compared = between(sides, settings, each_speaker: each_speaker, hiss: noise_only?(hearing)).with(hearing: hearing)
-        compared = with_unread_listed(compared, sides, hearing) if recordings_left_unread?(hearing, replays)
+        why = why_recordings_unread(hearing, replays)
+        compared = with_unread_listed(compared, sides, why) if why
         return with_unjudged(compared, chosen, not_judged) if hearing
 
         with_each_voice_alone(compared, replays, tape, start, match, not_judged)
@@ -232,20 +233,25 @@ module VBlank
         all_recorded ? hearing.first : []
       end
 
-      # Whether +hearing+ chose a voice that plays recordings, or a console's sound effects, and yet
-      # no pitch of a recording was read, since it chose other voices beside it.
-      def self.recordings_left_unread?(hearing, replays)
-        return false if hearing.nil? || chosen_recording_voices(hearing, replays).any?
+      # Why the pitch of some recordings was not read, or nil where each was: a cartridge plays
+      # recordings on a console where the comparison reads no recording's pitch, or +hearing+ chose
+      # a voice that plays recordings, or a console's sound effects, beside others.
+      def self.why_recordings_unread(hearing, replays)
+        return :console if replays.any?(&:recordings_beyond_reading?)
+        return nil unless replays.all?(&:reads_recording_pitches?)
+        return nil if hearing.nil? || chosen_recording_voices(hearing, replays).any?
 
-        hearing.zip(replays).any? do |voices, replay|
-          voices == SOUND_EFFECTS ? replay.plays_recordings? : voices.any? { |voice| replay.voice_plays_recordings?(voice) }
+        chose = hearing.zip(replays).any? do |voices, replay|
+          voices == SOUND_EFFECTS || voices.any? { |voice| replay.voice_plays_recordings?(voice) }
         end
+        return nil unless chose
+
+        hearing.include?(SOUND_EFFECTS) ? :sound_effects : :mixed_voices
       end
 
-      # +compared+ saying that the pitch of the recordings was not compared.
-      def self.with_unread_listed(compared, sides, hearing)
+      # +compared+ saying that the pitch of recordings was not compared, and +why+.
+      def self.with_unread_listed(compared, sides, why)
         first = sides.first.mixed
-        why = hearing.include?(SOUND_EFFECTS) ? :sound_effects : :mixed_voices
         listed = Diagnostics::SoundMatch::NotCompared.new(at: 0.0, seconds: first.samples.size.fdiv(first.rate), why: why)
         compared.with(mixed: compared.mixed.with(not_compared: [*compared.mixed.not_compared, listed]))
       end
@@ -283,7 +289,7 @@ module VBlank
 
         never_heard(mixed).nil?
       end
-      private_class_method :chosen_recording_voices, :recordings_left_unread?, :with_unread_listed, :recorded_settings,
+      private_class_method :chosen_recording_voices, :why_recordings_unread, :with_unread_listed, :recorded_settings,
                            :with_unjudged, :notes_on_one_side?, :unjudged_sound?
 
       # +compared+ with each voice played alone beside it. A voice that differs is a difference
@@ -555,9 +561,21 @@ module VBlank
           Console.for(Playthrough.cartridge_from(@cartridge).console).voices_playing_recordings.include?(voice)
         end
 
-        # Whether this cartridge's console plays recordings on voices of their own.
-        def plays_recordings?
+        # Whether this cartridge's console has a voice heard alone that a recording's pitch is read
+        # from.
+        def reads_recording_pitches?
           Console.for(Playthrough.cartridge_from(@cartridge).console).voices_playing_recordings.any?
+        end
+
+        # Whether this cartridge is known to play recordings and no pitch of one is read: its
+        # console has no voice for that, and either every sound there is a recording or the program
+        # it was built from has one. A cartridge given as a file alone does not say.
+        def recordings_beyond_reading?
+          return false if reads_recording_pitches?
+
+          cartridge = Playthrough.cartridge_from(@cartridge)
+          Console.for(cartridge.console).every_voice_plays_recordings? ||
+            cartridge.source_program&.walk&.any? { |node| node.kind == :sample } || false
         end
 
         # +voices+ refused before anything is played where this cartridge's console has no voice by one

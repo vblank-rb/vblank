@@ -9,6 +9,14 @@ require "heard_alike_tests"
 class TestHeardAlikeOnThePlayStation < Minitest::Test
   include HeardAlikeTests
 
+  # No voice of this console is heard alone, so no recording's pitch is read, and the result
+  # says so.
+  def test_the_result_lists_the_recordings_as_not_compared
+    compared = as_a_file(tune_game) { |path| VBlank::Playthroughs::HeardComparison.play(listen, tune_game, path, **alike_settings) }
+
+    assert_match(/reads no recording's pitch/, VBlank::Playthroughs::HeardReport.not_compared_lines(compared).join(" "))
+  end
+
   private def console = :ps1
 
   private def voices_heard_alone? = false

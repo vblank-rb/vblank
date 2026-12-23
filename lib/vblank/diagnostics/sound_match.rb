@@ -233,7 +233,8 @@ module VBlank
 
       # A stretch of a recording's note that no pitch was read from: where it starts, how long it is
       # in seconds, and +why+ (:too_short, :noise_generator for a note a chip's noise generator
-      # plays, or, for the whole of a choice of voices, :mixed_voices where it mixes recordings with
+      # plays, or, for the whole of what was heard, :console where no voice of the console has a
+      # recording's pitch read, :mixed_voices where the choice of voices mixes recordings with
       # others and :sound_effects where it follows the sound effects). It is neither alike nor
       # different.
       NotCompared = Data.define(:at, :seconds, :why) do
@@ -243,6 +244,9 @@ module VBlank
 
         def words
           case why
+          when :console
+            return "Not compared: the pitch of the recordings. On this console the comparison reads no recording's pitch. " \
+                   "To check one, listen to the two sounds (`wav:`)."
           when :mixed_voices
             return "Not compared: the pitch of the recordings. `hearing:` names a voice that plays them beside one that " \
                    "does not. To compare it, name only voices that play recordings."

@@ -19,9 +19,10 @@ module VBlank
       end
 
       # A line for each stretch of a recording that no pitch could be read from, with the voice it
-      # was on. Public for `vblank compare --sound`, which says them of two that sound alike too.
+      # was on, after those of the voices mixed. Public for `vblank compare --sound`, which says
+      # them of two that sound alike too.
       def self.not_compared_lines(compared)
-        heard = compared.voices ? compared.voices.to_a : [[nil, compared]]
+        heard = [[nil, compared], *compared.voices.to_a]
         heard.flat_map do |voice, one|
           one.mixed.not_compared.map { |stretch| voice ? "On the #{voice} voice alone. #{stretch.words}" : stretch.words }
         end

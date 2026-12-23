@@ -139,6 +139,9 @@ module VBlank
       # voice of its own.
       def voices_playing_recordings = []
 
+      # Whether every sound its chip makes is a recording, the notes of a song included.
+      def every_voice_plays_recordings? = false
+
       # Whether one of those voices can play a chip's noise generator instead, which the console's
       # reader then answers (Diagnostics::Verifier#noise_voices).
       def recording_voices_play_noise? = false
@@ -614,6 +617,7 @@ module VBlank
       def answers_page = answers.reference(not_yet: IR::Backends::PS1::Lowering::NOT_LOWERED_YET)
       def lowering = IR::Backends::PS1
       def cartridge = Cartridge::PS1EXE
+      def every_voice_plays_recordings? = true # Its sound chip plays nothing but recordings
       def reading = Diagnostics::PS1Reading
       def open_core(path, save_dir:) = Diagnostics::Emulator.open_ps1(path, save_dir: save_dir)
       def played_path(cartridge, path) = cartridge.played_path(path)
