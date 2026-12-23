@@ -14,7 +14,7 @@ module VBlank
     # y = 80 + sin[angle]
     # ```
     #
-    # Its size is fixed when the game is built. For numbers the game changes, make a `list`.
+    # Its size is fixed when the game is built. For numbers the game changes, use an Array.
     class Table
       Build = IR::Build
 

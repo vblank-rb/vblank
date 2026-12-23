@@ -36,7 +36,7 @@ module VBlank
     # the end of it and a removal closes the gap, so `each` walks only what is in the chain
     # rather than every slot. See #stacked_list for the drawing order.
     #++
-    class Pool
+    class Pool # :nodoc:
       include PoolCounting
 
       Build = IR::Build # :nodoc:
@@ -410,15 +410,17 @@ module VBlank
         Build.binop(:+, Build.binop(:*, facing, Build.int(@art.per_dir)), frame)
       end
 
-      # Stops every thing of this pool from moving through a background's solid tiles.
+      # Stops every thing of this Array from moving through a background's solid tiles.
       #
-      # It is the same verb a sprite takes (Sprite#blocked_by), written once for the whole
-      # pool. After this, Pool::Instance#move stops at the walls, and Pool::Instance#can_move?
-      # answers whether a step is clear.
+      # It is the word a sprite has (Sprite#blocked_by), written once for the whole Array, before
+      # `game_loop`. After it, Thing#move stops at the walls, and Thing#can_move? answers whether a
+      # step is clear.
       #
       # ```ruby
       # guards.blocked_by maze
-      # guards.each { |g| g.move :left, by: 1 }
+      # game_loop do
+      #   guards.each { |g| g.move :left, by: 1 }
+      # end
       # ```
       #--
       # It belongs to the pool rather than to an instance because an instance handle lives only
@@ -433,21 +435,22 @@ module VBlank
       # The background's grid of solid cells, or nil if this pool was never blocked by one.
       attr_reader :solid_cells # :nodoc:
 
-      # Puts every thing of this pool in another of the declared layers, from now until it is
+      # Puts every thing of this Array in another of the declared layers, from now until it is
       # told otherwise.
       #
-      # It is the verb a sprite has (Sprite#put_in_layer), written once for all of them.
-      # A room whose things walk under its arches and a room whose things stand in front of its
-      # furniture can then share one pool, moved as each room takes over.
+      # It is the word a sprite has (Sprite#put_in_layer), written once for all of them. A room
+      # whose things walk under its arches and a room whose things stand in front of its furniture
+      # can then share one Array, moved as each room takes over. Write it inside `game_loop`. To
+      # start the things in a layer, give the Struct `drawn_as :guard, layer: :walking`.
       #
       # ```ruby
       # guards.put_in_layer :walking
       # guards.put_in_layer [:upper, :walking], showing: floor
       # ```
       #
-      # A number outside the list leaves them in the layer the pool was declared in. The change
-      # shows on the frame their positions and pictures next do. Every thing reads one variable,
-      # so moving them costs what moving one sprite does, however many there are.
+      # A number outside the list leaves them in the layer they started in. The change shows on the
+      # frame their positions and pictures next do. Moving them costs what moving one sprite does,
+      # however many there are.
       #
       # * `showing:` - with a list of layers, the number that picks one of them.
       def put_in_layer(which, showing: nil)
@@ -567,7 +570,7 @@ module VBlank
       # ```ruby
       # files.keep guards.field(:hp)
       # ```
-      Column = Data.define(:pool, :field) do
+      Column = Data.define(:pool, :field) do # :nodoc:
         def inspect = "field :#{field} of pool :#{pool.name}" # :nodoc:
       end
 
@@ -1403,7 +1406,7 @@ module VBlank
       # A thing of a pool that draws also has a box: its x and y fields and its picture's size.
       # So it can ask Bounds#overlaps?, the screen-edge tests and Pool::Instance#clamp_to_screen:
       # `bullet.overlaps?(enemy)`, `b.off_screen?`.
-      class Instance
+      class Instance # :nodoc:
         include Bounds # overlaps? + off_screen?/edge tests, from left/top/right/bottom below
 
         def initialize(pool, index)
@@ -1417,8 +1420,9 @@ module VBlank
         # Draws this thing with another list of colours, or one of several picked by a number,
         # or its own again.
         #
-        # It is what Sprite#draw_with does, for one thing of a pool. Each thing keeps its
-        # own choice.
+        # It is what Sprite#draw_with does, for one thing of an Array. Each thing keeps its own
+        # choice. Its picture needs a `colors:` list, whose colours the other list takes the place
+        # of.
         #
         # ```ruby
         # guards.each { |g| g.draw_with :angry if g.hp < 2 }
@@ -1442,11 +1446,12 @@ module VBlank
           @pool.remove_at(@index)
         end
 
-        # Turns this thing to face a direction, among the `facing:` pictures the pool was given.
+        # Turns this thing to face a direction, among the `facing:` pictures of its Struct's
+        # `drawn_as`.
         #
-        # It is the same verb, spelled the same way, that a sprite given `facing:` takes
-        # (Sprite#face). Each thing holds its own direction, so ten guards in one pool
-        # can face ten ways.
+        # It is the same word, spelled the same way, that a sprite given `facing:` takes
+        # (Sprite#face). Each thing holds its own direction, so ten guards in one Array can face
+        # ten ways.
         #
         # ```ruby
         # guards.each { |g| g.face :left }
@@ -1488,7 +1493,7 @@ module VBlank
 
         # The left edge of this thing's box, as a Value: its x field and its picture's box.
         #
-        # The pool needs a picture, which gives a thing its size.
+        # The picture that `drawn_as` names gives a thing its size.
         #
         # ```ruby
         # e.remove if e.left > 240
@@ -1516,8 +1521,8 @@ module VBlank
         # ```
         def bottom = field(:y) + hitbox_part(1) + hitbox_part(3)
 
-        # Moves this thing, stopping at the scenery's solid tiles if the pool was told
-        # Pool#blocked_by.
+        # Moves this thing, stopping at the scenery's solid tiles if its Array was told
+        # ArrayOfThings#blocked_by.
         #
         # It is the counterpart for one thing to Sprite#move, spelled the same way: a
         # direction name with `by:`, or a step across and down. Each axis is checked on its own,
@@ -1528,8 +1533,8 @@ module VBlank
         # guards.each { |g| g.move 1, -1 }
         # ```
         #
-        # A pool with `facing:` pictures turns the thing to face the way it moved, so one line
-        # leaves ten guards leaning ten ways.
+        # A thing drawn with `facing:` pictures turns to face the way it moved, so one line leaves
+        # ten guards leaning ten ways.
         #
         # * `by:` - how many pixels a direction name moves it.
         def move(direction_or_dx, dy = nil, by: 1)
@@ -1548,8 +1553,8 @@ module VBlank
         # Whether this thing could step in a direction without meeting a solid tile, as a test
         # to branch on.
         #
-        # It is for a game that decides for itself what a blocked thing does. The pool must have
-        # been told Pool#blocked_by.
+        # It is for a game that decides for itself what a blocked thing does. Its Array must have
+        # been told ArrayOfThings#blocked_by.
         #
         # ```ruby
         # guards.each { |g| g.face :right unless g.can_move?(:left, by: 2) }

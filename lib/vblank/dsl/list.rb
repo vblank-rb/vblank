@@ -34,7 +34,7 @@ module VBlank
     # a variable, and a read hands back a Value — so a list composes with the rest of
     # the expression DSL without the caller thinking about IR nodes.
     #++
-    class List
+    class List # :nodoc:
       Build = IR::Build
 
       # A list can hold numbers that carry a fraction, the same as a variable can. It is

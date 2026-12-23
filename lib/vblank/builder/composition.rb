@@ -2,24 +2,19 @@
 
 module VBlank
   class Builder
-    # Many of a thing
-    #
-    # A pool declares a kind of thing with named fields, and room for a fixed number of them, in one
-    # call. It is the unit for many of a thing that has state and behaves, such as bullets, enemies
-    # or sparks. The handle `pool` returns spawns instances, goes through the live ones with
-    # Pool#each, and answers Pool#count and Pool#full?.
-    #
-    # ```ruby
-    # bullets = pool :bullet, x: 0, y: 0, vy: 0, capacity: 64
-    # ```
     #--
+    # A pool declares a kind of thing with named fields, and room for a fixed number of them, in one
+    # call. A game does not write it: it writes an Array of Structs, and the build makes a pool of
+    # one drawn as sprites (RubyCompiler::DrawnArray). What the author of such a game can call on it
+    # is published as DSL::ArrayOfThings and DSL::Thing.
+    #
     # A concern of Builder, mixed in so `pool` stays a flat DSL verb; the Pool handle it returns
     # does the rest. A pool desugars entirely onto what already exists, one List per field, an
     # `active` column, a `free`-slot stack, and a `repeat` for iteration, so there is no new IR and
     # every backend runs it. This module just sets that storage up (once, at boot) and hands back
     # the handle.
     #++
-    module Composition
+    module Composition # :nodoc:
       Build = IR::Build  # :nodoc:
 
       # What spawn does when the pool is full: :drop ignores it (a safe no-op),
@@ -110,7 +105,7 @@ module VBlank
       # friendly error. The direction and the place in the cycle are a hidden slot beside the
       # fields.
       #++
-      def pool(name, capacity:, image: nil, facing: nil, frames: nil, rate: nil,
+      def pool(name, capacity:, image: nil, facing: nil, frames: nil, rate: nil, # :nodoc:
                on_full: :drop, widths: {}, fast: nil, layout: nil, **fields)
         declare_pool(name, fields, capacity: capacity, image: image, facing: facing, frames: frames, rate: rate,
                                    on_full: on_full, widths: widths, fast: fast, layout: layout)

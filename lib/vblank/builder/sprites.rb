@@ -348,7 +348,7 @@ module VBlank
       # Keeps every sprite off the screen for one frame.
       #
       # The next frame drawn after this pass shows none, and the frame after that shows every one
-      # where it would have been. Nothing about any sprite or pool changes, so nothing has to be put
+      # where it would have been. Nothing about any sprite changes, so nothing has to be put
       # back. Call it on each pass to keep them off for longer. On a tiled screen the text is sprites
       # too, and it goes with them.
       #

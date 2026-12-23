@@ -107,7 +107,7 @@ module VBlank
         nil
       end
 
-      # Sets which colours a list holds now. Every sprite and every pool instance drawn with the
+      # Sets which colours a list holds now. Every sprite and every thing in an Array drawn with the
       # list shows them, from the frame its position and pose next change.
       #
       # The sets are lists declared with `colors`, each with a colour for every place the list

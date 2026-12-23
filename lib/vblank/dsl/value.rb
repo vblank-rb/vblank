@@ -5,7 +5,7 @@ module VBlank
     # Numbers the game keeps and works out
     #
     # A number the game keeps as it plays is a variable: `hp = 10` in a game block, or
-    # `var :hp, 10`, makes one. Reading a pool's field, a list's item or a table's entry gives
+    # `var :hp, 10`, makes one. Reading a thing's field, an Array's item or a table's entry gives
     # a number too, and so does arithmetic on any of these. Each works like a Ruby number:
     # add, multiply and compare it, and change a variable with `=`, `+=` and `-=`.
     #

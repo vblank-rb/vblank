@@ -29,8 +29,8 @@ module VBlank
     #
     # * A variable is set to its starting value. A start that the game works out is worked out
     #   again, so `var :x, rand(1..6)` rolls again.
-    # * A list is made again as declared.
-    # * A pool is emptied, every slot free.
+    # * An Array is made again as declared.
+    # * An Array of Structs is emptied.
     # * An `every` or `after` counts from 0 again, so an `after` fires again.
     # * An `each_pass` job is stopped.
     # * A sprite goes back to its `at:`, its first pose and its first frame, shown or hidden as it
@@ -104,7 +104,7 @@ module VBlank
         nil
       end
 
-      # Puts every variable, list and pool of the parts or scenes named back as declared, on this
+      # Puts every variable and Array of the parts or scenes named back as declared, on this
       # pass. What is not in them is left as it is.
       #
       # ```ruby

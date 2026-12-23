@@ -76,7 +76,7 @@ module VBlank
         def turn_var = part(:turn)
       end
 
-      # Draws sprites, and the things of a pool, in an order worked out every frame.
+      # Draws sprites, and the things in an Array of Structs, in an order worked out every frame.
       #
       # Each thing is given a number, and the one with the highest number is in front. By default
       # the number is the bottom of the thing's box, so whoever stands lower is in front. A block
@@ -98,14 +98,14 @@ module VBlank
       # the next, so that where two overlap each shows half the time and neither hides the other
       # for good, such as a falling piece over the pile. `take_turns:` does that. Then there is no
       # number to work out: the things take turns in front, the list as named on one frame and
-      # turned round on the next, a pool's things one by one.
+      # turned round on the next, the things of an Array one by one.
       #
       # ```ruby
       # draw_in_order a, b, c, take_turns: true     # a in front on the first frame, c on the next
       # draw_in_order a, b, c, take_turns: :last    # c in front on the first frame, a on the next
       # ```
       #
-      # * `things` - the sprites and pools to put in order.
+      # * `things` - the sprites and Arrays of Structs to put in order.
       # * `front:` - `:highest` (the default) or `:lowest`: which number is in front.
       # * `take_turns:` - `false` (the default), or `true` or `:first` to put the first one named in
       #   front on the first frame shown, or `:last` for the last one named.

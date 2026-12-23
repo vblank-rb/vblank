@@ -21,10 +21,11 @@ module VBlank
         # > scene shows.
         #
         # The message then says how the places were spent: letters of text (on a tiled screen
-        # each character of `draw_text` is a sprite), the places of each pool, and the sprites the
-        # game declared. To fix this, use fewer sprites. For text, use shorter words, or draw the
-        # text on a `screen :bitmap`, where text takes no sprites. A pool takes one place for each
-        # thing it can hold, so give it a smaller `capacity:`.
+        # each character of `draw_text` is a sprite), the places of each Array of Structs drawn as
+        # sprites, and the sprites the game declared. To fix this, use fewer sprites. For text,
+        # use shorter words, or draw the text on a `screen :bitmap`, where text takes no sprites.
+        # Such an Array takes one place for each thing it can hold, so give it a smaller
+        # `capacity:`.
         #
         # A game where each scene fits can still run out when a sprite every scene shows is drawn
         # in front of one scene's sprites and behind another's:

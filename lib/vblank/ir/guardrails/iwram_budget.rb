@@ -4,7 +4,7 @@ module VBlank
   module IR
     module Guardrails
       module Checks
-        # An error about a game that keeps more numbers, lists and pools than the console has
+        # An error about a game that keeps more numbers and Arrays than the console has
         # memory for. The build stops, says how much the game needs and how much there is, and
         # names the biggest users, so it is clear what to make smaller. There are three ways to
         # run out.

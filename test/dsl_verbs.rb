@@ -19,6 +19,11 @@ module DslVerbs
   # framework: program, finalize_program, record_*, the Condition bookkeeping).
   BUILDER_VERBS = %i[list entry].freeze
 
+  # Verbs a game never writes, since plain Ruby builds into them: an Array of numbers into a list
+  # and an Array of Structs into a pool. A game can still call them, so they are verbs, but their
+  # `def` lines are marked `# :nodoc:`, so no page of the website has them.
+  BUILT_FROM_PLAIN_RUBY = %i[list pool].freeze
+
   # Where a verb is written: its file, the line of its `def`, the comment lines directly above it
   # (without their `#`), and whether its `def` line carries `# :nodoc:`.
   Definition = Data.define(:name, :file, :line, :comment, :nodoc)
@@ -26,14 +31,18 @@ module DslVerbs
   # …plus the verbs the loaded effect packs contribute. A pack's verb is an ordinary
   # DSL verb at the call site, so it has to be looked up in the same place.
   def dsl_verbs
-    dsl_verb_candidates.reject { |name, owners| owners.any? { |owner| DslVerbs.definition_of(owner, name)&.nodoc } }
-                       .keys.sort
+    hidden = dsl_verb_candidates.reject { |name, _| BUILT_FROM_PLAIN_RUBY.include?(name) }
+                                .select { |name, owners| owners.any? { |owner| DslVerbs.definition_of(owner, name)&.nodoc } }
+    (dsl_verb_candidates.keys - hidden.keys).sort
   end
 
-  # Each verb with where it is written, or nil for one not written with `def`.
+  # The verbs the website publishes.
+  def published_verbs = dsl_verbs - BUILT_FROM_PLAIN_RUBY
+
+  # Each published verb with where it is written, or nil for one not written with `def`.
   def dsl_verb_definitions
     owners = dsl_verb_candidates
-    dsl_verbs.to_h do |name|
+    published_verbs.to_h do |name|
       [name, owners.fetch(name).filter_map { |owner| DslVerbs.definition_of(owner, name) }.first]
     end
   end

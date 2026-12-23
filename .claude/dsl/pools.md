@@ -95,7 +95,8 @@ fields can never fall out of step with each other and the cost model prices it p
 walk hands the block is an object of the game's own Struct whose fields read and write the pool's
 lists for that slot (`s.y += s.vy`), and it answers what one thing of a pool answers
 (`Pool::Instance`): `face`, `draw_with`, `move`, `can_move?`, `clamp_to_screen`, `overlaps?`, the
-edges, the screen-edge tests and `index`, its slot. A thing kept in a name after its walk (`pick = s
+edges and the screen-edge tests. The website's pages for these words are `ArrayOfThings` and
+`Thing` (`test/published_comments.rb`, `WORDS_OF`), since `pool` and `Pool` are not published. A thing kept in a name after its walk (`pick = s
 if s.x == 10`) keeps its slot in a hidden variable, so the name stays on it after the walk.
 
 ## The walk order

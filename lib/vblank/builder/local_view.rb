@@ -32,9 +32,9 @@ module VBlank
 
       # Draws what the block asks for, for the player number the block is given.
       #
-      # Only drawing is allowed in the block, and an `if` that chooses what to draw. A variable, a
-      # list, a pool, a call, a sound or a random draw there is an error, because they would make
-      # the machines of a match differ.
+      # Only drawing is allowed in the block, and an `if` that chooses what to draw. A variable, an
+      # Array, a call, a sound or a random draw there is an error, because they would make the
+      # machines of a match differ.
       #
       # ```ruby
       # drawing_for_local_player do |me|

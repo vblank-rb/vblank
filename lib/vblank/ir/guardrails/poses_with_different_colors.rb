@@ -6,8 +6,8 @@ module VBlank
   module IR
     module Guardrails
       module Checks
-        # An error for a sprite or a pool whose pictures were given different `colors:` lists, on a
-        # console whose build draws all of one sprite's pictures from one list:
+        # An error for a sprite, or an Array of sprites, whose pictures have different `colors:`
+        # lists, on a console whose build draws all of one sprite's pictures from one list:
         #
         # > <The sprite :name, or The pool :name> shows pictures that have different `colors:`
         # > lists (<names>). The <console> build draws all the pictures of one sprite from one list

@@ -317,7 +317,7 @@ module VBlank
       #
       # "Left is the right one, backwards" is how nearly every 2D game faces a character, and this
       # says it without drawing or exporting the art twice. It gives back a picture name like any
-      # other, so it fits wherever a picture name goes: `facing:`, `frames:`, a `pool` or a plain
+      # other, so it fits wherever a picture name goes: `facing:`, `frames:`, `drawn_as` or a plain
       # `blit`. A whole animation turns round at once: give a list and get a list back.
       #
       # ```ruby

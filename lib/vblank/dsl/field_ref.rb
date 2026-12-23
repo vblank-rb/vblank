@@ -23,7 +23,7 @@ module VBlank
     # variable. This front-end handle is the whole trick that makes a pool read like game code:
     # `b.y += b.vy` is really `y[i] = y[i] + vy[i]`.
     #++
-    class FieldRef < Value
+    class FieldRef < Value # :nodoc:
       Build = IR::Build
 
       # @param builder [Builder] the build these operations record into

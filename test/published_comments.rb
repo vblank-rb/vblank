@@ -67,6 +67,19 @@ module PublishedComments
   # a game never chooses. The page's text is the first one's, and the others have no page.
   ONE_PAGE = Ractor.make_shareable({ "VBlank::DSL::Sprite" => ["VBlank::DSL::HardwareSprite"] })
 
+  # Pages for what game code calls on something that has no class of its own to document: an Array
+  # of Structs drawn as sprites, and one thing in it. The build answers each word from a method of
+  # the pool it makes, so each page takes those methods, and only those, from the pool's classes,
+  # which have no page of their own. page => { class => names }. A game that writes each of these
+  # is played by test/all/vblank/dsl/test_array_of_things.rb.
+  WORDS_OF = Ractor.make_shareable(
+    {
+      "VBlank::DSL::ArrayOfThings" => { "VBlank::DSL::Pool" => %i[blocked_by put_in_layer] },
+      "VBlank::DSL::Thing" => { "VBlank::DSL::Pool::Instance" =>
+        %i[draw_with face move can_move? clamp_to_screen left top right bottom] },
+    }
+  )
+
   # Every handle, by name.
   def self.handles
     Ractor.current[:published_comments_handles] ||= parsed_handles
@@ -138,8 +151,8 @@ module PublishedComments
   # #handle_methods, with one entry for each class that has the method, so a test can see two
   # classes documenting one name apart.
   def self.documented_methods(handle)
-    handle.classes.flat_map do |class_name|
-      public_methods_of(class_name).filter_map do |name, method, on_class|
+    methods_on_page(handle).flat_map do |methods|
+      methods.filter_map do |name, method, on_class|
         method = written_in_dsl(method)
         next unless method
 
@@ -151,6 +164,16 @@ module PublishedComments
         ["#{label} (#{file.delete_prefix("#{VBlank.root}/")}:#{near_line}", found, method]
       end
     end
+  end
+
+  # The public methods the page of +handle+ lists, one list for each class they come from: those of
+  # its own classes, and the ones WORDS_OF takes from a class with no page.
+  def self.methods_on_page(handle)
+    own = handle.classes.map { |class_name| public_methods_of(class_name) }
+    lent = WORDS_OF.fetch(handle.name, {}).map do |class_name, names|
+      public_methods_of(class_name).select { |name, _, _| names.include?(name) }
+    end
+    own + lent
   end
 
   # The names of the methods of the class named +class_name+ that are published, each to be found

@@ -205,7 +205,7 @@ module VBlank
 
       # Makes the build fail unless the records keep all of the game's own state between them.
       #
-      # That is every variable, list and pool the game declared, and the random numbers if it
+      # That is every variable and Array the game keeps, and the random numbers if it
       # rolls any. It is for a game that saves in the middle of play. Such a save is right only
       # while it keeps everything the play depends on. A thing added to the game later and never
       # added to a record breaks it silently: the load puts back everything else, and the player
@@ -213,9 +213,9 @@ module VBlank
       # thing is added.
       #
       # A name that starts with `_` is scratch and is never needed, and so is an instance variable
-      # a part marks with `game_variables ..., saved: false`. A `save_var` saves itself. A pool
-      # counts only when it is kept whole, since one field on its own leaves which slots are live
-      # behind.
+      # a part marks with `game_variables ..., saved: false`. A `save_var` saves itself. An Array
+      # of Structs counts only when it is kept whole, since one field on its own leaves behind
+      # which things are in it.
       #
       # ```ruby
       # saves_keep_everything except: [:mode]

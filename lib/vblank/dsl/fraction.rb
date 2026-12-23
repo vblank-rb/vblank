@@ -6,7 +6,8 @@ module VBlank
     #
     # A number written with a decimal point holds a fraction: a speed of 1.5, an angle, a
     # position between two tiles. A variable started with one keeps a fraction from then on,
-    # and so does a list declared `holds: 0.0` or a pool field declared `dy: 0.0`.
+    # and so does an Array made with them (`Array.new(8, 0.0)`) or a field of a Struct that
+    # starts with one.
     #
     # ```ruby
     # px = 3.5            # this variable holds a fraction

@@ -435,7 +435,7 @@ module VBlank
     # as 252 and the test would never fire. Nothing at build time can see that coming, since the
     # value is worked out as the game runs. `rom.profile` says where everything went.
     #++
-    def list(name, capacity:, holds: nil, width: :word, fast: nil, full_of: nil)
+    def list(name, capacity:, holds: nil, width: :word, fast: nil, full_of: nil) # :nodoc:
       claim_list_name!(name, ListOwner.new(owner: :verb, at: Messages::AuthorSource.author_file_and_line))
       declare_list(name, capacity: capacity, holds: holds, width: width, fast: fast, full_of: full_of)
     end

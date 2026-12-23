@@ -18,12 +18,12 @@ class TestDslReference < Minitest::Test
   # a line per verb and was capped at 12,000 characters; the map is a few words a page.
   MOST_MAP_CHARACTERS = 5_000
 
-  # Verbs a game never writes: plain Ruby builds into them, an Array of numbers into a list and an
-  # Array of Structs into a pool. Each is told on its page, under "What plain Ruby builds", for a
-  # reader of the build, and is on no page's "On this page" list, which is what an author writes.
-  BUILT_FROM_PLAIN_RUBY = { list: "lists.md", pool: "pools.md" }.freeze
-
   include DslVerbs
+
+  # The page of each verb plain Ruby builds into (DslVerbs::BUILT_FROM_PLAIN_RUBY). The verb is told
+  # there under "What plain Ruby builds", for a reader of the build, and is on no page's "On this
+  # page" list, which is what an author writes.
+  PAGE_OF_BUILT_VERB = { list: "lists.md", pool: "pools.md" }.freeze
 
   # Match the verb name as a whole word (so `set` isn't satisfied by `set_cell`).
   private def mentions?(text, verb) = text.match?(/(?<!\w)#{Regexp.escape(verb.to_s)}(?!\w)/)
@@ -32,7 +32,7 @@ class TestDslReference < Minitest::Test
   # The bare word is ordinary prose ("a list of colours"), so it does not count.
   private def shows_call?(text, verb) = text.match?(/`#{Regexp.escape(verb.to_s)}[ (`]/)
 
-  private def authors_verbs = dsl_verbs - BUILT_FROM_PLAIN_RUBY.keys
+  private def authors_verbs = published_verbs
 
   # Each page with its "On this page" list and the rest of the page after it, as
   # [file name, list, rest]. A page with no list (a console's, plain-ruby.md) has an empty one.
@@ -84,10 +84,11 @@ class TestDslReference < Minitest::Test
   end
 
   def test_every_verb_plain_ruby_builds_is_told_on_its_page_and_on_no_list
-    assert_empty BUILT_FROM_PLAIN_RUBY.keys - dsl_verbs, "BUILT_FROM_PLAIN_RUBY names a verb Builder no longer has"
+    assert_equal BUILT_FROM_PLAIN_RUBY, PAGE_OF_BUILT_VERB.keys, "Name the page of each verb plain Ruby builds into"
+    assert_empty BUILT_FROM_PLAIN_RUBY - dsl_verbs, "BUILT_FROM_PLAIN_RUBY names a verb Builder no longer has"
 
     by_name = pages.to_h { |name, list, rest| [name, [list, rest]] }
-    problems = BUILT_FROM_PLAIN_RUBY.flat_map do |verb, page|
+    problems = PAGE_OF_BUILT_VERB.flat_map do |verb, page|
       built = by_name.fetch(page).last[/^## What plain Ruby builds\n(.*?)(?=^## |\z)/m, 1].to_s
       told = shows_call?(built, verb) ? [] : ["`#{verb}` is not told under \"What plain Ruby builds\" on #{page}"]
       listed = by_name.select { |_, (list, _)| shows_call?(list, verb) }

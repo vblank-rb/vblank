@@ -32,6 +32,8 @@ require_relative "dsl/table"
 require_relative "dsl/field_ref"
 require_relative "dsl/pool_counting"  # How many things of a pool are live, or true of a block
 require_relative "dsl/pool"
+require_relative "dsl/array_of_things"  # The page for an Array of Structs drawn as sprites
+require_relative "dsl/thing"            # The page for one thing in it
 require_relative "dsl/direction"
 require_relative "dsl/grid"
 require_relative "dsl/sprite_handle"   # The methods a game calls on either kind of sprite

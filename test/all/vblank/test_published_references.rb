@@ -5,7 +5,7 @@ require "published_comments"
 require "author_text_checks"
 
 # The docs site turns a method named in published text into a link, in the forms RDoc reads:
-# `Sprite#move`, `Pool.from`, `Builder#pool` for a verb, and `#move` for a method of the handle
+# `Sprite#move`, `Pool.from`, `Builder#sprite` for a verb, and `#move` for a method of the handle
 # whose page it is on. A name that links nowhere is a name a reader cannot follow, and a name in
 # backticks is code, which is never linked.
 class TestPublishedReferences < Minitest::Test
@@ -39,7 +39,7 @@ class TestPublishedReferences < Minitest::Test
     end
 
     assert_empty broken, "These name a method that no page of the docs has. Name a published one, as " \
-                         "Sprite#move or Builder#pool, or say what is meant in words:\n  #{broken.join("\n  ")}"
+                         "Sprite#move or Builder#sprite, or say what is meant in words:\n  #{broken.join("\n  ")}"
   end
 
   def test_no_method_name_is_written_where_it_cannot_link
@@ -67,9 +67,11 @@ class TestPublishedReferences < Minitest::Test
     assert_equal ["HardwareSprite#move"], unfollowable("Pool", ["As HardwareSprite#move does."])
     assert_equal ["#move"], unfollowable("Pool", ["As #move does."])
     assert_equal ["#move"], unfollowable("VBlank::Builder::Session", ["As #move does."])
-    assert_empty unfollowable("VBlank::Builder::Session", ["#building, then #pool."])
+    assert_empty unfollowable("VBlank::Builder::Session", ["#building, then #sprite."])
+    # Plain Ruby builds into these two verbs, so no page has them.
+    assert_equal ["Builder#pool", "Builder#list"], unfollowable("Sprite", ["Builder#pool and Builder#list."])
     assert_equal ["Sprite#move"], names_in_code_spans(["As `Sprite#move` does."])
-    assert_empty unfollowable("Sprite", ["#move, Sprite#move_to, Builder#pool, Array#==, Kernel#rand, Integer#succ."])
+    assert_empty unfollowable("Sprite", ["#move, Sprite#move_to, Builder#sprite, Array#==, Kernel#rand, Integer#succ."])
     assert_empty unfollowable("Sprite", ["```ruby", "x = Nothing.here", "```", "`Nothing.here`", "--", "Nothing#here", "++"])
   end
 
@@ -157,13 +159,13 @@ class TestPublishedReferences < Minitest::Test
       of_handles = PublishedComments.handles.flat_map do |handle|
         PublishedComments.handle_methods(handle).map { |label, _, _| label[/\A\S+/] }
       end
-      (of_handles + dsl_verbs.map { |verb| "Builder##{verb}" } + ["VBlank.game"]).to_set
+      (of_handles + published_verbs.map { |verb| "Builder##{verb}" } + ["VBlank.game"]).to_set
     end
   end
 
   # A method of one of Ruby's own classes, such as Array#== or Kernel#rand: nothing to link.
   private def rubys_own?(constant, mark, method)
-    return false unless constant.match?(CONSTANT_ALONE) && Object.const_defined?(constant)
+    return false unless constant.match?(CONSTANT_ALONE) && Object.const_defined?(constant) && !constant.start_with?("VBlank")
 
     found = Object.const_get(constant)
     return false unless found.is_a?(Module) && found.name == constant

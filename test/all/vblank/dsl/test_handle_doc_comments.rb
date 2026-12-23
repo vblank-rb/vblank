@@ -27,7 +27,7 @@ class TestHandleDocComments < Minitest::Test
   def test_handles_are_found
     names = HANDLES.map(&:name)
 
-    %w[VBlank::DSL::Value VBlank::DSL::Sprite VBlank::DSL::Pool VBlank::DSL::List].each do |name|
+    %w[VBlank::DSL::Value VBlank::DSL::Sprite VBlank::DSL::ArrayOfThings VBlank::DSL::Thing].each do |name|
       assert_includes names, name
     end
   end
@@ -51,11 +51,17 @@ class TestHandleDocComments < Minitest::Test
     assert_includes methods_read("VBlank::DSL::Background"), "Background#set_tile"
   end
 
-  # A module that splits up one handle's code has no page: what it gives the handle is on the
-  # handle's page.
-  def test_a_pool_page_has_count
-    assert_includes methods_read("VBlank::DSL::Pool"), "Pool#count"
-    refute_includes HANDLES.map(&:name), "VBlank::DSL::PoolCounting"
+  # A game writes Arrays, and plain Ruby builds lists and pools from them, so neither has a page.
+  # What an Array of Structs answers that is VBlank's own has pages, with those words only.
+  def test_an_array_of_structs_has_pages_of_its_own_words_and_lists_and_pools_have_none
+    names = HANDLES.map(&:name)
+
+    %w[VBlank::DSL::List VBlank::DSL::Pool VBlank::DSL::Pool::Instance VBlank::DSL::FieldRef].each do |hidden|
+      refute_includes names, hidden
+    end
+    assert_equal %w[ArrayOfThings#blocked_by ArrayOfThings#put_in_layer], methods_read("VBlank::DSL::ArrayOfThings")
+    assert_includes methods_read("VBlank::DSL::Thing"), "Thing#move"
+    refute_includes methods_read("VBlank::DSL::Thing"), "Thing#remove"
   end
 
   def test_a_background_page_has_its_cell_blocks
