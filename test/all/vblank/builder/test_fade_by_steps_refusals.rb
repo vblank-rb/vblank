@@ -61,7 +61,30 @@ class TestFadeByStepsRefusals < Minitest::Test
       refute_includes error.message, "cannot", console.to_s
       assert_includes error.message, "by:", console.to_s
       assert_includes error.message, "built_for?(:gbc)", console.to_s
+      refute_includes error.message, "DOS's", console.to_s
     end
+  end
+
+  # A fade of part of the screen is refused in words about that alone, and says nothing of `by:`.
+  def test_a_fade_of_part_of_the_screen_is_refused_without_a_word_about_by
+    %i[gbc snes genesis].each do |console|
+      %i[under inside outside].each do |place|
+        held = place == :under ? :ui : [0, 0, 8, 8]
+        message = part_fade_refusal(console, place => held)
+        at = "#{console} #{place}:"
+
+        assert_includes message, "fades part of the screen", at
+        assert_includes message, "screen", at
+        refute_includes message, "by:", at
+        refute_includes message, "back_by", at
+      end
+    end
+  end
+
+  def test_nil_is_refused_for_by_and_back_by
+    assert_refused("nil") { |_| fade :white, by: nil }
+    assert_refused("nil") { |_| fade :white, back_by: nil }
+    assert_refused("not both") { |_| fade :white, by: 1, back_by: nil }
   end
 
   def test_a_game_for_more_consoles_can_choose_by_the_console
@@ -98,6 +121,21 @@ class TestFadeByStepsRefusals < Minitest::Test
     refute_includes warnings_of { |level| fade :white, by: level }, "never fades back"
     refute_includes warnings_of { |level| fade :white, back_by: level }, "never fades back"
     refute_includes warnings_of { |_| fade :white, by: 30 }, "never fades back"
+  end
+
+  private def part_fade_refusal(console, held)
+    program = VBlank.game("FADE", consoles: [console]) do
+      screen :tiled
+      image :brick, width: 8, height: 8, data: Array.new(64, :red)
+      tiles :ground, "#" => :brick
+      background :field, tiles: :ground, map: ["#" * 32] * 32
+      layers :field, :ui
+      game_loop { fade :white, 50, **held }
+    end.program(console: console)
+    error = assert_raises(VBlank::IR::Guardrails::ValidationError, "#{console} #{held}") do
+      VBlank::IR::ProgramChecks.findings_for!(program).raise_on_error!
+    end
+    error.message
   end
 
   private def warnings_of(&block)

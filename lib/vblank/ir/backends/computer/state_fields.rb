@@ -114,9 +114,10 @@ module VBlank
             Field.new(name: "screen.runs.places", count: :run_pixels),
             Field.new(name: "screen.runs.painted", count: :runs),
             # The fade toward black or white and its steps; the tint's way (none, toward black or
-            # white, toward a colour), toward white, its colour, steps, and whether the display mixes
-            # it; a fade placed in the stack (in force, the layer's place, toward white, steps); and
-            # where the fade reaches (the whole screen, inside or outside) and its rectangle.
+            # white, toward a colour, or a count of each channel's steps), toward white, its colour,
+            # steps, and whether the display mixes it; a fade placed in the stack (in force, the
+            # layer's place, toward white, steps); and where the fade reaches (the whole screen,
+            # inside or outside) and its rectangle.
             Field.new(name: "fades", count: 16, feature: :fades),
             # The size of the blocks things are painted in, and of those a painted screen is read in.
             Field.new(name: "pixelation", count: 2, feature: :pixelation),

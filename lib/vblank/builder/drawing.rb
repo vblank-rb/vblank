@@ -772,7 +772,7 @@ module VBlank
       # The colors a fade can go to. Black and white are what the display can blend
       # the whole screen toward without redrawing anything.
       FADE_COLORS = %i[black white].freeze  # :nodoc:
-      AMOUNT_LEFT_OUT = :amount_left_out    # :nodoc: No amount, told apart from a written 100
+      LEFT_OUT = :left_out                    # :nodoc: An argument the game did not write
 
       # Fades the whole screen toward black or white.
       #
@@ -856,7 +856,7 @@ module VBlank
       #
       # * `toward` - `:black` or `:white`.
       # * `amount` - how far, from 0 to 100: a number, a variable or a calculation. A fraction asks
-      #   for finer steps.
+      #   for finer steps. Left out, it is 100, all the way.
       # * `by:` - how many of a channel's 31 steps to move toward the colour. Give it in place of
       #   `amount`.
       # * `back_by:` - how many of the 31 steps to come back from the colour. Give it in place of
@@ -868,19 +868,24 @@ module VBlank
       # The display does a rectangle with a window, a rectangle it is told about, and its darkening
       # switched on in one part and off in the other, so it is as free as a whole-screen fade.
       #++
-      def fade(toward, amount = AMOUNT_LEFT_OUT, under: nil, inside: nil, outside: nil, by: nil, back_by: nil)
+      # :call-seq:
+      #   fade(toward, amount = 100, under: nil, inside: nil, outside: nil)
+      #   fade(toward, by:)
+      #   fade(toward, back_by:)
+      def fade(toward, amount = LEFT_OUT, under: nil, inside: nil, outside: nil,
+               by: LEFT_OUT, back_by: LEFT_OUT)
         unless FADE_COLORS.include?(toward)
           raise ArgumentError,
                 "fade goes to :black or :white. You gave #{toward.inspect}."
         end
-        unless by.nil? && back_by.nil?
+        unless LEFT_OUT.equal?(by) && LEFT_OUT.equal?(back_by)
           refuse_channel_fade_beside!(amount, by: by, back_by: back_by,
                                               under: under, inside: inside, outside: outside)
-          direction, number = by.nil? ? [:back_by, back_by] : [:by, by]
+          direction, number = LEFT_OUT.equal?(by) ? [:back_by, back_by] : [:by, by]
           return record_channel_fade(toward, direction, number)
         end
 
-        amount = 100 if AMOUNT_LEFT_OUT.equal?(amount)
+        amount = 100 if LEFT_OUT.equal?(amount)
         node, bits = effect_amount(:fade, amount)
         reaches, area = fade_area(under, inside, outside)
         check_effect_layer!(:fade, under) if under
@@ -903,12 +908,12 @@ module VBlank
       end
 
       def refuse_channel_fade_beside!(amount, by:, back_by:, under:, inside:, outside:)
-        word = by.nil? ? :back_by : :by
-        unless by.nil? || back_by.nil?
+        word = LEFT_OUT.equal?(by) ? :back_by : :by
+        unless LEFT_OUT.equal?(by) || LEFT_OUT.equal?(back_by)
           raise ArgumentError, "fade takes `by:` or `back_by:`, not both. `by:` goes toward the colour and " \
                                "`back_by:` comes back from it. To fix this, give one of them."
         end
-        unless AMOUNT_LEFT_OUT.equal?(amount)
+        unless LEFT_OUT.equal?(amount)
           raise ArgumentError, "fade takes a percentage or `#{word}:`, not both. To fix this, give one of them."
         end
         place = (:under unless under.nil?) || (:inside unless inside.nil?) ||
@@ -920,6 +925,10 @@ module VBlank
       end
 
       def refuse_channel_fade_number!(word, number)
+        if number.nil?
+          raise ArgumentError, "fade `#{word}:` got nil, which is no number. To fix this, " \
+                               "give a whole number from 0 to 31, or remove `#{word}:`."
+        end
         if number.is_a?(Float) || DSL::Fraction.bits_of(number)
           raise ArgumentError, "fade `#{word}:` takes a whole number from 0 to 31, and this one is a fraction. " \
                                "To fix this, give a whole number."

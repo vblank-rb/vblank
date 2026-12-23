@@ -100,8 +100,9 @@ module VBlank
         fade: works("`fade` and `tint` change the colours the console shows, not the picture: the colour " \
                     "memory is written again for each step, since a Genesis has no brightness control. " \
                     "`inside:`, `outside:` and `under:` are refused: the build cannot fade part of the " \
-                    "screen on a Genesis. " \
-                    "`fade ..., by:` and `back_by:` are not made yet: the build refuses them and says so."),
+                    "screen on a Genesis.",
+                    page_note: "`fade ..., by:` and `back_by:` are not made yet: " \
+                               "the build refuses them and says so."),
         tint: works,
         fade_in: works,
         fade_out: works,

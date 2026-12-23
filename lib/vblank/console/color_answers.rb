@@ -100,8 +100,10 @@ module VBlank
         fade: works("`fade` and `tint` change the colours the console shows, not the picture, as on " \
                     "the Advance. The background and every sprite read the same colours, so a fade " \
                     "reaches all of them. A Game Boy Color cannot fade part of the screen, so " \
-                    "`under:`, `inside:` and `outside:` are refused. `fade ..., by:` and `back_by:` " \
-                    "move each of red, green and blue by the same number of its 31, and only this console makes them."),
+                    "`under:`, `inside:` and `outside:` are refused.",
+                    page_note: "`fade ..., by:` and `back_by:` move each of red, green " \
+                               "and blue by the same number of its 31, and only this " \
+                               "console makes them."),
         tint: works,
         fade_in: works,
         fade_out: works,

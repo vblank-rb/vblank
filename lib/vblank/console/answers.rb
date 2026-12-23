@@ -33,7 +33,11 @@ module VBlank
     #               `ruby tools/console_answers.rb` writes it, and a test fails when the two
     #               differ, so the reference cannot say one thing while the build does another
     module Answers
-      Answer = Data.define(:verdict, :words) do
+      # +page_note+ is a sentence the reference page adds after +words+ and a refusal leaves out: it
+      # is about a part of the verb with a refusal of its own.
+      Answer = Data.define(:verdict, :words, :page_note) do
+        def initialize(verdict:, words:, page_note: nil) = super
+
         def works? = verdict == :works
         def refused? = verdict == :refused
       end
@@ -102,7 +106,7 @@ module VBlank
 
       # An answer that works, in +words+, or in the table's own (PLAIN) for a verb with nothing
       # more to say.
-      def works(words = self::PLAIN) = Answer.new(:works, words)
+      def works(words = self::PLAIN, page_note: nil) = Answer.new(:works, words, page_note)
 
       def refused(words) = Answer.new(:refused, words)
 
@@ -160,7 +164,7 @@ module VBlank
 
       def refusal_words(question, console)
         if question.unmade
-          return "#{question.words}, and the #{console.title}'s build does not make that yet. " \
+          return "#{question.words}, and #{console.build_name} does not make that yet. " \
                  "#{question.reason}"
         end
 
@@ -171,7 +175,8 @@ module VBlank
       def answer_lines(verbs = self::ANSWERS.keys)
         verbs.map do |verb|
           answer = self::ANSWERS.fetch(verb)
-          "- `#{verb}` — #{VERDICT_WORDS.fetch(answer.verdict)}: #{answer.words}"
+          words = [answer.words, answer.page_note].compact.join(" ")
+          "- `#{verb}` — #{VERDICT_WORDS.fetch(answer.verdict)}: #{words}"
         end
       end
     end
