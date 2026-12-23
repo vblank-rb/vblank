@@ -124,7 +124,18 @@ diff --color -ruN a/libretro/libretro.cpp b/libretro/libretro.cpp
  static void leave_thread(Bitu)
  {
      MIXER_CallBack(0, audioData, samplesPerFrame * 4);
-@@ -1441,6 +1457,7 @@
+@@ -1199,6 +1215,10 @@
+ 
+     try
+     {
++        /* VBlank probe: a machine shut before its first frame is resumed here, not where a frame ends and
++           the frontend's wish to leave is looked for. Left to go on it would run that frame and be dropped
++           without being shut: its memory kept, and the files the program opened still open. */
++        if (frontend_exit) throw 0;
+         control->StartUp();
+     }
+     catch(int)
+@@ -1441,6 +1461,7 @@
      environ_cb(RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS, &achievements);
  }
  
@@ -132,7 +143,7 @@ diff --color -ruN a/libretro/libretro.cpp b/libretro/libretro.cpp
  void retro_deinit(void)
  {
      frontend_exit = !dosbox_exit;
-@@ -1459,6 +1476,7 @@
+@@ -1459,6 +1480,7 @@
  #ifdef HAVE_LIBNX
  	jitClose(&dynarec_jit);
  #endif
@@ -140,7 +151,7 @@ diff --color -ruN a/libretro/libretro.cpp b/libretro/libretro.cpp
  }
  
  bool retro_load_game(const struct retro_game_info *game)
-@@ -1504,7 +1522,7 @@
+@@ -1504,7 +1526,7 @@
              log_cb(RETRO_LOG_INFO, "[dosbox] loading default configuration %s\n", configPath.c_str());
          }
  
@@ -149,7 +160,7 @@ diff --color -ruN a/libretro/libretro.cpp b/libretro/libretro.cpp
          // Change the current working directory so that it's possible to have paths in .conf and
          // .bat files (like MOUNT commands) that are relative to the content directory.
          std::string dir = gamePath.substr(0, gamePath.find_last_of(PATH_SEPARATOR));
-@@ -1619,22 +1637,42 @@
+@@ -1619,22 +1641,42 @@
      restart_program(control->startup_params);
  }
  
@@ -197,7 +208,7 @@ diff --color -ruN a/libretro/libretro.cpp b/libretro/libretro.cpp
  }
  
  /* Stubs */
-@@ -1663,3 +1701,100 @@
+@@ -1663,3 +1705,100 @@
  }
  
  #endif
@@ -516,6 +527,28 @@ diff --color -ruN a/src/cpu/core_normal.cpp b/src/cpu/core_normal.cpp
  	FillFlags();
  	return CBRET_NONE;
  decode_end:
+diff --color -ruN a/src/dos/dos.cpp b/src/dos/dos.cpp
+--- a/src/dos/dos.cpp	2026-10-01 15:29:32
++++ b/src/dos/dos.cpp	2026-12-23 10:00:00
+@@ -1269,6 +1269,18 @@
+ 		dos.internal_output=false;
+ 	}
+ 	~DOS(){
++		/* VBlank probe: a program that is stopped has closed nothing, and the process lives on after the core
++		   is unloaded, so the host's files it left open are closed here (Windows deletes no file that is open,
++		   nor renames a folder that holds one). Never the devices: their drivers are shut down before DOS is,
++		   and a device's handle calls through to its driver. */
++		for (Bit16u i=0;i<DOS_FILES;i++) {
++			localFile * host=dynamic_cast<localFile *>(Files[i]);
++			if (!host) continue;
++			host->refCtr=1; /* Close acts for the last holder only */
++			host->Close();
++			delete host;
++			Files[i]=0;
++		}
+ 		for (Bit16u i=0;i<DOS_DRIVES;i++) delete Drives[i];
+ 	}
+ };
 diff --color -ruN a/src/gui/render.cpp b/src/gui/render.cpp
 --- a/src/gui/render.cpp	2026-10-01 15:29:32
 +++ b/src/gui/render.cpp	2026-12-17 13:54:23

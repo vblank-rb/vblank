@@ -98,6 +98,52 @@ class TestCore < Minitest::Test
     nil
   end
 
+  # A program that is stopped has closed nothing. A file the machine left open could not be deleted on
+  # Windows, and the next run on the folder would find it.
+  def test_a_shut_machine_has_closed_the_files_the_program_left_open
+    written(make_a_file_and_keep_it_open) do |path|
+      first = RubyDOSEmulator::Core.new(path)
+      30.times { first.run_frame }
+      refute_nil first.drive_file("OUT.BIN"), "the program made its file"
+      first.destroy
+
+      second = RubyDOSEmulator::Core.new(path)
+
+      assert_nil second.drive_file("OUT.BIN")
+      second.destroy
+    end
+  end
+
+  # Its program has not run, and destroying the machine must not run it.
+  def test_a_machine_shut_before_its_first_frame_runs_none_of_the_program
+    written(make_a_file_and_keep_it_open) do |path|
+      RubyDOSEmulator::Core.new(path, in_place: true).destroy
+
+      refute_path_exists File.join(File.dirname(path), "OUT.BIN")
+    end
+  end
+
+  # A device is no file of the host's, and its driver is shut down before DOS is, so closing it then
+  # calls through what is gone. In a process of its own, since a machine that gets this wrong ends the
+  # process.
+  def test_a_machine_is_shut_while_the_program_holds_a_device_open
+    written(open_the_ems_device) do |program|
+      script = <<~'SCRIPT'
+        require "ruby_dos_emulator"
+        core = RubyDOSEmulator::Core.new(ARGV.fetch(0))
+        30.times { core.run_frame }
+        opened = core.peek(0x600, 1).getbyte(0)
+        core.destroy
+        puts opened
+      SCRIPT
+      lib = File.expand_path("../lib", __dir__)
+      output, status = Open3.capture2e(RbConfig.ruby, "-I", lib, "-e", script, program)
+
+      assert status.success?, "the process ended with #{status}:\n#{output.lines.last(20).join}"
+      assert_equal "1", output.lines.last.to_s.strip, "the program opened the device"
+    end
+  end
+
   def test_the_screen_is_the_colour_the_program_filled_it_with
     played(fill_screen(MAGENTA_INDEX), 20) do |core|
       picture = core.picture

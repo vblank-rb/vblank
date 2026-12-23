@@ -47,6 +47,27 @@ module HandMadeProgram
      0xEB, 0xFE].pack("C*") # JMP $
   end
 
+  # Makes OUT.BIN (AH = 3Ch, INT 21h) and never closes it, then loops forever.
+  def make_a_file_and_keep_it_open
+    [0xB4, 0x3C, # MOV AH,3Ch
+     0x31, 0xC9, # XOR CX,CX
+     0xBA, 0x0B, 0x01, # MOV DX,010Bh, where the name is
+     0xCD, 0x21, # INT 21h
+     0xEB, 0xFE].pack("C*") + "OUT.BIN\0" # JMP $
+  end
+
+  # Opens the expanded memory driver's device, EMMXXXX0 (AH = 3Dh, INT 21h), and never closes it.
+  # When the open worked it puts a 1 in the byte at 0000:0600h. Then it loops forever.
+  def open_the_ems_device
+    [0xB8, 0x00, 0x3D, # MOV AX,3D00h
+     0xBA, 0x15, 0x01, # MOV DX,0115h, where the name is
+     0xCD, 0x21, # INT 21h
+     0x72, 0x09, # JC to the loop when the open failed
+     0x31, 0xC0, 0x8E, 0xD8, # XOR AX,AX ; MOV DS,AX
+     0xC6, 0x06, 0x00, 0x06, 0x01, # MOV BYTE [0600h],1
+     0xEB, 0xFE].pack("C*") + "EMMXXXX0\0" # JMP $
+  end
+
   # The program written into a folder of its own as TEST.COM; the path is handed to the block.
   def written(program)
     Dir.mktmpdir("hand-made") do |dir|
