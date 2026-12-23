@@ -269,6 +269,36 @@ class TestGBCTimerWakeOrder < Minitest::Test
     assert_match(/after the game's own code \(wait_over\)/, order.difference([46_100]))
   end
 
+  # A wake that comes due while the waiting ones are being played queues behind them, and the same
+  # run of the routine plays it.
+  private def queued_behind_a_run(*before_second_play)
+    [[:wait_begins, 30_000], [:blank, 30_800], [:wake_decided, 31_000], [:wake_waits, 31_020], [:wait_over, 31_600],
+     [:waiting_run, 31_650], [:wake_decided, 31_700], [:wake_waits, 31_710], [:timer_wake, 31_750], *before_second_play,
+     [:timer_wake, 32_000]]
+  end
+
+  def test_a_wake_queued_behind_the_waiting_ones_is_played_by_the_run_in_progress
+    assert_nil order_of(queued_behind_a_run, [30_860, 31_650, 60_000]).difference([30_850, 31_600])
+  end
+
+  # The nearest wrong cartridge: the run ends with it still waiting, and it plays after the game's
+  # own code.
+  def test_a_wake_queued_behind_the_waiting_ones_and_played_after_the_games_code_is_refused
+    order = order_of(queued_behind_a_run([:call_now, 31_900]), [30_860, 31_650, 60_000])
+
+    assert_match(/wake 2.*after the game's own code \(call_now\)/, order.difference([30_850, 31_600]))
+  end
+
+  # A run that was over before the game's code is not in progress: a wake queued behind another
+  # after it is played by the next one.
+  def test_a_wake_queued_after_an_earlier_passs_run_is_played_by_the_next
+    arrivals = [[:waiting_run, 29_000], [:wait_begins, 30_000], [:blank, 30_800], [:wake_decided, 31_000], [:wake_waits, 31_020],
+                [:wake_decided, 31_100], [:wake_waits, 31_120], [:wait_over, 31_600], [:waiting_run, 31_650],
+                [:timer_wake, 31_750], [:timer_wake, 31_800]]
+
+    assert_nil order_of(arrivals, [30_860, 31_050, 60_000]).difference([30_850, 31_000])
+  end
+
   # A publish that ran past the blank it named ends the pass a blank later, and plays the wakes that
   # waited for the first. From there a wake waits for the blank after the one the publish ran past
   # (here at 46_200), as it did before for the first.

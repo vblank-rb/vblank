@@ -175,7 +175,18 @@ module VBlank
             return played_over_rename_difference(where, position, play, renamed) if renamed
             return unplayed_difference(where, fate, position, due) unless play
 
-            played_after_hold_difference(where, fate, @arrivals[(position + 1)...play], due)
+            from = position + 1
+            # Behind wakes still waiting, it can be one a run of the routine that plays them has
+            # yet to reach, and that run started before this wake did.
+            from = run_in_progress(position) || from if fate.kind == :wake_waits && pending_at(position, index, :wake_waits).positive?
+            played_after_hold_difference(where, fate, @arrivals[from...play], due)
+          end
+
+          # The place of the run of the waiting wakes that place +position+ is inside, or nil: the
+          # last one, where none of the game's own code has run since it began.
+          def run_in_progress(position)
+            found = (0...position).reverse_each.find { |at| %i[waiting_run].concat(GAME_CODE_KINDS).include?(@arrivals[at].kind) }
+            found if found && @arrivals[found].kind == :waiting_run
           end
 
           # The place of the publish that renamed the blank the pass ends on, after place +position+
