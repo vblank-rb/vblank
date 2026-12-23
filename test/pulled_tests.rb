@@ -3,9 +3,11 @@
 # A gamepad's triggers part pulled (`pulled(:l2)`), as a build for a computer reads them: the
 # desktop window, `vblank run` and the web page hand the runtime how far each trigger is pulled
 # (IR::Buttons.pull_shift). No console's own pad reads a trigger part pulled, so these are not in
-# test/all/ or test/console/: they are played through game_player by the interpreter
-# (test/interpreter/vblank/builder/test_pulled_interpreter.rb) and the game as C, as JavaScript
-# and as Ruby, checked against it on every frame (test/lowering/{native,js,ruby}/.../test_*_pulled.rb).
+# test/all/ or test/console/: they are played by the interpreter
+# (test/interpreter/vblank/builder/test_pulled_interpreter.rb) and by the game as C, as
+# JavaScript and as Ruby, checked against it on every frame
+# (test/lowering/{native,js,ruby}/.../test_*_pulled.rb, each giving game_player as a PlayStation
+# game's checked run, NamedConsoleRuns).
 # What a cartridge answers is test/all/vblank/builder/test_pulled.rb's and
 # test/console/ps1/vblank/builder/test_input_on_the_playstation.rb's.
 module PulledTests
