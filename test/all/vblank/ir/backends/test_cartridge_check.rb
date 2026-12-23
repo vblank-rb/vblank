@@ -42,6 +42,9 @@ class TestCartridgeCheck < Minitest::Test
 
     def self.wrong_from = nil
 
+    # The stand-in reads every moment before the next pass is shown.
+    def moments_read_late = []
+
     private
 
     def kit = VBlank::Console.for(:snes)
