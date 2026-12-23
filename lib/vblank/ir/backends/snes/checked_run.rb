@@ -54,12 +54,33 @@ module VBlank
             interpreter.move_sound_calls(calls) unless calls.empty?
           end
 
-          # The moment each request with `now: true` on the timer was sent, in the order made
-          # and in the interpreter's frames. Nil for one the cartridge sent with its pass's end.
+          # The moment the cartridge reached each `now: true` request on the timer, in the order
+          # made and in the interpreter's frames (SoundStamps::SentCall), nil for one the cartridge
+          # sent with its pass's end. The interpreter hears it at the first wake after. The send
+          # takes a few instructions to reach the port, so the sound unit can find a tick in
+          # between: then the moment is put the other side of that wake (#heard_moment).
           def call_moments
             return [] unless stamps
 
-            stamps.call_moments.map { |moment| moment && (moment / timeline.blank(1)) }
+            stamps.calls.map { |call| call && (heard_moment(call) / timeline.blank(1)) }
+          end
+
+          # The moment to play +call+ at. That is its own moment, but for one hardware state: a
+          # timer tick fell between the 65816 reaching the send and the sound unit reading what it
+          # wrote. The order of the two moments then does not say which wake hears the request; what
+          # the program did does (SoundStamps). A wake the program started without the word leaves
+          # the request to the next, so the moment goes just after it. A wake it started only once
+          # it had taken the word, its tick before the arrival, puts the moment just before.
+          def heard_moment(call)
+            return call.moment unless call.turn
+
+            wake = (1..stamps.ticks_seen).bsearch { |number| timeline.timer_wake(number) > call.moment }
+            return timeline.timer_wake(wake) + 1 if wake && stamps.woke_without_call?(wake, call)
+
+            before = (wake || (stamps.ticks_seen + 1)) - 1
+            return timeline.timer_wake(before) - 1 if before.positive? && stamps.took_call_before_waking?(before, call, call_send_limit(call))
+
+            call.moment
           end
 
           # Where to stamp the requests the cartridge took in by the wake next to the one the interpreter did
@@ -117,8 +138,54 @@ module VBlank
             end
           end
 
+          # ### How long a send may take
+          #
+          # From the 65816 reaching the send of a `now: true` request to its first write, but for
+          # interrupts and the wait for the sound unit, the send publishes what the pass has asked
+          # and writes the port. That takes a fixed time, more for each word of sixteen effects it
+          # goes through, and more for each group of effects asked in, whose last ask it clears.
+          # Every word of the game's effects is counted, since a word whose asks were all replaced
+          # is gone through and not sent. These are master clocks, each a little over the most
+          # measured, the fixed part with nothing listed.
+          CALL_SEND_CLOCKS = 4_500
+          CALL_SEND_CLOCKS_A_WORD = 400
+          CALL_SEND_CLOCKS_A_GROUP = 320
+
+          def call_send_limit(call)
+            groups = call.effects.filter_map { |effect| effect_groups[effect] }.reject(&:zero?).uniq.size
+            words = effect_groups.size.fdiv(16).ceil
+            CALL_SEND_CLOCKS + (CALL_SEND_CLOCKS_A_WORD * words) + (CALL_SEND_CLOCKS_A_GROUP * groups)
+          end
+
+          # Each effect's group, by its place in rank order, nought for none (EffectPlan::Effect).
+          def effect_groups
+            @effect_groups ||= begin
+              lists = @program_in_play.walk.select { |node| node.kind == :sound_effect_list }.uniq(&:name)
+              EffectPlan.new(IR::Tunes.declared_songs(@program_in_play), lists).effects.map(&:group)
+            end
+          end
+
+          # The first `now: true` request the cartridge did not send where the game asked for it, in
+          # words, or nil: a call that returned without sending the ring of turns, or wrote the port
+          # long after it was reached. The interpreter hears a request where the game asks, so this
+          # is held apart from the sound log, which can agree by chance where no wake fell between.
+          def call_send_difference
+            return unless stamps
+
+            stamps.calls.each.with_index(1) do |call, number|
+              next unless call
+              return "the console did not send `now: true` request #{number} before its call returned" if call.flushed == false
+              next unless call.delay && call.delay > (limit = call_send_limit(call))
+
+              return "the console wrote `now: true` request #{number} #{call.delay.to_i} clocks after the game asked for it, " \
+                     "more than the #{limit} this send takes"
+            end
+            nil
+          end
+
           def further_difference(program, before)
-            difference = self.class.sounds_difference(@interpreter_sounds, audio_played)
+            difference = call_send_difference
+            difference ||= self.class.sounds_difference(@interpreter_sounds, audio_played)
             difference ||= unfinished_wakes_difference
             difference ||= late_marks_difference
             difference ||= off_clock_ticks_difference(program)

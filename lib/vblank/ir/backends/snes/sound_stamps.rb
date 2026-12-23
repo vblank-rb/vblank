@@ -36,7 +36,7 @@ module VBlank
           # until it is read). +written_master+ is the write in the 65816's master clocks, which an
           # arrival of the 65816 at an address is in too, so the order of a write and an arrival
           # is read off them with no scale between.
-          Word = Data.define(:command, :number, :written, :seen, :mark, :turn, :written_master) do
+          Word = Data.define(:command, :number, :written, :seen, :mark, :turn, :written_master, :bits) do
             # Whether this write of port 0 moved the blank counter, and whether it sent a turn: a
             # blank with nothing to send is the first alone, a blank's first turn is both.
             def mark? = mark
@@ -90,13 +90,28 @@ module VBlank
           # and the place after the section's end.
           Hold = Data.define(:set, :free, :done)
 
+          # One `now: true` request the cartridge made. +moment+ is when the 65816 reached the send,
+          # at the request's own line, on the timeline's axis, by the 65816's own clock: the sound
+          # unit's stamp of a write is the time it next looks at the port, which can be many lines
+          # later. +flushed+ is whether it sent the ring of turns before it returned (nil for one
+          # the run stopped inside), +turn+ the first word it wrote before it returned (nil for
+          # none), +numbers+ the numbers of all it wrote, +at+ the place of the first among the
+          # run's words, and +delay+ the 65816's master clocks from the arrival to the first write,
+          # but for the interrupts that ran between and the wait for the sound unit to read the word
+          # before.
+          SentCall = Data.define(:moment, :flushed, :turn, :numbers, :at, :delay, :effects)
+
+          # Where the send of a `now: true` request starts and returns (Runtime::SoundProgram's
+          # rt_spc_send_now).
+          Call = Data.define(:start, :done)
+
           # Starts the probe's logs; what they answer now is nothing (Core#take_sound_writes).
           # +blank_interrupt+ is the blank's Interrupt, and +row_send+, where a game sends requests
           # at screen rows, the place of the row send (rt_row_send, which the pass and the timed
           # interrupt both go through) as an Interrupt too: where it starts and where its word has
           # been sent. +holds+ are the Holds the build has. Their arrivals are logged
-          # (Core#log_arrivals_at). +call+, where a game asks `now: true`, is where that send
-          # begins (Runtime::SoundProgram's rt_spc_send_now). +rest_hold+ is the one of +holds+
+          # (Core#log_arrivals_at). +call+, where a game asks `now: true`, is that send's Call.
+          # +rest_hold+ is the one of +holds+
           # around the send of the turns a blank left for after the pass's copies
           # (Runtime::SoundProgram, "A blank's turns, the first now"): the probe logs no more places
           # than it has for it.
@@ -107,7 +122,7 @@ module VBlank
             probe.take_timer_looks
             places = { blank_start: blank_interrupt.start, blank_done: blank_interrupt.done }
             places.merge!(row_start: row_send.start, row_done: row_send.done) if row_send
-            places[:call] = call if call
+            places.merge!(call: call.start, call_done: call.done) if call
             @rest = rest_hold && holds.index(rest_hold)
             holds.each_with_index do |hold, at|
               places.merge!([:hold_set, at] => hold.set, [:hold_free, at] => hold.free, [:hold_done, at] => hold.done)
@@ -149,17 +164,40 @@ module VBlank
           # How many blanks have written their counter, which is how many blank numbers there are.
           def blanks_seen = @marks.size
 
-          # The moment each request with `now: true` was sent, in the order the game made
-          # them, on the timeline's axis: the write of the first turn it sent. Nil for one that sent
-          # none: before the first blank, when the request goes with its pass's end, or one that
-          # asked for nothing new.
-          def call_moments
-            @arrivals[:call].map do |arrived|
-              word = call_window(arrived) && @words.find do |held|
-                held.turn? && held.written_master.between?(*call_window(arrived)) && !written_in_row_send?(held)
-              end
-              word && moment_of(word.written)
+          # Each `now: true` request the cartridge made, in the order made (SentCall), nil for one
+          # made before the first blank's write, which goes with its pass's end.
+          def calls
+            @arrivals[:call].map { |arrived| sent_call(arrived) }
+          end
+
+          # Whether wake +wake+'s tick was found before the program could see the call's first word,
+          # and the look after it found mailbox 0 as the word before left it, already read: so the
+          # program woke without the request.
+          def woke_without_call?(wake, call)
+            tick = @ticks[wake - 1] or return false
+            return false unless call.at&.positive?
+
+            before = @words[call.at - 1]
+            @looks[tick] == before.number && !before.seen.nil? && before.seen < tick
+          end
+
+          # Whether wake +wake+'s tick was found while turns were coming, and the program took the
+          # call's first word with them ahead of the wake: the look after the tick found a turn
+          # still unread when the tick fell, and each turn from it to the call's was read after the
+          # tick (Runtime::SoundProgram, #emit_turn_taken). The word must have been read within
+          # +within+ master clocks of the tick: a program that held a wake back for turns longer
+          # than the console takes to send them is not this.
+          def took_call_before_waking?(wake, call, within)
+            tick = @ticks[wake - 1] or return false
+            seen = call.turn&.seen or return false
+            return false unless seen >= tick && scaled(seen) - scaled(tick) <= within
+
+            call.at.downto(0).each do |at|
+              word = @words[at]
+              break unless word.seen && word.seen >= tick
+              return true if word.number == @looks[tick]
             end
+            false
           end
 
           # The moment of wake +number+ (counted from 1), when its tick was found, or nil if not yet.
@@ -336,16 +374,67 @@ module VBlank
             end
           end
 
-          # The master clocks a send at a call, arrived at +arrived+, lasts: to the end of its
-          # send of the ring (the hold around it). Nil for one that sends nothing, before the first
-          # blank's write.
-          def call_window(arrived)
+          def sent_call(arrived)
             first = @marks.first && @words[@marks.first]
             return unless first && arrived > first.written_master
 
-            done = @arrivals[[:hold_done, @rest]].find { |at| at >= arrived } or return nil
+            done = first_arrival(:call_done, arrived)
+            written = done ? words_of_call(arrived, done) : []
+            turn = written.first
+            index = turn && @words.rindex(turn)
+            SentCall.new(moment: arrived - @mark_offset, flushed: done && flushed_ring?(arrived, done),
+                         turn: turn, numbers: written.map(&:number), at: index,
+                         delay: turn && call_delay(arrived, turn, index),
+                         effects: written.select { |word| effect_word?(word) }.flat_map { |word| effects_of(word) })
+          end
 
-            [arrived, done]
+          # Whether the send of the turns (rt_spc_rest, the +rest_hold+ around it) ran between
+          # +arrived+ and +done+.
+          def flushed_ring?(arrived, done) = (first_arrival([:hold_done, @rest], arrived) || (done + 1)) <= done
+
+          # Whether +word+ is one that asks for effects.
+          def effect_word?(word) = (word.command & 0xF0 & ~Runtime::SoundProgram::TURN_MORE) == Runtime::SoundProgram::EFFECT_BITS
+
+          # The effects an effect word asks for, by their places in rank order: sixteen to a word,
+          # the word's number in the low four bits of its command (Runtime::SoundProgram::EFFECT_BITS).
+          def effects_of(word)
+            first = (word.command & 0x0F) * 16
+            (0...16).filter_map { |bit| first + bit if word.bits[bit] == 1 }
+          end
+
+          # The turns written while the send that ran from +arrived+ to +done+ was going, but a
+          # row's word. The words are in the order written.
+          def words_of_call(arrived, done)
+            from = @words.bsearch_index { |word| word.written_master >= arrived } or return []
+
+            @words.drop(from).take_while { |word| word.written_master <= done }.select { |word| word.turn? && !written_in_row_send?(word) }
+          end
+
+          # The master clocks from the send's arrival to the write of +turn+, the index +index+ into
+          # @words, less the blank's and the row interrupt's runs between them and less the wait for
+          # the sound unit to read the word before (the mailboxes take the next only once it has:
+          # fullsnes, "SNES APU Main CPU Communication Port").
+          def call_delay(arrived, turn, index)
+            busy = %i[blank row].sum { |kind| run_clocks_between(kind, arrived, turn.written_master) }
+            read = index.positive? && @words[index - 1].seen
+            waited = read ? [scaled(read) - arrived, 0].max : 0
+            # bsnes answers a port read with what the sound unit has written, which can be a little
+            # ahead of the 65816, so the wait is never more than the time there was to wait in.
+            [turn.written_master - arrived - busy - waited, 0].max
+          end
+
+          # The first arrival at +place+ at or after master clock +from+, or nil.
+          def first_arrival(place, from) = @arrivals[place].bsearch { |at| at >= from }
+
+          # The master clocks of the runs of the interrupt +kind+ that fall between +from+ and +to+.
+          def run_clocks_between(kind, from, to)
+            starts = @arrivals[:"#{kind}_start"]
+            # The run going on at +from+ started before it, so the sum takes one start back.
+            first = [(starts.bsearch_index { |at| at >= from } || starts.size) - 1, 0].max
+            starts.drop(first).take_while { |start| start < to }.sum do |start|
+              done = first_arrival(:"#{kind}_done", start) || to
+              [[done, to].min - [start, from].max, 0].max
+            end
           end
 
           # Whether +word+ was sent by a request at its call and not by a blank's interrupt, which a
@@ -354,10 +443,9 @@ module VBlank
             run = run_around(:blank, word.written_master)
             return false if run && word.written_master < run.last
 
-            @arrivals.fetch(:call, []).any? do |arrived|
-              window = call_window(arrived)
-              window && word.written_master.between?(*window)
-            end
+            arrived = @arrivals[:call].reverse_each.find { |at| at <= word.written_master } or return false
+            done = first_arrival(:call_done, arrived)
+            !done.nil? && word.written_master <= done
           end
 
           # The first word of a request sent at a row written at or after +moment+
@@ -455,7 +543,8 @@ module VBlank
 
             command = blank ? Runtime::SoundProgram::FRAME_MARK : held[-2].value
             word = Word.new(command: command, number: write.value, written: write.dsp_clocks,
-                            seen: nil, mark: blank || counter_moved?(command, write.value), turn: !blank, written_master: write.master_clocks)
+                            seen: nil, mark: blank || counter_moved?(command, write.value), turn: !blank, written_master: write.master_clocks,
+                            bits: held.size == 4 ? held[0].value | (held[1].value << 8) : 0)
             @counter = write.value & 0xF0
             mark_stamped(write) if word.mark?
             @words << word

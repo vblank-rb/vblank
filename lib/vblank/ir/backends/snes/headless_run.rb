@@ -294,7 +294,7 @@ module VBlank
                                                done: @places.code.fetch("rt_vblank_work_done"))
             holds = hold_places
             @stamps.start(@core, blank_interrupt: blank, row_send: row_send_places, holds: holds.values,
-                                 rest_hold: holds["rt_spc_rest_free"], call: @places.code["rt_spc_send_now"])
+                                 rest_hold: holds["rt_spc_rest_free"], call: call_places)
           end
           # The hold around a command of the game's. The probe logs sixteen places, one too few
           # where a game sends both at rows and at its calls, so this one is left out there: a
@@ -313,6 +313,14 @@ module VBlank
               [named, SoundStamps::Hold.new(set: @places.code.fetch("#{named}_busy"), free: @places.code.fetch("#{named}_owed"),
                                             done: @places.code.fetch("#{named}_done"))]
             end
+          end
+
+          # Where the send of a `now: true` request is entered and returns, or nil in a game that
+          # makes none.
+          def call_places
+            return unless @places.code.key?("rt_spc_send_now")
+
+            SoundStamps::Call.new(start: @places.code.fetch("rt_spc_send_now"), done: @places.code.fetch("rt_spc_send_now_done"))
           end
 
           # Where the row send is entered and where it has sent its word (Runtime::SoundRows'

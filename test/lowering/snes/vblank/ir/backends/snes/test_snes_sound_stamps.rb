@@ -237,6 +237,58 @@ class TestSNESSoundStamps < Minitest::Test
     SNES::SoundStamps.new(console).tap { |stamps| stamps.start(probe, blank_interrupt: interrupt, holds: [hold]) }.take(probe)
   end
 
+  # A counter read at +before+ and a `now: true` request's turn read at +read+, the sound unit's
+  # clocks, a timer tick at 1000 between, whose look found +found+ in mailbox 0. The answers are
+  # [the wake took the request before it started, the wake started without it].
+  private def beside_a_tick(before:, read:, found:)
+    writes = [Write.new(:port, 0, 0x10, 900, 100),
+              Write.new(:port, 2, 5, 950, 110), Write.new(:port, 3, 0, 950, 120),
+              Write.new(:port, 1, 7, 950, 130), Write.new(:port, 0, 0x11, 950, 140)]
+    probe = Probe.new(writes, [Read.new(0, 0x10, before), Read.new(0, 0x11, read)], [Tick.new(1000)], [], [Look.new(found, 1000)])
+    stamps = stamps_of(probe)
+    call = SNES::SoundStamps::SentCall.new(moment: 0, flushed: true, turn: Turn.new(read), effects: [],
+                                           numbers: [0x11], at: 1, delay: 0)
+    [stamps.took_call_before_waking?(1, call, BESIDE_A_TICK), stamps.woke_without_call?(1, call)]
+  end
+
+  Turn = Struct.new(:seen)
+
+  # Master clocks: a few hundred of the sound unit's.
+  BESIDE_A_TICK = 10_912
+
+  def test_a_program_that_looked_at_an_unread_turn_takes_the_request_before_its_wake
+    assert_equal [true, false], beside_a_tick(before: 1005, read: 1100, found: 0x10)
+    assert_equal [true, false], beside_a_tick(before: 990, read: 1100, found: 0x11)
+  end
+
+  def test_a_program_that_looked_at_what_it_had_read_woke_without_the_request
+    assert_equal [false, true], beside_a_tick(before: 990, read: 1100, found: 0x10)
+  end
+
+  # A program that held a wake back for turns longer than the console takes to send them.
+  def test_a_request_read_long_after_the_tick_is_not_taken_before_the_wake
+    assert_equal [false, false], beside_a_tick(before: 1005, read: 3000, found: 0x10)
+  end
+
+  def test_a_request_read_before_the_tick_was_not_taken_between_the_tick_and_its_wake
+    assert_equal false, beside_a_tick(before: 960, read: 990, found: 0x11).first
+  end
+
+  # A `now: true` send reached at master clock 200, its turn written at 3,000, with a blank's
+  # interrupt running from 500 to 2,500 between.
+  def test_the_time_of_an_interrupt_inside_a_send_is_not_the_sends
+    writes = [Write.new(:port, 0, 0x10, 2, 100),
+              Write.new(:port, 2, 5, 4, 2_970), Write.new(:port, 3, 0, 4, 2_980),
+              Write.new(:port, 1, 7, 4, 2_990), Write.new(:port, 0, 0x11, 4, 3_000)]
+    arrivals = [Arrival.new(0, 500), Arrival.new(1, 2_500), Arrival.new(2, 200), Arrival.new(3, 3_100)]
+    probe = Probe.new(writes, [Read.new(0, 0x10, 3, 105)], [], arrivals)
+    interrupt = SNES::SoundStamps::Interrupt.new(start: 0x8000, done: 0x8100)
+    call = SNES::SoundStamps::Call.new(start: 0x8200, done: 0x8300)
+    stamps = SNES::SoundStamps.new(console).tap { |built| built.start(probe, blank_interrupt: interrupt, call: call) }.take(probe)
+
+    assert_equal 800, stamps.calls.first.delay
+  end
+
   def test_a_turn_written_at_the_owed_send_of_a_hold_the_blank_came_inside_was_sent_by_the_runtime
     stamps = stamps_of_a_hold
 
