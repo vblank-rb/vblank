@@ -27,6 +27,13 @@ module VBlank
       # hold Arrays, which no table holds. A longer one is refused.
       MOST_ROUNDS_WRITTEN_OUT_WHOLE = 4096
 
+      # The most lines a walk written out for its colors may record, the walks inside it included
+      # (#write_out_where_color_mixed). Each round written out costs lines of the cartridge of its
+      # own, some tens of bytes for a pixel, and the DOS build keeps all of a game's code in 64 KB.
+      # This leaves most of that to the game, and is well past what a game paints with a color of
+      # its own in one walk: a ramp across the screen, a 16 by 16 swatch of 256.
+      MOST_STATEMENTS_WRITTEN_OUT_FOR_COLOR = 1024
+
       # What a `loop do` the game runs gives where no `break` leaves it and a way out of the method
       # may: nothing, since the lines after it run only where it never ends. A method whose last
       # line it is keeps no answer from it (Exits#keep_exit_answer).
@@ -122,6 +129,18 @@ module VBlank
       # What a walk the game runs gives where it ends on its own: what it walked, +receiver+, as it
       # was at +mark+, ahead of the loop.
       Otherwise = Data.define(:receiver, :mark)
+
+      # A color mixed from a number the game works out, met in a walk the game runs that can be
+      # written out instead. An Exception outside StandardError, as PlayedJump is.
+      class PlayedColorMix < Exception # rubocop:disable Lint/InheritException -- a signal of the compiler's own
+        # The verb that mixed it, `rgb` or `rgb8`.
+        attr_reader :name
+
+        def initialize(name)
+          @name = name
+          super("a color mixed from a number the game works out")
+        end
+      end
 
       # A jump under a played test, met while a known loop was gone round: that loop must be the
       # game's. An Exception outside StandardError, so nothing between rescues it by mistake.
@@ -463,7 +482,17 @@ module VBlank
           node.statements && statement(node.statements)
         end
 
-        known_loop(-> { played_while(node, stops_when) }) do |round|
+        counted = -> { played_while(node, stops_when) }
+        written = -> { known_while(node, stops_when, most: nil, otherwise: counted) }
+        known_while(node, stops_when, most: MOST_ROUNDS_WRITTEN_OUT,
+                                      otherwise: -> { write_out_where_color_mixed(node, nil, counted, written) })
+      end
+
+      # The rounds of a `while` gone round while building, as Ruby goes round them. +otherwise+ is
+      # called where its test is one the game plays, or it goes round more than +most+ times
+      # (nil for no most).
+      def known_while(node, stops_when, most:, otherwise:)
+        known_loop(otherwise) do |round|
           rounds = 0
           loop do
             undo = @builder.undo_mark
@@ -491,7 +520,7 @@ module VBlank
             refuse_bare_number_loop!(node) if number_taken_as_true && !ends_loop?(node.statements)
             # Past the most rounds written out the rounds walked are taken back and the loop is the
             # game's, as a counted walk's is.
-            raise PlayedJump, @loops.last if rounds > MOST_ROUNDS_WRITTEN_OUT
+            raise PlayedJump, @loops.last if most && rounds > most
             break if round_of_statements(round, node.statements) == :break
           end
         end
@@ -1677,6 +1706,59 @@ module VBlank
         node.compact_child_nodes.any? { |child| named_in?(child, name) }
       end
 
+      # The functions that mix a color from red, green and blue amounts.
+      COLOR_MIXES = %i[rgb rgb8].freeze
+
+      # Is +name+ asked of +receiver+ a color mixed from a number the game works out, met where a
+      # walk around it can be written out instead (#write_out_where_color_mixed)?
+      def color_mixed_from_played?(receiver, name, arguments)
+        COLOR_MIXES.include?(name) && @builder.catches_color_mixes? &&
+          (receiver.equal?(@builder) || receiver.equal?(Graphics::Color)) && arguments.any? { |given| played?(given) }
+      end
+
+      # Runs +counted+, the walk at +node+ as one the game runs, of +count+ rounds (nil for a
+      # `while`). A color is a number the build must know, so where a round mixes one from a number
+      # the game works out, the walk is taken back and +written+ writes it out, each round's number
+      # then known.
+      #
+      # A mix that is still played while written out is of a number the game keeps. A walk around
+      # this one that still catches mixes has its turn first, since the number may be its round's.
+      # Where none does, the walk is taken back once more and run as +counted+, so the mix is
+      # refused once, as in any walk.
+      def write_out_where_color_mixed(node, count, counted, written)
+        mix = color_mix_taken_back { return @builder.catching_color_mixes(&counted) }
+        refusal = long_color_walk_refusal(node, count, mix)
+        again = color_mix_taken_back do
+          return @builder.writing_out_for_color(refusal) { @builder.catching_color_mixes(&written) }
+        end
+        raise again if @builder.catches_color_mixes?
+
+        counted.call
+      end
+
+      # Runs the block. Where a color mix stops it, what it recorded is taken back and the mix is
+      # given.
+      def color_mix_taken_back
+        mark = @builder.undo_mark
+        saved = @scopes.map(&:dup)
+        yield
+        nil
+      rescue PlayedColorMix => e
+        @builder.undo_to(mark)
+        @scopes.each_with_index { |scope, at| scope.replace(saved[at]) }
+        e
+      end
+
+      # The refusal of the walk at +node+, which mixes a color as +mix+ did and is too long to write
+      # out (MOST_STATEMENTS_WRITTEN_OUT_FOR_COLOR).
+      def long_color_walk_refusal(node, count, mix)
+        walk = count ? "A walk of #{count} rounds" : "A `while` loop"
+        Refused.at(place(node), "#{walk} that mixes a color with `#{mix.name}`",
+                   why: "A color is a number that VBlank knows when it builds, so VBlank writes this walk out round by round. " \
+                        "It writes out at most #{MOST_STATEMENTS_WRITTEN_OUT_FOR_COLOR} lines of game code, the walks inside it included.",
+                   fix: "To fix this, use fewer rounds, or pick a color name by the number: `%i[red blue][i % 2]`.")
+      end
+
       # Goes round +rounds+ (Rounds): written out where the count is known and small, as a loop
       # the game runs otherwise. Gives what Ruby gives: +receiver+, or what a `break` out of a known
       # walk gave.
@@ -1697,19 +1779,24 @@ module VBlank
                !slot_named_by_round?(block, count) && !plays_walked_name?(block, count, receiver)
         # A long walk that records nothing is written out: each round is worked out while building
         # (a count over records setup made, asked of constants), so the game runs none of it.
-        # The first round that records a line takes the walk back, and the game runs a loop.
-        # round that records a line takes the walk back, and the game runs it as a loop.
-        written = @builder.undo_mark if long
-        known_loop(played, finished: ->(answer) { answer.broke ? answer.given : receiver }) do |round|
-          count.times do |at|
-            refuse_endless_walk_without_break!(node) if count == IR::Int32::MAX && at >= MOST_ROUNDS_OF_ENDLESS_WALK
-            raise PlayedJump, @loops.last if long && worked_out_by_game_since?(written)
+        # The first round that records a line takes the walk back, and the game runs it as a loop.
+        # Where that loop mixes a color from its round's number, it is written out after all.
+        write_out = lambda do |only_constants, otherwise|
+          written = @builder.undo_mark if only_constants
+          known_loop(otherwise, finished: ->(answer) { answer.broke ? answer.given : receiver }) do |round|
+            count.times do |at|
+              refuse_endless_walk_without_break!(node) if count == IR::Int32::MAX && at >= MOST_ROUNDS_OF_ENDLESS_WALK
+              raise PlayedJump, @loops.last if only_constants && worked_out_by_game_since?(written)
 
-            given = round_values(block, rounds, at)
-            break if round.call { gated_round(rounds, at) { in_scope(block_locals(block, given)) { block.body && statement(block.body) } } } == :break
+              given = round_values(block, rounds, at)
+              break if round.call { gated_round(rounds, at) { in_scope(block_locals(block, given)) { block.body && statement(block.body) } } } == :break
+            end
+            raise PlayedJump, @loops.last if only_constants && worked_out_by_game_since?(written)
           end
-          raise PlayedJump, @loops.last if long && worked_out_by_game_since?(written)
         end
+        return write_out.call(false, played) unless long
+
+        write_out.call(true, -> { write_out_where_color_mixed(node, count, played, -> { write_out.call(false, played) }) })
       end
 
       # Does the block of a walk of +count+ rounds over the names in +receiver+ hand a name of the
@@ -1975,11 +2062,16 @@ module VBlank
         end
         long = !played?(rounds.count) && rounds.count > MOST_ROUNDS_WRITTEN_OUT &&
                !hash_of_variables?(collection) && !items_hold_arrays?(node, collection)
-        return played.call if played?(rounds.count) || long
+        return played.call if played?(rounds.count)
 
-        known_loop(played, finished: ->(answer) { answer.broke ? answer.given : collection }) do |round|
-          rounds.count.times { |at| break if round.call { body.call(at) } == :break }
+        written = lambda do
+          known_loop(played, finished: ->(answer) { answer.broke ? answer.given : collection }) do |round|
+            rounds.count.times { |at| break if round.call { body.call(at) } == :break }
+          end
         end
+        return written.call unless long
+
+        write_out_where_color_mixed(node, rounds.count, played, written)
       end
     end
   end

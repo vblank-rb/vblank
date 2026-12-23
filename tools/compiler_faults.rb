@@ -44,6 +44,13 @@ module CompilerFaults
 
   FAULTS = [
     # A fact that outlives what made it true.
+    fault("a walk taken back for a color mix keeps the lines it recorded", "loops",
+          "@builder.undo_to(mark)\n        @scopes.each_with_index { |scope, at| scope.replace(saved[at]) }\n        e\n",
+          "@scopes.each_with_index { |scope, at| scope.replace(saved[at]) }\n        e\n", "color_of_known_numbers"),
+    fault("a walk taken back for a color mix leaves the locals it set", "loops",
+          "scope.replace(saved[at]) }\n        e\n", "scope }\n        e\n", "color_of_known_numbers"),
+    fault("a mix of the number of a walk around is refused by the walk inside", "loops",
+          "        raise again if @builder.catches_color_mixes?\n", "", "color_of_known_numbers"),
     fault("a value read before a loop's round changes it is taken as it was", "order",
           "return true if @loops.any? { |frame| frame.played && taken.loops.none? { |each| each.equal?(frame) } }", "", "order"),
     fault("a value is read where it is used, and not where Ruby read it", "order",

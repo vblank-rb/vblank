@@ -1779,6 +1779,7 @@ module VBlank
       end
 
       private def apply_to_values(node, receiver, name, arguments, keywords)
+        raise Loops::PlayedColorMix.new(name) if color_mixed_from_played?(receiver, name, arguments)
         return picked_lists_call(node, receiver, name, arguments) if receiver.is_a?(PickedLists::Picked) && keywords.empty?
         return played_letter_call(node, receiver, name, arguments) if receiver.is_a?(PlayedLetter)
         return enumerated_part_call(node, receiver, name, arguments, keywords) if enumerable_of_part?(receiver, name)

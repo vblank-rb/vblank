@@ -584,6 +584,9 @@ module VBlank
         @ruby_compiler_kept_errors = []
         @ruby_compiler_random_source = nil
         @ruby_compiler_whole_walks = 0
+        @ruby_compiler_color_mix_catchers = 0
+        @ruby_compiler_statements_recorded = 0
+        @ruby_compiler_color_write_out = nil
         @ruby_compiler_hoisted = {} # the routines #hoist_into_routine made, by name, each the variables it writes
         @ruby_compiler_hoisted_shapes = {} # the same, by what each holds
         @ruby_compiler_call_locals = [] # the variables each call being walked made for its locals
@@ -1341,6 +1344,43 @@ module VBlank
 
       # May a line of the walk be left out on its own where it is refused (#walking_whole)?
       def lines_left_out? = @ruby_compiler_whole_walks.zero?
+
+      # Runs the block, a walk that is taken back and written out where it mixes a color from a
+      # number the game works out (Loops#write_out_where_color_mixed).
+      def catching_color_mixes
+        @ruby_compiler_color_mix_catchers += 1
+        yield
+      ensure
+        @ruby_compiler_color_mix_catchers -= 1
+      end
+
+      # Is a walk around this line one that catches such a mix?
+      def catches_color_mixes? = @ruby_compiler_color_mix_catchers.positive?
+
+      # A walk being written out for its colors: how many statements were recorded before it, and
+      # what is raised past the most it may record.
+      ColorWriteOut = Data.define(:from, :refusal)
+
+      # Runs the block, a walk written out since it mixes a color. Its statements and those of the
+      # walks inside it are counted from the outermost such walk, and past
+      # Loops::MOST_STATEMENTS_WRITTEN_OUT_FOR_COLOR its +refusal+ is raised.
+      def writing_out_for_color(refusal)
+        outer = @ruby_compiler_color_write_out
+        @ruby_compiler_color_write_out ||= ColorWriteOut.new(from: @ruby_compiler_statements_recorded, refusal: refusal)
+        yield
+      ensure
+        @ruby_compiler_color_write_out = outer
+      end
+
+      private def attach(node)
+        writing = @ruby_compiler_color_write_out
+        if writing && @ruby_compiler_statements_recorded - writing.from >= Loops::MOST_STATEMENTS_WRITTEN_OUT_FOR_COLOR
+          raise writing.refusal
+        end
+
+        @ruby_compiler_statements_recorded += 1
+        super
+      end
 
       # Records the dispatch that runs one scene of +arms+ ([[numbers], scene]) by +subject+, for a
       # `case` that picks scenes, or gives false where they are none
@@ -2147,7 +2187,7 @@ module VBlank
 
       # Where the build stands, for #undo_to: what is recorded, the expressions and tests made, what
       # is known not to be nil, and how many errors of lines left out are kept.
-      UndoMark = Data.define(:statements, :expressions, :conditions, :present, :kept_errors, :hoisted)
+      UndoMark = Data.define(:statements, :expressions, :conditions, :present, :kept_errors, :hoisted, :recorded)
 
       # How many tests from one line can wait unused before the build stops. Setup is Ruby, which
       # takes a test on a game number as true, so a `while` on one never ends and builds one a turn.
@@ -2160,7 +2200,8 @@ module VBlank
       end
 
       def undo_mark = UndoMark.new(statement_mark, expression_log_lengths, @pending_conditions.dup, @ruby_compiler_present.dup,
-                                   @ruby_compiler_kept_errors.size, @ruby_compiler_hoisted.size)
+                                   @ruby_compiler_kept_errors.size, @ruby_compiler_hoisted.size,
+                                   @ruby_compiler_statements_recorded)
 
       # Takes back what was recorded and made since +mark+: a known loop the walk went round that
       # turned out to be one the game runs (Loops#known_loop), or a test worked out again.
@@ -2174,6 +2215,7 @@ module VBlank
       # taken back goes too: what is taken back is walked again, or another way, and keeps its own.
       def undo_to(mark)
         @ruby_compiler_kept_errors.slice!(mark.kept_errors..)
+        @ruby_compiler_statements_recorded = mark.recorded
         take_round_since(mark.statements)
         forget_routines_hoisted_since(mark.hoisted)
         truncate_expression_logs(mark.expressions)
