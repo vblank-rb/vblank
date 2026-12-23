@@ -333,6 +333,11 @@ module VBlank
       # directory, so a report can read the line the author wrote there.
       def author_source(node) = "#{node.equal?(@call_node) ? @caller_file : @found.file}:#{node.location.start_line}"
 
+      # The line the statements built by +line+ are stamped with. A line of the library's own code
+      # keeps the line of the game that called it, so what a message says of those statements
+      # points at what the author wrote.
+      def line_source(line) = (library_walk? && @builder.walked_source) || author_source(line)
+
       def refuse_not_built!(node, what)
         file = node.equal?(@call_node) ? @caller_file : @found.file
         raise Refused.not_built_yet(place(node), what).pointed_at(node, file)

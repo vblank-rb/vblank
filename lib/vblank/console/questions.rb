@@ -33,6 +33,11 @@ module VBlank
                                  "for the Game Boy Color alone. A game for more consoles can " \
                                  "choose with `built_for?(:gbc)`."
 
+      # The same for a timed fade with `by_channel: true`, which is played with `fade ..., by:`.
+      TIMED_FADE_BY_CHANNEL_NOT_MADE = "To fix this, remove `by_channel:`, or build the " \
+                                       "game for the Game Boy Color alone. A game for more " \
+                                       "consoles can choose with `built_for?(:gbc)`."
+
       # Why a console with no FM chip refuses a song part that plays an FM instrument.
       NO_FM_CHIP = "it has no FM chip. Only the Sega Genesis has one. To fix this, give the part a recording, " \
                    "a square wave or the wave voice, or build the game for the Sega Genesis alone."
@@ -90,6 +95,10 @@ module VBlank
       # A fade held to part of the screen, or one that counts a channel's steps (`by:`, `back_by:`).
       def fade_question(node, console)
         if node.channel_direction
+          # A timed fade's own lines ask nothing: the line that wrote the fade is asked instead
+          # (#timed_fade_question), so the refusal is at the game's line and names what it wrote.
+          return if in_timed_fade_routine?(node)
+
           words = "This line fades each of red, green and blue by a number of steps " \
                   "(`#{node.channel_direction}:`)"
           return Question.new(verb: :fade, words: words, can: console.fades_by_channel,
@@ -97,6 +106,25 @@ module VBlank
         end
 
         Question.new(:fade, "This line fades part of the screen", console.blends) if node.under || node.reaches
+      end
+
+      # A timed fade by channel sets the color of its ramp to a code of its own, on the game's line.
+      def timed_fade_question(node, console)
+        pack = Effects::Packs::ScreenFade
+        return unless node.var == pack::COLOR && node.value.kind == :int
+        return unless pack::BY_CHANNEL_CODES.value?(node.value.value)
+        return if in_timed_fade_routine?(node)
+
+        words = "This line fades each of red, green and blue by a number of steps " \
+                "(`by_channel: true`)"
+        Question.new(verb: :fade, words: words, can: console.fades_by_channel,
+                     reason: TIMED_FADE_BY_CHANNEL_NOT_MADE, unmade: true)
+      end
+
+      def in_timed_fade_routine?(node)
+        routine = Effects::Packs::ScreenFade::ROUTINE
+        node = node.parent while node && !(node.kind == :func && node.name == routine)
+        !node.nil?
       end
 
       # The verb whose steps +verb+ is made of, or nil for a verb with steps of its own.
@@ -135,6 +163,7 @@ module VBlank
         # A fade placed under a layer, or held to part of the screen, needs a display that blends:
         # one that fades by changing its colours changes them for every layer at once (IR::Fading).
         when :fade then fade_question(node, console)
+        when :set then timed_fade_question(node, console)
         when :background
           if node.above_row
             Question.new(:background, "This background shows only above a row (`above_row:`)", console.holds_background_above_row)

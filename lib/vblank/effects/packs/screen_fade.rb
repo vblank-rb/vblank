@@ -85,6 +85,14 @@ module VBlank
         WHITE = 1  # :nodoc:
         COLORS = { black: BLACK, white: WHITE }.freeze  # :nodoc:
         FIRST_TINT = 2 # :nodoc: Every other color takes the next code after these two
+        # The codes of black and white going by channel (`by_channel: true`). A code has one look:
+        # a color's plain code goes by share, and its code here by channel.
+        BY_CHANNEL_CODES = { black: 64, white: 65 }.freeze  # :nodoc:
+
+        # Which way a fade by channel counts its steps, kept only in a game that has one.
+        FORM = :__fade_form # :nodoc:
+        BY_FORM = 0         # :nodoc:
+        BACK_BY_FORM = 1    # :nodoc:
 
         FULL = 100.0 # :nodoc: The amount at which nothing of the picture shows through
 
@@ -108,7 +116,8 @@ module VBlank
         #
         # Call it once, at the moment the change begins. The picture is not redrawn and nothing is
         # lost. It is all still there under the colour, and `fade_in` brings it back untouched.
-        # Calling this again while a fade runs redirects it from where it is now.
+        # A second call while a fade runs turns it round from where it is, for both looks. A fade by
+        # channel that is turned round part way goes back over the steps that it came by.
         #
         # ```ruby
         # fade_out                                # to black, over half a second
@@ -135,18 +144,43 @@ module VBlank
         # fade_out inside: [0, 0, 240, 128]
         # ```
         #
+        # ### Channel by channel
+        #
+        # `by_channel: true` fades the way many console games do. Red, green and blue each move by
+        # the same number of their 31 steps, so toward white the bright colours arrive first, and
+        # toward black the dim ones do. `fade_in` brings the screen back the same way. It goes to
+        # black or white, and the whole screen.
+        #
+        # ```ruby
+        # fade_out :white, duration: 0.5, by_channel: true
+        # fade_out :white, frames: 31, by_channel: true    # or to the frame: each step shows once
+        # ```
+        #
+        # A game that wants a rhythm of its own moves the steps itself, with `fade`:
+        #
+        # ```ruby
+        # fade :white, by: step
+        # ```
+        #
+        # Only the Game Boy Color makes a fade by channel.
+        #
         # * `color` - the colour to fade toward. The default is black.
-        # * `frames:` - how long the fade takes, in frames. The default is 30.
-        # * `duration:` - how long it takes, in seconds, instead of `frames:`.
+        # * `duration:` - how long the fade takes, in seconds. The default is half a second.
+        # * `frames:` - how long it takes, in frames, instead of `duration:`.
         # * `under:` - a layer the fade sits under. The default is the whole screen.
         # * `inside:` - the rectangle `[x, y, width, height]` the fade is held to.
         # * `outside:` - the rectangle the fade leaves alone.
+        # * `by_channel:` - fade each of red, green and blue by steps. The default is false.
         #--
         # Black and white are a brightness change, which is what the kernel's `fade` is. Any other
         # colour is a `tint`, so each colour a game asks for earns a branch of its own.
         #++
-        def fade_out(color = :black, frames: nil, duration: nil, under: nil, inside: nil, outside: nil)
-          start_fade(color, FULL, frames, duration, under: under, rectangle: fade_rectangle(inside, outside))
+        def fade_out(color = :black, frames: nil, duration: nil, under: nil, inside: nil,
+                     outside: nil, by_channel: false)
+          refuse_unclear_by_channel!(:fade_out, by_channel)
+          start_fade(color, FULL, frames, duration, under: under,
+                                                    rectangle: fade_rectangle(inside, outside),
+                                                    by_channel: by_channel)
         end
 
         # Brings the screen back from a fade. It is the other half of `fade_out`, and the one that is
@@ -157,14 +191,30 @@ module VBlank
         #
         # ```ruby
         # fade_in                    # back the way it went out
-        # fade_in frames: 10         # back faster than it left
+        # fade_in duration: 0.2      # back faster than it left
+        # fade_in frames: 12         # or to the frame
         # ```
         #
+        # After a `fade_out` with `by_channel: true`, a `fade_in` with no colour comes back channel
+        # by channel. Where a game fades a colour by channel, a `fade_in` that names the colour says
+        # which look: `fade_in :white, by_channel: true` or `by_channel: false`.
+        #
         # * `color` - a colour. Leave it out to keep the current one.
-        # * `frames:` - how long it takes, in frames. Left out, it takes as long as the fade out did.
-        # * `duration:` - how long it takes, in seconds.
-        def fade_in(color = nil, frames: nil, duration: nil)
-          start_fade(color, 0.0, frames, duration, default: nil)
+        # * `duration:` - how long it takes, in seconds. Left out, it takes as long as the fade
+        #   out did.
+        # * `frames:` - how long it takes, in frames.
+        # * `by_channel:` - `true` or `false`, given with a colour only.
+        def fade_in(color = nil, frames: nil, duration: nil, by_channel: nil)
+          unless by_channel.nil?
+            refuse_unclear_by_channel!(:fade_in, by_channel)
+            refuse_by_channel_without_color!(by_channel) unless color
+          end
+          start_fade(color, 0.0, frames, duration, default: nil, by_channel: by_channel)
+          if color && by_channel.nil?
+            colors_faded_in_without_look << color
+            lines_faded_in_without_look << Messages::AuthorSource.at_author_line
+          end
+          nil
         end
 
         # Flashes the whole screen and lets it fall back, as the impact effect for a hit, a score or
@@ -179,19 +229,24 @@ module VBlank
         # flash_screen                            # a short white flash
         # flash_screen :black, frames: 4          # a blink instead
         # flash_screen :red                       # took damage
+        # flash_screen duration: 0.3, by_channel: true   # falls back channel by channel
         # ```
         #
         # * `color` - the colour to flash. The default is white.
-        # * `frames:` - how long the flash lasts, in frames. The default is 6.
-        # * `duration:` - how long it lasts, in seconds.
+        # * `duration:` - how long the flash lasts, in seconds.
+        # * `frames:` - how long it lasts, in frames. The default is 6.
         # * `under:` - a layer the flash sits under. The default is the whole screen.
         # * `inside:` - the rectangle the flash is held to.
         # * `outside:` - the rectangle the flash leaves alone.
-        def flash_screen(color = :white, frames: nil, duration: nil, under: nil, inside: nil, outside: nil)
+        # * `by_channel:` - fall back channel by channel, as `fade_out` tells. The default is false.
+        def flash_screen(color = :white, frames: nil, duration: nil, under: nil, inside: nil,
+                         outside: nil, by_channel: false)
+          refuse_unclear_by_channel!(:flash_screen, by_channel)
           state = screen_fade_state
           state[:level] = FULL # start full, so the first frame shown is the bright one
           start_fade(color, 0.0, frames, duration, default: FLASH_FRAMES, under: under,
-                                                   rectangle: fade_rectangle(inside, outside))
+                                                   rectangle: fade_rectangle(inside, outside),
+                                                   by_channel: by_channel)
         end
 
         # Reads how far the screen is faded right now: 0 is the picture as drawn and 100 is nothing
@@ -339,8 +394,10 @@ module VBlank
         # cannot make the next scene change a blink, nor a slow fade make a flash linger.
         #
         # +rectangle+ is `{ inside: [...] }` or `{ outside: [...] }`, the word `fade` is given.
-        def start_fade(color, target, frames, duration, default: DEFAULT_FRAMES, under: nil, rectangle: nil)
+        def start_fade(color, target, frames, duration, default: DEFAULT_FRAMES, under: nil,
+                       rectangle: nil, by_channel: nil)
           refuse_colored_fade_kept_in_place!(color, under, rectangle)
+          refuse_by_channel_beside!(color, under, rectangle, by_channel)
           # The same refusal `fade` makes, said here at the author's line rather than where the
           # routine's body is built.
           if (kept = rectangle || @fade_rectangle)
@@ -349,7 +406,12 @@ module VBlank
           set_fade_layer!(under) if under
           set_fade_rectangle!(rectangle) if rectangle
           state = screen_fade_state
-          state[:color] = fade_color_code(color) if color
+          if color
+            code = by_channel ? BY_CHANNEL_CODES.fetch(color) : fade_color_code(color)
+            state[:color] = code
+            fade_codes_written << code
+          end
+          @fade_counts ||= { form: var(FORM, BY_FORM, width: :byte) } if by_channel
           state[:target] = target
           if frames || duration || default
             state[:step] = FULL / fade_step_count(frames, duration, default)
@@ -385,12 +447,54 @@ module VBlank
             # runs, every color the game asked for is known and each has its branch.
             once_a_frame(ROUTINE) do
               amount = fade_amount(level)
+              refuse_fade_in_of_unsaid_look!
+              # A fade by channel has made the whole steps of 31 that its way holds: the level times
+              # 31, then divided by 100. The division is written as a shift by two and a multiply by
+              # 41 over 1024, which is exact for every number it can be given here, and keeps the
+              # division routine out of a game that divides nowhere else.
               if active == 1
-                if color == BLACK
-                  fade :black, amount_toward_black(amount), under: @fade_place, **(@fade_rectangle || {})
+                # The color starts as black's plain code. Where this routine has no branch for it,
+                # give it a by-channel code: the level is at nought then, where every code shows the
+                # picture as drawn, and the write is what lifts a `fade` line of the game's own.
+                unless fade_branch?(BLACK)
+                  color = fade_rest_code if color == BLACK
                 end
-                if color == WHITE
-                  fade :white, amount, under: @fade_place, **(@fade_rectangle || {})
+                # A fade by channel counts its steps one way going out (`by:`) and another
+                # coming back (`back_by:`), and the two are the same picture only at the ends. So
+                # the form changes there and nowhere else: a fade turned round part way goes back
+                # over the steps that it came by.
+                if fades_by_channel?
+                  @fade_counts[:form] = BY_FORM if level == 0.0
+                  @fade_counts[:form] = BACK_BY_FORM if level == FULL
+                end
+                if fade_branch?(BLACK)
+                  if color == BLACK
+                    fade :black, amount_toward_black(amount),
+                         under: @fade_place, **(@fade_rectangle || {})
+                  end
+                end
+                if fade_branch?(BY_CHANNEL_CODES[:black])
+                  if color == BY_CHANNEL_CODES[:black]
+                    if @fade_counts[:form] == BACK_BY_FORM
+                      fade :black, back_by: (((FULL - level) * Graphics::Color::CHANNEL_STEPS).to_i >> 2) * 41 >> 10
+                    else
+                      fade :black, by: ((level * Graphics::Color::CHANNEL_STEPS).to_i >> 2) * 41 >> 10
+                    end
+                  end
+                end
+                if fade_branch?(WHITE)
+                  if color == WHITE
+                    fade :white, amount, under: @fade_place, **(@fade_rectangle || {})
+                  end
+                end
+                if fade_branch?(BY_CHANNEL_CODES[:white])
+                  if color == BY_CHANNEL_CODES[:white]
+                    if @fade_counts[:form] == BACK_BY_FORM
+                      fade :white, back_by: (((FULL - level) * Graphics::Color::CHANNEL_STEPS).to_i >> 2) * 41 >> 10
+                    else
+                      fade :white, by: ((level * Graphics::Color::CHANNEL_STEPS).to_i >> 2) * 41 >> 10
+                    end
+                  end
                 end
                 fade_tint_colors.each_with_index do |tint_color, i|
                   tint tint_color, amount if color == FIRST_TINT + i
@@ -405,6 +509,88 @@ module VBlank
 
             { level: level, target: target, step: step, color: color, active: active }
           end
+        end
+
+        # Does the routine have a branch for +code+? A game that fades by channel nowhere has
+        # black's and white's, whichever colors it names. One that does has a branch for each code
+        # some line writes, and no other.
+        def fade_branch?(code)
+          return fade_codes_written.include?(code) if fades_by_channel?
+
+          code == BLACK || code == WHITE
+        end
+
+        def fades_by_channel?
+          BY_CHANNEL_CODES.values.any? { |code| fade_codes_written.include?(code) }
+        end
+
+        # A by-channel code this routine has a branch for, in a game that fades by channel.
+        def fade_rest_code = BY_CHANNEL_CODES.values.find { |code| fade_codes_written.include?(code) }
+
+        # The color codes the game's lines write. An Array, not a Set: the compiler walks this pack
+        # as game code, and game code has no Set.
+        def fade_codes_written
+          @fade_codes_written ||= []
+        end
+
+        # The colors a `fade_in` names with no `by_channel:`.
+        def colors_faded_in_without_look
+          @colors_faded_in_without_look ||= []
+        end
+
+        # Where each of those was written, in the same order: the refusal comes when the routine is
+        # built, which is long after that line.
+        def lines_faded_in_without_look
+          @lines_faded_in_without_look ||= []
+        end
+
+        def refuse_by_channel_without_color!(by_channel)
+          raise ArgumentError, "`fade_in` takes `by_channel:` only with a color. With no color it " \
+                               "comes back the way the screen went out. To fix this, leave out " \
+                               "`by_channel:`, or name the color, as in " \
+                               "`fade_in :white, by_channel: #{by_channel}`."
+        end
+
+        # A `fade_in` that names a color and no look cannot be guessed where the game fades that
+        # color by channel.
+        def refuse_fade_in_of_unsaid_look!
+          color = COLORS.keys.find do |each|
+            colors_faded_in_without_look.include?(each) &&
+              fade_codes_written.include?(BY_CHANNEL_CODES[each])
+          end
+          return unless color
+
+          raise ArgumentError, "`fade_in :#{color}` gives no `by_channel:`, and this game also fades " \
+                               ":#{color} by channel. To fix this, give `by_channel: true` or " \
+                               "`by_channel: false`, or leave out the color." \
+                               "#{lines_faded_in_without_look[colors_faded_in_without_look.index(color)]}"
+        end
+
+        def refuse_unclear_by_channel!(verb, by_channel)
+          # Asked by class, which is settled while the game is built: a comparison of a number
+          # the game works out would itself be worked out as the game runs.
+          return if by_channel.is_a?(TrueClass) || by_channel.is_a?(FalseClass)
+
+          given = Messages::PlainWords.words_for_given(by_channel)
+          raise ArgumentError, "`#{verb}` takes `by_channel: true or false`, written in the game. You " \
+                               "gave #{given}. To fix this, write true or false.#{Messages::AuthorSource.at_author_line}"
+        end
+
+        # A fade by channel reaches every color on the screen, and goes to black or white alone. A
+        # game has one screen fade, so a place given by any verb is every verb's.
+        def refuse_by_channel_beside!(color, under, rectangle, by_channel)
+          if by_channel && color && !COLORS.key?(color)
+            raise ArgumentError, "A fade with `by_channel: true` goes to black or white, and " \
+                                 "this one goes to #{color.inspect}. To fix this, give :black or " \
+                                 ":white, or remove `by_channel:`."
+          end
+          held = under || @fade_place || rectangle || @fade_rectangle
+          return unless held && (by_channel || fades_by_channel?)
+
+          word = under || @fade_place ? "under:" : "#{(rectangle || @fade_rectangle).keys.first}:"
+          raise ArgumentError, "A fade with `by_channel: true` is of the whole screen, and this " \
+                               "game also has `#{word}` on its screen fade. To fix this, remove " \
+                               "`#{word}`, or remove `by_channel:`."
         end
 
         # What the ramp hands to `fade`: the level with its fraction, when the game has a
