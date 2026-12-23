@@ -138,7 +138,8 @@ class TestCameraOverPainted < Minitest::Test
     end
     i = game_player.run(prog)
 
-    assert_equal i.screen.pixel(i.screen.width - 1, 0), i.screen.pixel(0, 0), "faded black, both past an edge"
+    past_right = i.screen.pixel(i.screen.width - 1, 100)
+    assert_equal past_right, i.screen.pixel(0, 0), "past the right edge and past the top, faded the same"
     refute_equal BLACK, i.screen.pixel(0, 0)
   end
 
@@ -232,6 +233,40 @@ class TestCameraOverPainted < Minitest::Test
         mode = 1 if pass == 5
         mode = 0 if pass == 10
         halt if pass >= 15
+      end
+    end
+
+    game_player.run(prog)
+  end
+
+  # A scene that changes the kind of screen (one page or two), in a pass that puts the camera
+  # back before the change and moves it again after: each pass still ends with the picture shown
+  # from where the camera then is.
+  def test_the_camera_put_back_before_a_change_of_screen_and_moved_after_it
+    prog = program do
+      mode = var :mode, 0
+      pass = var :pass, 0
+      scene :title do
+        screen :bitmap, tear_free: true
+        clear_screen :green
+        fill_rect pass * 5, 40, 20, 20, :red
+      end
+      scene :field do
+        screen :bitmap
+        clear_screen :blue
+        fill_rect pass * 5, 40, 20, 20, :red
+      end
+      game_loop do
+        camera 0, 0
+        case mode
+        when 0 then call :title
+        when 1 then call :field
+        end
+        pass += 1
+        camera pass, 0 - pass
+        mode = 1 if pass == 5
+        mode = 0 if pass == 9
+        halt if pass >= 14
       end
     end
 

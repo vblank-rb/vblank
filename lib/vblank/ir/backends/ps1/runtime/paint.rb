@@ -666,15 +666,11 @@ module VBlank
               asm.jal("rt_draw_list_finish")
               asm.lw(:ra, 0, :sp)
               asm.addiu(:sp, :sp, 4)
-              asm.jr(:ra) if shown_apart
-              if from == :camera
-                # With the camera off the drawn page the pass's copy is what shows, so the page
-                # shown waits for it.
-                asm.lw(:t3, at.call(CAMERA_X), :gp)
-                asm.lw(:t2, at.call(CAMERA_Y), :gp)
-                asm.or(:t3, :t3, :t2)
-                asm.bne(:t3, :zero, "rt_paint_screen_same") { asm.move(:t3, :zero) }
-              end
+              # A screen shown from pages of its own changes the page shown only as a pass ends.
+              # So does one in a game with a camera, which may move it later in the pass: shown
+              # now, the drawn page would be seen unmoved, and the next copy would go over the
+              # page still on the screen.
+              asm.jr(:ra) unless from == :drawn
               # Show the page whose top line is in t0, and whose column is in t3 in a game with a
               # camera alone.
               asm.label("rt_paint_show_t0")
