@@ -207,12 +207,14 @@ class TestPackCache < Minitest::Test
       walls = nil
       said = warnings_from do
         held = nil
-        walls = cached_walls(cache, unpacking) do
+        made = cache.pack(unpacking, sha1: CACHED_SHA1, build_version: "1") do |path|
           cached_walls(cache, unpacking) { "short" }
           held = File.open(kept_entries(folder).fetch(0), "rb")
+          Pack.holding({ walls: "walls much longer than the other's" }, sha1: CACHED_SHA1, build_version: "1").write(path)
+          # Only once this build's own entry is written, which needs the folder too.
           File.chmod(0o555, folder)
-          "walls much longer than the other's"
         end
+        walls = made.bytes_of(:walls)
       ensure
         held&.close
         File.chmod(0o755, folder)
