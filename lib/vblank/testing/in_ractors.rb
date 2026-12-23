@@ -16,7 +16,9 @@ module VBlank
     # one, and a test that reaches state the whole process shares is reported rather than tolerated.
     # The Rakefile does its half (RactorSettings). Including this:
     #
-    # - hands every test class to the pool (minitest runs a class serially until it asks not to);
+    # - hands every test class to the pool on a run in Ractors (minitest runs a class serially until it
+    #   asks not to). Any other run plays one test at a time: minitest's own pool is threads, and
+    #   threads share what VBlank keeps for each Ractor, so tests side by side there spoil each other's;
     # - freezes every fixture a test class keeps in a constant, all the way down (FrozenConstants);
     # - gives each class `read_once(name) { ... }`, a fixture made once in each Ractor, for what
     #   cannot be frozen or must stay with the core that made it (a file handle, a booted console).
@@ -56,7 +58,7 @@ module VBlank
         test_class.extend(FrozenConstants)
         test_class.extend(ShareableMethods)
         test_class.extend(ReadOnce)
-        test_class.parallelize_me!
+        test_class.parallelize_me! if RACTOR_RUN
       end
 
       # Every method a test class makes from a block, tests written in a loop above all

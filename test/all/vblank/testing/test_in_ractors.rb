@@ -14,6 +14,27 @@ class TestInRactors < Minitest::Test
 
   private def fixture_holder = Class.new.extend(VBlank::Testing::InRactors::FrozenConstants)
 
+  RUN_ORDER_SCRIPT = <<~RUBY
+    require "minitest"
+    require "vblank/testing/in_ractors"
+    class Example < Minitest::Test
+      include VBlank::Testing::InRactors
+    end
+    print Example.run_order
+  RUBY
+
+  private def run_order_of_a_test_class(*options)
+    environment = { "MT_RACTOR" => nil, "MT_CPU" => "4" }
+    IO.popen([environment, Gem.ruby, "-I", VBlank.root.join("lib").to_s, "-e", RUN_ORDER_SCRIPT, "--", *options], &:read)
+  end
+
+  # Threads of one Ractor share what VBlank keeps for that Ractor, so only a run in Ractors plays
+  # tests side by side.
+  def test_a_run_without_ractors_plays_one_test_at_a_time
+    assert_equal "random", run_order_of_a_test_class
+    assert_equal "parallel", run_order_of_a_test_class("--ractor")
+  end
+
   def test_a_fixture_in_a_constant_is_frozen_all_the_way_down
     holder = fixture_holder
     holder.const_set(:ROWS, [+"####", { colors: [+"red"] }])
