@@ -12,9 +12,9 @@ require "rbconfig"
 class InterruptibleCommand
   WINDOWS = Gem.win_platform?
   RUBY_PROGRAM = RbConfig.ruby.freeze
-  PROGRAM = __FILE__.dup.freeze
-  PRESS = "press\n"
-  LEFT_RUNNING = 3 # the Windows program's exit status when something the command started outlived it
+  CONSOLE_HELPER_FILE = __FILE__.dup.freeze
+  CTRL_C_REQUEST_LINE = "press\n"
+  LEFT_RUNNING_EXIT_STATUS = 3 # the Windows program's exit status when something the command started outlived it
 
   attr_reader :pid
 
@@ -22,7 +22,7 @@ class InterruptibleCommand
   def initialize(argv, dir:, out:, env: {})
     if WINDOWS
       presses, @presses = IO.pipe
-      @pid = spawn(env, RUBY_PROGRAM, PROGRAM, *argv, chdir: dir, in: presses, out: out, err: out)
+      @pid = spawn(env, RUBY_PROGRAM, CONSOLE_HELPER_FILE, *argv, chdir: dir, in: presses, out: out, err: out)
       presses.close
     else
       @pid = spawn(env, *argv, chdir: dir, out: out, err: out, pgroup: true)
@@ -33,7 +33,7 @@ class InterruptibleCommand
   def press_ctrl_c
     return Process.kill("INT", -@pid) unless WINDOWS
 
-    @presses.write(PRESS)
+    @presses.write(CTRL_C_REQUEST_LINE)
     @presses.flush
   end
 
@@ -47,7 +47,7 @@ class InterruptibleCommand
   def wait = Process.wait2(@pid).last
 
   # Whether anything the command started is still running, asked once the command has ended. On
-  # Windows the exit status has said so already (LEFT_RUNNING).
+  # Windows the exit status has said so already (LEFT_RUNNING_EXIT_STATUS).
   def left_running?
     return false if WINDOWS
 
@@ -70,7 +70,7 @@ class InterruptibleCommand
   end
 
   # The Windows program: runs +argv+ on a new console with no window, presses Ctrl-C there for each
-  # PRESS line it reads, and exits as the command did, or with LEFT_RUNNING.
+  # CTRL_C_REQUEST_LINE it reads, and exits as the command did, or with LEFT_RUNNING_EXIT_STATUS.
   def self.press_ctrl_c_for(argv)
     require "fiddle"
     console = WindowsConsole.new
@@ -81,7 +81,7 @@ class InterruptibleCommand
     console.ignore_ctrl_c(false)
     pid = Process.spawn(*argv, in: File::NULL, out: out, err: err)
     console.ignore_ctrl_c(true)
-    Thread.new { console.press_ctrl_c while $stdin.gets == PRESS }
+    Thread.new { console.press_ctrl_c while $stdin.gets == CTRL_C_REQUEST_LINE }
     status = Process.wait2(pid).last
     left = console.ids_still_running
     return exit(status.exitstatus || 1) if left.empty?
@@ -90,14 +90,14 @@ class InterruptibleCommand
     # command's own id can find them.
     console.end_processes(left)
     out.puts "left running after the command ended, and ended now: #{left.size}"
-    exit(LEFT_RUNNING)
+    exit(LEFT_RUNNING_EXIT_STATUS)
   end
 
   # The few calls of Windows' own that a console of its own takes.
   class WindowsConsole
-    NO_WINDOW = 2 # ALLOC_CONSOLE_MODE_NO_WINDOW
+    ALLOC_CONSOLE_MODE_NO_WINDOW = 2
     CTRL_C_EVENT = 0
-    MOST_COUNTED = 64 # processes of the console read back at once
+    MOST_CONSOLE_PROCESSES_LISTED = 64
 
     def initialize
       @kernel32 = Fiddle.dlopen("kernel32")
@@ -106,7 +106,7 @@ class InterruptibleCommand
     def open_without_window
       call("FreeConsole", [], [])
       begin
-        options = [NO_WINDOW, 0, 0].pack("llL") # ALLOC_CONSOLE_OPTIONS
+        options = [ALLOC_CONSOLE_MODE_NO_WINDOW, 0, 0].pack("llL") # ALLOC_CONSOLE_OPTIONS
         result = Fiddle::Pointer.malloc(4, Fiddle::RUBY_FREE)
         failed = call("AllocConsoleWithOptions", [Fiddle::TYPE_VOIDP, Fiddle::TYPE_VOIDP], [options, result]) != 0
       rescue Fiddle::DLError # a Windows from before 11 24H2, which shows the window
@@ -123,12 +123,15 @@ class InterruptibleCommand
 
     # The ids of the console's processes besides this one, once they have had a while to end.
     def ids_still_running
-      buffer = Fiddle::Pointer.malloc(4 * MOST_COUNTED, Fiddle::RUBY_FREE)
+      buffer = Fiddle::Pointer.malloc(4 * MOST_CONSOLE_PROCESSES_LISTED, Fiddle::RUBY_FREE)
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 10
       loop do
-        count = call("GetConsoleProcessList", [Fiddle::TYPE_VOIDP, Fiddle::TYPE_INT], [buffer, MOST_COUNTED])
+        count = call("GetConsoleProcessList", [Fiddle::TYPE_VOIDP, Fiddle::TYPE_INT],
+                     [buffer, MOST_CONSOLE_PROCESSES_LISTED])
         # Windows writes no id at all into a list too short for them.
-        raise "more than #{MOST_COUNTED} processes on the console" if count > MOST_COUNTED
+        if count > MOST_CONSOLE_PROCESSES_LISTED
+          raise "more than #{MOST_CONSOLE_PROCESSES_LISTED} processes on the console"
+        end
 
         others = buffer[0, 4 * count].unpack("L*") - [Process.pid]
         return others if others.empty? || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
