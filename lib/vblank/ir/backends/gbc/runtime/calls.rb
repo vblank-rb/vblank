@@ -8,9 +8,10 @@ module VBlank
           # How the game's code and the runtime call each other.
           #
           # A runtime routine taking numbers finds them on the stack: the game pushes each, the first
-          # deepest, and calls, so the last is just past the return address. The routine copies them
-          # into the processor's quick memory (Memory#args) with rt_take_args and reads them from
-          # there; the game takes them off the stack again afterwards. Number +i+ of +n+ is at
+          # deepest, and calls, so the last is just past the return address, or further past it
+          # for a routine called far in a bank of the cartridge (Calls.args_at). The routine copies
+          # them into the processor's quick memory (Memory#args) with rt_take_args and reads them
+          # from there; the game takes them off the stack again afterwards. Number +i+ of +n+ is at
           # args + 4 × (n - 1 - i), lowest byte first (see Calls.arg).
           #
           # A routine of the game's may be in any bank of the cartridge, so one in another bank than
@@ -21,6 +22,14 @@ module VBlank
           # memory (Memory::CURRENT_BANK), since the controller that switches banks cannot be read.
           module Calls
             module_function
+
+            # How far above the stack pointer the numbers handed to a runtime routine start: past
+            # the return address for a plain call, and past that, the far call's own return and the
+            # bank it saved for a routine called in a bank of the cartridge (rt_far_call_de).
+            def args_at(far:) = far ? FAR_ARGS_AT : ARGS_AT
+
+            ARGS_AT = 2
+            FAR_ARGS_AT = 6
 
             # Where number +i+ of +n+ handed to a runtime routine is, once rt_take_args has run.
             def arg(memory, i, n) = memory.args + (4 * (n - 1 - i))

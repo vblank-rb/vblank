@@ -23,7 +23,14 @@ module VBlank
             SIZE = 0x8000
             BANK_SIZE = 0x2000
 
+            # The labels of save memory's routines, the block moves of a list among them
+            # (Lists#emit_save_moves).
+            LABELS = /\Art_save_/
+
             module_function
+
+            # Whether +name+ is one of them, so is kept where they are (Runtime.sections).
+            def routine?(name) = name.match?(LABELS)
 
             # The save memory's bank A in view: through rt_ram_bank in a game that runs the
             # cartridge's motor from the same register, so the motor stays as it stands
@@ -47,13 +54,14 @@ module VBlank
               asm.add_hl(:de)
             end
 
-            def emit(asm, memory)
+            # +args_at+ is where the routines' numbers are on the stack (Calls.args_at).
+            def emit(asm, memory, args_at: Calls::ARGS_AT)
               h = Console::GBCHardware
               arg2 = ->(i) { Calls.arg(memory, i, 2) }
               arg3 = ->(i) { Calls.arg(memory, i, 3) }
 
               asm.label("rt_save_read") # (at, width)
-              asm.load_hl_sp(2)
+              asm.load_hl_sp(args_at)
               asm.load(:b, 8)
               asm.call("rt_take_args")
               asm.load(:de, arg2.call(0))
@@ -81,7 +89,7 @@ module VBlank
               asm.jump("rt_load32")
 
               asm.label("rt_save_write") # (at, value, width)
-              asm.load_hl_sp(2)
+              asm.load_hl_sp(args_at)
               asm.load(:b, 12)
               asm.call("rt_take_args")
               asm.load(:de, arg3.call(0))
@@ -116,7 +124,7 @@ module VBlank
               left = memory.args + 24 # 16 bits: the bytes left after the run under way
               stop = memory.args + 26 # the place's low byte where the run under way stops
               asm.label("rt_save_sum")
-              asm.load_hl_sp(2)
+              asm.load_hl_sp(args_at)
               asm.load(:b, 8)
               asm.call("rt_take_args")
               asm.load(:de, arg2.call(0))

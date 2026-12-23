@@ -154,10 +154,11 @@ module VBlank
         # What one try at a build keeps in the cartridge's banks rather than the part always in view
         # (#roomier_view): its songs' notes, its sprites' tables of poses, its backgrounds' tables of
         # colours, every table of its own at least +banked_table_bytes+ long, its sound effects,
-        # the indexes that record where each thing is, and its walk of the colours
-        # (Runtime::Picture#emit_tint). Each but the last is Lowering's setting of the same name.
+        # the indexes that record where each thing is, and the routines of the runtime's that can
+        # go: its walk of the colours and its save routines (Runtime.sections). Each is Lowering's
+        # setting of the same name.
         ViewSettings = Data.define(:banked_songs, :bank_pose_tables, :bank_background_colors, :banked_table_bytes,
-                                   :effects_in_banks, :indexes_in_banks, :bank_color_walk) do
+                                   :effects_in_banks, :indexes_in_banks, :bank_runtime_routines) do
           # Everything in view that can be: a game that fits so builds the bytes it always has.
           def self.first = new(false, false, false, Lowering::BANKED_TABLE_BYTES, false, false, false)
         end
@@ -249,10 +250,11 @@ module VBlank
           when Linker::FrameworkFillsView
             # Nothing else here shrinks the framework's own code, so go straight to what does.
             lowering = try.made.lowering
-            if lowering.walks_colors? && !settings.view.bank_color_walk
-              settings.with(view: settings.view.with(bank_color_walk: true))
+            if lowering.movable_runtime_routines? && !settings.view.bank_runtime_routines
+              settings.with(view: settings.view.with(bank_runtime_routines: true))
             elsif !(settings.view.effects_in_banks || lowering.music.effects.empty?)
-              settings.with(view: ViewSettings.first.with(effects_in_banks: true, bank_color_walk: lowering.walks_colors?))
+              movable = lowering.movable_runtime_routines?
+              settings.with(view: ViewSettings.first.with(effects_in_banks: true, bank_runtime_routines: movable))
             end
           when Linker::TooBigForView
             view = roomier_view(settings.view, try.made, error.needed)
@@ -263,8 +265,15 @@ module VBlank
         # The part of the cartridge always in view is 16384 bytes, and a game that does not fit there
         # is built again keeping more of itself in the banks, in this order (#next_view):
         #
-        # 1. Its walk of the colours, which costs a far call on a pass a fade moves and nothing on
-        #    any other read.
+        # 1. Its walk of the colours and its save routines (Runtime.sections), which cost a far call
+        #    each time one is called: the walk on a pass a fade moves, a save routine on each save,
+        #    load and read of save memory. Saves and loads are seldom, but a game that reads a
+        #    record's saved value on each pass pays the far call on each pass. A save_var is read
+        #    from its copy in work memory, and reading it costs nothing more, but each change of one
+        #    is written to save memory at once, so a game that changes one on every pass pays the
+        #    far call on every pass. A game has either kind of routine, both or neither, and they go
+        #    in one step: the far call is small beside the work each routine does, and two steps
+        #    would be two more tries.
         # 2. Its songs' notes (GBC::Music#sections).
         # 3. Its sprites' tables of poses in each list (Lowering::Picture).
         # 4. The tables of what its backgrounds' palettes show at each step of a fade.
@@ -273,8 +282,8 @@ module VBlank
         #    most room and play a little slower, so a game that fits without them keeps its bytes.
         # 7. Everything at once, and the indexes too.
         #
-        # A game whose framework code alone fills the part has less to move. Its walk of the colours
-        # goes to a bank first, and then its sound effects, which alone make that code grow
+        # A game whose framework code alone fills the part has less to move. Those routines of the
+        # runtime's go to a bank first, and then its sound effects, which alone make that code grow
         # (#settings_after).
         #
         # Each step costs the game a little speed, so the build takes the first that fits. But a try
@@ -289,15 +298,16 @@ module VBlank
         def roomier_view(view, lowered, needed)
           music = lowered.lowering.music
           spans = in_view_spans(lowered.sections)
-          walks = lowered.lowering.walks_colors?
-          following = ->(step) { next_view(step, songs: music.any?, effects: music.effects.any?, walks: walks) }
+          routines = lowered.lowering.movable_runtime_routines?
+          following = ->(step) { next_view(step, songs: music.any?, effects: music.effects.any?, routines: routines) }
           BuildTries.first_step_not_ruled_out(following.call(view), following: following) do |step|
             needed - bytes_moved_by(view, step, spans, lowered.lowering) > Linker::BANK_SIZE
           end
         end
 
         # The step after +view+ (#roomier_view), nil after the last: for a game with +songs+ and
-        # sound +effects+, one that fades or tints (+walks+).
+        # sound +effects+, one with +routines+ of the runtime's that can go to a bank
+        # (Lowering#movable_runtime_routines?).
         #
         # The last way to fit the part always in view: everything kept in the banks that the build
         # can keep there — its songs' notes, its sound effects, its sprites' pose tables, its fades'
@@ -311,8 +321,8 @@ module VBlank
         # picture, a screen's tiles or its colours are), or sits in the bank of the code that reads
         # it (Lowering#routine_data_label). A game whose sprites borrow the eight lists has each
         # scene number its own, so a screen's lists are kept with it in a bank as well (#lower).
-        def next_view(view, songs:, effects:, walks:)
-          return view.with(bank_color_walk: true) if walks && !view.bank_color_walk
+        def next_view(view, songs:, effects:, routines:)
+          return view.with(bank_runtime_routines: true) if routines && !view.bank_runtime_routines
 
           smaller = Lowering::SMALLER_BANKED_TABLE_BYTES.find { |bytes| bytes < view.banked_table_bytes }
           if view.bank_background_colors && !smaller
@@ -322,7 +332,7 @@ module VBlank
             return ViewSettings.new(banked_songs: songs, bank_pose_tables: true, bank_background_colors: true,
                                     banked_table_bytes: Lowering::SMALLER_BANKED_TABLE_BYTES.min,
                                     effects_in_banks: view.effects_in_banks, indexes_in_banks: true,
-                                    bank_color_walk: walks)
+                                    bank_runtime_routines: routines)
           end
 
           moves_songs = songs && !view.banked_songs
@@ -343,7 +353,9 @@ module VBlank
           return Float::INFINITY if later.indexes_in_banks != view.indexes_in_banks
 
           moved = 0
-          moved += spans.sum(COLOR_WALK) if later.bank_color_walk && !view.bank_color_walk
+          if later.bank_runtime_routines && !view.bank_runtime_routines
+            moved += spans.sum(COLOR_WALK) + spans.sum(Runtime::Saving::LABELS)
+          end
           if later.banked_songs && !view.banked_songs
             # Each part's entry keeps the bank its notes went to: a byte more in view.
             moved += spans.sum(SONG_NOTES) - spans.count(SONG_PARTS)
@@ -409,7 +421,8 @@ module VBlank
                                            bank_background_colors: view.bank_background_colors,
                                            banked_table_bytes: view.banked_table_bytes,
                                            effects_in_banks: view.effects_in_banks,
-                                           indexes_in_banks: view.indexes_in_banks, cache: cache)
+                                           indexes_in_banks: view.indexes_in_banks, cache: cache,
+                                           bank_runtime_routines: view.bank_runtime_routines)
           # The runtime's places first, so they are in the half of work memory always in view.
           Runtime.reserve(memory, art: lowering.art, effects: lowering.music.effects, songs: lowering.music.any?,
                                   together: lowering.groups_up_together?,
@@ -445,7 +458,7 @@ module VBlank
                                              fills: lowering.fills_lists?, queues: lowering.keeps_queues?,
                                              half_queues: lowering.keeps_half_queues?,
                                              queue_sets: lowering.sets_queue_items?(1), half_queue_sets: lowering.sets_queue_items?(2),
-                                             saves: SaveLayout.named_by?(program), save_list_moves: lowering.moves_lists_to_save?,
+                                             saves: lowering.saves?, save_list_moves: lowering.moves_lists_to_save?,
                                              list_packs: lowering.packs_lists?,
                                              sprites_over_picture: IR::SpritesOverPicture.any?(program),
                                              indexes_in_banks: view.indexes_in_banks,
@@ -455,7 +468,7 @@ module VBlank
                                              far_words: lowering.reads_far_words?,
                                              far_copies: lowering.bank_copy_form,
                                              walks_by_share: lowering.walks_by_share?,
-                                             bank_color_walk: view.bank_color_walk,
+                                             bank_runtime_routines: view.bank_runtime_routines,
                                              walks_colors: lowering.walks_colors?, channel_fades: lowering.fades_by_channel?,
                                              sprite_roles: lowering.sprite_roles,
                                              shadow_map: lowering.shadow_map?,

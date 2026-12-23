@@ -252,6 +252,8 @@ module VBlank
           # +effects_in_banks+ keeps its sound effects there too (GBC::Music#effects_in_banks?), and
           # +indexes_in_banks+ the tables that give where each song, picture, screen and routine is
           # (GBC#roomier_view).
+          # +bank_runtime_routines+ keeps the save routines in a bank, and calls them far
+          # (#runtime_call).
           # +cache+ holds what is worked out from +program+ alone, kept from one try at a build to
           # the next (BuildCache): nothing in it depends on how this one is built.
           # +scene_pictures+ marks that each scene brings its own sprite pictures in (Art::TooManySpriteTiles),
@@ -260,11 +262,13 @@ module VBlank
           def initialize(program, memory:, lends_sprite_colors: false, tile_rooms: false, room_colors: false,
                          banked_songs: false, bank_pose_tables: false, bank_background_colors: false,
                          scene_pictures: false, banked_table_bytes: BANKED_TABLE_BYTES, effects_in_banks: false,
-                         indexes_in_banks: false, cache: BuildCache.for(GBC, program), blank_first_held: false)
+                         indexes_in_banks: false, cache: BuildCache.for(GBC, program), blank_first_held: false,
+                         bank_runtime_routines: false)
             @program = program
             @blank_first_held = blank_first_held
             @effects_in_banks = effects_in_banks
             @indexes_in_banks = indexes_in_banks
+            @bank_runtime_routines = bank_runtime_routines
             @banked_table_bytes = banked_table_bytes
             @cache = cache
             @plans_scene_pictures = scene_pictures
@@ -458,6 +462,12 @@ module VBlank
           # Whether the game moves a whole list to or from save memory, so wants the routines that do
           # it as a block (Runtime::Lists#emit_save_moves).
           def moves_lists_to_save? = SaveListMoves.moved_in?(@program)
+
+          # Whether the game reads or writes save memory, so carries Runtime::Saving's routines.
+          def saves? = SaveLayout.named_by?(@program)
+
+          # Whether it has routines of the runtime's that can be kept in a bank (Runtime.sections).
+          def movable_runtime_routines? = walks_colors? || saves?
 
           # Whether the game copies a list's items into a list of bytes as one run, so wants the
           # routine that does it (Runtime::Lists#emit_list_pack).
@@ -3472,10 +3482,17 @@ module VBlank
           def point_hl((kind, at)) = kind == :stack ? @asm.load_hl_sp(0) : @asm.load(:hl, at)
 
           # A runtime routine taking +args+, each pushed in order, the first deepest: the routine finds
-          # the last of them just past its return address.
+          # the last of them just past its return address, or past the far call's own as well where
+          # the routine is in a bank (Runtime::Calls.args_at).
           def runtime_call(name, args)
             args.each { |arg| push_value(arg) }
-            @asm.call(name)
+            # A save routine kept in a bank is always called far: it reads its numbers off the
+            # stack at the far call's distance (Runtime::Calls.args_at).
+            if @bank_runtime_routines && Runtime::Saving.routine?(name)
+              @asm.call_far(name)
+            else
+              @asm.call(name)
+            end
             bytes = args.length * 4
             while bytes.positive?
               step = [bytes, 124].min

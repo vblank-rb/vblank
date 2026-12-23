@@ -320,6 +320,15 @@ module VBlank
             @fixups << Fixup.new(offset: at, kind: :call_in_view, label: label.to_s, plus: 0, weight: @call_weight)
           end
 
+          # The far call that is never made a plain one, for a routine that reads numbers off the
+          # stack: they are further down after a far call than after a CALL (Calls.args_at), so
+          # it has to be called the same way from every bank, its own included.
+          def call_far(label)
+            call(FAR_CALL)
+            data_bank_of(label)
+            data_words(label)
+          end
+
           # The runtime's far call (Runtime::Calls) that #call_banked writes.
           FAR_CALL = "rt_far_call"
 

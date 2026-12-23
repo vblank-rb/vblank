@@ -44,13 +44,15 @@ module VBlank
             # +queues+ that it pushes bytes or takes from a front (Lowering#keeps_queues?), and
             # +half_queues+ that it pushes onto a list of halves or takes from one's front
             # (Lowering#keeps_half_queues?). +far_copies+ is the copy it carries to fill a list from
-            # a table kept in the banks, or nil (Lowering#bank_copy_form).
+            # a table kept in the banks, or nil (Lowering#bank_copy_form). +save_asm+ is the section
+            # the block moves to and from save memory are in, when not +asm+, and +save_args_at+
+            # where their numbers are on the stack (Calls.args_at).
             def emit(asm, memory, fills: false, queues: false, half_queues: false, save_moves: false, packs: false, queue_sets: false,
-                     half_queue_sets: false, far_copies: nil)
+                     half_queue_sets: false, far_copies: nil, save_asm: nil, save_args_at: Calls::ARGS_AT)
               q = Quick.for(memory)
               emit_helpers(asm, memory, q)
               emit_routines(asm, memory, q, fills, far_copies)
-              emit_save_moves(asm, memory, q) if save_moves
+              emit_save_moves(save_asm || asm, memory, q, save_args_at) if save_moves
               emit_list_pack(asm, memory, q) if packs
               widths = NARROW_WIDTHS.keys.select { |width| width == 1 ? queues : half_queues }
               emit_queue_routines(asm, memory, q, widths) if widths.any?
@@ -271,8 +273,8 @@ module VBlank
               end
             end
 
-            def emit_args_read(asm, count)
-              asm.load_hl_sp(2)
+            def emit_args_read(asm, count, at: Calls::ARGS_AT)
+              asm.load_hl_sp(at)
               asm.load(:b, 4 * count)
               asm.call("rt_take_args")
             end
@@ -1158,12 +1160,12 @@ module VBlank
             # is a ring, so its oldest item can be in any slot: the copy starts there and comes
             # round to the first slot where the ring ends. The bytes are written in rising order,
             # as the writes one at a time were, so a power cut leaves what it left then.
-            def emit_save_moves(asm, memory, q)
+            def emit_save_moves(asm, memory, q, args_at)
               sram_end = (Console::GBCHardware::SRAM + Saving::BANK_SIZE) >> 8
               ring_end = memory.args + 24 # where the list's slots end, for the store
 
               asm.label("rt_save_load_list")
-              emit_args_read(asm, 3)
+              emit_args_read(asm, 3, at: args_at)
               count = arg(memory, 2, 3)
               asm.load(:a, arg_at(memory, 0, 3))
               asm.call("rt_list_open")
@@ -1219,7 +1221,7 @@ module VBlank
               asm.jump("rt_save_off")
 
               asm.label("rt_save_store_list")
-              emit_args_read(asm, 2)
+              emit_args_read(asm, 2, at: args_at)
               asm.load(:a, arg_at(memory, 0, 2))
               asm.call("rt_list_open")
               # The bytes to write, a 32-bit number as rt_save_at takes one: the length × the width.

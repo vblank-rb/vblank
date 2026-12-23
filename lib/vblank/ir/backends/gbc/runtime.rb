@@ -154,8 +154,9 @@ module VBlank
           # (Lowering#clamps_outside?), +clamps_to_floor+ that it holds one at a floor alone
           # (Lowering#clamps_to_floor?). +far_words+ means it reads a picked cell from a banked table
           # (Lowering#reads_far_words?). +far_copies+ is the copy it carries to fill a list from a
-          # table kept in the banks, or nil (Lowering#bank_copy_form). +bank_color_walk+ means its
-          # walk of the colours is kept in a bank and called there (GBC#roomier_view).
+          # table kept in the banks, or nil (Lowering#bank_copy_form). +bank_runtime_routines+
+          # means its walk of the colours and its save routines are kept in a bank and called there
+          # (GBC#roomier_view).
           # +walks_by_share+ means a fade or a tint of it moves by a share (Lowering#walks_by_share?).
           # +walks_colors+ is as for #reserve. +sprite_roles+ is how many
           # bytes of a sprite's on, scene and pose it reads (GBC::NarrowVariables::Roles), whole when none.
@@ -172,14 +173,21 @@ module VBlank
                        sprites_over_picture: false, indexes_in_banks: false, byte_divides: false, saves: false, save_list_moves: false, list_packs: false,
                        clamps_outside: false, clamps_to_floor: false, far_words: false, walks_colors: false, channel_fades: false,
                        sprite_roles: nil, shadow_map: false, drops_cells: false, rects_by_edges: false, rects_by_size: false, far_copies: nil,
-                       walks_by_share: false, bank_color_walk: false)
+                       walks_by_share: false, bank_runtime_routines: false)
             # A game whose songs are kept in banks notes every bank the runtime puts in view, for the
             # music player to put back (SM83#select_rom_bank, Music::BANK_NOTED); one that plays a
             # recording writes down every bank put in view, for the timer to put back (Runtime::Clips).
             shown = memory[Clips::SHOWN] if Clips.any?(memory)
             asm = SM83.new("runtime", home: :fixed, **bank_switch_notes(memory))
             aside = SM83.new("boot_aside", home: :banked) if DriverTimer.requests?(memory)
-            walk = SM83.new("color walk", home: :banked) if bank_color_walk && walks_colors
+            # The routines of the runtime that a game too big for the part always in view keeps in
+            # a bank (GBC#roomier_view). A routine may go here only if it leaves the window into the
+            # banks alone (it switches no ROM bank, and reads no bank but its own), no interrupt
+            # runs it, and it is called with call_banked, or with call_far if it reads numbers off
+            # the stack. Anything it calls in the part always in view can be reached from there.
+            banked = SM83.new("banked runtime", home: :banked) if bank_runtime_routines && (walks_colors || saves)
+            saving = banked if saves
+            args_at = Calls.args_at(far: !saving.nil?)
             Boot.emit(asm, main: "rt_main", clips: !shown.nil?, backdrop: art.backdrop_at_power_on, memory: memory, aside: aside)
             Boot.emit_display_off(asm)
             Boot.emit_clear(asm)
@@ -188,7 +196,8 @@ module VBlank
             Frame.emit(asm, memory, together: together, count_at: count_at, songs: songs, rows_bent: rows_bent)
             Lists.emit(asm, memory, fills: fills, queues: queues, half_queues: half_queues,
                                     save_moves: save_list_moves, packs: list_packs, queue_sets: queue_sets,
-                                    half_queue_sets: half_queue_sets, far_copies: far_copies)
+                                    half_queue_sets: half_queue_sets, far_copies: far_copies,
+                                    save_asm: saving, save_args_at: args_at)
             Picture.emit(asm, memory, sprite_tiles: art.sprite_tiles.length, background_tiles: art.background_tiles.length,
                                       runs: runs, drawn_palettes: drawn_palettes, lends: art.lending,
                                       palettes_in_use: art.palettes_in_use, groups: art.groups?, bar_rows: bar_rows,
@@ -198,7 +207,7 @@ module VBlank
                                       first_kept_list: art.first_kept_list, tall_pieces: art.tall_pieces?,
                                       sprites_over_picture: sprites_over_picture, indexes_in_banks: indexes_in_banks,
                                       walks_colors: walks_colors, channel_fades: channel_fades, shadow_map: shadow_map,
-                                      walks_by_share: walks_by_share, walk_asm: walk,
+                                      walks_by_share: walks_by_share, walk_asm: (banked if walks_colors),
                                       lent_sprites: (art.lent_sprite_count if art.lists_paged?),
                                       drops_cells: drops_cells)
             BigMaps.emit(asm, memory, buffer: big_maps&.first, staged: big_maps&.last, repeats: art.big_maps_repeat?)
@@ -212,7 +221,7 @@ module VBlank
                                     carries: music&.carries? || false, clock_step: music&.effect_clock_step,
                                     tempo_step: music&.effect_tempo_step, count_at_song_start: music&.effect_count_at_song_start,
                                     on_tune_tempo: !music&.tune_tempo_steps.nil?, timer: music&.driver_timer, blank: music&.blank_plan) }
-            Saving.emit(asm, memory) if saves
+            Saving.emit(saving || asm, memory, args_at: args_at) if saves
             memory.in_sound_view { Clips.emit(asm, memory, counts: clips.timer_counts, entry_bytes: clips.entry_bytes, lines: clips.rows_bent?) } if shown
             Rumble.emit(asm, memory) if Rumble.any?(memory)
             KeptSprites.emit(asm, memory, lends: art.lends?, tall_pieces: art.tall_pieces?, roles: sprite_roles) if KeptSprites.any?(memory)
@@ -222,7 +231,7 @@ module VBlank
             emit_frame_begins(asm, frame_begins)
             [*Boot.vector_sections(clips: !shown.nil?, dark: Frame.dark?(memory),
                                    timer: DriverTimer.any?(memory) && !LineWakes.any?(memory)), asm.section, *Paint.table_sections(maps: art.square_maps),
-             *aside&.section, *walk&.section]
+             *aside&.section, *banked&.section]
           end
 
           # Where the runtime writes down each bank it puts in view, for SM83.new: nil for what no
