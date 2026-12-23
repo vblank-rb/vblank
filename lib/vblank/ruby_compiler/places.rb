@@ -1784,7 +1784,6 @@ module VBlank
         return if object.is_a?(Module)
         return (@fields_awaiting_marks ||= []) << [variable, object, name] if handle.nil?
 
-        marks = DSL::GameVariables
         @builder.part_variables.note(handle.name, object, name)
         @builder.note_unsaved_variable(handle.name) if marked_unsaved?(object, name) || framework_object?(object)
         note_chosen_entry(handle, object, name)
