@@ -199,6 +199,7 @@ module VBlank
             difference ||= off_clock_ticks_difference(program)
             difference ||= dropped_writes_difference
             difference ||= recorded_voices_difference(program)
+            @shape_step = program.described_console.sound_shape_step(IR::SoundTimeline.of(program).wakes_a_second)
             difference ||= dsp_difference(strikes: !IR::Tunes.effect_clock_step(program, program.described_console).nil?)
             difference || (self.class.save_difference(before, @save) if SaveLayout.named_by?(program))
           end
@@ -299,11 +300,40 @@ module VBlank
                 keyed = key_on_difference(i, logged_entries, voicing, recording_voices)
                 wrong << keyed if keyed
               end
+              wrong.concat(sliding_difference(logged_entries.take(logged), voicing, held, dsp_read_wakes.fetch(i)))
               next if wrong.empty?
 
               return "the wait at the end of pass #{i + 1}: the sound unit's DSP registers: #{wrong.join(', ')}"
             end
             nil
+          end
+
+          # A sentence for each register of the sliding voice that is not what the slide says by
+          # wake +wakes+, the last the sound program had finished: a frame of it stepped for each
+          # wake from its note's own, or, on a clock that does not wake once a frame, for each
+          # frame due on those wakes (Audio::ShapeClock). Where the console plays the songs, +wakes+
+          # is the frames its player had run. A note logged between two of those steps holds its
+          # struck pitch till the next. The interpreter logs a slide only as the
+          # voice entry's slide, never a pitch a frame, so the voice is held to Audio::PitchSlide
+          # itself.
+          def sliding_difference(entries, voicing, held, wakes)
+            return [] unless wakes
+
+            sliding = DSPWrites.sliding_after(entries, voicing) or return []
+            woken = logged_wakes.fetch(sliding.entry) or return []
+            frames = if @shape_step
+                       Audio::ShapeClock.frames_by_wake(wakes, @shape_step) - Audio::ShapeClock.frames_by_wake(woken - 1, @shape_step)
+                     else
+                       wakes - woken + 1
+                     end
+            frames = [frames, 0].max
+            sliding.registers_after(frames).filter_map do |register, value|
+              got = held.getbyte(register)
+              next if got == value
+
+              format("$%<register>02X holds $%<got>02X, %<frames>d frames into its slide the voice holds $%<value>02X",
+                     register: register, got: got, frames: frames, value: value)
+            end
           end
 
           def start_run(program)

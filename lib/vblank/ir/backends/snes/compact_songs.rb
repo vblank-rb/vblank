@@ -777,7 +777,7 @@ module VBlank
           end
 
           # The first square part's channel, the one voice that slides (### Slides, above).
-          SLIDING_CHANNEL = 1
+          SLIDING_CHANNEL = DSPWrites::SLIDING_CHANNEL
 
           # +sound+, an event's EventSound of +part+ on +channel+, with its slide's steps where it
           # slides (### Slides, above). A note on any other channel than SLIDING_CHANNEL keeps its slide for the log alone.

@@ -293,6 +293,54 @@ module VBlank
 
           SQUARE_CLOCK = 131_072.0
 
+          # A voice whose note slides: the position in the log of the entry that struck it
+          # (+entry+), the tune or effect playing it (+who+), the note's +frequency+ and +slide+,
+          # and the square +shape+ it plays, nil where the note steps through a list of them.
+          SlidingVoice = Data.define(:entry, :who, :frequency, :slide, :shape) do
+            # What the voice's registers hold once +frames+ frames of the slide have been stepped
+            # (IR::Tunes.slide_counts_by_frame), as [register, value] pairs: its pitch, and its
+            # recording where the shape names it, or its envelope shut where the slide ran off the
+            # top.
+            def registers_after(frames)
+              taken = IR::Tunes.slide_counts_by_frame(slide, DSPWrites.slide_count(frequency)).first(frames).flatten(1)
+              return DSPWrites.slide_stop(DSPWrites::SLIDING_CHANNEL) if taken.include?(nil)
+
+              now = taken.empty? ? frequency : DSPWrites.slide_frequency(taken.last)
+              wave = DSPWrites.wave_for(shape ? now : frequency)
+              pitch = DSPWrites.pitch_for(now, wave)
+              base = DSPWrites::CHANNEL_VOICES.fetch(DSPWrites::SLIDING_CHANNEL) << 4
+              source = shape ? [[base + DSPWrites::SOURCE, Samples.source(shape, wave)]] : []
+              [[base + DSPWrites::PITCH_LOW, pitch & 0xFF], [base + DSPWrites::PITCH_HIGH, pitch >> 8]] + source
+            end
+          end
+
+          # The one channel whose notes slide: the first square's, as on the Advance.
+          SLIDING_CHANNEL = 1
+
+          # The note sliding on SLIDING_CHANNEL after the sound log +entries+, or nil: the last one
+          # struck there, unless a rest or its tune's stop has let the voice go since. #after leaves
+          # its registers out, since where a slide has got to depends on the frames since its note.
+          def sliding_after(entries, voicing = NO_VOICING)
+            sliding = nil
+            entries.each_with_index do |entry, position|
+              case entry.first
+              when :stop_music then sliding = nil if sliding && sliding.who == entry[1]
+              when :voice then sliding = sliding_note(entry, position, voicing) if entry[1] == SLIDING_CHANNEL
+              end
+            end
+            sliding
+          end
+
+          def sliding_note(entry, position, voicing)
+            _, channel, who, frequency, volume, fade = entry
+            slide = entry[SLIDE_OF_VOICE_ENTRY]
+            return unless frequency.positive? && sounds?(channel, frequency, volume, fade) && VBlank::Audio::PitchSlide.moves?(slide)
+
+            duty = entry[DUTY_OF_VOICE_ENTRY]
+            shape = duty&.steps? ? nil : duty&.at(0) || voicing.parts.fetch([who, channel]).duty
+            SlidingVoice.new(entry: position, who: who, frequency: frequency, slide: slide, shape: shape)
+          end
+
           # A slide run off the top: the voice silent at once. Only the envelope is written, since a
           # key-off held would stay in a register the sound log has an answer for.
           def slide_stop(channel)

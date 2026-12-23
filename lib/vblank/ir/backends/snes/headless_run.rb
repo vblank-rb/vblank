@@ -126,6 +126,14 @@ module VBlank
           # makes no sound.
           attr_reader :dsp_reads
 
+          # For each of #dsp_reads, how many wakes the sound program had finished, or nil in a game
+          # whose sound is not on it.
+          attr_reader :dsp_read_wakes
+
+          # The wake that made each entry of the sound log, in order, nil for one the console made,
+          # in a game whose songs play on the sound program.
+          attr_reader :logged_wakes
+
           # The key-on bits of the commands still listed at each of #dsp_reads (Runtime::Strikes.key_ons_listed): a
           # listed key-on may show in KON at the next read, and not before it is struck.
           attr_reader :listed_key_ons_each_read
@@ -258,6 +266,8 @@ module VBlank
             @audio = []
             @audio_handed = 0
             @dsp_reads = []
+            @dsp_read_wakes = []
+            @logged_wakes = []
             @listed_key_ons_each_read = []
             @dsp_by_wake = {}
             @key_ons_by_wake = {}
@@ -287,7 +297,7 @@ module VBlank
             @core.plug_in_multitap if Runtime::Frame.reads_multitap?(@rom.built.source_program)
             watch_pass_ends if sound?
             set_buttons(@held)
-            return unless sound_program?
+            return watch_console_frames unless sound_program?
 
             @stamps = SoundStamps.new(@rom.built.source_program.described_console, counts_blanks: @timeline.timer?)
             blank = SoundStamps::Interrupt.new(start: @places.code.fetch("rt_vblank_interrupt"),
@@ -296,6 +306,38 @@ module VBlank
             @stamps.start(@core, blank_interrupt: blank, row_send: row_send_places, holds: holds.values,
                                  rest_hold: holds["rt_spc_rest_free"], call: call_places)
           end
+          # A game whose songs the console plays is watched for where each frame of its player
+          # begins and where they are over, and for each entry of the sound log, so that a checked
+          # run counts a slide in the frames the player ran (#note_console_frames).
+          def watch_console_frames
+            return unless sound? && @places.code.key?("rt_music_slides")
+
+            @console_places = %w[rt_music_frame rt_sound_frame_done rt_sound_log].map { |label| @places.code.fetch(label) }
+            @console_frames = 0
+            @in_console_frame = false
+            @core.log_arrivals_at(*@console_places)
+            @core.take_arrivals
+          end
+
+          # What the console's player did since this was last asked: the frames begun, and the frame
+          # each new entry of the log counts from (#logged_wakes), the one that logged it, or the
+          # next one for an entry logged between two frames, as a `now: true` call logs it
+          # (Runtime::Music, rt_music_play_now).
+          def note_console_frames
+            return unless @console_places
+
+            dropped, arrivals = @core.take_arrivals
+            raise CannotAnswer, "the emulator did not keep every frame of the Super Nintendo cartridge's player" if dropped.positive?
+
+            arrivals.each do |arrival|
+              case arrival.which
+              when 0 then @console_frames, @in_console_frame = @console_frames + 1, true
+              when 1 then @in_console_frame = false
+              else @logged_wakes << (@in_console_frame ? @console_frames : @console_frames + 1)
+              end
+            end
+          end
+
           # The hold around a command of the game's. The probe logs sixteen places, one too few
           # where a game sends both at rows and at its calls, so this one is left out there: a
           # blank's mark sent as that hold ends then fails the run, and nothing passes that would
@@ -467,7 +509,10 @@ module VBlank
             logged = console_logged(half(runtime_place(Runtime::Sound::LOGGED)))
             read_sound_entries(logged)
             count = merged_count(logged, wakes_expected(@pass_reads.fetch(@last_pass_read).marks))
-            @dsp_reads.pop if @dsp_reads.last && @dsp_reads.last.first > count
+            if @dsp_reads.last && @dsp_reads.last.first > count
+              @dsp_reads.pop
+              @dsp_read_wakes.pop
+            end
             @unfinished_wakes -= 1 if @last_read_unfinished
             count
           end
@@ -482,9 +527,11 @@ module VBlank
             return read_sounds_of_program(console_logged(logged)) if sound_program?
 
             read_sound_entries(logged)
+            note_console_frames
 
             unless sound_writes_waiting?
               @dsp_reads << [logged, dsp_registers_after_strikes]
+              @dsp_read_wakes << (@console_frames unless @in_console_frame)
               @listed_key_ons_each_read << (@places.runtime.key?(Runtime::Strikes::FROM_SENT) ? Runtime::Strikes.key_ons_listed(@core.apu_ram) : [])
             end
             logged
@@ -506,6 +553,7 @@ module VBlank
             @last_read_unfinished = settled.nil? ? false : !settled
             if settled
               @dsp_reads << [timer_count(logged, done, count), @core.dsp_registers]
+              @dsp_read_wakes << done
             elsif !settled.nil?
               @unfinished_wakes += 1
             end
@@ -1086,12 +1134,21 @@ module VBlank
           # logged with m marks gone comes after every wake up to the m-th, and before the rest.
           def merged_sound_entries
             merged = []
+            wakes = []
             waiting = @spc_entries.dup
-            @cpu_entries.each do |entry, marks|
-              merged << waiting.shift.last while waiting.first && waiting.first.first <= marks
+            take = lambda do
+              wake, entry = waiting.shift
+              wakes << wake
               merged << entry
             end
-            merged.concat(waiting.map(&:last))
+            @cpu_entries.each do |entry, marks|
+              take.() while waiting.first && waiting.first.first <= marks
+              wakes << nil
+              merged << entry
+            end
+            take.() until waiting.empty?
+            @logged_wakes = wakes
+            merged
           end
 
           def in_interpreter_words(entries) = entries.map { |entry| Music.interpreter_entry(entry) }
@@ -1136,6 +1193,7 @@ module VBlank
               decide_buttons
             end
             run_to_pass_or_frame_end
+            note_console_frames
             return if @stopped_mid_frame
 
             note_sound_stamps
