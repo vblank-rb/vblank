@@ -82,7 +82,8 @@ module VBlank
             # ...and more again in a game that shows a painted screen in blocks: a list holds the
             # copies that make the blocks of one screen (PaintedBlocks), so the processor works
             # them all out and goes on while the chip makes them. A screen's blocks take under
-            # MOST_BLOCK_COPIES copies at every size, most of them for the smallest blocks.
+            # MOST_BLOCK_COPIES copies and black rectangles at every size, most of them for blocks
+            # of three pixels.
             MOST_BLOCK_COPIES = 640
             BLOCKS_BYTES = MOST_BLOCK_COPIES * (HEADER_BYTES + 16)
 

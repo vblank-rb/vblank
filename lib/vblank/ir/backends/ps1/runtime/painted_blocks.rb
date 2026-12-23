@@ -23,10 +23,17 @@ module VBlank
           #    blocks, and down the rest of the block, twice as tall each copy. Bottom up, so a row
           #    is read before anything is copied over it.
           #
+          # Blocks of two pixels are the exception (SIDE_MADE_IN_PLACE): step 1 copies each row
+          # straight to the top of its row of blocks and step 2 copies down the whole page, so step
+          # 3 copies each row down once. The chip copies more columns that way, over rows step 3
+          # writes again, and saves a copy a row of blocks: less time at two pixels, and more at
+          # every bigger size.
+          #
           # The blocks are fixed to the screen. A camera moves the picture under them, and what its
-          # copy would leave past the picture's edges is filled black first. A screen drawn by
-          # number has its copy moved and filled already (Paint#emit_numbers_moved_by_camera), so
-          # its blocks are made in place on it.
+          # copy would leave past the picture's edges is filled black: down the sides it left, and
+          # each row of blocks whose row of the picture is past the top or the bottom. A screen
+          # drawn by number has its copy moved and filled already
+          # (Paint#emit_numbers_moved_by_camera), so its blocks are made in place on it.
           #
           # The processor only works out where each copy goes and touches no pixel. The copies
           # are many, so a game that pixelates a painted screen has longer draw lists
@@ -35,11 +42,15 @@ module VBlank
             # The biggest block a game can ask for (Blocks).
             LARGEST_BLOCK = Blocks.largest_for(Console::PLAYSTATION.pixel_size)
 
+            # The block side whose rows step 1 copies straight to the tops of their rows of blocks.
+            SIDE_MADE_IN_PLACE = 2
+
             # The registers kept: s0 the block's side, s1 the width of a row copied from the
             # picture, s2 and s3 the corner words of the page read and of the page made (y << 16 |
             # x), s4 how far across the page read the rows start, s5 how far down, s6 where across
-            # the screen the blocks start, s7 the number of rows of blocks.
-            KEPT = %i[s0 s1 s2 s3 s4 s5 s6 s7].freeze
+            # the screen the blocks start, s7 the number of rows of blocks, fp how many rows apart
+            # step 1 puts them on the page made (1, or the side at SIDE_MADE_IN_PLACE).
+            KEPT = %i[s0 s1 s2 s3 s4 s5 s6 s7 fp].freeze
 
             module_function
 
@@ -72,8 +83,9 @@ module VBlank
               asm.move(:s2, :a0)
               asm.move(:s3, :a1)
               emit_place(asm, camera)
-              emit_black(asm, memory, faces) if camera
-              emit_rows_of_blocks(asm)
+              emit_rows_apart(asm)
+              emit_black_sides(asm, memory, faces) if camera
+              emit_rows_of_blocks(asm, camera)
               emit_columns(asm)
               emit_rows(asm)
               asm.lw(:ra, 0, :sp)
@@ -119,23 +131,57 @@ module VBlank
               asm.mflo(:s7)
             end
 
-            # Black where the picture is not, across the rows the blocks are made from. Only where
-            # the camera is off (0, 0): there the copies of step 1 leave some of those rows
-            # unwritten.
-            def emit_black(asm, memory, faces)
+            # fp: how many rows apart step 1 puts the rows of blocks on the page made.
+            def emit_rows_apart(asm)
+              asm.li(:fp, 1)
+              asm.li(:t0, SIDE_MADE_IN_PLACE)
+              asm.bne(:s0, :t0, "rt_paint_blocks_apart")
+              asm.move(:fp, :s0)
+              asm.label("rt_paint_blocks_apart")
+            end
+
+            # Black down the sides of the picture a camera has left bare, as tall as the rows the
+            # blocks are made from, and v0 = the black for the rows past the picture's top or bottom
+            # (#emit_rows_of_blocks). A page already moved has its black already.
+            def emit_black_sides(asm, memory, faces)
               h = Console::PS1Hardware
-              asm.beq(:a2, :zero, "rt_paint_blocks_filled")
-              asm.or(:t0, :s4, :s5)
-              asm.or(:t0, :t0, :s6)
-              asm.beq(:t0, :zero, "rt_paint_blocks_filled")
-              Faces.emit_chip_put_back_call(asm) if faces # a rectangle is drawn, so inside the drawing area
+              asm.beq(:a2, :zero, "rt_paint_blocks_sides_done")
+              Faces.emit_chip_put_back_call(asm) if faces # rectangles are drawn, so inside the drawing area
               Paint.emit_camera_black(asm, memory)
+              # t9 = the rows of the page the blocks are made from.
+              asm.multu(:s7, :fp)
+              asm.mflo(:t9)
+              asm.beq(:s6, :zero, "rt_paint_blocks_left_done")
+              emit_black_rectangle(asm,
+                                   corner: -> { asm.move(:t0, :s3) },
+                                   size: -> {
+                                     asm.sll(:t0, :t9, 16)
+                                     asm.or(:t0, :t0, :s6)
+                                   })
+              asm.label("rt_paint_blocks_left_done")
+              # t6 = where across the screen the picture ends.
+              asm.addu(:t6, :s6, :s1)
+              asm.slti(:t0, :t6, h::SCREEN_WIDTH)
+              asm.beq(:t0, :zero, "rt_paint_blocks_sides_done")
+              emit_black_rectangle(asm,
+                                   corner: -> { asm.addu(:t0, :s3, :t6) },
+                                   size: -> {
+                                     asm.li(:t0, h::SCREEN_WIDTH)
+                                     asm.subu(:t0, :t0, :t6)
+                                     asm.sll(:t2, :t9, 16)
+                                     asm.or(:t0, :t0, :t2)
+                                   })
+              asm.label("rt_paint_blocks_sides_done")
+            end
+
+            # A rectangle in v0's colour: the corner and size words each worked out into t0 by its
+            # block, after the command has its place (t1).
+            def emit_black_rectangle(asm, corner:, size:)
               DrawList.emit_command(asm, 3) { asm.move(:a0, :v0) }
-              asm.sw(:s3, DrawList.word_offset_bytes(1), :t1)
-              asm.sll(:t0, :s7, 16)
-              asm.ori(:t0, :t0, h::SCREEN_WIDTH)
-              asm.sw(:t0, DrawList.word_offset_bytes(2), :t1)
-              asm.label("rt_paint_blocks_filled")
+              [corner, size].each_with_index do |word, i|
+                word.call
+                asm.sw(:t0, DrawList.word_offset_bytes(i + 1), :t1)
+              end
             end
 
             # A copy inside video RAM: the source and destination corner words and the size word
@@ -149,28 +195,43 @@ module VBlank
               end
             end
 
-            # Step 1. t4 = the row of blocks, t5 = the row of the page read, t6 = the row of the
-            # screen it is at.
-            def emit_rows_of_blocks(asm)
+            # Step 1. t5 = the row of the page read, t6 = the row of the screen it is at, t7 = the
+            # row of the page made it goes to.
+            def emit_rows_of_blocks(asm, camera)
               h = Console::PS1Hardware
-              asm.move(:t4, :zero)
+              # A page already moved, at SIDE_MADE_IN_PLACE: every row is where it goes.
+              asm.bne(:s2, :s3, "rt_paint_blocks_take_rows")
+              asm.li(:t0, 1)
+              asm.bne(:fp, :t0, "rt_paint_blocks_rows_done")
+              asm.label("rt_paint_blocks_take_rows")
               asm.move(:t5, :s5)
               asm.move(:t6, :zero)
+              asm.move(:t7, :zero)
               asm.label("rt_paint_blocks_row")
               asm.slti(:t0, :t6, h::SCREEN_HEIGHT)
               asm.beq(:t0, :zero, "rt_paint_blocks_rows_done")
-              asm.blez(:s1, "rt_paint_blocks_row_next")
+              asm.blez(:s1, "rt_paint_blocks_row_bare")
               # Past the picture's top or bottom: one compare takes both ends.
               asm.sltiu(:t0, :t5, h::SCREEN_HEIGHT)
-              asm.beq(:t0, :zero, "rt_paint_blocks_row_next")
+              asm.beq(:t0, :zero, "rt_paint_blocks_row_bare")
               emit_copy(asm,
                         source: -> { emit_corner(asm, :s2, row: :t5, column: :s4) },
-                        dest: -> { emit_corner(asm, :s3, row: :t4, column: :s6) },
+                        dest: -> { emit_corner(asm, :s3, row: :t7, column: :s6) },
                         size: -> { emit_row_size(asm, :s1) })
-              asm.label("rt_paint_blocks_row_next")
+              if camera
+                asm.b("rt_paint_blocks_row_next")
+                asm.label("rt_paint_blocks_row_bare")
+                asm.beq(:a2, :zero, "rt_paint_blocks_row_next")
+                emit_black_rectangle(asm,
+                                     corner: -> { emit_corner(asm, :s3, row: :t7, column: :zero) },
+                                     size: -> { asm.li(:t0, (1 << 16) | h::SCREEN_WIDTH) })
+                asm.label("rt_paint_blocks_row_next")
+              else
+                asm.label("rt_paint_blocks_row_bare")
+              end
               asm.addu(:t5, :t5, :s0)
               asm.addu(:t6, :t6, :s0)
-              asm.b("rt_paint_blocks_row") { asm.addiu(:t4, :t4, 1) }
+              asm.b("rt_paint_blocks_row") { asm.addu(:t7, :t7, :fp) }
               asm.label("rt_paint_blocks_rows_done")
             end
 
@@ -189,9 +250,13 @@ module VBlank
             end
 
             # Step 2. t4 = the block's first column, t7 = how wide it is (the last is cut at the
-            # screen's edge), t5 = how much of it is made so far, t6 = how wide the next copy is.
+            # screen's edge), t5 = how much of it is made so far, t6 = how wide the next copy is,
+            # t9 = how many rows of the page it is copied down (the rows of step 1, or all of them
+            # at SIDE_MADE_IN_PLACE).
             def emit_columns(asm)
               h = Console::PS1Hardware
+              asm.multu(:s7, :fp)
+              asm.mflo(:t9)
               asm.move(:t4, :s6)
               asm.label("rt_paint_blocks_column")
               asm.slti(:t0, :t4, h::SCREEN_WIDTH)
@@ -214,7 +279,7 @@ module VBlank
                           asm.addu(:t0, :t0, :t5)
                         },
                         size: -> {
-                          asm.sll(:t0, :s7, 16)
+                          asm.sll(:t0, :t9, 16)
                           asm.or(:t0, :t0, :t6)
                         })
               asm.b("rt_paint_blocks_wider") { asm.addu(:t5, :t5, :t6) }
@@ -234,19 +299,22 @@ module VBlank
             end
 
             # Step 3, from the last row of blocks to the first. t4 = the row of blocks, t5 = the
-            # row of the screen it starts at, t7 = how tall it is, t8 = how much of it is made so
-            # far, t6 = how tall the next copy is.
+            # row of the screen it starts at, t9 = the row of the page step 1 put it in, t7 = how
+            # tall it is, t8 = how much of it is made so far, t6 = how tall the next copy is.
             def emit_rows(asm)
               h = Console::PS1Hardware
               asm.addiu(:t4, :s7, -1)
               asm.multu(:t4, :s0)
               asm.mflo(:t5)
+              asm.multu(:t4, :fp)
+              asm.mflo(:t9)
               asm.label("rt_paint_blocks_block")
               asm.bltz(:t4, "rt_paint_blocks_blocks_done")
-              # The first row of blocks is its own row already.
-              asm.beq(:t4, :t5, "rt_paint_blocks_copied_down")
+              # Its row may be where it goes already: the first row of blocks is, and at
+              # SIDE_MADE_IN_PLACE every one.
+              asm.beq(:t9, :t5, "rt_paint_blocks_copied_down")
               emit_copy(asm,
-                        source: -> { emit_corner(asm, :s3, row: :t4, column: :zero) },
+                        source: -> { emit_corner(asm, :s3, row: :t9, column: :zero) },
                         dest: -> { emit_corner(asm, :s3, row: :t5, column: :zero) },
                         size: -> { asm.li(:t0, (1 << 16) | h::SCREEN_WIDTH) })
               asm.label("rt_paint_blocks_copied_down")
@@ -275,6 +343,7 @@ module VBlank
               asm.b("rt_paint_blocks_taller") { asm.addu(:t8, :t8, :t6) }
               asm.label("rt_paint_blocks_block_next")
               asm.subu(:t5, :t5, :s0)
+              asm.subu(:t9, :t9, :fp)
               asm.b("rt_paint_blocks_block") { asm.addiu(:t4, :t4, -1) }
               asm.label("rt_paint_blocks_blocks_done")
             end

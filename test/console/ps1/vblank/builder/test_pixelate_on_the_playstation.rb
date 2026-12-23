@@ -13,7 +13,9 @@ class TestPixelateOnThePlayStation < Minitest::Test
   SIZES = [1, 2, 3, 5, 8, 16, 7, 1, 11, -3, 40, 13, 6, 9, 4, 1].freeze
   # Where the camera is put, one a pass, with a size of block each.
   MOVES = [[0, 0, 4], [12, 0, 4], [-12, 0, 5], [0, 9, 3], [0, -9, 16], [7, -5, 7], [-33, 21, 1],
-           [0, 0, 1], [3, 4, 2], [319, 1, 6], [-319, -239, 8], [0, 0, 8], [1, 1, 16], [0, 0, 1]].freeze
+           [0, 0, 1], [3, 4, 2], [319, 1, 6], [-319, -239, 8], [0, 0, 8], [1, 1, 16], [0, 0, 1],
+           [1, 0, 2], [-1, 0, 2], [0, 1, 2], [0, -1, 2], [-40, 30, 2], [40, -30, 2], [0, 239, 3],
+           [-319, -239, 2], [400, 300, 2], [0, 0, 2]].freeze
 
   private def game_of(&block)
     VBlank.game("PIXELPS1", consoles: [game_console], &block).program(console: game_console)
