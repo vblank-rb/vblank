@@ -18,7 +18,6 @@ require "test_helper"
 # Each game is played by the run's own player, which holds it to the interpreter frame by frame, and
 # what was heard is read from the interpreter's log.
 class TestSoundDriverOnTheSuperNintendo < Minitest::Test
-
   Score = VBlank::Audio::Score
 
   WAKES = Rational(8000, 0x60) # the driver's wakes a second, as it names them
@@ -29,17 +28,17 @@ class TestSoundDriverOnTheSuperNintendo < Minitest::Test
   FIRST_PITCHES = [880, 659].freeze # the first notes of :a and :b, A5 and E5
   SONG_ROWS = [0, 60, 120, 180, 240].freeze
 
-  private def effect(key, group)
+  private def effect(key, group, tempo: 125)
     notes = [Score::Note.new(at: 0, key: key), Score::Note.new(at: 1, key: :C4), Score::Note.new(at: 2, key: :D4)]
-    Score.new(tempo: 125, ticks_per_beat: 24, length: 4, plays_once: true, group: group, parts: [Score::Part.new(notes: notes)])
+    Score.new(tempo: tempo, ticks_per_beat: 24, length: 4, plays_once: true, group: group, parts: [Score::Part.new(notes: notes)])
   end
 
   # The game: the driver described by +driver+, and on each pass whose count is a key of +asks+, the
   # effects that pass asks for, each [name, row or nil]. With +song_on+, [count, row], the pass of that count
   # names a quiet tune at that row; with +silent_on+ the music volume goes to 0 on that pass.
-  private def game(asks, song_on: nil, silent_on: nil, group: nil, **driver)
+  private def game(asks, song_on: nil, silent_on: nil, group: nil, tempos: [125, 125], **driver)
     b = Builder.new
-    effects = { a: effect(:A5, group), b: effect(:E5, group) }
+    effects = { a: effect(:A5, group, tempo: tempos.first), b: effect(:E5, group, tempo: tempos.last) }
     tune = Score.new(tempo: 150, length: 96, parts: [Score::Part.new(plays: :noise, notes: [Score::Note.new(at: 0, key: :C4)])])
     b.instance_eval do
       screen :bitmap
@@ -135,6 +134,15 @@ class TestSoundDriverOnTheSuperNintendo < Minitest::Test
   # past where a request at row 0 is sent (the console's build hands plain requests over as the pass ends).
   private def plain_stamped_at(on) = sent_at(on, 0) + VBlank::Console::SUPER_NINTENDO.frame_seconds
 
+  # Effects of more than one tempo share no count, so every wake is a tick (Audio::SoundDriver),
+  # and an effect that waits for a tick starts on the wake that hears it.
+  def test_effects_of_several_tempos_that_wait_for_a_tick_are_heard
+    program = game({ 40 => [[:a, nil]], 80 => [[:b, nil]] }, tempos: [125, 140], effects_start: :on_next_tick)
+    play_checked(program)
+
+    assert_equal %i[sfx.a sfx.b], first_notes(program).keys.sort
+  end
+
   def test_two_effects_at_different_rows_each_start_on_the_tick_their_row_predicts
     program = game({ 40 => [[:a, 10]], 80 => [[:b, 200]] }, effects_start: :on_next_tick)
     play_checked(program)
@@ -175,27 +183,27 @@ class TestSoundDriverOnTheSuperNintendo < Minitest::Test
 # Effects of a group that start on a tick, in a driver that hears every request: the interpreter cuts
 # the sounding one at the wake that hears the new ask and starts the new one on the tick. The sound
 # program plays it, checked against the interpreter in each pass.
-def test_grouped_effects_on_a_tick_without_keeping_the_last_request_are_played_by_the_sound_program
-  grouped = game({ 20 => [[:a, nil]] }, group: :voice, effects_start: :on_next_tick)
+  def test_grouped_effects_on_a_tick_without_keeping_the_last_request_are_played_by_the_sound_program
+    grouped = game({ 20 => [[:a, nil]] }, group: :voice, effects_start: :on_next_tick)
 
-  assert VBlank::IR::Backends::SNES::Lowering::Sound.sound_program?(grouped)
-end
-
-def test_a_group_cut_by_a_second_ask_is_cut_at_the_wake_that_hears_it_and_the_new_one_starts_on_a_tick
-  (18..21).each do |cut_on|
-    program = game({ cut_on => [[:a, nil]], cut_on + 1 => [[:b, 0]], cut_on + 12 => [[:a, 200]] }, group: :voice, effects_start: :on_next_tick)
-
-    play_checked(program)
+    assert VBlank::IR::Backends::SNES::Lowering::Sound.sound_program?(grouped)
   end
-end
 
-def test_two_asks_of_a_group_in_one_pass_on_a_tick_play_as_the_interpreter_does
-  (18..21).each do |cut_on|
-    program = game({ cut_on => [[:a, nil], [:b, 0]], cut_on + 15 => [[:a, 200]] }, group: :voice, effects_start: :on_next_tick)
+  def test_a_group_cut_by_a_second_ask_is_cut_at_the_wake_that_hears_it_and_the_new_one_starts_on_a_tick
+    (18..21).each do |cut_on|
+      program = game({ cut_on => [[:a, nil]], cut_on + 1 => [[:b, 0]], cut_on + 12 => [[:a, 200]] }, group: :voice, effects_start: :on_next_tick)
 
-    play_checked(program)
+      play_checked(program)
+    end
   end
-end
+
+  def test_two_asks_of_a_group_in_one_pass_on_a_tick_play_as_the_interpreter_does
+    (18..21).each do |cut_on|
+      program = game({ cut_on => [[:a, nil], [:b, 0]], cut_on + 15 => [[:a, 200]] }, group: :voice, effects_start: :on_next_tick)
+
+      play_checked(program)
+    end
+  end
 
   # An effect not keyed on a tick starts on the first wake past its row, part way through the frame:
   # the frame's later wakes hold its first notes where the frame's first would have held them all.

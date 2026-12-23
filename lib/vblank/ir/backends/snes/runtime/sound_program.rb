@@ -2367,11 +2367,14 @@ module VBlank
               placed = first_start(program)
               return if placed == :unplaceable
 
-              TimerClock.new(target: target.to_i, effect_step: IR::Tunes.effect_tempo_step(program) || IR::Tunes::CLOCK_MODULUS,
-                             song_steps: song_steps(program, rate), starts_on_tick: IR::Tunes.effects_start_on_tick?(program),
-                             count_at_song_start: IR::Tunes.effect_count_at_song_start(program), first_start: placed,
-                             silent_stops: IR::Tunes.silent_music_stops_ticks?(program) && SNES::Music.follows_level?(program),
-                             on_song_tempo: IR::Tunes.effects_on_tune_tempo?(program), at_once: IR::Tunes.effects_at_once(program))
+              clock = TimerClock.new(target: target.to_i, effect_step: IR::Tunes.effect_tempo_step(program) || IR::Tunes::CLOCK_MODULUS,
+                                     song_steps: song_steps(program, rate), starts_on_tick: IR::Tunes.effects_start_on_tick?(program),
+                                     count_at_song_start: IR::Tunes.effect_count_at_song_start(program), first_start: placed,
+                                     silent_stops: IR::Tunes.silent_music_stops_ticks?(program) && SNES::Music.follows_level?(program),
+                                     on_song_tempo: IR::Tunes.effects_on_tune_tempo?(program), at_once: IR::Tunes.effects_at_once(program))
+              # Effects of more than one tempo share no count and tick on every wake (Audio::SoundDriver,
+              # "The settings that name a count"), so an ask has no later tick to wait for.
+              clock.counts_effects? ? clock : clock.with(starts_on_tick: false)
             end
 
             # The FirstStart of +program+'s driver, or nil where it names no first wake. The timer starts at the
