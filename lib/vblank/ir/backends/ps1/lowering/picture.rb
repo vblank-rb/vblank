@@ -98,7 +98,8 @@ module VBlank
               bars = @layers.select { |bg, _| bg.bar? }.values.uniq.sort
               Runtime::Tiles::Screen.new(places: @plane_places, depths: @plane_depths, opaque: @opaque_planes, bar_planes: bars,
                                          levels: @levels, crosses: @crosses, mixed_planes: @mixed_planes,
-                                         marked_planes: @marked_planes)
+                                         marked_planes: @marked_planes,
+                                         front_sprites: Picture.front_sprites?(@program))
             end
 
             # Whether +bg+ has cells drawn in front of the sprites (Nodes::Background#in_front): a
@@ -108,6 +109,17 @@ module VBlank
             # Whether +program+'s screen has a background with cells in front (Runtime::Tiles::PLANE_MARKS).
             def self.marks_any_cells?(program)
               tiled?(program) && program.walk.any? { |node| node.kind == :background && marks_cells?(node) }
+            end
+
+            # Whether +program+'s screen has a sprite in front (Runtime::Tiles::FRONT_SPRITES_FROM).
+            def self.front_sprites?(program)
+              tiled?(program) && program.walk.any? { |node| node.kind == :object && node.in_front }
+            end
+
+            # What +program+'s screen draws after the sprites, as Runtime::Tiles.reserve_front_memory
+            # takes it.
+            def self.front_parts(program)
+              { cells: marks_any_cells?(program), sprites: front_sprites?(program) }
             end
 
             # The chip's way each see-through background of +program+ is mixed in (Console::PS1Hardware::
@@ -925,6 +937,25 @@ module VBlank
               @asm.b(done)
               @asm.label(placing)
               items = IR::Stacking.items_in_draw_order(node).map { |item| item.is_a?(Build::DrawOrder) ? item : object_named(item) }
+              # The sprites in front are placed after every other, whatever level each is at, so
+              # the runtime can draw them again after the cells in front. A painted screen has no
+              # cells, and its sprites are already in the order they are drawn in.
+              front, behind = items.partition { |item| @tiled && in_front?(item) }
+              emit_placings(behind)
+              unless front.empty?
+                call_routine("rt_front_sprites_start")
+                emit_placings(front)
+              end
+              @asm.label(done)
+            end
+
+            # Whether +item+ of a frame's sprites is in front: a sprite, or a run put in order as
+            # the game runs, whose sprites are all in front or none (Builder#draw_in_order).
+            def in_front?(item)
+              item.is_a?(Build::DrawOrder) ? object_named(item.objects.first).in_front : item.in_front
+            end
+
+            def emit_placings(items)
               ShownWhen.scene_runs(items) { |obj| ShownWhen.of(obj.active.copy) { |part| folded(part) } }.each do |item|
                 case item
                 when Build::DrawOrder then emit_ordered_run(item)
@@ -932,7 +963,6 @@ module VBlank
                 else emit_sprite_placing(item)
                 end
               end
-              @asm.label(done)
             end
 
             # The routine Runtime::Paint's rt_paint_sprites_shown calls on a tear-free screen.

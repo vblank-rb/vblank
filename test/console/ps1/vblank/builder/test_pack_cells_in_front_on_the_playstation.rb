@@ -12,7 +12,7 @@ class TestPackCellsInFrontOnThePlayStation < Minitest::Test
   include PackCellsInFrontTests
   include PackCellsInFrontUnderABackgroundTests
   include PackCellsInFrontOnAPaintedScreenTests
-  include PackSpriteInFrontRefusedTests
+  include PackSpritesInFrontTests
   include PackCellsInFrontFieldGames
 
   # A scroll that moves by part of a cell every pass, from left of the map's edge to past it, both
@@ -159,6 +159,33 @@ class TestPackCellsInFrontOnThePlayStation < Minitest::Test
     end
   end
 
+  # A sprite in front is over all the screen holds, drawn after it: over a status bar that covers
+  # the other sprites, and over a background of a layer that is in front of them
+  # (Reference#paint_sprites_in_front).
+  def test_a_sprite_in_front_is_over_a_covering_bar_and_over_a_layer_in_front_of_the_others
+    Dir.mktmpdir do |folder|
+      cells = field_cells(32, 32)
+      front = VBlank::Graphics::Color.resolve(:white)
+      [:bar, :layer].each do |over|
+        screen = game_player.run(front_sprite_game(folder, cells, over: over), frames: 4).screen
+        apart = pixels_apart(screen, width: 32, height: 32) { front }
+
+        assert_empty apart.map { |x, y, _, shown| [x, y, shown] }, "over a #{over}: [x, y, shown]"
+      end
+    end
+  end
+
+  # Over a painted screen there are no cells to be in front of: a sprite in front is drawn over
+  # the other sprites there, though it was declared first.
+  def test_a_sprite_in_front_over_a_painted_screen_is_over_the_other_sprites
+    screen = game_player.run(painted_front_game, frames: 3).screen
+    white, green, blue = %i[white green blue].map { |name| VBlank::Graphics::Color.resolve(name) }
+
+    assert_equal white, screen.pixel(35, 35), "where the two sprites overlap"
+    assert_equal green, screen.pixel(24, 24), "the other sprite alone"
+    assert_equal blue, screen.pixel(200, 200), "the painting"
+  end
+
   # A marked background in a see-through layer mixes its marked cells with the sprite under them,
   # and one with its colours walked by a tint tints them with everything else: every pixel of each
   # pass is held to the interpreter's by the run's check.
@@ -218,6 +245,45 @@ class TestPackCellsInFrontOnThePlayStation < Minitest::Test
       background :world, tiles: pack[:video], map: pack[:map0], colors: pack[:palette], across: 32,
                          cells_in_front: true
       background :wall, tiles: :walls, map: Array.new(32) { "#" * 32 }
+      game_loop { wait_vblank }
+    end
+  end
+
+  private def painted_front_game
+    builder = VBlank::Builder.new
+    builder.instance_eval do
+      screen :bitmap
+      clear_screen :blue
+      image(:cursor, "#" => :white) { Array.new(16, "#" * 16).join("\n") }
+      image(:other, "#" => :green) { Array.new(16, "#" * 16).join("\n") }
+      sprite :cursor, at: [30, 30], over_picture: true, in_front: true
+      sprite :other, at: [20, 20], over_picture: true
+      game_loop { wait_vblank }
+    end
+    builder.finalize_program
+    builder.program
+  end
+
+  # A sprite in front at the screen's corner, under a status bar from the top row that covers the
+  # other sprites, or under a layer in front of the other sprites.
+  private def front_sprite_game(folder, cells, over:)
+    field_game(folder, [cells]) do |pack|
+      image(:brick, "#" => :blue) { "########\n" * 8 }
+      image(:cursor, "#" => :white) { Array.new(32, "#" * 32).join("\n") }
+      tiles :walls, "#" => :brick
+      layers :low, :high if over == :layer
+      world = lambda do
+        background :world, tiles: pack[:video], map: pack[:map0], colors: pack[:palette], across: 32,
+                           cells_in_front: true
+      end
+      if over == :layer
+        layer(:low) { world.call }
+        layer(:high) { background :wall, tiles: :walls, map: Array.new(32) { "#" * 32 } }
+      else
+        world.call
+        status_bar(:score, tiles: :walls, map: ["#" * 32] * 4, top: 0).covers_sprites = true
+      end
+      sprite :cursor, at: [0, 0], in_front: true
       game_loop { wait_vblank }
     end
   end

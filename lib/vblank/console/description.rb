@@ -977,9 +977,7 @@ module VBlank
                                   # The chip draws whatever it is sent in the order sent, so the
                                   # cells a map marks in front are sent again after the sprites
                                   # (PS1::Runtime::Tiles).
-                                  cells_in_front: true,
-                                  no_sprite_over_cells_reason: "its build does not make that yet. To fix this, take away " \
-                                                               "`in_front: true`.",
+                                  cells_in_front: true, sprites_over_cells_in_front: true,
                                   # The area is kept in memory (PS1::Lowering::Paint#emit_inside).
                                   area_clips_called_routines: true,
                                   # The graphics chip draws every sprite each frame as a textured rectangle,

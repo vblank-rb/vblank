@@ -82,8 +82,10 @@ module VBlank
             # +crosses+ for a game that shows a painted screen too (TILES_UP); +mixed_planes+ the
             # planes a see-through background goes up on, each drawn as its PLANE_MIXES word says;
             # +marked_planes+ the planes a background with cells in front of the sprites goes up on,
-            # whose marked cells are drawn again after the sprites (PLANE_MARKS).
-            Screen = Data.define(:places, :depths, :opaque, :bar_planes, :levels, :crosses, :mixed_planes, :marked_planes)
+            # whose marked cells are drawn again after the sprites (PLANE_MARKS); +front_sprites+
+            # for a game with sprites in front (FRONT_SPRITES_FROM).
+            Screen = Data.define(:places, :depths, :opaque, :bar_planes, :levels, :crosses, :mixed_planes, :marked_planes,
+                                 :front_sprites)
 
             # ### Cells in front of the sprites
             #
@@ -108,7 +110,21 @@ module VBlank
             # chip. As a number of 32 bits with its sign.
             CELL_IN_FRONT = -0x8000_0000
 
-            def self.reserve_plane_marks(memory) = memory.reserve(PLANE_MARKS, MOST_PLANES * MARKS_PLANE_BYTES)
+            # ### Sprites in front of those cells
+            #
+            # A sprite told `in_front: true` is drawn over the cells in front, and over everything
+            # else (Reference#paint_sprites_in_front). Every pass places those sprites after all the
+            # others and writes here how many were placed before them; they are drawn where they
+            # were placed, and once more after the marked cells and a covering status bar.
+            FRONT_SPRITES_FROM = "rt front sprites from"
+
+            # The memory for what is drawn after the sprites: the marks, for a game with cells in
+            # front (+cells+), and where the sprites in front start, for a game with any
+            # (+sprites+).
+            def self.reserve_front_memory(memory, cells:, sprites:)
+              memory.reserve(PLANE_MARKS, MOST_PLANES * MARKS_PLANE_BYTES) if cells
+              memory.reserve(FRONT_SPRITES_FROM, 4) if sprites
+            end
 
             # A see-through background (`layer ..., transparency:`) is its plane drawn with the chip's own
             # semi-transparency (Console::PS1Hardware::GP0_SEMI_TRANSPARENT): every texel it draws mixed with the
@@ -186,6 +202,7 @@ module VBlank
               emit_crossing(asm, at, screen.places.length) if screen.crosses
               emit_cell(asm, at, marks: marks)
               emit_sprites(asm, at, levels: !screen.levels.nil?)
+              emit_front_sprites_start(asm, at) if screen.front_sprites
               emit_bar(asm, at) unless screen.bar_planes.empty?
               emit_draw(asm, at, screen, faces, colors)
               emit_sprites_at_level(asm, at) if screen.levels
@@ -619,6 +636,7 @@ module VBlank
               end
               emit_marked_planes(asm, at, screen) unless screen.marked_planes.empty?
               emit_bar_over_sprites(asm, at) if bar
+              emit_front_sprites_drawn(asm, at) if screen.front_sprites
               asm.lw(:ra, 0, :sp)
               DRAW_KEPT.each_with_index { |register, i| asm.lw(register, 4 + (i * 4), :sp) }
               asm.jr(:ra) { asm.addiu(:sp, :sp, frame) }
@@ -673,6 +691,35 @@ module VBlank
               asm.jal("rt_bar_draw") { asm.move(:a1, :s3) }
               asm.jal("rt_draw_list_kick")
               asm.label(past)
+            end
+
+            # rt_front_sprites_start: the sprites placed from here on are those in front.
+            def emit_front_sprites_start(asm, at)
+              asm.label("rt_front_sprites_start")
+              asm.lw(:t0, at.call(DRAWN), :gp)
+              asm.jr(:ra) { asm.sw(:t0, at.call(FRONT_SPRITES_FROM), :gp) }
+            end
+
+            # The sprites in front the pass placed, drawn again. A pass that hid the sprites placed
+            # none, and left the count before them as an earlier pass had it, so the rows left can
+            # come below nought.
+            def emit_front_sprites_drawn(asm, at)
+              drawn = at.call(DRAWN)
+              asm.lw(:t0, at.call(FRONT_SPRITES_FROM), :gp)
+              asm.lw(:s0, drawn, :gp)
+              asm.sll(:t1, :t0, DRAWN_BYTES.bit_length - 1)
+              asm.addiu(:s1, :gp, drawn + 4)
+              asm.addu(:s1, :s1, :t1)
+              asm.subu(:s0, :s0, :t0)
+              asm.label("rt_tiles_draw_front_sprite")
+              asm.blez(:s0, "rt_tiles_draw_front_sprites_end")
+              asm.lw(:a0, DRAWN_ART, :s1)
+              asm.lw(:a1, DRAWN_X, :s1)
+              asm.lw(:a2, DRAWN_Y, :s1)
+              asm.jal("rt_paint_blit")
+              asm.addiu(:s1, :s1, DRAWN_BYTES)
+              asm.b("rt_tiles_draw_front_sprite") { asm.addiu(:s0, :s0, -1) }
+              asm.label("rt_tiles_draw_front_sprites_end")
             end
 
             # A status bar that covers sprites (Reference#paint_bar_over_sprites): its rows filled with the

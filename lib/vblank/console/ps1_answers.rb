@@ -178,7 +178,7 @@ module VBlank
                           "colours or fewer and 8 for 255 or fewer, so `draw_with` and a fade change one list. " \
                           "A background of more colours takes 16 bits a pixel, and its colours cannot change. " \
                           "With `cells_in_front: true`, each cell that the map marks is in front of every sprite: " \
-                          "the graphics chip draws those cells again after the sprites. " \
+                          "the graphics chip draws those cells again after the sprites. A sprite told `in_front: true` is drawn again after them, so it is in front of those cells too. " \
                           "The build does not make these yet: `held: true`, `hide`, `show`, " \
                           "`show_only_inside`, `scroll_each_row`, and a background that turns or resizes. It " \
                           "refuses each of them and says so. On a painted screen, a background is painted into the " \
