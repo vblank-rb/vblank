@@ -29,8 +29,11 @@ module VBlank
     # One wrong pitch can hide inside a stretch, because one shift is fitted to a whole note, or to
     # RECORDED_STRETCH_SECONDS of a long one. A wrong hit among hits that touch, so that none
     # starts out of quiet, or the quieter of two recordings sounding at once, can pass where the
-    # rest of the stretch is right. Shorter stretches are read less surely, so none is read. A hole
-    # of a few milliseconds in a recording is too short to change the fit, and is not found by it.
+    # rest of the stretch is right, and nothing lists it. Recordings over each other cannot be told
+    # apart. Nor can touching hits be found by the loudness rising inside a note: hits of noise
+    # raise it less than one long note of noise does by itself. Shorter stretches are read less
+    # surely, so none is read. A hole of a few milliseconds in a recording is too short to change
+    # the fit, and is not found by it.
     #
     # ### Lining up
     #
