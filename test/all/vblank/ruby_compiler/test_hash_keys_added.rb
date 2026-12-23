@@ -3,6 +3,11 @@
 require "test_helper"
 require "ruby_answers"
 
+# Takes the items of a Hash as keywords, those it lacks being 0.
+class HashKeywordSum
+  def total(a: 0, b: 0) = a + b
+end
+
 # A Hash that gains a key while the game plays, on a side of a test the game works out or in a Hash
 # made each pass: every key is written in the source, so the Hash keeps a slot and a present flag
 # for each.
@@ -126,6 +131,70 @@ class TestHashKeysAdded < Minitest::Test
         h[:b] = n if n > 2
         h[:c] = n if n > 3
         h.each_key { m += 1 }
+      end
+    end
+  end
+
+  def test_dig_of_an_added_key_gives_what_the_game_put_there
+    agrees("h.dig(:b) after h[:b] = n", reads: %i[m o], passes: 6) do
+      h = { a: 1 }
+      m = o = n = 0
+      game_loop do
+        n += 1
+        m = h.dig(:b) ? 1 : 0
+        h[:b] = n if n > 2
+        o = h.dig(:a)
+      end
+    end
+  end
+
+  def test_dig_through_a_hash_in_a_hash_reads_what_the_game_put_there
+    agrees("outer.dig(:in, :x) after inner[:x] = n", reads: %i[m], passes: 4) do
+      inner = { x: 0 }
+      outer = { in: inner }
+      m = n = 0
+      game_loop do
+        n += 1
+        inner[:x] = n
+        m = outer.dig(:in, :x)
+      end
+    end
+  end
+
+  def test_dig_through_a_list_in_a_hash_reads_what_the_game_put_there
+    agrees("h.dig(:a, 0) after h[:a][0] = n", reads: %i[m], passes: 4) do
+      h = { a: [1, 2] }
+      m = n = 0
+      game_loop do
+        n += 1
+        h[:a][0] = n
+        m = h.dig(:a, 0)
+      end
+    end
+  end
+
+  def test_a_splat_of_a_hash_that_gained_a_key_into_a_call_is_refused
+    refused("total(**h) after h[:b] = n", /`\*\*` of a Hash that gains or loses a key while the game plays is not built yet/) do
+      sum = HashKeywordSum.new
+      h = { a: 1 }
+      m = n = 0
+      game_loop do
+        n += 1
+        h[:b] = n if n > 2
+        m = sum.total(**h)
+      end
+    end
+  end
+
+  def test_a_splat_of_a_written_hash_into_a_call_hands_what_the_game_put_there
+    agrees("total(**h) after h[:a] = n", reads: %i[m], passes: 4) do
+      sum = HashKeywordSum.new
+      h = { a: 1 }
+      m = n = 0
+      game_loop do
+        n += 1
+        h[:a] = n
+        m = sum.total(**h)
       end
     end
   end

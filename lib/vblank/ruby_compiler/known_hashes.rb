@@ -317,6 +317,7 @@ module VBlank
         return hash_updated(node, hash, updated) if updated
         return hash_cleared(node, hash) if name == :clear && arguments.empty? && keywords.empty? && known_hash?(hash)
         return Walk::NOT_ANSWERED unless keywords.empty? && known_hash?(hash)
+        return hash_dug(node, hash, arguments) if name == :dig && !arguments.empty?
 
         case [name, *arguments]
         in [:[]=, key, item] if known_key?(key) then write_hash_item(node, hash, key, item)
@@ -340,6 +341,24 @@ module VBlank
         in [:nil? | :!] then false
         else Walk::NOT_ANSWERED
         end
+      end
+
+      # `hash.dig(*keys)`: Ruby's `[]` at each key in turn, so each Hash and Array on the way is
+      # read as the game has it now. NOT_ANSWERED where one on the way is neither.
+      def hash_dug(node, hash, keys)
+        keys.reduce(hash) do |held, key|
+          break nil if held.nil?
+          return Walk::NOT_ANSWERED unless held.instance_of?(Hash) || held.is_a?(Array) || held.is_a?(ArrayRoom)
+
+          as_walked(apply(node, held, :[], [key], {}), node)
+        end
+      end
+
+      # A call of +name+ on +hash+ that no line here answers is about to run on +hash+ as setup left
+      # it, which is not what the game holds where it writes the Hash or changes its keys.
+      def refuse_changed_hash!(node, hash, name)
+        refuse_gained_keys!(node, hash, "`#{name}`")
+        refuse_not_built!(node, "`#{name}` of a Hash that the game changes") if hash_changed?(hash)
       end
 
       # The keys or the values of +hash+ as an Array, one for the whole build, as what setup left in it is.

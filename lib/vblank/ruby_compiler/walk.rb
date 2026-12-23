@@ -217,11 +217,7 @@ module VBlank
       # key as the game plays is refused: the keywords the verb reads again would not be the ones
       # Ruby handed it.
       def setup_keywords(node)
-        items = in_scope({}) do
-          hash = value(node.value)
-          refuse_gained_keys!(node, hash, "A `**`") if hash.instance_of?(Hash)
-          double_splat_items(node, hash)
-        end
+        items = in_scope({}) { double_splat_items(node, value(node.value)) }
         items.transform_values { |given| as_setup_argument(given, node) }
       end
 
@@ -276,6 +272,11 @@ module VBlank
       # this walk's own (Order#taken_made), however it was given.
       def value(node)
         given = loop_node?(node) ? leaving_loop(node) { node_value(node) } : node_value(node)
+        as_walked(given, node)
+      end
+
+      # +given+, what +node+ or a step of it gave, as the walk holds it.
+      def as_walked(given, node)
         Refused.own_identity!(given.class, place(node)) if Kinds.own_identity?(given.class)
         # An object setup made whose class lives in a room is its slot, by whatever name.
         given = slot_of_setup_object(given, node) if room_object?(given)
@@ -1919,7 +1920,10 @@ module VBlank
         return Arithmetic.approach_known(receiver, arguments.first, arguments.last) if approach_of_known?(receiver, name, arguments)
 
         known = !any_given?(arguments, keywords) { |given| played?(given) || given.is_a?(PlayedRange) || given.is_a?(PlayedArray) }
-        return core_call(node, receiver, name, arguments, keywords) if known && CoreEffects.pure?(receiver, name, arguments)
+        if known && CoreEffects.pure?(receiver, name, arguments)
+          refuse_changed_hash!(node, receiver, name) if receiver.instance_of?(Hash) && !CoreEffects.asks_kind_only?(receiver, name)
+          return core_call(node, receiver, name, arguments, keywords)
+        end
 
         answer = part_call(node, receiver, name, arguments, keywords)
         return answer unless answer.equal?(NOT_A_PART)
@@ -2960,6 +2964,7 @@ module VBlank
         return {} if given.nil?
         refuse_not_built!(node, "`#{node.slice}`") unless given.instance_of?(Hash) && known_hash?(given) && given.each_key.all?(Symbol)
 
+        refuse_gained_keys!(node, given, "A `**`")
         given.each_key.to_h { |key| [key, taken(hash_item(node, given, key))] }
       end
 
