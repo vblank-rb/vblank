@@ -1954,7 +1954,8 @@ module VBlank
                        else
                          " A tile that a background draws with other lists of colours needs a list of its own for " \
                            "each way it changes. Or declare each background in the scene that shows it. Then each " \
-                           "scene brings its own colours in."
+                           "scene brings its own colours in. A status bar that fades with its field can take its " \
+                           "colours with `shares_colors_with:`."
                        end
               raise LoweringError, "this game's #{kind} need more than the #{most} lists of colours a Game Boy Color " \
                                    "#{sprites ? 'build keeps' : 'holds'} for them. To fix this, draw more of them " \

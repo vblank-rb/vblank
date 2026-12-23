@@ -36,6 +36,9 @@ module VBlank
       # The name the bar was declared with.
       attr_reader :name
 
+      # The background the bar is drawn as.
+      attr_reader :background # :nodoc:
+
       # Puts the bar's top at screen row `row`, which may be a number the game works out.
       #
       # The bar covers the screen from there to the bottom, so a row at the bottom of the screen

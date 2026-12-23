@@ -2138,7 +2138,12 @@ module VBlank
                 statement(Build.set(held, which))
                 which = Build.var_ref(held)
               end
-              each_declaration(node) { |bg| emit_background_colors_for_declaration(bg, which) }
+              each_declaration(node) do |bg|
+                # A declaration of a sharer's name in a scene where it does not share has no steps.
+                next if node.beside && Array(bg.recolors).empty?
+
+                emit_background_colors_for_declaration(bg, which, beside: node.beside)
+              end
             end
 
             # Each background a scene of a game whose screens bring their own colours in shows and
@@ -2172,11 +2177,14 @@ module VBlank
             # In a game too big for the part of the cartridge always in view, the tables are kept in
             # its banks (GBC#roomier_view), each table's bank in C beside its place in HL, and
             # rt_background_colors_far puts that bank in view to read it.
-            def emit_background_colors_for_declaration(bg, which)
+            def emit_background_colors_for_declaration(bg, which, beside: nil)
               refuse_walking_recolor!(bg)
               banked = @bank_background_colors
               palettes = [nil, *Array(bg.recolors).each_index].map { |step| background_colors_table(bg, step) }
               changed = recolored_palettes(bg, palettes)
+              changed -= palettes_written_beside(bg, palettes, beside) if beside
+              return if changed.empty?
+
               own, *tables = palettes.map do |table|
                 drawing_table("background_colors", 1, background_colors_bytes(table.slice(*changed)), banked: banked)
               end
@@ -2255,6 +2263,30 @@ module VBlank
               [palettes.size, bits, *palettes.flat_map { |palette, colors| [palette, *colors.flat_map { |c| [c & 0xFF, c >> 8] }] }]
             end
 
+            # Whether one of the two is told to share the other's colours, or both take them from
+            # the same leader or changing list, and the two are always up together
+            # (#colors_picked_by). Their tiles then draw from one palette only where they show the
+            # same colours at every step, so neither has to write what the other leaves as it was.
+            def changes_together?(bg, other)
+              return false unless bg.follows || bg.shares_colors_with || other.shares_colors_with
+
+              colors_picked_by(bg) == colors_picked_by(other)
+            end
+
+            # The palettes of +bg+, whose steps are +tables+, that the write of the background
+            # +leader+, made just before this one, leaves holding the same colours at every step.
+            def palettes_written_beside(bg, tables, leader)
+              written = tiled_scenery.select do |other|
+                other.name == leader && changes_together?(bg, other) && (other.scene.nil? || other.scene == bg.scene)
+              end
+              written = written.reject { |other| Array(other.recolors).empty? }.map do |other|
+                [nil, *other.recolors.each_index].map { |step| background_colors_table(other, step) }
+              end
+              tables.flat_map(&:keys).uniq.select do |palette|
+                written.any? { |theirs| theirs.zip(tables).all? { |their, own| their[palette] == own[palette] } }
+              end
+            end
+
             # The palettes of +bg+ that its lists of colours change: those whose colours differ
             # between its own and one of its steps. One that shows the same colours at every step
             # holds what it held at power-on, so writing it again would only have the pass's end walk
@@ -2265,7 +2297,7 @@ module VBlank
               every = tables.flat_map(&:keys).uniq
               return every if @art.room_colors?
 
-              others = recolored_scenery.reject { |other| other.equal?(bg) }.flat_map do |other|
+              others = recolored_scenery.reject { |other| other.equal?(bg) || changes_together?(bg, other) }.flat_map do |other|
                 [nil, *Array(other.recolors).each_index].flat_map { |step| background_colors_table(other, step).keys }
               end
               every.select { |palette| others.include?(palette) || tables.map { |table| table[palette] }.uniq.length > 1 }
@@ -2337,8 +2369,8 @@ module VBlank
 
             # The colours tile +name+'s palette shows with each list of colours background +bg+ is
             # drawn with, in order: what its palette is written with as the game runs
-            # (GBC::Art#background_tile), with +bg+'s name, since the interpreter keeps the list each
-            # background is drawn with by its name and two can be told theirs at different times.
+            # (GBC::Art#background_tile), with what picks +bg+'s colours (#colors_picked_by), since
+            # two backgrounds can be told theirs at different times and then need a palette each.
             # Nil for a background never drawn with other colours, and for a tile none of its lists
             # changes, so a tile it shows beside one that is has a palette apart only where the two
             # show it differently — as the interpreter swaps each background's colours on its own.
@@ -2356,7 +2388,27 @@ module VBlank
 
               own = tile_colors_with(name, nil)
               steps = bg.recolors.each_index.map { |step| tile_colors_with(name, swaps_for(bg, step)) }
-              known[key] = steps.all?(own) ? nil : one_of_equal_steps([bg.name, steps])
+              known[key] = steps.all?(own) ? nil : one_of_equal_steps([colors_picked_by(bg), steps])
+            end
+
+            # What the colours +bg+ shows are picked by, so two backgrounds picked by the same one
+            # can draw equal steps from one palette: the changing list it follows; else the
+            # background whose number it takes, or its own name, since the interpreter keeps the
+            # list each background is drawn with by its name. And the scenes its name is up in: a
+            # name's colours are written only while one of its scenes is up, and it keeps what it
+            # wrote last by that name. Two names up in different scenes would each read that its
+            # colours are in a palette the other has written since, so each takes its own.
+            def colors_picked_by(bg)
+              picked = bg.follows ? [:list, bg.follows] : [:background, bg.shares_colors_with || bg.name]
+              [*picked, scenes_up(bg.name)]
+            end
+
+            # The scenes the declarations of the background +name+ are in, nil among them for one
+            # outside every scene.
+            def scenes_up(name)
+              @scenes_up ||= tiled_scenery.group_by(&:name)
+                                          .transform_values { |declared| declared.map(&:scene).uniq.sort_by(&:to_s) }
+              @scenes_up.fetch(name)
             end
 
             # +steps+, or the equal steps #recolor_steps_of handed out first.

@@ -109,7 +109,7 @@ module VBlank
                  tile_h: :int, layer: :name, scene: :name, affine: :flag, recolors: :list, palettes: :list,
                  palette_names: :list, sets: :list, set_starts: :list, map_sets: :list, bar_top: :int,
                  above_row: :int, alone: :flag, hides_sprites: :flag, boxed: :name, follows: :name, follows_each: :list, from_file: :file_backgrounds,
-                 in_front: :list, first_color_solid: :flag
+                 in_front: :list, first_color_solid: :flag, shares_colors_with: :name
 
         # +in_front+, on a background some of whose cells are drawn in front of the sprites (a
         # background from the data pack told `cells_in_front: true`), lists the numbers of its
@@ -126,6 +126,10 @@ module VBlank
         # Boy Color's background palette does, so its tiles' pictures carry the same flag
         # (Nodes::Bitmap). A console whose colour 0 is see-through refuses it
         # (Console::Questions). Absent on every other background.
+
+        # +shares_colors_with+, on a background told `shares_colors_with:`, names the background it
+        # takes the number of: its steps are that one's, kept for the lists its own tiles are drawn
+        # from, and the two change together. Absent on every other background.
 
         # How alone it is shown above its row, as the number a runtime keeps it by: with the other
         # backgrounds, alone with the sprites (+alone+), or alone without them (+hides_sprites+).
@@ -342,7 +346,10 @@ module VBlank
         include Node
         kind :background_colors
         category :draw
-        operands name: :name, which: :value
+        # +beside+, on the write for a background that shares another's colours
+        # (Background#shares_colors_with), is that background's name: its own write comes right
+        # before this one, of the same number, under one test.
+        operands name: :name, which: :value, beside: :name
       end
 
       # A background's cells all become one of its other maps — a whole room at once, where

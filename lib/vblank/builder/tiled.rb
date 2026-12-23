@@ -368,6 +368,8 @@ module VBlank
       # * `cells_in_front:` - the cells that are drawn in front of sprites that are `in_front:`.
       # * `first_color_solid:` - for a background from the data pack, `true` shows each bank's first colour
       #   at place 0 of its tiles, as a Game Boy Color background palette does, in place of what is behind.
+      # * `shares_colors_with:` - another background whose `draw_with` this one follows, so the two
+      #   change colors together. See #status_bar, which takes it too.
       #--
       # Why `held:` is a setting, and why it is off unless asked for. The display reads the map while
       # it draws, so a change shows on this frame or the next by where on the screen the display has
@@ -383,29 +385,32 @@ module VBlank
       # See #background_from_sets for the several-areas form, IR::TileMap.streams? for the bigger
       # maps, Builder::PackBackgrounds for the data pack forms, and Background for the handle.
       #++
-      def background(name, tiles:, map: nil, from: nil, walls: nil, above_row: nil, alone: false, held: false, colors: nil,
-                     across: nil, cell: nil, set_cells: nil, cells_in_front: nil, first_color_solid: nil)
-        if pack_areas?(tiles, map, colors)
-          # Each area's own slots from the data pack (Builder::PackBackgrounds), walked between.
-          return declare_pack_background_areas(name, tiles: tiles, map: map, colors: colors, across: across, cell: cell || 8,
-                                                     set_cells: set_cells, cells_in_front: cells_in_front,
-                                                     first_color_solid: first_color_solid, walls: walls,
-                                                     above_row: above_row, alone: alone, held: held)
-        end
-        if tiles.is_a?(DSL::PackSlot)
-          # The original's own tiles, map and colours, from the data pack (Builder::PackBackgrounds).
-          return declare_pack_background(name, tiles: tiles, map: map, colors: colors, across: across, cell: cell || 8,
-                                               set_cells: set_cells, cells_in_front: cells_in_front,
-                                               first_color_solid: first_color_solid, walls: walls,
-                                               above_row: above_row, alone: alone, held: held)
-        end
-
-        refuse_pack_background_settings!(name, colors, across, cell, set_cells, cells_in_front, first_color_solid)
-        refuse_bad_above_row!(name, above_row)
-        refuse_bad_alone!(name, alone, above_row)
-        refuse_bad_held!(name, held)
-        declare_background(name, tiles: tiles, map: map, from: from, walls: walls, above_row: above_row, alone: alone,
-                                 held: held)
+      def background(name, tiles:, map: nil, from: nil, walls: nil, above_row: nil, alone: false, held: false,
+                     colors: nil, across: nil, cell: nil, set_cells: nil, cells_in_front: nil,
+                     first_color_solid: nil, shares_colors_with: SharedColors::NOT_GIVEN)
+        handle = if pack_areas?(tiles, map, colors)
+                   # Each area's own slots from the data pack, walked between (PackBackgrounds).
+                   declare_pack_background_areas(name, tiles: tiles, map: map, colors: colors, across: across,
+                                                       cell: cell || 8, set_cells: set_cells, cells_in_front: cells_in_front,
+                                                       first_color_solid: first_color_solid, walls: walls,
+                                                       above_row: above_row, alone: alone, held: held)
+                 elsif tiles.is_a?(DSL::PackSlot)
+                   # The original's own tiles, map and colours (PackBackgrounds).
+                   declare_pack_background(name, tiles: tiles, map: map, colors: colors, across: across, cell: cell || 8,
+                                                 set_cells: set_cells, cells_in_front: cells_in_front,
+                                                 first_color_solid: first_color_solid, walls: walls,
+                                                 above_row: above_row, alone: alone, held: held)
+                 else
+                   refuse_pack_background_settings!(name, colors, across, cell, set_cells, cells_in_front,
+                                                    first_color_solid)
+                   refuse_bad_above_row!(name, above_row)
+                   refuse_bad_alone!(name, alone, above_row)
+                   refuse_bad_held!(name, held)
+                   declare_background(name, tiles: tiles, map: map, from: from, walls: walls, above_row: above_row,
+                                            alone: alone, held: held)
+                 end
+        share_colors(handle, shares_colors_with)
+        handle
       end
 
       # Makes a status bar: a strip of tiles fixed to the screen from a row down to the bottom, over
@@ -431,6 +436,11 @@ module VBlank
       # * `map:` - the bar's grid, as a background's. A hash from names to grids gives it several,
       #   and `show_map` changes the whole bar at once.
       # * `top:` - the screen row its top is at to begin with.
+      # * `shares_colors_with:` - the background this bar changes colors with, for a bar that fades
+      #   or shimmers with its field. For each list the bar's tiles are drawn from that the field's
+      #   `draw_with` walks, the bar shows the field's step. Lists are matched by name. The bar is
+      #   never told `draw_with` itself. On the Game Boy Color two that are up in the same scenes
+      #   take one palette for the same colors.
       #
       # Returns a handle that answers `move_to`, `top`, `set_tile` and `show_map`.
       #--
@@ -438,9 +448,10 @@ module VBlank
       # its one background, so it takes nothing from the field. On the Advance it is one of the four
       # background layers.
       #++
-      def status_bar(name, tiles:, map:, top:)
+      def status_bar(name, tiles:, map:, top:, shares_colors_with: SharedColors::NOT_GIVEN)
         refuse_unplaceable_status_bar!(name, tiles, map, top)
         background = declare_background(name, tiles: tiles, map: map, bar_top: top)
+        share_colors(background, shares_colors_with)
         top_var = IR::Nodes::Background.bar_top_var(name)
         at_boot(Build.set(top_var, Build.int(top)))
         ensure_var(top_var)
@@ -682,6 +693,9 @@ module VBlank
                              # ...and each area's keys, so set_tile names a tile of the area showing.
                              area_tiles: area_tiles,
                              held: held,
+                             # The scenes this line of the game is on screen in, nil among them for
+                             # outside every scene (Builder::SharedColors).
+                             declared_gates: body_of_unpicked_scene? ? [] : [@current_scene_gate],
                              tile_pictures: tiles.is_a?(Hash) ? tile_names.uniq : (set.by_key.values + set.by_number.values).uniq)
         @background_handles.last
       end

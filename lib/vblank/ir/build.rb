@@ -864,8 +864,8 @@ module VBlank
       # the whole layer at once, the way show_map hands over the whole grid. +which+ counts
       # from 0 through the lists the background was given and is a value operand, so a game
       # can walk through them on a counter; a number naming none of them is its own colours.
-      def background_colors(name, which:)
-        Nodes.build(:background_colors, name: name, which: to_value_node(which))
+      def background_colors(name, which:, beside: nil)
+        Nodes.build(:background_colors, name: name, which: to_value_node(which), **(beside ? { beside: beside } : {}))
       end
 
       # A named list of colours that can be told to hold other colours as the program runs

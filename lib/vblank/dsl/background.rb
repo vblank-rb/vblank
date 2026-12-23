@@ -54,8 +54,9 @@ module VBlank
       def initialize(builder, name:, scroll_x:, scroll_y:, walls: [],
                      cells: [0, 0], tile_index: {}, bitmap: false, map_names: nil,
                      solid_cells: [], tile_size: [8, 8], node: nil, tile_pictures: [], walks_areas: false,
-                     streams: false, solid_tiles: nil, held: false, area_tiles: nil)
+                     streams: false, solid_tiles: nil, held: false, area_tiles: nil, declared_gates: [])
         @builder = builder
+        @declared_gates = declared_gates
         @held = held # its set_tile changes wait for the frame boundary (Builder::Tiled#background)
         @name = name
         @tile_pictures = tile_pictures
@@ -551,6 +552,7 @@ module VBlank
       def draw_with(which, showing: nil)
         refuse_on_bitmap_screen!("draw_with",
                                    instead: "Draw the picture in the colors you want with `blit`")
+        refuse_draw_with_while_sharing!(@shared_with) if @shared_with
         steps = recolor_steps(which, showing)
         # Told only lists none of its tiles is drawn from (#allow_undrawn_lists): nothing to recolour.
         return self if steps&.all?(&:none?)
@@ -564,6 +566,67 @@ module VBlank
         (@colors_writes ||= []) << node
         @builder.defer_recolor_write(@name, colors_var, live_colors_var, node)
         self
+      end
+
+      def error_subject = @declaration.bar? ? "The status bar :#{@name}" : "The background :#{@name}" # :nodoc:
+
+      # Told `shares_colors_with:` +leader+ (Builder::SharedColors): the declaration names the
+      # background it takes the number of.
+      def share_colors_with!(leader) # :nodoc:
+        refuse_on_bitmap_screen!("shares_colors_with:", instead: "Draw the picture in the colors you want with `blit`")
+        @shared_with = leader
+        @declaration.shares_colors_with = leader.name
+      end
+
+      def draw_with_called? = !@colors_writes.nil? # :nodoc:
+
+      # The scenes this declaration is on screen in, as Builder::DeclaredBackground keeps them for
+      # the name.
+      attr_reader :declared_gates # :nodoc:
+
+      # The statements `draw_with` recorded where the game wrote it.
+      def color_write_nodes = Array(@colors_writes) # :nodoc:
+
+      def refuse_draw_with_while_sharing!(leader) # :nodoc:
+        raise ArgumentError,
+              "#{error_subject} has `shares_colors_with:` :#{leader.name}, so it cannot also use draw_with. " \
+              "To fix this, remove draw_with from :#{@name}, or remove `shares_colors_with:`."
+      end
+
+      # Takes the steps of +leader+, each kept only for the lists this background's own tiles are
+      # drawn from, matched by name. Called once the whole program is declared.
+      def follow_shared_colors!(leader) # :nodoc:
+        steps = leader.color_steps
+        if steps.empty?
+          raise ArgumentError,
+                "#{error_subject} shares the colors of :#{leader.name}, and :#{leader.name} is never told draw_with. " \
+                "So it would never change. To fix this, tell :#{leader.name} draw_with, or remove " \
+                "`shares_colors_with:`."
+        end
+
+        places = drawn_lists.map { |name, colors| leader.drawn_list_place(name, colors) }
+        own = steps.map { |step| places.map { |at| at && step[at] } }
+        if own.all? { |step| step.all?(&:nil?) }
+          raise ArgumentError,
+                "#{error_subject} shares the colors of :#{leader.name}, and draws none of its tiles from a list " \
+                "that :#{leader.name} changes. So it would never change. To fix this, draw its tiles with " \
+                "`image ..., colors:` one of those lists, or remove `shares_colors_with:`."
+        end
+
+        recolors.register_steps(own)
+      end
+
+      # The steps `draw_with` was told, in the order they are counted: a list for each of
+      # #drawn_lists, nil where it stays as drawn.
+      def color_steps = @recolors ? @recolors.names_by_number : [] # :nodoc:
+
+      # Where among #drawn_lists the list +name+ (or, unnamed, +colors+) is, or nil.
+      def drawn_list_place(name, colors) # :nodoc:
+        wanted = name || @builder.name_of_colors(colors)
+        drawn_lists.index do |own, own_colors|
+          theirs = own || @builder.name_of_colors(own_colors)
+          wanted ? theirs == wanted : theirs.nil? && own_colors == colors
+        end
       end
 
       # Drawn with a list of colours the game changes (`recolor`), for good. The layer's other
@@ -587,7 +650,7 @@ module VBlank
         @colors_node.follows = list
         # Where a program has no gap between frames, the writes stay where draw_with was written,
         # and set what the list holds there.
-        @colors_writes.each { |node| node.which = Build.var_ref(shown) }
+        Array(@colors_writes).each { |node| node.which = Build.var_ref(shown) }
         @builder.defer_recolor_write(@name, shown, live_colors_var, nil)
         self
       end
@@ -614,7 +677,7 @@ module VBlank
         @colors_node.recolors = []
         @colors_node.follows_each = Array.new(drawn_lists.length) { |at| followed[at] }
         # The layer has no colours of its own to write: the lists' writes are its writes.
-        @colors_writes.each { |node| node.parent&.children&.delete(node) }
+        Array(@colors_writes).each { |node| node.parent&.children&.delete(node) }
         @builder.forget_recolor_write(@name)
         self
       end
@@ -628,6 +691,14 @@ module VBlank
 
         names = @tile_pictures.map { |pose| @builder.list_name_drawn_from(pose) }.uniq
         return unless names.include?(list)
+
+        if @shared_with
+          raise ArgumentError,
+                "#{error_subject} has tiles drawn from :#{list}, and :#{list} was told to hold other colors with " \
+                "`recolor`. It shares the colors of :#{@shared_with.name}, and :#{@shared_with.name} does not draw " \
+                "with :#{list}. To fix this, tell :#{@shared_with.name} draw_with :#{list}, or draw these tiles from " \
+                "another list."
+        end
 
         fix = names.one? ? "draw_with :#{list}" : "draw_with({ #{list}: :#{list} })"
         raise ArgumentError,
@@ -1102,15 +1173,16 @@ module VBlank
       # drawn. A layer drawn from one list has steps of one, which is today's swap exactly.
       def recolors
         @recolors ||= begin
-          node = @colors_node = @builder.make_background_recolorable(@name)
+          declared = @builder.make_background_recolorable(@name)
+          # A sharer is wired at the end of the program, when the name's newest declaration can be
+          # another one.
+          node = @colors_node = @shared_with ? @declaration : declared
           node.palettes = drawn_lists.map(&:last)
           node.palette_names = drawn_lists.map(&:first)
           Recolors.new(@builder, subject: error_subject, poses: @tile_pictures,
                                  colors_for: ->(steps) { steps.map { |step| colors_of_step(step) } }).attach_object(node)
         end
       end
-
-      def error_subject = "The background :#{@name}"
 
       # A layer drawn with a list that changes shows what the list holds, so the tiles that follow
       # it must be drawn in the list's own colours, it must have no other list to take turns with,

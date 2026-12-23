@@ -19,6 +19,7 @@ require_relative "builder/text"
 require_relative "builder/picture_fonts"
 require_relative "builder/images"
 require_relative "builder/color_lists"
+require_relative "builder/shared_colors"
 require_relative "builder/picture_groups"
 require_relative "builder/table_groups"
 require_relative "builder/sprites"
@@ -97,6 +98,7 @@ module VBlank
     include Text       # draw_text, draw_number
     include PictureFonts # font pictures: / strip:, and text drawn in the game's own pictures
     include Images     # image, blit, rgb, rgb8, color
+    include SharedColors # shares_colors_with: (a background that changes colours with another)
     include ColorLists # recolor (a list of sprite colours that holds other colours as the game runs)
     include PictureGroups # picture_groups (a scene's sprite pictures by room, only some of them up at a time)
     include TableGroups # table_groups (a level's tables, one group of them loaded at a time)
@@ -286,6 +288,7 @@ module VBlank
       @inline_scroll_nodes = []  # scroll nodes recorded at their call site, dropped once a frame boundary exists
       @inline_affine_nodes = []  # affine_background nodes recorded at their call site, moved to the frame boundary
       @inline_map_nodes = []     # show_map nodes recorded at their call site, dropped once a frame boundary exists
+      @color_shares = []         # the declarations told shares_colors_with: (see SharedColors)
       @inline_color_nodes = []   # background_colors nodes, the same, for a layer drawn with other colours
       @inline_bar_nodes = []     # place_bar nodes, the same, for a status bar the game moves
       @inline_box_nodes = []     # box_background nodes, the same, for a background held to a box
@@ -831,6 +834,7 @@ module VBlank
       refuse_filled_shifted_lists!
       refuse_set_tile_read_at_start!
       finalize_tile_copies
+      link_shared_colors # before the changing lists: a sharer follows the lists its leader follows
       link_backgrounds_to_changing_lists # before the colours: it sets what those backgrounds are drawn with
       finalize_background_colors
       finalize_backdrop_list # before the lists: a list only the backdrop shows is not one nobody draws with
@@ -2790,13 +2794,15 @@ module VBlank
     # looking its colour up in one shared table, so a table written while the display is
     # reading shows the top of the screen in one set of colours and the bottom in another.
     def finalize_background_colors
-      write_between_frames(@inline_color_nodes, backgrounds_that(&:draws_with_colors?)) do |name, background|
-        write = write_if_changed(requested: background.shown_colors, in_force: background.live_colors,
-                                 write: Build.background_colors(name, which: Build.var_ref(background.shown_colors)))
+      return share_colors_at_write_sites if @frame_boundaries.empty?
+
+      write_between_frames(@inline_color_nodes, color_writes) do |_name, color|
+        write = write_if_changed(requested: color.requested, in_force: color.in_force,
+                                 write: color_write_statements(color))
         # Gated to the owning scene, as a scroll is: a scene's backgrounds draw from colour
         # groups other scenes use while they are up, so a list asked for from elsewhere waits
         # until its scene is back, and goes in then.
-        while_any_scene_up(background.scene_gates, write)
+        while_any_scene_up(color.gates, write)
       end
     end
 

@@ -118,6 +118,10 @@ module VBlank
               "between them. Say which one with showing:, like #{@words.call}[:#{which.first}, ...], showing: step."
       end
 
+      # Counts the lists +names+ in this order, with no write of a choice: for a background that
+      # is written with another's number (Background#follow_shared_colors!).
+      def register_steps(names) = list_offset_for(names)
+
       # Is this drawn with the list of colours called +name+?
       def draws_with?(name) = @names.include?(name)
 
