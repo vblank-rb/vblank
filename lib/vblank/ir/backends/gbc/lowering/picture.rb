@@ -1500,10 +1500,18 @@ module VBlank
             # backgrounds were first bent.
             def bends = @plan.row_bends.bends
 
+            # The line interrupt reads a bend's table with whatever bank it finds in view, so in a
+            # game that switches banks the tables are asked for before the game's own variables and
+            # lists, which could push them out of the half always in view.
+            def keep_bend_tables
+              bends.each { |bend| bend_table(bend) } if @memory.switches_banks?
+            end
+
             # Where a bend's rows are kept as a pass works them out: a byte for each row of the screen.
             def bend_table(bend)
               @bend_tables ||= {}
-              @bend_tables[bend.background] ||= @memory.reserve("the bend of #{bend.background.inspect}", Console::GBCHardware::SCREEN_HEIGHT)
+              @bend_tables[bend.background] ||= @memory.reserve("the bend of #{bend.background.inspect}", Console::GBCHardware::SCREEN_HEIGHT,
+                                                            always_in_view: true)
             end
 
             # The row in the bend's variable kept in its table: the low byte of how far along.
@@ -2110,7 +2118,8 @@ module VBlank
 
               align = Runtime::BigMaps::BUFFER_ALIGN
               copy = @memory.reserve("the copy of a big map's grid", Runtime::BigMaps::BUFFER_BYTES + align - 1)
-              @big_map_places = [(copy + align - 1) & -align, @memory.reserve("the cells for the blank", Runtime::BigMaps::STAGED_BYTES)]
+              staged = @memory.reserve("the cells for the blank", Runtime::BigMaps::STAGED_BYTES)
+              @big_map_places = [(copy + align - 1) & -align, staged]
             end
 
             # Reference#exec_background_colors: the background's tiles drawn from another of its lists

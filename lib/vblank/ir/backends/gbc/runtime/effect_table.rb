@@ -88,9 +88,22 @@ module VBlank
             def reserve(memory, effects)
               memory.reserve(Effects::HOLDERS, 4)
               memory.reserve(Effects::TUNE_RANK, 1)
-              memory.reserve(STATES, STATE_STRIDE * effects.length)
+              reserve_by_effect(memory, STATES, STATE_STRIDE * effects.length)
               memory.reserve(NOW, NOW_BYTES)
-              memory.reserve(AWAKE, 1 + (AWAKE_ENTRY_BYTES * effects.length))
+              reserve_by_effect(memory, AWAKE, 1 + (AWAKE_ENTRY_BYTES * effects.length))
+            end
+
+            # A place that grows with the number of effects. A game with a request list keeps it in
+            # the sound program's own bank (Runtime::SoundBank), where its wakes and asks put it in
+            # view. The states must be there. The rest go there while there is room, and else where
+            # everything else is, which every bank reads. A game with no request list plays its
+            # effects from the blank and keeps them all there. Each reader takes the address from
+            # Memory, so it does not care which.
+            def reserve_by_effect(memory, name, bytes)
+              in_bank = DriverTimer.requests?(memory) && (name == STATES || memory.sound_bank_room?(bytes))
+              return memory.reserve_in_sound_bank(name, bytes) if in_bank
+
+              memory.reserve(name, bytes)
             end
 
             # +_by_rank+ is what Runtime::Effects takes in the same place: here AWAKE keeps the order.
@@ -702,20 +715,22 @@ module VBlank
             # it (rt_sfx_ask_apply, the effect in E). One asked for `this_frame: true` has the whole
             # list acted on first, and starts whether or not this is a tick.
             def emit_timer_ask(asm, memory)
-              asm.label("rt_sfx_ask")
-              asm.load(:c, :a)
-              asm.load(:b, DriverTimer::EFFECT)
-              asm.di
-              asm.call("rt_timer_send")
-              asm.reti
-
-              asm.label("rt_sfx_now")
-              asm.load(:c, :a)
-              if DriverTimer.stamps_calls?(memory)
-                emit_timer_effect_call(asm, memory)
-              else
+              memory.in_game_view do
+                asm.label("rt_sfx_ask")
+                asm.load(:c, :a)
+                asm.load(:b, DriverTimer::EFFECT)
                 asm.di
-                emit_timer_effect_here(asm, memory)
+                asm.call("rt_timer_send")
+                asm.reti
+
+                asm.label("rt_sfx_now")
+                asm.load(:c, :a)
+                if DriverTimer.stamps_calls?(memory)
+                  emit_timer_effect_call(asm, memory)
+                else
+                  asm.di
+                  emit_timer_effect_here(asm, memory)
+                end
               end
 
               asm.label("rt_sfx_ask_apply")
@@ -736,23 +751,25 @@ module VBlank
 
             # rt_sfx_now where the effect starts at the call, the list acted on first.
             def emit_timer_effect_here(asm, memory)
-              asm.push(:bc)
-              asm.call("rt_timer_drain_all") # makes room for it
-              asm.pop(:bc)
-              asm.load(:b, DriverTimer::EFFECT)
-              asm.call("rt_timer_send")
-              asm.call("rt_timer_drain_all")
-              unless DriverTimer.blank?(memory)
-                asm.load(:a, 1)
-                asm.load([memory[DriverTimer::EFFECT_TICK]], :a)
-              end
-              # rt_sfx_start_here walks AWAKE, and the effect asked for may have been held back. The
-              # ones put back with it are held back again on the next wake.
-              asm.call("rt_sfx_admit_rejoin") if EffectsAtOnce.any?(memory)
-              if DriverTimer.blank?(memory) # a recording's samples go on, as in a game with no list
-                Clips.emit_timer_let_in_around(asm, memory) { asm.call("rt_sfx_start_here") }
-              else
-                asm.call("rt_sfx_start_here")
+              SoundBank.around(asm, memory) do # start_here walks what the effects keep
+                asm.push(:bc)
+                asm.call("rt_timer_drain_all") # makes room for it
+                asm.pop(:bc)
+                asm.load(:b, DriverTimer::EFFECT)
+                asm.call("rt_timer_send")
+                asm.call("rt_timer_drain_all")
+                unless DriverTimer.blank?(memory)
+                  asm.load(:a, 1)
+                  asm.load([memory[DriverTimer::EFFECT_TICK]], :a)
+                end
+                # rt_sfx_start_here walks AWAKE, and the effect asked for may have been held back.
+                # The ones put back with it are held back again on the next wake.
+                asm.call("rt_sfx_admit_rejoin") if EffectsAtOnce.any?(memory)
+                if DriverTimer.blank?(memory) # a recording's samples go on, as in a game with no list
+                  Clips.emit_timer_let_in_around(asm, memory) { asm.call("rt_sfx_start_here") }
+                else
+                  asm.call("rt_sfx_start_here")
+                end
               end
               asm.reti
             end

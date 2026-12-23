@@ -40,7 +40,7 @@ module VBlank
 
             # ...and what a game whose effects are played from their rows keeps too.
             def reserve_list(memory, effects)
-              memory.reserve(HELD_BACK, 1 + (EffectTable::AWAKE_ENTRY_BYTES * effects))
+              EffectTable.reserve_by_effect(memory, HELD_BACK, 1 + (EffectTable::AWAKE_ENTRY_BYTES * effects))
               memory.reserve(COMPARED, 1)
             end
 

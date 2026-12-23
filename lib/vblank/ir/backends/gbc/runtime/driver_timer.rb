@@ -383,8 +383,7 @@ module VBlank
               { ON => 1, WAITING_WAKES => 1, HELD_FOR_BLANK => 1, COPIES_DONE => 1, END_DECIDED => 1, END_FRAME => 2, SHOWN => 1, LEFT => 2, SLACK => 4, INTO_FRAME => 4, FRAME => 2,
                 **COUNT_MEMORY, WALKED => 2, STARTED => 1, LEVEL => 1, LEVEL_SENT => 1,
                 NAMED_SENT => 1, ROW => 1, ASKED => 1, PUBLISHED => 1,
-                NEWLY_PUBLISHED => 1,
-                LIST => (plan.request_room + (rows_apart?(plan) ? ROW_ROOM : 0)) * REQUEST_BYTES }
+                NEWLY_PUBLISHED => 1 }
                 .merge(plan.switching ? CLOCK_MEMORY : {})
                 .merge(plan.walks_several ? { Music::QUIET_TICKS => 2 } : {})
                 .merge(plan.on_song_tempo ? { KEPT_STEP => 3 } : {})
@@ -392,6 +391,12 @@ module VBlank
                                                            .merge(plan.stamps_calls && plan.uses_line_interrupt ? { CALL_BESIDE_ROWS => 1 } : {})
                                                            .merge(plan.stamps_calls ? { CALL_STAMP => 3 } : {})
                                                            .each { |name, bytes| memory.reserve(name, bytes) }
+              reserve_list(memory, plan)
+            end
+
+            # The request list, in the sound program's own bank (Runtime::SoundBank).
+            def reserve_list(memory, plan)
+              memory.reserve_in_sound_bank(LIST, (plan.request_room + (rows_apart?(plan) ? ROW_ROOM : 0)) * REQUEST_BYTES)
             end
 
             # What counting tempos keeps (rt_timer_wake, rt_timer_step_counts).
@@ -408,8 +413,7 @@ module VBlank
               EffectsAtOnce.reserve(memory) if plan.effects_at_once
               ROW_MEMORY.each { |name, bytes| memory.reserve(name, bytes) } if rows_apart?(plan)
               { BLANK_CLOCK => 1, END_DECIDED => 1, END_FRAME => 2, FRAME => 2, LEVEL => 1, LEVEL_SENT => 1, NAMED_SENT => 1,
-                ROW => 1, ASKED => 1, PUBLISHED => 1, NEWLY_PUBLISHED => 1,
-                LIST => (plan.request_room + (rows_apart?(plan) ? ROW_ROOM : 0)) * REQUEST_BYTES }
+                ROW => 1, ASKED => 1, PUBLISHED => 1, NEWLY_PUBLISHED => 1 }
                 .merge(plan.clock ? { INTO_FRAME => 4 } : {})
                 .merge(plan.stamps_calls ? { CALL_STAMP => 3 } : {})
                 .merge(plan.stamps_calls && plan.uses_line_interrupt ? { CALL_BESIDE_ROWS => 1 } : {})
@@ -418,6 +422,7 @@ module VBlank
                 .merge(plan.walks_several ? { Music::QUIET_TICKS => 2 } : {})
                 .merge(plan.on_song_tempo ? { KEPT_STEP => 3 } : {})
                 .each { |name, bytes| memory.reserve(name, bytes) }
+              reserve_list(memory, plan)
             end
 
             def any?(memory) = memory.reserved?(ON)
@@ -448,7 +453,7 @@ module VBlank
             # +effects+ whether it has any sound effects; +steps+ the routines that move the voices
             # on at a wake's end.
             def emit(asm, memory, plan, level:, effects:, plays_once:, steps:)
-              emit_level_start(asm, memory)
+              memory.in_game_view { emit_level_start(asm, memory) }
               if plan.blank
                 emit_blank(asm, memory, plan, level)
                 emit_call_made(asm, memory, plan, level) if plan.stamps_calls
@@ -465,7 +470,7 @@ module VBlank
               if LineWakes.any?(memory)
                 LineWakes.emit(asm, memory, plan)
               else
-                emit_start(asm, memory, plan)
+                memory.in_either_view { emit_start(asm, memory, plan) } # from the screen's interrupt
                 emit_alarm(asm, memory, plan)
               end
               emit_wake(asm, memory, plan, level: level, effects: effects, plays_once: plays_once, steps: steps)
@@ -495,22 +500,24 @@ module VBlank
             def emit_blank(asm, memory, plan, level)
               asm.label("rt_blank_wake")
               asm.load(:c, :a)
-              asm.load(:a, [memory[Frame::FRAMES]])
-              asm.add_a(1)
-              asm.load(:e, :a)
-              asm.load(:a, [memory[Frame::FRAMES] + 1])
-              asm.adc_a(0)
-              asm.load(:d, :a)
-              asm.load(:a, :e)
-              asm.sub_a(:c)
-              asm.load([memory[FRAME]], :a)
-              asm.load(:a, :d)
-              asm.sbc_a(0)
-              asm.load([memory[FRAME] + 1], :a)
-              asm.call("rt_timer_pick_up") unless plan.driver
-              asm.call("rt_clip_frame") if Clips.any?(memory)
-              asm.call(plan.driver ? "rt_timer_wake" : "rt_music_tick")
-              asm.call("rt_rumble_tick") if Rumble.any?(memory)
+              SoundBank.around(asm, memory) do
+                asm.load(:a, [memory[Frame::FRAMES]])
+                asm.add_a(1)
+                asm.load(:e, :a)
+                asm.load(:a, [memory[Frame::FRAMES] + 1])
+                asm.adc_a(0)
+                asm.load(:d, :a)
+                asm.load(:a, :e)
+                asm.sub_a(:c)
+                asm.load([memory[FRAME]], :a)
+                asm.load(:a, :d)
+                asm.sbc_a(0)
+                asm.load([memory[FRAME] + 1], :a)
+                asm.call("rt_timer_pick_up") unless plan.driver
+                asm.call("rt_clip_frame") if Clips.any?(memory)
+                asm.call(plan.driver ? "rt_timer_wake" : "rt_music_tick")
+                asm.call("rt_rumble_tick") if Rumble.any?(memory)
+              end
               asm.ret
               emit_requests(asm, memory, plan, level)
             end
@@ -695,20 +702,27 @@ module VBlank
               asm.select_rom_bank_unnoted
               asm.jump("rt_timer_next")
 
-              # rt_timer_run_waiting: the wakes that waited for the pass to be taken up, played.
-              asm.label("rt_timer_run_waiting")
-              asm.di
-              emit_wakes_played(asm, plan, "rt_timer_run_waiting") do |again, done|
-                asm.load(:hl, memory[WAITING_WAKES])
-                asm.load(:a, [:hl])
-                asm.and_a(:a)
-                asm.jump_relative(:z, done)
-                asm.dec([:hl])
-                again.call
-              end
-              asm.reti
+              memory.in_game_view do # the loops and what they call find the game's bank in view
+                # rt_timer_run_waiting: the wakes that waited for the pass to be taken up, played.
+                asm.label("rt_timer_run_waiting")
+                asm.di
+                emit_wakes_played(asm, plan, "rt_timer_run_waiting") do |again, done|
+                  asm.load(:hl, memory[WAITING_WAKES])
+                  asm.load(:a, [:hl])
+                  asm.and_a(:a)
+                  asm.jump_relative(:z, done)
+                  asm.dec([:hl])
+                  again.call
+                end
+                asm.reti
 
-              emit_run_held_for_blank(asm, memory, plan)
+                # rt_timer_play_held: a wake played from outside the timer's interrupt, which finds
+                # the game's bank in view. Only here is the bank changed, so a pass with no wake
+                # waiting pays nothing for it.
+                SoundBank.emit_routine(asm, "rt_timer_play_held", "rt_timer_play_now")
+
+                emit_run_held_for_blank(asm, memory, plan)
+              end
               emit_next(asm, memory, plan)
             end
 
@@ -823,7 +837,7 @@ module VBlank
               top = "#{name}_next"
               done = "#{name}_done"
               play = lambda do
-                asm.call("rt_timer_play_now")
+                asm.call("rt_timer_play_held")
                 asm.ei unless plan.uses_line_interrupt
                 asm.jump_relative(top)
               end
@@ -906,7 +920,7 @@ module VBlank
             def emit_clock_changes(asm, memory, plan)
               raise GBC::LoweringError, "a game that changes its sound driver's clock cannot play a recording on the Color yet" if LineWakes.any?(memory)
 
-              emit_clock_send(asm)
+              emit_clock_send(asm, memory)
               emit_clock_delay(asm, memory, plan)
               emit_clock_apply(asm, memory, plan)
               emit_alarm_place_normalize(asm, memory, plan)
@@ -916,12 +930,14 @@ module VBlank
             end
 
             # rt_timer_clock_send: C = what a change names; it goes on the list as a request.
-            def emit_clock_send(asm)
-              asm.label("rt_timer_clock_send")
-              asm.load(:b, CLOCK)
-              asm.di
-              asm.call("rt_timer_send")
-              asm.reti
+            def emit_clock_send(asm, memory)
+              memory.in_game_view do
+                asm.label("rt_timer_clock_send")
+                asm.load(:b, CLOCK)
+                asm.di
+                asm.call("rt_timer_send")
+                asm.reti
+              end
             end
 
             # rt_timer_clock_delay: A = what a change to the timer names; CLOCK_DELAY is set to the
@@ -1424,17 +1440,10 @@ module VBlank
               asm.reti
             end
 
-            # The timer's interrupt past its saved registers, with work memory's bank 1 in view and
-            # the bank it found put back.
+            # The timer's interrupt past its saved registers, with the sound program's bank of work
+            # memory in view and the bank it found put back.
             def emit_alarm_body(asm, memory, plan)
-              h = Console::GBCHardware
-              asm.load_high(:a, h::SVBK)
-              asm.push(:af)
-              asm.load(:a, 1)
-              asm.load_high(h::SVBK, :a)
-              emit_alarm_answered(asm, memory, plan)
-              asm.pop(:af)
-              asm.load_high(h::SVBK, :a)
+              SoundBank.around(asm, memory) { emit_alarm_answered(asm, memory, plan) }
             end
 
             def emit_next(asm, memory, plan)
@@ -1782,9 +1791,13 @@ module VBlank
             def emit_requests(asm, memory, plan, level)
               list = memory[LIST]
               asked = memory[ASKED]
-              asm.label("rt_timer_send")
-              emit_send_beside_rows(asm, memory) if plan.sends_beside_rows
-              asm.label("rt_timer_send_listed") # for a caller that has the row's interrupt let in
+              memory.in_game_view do
+                asm.label("rt_timer_send")
+                emit_send_beside_rows(asm, memory) if plan.sends_beside_rows
+                # For a caller that has the row's interrupt let in.
+                SoundBank.emit_routine(asm, "rt_timer_send_listed", "rt_timer_send_in_view", answers_in_a: true)
+              end
+              asm.label("rt_timer_send_in_view")
               emit_send_row_apart(asm, memory) if rows_apart?(plan)
               asm.load(:a, [asked])
               asm.cp_a(plan.request_room)
@@ -1808,8 +1821,10 @@ module VBlank
               asm.and_a(:a)
               asm.ret
 
-              emit_publish(asm, memory, plan, level)
-              emit_restamp(asm, memory, plan) unless blank?(memory)
+              memory.in_game_view do
+                emit_publish(asm, memory, plan, level)
+                emit_restamp(asm, memory, plan) unless blank?(memory)
+              end
               emit_pick_up(asm, memory, plan)
             end
 
@@ -2154,7 +2169,6 @@ module VBlank
             # begun, too late for the pass's copies. rt_timer_publish_again then takes back the
             # frames this walk gave, and names the blank after it.
             def emit_publish(asm, memory, plan, level)
-              list = memory[LIST]
               asked = memory[ASKED]
               published = memory[PUBLISHED]
               newly = memory[NEWLY_PUBLISHED]
@@ -2187,17 +2201,20 @@ module VBlank
               asm.load([newly], :a)
               asm.jump_relative(:z, "rt_timer_publish_done")
               asm.load(:b, :a)
-              asm.load(:a, :c)
-              emit_request_address(asm, list + FRAME_AT)
-              asm.label("rt_timer_publish_each")
-              asm.load(:a, :e)
-              asm.load([:hli], :a)
-              asm.load(:a, :d)
-              asm.load([:hli], :a)
-              asm.load([:hl], 0) if stamps_calls?(memory) # heard from the blank, not with the next
-              (REQUEST_BYTES - 2).times { asm.inc(:hl) }
-              asm.dec(:b)
-              asm.jump_relative(:nz, "rt_timer_publish_each")
+              SoundBank.around(asm, memory) do
+                list = memory[LIST]
+                asm.load(:a, :c)
+                emit_request_address(asm, list + FRAME_AT)
+                asm.label("rt_timer_publish_each")
+                asm.load(:a, :e)
+                asm.load([:hli], :a)
+                asm.load(:a, :d)
+                asm.load([:hli], :a)
+                asm.load([:hl], 0) if stamps_calls?(memory) # heard from the blank, not with the next
+                (REQUEST_BYTES - 2).times { asm.inc(:hl) }
+                asm.dec(:b)
+                asm.jump_relative(:nz, "rt_timer_publish_each")
+              end
               asm.load(:a, [asked])
               asm.load([published], :a)
               asm.label("rt_timer_publish_done")
@@ -2356,7 +2373,6 @@ module VBlank
             # the walk goes on (BUSY), and one that came due meanwhile is asked about by the routine
             # the wait goes on to (rt_timer_run_waiting, which ends with a wake check).
             def emit_restamp(asm, memory, plan)
-              list = memory[LIST]
               published = memory[PUBLISHED]
               end_frame = memory[END_FRAME]
               asm.label("rt_timer_restamp")
@@ -2369,25 +2385,28 @@ module VBlank
               asm.and_a(:a)
               asm.jump_relative(:z, "rt_timer_restamp_done")
               asm.load(:b, :a)
-              asm.load(:c, 0)
-              asm.label("rt_timer_restamp_each")
-              asm.load(:a, :c)
-              emit_request_address(asm, list + FRAME_AT)
-              asm.load(:a, [end_frame])
-              asm.cp_a([:hl])
-              asm.jump_relative(:nz, "rt_timer_restamp_next")
-              asm.inc(:hl)
-              asm.load(:a, [end_frame + 1])
-              asm.cp_a([:hl])
-              asm.jump_relative(:nz, "rt_timer_restamp_next")
-              asm.load([:hl], :d)
-              asm.dec(:hl)
-              asm.load([:hl], :e)
-              asm.label("rt_timer_restamp_next")
-              asm.inc(:c)
-              asm.load(:a, :c)
-              asm.cp_a(:b)
-              asm.jump_relative(:nz, "rt_timer_restamp_each")
+              SoundBank.around(asm, memory) do
+                list = memory[LIST]
+                asm.load(:c, 0)
+                asm.label("rt_timer_restamp_each")
+                asm.load(:a, :c)
+                emit_request_address(asm, list + FRAME_AT)
+                asm.load(:a, [end_frame])
+                asm.cp_a([:hl])
+                asm.jump_relative(:nz, "rt_timer_restamp_next")
+                asm.inc(:hl)
+                asm.load(:a, [end_frame + 1])
+                asm.cp_a([:hl])
+                asm.jump_relative(:nz, "rt_timer_restamp_next")
+                asm.load([:hl], :d)
+                asm.dec(:hl)
+                asm.load([:hl], :e)
+                asm.label("rt_timer_restamp_next")
+                asm.inc(:c)
+                asm.load(:a, :c)
+                asm.cp_a(:b)
+                asm.jump_relative(:nz, "rt_timer_restamp_each")
+              end
               asm.label("rt_timer_restamp_done")
               asm.load(:a, :e)
               asm.load([end_frame], :a)
@@ -2467,7 +2486,8 @@ module VBlank
               end
               asm.jump("rt_timer_act")
 
-              asm.label("rt_timer_drain_all")
+              SoundBank.emit_routine(asm, "rt_timer_drain_all", "rt_timer_drain_in_view")
+              asm.label("rt_timer_drain_in_view")
               asm.load(:a, [asked])
               asm.and_a(:a)
               asm.ret(:z)
@@ -2578,24 +2598,27 @@ module VBlank
             # build refuses beside `this_frame:`.
             def emit_call_made(asm, memory, plan, level)
               stamp = memory[CALL_STAMP]
-              asm.label("rt_timer_call_level") # the volume the call takes with it; keeps BC
-              if level
-                asm.push(:bc)
-                asm.call("rt_music_level_of_game")
-                asm.load(:a, [memory[LEVEL_SENT]])
-                asm.cp_a(:c)
-                asm.jump_relative(:z, "rt_timer_call_level_said")
-                asm.load(:b, VOLUME)
-                asm.call(call_send(plan))
-                asm.jump_relative(:nz, "rt_timer_call_level_said")
-                asm.load(:a, :c)
-                asm.load([memory[LEVEL_SENT]], :a)
-                asm.label("rt_timer_call_level_said")
-                asm.pop(:bc)
-              end
-              asm.ret
+              memory.in_game_view do
+                asm.label("rt_timer_call_level") # the volume the call takes with it; keeps BC
+                if level
+                  asm.push(:bc)
+                  asm.call("rt_music_level_of_game")
+                  asm.load(:a, [memory[LEVEL_SENT]])
+                  asm.cp_a(:c)
+                  asm.jump_relative(:z, "rt_timer_call_level_said")
+                  asm.load(:b, VOLUME)
+                  asm.call(call_send(plan))
+                  asm.jump_relative(:nz, "rt_timer_call_level_said")
+                  asm.load(:a, :c)
+                  asm.load([memory[LEVEL_SENT]], :a)
+                  asm.label("rt_timer_call_level_said")
+                  asm.pop(:bc)
+                end
+                asm.ret
 
-              asm.label("rt_timer_call_made")
+                SoundBank.emit_routine(asm, "rt_timer_call_made", "rt_timer_call_moment")
+              end
+              asm.label("rt_timer_call_moment")
               # The line is read with every interrupt held off, so that nothing runs between the
               # counter and the mode that tells what it means.
               asm.di if plan.uses_line_interrupt

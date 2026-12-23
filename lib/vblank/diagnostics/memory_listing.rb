@@ -538,6 +538,9 @@ module VBlank
       class ColorReading < ClaimedReading
         WORK_MEMORY = "work memory"
         PROCESSOR_MEMORY = "processor's quick memory"
+        # The bank of work memory the sound program keeps its big state in, for a game that asks a
+        # request list for its sounds. It is beside the work memory, not part of it.
+        SOUND_MEMORY = "sound driver's work memory bank"
 
         def initialize(built)
           super(built.source_program)
@@ -551,10 +554,20 @@ module VBlank
           [Region.new(name: WORK_MEMORY, total: @built.work_total, used: used, free: @built.work_total - used,
                       entries: entries_of(work)),
            Region.new(name: PROCESSOR_MEMORY, total: @built.quick_total, used: @built.quick_used,
-                      free: @built.quick_total - @built.quick_used, entries: entries_of(quick))]
+                      free: @built.quick_total - @built.quick_used, entries: entries_of(quick)),
+           *sound_region]
         end
 
         private
+
+        def sound_region
+          claims = @built.work_claims.select { |claim| claim.memory == :sound }
+          return [] if claims.empty?
+
+          used = claims.sum(&:bytes)
+          total = IR::Backends::GBC::Memory::SOUND_BANK_BYTES
+          [Region.new(name: SOUND_MEMORY, total: total, used: used, free: total - used, entries: entries_of(claims))]
+        end
 
         def framework_reason(name)
           name == IR::Backends::GBC::Memory::PAGE_SKIP ? "a table must start on a page of its own" : super

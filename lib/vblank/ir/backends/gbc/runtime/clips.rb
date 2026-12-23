@@ -129,8 +129,10 @@ module VBlank
             # +entry_bytes+ is how many bytes an entry of the table takes (GBC::Clips#entry_bytes). +lines+
             # means the game bends a background's rows (GBC::Clips#rows_bent?).
             def emit(asm, memory, counts:, entry_bytes:, lines: false)
-              emit_play(asm, memory, counts, entry_bytes, lines)
-              emit_stop(asm, memory, lines)
+              memory.in_game_view do
+                emit_play(asm, memory, counts, entry_bytes, lines)
+                emit_stop(asm, memory, lines)
+              end
               emit_lines_let_in(asm, memory) if lines
               emit_timer_let_in(asm, memory)
               emit_tick(asm, memory, lines)

@@ -200,94 +200,97 @@ module VBlank
               # would hold a clip's samples back until they were done, every frame: a buzz at the
               # frame's own rate. So in a game that plays one, the timer's interrupt alone is let in
               # while this one runs, and the switches are put back as it ends.
-              asm.label("rt_vblank_interrupt")
-              %i[af bc de hl].each { |pair| asm.push(pair) }
-              asm.call("rt_bar_sprites_back") if memory.reserved?(Picture::BAR_COVERS)
-              if clips # the timer's samples go on
-                asm.load_high(:a, h::IE)
-                asm.push(:af)
-                asm.and_a(h::INT_STAT) # a bent screen's lines go on being drawn
-                asm.or_a(h::INT_TIMER)
-                asm.load_high(h::IE, :a)
-                LineWakes.emit_hold_off(asm, memory) # no wake starts until this frame is counted
-                asm.ei
-              end
-              # A blank that comes while owed music plays waits for the music to end, so this
-              # interrupt can run on lines being drawn, and a bent row must not wait for it.
-              line_let_in = songs && Music.line_interrupt_let_in?(memory, rows_bent)
-              if line_let_in # a bent screen's lines go on being drawn
-                asm.load_high(:a, h::IE)
-                asm.push(:af)
-                asm.and_a(h::INT_STAT)
-                asm.load_high(h::IE, :a)
-                asm.ei
-              end
-              if songs && blank
-                # The blank's wake plays where the blank comes while the game is mid-pass, hearing
-                # the requests the passes before it published (Runtime::DriverTimer). Once a pass is
-                # over and this is the blank that ends it, the game owes the frame instead: the wait
-                # plays it after the blank's copies, which the game makes and an interrupt cannot,
-                # so a song's first frame does not tear the picture (#emit_wait_with_songs).
-                asm.load(:hl, memory[FRAMES])
-                asm.call("rt_increment32")
-                asm.load(:a, [memory[DriverTimer::END_DECIDED]])
-                asm.and_a(:a)
-                asm.jump_relative(:nz, "rt_vblank_music_owe")
-                asm.load(:a, 1)
-                asm.call("rt_blank_wake")
-                asm.jump_relative("rt_vblank_music_done")
-                asm.label("rt_vblank_music_owe")
-                asm.load(:hl, memory[MUSIC_OWED])
-                asm.inc([:hl])
-                asm.label("rt_vblank_music_done")
-              elsif songs
-                # Every frame's music is owed, the game waiting or not: a waiting game plays it as it
-                # wakes, after the blank's copies (#emit_wait_with_songs).
-                asm.load(:hl, memory[MUSIC_OWED])
-                asm.inc([:hl])
-              else
-                # A recording's frame is counted at its own blank, the game mid-pass or waiting: it
-                # moves no picture, so it need not wait for the blank's copies, and a pass of
-                # several frames brings a loop round at the blank it comes round in.
-                unless clips
-                  asm.load(:a, [memory[WAITING]])
+              memory.in_sound_view do # it can come with the sound bank in view
+                asm.label("rt_vblank_interrupt")
+                %i[af bc de hl].each { |pair| asm.push(pair) }
+                asm.call("rt_bar_sprites_back") if memory.reserved?(Picture::BAR_COVERS)
+                if clips # the timer's samples go on
+                  asm.load_high(:a, h::IE)
+                  asm.push(:af)
+                  asm.and_a(h::INT_STAT) # a bent screen's lines go on being drawn
+                  asm.or_a(h::INT_TIMER)
+                  asm.load_high(h::IE, :a)
+                  LineWakes.emit_hold_off(asm, memory) # no wake starts until this frame is counted
+                  asm.ei
+                end
+                # A blank that comes while owed music plays waits for the music to end, so this
+                # interrupt can run on lines being drawn, and a bent row must not wait for it.
+                line_let_in = songs && Music.line_interrupt_let_in?(memory, rows_bent)
+                if line_let_in # a bent screen's lines go on being drawn
+                  asm.load_high(:a, h::IE)
+                  asm.push(:af)
+                  asm.and_a(h::INT_STAT)
+                  asm.load_high(h::IE, :a)
+                  asm.ei
+                end
+                if songs && blank
+                  # The blank's wake plays where the blank comes while the game is mid-pass, hearing
+                  # the requests the passes before it published (Runtime::DriverTimer). Once a pass
+                  # is over and this is the blank that ends it, the game owes the frame instead: the
+                  # wait plays it after the blank's copies, which the game makes and an interrupt
+                  # cannot, so a song's first frame does not tear the picture
+                  # (#emit_wait_with_songs).
+                  asm.load(:hl, memory[FRAMES])
+                  asm.call("rt_increment32")
+                  asm.load(:a, [memory[DriverTimer::END_DECIDED]])
                   asm.and_a(:a)
-                  asm.jump_relative(:nz, "rt_vblank_music")
+                  asm.jump_relative(:nz, "rt_vblank_music_owe")
+                  asm.load(:a, 1)
+                  asm.call("rt_blank_wake")
+                  asm.jump_relative("rt_vblank_music_done")
+                  asm.label("rt_vblank_music_owe")
                   asm.load(:hl, memory[MUSIC_OWED])
                   asm.inc([:hl])
-                  asm.jump_relative("rt_vblank_music_done")
+                  asm.label("rt_vblank_music_done")
+                elsif songs
+                  # Every frame's music is owed, the game waiting or not: a waiting game plays it as
+                  # it wakes, after the blank's copies (#emit_wait_with_songs).
+                  asm.load(:hl, memory[MUSIC_OWED])
+                  asm.inc([:hl])
+                else
+                  # A recording's frame is counted at its own blank, the game mid-pass or waiting:
+                  # it moves no picture, so it need not wait for the blank's copies, and a pass of
+                  # several frames brings a loop round at the blank it comes round in.
+                  unless clips
+                    asm.load(:a, [memory[WAITING]])
+                    asm.and_a(:a)
+                    asm.jump_relative(:nz, "rt_vblank_music")
+                    asm.load(:hl, memory[MUSIC_OWED])
+                    asm.inc([:hl])
+                    asm.jump_relative("rt_vblank_music_done")
+                  end
+                  asm.label("rt_vblank_music")
+                  asm.call("rt_clip_frame") if Clips.any?(memory) # the mix's frame before the tune's
+                  asm.call("rt_music_tick")
+                  asm.call("rt_rumble_tick") if rumble # the motor moves on with the music (Runtime::Rumble)
+                  asm.label("rt_vblank_music_done")
                 end
-                asm.label("rt_vblank_music")
-                asm.call("rt_clip_frame") if Clips.any?(memory) # the mix's frame before the tune's
-                asm.call("rt_music_tick")
-                asm.call("rt_rumble_tick") if rumble # the motor moves on with the music (Runtime::Rumble)
-                asm.label("rt_vblank_music_done")
+                asm.call("rt_pad_read")
+                unless songs && blank # counted before the wake it plays
+                  asm.load(:hl, memory[FRAMES])
+                  asm.call("rt_increment32")
+                end
+                asm.call("rt_timer_start_unless_on") if DriverTimer.any?(memory) && !LineWakes.any?(memory)
+                asm.load(:a, 1)
+                asm.load_high(vblank, :a)
+                if line_let_in
+                  asm.di
+                  asm.pop(:af)
+                  asm.load_high(h::IE, :a)
+                end
+                if clips # the timer's samples go on
+                  asm.di
+                  LineWakes.emit_let_on(asm, memory)
+                  asm.pop(:af)
+                  asm.load_high(h::IE, :a)
+                end
+                if LineWakes.any?(memory) # after the switches are put back: it switches its own on
+                  asm.call("rt_timer_start_unless_on")
+                  asm.call("rt_wake_check")
+                end
+                %i[hl de bc af].each { |pair| asm.pop(pair) }
+                asm.reti
               end
-              asm.call("rt_pad_read")
-              unless songs && blank # counted before the wake it plays
-                asm.load(:hl, memory[FRAMES])
-                asm.call("rt_increment32")
-              end
-              asm.call("rt_timer_start_unless_on") if DriverTimer.any?(memory) && !LineWakes.any?(memory)
-              asm.load(:a, 1)
-              asm.load_high(vblank, :a)
-              if line_let_in
-                asm.di
-                asm.pop(:af)
-                asm.load_high(h::IE, :a)
-              end
-              if clips # the timer's samples go on
-                asm.di
-                LineWakes.emit_let_on(asm, memory)
-                asm.pop(:af)
-                asm.load_high(h::IE, :a)
-              end
-              if LineWakes.any?(memory) # after the switches are put back: it switches its own on
-                asm.call("rt_timer_start_unless_on")
-                asm.call("rt_wake_check")
-              end
-              %i[hl de bc af].each { |pair| asm.pop(pair) }
-              asm.reti
 
               # The end of a pass: count it, move on what keeps time by the frame, mark the game as
               # waiting, and wait for the screen.

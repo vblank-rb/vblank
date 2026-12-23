@@ -238,7 +238,7 @@ module VBlank
             module_function
 
             def reserve(memory, lends: false, groups: false, bar_rows: nil, rooms: false, cells_shown_now: false,
-                        bar_covers: false, painting: false, grids_kept: false, shadow_map: false)
+                        bar_covers: false, painting: false, grids_kept: false, shadow_map: false, drawn: true)
               if grids_kept
                 memory.reserve(GRID_KEPT, 1)
                 memory.reserve(BAR_KEPT, 1) if bar_rows
@@ -278,8 +278,13 @@ module VBlank
               memory.reserve(GRID_UP, 1)
               memory.reserve(GRID_ROWS, 2)
               memory.reserve(TINT, TINT_BYTES)
-              memory.reserve(DRAWN, 1 + (MOST_DRAWN * DRAWN_BYTES))
+              reserve_drawn(memory) if drawn
             end
+
+            # The table of the sprites a pass placed. Only the game's own side reads it, with bank 1
+            # in view, so a game that switches banks asks for it after every place it holds in view
+            # (Lowering#sections).
+            def reserve_drawn(memory) = memory.reserve(DRAWN, 1 + (MOST_DRAWN * DRAWN_BYTES))
 
             # The tables a fade or tint is looked up in, for a game that has one (Lowering#walks_colors?).
             def reserve_walk_tables(memory)
@@ -1752,18 +1757,20 @@ module VBlank
 
               # At the end of each line drawn: the next line along by its bend. After the last, the
               # first, for the frame after the blank — which a pass running late leaves to this.
-              asm.label("rt_hblank_interrupt")
-              %i[af de hl].each { |pair| asm.push(pair) }
-              covers = memory.reserved?(BAR_COVERS)
-              if LineWakes.any?(memory)
-                emit_line_interrupt_shared(asm, memory)
-              else
-                emit_line_before_bar(asm, memory) if covers
-                emit_next_row_bent(asm, memory, "rt_hblank_interrupt")
+              memory.in_sound_view do # it can come with the sound bank in view
+                asm.label("rt_hblank_interrupt")
+                %i[af de hl].each { |pair| asm.push(pair) }
+                covers = memory.reserved?(BAR_COVERS)
+                if LineWakes.any?(memory)
+                  emit_line_interrupt_shared(asm, memory)
+                else
+                  emit_line_before_bar(asm, memory) if covers
+                  emit_next_row_bent(asm, memory, "rt_hblank_interrupt")
+                end
+                asm.label("rt_hblank_interrupt_done")
+                %i[hl de af].each { |pair| asm.pop(pair) }
+                asm.reti
               end
-              asm.label("rt_hblank_interrupt_done")
-              %i[hl de af].each { |pair| asm.pop(pair) }
-              asm.reti
 
               # The cells changed during the pass (CELLS), each its tile into the first bank of video
               # memory and its colours into the second.

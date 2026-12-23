@@ -45,7 +45,7 @@ module VBlank
 
               memory.reserve(HOLDERS, 4)
               memory.reserve(TUNE_RANK, 1)
-              effects.each { |effect| memory.reserve(effect_state_place(effect), STATE_BYTES + (2 * effect.parts.length)) }
+              effects.each { |effect| EffectTable.reserve_by_effect(memory, effect_state_place(effect), STATE_BYTES + (2 * effect.parts.length)) }
             end
 
             # +effects+ are the game's (GBC::Music#effects), +by_rank+ the same highest rank first.
@@ -90,32 +90,8 @@ module VBlank
             # acted on first, and starts whether or not this is a tick.
             def emit_timer_asks(asm, memory, effects)
               effects.each do |effect|
-                n = effect.number
                 %w[ask now].each do |word|
-                  asm.label("rt_sfx_#{word}_#{n}")
-                  if word == "now" && DriverTimer.stamps_calls?(memory)
-                    emit_timer_effect_call(asm, memory, n)
-                    next
-                  end
-                  asm.di
-                  asm.call("rt_timer_drain_all") if word == "now" # which makes room for it
-                  asm.load(:c, n)
-                  asm.load(:b, DriverTimer::EFFECT)
-                  asm.call("rt_timer_send")
-                  if word == "now"
-                    asm.call("rt_timer_drain_all")
-                    unless DriverTimer.blank?(memory)
-                      asm.load(:a, 1)
-                      asm.load([memory[DriverTimer::EFFECT_TICK]], :a)
-                    end
-                    by_rank = effects.sort_by { |other| -other.rank }
-                    if DriverTimer.blank?(memory) # a recording's samples go on, as in a game with no list
-                      Clips.emit_timer_let_in_around(asm, memory) { emit_start_here(asm, memory, effect, by_rank) }
-                    else
-                      emit_start_here(asm, memory, effect, by_rank)
-                    end
-                  end
-                  asm.reti
+                  memory.in_game_view { emit_timer_ask_routine(asm, memory, effect, effects, word) }
                 end
               end
               asm.label("rt_sfx_ask_apply")
@@ -125,6 +101,36 @@ module VBlank
                 asm.jump(:z, "rt_sfx_ask_apply_#{effect.number}")
               end
               asm.ret
+            end
+
+            # rt_sfx_ask_N and rt_sfx_now_N (+word+) for #emit_timer_asks, the game's side.
+            def emit_timer_ask_routine(asm, memory, effect, effects, word)
+              asm.label("rt_sfx_#{word}_#{effect.number}")
+              if word == "now" && DriverTimer.stamps_calls?(memory)
+                emit_timer_effect_call(asm, memory, effect.number)
+                return
+              end
+              asm.di
+              asm.call("rt_timer_drain_all") if word == "now" # which makes room for it
+              asm.load(:c, effect.number)
+              asm.load(:b, DriverTimer::EFFECT)
+              asm.call("rt_timer_send")
+              if word == "now"
+                asm.call("rt_timer_drain_all")
+                unless DriverTimer.blank?(memory)
+                  asm.load(:a, 1)
+                  asm.load([memory[DriverTimer::EFFECT_TICK]], :a)
+                end
+                by_rank = effects.sort_by { |other| -other.rank }
+                SoundBank.around(asm, memory) do # the effects' state is in the sound bank
+                  if DriverTimer.blank?(memory) # a recording's samples go on, as in a game with no list
+                    Clips.emit_timer_let_in_around(asm, memory) { emit_start_here(asm, memory, effect, by_rank) }
+                  else
+                    emit_start_here(asm, memory, effect, by_rank)
+                  end
+                end
+              end
+              asm.reti
             end
 
             # rt_claim: may a note of rank C sound on the part's voice ([PART])? Carry set when a
@@ -483,6 +489,7 @@ module VBlank
             def emit_start_here(asm, memory, effect, by_rank)
               by_rank.each do |other|
                 if other == effect
+                  memory.refuse_in_game_view!(effect_state_place(effect)) # which the frame reads
                   asm.call("rt_sfx_frame_#{effect.number}")
                   next
                 end

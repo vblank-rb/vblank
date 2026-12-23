@@ -324,8 +324,10 @@ module VBlank
                      timer: nil, blank: nil)
               sharing = !effects.empty?
               if timer || blank
-                emit_timer_game_side(asm, memory, sharing, level, rows_bent: rows_bent && songs, blank: (timer || blank).blank,
-                                                                  driver: !timer.nil?, sends_at_rows: timer ? timer.rows.any? : false)
+                memory.in_game_view do
+                  emit_timer_game_side(asm, memory, sharing, level, rows_bent: rows_bent && songs, blank: (timer || blank).blank,
+                                                                    driver: !timer.nil?, sends_at_rows: timer ? timer.rows.any? : false)
+                end
               else
                 emit_game_side(asm, memory, sharing, rows_bent && songs)
               end
@@ -983,15 +985,17 @@ module VBlank
                 end
               end
 
-              asm.label("rt_music_play_apply")
-              asm.load(:hl, memory[NAMED])
-              asm.load(:a, :e)
-              asm.cp_a([:hl])
-              asm.ret(:z)
-              asm.load([:hl], :a)
-              asm.load(:a, 1)
-              asm.load([memory[START]], :a)
-              asm.ret
+              memory.in_sound_view do # a wake's
+                asm.label("rt_music_play_apply")
+                asm.load(:hl, memory[NAMED])
+                asm.load(:a, :e)
+                asm.cp_a([:hl])
+                asm.ret(:z)
+                asm.load([:hl], :a)
+                asm.load(:a, 1)
+                asm.load([memory[START]], :a)
+                asm.ret
+              end
 
               asm.label("rt_music_stop")
               asm.load(:c, 0)
@@ -1003,20 +1007,22 @@ module VBlank
               asm.load([sent], :a)
               asm.label("rt_music_stop_full")
               asm.reti
-              asm.label("rt_music_stop_apply")
-              asm.xor_a(:a)
-              asm.load([memory[NAMED]], :a)
-              asm.load([memory[START]], :a)
-              asm.call("rt_music_quiet")
-              asm.xor_a(:a)
-              asm.load([memory[PLAYING]], :a)
-              asm.load([memory[ENDED]], :a) if tune_plays_once?(memory) # quiet already
-              asm.ret
+              memory.in_sound_view do # a wake's
+                asm.label("rt_music_stop_apply")
+                asm.xor_a(:a)
+                asm.load([memory[NAMED]], :a)
+                asm.load([memory[START]], :a)
+                asm.call("rt_music_quiet")
+                asm.xor_a(:a)
+                asm.load([memory[PLAYING]], :a)
+                asm.load([memory[ENDED]], :a) if tune_plays_once?(memory) # quiet already
+                asm.ret
 
-              asm.label("rt_music_hold_apply")
-              asm.load(:a, :e)
-              asm.load([memory[TUNE_HELD]], :a) if holds?(memory)
-              asm.ret
+                asm.label("rt_music_hold_apply")
+                asm.load(:a, :e)
+                asm.load([memory[TUNE_HELD]], :a) if holds?(memory)
+                asm.ret
+              end
               if holds?(memory)
                 { "rt_music_hold_tune" => 1, "rt_music_release_tune" => 0 }.each do |name, held|
                   asm.label(name)
@@ -1917,7 +1923,7 @@ module VBlank
               emit_wave_load(asm, memory) if reloads_wave?(memory)
               emit_wave_back(asm, memory, level, sharing) if wave_back?(memory)
               emit_hold(asm, memory, part, fades, slides)
-              emit_relevel(asm, memory, level, fades) if level
+              memory.in_either_view { emit_relevel(asm, memory, level, fades) } if level # the game and a wake
 
               # The volume a voice is told, in its top four bits: none for a rest.
               asm.label("rt_music_wave_levels")

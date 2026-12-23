@@ -161,4 +161,32 @@ class TestPlayThisFrame < Minitest::Test
                  plain.reject { |frame, _| frame > 30 })
     assert_equal plain.to_h { |frame, notes| [frame > 4 ? frame - 1 : frame, notes] }, sooner
   end
+  ITEMS = 1900
+
+  # A list too long for the half of the Color's work memory that is always in view, so it is in the
+  # half that other banks stand in for. The effect's own state must not be written over it.
+  private def game_keeping_a_long_list
+    effects = [later_effect(:C5, :E5)]
+    b = Builder.new
+    b.instance_eval do
+      screen :bitmap
+      enable_sound
+      sfx = sound_effects :sfx, effects
+      kept = list :kept, capacity: ITEMS, width: :half
+      pass = 0
+      game_loop do
+        pass += 1
+        if pass == 1
+          repeat(ITEMS) { kept.push 7 }
+        end
+        sfx.play 0, this_frame: true if pass == ASKED_ON
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  def test_an_effect_asked_for_this_frame_leaves_a_long_list_as_it_was
+    assert_equal [7] * ITEMS, game_player.run(game_keeping_a_long_list, frames: 30).list(:kept)
+  end
 end

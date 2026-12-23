@@ -313,6 +313,8 @@ module VBlank
             refuse_rumble_beside_clock!
             # ...and the ones a game loop keeps of its own in the Color's order (IR::Frames::ConsoleLoop).
             loops = game_loops.flat_map { |node| console_loop(node).variables }
+            keep_bend_tables
+            Runtime::Picture.reserve_drawn(@memory) if @memory.switches_banks?
             (Reach.variables(@program) | loops).each do |name|
               @variables[name] = @memory.reserve("the variable #{name.inspect}", kept_bytes(name) || 4, kind: :variable, subject: name)
             end

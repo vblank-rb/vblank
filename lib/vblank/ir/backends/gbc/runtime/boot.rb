@@ -61,7 +61,9 @@ module VBlank
             # +backdrop+ is the colour the screen shows before the game's first frame (Art#backdrop_at_power_on).
             # In a game that counts the frames its screen is off for (+memory+ where its count is,
             # Runtime::Frame#emit_dark_start), the count starts as the screen goes off.
-            def emit(asm, main:, clips: false, backdrop: Art::BACKDROP, memory: nil)
+            # +aside+ is a section of its own in a bank of the cartridge, for the part of the start-up
+            # that #emit_memories_cleared writes, or nil to write it here.
+            def emit(asm, main:, clips: false, backdrop: Art::BACKDROP, memory: nil, aside: nil)
               h = Console::GBCHardware
               dark = memory && Frame.dark?(memory)
               asm.label("rt_boot")
@@ -85,24 +87,14 @@ module VBlank
               asm.load_high(h::SVBK, :a)
               asm.xor_a(:a)
               asm.load_high(h::VBK, :a)
-              emit_work_memory_cleared(asm, banked_half: memory&.banked_half_used?)
-              asm.load(:hl, Memory::QUICK_FIRST)
-              asm.load(:bc, Memory::QUICK_END - Memory::QUICK_FIRST)
-              asm.call("rt_clear")
-              emit_video_memory_cleared(asm)
-              emit_oam_dma_copy(asm)
-              # Every colour of every list black, which is the interpreter's empty screen — but the
-              # backdrop, where one was put first (#emit_backdrop), which is left as it is.
-              [h::BCPS, h::OCPS].each do |select|
-                skipped = backdrop_written && select == h::BCPS ? 2 : 0 # the first colour's two bytes
-                asm.load(:a, 0x80 | skipped) # from the first, moving on after each byte
-                asm.load_high(select, :a)
-                asm.xor_a(:a)
-                asm.load(:b, 64 - skipped)
-                asm.label("rt_boot_black_#{select}")
-                asm.load_high(select + 1, :a)
-                asm.dec(:b)
-                asm.jump_relative(:nz, "rt_boot_black_#{select}")
+              if aside
+                emit_jump_aside(asm)
+                aside.label(ASIDE)
+                emit_memories_cleared(aside, memory: memory, backdrop_written: backdrop_written)
+                aside.jump(BACK)
+                asm.label(BACK)
+              else
+                emit_memories_cleared(asm, memory: memory, backdrop_written: backdrop_written)
               end
               asm.load(:a, 1)
               asm.load_high(Memory::CURRENT_BANK, :a)
@@ -132,6 +124,53 @@ module VBlank
               asm.jump("rt_halt") # a game whose main routine ends has stopped, as one that halts has
             end
 
+            # Where #emit_memories_cleared is, in a game that keeps it in a bank of the cartridge,
+            # and where the start-up goes on after it.
+            ASIDE = "rt_boot_aside"
+            BACK = "rt_boot_memories_done"
+
+            # A game with a request list has little room to spare in the part of the cartridge
+            # always in view, and the start-up runs once, so most of it goes to a bank of the
+            # cartridge there. The bank is left in view: the start-up puts bank 1 in view itself
+            # before the game's code runs.
+            #
+            # Must be a jump there and a jump back, never a call: clearing work memory clears the
+            # stack, and a return address with it.
+            def emit_jump_aside(asm)
+              asm.load_bank_of(:a, ASIDE)
+              asm.load([Console::GBCHardware::MBC_ROM_BANK_LOW], :a)
+              # JP written as its bytes: the linker takes a plain jump from here to code in a bank
+              # for a mistake, and here the bank was just put in view.
+              asm.data_bytes(0xC3)
+              asm.data_words(ASIDE)
+            end
+
+            # Every memory cleared: work memory, quick memory, video memory and the colours, with
+            # the sprite table's routine put in quick memory.
+            def emit_memories_cleared(asm, memory:, backdrop_written:)
+              h = Console::GBCHardware
+              emit_work_memory_cleared(asm, banked_half: memory&.banked_half_used?)
+              emit_sound_bank_cleared(asm, memory) if memory&.sound_bank_used?
+              asm.load(:hl, Memory::QUICK_FIRST)
+              asm.load(:bc, Memory::QUICK_END - Memory::QUICK_FIRST)
+              asm.call("rt_clear")
+              emit_video_memory_cleared(asm)
+              emit_oam_dma_copy(asm)
+              # Every colour of every list black, which is the interpreter's empty screen — but the
+              # backdrop, where one was put first (#emit_backdrop), which is left as it is.
+              [h::BCPS, h::OCPS].each do |select|
+                skipped = backdrop_written && select == h::BCPS ? 2 : 0 # the first colour's two bytes
+                asm.load(:a, 0x80 | skipped) # from the first, moving on after each byte
+                asm.load_high(select, :a)
+                asm.xor_a(:a)
+                asm.load(:b, 64 - skipped)
+                asm.label("rt_boot_black_#{select}")
+                asm.load_high(select + 1, :a)
+                asm.dec(:b)
+                asm.jump_relative(:nz, "rt_boot_black_#{select}")
+              end
+            end
+
             # Bytes of work memory one turn of the clearing loop writes nought to.
             WORK_CLEARED_A_TURN = 16
 
@@ -142,6 +181,7 @@ module VBlank
             # the loop is sixteen of them to a test of its count: two and a quarter cycles a byte,
             # where a test after every byte took ten. B counts the turns of a 4K half, 256 of them
             # from nought, and C the halves.
+
             def emit_work_memory_cleared(asm, banked_half:)
               asm.load(:hl, Console::GBCHardware::WRAM0)
               asm.xor_a(:a)
@@ -154,6 +194,16 @@ module VBlank
               asm.jump_relative(:nz, "rt_boot_clear_work")
               asm.dec(:c)
               asm.jump_relative(:nz, "rt_boot_clear_half")
+            end
+
+            # The sound bank's places, cleared as work memory is. Only what is given out: clearing
+            # the whole bank would hold up the first frame for bytes nothing reads.
+            def emit_sound_bank_cleared(asm, memory)
+              SoundBank.around(asm, memory) do
+                asm.load(:hl, Memory::HIGH_START)
+                asm.load(:bc, memory.sound_used)
+                asm.call("rt_clear")
+              end
             end
 
             # Video memory cleared, both banks, by the console's own copy (general-purpose DMA, HDMA1

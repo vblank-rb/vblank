@@ -133,7 +133,7 @@ class TestGBCMemory < Minitest::Test
                                  wobbles: music.wobbles?, shapes: music.shapes?, waves: music.waves?,
                                  swells: lowering.holds_swells?, noise_swells: lowering.holds_noise_swells?,
                                  clips: lowering.clips.any?, clip_laps: lowering.clips.loops?,
-                                 dark: lowering.counts_dark_frames?, rumble: lowering.rumbles?,
+                                 dark: lowering.counts_dark_frames?, rumble: lowering.rumbles?, driver_timer: music.request_plan,
                                  kept_sprites: lowering.keeps_unchanged_sprites?, holds_music: lowering.holds_music?,
                                  tune_plays_once: music.tune_plays_once?, effect_clock_step: music.effect_clock_step,
                                  cells_shown_now: lowering.cells_shown_now?, bar_covers: lowering.bar_covers_sprites?,
@@ -210,6 +210,18 @@ class TestGBCMemory < Minitest::Test
 
   # What the check cannot see, the runtime's own state, can still fill the room, so the lowering
   # refuses too, in words the author can act on.
+  # The sound program's bank and bank 1 share their addresses, so the runtime's code is stopped
+  # where it names a place it could not read with the bank it runs in.
+  def test_a_place_of_the_sound_bank_is_named_only_by_code_that_has_the_bank_in_view
+    memory = Memory.new
+    memory.reserve_in_sound_bank("rt sfx states", 16)
+
+    assert_raises(GBC::LoweringError) { memory["rt sfx states"] }
+    memory.in_game_view { assert_raises(GBC::LoweringError) { memory.refuse_in_game_view!("rt sfx states") } }
+    memory.in_either_view { assert_raises(GBC::LoweringError) { memory["rt sfx states"] } }
+    memory.in_sound_view { assert_equal Memory::HIGH_START, memory["rt sfx states"] }
+  end
+
   def test_a_list_past_the_room_left_is_refused_in_plain_words
     memory = Memory.new
     memory.reserve("the list :rocks", 3 * 1024)

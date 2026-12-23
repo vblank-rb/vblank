@@ -14,6 +14,7 @@ require_relative "runtime/music"
 require_relative "runtime/effects"
 require_relative "runtime/effects_at_once" # The cap on effects running at once
 require_relative "runtime/effect_table"
+require_relative "runtime/sound_bank"    # The bank of work memory the sound program's big state is in
 require_relative "runtime/driver_timer" # The sound program on a sound driver's timer
 require_relative "runtime/line_wakes" # Its wakes where a recording has the timer
 require_relative "runtime/clips"
@@ -37,9 +38,27 @@ module VBlank
         module Runtime
           module_function
 
-          # The runtime's own places in work memory, asked for before the game's, so they are in
-          # the half always in view (a painted screen puts its banks in the other half while it
-          # works). +art+ is what the game's pictures were made into (GBC::Art), +effects+ its sound
+          # The runtime's own places in work memory, asked for before the game's.
+          #
+          # ### Which places are held in the half always in view
+          #
+          # In a game that switches work memory banks, a place is held there if code reads it with
+          # a bank other than 1 in view. The build stops rather than put it in bank 1.
+          #
+          # - The recording's places: the timer's and the blank's interrupts.
+          # - The sound driver's and the player's places: the wake and the blank's interrupt.
+          # - What grows with the effects and did not fit the sound bank: asks and wakes, with the
+          #   sound bank in view.
+          # - The motor's places: the blank's interrupt.
+          # - The painter's lists and state: the painter, which adds to them with a tile bank in view.
+          # - The frame's, the picture's, the kept sprites' and the big map's state: held as one
+          #   group, since the interrupts and the painter read parts of it.
+          # - A bend's table (Lowering::Picture#keep_bend_tables): the line interrupt.
+          #
+          # Not held, since only the game's own side reads them, with bank 1 in view: the table of
+          # the sprites placed (Picture::DRAWN), the colours drawn now, the copy of a big map's grid
+          # and its cells for the blank.
+          # +art+ is what the game's pictures were made into (GBC::Art), +effects+ its sound
           # effects (GBC::Music#effects). +together+ means it has picture groups with more than one
           # slot (Frame#emit_groups_together). +bar_rows+ is how many rows of the window's grid its status
           # bars fill, or nil for a game with none (Picture#emit_bar). +slides+ means a note of its music
@@ -63,26 +82,46 @@ module VBlank
                       rumble: false, kept_sprites: false, holds_music: false, effect_table: false, cells_shown_now: false,
                       bar_covers: false, tile_loads: false, song_entries_in_banks: false, tune_plays_once: false, effect_clock_step: nil,
                       effect_tempo_step: nil, effect_tempo_now: false, driver_timer: false, walks_colors: false, grids_kept: false, shadow_map: false,
-                      sets_cells: false)
+                      sets_cells: false, songs: false)
             # Must be first: the walk's tables share a page, and the first place there is fits them whole.
             Picture.reserve_walk_tables(memory) if walks_colors
             SpriteTileLoads.reserve(memory) if tile_loads
             Clips.reserve(memory, laps: clip_laps) if clips
             DriverTimer.reserve(memory, driver_timer) if driver_timer
-            Rumble.reserve(memory) if rumble
-            KeptSprites.reserve(memory) if kept_sprites
-            Frame.reserve(memory, together: together, dark: dark)
-            Picture.reserve(memory, lends: art.lending, groups: art.groups?, bar_rows: bar_rows, rooms: art.rooms.any?,
-                                    cells_shown_now: cells_shown_now, bar_covers: bar_covers, painting: art.painting? && !sets_cells,
-                                    grids_kept: grids_kept, shadow_map: shadow_map)
-            BigMaps.reserve(memory)
-            Paint.reserve(memory, painting: art.painting?)
-            Music.reserve(memory, effects: effects, slides: slides, pans: pans, wobbles: wobbles, shapes: shapes, waves: waves, swells: swells, noise_swells: noise_swells,
-                                  banked: banked_songs, holds: holds_music, effect_table: effect_table,
-                                  entries_in_banks: song_entries_in_banks, tune_plays_once: tune_plays_once,
-                                  effect_clock_step: effect_clock_step, effect_tempo_step: effect_tempo_step,
-                                  tempo_now: effect_tempo_now)
-            EffectsAtOnce.reserve_list(memory, effects.length) if effect_table && driver_timer && driver_timer.effects_at_once
+            sounds = songs || clips || !effects.empty?
+            banks = art.painting? || shadow_map || sets_cells || DriverTimer.requests?(memory)
+            memory.switches_banks! if banks
+            sound = { effects: effects, slides: slides, pans: pans, wobbles: wobbles, shapes: shapes, waves: waves, swells: swells,
+                      noise_swells: noise_swells, banked: banked_songs, holds: holds_music, effect_table: effect_table,
+                      entries_in_banks: song_entries_in_banks, tune_plays_once: tune_plays_once, effect_clock_step: effect_clock_step,
+                      effect_tempo_step: effect_tempo_step, tempo_now: effect_tempo_now }
+            # What the blank's and the lines' interrupts, the painter and the sound program read
+            # stays in the half always in view, since other banks are in view while they run.
+            memory.always_in_view do
+              # With a request list, the sound program's places come before the picture's, so a
+              # game near the end of the always-there half puts the picture's there last.
+              reserve_sound(memory, driver_timer, sound) if driver_timer
+              Rumble.reserve(memory) if rumble
+              KeptSprites.reserve(memory) if kept_sprites
+              Frame.reserve(memory, together: together, dark: dark)
+              Picture.reserve(memory, lends: art.lending, groups: art.groups?, bar_rows: bar_rows, rooms: art.rooms.any?,
+                                      cells_shown_now: cells_shown_now, bar_covers: bar_covers, painting: art.painting? && !sets_cells,
+                                      grids_kept: grids_kept, shadow_map: shadow_map, drawn: !banks)
+              BigMaps.reserve(memory)
+              Paint.reserve(memory, painting: art.painting?)
+              reserve_sound(memory, driver_timer, sound) if !driver_timer && sounds
+            end
+            # A game with no sound keeps the player's places all the same and never reads them, so
+            # they can go anywhere.
+            reserve_sound(memory, driver_timer, sound) unless driver_timer || sounds
+          end
+
+          # The sound program's places, and the list of the effects a game holds sounding at once.
+          def reserve_sound(memory, driver_timer, settings)
+            Music.reserve(memory, **settings)
+            return unless settings[:effect_table] && driver_timer && driver_timer.effects_at_once
+
+            EffectsAtOnce.reserve_list(memory, settings[:effects].length)
           end
 
           # The runtime's sections: the processor's entry points, and everything else in one.
@@ -136,7 +175,8 @@ module VBlank
             shown = memory[Clips::SHOWN] if Clips.any?(memory)
             timer_shown = memory[DriverTimer::SHOWN] if DriverTimer.any?(memory)
             asm = SM83.new("runtime", home: :fixed, bank_noted_at: noted, bank_shown_at: shown || timer_shown)
-            Boot.emit(asm, main: "rt_main", clips: !shown.nil?, backdrop: art.backdrop_at_power_on, memory: memory)
+            aside = SM83.new("boot_aside", home: :banked) if DriverTimer.requests?(memory)
+            Boot.emit(asm, main: "rt_main", clips: !shown.nil?, backdrop: art.backdrop_at_power_on, memory: memory, aside: aside)
             Boot.emit_display_off(asm)
             Boot.emit_clear(asm)
             Int32.emit(asm, memory, byte_divides: byte_divides)
@@ -160,14 +200,15 @@ module VBlank
             Paint.emit(asm, memory, painting: art.painting?, map_count: art.square_maps.length, bar: !bar_rows.nil?,
                                    rects_by_edges: rects_by_edges, rects_by_size: rects_by_size)
             Sound.emit(asm, memory)
-            Music.emit(asm, memory, level: music_level, songs: songs, rows_bent: rows_bent, effects: music&.effects || [],
+            # The sound program's routines run with its own bank in view (Memory#in_sound_view).
+            memory.in_sound_view { Music.emit(asm, memory, level: music_level, songs: songs, rows_bent: rows_bent, effects: music&.effects || [],
                                     by_rank: music&.effects_by_rank || [], fades: music&.fades? || false,
                                     slides: music&.slides? || false, pans: music&.pans? || false,
                                     carries: music&.carries? || false, clock_step: music&.effect_clock_step,
                                     tempo_step: music&.effect_tempo_step, count_at_song_start: music&.effect_count_at_song_start,
-                                    on_tune_tempo: !music&.tune_tempo_steps.nil?, timer: music&.driver_timer, blank: music&.blank_plan)
+                                    on_tune_tempo: !music&.tune_tempo_steps.nil?, timer: music&.driver_timer, blank: music&.blank_plan) }
             Saving.emit(asm, memory) if saves
-            Clips.emit(asm, memory, counts: clips.timer_counts, entry_bytes: clips.entry_bytes, lines: clips.rows_bent?) if shown
+            memory.in_sound_view { Clips.emit(asm, memory, counts: clips.timer_counts, entry_bytes: clips.entry_bytes, lines: clips.rows_bent?) } if shown
             Rumble.emit(asm, memory) if Rumble.any?(memory)
             KeptSprites.emit(asm, memory, lends: art.lends?, tall_pieces: art.tall_pieces?, roles: sprite_roles) if KeptSprites.any?(memory)
             SpriteTileLoads.emit(asm, memory) if SpriteTileLoads.any?(memory)
@@ -175,7 +216,8 @@ module VBlank
             emit_main(asm, main)
             emit_frame_begins(asm, frame_begins)
             [*Boot.vector_sections(clips: !shown.nil?, dark: Frame.dark?(memory),
-                                   timer: DriverTimer.any?(memory) && !LineWakes.any?(memory)), asm.section, *Paint.table_sections(maps: art.square_maps)]
+                                   timer: DriverTimer.any?(memory) && !LineWakes.any?(memory)), asm.section, *Paint.table_sections(maps: art.square_maps),
+             *aside&.section]
           end
 
           # What a game needs before its first line: its variables that do not start at nought,

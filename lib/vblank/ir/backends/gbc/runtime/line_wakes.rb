@@ -60,11 +60,11 @@ module VBlank
             def any?(memory) = memory.reserved?(BUSY)
 
             def emit(asm, memory, plan)
-              emit_start(asm, memory, plan)
+              memory.in_either_view { emit_start(asm, memory, plan) } # from the screen's interrupt
               emit_check(asm, memory, plan)
               emit_due(asm, memory)
               emit_step(asm, memory, plan)
-              emit_arm(asm, memory)
+              memory.in_either_view { emit_arm(asm, memory) } # a wake and the picture both call it
               emit_loops(asm, memory, plan)
             end
 
@@ -113,65 +113,55 @@ module VBlank
               asm.label("rt_wake_check")
               %i[af bc de hl].each { |pair| asm.push(pair) }
               emit_pending_taken(asm)
-              asm.load_high(:a, h::SVBK)
-              asm.load(:b, :a)
-              asm.load(:a, 1)
-              asm.load_high(h::SVBK, :a)
-              asm.load(:a, [memory[DriverTimer::ON]])
-              asm.and_a(:a)
-              asm.jump(:z, "rt_wake_check_out")
-              asm.load(:hl, busy)
-              asm.load(:a, [:hl])
-              asm.and_a(:a)
-              asm.jump(:nz, "rt_wake_check_busy")
-              asm.load_high(:a, h::IE)
-              asm.and_a(h::INT_TIMER)
-              asm.jump(:z, "rt_wake_check_out") # inside a sample's interrupt, which shuts its own out
-              asm.inc([:hl])
-              DriverTimer.emit_wake_let_in(asm, memory, plan) do
-                asm.jump_relative("rt_wake_check_ask")
-                asm.label("rt_wake_check_next")
-                asm.load(:a, 1)
-                asm.load([busy], :a)
-                asm.label("rt_wake_check_ask")
-                asm.push(:bc)
-                asm.call("rt_wake_due")
-                asm.jump(:c, "rt_wake_check_none")
-                asm.call("rt_wake_step")
+              SoundBank.around(asm, memory) do
+                asm.load(:a, [memory[DriverTimer::ON]])
+                asm.and_a(:a)
+                asm.jump(:z, "rt_wake_check_out")
+                asm.load(:hl, busy)
+                asm.load(:a, [:hl])
+                asm.and_a(:a)
+                asm.jump(:nz, "rt_wake_check_busy")
+                asm.load_high(:a, h::IE)
+                asm.and_a(h::INT_TIMER)
+                asm.jump(:z, "rt_wake_check_out") # inside a sample's interrupt, which shuts its own out
+                asm.inc([:hl])
+                DriverTimer.emit_wake_let_in(asm, memory, plan) do
+                  asm.jump_relative("rt_wake_check_ask")
+                  asm.label("rt_wake_check_next")
+                  asm.load(:a, 1)
+                  asm.load([busy], :a)
+                  asm.label("rt_wake_check_ask")
+                  asm.call("rt_wake_due")
+                  asm.jump(:c, "rt_wake_check_none")
+                  asm.call("rt_wake_step")
+                  asm.call("rt_wake_arm")
+                  # Between one wake and the next, what came due while the first played is taken,
+                  # the blank's above all: held off for a frame, a blank goes uncounted.
+                  DriverTimer.emit_waiting_interrupts_taken(asm, let_in_mask(plan))
+                  DriverTimer.emit_wake_decided(asm, memory, plan, "rt_wake")
+                  asm.ei # a wake played leaves them held off
+                  asm.jump("rt_wake_check_clear")
+                  # With no wake due, LYC is set on: the line that came can have been a covering
+                  # bar's.
+                  asm.label("rt_wake_check_none")
+                  asm.call("rt_wake_arm")
+                  asm.label("rt_wake_check_clear")
+                  asm.xor_a(:a)
+                  asm.load([busy], :a)
+                  asm.call("rt_wake_due")
+                  asm.jump(:nc, "rt_wake_check_next")
+                end
+                asm.jump_relative("rt_wake_check_out")
+                # LYC can still be at the line of a wake that came while another played, with a
+                # covering bar's line after it.
+                asm.label("rt_wake_check_busy")
+                asm.load(:a, [memory[BAR_LINE]])
+                asm.and_a(:a)
+                asm.jump_relative(:z, "rt_wake_check_out")
                 asm.call("rt_wake_arm")
-                asm.pop(:bc)
-                # Between one wake and the next, what came due while the first played is taken,
-                # the blank's above all: held off for a frame, a blank goes uncounted.
-                DriverTimer.emit_waiting_interrupts_taken(asm, let_in_mask(plan))
-                asm.push(:bc)
-                DriverTimer.emit_wake_decided(asm, memory, plan, "rt_wake")
-                asm.ei # a wake played leaves them held off
-                asm.jump("rt_wake_check_clear")
-                # With no wake due, LYC is set on: the line that came can have been a covering
-                # bar's.
-                asm.label("rt_wake_check_none")
-                asm.call("rt_wake_arm")
-                asm.label("rt_wake_check_clear")
-                asm.xor_a(:a)
-                asm.load([busy], :a)
-                asm.call("rt_wake_due")
-                asm.pop(:bc)
-                asm.jump(:nc, "rt_wake_check_next")
+                asm.label("rt_wake_check_out")
+                emit_pending_taken(asm) # a row's interrupt asked for while they were held off
               end
-              asm.jump_relative("rt_wake_check_out")
-              # LYC can still be at the line of a wake that came while another played, with a
-              # covering bar's line after it.
-              asm.label("rt_wake_check_busy")
-              asm.load(:a, [memory[BAR_LINE]])
-              asm.and_a(:a)
-              asm.jump_relative(:z, "rt_wake_check_out")
-              asm.push(:bc)
-              asm.call("rt_wake_arm")
-              asm.pop(:bc)
-              asm.label("rt_wake_check_out")
-              emit_pending_taken(asm) # a row's interrupt asked for while they were held off
-              asm.load(:a, :b)
-              asm.load_high(h::SVBK, :a)
               %i[hl de bc af].each { |pair| asm.pop(pair) }
               asm.ret
             end
@@ -401,46 +391,48 @@ module VBlank
             def emit_loops(asm, memory, plan)
               timer = DriverTimer
               busy = memory[BUSY]
-              asm.label("rt_timer_run_waiting")
-              asm.di
-              asm.load(:a, 1)
-              asm.load([busy], :a)
-              emit_wakes_played(asm, memory, plan, "rt_timer_run_waiting") do |again, done|
-                asm.load(:hl, memory[timer::WAITING_WAKES])
-                asm.load(:a, [:hl])
-                asm.and_a(:a)
-                asm.jump(:z, done)
-                asm.dec([:hl])
-                again.call
-              end
-              asm.xor_a(:a)
-              asm.load([busy], :a)
-              emit_pending_taken(asm)
-              asm.call("rt_wake_check")
-              asm.reti
+              memory.in_game_view do
+                asm.label("rt_timer_run_waiting")
+                asm.di
+                asm.load(:a, 1)
+                asm.load([busy], :a)
+                emit_wakes_played(asm, memory, plan, "rt_timer_run_waiting") do |again, done|
+                  asm.load(:hl, memory[timer::WAITING_WAKES])
+                  asm.load(:a, [:hl])
+                  asm.and_a(:a)
+                  asm.jump(:z, done)
+                  asm.dec([:hl])
+                  again.call
+                end
+                asm.xor_a(:a)
+                asm.load([busy], :a)
+                emit_pending_taken(asm)
+                asm.call("rt_wake_check")
+                asm.reti
 
-              # Checked first, so a wake due before the blank is with the held ones however late
-              # its interrupt is.
-              asm.label("rt_timer_run_held_for_blank")
-              # The wait is over, so the blank that ended the pass is known: what the pass asked for
-              # is stamped with it before a held wake is played, or a wake of an earlier blank, in a
-              # pass that took several, would hear it (rt_timer_restamp). The check below needs it
-              # too, to tell this pass's wakes from the next one's.
-              timer.emit_restamp_if_waited_on(asm, memory)
-              asm.di
-              asm.call("rt_wake_check")
-              asm.load(:a, 1)
-              asm.load([busy], :a)
-              emit_wakes_played(asm, memory, plan, "rt_timer_run_held") do |again, done|
-                timer.emit_held_turn(asm, memory, plan, again, done)
+                # Checked first, so a wake due before the blank is with the held ones however late
+                # its interrupt is.
+                asm.label("rt_timer_run_held_for_blank")
+                # The wait is over, so the blank that ended the pass is known: what the pass asked
+                # for is stamped with it before a held wake is played, or a wake of an earlier
+                # blank, in a pass that took several, would hear it (rt_timer_restamp). The check
+                # below needs it too, to tell this pass's wakes from the next one's.
+                timer.emit_restamp_if_waited_on(asm, memory)
+                asm.di
+                asm.call("rt_wake_check")
+                asm.load(:a, 1)
+                asm.load([busy], :a)
+                emit_wakes_played(asm, memory, plan, "rt_timer_run_held") do |again, done|
+                  timer.emit_held_turn(asm, memory, plan, again, done)
+                end
+                asm.load(:a, 1)
+                asm.load([memory[timer::COPIES_DONE]], :a)
+                asm.xor_a(:a)
+                asm.load([busy], :a)
+                emit_pending_taken(asm)
+                asm.call("rt_wake_check")
+                asm.ret
               end
-              asm.load(:a, 1)
-              asm.load([memory[timer::COPIES_DONE]], :a)
-              asm.xor_a(:a)
-              asm.load([busy], :a)
-              emit_pending_taken(asm)
-              asm.call("rt_wake_check")
-              asm.ret
 
               # rt_timer_play_now: a wake, with no other starting inside it, the bank of the
               # cartridge it found in view put back after it, and the place of the wake after it.
@@ -458,6 +450,8 @@ module VBlank
               asm.pop(:af)
               asm.load([busy], :a)
               asm.ret
+              # The loops above, which find the game's bank in view.
+              SoundBank.emit_routine(asm, "rt_timer_play_held", "rt_timer_play_now")
               timer.emit_next(asm, memory, plan)
             end
 
@@ -465,7 +459,7 @@ module VBlank
               top = "#{name}_next"
               done = "#{name}_done"
               play = lambda do
-                asm.call("rt_timer_play_now")
+                asm.call("rt_timer_play_held")
                 asm.jump(top)
               end
               DriverTimer.emit_wake_let_in(asm, memory, plan) do

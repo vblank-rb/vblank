@@ -68,6 +68,31 @@ class TestMemoryListingOnTheColor < Minitest::Test
     assert_includes entries.map(&:name), "a number the build keeps for a verb of the game"
   end
 
+  def test_the_sound_drivers_bank_is_listed_apart_from_the_work_memory
+    rom = build(sound_game)
+    listing = Listing.of(rom)
+    work = listing.region("work memory")
+    bank = listing.region("sound driver's work memory bank")
+
+    assert_equal rom.built.work_used, work.used
+    assert_equal work.total, work.used + work.free, "the bank takes nothing from the work memory"
+    assert_equal bank.used, bank.entries.sum(&:bytes)
+    assert_equal bank.total, bank.used + bank.free
+    assert_includes bank.entries.map(&:key), "rt timer requests"
+    refute_includes work.entries.map(&:key), "rt timer requests"
+  end
+
+  private def sound_game
+    chime = VBlank::Audio::Score.new(tempo: 125, ticks_per_beat: 24, length: 6, plays_once: true,
+                                     parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :A5, length: 1)])])
+    VBlank.game("MEMORY SOUND", consoles: %i[gbc]) do
+      enable_sound
+      sound_driver interrupts_per_second: 100
+      effects = sound_effects :sfx, { chime: chime }
+      game_loop { effects.play :chime if pressed(:a) }
+    end
+  end
+
   private def sprite_and_save_game
     VBlank.game("MEMORY SAVES", consoles: %i[gbc]) do
       image(:ship, "#" => :blue) { (["#" * 8] * 8).join("\n") }

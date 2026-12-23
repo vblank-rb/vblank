@@ -107,7 +107,10 @@ module VBlank
         refuse_missing_build_record!("which of its sprites is which")
         ensure_rendered!
         @drawn ||= IR::Backends::SpriteNames.new(@rom.source_program)
-        rows = @rom.built.drawn_sprite_rows(@drawn) { |address| mem8(address) }
+        # A table in the switchable half of work memory is in bank 1, whichever bank is in view.
+        rows = @rom.built.drawn_sprite_rows(@drawn) do |address|
+          address < IR::Backends::GBC::Memory::HIGH_START ? mem8(address) : work_bank_bytes(1, address, 1).getbyte(0)
+        end
         name ? @drawn.rows_named(rows, name) : rows
       end
 

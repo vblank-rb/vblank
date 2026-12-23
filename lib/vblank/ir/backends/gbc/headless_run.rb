@@ -123,7 +123,9 @@ module VBlank
           def requests_on_list
             asked = music_field(Runtime::DriverTimer::ASKED, 1) or return []
             list = @places.runtime[Runtime::DriverTimer::LIST]
-            Array.new(asked) { |n| [byte(list + (n * Runtime::DriverTimer::REQUEST_BYTES)), byte(list + (n * Runtime::DriverTimer::REQUEST_BYTES) + 1)] }
+            Array.new(asked) do |n|
+              @core.work_bank_bytes(Memory::SOUND_BANK, list + (n * Runtime::DriverTimer::REQUEST_BYTES), 2).bytes
+            end
           end
 
           def start_run(program)
@@ -306,7 +308,15 @@ module VBlank
           end
 
           # The sprites the game placed in its last pass, back to front (GBC::Places#drawn_sprite_rows).
-          def read_sprites = @places.drawn_sprite_rows(@drawn_sprites) { |address| @core.bus_read8(address) }
+          def read_sprites = @places.drawn_sprite_rows(@drawn_sprites) { |address| work_byte(address) }
+
+          # A byte of work memory at +address+: one in the switchable half is bank 1's, whichever
+          # bank the console has in view.
+          def work_byte(address)
+            return @core.bus_read8(address) if address < Memory::HIGH_START
+
+            @core.work_bank_bytes(1, address, 1).getbyte(0)
+          end
 
           # A pool's list read back where its layout placed its slots (Lowering#place_pools), any other
           # list a slot after another.
