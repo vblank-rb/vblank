@@ -119,11 +119,13 @@ module VBlank
         # A second call while a fade runs turns it round from where it is, for both looks. A fade by
         # channel that is turned round part way goes back over the steps that it came by.
         #
+        # Give the length in seconds, or in frames where it must match something counted in frames.
+        #
         # ```ruby
         # fade_out                                # to black, over half a second
-        # fade_out :white, frames: 10             # a fast whiteout
-        # fade_out :black, duration: 1.5          # the same, given in seconds
-        # fade_out :red, frames: 12               # a redout, for a death
+        # fade_out :black, duration: 1.5          # a slow one, in seconds
+        # fade_out :white, frames: 10             # exactly ten frames
+        # fade_out :red, duration: 0.2            # a redout, for a death
         # ```
         #
         # `under:` places the fade in the stack instead of over the whole screen. It names a layer,
@@ -225,10 +227,13 @@ module VBlank
         # hit that is felt as well as seen. Calling it again restarts the flash, so repeated hits keep
         # flashing.
         #
+        # Give the length in seconds, or in frames where it must match something counted in frames.
+        #
         # ```ruby
         # flash_screen                            # a short white flash
-        # flash_screen :black, frames: 4          # a blink instead
         # flash_screen :red                       # took damage
+        # flash_screen :black, duration: 0.1      # a blink, in seconds
+        # flash_screen :black, frames: 4          # a blink of exactly four frames
         # flash_screen duration: 0.3, by_channel: true   # falls back channel by channel
         # ```
         #

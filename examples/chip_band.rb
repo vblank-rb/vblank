@@ -260,9 +260,9 @@ module ChipBand
       # comes back.
       if pressed(:a)
         if faded
-          fade_music_in frames: 30
+          fade_music_in duration: 0.5
         else
-          fade_music_out frames: 30
+          fade_music_out duration: 0.5
         end
         faded = !faded
       end

@@ -82,7 +82,7 @@ module Dive
   OVER = 2
 
   # How long the world takes to go dark once the air is gone.
-  BLACKOUT = 30
+  BLACKOUT_SECONDS = 0.5
 
   # HOW FAR DOWN YOU ARE, in pixels of rock passing you — one number for the whole of it,
   # which is what keeps the picture honest. Zero is the top of the sea. Below zero is the

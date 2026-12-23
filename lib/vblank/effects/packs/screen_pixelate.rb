@@ -121,15 +121,17 @@ module VBlank
         # lost: `pixelate_in` brings it back untouched. Calling this again while a walk runs turns
         # it round from where it is.
         #
+        # Give the length in seconds, or in frames where it must match something counted in frames.
+        #
         # ```ruby
         # pixelate_out                    # over half a second
-        # pixelate_out frames: 12         # faster
-        # pixelate_out duration: 1.5      # the same, given in seconds
+        # pixelate_out duration: 1.5      # slower, in seconds
+        # pixelate_out frames: 12         # exactly twelve frames
         # pixelate_out under: :ui         # keep the score sharp
         # ```
         #
-        # * `frames:` - how long the walk takes, in frames. The default is 30.
-        # * `duration:` - how long it takes, in seconds, instead of `frames:`.
+        # * `duration:` - how long the walk takes, in seconds.
+        # * `frames:` - how long it takes, in frames, instead of `duration:`. The default is 30.
         # * `under:` - a layer left as drawn with everything in front of it, as for `pixelate`. It
         #   holds for the whole game, so `pixelate_in` comes back the same way with nothing to
         #   repeat.
@@ -149,13 +151,16 @@ module VBlank
 
         # Brings the picture back together. It is the other half of `pixelate_out`.
         #
+        # Give the length in seconds, or in frames where it must match something counted in frames.
+        #
         # ```ruby
-        # pixelate_in                # back at the speed it went out
-        # pixelate_in frames: 10     # back faster than it left
+        # pixelate_in                  # back at the speed it went out
+        # pixelate_in duration: 0.2    # back faster than it left
+        # pixelate_in frames: 10       # exactly ten frames
         # ```
         #
-        # * `frames:` - how long it takes, in frames. Left out, it takes as long as the walk out did.
-        # * `duration:` - how long it takes, in seconds.
+        # * `duration:` - how long it takes, in seconds. Left out, it takes as long as the walk out did.
+        # * `frames:` - how long it takes, in frames, instead of `duration:`.
         def pixelate_in(frames: nil, duration: nil)
           note_verb_written(:pixelate_in)
           start_pixelate_walk(0.0, frames, duration, default: nil)

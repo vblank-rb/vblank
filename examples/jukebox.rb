@@ -53,7 +53,7 @@ module Jukebox
   BAR_BOTTOM = 148
 
   # How long a tune takes to fade out when the cursor moves, and the next to fade in.
-  FADE_FRAMES = 12
+  FADE_SECONDS = 0.2
 
   # The clack R plays: a wave flipping up and down every six samples, dying away to nothing
   # over a twentieth of a second.
@@ -254,7 +254,7 @@ module Jukebox
       # hear it, and fades that one in. Move again part way and the fade simply turns round.
       if songs.moved
         switching = true
-        fade_music_out frames: FADE_FRAMES
+        fade_music_out duration: FADE_SECONDS
       end
       if switching && music_volume == 0
         switching = false

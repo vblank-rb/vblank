@@ -85,14 +85,16 @@ module VBlank
         # or bring the same one back. Calling it again while a fade runs turns it round from where it
         # is now.
         #
+        # Give the length in seconds, or in frames where it must match something counted in frames.
+        #
         # ```ruby
         # fade_music_out                    # over half a second
-        # fade_music_out frames: 90         # a slow fade for a sad ending
-        # fade_music_out duration: 1.5      # the same, given in seconds
+        # fade_music_out duration: 1.5      # a slow fade for a sad ending
+        # fade_music_out frames: 90         # exactly ninety frames
         # ```
         #
-        # * `frames:` - how long the fade takes, in frames. The default is 30.
-        # * `duration:` - how long it takes, in seconds, instead of `frames:`.
+        # * `duration:` - how long the fade takes, in seconds.
+        # * `frames:` - how long it takes, in frames, instead of `duration:`. The default is 30.
         #--
         # A faded-out song goes on playing, silently, the way a faded-out screen goes on being
         # drawn. Stopping it here instead would fight a game that names its song every frame, which
@@ -109,13 +111,16 @@ module VBlank
         # in are two words and no bookkeeping. Called while a fade out runs, it turns round from where
         # the music is. Called with the music already at full, there is nothing to do.
         #
+        # Give the length in seconds, or in frames where it must match something counted in frames.
+        #
         # ```ruby
         # fade_music_in                    # as fast as the last fade out went down
-        # fade_music_in frames: 10
+        # fade_music_in duration: 0.2
+        # fade_music_in frames: 10         # exactly ten frames
         # ```
         #
-        # * `frames:` - how long it takes, in frames.
         # * `duration:` - how long it takes, in seconds.
+        # * `frames:` - how long it takes, in frames, instead of `duration:`.
         def fade_music_in(frames: nil, duration: nil, sent_after_rows: nil)
           refuse_fade_at_row!(sent_after_rows)
           start_music_fade(FULL, frames, duration)

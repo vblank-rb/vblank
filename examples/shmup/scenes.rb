@@ -54,13 +54,13 @@ module Shmup
       # dark and the numbers stay readable all the way down — the arcade thing where the
       # game disappears and the score you just got does not.
       if @hud.lives <= 0 && !@leaving
-        fade_out :black, frames: 12, under: :ui
+        fade_out :black, duration: 0.2, under: :ui
         @leaving = true
       end
       if @leaving
         if fade_level == 100
           @flow.state = GAME_OVER
-          fade_in frames: 12
+          fade_in duration: 0.2
           @leaving = false
         end
       end

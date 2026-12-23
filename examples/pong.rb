@@ -54,7 +54,7 @@ BALL_SPEED   = 2
 CPU_NORMAL   = 1.0
 CPU_HARD     = 1.6
 WIN_SCORE    = 5
-STING_FRAMES = 18       # how long the red sting takes to fall away when the cpu scores
+STING_SECONDS = 0.3     # how long the red sting takes to fall away when the cpu scores
 LEFT_X       = 8        # player paddle x
 RIGHT_X      = 228      # cpu paddle x
 NET_X        = SCREEN_W / 2 # the center line the two scores sit either side of
@@ -211,7 +211,7 @@ module PongGame
           fade_music_out
         end
         beep :point
-        flash_screen :red, frames: STING_FRAMES
+        flash_screen :red, duration: STING_SECONDS
         call :reset_ball
       end
 

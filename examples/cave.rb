@@ -199,7 +199,7 @@ module Cave
       entering_cave = land.showing == land.map_number(:meadow) && hero.x <= MEADOW_EDGE_X
       if !leaving && (leaving_cave || entering_cave)
         leaving = true
-        iris_out at: [hero.x + 4, hero.y + 4], frames: 24
+        iris_out at: [hero.x + 4, hero.y + 4], duration: 0.4
       end
 
       # Shut: nobody can see, so put up the other place, stand the hero at its edge, and
@@ -210,11 +210,11 @@ module Cave
         if land.showing == land.map_number(:cave)
           land.show_map :meadow
           hero.move_to MEADOW_EDGE_X + 8, hero.y
-          iris_in frames: 24, dark: 0
+          iris_in duration: 0.4, dark: 0
         else
           land.show_map :cave
           hero.move_to CAVE_MOUTH_X - 8, CAVE_MOUTH_Y
-          iris_in frames: 24, radius: LANTERN_REACH, dark: CAVE_DARK
+          iris_in duration: 0.4, radius: LANTERN_REACH, dark: CAVE_DARK
         end
       end
     end

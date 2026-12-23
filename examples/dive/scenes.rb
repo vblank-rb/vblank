@@ -87,13 +87,13 @@ module Dive
       # water goes on showing the diver all the way down into the dark. Ask for a placed
       # one here and the water turns solid until the fade lifts, and the build says so.
       if @gauge.empty? && !@blacking_out
-        fade_out :black, frames: BLACKOUT
+        fade_out :black, duration: BLACKOUT_SECONDS
         @blacking_out = true
       end
       if @blacking_out
         if fade_level == 100
           @flow.state = OVER
-          fade_in frames: BLACKOUT
+          fade_in duration: BLACKOUT_SECONDS
           @blacking_out = false
         end
       end

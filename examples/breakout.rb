@@ -267,7 +267,7 @@ module Breakout
         if bricks_left <= 0 # wall cleared — you win
           high = [high, score].max # record a new best (saved automatically)
           state = :cleared
-          flash_screen :black, frames: 18 # cut to black, then bring the new screen up
+          flash_screen :black, duration: 0.3 # cut to black, then bring the new screen up
         end
       end
 
@@ -283,14 +283,14 @@ module Breakout
         # Red, because a white flash reads as "something happened" and a red one reads as
         # "that hurt". Any color works: black and white are a brightness change and every
         # other color is mixed into the picture, and the verb is the same either way.
-        flash_screen :red, frames: 6
+        flash_screen :red, duration: 0.1
         if lives <= 0
           high = [high, score].max # record a new best (saved automatically)
           state = :game_over
           # A flash toward BLACK is a scene change: the screen cuts to black and the
           # game-over screen rises out of it over the next few frames. Same verb as the
           # white one above, same machinery — a fade held at full and let go.
-          flash_screen :black, frames: 18
+          flash_screen :black, duration: 0.3
         else
           call :serve
         end

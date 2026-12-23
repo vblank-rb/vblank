@@ -39,7 +39,8 @@ module VBlank
       # ```
       #
       # ```ruby
-      # shake_screen intensity: 3, frames: 8
+      # shake_screen intensity: 3, duration: 0.2   # a fifth of a second
+      # shake_screen intensity: 3, frames: 8       # exactly eight frames
       # ```
       #--
       # Screen shake — the impact effect for a hit, an explosion, a life lost.
@@ -81,14 +82,16 @@ module VBlank
         # once, at the moment of impact, and nothing else. Calling it again while a shake runs
         # restarts it, so repeated hits keep shaking and do not queue up.
         #
+        # Give the length in seconds, or in frames where it must match something counted in frames.
+        #
         # ```ruby
-        # shake_screen intensity: 3, frames: 8      # eight frames of shaking
-        # shake_screen intensity: 3, duration: 0.2  # the same, given in seconds
+        # shake_screen intensity: 3, duration: 0.2  # a fifth of a second of shaking
+        # shake_screen intensity: 3, frames: 8      # exactly eight frames
         # ```
         #
         # * `intensity:` - how far the picture moves, in pixels. The default is 2.
-        # * `frames:` - how long to shake, in frames. The default is 8.
-        # * `duration:` - how long to shake, in seconds, instead of `frames:`.
+        # * `duration:` - how long to shake, in seconds.
+        # * `frames:` - how long to shake, in frames, instead of `duration:`. The default is 8.
         def shake_screen(intensity: 2, frames: nil, duration: nil)
           count = shake_screen_frames(frames, duration)
           unless DSL::Whole.positive?(intensity)

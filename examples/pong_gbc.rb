@@ -69,7 +69,7 @@ module PongGBC
   CPU_NORMAL   = 1.0
   CPU_HARD     = 1.6
   WIN_SCORE    = 5
-  STING_FRAMES = 18       # how long the red sting takes to fall away when the cpu scores
+  STING_SECONDS = 0.3     # how long the red sting takes to fall away when the cpu scores
   LEFT_X       = 8        # player paddle x
   RIGHT_GAP    = 12       # how far in from the right edge the cpu's paddle stands
   SCORE_GAP    = 15       # how far from the net each score is pushed
@@ -254,10 +254,10 @@ module PongGBC
           fade_music_out
         end
         beep :point
-        flash_screen :red, frames: STING_FRAMES
+        flash_screen :red, duration: STING_SECONDS
         # ...and a stutter in the hands to go with it: the pattern is eight frames, `#` on
         # and `.` off, round and round until the frames run out.
-        rumble frames: STING_FRAMES, pattern: "##..##.."
+        rumble duration: STING_SECONDS, pattern: "##..##.."
         call :reset_ball
       end
 

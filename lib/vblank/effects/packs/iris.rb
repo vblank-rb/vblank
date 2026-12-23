@@ -88,11 +88,13 @@ module VBlank
         # Call it once, at the moment the change begins, and the framework walks the circle in on
         # every frame from there.
         #
+        # Give the length in seconds, or in frames where it must match something counted in frames.
+        #
         # ```ruby
         # iris_out                          # on the middle of the light, over half a second
         # iris_out at: [hero.x + 8, hero.y + 8]
-        # iris_out frames: 20               # faster
-        # iris_out duration: 1.0            # the same, given in seconds
+        # iris_out duration: 1.0            # slower, in seconds
+        # iris_out frames: 20               # exactly twenty frames
         # ```
         #
         # A walk can be given in pixels, the way a game copying another one gives it: `from:` is the
@@ -108,8 +110,8 @@ module VBlank
         #
         # * `at:` - the point the circle closes on, as `[x, y]` in screen pixels. Either half can be
         #   worked out as the game runs. Left out, it closes on wherever the light already is.
-        # * `frames:` - how long the walk takes, in frames.
-        # * `duration:` - how long it takes, in seconds, instead of `frames:`.
+        # * `duration:` - how long the walk takes, in seconds.
+        # * `frames:` - how long it takes, in frames, instead of `duration:`.
         # * `from:` - the size the circle starts at, in pixels.
         # * `by:` - how many pixels it shrinks each frame, instead of `frames:`.
         def iris_out(at: nil, frames: nil, duration: nil, from: nil, by: nil)
@@ -142,10 +144,13 @@ module VBlank
         # With nothing closed before it, the screen starts black and the circle opens from nothing,
         # which is how a game opens on an iris.
         #
+        # Give the length in seconds, or in frames where it must match something counted in frames.
+        #
         # ```ruby
-        # iris_in                # out from where it closed, over half a second
-        # iris_in frames: 10     # faster
-        # iris_in dark: 0        # and come back to no darkness: out of the cave, into daylight
+        # iris_in                  # out from where it closed, over half a second
+        # iris_in duration: 0.2    # faster, in seconds
+        # iris_in frames: 10       # exactly ten frames
+        # iris_in dark: 0          # and come back to no darkness: out of the cave, into daylight
         # ```
         #
         # `radius:` and `dark:` are the light it opens back to, where that is not the light it
@@ -161,8 +166,8 @@ module VBlank
         # iris_in by: 4, to: 150, dark: 0    # 4, 8 ... 148, then the whole picture
         # ```
         #
-        # * `frames:` - how long it takes, in frames.
         # * `duration:` - how long it takes, in seconds.
+        # * `frames:` - how long it takes, in frames, instead of `duration:`.
         # * `radius:` - the light's radius once it is open.
         # * `dark:` - how dark outside the light is once it is open.
         # * `by:` - how many pixels it grows each frame, instead of `frames:`.
