@@ -347,14 +347,16 @@ module PackBackgroundAreaGames
         slots.colors :town_colors, at: first.colors_at, count: first.banks.length * 16
         areas.each { |name, area| slots.numbers :"#{name}_map", at: area.map_at, count: area.cells.length, width: :half, signed: false }
       end
-      next game_loop { wait_vblank } unless scenery
-
-      world = background :world, tiles: pack[:town_video], colors: pack[:town_colors],
-                                 map: areas.keys.to_h { |name| [name, pack[:"#{name}_map"].as_map(across: across)] }
-      if scrolling
-        PackBackgroundAreaGames.emit_world_scroll(self, world)
+      if scenery
+        world = background :world, tiles: pack[:town_video], colors: pack[:town_colors],
+                                   map: areas.keys.to_h { |name| [name, pack[:"#{name}_map"].as_map(across: across)] }
+        if scrolling
+          PackBackgroundAreaGames.emit_world_scroll(self, world)
+        else
+          PackBackgroundAreaGames.emit_world_walk(self, world, areas.keys)
+        end
       else
-        PackBackgroundAreaGames.emit_world_walk(self, world, areas.keys)
+        game_loop { wait_vblank }
       end
     end
     b.finalize_program
