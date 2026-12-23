@@ -24,9 +24,17 @@ module VBlank
       def played_text_of(node, pieces)
         return DSL::TextWithNumbers.new(pieces) if @text_as_pieces || @builder.on_tiled_screen?
 
-        refuse_not_built!(node, "Words with played text in them, in a line that draws them with `digits:`,") if pieces.any?(PlayedText)
+        refuse_text_in_text!(node) if pieces.any?(PlayedText)
         make_played_text(node, pieces)
       end
+
+      def refuse_text_in_text!(node)
+        refuse_not_built_with_fix!(node, "A String with a String that the game makes in it, such as `\#{score.to_s}`,",
+                                   why: "The console cannot put one of these Strings into another.",
+                                   fix: "To fix this, put the number itself in `\#{}`. To pad a number with zeros, draw it on its own " \
+                                        "with `draw_number` and `digits:` and `leading_zeros: true`.")
+      end
+      private :refuse_text_in_text!
 
       # A new text at +node+ holding +pieces+, in a room of its own for the line.
       def make_played_text(node, pieces)

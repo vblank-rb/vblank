@@ -338,6 +338,12 @@ module VBlank
         raise Refused.not_built_yet(place(node), what).pointed_at(node, file)
       end
 
+      # ...with words of its own for why, and +fix+ for what to write instead.
+      def refuse_not_built_with_fix!(node, what, why:, fix:)
+        file = node.equal?(@call_node) ? @caller_file : @found.file
+        raise Refused.not_built_with_fix(place(node), what, why: why, fix: fix).pointed_at(node, file)
+      end
+
       # Is +object+ a value that lives on the console?
       def played?(object) = Kinds.played?(object)
 
@@ -1310,9 +1316,18 @@ module VBlank
           flag = played?(given) && Kinds.of(given) == :flag
           what = "true or false, which the game works out," if flag
           refuse_symbol_of_played!(part, what) if @symbol_being_made
+          refuse_fraction_in_text!(part) if played?(given) && Kinds.of(given) == :fraction
           refuse_not_built!(part, "A String with #{what} in it")
         end
         given.to_s
+      end
+
+      def refuse_fraction_in_text!(part)
+        written = (part.is_a?(Prism::EmbeddedVariableNode) ? part.variable : part.statements).slice
+        refuse_not_built_with_fix!(part, "A String with a Float the game works out in it",
+                                   why: "The console cannot write the part of a number after the point.",
+                                   fix: "To fix this, write `\#{#{written.match?(/\A@?[\w.]+\z/) ? written : "(#{written})"}.to_i}` in the String to " \
+                                        "show the whole number part.")
       end
 
       # A Symbol is made once, while the game is built, so it cannot hold a number the game plays.
@@ -1887,9 +1902,18 @@ module VBlank
 
         return enumerator_next(node, receiver) if enumerator_asked_next?(receiver, name, arguments)
         refuse_array_verb!(node, name) if receiver.is_a?(Array) || receiver.is_a?(ArrayRoom)
+        refuse_time_of_setup!(node, name) if StandIns::NOW.keys.any? { |kind| receiver.is_a?(kind) }
         refuse_old_variable_method!(node, name) if OLD_VARIABLE_METHODS.include?(name) && (receiver.is_a?(Numeric) || receiver.is_a?(DSL::Value))
         refuse_in_place_number_method!(node, name) if IN_PLACE_NUMBER_METHODS.include?(name) && (receiver.is_a?(Numeric) || receiver.is_a?(DSL::Value))
         refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(receiver)}")
+      end
+
+      # A part of a moment that setup read, asked as the game plays: `time.hour` of a
+      # `time = Time.now` above the game loop, which is when the game was built.
+      def refuse_time_of_setup!(node, name)
+        refuse_not_built_with_fix!(node, "`#{name}` on a time that setup read",
+                                   why: "That time is the moment the game was built, and it does not move.",
+                                   fix: "To read the clock as the game plays, write `Time.now.#{name}` in the game loop.")
       end
 
       # What a counter of a routine was changed with before it was a plain number.
