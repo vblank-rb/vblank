@@ -26,6 +26,11 @@ module VBlank
     # and can pass where it does not: the comparison does not claim to know one recording from
     # another. What the game asked the sound chip for tells which was played.
     #
+    # One wrong pitch can hide inside a stretch, because one shift is fitted to a whole note, or to
+    # RECORDED_STRETCH_SECONDS of a long one. A wrong hit among hits that touch, so that none
+    # starts out of quiet, or the quieter of two recordings sounding at once, can pass where the
+    # rest of the stretch is right. Shorter stretches are read less surely, so none is read.
+    #
     # ### Lining up
     #
     # The two are not made on the same clock: a console spends frames starting up that a desktop
@@ -483,14 +488,10 @@ module VBlank
         differences
       end
 
-      # Loudness, pitch and tone in each window where both are sounding and neither has a note start
-      # in it. Where both are steady the pitch and tone are read; where the loudness moves (a decay)
-      # or the pitch does (a slide, a change of note in the window) the loudness or the track of the
-      # pitch is compared instead, so no stretch of a note goes unheard. The pitch of each note of a
-      # recording, against the same note of the other (PitchFit): parted at the notes' starts, each
-      # running to the next start. The windows above read a pitch only where there is one, and a
-      # recorded voice or a drum often has none, so a recording played at a wrong rate would pass
-      # them.
+      # The pitch of each note of a recording, against the same note of the other (PitchFit): parted
+      # at the notes' starts, each running to the next start. The windows of compare_windows read a
+      # pitch only where there is one, and a recorded voice or a drum often has none, so a recording
+      # played at a wrong rate would pass them.
       def compare_recorded_pitch
         [*sounding_at_start_pair, *@note_pairs].flat_map do |first, second|
           next list_generated(first) if [first, second].each_with_index.any? { |span, side| generated?(side, span) }
@@ -545,6 +546,10 @@ module VBlank
         Difference.new(at: moment, kind: :transposed, expected: RECORDED_CENTS, got: cents) if cents.abs > RECORDED_CENTS
       end
 
+      # Loudness, pitch and tone in each window where both are sounding and neither has a note start
+      # in it. Where both are steady the pitch and tone are read; where the loudness moves (a decay)
+      # or the pitch does (a slide, a change of note in the window) the loudness or the track of the
+      # pitch is compared instead, so no stretch of a note goes unheard.
       def compare_windows
         differences = []
         hisses = []
