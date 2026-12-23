@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require "all/vblank/test_plain_ruby_guide"
+require "written_examples"
 
 # The pages under .claude/dsl/ that tell what plain Ruby builds show it with plain Ruby: each worked
 # example is the body of a game block that builds and plays as written, as PLAIN_RUBY.md's are.

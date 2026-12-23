@@ -10,7 +10,7 @@ write the game another way.
 
 **`PLAIN_RUBY.md` at the repository's root is the published account of this page**, for game authors.
 It is a guide for a first week: games that work, set out by what an author wants to do, and the few lines a
-new author is likely to write that do not. `test/all/vblank/test_plain_ruby_guide.rb` builds every example
+new author is likely to write that do not. `test/console/gba/vblank/test_plain_ruby_guide.rb` builds every example
 in it, plays the working ones, and fails if a refused one builds or says something else. A fence can name
 the buttons held while its picture is made (`hold=`; the test says the form). `.claude/rules/dsl-reference.md`
 says when a change edits `PLAIN_RUBY.md`.
