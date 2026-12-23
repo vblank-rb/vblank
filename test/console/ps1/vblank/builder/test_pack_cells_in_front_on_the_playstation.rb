@@ -4,9 +4,367 @@ require "test_helper"
 require "pack_cells_in_front_tests"
 
 # Cells of a background from the data pack drawn in front of the sprites (`cells_in_front: true`),
-# on every run that plays games as the PlayStation. The PlayStation's build does not draw such a cell yet, so it refuses such a background in words.
-# The tests themselves are in test/pack_cells_in_front_tests.rb.
+# on every run that plays games as the PlayStation. Its chip draws whatever it is sent in the order
+# it is sent, so the build draws the marked cells again, from the background's picture of its map,
+# after the sprites. The shared tests are in test/pack_cells_in_front_tests.rb; the ones here hold
+# what that drawing must get right on its own.
 class TestPackCellsInFrontOnThePlayStation < Minitest::Test
-  include PackCellsInFrontRefusedTests
+  include PackCellsInFrontTests
+  include PackCellsInFrontUnderABackgroundTests
+  include PackCellsInFrontOnAPaintedScreenTests
   include PackSpriteInFrontRefusedTests
+  include PackCellsInFrontFieldGames
+
+  # A scroll that moves by part of a cell every pass, from left of the map's edge to past it, both
+  # ways: PASSES_SCROLLED passes of STEP, from START. After the last the view's corner is past the
+  # right and the bottom edges of a 512x512 map, partway into a cell each way.
+  SCROLL_START = [-80, -60].freeze
+  SCROLL_STEP = [37, 23].freeze
+  PASSES_SCROLLED = 23
+  # Where a map of 64x64 cells and one of 32x32 cells end.
+  MAP_SIDES = [64, 32].freeze
+
+  VBlank::Testing::InRactors.share_constants(self)
+
+  def test_marked_cells_follow_a_scroll_round_the_edges_of_a_map_of_either_width
+    Dir.mktmpdir do |folder|
+      MAP_SIDES.each do |side|
+        cells = field_cells(side, side)
+        screen = game_player.run(scrolling_game(folder, cells, side), frames: PASSES_SCROLLED + 4).screen
+        left, top = SCROLL_START.zip(SCROLL_STEP).map { |start, step| start + (step * PASSES_SCROLLED) }
+        apart = pixels_apart(screen) do |x, y|
+          drawn, front = map_pixel(cells, side, (x + left) % (side * 8), (y + top) % (side * 8))
+          drawn && front ? drawn : SPRITE_COLOR
+        end
+
+        assert_empty apart, "a map of #{side} cells: [x, y, wanted, shown]"
+      end
+    end
+  end
+
+  # A cell changed to a marked tile as the game runs covers the sprite, and changed back it does
+  # not.
+  def test_a_cell_changed_to_a_marked_tile_and_back_hides_the_sprite_and_shows_it_again
+    Dir.mktmpdir do |folder|
+      program = changing_game(folder)
+      { 4 => cells_written, 8 => CELLS }.each do |frames, cells|
+        screen = game_player.run(program, frames: frames).screen
+        wanted = wanted_pixels(cells: cells)
+
+        assert_equal wanted, shown_pixels(screen, wanted), "after #{frames} frames"
+      end
+    end
+  end
+
+  # A cell changed before the background's line runs again keeps its mark, as it keeps its tile.
+  def test_a_marked_cell_stays_marked_when_the_background_is_put_up_again
+    Dir.mktmpdir do |folder|
+      screen = game_player.run(put_up_again_game(folder), frames: 8).screen
+      wanted = wanted_pixels(cells: cells_written)
+
+      assert_equal wanted, shown_pixels(screen, wanted)
+    end
+  end
+
+  # A scene's background takes the plane the scene before drew its marked cells from, and none of
+  # those marks stay with it.
+  def test_a_scene_taking_over_shows_its_own_marks_alone
+    Dir.mktmpdir do |folder|
+      program = two_scene_game(folder)
+      { 3 => [CELLS, true], 7 => [FAR_CELLS, false], 11 => [CELLS, true] }.each do |frames, (cells, fronts)|
+        screen = game_player.run(program, frames: frames).screen
+        wanted = wanted_pixels(cells: cells, fronts: fronts)
+
+        assert_equal wanted, shown_pixels(screen, wanted), "after #{frames} frames"
+      end
+    end
+  end
+
+  # Two marked backgrounds: the marked cells of the back one are over the sprites and over the
+  # front one's cells not marked, and the front one's marked cells are over those.
+  def test_the_marked_cells_of_two_backgrounds_keep_their_order
+    Dir.mktmpdir do |folder|
+      behind = CELLS
+      # Cells 0 and 2 are marked on both maps with tiles that draw on both, cell 5 on the back one
+      # alone, and cells 1 and 3 on the front one alone.
+      before = [[2, true, 1], [2, true, 1], [1, true, 1], [3, true, 1], [1, true, 1], [3, false, 1], [3, false, 1], [2, false, 1]]
+      screen = game_player.run(two_backgrounds_game(folder, behind, before), frames: 3).screen
+      left, top = SPRITE_AT
+      apart = pixels_apart(screen, width: 32, height: 16) do |x, y|
+        back, back_front = map_pixel(behind, ACROSS, x, y)
+        front, front_front = map_pixel(before, ACROSS, x, y)
+        under = x.between?(left, left + SPRITE_SIDE - 1) && y.between?(top, top + SPRITE_SIDE - 1)
+        next front if front && front_front
+        next back if back && back_front
+
+        under ? SPRITE_COLOR : (front || back || 0)
+      end
+
+      assert_empty apart, "[x, y, wanted, shown]"
+    end
+  end
+
+  # A cell written while the game runs has its mark set where the cell is: past the first 32 columns
+  # of a wide map, and on the plane of the background written, not the front one's. A marked cell
+  # written over with one that is not loses its mark.
+  def test_a_cell_written_past_the_first_page_and_on_the_back_background_takes_its_mark
+    Dir.mktmpdir do |folder|
+      screen = game_player.run(wide_writing_game(folder), frames: 6).screen
+      left = WIDE_SCROLL / 8
+      # The left half of tile 3, whose colour is not the sprite's.
+      drawn = BANKS.fetch(0).fetch(PLACES.fetch(3).first)
+      at = ->((column, row), view_left) { screen.pixel(((column - view_left) * 8) + 1, (row * 8) + 4) }
+
+      [[BACK_WRITTEN, left], [FRONT_WRITTEN, 0]].each do |cell, view_left|
+        assert_equal drawn, at.call(cell, view_left), "the cell at #{cell} is over the sprite"
+      end
+      assert_equal SPRITE_COLOR, at.call(BACK_UNMARKED, left), "the cell at #{BACK_UNMARKED} is behind it again"
+    end
+  end
+
+  # Marked cells stop at a status bar's top, partway down a cell, whether the bar covers sprites or
+  # lets them through.
+  def test_marked_cells_stop_at_the_top_of_a_status_bar
+    Dir.mktmpdir do |folder|
+      cells = field_cells(32, 32)
+      bar_color = VBlank::Graphics::Color.resolve(:blue)
+      [true, false].each do |covering|
+        screen = game_player.run(bar_game(folder, cells, covering: covering), frames: 4).screen
+        apart = pixels_apart(screen) do |x, y|
+          drawn, front = map_pixel(cells, 32, x % 256, y % 256)
+          next(drawn && front ? drawn : SPRITE_COLOR) if y < BAR_TOP_ROW
+          next SPRITE_COLOR unless covering
+
+          x < 256 && y < BAR_TOP_ROW + 8 ? bar_color : 0
+        end
+
+        assert_empty apart, "a bar that #{covering ? 'covers' : 'does not cover'} sprites: [x, y, wanted, shown]"
+      end
+    end
+  end
+
+  # A background that hides the whole of a marked one, the drawing starting from it, still has the
+  # marked cells behind it drawn over it (Reference#paint_cells_in_front).
+  def test_marked_cells_of_a_hidden_background_are_drawn_over_the_one_that_hides_it
+    Dir.mktmpdir do |folder|
+      cells = field_cells(32, 32)
+      screen = game_player.run(walled_game(folder, cells), frames: 3).screen
+      wall = VBlank::Graphics::Color.resolve(:red)
+      apart = pixels_apart(screen) do |x, y|
+        drawn, front = map_pixel(cells, 32, x % 256, y % 256)
+        drawn && front ? drawn : wall
+      end
+
+      assert_empty apart, "[x, y, wanted, shown]"
+    end
+  end
+
+  # A marked background in a see-through layer mixes its marked cells with the sprite under them,
+  # and one with its colours walked by a tint tints them with everything else: every pixel of each
+  # pass is held to the interpreter's by the run's check.
+  def test_marked_cells_mix_with_a_see_through_layer_and_follow_a_tint
+    Dir.mktmpdir do |folder|
+      cells = field_cells(32, 32)
+      see_through = game_player.run(mixed_game(folder, cells), frames: 3).screen
+      tinted = game_player.run(tinted_game(folder, cells), frames: 6).screen
+      x, y = marked_spot(cells, 32)
+
+      refute_equal SPRITE_COLOR, see_through.pixel(x, y), "the marked cell mixes over the sprite"
+      refute_includes [SPRITE_COLOR, map_pixel(cells, 32, x, y).first], tinted.pixel(x, y), "the marked cell is tinted"
+    end
+  end
+
+  # The first pixel of the map that a marked cell draws.
+  private def marked_spot(cells, across)
+    (0...(across * 8)).each do |x|
+      drawn, front = map_pixel(cells, across, x, 0)
+      return [x, 0] if drawn && front
+    end
+  end
+
+  private def scrolling_game(folder, cells, side)
+    start_x, start_y = SCROLL_START
+    step_x, step_y = SCROLL_STEP
+    field_game(folder, [cells]) do |pack|
+      world = background :world, tiles: pack[:video], map: pack[:map0], colors: pack[:palette], across: side,
+                                 cells_in_front: true
+      PackCellsInFrontFieldGames.cover_screen(self)
+      passes = var :passes, 0
+      game_loop do
+        passes += 1 if passes < PASSES_SCROLLED
+        world.scroll_to start_x + (passes * step_x), start_y + (passes * step_y)
+        wait_vblank
+      end
+    end
+  end
+
+  private def bar_game(folder, cells, covering:)
+    field_game(folder, [cells]) do |pack|
+      image(:strip, "#" => :blue) { "########\n" * 8 }
+      tiles :bar_tiles, "#" => :strip
+      background :world, tiles: pack[:video], map: pack[:map0], colors: pack[:palette], across: 32,
+                         cells_in_front: true
+      PackCellsInFrontFieldGames.cover_screen(self)
+      bar = status_bar :score, tiles: :bar_tiles, map: ["#" * 32], top: BAR_TOP_ROW
+      bar.covers_sprites = true if covering
+      game_loop { wait_vblank }
+    end
+  end
+
+  private def walled_game(folder, cells)
+    field_game(folder, [cells]) do |pack|
+      image(:brick, "#" => :red) { "########\n" * 8 }
+      tiles :walls, "#" => :brick
+      background :world, tiles: pack[:video], map: pack[:map0], colors: pack[:palette], across: 32,
+                         cells_in_front: true
+      background :wall, tiles: :walls, map: Array.new(32) { "#" * 32 }
+      game_loop { wait_vblank }
+    end
+  end
+
+  private def mixed_game(folder, cells)
+    field_game(folder, [cells]) do |pack|
+      image(:floor, "#" => :red) { "########\n" * 8 }
+      tiles :over, "#" => :floor
+      layers :floor, :glass
+      layer(:floor) { background :floor, tiles: :over, map: Array.new(32) { "#" * 32 } }
+      layer(:glass, transparency: 50) do
+        background :world, tiles: pack[:video], map: pack[:map0], colors: pack[:palette], across: 32,
+                           cells_in_front: true
+      end
+      PackCellsInFrontFieldGames.cover_screen(self)
+      game_loop { wait_vblank }
+    end
+  end
+
+  private def tinted_game(folder, cells)
+    field_game(folder, [cells]) do |pack|
+      background :world, tiles: pack[:video], map: pack[:map0], colors: pack[:palette], across: 32,
+                         cells_in_front: true
+      PackCellsInFrontFieldGames.cover_screen(self)
+      amount = var :amount, 0
+      game_loop do
+        amount += 10 if amount < 40
+        tint :red, amount
+        wait_vblank
+      end
+    end
+  end
+
+  # The original's two rows of cells, told a marked tile and the tile behind that it replaces,
+  # written on the second pass and written back on the fifth.
+  private def changing_game(folder)
+    marked, behind = [WRITTEN, CELLS.fetch(WRITTEN_AT)].map { |tile, front| GENESIS_FRONT_CELL.(tile, front) }
+    field_game(folder, [CELLS]) do |pack|
+      machine = background :machine, tiles: pack[:video], map: pack[:map0], colors: pack[:palette], across: ACROSS,
+                                     cells_in_front: true, set_cells: [marked, behind]
+      image :walker, width: SPRITE_SIDE, height: SPRITE_SIDE, data: Array.new(SPRITE_SIDE * SPRITE_SIDE, SPRITE_COLOR)
+      sprite :walker, at: SPRITE_AT
+      passes = var :passes, 0
+      game_loop do
+        passes += 1
+        machine.set_cell WRITTEN_AT % ACROSS, WRITTEN_AT / ACROSS, marked if passes == 2
+        machine.set_cell WRITTEN_AT % ACROSS, WRITTEN_AT / ACROSS, behind if passes == 5
+        wait_vblank
+      end
+    end
+  end
+
+  # The background's line in a routine the game calls on every pass, its cell written once, on the
+  # second.
+  private def put_up_again_game(folder)
+    marked = GENESIS_FRONT_CELL.(*WRITTEN)
+    field_game(folder, [CELLS]) do |pack|
+      passes = var :passes, 0
+      func(:show_machine) do
+        machine = background :machine, tiles: pack[:video], map: pack[:map0], colors: pack[:palette], across: ACROSS,
+                                       cells_in_front: true, set_cells: [marked]
+        machine.set_cell WRITTEN_AT % ACROSS, WRITTEN_AT / ACROSS, marked if passes == 2
+      end
+      image :walker, width: SPRITE_SIDE, height: SPRITE_SIDE, data: Array.new(SPRITE_SIDE * SPRITE_SIDE, SPRITE_COLOR)
+      sprite :walker, at: SPRITE_AT
+      game_loop do
+        passes += 1
+        call :show_machine
+        wait_vblank
+      end
+    end
+  end
+
+  # A scene with the original's cells marked in front, then one with the other marks and none read,
+  # and then the first again: its background goes up on the plane the first's went up on.
+  private def two_scene_game(folder)
+    field_game(folder, [CELLS, FAR_CELLS]) do |pack|
+      scene(:first) do
+        background :first_room, tiles: pack[:video], map: pack[:map0], colors: pack[:palette], across: ACROSS,
+                                cells_in_front: true
+      end
+      scene(:second) do
+        background :second_room, tiles: pack[:video], map: pack[:map1], colors: pack[:palette], across: ACROSS
+      end
+      image :walker, width: SPRITE_SIDE, height: SPRITE_SIDE, data: Array.new(SPRITE_SIDE * SPRITE_SIDE, SPRITE_COLOR)
+      sprite :walker, at: SPRITE_AT
+      passes = var :passes, 0
+      stage = var :stage, 0
+      game_loop do
+        passes += 1
+        stage = 1 if passes == 4
+        stage = 0 if passes == 8
+        case stage
+        when 0 then call :first
+        when 1 then call :second
+        end
+        wait_vblank
+      end
+    end
+  end
+
+  private def two_backgrounds_game(folder, behind, before)
+    field_game(folder, [behind, before]) do |pack|
+      background :behind, tiles: pack[:video], map: pack[:map0], colors: pack[:palette], across: ACROSS,
+                          cells_in_front: true
+      background :before, tiles: pack[:video], map: pack[:map1], colors: pack[:palette], across: ACROSS,
+                          cells_in_front: true
+      image :walker, width: SPRITE_SIDE, height: SPRITE_SIDE, data: Array.new(SPRITE_SIDE * SPRITE_SIDE, SPRITE_COLOR)
+      sprite :walker, at: SPRITE_AT
+      game_loop { wait_vblank }
+    end
+  end
+
+  # Two backgrounds of maps that draw nothing but one marked cell of the back one, the back one's
+  # view WIDE_SCROLL along its 64 columns. On the second pass a marked cell is written on each, and
+  # the back one's marked cell is written over with one that is not marked.
+  private def wide_writing_game(folder)
+    empty = Array.new(64 * 32) { [0, false] }
+    back = empty.dup.tap { |cells| cells[(BACK_UNMARKED[1] * 64) + BACK_UNMARKED[0]] = [3, true] }
+    marked, unmarked = [true, false].map { |front| GENESIS_FRONT_CELL.(3, front) }
+    field_game(folder, [back, empty]) do |pack|
+      back_one = background :back, tiles: pack[:video], map: pack[:map0], colors: pack[:palette], across: 64,
+                                   cells_in_front: true, set_cells: [marked, unmarked]
+      front_one = background :front, tiles: pack[:video], map: pack[:map1], colors: pack[:palette], across: 64,
+                                     cells_in_front: true, set_cells: [marked]
+      PackCellsInFrontFieldGames.cover_screen(self)
+      passes = var :passes, 0
+      game_loop do
+        passes += 1
+        back_one.scroll_to WIDE_SCROLL, 0
+        if passes == 2
+          back_one.set_cell(*BACK_WRITTEN, marked)
+          back_one.set_cell(*BACK_UNMARKED, unmarked)
+          front_one.set_cell(*FRONT_WRITTEN, marked)
+        end
+        wait_vblank
+      end
+    end
+  end
+
+  # How far along its map the back background of #wide_writing_game shows, and the cells, as
+  # [column, row], that game writes: two past the map's first 32 columns on the back background,
+  # one on the front one.
+  WIDE_SCROLL = 160
+  BACK_WRITTEN = [40, 5].freeze
+  BACK_UNMARKED = [44, 9].freeze
+  FRONT_WRITTEN = [20, 14].freeze
+  # The row the status bar's top is at, partway down a row of cells.
+  BAR_TOP_ROW = 100
 end

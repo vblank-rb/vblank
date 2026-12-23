@@ -151,6 +151,7 @@ module VBlank
                                   pads: Runtime::Pads.pads_read(program))
           Runtime::Frame.reserve_last_pass(memory) if cache.plan.keeps_last_pass_number?
           Runtime::Tiles.reserve_plane_mixes(memory) if Lowering::Picture.mixes_see_through?(program)
+          Runtime::Tiles.reserve_plane_marks(memory) if Lowering::Picture.marks_any_cells?(program)
           rooms = TableRooms.new(program, cache.plan)
           rooms.place(memory)
           lowering = Lowering.new(program, memory: memory, cache: cache, rooms: rooms)

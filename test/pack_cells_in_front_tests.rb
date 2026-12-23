@@ -237,6 +237,107 @@ module PackCellsInFrontGames
   private def shown_pixels(screen, wanted) = wanted.keys.to_h { |x, y| [[x, y], screen.pixel(x, y)] }
 end
 
+# Games over made-up maps of any size, for what a build that draws the marked cells itself can get
+# wrong: a view scrolled by part of a cell and round the map's edge, a map wider than a texture
+# page, a cell changed as the game runs, a scene taking the plane over, two marked backgrounds, a
+# status bar. The maps are the Genesis's cells, so a marked cell is its priority bit, and the answer
+# key is the made-up map itself.
+module PackCellsInFrontFieldGames
+  include PackCellsInFrontGames
+
+  # Where the first map is in the made-up original; each next one follows the one before.
+  FIELD_MAPS_AT = 0x1000
+  # The sprites that cover the whole screen: 5 across and 4 down, each 64x64.
+  COVER_SIDE = 64
+
+  VBlank::Testing::InRactors.share_constants(self)
+
+  # A map of +across+ by +down+ cells with every tile in front and behind, in no pattern a cell
+  # apart would repeat: [tile, in front] a cell, row by row.
+  private def field_cells(across, down)
+    Array.new(across * down) do |at|
+      column = at % across
+      row = at / across
+      [((column * 3) + (row * 5) + (row / 7)) % PLACES.length, ((column + (row * 2)) % 3) != 0]
+    end
+  end
+
+  # A made-up Genesis original holding +maps+, one after another from FIELD_MAPS_AT, each a list of
+  # [tile, in front, bank] (bank 0 where none is given), over PLACES' tiles and the two banks.
+  private def field_original(folder, maps)
+    tiles = PLACES.map(&MadeUpOriginalLayouts::HIGH_HALF_FIRST).join
+    words = maps.map { |cells| cells.map { |tile, front, bank| GENESIS_FRONT_CELL.(tile, front) | ((bank || 0) << 13) } }
+    copy = "\0".b * (FIELD_MAPS_AT + (words.sum(&:length) * 2))
+    levels = MadeUpOriginalLayouts::LEVELS
+    copy[COLORS_AT, 64] = GENESIS_COLORS.(levels + levels.rotate(7))
+    copy[TILES_AT, tiles.bytesize] = tiles
+    copy[FIELD_MAPS_AT, words.sum(&:length) * 2] = words.flatten.pack("n*")
+    path = File.join(folder, "made_up_field.bin")
+    File.binwrite(path, copy)
+    VBlank::Original::Game.new(title: "Made Up", setting: "MADE_UP_ROM", env: { "MADE_UP_ROM" => path }, platform: :genesis,
+                               settings_file: File.join(folder, "made_up.yml"),
+                               releases: { "Test" => { "sha1" => Digest::SHA1.hexdigest(copy), "size" => copy.bytesize } })
+  end
+
+  # A game over +maps+, made of field_original's: the block, given the pack, declares what shows
+  # them, and is run as the game is built.
+  private def field_game(folder, maps, &game)
+    from = field_original(folder, maps)
+    lengths = maps.map(&:length)
+    b = VBlank::Builder.new
+    b.instance_eval do
+      screen :tiled
+      pack = data_pack from: from, version: "1" do |slots|
+        slots.tiles :video, at: TILES_AT, count: PLACES.length, colors: 16
+        slots.colors :palette, at: COLORS_AT, count: 32
+        at = FIELD_MAPS_AT
+        lengths.each_with_index do |length, number|
+          slots.numbers :"map#{number}", at: at, count: length, width: :half, signed: false
+          at += length * 2
+        end
+      end
+      instance_exec(pack, &game)
+    end
+    b.finalize_program
+    b.program
+  end
+
+  # Sprites of one colour over every pixel of the screen, declared in +builder+'s game.
+  def self.cover_screen(builder)
+    builder.instance_eval do
+      image :cover, width: COVER_SIDE, height: COVER_SIDE, data: Array.new(COVER_SIDE * COVER_SIDE, SPRITE_COLOR)
+      (0...4).each do |row|
+        (0...5).each { |column| sprite :cover, at: [column * COVER_SIDE, row * COVER_SIDE] }
+      end
+    end
+  end
+
+  # The colour of the pixel at (+x+, +y+) of the map +cells+ (+across+ cells to a row), and whether
+  # its cell is in front: nil where the tile draws nothing there.
+  private def map_pixel(cells, across, x, y)
+    down = cells.length / across
+    column = (x / 8) % across
+    row = (y / 8) % down
+    tile, front, bank = cells.fetch((row * across) + column)
+    place = PLACES.fetch(tile).fetch(((y % 8) * 8) + (x % 8))
+    [(BANKS.fetch(bank || 0).fetch(place) unless place.zero?), front]
+  end
+
+  # Every pixel of the screen, [x, y], that +wanted+ answers for, against what +screen+ shows: the
+  # first few that differ, as [x, y, wanted, shown].
+  private def pixels_apart(screen, width: 320, height: 240)
+    apart = []
+    height.times do |y|
+      width.times do |x|
+        wanted = yield(x, y)
+        shown = screen.pixel(x, y)
+        apart << [x, y, wanted, shown] unless wanted == shown
+      end
+    end
+    apart.first(5)
+  end
+end
+
 # Played on each console whose build draws a cell in front of the sprites.
 module PackCellsInFrontTests
   include PackCellsInFrontGames

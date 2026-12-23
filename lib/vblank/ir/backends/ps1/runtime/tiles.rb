@@ -73,14 +73,42 @@ module VBlank
             TILES_UP = "rt tiles up"
 
             # What the runtime draws a game's tiled screen with, worked out as the game is built
-            # (Lowering::Picture#tiled_screen): each plane's place in video RAM (TextureMemory::Plane), how many
-            # bits a texel each is kept at, the planes whose every background draws every pixel (+opaque+), the
-            # planes a status bar goes up on (+bar_planes+), and +levels+: nil where every sprite is drawn in
-            # front of every background in the order the pass placed them, or how many levels the stack has,
-            # each drawn in turn, its backgrounds and then its sprites (Reference#repaint_view); +crosses+ for a game
-            # that shows a painted screen too (TILES_UP); +mixed_planes+ the planes a see-through background goes
-            # up on, each drawn as its PLANE_MIXES word says.
-            Screen = Data.define(:places, :depths, :opaque, :bar_planes, :levels, :crosses, :mixed_planes)
+            # (Lowering::Picture#tiled_screen): each plane's place in video RAM
+            # (TextureMemory::Plane), how many bits a texel each is kept at, the planes whose every
+            # background draws every pixel (+opaque+), the planes a status bar goes up on
+            # (+bar_planes+), and +levels+: nil where every sprite is drawn in front of every
+            # background in the order the pass placed them, or how many levels the stack has, each
+            # drawn in turn, its backgrounds and then its sprites (Reference#repaint_view);
+            # +crosses+ for a game that shows a painted screen too (TILES_UP); +mixed_planes+ the
+            # planes a see-through background goes up on, each drawn as its PLANE_MIXES word says;
+            # +marked_planes+ the planes a background with cells in front of the sprites goes up on,
+            # whose marked cells are drawn again after the sprites (PLANE_MARKS).
+            Screen = Data.define(:places, :depths, :opaque, :bar_planes, :levels, :crosses, :mixed_planes, :marked_planes)
+
+            # ### Cells in front of the sprites
+            #
+            # A background told `cells_in_front: true` has some of its cells drawn over the sprites
+            # (Reference#paint_cells_in_front). The chip has no priority bit and keeps no depth:
+            # what it is sent later is drawn over what it was sent before. So the runtime sends
+            # those cells again after the sprites, a textured rectangle from the background's own
+            # plane for each run of them along a row.
+            #
+            # Which cells they are is a bit a cell of each plane's grid, set as a map goes up and as
+            # a cell changes: MARK_ROW_BYTES a row (a word for each texture page of the plane, 32
+            # cells), MARK_ROWS rows. A cell's mark comes to the runtime in the word naming its tile
+            # (CELL_IN_FRONT). Only a game with such a background has the bits
+            # (.reserve_front_memory).
+            PLANE_MARKS = "rt plane marks"
+            MARK_ROWS = 64
+            MARK_ROW_BYTES = 8
+            MARKS_PLANE_BYTES = MARK_ROWS * MARK_ROW_BYTES
+            # The bit of the word naming a tile's place in video RAM that says its cell is in front.
+            # A copy inside video RAM reads a place as ten bits across and nine down (psx-spx, "GPU
+            # VRAM to VRAM Blits"), so the bit is taken off before the copy and names nothing to the
+            # chip. As a number of 32 bits with its sign.
+            CELL_IN_FRONT = -0x8000_0000
+
+            def self.reserve_plane_marks(memory) = memory.reserve(PLANE_MARKS, MOST_PLANES * MARKS_PLANE_BYTES)
 
             # A see-through background (`layer ..., transparency:`) is its plane drawn with the chip's own
             # semi-transparency (Console::PS1Hardware::GP0_SEMI_TRANSPARENT): every texel it draws mixed with the
@@ -152,15 +180,17 @@ module VBlank
             # as it runs (Runtime::Colors).
             def emit(asm, memory, screen:, faces: false, colors: false)
               at = ->(name) { Runtime.at(memory, name) }
+              marks = !screen.marked_planes.empty?
               emit_start(asm)
-              emit_plane_routines(asm, at)
+              emit_plane_routines(asm, at, marks: marks)
               emit_crossing(asm, at, screen.places.length) if screen.crosses
-              emit_cell(asm)
+              emit_cell(asm, at, marks: marks)
               emit_sprites(asm, at, levels: !screen.levels.nil?)
               emit_bar(asm, at) unless screen.bar_planes.empty?
               emit_draw(asm, at, screen, faces, colors)
               emit_sprites_at_level(asm, at) if screen.levels
               emit_plane_drawing(asm, at, bar: !screen.bar_planes.empty?, mixes: !screen.mixed_planes.empty?)
+              emit_marked_cell_drawing(asm, at, bar: !screen.bar_planes.empty?) if marks
               emit_plane_tables(asm, screen.places, screen.depths)
             end
 
@@ -189,10 +219,17 @@ module VBlank
             # rt_plane_take_down: a0 = the plane. rt_plane_scroll: a0 = the plane, a1, a2 = where its view is.
             #
             # s4 and s5 are the plane's width and height in texels, s7 its shift (PLANE_SHIFT).
-            def emit_plane_routines(asm, at)
+            #
+            # In a game with cells in front (+marks+), a map going up sets its plane's marks too
+            # (PLANE_MARKS): all of them cleared, and each cell's set from the word of its tile. A
+            # plane that keeps its cells keeps its marks.
+            def emit_plane_routines(asm, at, marks:)
               word = ->(index) { DrawList.word_offset_bytes(index) }
+              # Past the registers kept, a word for where the plane's marks start.
+              frame = 4 * (PUT_UP_KEPT.length + 1 + (marks ? 1 : 0))
+              marks_at = 4 * (PUT_UP_KEPT.length + 1)
               asm.label("rt_plane_put_up")
-              asm.addiu(:sp, :sp, -4 * (PUT_UP_KEPT.length + 1))
+              asm.addiu(:sp, :sp, -frame)
               asm.sw(:ra, 0, :sp)
               PUT_UP_KEPT.each_with_index { |register, i| asm.sw(register, 4 + (i * 4), :sp) }
               emit_plane_state(asm, at)
@@ -218,6 +255,7 @@ module VBlank
               asm.sllv(:s3, :t4, :a3) # how many cells
               asm.beq(:a1, :zero, "rt_plane_put_up_end") # no cells: the plane keeps the ones it holds
               asm.move(:s2, :a1)
+              emit_marks_clear(asm, at, marks_at) if marks
               # The plane emptied, a page's height at a time (a fill is at most 511 lines): every pixel
               # 0000h, which the chip does not draw.
               asm.move(:s0, :zero)
@@ -241,6 +279,10 @@ module VBlank
               asm.addu(:t0, :t0, :s2)
               asm.lw(:s0, 0, :t0)
               asm.beq(:s0, :zero, "rt_plane_put_up_cell")
+              if marks
+                asm.bltz(:s0, "rt_plane_put_up_marked")
+                asm.label("rt_plane_put_up_copy")
+              end
               DrawList.emit_command(asm, 4) { asm.lui(:a0, COPY_IN_VRAM >> 16) }
               asm.sw(:s0, word.call(1), :t1)
               asm.srlv(:t5, :s3, :s6)
@@ -256,10 +298,11 @@ module VBlank
               asm.sw(:t5, word.call(2), :t1)
               emit_cell_size(asm, :t0, :s7)
               asm.b("rt_plane_put_up_cell") { asm.sw(:t0, word.call(3), :t1) }
+              emit_put_up_marked(asm, marks_at) if marks
               asm.label("rt_plane_put_up_end")
               asm.lw(:ra, 0, :sp)
               PUT_UP_KEPT.each_with_index { |register, i| asm.lw(register, 4 + (i * 4), :sp) }
-              asm.jr(:ra) { asm.addiu(:sp, :sp, 4 * (PUT_UP_KEPT.length + 1)) }
+              asm.jr(:ra) { asm.addiu(:sp, :sp, frame) }
 
               asm.label("rt_plane_take_down")
               emit_plane_state(asm, at)
@@ -320,16 +363,63 @@ module VBlank
               asm.or(register, register, :t2)
             end
 
-            # rt_plane_cell: a0 = the plane, a1, a2 = the cell's column and row, a3 = where the tile it is to
-            # show is in video RAM (y << 16 | x), t4, t5 = how many columns and rows the map has. A cell
-            # outside the map is left alone (Reference#change_cell). The tile is copied over the cell.
-            def emit_cell(asm)
+            # The marks of the plane numbered a0 cleared, and where they start kept at +marks_at+
+            # from sp. Changes t0 and t1.
+            def emit_marks_clear(asm, at, marks_at)
+              asm.sll(:t0, :a0, MARKS_PLANE_BYTES.bit_length - 1)
+              asm.addu(:t0, :t0, :gp)
+              asm.addiu(:t0, :t0, at.call(PLANE_MARKS))
+              asm.sw(:t0, marks_at, :sp)
+              asm.addiu(:t1, :t0, MARKS_PLANE_BYTES)
+              asm.label("rt_plane_put_up_clear_marks")
+              asm.addiu(:t0, :t0, 4)
+              asm.bne(:t0, :t1, "rt_plane_put_up_clear_marks") { asm.sw(:zero, -4, :t0) }
+            end
+
+            # A marked cell of a map going up (rt_plane_put_up's s3 its place in the map's grid, s6
+            # the grid's columns as a power of two, s0 its tile's place with CELL_IN_FRONT): its bit
+            # set, and its tile copied as any other. Changes t0 to t5.
+            def emit_put_up_marked(asm, marks_at)
+              asm.label("rt_plane_put_up_marked")
+              asm.lw(:t0, marks_at, :sp)
+              asm.srlv(:t1, :s3, :s6) # the row
+              asm.sll(:t1, :t1, MARK_ROW_BYTES.bit_length - 1)
+              asm.addu(:t0, :t0, :t1)
+              asm.li(:t2, 1)
+              asm.sllv(:t2, :t2, :s6)
+              asm.addiu(:t2, :t2, -1)
+              asm.and(:t2, :t2, :s3) # the column
+              asm.srl(:t3, :t2, 5)
+              asm.sll(:t3, :t3, 2)
+              asm.addu(:t0, :t0, :t3) # its word of the row
+              asm.li(:t4, 1)
+              asm.sllv(:t4, :t4, :t2) # its bit of the word: the count is the column's low five bits
+              asm.lw(:t5, 0, :t0)
+              asm.or(:t5, :t5, :t4)
+              asm.sw(:t5, 0, :t0)
+              emit_mark_bit_removed(asm, :s0)
+              asm.b("rt_plane_put_up_copy")
+            end
+
+            # +place+, a register holding a tile's place in video RAM, with CELL_IN_FRONT taken off.
+            def emit_mark_bit_removed(asm, place)
+              asm.sll(place, place, 1)
+              asm.srl(place, place, 1)
+            end
+
+            # rt_plane_cell: a0 = the plane, a1, a2 = the cell's column and row, a3 = where the tile
+            # it is to show is in video RAM (y << 16 | x), t4, t5 = how many columns and rows the
+            # map has. A cell outside the map is left alone (Reference#change_cell). The tile is
+            # copied over the cell. In a game with cells in front (+marks+), a3 may hold
+            # CELL_IN_FRONT, and the cell's mark is set or cleared by it.
+            def emit_cell(asm, at, marks:)
               word = ->(index) { DrawList.word_offset_bytes(index) }
               asm.label("rt_plane_cell")
               asm.sltu(:t0, :a1, :t4)
               asm.beq(:t0, :zero, "rt_plane_cell_done")
               asm.sltu(:t0, :a2, :t5)
               asm.beq(:t0, :zero, "rt_plane_cell_done")
+              emit_cell_mark(asm, at) if marks
               emit_plane_shift(asm, :t8, :a0)
               emit_plane_place(asm, :t6, :a0)
               asm.sll(:t7, :a2, 19)
@@ -348,6 +438,28 @@ module VBlank
               asm.addiu(:sp, :sp, 4)
               asm.label("rt_plane_cell_done")
               asm.jr(:ra)
+            end
+
+            # The mark of the cell (a1, a2) on the plane numbered a0 set or cleared by CELL_IN_FRONT
+            # in a3, which is then taken off a3. Changes t0 to t3.
+            def emit_cell_mark(asm, at)
+              asm.sll(:t0, :a0, MARKS_PLANE_BYTES.bit_length - 1)
+              asm.sll(:t1, :a2, MARK_ROW_BYTES.bit_length - 1)
+              asm.addu(:t0, :t0, :t1)
+              asm.srl(:t1, :a1, 5)
+              asm.sll(:t1, :t1, 2)
+              asm.addu(:t0, :t0, :t1)
+              asm.addu(:t0, :t0, :gp)
+              asm.lw(:t2, at.call(PLANE_MARKS), :t0)
+              asm.li(:t1, 1)
+              asm.sllv(:t1, :t1, :a1) # the cell's bit: the count is the column's low five bits
+              asm.nor(:t1, :zero, :t1)
+              asm.and(:t2, :t2, :t1)
+              asm.srl(:t3, :a3, 31) # 1 for a cell in front
+              asm.sllv(:t3, :t3, :a1)
+              asm.or(:t2, :t2, :t3)
+              asm.sw(:t2, at.call(PLANE_MARKS), :t0)
+              emit_mark_bit_removed(asm, :a3)
             end
 
             # rt_sprites_begin: no sprite placed yet this pass. rt_sprite_place: a0 = the table of the
@@ -505,6 +617,7 @@ module VBlank
               else
                 emit_planes_then_sprites(asm, at, screen)
               end
+              emit_marked_planes(asm, at, screen) unless screen.marked_planes.empty?
               emit_bar_over_sprites(asm, at) if bar
               asm.lw(:ra, 0, :sp)
               DRAW_KEPT.each_with_index { |register, i| asm.lw(register, 4 + (i * 4), :sp) }
@@ -605,26 +718,315 @@ module VBlank
               asm.label("rt_tiles_draw_sprites_end")
             end
 
-            # rt_plane_draw called for plane +plane+; in a game with a see-through background, with a2 the
-            # textured rectangle's command, and for a plane one goes up on, a2 and the draw mode's way of mixing
-            # read from its PLANE_MIXES word, and the plane passed over where that is PLANE_NOT_DRAWN.
-            def emit_plane_draw_call(asm, at, screen, state, plane)
+            # rt_plane_draw called for plane +plane+; in a game with a see-through background, with
+            # a2 the textured rectangle's command, and for a plane one goes up on, a2 and the draw
+            # mode's way of mixing read from its PLANE_MIXES word, and the plane passed over where
+            # that is PLANE_NOT_DRAWN. +routine+ is another that takes the same arguments, and
+            # +command+ says whether it reads a2 where no background is see-through; +passed_over+
+            # names the label past the call.
+            def emit_plane_draw_call(asm, at, screen, state, plane, routine: "rt_plane_draw",
+                                     command: !screen.mixed_planes.empty?, passed_over: "rt_tiles_draw_passed_over")
               h = Console::PS1Hardware
               mixed = screen.mixed_planes.include?(plane)
-              not_drawn = "rt_tiles_draw_passed_over_#{plane}"
+              not_drawn = "#{passed_over}_#{plane}"
               asm.addiu(:a0, :gp, state)
               if mixed
                 asm.lw(:a2, at.call(PLANE_MIXES) + (plane * 4), :gp)
                 asm.li(:a1, plane_draw_mode(screen.places.fetch(plane), screen.depths.fetch(plane)))
                 asm.beq(:a2, :zero, not_drawn) { asm.andi(:t0, :a2, h::SEMI_TRANSPARENCY_MASK) }
-                asm.jal("rt_plane_draw") { asm.or(:a1, :a1, :t0) }
+                asm.jal(routine) { asm.or(:a1, :a1, :t0) }
               else
-                asm.lui(:a2, h::GP0_TEXTURED_RECTANGLE >> 16) unless screen.mixed_planes.empty?
+                asm.lui(:a2, h::GP0_TEXTURED_RECTANGLE >> 16) if command
                 asm.li(:a1, plane_draw_mode(screen.places.fetch(plane), screen.depths.fetch(plane)))
-                asm.jal("rt_plane_draw")
+                asm.jal(routine)
               end
               asm.jal("rt_draw_list_kick")
               asm.label(not_drawn) if mixed
+            end
+
+            # The marked cells of each plane that is up, drawn over the sprites, in the order the
+            # planes are drawn in (Reference#paint_cells_in_front): the back plane first, and a
+            # level at a time on a screen drawn level by level. Every marked plane, whatever the
+            # drawing above started from: a marked cell of a plane another one hides is over that
+            # one.
+            def emit_marked_planes(asm, at, screen)
+              back_first = screen.marked_planes.sort.reverse
+              if screen.levels
+                asm.move(:s4, :zero)
+                asm.label("rt_tiles_draw_cells_level")
+              end
+              back_first.each do |plane|
+                state = at.call(PLANES) + (plane * PLANE_BYTES)
+                skip = "rt_tiles_draw_cells_not_#{plane}"
+                asm.lw(:t0, state + PLANE_UP, :gp)
+                asm.beq(:t0, :zero, skip)
+                if screen.levels
+                  asm.lw(:t0, state + PLANE_LEVEL, :gp)
+                  asm.bne(:t0, :s4, skip)
+                elsif screen.bar_planes.include?(plane)
+                  asm.lw(:t0, state + PLANE_LEVEL, :gp)
+                  asm.bltz(:t0, skip)
+                end
+                asm.addiu(:a3, :gp, at.call(PLANE_MARKS) + (plane * MARKS_PLANE_BYTES))
+                emit_plane_draw_call(asm, at, screen, state, plane, routine: "rt_marked_cells_draw", command: true,
+                                                                    passed_over: "rt_tiles_draw_cells_passed_over")
+                asm.label(skip)
+              end
+              return unless screen.levels
+
+              asm.addiu(:s4, :s4, 1)
+              asm.slti(:t0, :s4, screen.levels)
+              asm.bne(:t0, :zero, "rt_tiles_draw_cells_level")
+            end
+
+            # Where rt_marked_cells_draw keeps, from sp, what a command's routine would change: ra
+            # and the registers kept come first.
+            CELLS_COMMAND = 36
+            CELLS_ROWS_SHOWN = 40
+            CELLS_DRAW_MODE_SENT = 44
+            CELLS_TOP = 48
+            CELLS_HEIGHT = 52
+            CELLS_TEXEL_ROW = 56
+            CELLS_PIECE_END = 60
+            CELLS_COLUMN_X = 64
+            CELLS_COLUMN_TEXEL = 68
+            CELLS_RUN_X = 72
+            CELLS_RUN_TEXEL = 76
+            CELLS_DRAW_MODE = 80
+            CELLS_RUN_WIDTH = 84
+            CELLS_FRAME = 88
+
+            # rt_marked_cells_draw: a0 = a plane's state, a1 = the draw mode naming the page at its
+            # corner, a2 = the rectangles' command, a3 = the plane's marks. Each row of cells on the
+            # screen with a mark is drawn as rt_plane_draw draws the plane, a page at a time, a
+            # textured rectangle for each run of marked cells side by side; a row with none costs a
+            # test of its two words. Each run is cut to the screen, and in a game with a status bar
+            # (+bar+) to the rows above its top, which the chip would not do for the bar.
+            #
+            # s0 is the state, s1 the draw mode, s2 the marks, s3 the row of the plane, in texels,
+            # and s4 the screen's line of that row, above the screen for the first; s5 and s6 the
+            # screen's column and the plane's at the left of a page's piece; s7 the piece's marks,
+            # from the column it starts in, taken off as they are drawn.
+            def emit_marked_cell_drawing(asm, at, bar:)
+              h = Console::PS1Hardware
+              asm.label("rt_marked_cells_draw")
+              asm.addiu(:sp, :sp, -CELLS_FRAME)
+              asm.sw(:ra, 0, :sp)
+              PLANE_DRAW_KEPT.each_with_index { |register, i| asm.sw(register, 4 + (i * 4), :sp) }
+              asm.move(:s0, :a0)
+              asm.move(:s1, :a1)
+              asm.move(:s2, :a3)
+              asm.sw(:a2, CELLS_COMMAND, :sp)
+              asm.sw(:zero, CELLS_DRAW_MODE_SENT, :sp) # which no draw mode is
+              if bar
+                asm.lw(:t0, at.call(SCENERY_ROWS), :gp)
+              else
+                asm.li(:t0, h::SCREEN_HEIGHT)
+              end
+              asm.sw(:t0, CELLS_ROWS_SHOWN, :sp)
+              asm.lw(:t0, PLANE_SCROLL_Y, :s0)
+              asm.lw(:t1, PLANE_HEIGHT_MASK, :s0)
+              asm.and(:t0, :t0, :t1)
+              asm.andi(:t2, :t0, CELL_TEXELS - 1)
+              asm.subu(:s4, :zero, :t2)
+              asm.srl(:t0, :t0, 3)
+              asm.sll(:s3, :t0, 3)
+              emit_marked_row(asm)
+              asm.label("rt_marked_cells_done")
+              asm.lw(:ra, 0, :sp)
+              PLANE_DRAW_KEPT.each_with_index { |register, i| asm.lw(register, 4 + (i * 4), :sp) }
+              asm.jr(:ra) { asm.addiu(:sp, :sp, CELLS_FRAME) }
+              emit_marked_run(asm, at)
+            end
+
+            # The rows of cells on the screen, top to bottom: for one with a mark, what a run of it
+            # is drawn in (CELLS_TOP and on), then its pieces across. The rows with none are passed
+            # over in a loop of their own that keeps what it reads in registers (t7 the plane's
+            # height mask, t8 the rows shown): it is what a screen costs where nothing is marked,
+            # and it calls nothing that would change them.
+            def emit_marked_row(asm)
+              h = Console::PS1Hardware
+              asm.label("rt_marked_cells_rows")
+              asm.lw(:t8, CELLS_ROWS_SHOWN, :sp)
+              asm.lw(:t7, PLANE_HEIGHT_MASK, :s0)
+              asm.label("rt_marked_cells_row")
+              asm.slt(:t1, :s4, :t8)
+              asm.beq(:t1, :zero, "rt_marked_cells_done")
+              # A row's words are MARK_ROW_BYTES for CELL_TEXELS texels, so the row's line in the
+              # plane is also how far into the marks they are.
+              asm.addu(:t0, :s2, :s3)
+              asm.lw(:t1, 0, :t0)
+              asm.lw(:t2, 4, :t0)
+              asm.or(:t1, :t1, :t2)
+              asm.bne(:t1, :zero, "rt_marked_cells_drawn_row")
+              asm.addiu(:s4, :s4, CELL_TEXELS)
+              asm.addiu(:s3, :s3, CELL_TEXELS)
+              asm.b("rt_marked_cells_row") { asm.and(:s3, :s3, :t7) }
+
+              asm.label("rt_marked_cells_drawn_row")
+              # The row cut to the screen: t3 its top line, t4 the texels cut off above, t5 its
+              # height.
+              asm.move(:t3, :s4)
+              asm.move(:t4, :zero)
+              asm.li(:t5, CELL_TEXELS)
+              asm.bgez(:s4, "rt_marked_cells_top_shown")
+              asm.subu(:t4, :zero, :s4)
+              asm.addu(:t5, :t5, :s4)
+              asm.move(:t3, :zero)
+              asm.label("rt_marked_cells_top_shown")
+              asm.lw(:t0, CELLS_ROWS_SHOWN, :sp)
+              asm.subu(:t6, :t0, :t3)
+              asm.slt(:t1, :t6, :t5)
+              asm.beq(:t1, :zero, "rt_marked_cells_bottom_shown")
+              asm.move(:t5, :t6)
+              asm.label("rt_marked_cells_bottom_shown")
+              asm.sw(:t3, CELLS_TOP, :sp)
+              asm.sw(:t5, CELLS_HEIGHT, :sp)
+              asm.addu(:t4, :t4, :s3)
+              asm.andi(:t4, :t4, PAGE_SIDE - 1)
+              asm.sw(:t4, CELLS_TEXEL_ROW, :sp)
+              asm.lw(:t0, PLANE_SCROLL_X, :s0)
+              asm.lw(:t1, PLANE_WIDTH_MASK, :s0)
+              asm.and(:s6, :t0, :t1)
+              asm.move(:s5, :zero)
+
+              asm.label("rt_marked_cells_piece")
+              # The piece: as far as the page's edge or the screen's (t2), and t0 its place in the
+              # page.
+              asm.andi(:t0, :s6, PAGE_SIDE - 1)
+              asm.li(:t1, PAGE_SIDE)
+              asm.subu(:t2, :t1, :t0)
+              asm.li(:t1, h::SCREEN_WIDTH)
+              asm.subu(:t1, :t1, :s5)
+              asm.slt(:t3, :t1, :t2)
+              asm.beq(:t3, :zero, "rt_marked_cells_piece_fits")
+              asm.move(:t2, :t1)
+              asm.label("rt_marked_cells_piece_fits")
+              asm.addu(:t3, :s5, :t2)
+              asm.sw(:t3, CELLS_PIECE_END, :sp)
+              asm.srl(:t4, :s6, 8)
+              asm.sll(:t4, :t4, 2)
+              asm.addu(:t3, :s2, :s3)
+              asm.addu(:t3, :t3, :t4)
+              asm.lw(:s7, 0, :t3) # the page's word of the row
+              asm.srl(:t4, :t0, 3) # the column the view starts in
+              asm.srlv(:s7, :s7, :t4)
+              asm.beq(:s7, :zero, "rt_marked_cells_piece_drawn")
+              asm.andi(:t5, :t0, CELL_TEXELS - 1)
+              asm.subu(:t6, :s5, :t5)
+              asm.sw(:t6, CELLS_COLUMN_X, :sp) # where that column starts on the screen
+              asm.sll(:t4, :t4, 3)
+              asm.sw(:t4, CELLS_COLUMN_TEXEL, :sp) # ...and in the page
+              # The draw mode of the page, as rt_plane_draw works it out.
+              asm.lw(:t4, PLANE_SHIFT, :s0)
+              asm.li(:t5, 2)
+              asm.subu(:t5, :t5, :t4)
+              asm.srl(:t6, :s6, 8)
+              asm.sllv(:t6, :t6, :t5)
+              asm.srl(:t4, :s3, 8)
+              asm.sll(:t4, :t4, 4)
+              asm.addu(:t6, :t6, :t4)
+              asm.addu(:t6, :t6, :s1)
+              asm.sw(:t6, CELLS_DRAW_MODE, :sp)
+              asm.jal("rt_marked_cells_runs")
+
+              asm.label("rt_marked_cells_piece_drawn")
+              asm.lw(:t0, CELLS_PIECE_END, :sp)
+              asm.lw(:t1, PLANE_WIDTH_MASK, :s0)
+              asm.subu(:t2, :t0, :s5)
+              asm.addu(:s6, :s6, :t2)
+              asm.and(:s6, :s6, :t1)
+              asm.move(:s5, :t0)
+              asm.slti(:t1, :s5, h::SCREEN_WIDTH)
+              asm.bne(:t1, :zero, "rt_marked_cells_piece")
+
+              asm.addiu(:s4, :s4, CELL_TEXELS)
+              asm.lw(:t0, PLANE_HEIGHT_MASK, :s0)
+              asm.addiu(:s3, :s3, CELL_TEXELS)
+              asm.b("rt_marked_cells_rows") { asm.and(:s3, :s3, :t0) }
+            end
+
+            # rt_marked_cells_runs: each run of marked cells of the piece (s7), drawn; returns when
+            # none is left. Each command routine it calls writes over ra, so it pushes a word of
+            # its own for its return address.
+            def emit_marked_run(asm, at)
+              word = ->(index) { DrawList.word_offset_bytes(index) }
+              asm.label("rt_marked_cells_runs")
+              asm.addiu(:sp, :sp, -4)
+              asm.sw(:ra, 0, :sp)
+              # Everything the frame keeps is now 4 further from sp.
+              kept = ->(place) { place + 4 }
+              asm.label("rt_marked_cells_run")
+              asm.beq(:s7, :zero, "rt_marked_cells_runs_end")
+              asm.lw(:t0, kept.(CELLS_COLUMN_X), :sp)
+              asm.lw(:t1, kept.(CELLS_COLUMN_TEXEL), :sp)
+              asm.label("rt_marked_cells_skip")
+              asm.andi(:t2, :s7, 1)
+              asm.bne(:t2, :zero, "rt_marked_cells_run_starts")
+              asm.srl(:s7, :s7, 1)
+              asm.addiu(:t0, :t0, CELL_TEXELS)
+              asm.b("rt_marked_cells_skip") { asm.addiu(:t1, :t1, CELL_TEXELS) }
+              asm.label("rt_marked_cells_run_starts")
+              asm.sw(:t0, kept.(CELLS_RUN_X), :sp)
+              asm.sw(:t1, kept.(CELLS_RUN_TEXEL), :sp)
+              asm.label("rt_marked_cells_run_goes_on")
+              asm.srl(:s7, :s7, 1)
+              asm.addiu(:t0, :t0, CELL_TEXELS)
+              asm.addiu(:t1, :t1, CELL_TEXELS)
+              asm.andi(:t2, :s7, 1)
+              asm.bne(:t2, :zero, "rt_marked_cells_run_goes_on")
+              asm.sw(:t0, kept.(CELLS_COLUMN_X), :sp)
+              asm.sw(:t1, kept.(CELLS_COLUMN_TEXEL), :sp)
+              # The run cut to the piece: t0 its end, t3 its start on the screen and t6 in the page.
+              asm.lw(:t4, kept.(CELLS_PIECE_END), :sp)
+              asm.slt(:t2, :t4, :t0)
+              asm.beq(:t2, :zero, "rt_marked_cells_end_shown")
+              asm.move(:t0, :t4)
+              asm.label("rt_marked_cells_end_shown")
+              asm.lw(:t3, kept.(CELLS_RUN_X), :sp)
+              asm.lw(:t6, kept.(CELLS_RUN_TEXEL), :sp)
+              asm.slt(:t2, :t3, :s5)
+              asm.beq(:t2, :zero, "rt_marked_cells_start_shown")
+              asm.subu(:t2, :s5, :t3)
+              asm.addu(:t6, :t6, :t2)
+              asm.move(:t3, :s5)
+              asm.label("rt_marked_cells_start_shown")
+              asm.subu(:t0, :t0, :t3)
+              asm.blez(:t0, "rt_marked_cells_run") # all past the piece's end
+              asm.sw(:t3, kept.(CELLS_RUN_X), :sp)
+              asm.sw(:t6, kept.(CELLS_RUN_TEXEL), :sp)
+              asm.sw(:t0, kept.(CELLS_RUN_WIDTH), :sp)
+              asm.lw(:a0, kept.(CELLS_DRAW_MODE), :sp)
+              asm.lw(:t0, kept.(CELLS_DRAW_MODE_SENT), :sp)
+              asm.beq(:a0, :t0, "rt_marked_cells_mode_set")
+              asm.sw(:a0, kept.(CELLS_DRAW_MODE_SENT), :sp)
+              DrawList.emit_command(asm, 1)
+              asm.label("rt_marked_cells_mode_set")
+              asm.lw(:a0, kept.(CELLS_COMMAND), :sp)
+              DrawList.emit_command(asm, 4)
+              asm.lw(:t0, at.call(Paint::PAGE_Y), :gp)
+              asm.lw(:t2, kept.(CELLS_TOP), :sp)
+              asm.addu(:t0, :t0, :t2)
+              asm.sll(:t0, :t0, 16)
+              asm.lw(:t2, kept.(CELLS_RUN_X), :sp)
+              asm.or(:t0, :t0, :t2)
+              asm.sw(:t0, word.call(1), :t1)
+              asm.lw(:t0, kept.(CELLS_TEXEL_ROW), :sp)
+              asm.sll(:t0, :t0, 8)
+              asm.lw(:t2, kept.(CELLS_RUN_TEXEL), :sp)
+              asm.or(:t0, :t0, :t2)
+              asm.lw(:t2, PLANE_TABLE, :s0)
+              asm.or(:t0, :t0, :t2)
+              asm.sw(:t0, word.call(2), :t1)
+              asm.lw(:t0, kept.(CELLS_HEIGHT), :sp)
+              asm.sll(:t0, :t0, 16)
+              asm.lw(:t2, kept.(CELLS_RUN_WIDTH), :sp)
+              asm.or(:t0, :t0, :t2)
+              asm.sw(:t0, word.call(3), :t1)
+              asm.b("rt_marked_cells_run")
+              asm.label("rt_marked_cells_runs_end")
+              asm.lw(:ra, 0, :sp)
+              asm.jr(:ra) { asm.addiu(:sp, :sp, 4) }
             end
 
             # The picture a level at a time (Reference#repaint_view), s4 the level: at each, the planes up whose

@@ -97,7 +97,17 @@ module VBlank
 
               bars = @layers.select { |bg, _| bg.bar? }.values.uniq.sort
               Runtime::Tiles::Screen.new(places: @plane_places, depths: @plane_depths, opaque: @opaque_planes, bar_planes: bars,
-                                         levels: @levels, crosses: @crosses, mixed_planes: @mixed_planes)
+                                         levels: @levels, crosses: @crosses, mixed_planes: @mixed_planes,
+                                         marked_planes: @marked_planes)
+            end
+
+            # Whether +bg+ has cells drawn in front of the sprites (Nodes::Background#in_front): a
+            # status bar has none (Reference#paint_cells_in_front).
+            def self.marks_cells?(bg) = !bg.bar? && bg.in_front&.any? == true
+
+            # Whether +program+'s screen has a background with cells in front (Runtime::Tiles::PLANE_MARKS).
+            def self.marks_any_cells?(program)
+              tiled?(program) && program.walk.any? { |node| node.kind == :background && marks_cells?(node) }
             end
 
             # The chip's way each see-through background of +program+ is mixed in (Console::PS1Hardware::
@@ -390,6 +400,7 @@ module VBlank
                 !showing.empty? && showing.all? { |bg| !bg.bar? && !see_through_modes.key?(bg) && opaque_background?(bg) }
               end
               @mixed_planes = see_through_modes.keys.map { |bg| plane_of(bg) }.uniq.sort
+              @marked_planes = (0...count).select { |plane| backgrounds_on(plane).any? { |bg| Picture.marks_cells?(bg) } }
               @levels = picture_levels
               follow_backdrop_list
               make_tile_sheet
@@ -476,7 +487,6 @@ module VBlank
               [grids.map(&:first).max || PLANE_CELLS, grids.map(&:last).max || PLANE_CELLS].map { |cells| cells * TILE_SIDE }
             end
 
-
             def plane_of(bg) = @layers.fetch(bg) { raise LoweringError, "the background #{bg.name.inspect} is on no plane" }
 
             # The sheet of tiles: every tile any background can show, as its plane holds it (#tile_halfwords),
@@ -522,11 +532,16 @@ module VBlank
               (y << 16) | x
             end
 
-            # Where the tile +bg+'s cell showing +tile+ is copied from, or NO_TILE for no tile.
+            # Where the tile +bg+'s cell showing +tile+ is copied from, or NO_TILE for no tile; for
+            # a tile in front of the sprites, with the bit saying so
+            # (Runtime::Tiles::CELL_IN_FRONT), which the runtime keeps as the cell's mark. Tiles
+            # that look alike are copied from one place, so it is the background that says which are
+            # in front, not the place.
             def cell_place(bg, tile)
               return NO_TILE if tile.nil? || tile.negative?
 
-              tile_place(tile_slot(bg, tile))
+              place = tile_place(tile_slot(bg, tile))
+              Picture.marks_cells?(bg) && bg.in_front.include?(tile) ? place | Runtime::Tiles::CELL_IN_FRONT : place
             end
 
             # --- the screen and the backgrounds ---

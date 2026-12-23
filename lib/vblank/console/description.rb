@@ -165,7 +165,8 @@ module VBlank
     #
     # +cells_in_front+ marks that the console's build draws a background's cells marked in front of
     # the sprites in front of them (`cells_in_front: true`), as a console whose map keeps a priority
-    # bit in each cell does. Where it is false the build refuses such a background (Console::Questions).
+    # bit in each cell does, or one that draws them again after the sprites. Where it is false the
+    # build refuses such a background (Console::Questions).
     # +background_colour_zero_drawn+ marks that colour 0 of a background palette is a colour like the
     # others, as the Color's is (Pan Docs, "Palettes"), where on every other console it shows what is
     # behind the background. Where it is false the build refuses a background from the data pack told
@@ -973,6 +974,12 @@ module VBlank
                                   # a box (the chip's drawing area) that nothing else uses. A recorded note
                                   # can glide: its voice's pitch is a register written while it plays.
                                   holds_background_above_row: false, background_box: :own_window, glides_recordings: true, sets_main_volume: true,
+                                  # The chip draws whatever it is sent in the order sent, so the
+                                  # cells a map marks in front are sent again after the sprites
+                                  # (PS1::Runtime::Tiles).
+                                  cells_in_front: true,
+                                  no_sprite_over_cells_reason: "its build does not make that yet. To fix this, take away " \
+                                                               "`in_front: true`.",
                                   # The area is kept in memory (PS1::Lowering::Paint#emit_inside).
                                   area_clips_called_routines: true,
                                   # The graphics chip draws every sprite each frame as a textured rectangle,
