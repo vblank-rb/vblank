@@ -102,6 +102,35 @@ class TestPS1ColumnShapes < Minitest::Test
     6.times { |seed| PS1::CheckedRun.new.run(scattered_columns(seed), frames: 4) }
   end
 
+  # Columns past the 256th of a wide picture: a corner of a shape names a texture column in eight
+  # bits, so each is drawn from the piece of the picture it is in.
+  WIDE_GAME = VBlank.game("WIDE COLUMN", consoles: %i[ps1]) do
+    screen :bitmap, tear_free: true
+    image :wide, width: 260, height: 4, data: Array.new(1040) { |at| at % 260 < 256 ? :red : :green }
+    game_loop do
+      clear_screen :blue
+      draw_column_at :wide, slice: 255, x: 10, top: 20, height: 8
+      draw_column_at :wide, slice: 256, x: 12, top: 20, height: 8
+      draw_column_at :wide, slice: 259, x: 14, top: 20, height: 8
+    end
+  end
+
+  # The column 256 further left, which is the one eight bits alone would name.
+  SliceWrapped = Module.new do
+    def self.quads(**) = Shapes.quads(**).map { |quad| quad.with(slice: quad.slice % 256) }
+  end
+
+  def test_a_column_past_the_256th_of_a_picture_is_checked_as_itself
+    PS1::CheckedRun.new.run(WIDE_GAME.program(console: :ps1), frames: 4)
+  end
+
+  def test_the_check_fails_the_column_256_to_its_left
+    error = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      PS1::CheckedRun.new.use_column_shapes(SliceWrapped).run(WIDE_GAME.program(console: :ps1), frames: 4)
+    end
+    assert_match(/picture differs/, error.message)
+  end
+
   # A shape of the column moved a screen row down, or a picture row on.
   RowLow = Module.new do
     def self.quads(**) = Shapes.quads(**).map { |quad| quad.with(top: quad.top + 1, bottom: quad.bottom + 1) }

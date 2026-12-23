@@ -287,11 +287,14 @@ module VBlank
                                     width: width, area: area)
               quads.each do |quad|
                 band_rows = [rows, picture.height - quad.band].min
-                corners = quad.corners
+                # A corner names a column of a texture in eight bits, so the runtime draws from the
+                # piece of the picture the column is in, and names it within that piece.
+                piece_left = quad.slice - (quad.slice % ColumnShapes::PIECE_TEXELS)
+                corners = quad.corners.map { |x, y, u, v| [x, y, u - piece_left, v] }
                 [corners[0, 3], corners[1, 3]].each do |triangle|
                   @polygon_fill.fill(triangle, drawing_area) do |px, py, u, v, _c|
                     row = ColumnShapes.source_row(v, band: quad.band, rows: band_rows, picture_height: picture.height)
-                    at = ((row * picture.width) + u) * 2
+                    at = ((row * picture.width) + piece_left + u) * 2
                     color = pixels.getbyte(at) | (pixels.getbyte(at + 1) << 8)
                     screen.set_pixel(px, py, color) unless picture.transparent && color == picture.transparent
                   end
