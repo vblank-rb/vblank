@@ -26,13 +26,26 @@ module VBlank
                                                 dos: 44_100 })
 
       # The most a cartridge's recording may begin short of the frames it ran for, in samples at its
-      # console's rate, and be made up with silence (heard_in). Each is the most that console's
-      # emulator was measured to hand over short on a silent game, after each of the first 400
-      # frames: the Advance's 628 to 634 (14.4 ms), the Super Nintendo's 111 to 114 (2.4 ms), the
-      # Genesis's 0 or 1, and none on the Color, the PlayStation and DOS, which hand over more than
-      # they ran for. A recording further short has lost the start of a note, which silence would
-      # hide from the comparison.
-      MOST_SHORT_AT_START_SAMPLES = Ractor.make_shareable({ gba: 634, gbc: 0, snes: 114, genesis: 1, ps1: 0, dos: 0 })
+      # console's rate, and be made up with silence (heard_in). A recording further short has lost
+      # sound, which silence would hide from the comparison.
+      #
+      # The Advance's, the Super Nintendo's and the Genesis's are the most their emulators were
+      # measured to hand over short on a silent game, after each of the first 400 frames. The
+      # PlayStation and DOS hand over more than they ran for.
+      #
+      # ### The Color
+      #
+      # Its figure is what the hardware and the emulator allow, since how short a run is depends on
+      # where in a frame a game's start-up turns the screen on. Two parts are added:
+      #
+      # - A frame of the emulator ends as the last line of the picture is drawn. The screen starts a
+      #   new frame at its first line as it is turned on (Pan Docs, "LCD Control"), so the first
+      #   frame after it can lack the ten lines between pictures: 4560 of the 70224 clocks.
+      # - The emulator hands sound over in stretches of 4096 clocks (mGBA's src/gb/audio.c), so up
+      #   to one stretch of the last frame is still to come.
+      #
+      # Neither takes any sound away: the frames are shorter, or the sound is not handed over yet.
+      MOST_SHORT_AT_START_SAMPLES = Ractor.make_shareable({ gba: 634, gbc: 91, snes: 114, genesis: 1, ps1: 0, dos: 0 })
 
       # The quiet between the two recordings of a pair written one after the other (#write_pair).
       PAIR_GAP_SECONDS = 0.5
