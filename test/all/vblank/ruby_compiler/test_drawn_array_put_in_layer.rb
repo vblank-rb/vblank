@@ -3,7 +3,7 @@
 require "test_helper"
 
 # A guard shown as a red sprite.
-LayeredGuard = Struct.new(:x, :y) do
+ArchGuard = Struct.new(:x, :y) do
   drawn_as :guy
 end
 
@@ -26,7 +26,7 @@ module LayeredArch
   private def guard_put_behind_the_arch(console)
     arch_game(console) do
       guards = layer(:upper) { Array.new(capacity: 4) }
-      guards << LayeredGuard.new(96, 64)
+      guards << ArchGuard.new(96, 64)
       guards.put_in_layer :walking
       game_loop { guards.each { |guard| guard.x = 96 } }
     end
@@ -54,7 +54,7 @@ class TestDrawnArrayPutInLayer < Minitest::Test
       guards.put_in_layer %i[upper walking], showing: 1
       added = false
       game_loop do
-        guards << LayeredGuard.new(96, 64) unless added
+        guards << ArchGuard.new(96, 64) unless added
         added = true
       end
     end
