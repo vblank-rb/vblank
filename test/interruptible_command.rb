@@ -8,7 +8,7 @@ require "rbconfig"
 # On macOS and Linux that is a process group of its own. Windows has no signal to send a group:
 # Ctrl-C reaches every process of a console. So there the command runs on a console of its own,
 # made by this same file run as a program (#press_ctrl_c_for below), which presses Ctrl-C when the
-# test asks and then says whether anything the command started outlived it.
+# test asks, and once the command ends, ends whatever it started that outlived it and says so.
 class InterruptibleCommand
   WINDOWS = Gem.win_platform?
   RUBY_PROGRAM = RbConfig.ruby.freeze
@@ -83,10 +83,13 @@ class InterruptibleCommand
     console.ignore_ctrl_c(true)
     Thread.new { console.press_ctrl_c while $stdin.gets == PRESS }
     status = Process.wait2(pid).last
-    left = console.others_still_running
-    return exit(status.exitstatus || 1) if left.zero?
+    left = console.ids_still_running
+    return exit(status.exitstatus || 1) if left.empty?
 
-    out.puts "left running after the command ended: #{left}"
+    # Ended here: once the command is gone, nothing that ends a command's processes by the
+    # command's own id can find them.
+    console.end_processes(left)
+    out.puts "left running after the command ended, and ended now: #{left.size}"
     exit(LEFT_RUNNING)
   end
 
@@ -118,15 +121,27 @@ class InterruptibleCommand
 
     def press_ctrl_c = call("GenerateConsoleCtrlEvent", [Fiddle::TYPE_INT, Fiddle::TYPE_INT], [CTRL_C_EVENT, 0])
 
-    # The processes of the console besides this one, once they have had a while to end.
-    def others_still_running
-      ids = Fiddle::Pointer.malloc(4 * MOST_COUNTED, Fiddle::RUBY_FREE)
+    # The ids of the console's processes besides this one, once they have had a while to end.
+    def ids_still_running
+      buffer = Fiddle::Pointer.malloc(4 * MOST_COUNTED, Fiddle::RUBY_FREE)
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 10
       loop do
-        others = call("GetConsoleProcessList", [Fiddle::TYPE_VOIDP, Fiddle::TYPE_INT], [ids, MOST_COUNTED]) - 1
-        return others if others.zero? || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+        count = call("GetConsoleProcessList", [Fiddle::TYPE_VOIDP, Fiddle::TYPE_INT], [buffer, MOST_COUNTED])
+        # Windows writes no id at all into a list too short for them.
+        raise "more than #{MOST_COUNTED} processes on the console" if count > MOST_COUNTED
+
+        others = buffer[0, 4 * count].unpack("L*") - [Process.pid]
+        return others if others.empty? || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
 
         sleep 0.01
+      end
+    end
+
+    def end_processes(ids)
+      ids.each do |id|
+        Process.kill("KILL", id)
+      rescue Errno::ESRCH
+        nil # it ended by itself after it was listed
       end
     end
 
