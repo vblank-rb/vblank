@@ -181,7 +181,13 @@ module VBlank
 
       # Whether +path+ is a file outside Ruby's own folder, where a constant of the game is defined.
       # Ruby's own constants have no file, or a `<internal:...>` one.
-      def self.game_file?(path) = !path.nil? && path.start_with?("/") && !path.start_with?(RUBY_FOLDER) && path != RUBY_BINARY
+      # Windows Ruby gives its binary with backslashes, so the path is put in Ruby's own form first.
+      def self.game_file?(path)
+        return false unless path && File.absolute_path?(path)
+
+        full = File.expand_path(path)
+        !full.start_with?(RUBY_FOLDER) && full != RUBY_BINARY
+      end
       private_class_method :game_file?
       private_class_method :constants_of
 

@@ -73,7 +73,7 @@ module VBlank
       end
 
       # Whether +path+ is a file of the game's own: a full path outside every library folder.
-      def self.game_file?(path) = path.start_with?("/") && LIBRARY_FOLDERS.none? { |folder| path.start_with?(folder) }
+      def self.game_file?(path) = File.absolute_path?(path) && LIBRARY_FOLDERS.none? { |folder| path.start_with?(folder) }
 
       # The digest of the file at +path+ as it is now, or nil where there is no such file.
       def self.digest_of(path) = File.file?(path) ? Digest::SHA256.file(path).hexdigest : nil
