@@ -926,6 +926,7 @@ module VBlank
                 asm.lda(asm.abs(level_at))
                 asm.sta(at.call(PUBLISHED_LEVEL))
               end
+              emit_plain_song_queued(asm, memory)
               emit_asks_queued(asm, memory) if effects
               asm.lda(at.call(WORD_DUE))
               asm.beq("rt_spc_publish_word_queued")
@@ -1102,7 +1103,7 @@ module VBlank
                 emit_staged_live(asm, memory)
               end
               asm.jsr(asm.abs("rt_spc_rest"))
-              asm.stz(at.call(SoundRows::PLAIN_SONG)) if memory.reserved?(SoundRows::PLAIN_SONG)
+              asm.stz(at.call(SoundRows::PLAIN_SONG_FRAME)) if memory.reserved?(SoundRows::PLAIN_SONG_FRAME) # sent, not queued
               asm.label("rt_spc_send_now_done")
               asm.rtl
             end
@@ -1329,6 +1330,21 @@ module VBlank
               asm.sta(asm.abs(Console::SNESHardware::APUIO0))
               asm.rep(0x20)
               asm.inc(near.call(MARKS))
+            end
+
+            # At the pass's end on the driver's timer, A 16 bits wide and lost: the frame the pass's
+            # plain song requests are queued in, for the rows that follow before the blank
+            # (SoundRows).
+            def emit_plain_song_queued(asm, memory)
+              return unless memory.reserved?(SoundRows::PLAIN_SONG)
+
+              asm.lda(asm.abs(memory[SoundRows::PLAIN_SONG]))
+              asm.beq("rt_spc_publish_no_plain_song")
+              asm.stz(asm.abs(memory[SoundRows::PLAIN_SONG]))
+              asm.lda(asm.abs(memory[Frame::FRAMES]))
+              asm.inc
+              asm.sta(asm.abs(memory[SoundRows::PLAIN_SONG_FRAME]))
+              asm.label("rt_spc_publish_no_plain_song")
             end
 
             # A game that sends songs at screen rows notes a song request of the pass until the mark sends it (SoundRows).

@@ -49,11 +49,14 @@ module VBlank
           #
           # ### Two requests are not ordered against each other
           #
-          # A song asked at a row and one asked plainly in the same pass are two requests; the interpreter
-          # takes the later stamp, the plain one's, since a plain request is stamped as its pass ends. A
-          # plain song or stop is noted in PLAIN_SONG until the mark that sends it, and a row's song sent in
-          # that time starts the sound unit's song but leaves WANTED and PUBLISHED alone, so the mark takes
-          # the plain one's place as it does in the interpreter.
+          # A song asked at a row and one asked plainly in the same pass are two requests; the
+          # interpreter takes the later stamp, the plain one's, since a plain request is stamped as
+          # its pass ends. A plain song or stop is noted in PLAIN_SONG until the mark that sends it,
+          # and a row's song sent in that time starts the sound unit's song but leaves WANTED and
+          # PUBLISHED alone, so the mark takes the plain one's place as it does in the interpreter.
+          # On the driver's own timer no mark sends the word: the pass's end puts it in the ring for
+          # the next blank, and notes that frame in PLAIN_SONG_FRAME, so the plain one stands until
+          # the blank has counted a new frame.
           module SoundRows
             HELD_COUNT = "rt rows held count" # Bytes of HELD in use
             HELD = "rt rows held"             # A row (0 is the blank's line) and a word, four bytes each
@@ -64,6 +67,7 @@ module VBlank
             SONG = "rt rows song"             # A word the song being sent is worked in
             DEFERRED = "rt rows deferred"     # Times the interrupt found the mailboxes held and put the send off a line
             PLAIN_SONG = "rt rows plain song" # Song requests (play, stop) the pass made and no mark has sent; nought for none
+            PLAIN_SONG_FRAME = "rt rows plain song frame" # One past the frame they were queued in; nought for none
 
             # The most requests held at once, or the places of the game that ask at a row where they are more.
             # One more stops the game, saying so (CartridgeFaults::SOUND_ROWS_FULL): sent early, it would sound at a
@@ -89,7 +93,7 @@ module VBlank
             def held_most(places) = [MOST, places].max
 
             def reserve(memory, places: MOST)
-              [HELD_COUNT, ROWS_FRAME, PASS_FRAME, NOW, NEW, SONG, PLAIN_SONG, DEFERRED].each { |name| memory.reserve(name, 2) }
+              [HELD_COUNT, ROWS_FRAME, PASS_FRAME, NOW, NEW, SONG, PLAIN_SONG, PLAIN_SONG_FRAME, DEFERRED].each { |name| memory.reserve(name, 2) }
               memory.reserve(HELD, held_most(places) * 4)
             end
 
@@ -304,6 +308,12 @@ module VBlank
               end
               asm.lda(at.call(PLAIN_SONG)) # a plain request of this pass is stamped after the row's: it stays what the mark sends
               asm.bne("rt_row_send_song_kept")
+              if SoundProgram.counts_blanks?(memory)
+                asm.lda(asm.abs(memory[Frame::FRAMES]))
+                asm.inc
+                asm.cmp(at.call(PLAIN_SONG_FRAME))
+                asm.beq("rt_row_send_song_kept")
+              end
               asm.txa
               asm.sta(at.call(SoundProgram::WANTED))
               asm.lda(at.call(SoundProgram::PUBLISHED))
