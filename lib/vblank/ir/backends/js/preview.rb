@@ -29,6 +29,9 @@ module VBlank
           # since only the main Ractor may read RbConfig.
           RUBY_PROGRAM = RbConfig.ruby.freeze
 
+          # What ends a build still running. Windows has no signal that asks a process to end.
+          STOP_SIGNAL = Gem.win_platform? ? "KILL" : "TERM"
+
           # +game_file+ is the game; +settings+ are what `--set` hands its build; +template+ is the
           # template every page is written from, nil for the default; +console+ the one the page
           # plays the game as, nil for the first the game names; +port+ is the one to serve on,
@@ -117,9 +120,16 @@ module VBlank
             rescue Interrupt
               # A terminal's Ctrl-C reaches the build as well, but `kill -INT` does not, and leaving
               # here waits for the build to end.
-              Process.kill("TERM", ended.pid)
+              stop_build(ended.pid)
               raise
             end
+          end
+
+          # A terminal's Ctrl-C reaches the build at the same moment, so it can be gone already.
+          def stop_build(pid)
+            Process.kill(STOP_SIGNAL, pid)
+          rescue Errno::ESRCH
+            nil
           end
 
           # A server has no end for buffered words to wait for.
