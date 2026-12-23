@@ -18,6 +18,9 @@ module VBlank
     # it; {load!} loads it when it is first needed, and raises loudly when it is absent, rather
     # than silently skipping verification.
     module Emulator
+      # An emulator that a run needs is not there, or was never built. Its message says what to do.
+      class Missing < LoadError; end
+
       module_function
 
       # Load the emulator backend. Raises a clear, actionable error when it isn't there.
@@ -75,7 +78,7 @@ module VBlank
       def raise_emulator_missing!(detail)
         missing = MissingEmulator.new(detail: detail, bundled: Gem.loaded_specs.key?("ruby-gba-emulator"),
                                       not_built: reason_not_built)
-        raise LoadError, "#{missing.advice}\nOriginal error: #{detail}"
+        raise Missing, "#{missing.advice}\nOriginal error: #{detail}"
       end
 
       # The reason an install that could not build the emulator left beside it
@@ -105,7 +108,7 @@ module VBlank
       rescue LoadError
         lib = VBlank.root.join("ruby-snes-emulator", "lib").to_s
         unless File.directory?(lib)
-          raise LoadError, "An emulator is required to run a Super Nintendo cartridge, and ruby-snes-emulator will " \
+          raise Missing, "An emulator is required to run a Super Nintendo cartridge, and ruby-snes-emulator will " \
                            "not load. To fix this, add it to the git block that names vblank and ruby-gba-emulator " \
                            "in your Gemfile: widen its glob to \"{,ruby-gba-emulator/,ruby-snes-emulator/}*.gemspec\" " \
                            "and add `gem \"ruby-snes-emulator\"` inside it. Then run `rake compile compile_core` in " \
@@ -139,7 +142,7 @@ module VBlank
       rescue LoadError
         lib = VBlank.root.join("ruby-genesis-emulator", "lib").to_s
         unless File.directory?(lib)
-          raise LoadError, "An emulator is required to run a Sega Genesis cartridge, and ruby-genesis-emulator will " \
+          raise Missing, "An emulator is required to run a Sega Genesis cartridge, and ruby-genesis-emulator will " \
                            "not load. To fix this, add it to the git block that names vblank in your Gemfile: " \
                            "widen its glob to \"{,ruby-gba-emulator/,ruby-genesis-emulator/}*.gemspec\" and add " \
                            "`gem \"ruby-genesis-emulator\"` inside it. Then run `rake compile compile_core` in " \
@@ -173,7 +176,7 @@ module VBlank
       rescue LoadError
         lib = VBlank.root.join("ruby-ps1-emulator", "lib").to_s
         unless File.directory?(lib)
-          raise LoadError, "An emulator is required to run a PlayStation program, and ruby-ps1-emulator will " \
+          raise Missing, "An emulator is required to run a PlayStation program, and ruby-ps1-emulator will " \
                            "not load. To fix this, add it to the git block that names vblank in your Gemfile: " \
                            "widen its glob to \"{,ruby-gba-emulator/,ruby-ps1-emulator/}*.gemspec\" and add " \
                            "`gem \"ruby-ps1-emulator\"` inside it. Then run `rake compile compile_core` in " \
@@ -227,7 +230,7 @@ module VBlank
 
         lib = VBlank.root.join("ruby-dos-emulator", "lib").to_s
         unless File.directory?(lib)
-          raise LoadError, "An emulator is required to run a DOS program, and ruby-dos-emulator will " \
+          raise Missing, "An emulator is required to run a DOS program, and ruby-dos-emulator will " \
                            "not load. To fix this, add it to the git block that names vblank in your Gemfile: " \
                            "widen its glob to \"{,ruby-gba-emulator/,ruby-dos-emulator/}*.gemspec\" and add " \
                            "`gem \"ruby-dos-emulator\"` inside it. Then run `rake compile compile_core` in " \

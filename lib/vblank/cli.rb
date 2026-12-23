@@ -73,8 +73,17 @@ module VBlank
       # Thor raises exactly this class, and none of its kinds, when a command is given too few
       # words or too many; its kinds (a value an option does not take) say something worth keeping.
       warn(e.instance_of?(Thor::InvocationError) ? wrong_words_message(args) : e.message)
-      exit(given_args.first == "compare" ? NOT_COMPARED : 1)
+      exit(failure_status(given_args.first))
+    rescue VBlank::Diagnostics::Emulator::Missing => e
+      # Any command that plays a cartridge can find no emulator, and the words say what to do.
+      raise if ENV["THOR_DEBUG"] == "1"
+
+      warn(e.message)
+      exit(failure_status(given_args.first))
     end
+
+    # The exit status of +command+ when it could not do what it was asked.
+    def self.failure_status(command) = command == "compare" ? NOT_COMPARED : 1
 
     # There is no `vblank play`. It played a script or a tape on the cartridge, in the emulator, while
     # `vblank run` played the game as Ruby with a person at the controls. Nothing in the two names
