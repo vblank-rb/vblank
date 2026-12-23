@@ -80,6 +80,37 @@ class TestSoundThisFrameOnTheTimer < Minitest::Test
     [number, timeline.timer_wake(number)]
   end
 
+  # A console that starts the sound at the call takes the music volume set by then with it, so the
+  # wakes after the call, in the pass still, play at that volume.
+  def test_the_volume_a_call_was_made_with_stays_with_it
+    %i[genesis gba dos].each do |name|
+      console = VBlank::Console.described(name)
+      rate = Rational(console.cycles_a_second, console.cycles_a_frame) * FASTER
+      tune = SoundMomentsGame.tune(ticks_per_beat: 96)
+      made = VBlank.game("VOLUME", consoles: [name]) do
+        enable_sound
+        sound_driver interrupts_per_second: rate
+        music = songs :music, [tune]
+        count = var(:count, 0)
+        game_loop do
+          music.play 0 if count == 1
+          if count == 8
+            music_volume 0
+            music.play 0, this_frame: true
+          end
+          count += 1
+          wait_vblank
+        end
+      end.program(console: name)
+      called = 9 + Rational(1, 100)
+      player = Reference.new.move_sound_calls([called]).run(made, frames: 20)
+      after = player.timed_audio.select { |timed| timed.entry.first == :loudness && timed.moment > called * console.cycles_a_frame }
+
+      refute_empty after, name.to_s
+      assert_equal [0], after.map { |timed| timed.entry.last }.uniq, "#{name}: every loudness after the call"
+    end
+  end
+
   # Several wakes to a frame, so the wake that takes the call up is neither the one before the
   # call nor the one on the blank that ends the pass.
   def test_an_effect_is_taken_up_by_the_first_wake_after_the_call

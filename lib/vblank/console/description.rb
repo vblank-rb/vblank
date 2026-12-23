@@ -217,7 +217,7 @@ module VBlank
                               :background_colour_zero_drawn, :save_snapshots_in_save_memory, :mix_rates, :fm_voices,
                               :sound_requests_wait_for_pass_end, :timer_requests_wait_for_pass_end,
                               :sound_phase_read, :unused_voice_db,
-                              :timer_plays_this_frame, :blank_wake_plays_this_frame, :timer_this_frame_plays_at_call, :timer_hears_last_request_alone,
+                              :timer_plays_this_frame, :blank_wake_plays_this_frame, :timer_this_frame_plays_at_call, :timer_takes_effects_at_call, :call_rounds_ticks, :timer_hears_last_request_alone,
                               :timer_rows_end_with_frame, :sound_timer_rate, :sound_timer_by_default, :frame_rate_wake_from_blank,
                               :mix_lines_before_blank, :sound_walks_every_due_tick, :sound_most_ticks_a_wake) do
       # +timer_plays_this_frame+ marks a console whose build can start a sound where the game asks
@@ -233,6 +233,13 @@ module VBlank
       # call is, as a game with no timer does. Everywhere else a request with `this_frame: true` on
       # a timer is stamped at the moment of the call, and the first wake after it takes it up. DOS
       # plays it at the call too, and an effect cannot be asked for so there.
+      #
+      # +timer_takes_effects_at_call+ marks a console, among those, whose build plays an effect so
+      # asked at the call on a timer of any rate.
+      #
+      # +call_rounds_ticks+ marks a console whose build, on a driver, puts a song's tempo count
+      # half a step on where the call starts it, so each later note comes on the wake nearest its
+      # moment (IR::Tunes.call_start_count).
       #
       # +timer_hears_last_request_alone+ marks a console whose timer wakes can hear the last of
       # several requests alone (`keeps_last_request`). Where it is false the build refuses such a
@@ -402,6 +409,7 @@ module VBlank
                      fm_voices: 0, narrow_list_slots: false, sound_requests_wait_for_pass_end: false,
                      timer_requests_wait_for_pass_end: false, timer_plays_this_frame: true,
                      blank_wake_plays_this_frame: false, timer_this_frame_plays_at_call: false,
+                     timer_takes_effects_at_call: false, call_rounds_ticks: false,
                      timer_hears_last_request_alone: true, timer_rows_end_with_frame: false,
                      sound_timer_rate: nil, sound_timer_by_default: false, frame_rate_wake_from_blank: false, mix_lines_before_blank: 0, sound_walks_every_due_tick: false,
                      sound_most_ticks_a_wake: nil,
@@ -410,7 +418,9 @@ module VBlank
 
       # Whether a game whose sound driver has a timer can ask for a sound effect with `this_frame:
       # true`.
-      def takes_effects_this_frame_on_timer? = timer_plays_this_frame && !timer_this_frame_plays_at_call
+      def takes_effects_this_frame_on_timer?
+        timer_plays_this_frame && (!timer_this_frame_plays_at_call || timer_takes_effects_at_call)
+      end
 
       # Whether one sprite can show poses drawn from different lists of colours (see +pose_lists+).
       def poses_keep_own_lists? = pose_lists != :one
@@ -526,7 +536,7 @@ module VBlank
                               # (IR::Backends::GBA::SoundRequests).
                               sound_requests_wait_for_pass_end: true, timer_plays_this_frame: false,
                               blank_wake_plays_this_frame: true,
-                              timer_this_frame_plays_at_call: true,
+                              timer_this_frame_plays_at_call: true, call_rounds_ticks: true,
                               buttons: %i[a b select start right left up down r l].freeze, controllers: 1,
                               holds_background_above_row: false, background_box: :shared_windows, glides_recordings: true, sets_main_volume: true, sprites: 128,
                               # Each shape is clipped against the area's edges as the ARM is
@@ -873,10 +883,12 @@ module VBlank
                               sound_walks_every_due_tick: true, sound_most_ticks_a_wake: 14,
                               cycles_a_second: 53_693_175, cycles_a_frame: 896_040,
                               # The sound program's requests wait for their pass's end in a game on
-                              # a sound timer (Genesis::Runtime::Wakes), and its wakes play where
-                              # a pass's wait ends, not where a game asks, so `this_frame:` is
-                              # refused beside a timer.
-                              cycles_a_line: 3420, timer_requests_wait_for_pass_end: true, timer_plays_this_frame: false,
+                              # a sound timer (Genesis::Runtime::Wakes). A request with
+                              # `this_frame: true` plays at the call, as the old sound does, with
+                              # the requests the pass sent before it (Wakes' rt_wakes_call).
+                              cycles_a_line: 3420, timer_requests_wait_for_pass_end: true,
+                              timer_this_frame_plays_at_call: true, timer_takes_effects_at_call: true,
+                              call_rounds_ticks: true,
                               # A game with no timer holds its sound requests in the queue until its
                               # pass ends too, while the blank interrupt moves the old sound on
                               # (Genesis::Runtime::Wakes.emit_held).

@@ -1465,7 +1465,7 @@ module VBlank
           return @sound.deliver(:song, [node.name], at_row: row_stamp(node)) unless starts_here?(node)
           return deliver_at_call(:song, [node.name]) if stamped_at_call?
 
-          @sound.play_here(@screen_frame) do
+          @sound.play_here(@screen_frame, level: level_at_call) do
             @player.request_song(node.name)
             start_song_here
           end
@@ -1478,12 +1478,15 @@ module VBlank
           return @sound.deliver(:song_in_list, [node.name, which], at_row: row_stamp(node)) unless starts_here?(node)
           return deliver_at_call(:song_in_list, [node.name, which]) if stamped_at_call?
 
-          @sound.play_here(@screen_frame) { start_song_here if @player.request_song_at(node.name, which) }
+          @sound.play_here(@screen_frame, level: level_at_call) { start_song_here if @player.request_song_at(node.name, which) }
         end
 
+        # The music volume set as a sound is started where the game asks, which goes with the call.
+        def level_at_call = @vars.fetch(IR::Tunes::LEVEL, nil)
+
         def start_song_here
-          @player.start_song_here(level: @vars.fetch(IR::Tunes::LEVEL, nil),
-                                  rounds_ticks: @console.blank_wake_plays_this_frame)
+          @player.start_song_here(level: level_at_call,
+                                  rounds_ticks: @console.call_rounds_ticks)
         end
 
         def exec_play_sound_effect(node)
@@ -1491,7 +1494,7 @@ module VBlank
           return @sound.deliver(:effect, [node.name, which], at_row: row_stamp(node)) unless starts_here?(node)
           return deliver_at_call(:effect, [node.name, which]) if stamped_at_call?
 
-          @sound.play_here(@screen_frame) { @player.request_effect(node.name, which, this_frame: true) }
+          @sound.play_here(@screen_frame, level: level_at_call) { @player.request_effect(node.name, which, this_frame: true) }
         end
 
         # Whether +node+'s sound is asked `this_frame: true` and is started so. Before the game loop

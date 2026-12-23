@@ -167,13 +167,15 @@ RG_HABIT_SILENT_STOPS_TICKS = 4
 RG_HABIT_EFFECTS_TAKE_VOICES = 8
 RG_HABIT_KEEPS_LAST_REQUEST = 16
 RG_HABIT_CALL_ROUNDS_TICKS = 32
+RG_HABIT_CALL_WAITS_FOR_LOOP = 64
 def rg_effects_on_tune_tempo? = @rg_game_effects[6].anybits?(RG_HABIT_TUNE_TEMPO) # Whether the count is the tune's tempo
 def rg_effects_at_once = @rg_game_effects[6] >> 8 # The most effects of no group running at once, nought for no cap
 def rg_effects_start_on_tick? = @rg_game_effects[6].anybits?(RG_HABIT_STARTS_ON_TICK) # Whether an effect starts only on a wake holding a tick
 def rg_effects_take_voices? = @rg_game_effects[6].anybits?(RG_HABIT_EFFECTS_TAKE_VOICES) # Whether a voice an effect sounded on stays silent for the song
 def rg_silent_music_stops_ticks? = @rg_game_effects[6].anybits?(RG_HABIT_SILENT_STOPS_TICKS) # Whether the count stands still while the music is at volume 0
 def rg_keeps_last_request? = @rg_game_effects[6].anybits?(RG_HABIT_KEEPS_LAST_REQUEST) # Whether a wake hears only the last effect and song asked before it
-def rg_call_rounds_ticks? = @rg_game_effects[6].anybits?(RG_HABIT_CALL_ROUNDS_TICKS) # A call rounds ticks to the nearest wake, and waits before the game loop
+def rg_call_rounds_ticks? = @rg_game_effects[6].anybits?(RG_HABIT_CALL_ROUNDS_TICKS) # A call rounds ticks to the nearest wake
+def rg_call_waits_for_loop? = @rg_game_effects[6].anybits?(RG_HABIT_CALL_WAITS_FOR_LOOP) # A call before the game loop waits for the first wake
 
 # --- the player ---
 
@@ -1179,7 +1181,7 @@ end
 
 # A sound asked `this_frame: true` before the game loop, on a driver the blank wakes, waits for the
 # first wake (Reference#starts_here?).
-def rg_call_waits? = rg_call_rounds_ticks? && rg_timer_clock? && !@rg_loop_begun
+def rg_call_waits? = rg_call_waits_for_loop? && rg_timer_clock? && !@rg_loop_begun
 
 def rg_music_loop_begun
   @rg_loop_begun = true
@@ -1199,11 +1201,18 @@ def rg_start_wanted_song_here
   @rg_effects_tempo = RgTempoCount.new(at_start, at_start) if at_start >= 0 && !rg_effects_on_tune_tempo?
 end
 
+# What was asked before a call picked up, and the volume set by then taken with the call: the
+# wakes after it play at that volume.
+def rg_pick_up_requests_at_call
+  rg_pick_up_requests_here
+  @rg_level_picked = @rg_level_variable.call if @rg_level_variable
+end
+
 def rg_music_start_here
   return if rg_call_waits?
 
   @rg_level = rg_full_level if @rg_level < 0
-  rg_pick_up_requests_here
+  rg_pick_up_requests_at_call
   rg_start_wanted_song_here
   rg_sound_log_at_pass_end
 end
@@ -1211,7 +1220,7 @@ end
 def rg_effect_start_here_one_of(effects, count, which)
   return rg_effect_request_one_of(effects, count, which) if rg_call_waits?
 
-  rg_pick_up_requests_here
+  rg_pick_up_requests_at_call
   rg_start_effect_here(effects[which]) if which >= 0 && which < count
   rg_sound_log_at_pass_end
 end
@@ -1240,7 +1249,7 @@ def rg_music_start_here_one_of(songs, count, which)
   return rg_music_request_one_of(songs, count, which) if rg_call_waits?
 
   @rg_level = rg_full_level if @rg_level < 0
-  rg_pick_up_requests_here
+  rg_pick_up_requests_at_call
   if which >= 0 && which < count
     rg_refuse_unknown_song(songs[which])
     @rg_wanted = songs[which]

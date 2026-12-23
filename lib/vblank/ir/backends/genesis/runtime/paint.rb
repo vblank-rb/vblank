@@ -311,7 +311,7 @@ module VBlank
             # The video chip's line counter in the blank: from BLANK_COUNTER for its first lines,
             # then jumping back, so a value COUNTER_JUMPS_AT lines past BLANK_COUNTER or more may
             # be either of two lines, COUNTER_JUMP apart, and is taken as the later.
-            COUNTER_JUMPS_AT = 5
+            COUNTER_JUMPS_AT = 5 # Wakes::COUNTER_JUMPS_AT, which loads after this file
             COUNTER_JUMP = 6
 
             # rt_upload: the queued runs of changed tiles (rt_upload_find) copied to video RAM by DMA,

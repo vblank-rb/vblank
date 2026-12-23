@@ -269,6 +269,18 @@ class TestGenesisWakeOrder < Minitest::Test
     assert_match(/before the tick at frame 2, picture line #{line - BLANK_LINES}\b/, difference(placed, 1 => moment_at(1, BLANK_LINES + 100)))
   end
 
+  # A sound asked `this_frame: true` starts at the call, so a note keyed between the call and its
+  # return is the player's. One keyed a line before the call or after its return is not.
+  def test_a_key_write_is_the_calls_only_between_the_call_and_its_return
+    placed = [*run_of_frames, [:calling, 1, 100], [:call_returns, 1, 104]]
+    order = Genesis::WakeOrder.new(arrivals(*placed), frame: FRAME, cycles_a_line: LINE)
+    keyed_at = ->(line) { order.key_write_difference([[:fm, 0x28, 0xF0, moment_at(1, line)]]) }
+
+    assert_nil keyed_at.(102)
+    assert_match(/outside every wake/, keyed_at.(99))
+    assert_match(/outside every wake/, keyed_at.(105))
+  end
+
   # The checked run reads the beam's line where the 68000 starts the read, so the arrival is the
   # read's own moment: the label is on the read, not on the instruction after it.
   def test_the_labels_of_the_beam_reads_are_on_the_reads
@@ -323,6 +335,36 @@ class TestGenesisWakeOrder < Minitest::Test
     placed = [*run_of_frames, [:wake, 1, 105], [:wake_returns, 1, 108]]
 
     assert_match(/before it/, entries_difference(placed, FRAME + (99 * LINE)))
+  end
+
+  # A call that runs over a frame's start holds the blank's interrupt off. The blank then plays
+  # the wakes due by the frame's start, so one due after it is the first tick's, and one due
+  # before it still has to be the blank's.
+  def test_a_blank_taken_late_plays_the_wakes_due_by_its_frames_start
+    tick = line_of_tick_after(0) + 0.4
+    late = run_of_frames.map { |kind, frame, line| [kind, frame, kind == :blank && frame == 2 ? 10 : line] }
+    placed = [*late, [:wake, 2, tick], [:wake_returns, 2, tick + 0.1]]
+
+    assert_nil difference(placed, 1 => moment_at(2, 8))
+    assert_match(/wake 1.*before the blank/, difference(placed, 1 => moment_at(1, 261.8)))
+  end
+
+  # Two sounds asked at their calls in one long pass: each call's entry is made between that call's
+  # start and its return, so a second one made after its own call returned is told apart, though
+  # the first was made in time.
+  def test_each_call_holds_its_own_entries_to_itself
+    moments = [FRAME + (100 * LINE), FRAME + (200 * LINE)]
+    wake = VBlank::IR::Backends::Reference::Wake.blank(1)
+    timed = moments.zip(%i[first second]).map { |moment, name| Timed.new([name], moment, wake) }
+    calls = moments.to_h { |moment| [moment.to_r, 0..(4 * LINE)] }
+    difference = lambda do |second|
+      made = [MadeEntry.new(entry: [:first], moment: moments[0] + LINE), MadeEntry.new(entry: [:second], moment: moments[1] + second)]
+      Genesis::CheckedRun.wake_moments_difference(timed, made, latest: 0, ran_to: 4 * FRAME, calls: calls)
+    end
+
+    assert_nil difference.(LINE)
+    assert_match(/outside it/, difference.(5 * LINE))
+    assert_match(/outside it/, difference.(3 * FRAME))
   end
 
   # The real cartridge's arrivals, each wake moved to just after the next time the game's pass

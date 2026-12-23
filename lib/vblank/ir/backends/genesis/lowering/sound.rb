@@ -142,6 +142,11 @@ module VBlank
             # Whether a song has a part that plays a recording.
             def recorded_parts? = @music.recorded_parts?
 
+            # Whether the game asks for a sound to start where it asks (`this_frame: true`).
+            def self.asks_this_frame?(program)
+              program.walk.any? { |node| IR::Tunes::ROW_REQUESTS.include?(node.kind) && node.this_frame }
+            end
+
             # The row a note of a recorded part plays (Reference::Mixer#start_music_note): recording +name+ read at
             # +frequency+, from its start, back to where it holds from at its end. Nothing is logged as it comes
             # round. A Genesis plays a recording all or nothing, so a loudness is the log's alone, and a shape
@@ -231,6 +236,7 @@ module VBlank
                 "sound effects, in a player built without room for them" => @music.effects? && !Runtime::ClockDriver.holds_voices?,
                 "sound effects that start on a tick of the effects' count (`effects_start: :on_next_tick`)" => @music.effects? && IR::Tunes.effects_start_on_tick?(@program),
                 "a song asked for with `this_frame: true`" => @program.walk.any? { |node| %i[play_song play_from_list].include?(node.kind) && node.this_frame },
+                "a sound effect asked for with `this_frame: true`" => @program.walk.any? { |node| node.kind == :play_sound_effect && node.this_frame },
                 "a song that starts the sound effects' count" => !IR::Tunes.effect_count_at_song_start(@program).nil?
               }.find { |_, found| found }&.first
               return unless asked

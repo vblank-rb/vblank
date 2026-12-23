@@ -51,7 +51,7 @@ module VBlank
                       sprites_over_picture: false, scene_tiles: false, counted: false, glides: false, recorded_sides: false,
                       second_pad: false, tap_plugs: 0, bends: false, effect_clock_step: nil, effect_tempo_step: nil,
                       effect_tempo_now: false, fm: false, exact_loop: false, takes_voices: false, falls: false, part_loops: false, short_notes: false, part_exact: false, note_ends: false, wakes: nil,
-                      blank_ticks: false)
+                      blank_ticks: false, calls: false)
             Frame.reserve(memory, counted: counted, second_pad: second_pad, tap_plugs: tap_plugs)
             Picture.reserve(memory, picture: picture, colors: colors, sprites: sprites_over_picture, scene_tiles: scene_tiles, bends: bends)
             if sound
@@ -67,6 +67,7 @@ module VBlank
                                   effect_clock_step: effect_clock_step, effect_tempo_step: effect_tempo_step,
                                   tempo_now: effect_tempo_now, fm: fm, exact_loop: exact_loop, takes_voices: takes_voices, part_loops: part_loops, short_notes: short_notes, part_exact: part_exact, note_ends: note_ends)
             Wakes.reserve(memory, wakes, effects: effects, level: music_follows_level) if wakes
+            Wakes.reserve_calls(memory) if calls
           end
 
           # The runtime's sections: the vectors' entry points first, then everything else in one.
@@ -132,7 +133,7 @@ module VBlank
                                     count_at_song_start: effect_count_at_song_start, tune_tempo_steps: tune_tempo_steps,
                                     narrow_notes: narrow_song_notes, wakes: wakes) if music
             Wakes.emit(asm, memory, wakes, effects: effects, level_from: level_from, samples: !plays.nil?,
-                                           falls: memory.reserved?(Sound::FALL_STEPS)) if wakes && music
+                                           falls: memory.reserved?(Sound::FALL_STEPS), songs: !music.nil?) if wakes && music
             Wakes.emit_held(asm, memory, songs: !music.nil?, effects: effects) if sound && Sound.blank_ticks?(memory)
             Recordings.emit(asm, memory) if plays
             ClockDriver.emit_start(asm, wakes, level: !level_from.nil?, own_sounds: own_sounds, recordings: z80_recordings) if clock_driver

@@ -28,7 +28,8 @@ module VBlank
         # on a tick, ticks stopped by silent music and requests sent at a row, the DOS one plays the
         # timer's wakes and the cap on effects running at once, the Game Boy Color's the timer's
         # wakes, effects keyed on a tick, ticks stopped by silent music and the cap on effects
-        # running at once, the Genesis's the timer's wakes (Genesis::Runtime::Wakes), the
+        # running at once, the Genesis's the timer's wakes (Genesis::Runtime::Wakes) and requests
+        # started where the game asks, the
         # PlayStation's all of them, and the Super Nintendo's all of them in a game it plays
         # (#sound_program_plays?).
         class SoundDriverNotMadeYet

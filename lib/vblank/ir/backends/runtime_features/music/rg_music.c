@@ -154,13 +154,15 @@
 #define HABIT_EFFECTS_TAKE_VOICES 8 /* a voice an effect sounded on stays silent for the song until a song starts */
 #define EFFECTS_TAKE_VOICES (EFFECT_DRIVER_HABITS & HABIT_EFFECTS_TAKE_VOICES)
 #define HABIT_KEEPS_LAST_REQUEST 16 /* a wake hears only the last effect and the last song asked before it */
-#define HABIT_CALL_ROUNDS_TICKS 32 /* a call rounds ticks to the nearest wake, and waits before the game loop */
+#define HABIT_CALL_ROUNDS_TICKS 32 /* a call rounds ticks to the nearest wake */
+#define HABIT_CALL_WAITS_FOR_LOOP 64 /* a call before the game loop waits for the first wake */
 #define EFFECTS_ON_TUNE_TEMPO (EFFECT_DRIVER_HABITS & HABIT_TUNE_TEMPO)
 #define EFFECTS_START_ON_TICK (EFFECT_DRIVER_HABITS & HABIT_STARTS_ON_TICK)
 #define EFFECTS_AT_ONCE (EFFECT_DRIVER_HABITS >> 8) /* the most effects of no group running at once, nought for no cap */
 #define SILENT_MUSIC_STOPS_TICKS (EFFECT_DRIVER_HABITS & HABIT_SILENT_STOPS_TICKS)
 #define KEEPS_LAST_REQUEST (EFFECT_DRIVER_HABITS & HABIT_KEEPS_LAST_REQUEST)
 #define CALL_ROUNDS_TICKS (EFFECT_DRIVER_HABITS & HABIT_CALL_ROUNDS_TICKS)
+#define CALL_WAITS_FOR_LOOP (EFFECT_DRIVER_HABITS & HABIT_CALL_WAITS_FOR_LOOP)
 #define EFFECT_ROWS 7
 #define NUMBERS_PER_EFFECT 6
 /* Each effect's numbers in rg_game_effects, by where they are in its row. */
@@ -1521,7 +1523,7 @@ static void rg_music_sound_frame_ended(void) {
 
 /* A sound asked `this_frame: true` before the game loop, on a driver the blank wakes, waits for
  * the first wake (Reference#starts_here?). */
-static int call_waits(void) { return CALL_ROUNDS_TICKS && TIMER_CLOCK && !loop_begun; }
+static int call_waits(void) { return CALL_WAITS_FOR_LOOP && TIMER_CLOCK && !loop_begun; }
 
 void rg_music_loop_begun(void) { loop_begun = 1; }
 
@@ -1537,6 +1539,13 @@ static void start_wanted_song_here(void) {
   if (EFFECT_COUNT_AT_SONG_START >= 0 && !EFFECTS_ON_TUNE_TEMPO) effect_count = effect_share = EFFECT_COUNT_AT_SONG_START;
 }
 
+/* What was asked before a call picked up, and the volume set by then taken with the call: the
+ * wakes after it play at that volume. */
+static void pick_up_requests_at_call(void) {
+  pick_up_requests_here();
+  if (level_variable) level_picked = *level_variable;
+}
+
 /* A tune named `this_frame: true`, started where the game names it rather than at the next frame
  * (Reference::Player#start_song_here): what was asked before it picked up, then the catching up and
  * the tune's first frame, here, so the next frame plays its second. The sound effects are not moved
@@ -1544,7 +1553,7 @@ static void start_wanted_song_here(void) {
 void rg_music_start_here(void) {
   if (call_waits()) return;
   if (level < 0) level = FULL_LEVEL;
-  pick_up_requests_here();
+  pick_up_requests_at_call();
   start_wanted_song_here();
   rg_sound_log_at_pass_end();
 }
@@ -1558,7 +1567,7 @@ void rg_effect_start_here_one_of(const int32_t *effects, int32_t count, int32_t 
     rg_effect_request_one_of(effects, count, which);
     return;
   }
-  pick_up_requests_here();
+  pick_up_requests_at_call();
   if (which >= 0 && which < count) {
     int32_t asked = effects[which];
     request_effect(asked);
@@ -1588,7 +1597,7 @@ void rg_music_start_here_one_of(const int32_t *songs, int32_t count, int32_t whi
     return;
   }
   if (level < 0) level = FULL_LEVEL;
-  pick_up_requests_here();
+  pick_up_requests_at_call();
   if (which >= 0 && which < count) {
     refuse_unknown_song(songs[which]);
     wanted = songs[which];

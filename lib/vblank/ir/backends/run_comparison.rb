@@ -217,12 +217,17 @@ module VBlank
         #
         # +latest+ is a number, or a callable given a wake's moment and answering that wake's
         # bound, for a console whose wake does work in proportion to what it was asked for.
-        def wake_moments_difference(want, made, latest:, ran_to:)
+        #
+        # +calls+ is, for a sound started where the game asked, by the call's moment, how long
+        # after it the cartridge's call began and returned: every entry of it is made in that.
+        def wake_moments_difference(want, made, latest:, ran_to:, calls: {})
           free = made.sort_by(&:moment)
           want.reject(&:wake).each { |own| (at = free.index { |held| held.entry == own.entry }) && free.delete_at(at) }
-          wakes = want.select(&:wake).take_while { |timed| timed.moment <= ran_to }.group_by(&:wake)
-          wakes.each do |wake, entries|
-            bound = latest.respond_to?(:call) ? latest.call(entries.first.moment) : latest
+          wakes = want.select(&:wake).take_while { |timed| timed.moment <= ran_to }
+                      .group_by { |timed| [timed.wake, (timed.moment if calls.key?(timed.moment.to_r))] }
+          wakes.each do |(wake, at_call), entries|
+            made_within = at_call && calls.fetch(at_call.to_r)
+            bound = made_within ? made_within.end : (latest.respond_to?(:call) ? latest.call(entries.first.moment) : latest)
             where = "wake #{wake.number} (#{wake.clock}) at #{entries.first.moment.to_f.round} of the console's clock"
             lates = entries.map do |timed|
               at = free.index { |held| held.entry == timed.entry }
@@ -231,7 +236,13 @@ module VBlank
               free.delete_at(at).moment - timed.moment
             end
             return "#{where}: the cartridge made #{entries[lates.index(&:negative?)].entry.inspect} #{-lates.min.to_f.round} before it" if lates.min.negative?
-            next if lates.min <= bound
+            # Every entry of a call is made between its own call's start and return.
+            next if made_within ? lates.all? { |late| made_within.cover?(late) } : lates.min <= bound
+
+            if made_within
+              return "#{where}: the cartridge made an entry of the call outside it, #{lates.map { |late| late.to_f.round }} " \
+                     "after its moment where the call ran from #{made_within.begin} to #{made_within.end}"
+            end
 
             return "#{where}: the cartridge made its first entry #{lates.min.to_f.round} after it, where only up to #{bound} " \
                    "after is the console's own latency"

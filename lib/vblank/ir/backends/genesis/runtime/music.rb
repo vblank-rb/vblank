@@ -366,7 +366,7 @@ module VBlank
               asm.move(:w, asm.d(0), at.call(NAMED))
               asm.rts
 
-              asm.label("rt_music_play_now")
+              asm.label(Wakes.here_label(memory, "rt_music_play_now"))
               asm.move(:w, asm.d(0), at.call(NAMED))
               asm.label("rt_music_start_here")
               asm.jsr(asm.abs_l("rt_music_switch"))
@@ -374,6 +374,12 @@ module VBlank
               asm.branch(:eq, "rt_music_start_here_done")
               asm.tst(:w, at.call(PLAYING))
               asm.branch(:eq, "rt_music_start_here_done")
+              # On a driver's timer the song walks this tick as a wake's would, from the tick the
+              # tempo's stretch is looked up at.
+              if Wakes.calls?(memory)
+                asm.jsr(asm.abs_l("rt_wakes_call_counts"))
+                asm.move(:w, at.call(FRAME), at.call(Wakes::WALKED))
+              end
               asm.jsr(asm.abs_l("rt_music_song_frame"))
               asm.label("rt_music_start_here_done")
               asm.rts
@@ -387,7 +393,7 @@ module VBlank
               asm.jsr(asm.abs_l("rt_music_name_from_list"))
               asm.rts
 
-              asm.label("rt_music_play_from_list_now")
+              asm.label(Wakes.here_label(memory, "rt_music_play_from_list_now"))
               asm.jsr(asm.abs_l("rt_music_name_from_list"))
               asm.tst(:w, asm.d(0))
               asm.branch(:ne, "rt_music_start_here")

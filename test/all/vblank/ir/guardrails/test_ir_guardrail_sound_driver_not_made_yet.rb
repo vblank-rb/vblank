@@ -79,14 +79,15 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
     assert_match(/a timer \(`interrupts_per_second:`\)/, findings.first.message)
   end
 
-  # The Genesis's build plays the timer's wakes on the 68000. A request started where the game asks
-  # and the other habits are still refused.
-  def test_genesis_makes_the_timer_and_not_a_request_where_the_game_asks
+  # The Genesis's build plays the timer's wakes on the 68000, and a request started where the game
+  # asks beside them. The other habits are still refused.
+  def test_genesis_makes_the_timer_and_a_request_where_the_game_asks
     assert_empty Check.new.detect(game(:genesis))
 
     now = game(:genesis).tap { |made| made.children << play_sound_effect(:sfx, which: 0, this_frame: true) }
 
-    assert_match(/this_frame: true/, messages(now).join("\n"))
+    assert_empty Check.new.detect(now)
+    assert_match(/on_next_tick/, messages(game(:genesis, starts_on_tick: true)).join("\n"))
   end
 
   # The Advance's build plays the timer's wakes, effects keyed on a tick, ticks that silent music
@@ -105,7 +106,7 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
   # `this_frame:`, and no timer. On the Super Nintendo the request takes the game off the sound
   # program, and it is the one thing to say.
   def test_a_request_where_the_game_asks_is_refused_by_name_and_names_no_timer
-    %i[gba genesis snes].each do |name|
+    %i[gba snes].each do |name|
       now = game(name).tap { |made| made.children << play_sound_effect(:sfx, which: 0, this_frame: true) }
       said = messages(now)
 

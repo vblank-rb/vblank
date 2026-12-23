@@ -631,7 +631,8 @@ module VBlank
             effect_step = clock ? Tunes.effect_tempo_step(@program) || Tunes::CLOCK_MODULUS : 0
             cuts = Tunes.effects_cut_notes?(@program) ? 1 : 0
             habits = Tunes.driver_habit_bits(@program) | (Tunes.keeps_last_request?(@program) ? KEEPS_LAST_REQUEST_BIT : 0) |
-                     (@program.described_console.blank_wake_plays_this_frame ? CALL_ROUNDS_TICKS_BIT : 0) |
+                     (@program.described_console.call_rounds_ticks ? CALL_ROUNDS_TICKS_BIT : 0) |
+                     (@program.described_console.blank_wake_plays_this_frame ? CALL_WAITS_FOR_LOOP_BIT : 0) |
                      (Tunes.effects_at_once(@program).to_i << 8) # the cap, above the habits' bits
             counts = [Tunes.effect_count_at_song_start(@program) || -1, habits]
             sound_table("effects", [rows.size, plays_wave ? 1 : 0, driver, effect_step, cuts, *counts, *rows.flatten, *by_rank,
@@ -642,10 +643,11 @@ module VBlank
           # (Audio::SoundDriver's +keeps_last_request+), the bit above IR::Tunes.driver_habit_bits'
           # (rg_music.c's HABIT_KEEPS_LAST_REQUEST).
           KEEPS_LAST_REQUEST_BIT = 16
-          # ...and one a console: a sound started at its call rounds its later ticks to the nearest
-          # wake, and one asked before the game loop waits for the first wake
-          # (rg_music.c's HABIT_CALL_ROUNDS_TICKS).
+          # ...and two a console: a sound started at its call rounds its later ticks to the
+          # nearest wake (rg_music.c's HABIT_CALL_ROUNDS_TICKS), and one asked before the game loop
+          # waits for the first wake (HABIT_CALL_WAITS_FOR_LOOP).
           CALL_ROUNDS_TICKS_BIT = 32
+          CALL_WAITS_FOR_LOOP_BIT = 64
 
           # Which wake the effects table names: none (the player plays a frame at each blank), the
           # driver's timer, or the driver's wake at each blank (rg_music.c's TIMER_CLOCK and

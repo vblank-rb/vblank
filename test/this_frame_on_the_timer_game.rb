@@ -14,10 +14,11 @@ module ThisFrameOnTheTimerGame
 
   # A game that, every eighth pass, does what +asks+ names, in order, at +wakes+ wakes a frame.
   # :now and :now_song are asked `this_frame: true`; :bell, :plain_song and :stop plainly;
-  # :quieter turns the music down; :louder turns it up; :bell_at_row sends the other effect at
-  # +row+, and :other_at_row the other song. +setup+ names what to ask the same way before the game
-  # loop, and +turns+ is the work before each eighth pass's asks.
-  private def mixed_game(asks, wakes:, setup: [], row: 0, turns: 0, **driver)
+  # :quieter turns the music down, :mute off; :louder turns it up; :bell_at_row sends the
+  # other effect at +row+, and :other_at_row the other song. +setup+ names what to ask the same
+  # way before the game loop, +turns+ is the work before each eighth pass's asks and +after+ the
+  # work after them.
+  private def mixed_game(asks, wakes:, setup: [], row: 0, turns: 0, after: 0, **driver)
     console = VBlank::Console.described(timer_console)
     rate = Rational(console.cycles_a_second, console.cycles_a_frame) * wakes
     chime, bell = %i[A5 C5].map do |key|
@@ -48,16 +49,19 @@ module ThisFrameOnTheTimerGame
         repeat(turns) { busy += 1 } if turns.positive? && count & 7 == 5
         play_song :other if count == 1
         music_volume 100 if count == 5 && asks.include?(:quieter)
+        music_volume 100 if count & 7 == 2 && asks.include?(:mute)
         asks.each do |ask|
           play_song :tune, this_frame: true if ask == :now_song && count & 7 == 5
           play_song :tune if ask == :plain_song && count & 7 == 5
           stop_music if ask == :stop && count & 7 == 5
           music_volume 40 if ask == :quieter && count & 7 == 5
+          music_volume 0 if ask == :mute && count & 7 == 5
           sfx.play :chime, this_frame: true if ask == :now && count & 7 == 5
           sfx.play :bell if ask == :bell && count & 7 == 5
           sfx.play :bell, sent_after_rows: row if ask == :bell_at_row && count & 7 == 5
           play_song :other, sent_after_rows: row if ask == :other_at_row && count & 7 == 5
         end
+        repeat(after) { busy += 1 } if after.positive? && count & 7 == 5
         count += 1
         wait_vblank
       end

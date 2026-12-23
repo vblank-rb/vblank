@@ -9,8 +9,9 @@ module VBlank
         # lines or cycles: an order needs no measurement of how long a routine takes.
         #
         # Every point that can serve a wake is an arrival: each look the line interrupt takes at the
-        # beam (a tick), the blank interrupt, and where a tick or the blank leaves what is
-        # due to the game's wait (Runtime::Wakes#emit_line, #emit_boundary). A wake whose moment is
+        # beam (a tick), the blank interrupt, each look a call takes at the beam before it starts
+        # its sound (`this_frame: true`), and where a tick or the blank leaves what is due to the
+        # game's wait (Runtime::Wakes#emit_line, #emit_boundary). A wake whose moment is
         # +m+ is served by the first of them after the previous wake that starts no earlier than +m+:
         # a tick whose line begins at or after +m+, or the blank. Then:
         #
@@ -57,12 +58,13 @@ module VBlank
           # clock] (Core#take_sound_writes). A note is started by a write to the FM chip's key
           # register and a PSG voice's loudness by a latch of its volume, and the player makes them
           # as it walks a wake, or as it applies what the game asked (rt_wakes_drain), or in the
-          # frame's own steps (the voices' fades). The chips are silenced as the sound is switched
-          # on, before the wakes' clock starts, and those writes are no wake's.
+          # frame's own steps (the voices' fades), or as it starts what a game asked for at the call
+          # (`this_frame: true`, rt_wakes_call). The chips are silenced as the sound is switched on,
+          # before the wakes' clock starts, and those writes are no wake's.
           def key_write_difference(writes)
             starts = @arrivals.find { |arrival| arrival.kind == :clock_starts }&.cycle || 0
             spans = spans_of(:wake, :wake_returns) + spans_of(:requests_applied, :requests_applied_returns) +
-                    spans_of(:frame_steps, :frame_steps_return)
+                    spans_of(:frame_steps, :frame_steps_return) + spans_of(:calling, :call_returns)
             writes.each do |chip, register, value, clock|
               next if clock < starts
 
@@ -222,7 +224,13 @@ module VBlank
               when :wait_marked then waiting = true
               when :wait_unmarked, :clock_starts then waiting = false
               when :blank
-                found << Candidate.new(position, line_start(arrival.cycle), false, true, waiting, nil) unless position == @blanks.first
+                found << Candidate.new(position, frame_start(arrival.cycle), false, true, waiting, nil) unless position == @blanks.first
+              when :call_read
+                # A read given up is taken again with nothing between, or with only the
+                # blank it found held off.
+                next if %i[call_read blank].include?(arrivals[position + 1]&.kind)
+
+                found << Candidate.new(position, line_start(arrival.cycle), false, false, false, nil)
               when :tick, :tick_again
                 next if arrival.kind == :tick_again && arrivals[position - 1].kind == :tick
                 next unless in_picture?(line_start(arrival.cycle) - @origin)
@@ -241,6 +249,11 @@ module VBlank
           def in_picture?(past_origin)
             (past_origin % @frame) / @line >= Runtime::Wakes::BLANK_LINES
           end
+
+          # The clock where the frame of a blank taken at +cycle+ began. A blank plays the wakes
+          # due by its frame's start, however late it is taken: one held off by a sound being
+          # started at its call leaves a wake due since to the picture's first tick.
+          def frame_start(cycle) = line_start(cycle) - ((line_start(cycle) - @origin) % @frame)
 
           # The clock where the line +cycle+ falls in began.
           def line_start(cycle) = cycle - (cycle % @line)

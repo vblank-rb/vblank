@@ -25,7 +25,7 @@ module VBlank
 
           # The labels that sit inside a routine only to be watched, which a profile does not take
           # for the start of a routine of its own (Diagnostics::TimeByRoutine).
-          PROBE_LABELS = %w[rt_wait_vblank_over rt_music_wake_done].freeze
+          PROBE_LABELS = %w[rt_wait_vblank_over rt_music_wake_done rt_wakes_call_now rt_wakes_call_read rt_wakes_call_returns].freeze
 
           # What each routine reached is, to the order checks (WakeOrder).
           KINDS = {
@@ -34,6 +34,9 @@ module VBlank
             "rt_clock_driver_line_seen" => :clock_line_seen, # the Z80 clock is told the counter's line
             "rt_clock_driver_published" => :batch_put_in, # a pass's requests are in the Z80's ring
             "rt_clock_driver_published_early" => :batch_put_in, # the same, for a queue applied part way through
+            "rt_wakes_call_now" => :calling, # a sound asked `this_frame: true` is about to start
+            "rt_wakes_call_read" => :call_read, # a call reads the line it serves wakes up to
+            "rt_wakes_call_returns" => :call_returns, # ...and has
             "rt_music_wake" => :wake, # one wake of the player begins
             "rt_music_wake_done" => :wake_returns, # that wake is about to return
             "rt_wakes_line_read" => :tick, # the line interrupt has read the beam's line

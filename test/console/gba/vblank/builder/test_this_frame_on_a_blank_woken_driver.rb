@@ -24,6 +24,14 @@ class TestThisFrameOnABlankWokenDriver < Minitest::Test
     end
   end
 
+  # The pass goes on for frames after the call, and its wakes play at the volume the call was
+  # made with.
+  def test_a_call_takes_the_volume_set_by_then
+    [%i[mute now_song], %i[now_song mute], %i[mute now], %i[quieter now_song]].each do |asks|
+      assert game_player.run(mixed_game(asks, wakes: 1, after: long_turns), frames: 30), asks.inspect
+    end
+  end
+
   # A song at exactly a tick a wake is counted one short (IR::Tunes.count_step), so where it
   # starts at the call the next wake must still play its second tick.
   def test_a_song_of_a_tick_a_wake_is_heard_as_the_interpreter_hears_it

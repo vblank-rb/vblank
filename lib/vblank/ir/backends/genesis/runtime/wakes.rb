@@ -108,11 +108,24 @@ module VBlank
             NEVER = 0xFFFF
             # The video chip's vertical counter from the first line of the blank on.
             BLANK_COUNTER = 0xE0
+            # The counter jumps back part way down the blank: a value COUNTER_JUMPS_AT lines past
+            # BLANK_COUNTER or more may be either of two lines, COUNTER_JUMP apart, and is taken
+            # as the later.
+            COUNTER_JUMPS_AT = 5
+            COUNTER_JUMP = 6
+            # The status bit set while the blank's interrupt is waiting to be taken.
+            VERTICAL_INTERRUPT_PENDING = 0x80
             # Mode register 1 with the line interrupt on, and off
             # (Console::GenesisHardware::MODE1_NORMAL).
             LINE_INTERRUPT_BIT = 0x10
             # Every register a wake may use, which the interrupts keep.
             WAKE_REGISTERS = %i[d0 d1 d2 d3 d4 d5 d6 d7 a0 a1 a2 a3 a4 a6].freeze
+
+            # The routines that start a sound where the game asks (`this_frame: true`), each by
+            # way of rt_wakes_call: the routine itself is the same name with HERE added.
+            CALLS = :wake_calls # reserved only to mark a game with calls (#calls?)
+            CALL_ROUTINES = %w[rt_music_play_now rt_music_play_from_list_now rt_sfx_play_now].freeze
+            HERE = "_here"
 
             # The routines the game asks through, each applied by the routine of the same name with
             # APPLIED added (Music's and Effects's emit_game_side).
@@ -162,6 +175,13 @@ module VBlank
             # The label the game's request +name+ is applied by: the routine itself where the game
             # asks for sound at once, the queue's stub under +name+ otherwise.
             def applied_label(memory, name) = holds_requests?(memory) ? "#{name}#{APPLIED}" : name
+            # The label of the routine that starts a sound at its call: in a game on a timer, the
+            # one rt_wakes_call reaches.
+            def here_label(memory, name) = calls?(memory) ? "#{name}#{HERE}" : name
+
+            # Whether a game on a timer asks for a sound at its call (`this_frame: true`), and so
+            # carries the routines of CALL_ROUTINES. One that does not is built as it was.
+            def calls?(memory) = memory.reserved?(CALLS)
 
             # Whether the game's sound is on a driver's timer, the clock the wakes run on.
             def queued?(memory) = memory.reserved?(NEXT)
@@ -185,6 +205,9 @@ module VBlank
               memory.reserve(Music::EFFECT_TICKED, 2)
               [Music::EFFECT_TEMPO, Music::TEMPO_NOW].each { |name| memory.reserve(name, 2) } unless plan.on_song_tempo
             end
+
+            # Marks a game on a timer that asks for a sound at its call (#calls?).
+            def reserve_calls(memory) = memory.reserve(CALLS, 2)
 
             # The queue of a game with no timer (Sound.blank_ticks?): nothing of the wakes' clock,
             # and a queue of HELD_MOST_REQUESTS, for the requests of one pass.
@@ -212,7 +235,7 @@ module VBlank
             # +samples+ for a game that plays recordings, +falls+ for one with a note that falls:
             # the blank's steps (Sound's rt_sound_fades and rt_sound_falls, Recordings's
             # rt_recordings_frame).
-            def emit(asm, memory, plan, effects:, level_from:, samples:, falls:)
+            def emit(asm, memory, plan, effects:, level_from:, samples:, falls:, songs: true)
               clock_driver = !samples && ClockDriver.wanted?
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
               level = memory.reserved?(LEVEL)
@@ -223,6 +246,7 @@ module VBlank
               emit_boundary(asm, at, plan, samples: samples, falls: falls)
               emit_pass_ends(asm, at)
               emit_copy_release(asm, at) if memory.reserved?(Tiles::SCENE_TILES) || memory.reserved?(Paint::SCREEN)
+              emit_calls(asm, at, plan, level_from, clock_driver: clock_driver, songs: songs, effects: effects.positive?) if calls?(memory)
               emit_line(asm, at, plan)
               emit_set_line(asm, at, plan)
               emit_begin(asm, at, plan, clock_driver: clock_driver)
@@ -703,6 +727,142 @@ module VBlank
               asm.move(:w, asm.imm(mode1_word(false)), asm.abs_l(Console::GenesisHardware::VDP_CONTROL))
               asm.move_to_sr(asm.post(M68000::SP))
               asm.movem_pop(:l, :d0, :d1, :d2, :a0, :a1)
+              asm.rts
+            end
+
+            # What a game asks for with `this_frame: true` starts at the call, as the old sound
+            # does: rt_music_play_now, rt_music_play_from_list_now and rt_sfx_play_now come
+            # here with the routine to run in A0 and its D0 and D1.
+            #
+            # The interrupts are held off from before the look at the beam to the end. A wake
+            # between the queue's drain and the start would hear the sound first and move it
+            # on a wake late. First the wakes whose moments have passed are played, those the
+            # line interrupt has not come round to and those of the blank, which has none. Then
+            # what the pass asked before the call is applied, in order, and the routine starts
+            # the sound at the music volume set now. The next wake plays its second step.
+            def emit_calls(asm, at, plan, level_from, clock_driver:, songs:, effects:)
+              names = songs ? CALL_ROUTINES.first(2) : []
+              names += CALL_ROUTINES.last(1) if effects
+              return if names.empty?
+
+              names.each do |name|
+                asm.label(name)
+                asm.lea(asm.abs_l("#{name}#{HERE}"), asm.a(0))
+                asm.bra("rt_wakes_call")
+              end
+              h = Console::GenesisHardware
+              asm.label("rt_wakes_call")
+              asm.movem_push(:l, :d0, :d1, :a0)
+              asm.label("rt_wakes_call_held")
+              asm.move_from_sr(asm.pre(M68000::SP))
+              asm.ori_to_sr(Frame::INTERRUPTS_OFF_BITS)
+              # A blank whose interrupt has not been taken yet is let in first, so that the
+              # wakes' places are of the frame the beam is in.
+              asm.move(:w, asm.abs_l(h::VDP_CONTROL), asm.d(0))
+              asm.and(:w, asm.imm(VERTICAL_INTERRUPT_PENDING), asm.d(0))
+              asm.branch(:eq, "rt_wakes_call_now")
+              asm.move_to_sr(asm.post(M68000::SP))
+              asm.bra("rt_wakes_call_held")
+              # Where the call is heard from: the emulator reads when the processor gets here
+              # (SoundClock).
+              asm.label("rt_wakes_call_now")
+              asm.tst(:w, at.call(STARTED))
+              asm.branch(:eq, "rt_wakes_call_due_done")
+              emit_serve_passed(asm, at, plan)
+              asm.label("rt_wakes_call_due_done")
+              # What the call logs is the game's own and no wake's (DIRECT).
+              asm.move(:w, asm.imm(1), at.call(DIRECT))
+              asm.jsr(asm.abs_l("rt_clock_driver_publish_early")) if clock_driver
+              asm.jsr(asm.abs_l("rt_wakes_drain"))
+              # The volume set by now goes with the call: the wakes after it play at it too.
+              asm.move(:l, asm.abs_l(level_from), at.call(LEVEL)) if level_from
+              # The routine and what it was handed, from under the status.
+              asm.move(:l, asm.disp(M68000::SP, 2), asm.d(0))
+              asm.move(:l, asm.disp(M68000::SP, 6), asm.d(1))
+              asm.movea(:l, asm.disp(M68000::SP, 10), asm.a(0))
+              asm.jsr(asm.ind(0))
+              asm.clr(:w, at.call(DIRECT))
+              # Where the start is over, interrupts still held off (SoundClock).
+              asm.label("rt_wakes_call_returns")
+              asm.move_to_sr(asm.post(M68000::SP))
+              asm.movem_pop(:l, :d0, :d1, :a0)
+              asm.rts
+
+              emit_call_counts(asm, at, plan) if songs
+            end
+
+            # Every wake whose moment is at or before the start of the line the beam is on, from
+            # the current frame's blank, played. Uses every wake register.
+            #
+            # The counter jumps back part way down the blank, so six of its values each name two
+            # lines. A wake must never be played before its moment, so on one of those the routine
+            # waits until the counter has left them, at most COUNTER_JUMP * 2 lines.
+            #
+            # A look can find the next frame begun, its blank's interrupt held off: the wakes'
+            # places are still of the frame before. Then the interrupt is let in and the look
+            # taken again. On the blank's first line the counter can move before the interrupt is
+            # raised, so that line is waited out too.
+            def emit_serve_passed(asm, at, plan)
+              asm.movem_push(:l, *WAKE_REGISTERS)
+              asm.label("rt_wakes_call_serve")
+              asm.move(:b, asm.abs_l(Console::GenesisHardware::VDP_COUNTER), asm.d(0))
+              asm.cmp(:b, asm.imm(BLANK_COUNTER), asm.d(0))
+              asm.branch(:eq, "rt_wakes_call_serve")
+              asm.sub(:b, asm.imm(BLANK_COUNTER + COUNTER_JUMPS_AT), asm.d(0))
+              asm.cmp(:b, asm.imm(COUNTER_JUMP), asm.d(0))
+              asm.branch(:cs, "rt_wakes_call_serve")
+              asm.moveq(0, asm.d(0))
+              # The read the line is taken from, labelled for the checked run (SoundClock).
+              asm.label("rt_wakes_call_read")
+              asm.move(:b, asm.abs_l(Console::GenesisHardware::VDP_COUNTER), asm.d(0))
+              # Whether the blank was held off is asked after the read, so that a frame begun
+              # between the two is seen.
+              asm.move(:w, asm.abs_l(Console::GenesisHardware::VDP_CONTROL), asm.d(1))
+              asm.and(:w, asm.imm(VERTICAL_INTERRUPT_PENDING), asm.d(1))
+              asm.branch(:ne, "rt_wakes_call_blank_held")
+              asm.sub(:b, asm.imm(BLANK_COUNTER), asm.d(0))
+              asm.branch(:eq, "rt_wakes_call_serve")
+              asm.branch(:cs, "rt_wakes_call_in_picture")
+              asm.cmp(:b, asm.imm(COUNTER_JUMPS_AT), asm.d(0))
+              asm.branch(:cs, "rt_wakes_call_line")
+              # The counter may have reached one of the doubtful values since the look above.
+              asm.cmp(:b, asm.imm(COUNTER_JUMPS_AT + COUNTER_JUMP), asm.d(0))
+              asm.branch(:cs, "rt_wakes_call_serve")
+              asm.add(:w, asm.imm(COUNTER_JUMP), asm.d(0))
+              asm.bra("rt_wakes_call_line")
+              asm.label("rt_wakes_call_in_picture")
+              asm.add(:b, asm.imm(BLANK_COUNTER), asm.d(0))
+              asm.add(:w, asm.imm(BLANK_LINES), asm.d(0))
+              asm.label("rt_wakes_call_line")
+              asm.mulu(asm.imm(plan.units), asm.d(0))
+              asm.cmp(:l, at.call(NEXT), asm.d(0))
+              asm.branch(:lt, "rt_wakes_call_served")
+              asm.jsr(asm.abs_l("rt_music_wake"))
+              asm.add(:l, asm.imm(wake_units(plan)), at.call(NEXT))
+              asm.bra("rt_wakes_call_serve")
+              asm.label("rt_wakes_call_blank_held")
+              asm.move_to_sr(asm.imm(Frame::INTERRUPTS_ON))
+              asm.ori_to_sr(Frame::INTERRUPTS_OFF_BITS)
+              asm.bra("rt_wakes_call_serve")
+              asm.label("rt_wakes_call_served")
+              asm.jsr(asm.abs_l("rt_wakes_set_line"))
+              asm.movem_pop(:l, *WAKE_REGISTERS)
+            end
+
+            # rt_wakes_call_counts, after a song started at its call plays its first frame: the
+            # song's count half a step on (IR::Tunes.call_start_count,
+            # Reference::Player#set_counts_at_call).
+            def emit_call_counts(asm, at, plan)
+              asm.label("rt_wakes_call_counts")
+              asm.clr(:w, at.call(WALKED))
+              asm.jsr(asm.abs_l("rt_wakes_song_step"))
+              asm.lsr(:l, 1, asm.d(0))
+              asm.cmp(:l, asm.imm(IR::Tunes::CLOCK_MODULUS - 1), asm.d(0))
+              asm.branch(:ls, "rt_wakes_call_count_fits")
+              asm.move(:l, asm.imm(IR::Tunes::CLOCK_MODULUS - 1), asm.d(0))
+              asm.label("rt_wakes_call_count_fits")
+              asm.move(:w, asm.d(0), at.call(SONG_COUNT))
+              asm.clr(:w, at.call(SONG_SHARE))
               asm.rts
             end
 

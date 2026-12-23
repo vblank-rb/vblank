@@ -81,7 +81,41 @@ module VBlank
           def prepare_interpreter(interpreter)
             super
             interpreter.recording_calls_heard_at_wake if z80_plays_samples?
+            calls = call_moments
+            interpreter.move_sound_calls(calls) unless calls.empty?
             interpreter
+          end
+
+          # The moment each request with `this_frame: true` was made at, in the order made and in
+          # the interpreter's frames: the start of the line the call last read, up to which it
+          # played the wakes due. Nil for one made before the wakes' clock started, which the
+          # interpreter makes at the blank that starts its pass.
+          def call_moments
+            clock = sound_clock or return []
+            first = clock.blank_cycles.first
+            line = Console::GENESIS.cycles_a_line
+            lines_a_frame = Console::GENESIS.cycles_a_frame / line
+            calls(clock).map do |call|
+              next if first.nil? || call.heard < first
+
+              1 + Rational((call.heard / line) - (first / line), lines_a_frame)
+            end
+          end
+
+          # A call the cartridge made: the clock it was entered at, the clock of the look its
+          # moment is taken from, and the clock it returned at, nil for one the run stopped in.
+          Call = Data.define(:entered, :heard, :returned)
+
+          def calls(clock)
+            found = []
+            clock.arrivals.each do |arrival|
+              case arrival.kind
+              when :calling then found << Call.new(arrival.cycle, arrival.cycle, nil)
+              when :call_read then found[-1] = found.last.with(heard: arrival.cycle)
+              when :call_returns then found[-1] = found.last.with(returned: arrival.cycle)
+              end
+            end
+            found
           end
 
           # Each entry the interpreter's wakes made, held to the wake it came from
@@ -128,7 +162,22 @@ module VBlank
               ends = numbers[moment] && (z80_plays? ? z80_wake_end_cycle(numbers[moment]) : order.wake_end_cycle(numbers[moment]))
               ends ? on_axis.(ends) - moment : 0
             end
-            self.class.wake_moments_difference(@interpreter_timed_sounds, made, latest: latest, ran_to: ran_to)
+            self.class.wake_moments_difference(@interpreter_timed_sounds, made, latest: latest, ran_to: ran_to,
+                                                                                calls: call_spans(on_axis))
+          end
+
+          # Each call's moment on the interpreter's axis, as #call_moments puts it, to how long
+          # after it the cartridge's call was entered and returned. Calls with one moment are one
+          # span, and one the run stopped in has no end.
+          def call_spans(on_axis)
+            call_moments.zip(calls(sound_clock)).each_with_object({}) do |(moment, call), spans|
+              next unless moment
+
+              key = (moment * Console::GENESIS.cycles_a_frame).to_r
+              from = on_axis.(call.entered) - key
+              to = call.returned ? on_axis.(call.returned) - key : Float::INFINITY
+              spans[key] = spans.key?(key) ? ([spans[key].begin, from].min..[spans[key].end, to].max) : (from..to)
+            end
           end
 
           # The console's clock as the Z80 returned from wake +number+, or nil where it had not.

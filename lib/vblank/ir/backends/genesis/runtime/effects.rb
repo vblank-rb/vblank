@@ -222,7 +222,7 @@ module VBlank
               # Where the Z80 plays the sounds (ClockEffects) the 68000 has nothing to do for it.
               ClockDriver.plays_songs? ? asm.rts : asm.jmp(asm.abs_l("rt_sfx_request"))
 
-              asm.label("rt_sfx_play_now")
+              asm.label(Wakes.here_label(memory, "rt_sfx_play_now"))
               asm.jsr(asm.abs_l("rt_sfx_request"))
               asm.tst(:w, asm.d(0))
               asm.branch(:ne, "rt_sfx_play_now_asked")

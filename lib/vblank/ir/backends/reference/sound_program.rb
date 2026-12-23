@@ -34,7 +34,7 @@ module VBlank
         # A song or effect the game asked for `this_frame: true`, with the requests it holds and the
         # moment it plays at, kept until the blank wakes before that moment have run
         # (SoundProgram#play_here).
-        HereCall = Data.define(:frame, :moment, :plain, :stamped, :block)
+        HereCall = Data.define(:frame, :moment, :plain, :stamped, :level, :block)
 
         # ...and that request with the stamp it is picked up by: its row's, or its pass's end.
         SoundRequest = Data.define(:kind, :order, :details, :stamp)
@@ -236,11 +236,11 @@ module VBlank
           # that kept its requests on a list until the blank (the Color's) changes the timer at the
           # same moment, so taking the change up at this call would play the wakes between the call
           # and the blank on a clock the cartridge has not changed to yet.
-          def play_here(frame, moved = @call_moves.shift, with_requests: true, &block)
+          def play_here(frame, moved = @call_moves.shift, with_requests: true, level: nil, &block)
             @own.concat(@log.take_untimed)
             moment = moved ? [@timeline.blank(moved), @timeline.blank(frame)].max : @timeline.blank(frame)
             plain, @plain = with_requests ? @plain.partition { |sent| sent.kind != :clock } : [[], @plain]
-            call = HereCall.new(frame: frame, moment: moment, plain: plain, stamped: with_requests ? @requests.dup : [], block: block)
+            call = HereCall.new(frame: frame, moment: moment, plain: plain, stamped: with_requests ? @requests.dup : [], level: level, block: block)
             if moment < @timeline.blank(frame + 1)
               run_call(call)
             else
@@ -256,10 +256,10 @@ module VBlank
           end
 
           # Every call still waiting, played: the pass ended or the run stopped.
-          def flush_calls
+          def flush_calls(wakes: true)
             calls = @calls_here
             @calls_here = []
-            calls.each { |call| run_call(call) }
+            calls.each { |call| run_call(call, wakes: wakes) }
           end
 
           # The pass from blank +started+ to blank +ended+ is over: its plain requests and the
@@ -277,7 +277,7 @@ module VBlank
           # fault, and its end is taken to be at blank +ended+. Its requests are stamped as its end
           # would stamp them, and the game's own sound it made is played: no wake comes after it.
           def finish_run(frame, ended = frame + 1)
-            flush_calls
+            flush_calls(wakes: false) # no wake of the pass it stops in is played
             end_pass(frame, ended)
             own, @requests = @requests.partition { |request| request.kind == :own_sound }
             own.sort_by { |request| [request.stamp, request.order] }.each { |request| pick_up(request) }
@@ -457,10 +457,14 @@ module VBlank
 
           # A call played: the requests it holds that no wake has picked up are picked up, then the
           # block plays what it asked, all timed at the call's moment.
-          def run_call(call)
+          def run_call(call, wakes: true)
+            # A call is heard after every wake of the timer up to its moment.
+            run_timer_wakes(@timeline.wakes_through(call.moment)) if wakes && @timeline.timer? && !@timeline.switching?
             held = call.stamped.select { |request| @requests.delete(request) }
             here = Stamp.new(moment: call.moment, rank: ROW_RANK)
             (call.plain + held).sort_by(&:order).each { |request| pick_up(request, at: here) }
+            # The volume the call was made with, which the wakes after it play at.
+            @level = call.level unless call.level.nil?
             call.block.call
             time_logged(here, Wake.blank(call.frame))
           end
