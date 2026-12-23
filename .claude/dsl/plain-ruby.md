@@ -11,7 +11,7 @@ write the game another way.
 **`PLAIN_RUBY.md` at the repository's root is the published account of this page**, for game authors.
 It is short: Ruby just works, and a tight list shows what does not. Each refused example in it is built
 by `test/all/vblank/test_plain_ruby_guide.rb`, which fails if one builds or if its message is not the
-one quoted. A change to plain Ruby updates `PLAIN_RUBY.md` in the same commit.
+one quoted. `.claude/rules/dsl-reference.md` says when a change edits `PLAIN_RUBY.md`.
 
 **Every plain-Ruby form is held to Ruby's own answer** by `test/all/vblank/dsl/test_plain_ruby_answers.rb`
 (runner `test/ruby_answers.rb`): each case runs as plain Ruby and as the game on every lowering, and
