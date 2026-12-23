@@ -1,9 +1,9 @@
 # VBlank
 
-A Ruby DSL for building Game Boy Advance cartridges, aimed at someone who knows Ruby
-and is not assumed to know the hardware. So the language here has two halves — the
-words a game author writes, and the words the framework uses about itself — and where
-the hardware has a name for a thing, the half an author reads prefers the plain one.
+A Ruby DSL for building games for the Game Boy Advance and other classic consoles, aimed at
+someone who knows Ruby and is not assumed to know the hardware. So the language here has two
+halves — the words a game author writes, and the words the framework uses about itself — and
+where the hardware has a name for a thing, the half an author reads prefers the plain one.
 
 ## What an author writes
 
@@ -14,7 +14,7 @@ _Avoid_: command, API method, primitive
 
 **Handle**:
 The object a verb hands back so later code can name what it made — a `Value`, a
-`Sprite`, a `Pool`. A handle is how an author refers to a thing, never how the thing
+`Sprite`, a `Background`. A handle is how an author refers to a thing, never how the thing
 works.
 _Avoid_: reference, wrapper, proxy
 
@@ -62,20 +62,15 @@ as one piece.
 _Avoid_: tilemap layer, BG, tile layer
 
 **Pool**:
-Many of one component that has named fields and behaves — bullets, enemies, particles —
-sized once at its worst moment.
+What an Array of Structs builds as, when game code puts things in it and takes them out:
+bullets, enemies, particles. An author writes the Array and never names a pool. It has room
+for a set number of things, chosen when the game is built.
 _Avoid_: object pool, entity array, parallel lists
 
 **Fraction**:
-A number that carries halves and quarters, made by writing a Float (`var :px, 3.5`). Every
-handle and every operation on it keeps the fraction; the author never says how fine it is.
+A number that carries halves and quarters, made by writing a Float (`x = 3.5`). Every
+operation on it keeps the fraction; the author never says how fine it is.
 _Avoid_: fixed point, Q16.16, scaled integer, fraction_bits
-
-**Estimate hint**:
-`estimate: { usually: N }` on a list, pool, loop, branch or stretched column — what a
-normal frame does, as an author once said it for a cost estimate that is gone. A game that
-still writes one is warned and plays the same; nothing reads it.
-_Avoid_: annotation, pragma
 
 **Effect pack**:
 A bundle of verbs (and the guardrails for their footguns) built only from public verbs,
@@ -125,8 +120,8 @@ _Avoid_: platform (that is what a lowering targets), adapter, driver
 
 **Lowering**:
 Turning a program into code for one platform. Everything machine-specific lives here and
-never in the IR. There are three: the GBA lowering, the native lowering and the JavaScript
-lowering.
+never in the IR. Each console has one, and so does each build for a computer: C, JavaScript
+and Ruby.
 _Avoid_: codegen, compiling, emitting
 
 **Lowering plan**:
@@ -241,10 +236,10 @@ agreement, as opposed to the fixture's coverage.
 _Avoid_: parity test, cross-check
 
 **Lowering run**:
-One play of the whole test suite for one lowering. `rake test` is a run for each: the GBA
-lowering's (the interpreter, with the cartridge checked in the emulator) and the native
-lowering's (the game as C). Every test plays on both, except a test of one lowering's own
-output; a test that needs the cartridge skips on the native run, saying why.
+One play of the test suite for one lowering, such as `rake test:lowering:gba`. The GBA
+lowering's plays each game on the interpreter and checks the cartridge in the emulator; every
+other plays its own build of the game and checks it against the interpreter. The folder a test
+sits in says which runs play it.
 _Avoid_: test pass, suite mode
 
 **Checked run**:
