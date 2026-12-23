@@ -25,6 +25,22 @@ Each bar counts the target's hardware features, checked against its documentatio
 
 Every game says which consoles it is for, and a build makes a cartridge for each one. What a console cannot do is refused at build time, in plain words, so a game either plays the same there or does not build.
 
+## Install
+
+You need Ruby 4.1 or later. While 4.1 is not released, use its preview: with [mise](https://mise.jdx.dev), type `mise use ruby@4.1.0-preview2` in the folder you work in. VBlank is not on rubygems.org yet, so it is built from its source:
+
+```bash
+brew install mgba sdl3                     # on a Mac
+git clone --depth 1 https://github.com/vblank-rb/vblank.git
+cd vblank
+gem build vblank.gemspec
+gem install ./vblank-*.gem                 # builds the emulators: a minute or more
+cd ..
+vblank new pong                            # a game of your own, in pong/
+```
+
+On Debian or Ubuntu, the first line is `sudo apt install build-essential libmgba-dev libsdl3-dev`. `vblank new` writes a whole project, with an example game to replace, a test and a README that says what to type next. The project's Gemfile gets VBlank from GitHub by itself, so the copy you cloned can then be deleted.
+
 ## A first game
 
 ```ruby
@@ -111,19 +127,19 @@ Every file in [`examples/`](examples/) is a complete game or demo that teaches o
 
 ## Using it in a game
 
-VBlank is one gem. Add it to a game's Gemfile:
+VBlank is one gem. `vblank new` writes a Gemfile that names it. To add it to a game you have, write this in the game's Gemfile:
 
 ```ruby
 gem "vblank", git: "https://github.com/vblank-rb/vblank.git"
 ```
 
-Building a cartridge needs only Ruby. Checking or measuring one runs it in an emulator, and the emulators ship inside the gem: installing it builds them where the machine has a C compiler and the emulator's library. Where it cannot, the install still finishes, and the first check that needs an emulator says what is missing and how to fix it (install the tools, then `gem pristine vblank`).
+Building a cartridge needs only Ruby 4.1 or later. Checking or measuring one runs it in an emulator, and the emulators ship inside the gem: installing it builds them where the machine has a C compiler and the emulator's library. Where it cannot, the install still finishes, and the first check that needs an emulator says what is missing and how to fix it (install the tools, then `gem pristine vblank`).
 
 | To… | you need |
 |---|---|
 | build a cartridge, or run a game in the interpreter | Ruby |
 | build a web page, or `vblank run --browser` | Ruby, and a browser to play it |
-| play a game in a window, `vblank run` | SDL3, and `gem "fiddle"` in the game's Gemfile |
+| play a game in a window, `vblank run` | SDL3 |
 | build a program for a computer | zig 0.17 |
 | import a picture from a PNG | ImageMagick (`.aseprite` files are read in Ruby) |
 | test a game as JavaScript | node 18 or later |
