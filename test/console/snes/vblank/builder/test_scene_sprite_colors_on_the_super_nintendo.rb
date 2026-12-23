@@ -30,8 +30,8 @@ class TestSceneSpriteColorsOnTheSuperNintendo < Minitest::Test
   MANY_PLAYER_LISTS = (21..27).to_a.freeze # The same, players enough to fill the sprites' tiles
   LEADER_LIST = 28 # A list the stage's walker and the demo's first player share
 
-  private def program(&block)
-    b = Builder.new
+  private def program(frame_sync: :auto, &block)
+    b = Builder.new(options: VBlank::Cartridge::Options.new(frame_sync: frame_sync))
     b.instance_eval(&block)
     b.finalize_program
     b.program
@@ -361,9 +361,9 @@ class TestSceneSpriteColorsOnTheSuperNintendo < Minitest::Test
   STAGE_LIST = 3 # The list whose colours, last place first, the stage's walker is drawn in (#stage_list)
   STAGE_PICTURE_LISTS = (3..9).to_a.freeze # The lists of the stage's own seven pictures
 
-  # A sprite declared `draw_with:` a list is drawn with it from power-on, so shown from another block
-  # before its declaration runs it shows that list, never its own colours, and the cartridge agrees
-  # with the interpreter on that first frame too.
+  # A sprite declared `draw_with:` a list is drawn with it from power-on. So one declared hidden
+  # in a scene's setup and shown by another block, before its scene has run, comes up in that list,
+  # never in its own colours, and the cartridge agrees with the interpreter on that first frame too.
   def test_a_sprite_shown_from_another_block_first_shows_the_list_it_is_declared_with
     prog = players_of_one_pose_set(repeated: true, stage_list: :shown_first)
 
@@ -373,6 +373,29 @@ class TestSceneSpriteColorsOnTheSuperNintendo < Minitest::Test
   end
 
   SHOWN_FIRST_SPOT = [176, 64].freeze # Where the stage's walker stands when the demo shows it first
+
+  # The same for a sprite whose own line has not run yet. The stage's body waits two frames before
+  # the line, in a game that places its waits itself, and the sprite those frames show is in the
+  # list's colour already.
+  def test_a_sprite_is_drawn_with_the_list_it_is_declared_with_before_its_line_runs
+    prog = program(frame_sync: :manual) do
+      screen :tiled
+      colors :calm, [:transparent, :green]
+      colors :hurt, [:transparent, :red]
+      image(:ship, width: 8, height: 8, colors: :calm, places: Array.new(64, 1))
+      state = var :state, 0
+      scene(:stage) do
+        wait_vblank
+        wait_vblank
+        sprite :ship, at: [40, 40], draw_with: :hurt
+      end
+      game_loop { call({ 0 => :stage }, number: :state) }
+    end
+
+    shown = (1..4).map { |frames| shown_by(prog, frames).pixel(44, 44) }
+
+    assert_equal [Color.resolve(:red)] * 4, shown, "never in the ship's own green"
+  end
 
   # The stage walker's list: STAGE_LIST's colours, last place first. Its colours are all in the set
   # of the stage's first picture, in other places, so a copy made by colour finds them there with
