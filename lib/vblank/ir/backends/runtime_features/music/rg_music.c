@@ -1336,6 +1336,7 @@ static void blank_wake(void) {
 #define EFFECT_STEP (rg_game_effects[3])
 #define CLOCK_MODULUS 65536
 static int32_t song_count, song_share, effect_count, effect_share;
+static int32_t kept_step = -1; /* what the song last played added a wake, -1 before any */
 
 /* The count after one wake adding +step+, or its share; how many times it came round, the ticks the
  * wake walks. */
@@ -1362,6 +1363,14 @@ static int32_t song_step(void) {
   return step;
 }
 
+/* What the one count of songs and effects adds on a wake (`effects_tempo: :song`): the playing
+ * song's step, or the last one while none plays, as a driver with one tempo variable does. Before
+ * any song it is the effects' own. */
+static int32_t shared_step(void) {
+  if (playing >= 0) kept_step = song_step();
+  return kept_step >= 0 ? kept_step : EFFECT_STEP;
+}
+
 /* The song picked up started, and the two counts stepped (Reference::Player#step_tempo_counts):
  * how many times the song's came round, and the effects'. Nothing comes round while the music is at
  * volume 0 under SILENT_MUSIC_STOPS_TICKS. */
@@ -1374,8 +1383,12 @@ static void step_tempo_counts(int32_t *song_ticks, int32_t *effects_ticks) {
   *song_ticks = *effects_ticks = 0;
   if (SILENT_MUSIC_STOPS_TICKS && level_picked == 0) return;
 
+  if (EFFECTS_ON_TUNE_TEMPO) {
+    *song_ticks = *effects_ticks = tempo_stepped(&song_count, &song_share, shared_step());
+    return;
+  }
   *song_ticks = tempo_stepped(&song_count, &song_share, playing >= 0 ? song_step() : 0);
-  *effects_ticks = EFFECTS_ON_TUNE_TEMPO ? *song_ticks : tempo_stepped(&effect_count, &effect_share, EFFECT_STEP);
+  *effects_ticks = tempo_stepped(&effect_count, &effect_share, EFFECT_STEP);
 }
 
 /* The effects that start on this wake, into effect_asked_now (Reference::Player#effects_starting):
@@ -1685,7 +1698,7 @@ enum {
   MUSIC_AT_WANTED, MUSIC_AT_PLAYING, MUSIC_AT_ENDED, MUSIC_AT_STOPS, MUSIC_AT_STOPS_SEEN, MUSIC_AT_HELD,
   MUSIC_AT_SONG_FRAME, MUSIC_AT_LEVEL, MUSIC_AT_HOLDING_COUNT, MUSIC_AT_HOLDER_COUNT, MUSIC_AT_NEXT_WAKE,
   MUSIC_AT_WOKEN, MUSIC_AT_SONG_COUNT, MUSIC_AT_SONG_SHARE, MUSIC_AT_EFFECT_COUNT, MUSIC_AT_EFFECT_SHARE,
-  MUSIC_AT_WALKED, MUSIC_AT_LEVEL_PICKED, MUSIC_AT_REQUEST_COUNT, MUSIC_AT_REQUESTS_SENT, MUSIC_AT_SONG_END, MUSIC_AT_LOOP_FRACTION, MUSIC_AT_VOICES_TAKEN, MUSIC_AT_LOOP_PHASE,
+  MUSIC_AT_WALKED, MUSIC_AT_LEVEL_PICKED, MUSIC_AT_REQUEST_COUNT, MUSIC_AT_REQUESTS_SENT, MUSIC_AT_SONG_END, MUSIC_AT_LOOP_FRACTION, MUSIC_AT_VOICES_TAKEN, MUSIC_AT_LOOP_PHASE, MUSIC_AT_KEPT_STEP,
   MUSIC_STATE_NUMBERS,
 };
 
@@ -1706,7 +1719,7 @@ static void rg_music_visit_sound_state(void) {
   int64_t general[MUSIC_STATE_NUMBERS] = {wanted,       playing,    ended,       stops,         stops_seen,   music_held, song_frame,
                                           level,        holding_count, holder_count, next_wake,  woken,        song_count, song_share,
                                           effect_count, effect_share, walked,      level_picked, request_count, requests_sent,
-                                          song_end,     loop_fraction, voices_taken, loop_phase};
+                                          song_end,     loop_fraction, voices_taken, loop_phase, kept_step};
   rg_state_numbers("music", general, MUSIC_STATE_NUMBERS);
   if (general[MUSIC_AT_WANTED] < -1 || general[MUSIC_AT_WANTED] >= SONG_COUNT || general[MUSIC_AT_PLAYING] < -1 || general[MUSIC_AT_PLAYING] >= SONG_COUNT || general[MUSIC_AT_ENDED] < -1 ||
       general[MUSIC_AT_ENDED] >= SONG_COUNT || general[MUSIC_AT_HOLDING_COUNT] < 0 || general[MUSIC_AT_HOLDING_COUNT] > PARTS_MOST || general[MUSIC_AT_HOLDER_COUNT] < 0 || general[MUSIC_AT_HOLDER_COUNT] > RG_NOISE_VOICE ||
@@ -1723,6 +1736,7 @@ static void rg_music_visit_sound_state(void) {
   request_count = (int32_t)general[MUSIC_AT_REQUEST_COUNT], requests_sent = (int32_t)general[MUSIC_AT_REQUESTS_SENT];
   song_end = (int32_t)general[MUSIC_AT_SONG_END], loop_fraction = (int32_t)general[MUSIC_AT_LOOP_FRACTION], voices_taken = (int32_t)general[MUSIC_AT_VOICES_TAKEN];
   loop_phase = (int32_t)general[MUSIC_AT_LOOP_PHASE];
+  kept_step = (int32_t)general[MUSIC_AT_KEPT_STEP];
   make_request_room(request_count);
 
   /* The playing tune's parts, read again from the song, each from where the image says. */

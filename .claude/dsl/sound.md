@@ -68,7 +68,8 @@ repeats, up to 65536 in a game (`super-nintendo.md`, `songs`).
   sixty times a second. A sound
   effect's tempo is one for every effect of the game and below the wake rate, or the build says so, and an effect
   whose tempo changes is refused. `effects_tempo:` is `:own` (the effects at their Scores' tempo) or `:song` (every
-  effect at the tempo of the song playing, and not at all while none plays); `tick_count_at_song_start:` is where a
+  effect at the tempo of the song playing. While no song plays, the effects stay at the last song's tempo. Before the
+  first song, they are at their own tempo); `tick_count_at_song_start:` is where a
   song's start sets the count the effects tick on (the one count of songs and effects under `:song`, the effects' own
   under `:own`), a share of a tick from 0 up to 1: until the count next comes round it adds that share each wake, so
   a byte of $FF (`255/256r`) gives a tick on the wake that starts the song.

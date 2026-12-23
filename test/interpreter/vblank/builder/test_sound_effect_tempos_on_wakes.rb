@@ -19,10 +19,11 @@ class TestSoundEffectTemposOnWakes < Minitest::Test
   TICKS_A_BEAT = 24
 
   # The wakes each first note lasted before effects of one tempo were laid out on the wakes, for
-  # each habit of the count a game can name.
+  # each habit of the count a game can name. On the song's tempo the count also runs before the
+  # first song, at the effects' own, so it stands one wake's step further on than the others.
   WAKES_OF_A_NAMED_COUNT = {
     { silent_music_stops_ticks: true } => [10, 8, 6, 4, 1, 19, 17, 15, 12, 10, 8],
-    { effects_tempo: :song } => [11, 9, 7, 5, 2, 20, 18, 16, 13, 11, 9],
+    { effects_tempo: :song } => [10, 8, 6, 4, 1, 19, 17, 15, 12, 10, 8],
     { tick_count_at_song_start: 1 / 2r } => [12, 10, 8, 6, 3, 1, 19, 17, 14, 12, 10],
     { effects_start: :on_next_tick } => [20, 20, 20, 20, 20, 20, 20, 19, 20, 20, 20],
   }.freeze

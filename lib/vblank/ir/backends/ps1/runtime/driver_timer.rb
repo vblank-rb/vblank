@@ -69,6 +69,7 @@ module VBlank
             END_FRAME = "rt timer end frame" # The blank that ended the last pass served
             SONG_COUNT = "rt timer song count" # In 65536ths of a tick, then what a song's start has it add
             SONG_SHARE = "rt timer song share"
+            KEPT_STEP = "rt timer kept step" # The last song's step, nought before any
             EFFECT_COUNT = "rt timer effect count"
             EFFECT_SHARE = "rt timer effect share"
             SONG_TICK = "rt timer song tick" # 1 when this wake is a tick of the song's
@@ -109,8 +110,9 @@ module VBlank
 
             # +stamps_calls+ for a game that asks for a sound with `this_frame: true`, which keeps
             # the row it stamped last (CALL_ROW) and takes in what such a request needs.
-            def reserve(memory, stamps_calls: false)
+            def reserve(memory, stamps_calls: false, keeps_step: false)
               PLACES.each { |name| memory.reserve(name, 4) }
+              memory.reserve(KEPT_STEP, 4) if keeps_step
               memory.reserve(CALL_ROW, 4) if stamps_calls
               memory.reserve(SONG_BY_PASS, Frame::STEPS_KEPT * 2)
             end
@@ -833,6 +835,7 @@ module VBlank
                 asm.beq(:t0, :zero, "rt_timer_wake_counted")
               end
               asm.jal("rt_timer_song_step") # t2 = the song's step
+              emit_keep_song_step(asm, at, plan) if plan.on_song_tempo
               emit_stepped(asm, at, SONG_COUNT, SONG_SHARE, SONG_TICK, "song")
               if plan.on_song_tempo
                 asm.lw(:t0, at.call(SONG_TICK), :gp)
@@ -918,6 +921,21 @@ module VBlank
               asm.sw(:t1, at.call(tick), :gp) # the ticks that came round
               asm.sw(:zero, at.call(share), :gp)
               asm.label("rt_timer_#{which}_stepped")
+            end
+
+            # With one count for songs and effects (`effects_tempo: :song`), t2 is kept while a song
+            # plays, and is the kept step while none does: the last song's, and the effects' own
+            # before any (Reference::Player#step_shared_count).
+            def emit_keep_song_step(asm, at, plan)
+              asm.lw(:t0, at.call(Music::PLAYING), :gp)
+              asm.bne(:t0, :zero, "rt_timer_keep_step")
+              asm.lw(:t2, at.call(KEPT_STEP), :gp)
+              asm.bne(:t2, :zero, "rt_timer_step_kept")
+              asm.li(:t2, plan.effect_step)
+              asm.b("rt_timer_step_kept")
+              asm.label("rt_timer_keep_step")
+              asm.sw(:t2, at.call(KEPT_STEP), :gp)
+              asm.label("rt_timer_step_kept")
             end
 
             # rt_timer_song_step: t2 = what the playing song's count adds a wake, at the tempo of

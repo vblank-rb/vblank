@@ -71,6 +71,7 @@ module VBlank
           SONG_SHARE = :__driver_song_share      # ...and what a song's start has it add instead
           EFFECT_COUNT = :__driver_effect_count
           EFFECT_SHARE = :__driver_effect_share
+          KEPT_STEP = :__driver_kept_step        # The last song's step, nought before any
           SONG_TICK = :__driver_song_tick        # Not nought when this wake is a tick of the song's
           EFFECT_TICK = :__driver_effect_tick    # ...and of the effects'
           WALKED = :__driver_walked              # The tick of the song walked last

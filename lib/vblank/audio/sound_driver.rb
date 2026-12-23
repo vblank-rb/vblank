@@ -22,7 +22,9 @@ module VBlank
     #   whole length, whatever rate is named, unless a setting names a count (#names_effect_count?, where they
     #   are listed): the one count then runs free.
     # - +effects_tempo+: `:own`, the effects at their own Scores' tempo, or `:song`, every effect at the
-    #   tempo of the song playing, and not at all while none plays.
+    #   tempo of the song playing. While none plays, after a stop or the end of a song that plays
+    #   once, they stay at the last song's tempo, as a driver with one tempo variable does. Before
+    #   any song they are at their own.
     # - +tick_count_at_song_start+: where a song's start sets the count the effects tick on, a share of a
     #   tick from 0 up to 1 (255/256r is a count of $FF out of $100): the one count of the songs and the
     #   effects under `effects_tempo: :song`, and the effects' own under `:own`. It adds that share each wake

@@ -63,10 +63,12 @@ module VBlank
 
             # +timer+ for a game whose sound driver names one, whose requests carry their moment
             # (DriverTimer).
-            def reserve(memory, timer: false, stamps_calls: false)
+            def reserve(memory, timer: false, stamps_calls: false, keeps_step: false)
               [QUEUED, LOCK, ENDING, STARTED, DONE, LEVEL, OWN_STATE].each { |name| memory.reserve(name, 4) }
               memory.reserve(QUEUE, timer ? DriverTimer::MOST_REQUESTS * DriverTimer::REQUEST_BYTES : MOST_REQUESTS * REQUEST_BYTES)
-              DriverTimer.reserve(memory, stamps_calls: stamps_calls) if timer
+              return unless timer
+
+              DriverTimer.reserve(memory, stamps_calls: stamps_calls, keeps_step: keeps_step)
             end
 
             def emit(asm, memory, songs:, samples:, effects:, level_from: nil, timer: nil)

@@ -1819,6 +1819,10 @@ module VBlank
                   spc.label(kept)
                   spc.data_bytes([0])
                 end
+                if timer.on_song_tempo
+                  spc.label("song_kept") # the number of the song last played, nought before any
+                  spc.data_bytes([0])
+                end
                 if timer.song_steps
                   spc.label("song_steps_low")
                   spc.data_bytes(timer.song_steps.map { |step| step & 0xFF })
@@ -2316,7 +2320,12 @@ module VBlank
               effects = IR::Tunes.effects(program)
               return nil if songs.all? { |song| effects.include?(song.name) }
 
-              [0] + songs.map { |song| IR::Tunes.song_wake_steps(song, rate).first.last }
+              # The first is for no song: nothing, or with `effects_tempo: :song` the effects' own
+              # step, which the count adds before any song (a whole count does not fit, and is
+              # nought here).
+              own = IR::Tunes.effect_tempo_step(program).to_i
+              none = IR::Tunes.effects_on_tune_tempo?(program) ? own % IR::Tunes::CLOCK_MODULUS : 0
+              [none] + songs.map { |song| IR::Tunes.song_wake_steps(song, rate).first.last }
             end
 
             # The LanesAt of +songs+ (CompactSongs) laid out from +origin+; nil where no song has a
@@ -4383,6 +4392,20 @@ module VBlank
                   label "song_added_#{name}" if share
                 end
               end
+              # Before any song the count adds the effects' own step (the table's first). One of a
+              # whole count is past what the table holds, and ticks on every such wake: A, the
+              # wake's carry, made 1.
+              before_any_song = lambda do |name|
+                next if timer.effect_step < IR::Tunes::CLOCK_MODULUS
+
+                spc.instance_eval do
+                  cmp :y, imm(0)
+                  bne "song_played_#{name}"
+                  mov :a, imm(1)
+                  label "song_played_#{name}"
+                  cmp :a, imm(0) # the flags the carry left, back again
+                end
+              end
               spc.instance_eval do
                 label "song_count_stepped"
                 # The song playing once this wake's switch is made: the song asked for where the
@@ -4409,6 +4432,14 @@ module VBlank
                   jmp "song_count_silent"
                   label "song_count_runs"
                 end
+                # While none plays, the count goes on at the step of the song last played.
+                cmp :y, imm(0)
+                beq "song_count_none_playing"
+                mov abs("song_kept"), :y
+                bra "song_count_step_named"
+                label "song_count_none_playing"
+                mov :y, abs("song_kept")
+                label "song_count_step_named"
               end
               added.call("now")
               spc.instance_eval do
@@ -4421,6 +4452,9 @@ module VBlank
                 mov abs("song_count_high"), :a
                 mov :a, imm(0)
                 adc :a, imm(0)
+              end
+              before_any_song.call("now")
+              spc.instance_eval do
                 mov abs("song_tick"), :a
                 mov abs("effects_tick"), :a
                 if share
@@ -4441,6 +4475,9 @@ module VBlank
                 adc :a, abs("effects_added_high")
                 mov :a, imm(0)
                 adc :a, imm(0)
+              end
+              before_any_song.call("next")
+              spc.instance_eval do
                 mov abs("effects_next_tick"), :a
                 ret
               end

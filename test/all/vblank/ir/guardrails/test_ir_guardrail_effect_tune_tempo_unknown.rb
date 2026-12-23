@@ -13,7 +13,8 @@ class TestEffectTuneTempoUnknownGuardrail < Minitest::Test
     program(song(:"sfx.a", total_frames: 4, events: [[0, 880]], timer_rate: Rational(50), interrupt_rate: Rational(250, 3),
                            on_tune_tempo: on_tune_tempo),
             song(:tune, total_frames: 4, events: [[0, 440]], tick_rate: tune_tick_rate),
-            sound_effect_list(:sfx, [:"sfx.a"]))
+            sound_effect_list(:sfx, [:"sfx.a"]),
+            play_song(:tune))
   end
 
   def test_a_song_with_no_one_tempo_stops_the_build

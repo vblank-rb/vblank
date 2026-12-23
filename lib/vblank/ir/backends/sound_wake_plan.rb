@@ -33,9 +33,12 @@ module VBlank
 
           # Must a runtime with 16-bit words keep the steps longer? A game whose wakes walk
           # several ticks must, and so must one with a song step of exactly a tick: that is
-          # 65536, which is nought in 16 bits and would never come round.
+          # 65536, which is nought in 16 bits and would never come round. With
+          # `effects_tempo: :song` the effects' own step is what the shared count adds before any
+          # song, so it is one too.
           def wide_steps?
             multiple_ticks_per_wake? ||
+              (on_song_tempo && effect_step == IR::Tunes::CLOCK_MODULUS) ||
               song_steps.any? { |stretches| stretches.any? { |_, step| step == IR::Tunes::CLOCK_MODULUS } }
           end
         end

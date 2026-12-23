@@ -784,6 +784,7 @@ module VBlank
             @requests&.emit_setup
             @own_sounds&.emit_setup
             @driver&.emit_setup
+            emit_setup_kept_step
           end
 
           # The sound program's part of the screen's interrupt: the program's frame on the blank
@@ -1634,6 +1635,7 @@ module VBlank
               e.emit_branch(:bcond, counted, cond: :eq)
             end
             emit_song_wake_step
+            emit_keep_song_step if @driver_facts.on_song_tempo
             emit_step_tempo_count(DriverTimer::SONG_COUNT, DriverTimer::SONG_SHARE, DriverTimer::SONG_TICK)
             if @driver_facts.on_song_tempo
               @primitives.load_var(ACC, DriverTimer::SONG_TICK)
@@ -1643,6 +1645,35 @@ module VBlank
               emit_step_tempo_count(DriverTimer::EFFECT_COUNT, DriverTimer::EFFECT_SHARE, DriverTimer::EFFECT_TICK)
             end
             e.place_label(counted)
+          end
+
+          # No song has played yet, in the one game that keeps the last one's step.
+          def emit_setup_kept_step
+            return unless @driver && @driver_facts.on_song_tempo
+
+            @emitter.emit(ASM.load_immediate(ACC, 0))
+            @primitives.store_var(ACC, DriverTimer::KEPT_STEP)
+          end
+
+          # With one count for songs and effects (`effects_tempo: :song`), r2 = the playing song's
+          # step, kept for the wakes where none plays, or else the one kept: the last song's, and
+          # the effects' own before any (Reference::Player#step_shared_count).
+          def emit_keep_song_step
+            e = @emitter
+            playing = e.gensym
+            stepped = e.gensym
+            @primitives.load_var(ACC, MUSIC_PLAYING)
+            e.emit(ASM.cmp_imm(ACC, 0))
+            e.emit_branch(:bcond, playing, cond: :ne)
+            @primitives.load_var(ACC, DriverTimer::KEPT_STEP)
+            e.emit(ASM.mov_reg(2, ACC))
+            e.emit(ASM.cmp_imm(2, 0))
+            e.emit_branch(:bcond, stepped, cond: :ne)
+            e.emit(ASM.load_immediate(2, @driver_facts.effect_step))
+            e.emit_branch(:b, stepped)
+            e.place_label(playing)
+            @primitives.store_var(2, DriverTimer::KEPT_STEP)
+            e.place_label(stepped)
           end
 
           # r2 = what the playing song's count adds a wake, at the tempo of the tick it walked

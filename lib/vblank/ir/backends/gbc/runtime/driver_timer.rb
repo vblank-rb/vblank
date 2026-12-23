@@ -297,6 +297,7 @@ module VBlank
             SONG_SHARE = "rt timer song share"
             EFFECT_COUNT = "rt timer effect count"
             EFFECT_SHARE = "rt timer effect share"
+            KEPT_STEP = "rt timer kept step" # 3 bytes: the last song's step, nought before any
             SONG_TICK = "rt timer song tick" # Not nought while the tick being walked is one of the song's
             EFFECT_TICK = "rt timer effect tick" # ...and of the effects'
             SONG_LEFT = "rt timer song left" # How many of the song's ticks this wake has still to walk
@@ -386,6 +387,7 @@ module VBlank
                 LIST => (plan.request_room + (rows_apart?(plan) ? ROW_ROOM : 0)) * REQUEST_BYTES }
                 .merge(plan.switching ? CLOCK_MEMORY : {})
                 .merge(plan.walks_several ? { Music::QUIET_TICKS => 2 } : {})
+                .merge(plan.on_song_tempo ? { KEPT_STEP => 3 } : {})
                 .merge(rows_apart?(plan) ? ROW_MEMORY : {})
                                                            .merge(plan.stamps_calls && plan.uses_line_interrupt ? { CALL_BESIDE_ROWS => 1 } : {})
                                                            .merge(plan.stamps_calls ? { CALL_STAMP => 3 } : {})
@@ -414,6 +416,7 @@ module VBlank
                 .merge(plan.driver ? { STARTED => 1, WALKED => 2 } : {})
                 .merge(plan.counts ? COUNT_MEMORY : {})
                 .merge(plan.walks_several ? { Music::QUIET_TICKS => 2 } : {})
+                .merge(plan.on_song_tempo ? { KEPT_STEP => 3 } : {})
                 .each { |name, bytes| memory.reserve(name, bytes) }
             end
 
@@ -1613,6 +1616,7 @@ module VBlank
             def emit_counts(asm, memory, plan)
               asm.label("rt_timer_step_counts")
               asm.call("rt_timer_song_step") # DE = the song's step
+              emit_keep_song_step(asm, memory, plan) if plan.on_song_tempo
               emit_stepped(asm, memory, SONG_COUNT, SONG_SHARE, SONG_TICK, "song")
               if plan.on_song_tempo
                 asm.load(:a, [memory[SONG_TICK]])
@@ -1632,6 +1636,35 @@ module VBlank
                 end
               end
               emit_song_step(asm, memory, plan)
+            end
+
+            # With one count for songs and effects (`effects_tempo: :song`), DE and C are kept while
+            # a song plays, and are the kept ones while none does: the last song's, and the effects'
+            # own step before any (Reference::Player#step_shared_count).
+            def emit_keep_song_step(asm, memory, plan)
+              kept = memory[KEPT_STEP]
+              asm.load(:a, [memory[Music::PLAYING]])
+              asm.and_a(:a)
+              asm.jump_relative(:nz, "rt_timer_keep_step")
+              asm.load(:a, [kept])
+              asm.load(:e, :a)
+              asm.load(:a, [kept + 1])
+              asm.load(:d, :a)
+              asm.load(:a, [kept + 2])
+              asm.load(:c, :a)
+              asm.or_a(:d)
+              asm.or_a(:e)
+              asm.jump_relative(:nz, "rt_timer_step_kept")
+              emit_load_step(asm, plan.effect_step)
+              asm.jump_relative("rt_timer_step_kept")
+              asm.label("rt_timer_keep_step")
+              asm.load(:a, :e)
+              asm.load([kept], :a)
+              asm.load(:a, :d)
+              asm.load([kept + 1], :a)
+              asm.load(:a, :c)
+              asm.load([kept + 2], :a)
+              asm.label("rt_timer_step_kept")
             end
 
             # The count at +count+ moved on DE, or on +share+ where a song's start set one, and

@@ -63,6 +63,7 @@ module VBlank
             APPLY = "rt wakes apply" # 1 while the next blank's work is to apply the queue: the blank that ends a pass
             STOP_FROM = "rt wakes stop from" # How many entries the sound log held as the game stopped
             SONG_COUNT = "rt wakes song count" # The song's tempo count, in 65536ths of a tick
+            KEPT_STEP = "rt wakes kept step" # The last song's step, nought before any
             SONG_SHARE = "rt wakes song share" # What the count adds each wake until it comes round after a song's start, or nought
             SONG_TICK = "rt wakes song tick" # 1 when this wake is a tick of the song's
             WALKED = "rt wakes walked" # The song's tick walked last (nought before the first)
@@ -174,6 +175,7 @@ module VBlank
             def reserve(memory, plan, effects:, level:)
               [SONG_COUNT, SONG_SHARE, SONG_TICK, WALKED, QUEUED, APPLYING].each { |name| memory.reserve(name, 2) }
               memory.reserve(NEXT, 4)
+              memory.reserve(KEPT_STEP, 4) if plan.on_song_tempo
               [NEXT_LINE, STARTED, ENDING, PENDING, APPLY, DIRECT, STOP_FROM].each { |name| memory.reserve(name, 2) }
               memory.reserve(QUEUE, MOST_REQUESTS * ENTRY_BYTES)
               memory.reserve(LEVEL, 4) if level
@@ -785,14 +787,30 @@ module VBlank
               asm.rts
             end
 
+            # With one count for songs and effects (`effects_tempo: :song`), D0 is kept while a song
+            # plays, and is the kept step while none does: the last song's, and the effects' own
+            # before any (Reference::Player#step_shared_count). Its upper word is nought either way.
+            def emit_keep_song_step(asm, at, plan)
+              asm.tst(:w, at.call(Music::PLAYING))
+              asm.branch(:ne, "rt_wake_keep_step")
+              asm.move(:l, at.call(KEPT_STEP), asm.d(0))
+              asm.branch(:ne, "rt_wake_step_kept")
+              asm.move(:l, asm.imm(plan.effect_step), asm.d(0))
+              asm.bra("rt_wake_step_kept")
+              asm.label("rt_wake_keep_step")
+              asm.move(:l, asm.d(0), at.call(KEPT_STEP))
+              asm.label("rt_wake_step_kept")
+            end
+
             # The song's count moved on a wake (Reference::Player::TempoCount#stepped): the step, or
             # what the song's start left to add until the count comes round, added; a carry past
             # 65536ths is a tick.
             def emit_song_count(asm, at, plan)
-              return emit_song_count_of_ticks(asm, at) if plan.wide_steps?
+              return emit_song_count_of_ticks(asm, at, plan) if plan.wide_steps?
 
               asm.clr(:w, at.call(SONG_TICK))
               asm.jsr(asm.abs_l("rt_wakes_song_step"))
+              emit_keep_song_step(asm, at, plan) if plan.on_song_tempo
               asm.move(:w, at.call(SONG_SHARE), asm.d(1))
               asm.branch(:eq, "rt_wake_song_added")
               asm.move(:w, asm.d(1), asm.d(0))
@@ -813,8 +831,9 @@ module VBlank
 
             # ...for a game with a song step of a whole tick or more (Plan#wide_steps?): the step is
             # a long, and SONG_TICK is how many times the count came round (the sum's high word).
-            def emit_song_count_of_ticks(asm, at)
+            def emit_song_count_of_ticks(asm, at, plan)
               asm.jsr(asm.abs_l("rt_wakes_song_step"))
+              emit_keep_song_step(asm, at, plan) if plan.on_song_tempo
               asm.move(:w, at.call(SONG_SHARE), asm.d(1))
               asm.branch(:eq, "rt_wake_song_added")
               asm.moveq(0, asm.d(0))

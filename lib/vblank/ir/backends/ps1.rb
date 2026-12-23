@@ -139,6 +139,7 @@ module VBlank
                                   songs: songs, follows_level: follows_level, effects: effects, timer: !timer.nil?,
                                   effects_at_once: timer&.effects_at_once,
                                   stamps_calls: !timer.nil? && Lowering::Sound.asks_this_frame?(program),
+                                  keeps_step: !timer.nil? && timer.on_song_tempo,
                                   holds_music: Lowering::Sound.holds_music?(program),
                                   notes: { wobbles: Music.wobbles?(program), steps_shapes: Music.steps_shapes?(program),
                                            swells: Music.swells_under_level?(program), slides: Music.slides?(program) },

@@ -16,7 +16,7 @@ module VBlank
         # there. The build stops and names the song.
         #
         #--
-        # IR::Tunes.tune_tempo_step is nought for such a song, the same as for no song at all.
+        # IR::Tunes.tune_tempo_step is nought for such a song.
         #++
         class EffectTuneTempoUnknown
           NAME = :effect_tune_tempo_unknown

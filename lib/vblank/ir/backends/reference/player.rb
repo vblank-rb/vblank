@@ -114,7 +114,10 @@ module VBlank
           end
 
           # Count on the timer clock, as +counting+ (TimerCounting) says, rather than once a blank.
-          def count_on_timer(counting) = @timer = counting
+          def count_on_timer(counting)
+            @timer = counting
+            @kept_step = counting.effect_step
+          end
 
           # The name of the tune the player is on, or nil for none. It takes up what the program
           # named at the next frame, and drops a tune that played once on the frame after its end.
@@ -334,11 +337,21 @@ module VBlank
             end
             return [0, 0] if @timer.silent_stops_ticks && level&.zero?
 
+            return step_shared_count if @timer.effects_on_song_tempo
+
             @song_count, song_ticks = @song_count.stepped(@playing ? song_step : 0)
-            return [song_ticks, song_ticks] if @timer.effects_on_song_tempo
 
             @effect_count, effects_ticks = @effect_count.stepped(@timer.effect_step)
             [song_ticks, effects_ticks]
+          end
+
+          # The one count of songs and effects (`effects_tempo: :song`): it adds the playing song's
+          # step, and keeps adding the last one while none plays, as a driver with one tempo
+          # variable does. Before any song that is the effects' own step.
+          def step_shared_count
+            @kept_step = song_step if @playing
+            @song_count, ticks = @song_count.stepped(@kept_step)
+            [ticks, ticks]
           end
 
           # What the song playing's count adds a wake: the step of the stretch of its tempo that the tick it

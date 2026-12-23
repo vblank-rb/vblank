@@ -130,6 +130,7 @@ def rg_music_setup
   @rg_walked = -1
   @rg_song_tempo = RgTempoCount.new(0, 0)
   @rg_effects_tempo = RgTempoCount.new(0, 0)
+  @rg_kept_step = -1 # what the song last played added a wake, -1 before any
   @rg_requests = []
   @rg_requests_sent = 0
 end
@@ -1039,6 +1040,13 @@ def rg_song_step
   step
 end
 
+# What the one count of songs and effects adds on a wake (`effects_tempo: :song`): the playing
+# song's step, or the last one while none plays. Before any song it is the effects' own.
+def rg_shared_step
+  @rg_kept_step = rg_song_step if @rg_playing >= 0
+  @rg_kept_step >= 0 ? @rg_kept_step : rg_effect_step
+end
+
 def rg_step_tempo_counts
   started = rg_switch_to_wanted_song && @rg_playing >= 0
   at_start = rg_effect_count_at_song_start
@@ -1048,8 +1056,10 @@ def rg_step_tempo_counts
   end
   return [0, 0] if rg_silent_music_stops_ticks? && @rg_level_picked.zero?
 
+  return [rg_tempo_stepped(@rg_song_tempo, rg_shared_step)] * 2 if rg_effects_on_tune_tempo?
+
   song_ticks = rg_tempo_stepped(@rg_song_tempo, @rg_playing >= 0 ? rg_song_step : 0)
-  [song_ticks, rg_effects_on_tune_tempo? ? song_ticks : rg_tempo_stepped(@rg_effects_tempo, rg_effect_step)]
+  [song_ticks, rg_tempo_stepped(@rg_effects_tempo, rg_effect_step)]
 end
 
 def rg_mark_effects_starting(effects_tick)
@@ -1327,7 +1337,7 @@ RG_EFFECT_STATE_NUMBERS = 6 + RG_PARTS_MOST
 RgMusicFields = Data.define(:wanted, :playing, :ended, :stops, :stops_seen, :held, :song_frame, :level, :held_notes,
                            :held_voices, :next_wake, :woken, :song_count, :song_share, :effect_count, :effect_share,
                            :walked, :level_picked, :requests, :requests_sent,
-                           :song_end, :loop_fraction, :voices_taken, :loop_phase)
+                           :song_end, :loop_fraction, :voices_taken, :loop_phase, :kept_step)
 
 # "music.requests", one a request kept for a wake (rg_music.c's sound_request).
 RgRequestFields = Data.define(:kind, :value, :rank, :order, :at)
@@ -1348,7 +1358,7 @@ def rg_music_visit_sound_state
                                      walked: @rg_walked, level_picked: @rg_level_picked, requests: @rg_requests.length,
                                      requests_sent: @rg_requests_sent,
                                      song_end: @rg_song_end, loop_fraction: @rg_loop_fraction, voices_taken: @rg_voices_taken,
-                                     loop_phase: @rg_loop_phase
+                                     loop_phase: @rg_loop_phase, kept_step: @rg_kept_step
                                    ))
   songs = (-1...rg_song_count)
   unless [fields.wanted, fields.playing, fields.ended].all? { |song| songs.cover?(song) } &&
@@ -1376,6 +1386,7 @@ def rg_music_visit_sound_state
   @rg_loop_fraction = fields.loop_fraction
   @rg_voices_taken = fields.voices_taken
   @rg_loop_phase = fields.loop_phase
+  @rg_kept_step = fields.kept_step
   rg_visit_part_walks
   rg_visit_held_notes(fields.held_notes)
   rg_visit_music_voices(fields.held_voices)

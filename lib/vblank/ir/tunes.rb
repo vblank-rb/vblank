@@ -638,8 +638,13 @@ module VBlank
         (share.tick_count_at_song_start * CLOCK_MODULUS).floor if share
       end
 
-      # Do the effects count their tempo at the tempo of the song playing (Audio::Score's +on_tune_tempo+)?
-      def effects_on_tune_tempo?(program) = program.walk.any? { |node| node.kind == :song && node.on_tune_tempo }
+      # Do the effects count their tempo at the tempo of the song playing (Audio::Score's
+      # +on_tune_tempo+), or of the last one while none plays? A game that never starts a song has
+      # only the effects' own tempo to count at, as one with `effects_tempo: :own` does.
+      def effects_on_tune_tempo?(program)
+        program.walk.any? { |node| node.kind == :song && node.on_tune_tempo } &&
+          program.walk.any? { |node| %i[play_song play_from_list].include?(node.kind) }
+      end
 
       # What a driver's tempo count adds on each interrupt while +song+ plays, with the effects on
       # its tempo (#effects_on_tune_tempo?): the song's ticks a second over the interrupt's, in
