@@ -235,6 +235,27 @@ class TestNewProject < Minitest::Test
     end
   end
 
+  # The name does not choose the game. Each file that a person or their AI reads first says, near
+  # its top, that the game there is an example to replace.
+  def test_the_project_says_its_game_is_an_example_to_replace
+    project("checkers") do |folder, _out, _dir|
+      %w[README.md AGENTS.md checkers.rb].each do |file|
+        top = File.read(File.join(folder, file)).lines.first(14).join
+
+        assert_match(/example/i, top, file)
+        assert_match(/replace/i, top, file)
+      end
+    end
+  end
+
+  def test_the_help_and_the_command_list_say_the_game_is_an_example
+    help, = Open3.capture2e(RUBY, BIN, "new", "--help")
+    list, = Open3.capture2e(RUBY, BIN, "help")
+
+    assert_match(/NAME sets only the names of the files and the title/, help.split("\n\n")[1].tr("\n", " "))
+    assert_match(/Start a new project, with a small example\s+game to replace with your own\./, list)
+  end
+
   def test_the_help_says_why_the_default_is_two_consoles
     out, status = Open3.capture2e(RUBY, BIN, "new", "--help")
 

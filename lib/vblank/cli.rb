@@ -303,7 +303,8 @@ module VBlank
       Usage: vblank COMMAND [options]
 
       Make a game:
-        vblank new NAME              Start a new game in the folder NAME.
+        vblank new NAME              Start a new project, with a small example
+                                       game to replace with your own.
         vblank build GAME_FILE       Build a cartridge for each console, a
                                        program for this computer, or a web page.
         vblank slices GAME_FILE      List the slices: smaller builds of the game
@@ -1479,13 +1480,18 @@ module VBlank
                          "#{inspected.map { |each| each.description.extension }.join(' or ')} file."
     end
 
-    desc "new NAME", "Start a new game in the folder NAME"
+    desc "new NAME", "Start a new project, with a small example game to replace with your own"
     help_page "new", <<~TEXT
       Usage: vblank new NAME [options]
 
-      Start a new game. vblank new writes the folder NAME with a small game that
-      runs, a test for it, and the files that build it. It writes README.md for
-      you and AGENTS.md for an AI that helps you. It does not run git.
+      Start a new project. NAME sets only the names of the files and the title.
+      It does not set the kind of game. The project has a small example game, a
+      ball and a paddle, so that something runs at once. Replace it with your own
+      game. vblank new checkers does not make a game of checkers.
+
+      vblank new writes the folder NAME with the example game, a test for it, and
+      the files that build it. It writes README.md for you and AGENTS.md for an AI
+      that helps you. It does not run git.
 
       The game is for the Game Boy Advance and the Game Boy Color, unless
       --consoles names other consoles. Each console that you name is one more to

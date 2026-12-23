@@ -52,7 +52,7 @@ Walk.write_if_main
 ```
 
 ```bash
-vblank new pong                            # start a new game in the folder pong/
+vblank new pong                            # a new project in pong/, with an example game
 vblank build walk.rb                       # walk.gba and walk.gbc, beside the game
 vblank build walk.rb --console gbc         # the Color's cartridge alone
 vblank build walk.rb --format=native       # a program for this computer

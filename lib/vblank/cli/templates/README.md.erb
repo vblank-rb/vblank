@@ -3,6 +3,11 @@
 A game made with [VBlank](https://vblank.app), which builds console games from Ruby.
 This game is for: <%= project.in_words(project.console_titles) %>.
 
+The game in `<%= project.game_file %>` is an example, a ball and a paddle, so that something
+runs at once. Replace it with your own game. In `<%= project.game_file %>`, keep the
+`VBlank.game` line and its `end`, and replace what is between them. Then change
+`<%= project.test_file %>` and `<%= project.script_file %>` too, because they are about the paddle.
+
 ## Set up
 
 You need Ruby 4.1 or later, a C compiler, and SDL3 for the window that the game
@@ -26,8 +31,8 @@ Gemfile. You can then play, build and test the game. `vblank film` and
     <%= bundle %>vblank build <%= project.game_file %>    # make <%= project.in_words(project.built_files) %>
     <%= bundle %>rake test<%= " " * (project.game_file.length + 8) %># run the test
 
-In the window, the arrow keys move the paddle. Hold X, which is the A button, to
-move it fast. Escape stops the game.
+In the example game, the arrow keys move the paddle. Hold X, which is the A button,
+to move it fast. Escape stops the game.
 
 ## See what your game is doing
 
@@ -70,7 +75,7 @@ keep a copy of a build before you change the game, then add it with `--beside`:
 
 ## What is here
 
-- `<%= project.game_file %>`: the game. Start here.
+- `<%= project.game_file %>`: the game. Start here, and replace the example.
 - `<%= project.test_file %>`: a test. It plays the game and reads its variables.
 - `<%= project.script_file %>`: the buttons for a play with nobody at the controls.
 <%- if agents -%>
