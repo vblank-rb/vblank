@@ -309,9 +309,13 @@ module VBlank
       # which the voice heard played a chip's noise generator. A generator's hiss is no recording,
       # and two right builds find it at different places in its course, so a note that sounds in
       # such a stretch has no pitch read and is listed as not compared.
+      #
+      # +power_on_click:+ says both recordings start as a console switches its sound on. Where each
+      # has a click at its very start, the two are that click and it is a pop at moment 0.
       def self.compare(expected, got, max_lag_seconds: MAX_LAG_SECONDS, gain_db: 0.0, hiss: false,
-                      pops: [], harmonics_to_hz: nil, silent_below_db: nil, recorded: false, generated: [[], []])
-        allowances = Allowances.new(gain_db, hiss, pops, harmonics_to_hz, silent_below_db, recorded, generated)
+                      pops: [], harmonics_to_hz: nil, silent_below_db: nil, recorded: false, generated: [[], []],
+                      power_on_click: false)
+        allowances = Allowances.new(gain_db, hiss, pops, harmonics_to_hz, silent_below_db, recorded, generated, power_on_click)
         new(expected, got, max_lag_seconds, allowances).result
       end
 
@@ -356,15 +360,17 @@ module VBlank
         # loudness shift the rough one by blocks. A refinement that goes past the most is not
         # believed, since the note it moved to may not be the same note.
         rough = lag_seconds(max_lag_seconds) || 0.0
-        @sides[0].pops_at(allowances.pops.map { |moment| moment - rough })
-        @sides[1].pops_at(allowances.pops)
+        pops = allowances.pops
+        pops += [0.0] if allowances.power_on_click && @sides.all?(&:click_at_start?)
+        @sides[0].pops_at(pops.map { |moment| moment - rough })
+        @sides[1].pops_at(pops)
         refined = lag_by_notes(rough)
         @lag = refined.abs <= max_lag_seconds ? refined : rough
         differences = []
         if @lag.abs > max_lag_seconds
           differences << Difference.new(at: 0.0, kind: :lag, expected: max_lag_seconds, got: @lag)
           @lag = 0.0
-          @sides[0].pops_at(allowances.pops)
+          @sides[0].pops_at(pops)
         end
         differences.concat(compare_onsets)
         differences.concat(compare_windows)
@@ -711,7 +717,8 @@ module VBlank
       # What a caller that knows the console says differs between its two recordings by the make of
       # what played them and not by the sound (SoundMatch.compare says each). Nothing here is
       # assumed.
-      Allowances = Data.define(:gain_db, :hiss, :pops, :harmonics_to_hz, :silent_below_db, :recorded, :generated)
+      Allowances = Data.define(:gain_db, :hiss, :pops, :harmonics_to_hz, :silent_below_db, :recorded, :generated,
+                               :power_on_click)
       private_constant :Allowances
 
       # One recording, read: its envelope, its note starts and the windows of it.
@@ -745,6 +752,12 @@ module VBlank
         # Where the note +span+ starts ends: where it falls silent, or the next note starts, or the
         # recording ends.
         def note_end(span) = span.stop || note_spans.find { |other| other.start > span.start }&.start || seconds
+
+        # Whether the recording begins with a sound that dies away at once.
+        def click_at_start?
+          levels = envelope.map { |value| decibels(value) }
+          sounding_at_start? && (levels[CLICK_BLOCKS] || levels.first) < levels.first - CLICK_DB
+        end
 
         # Whether the recording begins with sound in it that is not the click of a pop.
         def recording_at_start? = sounding_at_start? && !pop?(envelope.map { |value| decibels(value) }, 0)

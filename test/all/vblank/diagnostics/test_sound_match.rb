@@ -434,6 +434,19 @@ class TestSoundMatch < Minitest::Test
     assert_includes result.differences.map(&:kind), :transposed, result.report
   end
 
+  # The click a console makes as its sound switches on is in both recordings, and passed over; a
+  # click in one of the two alone is a note the other does not have.
+  def test_a_power_on_click_in_one_recording_alone_is_a_difference
+    one = a_recording(length: 0.3)
+    click = a_recording(length: 0.008)
+    quiet = recorded(once(one, at: 0.4))
+    clicked = recorded(once(one, at: 0.4).tap { |samples| click.each_with_index { |value, i| samples[i + 882] = value } })
+
+    assert_predicate SoundMatch.compare(clicked, clicked, recorded: true, power_on_click: true), :match?
+    refute_predicate SoundMatch.compare(quiet, clicked, recorded: true, power_on_click: true), :match?
+    refute_predicate SoundMatch.compare(clicked, quiet, recorded: true, power_on_click: true), :match?
+  end
+
   # A note the chip's noise generator plays is no recording, so its pitch is not read: it is listed.
   def test_a_note_the_noise_generator_plays_is_listed_and_not_judged
     ours = recorded(three_of_a_recording)

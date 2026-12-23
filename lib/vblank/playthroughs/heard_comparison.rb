@@ -213,7 +213,7 @@ module VBlank
                   [Side.of(played), Side.of(presses_led_in(tape, lead_ins[1]).play(second, lead_in: lead_ins[1]))]
                 end
         chosen = chosen_recording_voices(hearing, replays)
-        settings = chosen.empty? ? match : match.merge(recorded_settings(match, start))
+        settings = chosen.empty? ? match : match.merge(recorded_settings(start))
         compared = between(sides, settings, each_speaker: each_speaker, hiss: noise_only?(hearing)).with(hearing: hearing)
         compared = with_mixed_listed(compared, sides) if recordings_left_unread?(hearing, replays)
         return with_unjudged(compared, chosen, not_judged) if hearing
@@ -251,11 +251,9 @@ module VBlank
 
       # What a comparison of voices that play recordings is held to beyond the game's settings. From
       # power-on, the click a console makes as its sound switches on is a pop there, and so no note
-      # of the voice.
-      def self.recorded_settings(match, starting_after)
-        return { recorded: true } unless starting_after.nil? || starting_after.zero?
-
-        { recorded: true, pops: [*match[:pops], 0.0] }
+      # of the voice, where both cartridges make it.
+      def self.recorded_settings(starting_after)
+        { recorded: true, power_on_click: starting_after.nil? || starting_after.zero? }
       end
 
       # +compared+, of the recording voices +voices+, with a difference of its own where no stretch of them could be
@@ -291,7 +289,7 @@ module VBlank
           alone = replays.map { |replay| replay.side(tape, [voice], start) }
           silent = silent_voice_settings(console: replays.first.cartridge.console, starting_after: start)
           recorded = replays.all? { |replay| replay.voice_plays_recordings?(voice) }
-          settings = recorded ? match.merge(silent, recorded_settings(match, start)) : match.merge(silent)
+          settings = recorded ? match.merge(silent, recorded_settings(start)) : match.merge(silent)
           one = between(alone, settings, each_speaker: false, hiss: noise_voice?(voice))
           [voice, recorded ? with_unjudged(one, [voice], not_judged) : one]
         end
