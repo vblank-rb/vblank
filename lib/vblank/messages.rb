@@ -11,5 +11,6 @@ require_relative "messages/size_words"     # A number of bytes in a person's wor
 require_relative "messages/progress"       # What a build reports while it runs
 require_relative "messages/build_output"   # Where a build prints
 require_relative "messages/build_stopped"  # The first line of a build that stopped
+require_relative "messages/source_error"   # A mistake in a person's own file, with its line
 require_relative "messages/shown_path"      # How a line is named in a file handed to other people
 require_relative "messages/author_source"  # The first line outside the framework, to blame for a mistake

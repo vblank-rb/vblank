@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "did_you_mean"
-require "pathname"
 
 module VBlank
   module Diagnostics
@@ -9,28 +8,21 @@ module VBlank
     # the file and the line in the project, and what is wrong there, in place of Ruby's backtrace.
     #
     #   films/typo.rb line 2: nothing here is called `prats`. Did you mean `parts`? ...
-    class FilmFileError < ArgumentError
+    class FilmFileError < Messages::SourceError
       # Run the block, which runs code of the files +paths+ (full paths), and turn an error that
       # Ruby raised in one of them into a FilmFileError naming the file and the line. A build's own
       # error is told as the build tells it, and an error raised outside those files stays as it is.
       def self.naming_file_and_line(paths)
         yield
-      rescue VBlank::BuildError, Film::MissingTool, FilmFileError
+      rescue VBlank::BuildError, Film::MissingTool, Emulator::Missing, FilmFileError
         raise
       rescue SyntaxError => e
         raise unless paths.include?(e.path)
 
-        raise from_syntax_error(e)
+        raise from_syntax_error(e, hint: braces_hint(e.path, syntax_error_line(e)))
       rescue StandardError, ScriptError => e
         at = e.backtrace_locations&.find { |location| paths.include?(location.path) } or raise
         raise new(at.path, at.lineno, problem_in(e))
-      end
-
-      # Ruby gives the line in the message's first line, then the lines of the file round it.
-      def self.from_syntax_error(error)
-        line = error.message[/\A#{Regexp.escape(error.path)}:(\d+):/, 1].to_i
-        excerpt = error.message.lines.drop(1).join.chomp
-        new(error.path, line, "this line is not Ruby that can be read.\n#{excerpt}#{braces_hint(error.path, line)}")
       end
 
       # `side "ours" { ... }` is not Ruby: the braces go with the string. It is how a side with a
@@ -64,22 +56,7 @@ module VBlank
         "nothing here is called `#{name}`.#{" Did you mean `#{meant}`?" if meant} The words of " \
           "#{words::KIND} are #{words::WORDS[0...-1].join(', ')} and #{words::WORDS.last}."
       end
-      private_class_method :from_syntax_error, :braces_hint, :problem_in, :receiver_of, :unknown_word
-
-      attr_reader :path, :line, :problem
-
-      def initialize(path, line, problem)
-        @path = path
-        @line = line
-        @problem = problem
-        super("#{path} line #{line}: #{problem}")
-      end
-
-      # The same error with its file named from +folder+, as a person there would type it.
-      def relative_to(folder)
-        shown = Pathname(path).relative_path_from(Pathname(folder)).to_s
-        FilmFileError.new(shown, line, problem.gsub(path, shown))
-      end
+      private_class_method :braces_hint, :problem_in, :receiver_of, :unknown_word
     end
   end
 end

@@ -2130,12 +2130,14 @@ module VBlank
       raise Thor::Error, "I cannot find the bot file #{bot_file}." unless File.file?(path)
       return tape_bot(path) if File.extname(path) == ".tape"
 
-      bots = VBlank::Bots::Bot.collecting { load path }
+      bots = VBlank::Messages::SourceError.naming_syntax_errors do
+        VBlank::Bots::Bot.collecting { load path }
+      end
       return bots.first if bots.one?
 
       raise Thor::Error, "#{bot_file} says #{bots.size} bots, and a bot file says one. To fix this, " \
                          "write one `VBlank.bot \"name\", plays: \"game.rb\" do |game| ... end` in it."
-    rescue VBlank::BuildError => e
+    rescue VBlank::BuildError, VBlank::Messages::SourceError => e
       raise Thor::Error, e.message
     end
 
@@ -2618,7 +2620,7 @@ module VBlank
 
       @game_title = File.basename(game_file) # what a build that stops while the file loads is called
       VBlank.forget_registered_games!
-      load path
+      VBlank::Messages::SourceError.naming_syntax_errors { load path }
       game = VBlank.registered_games.last || raise(Thor::Error, <<~MSG.chomp)
         #{game_file} does not declare a game. Add:
           VBlank.game "NAME", consoles: %i[gba gbc] do
@@ -2627,6 +2629,8 @@ module VBlank
       MSG
       @game_title = game.title
       slice_of(game, game_file)
+    rescue VBlank::Messages::SourceError => e
+      raise Thor::Error, e.message
     rescue VBlank::BuildError => e
       # A build that stopped while the file loaded: show the plain-language reason, not a backtrace.
       raise build_stopped(e)

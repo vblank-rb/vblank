@@ -613,7 +613,7 @@ module VBlank
           raise Refused, "I cannot find the script file #{file}." unless File.file?(file)
 
           VBlank.forget_registered_playthroughs!
-          load File.expand_path(file)
+          Messages::SourceError.naming_syntax_errors { load File.expand_path(file) }
           VBlank.registered_playthroughs.tap do |declared|
             next unless declared.empty?
 
