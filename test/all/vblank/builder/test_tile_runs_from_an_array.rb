@@ -117,6 +117,26 @@ class TestTileRunsFromAnArray < Minitest::Test
     assert_match(/image :tag gets its pixels from an Array.*takes items out/m, refusal_of(cleared))
   end
 
+  # The game paints each by its name, so the two need names of their own.
+  def test_painted_tiles_and_a_painted_image_of_one_name_are_refused
+    game = VBlank.game("ONENAME", consoles: [game_console]) do
+      screen :tiled
+      colors :ink, %i[transparent white blue]
+      tiled = Array.new(32, 0x21, width: :byte)
+      shown = Array.new(32, 0x12, width: :byte)
+      box = tiles :box, from: tiled, count: 1, colors: :ink
+      tag = image :box, from: shown, width: 8, height: 8, colors: :ink
+      background :panel, tiles: :box, map: [[1]]
+      sprite :label, image: :box, at: [16, 16]
+      game_loop do
+        box.changed
+        tag.changed
+      end
+    end
+
+    assert_match(/tiles :box and image :box/, refusal_of(game))
+  end
+
   # The Array is checked again as the game starts, since setup can change it after `tiles`.
   def test_an_array_setup_changes_after_tiles_is_checked_again
     assert_match(/whole numbers from -128 to 255.*at .*\.rb:\d+/m, refusal_of(changed_in_setup { |pixels| pixels[0] = 1.5 }))

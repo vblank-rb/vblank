@@ -130,7 +130,8 @@ module VBlank
       # The run's place among the runs is settled as it is declared, which is where its mask
       # starts at nought — once for each mask, however many runs share it.
       # A run declared again — the same name in a second scene — keeps the place it has.
-      def register_tile_run(name)
+      def register_tile_run(name, what:)
+        refuse_tile_run_name_shared!(name, what)
         tile_runs_in_scene_setups << name if @scene_setup
         return if @tile_runs.include?(name)
 
@@ -140,6 +141,17 @@ module VBlank
 
         at_boot(Build.set(mask, Build.int(0)))
         ensure_var(mask)
+      end
+
+      # A run is copied by its name, so painted tiles and a painted image of one name would take
+      # each other's place, and neither would show.
+      def refuse_tile_run_name_shared!(name, what)
+        first = (@tile_run_kinds ||= {})[name] ||= what
+        return if first == what
+
+        raise ArgumentError, "The game has both tiles :#{name} and image :#{name}, and it paints both. It copies " \
+                             "what it paints by name, so each needs a name of its own. To fix this, give the image " \
+                             "another name, such as `:#{name}_picture`."
       end
 
       # A run the `initialize` of a scene class declares is copied as its scene comes up, as the list holds it then, and before that the
@@ -188,7 +200,7 @@ module VBlank
                                            colors_name: colors_name, console_format: own_form, held_in: held_in,
                                            tile_side: side))
         keep_array_pixels(node, array, name, what: "tiles", count: count * ((side / 8)**2), own_form: own_form)
-        register_tile_run(name)
+        register_tile_run(name, what: "tiles")
 
         tiles(name, images.each_with_index.to_h { |image, i| [i + 1, image] }.merge(tile_map))
         DSL::TileRun.new(self, name)
@@ -240,7 +252,7 @@ module VBlank
                                            width: width, height: height, colors_name: colors_name,
                                            console_format: own_form))
         keep_array_pixels(node, array, name, what: "image", count: (width / 8) * (height / 8), own_form: own_form)
-        register_tile_run(name)
+        register_tile_run(name, what: "image")
         DSL::TileRun.new(self, name)
       end
 
