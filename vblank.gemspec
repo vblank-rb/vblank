@@ -40,6 +40,9 @@ Gem::Specification.new do |spec|
                        Dir.glob("ruby-ps1-emulator/lib/**/*.rb") +
                        Dir.glob("ruby-ps1-emulator/ext/ruby_ps1_emulator_ext/*.{c,h,rb}") +
                        Dir.glob("ruby-ps1-emulator/core/*.{patch,md}") +
+                       # The pages a game author reads in the installed gem (`bundle show vblank`):
+                       # the plain Ruby guide, the DSL map and its pages.
+                       %w[PLAIN_RUBY.md .claude/rules/dsl-reference.md] + Dir.glob(".claude/dsl/*.md") +
                        %w[vblank.gemspec Rakefile LICENSE.md .rdoc_options]
   spec.bindir        = "bin"
   spec.executables   = ["vblank"]
