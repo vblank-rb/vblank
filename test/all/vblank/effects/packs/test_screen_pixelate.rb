@@ -19,7 +19,7 @@ class TestScreenPixelate < Minitest::Test
   private def painted_game(out_at: nil, in_at: nil, frames: nil, duration: nil)
     program do
       screen :bitmap
-      frame = var :frame, 0
+      frame = 0
       game_loop do
         clear_screen :black
         9.times { |i| fill_rect 3 + (i * 25), 5 + (i * 13), 14, 9, %i[red green blue][i % 3] }

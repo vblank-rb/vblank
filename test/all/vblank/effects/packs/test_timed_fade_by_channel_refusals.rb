@@ -12,7 +12,7 @@ class TestTimedFadeByChannelRefusals < Minitest::Test
       tiles :ground, "#" => :brick
       background :field, tiles: :ground, map: ["#" * 32] * 32
       layers :field, :ui
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         instance_exec(pass, &block)
@@ -136,7 +136,7 @@ class TestTimedFadeByChannelRefusals < Minitest::Test
   def test_a_plain_painted_screen_on_the_advance_is_refused_with_the_way_out
     program = VBlank.game("FADE", consoles: %i[gba]) do
       screen :bitmap
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         fade_out :white, by_channel: true if pass == 2

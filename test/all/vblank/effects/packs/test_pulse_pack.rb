@@ -29,7 +29,7 @@ module PulsePackGames
       background :field, tiles: :ground, map: Array.new(20, "#" * 30)
       block = sprite :block, at: [100, 60]
       pulse block, from: from, to: to, over: over
-      f = var :f, 0
+      f = 0
       game_loop do
         wait_vblank
         f += 1

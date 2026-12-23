@@ -25,8 +25,8 @@ class TestRedrawOnChange < Minitest::Test
       end
       clear_screen :black
 
-      n = var :n, 0
-      shown = var :shown, 0
+      n = 0
+      shown = 0
       bar = redraw_on_change(:bar) do
         fill_rect 0, 0, 240, 40, :black
         draw_rect_at 10, 10, 20, 20, :red
@@ -95,7 +95,7 @@ class TestRedrawOnChange < Minitest::Test
     prog = VBlank.game("NOREPAINT", consoles: [game_console]) do
       screen :bitmap
       clear_screen :black
-      n = var :n, 0
+      n = 0
       bar = redraw_on_change(:bar) { fill_rect 0, 0, 240, 40, :red }
       game_loop do
         n += 1

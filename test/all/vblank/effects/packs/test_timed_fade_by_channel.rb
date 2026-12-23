@@ -52,7 +52,7 @@ class TestTimedFadeByChannel < Minitest::Test
       image :brick, width: 8, height: 8, data: Array.new(64) { |i| rgb(*COLOURS[[(i % 8) / 2, 2].min]) }
       tiles :ground, "#" => :brick
       background :field, tiles: :ground, map: ["#" * 32] * 32
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         events.each { |at, said| instance_exec(&said) if pass == at }
@@ -328,12 +328,12 @@ class TestTimedFadeByChannel < Minitest::Test
         image :brick, width: 8, height: 8, data: Array.new(64, :red)
         tiles :ground, "#" => :brick
         background :field, tiles: :ground, map: ["#" * 32] * 32
-        level = var :level_seen, 0
-        pass = var :pass, 0
+        level_seen = 0
+        pass = 0
         game_loop do
           pass += 1
           fade_out :white, frames: 20, by_channel: by_channel if pass == 2
-          level = fade_level.to_i
+          level_seen = fade_level.to_i
         end
       end
       builder.finalize_program
