@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
-# The enemies — another part of the game, in its own file. An Array of Structs, which the
-# game keeps as a pool: one line says "up to this many of a thing with these fields", and
-# `each` runs the same behaviour over whichever are alive. Nothing here keeps parallel
-# arrays of positions and states that could fall out of step, because there is nothing to keep.
+# The enemies — another part of the game, in its own file. An Array of Structs: one line
+# says "up to this many of a thing with these fields", and `each` runs the same behaviour
+# over whichever are alive. Nothing here keeps parallel arrays of positions and states that
+# could fall out of step, because there is nothing to keep.
 #
 # They also FLAP, and turn to face the ship they are diving at. `drawn_as facing:` gives each
 # a picture per direction and a list of frames for each, and `rate:` says how fast to run
@@ -117,7 +117,7 @@ module Shmup
     end
 
     # The opening flock, spread across the screen. The playing scene calls it on its first frame and
-    # again after `start_over` empties the pool with the rest of the play: the console sets the
+    # again after `start_over` takes them all away with the rest of the play: the console sets the
     # sprites aside before the game starts and the game fills them as it plays.
     def spawn_flock
       LIVE.times { |i| @enemies << Enemy.new(36 + (i * 72), i * 52) }

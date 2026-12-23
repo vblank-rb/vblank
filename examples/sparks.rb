@@ -5,10 +5,10 @@
 # random column, each falling until it leaves the bottom and hands its slot back.
 #
 # It is the shape a bullet, enemy or particle game spends its frame in: many of one thing,
-# each with a few fields, walked every frame. They are an Array of Structs, which the game
-# keeps as a pool: a fixed number of slots, walked oldest first. A spark that has fallen off
-# the bottom is taken out, so a slot never leaks. On a bitmap screen nothing draws a spark on
-# its own, so the walk draws each as a two-pixel dot.
+# each with a few fields, walked every frame. They are an Array of Structs with room for a
+# fixed number, walked oldest first. A spark that has fallen off the bottom is taken out, so
+# its room is free again. On a bitmap screen nothing draws a spark on its own, so the walk
+# draws each as a two-pixel dot.
 #
 # Run it to build examples/sparks.gba:
 #   ruby examples/sparks.rb

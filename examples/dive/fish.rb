@@ -8,7 +8,7 @@
 # drawn and only the colours move: one picture in the console's sprite memory, and a
 # shoal of six species swimming in it.
 #
-# What makes it per-FISH rather than per-pool is that `draw_with` is said inside the walk
+# What makes it per-FISH rather than one for them all is that `draw_with` is said inside the walk
 # over the live ones, where each instance's own fields are in reach. `kind` is an ordinary
 # field the fish carries, so one line written once leaves six fish six colours — and the
 # choice rides in the sprite's own table entry, written with its position, so the colours

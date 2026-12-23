@@ -12,10 +12,9 @@
 # keeps no pixels of its own: half the sprite memory of a diver drawn both ways, and half
 # the art.
 #
-# The bubbles are an Array of Structs, which the game keeps as a pool: one line says "up to
-# this many of a thing with these fields", and a walk runs the same behaviour over whichever
-# are alive. They are in the same layer
-# as the diver, so they are under the water too — which is right, because they have not
+# The bubbles are an Array of Structs: one line says "up to this many of a thing with these
+# fields", and a walk runs the same behaviour over whichever are alive. They are in the same
+# layer as the diver, so they are under the water too — which is right, because they have not
 # reached the surface yet.
 module Dive
   class Diver
