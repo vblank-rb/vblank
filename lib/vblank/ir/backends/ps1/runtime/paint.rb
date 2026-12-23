@@ -315,8 +315,8 @@ module VBlank
               asm.addiu(:s3, :s3, -1)
               asm.bgtz(:s3, "rt_paint_numbers_piece")
               emit_numbers_camera_put_back(asm, at) if camera
-              # The copy sent, and drawn while the processor goes on: the blank waits for it before showing it
-              # (rt_paint_flip).
+              # The copy sent, and drawn while the processor goes on: it is waited for before it is
+              # shown (Frame#emit_show_pass).
               asm.jal("rt_draw_list_send")
               asm.li(:t0, 1)
               asm.sw(:t0, at.call(SHOWN_COPY_PENDING), :gp)
@@ -712,13 +712,6 @@ module VBlank
               asm.lw(:t1, at.call(SHOWN_COPY_PENDING), :gp)
               asm.beq(:t1, :zero, "rt_paint_screen_same")
               asm.sw(:zero, at.call(SHOWN_COPY_PENDING), :gp)
-              # The copy is drawn while the processor goes on (rt_paint_numbers_shown), so it is whole before it
-              # is shown. It is drawn long before the blank in all but a pass that ends at the blank.
-              asm.addiu(:sp, :sp, -4)
-              asm.sw(:ra, 0, :sp)
-              asm.jal("rt_draw_list_finish")
-              asm.lw(:ra, 0, :sp)
-              asm.addiu(:sp, :sp, 4)
               asm.lw(:t0, at.call(PASS_PAGE_Y), :gp)
               asm.b("rt_paint_show_t0")
             end
@@ -739,15 +732,6 @@ module VBlank
               asm.lw(:t1, at.call(SHOWN_COPY_PENDING), :gp)
               asm.beq(:t1, :zero, "rt_paint_screen_same")
               asm.sw(:zero, at.call(SHOWN_COPY_PENDING), :gp)
-              # A copy is drawn while the processor goes on, so it is whole before it is shown.
-              asm.lw(:t0, at.call(PASS_PAGE_X), :gp)
-              asm.beq(:t0, :zero, "rt_paint_camera_flip_drawn")
-              asm.addiu(:sp, :sp, -4)
-              asm.sw(:ra, 0, :sp)
-              asm.jal("rt_draw_list_finish")
-              asm.lw(:ra, 0, :sp)
-              asm.addiu(:sp, :sp, 4)
-              asm.label("rt_paint_camera_flip_drawn")
               asm.lw(:t3, at.call(PASS_PAGE_X), :gp)
               asm.lw(:t0, at.call(PASS_PAGE_Y), :gp)
               asm.b("rt_paint_show_t0")

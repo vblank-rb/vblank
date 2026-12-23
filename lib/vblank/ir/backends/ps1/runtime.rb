@@ -112,7 +112,8 @@ module VBlank
             DrawList.reserve_late(memory, held_back: ticks_paint_ahead)
             shown_by = Paint.shown_by(by_number: by_number, over_picture: over_picture, camera: camera)
             Boot.emit(asm, memory, main: main, counted: !count_at.nil?)
-            DrawList.emit(asm, memory, faces: faces, triangles: by_number, columns: columns)
+            DrawList.emit(asm, memory, faces: faces, triangles: by_number, columns: columns,
+                                      copies: !shown_by.nil?)
             Int32.emit(asm)
             Frame.emit(asm, memory, sound: sound, tiles: !tiled.nil?, shown_by: shown_by, ticks_paint_ahead: ticks_paint_ahead,
                                     crosses: tiled ? tiled.crosses : false, count_at: count_at)

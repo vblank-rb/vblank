@@ -149,7 +149,8 @@ module VBlank
                 emit_ticks_on_next_page(asm, memory, crosses, shown_by)
                 emit_show_owed(asm, memory, sound, shown_by)
               end
-              emit_show_pass(asm, at, count_at && count_place(count_at), column: memory.reserved?(Paint::SHOWN_PAGE_X))
+              emit_show_pass(asm, at, count_at && count_place(count_at), column: memory.reserved?(Paint::SHOWN_PAGE_X),
+                                                                        copied: !shown_by.nil?, sound: sound)
               emit_read_buttons(asm, memory, at)
               emit_stopping(asm, at, tiles, shown_by, sound, crosses)
             end
@@ -273,9 +274,10 @@ module VBlank
               # A screen drawn from tiles is drawn whole once the pass, its timers' routines too, has placed
               # everything, as the interpreter's picture of the pass has it.
               asm.jal("rt_tiles_draw") if tiles
-              # The pass's drawing commands sent and drawn (Runtime::DrawList), before it counts as ended:
-              # its picture is whole by the time it is shown or read back. A screen drawn by number is shown
-              # from a copy the chip makes after them, which is whole before it is shown (Paint's rt_paint_flip).
+              # The pass's drawing commands sent and drawn (Runtime::DrawList), before it counts as
+              # ended: its picture is whole by the time it is shown or read back. A screen drawn by
+              # number is shown from a copy the chip makes after them, which is whole before it is
+              # shown (#emit_show_pass).
               asm.jal("rt_draw_list_finish") unless shown_by == "rt_paint_numbers_shown"
               asm.label("rt_wait_published")
               # The page this pass drew, kept where a reader finds it while the game waits: the pages
@@ -469,18 +471,25 @@ module VBlank
             # rt_show_pass: the pass on the screen, and SHOWN saying so. The first time, the picture is
             # still off, and it comes on in the blank after.
             #
+            # A screen shown from a copy (+copied+, Paint.shown_by) has the chip still copying
+            # as the pass ends, and the page changes only in the blank. A copy not drawn by the
+            # blank is waited for, the pass is taken to end where it is drawn, and it is shown
+            # at the blank after. The wait is here rather than where the copy is made, so a
+            # pass whose copy is drawn in time spends nothing on it.
+            #
             # The frames are counted from the picture coming on. Setting up takes frames of the console's
             # time with nothing to see, and the interpreter's first pass takes one: the count starts again
             # as the picture first shows, with that frame as the first, so a game counting frames counts
             # the same ones. +count+ is where a game that reads how many frames it has shown since power-on
             # keeps that count, as #count_place gives it (#emit_setting_up_counted).
-            def emit_show_pass(asm, at, count, column: false)
+            def emit_show_pass(asm, at, count, column: false, copied: false, sound: false)
               h = Console::PS1Hardware
               asm.label("rt_show_pass")
               asm.addiu(:sp, :sp, -4)
               asm.sw(:ra, 0, :sp)
               asm.lw(:t0, at.call(DISPLAY_ON), :gp)
               asm.bne(:t0, :zero, "rt_show_pass_on")
+              asm.jal("rt_draw_list_wait_sent") if copied
               asm.jal("rt_sleep_until_vblank")
               asm.lui(:t1, h::IO >> 16)
               asm.li(:t0, h::GP1_DISPLAY_ON)
@@ -493,6 +502,12 @@ module VBlank
               # VBLANK was cleared where the pass ended (#emit_end_lines_store), or where the game stopped.
               asm.label("rt_show_pass_on")
               asm.jal("rt_sleep_until_vblank_wait")
+              if copied
+                asm.jal("rt_draw_list_wait_sent")
+                asm.beq(:v0, :zero, "rt_show_pass_shown")
+                emit_end_lines_store(asm, at, sound)
+                asm.jal("rt_sleep_until_vblank_wait")
+              end
               asm.label("rt_show_pass_shown")
               # A tear-free screen's pages trade places in the blank, before SHOWN marks the pass as up.
               asm.jal("rt_paint_flip")
@@ -610,7 +625,10 @@ module VBlank
               asm.sw(:t0, at.call(STATE), :gp)
               asm.jal("rt_sound_stopping") if sound
               asm.jal("rt_draw_list_finish") # what the stopping pass drew, drawn before it is shown
-              emit_stopping_page_shown(asm, at, shown_by, tiles && crosses) if shown_by
+              if shown_by
+                emit_stopping_page_shown(asm, at, shown_by, tiles && crosses)
+                asm.jal("rt_draw_list_wait_sent")
+              end
               asm.sw(:zero, at.call(VBLANK), :gp)
               asm.jal("rt_show_pass")
               asm.li(:t0, END_SHOWN)

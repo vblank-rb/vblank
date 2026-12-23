@@ -190,9 +190,10 @@ module VBlank
 
             # +faces+ is whether the game fills faces (#face_window_offset_bytes). +triangles+ is
             # whether it sends textured triangles, which only a painted screen drawn by number does,
-            # so only it carries their routine, and +columns+ whether it draws stretched columns,
-            # the same way.
-            def emit(asm, memory, faces:, triangles: false, columns: false)
+            # so only it carries their routine, +columns+ whether it draws stretched columns, and
+            # +copies+ whether its screen is shown from a copy the chip makes (#emit_wait_sent),
+            # each the same way.
+            def emit(asm, memory, faces:, triangles: false, columns: false, copies: false)
               state = StatePlace.for_address(memory[STATE_BLOCK])
               face_window = faces ? face_window_offset_bytes(memory) : nil
               held_back = memory.reserved?(HELD_BACK)
@@ -209,6 +210,7 @@ module VBlank
               emit_send(asm, state, held_back)
               emit_kick(asm, (state if held_back))
               emit_finish(asm, state)
+              emit_wait_sent(asm) if copies
             end
 
             # rt_draw_list_start: the first list to be filled, the DMA's channel for the chip on,
@@ -419,6 +421,26 @@ module VBlank
               asm.lui(:t1, state.high)
               asm.lw(:ra, state.at(FINISH_RETURN_OFFSET_BYTES), :t1)
               asm.jr(:ra)
+            end
+
+            # rt_draw_list_wait_sent: what has been sent is drawn, and nothing more is sent: the
+            # list being filled is left as it is, held back or not. v0 = 0 where it was all drawn
+            # already, 1 where it was waited for. Changes only t1 to t3 and v0.
+            def emit_wait_sent(asm)
+              h = Console::PS1Hardware
+              asm.label("rt_draw_list_wait_sent")
+              asm.move(:v0, :zero)
+              asm.lui(:t1, h::IO >> 16)
+              asm.lui(:t2, h::GPUSTAT_DRAWN >> 16)
+              asm.label("rt_draw_list_wait_sent_again")
+              emit_dma_busy(asm)
+              asm.bne(:t3, :zero, "rt_draw_list_wait_sent_busy")
+              asm.lw(:t3, h::GP1 & 0xFFFF, :t1)
+              asm.and(:t3, :t3, :t2)
+              asm.bne(:t3, :t2, "rt_draw_list_wait_sent_busy")
+              asm.jr(:ra)
+              asm.label("rt_draw_list_wait_sent_busy")
+              asm.b("rt_draw_list_wait_sent_again") { asm.li(:v0, 1) }
             end
           end
         end
