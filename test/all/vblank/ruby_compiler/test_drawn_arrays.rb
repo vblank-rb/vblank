@@ -695,7 +695,7 @@ class TestDrawnArrays < Minitest::Test
       end
       screen = game_player.run(program, frames: 6).screen
       white = VBlank::Graphics::Color.resolve(:white)
-      columns = (0...240).select { |x| screen.pixel(x, 44) == white }
+      columns = (0...described_game_console.screen_width).select { |x| screen.pixel(x, 44) == white }
       assert_equal later.floor, columns.first, "a thing at x #{later} after #{first} is drawn at its whole part"
     end
   end
@@ -727,7 +727,7 @@ class TestDrawnArrays < Minitest::Test
     columns = columns_of_floater_after(6) do |floaters, n|
       floaters << DrawnFloater.new(10, 40.0, 0.0) if floaters.empty?
       floaters.each do |floater|
-        floater.x = 300.5 if n == 2
+        floater.x = 500.5 if n == 2 # past the right edge of the widest console
         floater.clamp_to_screen
       end
     end
@@ -770,7 +770,7 @@ class TestDrawnArrays < Minitest::Test
     end
     screen = game_player.run(program, frames: frames).screen
     white = VBlank::Graphics::Color.resolve(:white)
-    (0...240).select { |x| screen.pixel(x, 44) == white }
+    (0...described_game_console.screen_width).select { |x| screen.pixel(x, 44) == white }
   end
 
   # A place below nought with a fraction is drawn in the pixel it falls in: -0.5 is in the pixel at -1, so an 8-row
