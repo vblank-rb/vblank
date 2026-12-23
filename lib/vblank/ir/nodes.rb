@@ -648,7 +648,7 @@ module VBlank
         operands name: :name, width: :int, height: :int, pixels: :text, transparent: :int,
                  colors: :list, places: :text, colors_name: :name, pieces: :list, piece_groups: :list,
                  shading: :name, shading_places: :text, from_file: :file_picture, places_from_pack: :flag,
-                 bank_places: :int, first_color_solid: :flag
+                 bank_places: :int, first_color_solid: :flag, declared_first_color_solid: :flag
 
         # +bank_places+ is, for a pose of the pieces of several banks of colours (Builder::PackPoses,
         # `banks:`), how many places one bank's list is: +colors+ is each bank's list after the
@@ -663,7 +663,8 @@ module VBlank
         #
         # +first_color_solid+ is true for a picture whose place 0 is a colour like any other, its list's
         # first, where a console draws place 0 see-through (Assets::Image#first_color_solid). Absent on
-        # every other picture.
+        # every other picture. +declared_first_color_solid+ is true where the game's own `image` was
+        # told so (`first_color_solid: true`), not a background reading it from its pack.
         #
         # +from_file+ is where in the file the program is handed as it starts (StartFile) this
         # picture's colours and places are (a StartFile::Picture), or the frame of the original's

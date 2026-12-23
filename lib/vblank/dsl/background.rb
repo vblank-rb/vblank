@@ -645,7 +645,7 @@ module VBlank
       def follow_changing_list!(list, sets, shown) # :nodoc:
         followed = refuse_following_beside_other_colors!(list)
         @colors_node.recolors = sets.map do |name|
-          drawn_lists.each_index.map { |at| at == followed ? list_colors_for(name, at) : drawn_lists[at].last }
+          drawn_lists.each_index.map { |at| followed.include?(at) ? list_colors_for(name, at) : drawn_lists[at].last }
         end
         @colors_node.follows = list
         # Where a program has no gap between frames, the writes stay where draw_with was written,
@@ -671,7 +671,7 @@ module VBlank
       # Called once the whole program is declared (Builder::ColorLists), in place of
       # #follow_changing_list!, for a layer told `draw_with` more than one changing list.
       def follow_changing_lists!(lists) # :nodoc:
-        followed = lists.to_h { |list| [refuse_tiles_not_drawn_in!(list), list] }
+        followed = lists.flat_map { |list| refuse_tiles_not_drawn_in!(list).map { |at| [at, list] } }.to_h
         raise ArgumentError, following_beside_other_colors_message(lists) unless told_only_to_follow?(followed)
 
         @colors_node.recolors = []
@@ -1187,10 +1187,10 @@ module VBlank
       # A layer drawn with a list that changes shows what the list holds, so the tiles that follow
       # it must be drawn in the list's own colours, it must have no other list to take turns with,
       # and no colours of its own to go back to. Its other lists, where its tiles are drawn from
-      # several, stay as drawn. Returns which of #drawn_lists follows the list.
+      # several, stay as drawn. Returns which of #drawn_lists follow the list.
       def refuse_following_beside_other_colors!(list)
         followed = refuse_tiles_not_drawn_in!(list)
-        return followed if told_only_to_follow?({ followed => list })
+        return followed if told_only_to_follow?(followed.to_h { |at| [at, list] })
 
         raise ArgumentError, following_beside_other_colors_message([list])
       end
@@ -1207,11 +1207,11 @@ module VBlank
         end
       end
 
-      # Which of #drawn_lists follows the changing list +list+, refusing a layer none of whose
+      # Which of #drawn_lists follow the changing list +list+, refusing a layer none of whose
       # tiles is drawn in the list's own colours.
       def refuse_tiles_not_drawn_in!(list)
-        followed = followed_list_index(list)
-        return followed if followed
+        followed = followed_list_indexes(list)
+        return followed unless followed.empty?
 
         raise ArgumentError,
               "#{error_subject} draws with :#{list}, and :#{list} was told to hold other colors with `recolor`. " \
@@ -1219,13 +1219,19 @@ module VBlank
               "the colors of :#{list}, and they are not. To fix this, give its tiles `image ..., colors: :#{list}`."
       end
 
-      # Which of #drawn_lists follows the changing list +list+: the only one, in its colours, or,
-      # for a layer drawn from several, the one given +list+ by name. nil for none.
-      def followed_list_index(list)
-        declared = @builder.declared_colors(list)
-        return (0 if drawn_lists.first.last == declared) if drawn_lists.one?
+      # Which of #drawn_lists follow the changing list +list+: the only one, in its colours, or,
+      # for a layer drawn from several, those given +list+ by name. A picture told
+      # `first_color_solid: true` holds the list with its first colour kept, so a layer of such
+      # pictures beside others of the same list is drawn from it twice over, and both follow.
+      def followed_list_indexes(list)
+        see_through = @builder.declared_colors(list)
+        return [0] if drawn_lists.one? && drawn_lists.first.last == see_through
 
-        drawn_lists.index { |name, colors| name == list && colors == declared }
+        kept = @builder.colors_as_declared(list)
+        drawn_lists.each_index.select do |at|
+          name, colors = drawn_lists[at]
+          name == list && (colors == see_through || colors == kept)
+        end
       end
 
       def following_beside_other_colors_message(lists)
@@ -1276,14 +1282,18 @@ module VBlank
         return nil if names.nil?
         return names.map { |name| Array.new(drawn_lists.length, name) } if @one_list_for_every_bank
 
-        unless drawn_lists.length == 1
+        unless drawn_lists.length == 1 || drawn_from_one_name?
           raise ArgumentError,
                 "#{error_subject} was told to draw_with #{which.inspect}, but its tiles are drawn from " \
                 "#{drawn_lists.length} lists of colors. Say what each of them is drawn with, by the name it " \
                 "was given: draw_with({ #{drawn_list_names.join(': ..., ')}: ... }#{showing.nil? ? '' : ', showing: ...'})."
         end
-        names.map { |name| [name] }
+        names.map { |name| Array.new(drawn_lists.length, name) }
       end
+
+      # Is every one of #drawn_lists the same list by name? A list's solid pictures and its others
+      # are two of them (#followed_list_indexes).
+      def drawn_from_one_name? = !drawn_lists.first.first.nil? && drawn_lists.map(&:first).uniq.one?
 
       # A hash of the layer's own lists to what each is drawn with: one list each, or the same
       # number of lists each when a number picks between them.
@@ -1292,7 +1302,7 @@ module VBlank
       # the same shape and then left out of the steps.
       def recolor_steps_from_hash(named, showing)
         undrawn = named.keys.select { |list| undrawn_list_allowed?(list) }
-        at = (named.keys - undrawn).to_h { |list| [list, palette_index!(list)] }
+        at = (named.keys - undrawn).flat_map { |list| palette_indexes!(list).map { |index| [index, list] } }.to_h
         each_list = named.transform_values { |value| showing.nil? ? [value] : value }
         unless each_list.values.all? { |lists| lists.is_a?(Array) && !lists.empty? && lists.all?(Symbol) }
           raise ArgumentError, uneven_steps_message(named, showing)
@@ -1303,7 +1313,7 @@ module VBlank
         refuse_undeclared_lists!(each_list.values_at(*undrawn).flatten)
 
         (0...count).map do |step|
-          Array.new(drawn_lists.length) { |palette| (list = at.key(palette)) && each_list.fetch(list)[step] }
+          Array.new(drawn_lists.length) { |palette| (list = at[palette]) && each_list.fetch(list)[step] }
         end
       end
 
@@ -1326,11 +1336,13 @@ module VBlank
 
       # Where the list +list+ names is among the layer's: by its name, or, for tiles given the
       # same colours themselves, by its colours.
-      def palette_index!(list)
+      def palette_indexes!(list)
+        named = drawn_lists.each_index.select { |index| drawn_lists[index].first == list }
+        return named unless named.empty?
+
         colors = @builder.declared_colors(list)
-        at = drawn_lists.index { |name, _| name == list } ||
-             (colors && drawn_lists.index { |name, own| name.nil? && own == colors })
-        return at if at
+        at = colors && drawn_lists.index { |name, own| name.nil? && own == colors }
+        return [at] if at
 
         if @walks_areas
           raise ArgumentError,
@@ -1356,7 +1368,7 @@ module VBlank
       end
 
       # The names this layer's lists were declared under, where they were.
-      def drawn_list_names = drawn_lists.filter_map { |name, colors| name || @builder.name_of_colors(colors) }
+      def drawn_list_names = drawn_lists.filter_map { |name, colors| name || @builder.name_of_colors(colors) }.uniq
 
       def unknown_map_message(named)
         "background :#{@name} has no map #{named.inspect}. Its maps are " \

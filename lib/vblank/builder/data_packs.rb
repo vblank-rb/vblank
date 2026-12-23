@@ -348,10 +348,11 @@ module VBlank
         end
 
         colors_name = colors_from_file ? pack_colors_name(colors) : (colors if colors.is_a?(Symbol))
+        solid = opts[:first_color_solid] == true
         table = if colors_from_file
                   Array.new(colors.count, 0)
                 else
-                  color_table(name, colors_name ? declared_colors_for_image!(name, colors_name) : (colors || []))
+                  color_table(name, colors_name ? declared_colors_for_image!(name, colors_name, first_solid: solid) : (colors || []))
                 end
         if places_from_file
           refuse_pack_places_without_colors!(name) if table.empty?
@@ -361,15 +362,16 @@ module VBlank
         else
           refuse_bad_places!(name, places: places, width: width, height: height, table: table)
           held_places = places
-          pixels, marker = IR::Assets.placed_pixels(places, table.map { |value| value || 0 })
+          pixels, marker = IR::Assets.placed_pixels(places, table.map { |value| value || 0 }, see_through: (solid ? nil : 0))
         end
         node = Build.bitmap(name, width: width, height: height, pixels: pixels, transparent: marker,
                                   colors: table.map { |value| value || 0x0000 }, places: held_places.pack("C*"),
-                                  colors_name: colors_name)
+                                  colors_name: colors_name, first_color_solid: solid, declared_first_color_solid: solid)
         node.from_file = IR::StartFile::Picture.new(
           colors_at: (colors_in_pack(colors) if colors_from_file), colors_count: table.length,
           places_at: (places_in_pack(places) if places_from_file), across: places_from_file ? places.across : 1,
-          color_format: (colors.layout.format if colors_from_file), tile_format: (places.layout.format if places_from_file)
+          color_format: (colors.layout.format if colors_from_file), tile_format: (places.layout.format if places_from_file),
+          see_through: (solid ? nil : 0)
         )
         record_picture(node)
         (@pictures_from_start_file ||= {})[name] = node.from_file
@@ -569,11 +571,11 @@ module VBlank
       # places, or both, and nothing else: the build knows nothing else of it that does not depend on
       # the bytes.
       def refuse_picture_with_other_options!(name, opts)
-        others = opts.keys - %i[colors places width height]
+        others = opts.keys - %i[colors places width height first_color_solid]
         return if others.empty?
 
         raise ArgumentError, "image :#{name} reads a slot of the data pack, and this build reads its pack as the game " \
-                             "starts. Such a picture takes colors:, places:, width: and height:, and nothing else, " \
+                             "starts. Such a picture takes colors:, places:, width:, height: and first_color_solid:, and nothing else, " \
                              "but it was given #{others.map(&:inspect).join(', ')}: " \
                              "`image :#{name}, width: 8, height: 8, colors: pack[:palette], places: pack[:walls].tile(0)`. " \
                              "Or build the game all-in-one."

@@ -106,8 +106,9 @@ module VBlank
       #
       # Art that arrived as numbers picking out of that list is given as `places:` instead of
       # pixels, which is the shape art lifted off another cartridge comes in. Place 0 means
-      # see-through. The picture remembers which place each pixel came from, so a list that holds
-      # one colour twice still tells its two places apart.
+      # see-through, unless the picture is told `first_color_solid: true`. The picture remembers
+      # which place each pixel came from, so a list that holds one colour twice still tells its two
+      # places apart.
       #
       # ```ruby
       # image :link, width: 16, height: 16, colors: [:transparent, :white], places: [0, 1, 1, 0]
@@ -123,6 +124,9 @@ module VBlank
       # * `transparent:` - `true` to make the background see-through.
       # * `colors:` - the colours the picture is drawn from.
       # * `places:` - numbers picking out of that list.
+      # * `first_color_solid:` - `true` for place 0 to show the list's first colour, for a
+      #   picture given `places:` and a list by name that a background or a status bar draws.
+      #   A sprite cannot show it. Only the Game Boy Color draws it.
       # * `shading:` - the name of a shading, for a picture a place is lit by.
       # * `pieces:`, `tiles_from:` and `frame:` - build a picture from pieces, from a set of
       #   `sprite_tiles`, or from one of an original's frames in a `data_pack`.
@@ -136,6 +140,7 @@ module VBlank
       # (see Background#draw_with). See DataPacks.
       #++
       def image(name, opts = {}, &block)
+        solid = refuse_bad_image_first_color_solid!(name, opts)
         # A picture the game paints itself, kept in a list of its own (see TileRuns).
         return define_picture_run(name, opts) if opts[:from].is_a?(DSL::List)
         # A pose drawn from tiles of a set the game loads (see SpriteTiles).
@@ -158,7 +163,7 @@ module VBlank
         one_source_of_pixels!(name, opts, block)
         # A list given by name keeps its name with the picture (IR::Assets::Image#colors_name).
         colors_name = opts[:colors] if opts[:colors].is_a?(Symbol)
-        opts = opts.merge(colors: declared_colors_for_image!(name, colors_name)) if colors_name
+        opts = opts.merge(colors: declared_colors_for_image!(name, colors_name, first_solid: solid)) if colors_name
         if block
           define_ascii_image(name, opts, colors_name: colors_name, &block)
         elsif opts[:pieces]
@@ -168,7 +173,8 @@ module VBlank
                                     shading: opts[:shading], colors: opts[:colors])
         elsif opts[:places]
           define_placed_image(name, places: opts[:places], width: opts[:width], height: opts[:height],
-                                    colors: opts[:colors], colors_name: colors_name, places_from_pack: places_from_pack)
+                                    colors: opts[:colors], colors_name: colors_name, places_from_pack: places_from_pack,
+                                    first_color_solid: solid, declared_first_color_solid: solid)
         elsif opts[:from]
           bmp = Graphics::Image.load(resolve_asset_path(opts[:from]), width: opts[:width], height: opts[:height],
                                                             transparent: opts.fetch(:transparent, false))
@@ -177,6 +183,56 @@ module VBlank
         else
           define_pixel_image(name, width: opts[:width], height: opts[:height], data: opts[:data],
                                    transparent: opts[:transparent], colors: opts[:colors], colors_name: colors_name)
+        end
+      end
+
+      # `image ..., first_color_solid: true`: place 0 of the picture shows its list's first colour,
+      # as a background's told so does. It is for a picture of places drawn from a list the game
+      # names.
+      private def refuse_bad_image_first_color_solid!(name, opts)
+        value = opts[:first_color_solid]
+        unless [true, false, nil].include?(value)
+          raise ArgumentError, "image :#{name} was given first_color_solid: #{value.inspect}. It takes true or false."
+        end
+        return false unless value
+
+        by_places = opts[:places] && !opts.values_at(:tiles_from, :frame, :from, :shading, :pieces).any? &&
+                    !(opts[:places].is_a?(DSL::PackSlot) && opts[:places].shape == :pixels)
+        return true if by_places && opts[:colors].is_a?(Symbol)
+
+        raise ArgumentError, "image :#{name} was given first_color_solid: true. That setting is for a picture given " \
+                             "places: and a list of colors by name (colors: :sea). To fix this, give the picture " \
+                             "both, or leave out first_color_solid:."
+      end
+
+      # The rest of `image ..., first_color_solid: true`, once the whole program is declared: a
+      # sprite cannot show such a picture, and a background that draws one paints its place 0 under
+      # the sprites, as one told `first_color_solid: true` does. A console that draws colour 0
+      # see-through refuses the picture instead (Console::Questions), so nothing changes there.
+      private def finalize_solid_pictures
+        return unless @console.background_colour_zero_drawn
+
+        nodes = @program.walk.to_a
+        solid = nodes.select { |node| node.kind == :bitmap && node.declared_first_color_solid }.to_set(&:name)
+        return if solid.empty?
+
+        refuse_sprite_of_solid_picture!(nodes, solid)
+        nodes.each do |node|
+          next unless node.kind == :background && !node.bar? && node.tiles.any? { |tile| solid.include?(tile) }
+
+          node.first_color_solid = true
+        end
+      end
+
+      private def refuse_sprite_of_solid_picture!(nodes, solid)
+        nodes.each do |node|
+          next unless node.respond_to?(:poses)
+
+          picture = node.poses.find { |pose| solid.include?(pose) } or next
+          raise ArgumentError,
+                "A sprite shows the picture :#{picture}, which is told first_color_solid: true. " \
+                "Color 0 of a sprite is see-through, so a sprite cannot show it. To fix this, show a " \
+                "picture without first_color_solid:."
         end
       end
 
@@ -606,6 +662,11 @@ module VBlank
         list && [0x0000, *list.drop(1)]
       end
 
+      # The list +name+ with every colour as declared, its first too, which a picture told
+      # `first_color_solid: true` holds.
+      # Asked by a background drawn with a list that changes, to know which of its tiles follow it.
+      def colors_as_declared(name) = @color_lists[name]  # :nodoc:
+
       # The name a picture's list was declared under, where it was one.
       # Asked by a background drawn from several lists while it works out which list is which; behind `draw_with` on a background.
       def name_of_colors(colors) = @color_lists.keys.find { |name| declared_colors(name) == colors }  # :nodoc:
@@ -888,7 +949,8 @@ module VBlank
       # +colors+: a pose of several banks (PackPoses#banks_table) holds a list of sixteen for each
       # bank, which one list of a game's own cannot.
       def define_placed_image(name, places:, width:, height:, colors:, colors_name: nil, pieces: nil, places_from_pack: false,
-                              piece_groups: nil, table: nil, bank_places: nil, first_color_solid: false)
+                              piece_groups: nil, table: nil, bank_places: nil, first_color_solid: false,
+                              declared_first_color_solid: false)
         positive_dims!(name, width, height)
         table ||= color_table(name, colors || [])
         refuse_bad_places!(name, places: places, width: width, height: height, table: table)
@@ -899,7 +961,8 @@ module VBlank
                                             transparent: marker, colors: table.map { |value| value || 0x0000 },
                                             places: places.pack("C*"), colors_name: colors_name, pieces: pieces,
                                             places_from_pack: places_from_pack, piece_groups: piece_groups, bank_places: bank_places,
-                                            first_color_solid: first_color_solid))
+                                            first_color_solid: first_color_solid,
+                                            declared_first_color_solid: declared_first_color_solid))
         record_visible_bounds(name: name, width: width, height: height, cells: drawn, transparent: marker)
       end
 

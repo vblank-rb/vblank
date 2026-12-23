@@ -87,6 +87,7 @@ module VBlank
       # for nothing a console could lack. +bars+ is #cell_written_now_question's.
       def question_for(node, console, bars = nil)
         case node.kind
+        when :bitmap then solid_picture_question(node, console)
         when :raw then Question.new(:entry, "This line hands the Advance's processor raw instructions (`entry`)", nil)
         when :shade_outside then Question.new(:spotlight, "This game has a light (`spotlight`)", nil)
         when :sample, :play_sample then recording_question(node, console)
@@ -163,6 +164,15 @@ module VBlank
                          console.sprites_over_cells_in_front, console.cells_in_front ? COVERED_BY_CELLS_IN_FRONT : nil)
           end
         end
+      end
+
+      # A picture whose own `image` was told `first_color_solid: true`: what a background told so
+      # asks, and answered the same way.
+      def solid_picture_question(node, console)
+        return unless node.declared_first_color_solid
+
+        Question.new(:background, "Picture :#{node.name} shows its list's first colour at place 0 " \
+                                  "(`first_color_solid: true`)", console.background_colour_zero_drawn)
       end
 
       # What a background from the data pack asks of the console by its settings: each cell in front of

@@ -7,4 +7,6 @@ require "pack_shared_colors_at_start_tests"
 # (PackSharedColorsAtStartTests in test/pack_shared_colors_at_start_tests.rb).
 class TestJSPackSharedColorsAtStart < Minitest::Test
   include PackSharedColorsAtStartTests
+
+  private def named_console_run = NamedConsoleRuns::JS.new
 end

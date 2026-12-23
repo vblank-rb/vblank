@@ -834,6 +834,7 @@ module VBlank
       refuse_filled_shifted_lists!
       refuse_set_tile_read_at_start!
       finalize_tile_copies
+      finalize_solid_pictures
       link_shared_colors # before the changing lists: a sharer follows the lists its leader follows
       link_backgrounds_to_changing_lists # before the colours: it sets what those backgrounds are drawn with
       finalize_background_colors

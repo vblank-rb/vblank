@@ -957,7 +957,8 @@ module VBlank
           # and #drawn_tile take those.
           def places_kept?(image)
             return false unless image.colors && image.colors.length <= PLACES
-            return false unless image.places_from_pack? || @lists_kept_by_place.include?(image.list_drawn_from)
+            by_place = image.places_from_pack? || image.first_color_solid || @lists_kept_by_place.include?(image.list_drawn_from)
+            return false unless by_place
 
             places_within_list?(image)
           end

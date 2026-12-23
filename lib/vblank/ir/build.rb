@@ -705,12 +705,13 @@ module VBlank
       # +first_color_solid+ is true for a picture whose place 0 shows its list's first colour (Nodes::Bitmap), or false.
       def bitmap(name, width:, height:, pixels:, transparent: nil, colors: nil, places: nil, colors_name: nil, pieces: nil,
                  shading: nil, shading_places: nil, places_from_pack: false, piece_groups: nil, bank_places: nil,
-                 first_color_solid: false)
+                 first_color_solid: false, declared_first_color_solid: false)
         Nodes.build(:bitmap, name: name, width: width, height: height,
                           pixels: pixels, transparent: transparent, colors: colors, places: places, colors_name: colors_name,
                           pieces: pieces, piece_groups: piece_groups, shading: shading, shading_places: shading_places,
                           places_from_pack: places_from_pack, bank_places: bank_places,
-                          **(first_color_solid ? { first_color_solid: true } : {}))
+                          **(first_color_solid ? { first_color_solid: true } : {}),
+                          **(declared_first_color_solid ? { declared_first_color_solid: true } : {}))
       end
 
       # Draw a defined bitmap with its top-left at (x, y). x/y may be constants or
