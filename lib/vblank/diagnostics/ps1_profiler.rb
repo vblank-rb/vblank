@@ -49,11 +49,13 @@ module VBlank
       # The routines that show a tear-free screen from a copy the graphics chip draws after the
       # pass, and what each copy is for. A game is told of the first set of routines it has all of:
       # a fade's or a tint's copy draws the screen through its colours and blocks are made of that
-      # copy, so a game with both is told of both, and a camera's copy is part of either.
+      # copy, so a game with both is told of both; blocks are copies that take in a camera's and the
+      # one under sprites; and a camera's copy is part of each of the others.
       COPY_ROUTINES = Ractor.make_shareable({
         %w[rt_paint_numbers_shown rt_paint_blocks] => "fade or tint and pixelate",
         %w[rt_paint_numbers_shown] => "fade or tint",
         %w[rt_paint_blocks] => "pixelate",
+        %w[rt_paint_sprites_shown] => "sprites",
         %w[rt_paint_view_shown] => "camera"
       })
 
@@ -66,13 +68,18 @@ module VBlank
         "camera" => "While the camera is away from (0, 0), the graphics chip copies the screen after each pass to " \
                     "show it. The copy takes about 36 of those lines. A pass with fewer lines to spare than that " \
                     "takes a frame more.",
-        "pixelate" => "This game pixelates, so while a block is bigger than one pixel, the graphics chip copies the " \
-                      "screen in blocks after each pass to show it. The copies take from about 37 to 52 of those " \
-                      "lines. A pass with fewer lines to spare than that takes a frame more.",
+        "pixelate" => "This game pixelates. While a block is bigger than one pixel, or the camera is away from " \
+                      "(0, 0), or the game has sprites over the picture, the graphics chip copies the screen after " \
+                      "each pass to show it. The copies take up to about 46 of those lines. A pass with fewer lines " \
+                      "to spare than that takes a frame more.",
+        "sprites" => "This game has sprites over the picture, so after each pass the graphics chip copies the screen " \
+                     "to show it. The copy takes about 36 of those lines. A pass with fewer lines to spare than that " \
+                     "takes a frame more.",
         "fade or tint and pixelate" => "This game has a fade or a tint and pixelates, so after each pass the graphics " \
                                        "chip copies the screen to show it, and then makes its blocks while a block is " \
                                        "bigger than one pixel. The copy takes about 55 of those lines, and the blocks " \
-                                       "up to 52 more. A pass with fewer lines to spare than that takes a frame more."
+                                       "up to about 46 more. A pass with fewer lines to spare than that takes a frame " \
+                                       "more."
       }.freeze
 
       # What a run came to: the +passes+ measured, the +frames+ they took, the frame rate that is, the

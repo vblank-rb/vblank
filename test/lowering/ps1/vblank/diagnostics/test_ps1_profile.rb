@@ -229,8 +229,9 @@ class TestPS1Profile < Minitest::Test
     assert_match(/walk/, result.frame(110).game.first.routine.to_s)
   end
 
-  # A tear-free screen with a camera, a fade or blocks is shown from a copy the chip draws after the
-  # pass, which a pass's lines to spare leave out. The report says so, and by how much.
+  # A tear-free screen with a camera, a fade, blocks or sprites over it is shown from a copy the
+  # chip draws after the pass, which a pass's lines to spare leave out. The report says so, and by
+  # how much.
   CAMERA_SHOWN = VBlank.game("CAMERA SHOWN", consoles: %i[ps1]) do
     screen :bitmap, tear_free: true
     game_loop do
@@ -264,6 +265,29 @@ class TestPS1Profile < Minitest::Test
     end
   end
 
+  # A camera a pixel off the picture and the smallest blocks, which take the longest of both.
+  CAMERA_PIXELATE_SHOWN = VBlank.game("CAMERA PIXELATE SHOWN", consoles: %i[ps1]) do
+    screen :bitmap, tear_free: true
+    game_loop do
+      clear_screen :blue
+      camera 1, 0
+      pixelate 2
+    end
+  end
+
+  # The same screen with nothing to copy.
+  BLUE_SCREEN = VBlank.game("BLUE SCREEN", consoles: %i[ps1]) do
+    screen :bitmap, tear_free: true
+    game_loop { clear_screen :blue }
+  end
+
+  SPRITES_SHOWN = VBlank.game("SPRITES SHOWN", consoles: %i[ps1]) do
+    screen :bitmap, tear_free: true
+    image(:hero, "#" => :green) { (["########"] * 8).join("\n") }
+    sprite :hero, at: [10, 10], over_picture: true
+    game_loop { clear_screen :blue }
+  end
+
   private def report_of(game)
     out = StringIO.new
     rom(game).profile(out: out, frames: 20)
@@ -279,11 +303,30 @@ class TestPS1Profile < Minitest::Test
   end
 
   def test_the_report_says_the_copies_in_blocks_take_lines_to_spare
-    assert_match(/copies the screen in blocks.*from about 37 to 52 of those lines/m, report_of(PIXELATE_SHOWN))
+    assert_match(/block is bigger than one pixel.*copies the screen.*up to about 46 of those lines/m,
+                 report_of(PIXELATE_SHOWN))
+  end
+
+  # The camera and the sprites have a screen copied where the blocks are of one pixel too.
+  def test_the_report_of_a_game_with_a_camera_and_blocks_names_every_reason_for_a_copy
+    assert_match(/bigger than one pixel.*camera is away from \(0, 0\).*sprites over the picture.*up to about 46/m,
+                 report_of(CAMERA_PIXELATE_SHOWN))
+  end
+
+  # What the report says of the pair holds: the copy it tells of takes no more lines than it says.
+  def test_the_copy_of_a_camera_and_blocks_takes_no_more_lines_than_the_report_says
+    frame = VBlank::Diagnostics::PS1Profiler::FRAME_LINES
+    shares = [CAMERA_PIXELATE_SHOWN, BLUE_SCREEN].map { |game| rom(game).profile(out: StringIO.new, frames: 20).gpu_share }
+
+    assert_operator (shares[0] - shares[1]) * frame, :<, 46.5
+  end
+
+  def test_the_report_says_the_copy_for_sprites_over_the_picture_takes_lines_to_spare
+    assert_match(/sprites over the picture.*copies the screen.*about 36 of those lines/m, report_of(SPRITES_SHOWN))
   end
 
   def test_the_report_says_a_faded_game_in_blocks_copies_twice
-    assert_match(/copies the screen.*about 55 of those lines, and the blocks up to 52 more/m,
+    assert_match(/copies the screen.*about 55 of those lines, and the blocks up to about 46 more/m,
                  report_of(FADE_PIXELATE_SHOWN))
   end
 
