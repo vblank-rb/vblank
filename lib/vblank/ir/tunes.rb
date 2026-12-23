@@ -822,7 +822,9 @@ module VBlank
           (program.walk.any? { |node| node.kind == :song && node.effects_take_voices } ? HABIT_EFFECTS_TAKE_VOICES : 0)
       end
 
-      # How many times a second the driver's interrupt comes, for effects that name one, or nil.
+      # How many times a second the driver's interrupt comes, or nil for no timer. The songs and
+      # sound effects carry it, so a game with neither has no timer
+      # (Builder#use_default_sound_driver).
       def effect_interrupt_rate(program)
         program.walk.find { |node| node.kind == :song && node.interrupt_rate }&.interrupt_rate
       end

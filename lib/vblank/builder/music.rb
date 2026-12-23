@@ -450,6 +450,9 @@ module VBlank
       # (Console::Description#sound_timer_rate). Name `interrupts_per_second:` only to match an
       # original's driver.
       #
+      # A game that only beeps, with no song and no sound effect, starts no timer, so the rate means
+      # nothing for it.
+      #
       # ```ruby
       # sound_driver   # the console's own timer: the right choice for a new game
       # sound_driver interrupts_per_second: 8000 / 96r, effects_tempo: :song,
@@ -505,6 +508,14 @@ module VBlank
       # Called at each sound a game makes: a game with sound that described no `sound_driver` gets
       # the console's own sound timer, as a plain `sound_driver` gives it, where the console has
       # that default and the game has no `legacy_sound`.
+      #
+      # ### When the timer starts
+      #
+      # The timer starts only for a game with something a wake plays, a song or a sound effect. A
+      # game whose only sounds are its own (`beep`, `noise`, `wave`) starts no timer on any console,
+      # whichever driver it names: the pass that asks for those sounds makes them, so a wake would
+      # have nothing to do. The driver's rate reaches the program on its songs and effects
+      # (IR::Tunes.effect_interrupt_rate), which is what holds the rule.
       private def use_default_sound_driver
         @sound_made = true
         return if @sound_driver || @legacy_sound || !@console.sound_timer_by_default

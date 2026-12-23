@@ -272,8 +272,8 @@ module VBlank
       # +sound_timer_by_default+ marks a console where a game with sound that names no
       # `sound_driver` gets one, so its sound runs on the console's sound timer, unless the game
       # asks for `legacy_sound`. Where it is false the game's sound is walked once a frame, and
-      # `legacy_sound` changes nothing. The timer runs with songs and sound effects, so a game that
-      # only beeps keeps the once-a-frame sound either way.
+      # `legacy_sound` changes nothing. The timer runs only for songs and sound effects, so a game
+      # that only beeps starts none either way.
       #
       # +mix_lines_before_blank+ is how many screen lines before the blank that ends a picture
       # the console makes that picture's slice of mixed sound, 0 where it makes it at the blank.
