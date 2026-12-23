@@ -7,10 +7,10 @@ module LibraryWalkPacks
   FILE = __FILE__
 
   # Asks the compiler's own question of a path, with this file's path answered yes.
-  module ThisFileIsLibraryCode
+  module CountedAsLibraryCode
     def library_game_code?(path) = path == FILE || super
   end
-  VBlank::RubyCompiler.singleton_class.prepend(ThisFileIsLibraryCode)
+  VBlank::RubyCompiler.singleton_class.prepend(CountedAsLibraryCode)
 
   # A block Ruby runs, leaving a round with `next` under a test the game works out.
   module NextUnderPlayedTest

@@ -34,7 +34,7 @@ module VBlank
       # Where each Ractor counts the packs it played a routine to write (see .packs_played).
       PLAYED = :vblank_routine_packs_played
       # Where each Ractor keeps the packs of the build in progress (.keeping_packs_for_one_build).
-      PACKS = :vblank_routine_packs_this_build
+      PACKS = :vblank_routine_packs_of_build
 
       # A pack a routine wrote, and the files the routine was built from.
       KeptPack = Data.define(:pack, :files)

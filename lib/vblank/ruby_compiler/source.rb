@@ -161,7 +161,7 @@ module VBlank
       # walk of that node gets the same frozen one (a String kept for a message or a site key is
       # never changed, so sharing it is safe).
       def place(file, node)
-        build = Ractor.current[THIS_BUILD] or return new_place(file, node)
+        build = Ractor.current[BUILD_MEMO] or return new_place(file, node)
 
         offset = node.location.start_offset
         in_file = (build.places[file] ||= {})
@@ -175,7 +175,7 @@ module VBlank
       # several. Outside a build nothing is kept. For reflection a walk asks again at every call
       # (`method`, `ancestors`), whose answer a build never changes.
       def remembered(table, key)
-        build = Ractor.current[THIS_BUILD] or return yield
+        build = Ractor.current[BUILD_MEMO] or return yield
 
         answers = (build.answers[table] ||= {}.compare_by_identity)
         answers.fetch(key) { answers[key] = yield }
@@ -188,7 +188,7 @@ module VBlank
 
       # The same for a question about +name+ of +key+.
       def remembered_by_name(table, key, name)
-        build = Ractor.current[THIS_BUILD]
+        build = Ractor.current[BUILD_MEMO]
         build.answers[table]&.clear if build && build.answers[table]&.size.to_i >= MOST_NAMED_KEYS
         named = remembered(table, key) { {}.compare_by_identity }
         named.fetch(name) { named[name] = yield }
@@ -208,7 +208,7 @@ module VBlank
       # made by one block written once has the same code, which Ruby hands back as the same object.
       # Asking for that object needs no lock (Procs#walk_proc asks it too); dumping it does.
       def block_start_column(block)
-        build = Ractor.current[THIS_BUILD] or return column_asked_of_ruby(block)
+        build = Ractor.current[BUILD_MEMO] or return column_asked_of_ruby(block)
 
         code = code_key(block)
         build.columns.fetch(code) { build.columns[code] = column_asked_of_ruby(block) }
@@ -236,23 +236,23 @@ module VBlank
       #
       # +places+ holds each node's Place by file and offset (#place), and +answers+ what #remembered
       # keeps, by question.
-      ThisBuild = Data.define(:changed, :columns, :places, :answers)
+      BuildMemo = Data.define(:changed, :columns, :places, :answers)
 
-      # Where the Ractor keeps the ThisBuild of the build it runs, or nil.
-      THIS_BUILD = :vblank_ruby_compiler_this_build
+      # Where the Ractor keeps the BuildMemo of the build it runs, or nil.
+      BUILD_MEMO = :vblank_ruby_compiler_build_memo
 
       # Runs the block as one build of a game: in it, whether a game's file changed is asked of the
       # file system once (#changed_at), and where a block starts once a block, however many trees the
       # build looks up. A build nested in it is the same build. The answers go with the build, so the
       # next build asks again.
       def checking_files_once
-        return yield if Ractor.current[THIS_BUILD]
+        return yield if Ractor.current[BUILD_MEMO]
 
-        Ractor.current[THIS_BUILD] = ThisBuild.new(changed: {}, columns: {}, places: {}, answers: {})
+        Ractor.current[BUILD_MEMO] = BuildMemo.new(changed: {}, columns: {}, places: {}, answers: {})
         begin
           yield
         ensure
-          Ractor.current[THIS_BUILD] = nil
+          Ractor.current[BUILD_MEMO] = nil
           InitializeWatch.current.end_build
         end
       end
@@ -260,7 +260,7 @@ module VBlank
       # When +file+ was last changed: asked of the file system once a build (#checking_files_once),
       # and on every call outside one.
       def changed_at(file)
-        build = Ractor.current[THIS_BUILD] or return File.mtime(file)
+        build = Ractor.current[BUILD_MEMO] or return File.mtime(file)
 
         build.changed.fetch(file) { build.changed[file] = File.mtime(file) }
       end

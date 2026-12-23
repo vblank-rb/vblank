@@ -110,7 +110,7 @@ module VBlank
         note_structs_made_since(initialized, older_structs) if older_structs
         @recordings.delete_at(@recordings.rindex { |each| each.equal?(initialized) })
         # Outside a build nothing else ends the traces, so the last recording does.
-        end_build if @recordings.empty? && Ractor.current[Source::THIS_BUILD].nil?
+        end_build if @recordings.empty? && Ractor.current[Source::BUILD_MEMO].nil?
       end
 
       # A class to put a wrapper on, and the `initialize` it runs.

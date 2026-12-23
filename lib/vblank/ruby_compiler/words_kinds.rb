@@ -139,7 +139,7 @@ module VBlank
           refuse_other_kind!(value, place) unless value.nil? || WordsVariable.given?(value)
           return write_template(value, place) if WordsVariable.template_text?(value)
 
-          WordsVariable.refuse_growth_from_itself!(place, value, self, @strings) unless written_in_order_this_pass?
+          WordsVariable.refuse_growth_from_itself!(place, value, self, @strings) unless given_in_line_order?
           note_derived_from(value.source) if value.is_a?(Words) && value.source.is_a?(WordsVariable) && !value.source.equal?(self)
           known = value.is_a?(Words) ? value.strings : [value]
           known.each { |each| note_given(each, place) }
@@ -175,14 +175,14 @@ module VBlank
           return if @strings.include?(words)
 
           WordsVariable.refuse_unending!(place) if @being_read.positive?
-          @builder.note_words(@site, words) if @consumed && !written_in_order_this_pass?
+          @builder.note_words(@site, words) if @consumed && !given_in_line_order?
           @strings << words
         end
 
         # Does a read before this write see only what was written before it? So it does in a local
         # made again on each pass, outside a loop the game runs: its Strings in the order of the
         # lines, so a String given after a read never reaches the read.
-        private def written_in_order_this_pass?
+        private def given_in_line_order?
           @set_each_pass && !@builder.walking_body&.in_played_loop?
         end
 

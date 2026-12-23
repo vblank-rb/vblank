@@ -367,8 +367,8 @@ module VBlank
       end
 
       # The file the code this walk is of is written in.
-      def file_of_this_walk = @found.file
-      protected :file_of_this_walk, :called_from
+      def walked_file = @found.file
+      protected :walked_file, :called_from
 
       def repeating? = repeating_depth.positive?
 
@@ -703,7 +703,7 @@ module VBlank
           return assigned(scope[name].value, given)
         elsif slot && slot.depth < @played_depth
           raise IR::InvariantError, "#{place(node)}: `#{name}` was not made a variable before the branch that writes it"
-        elsif played?(given) || (@played_depth.positive? && !born_in_this_side?(slot, depth))
+        elsif played?(given) || (@played_depth.positive? && !made_in_played_side?(slot, depth))
           return keep_known_on_side(node, scope, name, given) if known_on_side?(slot, given)
           return keep_handle(scope, name, given) if unpacking_handle_first?(slot, given)
 
@@ -739,7 +739,7 @@ module VBlank
       # Is the local at +depth+, set now for the first time (+slot+ is nil), one made in the side of
       # a played test that its scope began in? Nothing outside the side reads it, so what it is set
       # to stays known.
-      def born_in_this_side?(slot, depth)
+      def made_in_played_side?(slot, depth)
         slot.nil? && @scope_starts[-1 - depth].container.equal?(@builder.statement_mark.container)
       end
 

@@ -437,7 +437,7 @@ module VBlank
 
       def save_job_piece(layout)
         left = sd_op(:-, sd_int(layout.body), job_var(:run_done))
-        set_job_var(:pieces, Build.clamped(left, sd_int(0), most_written_this_pass))
+        set_job_var(:pieces, Build.clamped(left, sd_int(0), most_bytes_per_pass))
         sd_when(sd_op(:!=, job_var(:run_kind), sd_int(ERASE))) do
           body = sd_add(job_var(:run_at), sd_int(IR::SaveLayout::HEADER))
           base = sd_op(:*, job_var(:run_slot), sd_int(layout.body)) unless @snapshot_in_save_memory
@@ -466,7 +466,7 @@ module VBlank
       # part way into one: a pass that stopped at a block's end each time would write one block,
       # where eight bytes from wherever the last pass stopped would write two. So on it a pass
       # writes up to the end of the block the body has reached.
-      def most_written_this_pass
+      def most_bytes_per_pass
         return sd_int(@memory.bytes_per_pass) unless @memory.eeprom?
 
         reached = sd_add(sd_int(IR::SaveLayout::HEADER), job_var(:run_done))
