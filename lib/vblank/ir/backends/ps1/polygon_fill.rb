@@ -4,18 +4,19 @@ module VBlank
   module IR
     module Backends
       class PS1
-        # The PlayStation graphics chip filling a textured triangle, by its own rules, written in Ruby so
-        # the checked run can work out which pixels the chip draws for the triangles a program sends, and
-        # which texel each shows. PS1::CheckedRun draws a place's faces this way on the interpreter's
-        # side, and compares that with what the chip drew in the emulator: every pixel, with none let
-        # off. It is the answer key for the chip, as the interpreter is for everything else, and no
-        # build uses it.
+        # The PlayStation graphics chip filling a textured triangle, by its own rules, written in
+        # Ruby so the checked run can work out which pixels the chip draws for the triangles a
+        # program sends, and which texel each shows. PS1::CheckedRun draws a place's faces and a
+        # stretched column this way on the interpreter's side, and compares that with what the chip
+        # drew in the emulator: every pixel, with none let off. It is the answer key for the chip,
+        # as the interpreter is for everything else, and no build uses it.
         #
-        # The rules are Beetle PSX's software rasteriser (mednafen/psx/gpu_polygon.c and gpu_uv_phase.h,
-        # at the revision ruby-ps1-emulator builds), for the one kind of triangle the runtime sends: a raw
-        # textured triangle (GP0 25h), opaque, at the console's own resolution, with no PGXP and no line
-        # hack (the emulator's options at their defaults). psx-spx, "GPU Render Polygon Commands", says
-        # the same of the hardware. It is a port line for line, so its local names are Beetle's
+        # The rules are Beetle PSX's software rasteriser (mednafen/psx/gpu_polygon.c and
+        # gpu_uv_phase.h, at the revision ruby-ps1-emulator builds), for the triangles the runtime
+        # sends: raw textured ones (GP0 25h, and the two halves of a quad, GP0 2Dh) and shaded
+        # textured ones (GP0 34h), opaque, at the console's own resolution, with no PGXP and no line
+        # hack (the emulator's options at their defaults). psx-spx, "GPU Render Polygon Commands",
+        # says the same of the hardware. It is a port line for line, so its local names are Beetle's
         # (cvtemp, vo, vp, lc, rc...), to be read beside the C.
         #
         # - The corners are whole pixels. They are sorted top to bottom, and the "core" corner (where the
@@ -42,8 +43,9 @@ module VBlank
         #   whose place down the picture does not change across has its corners' v moved by one
         #   (Calc_UVOffsets_Adjust_Verts, "Wild Arms 2"), so it is modelled.
         #
-        # Every corner the runtime sends lies on the screen, so the chip's 11-bit corners and its
-        # 1023 × 511 limit never come into it and are not modelled.
+        # The runtime's corners are within the chip's 11 bits, and no shape it sends is taller than
+        # 511 rows or wider than 1023, so those limits never come into it and are not modelled. A
+        # column's shape can reach above or below the screen, where the drawing area holds it in.
         class PolygonFill
           # The fraction bits of a slope (COORD_FBS) and how far it is moved up besides
           # (COORD_POST_PADDING).
@@ -58,30 +60,33 @@ module VBlank
           # A corner as the chip holds it: whole pixels and whole texels, and the colour of a shaded
           # triangle's corner, nil for one not shaded (tri_vertex; red, green and blue alike).
           Vertex = Struct.new(:x, :y, :u, :v, :c)
-          # How far u and v, and a shaded triangle's colour, move a pixel across and a row down (i_deltas),
-          # each a word; the colour's nought on a triangle not shaded.
+          # How far u and v, and a shaded triangle's colour, move a pixel across and a row down
+          # (i_deltas), each a word; the colour's nought on a triangle not shaded.
           Slopes = Data.define(:du_dx, :du_dy, :dv_dx, :dv_dy, :dc_dx, :dc_dy)
-          # One of a triangle's two halves as the edges are walked (tripart): its first row and the row it
-          # stops at, its left and right edges' places and steps, and whether it is walked upward.
+          # One of a triangle's two halves as the edges are walked (tripart): its first row and the
+          # row it stops at, its left and right edges' places and steps, and whether it is walked
+          # upward.
           Half = Struct.new(:y_coord, :y_bound, :x_coord, :x_step, :upward)
 
-          # The 15-bit +color+ a shaded triangle draws for a texel of that colour at colour +c+: each of red,
-          # green and blue times c, over 80h, held to 1Fh (ModTexel: the channel times c moved down four
-          # bits, then three in the dither table, whose undithered cell adds nought, held to 1Fh).
+          # The 15-bit +color+ a shaded triangle draws for a texel of that colour at colour +c+:
+          # each of red, green and blue times c, over 80h, held to 1Fh (ModTexel: the channel times
+          # c moved down four bits, then three in the dither table, whose undithered cell adds
+          # nought, held to 1Fh).
           def self.modulated(color, c)
             [0, 5, 10].sum { |shift| [((color >> shift) & 0x1F) * c >> 7, 0x1F].min << shift } | (color & 0x8000)
           end
 
-          # +texel_seed+ is what is added to the core corner's texel before stepping; a test hands another
-          # to show the check goes red on a wrong rule.
+          # +texel_seed+ is what is added to the core corner's texel before stepping; a test hands
+          # another to show the check goes red on a wrong rule.
           def initialize(texel_seed: HALF_TEXEL)
             @texel_seed = texel_seed
           end
 
-          # The pixels the chip draws for a triangle of +corners+ ([x, y, u, v] each, as sent, and a fifth,
-          # the colour, for a shaded triangle), held to +area+ ([left, top, right, bottom], the last two
-          # included). Yields each pixel's x, y, the texel the chip reads there (u, v, each 0 to 255) and
-          # the colour it multiplies it by (nil for a triangle not shaded), in the order the chip draws them.
+          # The pixels the chip draws for a triangle of +corners+ ([x, y, u, v] each, as sent, and a
+          # fifth, the colour, for a shaded triangle), held to +area+ ([left, top, right, bottom],
+          # the last two included). Yields each pixel's x, y, the texel the chip reads there (u, v,
+          # each 0 to 255) and the colour it multiplies it by (nil for a triangle not shaded), in
+          # the order the chip draws them.
           def fill(corners, area, &)
             vertices = corners.map { |x, y, u, v, c| Vertex.new(x, y, u, v, c) }
             adjust_one_pixel_tall!(vertices)
@@ -99,8 +104,8 @@ module VBlank
             a.negative? ^ b.negative? ? -q : q
           end
 
-          # Calc_UVOffsets_Adjust_Verts, for a triangle at the console's resolution with no PGXP: only its
-          # Wild Arms 2 correction moves anything.
+          # Calc_UVOffsets_Adjust_Verts, for a triangle at the console's resolution with no PGXP:
+          # only its Wild Arms 2 correction moves anything.
           def adjust_one_pixel_tall!(v)
             abx = v[1].x - v[0].x
             aby = v[1].y - v[0].y
@@ -205,8 +210,8 @@ module VBlank
             halves
           end
 
-          # The rows of one half inside the drawing area, each yielded with where its pixels start and the
-          # pixel past where they stop.
+          # The rows of one half inside the drawing area, each yielded with where its pixels start
+          # and the pixel past where they stop.
           def walk_half(half, area)
             _, top, _, bottom = area
             yi = half.y_coord
@@ -235,8 +240,8 @@ module VBlank
             end
           end
 
-          # DrawSpan: the pixels of row +y+ from +x_start+ up to +x_bound+, held to the drawing area. +seeds+
-          # are u's, v's and the colour's (nil for a triangle not shaded).
+          # DrawSpan: the pixels of row +y+ from +x_start+ up to +x_bound+, held to the drawing
+          # area. +seeds+ are u's, v's and the colour's (nil for a triangle not shaded).
           def draw_span(y, x_start, x_bound, seeds, slopes, area)
             seed_u, seed_v, seed_c = seeds
             left, _, right, = area
@@ -262,8 +267,8 @@ module VBlank
             end
           end
 
-          # CalcIDeltas for u and v, and for a shaded triangle its colour (the same sums), or nil for a
-          # triangle with no area.
+          # CalcIDeltas for u and v, and for a shaded triangle its colour (the same sums), or nil
+          # for a triangle with no area.
           def texture_slopes(a, b, c)
             cross = ->(p, q) { s32(s32(((b[p] || 0) - (a[p] || 0)) * ((c[q] || 0) - (b[q] || 0))) - s32(((c[p] || 0) - (b[p] || 0)) * ((b[q] || 0) - (a[q] || 0)))) }
             denom = cross.call(:x, :y)
