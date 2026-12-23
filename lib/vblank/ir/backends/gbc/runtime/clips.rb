@@ -175,7 +175,7 @@ module VBlank
               # until the timer is on it would not stand aside (#emit_return_while_recording_plays), so
               # a note could write its own waveform, or turn the voice off, under the one being set up.
               asm.label("rt_clip_play")
-              emit_held_call(asm, "rt_clip_play_held", lines)
+              emit_call_in_order(asm, memory, "rt_clip_play_held", lines)
               asm.label("rt_clip_play_held")
               asm.load(:c, :a)
               # One is sounding, as the interpreter counts it — played this pass, or sounding at the
@@ -293,19 +293,29 @@ module VBlank
               asm.jump_relative(:z, label)
             end
 
+            # A game's call on a recording. Where the wakes come on the display's lines
+            # (Runtime::LineWakes) the wakes and blanks before it go first and wakes wait until it
+            # is made.
+            def emit_call_in_order(asm, memory, routine, lines)
+              return emit_held_call(asm, routine, lines) unless LineWakes.any?(memory)
+
+              asm.call("rt_clip_frames_at_call")
+              emit_held_call(asm, routine, lines, over: "rt_clip_call_over")
+            end
+
             # What a game's call to play or stop a recording does: +routine+ with the interrupts
             # that would change what it is changing held off. On a screen with bent rows the line
             # interrupt is not one of them: it writes each row's scroll as the line before it ends,
             # and is late once the routine has held it off for longer than part of a line. Setting
             # a recording up takes more than a line, so there the line interrupt is let in while
             # it runs (#emit_lines_let_in), with the registers the routine is given kept.
-            def emit_held_call(asm, routine, lines)
+            def emit_held_call(asm, routine, lines, over: nil)
               asm.di
               asm.call("rt_lines_let_in") if lines
               asm.call(routine)
               asm.call("rt_lines_let_out") if lines
               asm.ei
-              asm.ret
+              over ? asm.jump(over) : asm.ret
             end
 
             # rt_lines_let_in, called with interrupts off, keeps which the console takes and lets
@@ -392,7 +402,7 @@ module VBlank
               # Held from the screen's interrupt, whose frame takes up what the game asked for
               # (#emit_frame) at its own blank, between any two of the game's instructions.
               asm.label("rt_clip_stop")
-              emit_held_call(asm, "rt_clip_stop_held", lines)
+              emit_call_in_order(asm, memory, "rt_clip_stop_held", lines)
               asm.label("rt_clip_stop_held")
               asm.load(:c, :a)
               # As the interpreter counts it: a clip played this pass is not started, and the one

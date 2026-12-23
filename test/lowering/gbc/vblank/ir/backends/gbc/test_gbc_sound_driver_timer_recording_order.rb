@@ -108,4 +108,199 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
 
     assert_equal [1, 3], log.recording_cycles
   end
+
+  # A run stopped after a frame stops inside the next pass. Where that pass plays or stops the
+  # recording, the interpreter has logged what the call made and the cartridge still holds it.
+  def test_a_run_that_ends_inside_a_pass_with_a_play_or_stop_agrees
+    [14, 21].each { |frames| played(recording_game(every: 3, stop_every: 7), frames: frames) }
+  end
+
+  # A cartridge whose log is wrong in its last entry.
+  class LastEntryWrong < VBlank::IR::Backends::GBC::CheckedRun
+    private def audio_played = super[0...-1] << [:stop_music]
+  end
+
+  # The nearest wrong cartridge: that pass is left out, and the one before it is still held.
+  def test_the_last_finished_pass_is_still_held_where_the_run_ends_inside_a_play
+    error = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      LastEntryWrong.new.run(recording_game(every: 3, stop_every: 7), frames: 14)
+    end
+
+    assert_match(/entry \d+ of the sound log: cartridge has \[:stop_music\]/, error.message)
+  end
+
+  # The cartridge can have logged the first of that pass's calls and not yet the second.
+  def test_a_run_that_ends_between_two_calls_of_a_pass_agrees
+    played(recording_game(every: 4, stop_every: 3, work: 113, driver: { interrupts_per_second: 120 }), frames: 90)
+  end
+
+  # Nothing sounds until the pass a run of 20 frames ends in, which plays a recording and stops
+  # it, or with +calls+ false does not: the mixer sounds the same either way.
+  private def calls_in_last_pass_game(calls:)
+    tune = Game.tune
+    pcm = ([80] * 16 + [-80] * 16) * 40
+    VBlank.game("LAST PASS", consoles: %i[gbc]) do
+      screen :tiled
+      image :stripe, "." => :transparent, "#" => :red do
+        (["##......"] * 8).join("\n")
+      end
+      tiles :stripes, "#" => :stripe
+      water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
+      sound_driver(interrupts_per_second: Game::WAKES)
+      enable_sound
+      music = songs :music, [tune]
+      hum = sample :hum, pcm: pcm
+      water.scroll_each_row { |row| row & 7 }
+      count = var(:count, 0)
+      spin = var(:spin, 0)
+      game_loop do
+        music.play 0 if count == 1
+        hum.play(loop: true) if count == 1000 # in the cartridge, and never reached
+        repeat(300) { spin += 1 }
+        if count == 19
+          if calls
+            hum.play(loop: true)
+            hum.stop
+          else
+            spin += 0
+          end
+        end
+        count += 1
+        wait_vblank
+      end
+    end.program(console: :gbc)
+  end
+
+  # A cartridge of one game held to the interpreter playing another.
+  class Against < VBlank::IR::Backends::GBC::CheckedRun
+    attr_writer :interpreted_program
+
+    private def play_on_interpreter(_program, *rest) = super(@interpreted_program, *rest)
+  end
+
+  # The nearest wrong cartridge: the calls of the pass the run ends in are lost.
+  def test_a_play_and_stop_lost_in_the_pass_a_run_ends_in_are_refused
+    run = Against.new
+    run.interpreted_program = calls_in_last_pass_game(calls: true)
+
+    error = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      run.run(calls_in_last_pass_game(calls: false), frames: 20)
+    end
+
+    assert_match(/the pass the run ends in played and stopped recordings as \[\] in the cartridge/, error.message)
+  end
+
+  # The emulator's report of a cartridge that reaches the routine making a play or stop 20 lines
+  # later than this one does.
+  class LateCallLog < VBlank::IR::Backends::GBC::SoundLog
+    CYCLES = 20 * 912
+
+    def initialize(built, **options)
+      super
+      @making = %w[rt_clip_play_held rt_clip_stop_held].filter_map { |name| built.code[name]&.address }
+    end
+
+    def read(arrivals)
+      super(arrivals.map { |arrival| @making.include?(arrival.first) ? arrival[0...-1] << (arrival.last + CYCLES) : arrival })
+    end
+  end
+
+  class LateCall < VBlank::IR::Backends::GBC::CheckedRun
+    private def start_run(program)
+      super
+      @sound_log = LateCallLog.new(@places, blank_of_wake: blank_of_wake(program))
+    end
+  end
+
+  # A call is dated by the last look before it, so one made long after that look would be heard
+  # late with its entry still in its place. The log alone does not show it, and the check does.
+  def test_a_play_made_long_after_its_last_look_for_a_wake_is_refused
+    error = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      LateCall.new.run(recording_game(every: 3, stop_every: 7), frames: 30)
+    end
+
+    assert_match(/made 2\d lines after the last look/, error.message)
+  end
+
+  # Rows flat, and a status bar that covers sprites, whose line has an interrupt of its own that
+  # waits for the line's end: a game that plays and stops the recording again and again.
+  private def covering_bar_game
+    tune = Game.tune
+    pcm = ([80] * 16 + [-80] * 16) * 40
+    VBlank.game("COVERING BAR", consoles: %i[gbc]) do
+      screen :tiled
+      image(:stripe, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
+      tiles :stripes, "#" => :stripe
+      background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
+      tiles :bar_tiles, "#" => :stripe
+      bar = status_bar(:score, tiles: :bar_tiles, map: ["#" * 32, "#" * 32], top: 128)
+      bar.covers_sprites = true
+      sprite :stripe, at: [40, 124]
+      sound_driver(interrupts_per_second: Rational(8000, 96))
+      enable_sound
+      music = songs :music, [tune]
+      hum = sample :hum, pcm: pcm
+      count = var(:count, 0)
+      spin = var(:spin, 0)
+      game_loop do
+        music.play 0 if count == 1
+        repeat(25) do
+          hum.stop
+          repeat(7) { spin += 1 }
+          hum.play(loop: true)
+          spin += 1
+        end
+        count += 1
+        wait_vblank
+      end
+    end.program(console: :gbc)
+  end
+
+  def test_calls_beside_a_status_bar_that_covers_sprites_are_made_in_the_time_it_leaves
+    played(covering_bar_game, frames: 40)
+  end
+
+  # The nearest wrong cartridge: the same game, its calls made long after their looks.
+  def test_a_play_made_long_after_its_last_look_beside_a_covering_bar_is_refused
+    error = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) { LateCall.new.run(covering_bar_game, frames: 40) }
+
+    assert_match(/made 2\d lines after the last look/, error.message)
+  end
+
+  # A recording coming round is logged at its frame's blank, ahead of the notes of every wake after
+  # it, in a pass that takes several frames too.
+  def test_a_recording_comes_round_before_the_notes_of_the_wakes_after_its_blank
+    [1, 37].each { |every| played(recording_game(every: every), frames: 120) }
+  end
+
+  # A play or a stop is logged after every wake due before the game made it, though a line's
+  # interrupt finds a wake as much as a line late, and after every blank passed by then.
+  def test_a_play_or_stop_is_logged_after_the_wakes_and_blanks_before_it
+    played(recording_game(every: 3, stop_every: 7), frames: 100)
+    played(recording_game(every: 3, stop_every: 7, work: 3000, driver: { interrupts_per_second: Game::WAKES }), frames: 100)
+  end
+
+  # A wake comes due at the start of a line, so one due later in the line of a play or stop has not
+  # come due yet: it is logged after the call, though it is due before the clock the call was at.
+  def test_a_wake_due_later_in_the_line_of_a_play_or_stop_comes_after_it
+    played(recording_game(every: 4, stop_every: 3, work: 178, driver: { interrupts_per_second: 120 }), frames: 40)
+  end
+
+  # The runtime reads the screen's first drawn line as the blank's last, the line before it, so a
+  # play or stop made after a look there comes before the wakes due at the first drawn line.
+  def test_a_play_or_stop_on_the_first_drawn_line_is_dated_as_the_runtime_counts_it
+    played(recording_game(every: 1, stop_every: 7, work: 89, driver: { interrupts_per_second: 120 }), frames: 84)
+  end
+
+  # The nearest wrong cartridge: the same log with the first note after a lap ahead of it, as a lap
+  # counted a frame late would have it.
+  def test_a_note_logged_ahead_of_the_lap_before_it_is_refused
+    run = played(recording_game(every: 37), frames: 120)
+    made = run.audio_played
+    lap = made.each_index.select { |at| made[at].first == :sample }.fetch(1) # the first is the play
+    moved = made.dup
+    moved[lap], moved[lap + 1] = moved[lap + 1], moved[lap]
+
+    assert_match(/entry #{lap} of the sound log/, VBlank::IR::Backends::GBC::CheckedRun.sounds_difference(made, moved))
+  end
 end

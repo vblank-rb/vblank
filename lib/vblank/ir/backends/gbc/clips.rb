@@ -93,6 +93,10 @@ module VBlank
           # The timer's count between two samples (Console::SampleClock#period, in the timer's steps).
           def timer_counts = @clock.period / Console::COLOR.sample_timer_step
 
+          # The processor's machine cycles between two samples, at the double speed a game runs at:
+          # half the clock's period, which is in cycles of the screen's dots.
+          def sample_cycles = @clock.period / 2
+
           def any? = !@clips.empty?
 
           # Whether the game bends a background's rows: then a line's interrupt is let in while a

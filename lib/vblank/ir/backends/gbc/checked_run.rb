@@ -31,20 +31,135 @@ module VBlank
           # holding for longer than that shows the check refuses it.
           LINES_HELD_BEFORE_BLANK = Runtime::DriverTimer::LINES_HELD_BEFORE_BLANK
 
+          # The pass a run ends in, where it plays or stops a recording: the entries the log holds
+          # up to it (+finished+), and its calls as the interpreter (+want+) and the cartridge
+          # (+made+) made them.
+          UnfinishedCalls = Data.define(:finished, :want, :made)
+
+          # The most the runtime can take from its last look for a wake due to the routine that
+          # makes a play or stop of a recording, counted from its instructions, in the processor's
+          # machine cycles (228 to a line at double speed). A call is dated by that look, so a
+          # longer wait than these add up to is time the runtime does not account for.
+          module CallDelayCycles
+            PER_LINE = 228
+            # The instructions in between: out of the look, then rt_clip_play or rt_clip_stop.
+            PATH = 185
+            # One blank's interrupt at its longest, the buttons read. A second cannot come: the path
+            # is far shorter than a frame.
+            BLANK = 440
+            # A bent row's interrupt, which every drawn line raises.
+            ROW = 110
+            # A row interrupt that finds a wake's line in the blank, and asks about it.
+            WAKE_LINE_IN_BLANK = 220
+            # Where rows are flat: the display's interrupt for a wake's line, which finds the wakes
+            # held off.
+            WAKE_LINE = 160
+
+            # What a status bar that covers sprites adds. In the blank's interrupt, the sprites are
+            # switched back on and the wakes' alarm set for the bar's line again.
+            BAR_IN_BLANK = 190
+            # A bent row's interrupt looks for the bar's top, and on that line switches the sprites
+            # off.
+            BAR_IN_ROW = 15
+            BAR_HIDES_SPRITES = 35
+            # Where rows are flat, the wake's line interrupt sets the alarm again, and the line
+            # before the bar's top raises one of its own, which waits for that line to end, a whole
+            # line at the most, then switches the sprites off and sets the alarm.
+            BAR_IN_WAKE_LINE = 160
+            BAR_LINE = 660
+            # A recording's sample, and the one in eight that reads the next byte of it.
+            SAMPLE = 60
+            SAMPLE_OF_A_NEW_BYTE = 180
+          end
+
           private
 
           # A log that grew differently says which entry it first differs at, read to the end.
           def moments_difference(interpreted)
-            difference = super
+            difference = super(without_unfinished_pass(interpreted))
             return difference unless difference&.include?("sound log")
 
             [difference, self.class.sounds_difference(@interpreter_sounds, whole_audio)].compact.join(", and ")
           end
 
+          # A run stopped after its last frame stops inside the pass after. The interpreter runs
+          # that pass as far as its wait, and a play or stop of a recording in it plays the timer's
+          # wakes up to the call there and then. The cartridge holds what those wakes made until
+          # the wait is over, which the end of a run does not count. So where either side made a
+          # play or stop in that pass, the two logs are held to each other as far as the last
+          # finished pass, and the calls of the unfinished one are held to each other by
+          # themselves (#unfinished_calls_difference): only its notes are left out.
+          def without_unfinished_pass(interpreted)
+            @unfinished_calls = nil
+            return interpreted unless @interpreter_timeline&.timer? && interpreted.size > 1 && interpreted.last.frame == :end
+
+            finished = interpreted[-2].sounds
+            want = @interpreter_sounds.drop(finished).select { |entry| recording_call?(entry) }
+            made = @sound_log.recording_calls_after_pass(interpreted[-2].frame)
+            return interpreted if want.empty? && made.empty?
+
+            @unfinished_calls = UnfinishedCalls.new(finished: finished, want: want, made: made)
+            @interpreter_sounds = @interpreter_sounds.take(finished)
+            interpreted[0...-1] << interpreted.last.with(sounds: moments.last.sounds)
+          end
+
+          def unfinished_calls_difference
+            calls = @unfinished_calls
+            return if calls.nil? || calls.want == calls.made
+
+            "the pass the run ends in played and stopped recordings as #{calls.made.inspect} in the cartridge " \
+              "and #{calls.want.inspect} in Reference"
+          end
+
+          def recording_call?(entry) = entry.first == :sample || entry == [:stop_sample]
+
           def further_difference(program, before)
-            difference = self.class.sounds_difference(@interpreter_sounds, audio_played)
+            played = @unfinished_calls ? audio_played.take(@unfinished_calls.finished) : audio_played
+            difference = self.class.sounds_difference(@interpreter_sounds, played)
+            difference ||= unfinished_calls_difference
+            difference ||= late_recording_call_difference(program)
             difference ||= wake_moments_difference
             difference || (self.class.save_difference(before, @save) if SaveLayout.named_by?(program))
+          end
+
+          def late_recording_call_difference(program)
+            return if @sound_log.longest_look_to_call.zero?
+
+            lines = Rational(@sound_log.longest_look_to_call, blank_spacing) * Console::GBCHardware::LINES
+            most = most_lines_from_look_to_call(program)
+            return if lines <= most
+
+            "a play or stop of a recording was made #{lines.floor} lines after the last look for a wake due, " \
+              "and it can be #{most} at the most: it is heard late"
+          end
+
+          # The path from the look to the call, taking up a share of every line that it leaves to
+          # the row and sample interrupts, and the interrupts that can come once, which the samples
+          # interrupt too; with one sample already under way (CallDelayCycles).
+          def most_lines_from_look_to_call(program)
+            cycles = CallDelayCycles
+            period = Clips.new(program).sample_cycles
+            samples = Rational((cycles::SAMPLE * 7) + cycles::SAMPLE_OF_A_NEW_BYTE, 8 * period)
+            bent = program.walk.any? { |node| node.kind == :scroll_rows }
+            bar = program.walk.any? { |node| node.kind == :place_bar && node.covers }
+            row = cycles::ROW + (bar ? cycles::BAR_IN_ROW : 0)
+            rows = bent ? Rational(row, cycles::PER_LINE) : 0
+
+            once = (bent ? interrupts_once_beside_bent_rows(bar) : interrupts_once_beside_flat_rows(bar))
+            most = (cycles::PATH / (1 - rows - samples)) + (once / (1 - samples)) + cycles::SAMPLE_OF_A_NEW_BYTE
+            (most / cycles::PER_LINE).ceil
+          end
+
+          def interrupts_once_beside_bent_rows(bar)
+            cycles = CallDelayCycles
+            covering = bar ? cycles::BAR_IN_BLANK + cycles::BAR_HIDES_SPRITES : 0
+            cycles::BLANK + cycles::WAKE_LINE_IN_BLANK + covering
+          end
+
+          def interrupts_once_beside_flat_rows(bar)
+            cycles = CallDelayCycles
+            covering = bar ? cycles::BAR_IN_BLANK + cycles::BAR_IN_WAKE_LINE + cycles::BAR_LINE : 0
+            cycles::BLANK + cycles::WAKE_LINE + covering
           end
 
           # Each entry the interpreter's wakes made, held to the moment its wake has
@@ -190,8 +305,28 @@ module VBlank
             @sound_call_frames = if blank_clock && !timeline.driver_on_blank? then sound_calls_made.map { |cycles| frames_at(cycles, blanks) }
                                  else stamped_call_moments(blanks)
                                  end
-            @recording_call_frames = (recordings_called.map { |cycles| frames_at(cycles, blanks) } if blank_clock)
+            @recording_call_frames = recording_call_moments(blanks, timeline)
             super
+          end
+
+          # The moment each play or stop of a recording was made at, in the interpreter's frames, or
+          # nil before there are blanks to say. On a timer the wakes come due by the screen's lines
+          # (Runtime::LineWakes), so a call is made at the start of the line it was made in: a wake
+          # due later in that line has not come due on the cartridge.
+          def recording_call_moments(blanks, timeline)
+            return if blanks.size < 2
+            return recordings_called.map { |cycles| frames_at(cycles, blanks) } unless timeline.timer?
+
+            recordings_called.map { |cycles| Rational(wake_line_at(cycles, blanks), Console::GBCHardware::LINES) }
+          end
+
+          # The line at +cycle+ as the runtime counts it for a wake that has come due: the screen's
+          # first drawn line reads as the blank's last, the line before it, since the line register
+          # reads nought through most of that one too (Runtime::LineWakes#emit_due).
+          def wake_line_at(cycle, blanks)
+            line = line_at(cycle, blanks)
+            first_drawn = Console::GBCHardware::LINES - Console::GBCHardware::SCREEN_HEIGHT
+            line % Console::GBCHardware::LINES == first_drawn ? line - 1 : line
           end
 
           # A call stamped on a line the console's clock does not bear out is reported ahead of what

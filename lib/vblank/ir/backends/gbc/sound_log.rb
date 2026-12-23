@@ -54,7 +54,8 @@ module VBlank
 
           ROUTINES = (%w[rt_sound_writes rt_music_note rt_music_note_voice rt_music_quiet rt_music_from_the_top
                          rt_wait_vblank_buttons rt_sfx_note rt_clip_came_round rt_music_play_now rt_sfx_now rt_sfx_ask_apply
-                         rt_clip_play rt_clip_stop rt_blank_wake rt_shown_is_passes rt_music_owed_next rt_vblank_music_done
+                         rt_clip_play rt_clip_stop rt_clip_call_moment rt_wake_check_last_look rt_clip_play_held
+                         rt_clip_stop_held rt_blank_wake rt_shown_is_passes rt_music_owed_next rt_vblank_music_done
                          rt_wait_vblank rt_timer_alarm_decided rt_wake_decided rt_timer_alarm_holds rt_wake_holds
                          rt_timer_alarm_waits rt_wake_waits rt_timer_wake rt_timer_run_held_for_blank
                          rt_timer_run_waiting rt_stop_with_state rt_timer_line_read rt_timer_line_told
@@ -83,6 +84,7 @@ module VBlank
             # notes of two banks at one address, so there a note is known by its bank as well, which
             # the player holds in A as the note arrives (Runtime::Music#emit_notes).
             @on_timer = code.key?("rt_timer_start_unless_on") # a sound driver of its own, and not the blank's
+            @wakes_on_lines = code.key?("rt_wake_check") # ...or one woken by the display's lines
             @banked = places.notes.each_key.any? { |label| code.fetch(label).bank.positive? }
             @notes = places.notes.each_with_object({}) do |(label, notes), at|
               place = code.fetch(label)
@@ -127,7 +129,12 @@ module VBlank
             @call_stamps = [] # each such call a timer game stamped (CallStamp)
             @line_read = @mode_read = nil
             @recording_cycles = [] # the console's clock as the game played or stopped a recording
+            @recording_calls = [] # ...the entry of each, in the order made, logged yet or held
+            @calls_by_pass = [] # how many of those were made as each pass's wait ended
             @clip_routine_reached = false # a recording's play or stop routine ran, and its log entry follows
+            @last_look = nil # the console's clock at the last look for a wake due, after it was played
+            @longest_look_to_call = 0 # cycles from that look to the routine that made a call after it
+            @clip_call_place = nil # on the timer, how much @music held as that routine made its call
             @arrivals = [] # every arrival the log reads, in the order the processor made them (Arrival)
             @ask_cycles = [] # the console's clock as a wake decided each effect asked for
             @raises = [] # the console's clock as the timer raised each interrupt
@@ -182,6 +189,15 @@ module VBlank
           # as the call is), one for each it wrote, in the order it reached them.
           attr_reader :recording_cycles
 
+          # The entry of each play and stop of a recording the game made after the wait of pass
+          # +pass+ ended, in the order made, whether the log holds it yet or not. A recording coming
+          # round again is no call and is not among them.
+          def recording_calls_after_pass(pass) = @recording_calls.drop(pass.zero? ? 0 : @calls_by_pass.fetch(pass - 1))
+
+          # The most cycles a play or stop of a recording came after the last look for a wake due
+          # before it: nought where the wakes do not come on the display's lines.
+          attr_reader :longest_look_to_call
+
           # One place the processor reached that the log reads, by its kind (ARRIVAL_KINDS) and the
           # console's clock, in the processor's cycles since power-on, as it was reached.
           Arrival = Data.define(:kind, :cycle)
@@ -197,6 +213,8 @@ module VBlank
             "rt_music_play_now" => :call_now, # a `now: true` song
             "rt_sfx_now" => :call_now, # a `now: true` effect
             "rt_clip_play" => :clip_call, "rt_clip_stop" => :clip_call, # a recording played or stopped
+            "rt_clip_call_moment" => :other, "rt_wake_check_last_look" => :other, # ...its moment
+            "rt_clip_play_held" => :other, "rt_clip_stop_held" => :other, # ...and about to be made
             "rt_sound_writes" => :words_written, # the game's word logged
             "rt_wait_vblank" => :wait_begins, # the game's pass reaches its wait
             "rt_wait_vblank_buttons" => :wait_over, # the wait is over, the next pass begins
@@ -279,10 +297,8 @@ module VBlank
                   # recording the game never plays has no routine, so its entry gives it.
                   @recording_cycles << cycle unless @clip_routine_reached
                   @clip_routine_reached = false
-                  # On the blank clock the interpreter plays it where the call was made among the
-                  # blanks' own entries (Reference#move_recording_calls), so after the ones the
-                  # blanks of this pass have made so far, which are held back until the pass's wait.
-                  (@on_timer || @music.empty? ? @entries : @music) << entry
+                  @recording_calls << entry
+                  music_before += 1 if log_recording_call(entry, cycle)
                 else
                   # On the timer the interpreter stamps the game's own sound as its pass ends, after
                   # the wakes that came in the pass (Reference::SoundProgram#play_own_sound_before).
@@ -297,6 +313,17 @@ module VBlank
               when "rt_clip_play", "rt_clip_stop"
                 @recording_cycles << cycle
                 @clip_routine_reached = true
+              when "rt_wake_check_last_look" then @last_look = cycle
+              when "rt_clip_call_moment"
+                # The call is made as of the last look for a wake due, which came after its routine
+                # was entered: the wakes due by that line have played, and no later one can until
+                # the call is over (Runtime::LineWakes, rt_clip_frames_at_call).
+                @recording_cycles[-1] = @last_look && @last_look > @recording_cycles[-1] ? @last_look : cycle
+              when "rt_clip_play_held", "rt_clip_stop_held"
+                # Where the wakes come on the display's lines, those due by the call have played by
+                # here (Runtime::LineWakes), so its entry goes where @music stands now.
+                @clip_call_place = @music.size if @wakes_on_lines
+                @longest_look_to_call = [@longest_look_to_call, cycle - @last_look].max if @wakes_on_lines && @last_look
               when "rt_music_play_now", "rt_sfx_now" then @call_cycles << cycle
               when "rt_timer_line_read"
                 @line_read = [cycle, af >> 8]
@@ -310,6 +337,7 @@ module VBlank
               when "rt_wait_vblank_buttons"
                 log_held_entries
                 @passes << @entries.size
+                @calls_by_pass << @recording_calls.size
               when "rt_stop_with_state" then log_held_entries # a game that stops ends its pass
               when *RELEVELS.keys then @music << [:loudness, RELEVELS.fetch(@routines[pc]), bc >> 8]
               when *WOBBLE_TURNS.keys
@@ -337,6 +365,25 @@ module VBlank
           end
 
           private
+
+          # The interpreter plays a recording's play or stop where the call was made among the
+          # entries of the pass's wakes and blanks (Reference#move_recording_calls), which are held
+          # back until the pass's wait. So +entry+ goes among them: where the wakes come on the
+          # display's lines, where @music stood as the call was made, since a wake can play before
+          # the routine returns, and on the blank's clock after what the blanks of this pass have
+          # made. True where it went in among them.
+          def log_recording_call(entry, cycle)
+            place = @clip_call_place || @music.size
+            @clip_call_place = nil
+            if @music.empty?
+              @entries << entry
+              return false
+            end
+
+            @music.insert(place, entry)
+            @music_cycles.insert(place, cycle)
+            true
+          end
 
           # Keeps where the entries of a timer wake due on a blank start.
           def note_wake_played

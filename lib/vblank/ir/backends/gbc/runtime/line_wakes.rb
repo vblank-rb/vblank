@@ -37,6 +37,15 @@ module VBlank
           # sample interrupt, which shows as that interrupt switched off while a bent row's is let
           # in, or inside code that has let the samples in over a half-made change to the player.
           # That code sets BUSY, and the check is made again when it clears.
+          #
+          # ### The recording's frames
+          #
+          # The interpreter moves a recording on at each blank, ahead of every wake of the frame
+          # that blank starts (Runtime::Clips, rt_clip_frame). Here the wakes are not held to the
+          # blank: one can play before its frame's recording has moved on, or after the next one's.
+          # So the blank's interrupt only counts the frame as owed (CLIP_OWED), and it is moved on
+          # just before the first wake of that frame plays (rt_clip_frames_through_wake), where the
+          # game plays or stops a recording (rt_clip_frames_at_call), or else as the pass ends.
           module LineWakes
             BUSY = "rt wake busy" # Not nought while no wake may start
             FRAME = "rt wake frame" # 16 bits: the frame the next wake comes due in
@@ -44,6 +53,7 @@ module VBlank
             SLACK = "rt wake slack" # 32 bits: how far past the wake's moment that line starts, in units
             LOOK_FROM = "rt wake look from" # The least LY a bent row's interrupt asks about the wake at
             BAR_LINE = "rt wake bar line" # One more than the LY a covering status bar wants, nought for none
+            CLIP_OWED = "rt clip frames owed" # Blanks whose frame of the recording is not moved on yet
 
             NO_LINE = 0xFF
             # LY 144 is the first line of the blank, and line 0 here.
@@ -54,7 +64,8 @@ module VBlank
             module_function
 
             def reserve(memory)
-              { BUSY => 1, FRAME => 2, LINE => 2, SLACK => 4, LOOK_FROM => 1, BAR_LINE => 1 }.each { |name, bytes| memory.reserve(name, bytes) }
+              { BUSY => 1, FRAME => 2, LINE => 2, SLACK => 4, LOOK_FROM => 1, BAR_LINE => 1,
+                CLIP_OWED => 1 }.each { |name, bytes| memory.reserve(name, bytes) }
             end
 
             def any?(memory) = memory.reserved?(BUSY)
@@ -66,6 +77,106 @@ module VBlank
               emit_step(asm, memory, plan)
               memory.in_either_view { emit_arm(asm, memory) } # a wake and the picture both call it
               emit_loops(asm, memory, plan)
+              memory.in_sound_view { emit_clip_frames(asm, memory) } # the recording's places are there
+              emit_clip_frames_from_game(asm, memory)
+            end
+
+            # rt_clip_frames_through_wake: the recording moved on for every blank before the moment
+            # of the wake about to play, and no further. A wake exactly on a blank comes before that
+            # blank's frame, as the interpreter has it (Reference::SoundProgram#run_wakes_before).
+            # E = how many of the newest blanks to leave. Every register is spent.
+            def emit_clip_frames(asm, memory)
+              owed = memory[CLIP_OWED]
+              asm.label("rt_clip_frames_through_wake")
+              asm.load(:a, [owed])
+              asm.and_a(:a)
+              asm.ret(:z)
+              asm.load(:hl, memory[DriverTimer::FRAME]) # the wake's own, until rt_timer_next
+              asm.load(:a, [memory[Frame::FRAMES]])
+              asm.sub_a([:hl])
+              asm.load(:e, :a)
+              asm.inc(:hl)
+              asm.load(:a, [memory[Frame::FRAMES] + 1])
+              asm.sbc_a([:hl])
+              asm.jump_relative(:z, "rt_clip_frames_of_wake")
+              # One frame ahead of the count: the wake's blank has begun and its interrupt is not
+              # taken, so every blank counted is before the wake.
+              asm.inc(:a)
+              asm.jump_relative(:z, "rt_clip_frames_all")
+              asm.ret
+              asm.label("rt_clip_frames_of_wake")
+              asm.load(:hl, memory[DriverTimer::INTO_FRAME])
+              asm.load(:a, [:hli])
+              3.times do |byte|
+                asm.or_a([:hl])
+                asm.inc(:hl) unless byte == 2
+              end
+              asm.jump_relative(:nz, "rt_clip_frames_leaving")
+              asm.inc(:e)
+              asm.jump_relative("rt_clip_frames_leaving")
+              # rt_clip_frames_all: every blank owed.
+              asm.label("rt_clip_frames_all")
+              asm.load(:e, 0)
+              asm.label("rt_clip_frames_leaving")
+              asm.load(:a, [owed])
+              asm.cp_a(:e)
+              asm.ret(:c)
+              asm.ret(:z)
+              asm.load(:hl, owed)
+              asm.dec([:hl]) # one instruction, so the blank's count cannot come inside it
+              asm.push(:de)
+              asm.call("rt_clip_frame")
+              asm.pop(:de)
+              asm.jump_relative("rt_clip_frames_leaving")
+            end
+
+            # The same from the game's side. No wake may be playing or start while these run.
+            def emit_clip_frames_from_game(asm, memory)
+              memory.in_game_view do
+                # rt_clip_frames_owed: every blank owed, with wakes held off by the caller.
+                SoundBank.emit_routine(asm, "rt_clip_frames_owed", "rt_clip_frames_all")
+                asm.ret
+
+                # rt_clip_frames_at_call: before the game plays or stops a recording, every wake
+                # already due is played (a line's interrupt can find one a line late) and every
+                # blank passed is counted, round again until no blank is left, so both come ahead
+                # of the call, as the interpreter has them. It leaves wakes held off (BUSY) from
+                # the last look on, with interrupts let in so that a bent row is not late; the
+                # call is followed by rt_clip_call_over. Every register but the flags is kept.
+                asm.label("rt_clip_frames_at_call")
+                asm.push(:af)
+                %i[bc de hl].each { |pair| asm.push(pair) }
+                asm.label("rt_clip_frames_at_call_due")
+                asm.di
+                asm.call("rt_wake_check")
+                asm.load(:a, 1)
+                asm.load([memory[BUSY]], :a)
+                asm.load(:a, [memory[CLIP_OWED]])
+                asm.and_a(:a)
+                asm.jump_relative(:z, "rt_clip_frames_at_call_done")
+                asm.ei
+                asm.call("rt_clip_frames_owed")
+                asm.xor_a(:a)
+                asm.load([memory[BUSY]], :a)
+                asm.jump_relative("rt_clip_frames_at_call_due")
+                asm.label("rt_clip_frames_at_call_done")
+                asm.label("rt_clip_call_moment") # the checked run reads when the call was made here
+                asm.ei
+                %i[hl de bc].each { |pair| asm.pop(pair) }
+                asm.pop(:af)
+                asm.ret
+
+                # rt_clip_call_over: wakes let on again, and one that came due meanwhile played.
+                asm.label("rt_clip_call_over")
+                asm.push(:af)
+                asm.xor_a(:a)
+                asm.load([memory[BUSY]], :a)
+                asm.di
+                asm.call("rt_wake_check")
+                asm.ei
+                asm.pop(:af)
+                asm.ret
+              end
             end
 
             # rt_timer_start_unless_on, from the screen's interrupt: the first frame shown is blank
@@ -148,6 +259,7 @@ module VBlank
                   asm.label("rt_wake_check_clear")
                   asm.xor_a(:a)
                   asm.load([busy], :a)
+                  asm.label("rt_wake_check_last_look") # the line the checked run takes a call as made on
                   asm.call("rt_wake_due")
                   asm.jump(:nc, "rt_wake_check_next")
                 end
@@ -443,6 +555,7 @@ module VBlank
               asm.load([busy], :a)
               asm.load(:a, [memory[Clips::SHOWN]])
               asm.push(:af)
+              asm.call("rt_clip_frames_through_wake")
               asm.call("rt_timer_wake")
               asm.pop(:af)
               asm.select_rom_bank_unnoted

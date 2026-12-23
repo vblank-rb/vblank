@@ -244,9 +244,11 @@ module VBlank
                   asm.label("rt_vblank_music_done")
                 elsif songs
                   # Every frame's music is owed, the game waiting or not: a waiting game plays it as
-                  # it wakes, after the blank's copies (#emit_wait_with_songs).
+                  # it wakes, after the blank's copies (#emit_wait_with_songs). A recording's frame
+                  # is owed to the wakes (Runtime::LineWakes).
                   asm.load(:hl, memory[MUSIC_OWED])
                   asm.inc([:hl])
+                  emit_clip_frame_owed(asm, memory)
                 else
                   # A recording's frame is counted at its own blank, the game mid-pass or waiting:
                   # it moves no picture, so it need not wait for the blank's copies, and a pass of
@@ -260,7 +262,8 @@ module VBlank
                     asm.jump_relative("rt_vblank_music_done")
                   end
                   asm.label("rt_vblank_music")
-                  asm.call("rt_clip_frame") if Clips.any?(memory) # the mix's frame before the tune's
+                  emit_clip_frame(asm, memory) # the mix's frame before the tune's
+                  emit_clip_frame_owed(asm, memory)
                   asm.call("rt_music_tick")
                   asm.call("rt_rumble_tick") if rumble # the motor moves on with the music (Runtime::Rumble)
                   asm.label("rt_vblank_music_done")
@@ -339,11 +342,12 @@ module VBlank
                 asm.jump_relative(:z, "rt_wait_vblank_paid")
                 asm.dec(:a)
                 asm.load([memory[MUSIC_OWED]], :a)
-                asm.call("rt_clip_frame") if Clips.any?(memory)
+                emit_clip_frame(asm, memory)
                 asm.call("rt_music_tick")
                 asm.call("rt_rumble_tick") if rumble
                 asm.jump_relative("rt_wait_vblank_owed")
                 asm.label("rt_wait_vblank_paid")
+                asm.call("rt_clip_frames_owed") if LineWakes.any?(memory)
                 if clips # the timer's samples go on
                   emit_owed_over(asm, memory)
                 else
@@ -623,12 +627,26 @@ module VBlank
               else
                 asm.dec(:a)
                 asm.load([memory[MUSIC_OWED]], :a)
-                asm.call("rt_clip_frame") if Clips.any?(memory)
+                emit_clip_frame(asm, memory)
                 asm.call("rt_music_tick")
                 asm.call("rt_rumble_tick") if Rumble.any?(memory)
               end
               asm.jump_relative("rt_music_owed_next")
               asm.label("rt_music_owed_paid")
+              asm.call("rt_clip_frames_owed") if LineWakes.any?(memory)
+            end
+
+            # A frame of the recording counted beside a frame of music. Where the wakes move it on
+            # (Runtime::LineWakes) it is only counted as owed, at its blank.
+            def emit_clip_frame(asm, memory)
+              asm.call("rt_clip_frame") if Clips.any?(memory) && !LineWakes.any?(memory)
+            end
+
+            def emit_clip_frame_owed(asm, memory)
+              return unless LineWakes.any?(memory)
+
+              asm.load(:hl, memory[LineWakes::CLIP_OWED])
+              asm.inc([:hl])
             end
 
             # The end of the frames owed in a game that plays a recording: the interrupts put back,
