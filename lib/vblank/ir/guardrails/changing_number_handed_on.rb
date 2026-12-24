@@ -12,6 +12,9 @@ module VBlank
         # > object that holds it and read it where the part uses it. To keep 2 on purpose, write
         # > `@menu.selection.dup`.
         #
+        # A number on a `scene` line that the scene shows in `initialize` is warned of the same way,
+        # as "the scene".
+        #
         # Setup is real Ruby, so a number handed to a part is copied where the line runs. Code
         # written for an older VBlank may expect the part to follow the number.
         #
@@ -36,8 +39,8 @@ module VBlank
 
           def message(handed)
             "#{handed.place}: `#{handed.written}` is #{handed.value} here, and the game changes it as it plays. " \
-              "The part made here keeps #{handed.value} and does not follow the change, as in Ruby. " \
-              "To follow the number, hand the part the object that holds it, and read it where the part uses it. " \
+              "The #{handed.made} made here keeps #{handed.value} and does not follow the change, as in Ruby. " \
+              "To follow the number, hand the #{handed.made} the object that holds it, and read it where the #{handed.made} uses it. " \
               "To keep #{handed.value} on purpose, write `#{handed.written}.dup`."
           end
         end

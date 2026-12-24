@@ -43,8 +43,9 @@ module VBlank
     #   line, it is not the number the part was given.
     class ChangingNumbers
       # One line that hands on a number its game changes: +place+ is "game.rb:12", +written+ the call as written
-      # ("@menu.selection") and +value+ the number the field holds.
-      HandedOn = Data.define(:place, :written, :value)
+      # ("@menu.selection") and +value+ the number it held. +made+ is what was handed it: "part",
+      # or "scene" for a number on a `scene` line (ReadingVerbs#scene_numbers_handed_on).
+      HandedOn = Data.define(:place, :written, :value, :made)
 
       # The words of a call that keep what they are given.
       KEEPING_CALLS = %i[new << push append unshift prepend add insert store].freeze
@@ -196,7 +197,7 @@ module VBlank
           next unless (value.is_a?(Integer) || value.is_a?(Float)) && @places.played_field?(receiver, field)
 
           place = "#{File.basename(file)}:#{call.location.start_line}"
-          @found[[place, call.slice]] ||= HandedOn.new(place: place, written: call.slice, value: value)
+          @found[[place, call.slice]] ||= HandedOn.new(place: place, written: call.slice, value: value, made: "part")
         end
       end
 

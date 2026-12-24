@@ -2486,6 +2486,26 @@ module VBlank
         found
       end
 
+      # Finds now the path to each object +roots+ reach, so every later walk keys what the game
+      # changes there by it. A scene's `initialize` asks, since it reads them before a local of the
+      # game block holds the scene: a path through that local would reach nothing from inside it.
+      def fix_paths(roots)
+        @path_search = nil
+        queue = roots.dup
+        seen = {}.compare_by_identity
+        until queue.empty?
+          object = queue.shift
+          # A scene holds the builder, no part of the game. A BasicObject answers nothing.
+          next if holds_nothing?(object) || !(Object === object) || Places.same?(object, @builder) || seen.key?(object)
+
+          seen[object] = true
+          found = path_of(object) || path_search.path_to(object)
+          @paths[object] = found if found
+          parts(object).each { |_step, part| queue << part }
+        end
+        @path_search = nil
+      end
+
       # How many times setup's places hold each of +things+: once for each Array slot, field or
       # local that reaches it, however many paths lead to that place. An Array of drawn things
       # that setup fills holds each once.

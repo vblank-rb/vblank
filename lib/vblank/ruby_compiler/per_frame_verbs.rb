@@ -67,9 +67,24 @@ module VBlank
       end
 
       def scene(name, *, **, &)
-        return scene_of_class(name, *, **, &) if name.is_a?(Class) && name <= DSL::Scene
+        unless name.is_a?(Class) && name <= DSL::Scene
+          return super(name, *, **, &per_frame_block(routine: name, &))
+        end
 
-        super(name, *, **, &per_frame_block(routine: name, &))
+        line = caller_locations(1, 1).first # the game's `scene` line
+        made = for_scene_line(line) { scene_of_class(name, *, **, &) }
+        note_scene_line(made, line)
+        made
+      end
+
+      # Runs the block with +line+, the `scene` line making a scene, noted: what the line hands
+      # the scene's `initialize` is asked of it.
+      private def for_scene_line(line)
+        outer = @ruby_compiler_scene_line
+        @ruby_compiler_scene_line = line
+        yield
+      ensure
+        @ruby_compiler_scene_line = outer
       end
 
       # A scene written as a class (DSL::Scene, whose comment tells the game's side): made at once
@@ -102,18 +117,31 @@ module VBlank
         initialized = []
         slots_before = MemoSlots.now(game_modules_with_slots)
         outside_before = take_outside_snapshot(given, given_keywords)
-        made = in_scene_of_class(scene_class, name) { recording_initialized(initialized) { scene_class.new_in_game(self, *given, **given_keywords) } }
+        # Known as a scene while `initialize` runs too, so a line there that shows a number finds
+        # whose it is (Places#field_part_owners).
+        known = ->(scene) { register_scene_object(scene, name, owners, [*given, *given_keywords.values], initialized) }
+        made = in_scene_of_class(scene_class, name) do
+          recording_initialized(initialized) { watching_scene_initialize(scene_class, known) { scene_class.new_in_game(self, *given, **given_keywords) } }
+        end
         scene_object_made[made] = initialized
         slots_after = MemoSlots.now(game_modules_with_slots)
         note_outside_changes(made, scene_class, owners, outside_before, given, given_keywords)
         scene_object_kept[made] = unsure_whether_kept(slots_before, slots_after, initialized)
         note_arrays_appended_by_scene(slots_after.appended_since(slots_before))
         @ruby_compiler_places.note_block_self(made)
-        scene_objects[made] = name
-        scene_object_owners[made] = owners
-        scene_object_given[made] = [*given, *given_keywords.values]
+        known.call(made)
         scene(name, **settings, &walked_update(made, update, name))
         made
+      end
+
+      # Notes +scene+ as a scene object: its routine's +name+, the parts it belongs to (+owners+),
+      # what its `scene` line handed it (+given+), and what it made (+initialized+, which grows as
+      # its `initialize` runs).
+      private def register_scene_object(scene, name, owners, given, initialized)
+        scene_object_made[scene] = initialized
+        scene_objects[scene] = name
+        scene_object_owners[scene] = owners
+        scene_object_given[scene] = given
       end
 
       # The settings a `scene` line takes for the scene itself, as a scene block's line does
@@ -2124,7 +2152,7 @@ module VBlank
       # (IR::Guardrails::Checks::ChangingNumberHandedOn). Read when the last build is done.
       def changing_numbers_handed_on
         ChangingNumbers.new(places: @ruby_compiler_places, setup: @ruby_compiler_setup, binding: @ruby_compiler_setup_binding,
-                            game: self, made: setup_initialized).handed_on
+                            game: self, made: setup_initialized).handed_on + scene_numbers_handed_on
       end
 
       # Each room of many slots this build made (ObjectRoom).

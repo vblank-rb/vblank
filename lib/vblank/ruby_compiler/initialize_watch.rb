@@ -60,6 +60,7 @@ module VBlank
         @traces = {}
         @wrapped = ObjectSpace::WeakMap.new
         @recordings = []
+        @open_structs = [] # Each open recording with the Structs there were before it
         @settled = nil
         @made_in_builds = ObjectSpace::WeakMap.new
       end
@@ -105,9 +106,11 @@ module VBlank
       def recording(initialized)
         @recordings.push(initialized)
         older_structs = structs_now
+        @open_structs.push([initialized, older_structs])
         yield
       ensure
         note_structs_made_since(initialized, older_structs) if older_structs
+        @open_structs.reject! { |open, _older| open.equal?(initialized) }
         @recordings.delete_at(@recordings.rindex { |each| each.equal?(initialized) })
         # Outside a build nothing else ends the traces, so the last recording does.
         end_build if @recordings.empty? && Ractor.current[Source::BUILD_MEMO].nil?
@@ -190,6 +193,12 @@ module VBlank
         @recordings.each { |each| each << object }
       end
 
+      # Notes now the Structs made in each recording still open, for a line of an `initialize` that
+      # asks whose a Struct is before its recording ends.
+      def note_open_structs
+        @open_structs.each { |initialized, older| note_structs_made_since(initialized, older) }
+      end
+
       private
 
       # Puts the Wrapper on +owner+, a class, unless it has it already. False where it cannot be put
@@ -218,7 +227,12 @@ module VBlank
       # (see this class's own comment). The Structs there are before a recording are noted instead,
       # and those there are after it, that were not before, were made while it ran.
       def note_structs_made_since(initialized, older)
-        structs_now.each_key { |each| initialized << each unless older.key?(each) }
+        structs_now.each_key do |each|
+          next if older.key?(each)
+
+          initialized << each
+          older[each] = true
+        end
       end
 
       def structs_now

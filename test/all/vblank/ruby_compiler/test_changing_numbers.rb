@@ -67,6 +67,33 @@ class ChangingPickScene < VBlank::Scene
   end
 end
 
+# A scene that shows a number its `scene` line hands it.
+class ChangingShownScene < VBlank::Scene
+  def initialize(score, lives: 3)
+    draw_number score, 8, 8, :white
+    @lives = lives
+    draw_number @lives, 8, 24, :white
+  end
+
+  def update = nil
+end
+
+# A scene that shows a number its `scene` line hands it by name.
+class ChangingKeywordScene < VBlank::Scene
+  def initialize(tick:)
+    draw_number tick, 8, 8, :white
+  end
+
+  def update = nil
+end
+
+# A scene handed a number it keeps and never shows.
+class ChangingKeptScene < VBlank::Scene
+  def initialize(score) = @start = score
+
+  def update = nil
+end
+
 # A number a part is handed in setup is kept as Ruby keeps it. Where the game changes the place
 # the number was read from, the build says which line and what the part kept.
 class TestChangingNumbers < Minitest::Test
@@ -116,6 +143,56 @@ class TestChangingNumbers < Minitest::Test
     end
 
     assert_match(/`@menu\.selection` is 2/, said)
+  end
+
+  def test_a_number_a_scene_is_handed_and_shows_that_the_game_changes_is_said
+    said = build_warnings do
+      screen :tiled
+      score = 0
+      lives = 3
+      title = scene ChangingShownScene, score, lives: lives
+      game_loop do
+        score += 1
+        lives -= 1
+        title.update
+      end
+    end
+
+    assert_match(/`score` is 0 here/, said)
+    assert_match(/The scene made here keeps 0/, said)
+    assert_match(/`lives` is 3 here/, said)
+    assert_match(/the object that holds it/, said)
+  end
+
+  def test_a_number_a_scene_is_handed_by_its_name_alone_is_said
+    said = build_warnings do
+      screen :tiled
+      tick = 0
+      title = scene(ChangingKeywordScene, tick:)
+      game_loop do
+        tick += 1
+        title.update
+      end
+    end
+
+    assert_match(/`tick` is 0 here/, said)
+  end
+
+  def test_a_number_a_scene_is_handed_that_stays_or_is_not_shown_says_nothing
+    said = build_warnings do
+      screen :tiled
+      score = 0
+      kept = 0
+      title = scene ChangingShownScene, score
+      other = scene ChangingKeptScene, kept
+      game_loop do
+        kept += 1
+        title.update
+        other.update if kept > 100
+      end
+    end
+
+    refute_match(/the game changes it/, said)
   end
 
   def test_a_part_whose_initialize_calls_a_method_that_hands_a_number_on_is_said

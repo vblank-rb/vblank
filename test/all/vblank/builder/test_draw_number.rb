@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "stringio"
 
 # draw_number: draw a score/counter, live or fixed, right-aligned with no leading
 # zeros. It renders each digit through the same font as draw_text, so the test of
@@ -230,6 +231,23 @@ class TestDrawNumber < Minitest::Test
   def test_draw_number_rejects_a_non_number
     err = assert_raises(ArgumentError) { tree { draw_number "42", 0, 0, :white } }
     assert_match(/draw_number draws a number/, err.message)
+  end
+
+  # `@tick` has no value yet on the line above the one that sets it.
+  def test_a_number_read_above_the_line_that_sets_it_is_refused_in_plain_words
+    %i[tiled bitmap].each do |kind|
+      err = assert_raises(ArgumentError) do
+        VBlank.build("TOO SOON", console: :gba, out: StringIO.new, err: StringIO.new) do
+          screen kind
+          draw_number @tick, 8, 8, :white
+          @tick = 0
+          game_loop { @tick += 1 }
+        end
+      end
+
+      assert_match(/`draw_number` got nil/, err.message)
+      assert_match(/above the line/, err.message)
+    end
   end
 
   def test_draw_number_rejects_a_bad_digit_count

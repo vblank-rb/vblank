@@ -303,6 +303,10 @@ module VBlank
         unless [true, false].include?(leading_zeros)
           raise ArgumentError, "draw_number takes leading_zeros: as true or false. Got #{leading_zeros.inspect}."
         end
+        if value.nil?
+          raise ArgumentError, "`draw_number` got nil, which is no number. A name that has no value yet is nil. " \
+                               "To fix this, give it its first value above the line."
+        end
         value = DSL::Value.whole(value)
         x = DSL::Value.whole(x)
         y = DSL::Value.whole(y)

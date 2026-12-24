@@ -39,6 +39,7 @@ require_relative "ruby_compiler/arithmetic"       # Ruby's division, and what a 
 require_relative "ruby_compiler/block_takers"     # What each verb does with the block it takes
 require_relative "ruby_compiler/unpacking_handles" # What an unpacking routine may ask of the copy and the pack
 require_relative "ruby_compiler/reading_verbs"    # The verbs that go on reading a number setup hands them
+require_relative "ruby_compiler/fixed_words"      # Whether words setup shows can ever change
 require_relative "ruby_compiler/kept_places"      # The places of the plain numbers a save record keeps
 require_relative "ruby_compiler/initialize_watch"  # The traces that tell which objects setup made
 require_relative "ruby_compiler/memo_slots"        # What a scene's initialize put in a slot a helper keeps
@@ -388,6 +389,7 @@ module VBlank
         return block.rebuilt_with(known: block.known | builder.compiled_places.written) if builder.compared_nil_answers_found?
 
         builder.compiled_places.refuse_changed_unreached!
+        builder.refuse_constant_arguments_now_played!
         builder.refuse_unplaced_parts!
         builder.refuse_scene_changes_outside!
         builder.compiled_places.refuse_unplaceable!

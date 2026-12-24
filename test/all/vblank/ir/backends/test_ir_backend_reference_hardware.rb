@@ -7,18 +7,20 @@ require "test_helper"
 # supplied button state took. Still no emulator and no ROM — the point is that a
 # game's *visible* behavior is assertable in-process.
 
+# The game's counter, which the title's bend and the see-through amount of its rays read.
+TitleClock = Struct.new(:tick)
+
 # The two screens of #title_and_plain_screen as scene classes: a bend is declared once, where the
-# background is made, so the title's is written in `initialize`. +tick+ is the game's counter the
-# bend and the rays' see-through amount read.
+# background is made, so the title's is written in `initialize`.
 class BendingTitleScene < VBlank::Scene
   GRID = Array.new(20) { |r| (r.even? ? "#." : ".#") * 15 }.freeze
 
-  def initialize(tick, bends)
+  def initialize(clock, bends)
     layer(:back) do
       sky = background :sky, tiles: :set, map: GRID
-      sky.scroll_each_row { |row| (row + tick) % 5 } if bends
+      sky.scroll_each_row { |row| (row + clock.tick) % 5 } if bends
     end
-    layer(:rays, transparency: 40 + (tick % 4)) { background :rays, tiles: :glow, map: ["#" * 30] * 4 }
+    layer(:rays, transparency: 40 + (clock.tick % 4)) { background :rays, tiles: :glow, map: ["#" * 30] * 4 }
   end
 
   def update = nil
@@ -319,25 +321,24 @@ class TestIRBackendReferenceHardware < Minitest::Test
   # here a title bends its backdrop and works out how see-through its rays are, hands over to
   # a plain screen that scrolls, and (unless told otherwise) comes back.
   private def title_and_plain_screen(bends: true, comes_back: true)
-    tile = (["#" * 8] * 8).join("\n")
-    builder = VBlank::Builder.new
-    builder.instance_eval do
+    VBlank.game("TITLE", consoles: %i[gba]) do
+      tile = (["#" * 8] * 8).join("\n")
       screen :tiled
       layers :back, :rays
       image(:brick, "#" => :red) { tile }
       image(:light, "#" => :yellow) { tile }
       tiles :set, "#" => :brick, "." => :brick
       tiles :glow, "#" => :light
-      tick = var :tick, 0
+      clock = TitleClock.new(0)
       state = 0
-      title = scene BendingTitleScene, tick, bends
+      title = scene BendingTitleScene, clock, bends
       plain = scene ScrollingFieldScene
       game_loop do
-        tick += 1
+        clock.tick += 1
         if comes_back
-          state = (tick / 4) % 2
+          state = (clock.tick / 4) % 2
         else
-          state = 1 if tick == 4
+          state = 1 if clock.tick == 4
         end
         if state == 0
           title.update
@@ -345,9 +346,7 @@ class TestIRBackendReferenceHardware < Minitest::Test
           plain.update
         end
       end
-    end
-    builder.finalize_program
-    builder.program
+    end.program(console: :gba)
   end
 
   def test_painting_later_shows_what_painting_at_once_showed_across_screens_that_bend_and_do_not

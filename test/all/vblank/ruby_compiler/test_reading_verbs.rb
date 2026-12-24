@@ -32,8 +32,303 @@ class AnswerReadingHud
   def label(game) = game.draw_text(LABEL, 8, 20, :white)
 end
 
+# A counter a game hands its scene classes.
+AnswerClock = Struct.new(:tick)
+
+# Scene classes whose `initialize` shows a number the game changes, each through another way of
+# naming it.
+class AnswerNumberScene < VBlank::Scene
+  def initialize(clock)
+    @clock = clock
+    draw_number clock.tick, 8, 8, :white
+  end
+
+  def update = nil
+end
+
+class AnswerFieldScene < VBlank::Scene
+  def initialize(clock)
+    @clock = clock
+    draw_number @clock.tick, 8, 8, :white
+  end
+
+  def update = nil
+end
+
+class AnswerWordsScene < VBlank::Scene
+  def initialize(clock)
+    draw_text "#{clock.tick}", 8, 8, :white
+  end
+
+  def update = nil
+end
+
+class AnswerOwnFieldScene < VBlank::Scene
+  def initialize
+    @tick = 0
+    draw_number @tick, 8, 8, :white
+  end
+
+  def update = @tick += 1
+end
+
+class AnswerMarkScene < VBlank::Scene
+  def initialize(clock, hero)
+    mark over: hero, with: :tag, offset: [clock.tick, 0]
+  end
+
+  def update = nil
+end
+
+# A number the game keeps, shown by a helper of the scene's own, whose line is no line of
+# `initialize`.
+class AnswerHelperScene < VBlank::Scene
+  def initialize(clock)
+    show(clock)
+  end
+
+  def update = nil
+
+  def show(clock) = draw_number(clock.tick, 8, 8, :white)
+end
+
+class AnswerTestedScene < VBlank::Scene
+  def initialize(clock)
+    draw_number 7, 8, 8, :white if clock.tick > 3
+  end
+
+  def update = nil
+end
+
+class AnswerLeftEarlyScene < VBlank::Scene
+  def initialize(clock)
+    return if clock.tick > 3
+
+    draw_number 7, 8, 8, :white
+  end
+
+  def update = nil
+end
+
+# The number is under 3 as the game is built, so Ruby leaves before the line.
+class AnswerNeverReachedScene < VBlank::Scene
+  def initialize(clock)
+    return unless clock.tick > 3
+
+    draw_number clock.tick, 8, 8, :white
+  end
+
+  def update = nil
+end
+
+class AnswerLeftBlockScene < VBlank::Scene
+  def initialize(clock)
+    [1].each do
+      next if clock.tick > 3
+
+      draw_number clock.tick, 8, 8, :white
+    end
+  end
+
+  def update = nil
+end
+
+class AnswerRateScene < VBlank::Scene
+  def initialize(clock)
+    image(:one, "#" => :red) { SharedConstants::SOLID_TILE }
+    image(:two, "#" => :white) { SharedConstants::SOLID_TILE }
+    sprite :coin, at: [8, 8], frames: %i[one two], rate: clock.tick
+  end
+
+  def update = nil
+end
+
+# A number shown from a block inside `initialize`, and one it is handed by a superclass.
+class AnswerBlockScene < VBlank::Scene
+  def initialize(clock)
+    [8].each { draw_number clock.tick, 8, 8, :white }
+  end
+
+  def update = nil
+end
+
+class AnswerInheritedScene < AnswerNumberScene
+  def initialize(clock)
+    super
+  end
+end
+
+# A number that is a local of `initialize` alone, and one the game never changes.
+class AnswerFixedScene < VBlank::Scene
+  def initialize(clock)
+    lives = 3
+    draw_number lives, 8, 8, :white
+    draw_number clock.tick, 40, 8, :white
+  end
+
+  def update = nil
+end
+
 # What a game on either front end shows, pass by pass, for the cases of this file and of the Advance's own
 # (test/console/gba/vblank/ruby_compiler/test_reading_verbs_on_the_advance.rb).
+# Holds an Array for a scene class to show an item of.
+class AnswerHeld
+  attr_reader :items
+
+  def initialize = @items = [0, 0]
+
+  def bump = @items[1] += 1
+end
+
+class AnswerArrayScene < VBlank::Scene
+  def initialize
+    @counts = [0, 0]
+    draw_number @counts[1], 8, 8, :white
+  end
+
+  def update = @counts[1] += 1
+end
+
+class AnswerLocalArrayScene < VBlank::Scene
+  def initialize
+    counts = [0, 0]
+    @counts = counts
+    draw_number counts[1], 8, 8, :white
+  end
+
+  def update = @counts[1] += 1
+end
+
+class AnswerHeldArrayScene < VBlank::Scene
+  def initialize
+    @held = AnswerHeld.new
+    draw_number @held.items[1], 8, 8, :white
+  end
+
+  def update = @held.bump
+end
+
+# An object that shows its own number while the scene that makes it has no hold of it yet.
+class AnswerShower
+  def initialize(scene)
+    @items = [0, 0]
+    scene.draw_number @items[1], 8, 8, :white
+  end
+
+  def bump = @items[1] += 1
+end
+
+class AnswerShowerScene < VBlank::Scene
+  def initialize
+    @shower = AnswerShower.new(self)
+  end
+
+  def update = @shower.bump
+end
+
+# An object the scene holds, whose own method shows its number.
+class AnswerShowsLater
+  def initialize = @items = [0, 0]
+
+  def show(scene) = scene.draw_number(@items[1], 8, 8, :white)
+
+  def bump = @items[1] += 1
+end
+
+class AnswerShowsLaterScene < VBlank::Scene
+  def initialize
+    @shower = AnswerShowsLater.new
+    @shower.show(self)
+  end
+
+  def update = @shower.bump
+end
+
+class AnswerOwnMethodArrayScene < VBlank::Scene
+  def initialize
+    @counts = [0, 0]
+    show
+  end
+
+  def update = @counts[1] += 1
+
+  def show = draw_number(@counts[1], 8, 8, :white)
+end
+
+# A local that nothing holds as its item is shown, and the scene holds after.
+class AnswerLateHeldScene < VBlank::Scene
+  def initialize
+    counts = [0, 0]
+    draw_number counts[1], 8, 8, :white
+    @counts = counts
+  end
+
+  def update = @counts[1] += 1
+end
+
+ANSWER_WORDS = %w[ONE TWO].freeze
+
+# A scene that shows a field of a Struct it made in `initialize`, which `update` changes.
+AnswerStats = Struct.new(:score)
+
+class AnswerStructScene < VBlank::Scene
+  def initialize
+    @stats = AnswerStats.new(0)
+    draw_number @stats.score, 8, 8, :white
+  end
+
+  def update
+    @stats.score += 1
+  end
+end
+
+class AnswerStructsScene < VBlank::Scene
+  def initialize
+    @all = [AnswerStats.new(0), AnswerStats.new(0)]
+    draw_number @all[1].score, 8, 8, :white
+  end
+
+  def update
+    @all[1].score += 1
+  end
+end
+
+# A scene that shows each number of an Array of its own, which `update` changes.
+class AnswerEachScoreScene < VBlank::Scene
+  def initialize
+    @scores = [0, 0]
+    @scores.each_with_index { |score, i| draw_number score, 8, 8 + (i * 8), :white }
+  end
+
+  def update
+    @scores[0] += 1
+  end
+end
+
+# A scene that shows its number only where it is handed a counter, which it always is.
+class AnswerGuardedScene < VBlank::Scene
+  def initialize(clock)
+    return unless clock
+
+    draw_number clock.tick, 8, 8, :white
+  end
+
+  def update = nil
+end
+
+# Words a method of a scene class is handed a number for.
+class AnswerNumberWordsScene < VBlank::Scene
+  def initialize(clock) = show(clock.tick)
+
+  def show(number) = draw_text("S #{number}", 8, 8, :white)
+
+  def update = nil
+end
+
+module AnswerWordsHelp
+  def self.label(game, words) = game.draw_text(words, 8, 8, :white)
+end
+
 module ReadingVerbsPictures
   include SharedConstants
 
@@ -334,6 +629,329 @@ class TestReadingVerbs < Minitest::Test
     shows_alike(NUMBER_AREA, game, game)
   end
 
+  # --- in a scene class's `initialize` ---
+
+  def test_an_item_of_an_array_a_scene_class_makes_and_shows_in_initialize_follows_it
+    answer = proc do
+      screen :tiled
+      counts = [0, 0]
+      scene(:title) do
+        draw_number counts[1], 8, 8, :white
+        counts[1] += 1
+      end
+      mode = :title
+      game_loop { call mode }
+    end
+    [AnswerArrayScene, AnswerLocalArrayScene, AnswerHeldArrayScene].each do |scene_class|
+      shows_as_a_scene_block_does(NUMBER_AREA, answer, proc do
+        screen :tiled
+        title = scene scene_class
+        game_loop { title.update }
+      end)
+    end
+  end
+
+  def test_an_item_a_method_shows_while_initialize_runs_is_refused
+    [AnswerShowsLaterScene, AnswerOwnMethodArrayScene].each do |scene_class|
+      refused(scene_class.name, /method that setup calls.*write `draw_number` as a line of `initialize`/m) do
+        screen :tiled
+        title = scene scene_class
+        game_loop { title.update }
+      end
+    end
+  end
+
+  def test_an_item_a_scene_class_cannot_follow_is_refused
+    [AnswerShowerScene, AnswerLateHeldScene].each do |scene_class|
+      refused(scene_class.name, /`draw_number` given a number that the game changes, where the compiler cannot follow it/) do
+        screen :tiled
+        title = scene scene_class
+        game_loop { title.update }
+      end
+    end
+  end
+
+  def test_a_scene_that_shows_its_own_number_can_be_started_over
+    answer = proc do
+      screen :tiled
+      tick = 0
+      count = 0
+      scene(:title) do
+        draw_number count, 8, 8, :white
+        count += 1
+      end
+      mode = :title
+      game_loop do
+        tick += 1
+        call mode
+        count = 0 if tick == 4
+      end
+    end
+    [AnswerOwnFieldScene, AnswerArrayScene, AnswerHeldArrayScene].each do |scene_class|
+      shows_as_a_scene_block_does(NUMBER_AREA, answer, proc do
+        screen :tiled
+        tick = 0
+        title = scene scene_class
+        game_loop do
+          tick += 1
+          title.update
+          start_over title if tick == 4
+        end
+      end)
+    end
+  end
+
+  def test_a_scene_that_shows_its_own_number_can_be_kept_in_a_save
+    answer = proc do
+      screen :tiled
+      tick = 0
+      count = 0
+      kept = 0
+      scene(:title) do
+        draw_number count, 8, 8, :white
+        count += 1
+      end
+      mode = :title
+      game_loop do
+        tick += 1
+        call mode
+        kept = count if tick == 3
+        count = kept if tick == 6
+      end
+    end
+    shows_as_a_scene_block_does(NUMBER_AREA, answer, proc do
+      screen :tiled
+      tick = 0
+      title = scene AnswerOwnFieldScene
+      files = save_data(:game) { keep part: title }
+      game_loop do
+        tick += 1
+        title.update
+        files[0].save if tick == 3
+        files[0].load if tick == 6
+      end
+    end)
+  end
+
+  def test_words_made_in_a_method_or_a_block_from_a_changing_number_are_refused
+    refused("a method of a scene class", /`draw_text` given words in a method that setup calls/, on: :compiled) do
+      screen :tiled
+      clock = AnswerClock.new(0)
+      title = scene AnswerNumberWordsScene, clock
+      game_loop do
+        clock.tick += 1
+        title.update
+      end
+    end
+    refused("a block of setup", /`draw_text` given a local of a block inside setup, where the words can change/, on: :compiled) do
+      screen :tiled
+      score = 0
+      2.times { |i| draw_text "N#{score + i}", 8, 8 + (i * 8), :white }
+      game_loop { score += 1 }
+    end
+  end
+
+  # A block of setup is handed one number each time it runs, so a number of an Array the game
+  # changes is refused there, in a scene's `initialize` as in the game block.
+  def test_a_block_of_a_scene_class_over_an_array_the_game_changes_is_refused
+    refused("each_with_index over a field", /`draw_number` given a local of a block inside setup/, on: :compiled) do
+      screen :tiled
+      title = scene AnswerEachScoreScene
+      game_loop { title.update }
+    end
+  end
+
+  # A scene's `initialize` makes the Struct it shows, so `start_over` puts its field back.
+  def test_a_field_of_a_struct_a_scene_class_makes_is_shown_and_started_over
+    shows_started_over(AnswerStructScene)
+    shows_started_over(AnswerStructsScene)
+  end
+
+  private def shows_started_over(scene_class)
+    answer = proc do
+      screen :tiled
+      part :play
+      tick = 0
+      scene(:title) { draw_number tick, 8, 8, :white }
+      mode = :title
+      part :other
+      frames = 0
+      game_loop do
+        tick += 1
+        frames += 1
+        start_over :play if frames == 6
+        call mode
+      end
+    end
+    shows_as_a_scene_block_does(NUMBER_AREA, answer, proc do
+      screen :tiled
+      part :play
+      title = scene scene_class
+      part :other
+      frames = 0
+      game_loop do
+        title.update
+        frames += 1
+        start_over :play if frames == 6
+      end
+    end)
+  end
+
+  # A counter is an object, which is never nil, so the line after the test is shown.
+  def test_a_line_after_a_test_of_an_object_is_shown
+    shows_the_clock(AnswerGuardedScene)
+  end
+
+  # +game+ shows what +answer+ shows, the same HUD declared in a `scene` block, and it changes. From
+  # the third pass: a scene class shows its HUD one pass after a `scene` block does.
+  private def shows_as_a_scene_block_does(area, answer, game)
+    expected = pictures(:compiled, area, &answer).drop(2)
+    assert_operator expected.uniq.size, :>, 1, "the answer must change as the game plays"
+    assert_equal expected, pictures(:compiled, area, &game).drop(2)
+  end
+
+  private def shows_the_clock(scene_class, step: 1)
+    answer = proc do
+      screen :tiled
+      tick = 0
+      scene(:title) { draw_number tick, 8, 8, :white }
+      mode = :title
+      game_loop do
+        tick += step
+        call mode
+      end
+    end
+    shows_as_a_scene_block_does(NUMBER_AREA, answer, proc do
+      screen :tiled
+      clock = AnswerClock.new(0)
+      title = scene scene_class, clock
+      game_loop do
+        clock.tick += step
+        title.update
+      end
+    end)
+  end
+
+  def test_a_number_a_scene_class_shows_in_initialize_follows_it
+    shows_the_clock(AnswerNumberScene)
+    shows_the_clock(AnswerFieldScene, step: 2)
+  end
+
+  def test_words_a_scene_class_shows_in_initialize_follow_their_number
+    shows_the_clock(AnswerWordsScene)
+  end
+
+  def test_a_scene_class_s_own_number_shown_in_initialize_follows_it
+    answer = proc do
+      screen :tiled
+      tick = 0
+      scene(:title) do
+        draw_number tick, 8, 8, :white
+        tick += 1
+      end
+      mode = :title
+      game_loop { call mode }
+    end
+    shows_as_a_scene_block_does(NUMBER_AREA, answer, proc do
+      screen :tiled
+      title = scene AnswerOwnFieldScene
+      game_loop { title.update }
+    end)
+  end
+
+  def test_a_mark_a_scene_class_makes_in_initialize_follows_its_offset
+    answer = proc do
+      screen :tiled
+      image(:hero, "#" => :red) { SOLID_TILE }
+      image(:tag, "#" => :white) { SOLID_TILE }
+      hero = sprite :hero, at: [40, 40]
+      across = 0
+      scene(:title) { mark over: hero, with: :tag, offset: [across, 0] }
+      mode = :title
+      game_loop do
+        across += 2
+        call mode
+      end
+    end
+    shows_as_a_scene_block_does([36, 32, 40, 8], answer, proc do
+      screen :tiled
+      image(:hero, "#" => :red) { SOLID_TILE }
+      image(:tag, "#" => :white) { SOLID_TILE }
+      hero = sprite :hero, at: [40, 40]
+      clock = AnswerClock.new(0)
+      title = scene AnswerMarkScene, clock, hero
+      game_loop do
+        clock.tick += 2
+        title.update
+      end
+    end)
+  end
+
+  def test_a_number_shown_in_a_block_or_a_superclass_s_initialize_follows_it
+    shows_the_clock(AnswerBlockScene)
+    shows_the_clock(AnswerInheritedScene)
+  end
+
+  def test_a_line_a_scene_class_shows_under_a_test_the_game_changes_is_refused
+    refused("draw_number if clock.tick > 3", /`draw_number` under a test of a number that the game changes, in `initialize`/) do
+      screen :tiled
+      clock = AnswerClock.new(0)
+      title = scene AnswerTestedScene, clock
+      game_loop do
+        clock.tick += 1
+        title.update
+      end
+    end
+  end
+
+  def test_a_line_below_a_return_on_a_test_the_game_changes_is_refused
+    [AnswerLeftEarlyScene, AnswerNeverReachedScene, AnswerLeftBlockScene].each do |scene_class|
+      refused(scene_class.name, /`draw_number` under a test of a number that the game changes, in `initialize`/) do
+        screen :tiled
+        clock = AnswerClock.new(0)
+        title = scene scene_class, clock
+        game_loop do
+          clock.tick += 1
+          title.update
+        end
+      end
+    end
+  end
+
+  def test_a_flipbooks_beat_a_scene_class_is_given_is_refused_as_in_the_game_block
+    refused("rate: clock.tick", /needs a positive rate/) do
+      screen :tiled
+      clock = AnswerClock.new(4)
+      title = scene AnswerRateScene, clock
+      game_loop do
+        clock.tick += 1
+        title.update
+      end
+    end
+  end
+
+  def test_numbers_a_scene_class_shows_that_never_change_stay_as_they_are
+    game = proc do
+      screen :tiled
+      clock = AnswerClock.new(7)
+      title = scene AnswerFixedScene, clock
+      game_loop { title.update }
+    end
+    shows_alike([8, 8, 56, 8], game, game, changes: false)
+  end
+
+  def test_a_number_a_method_of_a_scene_class_shows_is_refused
+    refused("show(clock) in initialize", /method that setup calls.*write `draw_number` as a line of `initialize`/m) do
+      screen :tiled
+      clock = AnswerClock.new(0)
+      title = scene AnswerHelperScene, clock
+      game_loop do
+        clock.tick += 1
+        title.update
+      end
+    end
+  end
+
   # --- keywords handed on by `**` ---
 
   def test_keywords_of_a_hash_setup_made_are_shown
@@ -564,26 +1182,12 @@ class TestReadingVerbs < Minitest::Test
   end
 
   def test_words_setup_works_out_are_refused
-    refused("[\"SCORE\"].first", /`draw_text` given words that setup works out/, on: :compiled) do
-      screen :tiled
-      shown = 0
-      draw_text ["SCORE"].first, 8, 8, :white
-      game_loop { shown += 1 }
-    end
     refused("score > 5 ? \"A\" : \"B\"", /`draw_text` given words that setup works out/, on: :compiled) do
       screen :tiled
       score = 0
       label = score > 5 ? "HIGH" : "LOW"
       draw_text label, 8, 8, :white
       game_loop { score += 1 }
-    end
-    refused("if big then \"A\" end", /`draw_text` given words that setup works out/, on: :compiled) do
-      screen :tiled
-      shown = 0
-      big = true
-      label = if big then "HIGH" end # rubocop:disable Style/IfUnlessModifier -- the case: a side with no words
-      draw_text label, 8, 8, :white
-      game_loop { shown += 1 }
     end
     refused("label = \"S \#{score}\"", /`draw_text` given words that setup works out/, on: :compiled) do
       screen :tiled
