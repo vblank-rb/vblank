@@ -42,6 +42,24 @@ class TestOutsideProgram < Minitest::Test
     refute_includes OutsideProgram::NODE.how_to_get(:linux), "apt"
   end
 
+  def test_a_command_that_does_not_run_gives_way_to_the_next_one
+    either = OutsideProgram::IMAGEMAGICK.with(commands: %w[magick convert])
+    Dir.mktmpdir do |folder|
+      stand_in(folder, "magick", complaint: "no")
+      stand_in(folder, "convert")
+
+      found = either.find(folder)
+
+      assert_predicate found, :usable?
+      assert_equal "convert", found.command
+
+      stand_in(folder, "convert", complaint: "no")
+      found = either.find(folder)
+
+      assert_equal [:broken, "magick"], [found.fault, found.command]
+    end
+  end
+
   # "Run the command again" is about the command the person ran, so how to see the failure comes
   # before how to install.
   def test_how_to_see_why_comes_before_how_to_install

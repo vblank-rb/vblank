@@ -49,11 +49,18 @@ module VBlank
                else :linux
                end
 
-      # The program in the folders of +search_path+ (a PATH's), asked its version.
+      # The program in the folders of +search_path+ (a PATH's), asked its version. Where one of
+      # +commands+ does not run, the next is tried: the program is :broken only where none runs.
       def find(search_path = ENV.fetch("PATH", ""))
-        path = path_in(search_path) or return Found.new(self, nil, nil, :missing)
-        version = version_at(path) or return Found.new(self, path, nil, :broken)
-        Found.new(self, path, version, (:wrong unless needed_version?(version)))
+        broken = nil
+        commands.each do |command|
+          path = path_in(search_path, command) or next
+          version = version_at(path)
+          return Found.new(self, path, version, (:wrong unless needed_version?(version))) if version
+
+          broken ||= Found.new(self, path, nil, :broken)
+        end
+        broken || Found.new(self, nil, nil, :missing)
       end
 
       # Like #find, where only a program that can be used will do: Unusable otherwise.
@@ -76,15 +83,11 @@ module VBlank
          "To install #{name} #{on_system}"].compact.join(" ")
       end
 
-      # The path of the first of +commands+ in the folders of +search_path+, or nil.
-      private def path_in(search_path)
+      # The path of +command+ in the folders of +search_path+, or nil.
+      private def path_in(search_path, command)
         folders = search_path.split(File::PATH_SEPARATOR).reject(&:empty?)
-        commands.each do |command|
-          paths = folders.product(file_names(command)).map { |folder, file| File.join(folder, file) }
-          found = paths.find { |path| File.file?(path) && File.executable?(path) }
-          return found if found
-        end
-        nil
+        paths = folders.product(file_names(command)).map { |folder, file| File.join(folder, file) }
+        paths.find { |path| File.file?(path) && File.executable?(path) }
       end
 
       # The file names the program +command+ can have. On Windows they end as PATHEXT lists
