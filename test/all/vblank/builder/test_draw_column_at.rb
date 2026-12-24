@@ -57,15 +57,21 @@ end
 module DrawColumnPlacingGames
   # Eight colors down a picture two columns wide, the second column a step along.
   ROW_COLORS = %i[red green blue white yellow cyan magenta orange].freeze
-  STEPS = (ROW_COLORS + ROW_COLORS).freeze
-  STEPS_ART = (0...16).flat_map { |row| [STEPS.fetch(row % 8), STEPS.fetch((row + 3) % 8)] }.freeze
+  # A Game Boy Color holds four colors in each 8x8 square, black and the gray behind the columns
+  # among them, so its picture has three. A row differs from the rows next to it, and from the row
+  # the other column has at the same height, which are the nearest wrong answers.
+  FEW_ROW_COLORS = %i[red green red green red black red black].freeze
 
-  def self.color(slice, row) = VBlank::Testing.shown(STEPS.fetch(((row % 16) + (slice * 3)) % 8))
+  private def row_colors = game_console == :gbc ? FEW_ROW_COLORS : ROW_COLORS
+
+  private def column_color(slice, row) = VBlank::Testing.shown(row_colors.fetch(((row % 16) + (slice * 3)) % 8))
 
   private def placed_program(tear_free:, camera_at: nil)
+    steps = row_colors
+    art = (0...16).flat_map { |row| [steps.fetch(row % 8), steps.fetch((row + 3) % 8)] }
     VBlank.game("COLUMNS", consoles: [game_console]) do
       screen :bitmap, tear_free: tear_free
-      image :steps, width: 2, height: 16, data: STEPS_ART
+      image :steps, width: 2, height: 16, data: art
       above = var :above, -5
       over = var :over, 7
       game_loop do
@@ -106,8 +112,8 @@ module DrawColumnPlacingGames
           draw_column_at :one, slice: 1, x: (n * 8) + 4, top: 100 - tall, height: tall, width: 2 if n < END_HEIGHTS.length
         end
         # Far above the screen's end of a picture row: only the first row, then only the second.
-        draw_column_at :two, slice: 0, x: 200, top: 0, height: 2000
-        draw_column_at :two, slice: 0, x: 204, top: -1700, height: 2000
+        draw_column_at :two, slice: 0, x: screen_width - 40, top: 0, height: 2000
+        draw_column_at :two, slice: 0, x: screen_width - 36, top: -1700, height: 2000
       end
     end.program(console: game_console)
   end
@@ -182,7 +188,7 @@ class TestDrawColumnAt < Minitest::Test
   include DrawColumnPlacingGames
 
   private def assert_columns_land(run, dx = 0, dy = 0)
-    color = ->(slice, row) { DrawColumnPlacingGames.color(slice, row) }
+    color = ->(slice, row) { column_color(slice, row) }
     gray = VBlank::Testing.shown(:gray)
     pixel = ->(x, y) { run.screen.pixel(x - dx, y - dy) }
     wide = VBlank::Console.described(game_console).screen_width
@@ -225,7 +231,8 @@ class TestDrawColumnAt < Minitest::Test
     run = game_player.run(tall_program, frames: 4)
     red, green, blue, yellow, gray = %i[red green blue yellow gray].map { |name| VBlank::Testing.shown(name) }
 
-    last = VBlank::Console.described(game_console).screen_height - 1
+    console = VBlank::Console.described(game_console)
+    last = console.screen_height - 1
     DrawColumnPlacingGames::TALL_HEIGHTS.each_with_index do |height, n|
       [0, 120, last].each { |y| assert_equal red, run.screen.pixel((n * 8) + 1, y), "height #{height}, row #{y}" }
       assert_equal gray, run.screen.pixel((n * 8) + 2, 0)
@@ -236,8 +243,8 @@ class TestDrawColumnAt < Minitest::Test
       assert_equal gray, run.screen.pixel((n * 8) + 5, 100), "height #{height}, past its end"
     end
     [0, last].each do |y|
-      assert_equal blue, run.screen.pixel(200, y)
-      assert_equal yellow, run.screen.pixel(204, y)
+      assert_equal blue, run.screen.pixel(console.screen_width - 40, y)
+      assert_equal yellow, run.screen.pixel(console.screen_width - 36, y)
     end
   end
 end
