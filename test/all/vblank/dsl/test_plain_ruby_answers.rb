@@ -199,6 +199,40 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # `number:` given the name of a number picks by that number, with a Hash or a list.
+  def test_call_picks_by_the_number_of_the_name_it_is_given
+    agrees("a Hash, the number written in the loop", reads: %i[state seen], passes: 5) do
+      state = 0
+      seen = 0
+      func(:title) { seen += 1 }
+      func(:play) { seen += 10 }
+      game_loop do
+        state = 1 if seen == 2
+        call({ 0 => :title, 1 => :play }, number: :state)
+      end
+    end
+    agrees("a Hash, the number written in a routine it picks", reads: %i[state seen], passes: 5) do
+      state = 0
+      seen = 0
+      func(:title) do
+        seen += 1
+        state = 1 if seen == 2
+      end
+      func(:play) { seen += 10 }
+      game_loop { call({ 0 => :title, 1 => :play }, number: :state) }
+    end
+    agrees("a list, the number written in the loop", reads: %i[state seen], passes: 5) do
+      state = 0
+      seen = 0
+      func(:title) { seen += 1 }
+      func(:play) { seen += 10 }
+      game_loop do
+        state = 1 if seen == 2
+        call [:title, :play], number: :state
+      end
+    end
+  end
+
   # A Symbol that names something else is no write of the number of that name.
   def test_a_scene_picked_by_name_leaves_the_number_of_that_name
     agrees("call mode with play = 2", reads: %i[play seen], passes: 3) do

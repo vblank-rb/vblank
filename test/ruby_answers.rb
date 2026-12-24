@@ -298,6 +298,8 @@ module RubyAnswers
 
     # A `func` is built once, however often it is called, so its timers are the same whichever call reaches them.
     def call(name, number: nil)
+      # `number: :state` is the number of the local of that name, as the game reads it.
+      number = @body.binding.local_variable_get(number) if number.is_a?(Symbol)
       name = name[number] if number
       outside = [@timer_reaches, @timer_func]
       @timer_reaches = Hash.new(0)

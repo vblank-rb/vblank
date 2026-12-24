@@ -2540,6 +2540,13 @@ module VBlank
         end
       end
 
+      # `call` with a Hash looks up the variable `number:` names when the build is finalized, so it
+      # asks for the name here, for #noting_named_numbers.
+      private def call_from_hash(routines, number)
+        ensure_var(number) if number.is_a?(Symbol) && @ruby_compiler_names_asked
+        super
+      end
+
       # A verb that reads or writes a variable by name asks for it here, for #noting_named_numbers.
       def ensure_var(name)
         @ruby_compiler_names_asked&.add(name) if name.is_a?(Symbol)
