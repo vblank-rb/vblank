@@ -109,6 +109,23 @@ class TestTrueOrFalseOptions < Minitest::Test
     assert_equal [], taken.keys, "each took a test the game works out, or refused it in other words"
   end
 
+  # The ways a comment or a signature can show an option takes true or false, so that one worded
+  # any of them is found and must be listed.
+  def test_an_option_is_found_however_it_is_worded
+    source = <<~RUBY
+      # * `quiet:` - whether the sound is left off.
+      # * `big:` - give `true` for the large one.
+      # * `far:` - for the distant one, give `false`.
+      # * `plain:` - `true` or `false`.
+      # * `name` - what to play.
+      def play(name, looped = false, quiet: nil, big: nil, far: nil, plain: nil, speed: nil) = nil
+    RUBY
+    verb = verbs_in(source).first
+
+    assert_equal %w[big far looped plain quiet], flag_names(verb).sort
+    assert_includes option_names(verb, []), "looped"
+  end
+
   private
 
   # "Owner#method option" for each option of a public verb that takes true or false: one whose
@@ -118,11 +135,17 @@ class TestTrueOrFalseOptions < Minitest::Test
     library_verbs.flat_map do |verb|
       next [] unless public_verb?(verb)
 
-      names = verb.parameters.keywords.map(&:name)
-      names += arguments(verb) if verb.name.end_with?("=")
-      names.select { |name| flags.include?(name) || flag_names(verb).include?(name) }
-           .map { |name| "#{verb.owner}##{verb.name} #{name}" }
+      option_names(verb, flags).map { |name| "#{verb.owner}##{verb.name} #{name}" }
     end.uniq
+  end
+
+  # Each option or argument of +verb+ that takes true or false: a keyword, an argument that may be
+  # left off, and the one a setter takes. +flags+ are the program's true or false operands.
+  def option_names(verb, flags)
+    names = verb.parameters.keywords.map(&:name) + verb.parameters.optionals.map(&:name)
+    names += arguments(verb) if verb.name.end_with?("=")
+    shown = flag_names(verb)
+    names.map(&:to_s).select { |name| flags.map(&:to_s).include?(name) || shown.include?(name) }
   end
 
   # The names of the program's true or false operands (`now:`, `metallic:`), which an option of
@@ -133,15 +156,21 @@ class TestTrueOrFalseOptions < Minitest::Test
                      .flat_map { |node| node.tags.select { |_, tag| tag == :flag }.keys }
   end
 
+  # What a comment's line about an option says where it takes true or false.
+  TRUE_OR_FALSE_WORDING = /\A(for [^,\n]*, )?`(true|false)`|\Awhether\b|\b(give|pass) `(true|false)`/i
+
   # The options and arguments of +verb+ that its own code shows take true or false.
   def flag_names(verb)
-    defaults = verb.parameters.keywords.filter_map do |each|
+    defaults = (verb.parameters.keywords + verb.parameters.optionals).filter_map do |each|
       each.name if each.respond_to?(:value) && (each.value.is_a?(Prism::TrueNode) || each.value.is_a?(Prism::FalseNode))
     end
-    named = verb.parameters.keywords.map(&:name) + arguments(verb)
+    named = verb.parameters.keywords.map(&:name) + verb.parameters.optionals.map(&:name) + arguments(verb)
     checked = named.select { |name| verb.body.match?(/\[true, false(, nil)?\]\.include\?\(#{name}\)/) }
-    written = named.select { |name| verb.comment.match?(/`#{name}:` - (for [^,\n]*, )?`(true|false)`|`#{name}: (true|false)`/) }
-    defaults | checked | written
+    written = named.select do |name|
+      verb.comment.match?(/`#{name}: (true|false)`/) ||
+        verb.comment.scan(/`#{name}:?` - (.*)/).any? { |line, _| line.match?(TRUE_OR_FALSE_WORDING) }
+    end
+    (defaults | checked | written).map(&:to_s)
   end
 
   def arguments(verb) = verb.parameters.requireds.grep(Prism::RequiredParameterNode).map(&:name)
@@ -159,10 +188,12 @@ class TestTrueOrFalseOptions < Minitest::Test
     files.flat_map { |pattern| Dir[VBlank.root.join("lib/vblank", pattern).to_s] }.flat_map { |file| verbs_of(file) }
   end
 
-  def verbs_of(file)
-    lines = File.readlines(file)
+  def verbs_of(file) = verbs_in(File.read(file))
+
+  def verbs_in(source)
+    lines = source.lines
     found = []
-    each_method(Prism.parse_file(file).value, []) do |node, scopes|
+    each_method(Prism.parse(source).value, []) do |node, scopes|
       next if node.receiver || !node.parameters
 
       above = lines[0...node.location.start_line - 1].reverse.take_while { |line| line.strip.start_with?("#") }
