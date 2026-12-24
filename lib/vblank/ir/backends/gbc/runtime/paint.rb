@@ -158,8 +158,9 @@ module VBlank
 
             # +map_count+ is how many maps of the screen's squares the game's scenes show between them
             # (GBC::SquareColors#maps).
-            def emit(asm, memory, painting:, map_count: 1, bar: false, rects_by_edges: false, rects_by_size: false)
-              emit_screen(asm, memory, painting: painting, bar: bar)
+            def emit(asm, memory, painting:, map_count: 1, bar: false, rects_by_edges: false, rects_by_size: false,
+                     at_corner: false)
+              emit_screen(asm, memory, painting: painting, bar: bar, at_corner: at_corner)
               return emit_nothing_painted(asm) unless painting
 
               quick = Quick.new(generation: memory.quick(1), clear: memory.quick(1), clear_low: memory.quick(1),
@@ -198,7 +199,7 @@ module VBlank
             # Reference#put_up_background). The table is kept, so what the game
             # placed this pass is still what it placed. 0, and nothing changes, for the kind
             # already up.
-            def emit_screen(asm, memory, painting:, bar: false)
+            def emit_screen(asm, memory, painting:, bar: false, at_corner: false)
               h = Console::GBCHardware
               asm.label("rt_screen")
               asm.load_hl_sp(2)
@@ -216,6 +217,11 @@ module VBlank
               asm.jump_relative(:z, "rt_screen_tiled")
               asm.or_a(h::LCDC_BG_MAP1)
               asm.load([memory[Picture::LCDC_WANTED]], :a)
+              if at_corner
+                asm.xor_a(:a)
+                asm.load([memory[Picture::SCROLL]], :a)
+                asm.load([memory[Picture::SCROLL] + 1], :a)
+              end
               if painting
                 asm.xor_a(:a)
                 asm.call("rt_paint_clear_to") # black, as the interpreter's crossing leaves it

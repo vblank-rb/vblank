@@ -1362,7 +1362,24 @@ module VBlank
             end
 
             # The one background's view (there is one layer, whichever background it holds).
-            def emit_scroll_background_on(node, _bg) = runtime_call("rt_background_scroll", [node.x, node.y])
+            def emit_scroll_background_on(node, _bg)
+              unless_painted_screen_up { runtime_call("rt_background_scroll", [node.x, node.y]) }
+            end
+
+            # The console has one pair of scroll registers, which a painted screen is shown
+            # through too. So while one is up, a background's scroll is left alone: the background
+            # goes up again at the place the game holds for it when its screen comes back
+            # (IR::SceneHandover#writes_on_put_up).
+            def unless_painted_screen_up
+              return yield unless screen_modes.crosses_display_systems?
+
+              skip = fresh("scroll_painted")
+              @asm.load(:a, [@memory[Runtime::Paint::SCREEN_KIND]])
+              @asm.cp_a(Runtime::Paint::PAINTED)
+              @asm.jump(:z, skip)
+              yield
+              @asm.label(skip)
+            end
 
             def declared_background!(node)
               @backgrounds.fetch(node.name) { raise LoweringError, "#{node.kind} of undeclared background #{node.name.inspect}" }

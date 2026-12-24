@@ -402,6 +402,16 @@ module VBlank
           # neither builds without them.
           def walks_colors? = @reachable.any? { |node| %i[fade tint].include?(node.kind) }
 
+          # Is a painted screen the game comes back to from a screen of tiles put at the picture's
+          # corner? The tiles' scroll is still in the console's registers, which a painted screen
+          # is shown through. A game that scrolls no background left none there, and a game that
+          # moves the camera puts its window back itself (Builder::Drawing#camera).
+          def puts_painted_at_corner?
+            screen_modes.crosses_display_systems? &&
+              @reachable.any? { |node| node.kind == :scroll_background } &&
+              @reachable.none? { |node| node.kind == :camera }
+          end
+
           # Does a fade or a tint of the game move by a share: a percentage fade, or a tint? Its
           # tables are filled by a routine only such a game carries.
           def walks_by_share?

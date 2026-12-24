@@ -53,6 +53,12 @@ class TestCameraOverTilesCartridge < Minitest::Test
     assert_same_picture(tiled_setup_game(passes: 8), halting_on: 8)
   end
 
+  def test_a_background_scrolled_outside_every_scene_leaves_a_painted_screen_still
+    assert_same_picture(shared_scroll_game(passes: 3), halting_on: 3)
+    assert_same_picture(shared_scroll_game(passes: 6), halting_on: 6)
+    assert_same_picture(shared_scroll_game(passes: 9), halting_on: 9)
+  end
+
   # Each game halts on its +halting_on+th pass, and the console is given room to reach it.
   private def assert_same_picture(program, halting_on:)
     assert_backends_agree(program, frames: halting_on, console_frames: halting_on + 8)

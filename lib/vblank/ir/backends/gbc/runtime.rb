@@ -173,7 +173,7 @@ module VBlank
                        sprites_over_picture: false, indexes_in_banks: false, byte_divides: false, saves: false, save_list_moves: false, list_packs: false,
                        clamps_outside: false, clamps_to_floor: false, far_words: false, walks_colors: false, channel_fades: false,
                        sprite_roles: nil, shadow_map: false, drops_cells: false, rects_by_edges: false, rects_by_size: false, far_copies: nil,
-                       walks_by_share: false, bank_runtime_routines: false)
+                       walks_by_share: false, bank_runtime_routines: false, painted_at_corner: false)
             # A game whose songs are kept in banks notes every bank the runtime puts in view, for the
             # music player to put back (SM83#select_rom_bank, Music::BANK_NOTED); one that plays a
             # recording writes down every bank put in view, for the timer to put back (Runtime::Clips).
@@ -212,7 +212,7 @@ module VBlank
                                       drops_cells: drops_cells)
             BigMaps.emit(asm, memory, buffer: big_maps&.first, staged: big_maps&.last, repeats: art.big_maps_repeat?)
             Paint.emit(asm, memory, painting: art.painting?, map_count: art.square_maps.length, bar: !bar_rows.nil?,
-                                   rects_by_edges: rects_by_edges, rects_by_size: rects_by_size)
+                                   rects_by_edges: rects_by_edges, rects_by_size: rects_by_size, at_corner: painted_at_corner)
             Sound.emit(asm, memory)
             # The sound program's routines run with its own bank in view (Memory#in_sound_view).
             memory.in_sound_view { Music.emit(asm, memory, level: music_level, songs: songs, rows_bent: rows_bent, effects: music&.effects || [],

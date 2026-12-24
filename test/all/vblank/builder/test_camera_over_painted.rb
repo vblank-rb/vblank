@@ -174,6 +174,37 @@ module CameraOverPaintedGames
     end
   end
 
+  # A game that moves no camera, whose painted title comes back after a field that scrolls a
+  # background of its own.
+  private def scrolled_field_game
+    program do
+      image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
+      tiles :ground, "#" => :stripe
+      mode = var :mode, 0
+      pass = var :pass, 0
+      scene :title do
+        screen :bitmap
+        clear_screen :green
+        fill_rect 40, 40, 20, 20, :red
+      end
+      scene :field do
+        screen :tiled
+        land = background :field, tiles: :ground, map: ["#" * 32] * 20
+        land.scroll_to 5, 3
+      end
+      game_loop do
+        case mode
+        when 0 then call :title
+        when 1 then call :field
+        end
+        pass += 1
+        mode = 1 if pass == 2
+        mode = 0 if pass == 5
+        halt if pass >= 8
+      end
+    end
+  end
+
   # A game whose first screen line, in its setting up, is a tiled one. Its title is painted and its
   # field moves the camera, up from the second pass to the fifth.
   private def tiled_setup_game(passes:)
@@ -234,6 +265,39 @@ module CameraOverPaintedGames
           halt
         end
         mode = 0 if pass == 3
+      end
+    end
+  end
+
+  # A background declared outside every scene and scrolled every pass, beside a painted title that
+  # moves no camera. The field comes up at the fourth pass, and the title comes back at the
+  # seventh.
+  private def shared_scroll_game(passes:)
+    program do
+      image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
+      tiles :ground, "#" => :stripe
+      screen :tiled
+      land = background :land, tiles: :ground, map: ["#" * 32] * 20
+      mode = var :mode, 0
+      pass = var :pass, 0
+      scene :title do
+        screen :bitmap
+        clear_screen :green
+        fill_rect 40, 40, 20, 20, :red
+      end
+      scene :field do
+        screen :tiled
+      end
+      game_loop do
+        case mode
+        when 0 then call :title
+        when 1 then call :field
+        end
+        pass += 1
+        land.scroll_to 5, 3
+        mode = 1 if pass == 4
+        mode = 0 if pass == 7
+        halt if pass >= passes
       end
     end
   end
@@ -536,6 +600,14 @@ class TestCameraOverPainted < Minitest::Test
     assert_equal RED, i.screen.pixel(8 - camera, 100)
   end
 
+  def test_a_painted_screen_is_at_its_corner_again_after_a_field_that_scrolls
+    i = game_player.run(scrolled_field_game)
+
+    assert_equal GREEN, i.screen.pixel(39, 40)
+    assert_equal RED, i.screen.pixel(40, 40)
+    assert_equal GREEN, i.screen.pixel(60, 40)
+  end
+
   # One pass in the middle of a shake: the camera is at (-3, -3), so what is at (0, 0) of the
   # picture shows at (3, 3), and the map's far end shows left of it.
   def test_a_shake_of_tiles_moves_them_while_it_runs
@@ -580,6 +652,29 @@ class TestCameraOverPainted < Minitest::Test
     assert_equal BLACK, i.screen.pixel(31, 36)
     assert_equal RED, i.screen.pixel(32, 36)
     assert_equal BLACK, i.screen.pixel(52, 55)
+  end
+
+  def test_a_background_scrolled_outside_every_scene_leaves_a_painted_screen_still
+    i = game_player.run(shared_scroll_game(passes: 3))
+
+    assert_equal GREEN, i.screen.pixel(39, 40)
+    assert_equal RED, i.screen.pixel(40, 40)
+    assert_equal GREEN, i.screen.pixel(40, 39)
+  end
+
+  def test_a_painted_screen_that_comes_back_after_a_scrolled_one_is_still
+    i = game_player.run(shared_scroll_game(passes: 9))
+
+    assert_equal GREEN, i.screen.pixel(39, 40)
+    assert_equal RED, i.screen.pixel(40, 40)
+    assert_equal GREEN, i.screen.pixel(40, 39)
+  end
+
+  def test_a_background_scrolled_outside_every_scene_is_scrolled_once_its_screen_is_back
+    i = game_player.run(shared_scroll_game(passes: 6))
+
+    assert_equal BLUE, i.screen.pixel(0, 100), "five pixels into the stripes"
+    assert_equal RED, i.screen.pixel(3, 100)
   end
 
   # A game that shows a screen drawn from tiles beside a painted one: the camera moves either.
