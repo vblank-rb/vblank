@@ -280,7 +280,7 @@ module VBlank
             when :blit then [@layout.bitmaps[node.name]].compact
             when :blit_pose then node.poses.filter_map { |name| @layout.bitmaps[name] }
             else
-              return [] if @layout.tiled
+              return [] unless @layout.stamps_background?(node, mode)
 
               each_stamp.call(node).reject { |stamp, marked| mode == :buffered && @buffered.stamp_by_pairs?(stamp, marked) }.map(&:last)
             end

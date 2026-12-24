@@ -129,6 +129,11 @@ module VBlank
             # the camera and has a tear-free screen, whose camera is shown with its page (ScreenEffects#emit_camera).
             def initialize(held_sprites: nil, border: nil, pixel_size: 1, camera_at_flip: false, **rest) = super
 
+            # Whether +node+'s line, a background's, run on a screen of +mode+ stamps its
+            # tiles onto the picture: on a painted screen, whether or not the game has screens
+            # drawn from tiles too. A status bar is on tiled screens alone.
+            def stamps_background?(node, mode) = !tiled || (IR::Modes::BITMAP_MODES.include?(mode) && !node.bar?)
+
             # How many rows of the painted screen's memory the console shows: every row, or the
             # small picture's alone in a game of big pixels. A whole-screen fill fills these and
             # leaves the rows under them, which are never shown.
@@ -1709,10 +1714,10 @@ module VBlank
 
           # Draw a tiled background. In tile mode the console draws the whole layer
           # from data in video memory, so it's uploaded once (emit_background_hardware).
-          # In bitmap mode there's no tile hardware, so each cell is stamped with the
-          # blit path instead — correct, just a copy per cell.
+          # A painted screen has no layer for it, so each cell is stamped with the
+          # blit path instead — correct, just a copy per cell (Layout#stamps_background?).
           def emit_background(node)
-            return emit_background_blits(node) unless @layout.tiled
+            return emit_background_blits(node) if @layout.stamps_background?(node, @lowering.mode)
             # A background a scene owns goes up as that scene takes over (see
             # #emit_scene_scenery and IR::SceneHandover), not where it is written.
             return if scene_handover.on_arrival?(node)
