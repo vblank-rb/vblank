@@ -3,6 +3,91 @@
 require "test_helper"
 require "ruby_answers"
 
+# A scene that hands a picked value and a picked name to its verbs, a part it holds, and an Array of
+# Structs it walks, or the same written out in `if`s. +picked+ says which.
+class PickedInAScene < VBlank::Scene
+  # A thing with its own number, in an Array.
+  Dot = Struct.new(:x, :beat)
+
+  # A part that draws, on the scene's own verbs.
+  class Counter
+    def initialize(game) = @game = game
+
+    def show(beat, picked)
+      if picked
+        @game.draw_number beat, 8, 16, :white, digits: beat % 4 < 2 ? 2 : 4
+      elsif beat % 4 < 2
+        @game.draw_number beat, 8, 16, :white, digits: 2
+      else
+        @game.draw_number beat, 8, 16, :white, digits: 4
+      end
+    end
+  end
+
+  def initialize(picked)
+    @picked = picked
+    @beat = 0
+    @counter = Counter.new(self)
+    @dots = [Dot.new(10, 0), Dot.new(20, 2)]
+  end
+
+  def update
+    @beat += 1
+    clear_screen :black
+    draw_rect_at 0, 0, 240, 4, :green
+    @counter.show(@beat, @picked)
+    @picked ? show_picked : show_written
+    @dots.each { |dot| dot.beat += 1 }
+  end
+
+  def show_picked
+    beep(@beat == 2 || @beat == 9 ? 440 : 880) if @beat < 10
+    draw_number 7, 8, 24, :white, digits: 3, leading_zeros: @beat % 4 < 2
+    draw_rect_at 8, 40, 8, 8, (@beat % 4 < 2 ? :red : :white)
+    flash_screen :red, frames: @beat % 2 == 0 ? 2 : 20 if @beat == 12
+    @dots.each { |dot| draw_rect_at dot.x, 56, 4, 4, (dot.beat % 4 < 2 ? :red : :white) }
+    @dots.each { |dot| draw_number dot.beat, dot.x, 64, :white, digits: dot.beat % 4 < 2 ? 2 : 4 }
+  end
+
+  def show_written
+    if @beat < 10
+      if @beat == 2 || @beat == 9
+        beep 440
+      else
+        beep 880
+      end
+    end
+    if @beat % 4 < 2
+      draw_number 7, 8, 24, :white, digits: 3, leading_zeros: true
+      draw_rect_at 8, 40, 8, 8, :red
+    else
+      draw_number 7, 8, 24, :white, digits: 3, leading_zeros: false
+      draw_rect_at 8, 40, 8, 8, :white
+    end
+    if @beat == 12
+      if @beat % 2 == 0
+        flash_screen :red, frames: 2
+      else
+        flash_screen :red, frames: 20
+      end
+    end
+    @dots.each do |dot|
+      if dot.beat % 4 < 2
+        draw_rect_at dot.x, 56, 4, 4, :red
+      else
+        draw_rect_at dot.x, 56, 4, 4, :white
+      end
+    end
+    @dots.each do |dot|
+      if dot.beat % 4 < 2
+        draw_number dot.beat, dot.x, 64, :white, digits: 2
+      else
+        draw_number dot.beat, dot.x, 64, :white, digits: 4
+      end
+    end
+  end
+end
+
 # A number, a word, a flag or a setting the game picks while it runs (`beep(up ? 440 : 880)`,
 # `leading_zeros: up`) and hands to a verb where only one written in the program goes. The verb
 # does what it does in the same game with an `if` that writes each value out, which is the answer
@@ -130,6 +215,20 @@ class TestValuesPickedWhileTheGameRuns < Minitest::Test
 
       assert_equal written, picked, "after #{passes} passes"
     end
+  end
+
+  # Most games are written as scene classes, where the verbs are asked of the scene.
+  def test_values_and_names_picked_in_a_scene_class
+    written, picked = [false, true].map do |how|
+      seen_and_heard(proc do
+        screen :bitmap
+        enable_sound
+        play = scene PickedInAScene, how
+        game_loop { play.update }
+      end)
+    end
+
+    assert_equal written, picked
   end
 
   # A number the game works out is none the build knows, so the verb refuses it as before.

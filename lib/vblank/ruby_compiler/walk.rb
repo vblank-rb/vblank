@@ -1718,9 +1718,18 @@ module VBlank
       # method on known inputs, or a core operator with a played side. Nothing else runs while
       # building.
       def apply(node, receiver, name, arguments, keywords)
-        return apply_line(node, receiver, name, arguments, keywords) unless takes_picked_value?(receiver, name, arguments, keywords)
+        taker = verb_taker(receiver, name)
+        return apply_line(node, receiver, name, arguments, keywords) unless takes_picked_value?(taker, name, arguments, keywords)
 
-        written_value_call(node, receiver, name, arguments, keywords) { |given, words| apply_line(node, receiver, name, given, words) }
+        written_value_call(node, taker, name, arguments, keywords) { |given, words| apply_line(node, taker, name, given, words) }
+      end
+
+      # The game where +name+ asked of +receiver+ is a verb a scene hands on to it (#scene_or_game),
+      # else +receiver+.
+      private def verb_taker(receiver, name)
+        return receiver unless receiver.is_a?(DSL::Scene) && !receiver.class.answers_itself?(name)
+
+        handed_to_game?(receiver.game, name) ? receiver.game : receiver
       end
 
       private def apply_line(node, receiver, name, arguments, keywords)
@@ -2324,10 +2333,12 @@ module VBlank
       # verbs that the scene hands on (DSL::Scene).
       def scene_or_game(node, scene, name)
         return scene if scene.class.answers_itself?(name)
-        return scene.game if Calls.verb?(scene.game, name) || game_pack_method?(name)
+        return scene.game if handed_to_game?(scene.game, name)
 
         refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(scene)}")
       end
+
+      private def handed_to_game?(game, name) = Calls.verb?(game, name) || game_pack_method?(name)
 
       # The verb, or a handle's method, +name+ asked of +receiver+ at +node+.
       # Runs the block, a verb at +node+ given what the game handed it. A mistake in what it was

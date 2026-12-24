@@ -66,13 +66,12 @@ module VBlank
         refusal = answer = nil
         begin
           answer = yield(arguments, keywords)
-          unwritten = IR::Verifier.unwritten_value_error(@builder.recorded_after(before) || [])
-          unwritten ||= color_of_game_numbers(node, name)
+          unwritten = unwritten_since(node, name, before)
           return answer unless unwritten
         rescue ArgumentError, TypeError, BuildError => e
           refusal = e
         end
-        at, part, values = first_picked_value(node, arguments, keywords)
+        at, part, values = refused_pick(node, name, arguments, keywords, &build)
         if values.nil?
           raise refusal if refusal
 
@@ -81,6 +80,12 @@ module VBlank
 
         @builder.undo_to(mark)
         value_lines(node, receiver, name, arguments, keywords, at, part, values, refusal || unwritten, &build)
+      end
+
+      # What is said of the lines recorded since +before+ where they hand the game's number to a
+      # place that takes only a written one, or nil.
+      private def unwritten_since(node, name, before)
+        IR::Verifier.unwritten_value_error(@builder.recorded_after(before) || []) || color_of_game_numbers(node, name)
       end
 
       # What is said of a color made from a number the game picks, where its amounts turn out to
@@ -103,20 +108,53 @@ module VBlank
 
       private def range_end(each) = each.is_a?(Order::Taken) ? each.value : each
 
-      # Where the first argument that the game picks from known values is, the end of a Range it is
-      # at where it is in one, and those values.
-      private def first_picked_value(node, arguments, keywords)
+      # Where the argument a line is built once for each value of is, the end of a Range it is at
+      # where it is in one, and those values: of the arguments the game picks from known values,
+      # the one the verb refuses. A number the verb takes as the game works it out is left as it
+      # is, such as the number of `draw_number n, ..., digits: up ? 2 : 4`. Nil where no argument
+      # is picked from known values.
+      private def refused_pick(node, name, arguments, keywords, &build)
+        picks = pickable_values(node, arguments, keywords)
+        return picks.first if picks.size < 2
+
+        picks.find { |pick| refused_alone?(node, name, arguments, keywords, pick, picks, &build) } || picks.first
+      end
+
+      # Each argument the game picks from known values, as #refused_pick gives one.
+      private def pickable_values(node, arguments, keywords)
         places = arguments.each_with_index.map { |given, at| [at, given] } + keywords.to_a
-        places.each do |at, given|
+        places.flat_map do |at, given|
           parts = given.is_a?(Walk::PlayedRange) ? { low: range_end(given.low), high: range_end(given.high) } : { nil => given }
-          parts.each do |part, each|
+          parts.filter_map do |part, each|
             next unless picked_value_shape?(each)
 
             values = each.is_a?(DSL::Condition) ? [1, 0] : @builder.picked_numbers(value_site(node, at, part), each)
-            return [at, part, values] if values
+            [at, part, values] if values
           end
         end
-        nil
+      end
+
+      # Is +pick+ refused where each other of +picks+ is given the first of its values? The line is
+      # built to find out, and taken back.
+      private def refused_alone?(node, name, arguments, keywords, pick, picks)
+        mark = @builder.undo_mark
+        before = @builder.statement_mark
+        given, words = (picks - [pick]).reduce([arguments, keywords]) do |(each, named), (at, part, values)|
+          arguments_with(each, named, at, written_at(node, at.is_a?(Integer) ? each[at] : named[at], part, values.first))
+        end
+        yield(given, words)
+        !unwritten_since(node, name, before).nil?
+      rescue ArgumentError, TypeError, BuildError
+        true
+      ensure
+        @builder.undo_to(mark)
+      end
+
+      # +value+ as written where +given+ is, or at the end +part+ of the Range there.
+      private def written_at(node, given, part, value)
+        return range_of_known_ends(settled_range(given, node).with(part => value)) if part
+
+        given.is_a?(DSL::Condition) ? value == 1 : value
       end
 
       private def value_site(node, at, part) = [@found.file, node.location.start_offset, at, part].freeze
