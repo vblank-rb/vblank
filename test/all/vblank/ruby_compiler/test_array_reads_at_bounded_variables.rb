@@ -235,6 +235,36 @@ class TestArrayReadsAtBoundedVariables < Minitest::Test
       assert_equal 32, game_player.run(built_program(:compiled, &game), frames: 8)[:total], "changed: #{changed}"
     end
   end
+  # Each name the `call` can be given is a routine, so no line of it stops the game. A list with a
+  # name of no routine in it is still warned of.
+  def test_a_call_of_names_that_are_all_routines_is_not_warned_of
+    calling = lambda do |names, at|
+      proc do
+        screen :bitmap
+        total = 0
+        scene(:one) { total += 1 }
+        scene(:two) { total += 10 }
+        func(:three) { total += 100 }
+        steps = names
+        n = 0
+        game_loop do
+          n += 1
+          if at == :line
+            call steps[n % 2]
+          else
+            of = n % 2
+            call steps[of]
+          end
+        end
+      end
+    end
+
+    [%i[one two], %i[one three]].product(%i[line kept]).each do |names, at|
+      refute_match(/names no routine/, warnings_of(&calling.(names, at)).join, "#{names} #{at}")
+    end
+    assert_match(/names no routine/, warnings_of(&calling.(%i[one four], :line)).join)
+  end
+
   def test_a_blit_of_a_name_at_a_proved_place
     game = proc do
       screen :bitmap

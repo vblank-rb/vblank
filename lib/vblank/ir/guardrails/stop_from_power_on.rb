@@ -79,8 +79,9 @@ module VBlank
           # where it does not (+else_zero+, nil where the test says nothing of it: the other side of `x > 0` is `x <= 0`).
           ZeroFact = Data.define(:expression, :names, :zero, :else_zero)
 
-          # The stops no run reaches: each under a test that says a number is 0 where an outer test says it is not, or the
-          # other way, with nothing changing the variables it reads between the two.
+          # The stops no run reaches: each under a test that is the number 0, which never holds,
+          # or under one that says a number is 0 where an outer test says it is not, or the other
+          # way, with nothing changing the variables it reads between the two.
           def unreachable_stops(program)
             found = []
             find_unreachable(program.children, [], found)
@@ -91,7 +92,10 @@ module VBlank
           # may change a variable it reads.
           def find_unreachable(statements, facts, found)
             statements.each do |statement|
-              if statement.kind == :if
+              if statement.kind == :if && int_of?(statement.cond, 0)
+                statement.children.each { |line| found.concat(line.walk.select { |node| node.kind == :stop }) }
+                find_unreachable(statement.else&.children || [], facts, found)
+              elsif statement.kind == :if
                 fact = zero_fact(statement.cond)
                 enter(statement.children, fact, facts, found)
                 enter(statement.else&.children || [], other_side_of(fact), facts, found)

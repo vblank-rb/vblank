@@ -3121,19 +3121,28 @@ module VBlank
         # dispatch made before it is made again over every name then.
         made, before = @ruby_compiler_name_dispatches[by_name]
         scenes = scenes_of_name_call(by_name, scenes)
+        arms = [*scenes, *funcs].map { |name| [state_number(name, call.place), name] }
+        # Set before the return below, since a line walked late can give the variable a name
+        # where the routines are as they were.
+        by_name.stop.set_operand(:cond, names_no_routine_test(by_name.handle, arms.map(&:first)))
         return if before == [*scenes, *funcs]
 
         current = made || by_name.dispatch
-        arms = [*scenes, *funcs].map { |name| [state_number(name, call.place), name] }
-        none = arms.map { |number, _| IR::Build.binop(:!=, by_name.handle.node, IR::Build.int(number)) }.reduce { |one, other| IR::Build.binop(:and, one, other) }
         # One that was taken back with the lines it is in (#undo_to) is in none.
         return unless current.parent&.children&.any? { |child| child.equal?(current) }
-
-        by_name.stop.set_operand(:cond, none)
         dispatch = name_dispatch_node(by_name, arms, scenes)
         swap_node(current, dispatch)
         @ruby_compiler_name_dispatches[by_name] = [dispatch, [*scenes, *funcs]]
         note_routine_call(call.from, [*scenes, *funcs], call.live, call.place)
+      end
+
+      # The test that the variable of +handle+ holds none of +numbers+, the names of routines: never
+      # true where every number the build can follow it to is one of them, so no stop is warned of.
+      def names_no_routine_test(handle, numbers)
+        held = state_flow.numbers_of(handle.node)
+        return IR::Build.int(0) if held && held.all? { |number| numbers.include?(number) }
+
+        numbers.map { |number| IR::Build.binop(:!=, handle.node, IR::Build.int(number)) }.reduce { |one, other| IR::Build.binop(:and, one, other) }
       end
 
       # A scene dispatch where only scenes can be named. Where a func can be, the case calls it by
