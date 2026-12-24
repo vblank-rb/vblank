@@ -310,9 +310,29 @@ module VBlank
         raise Refused.at(place, "`#{name}` given its keywords by `**`", why: "The compiler reads each argument where it is written.", fix: "To fix this, write each keyword out.")
       end
 
+      # [depth, name] where +node+ reads a local, else nil. `it` is one, of the block it is written
+      # in, as a name between the bars is.
+      def local_read(node)
+        case node
+        when Prism::LocalVariableReadNode then [node.depth, node.name]
+        when Prism::ItLocalVariableReadNode then [0, :it]
+        end
+      end
+
+      # The names a block takes with no bars written, `it` or `_1` and up, from its +parameters+.
+      # Empty for any other block.
+      def implicit_names(parameters)
+        case parameters
+        when Prism::ItParametersNode then [:it]
+        when Prism::NumberedParametersNode then (1..parameters.maximum).map { |at| :"_#{at}" }
+        else []
+        end
+      end
+
       # The locals +node+ reads at each depth, each [depth, name].
       def locals_read(node, found = [])
-        found << [node.depth, node.name] if node.is_a?(Prism::LocalVariableReadNode)
+        read = local_read(node)
+        found << read if read
         node.compact_child_nodes.each { |child| locals_read(child, found) }
         found
       end
@@ -416,7 +436,7 @@ module VBlank
       def plain_working_out?(node)
         plain = case node
                 when Prism::CallNode then CoreEffects::NUMBER_OPERATORS.include?(node.name) && node.block.nil?
-                when Prism::LocalVariableReadNode then true
+                when Prism::LocalVariableReadNode, Prism::ItLocalVariableReadNode then true
                 else PLAIN_PARTS.any? { |kind| node.is_a?(kind) }
                 end
         plain && node.compact_child_nodes.all? { |child| plain_working_out?(child) }
@@ -740,7 +760,7 @@ module VBlank
         # block is a lambda's, or what it is handed or what the argument reads beside the local can change as the game
         # plays. Otherwise Ruby's value is the number, one for each run of the block.
         def refuse_played_block_local!(name, node, site, file, setup_depth, place)
-          played = SetupWatch.asks_its_frame?(node) || !ReadingVerbs.plain_working_out?(node)
+          played = SetupWatch.asks_its_frame?(node, in_block: true) || !ReadingVerbs.plain_working_out?(node)
           played ||= ReadingVerbs.locals_read(node).any? do |depth, local|
             depth >= setup_depth && @ruby_compiler_places.played?(Places.key(file, site.scopes[depth], local))
           end
@@ -763,14 +783,15 @@ module VBlank
         # (#block_local_words_fixed?), where every list the blocks around it go over holds no
         # words, or words proved fixed (#fixed_words?).
         def refuse_unproved_block_words!(node, site, source, setup_depth, place)
-          proved = node.is_a?(Prism::LocalVariableReadNode) && node.depth < setup_depth &&
-                   block_words_fixed?(node, site, source, setup_depth)
+          depth, = ReadingVerbs.local_read(node)
+          proved = !depth.nil? && depth < setup_depth && block_words_fixed?(node, site, source, setup_depth)
           raise_changing_block_local!(:draw_text, 0, place) unless proved
         end
 
         def block_words_fixed?(node, site, source, setup_depth)
           calls = (0...setup_depth).map { |at| block_call(site, source.file, at) }
-          return false unless calls.all? && block_local_words_fixed?(node.depth, node.name, site, source, calls)
+          depth, name = ReadingVerbs.local_read(node)
+          return false unless calls.all? && block_local_words_fixed?(depth, name, site, source, calls)
 
           calls.each_with_index.all? do |block_call, at|
             block_call.inputs.all? { |input| input_words_fixed?(input, block_call.site, source, calls.drop(at + 1)) }
@@ -856,10 +877,7 @@ module VBlank
         end
 
         # Is every value the blocks of +calls+ go over sure to read no number the game changes?
-        # Not asked past a block that names its argument `it`, which the walk cannot read.
         def passed_over_inputs?(site, file, calls, setup_depth)
-          return false if site.scopes.first(setup_depth).any? { |block| block.parameters.is_a?(Prism::ItParametersNode) }
-
           calls.all? do |block_call|
             inputs = block_call.inputs.reject { |input| array_constant?(block_call, input) }
             inputs.all? { |input| fixed_input?(block_call, file, input, setup_depth) }
@@ -927,26 +945,28 @@ module VBlank
           return fixed_block_local?(block_call, file, node, setup_depth, seen) if block_local?(block_call, node, setup_depth)
           return false if ReadingVerbs.locals_read(node).any? { |depth, _local| depth + block_call.at + 1 < setup_depth }
 
-          !SetupWatch.asks_its_frame?(node) && !played_input?(block_call.site, file, node)
+          !SetupWatch.asks_its_frame?(node, in_block: true) && !played_input?(block_call.site, file, node)
         end
 
         def block_local?(block_call, node, setup_depth)
-          node.is_a?(Prism::LocalVariableReadNode) && node.depth + block_call.at + 1 < setup_depth
+          depth, = ReadingVerbs.local_read(node)
+          !depth.nil? && depth + block_call.at + 1 < setup_depth
         end
 
         # Is the block local +node+ reads fixed: each line that sets it a line of the block's own,
         # run each time (not under a test or in a loop), of a fixed value? A parameter with no
         # such line is what the block's call hands it, which is asked at that call.
         def fixed_block_local?(block_call, file, node, setup_depth, seen)
-          level = block_call.at + 1 + node.depth
-          return true if seen.include?([level, node.name])
+          depth, name = ReadingVerbs.local_read(node)
+          level = block_call.at + 1 + depth
+          return true if seen.include?([level, name])
 
-          seen += [[level, node.name]]
-          scope = block_call.site.scopes[node.depth]
-          writes = ReadingVerbs.written_locals(scope).select { |write| write.name == node.name }
+          seen += [[level, name]]
+          scope = block_call.site.scopes[depth]
+          writes = ReadingVerbs.written_locals(scope).select { |write| write.name == name }
           own = scope.body.is_a?(Prism::StatementsNode) ? scope.body.body : []
           # A value the block's own line sets is written in that block.
-          inside = block_call.with(at: level - 1, site: block_call.site.with(scopes: block_call.site.scopes.drop(node.depth)))
+          inside = block_call.with(at: level - 1, site: block_call.site.with(scopes: block_call.site.scopes.drop(depth)))
           writes.all? do |write|
             own.any? { |line| line.equal?(write) } && write.respond_to?(:value) && fixed_input?(inside, file, write.value, setup_depth, seen)
           end

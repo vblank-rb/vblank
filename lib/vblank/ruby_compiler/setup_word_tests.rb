@@ -167,7 +167,7 @@ module VBlank
           setup_depth = site.scopes.index { |scope| ReadingVerbs.same_node?(scope, setup.node) }
           source = words_source(setup.file, setup.node)
           if ReadingVerbs.locals_read(node).any? { |depth, _local| depth < setup_depth }
-            return block_words_fixed?(node, site, source, setup_depth) if node.is_a?(Prism::LocalVariableReadNode)
+            return block_words_fixed?(node, site, source, setup_depth) if ReadingVerbs.local_read(node)
 
             return node.compact_child_nodes.all? { |child| value_words_fixed?(setup, child, in_words: in_words) }
           end
@@ -242,7 +242,7 @@ module VBlank
         def counted_field(node)
           return unless node.is_a?(Prism::CallNode) && SIZE_CALLS.include?(node.name) && node.arguments.nil? && node.block.nil?
 
-          node.receiver if node.receiver.is_a?(Prism::CallNode) && node.receiver.receiver.is_a?(Prism::LocalVariableReadNode)
+          node.receiver if node.receiver.is_a?(Prism::CallNode) && ReadingVerbs.local_read(node.receiver.receiver)
         end
 
         # Does +node+ read, through a local of a block inside setup, a field play writes (`boat.x`)?
@@ -252,11 +252,11 @@ module VBlank
         def reads_played_field?(setup, site, setup_depth, node, size_only: false)
           return false unless node.is_a?(Prism::CallNode) && node.arguments.nil? && node.block.nil?
 
-          local = node.receiver
-          return false unless local.is_a?(Prism::LocalVariableReadNode) && local.depth < setup_depth
+          depth, local = ReadingVerbs.local_read(node.receiver)
+          return false unless depth && depth < setup_depth
 
           written = @ruby_compiler_places.played_fields
-          objects_handed(setup, site, setup_depth, local).any? do |object|
+          objects_handed(setup, site, setup_depth, depth, local).any? do |object|
             field = field_read(object, node.name) or next false
 
             held = Places.field_start(object, field)
@@ -265,21 +265,28 @@ module VBlank
           end
         end
 
-        # What the block that binds +local+, read at +site+, binds to it over all its turns: each
-        # item of the Array its `each` or `each_with_index` goes over, or that item's part where it
-        # takes rows apart. Empty for any other block.
-        def objects_handed(setup, site, setup_depth, local)
-          handed = block_call(site, setup.file, local.depth)
-          params = site.scopes[local.depth].parameters
-          return [] unless handed && %i[each each_with_index].include?(handed.call.name) && params.is_a?(Prism::BlockParametersNode)
+        # What the block that binds the local +name+, +depth+ scopes out from +site+, binds to it
+        # over all its turns: each item of the Array its `each` or `each_with_index` goes over, or
+        # that item's part where it takes rows apart. Empty for any other block.
+        def objects_handed(setup, site, setup_depth, depth, name)
+          handed = block_call(site, setup.file, depth)
+          return [] unless handed && %i[each each_with_index].include?(handed.call.name)
 
-          names = params.parameters&.requireds.to_a.map { |each| each.name if each.is_a?(Prism::RequiredParameterNode) }
-          position = names.index(local.name) or return []
+          names = bound_names(site.scopes[depth].parameters)
+          position = names.index(name) or return []
           rows_apart = handed.call.name == :each && names.size > 1
           return [] unless rows_apart || position.zero?
 
-          items = items_gone_over(setup, handed, setup_depth - local.depth - 1)
+          items = items_gone_over(setup, handed, setup_depth - depth - 1)
           rows_apart ? items.grep(Array).map { |row| row[position] } : items
+        end
+
+        # The names a block of +parameters+ takes its arguments in, in order: nil for one that is no
+        # plain name.
+        def bound_names(parameters)
+          return ReadingVerbs.implicit_names(parameters) unless parameters.is_a?(Prism::BlockParametersNode)
+
+          parameters.parameters&.requireds.to_a.map { |each| each.name if each.is_a?(Prism::RequiredParameterNode) }
         end
 
         # The items of what +handed+ (BlockCall) goes over: an Array setup holds, or the items of
@@ -289,9 +296,10 @@ module VBlank
           return [] unless over
 
           if ReadingVerbs.locals_read(over).any? { |depth, _name| depth < setup_depth }
-            return [] unless over.is_a?(Prism::LocalVariableReadNode)
+            depth, name = ReadingVerbs.local_read(over)
+            return [] unless depth
 
-            return objects_handed(setup, handed.site, setup_depth, over).grep(Array).flatten(1)
+            return objects_handed(setup, handed.site, setup_depth, depth, name).grep(Array).flatten(1)
           end
 
           held = walked_value(over, words_source(setup.file, setup.node))
@@ -328,8 +336,8 @@ module VBlank
         # Does +node+ read nothing but constants and what is written out?
         def reads_constants_alone?(node)
           case node
-          when Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode, Prism::GlobalVariableReadNode,
-               Prism::SelfNode then false
+          when Prism::LocalVariableReadNode, Prism::ItLocalVariableReadNode, Prism::InstanceVariableReadNode,
+               Prism::GlobalVariableReadNode, Prism::SelfNode then false
           when Prism::CallNode then !node.receiver.nil? && node.compact_child_nodes.all? { |child| reads_constants_alone?(child) }
           else node.compact_child_nodes.all? { |child| reads_constants_alone?(child) }
           end

@@ -490,6 +490,55 @@ class AnswerHarborFixed < AnswerHarbor
   end
 end
 
+# The same tests with no names between the bars, `it` and `_1`: these draw under answers that
+# play never changes.
+class AnswerHarborImplicitFixed < AnswerHarbor
+  def initialize
+    moor
+    WORDS.each_with_index { draw_text _1, 8, _2 * 8, :white if _2 == 1 || _1.size > 3 }
+    [1, 2].each { draw_number it, 56, it * 8, :white }
+    @boats.each_with_index { draw_text "B", 104, _2 * 8, :white if _1.big }
+    SPOTS.each { draw_text "S", 136, it.x * 8, :white if it.x < 5 }
+    [[@boats.first, 8]].each { draw_text "O", 168, _2, :white if _1.big }
+    [1, 2].each do
+      tripled = it * 3
+      draw_number tripled, 200, it * 8, :white
+    end
+    ["AB"].each { draw_text it, 8, 40, :white }
+  end
+end
+
+class AnswerHarborByItField < AnswerHarbor
+  def initialize
+    moor
+    @boats.each { draw_text "HI", 8, 8, :white if it.x > 3 }
+  end
+end
+
+class AnswerHarborByNumberedField < AnswerHarbor
+  def initialize
+    moor
+    [[@boats.first, 8]].each { draw_text "HI", _2, 8, :white if _1.x > 3 }
+  end
+end
+
+class AnswerHarborByNumberedIndex < AnswerHarbor
+  def initialize
+    moor
+    WORDS.each_with_index { draw_text _1, 8, 8, :white if _2 == @level }
+  end
+end
+
+class AnswerHarborChangingItsWord < AnswerHarbor
+  def initialize
+    moor
+    [+"AB"].each do
+      it << "C"
+      draw_text it, 8, 8, :white
+    end
+  end
+end
+
 module ReadingVerbsPictures
   include SharedConstants
 
@@ -879,6 +928,44 @@ class TestReadingVerbs < Minitest::Test
     # From the third pass: a scene class shows its HUD one pass after the game block does.
     area = [8, 8, 232, 72]
     assert_equal pictures(:compiled, area, &answer).drop(2), pictures(:compiled, area, &game).drop(2)
+  end
+
+  def test_it_and_numbered_names_are_a_block_s_own_names
+    answer = proc do
+      screen :tiled
+      draw_text "TWO", 8, 8, :white
+      draw_text "THREE", 8, 16, :white
+      draw_number 1, 56, 8, :white
+      draw_number 2, 56, 16, :white
+      draw_text "B", 104, 0, :white
+      draw_text "S", 136, 0, :white
+      draw_text "O", 168, 8, :white
+      draw_number 3, 200, 8, :white
+      draw_number 6, 200, 16, :white
+      draw_text "AB", 8, 40, :white
+      game_loop {}
+    end
+    game = proc do
+      screen :tiled
+      harbor = scene AnswerHarborImplicitFixed
+      game_loop { harbor.update }
+    end
+    area = [8, 0, 232, 56]
+    assert_equal pictures(:compiled, area, &answer).drop(2), pictures(:compiled, area, &game).drop(2)
+
+    words = /`draw_text` under a test of a number that the game changes, in `initialize`/
+    [AnswerHarborByItField, AnswerHarborByNumberedField, AnswerHarborByNumberedIndex].each do |scene_class|
+      refused(scene_class.name, words) do
+        screen :tiled
+        harbor = scene scene_class
+        game_loop { harbor.update }
+      end
+    end
+    refused("a word changed through `it`", /given a local of a block inside setup, where the words can change/) do
+      screen :tiled
+      harbor = scene AnswerHarborChangingItsWord
+      game_loop { harbor.update }
+    end
   end
 
   def test_a_scene_that_shows_its_own_number_can_be_started_over
@@ -1743,14 +1830,23 @@ class TestReadingVerbs < Minitest::Test
     end
   end
 
-  # The walk cannot read `it`, so a line in such a block keeps its refusal rather than crash.
-  def test_an_array_new_in_a_block_that_names_its_argument_it_is_refused
-    refused("Array.new under a test of it", /given a local of a block inside setup/, on: :compiled) do
+  # A block around an Array.new that names its argument `it` is read as one that names it.
+  def test_an_array_new_in_a_block_that_names_its_argument_it_shows_its_counts
+    answer = proc do
+      screen :tiled
+      score = 1
+      draw_number 0, 8, 8, :white
+      draw_number 1, 32, 8, :white
+      draw_number 2, 56, 8, :white
+      game_loop { score += 1 }
+    end
+    game = proc do
       screen :tiled
       score = 1
       2.times { Array.new(3) { |k| draw_number k, 8 + (k * 24), 8, :white } if it > 0 }
       game_loop { score += 1 }
     end
+    shows_alike([8, 8, 72, 8], answer, game, changes: false)
   end
 
   def test_a_count_a_block_in_setup_works_out_from_fixed_values_is_shown

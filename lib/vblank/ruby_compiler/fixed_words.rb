@@ -116,6 +116,7 @@ module VBlank
         case node
         when Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::LocalVariableReadNode,
              Prism::InstanceVariableReadNode then node.name
+        when Prism::ItLocalVariableReadNode then :it
         end
       end
 
@@ -391,7 +392,8 @@ module VBlank
       private def names_copied_from(node, name, found = [])
         copies = node.is_a?(Prism::LocalVariableWriteNode) || node.is_a?(Prism::InstanceVariableWriteNode)
         read = copies && node.value
-        found << node.name if (read.is_a?(Prism::LocalVariableReadNode) || read.is_a?(Prism::InstanceVariableReadNode)) && read.name == name
+        read_name = read.is_a?(Prism::InstanceVariableReadNode) ? read.name : read && ReadingVerbs.local_read(read)&.last
+        found << node.name if read_name == name
         node.compact_child_nodes.each { |child| names_copied_from(child, name, found) }
         found
       end
