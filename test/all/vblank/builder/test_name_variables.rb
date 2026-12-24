@@ -299,6 +299,20 @@ class TestNameVariables < Minitest::Test
     assert_match(/already says which routine/, err.message)
   end
 
+  # The number that stands for a name is never written into a line, so a verb names the variable.
+  def test_a_name_given_where_a_written_number_goes_names_the_variable
+    err = assert_raises(ArgumentError) do
+      program_with do
+        screen :bitmap
+        mode = var :mode, :title
+        b = self
+        game_loop { b.after(mode, :frames) { b.halt } }
+      end
+    end
+
+    assert_match(/You gave the variable `mode`/, err.message)
+  end
+
   # A name is not a number: nothing in the program says which number a name got, and nothing
   # needs to. What this pins is that the two never leak into each other — a game that writes
   # `mode = :playing` and one that never mentions a number behave the same whichever order

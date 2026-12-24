@@ -126,12 +126,14 @@ module VBlank
                     "with it. To fix this, write each color in the program.")
       end
 
-      # Is +given+ a test or a number the game reads or works out, or a Range with such an end?
+      # Is +given+ a test or a number the game reads or works out, or a Range with such an end? A
+      # variable that keeps a name is not: its number stands for the name, so a line with that
+      # number written in would be another line, and the verb says what it was given instead.
       private def picked_value_shape?(given)
         return true if given.is_a?(DSL::Condition)
         return [given.low, given.high].any? { |each| picked_value_shape?(range_end(each)) } if given.is_a?(Walk::PlayedRange)
 
-        given.is_a?(DSL::Value) && %i[var_ref list_get table_get binop].include?(given.node.kind) &&
+        given.is_a?(DSL::Value) && given.names.nil? && %i[var_ref list_get table_get binop].include?(given.node.kind) &&
           DSL::Value.fixed_number(given).nil?
       end
 
