@@ -455,12 +455,31 @@ module VBlank
         background = declare_background(name, tiles: tiles, map: map, bar_top: top)
         share_colors(background, shares_colors_with)
         top_var = IR::Nodes::Background.bar_top_var(name)
-        at_boot(Build.set(top_var, Build.int(top)))
+        keep_bar_top(top_var, top)
         ensure_var(top_var)
         DSL::StatusBar.new(self, name: name, top_var: top_var, background: background)
       end
 
       private
+
+      # The row a status bar's top is kept at from power-on. Every gap between frames places the bar
+      # at the row kept (#finalize_status_bars), and on the console that also cuts the scenery from
+      # that row down. A bar whose line is one of the program's own is not there before the line
+      # runs, so where the program can wait first, the row kept is the foot of the screen, which
+      # cuts nothing, and the line puts the bar at +top+. A bar declared anywhere else goes up with
+      # its scene or beside the first background (IR::SceneHandover#bar_shown_early).
+      def keep_bar_top(top_var, top)
+        return at_boot(Build.set(top_var, Build.int(top))) unless bar_line_after_wait?
+
+        at_boot(Build.set(top_var, Build.int(screen_height)))
+        record(Build.set(top_var, Build.int(top)))
+      end
+
+      # Is this one of the program's own lines, with a wait for the screen possibly before it? A
+      # call is taken as one, since what it calls can wait and need not be declared yet.
+      def bar_line_after_wait?
+        @container_stack.length == 1 && @program.walk.any? { |node| %i[wait_vblank call call_one_of].include?(node.kind) }
+      end
 
       # colors:, across:, cell:, set_cells:, cells_in_front: and first_color_solid: describe a background whose tiles come
       # from the data pack.
