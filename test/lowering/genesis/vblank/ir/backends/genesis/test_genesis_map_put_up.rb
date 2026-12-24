@@ -139,8 +139,8 @@ class TestGenesisMapPutUp < Minitest::Test
     end
   end
 
-  # One or six rows of cells, few enough that the queue for the blank is not full.
-  [1, 6].each do |rows|
+  # One, six and ten rows of cells, changed from the top row down.
+  [1, 6, 10].each do |rows|
     { "kept by the game" => true, "written in the program" => false }.each do |counts, kept|
       define_method(:"test_a_map_put_up_with_#{rows * 40}_cells_changed_shows_whole_counts_#{counts.tr(' ', '_')}") do
         assert_every_frame_is_the_interpreters(TestGenesisMapPutUp.room_game(rows, kept: kept))
@@ -149,8 +149,10 @@ class TestGenesisMapPutUp < Minitest::Test
   end
 
   # The put-up waits for nothing, so it shows whole with a song and a recording playing.
-  def test_a_map_put_up_under_a_song_and_a_recording_shows_whole
-    assert_every_frame_is_the_interpreters(TestGenesisMapPutUp.room_game(1, kept: true, sounding: true))
+  def test_a_map_put_up_with_400_cells_changed_under_a_song_and_a_recording_shows_whole
+    [true, false].each do |kept|
+      assert_every_frame_is_the_interpreters(TestGenesisMapPutUp.room_game(10, kept: kept, sounding: true))
+    end
   end
 
   # The biggest rooms a put-up with a row of cells is whole at, in a game with a recording, where

@@ -426,6 +426,25 @@ class TestGenesisControllerRead < Minitest::Test
     end
   end
 
+  # Every cell of the screen changed every pass, which is as many as the queue holds, with a Team
+  # Player and a recording.
+  private def screen_of_cells_game(pcm: CLIP, rate: FASTEST_COPIED_RATE)
+    VBlank.game("PADS CELLS", consoles: %i[genesis], players: 4) do
+      screen :tiled
+      enable_sound
+      sample(:horn, pcm: pcm, rate: rate).play(loop: true)
+      image(:red_art, "#" => :red) { Array.new(8, "########").join("\n") }
+      image(:blue_art, "#" => :blue) { Array.new(8, "########").join("\n") }
+      tiles :set, "#" => :red_art, "." => :blue_art
+      field = background :field, tiles: :set, map: Array.new(28) { "#" * 40 }
+      n = var :n, 0
+      game_loop do
+        n += 1
+        (0...1120).each { |i| field.set_tile(i % 40, i / 40, (n + i) % 2) }
+      end
+    end
+  end
+
   # The same weight on a painted screen: the whole of it repainted each pass, and forty sprites.
   private def heavy_painted_game(pcm: CLIP, rate: FASTEST_COPIED_RATE)
     VBlank.game("PADS HEAVY PAINT", consoles: %i[genesis], players: 4) do
@@ -497,6 +516,10 @@ class TestGenesisControllerRead < Minitest::Test
     assert_read_ahead_never_runs_empty(setting_up_game(START_DELAYS.first), rate: 13_317)
     assert_read_ahead_never_runs_empty(stopping_game { |n, _empty| halt if n == 30 }, rate: 13_317)
     assert_read_ahead_never_runs_empty(playing_and_stopping_game, rate: 13_317)
+  end
+
+  def test_a_screen_of_cells_changed_every_pass_never_runs_the_read_ahead_empty
+    assert_read_ahead_never_runs_empty(screen_of_cells_game, players: 4)
   end
 
   def test_a_heavy_tiled_game_never_runs_the_read_ahead_empty

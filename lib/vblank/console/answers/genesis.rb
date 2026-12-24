@@ -216,10 +216,16 @@ module VBlank
                             "at most 64 tiles across and 64 down, as on the Advance. `rotate` and `scale` are " \
                             "refused: a Genesis cannot turn a background. A `scroll_each_row` block runs for " \
                             "all 224 rows each pass. A Genesis writes the tiles that `set_tile` changes " \
-                            "between frames, 256 at most for one pass. If a pass changes more, each 256 are " \
-                            "written while the pass runs, in the order the game changed them, and a frame can " \
-                            "show part of the change. `held: true` changes nothing: up to 256 cells that a pass " \
-                            "changes already show together. With `cells_in_front: true`, each cell that the map marks is in front of every sprite, as the console draws a cell with its priority bit set."),
+                            "between frames, up to a screen of them (1120) in one pass. If a pass changes more " \
+                            "than about 400 tiles, change the rows from the top down, or change them over two " \
+                            "passes. If you do not, one frame can show part of the change. In a pass that also " \
+                            "changes a map (`show_map`), tiles changed here and there can show in part from " \
+                            "about 100. In a game with recordings, a map bigger than about a screen can show " \
+                            "for one frame without the tiles changed in the same pass. If a pass changes more " \
+                            "than 1120, each 1120 are written while the pass runs, in the order the game " \
+                            "changed them. `held: true` changes nothing on a Genesis. With " \
+                            "`cells_in_front: true`, each cell that the map marks is in front of every " \
+                            "sprite, as the console draws a cell with its priority bit set."),
           status_bar: works("the bar is the window, a layer the console keeps beside its two backgrounds. " \
                             "`set_tile` with `now: true` is refused: a Genesis writes its video memory only " \
                             "between frames, so a change shows on the frame after the pass."),

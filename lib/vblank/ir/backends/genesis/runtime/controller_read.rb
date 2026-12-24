@@ -295,6 +295,22 @@ module VBlank
               emit_poll(asm, at, skip: skip)
             end
 
+            # The same for a part whose length only the running game knows as a count, +words+ words
+            # written into video memory. Where no read is pending it costs what #emit_poll does.
+            def emit_before_counted_stage(asm, at, words:)
+              none = "rt_pads_none_pending_#{asm.here}"
+              short = "rt_pads_short_part_#{asm.here}"
+              asm.tst(:w, at.call(PENDING))
+              asm.branch(:eq, none)
+              asm.cmp(:w, asm.imm(LONGEST_UNSETTLED_BYTES / 2), words)
+              asm.branch(:ls, short)
+              asm.jsr(asm.abs_l("rt_pads_settled"))
+              asm.bra(none)
+              asm.label(short)
+              asm.jsr(asm.abs_l("rt_pads_polled"))
+              asm.label(none)
+            end
+
             # The same as #emit_settle, returning with interrupts held off, for a caller that goes
             # on to count the frames whose buttons were read.
             def emit_settle_holding(asm, at)

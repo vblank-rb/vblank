@@ -44,13 +44,28 @@ module VBlank
 
             MOST_SPRITES = Console::GENESIS.sprites
             # The cells the queue holds, each noted as the first word of the command that points the
-            # chip at it (#cell_command), which has its plane in it, and its tile. A message box of
-            # 30 by 8 cells opening in one pass fits. The blank writes the cells after its copies (the
-            # colours, the poses, the sprite table, and in a game that bends a background row by row the
-            # line table, an eighth of what the chip copies in a blank), so how much of the blank is left
-            # for them depends on what else changed that pass, and a full queue beside full pose rooms
-            # can run past it. A pass that changes more writes the queue early (#emit_queue_written_early).
-            MOST_CELLS = 256
+            # chip at it (#cell_command), which has its plane in it, and its tile. It holds a
+            # screen, 40 by 28 cells, and a pass that changes more writes the queue early
+            # (#emit_queue_written_early).
+            #
+            # ### What can tear
+            #
+            # The blank writes about 400 cells, after its copies (the colours, the poses, the sprite
+            # table, a map put up, and in a game that bends a background row by row the line table),
+            # and what is left goes in while the screen is drawn. Cells changed from the top row
+            # down stay ahead of the line being drawn, so a whole screen of them shows whole. More
+            # than about 400 changed from the bottom row up, or scattered, can show part of the
+            # change for one frame.
+            #
+            # A map put up in the same pass takes its part of the blank first, so fewer cells fit
+            # behind it. Rows changed from the top down still show whole, up to the whole queue,
+            # but scattered cells can show in part from about 100. The map itself can be late too.
+            # One of about a screen is whole, with a row of cells changed with it. A bigger one,
+            # two put up in one pass, or one scrolled with many cells changed may not be: a frame
+            # can show it without some of what the pass changed. That is most so in a game that
+            # plays recordings, where the processor writes the map's rows (#emit_plane_rows) and
+            # they take most of the blank.
+            MOST_CELLS = 1120
             CELL_BYTES = 4
             # A sprite piece's note, which is its row of the sprite table: how far down it is as the chip
             # counts (128 past the screen's corner), its size (Art::Piece#size_bits) and its link, the
@@ -1074,10 +1089,14 @@ module VBlank
               h = Console::GenesisHardware
               asm.move(:w, at.call(CELL_COUNT), asm.d(7))
               asm.branch(:eq, "rt_upload_cells_done")
-              # A block's note is many cells, how many only the running game knows; the single cells
-              # of a full queue are few (ControllerRead).
+              # A block's note is many cells, how many only the running game knows; single cells are
+              # as many as the count says (ControllerRead).
               if samples
-                ControllerRead.emit_before_stage(asm, at, bytes: blocks ? nil : MOST_CELLS * 2)
+                if blocks
+                  ControllerRead.emit_before_stage(asm, at, bytes: nil)
+                else
+                  ControllerRead.emit_before_counted_stage(asm, at, words: asm.d(7))
+                end
               end
               asm.clr(:w, at.call(CELL_COUNT))
               asm.lea(asm.abs_l(memory[CELLS]), asm.a(1))

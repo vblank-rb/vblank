@@ -23,7 +23,7 @@ class TestGenesisCellQueue < Minitest::Test
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
       tiles :set, "#" => :red_art, "." => :blue_art
-      field = background :field, tiles: :set, map: Array.new(28) { "#" * 40 }
+      field = background :field, tiles: :set, map: Array.new(28) { "#" * [across, 40].max }
       tick = 0
       game_loop do
         tick += 1
@@ -46,6 +46,21 @@ class TestGenesisCellQueue < Minitest::Test
 
   BOX = box_game(30, 8)
 
+  # What a pass that changes 40 cells spends writing them, in lines of the screen: a count and three
+  # writes a cell, and nothing that grows with how many cells the queue holds (measured at 3.5).
+  MOST_LINES_FORTY_CELLS = 3.6
+  LINES_A_FRAME = 262
+
+  def test_forty_cells_changed_every_pass_cost_a_few_lines
+    game = TestGenesisCellQueue.box_game(40, 1)
+    rom = game.build_rom(console: :genesis, out: StringIO.new, err: StringIO.new, profile: false)
+    result = rom.profile(out: StringIO.new, frames: PASSES)
+    cells = result.runtime.select { |spent| spent.routine.to_s.match?(/\Art_upload_(cell|block)/) }
+    lines = cells.sum(&:share) * LINES_A_FRAME
+
+    assert_operator lines, :<=, MOST_LINES_FORTY_CELLS, "writing 40 cells takes #{lines.round(2)} lines"
+  end
+
   def test_a_box_of_240_cells_changed_every_pass_shows_what_the_interpreter_shows
     game_player.run(BOX.program(console: :genesis), frames: 12)
   end
@@ -62,7 +77,11 @@ class TestGenesisCellQueue < Minitest::Test
   # More cells in a pass than the queue holds: the queue is written early, in the order the cells
   # were changed, and the game goes on.
   def test_more_cells_in_a_pass_than_the_queue_holds_are_written_early_in_order
-    game_player.run(TestGenesisCellQueue.box_game(40, 20).program(console: :genesis), frames: 6)
+    across = 64
+    down = 20
+
+    assert_operator across * down, :>, Tiles::MOST_CELLS, "the queue fills"
+    game_player.run(TestGenesisCellQueue.box_game(across, down).program(console: :genesis), frames: 6)
   end
 
   # A scene taking over puts its background up, and its first pass then changes more cells than
@@ -79,11 +98,11 @@ class TestGenesisCellQueue < Minitest::Test
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
       tiles :set, "#" => :red_art, "." => :blue_art
-      down = var :down, 10
-      across = var :across, 40
+      down = var :down, 20
+      across = var :across, 64
       scene(:waiting) { nil }
       scene(:boxed) do
-        room = background :room, tiles: :set, map: Array.new(28) { "." * 40 }
+        room = background :room, tiles: :set, map: Array.new(28) { "." * 64 }
         row = 0
         while row < down
           column = 0
@@ -105,6 +124,6 @@ class TestGenesisCellQueue < Minitest::Test
     run = game_player.run(game.program(console: :genesis), frames: 3)
 
     assert_equal VBlank::Testing.shown(:red), run.screen.pixel(300, 70), "the last row changed, after the queue was written early"
-    assert_equal VBlank::Testing.shown(:blue), run.screen.pixel(300, 100), "the map put up, under no change"
+    assert_equal VBlank::Testing.shown(:blue), run.screen.pixel(300, 180), "the map put up, under no change"
   end
 end
