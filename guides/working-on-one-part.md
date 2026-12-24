@@ -18,12 +18,17 @@ Then replace what is in `cave.rb` with this:
 # cave.rb
 require "vblank"
 
-Cave = VBlank.game "CAVE", consoles: %i[gba],
-                   features: { rat: [], bat: [] },
-                   slices: {
-                     bat_room: { features: %i[bat], settings: { first_room: 3 }, starts: { hero_x: 40 } },
-                     rat_room: { features: %i[rat] }
-                   } do
+Cave = VBlank.game "CAVE",
+  consoles: %i[gba],
+  features: { rat: [], bat: [] },
+  slices: {
+    bat_room: {
+      features: %i[bat],
+      settings: { first_room: 3 },
+      starts: { hero_x: 40 }
+    },
+    rat_room: { features: %i[rat] }
+  } do
   screen :tiled, backdrop: :black
   enable_sound
   define_sound :door, frequency: 440
@@ -74,8 +79,12 @@ Cave = VBlank.game "CAVE", consoles: %i[gba],
   draw_text "ROOM", 8, 8, :white
   draw_number room, 48, 8, :white
   hero = sprite :hero, at: [hero_x, 80]
-  rat = sprite :rat, at: [rat_x, 80] if feature?(:rat)
-  bat = sprite :bat, at: [160, bat_y] if feature?(:bat)
+  if feature?(:rat)
+    rat = sprite :rat, at: [rat_x, 80]
+  end
+  if feature?(:bat)
+    bat = sprite :bat, at: [160, bat_y]
+  end
 
   game_loop do
     hero_x += 2 if held(:right)
@@ -108,7 +117,9 @@ Cave = VBlank.game "CAVE", consoles: %i[gba],
       if room == 3
         bat.show
         bat_y += bat_fall
-        bat_fall = -bat_fall if bat_y < 32 || bat_y > 112
+        if bat_y < 32 || bat_y > 112
+          bat_fall = -bat_fall
+        end
         bat.move_to 160, bat_y
       else
         bat.hide
@@ -141,12 +152,17 @@ A slice holds up to three things. Each is a way to get to the part faster.
 
 ```ruby
 # in cave.rb
-Cave = VBlank.game "CAVE", consoles: %i[gba],
-                   features: { rat: [], bat: [] },
-                   slices: {
-                     bat_room: { features: %i[bat], settings: { first_room: 3 }, starts: { hero_x: 40 } },
-                     rat_room: { features: %i[rat] }
-                   } do
+Cave = VBlank.game "CAVE",
+  consoles: %i[gba],
+  features: { rat: [], bat: [] },
+  slices: {
+    bat_room: {
+      features: %i[bat],
+      settings: { first_room: 3 },
+      starts: { hero_x: 40 }
+    },
+    rat_room: { features: %i[rat] }
+  } do
 ```
 
 **`settings:` tells the game a value while it is built.** The game asks for it with `setting`, and gives the value to use when nothing else is said:
@@ -164,8 +180,12 @@ The whole game starts in room 1, and `bat_room` starts in room 3. Use a setting 
 
 ```ruby
 # in cave.rb
-rat = sprite :rat, at: [rat_x, 80] if feature?(:rat)
-bat = sprite :bat, at: [160, bat_y] if feature?(:bat)
+if feature?(:rat)
+  rat = sprite :rat, at: [rat_x, 80]
+end
+if feature?(:bat)
+  bat = sprite :bat, at: [160, bat_y]
+end
 ```
 
 A slice that names features builds those and no others, so `bat_room` has no rat at all. A slice that names none builds them all. Use it to leave out the parts that you are not working on, which also leaves their pictures and code out of the build.
@@ -215,7 +235,8 @@ class CaveTest < Minitest::Test
   include VBlank::Testing
 
   def test_the_bat_flies_down_in_room_three
-    played = game_player.run(Cave.slice(:bat_room).program, frames: 60)
+    game = Cave.slice(:bat_room)
+    played = game_player.run(game.program, frames: 60)
 
     assert_operator played[:bat_y], :>, 40
   end

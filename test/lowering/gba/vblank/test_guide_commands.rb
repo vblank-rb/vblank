@@ -91,7 +91,8 @@ class TestGuideCommands < Minitest::Test
   end
 
   private def run_block(reader, fence, where)
-    commands = fence.body.lines.map(&:strip).reject { |line| line.empty? || line.start_with?("#") }
+    # A long command goes on to the next line after a `\`, as in a shell.
+    commands = fence.body.gsub(/\s*\\\n\s*/, " ").lines.map(&:strip).reject { |line| line.empty? || line.start_with?("#") }
     commands.each { |command| run_command(reader, command, where) }
     assert_files_written(reader, fence, where)
   end

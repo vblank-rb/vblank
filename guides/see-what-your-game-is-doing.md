@@ -28,7 +28,8 @@ end
 A frame is one picture, and the console draws about sixty a second. The script waits half a second, holds right, names the moment `at_the_right`, holds left, and names a second moment. It does the same thing every time you run it.
 
 ```sh
-bundle exec vblank run pong.rb --script play.rb --no-window --pictures-in shots
+bundle exec vblank run pong.rb --script play.rb \
+  --no-window --pictures-in shots
 ```
 
 This writes `shots/at_the_right.png` and `shots/at_the_left.png`. Open them.
@@ -115,7 +116,8 @@ bundle exec vblank memory pong.rb --console gba
 To see what a change costs, save the list first, make the change, and compare:
 
 ```sh
-bundle exec vblank memory pong.rb --console gba --format json > before.json
+bundle exec vblank memory pong.rb --console gba \
+  --format json > before.json
 bundle exec vblank memory pong.rb --console gba --against before.json
 ```
 
@@ -126,11 +128,13 @@ You changed the code, and nothing should look different. Play the old build and 
 ```sh
 bundle exec vblank build pong.rb
 cp pong.gba old.gba
-bundle exec vblank compare old.gba pong.rb --script play.rb --console gba
+bundle exec vblank compare old.gba pong.rb \
+  --script play.rb --console gba
 ```
 
 Change the game between the second line and the third. If the two show the same pictures, the command says so. If they do not, it says the first frame that differs. With `--reports-in`, it writes that frame into a folder: both screens, a picture of where they differ, and the buttons that lead there.
 
 ```sh
-bundle exec vblank compare old.gba pong.rb --script play.rb --console gba --reports-in reports
+bundle exec vblank compare old.gba pong.rb \
+  --script play.rb --console gba --reports-in reports
 ```
