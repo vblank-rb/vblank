@@ -259,7 +259,7 @@ module VBlank
         not_yet("Dithering, so gradients do not band"),
         not_yet("Flat and shaded lines"),
         driven("Rectangles and sprites up to 256×256", :fill_rect, :sprite, :blit),
-        driven("Sprites and backgrounds that turn and resize", :pulse, :sprite),
+        not_yet("Sprites and backgrounds that turn and resize"),
         driven("Texture pages and colour tables", :image, :colors),
         not_yet("Picture memory planned scene by scene"),
         not_yet("See-through drawing (the four blend modes)"),

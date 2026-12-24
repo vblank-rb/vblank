@@ -28,6 +28,13 @@ class TestHardwareFeatures < Minitest::Test
     end
   end
 
+  # The PlayStation build refuses a sprite that turns, so its chart must not count turned sprites.
+  def test_the_playstation_claims_no_turned_sprite_while_its_build_makes_none
+    driven = FEATURES::TARGETS.find { |target| target.console == :ps1 }.features.select(&:driven?)
+
+    assert_empty driven.map(&:name).grep(/turn/i)
+  end
+
   def test_no_target_names_a_feature_twice
     FEATURES::TARGETS.each do |target|
       names = target.features.map(&:name)
