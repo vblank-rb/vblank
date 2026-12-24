@@ -90,7 +90,7 @@ module VBlank
         # A part pull is a keyword (`hold(l2: 40)`), held from IR::Buttons::HELD_FROM: a console's pad
         # is all or nothing.
         def hold(*buttons, **pulls)
-          @held = pulls.empty? ? buttons : [*buttons, pulls]
+          @held = on_controllers(pulls.empty? ? buttons : [*buttons, pulls])
           self
         end
 
@@ -412,10 +412,14 @@ module VBlank
 
         # The buttons the test's input script gives for +frame+, or the ones held for the whole run.
         def scripted_buttons(frame)
-          held = @input_script ? Array(@input_script.call(frame)) : @held
+          held = @input_script ? on_controllers(@input_script.call(frame)) : @held
           IR::Buttons.refuse_keys_without_keyboard!(held, @built_for.described_console)
           held
         end
+
+        # +held+ less the buttons of players this console has no controller for. A checked run
+        # plays the interpreter with what the cartridge is given, so both sides hear the same.
+        def on_controllers(held) = IR::Buttons.within_controllers(held, kit.description.controllers)
 
         # The buttons sent to the cartridge for +frame+. A checked run keeps a note of each, to play
         # the same ones on the interpreter (CartridgeCheck).

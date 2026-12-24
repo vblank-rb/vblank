@@ -220,6 +220,16 @@ module VBlank
       # any of them.
       def player?(player) = player == ANY || (player.is_a?(Integer) && player.between?(1, MOST_PLAYERS))
 
+      # +held+ less what players past +controllers+ hold, a Hash of part pulls less their names.
+      def within_controllers(held, controllers)
+        beyond = ->(name) { HELD_NAMES.key?(name.to_sym) && player_of(name.to_sym) > controllers }
+        Array(held).filter_map do |entry|
+          next entry.reject { |name, _| beyond.call(name) } if entry.is_a?(Hash)
+
+          entry unless beyond.call(entry)
+        end
+      end
+
       # The first player's buttons among +held+, then the second's, and so on for +controllers+
       # players, by the plain names each has on its own controller: what a console's ports are told.
       def by_controller(held, controllers: 2)

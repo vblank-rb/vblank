@@ -215,6 +215,35 @@ class TestGBCCheckedRun < Minitest::Test
     assert_match(/can call itself again/, error.message)
   end
 
+  # A Color has one controller, so another player's buttons held in a test reach nothing.
+  def test_another_players_buttons_reach_nothing
+    run = GBC::CheckedRun.new.hold(:p2_a, :p3_left).run(program_of do
+      held_a = 0
+      game_loop { held_a += 1 if held(:a) }
+    end, frames: 4)
+
+    assert_equal 0, run[:held_a]
+  end
+
+  # The interpreter is played with the buttons the cartridge is given, so neither side counts a
+  # player a Color has no controller for.
+  def test_neither_side_counts_a_player_with_no_controller
+    program = program_of do
+      connected = 0
+      any_a = 0
+      game_loop do
+        connected = players_connected
+        any_a += 1 if held(:a, player: :any)
+      end
+    end
+    [GBC::CheckedRun.new.hold(:p2_a), GBC::CheckedRun.new.input_each_frame { [:p2_a] }].each do |run|
+      run.run(program, frames: 4)
+
+      assert_equal 1, run[:connected]
+      assert_equal 0, run[:any_a]
+    end
+  end
+
   private
 
   def program_of(&game)

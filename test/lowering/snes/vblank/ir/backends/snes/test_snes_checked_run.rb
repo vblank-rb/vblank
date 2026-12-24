@@ -494,6 +494,21 @@ class TestSNESCheckedRun < Minitest::Test
     assert_match(/pass 1\b/, error.message)
   end
 
+  # A Super Nintendo seats four, so a fifth player's buttons reach neither side.
+  def test_neither_side_counts_a_player_with_no_controller
+    run = SNES::CheckedRun.new.hold(:p5_a).run(program_of do
+      connected = 0
+      any_a = 0
+      game_loop do
+        connected = players_connected
+        any_a += 1 if held(:a, player: :any)
+      end
+    end, frames: 4)
+
+    assert_equal 1, run[:connected]
+    assert_equal 0, run[:any_a]
+  end
+
   private
 
   def program_of(&game)
