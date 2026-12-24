@@ -12,6 +12,34 @@ write the game another way.
 It is a guide for a first week: games that work, set out by what an author wants to do, and the few lines a
 new author is likely to write that do not.
 
+## What builds in a method
+
+A method of the game's, or of a class of its own, is compiled like any other line. These build:
+
+- `return` with a value, early or last, from inside an `if`, a `case`, `times`, `each`, `while` or
+  `loop`, and a bare `return`.
+- Two values back from a method with one way out: `return a, b` and `return [a, b]`, both taken
+  apart by `left, right = edges(at)`.
+- `next` and `break` in `times`, `each`, `while`, `until` and `loop`. A block given to a method of
+  your own takes `next` with a value too.
+- `yield`, `block_given?`, default and keyword arguments, splats, `for` and `unless`.
+- `ensure` at the end of a method, where each of its lines sets a variable to a value written
+  out or to what another variable holds, such as `@busy = false`.
+- `attr_accessor` on a class of your own.
+
+These do not build yet, and each is refused naming its line:
+
+| not built | write instead |
+|---|---|
+| `next` or `break` in a block given to `sum` or `count` | an `each` that adds to a variable of your own |
+| `break` out of a block given to your own method, under a test the game makes | let the block give its answer, and `return` on it in the method |
+| `break` with a value out of an `each` over a Range or an Array, which can also end by itself | set a variable, then `break` alone |
+| `return` out of a game block, such as `game_loop` or a `scene` | an `if` around the lines, or move them into a method |
+| `rescue` in a method | test for the fault first, and `return` |
+| any other `ensure`, and `begin` with `ensure` | write those lines last, and again before each `return` |
+| `catch` and `throw` | `return` from a method |
+| `redo` | a `while` that goes round until the turn is good |
+
 ## Built now, or played later
 
 A game file runs once, while the game is built. Code inside a game block (`game_loop`, `scene`, `func`,

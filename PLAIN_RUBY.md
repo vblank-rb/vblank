@@ -129,7 +129,8 @@ end
 
 ## Repeat things
 
-`times`, `each` and ranges work as you expect. Here one loop draws eight bars that rise and fall.
+`times`, `each` and ranges work as you expect, and so do `next` to go on to the following turn
+and `break` to leave the loop. Here one loop draws eight bars that rise and fall.
 
 ```ruby picture=loop frames=50
 screen :bitmap, tear_free: true
@@ -346,6 +347,29 @@ end
 ```
 
 Write `def`, not a lambda: a method reads plainly, and you call it by its name.
+
+A method can give back an answer, and `return` can leave it early. Here each bar is as tall as
+its place, and a short one walks along the row.
+
+```ruby picture=loop frames=64
+screen :bitmap, tear_free: true
+
+def tall(at, short_one)
+  return 10 if at == short_one
+
+  30 + at * 14
+end
+
+beat = 0
+game_loop do
+  beat += 1
+  clear_screen :black
+  8.times do |at|
+    high = tall(at, beat / 8 % 8)
+    draw_rect_at at * 30 + 3, 150 - high, 24, high, :yellow
+  end
+end
+```
 
 ## A class of your own
 

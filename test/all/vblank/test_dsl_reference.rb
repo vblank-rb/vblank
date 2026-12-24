@@ -44,6 +44,18 @@ class TestDslReference < Minitest::Test
     end
   end
 
+  # The words of plain Ruby an author reaches for, which plain-ruby.md tells each of: whether it
+  # builds, and what to write where it does not.
+  RUBY_WORDS = %w[return next break while until case loop for unless yield block_given? attr_accessor
+                  ensure rescue catch throw redo].freeze
+
+  def test_each_ordinary_ruby_word_is_told_on_the_plain_ruby_page
+    page = File.read(File.join(PAGES, "plain-ruby.md"))
+    untold = RUBY_WORDS.reject { |word| page.match?(/`#{Regexp.escape(word)}[ `(]/) }
+
+    assert_empty untold, "Tell each of these in .claude/dsl/plain-ruby.md, under \"What builds in a method\""
+  end
+
   def test_every_dsl_verb_is_on_a_pages_list
     # Guard against a broken enumeration silently passing this test (empty concerns
     # would leave only list/entry, which are trivially present).
