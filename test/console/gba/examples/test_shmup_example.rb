@@ -141,7 +141,7 @@ class TestShmupExample < Minitest::Test
     i = game_player.input_each_frame { |f| (f % 20).zero? ? [:a] : [] }
     i.each_vblank do |_f|
       # Past the frame the shot landed on, which is drawn before the boss's pass has glowed.
-      next unless i[:build_boss_flash].between?(1, Shmup::Boss::HURT - 2) && i[:build_boss_hits].positive?
+      next unless i[:play_boss_flash].between?(1, Shmup::Boss::HURT - 2) && i[:play_boss_hits].positive?
 
       warm = (0...160).sum { |y| (0...240).count { |x| WARM.include?(i.screen.pixel(x, y)) } }
       hurt << [magenta_span(i.screen), warm]
@@ -184,7 +184,7 @@ class TestShmupExample < Minitest::Test
     i = game_player
     # The pixels, not the screen: the screen is one object the run keeps painting over.
     i.each_vblank do |_f|
-      dimming << [i.screen.pixel(9, 4), i.screen.pixel(119, 132)] if i[:build_leaving] == 1
+      dimming << [i.screen.pixel(9, 4), i.screen.pixel(119, 132)] if i[:play_leaving] == 1
     end
     i.run(Shmup.program, frames: TO_GAME_OVER)
 
@@ -258,8 +258,8 @@ class TestShmupExample < Minitest::Test
     score = 0
     i = game_player.input_each_frame { |f| (f % 20).zero? ? [:a] : [] }
     i.each_vblank do |_f|
-      arrived = true if i[:build_boss_hits] == Shmup::Boss::HITS
-      worn_down = true if arrived && i[:build_boss_hits].zero?
+      arrived = true if i[:play_boss_hits] == Shmup::Boss::HITS
+      worn_down = true if arrived && i[:play_boss_hits].zero?
       bonus_paid = true if (i[:score] - score) >= Shmup::Boss::BONUS
       score = i[:score]
     end
