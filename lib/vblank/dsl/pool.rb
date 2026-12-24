@@ -683,6 +683,7 @@ module VBlank
         RubyCompiler.refuse_game_block!(@builder, :each, block)
         RubyCompiler.refuse_missing_block!(@builder, :each) if block.nil?
         refuse_unknown_walk_order!(newest_first)
+        Condition.refuse_as_option!(:each, :reach_pushed, reach_pushed)
         pool = self
         active = List.new(@builder, active_list)
         at, ahead, last = walk_vars

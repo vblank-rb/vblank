@@ -116,6 +116,7 @@ module VBlank
       #   the last one named), and where even the other way round. Without it the order turns round
       #   once a pass, starting from the first pass.
       def draw_in_order(*things, front: nil, take_turns: false, by: nil, &key)
+        DSL::Condition.refuse_as_option!(:draw_in_order, :take_turns, take_turns)
         things = things.flatten
         by, key = key, nil if take_turns && by.nil? && key&.arity&.zero?
         turns = turn_start!(take_turns, front, key)

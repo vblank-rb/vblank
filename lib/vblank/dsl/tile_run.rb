@@ -86,6 +86,7 @@ module VBlank
       # puts it in between frames, in time for the same picture.
       #++
       def changed(now: false)
+        Condition.refuse_as_option!(:changed, :now, now)
         now ? @builder.emit_tile_copy_in_place(@name) : @builder.request_tile_copy(@name)
         nil
       end

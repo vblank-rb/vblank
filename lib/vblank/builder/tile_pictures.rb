@@ -85,6 +85,7 @@ module VBlank
       # PackTilePictures handles the data pack form.
       #++
       def tile_pictures(name, tiles:, colors: nil, fast: false)
+        DSL::Condition.refuse_as_option!(:tile_pictures, :fast, fast)
         return declare_pack_tile_pictures(name, tiles, colors, fast: fast) if pack_tile_pictures?(tiles)
 
         refuse_bad_tile_pictures!(name, tiles, colors)

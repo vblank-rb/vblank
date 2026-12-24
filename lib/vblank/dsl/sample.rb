@@ -62,6 +62,7 @@ module VBlank
       # * `volume:` - how loud it plays: `:full`, `:three_quarter`, `:half`, `:quarter` or `:mute`.
       # * `pitch:` - the note to play it at, such as `:C4` or `:Fs4`.
       def play(loop: false, volume: :full, pitch: nil)
+        Condition.refuse_as_option!(:play, :loop, loop)
         unless VOLUME_LEVELS.include?(volume)
           raise ArgumentError,
                 "play volume #{volume.inspect} isn't a level — use one of #{VOLUME_LEVELS.join(', ')}"

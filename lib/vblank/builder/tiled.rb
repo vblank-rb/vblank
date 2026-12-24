@@ -403,6 +403,10 @@ module VBlank
       def background(name, tiles:, map: nil, from: nil, walls: nil, above_row: nil, alone: false, held: false,
                      colors: nil, across: nil, cell: nil, set_cells: nil, cells_in_front: nil,
                      first_color_solid: nil, shares_colors_with: SharedColors::NOT_GIVEN)
+        DSL::Condition.refuse_as_option!(:background, :alone, alone)
+        DSL::Condition.refuse_as_option!(:background, :held, held)
+        DSL::Condition.refuse_as_option!(:background, :cells_in_front, cells_in_front)
+        DSL::Condition.refuse_as_option!(:background, :first_color_solid, first_color_solid)
         handle = if pack_areas?(tiles, map, colors)
                    # Each area's own slots from the data pack, walked between (PackBackgrounds).
                    with_pack_map_sizes_kept do

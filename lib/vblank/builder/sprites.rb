@@ -155,6 +155,8 @@ module VBlank
       # priority bit in each sprite as it does in each cell. Returns a Sprite or a HardwareSprite.
       #++
       def sprite(name, image: nil, in_front: false, fixed: false, draw_with: nil, **settings)
+        DSL::Condition.refuse_as_option!(:sprite, :in_front, in_front)
+        DSL::Condition.refuse_as_option!(:sprite, :fixed, fixed)
         refuse_image_beside_poses!(name, settings) if image
         handle = sprite_handle(image || name, **settings)
         put_sprite_in_front!(name, handle) if refuse_bad_in_front!(name, in_front)

@@ -104,6 +104,7 @@ module VBlank
       #   repository, or in your own cache folder for a game outside one;
       #   `cache: false` keeps none.
       def data_pack(from:, version: nil, formats: [], cache: nil, &declare)
+        DSL::Condition.refuse_as_option!(:data_pack, :cache, cache)
         refuse_verb_in_scene_setup!(:data_pack, :game)
         refuse_second_data_pack!
         refuse_missing_pack_version!(version)

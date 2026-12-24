@@ -271,6 +271,7 @@ module VBlank
       # * `shows_behind:` - how much of what is behind it shows, from 0 to 100.
       # * `subtract:` - `true` to take what is behind away from the layer instead of adding it.
       def layer(name, transparency: nil, shows: nil, shows_behind: nil, subtract: false, &block)
+        DSL::Condition.refuse_as_option!(:layer, :subtract, subtract)
         raise ArgumentError, "`layer :#{name}` needs a block: `layer :#{name} do ... end`." unless block
 
         check_layer_can_open!(name)

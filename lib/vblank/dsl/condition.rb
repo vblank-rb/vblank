@@ -43,6 +43,15 @@ module VBlank
       # The IR value node for the test (a comparison binop).
       attr_reader :node # :nodoc:
 
+      # Refuses a test the game works out where +option+ of +verb+ takes true or false: Ruby
+      # takes the test itself for true, so the line would do the same whatever the game found.
+      def self.refuse_as_option!(verb, option, given) # :nodoc:
+        return unless given.is_a?(Condition)
+
+        raise ArgumentError, "`#{verb}` takes `#{option}:` as true or false, written in the game. You gave a " \
+                             "test the game works out. To fix this, write true or false."
+      end
+
       # The number question this test answers where Ruby's hands back a number, not true or
       # false (`:nonzero?`), so that a line using it as a number can be refused. Nil otherwise.
       attr_accessor :number_question # :nodoc:

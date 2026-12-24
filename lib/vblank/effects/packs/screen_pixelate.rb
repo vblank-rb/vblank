@@ -139,6 +139,8 @@ module VBlank
         #   for the whole game the same way.
         # * `status_bar:` - `true` puts a status bar in blocks too. It holds for the whole game.
         def pixelate_out(frames: nil, duration: nil, under: nil, sprites: true, status_bar: false)
+          DSL::Condition.refuse_as_option!(:pixelate_out, :sprites, sprites)
+          DSL::Condition.refuse_as_option!(:pixelate_out, :status_bar, status_bar)
           note_verb_written(:pixelate_out)
           @screen_pixelate_sprites = sprites unless sprites
           unless [true, false].include?(status_bar)

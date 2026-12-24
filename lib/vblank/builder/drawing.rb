@@ -180,6 +180,7 @@ module VBlank
       #++
       def screen(mode, tear_free: false, colors: nil, late: :wait, pace: 60, backdrop: nil, backdrop_place: nil,
                  pixel_size: 1, shown_rows: nil, size: nil)
+        DSL::Condition.refuse_as_option!(:screen, :tear_free, tear_free)
         case mode
         when Symbol
           unless SCREEN_NAMES.include?(mode)
@@ -1205,6 +1206,8 @@ module VBlank
       #   screen that everything else's blocks are in. Otherwise a status bar stays as drawn. It is
       #   one choice for the whole game too.
       def pixelate(size, under: nil, sprites: true, status_bar: false)
+        DSL::Condition.refuse_as_option!(:pixelate, :sprites, sprites)
+        DSL::Condition.refuse_as_option!(:pixelate, :status_bar, status_bar)
         size = DSL::Value.whole(size)
         refuse_unusable_block_size!(size)
         check_effect_layer!(:pixelate, under) if under

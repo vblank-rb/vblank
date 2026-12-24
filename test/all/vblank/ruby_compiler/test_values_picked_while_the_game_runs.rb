@@ -142,6 +142,10 @@ class TestValuesPickedWhileTheGameRuns < Minitest::Test
   # end.
   def test_a_pitch = assert_picks_as_written(440, 880) { |hz, n| beep hz if n == 2 || n == 9 }
 
+  def test_a_drum_that_rattles
+    assert_picks_as_written(true, false) { |rattle, n| noise metallic: rattle if n == 2 || n == 9 }
+  end
+
   def test_digits_of_a_number = assert_picks_as_written(2, 4) { |digits, n| draw_number n, 8, 8, :white, digits: digits }
 
   def test_digits_of_words = assert_picks_as_written(2, 4) { |digits, n| draw_text "N #{n}", 8, 8, :white, digits: digits }

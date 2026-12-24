@@ -261,6 +261,8 @@ module VBlank
       #   hands a viewer's over.
       def draw_place(name, seen_by:, perspective: PERSPECTIVE, near: NEAR, view_angle: VIEW_ANGLE, both_sides: false,
                      faces: nil, window: nil, lit: true, at: nil, facing: nil)
+        DSL::Condition.refuse_as_option!(:draw_place, :both_sides, both_sides)
+        DSL::Condition.refuse_as_option!(:draw_place, :lit, lit)
         shape = known_place(name, "draw_place")
         refuse_unknown_viewer!(name, seen_by)
         refuse_unknown_perspective!(perspective)

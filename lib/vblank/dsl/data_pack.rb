@@ -108,6 +108,7 @@ module VBlank
       # * `layout:` - the console whose layout the numbers are kept in.
       # * `byte_order:` - `:low_first` or `:high_first`, in place of a console's layout.
       def numbers(name, count:, width:, signed:, at: nil, layout: nil, byte_order: nil, cost: 1, pieces: nil)
+        Condition.refuse_as_option!(:numbers, :signed, signed)
         add(pieces, Original::Slot.numbers(name, at: at, count: count, width: width, signed: signed,
                                          layout: layout || (@layout unless byte_order), byte_order: byte_order, cost: cost))
       end

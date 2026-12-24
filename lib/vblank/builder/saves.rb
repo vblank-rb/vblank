@@ -180,6 +180,7 @@ module VBlank
       # routine that plays the music included.
       #++
       def save_data(name, copies: 1, when_busy: :wait, fast: nil, &block)
+        DSL::Condition.refuse_as_option!(:save_data, :fast, fast)
         refuse_verb_in_scene_setup!(:save_data, :game)
         saves.declare(name, copies: copies, when_busy: when_busy, fast: fast, &block)
       end

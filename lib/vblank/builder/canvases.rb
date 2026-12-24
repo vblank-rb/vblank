@@ -60,6 +60,7 @@ module VBlank
       # * `as:` - `:tiles` for a background to show it, or `:sprite` for a sprite's picture.
       # * `fast:` - `true` or `false` to choose whether its pixels sit in the quick memory.
       def canvas(name, width:, height:, colors:, as: :tiles, fast: nil, **fixed)
+        DSL::Condition.refuse_as_option!(:canvas, :fast, fast)
         refuse_bad_canvas!(name, width, height, as)
         bytes = width * height / 2
         list_name = Messages::MadeNames.make(:canvas_part, canvas: name, part: :pixels)

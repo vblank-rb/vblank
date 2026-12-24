@@ -202,6 +202,7 @@ module VBlank
       # #walked_color).
       #++
       def color_walk(name, from: nil, toward: nil, steps: nil, step: nil, count: nil, hold: false)
+        DSL::Condition.refuse_as_option!(:color_walk, :hold, hold)
         own = @color_lists.fetch(name) do
           raise ArgumentError, "color_walk :#{name} walks a list of colors, and no list has that name. " \
                                "To fix this, declare it first with `colors :#{name}, [:transparent, ...]`."

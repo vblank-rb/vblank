@@ -215,6 +215,7 @@ module VBlank
       # Plays on the noise voice (channel 4).
       #++
       def noise(preset = nil, pitch: nil, decay: nil, volume: nil, metallic: nil)
+        DSL::Condition.refuse_as_option!(:noise, :metallic, metallic)
         raise ArgumentError, "Sound is off. Call enable_sound before noise." unless @sound_enabled
 
         refuse_part_volume!(:noise, volume)

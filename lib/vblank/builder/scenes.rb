@@ -52,6 +52,8 @@ module VBlank
       # See VBlank.build's `fast_code:` to turn the choosing off altogether.
       #++
       def func(name, fast: nil, on_chip: nil, &block)
+        DSL::Condition.refuse_as_option!(:func, :fast, fast)
+        DSL::Condition.refuse_as_option!(:func, :on_chip, on_chip)
         declare_func(name, fast: fast, on_chip: on_chip, wrote: "func :#{name}", &block)
         name
       end
@@ -183,6 +185,8 @@ module VBlank
       # Internally the routine is prefixed with `_scene_` to avoid clashing with func names.
       #++
       def scene(name, *handed, fast: nil, loads_first: false, measure_holding: nil, **handed_keywords, &block)
+        DSL::Condition.refuse_as_option!(:scene, :fast, fast)
+        DSL::Condition.refuse_as_option!(:scene, :loads_first, loads_first)
         refuse_scene_class!(name)
         refuse_handed_to_scene_block!(name, handed, handed_keywords)
         refuse_verb_in_scene_setup!(:scene, :frames)

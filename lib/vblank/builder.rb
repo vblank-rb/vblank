@@ -582,6 +582,7 @@ module VBlank
     # @param signed [Boolean, nil] force signedness; nil infers it from the values
     # @return [Table] a handle to index with []
     def table(name, values, width: nil, signed: nil)
+      DSL::Condition.refuse_as_option!(:table, :signed, signed)
       return table_from_start_file(name, values, width: width || :half, signed: signed || false) if values.is_a?(DSL::StartFileEntries)
 
       if values.is_a?(DSL::PackSlot)
@@ -1007,7 +1008,7 @@ module VBlank
     # made the first time the game sets one: a background nobody holds to a box keeps none, and
     # its game builds as it did. All five start at 0, which is everywhere. +in_part+ is a box of
     # some size (`show_only_inside`), +whole+ one of nothing (`hide`).
-    def hold_background_to_box(name, in_part: false, whole: false)
+    def hold_background_to_box(name, in_part: false, whole: false) # :nodoc:
       declared = declared_background(name)
       declared.boxed_in_part = true if in_part
       declared.hidden_whole = true if whole
