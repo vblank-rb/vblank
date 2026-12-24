@@ -3,15 +3,18 @@
 module VBlank
   module IR
     module Backends
-      # The writes to a background that every cartridge lowering writes alike (the Color's, the Super Nintendo's,
-      # the Genesis's and the PlayStation's): which declaration a change to a background goes to, and a
-      # background put up in a pass held at its corner through that pass. Where the labels go and what is
-      # tested is the program's; how a label, a jump and a store are written is each processor's. Written
-      # out in each lowering, the copies were the same but for the console's name for a fresh label.
+      # The writes to a background that every cartridge lowering writes alike (the Color's, the
+      # Super Nintendo's, the Genesis's and the PlayStation's): which declaration a change to a
+      # background goes to, and what a background is told as it goes up. Where the labels go and
+      # what is tested is the program's; how a label, a jump and a store are written is each
+      # processor's. Written out in each lowering, the copies were the same but for the console's
+      # name for a fresh label.
       #
-      # What the lowering supplies: the ControlFlow hooks fresh_label, place_label, jump, jump_unless, keep_local,
-      # statement and emit_store_zero, its plan (@plan, LoweringPlan), and, for #for_background, @scene, the
-      # variable the scene up is kept in, and @lowering_scene, the scene whose routine is being written, or nil.
+      # What the lowering supplies: the ControlFlow hooks fresh_label, place_label, jump,
+      # jump_unless, keep_local and statement, its plan (@plan, LoweringPlan),
+      # #emit_scroll_background_on and #emit_bar_placed_on for a background it has put up, and, for
+      # #for_background, @scene, the variable the scene up is kept in, and @lowering_scene, the
+      # scene whose routine is being written, or nil.
       module SceneryWrites
         # The declared background a scroll, a changed cell or a map handed over names, as the routine being written
         # sees it (LoweringPlan#background_named); nil where that cannot be told while the game is built.
@@ -59,16 +62,13 @@ module VBlank
           place_label(done)
         end
 
-        # A status bar shown before its own line runs (IR::SceneHandover#bar_shown_early) goes up beside every
-        # background put up until it has gone up once, as the interpreter's picture shows it from the first. The
-        # lowering calls this after it puts +node+ up, by a line or as a scene takes over (nil there): the bar's
-        # own line notes that the bar is up (#keep_corner_notes keeps the note), and any other background puts
-        # the bar up unless the note is set, through the lowering's emit_background as its line would. Nothing
+        # A status bar shown before its own line runs (IR::SceneHandover#bar_shown_early) goes up
+        # beside every background put up until it has gone up once, as the interpreter's picture
+        # shows it from the first. The lowering calls this after it puts +node+ up, by a line or as
+        # a scene takes over (nil there): the bar's own line notes that the bar is up
+        # (#keep_bar_shown_early_note keeps the note), and any other background puts the bar up
+        # unless the note is set, through the lowering's emit_background as its line would. Nothing
         # in a game with no such bar.
-        #
-        # Put up there, the bar is not held at its corner for the pass (#corner_note, #bar_note): the
-        # interpreter shows it at the top the game last placed it at, and only its own line puts it at its
-        # corner.
         def emit_bar_beside(node)
           bar = @plan.handover.bar_shown_early
           return unless bar && @bar_shown_early_note
@@ -77,7 +77,7 @@ module VBlank
 
           up = fresh_label("bar_up")
           jump_unless(Build.binop(:==, Build.var_ref(@bar_shown_early_note), Build.int(0)), up)
-          with_corner_notes_off { emit_background(bar) }
+          emit_background(bar)
           place_label(up)
         end
 
@@ -94,60 +94,20 @@ module VBlank
           emit_bar_beside(bar) if bar
         end
 
-        # What the block writes, with no background or bar noted as held at its corner (#corner_note, #bar_note).
-        def with_corner_notes_off
-          @corner_notes_off = true
-          yield
-        ensure
-          @corner_notes_off = false
-        end
-
-        # How a status bar's top is held at its corner (#keep_corner_notes): :own_note where a bar has a note of
-        # its own, :layer_note where it is a layer like the others and its layer's note holds it, and nil where
-        # the build places no bar's top.
-        BAR_NOTES = [:own_note, :layer_note, nil].freeze
-
-        # A background put up in a pass shows from its corner on that pass's frame (Reference#put_up_background),
-        # and the place the game keeps for its view, or the top it keeps for a status bar, is written at the
-        # end of the pass (IR::Frames.loop_in_console_order), after the put-up. So a put-up notes itself for the
-        # rest of its pass, a note for each of +layers+ (the numbers of the layers a background goes up on), and
-        # the write at the end of it leaves the background or bar where it was put up. The wait forgets the
-        # notes (#emit_corners_forgotten), and the next pass's write moves it. +bar+ is one of BAR_NOTES.
-        #
-        # Notes are kept only where such a write is placed at the end of a pass; a put-up notes itself through
-        # #corner_note and #bar_note, which are nil otherwise.
-        def keep_corner_notes(layers, bar:)
-          raise ArgumentError, "no way of holding a bar named #{bar.inspect}" unless BAR_NOTES.include?(bar)
-
-          kinds = bar == :layer_note ? %i[scroll_background place_bar] : %i[scroll_background]
-          if @plan.places_at_pass_end?(*kinds)
-            @put_up_notes = layers.to_h { |layer| [layer, keep_local(:"put_up_note_#{layer}")] }
+        # What a background just put up is told beyond how it was declared: the scroll the game
+        # holds, and a moved status bar's row (IR::SceneHandover#writes_on_put_up). The lowering
+        # writes each for the background it knows it put up (#emit_scroll_background_on,
+        # #emit_bar_placed_on).
+        def emit_writes_on_put_up(bg)
+          @plan.handover.writes_on_put_up(bg).each do |write|
+            write.kind == :place_bar ? emit_bar_placed_on(write, bg) : emit_scroll_background_on(write, bg)
           end
-          @bar_put_up_note = keep_local(:bar_put_up_note) if bar == :own_note && @plan.places_at_pass_end?(:place_bar)
+        end
+
+        # The note that the bar shown early is up (#emit_bar_beside), kept in a game with such a
+        # bar.
+        def keep_bar_shown_early_note
           @bar_shown_early_note = keep_local(:bar_shown_early) if @plan.handover.bar_shown_early
-        end
-
-        # The note a background put up on layer +layer+ sets this pass, or nil where none is kept or the bar is
-        # being put up early (#emit_bar_beside).
-        def corner_note(layer) = (@put_up_notes&.fetch(layer) unless @corner_notes_off)
-
-        # The note a status bar put up sets this pass, where it has one of its own, or nil.
-        def bar_note = (@bar_put_up_note unless @corner_notes_off)
-
-        # The notes forgotten at a wait: the pass that put a background up has ended.
-        def emit_corners_forgotten
-          [*@put_up_notes&.values, @bar_put_up_note].compact.each { |note| emit_store_zero(note) }
-        end
-
-        # +node+'s write, unless it is written at the end of a pass that put its background or bar up (+note+,
-        # #corner_note or #bar_note).
-        def emit_unless_put_up(node, note)
-          return yield unless note && @plan.placed_at_pass_end?(node)
-
-          held = fresh_label("held_at_corner")
-          jump_unless(Build.binop(:==, Build.var_ref(note), Build.int(0)), held)
-          yield
-          place_label(held)
         end
       end
     end

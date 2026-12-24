@@ -156,7 +156,7 @@ class TestSetTile < Minitest::Test
   end
 
   # A background whose line runs again keeps the cells the game changed: it was up already, and
-  # putting it up again shows it from its corner, as it now is (Reference#put_up_background). The
+  # putting it up again keeps them (Reference#put_up_background). The
   # background is declared in a routine the game loop calls, so its line runs every pass; the door
   # opens on the third pass and must stay open on every pass after.
   private def room_put_up_every_pass

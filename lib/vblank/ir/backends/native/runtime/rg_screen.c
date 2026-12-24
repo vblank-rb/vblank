@@ -208,9 +208,6 @@ typedef struct {
  * hook no feature takes does what the screen does without one. */
 static void rg_hook_screen_set(void);                                /* a screen of a new kind is up */
 static void rg_hook_screen_crossed(int32_t new_kind);                /* that screen took the old one's place */
-static void rg_hook_frame_ended(void);                               /* a frame boundary is reached */
-static void rg_hook_repaint_requested(void);                         /* a rebuild of the whole view is asked for */
-static void rg_hook_rebuild_checked(void);                           /* an owed rebuild was painted, or none was owed */
 static void rg_hook_repaint_began(void);                             /* the rebuild has cleared to the backdrop */
 static void rg_hook_paint_level(int32_t level);                      /* the rebuild is at a level, before its sprites */
 static void rg_hook_repaint_ending(void);                            /* the rebuild has painted every level */
@@ -606,7 +603,6 @@ static uint8_t *places_of(int32_t run) {
  * whichever is showing. */
 static void request_repaint(void) {
   if (kind == RG_BITMAP && rg_game_picture_sizes[RG_SIZE_SCREEN_KINDS_CHANGE]) return;
-  rg_hook_repaint_requested();
   owed = 1;
   keep_shares_for_owed_rebuild();
 }
@@ -853,19 +849,12 @@ void rg_screen_paint_owed_rebuild(void) {
     repaint_view();
     forget_kept_shares();
   }
-  rg_hook_rebuild_checked();
 }
 
 /* --- screens and scenes --- */
 
 void rg_screen_hold(int32_t value) { held = value; }
 
-/* Whether the end of a pass is placing the frame's writes (Reference @placing_at_pass_end): set by
- * every game on a console that places them there, read by what a write placed then leaves alone
- * (a background that pass put up still shows from its corner). */
-static int32_t placing_at_pass_end;
-
-void rg_screen_placing_at_pass_end(int32_t on) { placing_at_pass_end = on; }
 void rg_screen_frame_started(void) {
   held = 0;
   frames_begun = 1;
@@ -876,7 +865,6 @@ void rg_screen_frame_started(void) {
  * before anything can stop the run there, so a run that stops on a boundary stops with the frame
  * it finished on screen. */
 void rg_screen_frame_ended(void) {
-  rg_hook_frame_ended();
   if (pixels == viewed) return;
   rg_screen_paint_owed_rebuild();
   uint16_t *finished = pixels;
@@ -1227,7 +1215,7 @@ static void visit_runs(void) {
 void rg_screen_visit_state(void) {
   int64_t numbers[] = {
     page_number(pixels), page_number(viewed), page_number(target), held, frames_begun, kind, owed, rebuild_skipped,
-    picture_touched, backdrop, current_scene, scenery_kept, painting_sprite, placing_at_pass_end,
+    picture_touched, backdrop, current_scene, scenery_kept, painting_sprite,
     camera_x, camera_y, mixed_cells_by.painted, mixed_cells_by.under,
   };
   rg_state_numbers("screen", numbers, (int32_t)(sizeof numbers / sizeof numbers[0]));
@@ -1235,9 +1223,8 @@ void rg_screen_visit_state(void) {
   held = (int32_t)numbers[3], frames_begun = (int32_t)numbers[4], kind = (int32_t)numbers[5], owed = (int32_t)numbers[6];
   rebuild_skipped = (int32_t)numbers[7], picture_touched = (int32_t)numbers[8], backdrop = (int32_t)numbers[9];
   current_scene = (int32_t)numbers[10], scenery_kept = (int32_t)numbers[11], painting_sprite = (int32_t)numbers[12];
-  placing_at_pass_end = (int32_t)numbers[13];
-  camera_x = (int32_t)numbers[14], camera_y = (int32_t)numbers[15];
-  mixed_cells_by = (shares){(int32_t)numbers[16], (int32_t)numbers[17]};
+  camera_x = (int32_t)numbers[13], camera_y = (int32_t)numbers[14];
+  mixed_cells_by = (shares){(int32_t)numbers[15], (int32_t)numbers[16]};
 #if RG_SCREEN_OF_ITS_OWN
   /* Kept only by a game given a screen of its own, so every other game's states read as before. */
   int64_t shown_size[] = {shown_width, shown_height};

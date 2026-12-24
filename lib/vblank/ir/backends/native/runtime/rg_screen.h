@@ -41,9 +41,6 @@ int32_t rg_screen_set(int32_t kind, int32_t two_pages, int32_t backdrop);
 int32_t rg_screen_cross_to(int32_t kind, int32_t two_pages, int32_t backdrop); /* a scene arriving on the screen it draws on */
 void rg_screen_show_backdrop(int32_t color); /* a backdrop that follows a list: its colour now */
 void rg_screen_paint_owed_rebuild(void);        /* rebuild the whole view, if a rebuild is owed */
-/* Reference#exec_in_loop: while +on+, the end of a pass is placing the frame's writes, and a
- * background that pass put up still shows from its corner. */
-void rg_screen_placing_at_pass_end(int32_t on);
 
 void rg_screen_clear(int32_t color);
 void rg_screen_fill_rect(int32_t x, int32_t y, int32_t width, int32_t height, int32_t color);

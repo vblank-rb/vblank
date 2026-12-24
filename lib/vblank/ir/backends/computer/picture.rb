@@ -1051,7 +1051,8 @@ module VBlank
             change = call(function, Statements::Int.new(SCREEN_KINDS.fetch(screen)), yes_or_no(two_pages), shown)
             always = @handover.always_up
             put_back = [*always.map_choices.map { |var| assign(var, Statements::Int.new(0)) },
-                        *(always.painted_tiles + always.painted_pictures).map { |run| tile_copy(run) }]
+                        *(always.painted_tiles + always.painted_pictures).map { |run| tile_copy(run) },
+                        *always.scenery.flat_map { |bg| writes_on_put_up(bg) }]
             return [Statements::Eval.new(change)] if put_back.empty?
 
             [Statements::If.new(condition: change, body: put_back)]
@@ -1167,7 +1168,26 @@ module VBlank
             return [] if @handover.on_arrival?(node)
 
             id = Statements::Int.new(entry_of(node))
-            [eval_call("rg_screen_paint_owed_rebuild"), eval_call(node.scene ? "rg_background_stamp" : "rg_background_put_up", id)]
+            paint = eval_call("rg_screen_paint_owed_rebuild")
+            return [paint, eval_call("rg_background_stamp", id)] if node.scene
+
+            [paint, *put_up(node)]
+          end
+
+          # A background put up (Reference#put_up_background), then told where the game left it.
+          def put_up(background)
+            [eval_call("rg_background_put_up", Statements::Int.new(entry_of(background))), *writes_on_put_up(background)]
+          end
+
+          # The writes of where the game left +background+ (IR::SceneHandover#writes_on_put_up),
+          # and where it left the bar shown before its own line runs, which the runtime puts up
+          # beside it (rg_put_up_early_bar) and leaves at its declared row. A game with no screen
+          # of tiles has no layer to write.
+          def writes_on_put_up(background)
+            return [] unless Modes.draws_with_tiles?(@program)
+
+            bar = @handover.bar_shown_early unless background.bar?
+            [background, bar].compact.flat_map { |each| @handover.writes_on_put_up(each) }.flat_map { |write| lower(write) }
           end
 
           # Reference#exec_place_bar
@@ -1643,7 +1663,7 @@ module VBlank
              eval_call("rg_scene_take_down", Statements::Int.new(arrival.scenery.empty? ? 0 : 1)),
              *arrival.map_choices.map { |var| assign(var, Statements::Int.new(0)) },
              *(arrival.painted_tiles + arrival.painted_pictures).map { |run| tile_copy(run) },
-             *arrival.scenery.map { |bg| eval_call("rg_background_put_up", Statements::Int.new(entry_of(bg))) }]
+             *arrival.scenery.flat_map { |bg| put_up(bg) }]
           end
 
           # The number rg_screen.c knows this one declaration by. A name gives the entry that

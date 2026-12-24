@@ -373,7 +373,7 @@ module VBlank
             place_pool_slots(strided)
             @scene = keep_local(:scene, start: -1) unless @scenes.empty?
             keep_timer_numbers
-            keep_corner_notes(corner_layers, bar: :own_note)
+            keep_bar_shown_early_note
             keep_background_color_choices
             keep_sprite_color_choices
             keep_scene_tiles_up
@@ -1671,7 +1671,6 @@ module VBlank
           def emit_wait_vblank(_node)
             @plan.bends_in_own_routine? ? call_routine(BENDS) : emit_bends
             call_routine("rt_wait_vblank")
-            emit_corners_forgotten
             count = place_of(Frames::COUNT)
             @asm.clc
             @asm.lda(at_place(count))

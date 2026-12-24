@@ -160,7 +160,6 @@ def rg_screen_setup
   @rg_painted_places = nil
   @rg_painted_images = nil
   @rg_kept_colors = nil
-  @rg_placing_at_pass_end = false # the end of a pass is placing the frame's writes (Reference @placing_at_pass_end)
   @rg_kind = -1 # the kind of screen up; none before the first `screen`
   @rg_rebuild_pending = false # a rebuild of the whole view is owed (Reference#request_repaint)
   @rg_repaints_painted = 0 # how many times the whole view was built again (rg_screen_repaints_painted)
@@ -610,7 +609,6 @@ end
 def rg_request_repaint
   return if @rg_kind == RG_BITMAP && @rg_game_picture_sizes[RG_SIZE_SCREEN_KINDS_CHANGE] != 0
 
-  rg_hook_repaint_requested
   @rg_rebuild_pending = true
   rg_keep_shares_for_pending_rebuild
 end
@@ -888,7 +886,6 @@ def rg_screen_paint_owed_rebuild
     rg_repaint_view
     rg_forget_kept_shares
   end
-  rg_hook_rebuild_checked
 end
 
 # --- screens and scenes ---
@@ -896,13 +893,6 @@ end
 # A program that waits for frames shows nothing until its first frame is set up.
 def rg_screen_hold(value)
   @rg_screen_held = value
-end
-
-# Reference#exec_in_loop: while +on+ is not nought, the end of a pass is placing the frame's writes,
-# and a background that pass put up still shows from its corner. Every game on a console that
-# places them there sets it.
-def rg_screen_placing_at_pass_end(on)
-  @rg_placing_at_pass_end = on != 0
 end
 
 def rg_screen_frame_started
@@ -914,7 +904,6 @@ end
 # pages of a tear-free screen, so the page just drawn is shown and the game is handed the other —
 # before anything can stop the run there.
 def rg_screen_frame_ended
-  rg_hook_frame_ended
   return if @rg_pixels.equal?(@rg_viewed)
 
   rg_screen_paint_owed_rebuild
@@ -1358,7 +1347,7 @@ def rg_screen_visit_state
     rg_page_number(@rg_pixels), rg_page_number(@rg_viewed), rg_page_number(@rg_target), @rg_screen_held,
     rg_state_flag(@rg_frames_begun), @rg_kind, rg_state_flag(@rg_rebuild_pending), rg_state_flag(@rg_rebuild_skipped),
     rg_state_flag(@rg_picture_touched), @rg_backdrop, @rg_scene, rg_state_flag(@rg_scenery_kept),
-    rg_state_flag(@rg_painting_sprite), rg_state_flag(@rg_placing_at_pass_end),
+    rg_state_flag(@rg_painting_sprite),
     @rg_camera_x, @rg_camera_y, *@rg_mixed_cells_by
   ]
   rg_state_numbers("screen", numbers)
@@ -1366,9 +1355,9 @@ def rg_screen_visit_state
   @rg_screen_held = numbers[3]
   @rg_frames_begun, @rg_rebuild_pending, @rg_rebuild_skipped, @rg_picture_touched = numbers.values_at(4, 6, 7, 8).map { |n| n != 0 }
   @rg_kind, @rg_backdrop, @rg_scene = numbers.values_at(5, 9, 10)
-  @rg_scenery_kept, @rg_painting_sprite, @rg_placing_at_pass_end = numbers[11, 3].map { |n| n != 0 }
-  @rg_camera_x, @rg_camera_y = numbers[14, 2]
-  @rg_mixed_cells_by = numbers[16, 2]
+  @rg_scenery_kept, @rg_painting_sprite = numbers[11, 2].map { |n| n != 0 }
+  @rg_camera_x, @rg_camera_y = numbers[13, 2]
+  @rg_mixed_cells_by = numbers[15, 2]
   if RG_SCREEN_OF_ITS_OWN # kept only by a game given a screen of its own
     shown_size = [@rg_shown_width, @rg_shown_height]
     rg_state_numbers("screen.shown_size", shown_size)

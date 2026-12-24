@@ -311,8 +311,7 @@ class TestStatusBar < Minitest::Test
     assert_backends_agree(prog, frames: [1, 2, 5], name: "BARSCENE")
   end
 
-  # A bar moved in the pass its field first goes up shows at the row it was moved to on that frame:
-  # nothing has put it up from its corner.
+  # A bar moved in the pass its field first goes up shows at the row it was moved to on that frame.
   def test_a_bar_moved_in_the_pass_its_field_first_goes_up_shows_moved
     prog = compiled_program("BARMOVED") do
       screen :tiled

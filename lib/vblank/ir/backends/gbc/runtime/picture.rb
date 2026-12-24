@@ -3146,12 +3146,11 @@ module VBlank
             #
             # rt_background_put_up_unscrolled(grid) is the same with the view put back at the
             # top-left corner first, even when the grid is up already: the blank copies SCROLL into
-            # the console's two scroll registers, so the background is shown from its corner until
-            # the game sets where the view sits again. That is what a background's statement and a
-            # scene's arrival put up with, as the Advance does (GBA::BackgroundDrawing
-            # #emit_background_hardware) and the interpreter shows (Reference#put_up_background);
-            # handing a background another of its maps keeps the view where it is (rt_big_show
-            # likewise, beside rt_big_put_up).
+            # the console's two scroll registers, so a background the game never scrolls is where it
+            # was declared. A background's statement and a scene's arrival put up with it, and where
+            # the game has one scrolled is written straight after
+            # (IR::SceneHandover#writes_on_put_up); handing a background another of its maps keeps
+            # the view where it is (rt_big_show likewise, beside rt_big_put_up).
             #
             # A grid put up copies the rows that can differ, not all 32. A screen's map is 18 rows,
             # and the rows of the grid past it are empty, so a grid's put up copies the rows its maps

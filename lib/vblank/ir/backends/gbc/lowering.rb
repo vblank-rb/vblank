@@ -339,7 +339,7 @@ module VBlank
             keep_group_numbers
             keep_sprites_hidden_flag
             keep_shown_sorts
-            keep_corner_notes([Picture::BACKGROUND_LAYER], bar: :own_note)
+            keep_bar_shown_early_note
             keep_loop_running
             keep_patches
             keep_tile_runs
@@ -1429,7 +1429,6 @@ module VBlank
           def emit_wait_vblank(_node)
             @plan.bends_in_own_routine? ? call_routine(BENDS) : emit_bends
             @asm.call("rt_wait_vblank")
-            emit_corners_forgotten
             emit_clock_each_pass
             @asm.load(:a, [@memory[Runtime::Frame::FRAMES_TAKEN]])
             @asm.load(:c, :a)

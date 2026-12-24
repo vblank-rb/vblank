@@ -460,31 +460,30 @@ module VBlank
       #++
       def status_bar(name, tiles:, map:, top:, shares_colors_with: SharedColors::NOT_GIVEN)
         refuse_unplaceable_status_bar!(name, tiles, map, top)
+        top_var = IR::Nodes::Background.bar_top_var(name)
+        late = bar_line_after_wait?
+        # Before the bar's own line in the tree: it goes up reading the row
+        # (IR::SceneHandover#writes_on_put_up).
+        record(Build.set(top_var, Build.int(top))) if late
         background = declare_background(name, tiles: tiles, map: map, bar_top: top)
         share_colors(background, shares_colors_with)
-        top_var = IR::Nodes::Background.bar_top_var(name)
-        keep_bar_top(top_var, top)
+        at_boot(Build.set(top_var, Build.int(late ? screen_height : top)))
         ensure_var(top_var)
         DSL::StatusBar.new(self, name: name, top_var: top_var, background: background)
       end
 
       private
 
-      # The row a status bar's top is kept at from power-on. Every gap between frames places the bar
-      # at the row kept (#finalize_status_bars), and on the console that also cuts the scenery from
-      # that row down. A bar whose line is one of the program's own is not there before the line
-      # runs, so where the program can wait first, the row kept is the foot of the screen, which
-      # cuts nothing, and the line puts the bar at +top+. A bar declared anywhere else goes up with
-      # its scene or beside the first background (IR::SceneHandover#bar_shown_early).
-      def keep_bar_top(top_var, top)
-        return at_boot(Build.set(top_var, Build.int(top))) unless bar_line_after_wait?
-
-        at_boot(Build.set(top_var, Build.int(screen_height)))
-        record(Build.set(top_var, Build.int(top)))
-      end
-
       # Is this one of the program's own lines, with a wait for the screen possibly before it? A
       # call is taken as one, since what it calls can wait and need not be declared yet.
+      #
+      # It settles the row a status bar's top is kept at from power-on. Every gap between frames
+      # places the bar at the row kept (#finalize_status_bars), and on the console that also cuts
+      # the scenery from that row down. A bar whose line is one of the program's own is not there
+      # before the line runs, so where the program can wait first, the row kept is the foot of the
+      # screen, which cuts nothing, and the line puts the bar at its `top:`. A bar declared anywhere
+      # else goes up with its scene or beside the first background
+      # (IR::SceneHandover#bar_shown_early).
       def bar_line_after_wait?
         @container_stack.length == 1 && @program.walk.any? { |node| %i[wait_vblank call call_one_of].include?(node.kind) }
       end
@@ -655,9 +654,10 @@ module VBlank
         choice += [IR::Nodes::Background.set_var(name)] if sets
         # ...and, for one brought into view a strip at a time, which map the strips come from:
         # back to the first with the rest. Not whether the cells around the view hold it yet.
-        # A scene taking over fills the view itself, round the first map's corner, before
-        # these are put back, so putting that one back to "nothing copied" afterwards would
-        # have the gap between frames fill the whole view again for the same picture.
+        # A scene taking over fills the view itself, from the first map at the place the view is
+        # scrolled to, before these are put back, so putting that one back to "nothing copied"
+        # afterwards would have the gap between frames fill the whole view again for the same
+        # picture.
         choice += [IR::Nodes::Background.stream_vars(name).first] if streams
         refuse_streaming_turning_background!(name) if streams && @screen_mode == :rotozoom
         declared.node =

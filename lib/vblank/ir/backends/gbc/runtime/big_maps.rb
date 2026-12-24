@@ -114,8 +114,9 @@ module VBlank
             end
 
             # rt_big_put_up(map): big map +map+ of the table (art_big_maps) up as declared — its view at
-            # the top-left corner, as a background put up again is (Reference#take_over) — and its
-            # whole view worked out and put in. Whatever grid was up is not any more.
+            # the top-left corner, from where the lowering then scrolls it to where the game has it
+            # (SceneryWrites#emit_writes_on_put_up) — and its whole view worked out and put in.
+            # Whatever grid was up is not any more.
             #
             # rt_big_show(map): the same with the view left where it is: the background handed
             # another of its maps (Reference#exec_show_map).

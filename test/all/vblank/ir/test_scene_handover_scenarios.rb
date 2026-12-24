@@ -10,10 +10,11 @@ SceneState = Struct.new(:state, :tick)
 # The scrolled room of the bent games below, as a scene class: a bend is declared once, where the
 # background is made, so it is written in `initialize`. Its rows are bent, every other one a pixel
 # further along; the room scrolls three pixels a pass and leaves for the bare scene on SCENE_AWAY.
+# Its first and fifteenth columns of tiles are red.
 class BentRoomScene < VBlank::Scene
   def initialize(shared)
     @shared = shared
-    @field = background :field, tiles: :set, map: Array.new(20) { "r" + ("b" * 29) }
+    @field = background :field, tiles: :set, map: Array.new(20) { "r" + ("b" * 13) + "r" + ("b" * 15) }
     @field.scroll_each_row { |row| row & 1 }
     sprite :blue_box, at: [112, 72]
   end
@@ -222,8 +223,8 @@ class TestSceneHandoverScenarios < Minitest::Test
     Scenario.new(name: :always_up_recolored_list_across_a_bitmap_screen, program: :always_up_recolored_sprite,
                  frames: LOOK_BACK_FROM_BITMAP, probe: [120, 80], color: :blue,
                  console_frames: LOOK_BACK_FROM_BITMAP + 1),
-    Scenario.new(name: :scrolled_room_back_with_a_sprite_shows_from_its_corner, program: :scrolled_room_with_a_sprite,
-                 frames: SCENE_BACK + 1, probe: [0, 0], color: :red),
+    Scenario.new(name: :scrolled_room_back_with_a_sprite_shows_the_scroll_it_left_with, program: :scrolled_room_with_a_sprite,
+                 frames: SCENE_BACK + 1, probe: [0, 0], color: :blue),
     Scenario.new(name: :scrolled_room_back_with_a_sprite_scrolls_again, program: :scrolled_room_with_a_sprite,
                  frames: SCENE_BACK + 2, probe: [0, 0], color: :blue),
     # ...and the same room with its rows bent (`scroll_each_row`), each row along by its own bend.
@@ -231,14 +232,11 @@ class TestSceneHandoverScenarios < Minitest::Test
     # room that came back.
     Scenario.new(name: :bent_scrolled_room_gone_during_a_bare_scene,
                  program: :bent_scrolled_room_with_a_sprite, frames: LOOK_AWAY, probe: [0, 0], color: BACKDROP),
-    # A scene class makes its background once, so the room keeps the scroll it left with (blue at
-    # the corner), as scenery declared outside any scene does, on the frame it comes back too.
-    # Today that one frame shows it from its corner, a known fault this row pins with broken:.
-    # A game that wants it back at its declared place says so as it hands over (the rows below).
+    # A room keeps the scroll it left with (blue at the corner), as scenery declared outside any
+    # scene does, on the frame it comes back too. A game that wants it back at its declared place
+    # says so as it hands over (the rows below).
     Scenario.new(name: :bent_scrolled_room_back_keeps_the_scroll_it_left_with,
-                 program: :bent_scrolled_room_with_a_sprite, frames: SCENE_BACK + 1, probe: [0, 0], color: :blue,
-                 broken: Broken.new(why: "a room that kept its scroll shows from its corner on the frame it comes back",
-                                    interpreter_shows: :red, differing: 0)),
+                 program: :bent_scrolled_room_with_a_sprite, frames: SCENE_BACK + 1, probe: [0, 0], color: :blue),
     # Looking at the same pass, the put-back room shows red and the room that kept its scroll shows
     # blue; one frame later the put-back room has scrolled past its red column.
     Scenario.new(name: :bent_scrolled_room_keeps_the_scroll_on_the_frame_the_other_is_put_back,
@@ -252,16 +250,16 @@ class TestSceneHandoverScenarios < Minitest::Test
     Scenario.new(name: :bent_scrolled_room_put_back_by_the_game_starts_again_from_its_corner,
                  program: :bent_scrolled_room_put_back_by_the_game, frames: SCENE_BACK + 3, probe: [0, 0], color: :red,
                  framework_drawn: true),
-    # Row 1 is bent a pixel along, so its last red pixel at the corner shows the blue cell
-    # beside it.
+    # Row 1 is bent a pixel along. Scrolled 18, its pixel 93 shows the second red column (pixel 112
+    # of the map), where an unbent row shows the blue one before it.
     Scenario.new(name: :bent_scrolled_room_back_keeps_its_bend, program: :bent_scrolled_room_with_a_sprite,
-                 frames: SCENE_BACK + 1, probe: [7, 1], color: :blue),
+                 frames: SCENE_BACK + 3, probe: [93, 1], color: :red, framework_drawn: true),
     Scenario.new(name: :bent_scrolled_room_back_scrolls_again, program: :bent_scrolled_room_with_a_sprite,
                  frames: SCENE_BACK + 2, probe: [0, 0], color: :blue),
-    Scenario.new(name: :bent_background_held_every_pass_shows_from_its_corner, program: :bent_field_held_every_pass,
-                 frames: SCENE_AWAY, probe: [0, 0], color: :red),
+    Scenario.new(name: :bent_background_held_every_pass_shows_the_scroll_it_is_held_at,
+                 program: :bent_field_held_every_pass, frames: SCENE_AWAY, probe: [5, 0], color: :blue),
     Scenario.new(name: :bent_background_held_every_pass_shows_the_same_on_a_later_pass, program: :bent_field_held_every_pass,
-                 frames: LOOK_BACK, probe: [0, 0], color: :red),
+                 frames: LOOK_BACK, probe: [5, 0], color: :blue),
   ].freeze
 
   SCENARIOS.each_with_index do |scenario, i|
@@ -790,9 +788,8 @@ class TestSceneHandoverScenarios < Minitest::Test
   end
 
   # A room scrolled three pixels a pass under a blue sprite, its first column of tiles red and
-  # the rest blue, away to a bare scene and back. The console shows a background it puts up from
-  # its top-left corner until the frame after, so the room comes back red at the corner and is
-  # scrolled again, blue there, the frame after.
+  # the rest blue, away to a bare scene and back. The room keeps its scroll, so it comes back blue
+  # at the corner and scrolls on from there.
   private def scrolled_room_with_a_sprite
     built do
       screen :tiled
@@ -850,8 +847,8 @@ class TestSceneHandoverScenarios < Minitest::Test
     end
   end
 
-  # A bent background held at one scroll every pass, made once with its bend:
-  # it shows from its corner on every pass, the first and a later one alike.
+  # A bent background held at one scroll every pass, made once with its bend: it shows at that
+  # scroll on every pass, an early one and a later one alike.
   private def bent_field_held_every_pass
     built do
       screen :tiled

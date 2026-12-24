@@ -1205,8 +1205,9 @@ module VBlank
 
             # --- the screen and the backgrounds ---
 
-            # Reference#exec_background: put up, showing from its corner (Reference#put_up_background). A scene's
-            # own goes up as the scene takes over instead (#emit_scene_arrival).
+            # Reference#exec_background: put up, where the game has it scrolled
+            # (Reference#put_up_background). A scene's own goes up as the scene takes over instead
+            # (#emit_scene_arrival).
             def emit_background(node)
               return if @handover.on_arrival?(node)
 
@@ -1214,8 +1215,10 @@ module VBlank
               emit_put_up_keeping_cells(node, layer_of(node)) { |kept| emit_put_up(node, kept ? nil : 0, reset_view: 1) }
             end
 
-            # +which+ is the map whose cells go onto the plane, or nil to keep the cells the plane holds: then
-            # nothing is copied, and the view goes back to the corner as rt_background_put_up puts it there.
+            # +which+ is the map whose cells go onto the plane, or nil to keep the cells the plane
+            # holds: then nothing is copied, and the view goes to the corner as rt_background_put_up
+            # leaves it. Either way it is then scrolled to where the game has it
+            # (SceneryWrites#emit_writes_on_put_up).
             #
             # The plane shows the background's bend from here on, or none (Bends#emit_bend_shown).
             def emit_put_up(bg, which, reset_view:)
@@ -1225,18 +1228,14 @@ module VBlank
               else
                 runtime_call("rt_background_scroll", [Build.int(layer_of(bg)), Build.int(0), Build.int(0)])
               end
-              note = corner_note(layer_of(bg)) if reset_view.nonzero?
-              statement(Build.set(note, 1)) if note
+              emit_writes_on_put_up(bg) if reset_view.nonzero?
             end
 
-            # Reference#exec_scroll_background. A put-up holds its plane at the corner through its pass
-            # (SceneryWrites#keep_corner_notes).
-            def emit_scroll_background(node)
-              for_background(node) do |bg|
-                emit_unless_put_up(node, corner_note(layer_of(bg))) do
-                  runtime_call("rt_background_scroll", [Build.int(layer_of(bg)), node.x, node.y])
-                end
-              end
+            # Reference#exec_scroll_background.
+            def emit_scroll_background(node) = for_background(node) { |bg| emit_scroll_background_on(node, bg) }
+
+            def emit_scroll_background_on(node, bg)
+              runtime_call("rt_background_scroll", [Build.int(layer_of(bg)), node.x, node.y])
             end
 
             # A block of cells is noted as one command for the blank (Runtime::Tiles#emit_block_noted),
@@ -1453,10 +1452,10 @@ module VBlank
               @asm.label(done)
             end
 
-            # A scene taking over (Lowering#emit_scene): what it shows of its own goes up from its corner, as
-            # declared, with every map it chooses back at the first; and the planes its own scenery does not
-            # use, which the scene before may have used, come down (IR::SceneHandover). The scenery every
-            # screen shows stays as it is.
+            # A scene taking over (Lowering#emit_scene): what it shows of its own goes up as
+            # declared, then where the game has it scrolled, with every map it chooses back at the
+            # first; and the planes its own scenery does not use, which the scene before may have
+            # used, come down (IR::SceneHandover). The scenery every screen shows stays as it is.
             # +before+ is the number of the scene up until now, -1 at power-on, when the planes are empty already and
             # an empty map's copy would only run the blank out for the sprites.
             def emit_scene_arrival(scene, before)

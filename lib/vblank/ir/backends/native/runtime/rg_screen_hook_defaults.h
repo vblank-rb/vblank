@@ -12,18 +12,6 @@ static void rg_hook_screen_set(void) {}
 static void rg_hook_screen_crossed(int32_t new_kind) { (void)new_kind; }
 #endif
 
-#ifndef RG_HOOK_FRAME_ENDED_TAKEN
-static void rg_hook_frame_ended(void) {}
-#endif
-
-#ifndef RG_HOOK_REPAINT_REQUESTED_TAKEN
-static void rg_hook_repaint_requested(void) {}
-#endif
-
-#ifndef RG_HOOK_REBUILD_CHECKED_TAKEN
-static void rg_hook_rebuild_checked(void) {}
-#endif
-
 #ifndef RG_HOOK_REPAINT_BEGAN_TAKEN
 static void rg_hook_repaint_began(void) {}
 #endif

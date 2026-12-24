@@ -425,19 +425,6 @@ module VBlank
           (@console_loops ||= {})[node.object_id] ||= Frames.console_order_of(node, @console)
         end
 
-        # Is +node+ one of the boundary's writes a game loop places at the end of its pass, or in one
-        # (IR::Frames::ConsoleLoop#placed)? A background put up in that pass stays at its corner through it.
-        def placed_at_pass_end?(node)
-          @placed_at_pass_end ||= game_loops.flat_map { |loop_node| console_loop(loop_node).placed.flat_map { |write| write.walk.to_a } }
-                                            .to_set(&:object_id)
-          @placed_at_pass_end.include?(node.object_id)
-        end
-
-        # Does a write of one of +kinds+ (a scroll, a status bar's top) go at the end of a pass? Then a lowering
-        # notes each background put up in a pass, so that write leaves it at its corner for the pass's frame
-        # (Reference#put_up_background).
-        def places_at_pass_end?(*kinds) = @program.walk.any? { |node| kinds.include?(node.kind) && placed_at_pass_end?(node) }
-
         # Every name mentioned by what a game loop places at the end of a pass, its pass-end
         # statements too: read after the lines that name it, so a lowering that shares a place
         # between numbers needed for a moment (IR::ScratchSlots) keeps each of these apart.

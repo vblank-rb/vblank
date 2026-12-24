@@ -63,6 +63,9 @@ module VBlank
       PLACED_AT_BOUNDARY = %i[scroll_background place_bar box_background show_map show_held_tiles background_colors
                               affine_background copy_owed_tiles color_list_holds see_through present_objects].freeze
 
+      # ...the copies of where those stand, for a background put up later in the pass
+      # (Nodes::Background.at_wait_var?)...
+      #
       # ...and the routines that do such a write for it: putting the frame's sprites in order (a
       # pool's things, a `draw_in_order`) and copying the tiles painted since, which a walk of the
       # loop's own statements sees only as a call. They go by the kind of name the builder makes for
@@ -73,7 +76,7 @@ module VBlank
       # BOUNDARY_ROUTINES)?
       def self.placed_at_boundary?(statement)
         statement.walk.any? do |node|
-          PLACED_AT_BOUNDARY.include?(node.kind) ||
+          PLACED_AT_BOUNDARY.include?(node.kind) || (node.kind == :set && Nodes::Background.at_wait_var?(node.var)) ||
             (node.kind == :call && BOUNDARY_ROUTINES.include?(Messages::MadeNames.read(node.target)&.first))
         end
       end
@@ -97,16 +100,12 @@ module VBlank
       end
 
       # A game loop as a console runs it: +before+, what runs once before the loop; +each_time+,
-      # what the loop runs each time round; +placed+, the boundary's writes among those, which a
-      # pass that put a background up does not let move that background off its corner
-      # (Reference#put_up_background) — the frame it was put up for shows it from there; and
+      # what the loop runs each time round; +placed+, the boundary's writes among those; and
       # +variables+, the ones it keeps of its own (#loop_in_console_order).
       #
       # +pass_end+ is what ends each pass before its wait, which a pass that halts runs first too:
       # the game's last picture is placed as any pass's is.
-      ConsoleLoop = Data.define(:before, :each_time, :placed, :variables, :pass_end) do
-        def placed?(node) = placed.any? { |write| write.equal?(node) }
-      end
+      ConsoleLoop = Data.define(:before, :each_time, :placed, :variables, :pass_end)
 
       # A game loop's +statements+ in the order +console+ (a Console::Description) runs them (see
       # ConsoleLoop). On a console that sends its sprites and scroll from a copy as the wait ends
@@ -211,7 +210,6 @@ module VBlank
         end
         writes.positive? && writes == beside
       end
-
 
       # Every scene dispatch under +statement+, or +statement+ itself, short of a loop of its own.
       def self.dispatches_inside(statement)

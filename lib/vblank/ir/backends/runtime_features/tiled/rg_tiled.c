@@ -58,11 +58,10 @@ static background_scroll scrolls[RG_MAX_BACKGROUNDS];
 typedef struct { int32_t held, left, top, right, bottom; } background_box;
 static background_box boxes[RG_MAX_BACKGROUNDS];
 
-/* The backgrounds put up this pass, shown from their top-left corner whatever their scroll
- * (Reference @bg_from_corner), whether there are any, and whether their pass has ended
- * (Reference @bg_corners_expired). */
-static uint8_t from_corner[RG_MAX_BACKGROUNDS];
-static int32_t any_from_corner, corners_expired;
+/* Where each status bar was last placed, by the entry that keeps its name, and whether it has
+ * been since it was put up (Reference @bar_top). */
+static int32_t bar_tops[RG_MAX_BACKGROUNDS];
+static uint8_t bar_placed[RG_MAX_BACKGROUNDS];
 
 /* The step of colors the game last named for a background's name, one more than it (Reference
  * @bg_colors): nought until the game names one. Which set of its tiles that draws each entry from
@@ -99,30 +98,7 @@ static int32_t tile_set_now(int32_t background) {
 }
 
 /* Reference#scroll_shown: where a background's window sits on the display now. */
-static background_scroll scroll_shown(int32_t background) {
-  int32_t keeper = keeper_of(background);
-  return from_corner[keeper] ? (background_scroll){0, 0} : scrolls[keeper];
-}
-
-/* Reference#forget_expired_corners. The interpreter builds a picture that is rebuilt whole every
- * frame, so a background that stops being shown from its corner is drawn from its scroll on the
- * next one without anything asking. Here a frame that moved nothing builds nothing, so the
- * corners going is itself a change to the picture, and asks for it. */
-static void forget_expired_corners(void) {
-  if (!corners_expired) return;
-  int32_t were_shown_from_corners = any_from_corner;
-  corners_expired = 0;
-  memset(from_corner, 0, sizeof from_corner);
-  any_from_corner = 0;
-  if (were_shown_from_corners && rebuilt_whole()) request_repaint();
-}
-
-/* Reference#mark_from_corner */
-static void mark_from_corner(int32_t background) {
-  forget_expired_corners();
-  from_corner[keeper_of(background)] = 1;
-  any_from_corner = 1;
-}
+static background_scroll scroll_shown(int32_t background) { return scrolls[keeper_of(background)]; }
 
 /* Map number +which+ of a background's own maps, as its entry of rg_game_maps. */
 static const int32_t *map_entry(int32_t background, int32_t which) {
@@ -405,7 +381,9 @@ void rg_background_put_up(int32_t background) {
   }
   remember_put_up(background);
   if (!painted_screen() && background_field(background, RG_BG_BAR_TOP) == RG_NOT_A_BAR) put_up_early_bar();
-  mark_from_corner(background);
+  /* A status bar goes up at its declared row, and where the game has moved it the write after
+   * moves it (Reference#put_up_where_game_left_it). */
+  if (background_field(background, RG_BG_BAR_TOP) != RG_NOT_A_BAR) bar_placed[keeper_of(background)] = 0;
   scenery_kept = 0;
   if (!painted_screen() || turns[keeper_of(background)].turned ||
       background_field(background, RG_BG_BAR_TOP) != RG_NOT_A_BAR ||
@@ -438,28 +416,19 @@ static int32_t scenery_up(int32_t background) {
 
 /* Reference#exec_scroll_background. The interpreter builds the view again every time; this builds
  * it again only when the scroll the picture shows is not the one it was built with, so a frame
- * that sets the same scroll again costs nothing. What the picture shows is what scroll_shown
- * answers, which for a background put up this pass is its corner, so a scroll set over a corner
- * is a change even where the number written is the one already stored. */
+ * that sets the same scroll again costs nothing. */
 void rg_background_scroll(int32_t background, int32_t x, int32_t y) {
   background_scroll before = scroll_shown(background);
   scrolls[keeper_of(background)] = (background_scroll){x, y};
-  if (!placing_at_pass_end) from_corner[keeper_of(background)] = 0;
   background_scroll after = scroll_shown(background);
   if (after.x != before.x || after.y != before.y) request_repaint();
   else skip_repaint();
 }
 
-/* Where each status bar was last placed, by the entry that keeps its name, and whether it has
- * been (Reference @bar_top). */
-static int32_t bar_tops[RG_MAX_BACKGROUNDS];
-static uint8_t bar_placed[RG_MAX_BACKGROUNDS];
-
 /* Reference#exec_place_bar */
 void rg_place_bar(int32_t background, int32_t top) {
   bar_tops[keeper_of(background)] = clamp32(top, 0, RG_SCREEN_HEIGHT);
   bar_placed[keeper_of(background)] = 1;
-  if (!placing_at_pass_end) from_corner[keeper_of(background)] = 0;
   request_repaint();
 }
 
@@ -492,7 +461,7 @@ void rg_bar_covers(int32_t background, int32_t covers) {
 static int32_t bar_top_shown(int32_t bar) {
   int32_t declared = clamp32(background_field(bar, RG_BG_BAR_TOP), 0, RG_SCREEN_HEIGHT);
   int32_t keeper = keeper_of(bar);
-  return from_corner[keeper] || !bar_placed[keeper] ? declared : bar_tops[keeper];
+  return bar_placed[keeper] ? bar_tops[keeper] : declared;
 }
 
 /* Reference#bar_showing: the status bar on screen, or -1. */
@@ -953,15 +922,6 @@ static void rg_tiled_screen_crossed(int32_t new_kind) {
   }
 }
 
-/* The top of Reference#advance_frame: the corners of the backgrounds this pass put up go once its
- * picture is painted (Reference#forget_expired_corners). */
-static void rg_tiled_frame_ended(void) {
-  if (any_from_corner) corners_expired = 1;
-}
-
-static void rg_tiled_repaint_requested(void) { forget_expired_corners(); }
-static void rg_tiled_rebuild_checked(void) { forget_expired_corners(); }
-
 /* The status bar's state while the view is rebuilt, from rg_tiled_repaint_began to
  * rg_tiled_repaint_ending: the bar on screen, or -1. */
 static int32_t bar_in_rebuild = -1;
@@ -1075,13 +1035,13 @@ static void rg_tiled_scene_take_down(int32_t brings_scenery) {
 /* --- the state image --- */
 
 /* What each background's name keeps, in "tiled.backgrounds": whether it has cells of its own, which
- * map and whose they copy, its scroll, whether it is shown from its corner, the colors last named,
+ * map and whose they copy, its scroll, the colors last named,
  * its box (held, then left, top, right, bottom, all nought where it is held to none), its turn
  * (turned, angle, size, pivot), where its status bar was placed and whether, whether the bar covers
  * the sprites, and whether its bends were worked out. */
 enum {
-  STATE_HAS_OWN_CELLS = 0, STATE_MAP_WHICH = 1, STATE_MAP_OF = 2, STATE_BENDS_KEPT = 20,
-  BACKGROUND_STATE_NUMBERS = 21,
+  STATE_HAS_OWN_CELLS = 0, STATE_MAP_WHICH = 1, STATE_MAP_OF = 2, STATE_BENDS_KEPT = 19,
+  BACKGROUND_STATE_NUMBERS = 20,
 };
 enum { HELD_TILE_NUMBERS = 4 };            /* background, column, row, tile */
 enum { MOST_SCENERY_PUT_UP = 1 << 28 };    /* remember_put_up's limit */
@@ -1107,7 +1067,7 @@ static void background_state_numbers(int32_t background, int64_t *numbers) {
   int64_t held = box->held;
   int64_t kept[BACKGROUND_STATE_NUMBERS] = {
     cells->cells != NULL, cells->which, cells->of, scrolls[background].x, scrolls[background].y,
-    from_corner[background], colors_told[background],
+    colors_told[background],
     held, held ? box->left : 0, held ? box->top : 0, held ? box->right : 0, held ? box->bottom : 0,
     turn->turned, turn->angle, turn->size, turn->pivot_x, turn->pivot_y,
     bar_tops[background], bar_placed[background], bar_covers[background], bend_lines_kept[background],
@@ -1125,13 +1085,12 @@ static void read_background_state(int32_t background, const int64_t *n) {
   free(cells_now[background].cells);
   cells_now[background] = (background_cells){(int32_t)which, (int32_t)of, NULL};
   scrolls[background] = (background_scroll){(int32_t)n[3], (int32_t)n[4]};
-  from_corner[background] = n[5] != 0;
-  colors_told[background] = n[6];
-  boxes[background] = (background_box){n[7] != 0, (int32_t)n[8], (int32_t)n[9], (int32_t)n[10], (int32_t)n[11]};
-  turns[background] = (background_turn){n[12] != 0, (int32_t)n[13], (int32_t)n[14], (int32_t)n[15], (int32_t)n[16]};
-  bar_tops[background] = (int32_t)n[17];
-  bar_placed[background] = n[18] != 0;
-  bar_covers[background] = n[19] != 0;
+  colors_told[background] = n[5];
+  boxes[background] = (background_box){n[6] != 0, (int32_t)n[7], (int32_t)n[8], (int32_t)n[9], (int32_t)n[10]};
+  turns[background] = (background_turn){n[11] != 0, (int32_t)n[12], (int32_t)n[13], (int32_t)n[14], (int32_t)n[15]};
+  bar_tops[background] = (int32_t)n[16];
+  bar_placed[background] = n[17] != 0;
+  bar_covers[background] = n[18] != 0;
   bend_lines_kept[background] = n[STATE_BENDS_KEPT] != 0;
 }
 
@@ -1143,20 +1102,18 @@ static void rg_tiled_visit_state(void) {
   int reading = rg_state_reading();
   int32_t backgrounds = rg_game_picture_sizes[RG_SIZE_BACKGROUNDS];
 
-  int64_t counts[] = {any_from_corner, corners_expired, shown_count, held_tile_count};
-  rg_state_numbers("tiled", counts, 4);
-  if (counts[2] < 0 || counts[2] >= MOST_SCENERY_PUT_UP || counts[3] < 0 || counts[3] > RG_HELD_TILES_ROOM)
+  int64_t counts[] = {shown_count, held_tile_count};
+  rg_state_numbers("tiled", counts, 2);
+  if (counts[0] < 0 || counts[0] >= MOST_SCENERY_PUT_UP || counts[1] < 0 || counts[1] > RG_HELD_TILES_ROOM)
     rg_state_refuse_damaged("the scenery holds more than it can");
-  any_from_corner = counts[0] != 0;
-  corners_expired = counts[1] != 0;
 
   /* The list of scenery up is emptied and put up again entry by entry, which grows its room to fit. */
-  int64_t *shown = rg_state_room(counts[2]);
+  int64_t *shown = rg_state_room(counts[0]);
   if (!reading)
     for (int32_t i = 0; i < shown_count; i++) shown[i] = shown_backgrounds[i];
-  rg_state_numbers("tiled.shown", shown, (int32_t)counts[2]);
+  rg_state_numbers("tiled.shown", shown, (int32_t)counts[0]);
   shown_count = 0;
-  for (int64_t i = 0; i < counts[2]; i++) {
+  for (int64_t i = 0; i < counts[0]; i++) {
     if (shown[i] < 0 || shown[i] >= backgrounds) rg_state_refuse_damaged("the scenery up names a background the game does not have");
     remember_put_up((int32_t)shown[i]);
   }
@@ -1168,8 +1125,8 @@ static void rg_tiled_visit_state(void) {
       int64_t *change = held + HELD_TILE_NUMBERS * i;
       change[0] = held_tiles[i].background, change[1] = held_tiles[i].col, change[2] = held_tiles[i].row, change[3] = held_tiles[i].tile;
     }
-  rg_state_numbers("tiled.held", held, HELD_TILE_NUMBERS * (int32_t)counts[3]);
-  held_tile_count = (int32_t)counts[3];
+  rg_state_numbers("tiled.held", held, HELD_TILE_NUMBERS * (int32_t)counts[1]);
+  held_tile_count = (int32_t)counts[1];
   for (int32_t i = 0; i < held_tile_count; i++) {
     const int64_t *change = held + HELD_TILE_NUMBERS * i;
     if (change[0] < 0 || change[0] >= backgrounds) rg_state_refuse_damaged("a tile change waits for a background the game does not have");

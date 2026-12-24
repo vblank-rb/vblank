@@ -207,13 +207,13 @@ module VBlank
           # whole by the time they are on again, and no part of the frame shows the last room's
           # cells over the new tiles.
           #
-          # +at_corner+ fills round the map's top-left corner instead, for a background that
-          # is being put up and whose scroll is put back there with it.
-          def emit_stream_fill(bg, at_corner: false)
+          # +at+ is the place as [x, y] values where it is not the scroll alone: a background being
+          # put up where its camera has it.
+          def emit_stream_fill(bg, at: nil)
             name = bg.stream.name
             @emitter.emit_number(ACC, 0)
             @primitives.store_var(ACC, IR::Nodes::Background.stream_vars(name).last)
-            x, y = at_corner ? [Build.int(0), Build.int(0)] : IR::Nodes::Background.scroll_vars(name).map { |var| Build.var_ref(var) }
+            x, y = at || IR::Nodes::Background.scroll_vars(name).map { |var| Build.var_ref(var) }
             emit_stream_view(bg.stream, x, y)
           end
 

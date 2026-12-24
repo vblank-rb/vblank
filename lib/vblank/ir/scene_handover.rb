@@ -16,8 +16,11 @@ module VBlank
     #   * A scene's own scenery goes up as it takes over, once, and not where its
     #     `background` statement is written. That statement sits in the scene's own
     #     routine, which runs every frame the scene is active, and putting a background up
-    #     again puts it back exactly as declared — throwing away the scroll the game had
-    #     asked for and every cell it had changed.
+    #     again puts its cells and its map back as declared — throwing away every cell the
+    #     game had changed.
+    #   * A background that goes up, a scene's or any other, shows from its first frame what it
+    #     would show had it been up all along, and a status bar likewise at the row the game
+    #     moved it to (see #writes_on_put_up).
     #   * It goes up as declared each time: a cell changed with set_tile, or a map chosen
     #     with show_map, is left behind with the visit that changed it, and what records which
     #     map is showing goes back to the first. A game that remembers an opened door opens
@@ -101,6 +104,7 @@ module VBlank
       def self.tiles?(screen) = DISPLAYS.fetch(screen) != DISPLAYS.fetch(:bitmap)
 
       def initialize(program)
+        @program = program
         picture = Stacking.picture(program)
         @scenery = picture.scenery
         @objects = picture.objects
@@ -113,7 +117,60 @@ module VBlank
         @modes = Modes.resolve(program)
         @paced = program.walk.any? { |node| node.kind == :wait_vblank }
         @covered_bars = program.walk.filter_map { |node| node.name if node.kind == :place_bar && node.covers }.uniq
+        @scroll_writes = program.walk.select { |node| node.kind == :scroll_background }
         @arrivals = {}
+      end
+
+      # What a backend carries out right after it puts +background+ up, however it came up: as
+      # its scene took over, again after a screen of another kind, or as its own line ran. Each is
+      # a statement like any other, so there is nothing to it but to run it.
+      #
+      # A background that goes up shows what it would show had it been up all along. Where it is
+      # scrolled to, and the row a status bar starts at, are numbers the game keeps: they are not
+      # part of how it was declared, and the game is not told that it went away. So these writes
+      # put them back with it. What it would have been showing depends on the console:
+      #
+      # * Where the picture shows the pass just ended, the numbers as the game has them. A scrolled
+      #   background is written again at the end of the pass, so what is shown is where the pass
+      #   left it.
+      # * Where the picture shows the pass before (Console::Description#sprites_placed_before_wait
+      #   is false), the numbers as they were at the last wait, which is what the gap after it
+      #   wrote and what every background that stayed up is showing. A scroll the game has made
+      #   since shows a pass later, with its sprites. A background that can go up once the game
+      #   loop runs has that place kept (Nodes::Background#keeps_place_at_wait), and before the
+      #   first wait, when there is no kept copy yet, it goes up at the numbers themselves. So
+      #   does one that only its own line in the setting up puts up.
+      #
+      # A bend is worked out at each gap with the scroll of that gap, for every bent background
+      # whether it is up or not, so it follows the same rule with nothing more to do.
+      #
+      # The write can sit beside the switch-on, since a display reads these numbers as it draws
+      # and not once a frame. The Color reads SCY and SCX again at each tile it fetches (Pan Docs,
+      # "Scrolling"). On the Advance, the Super Nintendo and the Genesis the scroll can be changed
+      # between one line and the next, which is how a raster effect bends a picture (Tonc,
+      # "DMA"; SNESdev, "HDMA examples"). So what is written before the first line of a picture is
+      # what that whole picture shows.
+      #
+      # Nothing for a background the game never scrolls, or a bar it never moves, which are where
+      # they were declared, and nothing for one that goes up where it was declared
+      # (#up_as_declared?).
+      def writes_on_put_up(background)
+        return [] if up_as_declared?(background)
+
+        background.keeps_place_at_wait ? writes_of_place_at_wait(background) : place_writes(background)
+      end
+
+      # The writes of where +background+ is as the game has it now: its scroll, and the row of a
+      # bar the game moves.
+      def place_writes(background)
+        [scroll_on_put_up(background), bar_place_on_put_up(background)].compact
+      end
+
+      # The names of the backgrounds that can go up once the game loop runs: every one but those
+      # whose only way up is a line of their own in the setting up.
+      def names_put_up_after_setup
+        elsewhere = @program.walk.select { |node| node.kind == :background && !node.parent.equal?(@program) }
+        elsewhere.map(&:name) | put_back_names
       end
 
       # The status bar shown before its own line runs, or nil.
@@ -284,6 +341,88 @@ module VBlank
       def on_arrival?(background) = !background.scene.nil? && drawn_from_tiles?(background.scene)
 
       private
+
+      # The scenery every screen shows, by name, where a screen of tiles can put it up again on its
+      # way back from a screen of another kind.
+      def put_back_names = crosses_screens? ? always_up.scenery.map(&:name) : []
+
+      # Whether +background+ is where it was declared as it goes up: its own line in the setting up
+      # is its only way up, and the game gives its place no other number outside the game loop. A
+      # game that halts writes the place at no later time, so when in doubt the answer is false.
+      #
+      # Must not follow calls or ask what runs first: a write anywhere outside the loop counts,
+      # in a routine or a timer's handler too.
+      def up_as_declared?(background)
+        return false if names_put_up_after_setup.include?(background.name)
+
+        read = place_writes(background).flat_map { |write| write.kind == :place_bar ? [write.top] : [write.x, write.y] }
+        tracked = read.flat_map { |number| variables_of(number) }.to_set
+        top = background.bar? && Nodes::Background.bar_top_var(background.name)
+        @program.walk.none? do |node|
+          written = Movement.written_by(node).select { |name| tracked.include?(name) }
+          next false if written.empty? || in_game_loop?(node)
+
+          declared = written.first == top ? background.bar_top : 0
+          !(node.kind == :set && node.value.kind == :int && node.value.value == declared)
+        end
+      end
+
+      def in_game_loop?(node)
+        at = node.parent
+        at = at.parent until at.nil? || at.kind == :loop
+        !at.nil?
+      end
+
+      def variables_of(number)
+        return variables_of(number.lhs) + variables_of(number.rhs) if number.kind == :binop
+
+        number.kind == :var_ref ? [number.name] : []
+      end
+
+      # The write of the scroll the game keeps for +background+, a copy of the one made in the gap
+      # between frames (Builder#finalize_background_scrolls), the camera's part and all. Nil for one
+      # nothing scrolls.
+      def scroll_on_put_up(background)
+        kept, = Nodes::Background.scroll_vars(background.name)
+        write = @scroll_writes.find do |node|
+          across = node.x.kind == :binop ? node.x.lhs : node.x
+          node.name == background.name && across.kind == :var_ref && across.name == kept
+        end
+        write&.copy
+      end
+
+      def bar_place_on_put_up(bar)
+        return unless bar.bar? && bar.bar_moved
+
+        Build.place_bar(bar.name, top: Build.var_ref(Nodes::Background.bar_top_var(bar.name)))
+      end
+
+      # The writes of where +background+ was at the last wait, from the copies kept for it.
+      def writes_of_place_at_wait(background)
+        place_writes(background).map do |write|
+          if write.kind == :place_bar
+            top = kept_or_current_number(Nodes::Background.bar_top_at_wait_var(write.name), write.top)
+            Build.place_bar(write.name, top: top)
+          else
+            x, y = Nodes::Background.scroll_at_wait_vars(write.name)
+            Build.scroll_background(write.name, x: kept_or_current_number(x, write.x), y: kept_or_current_number(y, write.y))
+          end
+        end
+      end
+
+      # The number in +kept+, or before the first wait +now+. Until then +kept+ holds nought and
+      # the sum is +now+ times one. After it, +now+ times nought.
+      def kept_or_current_number(kept, now)
+        not_waited = Build.var_ref(Nodes::Background::NOT_WAITED_VAR)
+        Build.binop(:+, Build.var_ref(kept), Build.binop(:*, now.copy, not_waited))
+      end
+
+      # Does the game have screens of two kinds, so that one can take the display from the other?
+      def crosses_screens?
+        @crosses_screens = @program.walk.select { |node| node.kind == :screen && DISPLAYS.key?(node.mode) }
+                                   .map { |node| DISPLAYS.fetch(node.mode) }.uniq.length > 1 if @crosses_screens.nil?
+        @crosses_screens
+      end
 
       # Whether +func+ asked to load first, in a program with a game loop to give it a pass after.
       def loads_first_in_loop?(func) = @paced && func&.loads_first == true

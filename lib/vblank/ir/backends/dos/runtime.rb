@@ -489,10 +489,9 @@ module VBlank
             asm.mov(:eax, at.call(Frame::PASSES))
             asm.inc(:eax)
             asm.mov(at.call(Frame::PASSES), :eax)
-            # The bends first, as the interpreter works them out at a console that places its scroll before the
-            # wait (Reference#advance_frame): before the corners of the pass that put anything up expire.
+            # The bends first, as the interpreter works them out at a console that places its scroll
+            # before the wait (Reference#advance_frame).
             asm.call(bends) if bends
-            asm.call("rt_scenery_frame_ended") if scenery
             if frame_begins
               # What keeps time by the frame moves on, unless a reader has taken the last pass it compares,
               # after which the interpreter moves nothing on.

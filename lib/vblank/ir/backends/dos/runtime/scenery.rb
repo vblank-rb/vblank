@@ -10,10 +10,10 @@ module VBlank
           # so the processor builds that picture from the maps, as the interpreter does (Reference#repaint_view),
           # into the game's picture, which is then sent as a painted screen's is.
           #
-          # A BACKGROUND IS PUT UP by stamping its map onto the picture from the map's corner, as many times as its
-          # grid comes round across the screen (Reference#stamp_background). Until the pass that put it up ends it
-          # shows from its corner whatever it is scrolled to (FROM_CORNER), as on the console, where the scroll is
-          # written only between frames.
+          # A BACKGROUND IS PUT UP by stamping its map onto the picture from the map's corner, as
+          # many times as its grid comes round across the screen (Reference#stamp_background). One
+          # the game has scrolled is then told where (IR::SceneHandover#writes_on_put_up), which
+          # builds the view with it there.
           #
           # A SCROLL MAKES THE VIEW OWED: built again from the backdrop up, every background in the order the stack
           # asks for, the window of each where it is scrolled to, its map coming round at its grid's edge or, for
@@ -25,10 +25,10 @@ module VBlank
           # the cell looked up once for each tile the row crosses, and that tile's row copied, its see-through
           # pixels left as they were.
           #
-          # In the art segment, read through GS, each background has a record (RECORD), its tiles (a palette
-          # entry a pixel) and its map (a word a cell, row after row); the view is built from them in an order written
-          # into the code (#emit_view). In the data segment each has its scroll and whether it shows from its corner
-          # (STATE).
+          # In the art segment, read through GS, each background has a record (RECORD), its tiles (a
+          # palette entry a pixel) and its map (a word a cell, row after row); the view is built
+          # from them in an order written into the code (#emit_view). In the data segment each has
+          # its scroll (STATE).
           module Scenery
             # A background's record in the art segment: where its cells are, how many columns and rows of them are kept,
             # a tile's width and height, how wide and tall its grid is in pixels and whether its map comes round at the
@@ -57,8 +57,7 @@ module VBlank
             # tiles kept again for each list, every copy laid out as the first, so a cell names its tile in the
             # colours it was drawn in and +colors_offset+ is how far on the copy shown now is: nought for those.
             #
-            # +corner_y+ is the row of the map the screen's top shows while the background shows from its corner: nought,
-            # or for a status bar the row it was declared at, less than nought (a word with a sign). +above_row+ is the
+            # +above_row+ is the
             # row a background held above a row stops at (`above_row:`), or nought. +bends+ is where a bent background's
             # rows are kept in the data segment (Lowering::Scenery.bend_rows_place), or nought for one not bent. +scene+ is
             # nought for a background every screen shows, and one more than its scene's number for a scene's own, which
@@ -69,8 +68,8 @@ module VBlank
             # wide at a size of two (Reference#block_width_across). +grid_h+ is how tall a status bar's grid is in pixels,
             # where a block that starts above the bar reads its map from (Reference#paint_status_bar_rows); nought for the rest.
             RECORD = %i[cells cols rows tile_w tile_h wrap_w wrap_h wraps across down step_x step_y map_h state mixed
-                        mask_delta lengths maps map_count colors_offset corner_y above_row bends scene blocks grid_h].freeze
-            RECORD_BYTES = 52
+                        mask_delta lengths maps map_count colors_offset above_row bends scene blocks grid_h].freeze
+            RECORD_BYTES = 50
             IN_BLOCKS = 1
             TURNS_IN_BLOCKS = 2
             NO_TILE = 0xFFFF
@@ -110,47 +109,43 @@ module VBlank
             RUN_WORDS = ["rt scenery run list", "rt scenery run item", "rt scenery run byte", "rt scenery run pixels",
                          "rt scenery run mask", "rt scenery run left", "rt scenery run entry", "rt scenery run header"].freeze
 
-            # A background's place in the data segment: its scroll, whether it shows from its
-            # corner, the place the view was last built showing it from, and whether it has been put
-            # up; for a status bar, whether it covers the sprites (Reference @bar_covers); and
-            # whether it is held to a box (`box_background`), and the box, its left, top, right and
-            # bottom, kept to the screen (Reference#screen_box).
+            # A background's place in the data segment: its scroll, the place the view was last
+            # built showing it from, and whether it has been put up; for a status bar, whether it
+            # covers the sprites (Reference @bar_covers); and whether it is held to a box
+            # (`box_background`), and the box, its left, top, right and bottom, kept to the screen
+            # (Reference#screen_box).
             #
-            # A STATUS BAR'S TOP is kept as its scroll: it is shown from the map's top-left corner, that many rows down
-            # the screen, so its scroll is nought across and its top less than nought down (`place_bar`), and it is
-            # placed, shown from its corner and built into the view as a scroll is.
-            STATE_BYTES = 68
+            # A STATUS BAR'S TOP is kept as its scroll: it is shown from the map's top-left corner,
+            # that many rows down the screen, so its scroll is nought across and its top less than
+            # nought down (`place_bar`), and it is placed and built into the view as a scroll is.
+            STATE_BYTES = 64
             # The backgrounds the view holds (#emit_unless_showing): +scene_at+ is where the number
             # of the scene up is kept, or nil in a game with no scenes, and +up_only+ whether only
             # those put up are held.
             Showing = Data.define(:scene_at, :up_only)
             SCROLL_X = 0
             SCROLL_Y = 4
-            FROM_CORNER = 8
-            BUILT_X = 12
-            BUILT_Y = 16
-            SHOWN = 20
-            COVERS = 24
-            BOXED = 28
-            BOX_LEFT = 32
-            BOX_TOP = 36
-            BOX_RIGHT = 40
-            BOX_BOTTOM = 44
+            BUILT_X = 8
+            BUILT_Y = 12
+            SHOWN = 16
+            COVERS = 20
+            BOXED = 24
+            BOX_LEFT = 28
+            BOX_TOP = 32
+            BOX_RIGHT = 36
+            BOX_BOTTOM = 40
             # A BACKGROUND THAT TURNS OR RESIZES (`affine_background`, Reference @bg_affine): whether it has ever been
             # turned, which it stays, its angle and size as the game last gave them, and the point of the screen it
             # turns about. Its scroll is where its map is moved from the screen's corner, which its turn sets.
-            TURNED = 48
-            ANGLE = 52
-            SIZE = 56
-            PIVOT_X = 60
-            PIVOT_Y = 64
+            TURNED = 44
+            ANGLE = 48
+            SIZE = 52
+            PIVOT_X = 56
+            PIVOT_Y = 60
             STATES = "rt scenery states"
 
             OWED = "rt scenery owed" # the view must be built again before it is next shown
-            EXPIRED = "rt scenery corners expired" # the pass that put backgrounds up has ended
-            ANY_FROM_CORNER = "rt scenery any from corner"
             UP = "rt scenery up" # anything has been put up, so a new backdrop builds the view again
-            PLACING = "rt scenery placing" # the end of a pass is placing the frame's writes
             BACKDROP = "rt scenery backdrop" # the palette entry wherever nothing is drawn
             # 1 while the picture is the view as last built, with nothing stamped or filled over it since, and the
             # backdrop it was built over.
@@ -233,7 +228,7 @@ module VBlank
             BLOCK_WORDS = [BLOCK, TALL, LAY_RECORD, LAY_LEFT, LAY_RIGHT, LAY_TOP, LAY_BOTTOM, LAY_PY, LAY_WIDE, LAY_OPEN,
                            LAY_SCRATCH].freeze
 
-            WORDS = [OWED, EXPIRED, ANY_FROM_CORNER, UP, PLACING, BACKDROP, BUILT, BUILT_BACKDROP, ROW_BEGIN, ROW_END, ROW_OFFSET,
+            WORDS = [OWED, UP, BACKDROP, BUILT, BUILT_BACKDROP, ROW_BEGIN, ROW_END, ROW_OFFSET,
                      TILE_W, MIXED, MASK_DELTA, COLORS_OFFSET, WRAPS, OFF_X,
                      PY, MY, ROUND, SCROLL_SHOWN_X, SCROLL_SHOWN_Y, CLIP_LEFT, CLIP_TOP, CLIP_RIGHT, CLIP_BOTTOM,
                      SCENERY_ROWS, BAR_RECORD, ALONE_ROW, ALONE_RECORD, BAR_SHOWN, ALONE_SHOWN, TOOK_DOWN, SCREEN_KIND, BEND_ROW,
@@ -298,12 +293,9 @@ module VBlank
             def at(memory, name, size = 32) = X86.mem(nil, memory[name], size: size)
 
             # rt_scenery_request: the view owed. rt_scenery_paint_owed: the view built if it is
-            # owed. Either way the corners of a pass that has ended go first
-            # (Reference#forget_expired_corners). rt_scenery_frame_ended: the pass that put anything
-            # up has ended (Reference#advance_frame). rt_scenery_put_up, with SI at the background's
-            # record and BX at its STATE: it shows from its corner, and on a screen of tiles the
-            # view is owed, while a painted screen has it stamped. rt_scenery_scroll: EAX and ECX
-            # the background's new place, with BX at its STATE.
+            # owed. rt_scenery_put_up, with SI at the background's record and BX at its STATE: on a
+            # screen of tiles the view is owed, while a painted screen has it stamped.
+            # rt_scenery_scroll: EAX and ECX the background's new place, with BX at its STATE.
             #
             # A background put up again shows its cells as they are now, and a change held for it is
             # forgotten (Reference#put_up_background): it was made to the cells the put-up shows.
@@ -317,31 +309,16 @@ module VBlank
                 asm.cmp(word.call(SCREEN_KIND), PAINTED)
                 asm.je("rt_scenery_request_done") # a painted screen is up: it is left as the game paints it
               end
-              asm.call("rt_scenery_forget_corners")
               asm.mov(word.call(OWED), 1)
               asm.label("rt_scenery_request_done")
               asm.ret
 
               asm.label("rt_scenery_paint_owed")
               asm.cmp(word.call(OWED), 0)
-              asm.je("rt_scenery_forget_corners")
+              asm.je("rt_scenery_painted")
               asm.mov(word.call(OWED), 0)
               asm.call("rt_scenery_view")
-
-              asm.label("rt_scenery_forget_corners")
-              asm.cmp(word.call(EXPIRED), 0)
-              asm.je("rt_scenery_corners_kept")
-              asm.mov(word.call(EXPIRED), 0)
-              asm.mov(word.call(ANY_FROM_CORNER), 0)
-              backgrounds.times { |number| asm.mov(X86.mem(nil, state_at(memory, number) + FROM_CORNER, size: 32), 0) }
-              asm.label("rt_scenery_corners_kept")
-              asm.ret
-
-              asm.label("rt_scenery_frame_ended")
-              asm.cmp(word.call(ANY_FROM_CORNER), 0)
-              asm.je("rt_scenery_frame_ended_done")
-              asm.mov(word.call(EXPIRED), 1)
-              asm.label("rt_scenery_frame_ended_done")
+              asm.label("rt_scenery_painted")
               asm.ret
 
               # rt_scenery_put_up_built: put up, and built into the view rather than stamped, for a status bar and a
@@ -379,10 +356,7 @@ module VBlank
                 asm.call("rt_scenery_forget_held")
                 asm.pop(:bx)
               end
-              asm.call("rt_scenery_forget_corners")
-              asm.mov(X86.mem(:bx, FROM_CORNER, size: 32), 1)
               asm.mov(X86.mem(:bx, SHOWN, size: 32), 1)
-              asm.mov(word.call(ANY_FROM_CORNER), 1)
               asm.mov(word.call(UP), 1)
               asm.mov(word.call(BUILT), 0)
               asm.ret
@@ -390,11 +364,6 @@ module VBlank
               asm.label("rt_scenery_scroll")
               asm.mov(X86.mem(:bx, SCROLL_X, size: 32), :eax)
               asm.mov(X86.mem(:bx, SCROLL_Y, size: 32), :ecx)
-              # A scroll written as the pass ends, where the console places it, leaves a background put up in
-              # that pass showing from its corner.
-              asm.cmp(word.call(PLACING), 0)
-              asm.jne("rt_scenery_request")
-              asm.mov(X86.mem(:bx, FROM_CORNER, size: 32), 0)
               asm.jmp("rt_scenery_request")
             end
 
@@ -721,13 +690,8 @@ module VBlank
               backgrounds.times do |number|
                 state = ->(part) { X86.mem(nil, state_at(memory, number) + part, size: 32) }
                 kept = "rt_scenery_view_#{number}_kept"
-                asm.xor(:eax, :eax)
-                asm.xor(:ecx, :ecx)
-                asm.cmp(state.call(FROM_CORNER), 0)
-                asm.jne("rt_scenery_view_#{number}_shown")
                 asm.mov(:eax, state.call(SCROLL_X))
                 asm.mov(:ecx, state.call(SCROLL_Y))
-                asm.label("rt_scenery_view_#{number}_shown")
                 asm.cmp(:eax, state.call(BUILT_X))
                 asm.jne("rt_scenery_view_build")
                 asm.cmp(:ecx, state.call(BUILT_Y))
@@ -809,9 +773,10 @@ module VBlank
               asm.mov(at(memory, CLIP_BOTTOM), bottom)
             end
 
-            # A status bar first (Reference#repaint_view): the one showing, from its top to the screen's bottom, and
-            # the rows above its top are where the backgrounds are seen. Its top is where it was declared while it
-            # shows from its corner, and where it was last placed after.
+            # A status bar first (Reference#repaint_view): the one showing, from its top to the
+            # screen's bottom, and the rows above its top are where the backgrounds are seen. Its
+            # top is where it was last placed, which is where it was declared until the game moves
+            # it.
             def emit_view_bar(asm, memory, bars, showing)
               asm.mov(at(memory, SCENERY_ROWS), memory.screen.height)
               asm.mov(at(memory, BAR_RECORD, 16), 0)
@@ -820,7 +785,7 @@ module VBlank
                 asm.mov(:si, record)
                 asm.mov(:bx, X86.mem(:si, field(:state), seg: :gs, size: 16))
                 emit_unless_showing(asm, showing, down)
-                emit_bar_top(asm, "rt_scenery_view_bar_#{nth}")
+                emit_bar_top(asm)
                 asm.mov(at(memory, SCENERY_ROWS), :eax)
                 asm.mov(at(memory, BAR_RECORD, 16), :si)
                 emit_clip_rows(asm, memory, :eax, memory.screen.height)
@@ -829,13 +794,9 @@ module VBlank
               end
             end
 
-            # EAX the top of the status bar whose record SI is at and whose STATE BX is at, as shown now.
-            def emit_bar_top(asm, tag)
-              asm.movsx(:eax, X86.mem(:si, field(:corner_y), seg: :gs, size: 16))
-              asm.cmp(X86.mem(:bx, FROM_CORNER, size: 32), 0)
-              asm.jne("#{tag}_top")
+            # EAX the top of the status bar whose STATE BX is at.
+            def emit_bar_top(asm)
               asm.mov(:eax, X86.mem(:bx, SCROLL_Y, size: 32))
-              asm.label("#{tag}_top")
               asm.neg(:eax)
             end
 
@@ -1291,8 +1252,9 @@ module VBlank
               asm.label(done)
             end
 
-            # rt_scenery_window, with SI at a background's record and GS at the art: its window painted where it is
-            # scrolled to, or from its corner (Reference#paint_background_window, #paint_streamed_background_window).
+            # rt_scenery_window, with SI at a background's record and GS at the art: its window
+            # painted where it is scrolled to (Reference#paint_background_window,
+            # #paint_streamed_background_window).
             def emit_window(asm, memory, turned = [])
               word = ->(name) { at(memory, name) }
               record = ->(name) { X86.mem(:si, field(name), seg: :gs, size: 16) }
@@ -1305,13 +1267,8 @@ module VBlank
                 asm.jne(turned_label(background))
                 asm.label("rt_scenery_window_not_#{background.record}")
               end
-              asm.xor(:eax, :eax)
-              asm.movsx(:ecx, record.call(:corner_y))
-              asm.cmp(X86.mem(:bx, FROM_CORNER, size: 32), 0)
-              asm.jne("rt_scenery_window_placed")
               asm.mov(:eax, X86.mem(:bx, SCROLL_X, size: 32))
               asm.mov(:ecx, X86.mem(:bx, SCROLL_Y, size: 32))
-              asm.label("rt_scenery_window_placed")
               asm.mov(X86.mem(:bx, BUILT_X, size: 32), :eax)
               asm.mov(X86.mem(:bx, BUILT_Y, size: 32), :ecx)
               asm.mov(word.call(SCROLL_SHOWN_X), :eax)

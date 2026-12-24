@@ -46,7 +46,7 @@ module VBlank
           MOST_SEE_THROUGH = 16 # the most see-through layers a screen has
 
           # How many numbers a runtime writes for one of each thing below: the runtimes' layouts.
-          BACKGROUND_NUMBERS = 21 # one background in "tiled.backgrounds"
+          BACKGROUND_NUMBERS = 20 # one background in "tiled.backgrounds"
           PLACED_SPRITE_NUMBERS = 12 # one sprite in "sprites.drawing" and "sprites.kept"
           LOUDNESS_NUMBERS = 4 # a voice's loudness: now, samples a step holds, samples left, swelling
           SOUND_NUMBERS = 3 + 4 + 5 # the sound's carry, slide clock and waveform, a speaker for each of four voices, the blanks so far, the game's own sounds kept, the samples to the frame sequencer's next tick, and the frame's samples and how many of them the voices have made
@@ -91,10 +91,10 @@ module VBlank
             Field.new(name: "save.memory", count: :save_size, with_save_memory: true),
             Field.new(name: "save.wiping", count: 1, with_save_memory: true),
             # The pages drawn into, shown and painted (first, second, or 2 the scenery), whether the
-            # display is held, a frame begun, the kind of screen, a rebuild owed and skipped, the picture
-            # touched, the backdrop, the scene shown, the scenery kept, a sprite being painted, the
-            # pass's end placing writes, the window's corner, and a mixed cell's two shares.
-            Field.new(name: "screen", count: 18),
+            # display is held, a frame begun, the kind of screen, a rebuild owed and skipped, the
+            # picture touched, the backdrop, the scene shown, the scenery kept, a sprite being
+            # painted, the window's corner, and a mixed cell's two shares.
+            Field.new(name: "screen", count: 17),
             # How much of the top left of the picture the window shows, across and down (rg_screen_show_size).
             Field.new(name: "screen.shown_size", count: 2, with_screen_of_its_own: true),
             Field.new(name: "screen.page.first", count: :screen_cells),
@@ -120,14 +120,13 @@ module VBlank
             Field.new(name: "fades", count: 16, feature: :fades),
             # The size of the blocks things are painted in, and of those a painted screen is read in.
             Field.new(name: "pixelation", count: 2, feature: :pixelation),
-            # Whether backgrounds are shown from their corners this pass and whether that pass has
-            # ended, how many times scenery has been put up, and how many tile changes wait.
-            Field.new(name: "tiled", count: 4, feature: :tiled),
+            # How many times scenery has been put up, and how many tile changes wait.
+            Field.new(name: "tiled", count: 2, feature: :tiled),
             Field.new(name: "tiled.shown", count: :scenery_put_up, feature: :tiled), # each background put up, in order
             Field.new(name: "tiled.held", count: :held_tiles, feature: :tiled), # background, column, row, tile
-            # For each background, what its name keeps: whether it has its own cells, the map they copy
-            # and the background whose map it is, the scroll, shown from its corner, the colours
-            # named, the box, the turn, the status bar's place, covering the sprites, and bends kept.
+            # For each background, what its name keeps: whether it has its own cells, the map they
+            # copy and the background whose map it is, the scroll, the colours named, the box, the
+            # turn, the status bar's place, covering the sprites, and bends kept.
             Field.new(name: "tiled.backgrounds", count: :backgrounds, feature: :tiled),
             Field.new(name: "tiled.cells", count: :own_cells, feature: :tiled), # each own copy of a map, in turn
             Field.new(name: "tiled.bends", count: :bent_lines, feature: :tiled), # a screen's lines for each bend worked out

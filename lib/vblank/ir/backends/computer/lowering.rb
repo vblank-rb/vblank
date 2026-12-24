@@ -617,23 +617,12 @@ module VBlank
           # Reference.defers_repaint?, which this asks rather than keeping a copy of the rule).
           def body_of(node) = statements_of(node.children)
 
-          # The same for a list of statements. +order+ is the game loop they are a pass of
-          # (IR::Frames::ConsoleLoop), whose writes placed at the end of the pass are lowered as
-          # placed there (#wrapped_for_pass_end).
-          def statements_of(children, order: nil)
+          # The same for a list of statements.
+          def statements_of(children)
             children.flat_map do |child|
               paint = Reference.defers_repaint?(child) ? [] : [eval_call("rg_screen_paint_owed_rebuild")]
-              lowered = lower(child)
-              lowered = wrapped_for_pass_end(lowered) if order&.placed?(child)
-              [*source_comment(child), *paint, *lowered]
+              [*source_comment(child), *paint, *lower(child)]
             end
-          end
-
-          # +statements+ run as the end of a pass places the frame's scroll and status bars
-          # (Reference#exec_in_loop): a background the pass put up still shows from its corner.
-          def wrapped_for_pass_end(statements)
-            [eval_call("rg_screen_placing_at_pass_end", Statements::Int.new(1)), *statements,
-             eval_call("rg_screen_placing_at_pass_end", Statements::Int.new(0))]
           end
 
           # Where in the game a statement was written, for a person reading what was built. The file
@@ -692,7 +681,7 @@ module VBlank
             order = console_loop(node)
             running = loops_ending_passes.any? ? [Statements::Assign.new(running_loop_variable, Statements::Int.new((loops_ending_passes.index(node) || -1) + 1))] : []
             [*statements_of(order.before), *running, *loop_begun_calls,
-             Statements::While.new(condition: Statements::Int.new(1), body: statements_of(order.each_time, order: order))]
+             Statements::While.new(condition: Statements::Int.new(1), body: statements_of(order.each_time))]
           end
 
           def console_loop(node)
@@ -803,7 +792,7 @@ module VBlank
             ends = loops_ending_passes.each_with_index.map do |ending, i|
               order = console_loop(ending)
               Statements::If.new(condition: call("rg_eq", running_loop_variable, Statements::Int.new(i + 1)),
-                        body: statements_of(order.pass_end, order: order))
+                        body: statements_of(order.pass_end))
             end
             [*ends, eval_call("rg_halt")]
           end

@@ -869,6 +869,7 @@ module VBlank
       refuse_nested_game_loop!
       refuse_wait_in_per_frame_routines!
       note_waits_every_pass
+      finalize_places_at_wait # before the boot sets, which it has nothing to do with
       emit_boot_inits
       drop_checks_known_to_pass # before the copies a check read go, so a check on a copy is still seen
       drop_unread_pass_locals # after the boot sets join the program, and after the copies a local fed
@@ -2663,12 +2664,51 @@ module VBlank
     # each line, so a bar moved while it draws would split the picture. Every bar has one, moved
     # or not, since its top is a variable (see Tiled#status_bar).
     def finalize_status_bars
+      # A bar the game moves goes up at the row it moved it to (IR::SceneHandover#writes_on_put_up).
+      moved = @inline_bar_nodes.map(&:name)
+      @program.walk.each { |node| node.bar_moved = true if node.kind == :background && moved.include?(node.name) }
       write_between_frames(@inline_bar_nodes, backgrounds_that { |background| background.node.bar? }) do |name, background|
         covers = @bars_covering[name]
         while_any_scene_up(background.scene_gates,
                            Build.place_bar(name, top: Build.var_ref(IR::Nodes::Background.bar_top_var(name)),
                                                  covers: covers && Build.var_ref(covers)))
       end
+    end
+
+    # On a console whose picture shows the pass before, a background put up in a pass shows the
+    # place it had at the last wait, not one the game has moved it to since
+    # (IR::SceneHandover#writes_on_put_up). So that place is copied after every wait, for each
+    # background the game moves that can go up once the game loop runs. A number beside the copies
+    # says that no wait has ended yet, and until one has, a put-up takes the place as it is.
+    #
+    # Must not ask whether the game moves it ahead of its put-up: that takes every way a program
+    # can run, and a way missed is a wrong picture with no error.
+    def finalize_places_at_wait
+      return if @console.sprites_placed_before_wait || @frame_boundaries.empty?
+
+      handover = IR::SceneHandover.of(@program)
+      again = handover.names_put_up_after_setup
+      kept = @program.walk.select do |node|
+        node.kind == :background && again.include?(node.name) && !handover.place_writes(node).empty?
+      end
+      return if kept.empty?
+
+      kept.each { |node| node.keeps_place_at_wait = true }
+      copies = kept.uniq(&:name).flat_map { |node| handover.place_writes(node) }
+                   .each_with_object({}) { |write, all| all.merge!(places_at_wait_copied(write)) }
+      not_waited = IR::Nodes::Background::NOT_WAITED_VAR
+      at_boot(Build.set(not_waited, Build.int(1)))
+      copies[not_waited] = Build.int(0)
+      copies.each_key { |var| ensure_var(var) }
+      write_between_frames([], copies) { |var, number| Build.set(var, number.copy) }
+    end
+
+    # The variables that hold +write+'s place at a wait, each with the number it copies.
+    def places_at_wait_copied(write)
+      return { IR::Nodes::Background.bar_top_at_wait_var(write.name) => write.top } if write.kind == :place_bar
+
+      x, y = IR::Nodes::Background.scroll_at_wait_vars(write.name)
+      { x => write.x, y => write.y }
     end
 
     # Show the box each background is held to, in the gap between frames, gated to its scene, for

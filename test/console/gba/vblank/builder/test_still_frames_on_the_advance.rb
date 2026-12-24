@@ -61,10 +61,10 @@ class TestStillFramesOnTheAdvance < Minitest::Test
     assert_equal RED, shown_at_the_end(prog)
   end
 
-  # A scene that comes back puts both its backgrounds up again, each shown from its corner for the
-  # pass it arrives in. The first is scrolled again every frame. The second was scrolled once, the
-  # first time, and nothing says it again: it is the corners going that move it to where it was
-  # scrolled, with no scroll said and no sprite moved to ask for the picture.
+  # A scene that comes back puts both its backgrounds up again, each at the scroll the game holds
+  # for it. The first is scrolled again every frame. The second was scrolled once, the first time,
+  # and nothing says it again: the put-up alone shows it there, with no scroll said and no sprite
+  # moved to ask for the picture.
   def test_a_scene_coming_back_on_a_still_screen_shows_a_background_nobody_scrolls_again
     prog = still_game do
       state = var :state, 0
@@ -283,7 +283,7 @@ class TestStillFramesOnTheAdvance < Minitest::Test
     assert_equal [WHITE, BLUE], [screen.pixel(*BALL_PIXEL), screen.pixel(*CELL_PIXEL)]
   end
 
-  # Taking a scene's scenery down lays what stays up back from its corner. With no sprite up
+  # Taking a scene's scenery down builds the picture again from what stays up. With no sprite up
   # nothing else asks, and the scroll said next is the number already stored.
   def test_scenery_left_by_a_scene_going_shows_where_it_is_scrolled
     prog = still_game do |ball|

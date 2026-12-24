@@ -58,12 +58,6 @@ module VBlank
           # That screen took the place of one of another kind, which went with what was up on it.
           Hook.new(name: :screen_crossed, way: :each, params: %i[new_kind],
                    c_signature: "static void rg_hook_screen_crossed(int32_t new_kind)"),
-          # A frame boundary is reached, before the pages trade places (Reference#advance_frame).
-          Hook.new(name: :frame_ended, way: :each, c_signature: "static void rg_hook_frame_ended(void)"),
-          # A rebuild of the whole view is asked for (Reference#request_repaint).
-          Hook.new(name: :repaint_requested, way: :each, c_signature: "static void rg_hook_repaint_requested(void)"),
-          # An owed rebuild was painted, or none was owed (Reference#paint_owed_repaint).
-          Hook.new(name: :rebuild_checked, way: :each, c_signature: "static void rg_hook_rebuild_checked(void)"),
           # The rebuild has cleared the picture to the backdrop, and paints nothing else yet.
           Hook.new(name: :repaint_began, way: :each, c_signature: "static void rg_hook_repaint_began(void)"),
           # The rebuild is at one level of the stack, before that level's sprites.

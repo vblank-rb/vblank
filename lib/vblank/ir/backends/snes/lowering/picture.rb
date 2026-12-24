@@ -1698,8 +1698,9 @@ module VBlank
             # A tiled screen is the one the console is set up for at power-on.
             def emit_screen(_node) = nil
 
-            # Reference#exec_background: put up, showing from its corner (Reference#put_up_background).
-            # A scene's own goes up as the scene takes over instead (#emit_scene_arrival).
+            # Reference#exec_background: put up, where the game has it scrolled
+            # (Reference#put_up_background). A scene's own goes up as the scene takes over instead
+            # (#emit_scene_arrival).
             def emit_background(node)
               return if @handover.on_arrival?(node)
 
@@ -1708,8 +1709,10 @@ module VBlank
               emit_bar_beside(node)
             end
 
-            # +keeps_cells+ puts it up keeping the cells its layer holds: nothing is copied, and the view goes
-            # back to the corner as rt_background_put_up puts it there. Otherwise its declared map is copied.
+            # +keeps_cells+ puts it up keeping the cells its layer holds: nothing is copied, and the
+            # view goes to the corner as rt_background_put_up leaves it. Otherwise its declared map
+            # is copied. Either way it is then scrolled to where the game has it
+            # (SceneryWrites#emit_writes_on_put_up).
             def emit_put_up(bg, keeps_cells: false)
               if keeps_cells
                 runtime_call("rt_background_scroll", [Build.int(layer_of(bg)), Build.int(0), Build.int(0)])
@@ -1719,8 +1722,9 @@ module VBlank
                 emit_area_up(bg, area_key(bg, 0), colors_always: true) if bg.several_sets?
                 runtime_call("rt_background_put_up", [Build.int(layer_of(bg)), Build.int(grid_of(bg, 0).number), Build.int(1)])
               end
-              # A status bar put up shows from the top it was declared with (Reference#bar_top_shown), and
-              # covers sprites as that bar was last set to (IR::SceneHandover#bar_covers_on_put_up).
+              # A status bar is placed at the top it was declared with, which the writes below move
+              # to the row the game keeps where it has moved it, and covers sprites as that bar was
+              # last set to (IR::SceneHandover#bar_covers_on_put_up).
               if bg.bar?
                 runtime_call("rt_bar_place", [Build.int(layer_of(bg)), Build.int(bg.bar_top)])
                 covers = @handover.bar_covers_on_put_up(bg)
@@ -1730,16 +1734,11 @@ module VBlank
                 alone = @alone_flag_in_line_table ? [Build.int(bg.shown_above_row)] : []
                 runtime_call("rt_background_held_above", [Build.int(layer_of(bg)), Build.int(bg.above_row), *alone])
               end
-              [corner_note(layer_of(bg)), (bar_note if bg.bar?)].compact.each { |note| statement(Build.set(note, 1)) }
+              emit_writes_on_put_up(bg)
             end
 
             # The two layers a background can be on.
             LAYERS = [0, 1].freeze
-
-            # Every layer a background goes up on, the third among them where the game has one: those a put-up
-            # holds at its corner through its pass (SceneryWrites#keep_corner_notes). A status bar's top is held
-            # by a note of its own, since a bar is placed by its top rather than its layer's view.
-            def corner_layers = @third_layer ? [*LAYERS, THIRD_LAYER] : LAYERS
 
             # Which of the two layers each background is on (#assign_background_layers). A scene's own
             # scenery is in front of the scenery every screen shows, as the interpreter paints it over
@@ -1953,10 +1952,10 @@ module VBlank
             def layer_of(bg) = @layers.fetch(bg) { raise LoweringError, "the background #{bg.name.inspect} is on no layer" }
 
             # A scene taking over (Lowering#emit_scene): the tiles its scenery and its sprites paint
-            # from lists copied in again, as each list is now; what it shows of its own goes up from
-            # its corner, as declared, with every map it chooses back at the first; and the layers its
-            # own scenery does not use, which the scene before may have used, come down
-            # (IR::SceneHandover). The scenery every screen shows stays as it is.
+            # from lists copied in again, as each list is now; what it shows of its own goes up as
+            # declared, then where the game has it scrolled, with every map it chooses back at the
+            # first; and the layers its own scenery does not use, which the scene before may have
+            # used, come down (IR::SceneHandover). The scenery every screen shows stays as it is.
             def emit_scene_arrival(scene)
               return if painted?
 
@@ -2051,9 +2050,7 @@ module VBlank
             def emit_scroll_background(node) = for_background(node) { |bg| emit_scroll_background_on(node, bg) }
 
             def emit_scroll_background_on(node, bg)
-              emit_unless_put_up(node, corner_note(layer_of(bg))) do
-                runtime_call("rt_background_scroll", [Build.int(layer_of(bg)), node.x, node.y])
-              end
+              runtime_call("rt_background_scroll", [Build.int(layer_of(bg)), node.x, node.y])
             end
 
             # Reference#exec_set_tile_block: its cells one by one, as its children write them.
@@ -2282,9 +2279,11 @@ module VBlank
                 next unless bg.bar?
 
                 runtime_call("rt_bar_covers", [node.covers]) if node.covers
-                emit_unless_put_up(node, bar_note) { runtime_call("rt_bar_place", [Build.int(layer_of(bg)), node.top]) }
+                emit_bar_placed_on(node, bg)
               end
             end
+
+            def emit_bar_placed_on(node, bar) = runtime_call("rt_bar_place", [Build.int(layer_of(bar)), node.top])
 
             # Reference#exec_box_background: the background held to the part of its box on the screen
             # (Reference#screen_box), or shown everywhere, from the next blank on

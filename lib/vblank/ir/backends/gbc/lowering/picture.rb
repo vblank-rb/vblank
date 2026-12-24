@@ -1214,10 +1214,13 @@ module VBlank
               end
             end
 
+            # The Color's one background layer, numbered for SceneryWrites#emit_put_up_keeping_cells
+            BACKGROUND_LAYER = 0
+
             # A background goes up as its grid, or as a map bigger than the grid (Runtime::BigMaps),
-            # unscrolled every time, even when its grid is up already: a background put up again
-            # on every pass, after the game has set where its view sits, shows from its corner on
-            # every frame (Runtime::Picture's rt_background_put_up_unscrolled).
+            # with the view at its corner even when its grid is up already (Runtime::Picture's
+            # rt_background_put_up_unscrolled), and then where the game has it scrolled
+            # (#emit_writes_on_put_up).
             #
             # +again+ for a line that can run more than once (#put_up_again?): the cells the game changed stay,
             # through rt_background_put_up_kept, or for a big map the game changes, its copy in memory
@@ -1243,7 +1246,7 @@ module VBlank
               else
                 runtime_call("rt_background_put_up_unscrolled", [Build.int(grid_of(bg))])
               end
-              note_put_up(corner_note(BACKGROUND_LAYER))
+              emit_writes_on_put_up(bg)
             end
 
             # A background of several maps put up again keeps the map the game handed it, as the interpreter keeps
@@ -1333,7 +1336,7 @@ module VBlank
               end
               covers = @handover.bar_covers_on_put_up(bar)
               emit_store_bar_covers(covers) if covers && bar_covers_sprites?
-              note_put_up(bar_note)
+              emit_writes_on_put_up(bar)
             end
 
             # Reference#exec_place_bar.
@@ -1341,8 +1344,11 @@ module VBlank
               return unless declared_background!(node).bar? # one that is not a status bar has no top to place
 
               emit_store_bar_covers(node.covers) if node.covers
-              emit_unless_put_up(node, bar_note) { runtime_call("rt_place_bar", [node.top]) }
+              emit_bar_placed_on(node, nil)
             end
+
+            # The window's top row (there is one window, whichever bar it shows).
+            def emit_bar_placed_on(node, _bar) = runtime_call("rt_place_bar", [node.top])
 
             # The runtime's one setting for whether the bar shown covers sprites, set to +covers+.
             def emit_store_bar_covers(covers)
@@ -1352,8 +1358,11 @@ module VBlank
 
             def emit_scroll_background(node)
               declared_background!(node)
-              emit_unless_put_up(node, corner_note(BACKGROUND_LAYER)) { runtime_call("rt_background_scroll", [node.x, node.y]) }
+              emit_scroll_background_on(node, nil)
             end
+
+            # The one background's view (there is one layer, whichever background it holds).
+            def emit_scroll_background_on(node, _bg) = runtime_call("rt_background_scroll", [node.x, node.y])
 
             def declared_background!(node)
               @backgrounds.fetch(node.name) { raise LoweringError, "#{node.kind} of undeclared background #{node.name.inspect}" }
@@ -2595,17 +2604,6 @@ module VBlank
 
               labels = here.to_h { |name| [name, placings[[name, level]] ||= fresh("place_sprite")] }
               emit_ordered_run(run, labels)
-            end
-
-            # The Color's one background layer, which a put-up holds at its corner through its pass
-            # (SceneryWrites#keep_corner_notes). Its status bar is the window, placed by its top, with a
-            # note of its own.
-            BACKGROUND_LAYER = 0
-
-            # +note+ (SceneryWrites#corner_note or #bar_note, or nil for none) set: the background or bar
-            # was put up this pass.
-            def note_put_up(note)
-              statement(Build.set(note, 1)) if note
             end
 
             # A frame without sprites (`hide_sprites`, Reference#exec_hide_sprites). The pass that

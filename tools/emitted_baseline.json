@@ -70,7 +70,7 @@
       "data": 5044
     },
     "dive": {
-      "code": 58748,
+      "code": 59004,
       "data": 0
     },
     "everywhere": {
@@ -158,7 +158,7 @@
       "data": 0
     },
     "hero@snes": {
-      "code": 52589,
+      "code": 52570,
       "data": 13831
     },
     "jukebox": {
@@ -242,11 +242,11 @@
       "data": 0
     },
     "parallax@genesis": {
-      "code": 3306,
+      "code": 3250,
       "data": 4448
     },
     "parallax@snes": {
-      "code": 4971,
+      "code": 4929,
       "data": 4829
     },
     "piano": {
@@ -303,10 +303,10 @@
     },
     "scoreboard@gbc": {
       "code": 8110,
-      "data": 7408
+      "data": 7232
     },
     "scoreboard@snes": {
-      "code": 5677,
+      "code": 5620,
       "data": 4908
     },
     "scroll": {
@@ -315,14 +315,14 @@
     },
     "scroll@gbc": {
       "code": 7868,
-      "data": 10832
+      "data": 10752
     },
     "scroll@genesis": {
-      "code": 3294,
+      "code": 3258,
       "data": 8472
     },
     "scroll@snes": {
-      "code": 4940,
+      "code": 4911,
       "data": 8851
     },
     "sheet": {

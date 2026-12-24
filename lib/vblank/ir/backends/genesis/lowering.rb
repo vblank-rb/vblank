@@ -322,7 +322,7 @@ module VBlank
             keep_scene_held_sets
             keep_timer_numbers
             keep_column_numbers
-            keep_corner_notes((0...PLANES).to_a, bar: nil) # the Genesis build places no status bar yet
+            keep_bar_shown_early_note
             keep_loop_running
             keep_order_tables
             routines = @called.flat_map do |name|
@@ -1043,7 +1043,6 @@ module VBlank
           def emit_wait_vblank(_node)
             emit_bends_at_wait
             call_routine("rt_wait_vblank")
-            emit_corners_forgotten
             @asm.moveq(0, @asm.d(0))
             @asm.move(:w, runtime_at(Runtime::Frame::FRAMES_TAKEN), @asm.d(0))
             @asm.add(:l, @asm.d(0), var(Frames::COUNT))

@@ -107,46 +107,44 @@ module VBlank
           # Point one layer's hardware at its data: DMA its map into its own screen block,
           # then set its control register (how its pixels are stored, where it counts its
           # tile numbers from, that screen block, and its paint-order priority) and reset
-          # its scroll to the top-left. Drawn once — after that the hardware repaints the
-          # whole layer every frame for free, and composites the layers by priority so
-          # nearer ones sit in front.
+          # its scroll: where the game has it, or the top-left. Drawn once — after that the
+          # hardware repaints the whole layer every frame for free, and composites the layers by
+          # priority so nearer ones sit in front.
           def emit_background_hardware(node)
             bg = @layout.screen.declared_background(node)
             emit_forget_held_tiles(node, bg)
             return emit_affine_background_hardware(bg) if bg.affine
 
-            # A map brought in a strip at a time is put up as its first map, filled round the
-            # top-left corner (see MapStreaming). The corner, and not wherever the game last
-            # put the view: the scroll is put back to the corner a few lines down, and that
-            # is what the display shows until the gap after this pass, when the game's own
-            # place for the view is written and the cells round that are brought in. Filled
-            # round the place the view was left, a scene coming back showed that place's
-            # cells at the corner for a frame.
+            # What the layer is told beyond how it was declared: the scroll the game holds, and a
+            # moved status bar's row (IR::SceneHandover#writes_on_put_up).
+            writes = @layout.screen.handover.writes_on_put_up(node)
+            scroll = writes.find { |write| write.kind == :scroll_background }
+            # A map brought in a strip at a time is put up as its first map (see MapStreaming),
+            # filled round the place the layer is about to be scrolled to.
             if bg.stream
               @emitter.emit_number(ACC, 0)
               @primitives.store_var(ACC, IR::Nodes::Background.stream_vars(node.name).first)
               # A map the game changes goes up as declared, copied again (MapStreaming#emit_kept_map_source).
               emit_kept_map_forgotten(bg.stream) if bg.stream.kept
-              emit_stream_fill(bg, at_corner: true)
+              emit_stream_fill(bg, at: scroll && [scroll.x, scroll.y])
             else
               @uploads.emit_dma_blob(bg.map, VRAM_START + (bg.screen_block * SCREENBLOCK_BYTES), bg.map_units)
             end
             depth = bg.small ? 0 : BG_256_COLOR # a small layer's tiles each name their own bank
             @emitter.write_reg16(BG_CNT_REGS[bg.bg], bg.priority | bg.in_blocks | depth | (bg.char_base << CHAR_BASE_SHIFT) |
                                             (bg.screen_block << 8) | bg.size)
-            # Start unscrolled. A bent one's sideways place is its table's on every line, so its
-            # rows are put back to the corner there instead.
+            # A layer nothing scrolls starts at its map's corner. A bent one's sideways place is its
+            # table's on every line, so its rows are set there instead.
             # In a border the corner is the game's screen's, so the layer is scrolled by it (see
             # BorderSprites).
             if @raster.bent_from_table?(node.name)
-              @raster.emit_bend_put_up(node.name)
-            else
+              @raster.emit_bend_put_up(node.name, scroll: scroll)
+            elsif !scroll
               @emitter.write_reg16(BG_HOFS_REGS[bg.bg], unscrolled(:x))
             end
-            @emitter.write_reg16(BG_VOFS_REGS[bg.bg], unscrolled(:y))
-            # ...and a status bar starts at the row it was declared with, until the gap after
-            # this pass places it where the game sets (Reference#bar_top_shown).
+            @emitter.write_reg16(BG_VOFS_REGS[bg.bg], unscrolled(:y)) unless scroll
             emit_bar_registers(bg, top: node.bar_top) if node.bar?
+            writes.each { |write| @lowering.statement(write) }
           end
 
           # Put a status bar's top at a row (Reference#exec_place_bar), kept between 0 and the

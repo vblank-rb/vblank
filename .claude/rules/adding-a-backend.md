@@ -102,7 +102,7 @@ writing an instruction is shared, because two copies of a decision drift apart:
 
 - `Backends::LoweringPlan` — what a run reaches, the numbers timers and scenes are known by, how
   each table is kept, constant folding, the game loop in the console's order and which of its writes
-  are placed at the end of a pass (`placed_at_pass_end?`), which lists are made before anything can
+  are placed at the end of a pass, which lists are made before anything can
   read or write them (`lists_made_before_use`, the only lists whose index test a lowering may leave
   out or hold to the capacity), and the refusals
   every console makes alike, in one order (`refuse_unbuildable!`: a start file, a step only the
@@ -182,14 +182,14 @@ writing an instruction is shared, because two copies of a decision drift apart:
   game loop, which the interpreter shows from the first background put up.
 - `Backends::SceneryWrites` — mixed into the lowering beside `ControlFlow`, written with its hooks: a
   change to a background made to the scene's own declaration of the name, each scene a branch where
-  that is known only as the game runs (`for_background`), and a background put up in a pass held at
-  its corner through it (`keep_corner_notes`, given the console's layers and how its status bar is
-  held; `emit_unless_put_up`; `emit_corners_forgotten`), and a background whose line runs more than
+  that is known only as the game runs (`for_background`), a background that goes up told where the
+  game has it scrolled and a status bar the row it moved it to (`emit_writes_on_put_up`, from
+  `SceneHandover#writes_on_put_up`), and a background whose line runs more than
   once copying its declared map the first time alone, so a later put-up keeps the cells the game
   changed (`emit_put_up_keeping_cells`; the Color tells the two apart in its runtime instead, by the
   grid its layer holds, and puts up the map the game last handed it, read from `choice`), and the bar
   shown early put up beside each background, by a line or a scene's arrival, until it has gone up
-  once, held at no corner (`emit_bar_beside`, `emit_bar_beside_arrival`, `emit_bar_shown_early_noted`
+  once (`emit_bar_beside`, `emit_bar_beside_arrival`, `emit_bar_shown_early_noted`
   for a screen's change; the Advance writes the same in `Drawing#emit_bar_beside`).
 - `Backends::DrawOrderWalk` — a draw order's list read as the interpreter reads it (every entry held,
   a place below nought counted back, one naming no sprite stopping the game), for a list that is not

@@ -721,11 +721,11 @@ module VBlank
 
           # Put this scene's backgrounds up, once, as it takes over.
           #
-          # Pointing a layer at a background sends the whole map into video memory and puts
-          # the layer's scroll back to the top-left corner. That is right the first time and
-          # wrong every time after: a background declared inside a scene has its statement in
-          # that scene's own routine, which runs on every frame the scene is active, so doing
-          # it there undid the scroll the game had asked for and any cell it had changed.
+          # Pointing a layer at a background sends the whole map into video memory, as declared.
+          # That is right as the scene takes over and wrong every time after: a background
+          # declared inside a scene has its statement in that scene's own routine, which runs on
+          # every frame the scene is active, so doing it there undid any cell the game had
+          # changed.
           #
           # Guarded the same way a scene's sprite pictures are, and for the same reason:
           # staying in a scene costs one compare a frame, changing scene costs the setup.
@@ -1071,7 +1071,7 @@ module VBlank
           SENDING_CYCLES_A_BYTE = 2
 
           # A map filled by the processor rather than copied whole: the view of a background whose
-          # map is bigger than video memory keeps, filled round its corner a row at a time
+          # map is bigger than video memory keeps, filled where the view is, a row at a time
           # (MapStreaming). Counted as the block of cells the console keeps for it, each read and
           # written by a few instructions: a fixed eight cycles a cell.
           STREAM_FILL_CYCLES = MapStreaming::STREAM_CELLS * MapStreaming::STREAM_CELLS * 8

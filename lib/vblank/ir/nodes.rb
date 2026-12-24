@@ -109,7 +109,8 @@ module VBlank
                  tile_h: :int, layer: :name, scene: :name, affine: :flag, recolors: :list, palettes: :list,
                  palette_names: :list, sets: :list, set_starts: :list, map_sets: :list, bar_top: :int,
                  above_row: :int, alone: :flag, hides_sprites: :flag, boxed: :name, follows: :name, follows_each: :list, from_file: :file_backgrounds,
-                 in_front: :list, first_color_solid: :flag, shares_colors_with: :name
+                 in_front: :list, first_color_solid: :flag, shares_colors_with: :name, bar_moved: :flag,
+                 keeps_place_at_wait: :flag
 
         # +in_front+, on a background some of whose cells are drawn in front of the sprites (a
         # background from the data pack told `cells_in_front: true`), lists the numbers of its
@@ -126,6 +127,15 @@ module VBlank
         # Boy Color's background palette does, so its tiles' pictures carry the same flag
         # (Nodes::Bitmap). A console whose colour 0 is see-through refuses it
         # (Console::Questions). Absent on every other background.
+
+        # +bar_moved+ is true on a status bar the game moves (`move_to`) or has cover the sprites,
+        # which goes up at the row the game keeps for it rather than the one it was declared with
+        # (IR::SceneHandover#writes_on_put_up). Absent on every other background.
+
+        # +keeps_place_at_wait+ is true on a background the game moves that can go up once the game
+        # loop runs (IR::SceneHandover#names_put_up_after_setup), on a console whose picture shows
+        # the pass before: the place it had at the last wait is kept (.scroll_at_wait_vars,
+        # .bar_top_at_wait_var), and it goes up there. Absent on every other background.
 
         # +shares_colors_with+, on a background told `shares_colors_with:`, names the background it
         # takes the number of: its steps are that one's, kept for the lists its own tiles are drawn
@@ -284,6 +294,18 @@ module VBlank
         # The variable a status bar's top row is kept in, which the gap between frames shows.
         def self.bar_top_var(name) = :"__bar_#{name}_top"
         def self.bar_covers_var(name) = :"__bar_#{name}_covers"
+
+        # The variables a background's scroll, x then y, and a status bar's top row are copied into
+        # as a wait ends (+keeps_place_at_wait+).
+        def self.scroll_at_wait_vars(name) = [:"__bg_#{name}_wait_x", :"__bg_#{name}_wait_y"]
+        def self.bar_top_at_wait_var(name) = :"__bar_#{name}_wait_top"
+
+        # Holds 1 from power on until the first wait ends, and nought from then on: whether those
+        # copies still hold nothing.
+        NOT_WAITED_VAR = :__not_waited
+
+        # Is +var+ one of those copies, or the number that says whether they hold anything?
+        def self.at_wait_var?(var) = var == NOT_WAITED_VAR || var.to_s.match?(/\A__(bg|bar)_.+_wait_(x|y|top)\z/)
 
         # The variables a box a background is held to is kept in: its left, top, width and height
         # in pixels, then whether it is held to the box at all (0 shows it everywhere).

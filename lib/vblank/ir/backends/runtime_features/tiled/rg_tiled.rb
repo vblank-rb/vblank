@@ -105,31 +105,7 @@ def rg_tile_set_now(background)
 end
 
 # Reference#scroll_shown: where a background's window sits on the display now.
-def rg_scroll_shown(background)
-  keeper = rg_keeper_of(background)
-  @rg_from_corner[keeper] ? [0, 0] : @rg_scrolls[keeper]
-end
-
-# Reference#forget_expired_corners. The interpreter builds a picture that is rebuilt whole every
-# frame, so a background that stops being shown from its corner is drawn from its scroll on the
-# next one without anything asking. Here a frame that moved nothing builds nothing, so the corners
-# going is itself a change to the picture, and asks for it.
-def rg_forget_expired_corners
-  return unless @rg_corners_expired
-
-  were_shown_from_corners = @rg_any_from_corner
-  @rg_corners_expired = false
-  @rg_from_corner.fill(false)
-  @rg_any_from_corner = false
-  rg_request_repaint if were_shown_from_corners && rg_rebuilt_whole?
-end
-
-# Reference#mark_from_corner
-def rg_mark_from_corner(background)
-  rg_forget_expired_corners
-  @rg_from_corner[rg_keeper_of(background)] = true
-  @rg_any_from_corner = true
-end
+def rg_scroll_shown(background) = @rg_scrolls[rg_keeper_of(background)]
 
 # Where map number +which+ of a background's own maps starts in @rg_game_maps.
 def rg_map_entry(background, which) = RG_MAP_FIELDS * (rg_background_field(background, RG_BG_FIRST_MAP) + which)
@@ -381,7 +357,9 @@ def rg_background_put_up(background)
   end
   @rg_shown_backgrounds << background
   rg_put_up_early_bar unless rg_painted_screen? || rg_bar?(background)
-  rg_mark_from_corner(background)
+  # A status bar goes up at its declared row, and where the game has moved it the write after moves
+  # it (Reference#put_up_where_game_left_it).
+  @rg_bar_placed[rg_keeper_of(background)] = false if rg_bar?(background)
   @rg_scenery_kept = false
   return rg_request_repaint if !rg_painted_screen? || @rg_turns[rg_keeper_of(background)].turned ||
                                rg_bar?(background) || rg_held_above_row?(background) || rg_bar_showing ||
@@ -418,14 +396,11 @@ end
 # Reference#exec_scroll_background
 # The interpreter builds the view again every time; this builds it again only when the scroll the
 # picture shows is not the one it was built with, so a frame that sets the same scroll again costs
-# nothing. What the picture shows is what rg_scroll_shown answers, which for a background put up
-# this pass is its corner, so a scroll set over a corner is a change even where the number written
-# is the one already stored.
+# nothing.
 def rg_background_scroll(background, x, y)
   keeper = rg_keeper_of(background)
   before = rg_scroll_shown(background)
   @rg_scrolls[keeper] = [x, y]
-  @rg_from_corner[keeper] = false unless @rg_placing_at_pass_end
   after = rg_scroll_shown(background)
   return rg_request_repaint if after[0] != before[0] || after[1] != before[1]
 
@@ -440,7 +415,6 @@ def rg_place_bar(background, top)
   keeper = rg_keeper_of(background)
   @rg_bar_tops[keeper] = rg_clamp_wide(top, 0, RG_SCREEN_HEIGHT)
   @rg_bar_placed[keeper] = true
-  @rg_from_corner[keeper] = false unless @rg_placing_at_pass_end
   rg_request_repaint
 end
 
@@ -474,7 +448,7 @@ end
 def rg_bar_top_shown(bar)
   declared = rg_clamp_wide(rg_background_field(bar, RG_BG_BAR_TOP), 0, RG_SCREEN_HEIGHT)
   keeper = rg_keeper_of(bar)
-  @rg_from_corner[keeper] || !@rg_bar_placed[keeper] ? declared : @rg_bar_tops[keeper]
+  @rg_bar_placed[keeper] ? @rg_bar_tops[keeper] : declared
 end
 
 # Reference#bar_showing: the status bar on screen, or nil.
@@ -1117,13 +1091,11 @@ def rg_tiled_setup
   @rg_shown_backgrounds = []
   # What the game does to a background, kept by the entry that keeps its name (rg_keeper_of): the
   # map its cells hold now, the run's own copy of them and the entry whose map that is (Reference
-  # @bg_maps, kept as [which, cells, of]), its scroll (@bg_scroll), whether it is shown from its
-  # corner this pass (@bg_from_corner), the step of colors the game last named for it, from which
-  # each entry works out the set of its tiles it is drawn from (@bg_colors), and its turn
-  # (@bg_affine).
+  # @bg_maps, kept as [which, cells, of]), its scroll (@bg_scroll), the step of colors the game
+  # last named for it, from which each entry works out the set of its tiles it is drawn from
+  # (@bg_colors), and its turn (@bg_affine).
   @rg_cells_now = Array.new(RG_MAX_BACKGROUNDS) { [0, nil, 0] }
   @rg_scrolls = Array.new(RG_MAX_BACKGROUNDS) { [0, 0] }
-  @rg_from_corner = Array.new(RG_MAX_BACKGROUNDS, false)
   @rg_bar_tops = Array.new(RG_MAX_BACKGROUNDS, 0) # where each status bar was last placed
   @rg_bar_placed = Array.new(RG_MAX_BACKGROUNDS, false) # ...and whether it has been
   # The box each is held to (@bg_box): left, top, and the column and row just past it, kept to the
@@ -1133,8 +1105,6 @@ def rg_tiled_setup
   # @held_tiles), each [background, col, row, tile], in the order the game made them.
   @rg_held_tiles = []
   @rg_bar_covers = Array.new(RG_MAX_BACKGROUNDS, false) # ...and whether it hides the sprites under it
-  @rg_any_from_corner = false
-  @rg_corners_expired = false
   @rg_colors_told = Array.new(RG_MAX_BACKGROUNDS, 0) # one more than the step of colors last named, 0 for none
   @rg_turns = Array.new(RG_MAX_BACKGROUNDS) { RgTurn.new(false, 0, 0, 0, 0) }
   # Bends: the background and line being asked about and the answer, and every line of every bent
@@ -1155,15 +1125,6 @@ def rg_tiled_screen_crossed(new_kind)
     rg_background_put_up(@rg_game_always_up[i])
   end
 end
-
-# The top of Reference#advance_frame: the corners of the backgrounds this pass put up go once its
-# picture is painted (Reference#forget_expired_corners).
-def rg_tiled_frame_ended
-  @rg_corners_expired = true if @rg_any_from_corner
-end
-
-def rg_tiled_repaint_requested = rg_forget_expired_corners
-def rg_tiled_rebuild_checked = rg_forget_expired_corners
 
 # A status bar is painted first: no background is painted under it, so it is in front of all of
 # them and every sprite is painted over it. The bar on screen is kept in @rg_bar_in_rebuild, from
@@ -1271,18 +1232,17 @@ end
 RG_MOST_SCENERY_PUT_UP = 1 << 28   # rg_tiled.c's remember_put_up's limit
 RG_HELD_TILES_ROOM = 1024          # rg_tiled.h's
 
-# "tiled": whether backgrounds are shown from their corners this pass and whether that pass has
-# ended, how many times scenery has been put up, and how many tile changes wait.
-RgSceneryFields = Data.define(:any_from_corner, :corners_expired, :put_up, :changes_waiting)
+# "tiled": how many times scenery has been put up, and how many tile changes wait.
+RgSceneryFields = Data.define(:put_up, :changes_waiting)
 
 # "tiled.held", one a change waiting: the background, the cell, and the tile.
 RgHeldTile = Data.define(:background, :col, :row, :tile)
 
-# "tiled.backgrounds", one a background, by the entry that keeps its name: whether it has cells
-# of its own and the map they copy, its scroll, whether it is shown from its corner, the colours
-# last named, its box (nought throughout where it is held to none), its turn, where its status bar
-# was placed and whether, whether the bar covers the sprites, and whether its bends were worked out.
-RgBackgroundFields = Data.define(:own_cells, :map_which, :map_of, :scroll_x, :scroll_y, :from_corner, :colors_told,
+# "tiled.backgrounds", one a background, by the entry that keeps its name: whether it has cells of
+# its own and the map they copy, its scroll, the colours last named, its box (nought throughout
+# where it is held to none), its turn, where its status bar was placed and whether, whether the bar
+# covers the sprites, and whether its bends were worked out.
+RgBackgroundFields = Data.define(:own_cells, :map_which, :map_of, :scroll_x, :scroll_y, :colors_told,
                                 :boxed, :box_left, :box_top, :box_right, :box_bottom,
                                 :turned, :angle, :size, :pivot_x, :pivot_y,
                                 :bar_top, :bar_placed, :bar_covers, :bends_kept)
@@ -1303,7 +1263,7 @@ def rg_background_fields(background)
   x, y = @rg_scrolls[background]
   RgBackgroundFields.new(
     own_cells: rg_state_flag(!cells.nil?), map_which: which, map_of: of, scroll_x: x, scroll_y: y,
-    from_corner: rg_state_flag(@rg_from_corner[background]), colors_told: @rg_colors_told[background],
+    colors_told: @rg_colors_told[background],
     boxed: rg_state_flag(!@rg_boxes[background].nil?), box_left: left, box_top: top, box_right: right, box_bottom: bottom,
     turned: rg_state_flag(turn.turned), angle: turn.angle, size: turn.size, pivot_x: turn.pivot_x, pivot_y: turn.pivot_y,
     bar_top: @rg_bar_tops[background], bar_placed: rg_state_flag(@rg_bar_placed[background]),
@@ -1320,7 +1280,6 @@ def rg_read_background_fields(background, fields)
   end
   @rg_cells_now[background] = [fields.map_which, nil, fields.map_of]
   @rg_scrolls[background] = [fields.scroll_x, fields.scroll_y]
-  @rg_from_corner[background] = fields.from_corner != 0
   @rg_colors_told[background] = fields.colors_told
   @rg_boxes[background] = (fields.boxed != 0 ? [fields.box_left, fields.box_top, fields.box_right, fields.box_bottom] : nil)
   @rg_turns[background] = RgTurn.new(fields.turned != 0, fields.angle, fields.size, fields.pivot_x, fields.pivot_y)
@@ -1334,15 +1293,11 @@ end
 def rg_tiled_visit_state
   backgrounds = @rg_game_picture_sizes[RG_SIZE_BACKGROUNDS]
   scenery = rg_state_record("tiled", RgSceneryFields.new(
-                                       any_from_corner: rg_state_flag(@rg_any_from_corner),
-                                       corners_expired: rg_state_flag(@rg_corners_expired),
                                        put_up: @rg_shown_backgrounds.length, changes_waiting: @rg_held_tiles.length
                                      ))
   unless scenery.put_up.between?(0, RG_MOST_SCENERY_PUT_UP - 1) && scenery.changes_waiting.between?(0, RG_HELD_TILES_ROOM)
     rg_state_refuse_damaged("the scenery holds more than it can")
   end
-  @rg_any_from_corner = scenery.any_from_corner != 0
-  @rg_corners_expired = scenery.corners_expired != 0
 
   shown = rg_state_numbers("tiled.shown", rg_state_reading ? Array.new(scenery.put_up, 0) : @rg_shown_backgrounds.dup)
   unless shown.all? { |bg| bg.between?(0, backgrounds - 1) }

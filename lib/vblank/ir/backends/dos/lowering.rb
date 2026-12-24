@@ -464,7 +464,7 @@ module VBlank
           def emit_statement(node)
             emit_owed_scenery_paint(node)
             emit_picture_drawn_over(node)
-            with_pass_end_placing(node) { emit_statement_of_kind(node) }
+            emit_statement_of_kind(node)
           end
 
           def emit_statement_of_kind(node)

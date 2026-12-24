@@ -304,6 +304,15 @@ module VBlank
             node ? node.x : Build.int(0)
           end
 
+          # The scroll +across+ of a flat background on a bent layer as its scene takes over: the
+          # copy kept of it at the last wait, where its put-up shows that
+          # (IR::SceneHandover#writes_on_put_up).
+          def flat_scroll_on_arrival(name, across, scene_scenery)
+            return across unless scene_scenery.any? { |node| node.name == name && node.keeps_place_at_wait }
+
+            Build.var_ref(IR::Nodes::Background.scroll_at_wait_vars(name).first)
+          end
+
           # +layers+ names which of the console's layers draws each background, which is what a
           # bend writes the offsets of. +scene_scenery+ is the backgrounds a scene puts up as it
           # takes over, each saying its scene, and +scene_entry+ keeps the note of whose are up (see
@@ -315,6 +324,7 @@ module VBlank
             @row_bends.each_key { |name| @row_bend_base[name] = row_bend_base(program, name) }
             @flat_on_bent_layers = flat_backgrounds_on_bent_layers
             @flat_scroll = @flat_on_bent_layers.to_h { |name, _| [name, row_bend_base(program, name)] }
+            @flat_scroll_on_arrival = @flat_scroll.to_h { |name, across| [name, flat_scroll_on_arrival(name, across, scene_scenery)] }
             @copies_row_bends = BendForm.fed_by_dma?(program)
             return unless BendForm.rows_precomputed?(program)
 
@@ -510,8 +520,8 @@ module VBlank
             end
           end
 
-          def emit_flat_scroll(name)
-            @lowering.value(@flat_scroll.fetch(name))
+          def emit_flat_scroll(name, scrolls = @flat_scroll)
+            @lowering.value(scrolls.fetch(name))
             @primitives.store_halfword_acc(register_fed(name))
           end
 
@@ -642,22 +652,21 @@ module VBlank
               @primitives.store_word_immediate(@row_bend_table.fetch(name) + 2, COPIER_SAD[engine])
               @primitives.store_word_immediate(COPIER_CONTROL, COPIER_CNT[engine])
             end
-            @flat_on_bent_layers.each { |name, owner| emit_flat_scroll(name) if owner == scene }
+            @flat_on_bent_layers.each { |name, owner| emit_flat_scroll(name, @flat_scroll_on_arrival) if owner == scene }
           end
 
-          # A background put up shows from its corner for the rest of the pass, bent or not
-          # (Reference#put_up_background) — a scene coming back, the scenery every screen shows
-          # coming back, or its statement reached again in a routine. A flat one has its scroll
-          # registers put back to 0 as it goes up. A bent one's rows come from its table, and the
-          # gap before worked each row out on top of the scroll the game had left it at. So the
-          # gap notes that scroll beside the table, and the background going up takes it back out
-          # of every row, which leaves the bend alone; the next gap works the rows out from the
-          # game's scroll again. A scene's own bend reaches its layer's register as the scene
-          # takes over (#emit_bends_on_arrival). Any other's row 0 goes there now, but only while
-          # the display is between pictures: once it is drawing, the register is fed a line at a
-          # time from the table, and a write would land on the line being drawn, unbending it.
-          def emit_bend_put_up(name)
-            emit_scroll_out_of_table(name)
+          # A background put up shows the scroll of its write +scroll+, bent or not
+          # (IR::SceneHandover#writes_on_put_up). A flat one has its scroll registers written as it
+          # goes up. A bent one's rows come from its table, worked out in the gap before on top of
+          # the scroll held then. So the gap notes that scroll beside the table, and the background
+          # going up moves every row from it to the write's scroll, leaving the bend as it was. With
+          # no write (+scroll+ nil) the rows are left as the bend alone. A
+          # scene's own bend reaches its layer's register as the scene takes over
+          # (#emit_bends_on_arrival). Any other's row 0 goes there now, but only while the display
+          # is between pictures: once it is drawing, the register is fed a line at a time from the
+          # table, and a write would land on the line being drawn, unbending it.
+          def emit_bend_put_up(name, scroll:)
+            scroll ? emit_table_moved_to_scroll(name, scroll.x) : emit_scroll_out_of_table(name)
             return if @scene_of[name]
 
             drawing = @emitter.gensym
@@ -669,8 +678,9 @@ module VBlank
             @emitter.place_label(drawing)
           end
 
-          # Whether a background's sideways place comes from its bend's table on every line, so
-          # that the table, and not a plain write of the corner, puts it up (#emit_bend_put_up).
+          # Whether a background's sideways place comes from its bend's table on every line, so that
+          # the table, and not a plain write of the layer's register, puts it up
+          # (#emit_bend_put_up).
           def bent_from_table?(name) = row_bend_tables? && @row_bends.key?(name)
 
           # The scroll the gap works a bend's rows out on, noted beside its table.
@@ -680,12 +690,30 @@ module VBlank
             @emitter.emit(ASM.str(ACC, ADDR))
           end
 
-          # ...and the rows without it: each halfword less that scroll. Only the low bits of a
-          # row are read, so taking it off the halfword gives the bend alone, wrapped as before.
+          # The rows without the scroll noted beside them: each halfword less it.
           def emit_scroll_out_of_table(name)
-            top = @emitter.gensym
             @emitter.emit_number(ADDR, @scroll_in_table.fetch(name))
             @emitter.emit(ASM.ldr(SPARE, ADDR))
+            emit_take_off_every_row(name)
+            # The rows hold no scroll now, so a second put-up in the same pass takes none out.
+            @primitives.store_word_immediate(0, @scroll_in_table.fetch(name))
+          end
+
+          # The rows on the scroll +across+ rather than the one noted: each halfword less the
+          # difference, and the note set to what the rows now hold.
+          def emit_table_moved_to_scroll(name, across)
+            @lowering.value(across)
+            @emitter.emit_number(ADDR, @scroll_in_table.fetch(name))
+            @emitter.emit(ASM.ldr(SPARE, ADDR))
+            @emitter.emit(ASM.str(ACC, ADDR))
+            @emitter.emit(ASM.sub_reg(SPARE, SPARE, ACC))
+            emit_take_off_every_row(name)
+          end
+
+          # SPARE taken off each row of the table. Only the low bits of a row are read, so taking it
+          # off the halfword wraps as the layer's register does.
+          def emit_take_off_every_row(name)
+            top = @emitter.gensym
             @emitter.emit_number(ADDR, @row_bend_table.fetch(name))
             @emitter.emit(ASM.add_imm(TMP, ADDR, VISIBLE_LINES * 2)) # one past the last row, two bytes each
             @emitter.place_label(top)
@@ -695,8 +723,6 @@ module VBlank
             @emitter.emit(ASM.add_imm(ADDR, ADDR, 2))
             @emitter.emit(ASM.cmp_reg(ADDR, TMP))
             @emitter.emit_branch(:bcond, top, cond: :lt)
-            # The rows hold no scroll now, so a second put-up in the same pass takes none out.
-            @primitives.store_word_immediate(0, @scroll_in_table.fetch(name))
           end
 
           # Whether the rows in the table were ever worked out, which they are not at power-on; and

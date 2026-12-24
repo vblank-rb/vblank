@@ -334,7 +334,6 @@ module VBlank
               @scenery_tile_places[number] = places
               (@scenery_mask_deltas ||= [])[number] = mask_delta
               (@scenery_color_blocks ||= [])[number] = block
-              emit_bar_top_at_start(bg, number) if bg.bar?
               map = bg.map
               maps = bg.maps.empty? ? [map] : bg.maps
               wraps = !bg.streams? && !bg.bar? # a status bar's map starts at its top-left corner and never comes round
@@ -354,16 +353,9 @@ module VBlank
               step_x, step_y = grid_cols ? [grid_cols * bg.tile_w, grid_rows * bg.tile_h] : [0, 0]
               [cells, cols, rows, bg.tile_w, bg.tile_h, wrap_w, wrap_h, wraps ? 1 : 0, across, down, step_x, step_y,
                maps.map(&:length).max * bg.tile_h, Runtime::Scenery.state_at(@memory, number), mixed, mask_delta,
-               copies.first.last, table, copies.size, 0, bg.bar? ? -bg.bar_top.clamp(0, @memory.screen.height) & 0xFFFF : 0,
+               copies.first.last, table, copies.size, 0,
                bg.above_row || 0, Scenery.bends_in(@program).key?(bg.name) ? @memory[Scenery.bend_rows_place(bg.name)] : 0,
                bg.scene ? @plan.scenes.fetch(bg.scene) + 1 : 0, blocks_of(bg), bar_grid_height(bg)]
-            end
-
-            # A status bar starts placed at the top it was declared with: the top the interpreter shows it at until the
-            # game places it, where it goes up before its own line has put it at its corner (#emit_bar_beside).
-            def emit_bar_top_at_start(bg, number)
-              top = bg.bar_top.clamp(0, @memory.screen.height)
-              @starts << [Runtime::Scenery.state_at(@memory, number) + Runtime::Scenery::SCROLL_Y, -top & 0xFFFF_FFFF] unless top.zero?
             end
 
             # +map+'s cells, +cols+ across and +rows+ down, into the art segment: a word a cell, where its tile's pixels
@@ -639,12 +631,12 @@ module VBlank
               emit_bar_beside(node)
             end
 
-            # A STATUS BAR SHOWN BEFORE ITS OWN LINE RUNS (IR::SceneHandover#bar_shown_early) goes up beside every
-            # background put up until it has gone up once, as the interpreter's picture shows it from the first. The
-            # bar's own line notes that it is up; any other background puts it up unless the note is set. Called
-            # after +node+ is put up, by a line or as a scene takes over (nil there). Nothing in a game with no such
-            # bar. (The other cartridges write this in Backends::SceneryWrites#emit_bar_beside, where their
-            # backgrounds are held at a corner for the pass; DOS holds none.)
+            # A STATUS BAR SHOWN BEFORE ITS OWN LINE RUNS (IR::SceneHandover#bar_shown_early) goes
+            # up beside every background put up until it has gone up once, as the interpreter's
+            # picture shows it from the first. The bar's own line notes that it is up; any other
+            # background puts it up unless the note is set. Called after +node+ is put up, by a line
+            # or as a scene takes over (nil there). Nothing in a game with no such bar. (The other
+            # cartridges write this in Backends::SceneryWrites#emit_bar_beside.)
             def emit_bar_beside(node)
               bar = @plan.handover.bar_shown_early or return
               note = X86.mem(nil, bar_shown_early_note, size: 32)
@@ -654,10 +646,7 @@ module VBlank
               up = fresh_label("bar_up")
               @asm.cmp(note, 0)
               @asm.jne(up)
-              number = background_number(bar)
-              emit_put_up(bar, number)
-              # Not held at its corner for the pass: the interpreter shows it at the top the game last placed it at.
-              @asm.mov(X86.mem(nil, Runtime::Scenery.state_at(@memory, number) + Runtime::Scenery::FROM_CORNER, size: 32), 0)
+              emit_put_up(bar, background_number(bar))
               @asm.mov(note, 1)
               @asm.label(up)
             end
@@ -673,14 +662,35 @@ module VBlank
               @asm.call("rt_scenery_restamp")
             end
 
-            # Background number +number+ (+node+) put up (Reference#put_up_background).
+            # Background number +number+ (+node+) put up (Reference#put_up_background), where the
+            # game left it. A status bar goes up at the row it was declared at, and where the game
+            # has moved it, the writes after put it there.
             def emit_put_up(node, number)
+              state = Runtime::Scenery.state_at(@memory, number)
               @asm.mov(:si, @art_places.fetch([:background, number]))
-              @asm.mov(:bx, Runtime::Scenery.state_at(@memory, number))
-              return emit_built_put_up(node) if node.bar? || node.above_row
+              @asm.mov(:bx, state)
+              if node.bar?
+                top = node.bar_top.clamp(0, @memory.screen.height)
+                @asm.mov(X86.mem(nil, state + Runtime::Scenery::SCROLL_Y, size: 32), -top & 0xFFFF_FFFF)
+              end
+              if node.bar? || node.above_row
+                emit_built_put_up(node)
+              else
+                @asm.call("rt_scenery_put_up")
+                emit_stamps_in_front(node) if painted_screen_possible?
+              end
+              emit_writes_on_put_up(node, number)
+            end
 
-              @asm.call("rt_scenery_put_up")
-              emit_stamps_in_front(node) if painted_screen_possible?
+            # The writes of where the game left background number +number+
+            # (IR::SceneHandover#writes_on_put_up). A game with no screen of tiles has nothing built
+            # from them.
+            def emit_writes_on_put_up(node, number)
+              return unless tiled_screen?
+
+              @plan.handover.writes_on_put_up(node).each do |write|
+                write.kind == :place_bar ? emit_place_bar_of(write, number) : emit_scroll_background_of(write, number)
+              end
             end
 
             # A status bar or a background held above a row put up, and built into the view rather than stamped, as the
@@ -1152,18 +1162,6 @@ module VBlank
               @asm.je(done)
               @asm.call("rt_scenery_paint_owed")
               @asm.label(done)
-            end
-
-            # Reference#exec_in_loop: a write the end of a pass places, run with that said.
-            def with_pass_end_placing(node)
-              placed = scenery_used? && placed_at_pass_end.include?(node)
-              @asm.mov(runtime_at(Runtime::Scenery::PLACING), 1) if placed
-              yield
-              @asm.mov(runtime_at(Runtime::Scenery::PLACING), 0) if placed
-            end
-
-            def placed_at_pass_end
-              @placed_at_pass_end ||= game_loops.flat_map { |loop| console_loop(loop).placed }.to_set.compare_by_identity
             end
           end
         end

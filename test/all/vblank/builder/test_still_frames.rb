@@ -241,10 +241,9 @@ class TestStillFrames < Minitest::Test
     assert_equal BLACK, shown_at_the_end(scenes_with_and_without_a_cover(cover_first: true))
   end
 
-  # A scene that comes back puts its background up again, and for the pass it arrives in the
-  # picture shows that background from its corner. The scroll it was last given is still there,
-  # and the game says it again, so the number written is the one already stored: what the
-  # picture shows is what changes. Columns of two colours, so the corner and the scroll differ.
+  # A scene that comes back puts its background up again, at the scroll the game holds for it.
+  # The game says that scroll again, so the number written is the one already stored. Columns of
+  # two colours, so the corner and the scroll differ.
   def test_a_scene_coming_back_on_a_still_screen_shows_its_background_where_it_is_scrolled
     prog = still_game do
       state = 0

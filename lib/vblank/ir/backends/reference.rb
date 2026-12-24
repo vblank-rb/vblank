@@ -322,8 +322,6 @@ module VBlank
           @bar_covers = {}         # status bar name -> whether it hides the sprites from its top down
           @bg_maps = {}            # ...and this run's own copy of its cells, once any of them has changed
           @held_tiles = []         # cell changes waiting for the next show_held_tiles (see #exec_set_tile)
-          @bg_from_corner = Set.new # backgrounds put up this pass, shown unscrolled (see #put_up_background)
-          @bg_corners_expired = false # ...once their pass has ended, until its picture is painted
           @row_bends = {}          # background name -> :scroll_rows node giving each row its own offset
           @bend_rows = {}          # background name -> every row's offset, worked out once a pass
           @shade = nil             # the :shade_outside node of the game's light, if it has one
@@ -403,7 +401,6 @@ module VBlank
           @uses_frames = false # set once the program reaches its first vblank (advance_frame)
           @waits_for_frames = false # does the program wait for the screen anywhere? (#run)
           @setting_up_uncounted = @frames_setting_up # counted at the first frame (#store_frame_counters)
-          @placing_at_pass_end = false # while a boundary write placed at the end of a pass runs (#exec_loop)
           @loops_running = [] # the game loops running, innermost last (#place_pass_end_before_halt)
           @match_joined = false # whether a match's players and seed are in the game yet (#join_match_at_first_wait)
           @rumble_left = 0 # frames the motor has still to run for (#exec_rumble)
@@ -1166,29 +1163,20 @@ module VBlank
         end
 
         # In the order the console runs a game loop's frame boundary (IR::Frames.loop_in_console_order).
-        # A boundary write placed at the end of a pass leaves a background that pass put up at its
-        # corner (#exec_scroll_background, #exec_place_bar).
         def exec_loop(node)
           order = IR::Frames.console_order_of(node, @console)
           order.before.each { |child| exec(child) }
           @loops_running << order
-          loop { order.each_time.each { |child| exec_in_loop(child, order) } }
+          loop { order.each_time.each { |child| exec(child) } }
         ensure
           @loops_running.pop
-        end
-
-        def exec_in_loop(child, order)
-          @placing_at_pass_end = order.placed?(child)
-          exec(child)
-        ensure
-          @placing_at_pass_end = false
         end
 
         # A pass that halts ends as every pass does, with its sprites and scroll placed, where its
         # console places them at the end of a pass (IR::Frames::ConsoleLoop#pass_end).
         def place_pass_end_before_halt
           order = @loops_running.last
-          order&.pass_end&.each { |child| exec_in_loop(child, order) }
+          order&.pass_end&.each { |child| exec(child) }
         end
 
         def exec_inside(node)
@@ -1653,12 +1641,6 @@ module VBlank
           @screen.light_off = @vars.fetch(IR::LightScenes::ON, 1).zero?
           lift_placed_fade_for_light
 
-          # The pass that put a background up ends here, and its picture shows the background
-          # from the corner (see #put_up_background). A repaint it still owes is painted as
-          # repaints are, when the picture is next wanted, so its corners go when that is done
-          # or when the next pass changes the picture again (#forget_expired_corners).
-          @bg_corners_expired = true unless @bg_from_corner.empty?
-
           # A frame boundary is the one safe moment to swap the pages of a tear-free
           # screen, so it happens FIRST — before either stop below. The frame whose
           # drawing just finished is the one being published, and a run that stops here
@@ -1727,6 +1709,7 @@ module VBlank
           store_frame_counters(took)
           work_out_bends unless @console.sprites_placed_before_wait
           work_out_shade
+          note_places_at_wait unless @console.sprites_placed_before_wait
         end
 
         # What the sound program, the mix and the shapes do for the blank numbered +blank+.
@@ -2050,13 +2033,7 @@ module VBlank
           over = @bg_shown.select { |bg| behind?(node, bg) }
           @bg_shown << node
           put_up_early_bar unless painted_screen? || node.bar?
-          # Put up, it shows from its top-left corner until the pass ends, wherever the game has
-          # scrolled it. The place on the map the console's display starts reading a layer
-          # from is set to the map's corner as the layer is switched on, and the game's own
-          # place for the view is written there only at the frame boundary. So everything
-          # painted of it before then — a repaint a sprite asks for — paints it unscrolled,
-          # while the game's own place (@bg_scroll) stays as the game set it.
-          mark_from_corner(node)
+          put_up_where_game_left_it(node)
           # The scenery sprites are repainted over has changed, so the copy of it kept for
           # that is out of date — left, a sprite over a scene's own backdrop would carry the
           # scenery from before the backdrop went up around it.
@@ -2086,7 +2063,46 @@ module VBlank
         # (IR::SceneHandover#bar_shown_early). Its place is the one the game last gave it.
         def put_up_early_bar
           bar = @handover.bar_shown_early
-          @bg_shown << bar if bar && !@bg_shown.include?(bar)
+          return unless bar && !@bg_shown.include?(bar)
+
+          @bg_shown << bar
+          put_up_where_game_left_it(bar)
+        end
+
+        # A background goes up showing the scroll the game holds for it, and a bar the row it moved
+        # it to (IR::SceneHandover#writes_on_put_up). A painted screen has no layer to write.
+        def put_up_where_game_left_it(node)
+          @bar_top.delete(node.name) if node.bar? # a console puts a bar up at its declared row...
+          return if painted_screen?
+
+          # ...and these move it from there: to where it was as the last wait ended, for one that
+          # keeps that place, and to where the game has it now for any other. Before the first
+          # wait no place is kept.
+          return @handover.place_writes(node).each { |write| exec(write) } unless node.keeps_place_at_wait && @places_at_wait
+
+          @places_at_wait.fetch(node.name, []).each { |write| exec(write) }
+        end
+
+        # Where each background the game moves, and each bar it moves, stands as a wait ends. A
+        # console that writes them in the gap after the wait has that on its display for the whole
+        # pass to come, so it is what a background going up in the pass shows
+        # (IR::SceneHandover#writes_on_put_up).
+        def note_places_at_wait
+          @moving_backgrounds ||= @picture.scenery.filter_map do |background|
+            writes = @handover.place_writes(background)
+            [background.name, writes] if background.keeps_place_at_wait
+          end.to_h
+          @places_at_wait = @moving_backgrounds.transform_values do |writes|
+            writes.map { |write| write_with_numbers_of_now(write) }
+          end
+        end
+
+        # +write+, of a scroll or a bar's row, with its numbers as they are at this moment.
+        def write_with_numbers_of_now(write)
+          now = ->(number) { Build.int(eval_value(number)) }
+          return Build.place_bar(write.name, top: now.call(write.top)) if write.kind == :place_bar
+
+          Build.scroll_background(write.name, x: now.call(write.x), y: now.call(write.y))
         end
 
         # A scene's scenery replaces the scene before's, rather than being drawn over it (see
@@ -2497,9 +2513,6 @@ module VBlank
         def exec_scroll_background(node)
           @bg_by_name.fetch(node.name) { raise ProgramError, "scroll of undeclared background #{node.name.inspect}" }
           @bg_scroll[node.name] = [eval_value(node.x), eval_value(node.y)]
-          # ...and a scroll written after it was put up is the place the display reads from, but
-          # one placed at the end of the pass that put it up, which shows it from its corner.
-          @bg_from_corner.delete(node.name) unless @placing_at_pass_end
           request_repaint
         end
 
@@ -2511,19 +2524,12 @@ module VBlank
 
           @bar_top[node.name] = eval_value(node.top).clamp(0, @screen.height)
           @bar_covers[node.name] = eval_value(node.covers) != 0 if node.covers
-          # ...and placed after it was put up, this is where the display reads it from, but not
-          # placed at the end of the pass that put it up (#exec_scroll_background).
-          @bg_from_corner.delete(node.name) unless @placing_at_pass_end
           request_repaint
         end
 
         # Where the status bar +bar+'s top is on the display now: where the game last placed it,
-        # but at the row it was declared with for the rest of a pass that put it up, as a
-        # background shows from its corner then (see #put_up_background).
-        def bar_top_shown(bar)
-          declared = bar.bar_top.clamp(0, @screen.height)
-          @bg_from_corner.include?(bar.name) ? declared : @bar_top.fetch(bar.name, declared)
-        end
+        # or the row it was declared with.
+        def bar_top_shown(bar) = @bar_top.fetch(bar.name) { bar.bar_top.clamp(0, @screen.height) }
 
         # The status bar on screen now, or nil. The build lets one show at a time.
         def bar_showing = scenery_up.find(&:bar?)
@@ -2591,9 +2597,8 @@ module VBlank
           request_repaint
         end
 
-        # Where +bg+'s window sits on the display now: where the game scrolled it, but at the
-        # corner for the rest of a pass that put it up (see #put_up_background).
-        def scroll_shown(bg) = @bg_from_corner.include?(bg.name) ? [0, 0] : (@bg_scroll[bg.name] || [0, 0])
+        # Where +bg+'s window sits on the display now: where the game scrolled it.
+        def scroll_shown(bg) = @bg_scroll[bg.name] || [0, 0]
 
         # Repaint one background's visible window at its current scroll offset. The map
         # is a torus, so an offset past an edge wraps around — the same thing tile
@@ -2883,33 +2888,16 @@ module VBlank
         def request_repaint
           return if @screen_mode == :bitmap && @changes_screen_kind
 
-          forget_expired_corners
           @picture_owed = true
           @owed_weights = capture_see_through_weights
         end
 
         def paint_owed_repaint
-          return forget_expired_corners unless @picture_owed
+          return unless @picture_owed
 
           @picture_owed = false
           repaint_view
           @owed_weights = nil
-          forget_expired_corners
-        end
-
-        def mark_from_corner(node)
-          forget_expired_corners
-          @bg_from_corner << node.name
-        end
-
-        # The corners of the backgrounds put up in a pass that has ended (#advance_frame): gone
-        # once that pass's picture is painted, or once a later pass changes what the picture is
-        # made of — the game's own place for the view shows from the frame after.
-        def forget_expired_corners
-          return unless @bg_corners_expired
-
-          @bg_corners_expired = false
-          @bg_from_corner.clear
         end
 
         # The amounts of each see-through layer the game works out and that has something in it

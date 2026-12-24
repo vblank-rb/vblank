@@ -570,7 +570,7 @@ module VBlank
 
             # --- the screen and the backgrounds ---
 
-            # Reference#exec_background: put up, showing from its corner. A scene's own goes up as the scene
+            # Reference#exec_background: put up. A scene's own goes up as the scene
             # takes over instead (#emit_scene_arrival).
             def emit_background(node)
               return if @handover.on_arrival?(node)
@@ -632,7 +632,8 @@ module VBlank
                Console::PS1Hardware::SCREEN_HEIGHT.fdiv(rows * TILE_SIDE).ceil]
             end
 
-            # A status bar put up from its corner shows from the top it was declared with (Reference#bar_top_shown).
+            # A plane goes up with its view at its corner and a status bar at the row it was
+            # declared with, and then where the game has them (#emit_writes_on_put_up).
             # +which+ is the map whose cells go onto the plane, or nil to keep the cells the plane holds
             # (SceneryWrites#emit_put_up_keeping_cells), which are of a map the size of the first.
             def emit_put_up(bg, which, reset_view:)
@@ -645,8 +646,7 @@ module VBlank
               return if reset_view.zero?
 
               emit_bar_put_up(bg) if bg.bar?
-              note = corner_note(plane_of(bg))
-              statement(Build.set(note, 1)) if note
+              emit_writes_on_put_up(bg)
             end
 
             # How +bg+'s plane is drawn from now (Runtime::Tiles::PLANE_MIXES), on a plane a see-through background
@@ -659,9 +659,11 @@ module VBlank
               emit_store_word(:t0, runtime_place(Runtime::Tiles::PLANE_MIXES) + (plane * 4))
             end
 
-            # A status bar put up shows from the top it was declared with, and the runtime's one top and one setting
-            # for covering sprites become this bar's (IR::SceneHandover#bar_covers_on_put_up). The top the game
-            # keeps is placed at the end of every pass the bar is up (Builder#finalize_status_bars).
+            # A status bar is placed at the top it was declared with, and the runtime's one top and
+            # one setting for covering sprites become this bar's
+            # (IR::SceneHandover#bar_covers_on_put_up). The top the game keeps is placed by the
+            # writes after (#emit_writes_on_put_up) and at the end of every pass the bar is up
+            # (Builder#finalize_status_bars).
             def emit_bar_put_up(bg)
               runtime_call("rt_bar_place", [Build.int(bg.bar_top)])
               covers = @handover.bar_covers_on_put_up(bg)
@@ -671,32 +673,26 @@ module VBlank
             # The label of the table of +bg+'s map number +which+, made with the art (#picture_sections).
             def grid_label(bg, which) = (@grids[[bg.object_id, which]] ||= ["tiles grid #{@grids.length}", bg, which]).first
 
-            # A background put up in a pass is held at its corner through that pass (SceneryWrites#keep_corner_notes),
-            # on a screen drawn from tiles: a note for each plane. A status bar is a plane like the others, so its
-            # plane's note holds its top too.
-            def keep_plane_corner_notes
-              keep_corner_notes((0...@plane_places.length).to_a, bar: :layer_note) if @tiled
-            end
-
             # Reference#exec_scroll_background.
-            def emit_scroll_background(node)
-              for_background(node) do |bg|
-                emit_unless_put_up(node, corner_note(plane_of(bg))) do
-                  runtime_call("rt_plane_scroll", [Build.int(plane_of(bg)), node.x, node.y])
-                end
-              end
+            def emit_scroll_background(node) = for_background(node) { |bg| emit_scroll_background_on(node, bg) }
+
+            def emit_scroll_background_on(node, bg)
+              runtime_call("rt_plane_scroll", [Build.int(plane_of(bg)), node.x, node.y])
             end
 
-            # Reference#exec_place_bar: a background that is not a status bar has no top to place. Whether it covers
-            # sprites is set wherever it is written; its top not at the end of a pass that put it up.
+            # Reference#exec_place_bar: a background that is not a status bar has no top to place.
+            # Whether it covers sprites is set wherever it is written.
             def emit_place_bar(node)
               for_background(node) do |bg|
                 next unless bg.bar?
 
                 runtime_call("rt_bar_covers", [node.covers]) if node.covers
-                emit_unless_put_up(node, corner_note(plane_of(bg))) { runtime_call("rt_bar_place", [node.top]) }
+                emit_bar_placed_on(node, bg)
               end
             end
+
+            # The runtime's one top, whichever bar is up.
+            def emit_bar_placed_on(node, _bar) = runtime_call("rt_bar_place", [node.top])
 
             # Reference#exec_set_tile_block: its cells one by one, as its children write them.
             def emit_set_tile_block(node) = emit_children(node)
@@ -766,10 +762,11 @@ module VBlank
               @asm.label(done)
             end
 
-            # A scene taking over (Lowering#emit_scene): what it shows of its own goes up from its corner, as
-            # declared, with every map it chooses back at the first; and the front planes its own scenery does not
-            # use, which the scene before may have used, come down (IR::SceneHandover). The scenery every screen
-            # shows stays as it is.
+            # A scene taking over (Lowering#emit_scene): what it shows of its own goes up as
+            # declared, then where the game has it scrolled, with every map it chooses back at the
+            # first; and the front planes its own scenery does not use, which the scene before may
+            # have used, come down (IR::SceneHandover). The scenery every screen shows stays as it
+            # is.
             def emit_scene_arrival(scene)
               emit_arrival_screen(@handover.arrival(scene)) if @crosses
               return unless @tiled && @scene_planes.positive?
