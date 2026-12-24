@@ -1505,28 +1505,28 @@ module VBlank
         # The picture that `drawn_as` names gives a thing its size.
         #
         # ```ruby
-        # e.remove if e.left > 240
+        # sparks.delete_if { |s| s.left > 240 }
         # ```
         def left = field(:x) + hitbox_part(0)
 
         # The top edge of this thing's box, as a Value: its y field and its picture's box.
         #
         # ```ruby
-        # e.remove if e.top > 160
+        # sparks.delete_if { |s| s.top > 160 }
         # ```
         def top = field(:y) + hitbox_part(1)
 
         # The right edge of this thing's box, as a Value, one past its last column.
         #
         # ```ruby
-        # e.remove if e.right < 0
+        # sparks.delete_if { |s| s.right < 0 }
         # ```
         def right = field(:x) + hitbox_part(0) + hitbox_part(2)
 
         # The bottom edge of this thing's box, as a Value, one past its last row.
         #
         # ```ruby
-        # e.remove if e.bottom < 0
+        # sparks.delete_if { |s| s.bottom < 0 }
         # ```
         def bottom = field(:y) + hitbox_part(1) + hitbox_part(3)
 

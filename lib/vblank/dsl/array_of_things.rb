@@ -8,7 +8,8 @@ module VBlank
     # `Struct` gives each thing its fields, and `Array.new(capacity: 30)` says how many the Array
     # holds at most. Where the Struct says `drawn_as`, each thing is a sprite at its `x` and `y`,
     # and the Array has two words of VBlank's own, told here, beside Ruby's `<<`, `shift`,
-    # `each`, `delete_if`, `size` and more. Thing tells what one thing in it has.
+    # `each`, `delete_if`, `size` and more. What one thing in it has, such as
+    # Thing#move, is told with Thing.
     #
     # Such an Array is on the screen from where the game makes it, also when the game only reads it
     # to fill another one. Keep a table of starting places as plain numbers, in a Struct with no
@@ -21,7 +22,7 @@ module VBlank
     # Say `blocked_by` before `game_loop`. Say `put_in_layer` there too, or inside `game_loop` to
     # move the things as the game plays.
     #
-    # ```ruby
+    # ```ruby picture=loop frames=260 hold=right:10-125,left:135-250,a:20-20,b:255-255
     # Guard = Struct.new(:x, :y) do
     #   drawn_as :guard
     # end
@@ -37,18 +38,26 @@ module VBlank
     #   end
     #   tiles :wall, "#" => :brick,
     #                solid: ["#"]
+    #   side = "#" + " " * 28 + "#"
     #   room = background :room, tiles: :wall,
-    #                      map: ["#", "#", "#"]
+    #                      map: [side] * 20
     #   guards = Array.new(capacity: 4)
-    #   guards << Guard.new(40, 0)
+    #   guards << Guard.new(8, 40)
+    #   guards << Guard.new(8, 80)
     #   # they stop at the walls, and walk
     #   # under the arches
     #   guards.blocked_by room
     #   guards.put_in_layer :walking
     #   game_loop do
-    #     guards.each { |g| g.move :left, by: 1 }
+    #     guards.each do |g|
+    #       g.move :right, by: 2 if held(:right)
+    #       g.move :left, by: 2 if held(:left)
+    #     end
     #     if pressed(:a)
-    #       guards << Guard.new(200, 8)
+    #       guards << Guard.new(8, 120)
+    #     end
+    #     if pressed(:b)
+    #       guards.delete_if { |g| g.y > 100 }
     #     end
     #   end
     # end
