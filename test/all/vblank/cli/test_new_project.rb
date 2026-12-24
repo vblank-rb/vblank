@@ -222,6 +222,18 @@ class TestNewProject < Minitest::Test
     end
   end
 
+  # libmgba is the emulator of the Game Boy, so a project with no game for one does not ask for it.
+  def test_the_readme_names_the_windows_packages_and_libmgba_where_it_is_needed
+    { "gba" => true, "genesis" => false }.each do |console, needs_mgba|
+      project("checkers", "--consoles", console) do |folder, _out, _dir|
+        readme = File.read(File.join(folder, "README.md"))
+
+        assert_includes readme, "`mingw-w64-ucrt-x86_64-sdl3`", console
+        assert_equal needs_mgba, readme.include?("`mingw-w64-ucrt-x86_64-mgba`"), console
+      end
+    end
+  end
+
   def test_a_dos_game_is_given_no_command_its_console_lacks
     project("checkers", "--consoles", "dos") do |folder, _out, _dir|
       notes = %w[README.md AGENTS.md].map { |file| File.read(File.join(folder, file)) }.join

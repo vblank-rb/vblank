@@ -18,6 +18,22 @@ compiler, and SDL3 for the window that the game plays in.<% if project.needs_mgb
     bundle install
 
 The first `bundle install` builds emulators, so it takes some minutes.
+
+On Windows, install these packages in MSYS2: `make`, `patch`, `mingw-w64-ucrt-x86_64-gcc`,
+<%- if project.needs_mgba? -%>
+`mingw-w64-ucrt-x86_64-mgba`,
+<%- end -%>
+`mingw-w64-ucrt-x86_64-libffi` and `mingw-w64-ucrt-x86_64-sdl3`. Then, in PowerShell, type these
+lines in place of the lines above:
+
+    $env:PATH = "C:\msys64\ucrt64\bin;C:\msys64\usr\bin;$env:PATH"
+    bundle install
+
+In Git Bash, the first of the two lines is this one:
+
+    export PATH="$PATH:/c/msys64/ucrt64/bin:/c/msys64/usr/bin"
+
+Type the PATH line again in each new terminal. These steps were tried with Ruby from mise.
 <%- if project.needs_mgba? -%>
 
 If you cannot install libmgba, remove the `gem "ruby-gba-emulator"` line from the
@@ -49,7 +65,9 @@ This writes a picture to `shots/` for each `moment` in `<%= project.script_file 
     <%= bundle %>vblank film <%= project.game_file %> --script <%= project.script_file %>
 
 This makes a video, `<%= project.game_file.delete_suffix(".rb") %>.mp4`. It needs ImageMagick and ffmpeg
-(on a Mac, `brew install imagemagick ffmpeg`). To show two builds side by side,
+(on a Mac, `brew install imagemagick ffmpeg`; on Windows, the MSYS2 packages
+`mingw-w64-ucrt-x86_64-imagemagick` and `mingw-w64-ucrt-x86_64-ffmpeg`). To show two
+builds side by side,
 keep a copy of a build before you change the game, then add it with `--beside`:
 
     <%= bundle %>vblank build <%= project.game_file %>

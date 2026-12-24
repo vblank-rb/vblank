@@ -41,6 +41,20 @@ vblank new pong                            # a game of your own, in pong/
 
 On Debian or Ubuntu, the first line is `sudo apt install build-essential libmgba-dev libsdl3-dev`. `vblank new` writes a whole project, with an example game to replace, a test and a README that says what to type next. The project's Gemfile gets VBlank from GitHub by itself, so the copy you cloned can then be deleted.
 
+On Windows, do not type the first line. Install these packages in MSYS2: `make`, `patch`, `mingw-w64-ucrt-x86_64-gcc`, `mingw-w64-ucrt-x86_64-libffi`, `mingw-w64-ucrt-x86_64-mgba` and `mingw-w64-ucrt-x86_64-sdl3`. Then put MSYS2 on PATH. In PowerShell, type:
+
+```powershell
+$env:PATH = "C:\msys64\ucrt64\bin;C:\msys64\usr\bin;$env:PATH"
+```
+
+In Git Bash, type:
+
+```bash
+export PATH="$PATH:/c/msys64/ucrt64/bin:/c/msys64/usr/bin"
+```
+
+Type that line again in each new terminal. These steps were tried with Ruby from mise, and the `gem` lines in PowerShell.
+
 ## A first game
 
 ```ruby
