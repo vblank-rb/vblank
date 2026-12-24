@@ -9,7 +9,11 @@
 # needs to pack numbers into a small corner. New fonts register the same way, and
 # each carries its own metrics, so the framework sizes and costs text per font.
 #
-# Run it to build examples/build/fonts.gba:
+# The one file plays on the Game Boy Advance, the Super Nintendo, the Sega Genesis, the
+# PlayStation, DOS and the Game Boy Color. Everything is near the top left corner, so each screen
+# holds it whole.
+#
+# Run it to build the game for each of those consoles, in examples/build/:
 #   ruby examples/fonts.rb
 
 require_relative "../lib/vblank"
@@ -18,7 +22,7 @@ module FontsDemo
   SCORE = 12_345
   GAP = 3 # the pixels left clear between a label and the number under it
 
-  GAME = VBlank.game("FONTS", consoles: %i[gba snes genesis gbc]) do
+  GAME = VBlank.game("FONTS", consoles: %i[gba snes genesis ps1 dos gbc]) do
     screen :bitmap
     clear_screen :black
 

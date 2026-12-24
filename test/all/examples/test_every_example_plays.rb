@@ -45,6 +45,8 @@ class TestEveryExamplePlays < Minitest::Test
     "floating_digits" => Watch.new(frames: 120, held: {}),
     # Its three lines are painted once and left standing.
     "font_styles" => Watch.new(frames: 4, held: {}),
+    # The same number in two fonts, painted once and left standing.
+    "fonts" => Watch.new(frames: 4, held: {}),
     # One picture painted once and left standing.
     "pixels" => Watch.new(frames: 4, held: {}),
     # A spark a frame until every slot is taken, then past it, the oldest given up for each new one.
