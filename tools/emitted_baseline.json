@@ -141,8 +141,16 @@
       "code": 10953,
       "data": 6736
     },
+    "font_styles@genesis": {
+      "code": 3882,
+      "data": 564
+    },
+    "font_styles@ps1": {
+      "code": 8316,
+      "data": 440
+    },
     "font_styles@snes": {
-      "code": 16511,
+      "code": 16515,
       "data": 2187
     },
     "fonts": {

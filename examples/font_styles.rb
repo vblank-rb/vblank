@@ -9,13 +9,17 @@
 # little glyph bitmaps, then picks them with draw_text font:. Register once, use
 # anywhere.
 #
-# Run it to build examples/build/font_styles.gba:
+# The one file plays on the Game Boy Advance, the Super Nintendo, the Sega Genesis, the
+# PlayStation, DOS and the Game Boy Color. The three lines are near the top left corner, so each
+# screen holds them whole.
+#
+# Run it to build the game for each of those consoles, in examples/build/:
 #   ruby examples/font_styles.rb
 
 require_relative "../lib/vblank"
 
 module FontStyles
-  GAME = VBlank.game("FONTSTY", consoles: %i[gba snes gbc]) do
+  GAME = VBlank.game("FONTSTY", consoles: %i[gba snes genesis ps1 dos gbc]) do
     screen :bitmap
     clear_screen :black
 
@@ -86,6 +90,8 @@ module FontStyles
     draw_text "HELLO", 8, 12, :white               # built-in 5x7 uppercase
     draw_text "hello", 8, 40, :green, font: :lower  # our lowercase font
     draw_text "hello", 8, 64, :cyan,  font: :script # our slanted font
+
+    halt # the picture is made, and stays
   end
 
   def self.program = GAME.program
