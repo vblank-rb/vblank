@@ -2,6 +2,7 @@
 
 require_relative "test_helper"
 require_relative "../lib/ruby_gba_emulator/msys2"
+require "fileutils"
 require "open3"
 require "rbconfig"
 require "tmpdir"
@@ -27,6 +28,34 @@ class TestLoadOnWindows < Minitest::Test
 
         assert status.success?, out
         assert_equal "loaded", out
+      end
+    end
+
+    # Only the compiler's folder is put in front. The tools' folder two above it is a guess at where
+    # MSYS2 keeps make, and for a compiler in C:\mingw64\bin it is C:\usr\bin, which any user of the
+    # machine can make and fill. Here a made-up compiler has a made-up library in that folder alone.
+    # Windows' number says whether it was opened: 193 for one it opened, 126 for none found.
+    def test_a_library_in_the_tools_folder_beside_the_compiler_is_not_loaded
+      msys2 = RubyGBAEmulator::MSYS2.find
+      skip "libmgba here is not MSYS2's" unless msys2
+      libraries = Dir.glob("libmgba*.dll", base: msys2.compiler_folder)
+      refute_empty libraries
+
+      Dir.mktmpdir do |root|
+        compiler = File.join(root, "ucrt64", "bin")
+        tools = File.join(root, "usr", "bin")
+        FileUtils.mkdir_p([compiler, tools])
+        File.binwrite(File.join(compiler, "gcc.exe"), "")
+        File.binwrite(File.join(tools, "make.exe"), "")
+        libraries.each { |name| File.binwrite(File.join(tools, name), "not a library") }
+        # The path is changed in the child once its Ruby is up, since that Ruby needs libraries of
+        # its own from the real one.
+        script = 'ENV["PATH"] = ARGV[0]; begin; require "ruby_gba_emulator"; print "loaded"; ' \
+                 'rescue LoadError => e; print e.message; end'
+        out, status = Open3.capture2e(RbConfig.ruby, "-I", LIB, "-e", script, compiler.tr("/", "\\"), chdir: root)
+
+        assert status.success?, out
+        assert_match(/\A126: /, out)
       end
     end
   end
