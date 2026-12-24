@@ -9,6 +9,8 @@ require "sound_moments_game"
 # Each pass is held to the interpreter's picture and each entry of the sound log to its place
 # (GBC::CheckedRun).
 class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
+  runs_on_the_main_ractor! # one test builds with a line of the runtime's changed for the build
+
   Game = SoundMomentsGame
 
   # The chime is asked for every +every+ passes. +driver+ is the sound driver's settings. +work+
@@ -220,6 +222,289 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
     end
 
     assert_match(/made 2\d lines after the last look/, error.message)
+  end
+
+  # A painted screen written with far more text than a blank can copy, so the copies of one pass
+  # go on over many blanks. With +recording+ a looping one plays from the second pass.
+  private def copying_game(recording:, driver: {})
+    tune = Game.tune
+    chime = Game.chime
+    pcm = ([80] * 16 + [-80] * 16) * 40
+    VBlank.game("COPYING", consoles: %i[gbc]) do
+      screen :bitmap
+      sound_driver(**driver)
+      enable_sound
+      effects = sound_effects :sfx, { chime: chime }
+      music = songs :music, [tune]
+      hum = sample :hum, pcm: pcm if recording
+      count = var(:count, 0)
+      game_loop do
+        music.play 0 if count == 1
+        hum.play(loop: true) if recording && count == 2
+        if count % 12 == 4
+          16.times { |row| draw_text "COPIES ON COPIES #{row}", 4, row * 8, :white }
+        elsif count % 12 == 8
+          clear_screen :black
+        end
+        effects.play :chime
+        count += 1
+        wait_vblank
+      end
+    end.program(console: :gbc)
+  end
+
+  # A tune with a note on each of three parts at every one of its steps.
+  private def busy_tune
+    score = VBlank::Audio::Score
+    notes = ->(key) { (0...32).map { |at| score::Note.new(at: at, key: key, length: 1) } }
+    score.new(tempo: 240, ticks_per_beat: 48, length: 32,
+              parts: [score::Part.new(notes: notes.call(:C4)), score::Part.new(notes: notes.call(:E4)),
+                      score::Part.new(plays: :noise, notes: notes.call(:A5))])
+  end
+
+  # A painted screen beside a tune and, with +recording+, a looping recording: +rows+ lines of
+  # text drawn a third of the way into every +every+ passes, and cleared two thirds of the way.
+  # With +chime+ one is asked for every pass.
+  private def repainting_game(rows:, every:, driver: {}, chime: false, tune: Game.tune, recording: true)
+    ring = Game.chime
+    pcm = ([80] * 16 + [-80] * 16) * 40
+    VBlank.game("REPAINTING", consoles: %i[gbc]) do
+      screen :bitmap
+      sound_driver(**driver)
+      enable_sound
+      effects = sound_effects :sfx, { chime: ring } if chime
+      music = songs :music, [tune]
+      hum = sample :hum, pcm: pcm if recording
+      count = var(:count, 0)
+      game_loop do
+        music.play 0 if count == 1
+        hum.play(loop: true) if recording && count == 2
+        if count % every == every / 3
+          rows.times { |row| draw_text "COPIES ON COPIES #{row}", 4, row * 8, :white }
+        elsif count % every == every * 2 / 3
+          clear_screen :black
+        end
+        effects.play :chime if chime
+        count += 1
+        wait_vblank
+      end
+    end.program(console: :gbc)
+  end
+
+  # A tiled screen with six rows of cells changed every pass.
+  private def retiling_game(driver:, tune:)
+    VBlank.game("RETILING", consoles: %i[gbc]) do
+      screen :tiled
+      image(:on, "." => :transparent, "#" => :red) { (["########"] * 8).join("\n") }
+      image(:off, "." => :transparent, "#" => :blue) { (["##..##.."] * 8).join("\n") }
+      tiles :blocks, "#" => :on, "o" => :off
+      wall = background :wall, tiles: :blocks, map: Array.new(18) { "o" * 20 }
+      sound_driver(**driver)
+      enable_sound
+      music = songs :music, [tune]
+      count = var(:count, 0)
+      game_loop do
+        music.play 0 if count == 1
+        if count % 2 == 0
+          repeat(6) { |row| repeat(20) { |column| wall.set_tile column, row, "#" } }
+        else
+          repeat(6) { |row| repeat(20) { |column| wall.set_tile column, row, "o" } }
+        end
+        count += 1
+        wait_vblank
+      end
+    end.program(console: :gbc)
+  end
+
+  # How many passes of +program+ end in +frames+ frames of its cartridge.
+  private def passes_in(program, frames:) = pass_ends(program, frames: frames).size
+
+  # The most frames one pass of +program+ takes in +frames+ frames.
+  private def longest_pass(program, frames:)
+    [*pass_ends(program, frames: frames), frames].each_cons(2).map { |first, second| second - first }.max
+  end
+
+  # How many of a recording's samples +program+ loses in +frames+ frames. The timer's interrupt
+  # keeps one raise pending, so a second raise before the first is answered is a sample lost.
+  private def lost_samples(program, frames:)
+    cartridge = VBlank::IR::Backends::GBC.new.build(program)
+    vector = VBlank::Console::GBCHardware::TIMER_VECTOR
+    VBlank::Diagnostics::Emulator.with_cartridge(cartridge, file_name: "game.gbc") do |core|
+      core.record_arrivals([vector])
+      core.watch_raises
+      answered = []
+      raised = []
+      frames.times do
+        core.run_frame
+        answered.concat(core.take_arrivals.map(&:last))
+        raised.concat(core.take_raises)
+      end
+      answered.sum do |cycle|
+        waiting = raised.take_while { |at| at <= cycle }.size
+        raised.shift(waiting)
+        [waiting - 1, 0].max
+      end
+    end
+  end
+
+  # The frame of each end of a pass of +program+ in +frames+ frames of its cartridge.
+  private def pass_ends(program, frames:)
+    cartridge = VBlank::IR::Backends::GBC.new.build(program)
+    wait = cartridge.built.code.fetch("rt_wait_vblank_buttons").address
+    VBlank::Diagnostics::Emulator.with_cartridge(cartridge, file_name: "game.gbc") do |core|
+      core.record_arrivals([wait])
+      (1..frames).flat_map do |frame|
+        core.run_frame
+        core.take_arrivals.map { frame }
+      end
+    end
+  end
+
+  # Samples and a wake can take so much of every blank that a long run of the painted screen's
+  # tiles never fits in what is left. A blank sends part of it: the game stopped for good where it
+  # sent none. Each count is a little under what these games do with no wake held for a share.
+  def test_a_small_painted_screen_beside_a_recording_keeps_sending_its_copies
+    { [1, 2] => 179, [2, 2] => 109, [2, 3] => 160, [2, 5] => 224 }.each do |(rows, every), passes|
+      assert_operator passes_in(repainting_game(rows: rows, every: every), frames: 600), :>=, passes, "#{rows} rows every #{every}"
+    end
+  end
+
+  # A wake that comes due about once a frame comes due beside every blank of a long copy. A share
+  # of the copies that sent nothing keeps its wakes held, so the next blank is the copies' own:
+  # played there, the wake takes that blank's room too, and the screen stands still for seconds.
+  # Each count is a frame or three over what these games take with no wake played between the
+  # blanks of a pass.
+  def test_a_wake_due_about_once_a_frame_leaves_a_long_copy_its_blanks
+    [299 / 5r, 4096 / 69r].each do |rate|
+      driver = { interrupts_per_second: rate }
+      [[false, 4], [true, 7]].each do |recording, longest|
+        game = repainting_game(rows: 2, every: 3, driver: driver, tune: busy_tune, recording: recording)
+
+        assert_operator longest_pass(game, frames: 1200), :<=, longest, "painted at #{rate.to_f}, recording #{recording}"
+      end
+      assert_operator longest_pass(retiling_game(driver: driver, tune: busy_tune), frames: 1200), :<=, 7, "tiled at #{rate.to_f}"
+    end
+  end
+
+  # A game that asks for a chime every pass and, a third of the way into every twelve passes,
+  # has +rows+ rows to copy, and as many again to clear: of text on a painted screen, or of cells
+  # on a tiled one.
+  private def crowded_game(kind:, rate:, rows: 16, tune: Game.tune, recording: true)
+    ring = Game.chime
+    pcm = ([80] * 16 + [-80] * 16) * 40
+    VBlank.game("CROWDED", consoles: %i[gbc]) do
+      screen(kind == :tiled ? :tiled : :bitmap)
+      if kind == :tiled
+        image(:on, "." => :transparent, "#" => :red) { (["########"] * 8).join("\n") }
+        image(:off, "." => :transparent, "#" => :blue) { (["##..##.."] * 8).join("\n") }
+        tiles :blocks, "#" => :on, "o" => :off
+        wall = background :wall, tiles: :blocks, map: Array.new(18) { "o" * 20 }
+      end
+      sound_driver(**(rate ? { interrupts_per_second: rate } : {}))
+      enable_sound
+      effects = sound_effects :sfx, { chime: ring }
+      music = songs :music, [tune]
+      hum = sample :hum, pcm: pcm if recording
+      count = var(:count, 0)
+      game_loop do
+        music.play 0 if count == 1
+        hum.play(loop: true) if recording && count == 2
+        if kind == :tiled
+          if count % 12 == 4
+            repeat(rows) { |row| repeat(20) { |column| wall.set_tile column, row, "#" } }
+          elsif count % 12 == 0
+            repeat(rows) { |row| repeat(20) { |column| wall.set_tile column, row, "o" } }
+          end
+        elsif count % 12 == 4
+          rows.times { |row| draw_text "COPIES ON COPIES #{row}", 4, row * 8, :white }
+        elsif count % 12 == 8
+          clear_screen :black
+        end
+        effects.play :chime
+        count += 1
+        wait_vblank
+      end
+    end.program(console: :gbc)
+  end
+
+  # A share that sent nothing leaves the pass's end where it was, so a wake due after it waits.
+  # Where the copies are all made at the next blank, the pass ends there, and that wake is heard
+  # in it.
+  def test_the_copies_made_after_a_share_that_sent_nothing_end_the_pass_on_their_blank
+    played(crowded_game(kind: :painted, rate: 160, rows: 9, recording: false), frames: 60)
+    played(crowded_game(kind: :painted, rate: 120, tune: busy_tune), frames: 60)
+    played(crowded_game(kind: :tiled, rate: nil), frames: 60)
+  end
+
+  # Two shares in a row that keep their wakes leave more of them to play than the next blank has
+  # room for, so the one after a share that kept its wakes plays them.
+  def test_no_two_shares_in_a_row_keep_their_wakes
+    played(crowded_game(kind: :tiled, rate: 120, tune: busy_tune), frames: 60)
+  end
+
+  # A run of tiles is copied in parts with interrupts let in between them: a part the console's
+  # copy hardware holds the processor for longer than a sample's period loses that sample.
+  def test_a_long_copy_beside_a_recording_loses_no_sample
+    assert_equal 0, lost_samples(repainting_game(rows: 16, every: 3), frames: 600)
+  end
+
+  # An interrupt between the look at the line and the start of a copy makes the copy late, past
+  # the blank, where the display drops its tiles.
+  def test_a_copy_starts_in_the_blank_with_wakes_and_samples_due_beside_it
+    played(repainting_game(rows: 16, every: 12, driver: { interrupts_per_second: 64 }, chime: true), frames: 30)
+  end
+
+  # The display reads the top row first, as the blank ends. A line of text there, sent late in the
+  # blank, has its cells written before then: waited for cell by cell, they land after the display
+  # has drawn the row.
+  def test_a_line_of_text_on_the_top_row_beside_a_recording_is_up_in_time
+    played(repainting_game(rows: 1, every: 2, chime: true), frames: 90)
+  end
+
+  # A wake of the sound driver's can take lines between a run's start and its cells' writes, so
+  # a run on the top rows that would start late in the blank waits for the next one.
+  def test_a_run_on_the_top_rows_is_not_started_late_in_the_blank
+    played(repainting_game(rows: 2, every: 2, chime: true, driver: { interrupts_per_second: 200 }), frames: 90)
+  end
+
+  # A game whose every blank starts later than the top rows' last line still sends them, since a
+  # run waits for the next blank once only. Here no line of the blank is early enough.
+  def test_a_run_on_the_top_rows_waits_for_one_blank_only
+    with_top_rows_last_line(VBlank::Console::GBCHardware::SCREEN_HEIGHT - 1) do
+      played(repainting_game(rows: 2, every: 2), frames: 30)
+    end
+  end
+
+  private def with_top_rows_last_line(line)
+    paint = VBlank::IR::Backends::GBC::Runtime::Paint
+    written = paint::TOP_ROWS_LAST_LINE
+    paint.module_eval { remove_const(:TOP_ROWS_LAST_LINE) && const_set(:TOP_ROWS_LAST_LINE, line) }
+    yield
+  ensure
+    paint.module_eval { remove_const(:TOP_ROWS_LAST_LINE) && const_set(:TOP_ROWS_LAST_LINE, written) }
+  end
+
+  # A recording's samples and the display's wakes come by interrupt while the painted screen is
+  # copied. One that lands in a run of tiles makes its cells' writes late, past the blank, where
+  # the display drops them: a piece of the text never shows.
+  def test_a_long_copy_beside_a_recording_leaves_the_painted_screen_whole
+    played(copying_game(recording: true, driver: { interrupts_per_second: 200 }), frames: 70)
+  end
+
+  # A wake is held for the copies of the blank it comes due at, and played as that blank's share of
+  # them ends: held until the last copy, the wakes behind it wait too, and the music stops.
+  def test_wakes_are_played_between_the_blanks_of_a_long_copy
+    played(copying_game(recording: false), frames: 40)
+  end
+
+  def test_wakes_are_played_between_the_blanks_of_a_long_copy_beside_a_recording
+    played(copying_game(recording: true), frames: 40)
+  end
+
+  # At 200 wakes a second a wake made to wait in one blank is played as that blank's share ends,
+  # and another waits in a later blank of the same wait.
+  def test_a_wake_waits_again_in_a_later_blank_of_a_long_copy
+    played(copying_game(recording: false, driver: { interrupts_per_second: 200 }), frames: 40)
   end
 
   # Rows flat, and a status bar that covers sprites, whose line has an interrupt of its own that

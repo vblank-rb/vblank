@@ -58,7 +58,8 @@ module VBlank
                          rt_clip_stop_held rt_blank_wake rt_shown_is_passes rt_music_owed_next rt_vblank_music_done
                          rt_wait_vblank rt_timer_alarm_decided rt_wake_decided rt_timer_alarm_holds rt_wake_holds
                          rt_timer_alarm_waits rt_wake_waits rt_timer_wake rt_timer_run_held_for_blank
-                         rt_timer_run_waiting rt_timer_publish_renamed rt_timer_publish_decided rt_stop_with_state rt_timer_line_read
+                         rt_timer_run_waiting rt_timer_share_over_run rt_upload_holds_wakes rt_timer_share_caught_up_run
+                         rt_timer_publish_renamed rt_timer_publish_decided rt_stop_with_state rt_timer_line_read
                          rt_timer_line_told rt_timer_called] +
                       RELEVELS.keys + WOBBLE_TURNS.keys + SHAPE_CHANGES.keys +
                       SWELLS_HELD.keys + SWELLS_ON.keys).freeze
@@ -226,6 +227,9 @@ module VBlank
             "rt_timer_wake" => :timer_wake, # a timer wake is played
             "rt_timer_run_held_for_blank" => :held_run, # the wakes held for the copies are played
             "rt_timer_run_waiting" => :waiting_run, # the wakes waiting for the pass are played
+            "rt_timer_share_over_run" => :share_over, # a blank's copies are made, and more are to come
+            "rt_upload_holds_wakes" => :share_held, # ...and none of them made: no wake is played
+            "rt_timer_share_caught_up_run" => :caught_up, # the copies are made after all: the pass ends here
             "rt_timer_publish_renamed" => :pass_renamed, # the pass ends a blank later from here
             "rt_timer_publish_decided" => :pass_decided # ...and which blank ends it is named
           }.freeze

@@ -28,7 +28,10 @@ module VBlank
         #   due in the +lines_held_before_blank+ lines before the blank or in the blank before its
         #   copies are done, or behind a wake already held. The held wake is then played right after
         #   the copies, before any code of the game's pass has run: the wake after the copies' end, in
-        #   the wait.
+        #   the wait. Where the copies are more than that blank holds, the held wake is played as the
+        #   blank's share of them ends (rt_timer_share_over), and the pass ends on a later blank: a
+        #   wake is held for the copies of one blank and no more. A blank with no room for them
+        #   (rt_upload_holds_wakes) keeps its wakes held, and one such blank is not counted.
         # * It holds a wake for the next pass (rt_timer_run_waiting) where it came due after the
         #   blank that ends the pass the game is waiting to end, or behind one already waiting. It is
         #   then played right as the wait is over, before the pass's code.
@@ -38,6 +41,10 @@ module VBlank
           # The game's own code of a pass: nothing of it runs between a wake that is held and the
           # wake's play.
           GAME_CODE_KINDS = %i[call_now clip_call words_written wait_begins].freeze
+
+          # The runtime's runs that take held wakes off the list: as the copies end, as a blank's
+          # share of them ends, and as the wait is over.
+          HELD_WAKE_RUNS = %i[held_run share_over waiting_run].freeze
 
           # +arrivals+ are every SoundLog::Arrival of a run and +raises+ the clock of each timer
           # interrupt raised. +line_cycles+ is how many cycles of that clock a screen line is, and
@@ -79,7 +86,7 @@ module VBlank
             from...(ended || @arrivals.size)
           end
 
-          ENDS_A_WAKE = (GAME_CODE_KINDS + %i[wait_over copies_done wake_decided timer_wake]).freeze
+          ENDS_A_WAKE = (GAME_CODE_KINDS + %i[wait_over copies_done share_over wake_decided timer_wake]).freeze
 
           # A sentence about the first wake entered where the rules above do not allow, or nil.
           # +cycles+ is the clock each wake of the interpreter is at, by its number from 1, for the
@@ -186,13 +193,38 @@ module VBlank
             renamed = renamed_after(position) if fate.kind == :wake_held
             return played_over_rename_difference(where, position, play, renamed) if renamed
             return unplayed_difference(where, fate, position, due) unless play
+            if fate.kind == :wake_waits && left_waiting_past_share?(position, play)
+              return "#{where}, was made to wait and was still waiting when a blank began after a blank's share of the copies had ended"
+            end
 
-            from = position + 1
-            # Behind wakes still waiting, it can be one a run of the routine that plays them has
-            # yet to reach, and that run started before this wake did.
-            from = run_in_progress(position) || from if fate.kind == :wake_waits && waiting_ahead(position, index).positive?
+            past = fate.kind == :wake_held ? blanks_copied_past(position, play) : 0
+            if past.positive?
+              return "#{where}, was held for a blank's copies and was still held after the copies ran past #{past} more " \
+                     "#{past == 1 ? 'blank' : 'blanks'}, where a wake is held for the copies of one"
+            end
+
+            from = run_behind(fate, position, index) || position + 1
             played_after_hold_difference(where, fate, @arrivals[from...play], due)
           end
+
+          # The place of the run that the wake made to wait or held at +position+ joins behind
+          # others still to be played, or nil: the run started before this wake did, and has yet
+          # to reach it.
+          def run_behind(fate, position, index)
+            return run_in_progress(position) if fate.kind == :wake_waits && waiting_ahead(position, index).positive?
+
+            held_run_in_progress(position) if fate.kind == :wake_held && pending_at(position, index, :wake_held).positive?
+          end
+
+          # The place of the run of the held wakes, as the copies or a share of them end, that place
+          # +position+ is inside, or nil: the last one, where the game has gone no further since.
+          def held_run_in_progress(position)
+            found = (0...position).reverse_each.find { |at| RUN_ENDS.include?(@arrivals[at].kind) }
+            found if found && %i[held_run share_over].include?(@arrivals[found].kind)
+          end
+
+          # What begins a run of held wakes, or shows that one has ended.
+          RUN_ENDS = (%i[held_run share_over wait_over] + GAME_CODE_KINDS).freeze
 
           # The place of the run of the waiting wakes that place +position+ is inside, or nil: the
           # last one, where none of the game's own code has run since it began.
@@ -235,24 +267,64 @@ module VBlank
             "#{where}, was held and never played, though the #{released == :copies_done ? 'copies were made' : 'next pass began'}" if later
           end
 
+          # How many blanks began after the one whose copies the wake held at place +position+ waits
+          # for, before it was played at place +play+, or a run of the held wakes took it on to the
+          # next pass's: the end of a share moves none there, so a wake is to be played by it. One
+          # blank from the hold's on that kept its wakes held (rt_upload_holds_wakes) is not
+          # counted.
+          def blanks_copied_past(position, play)
+            run = ((position + 1)...play).find { |at| HELD_WAKE_RUNS.include?(@arrivals[at].kind) }
+            left = run && @arrivals[run].kind != :share_over ? run : play
+            held_for = blank_held_for(@arrivals[position])
+            since = (0...left).reverse_each.take_while { |at| @arrivals[at].cycle >= held_for }
+            [(@arrivals[left].cycle - held_for).div(@frame_cycles) - uncounted_blanks(since), 0].max
+          end
+
+          # One where a blank among the arrivals at +places+ kept its wakes held, else nought: a
+          # second such blank counts, so a runtime that never plays them is refused.
+          def uncounted_blanks(places) = places.any? { |at| @arrivals[at].kind == :share_held } ? 1 : 0
+
+          # The clock the blank began, or begins, whose copies a wake held at +held+ waits for: the
+          # one the hold is in, or the next.
+          def blank_held_for(held)
+            ahead = lines_before_blank(held)
+            return held.cycle + (ahead * @line_cycles) unless ahead > Console::GBCHardware::SCREEN_HEIGHT
+
+            held.cycle - ((Console::GBCHardware::LINES - ahead) * @line_cycles)
+          end
+
           # A held wake is played by the routine that plays them (rt_timer_run_held_for_blank, after
-          # the copies; rt_timer_run_waiting, as the wait is over).
+          # the copies; rt_timer_share_over, as a blank's share of them ends; rt_timer_run_waiting,
+          # as the wait is over).
           def played_after_hold_difference(where, fate, between, due)
-            held = fate.kind == :wake_held && !held_for_next_pass?(fate, due)
-            runs = held ? :held_run : :waiting_run
-            return "#{where}, held for #{held ? "the blank's copies" : 'the next pass'}, was played by something else than the routine that plays held wakes" unless between.any? { |arrival| arrival.kind == runs }
+            held = caught_up_to?(between, due) || (fate.kind == :wake_held && !held_for_next_pass?(fate, due))
+            runs = held ? %i[held_run share_over] : %i[waiting_run]
+            return "#{where}, held for #{held ? "the blank's copies" : 'the next pass'}, was played by something else than the routine that plays held wakes" unless between.any? { |arrival| runs.include?(arrival.kind) }
 
             game_code_difference(where, held ? "the blank's copies" : "the next pass", between,
                                  GAME_CODE_KINDS + (held ? [:wait_over] : []))
           end
 
+          # Whether the copies were all made at a later blank than the one whose share sent none of
+          # them, among the arrivals +between+, with +due+ before it: the pass ends on that blank,
+          # and a wake made to wait for the next pass before then is played with the held ones
+          # (rt_timer_share_caught_up).
+          def caught_up_to?(between, due)
+            caught = between.find { |arrival| arrival.kind == :caught_up }
+            !!caught && due <= blank_after(caught.cycle) - @frame_cycles
+          end
+
           # A wake held for the copies whose moment is after the blank that ends the pass is the
-          # next
-          # pass's: the runtime moves it to the wakes that wait for the pass
+          # next pass's: the runtime moves it to the wakes that wait for the pass
           # (rt_timer_held_are_next_pass), and it is played as the wait is over.
           def held_for_next_pass?(held, due)
             position = @arrivals.index(held)
+            return false if copies_go_on_after_share?(position)
+
             began = (0...position).reverse_each.find { |at| @arrivals[at].kind == :wait_begins } or return false
+            shared = (began...position).reverse_each.find { |at| @arrivals[at].kind == :share_over }
+            return next_pass_after_share?(shared, position, due) if shared
+
             blanks = ((end_named_at(began, position) || began)...position).select { |at| @arrivals[at].kind == :blank }
             # A second blank since the wait began: the first ended it and the game's pass is
             # running on, a pass of several frames that has not reached its wait. A wake held then
@@ -264,6 +336,26 @@ module VBlank
             @arrivals[blank].cycle < due && !copies_end_past_blank?(position, blank, due)
           end
 
+          # The same, where a share of the copies ended at place +shared+ with more to copy: that
+          # put the pass's end off to the blank after it, taken or not as the wake was held. Two
+          # blanks since the share are a pass running on, as above.
+          def next_pass_after_share?(shared, position, due)
+            taken = (shared...position).count { |at| @arrivals[at].kind == :blank } - uncounted_blanks(shared...position)
+            taken <= 1 && blank_after(@arrivals[shared].cycle + 1) < due
+          end
+
+          # Whether the run that took the wake held at place +position+ was the end of a blank's
+          # share with more to copy (rt_timer_share_over), and the copies did go on into a later
+          # blank: the pass ends on that one or after it, so a wake due before now is its own.
+          def copies_go_on_after_share?(position)
+            later = @arrivals[position..]
+            taken = later.find { |arrival| HELD_WAKE_RUNS.include?(arrival.kind) || arrival.kind == :wait_over }
+            return false unless taken&.kind == :share_over
+
+            done = later.find { |arrival| %i[copies_done wait_over].include?(arrival.kind) }
+            !done || done.cycle >= blank_after(taken.cycle + 1)
+          end
+
           # The place the blank that ends the pass was last named before +position+, since the wait
           # begun at +began+, or nil: where the publish read it (rt_timer_publish_decided), or where
           # the pass was renamed and it is not read again yet. A publish can read it after a blank
@@ -273,12 +365,12 @@ module VBlank
           end
 
           # Whether the copies that the wake held at place +position+ waits for ended only after
-          # one more blank had begun after the one at place +ending+, which ended the pass, on the
-          # screen's rhythm: the pass had more to copy than a frame has time for. The runtime then
-          # plays every wake it holds as the copies end, one due after the pass's blank with them.
-          # The hold can be before that one more blank begins, or after it has begun and before
-          # its interrupt is taken. Two blanks or more are not admitted, nor a wake due after that
-          # one more blank.
+          # one more blank had begun after the one at place +ending+, which ended the wait, on the
+          # screen's rhythm: the pass had more to copy than a frame has time for, and ends on that
+          # blank. A wake held for its share of them and due after the blank at +ending+ is the
+          # pass's own. The hold can be before that one more blank begins, or after it has begun
+          # and before its interrupt is taken. Two blanks or more are not admitted, nor a wake due
+          # after that one more blank.
           def copies_end_past_blank?(position, ending, due)
             done = @arrivals[position..].find { |arrival| %i[copies_done wait_over].include?(arrival.kind) }
             return false unless done&.kind == :copies_done
@@ -316,14 +408,20 @@ module VBlank
             return false unless lines_before_blank(arrival) > Console::GBCHardware::SCREEN_HEIGHT
 
             began = arrival.cycle - ((Console::GBCHardware::LINES - lines_before_blank(arrival)) * @line_cycles)
-            @arrivals.none? { |other| other.kind == :held_run && other.cycle >= began && other.cycle < arrival.cycle }
+            @arrivals.none? { |other| %i[held_run share_over].include?(other.kind) && other.cycle >= began && other.cycle < arrival.cycle }
           end
 
           # Whether a wake may wait for the next pass: the game is at the end of its pass, its wait
           # begun and the blank that ends it come, and the wakes waiting for the pass not yet played
           # (the pass is taken up before they are, as its buttons are read), or another wake waits
-          # ahead of it. A wake due exactly on a blank of the wait, the one that ends it or one the
-          # wait went past, is the pass's own and never waits.
+          # ahead of it. The wakes played as a blank's share of the copies ends are not those: the
+          # wait goes on, and a wake can wait again in the next blank. A wake due exactly on a blank
+          # of the wait, the one that ends it or one the wait went past, is the pass's own and never
+          # waits.
+          #
+          # Once a blank's share of the copies has ended in the wait, the pass ends on a later
+          # blank, and a wake waits only where it is due by that share's end or after the blank
+          # that follows it: one due in between is that blank's, held for its copies.
           #
           # A pass whose publish ran past the blank it named ends a blank later
           # (rt_timer_publish_again), and the wakes that waited for the first are played there.
@@ -335,11 +433,28 @@ module VBlank
             position = @arrivals.index(waiting)
             began = (0...position).reverse_each.find { |at| @arrivals[at].kind == :wait_begins } or return false
             renamed = (began...position).reverse_each.find { |at| @arrivals[at].kind == :pass_renamed }
-            return false if @arrivals[(renamed || began)...position].any? { |other| other.kind == :waiting_run }
+            return false if ((renamed || began)...position).any? { |at| @arrivals[at].kind == :waiting_run && !run_of_a_share?(at) }
+            shared = (began...position).reverse_each.find { |at| @arrivals[at].kind == :share_over }
+            return due <= @arrivals[shared].cycle || blank_after(@arrivals[shared].cycle + 1) < due if shared
             return named_end(end_named_at(began, position)) < due if renamed
             return false if due_on_blank_of_wait?(began, due)
 
             @arrivals[began...position].any? { |other| other.kind == :blank } || blank_begun_by?(@arrivals[began].cycle, due)
+          end
+
+          # Whether a blank began while the wake made to wait at +position+ was still waiting,
+          # after a blank's share of the copies had ended: the end of a share plays what waits
+          # (rt_timer_share_over), so no wake waits from there into the next blank.
+          def left_waiting_past_share?(position, play)
+            share = ((position + 1)...play).find { |at| @arrivals[at].kind == :share_over } or return false
+            @arrivals[share...play].any? { |arrival| arrival.kind == :blank }
+          end
+
+          # Whether the run of the waiting wakes at place +at+ is the one that ends a blank's share
+          # of the copies (rt_timer_share_over), and not the one as the wait is over.
+          def run_of_a_share?(at)
+            last = (0...at).reverse_each.find { |before| %i[share_over wait_over wait_begins].include?(@arrivals[before].kind) }
+            !!last && @arrivals[last].kind == :share_over
           end
 
           # The clock of the blank that ends the pass as named at place +at+. Where the publish read

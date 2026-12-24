@@ -180,6 +180,8 @@ module VBlank
             shown = memory[Clips::SHOWN] if Clips.any?(memory)
             asm = SM83.new("runtime", home: :fixed, **bank_switch_notes(memory))
             aside = SM83.new("boot_aside", home: :banked) if DriverTimer.requests?(memory)
+            # What the copies of several blanks ask between them, out of the part always in view.
+            shares = SM83.new("upload shares", home: :banked) if Picture.upload_shares?(memory)
             # The routines of the runtime that a game too big for the part always in view keeps in
             # a bank (GBC#roomier_view). A routine may go here only if it leaves the window into the
             # banks alone (it switches no ROM bank, and reads no bank but its own), no interrupt
@@ -207,7 +209,7 @@ module VBlank
                                       first_kept_list: art.first_kept_list, tall_pieces: art.tall_pieces?,
                                       sprites_over_picture: sprites_over_picture, indexes_in_banks: indexes_in_banks,
                                       walks_colors: walks_colors, channel_fades: channel_fades, shadow_map: shadow_map,
-                                      walks_by_share: walks_by_share, walk_asm: (banked if walks_colors),
+                                      walks_by_share: walks_by_share, walk_asm: (banked if walks_colors), share_asm: shares,
                                       lent_sprites: (art.lent_sprite_count if art.lists_paged?),
                                       drops_cells: drops_cells)
             BigMaps.emit(asm, memory, buffer: big_maps&.first, staged: big_maps&.last, repeats: art.big_maps_repeat?)
@@ -230,8 +232,8 @@ module VBlank
             emit_main(asm, main)
             emit_frame_begins(asm, frame_begins)
             [*Boot.vector_sections(clips: !shown.nil?, dark: Frame.dark?(memory),
-                                   timer: DriverTimer.any?(memory) && !LineWakes.any?(memory)), asm.section, *Paint.table_sections(maps: art.square_maps),
-             *aside&.section, *banked&.section]
+                                   timer: DriverTimer.any?(memory) && !LineWakes.any?(memory)), asm.section, *Paint.table_sections(maps: art.square_maps, recording: Clips.any?(memory)),
+             *aside&.section, *shares&.section, *banked&.section]
           end
 
           # Where the runtime writes down each bank it puts in view, for SM83.new: nil for what no

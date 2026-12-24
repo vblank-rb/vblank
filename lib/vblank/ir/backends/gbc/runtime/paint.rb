@@ -123,6 +123,7 @@ module VBlank
             SCREEN_KIND = "rt paint screen kind"
             MAP = "rt paint map"
             RUN_ATTRIBUTES = "rt paint run attributes"
+            TOP_RUN_PUT_OFF = "rt paint top run put off" # 1 where a run of the top rows waits a blank
             LIST = "rt paint list"
             DIRTY_LIST = "rt paint dirty list"
             OWN_LIST = "rt paint own list"
@@ -133,6 +134,11 @@ module VBlank
             LAST_SOLID = "rt paint last solid"
             AREA = "rt paint area"
             SCRATCH = "rt paint scratch"
+
+            # The screen's top rows, and the last line of the blank a run on them starts on in a
+            # game that plays a recording (#emit_top_rows_look).
+            TOP_ROWS = 2
+            TOP_ROWS_LAST_LINE = 150
 
             # The area painting is held to when nothing holds it anywhere else: the whole screen.
             WHOLE_SCREEN = [0, 0, Console::GBCHardware::SCREEN_WIDTH, Console::GBCHardware::SCREEN_HEIGHT].freeze
@@ -154,6 +160,7 @@ module VBlank
               memory.reserve(SCRATCH, 20)
               memory.reserve(MAP, 2)
               memory.reserve(RUN_ATTRIBUTES, 1)
+              memory.reserve(TOP_RUN_PUT_OFF, 1) if Clips.any?(memory)
             end
 
             # +map_count+ is how many maps of the screen's squares the game's scenes show between them
@@ -257,6 +264,10 @@ module VBlank
             def emit_start(asm, memory, quick)
               h = Console::GBCHardware
               asm.label("rt_paint_start")
+              if Clips.any?(memory)
+                asm.xor_a(:a)
+                asm.load([memory[TOP_RUN_PUT_OFF]], :a)
+              end
               BANKS.each do |bank|
                 asm.load(:a, bank)
                 asm.load_high(h::SVBK, :a)
@@ -394,7 +405,7 @@ module VBlank
             # its attributes are written as one; a game of more than one map has each map's
             # attributes for every cell besides (rt_paint_map_N), which the blank writes a run's
             # cells from.
-            def table_sections(maps:)
+            def table_sections(maps:, recording: false)
               return [] if maps.empty?
 
               asm = SM83.new("paint tables", home: :banked)
@@ -405,7 +416,7 @@ module VBlank
               asm.label("rt_paint_room_before")
               asm.data_bytes((0...CELLS).map { |cell| maps.map { |map| room_before(cell, map) }.min })
               asm.label("rt_paint_run_last_lines")
-              asm.data_bytes((0..RUN_LENGTH_MASK).map { |less_one| run_last_line(less_one + 1, map_count: maps.length) })
+              asm.data_bytes((0..RUN_LENGTH_MASK).map { |less_one| recording ? LAST_BLANK_LINE - 1 : run_last_line(less_one + 1, map_count: maps.length) })
               if maps.length > 1
                 maps.each_with_index do |map, i|
                   asm.label("rt_paint_map_#{i}")
@@ -413,6 +424,256 @@ module VBlank
                 end
               end
               [asm.section]
+            end
+
+            # In a game that plays a recording, whose samples come by interrupt, a run is written
+            # so that no interrupt can lose a write, and no one hold is as long as the time from
+            # one sample to the next (133 a frame, about 260 cycles). A sample can still be lost
+            # where another interrupt is waiting as a hold ends, which is rare.
+            #
+            # A run can start on any line of the blank but the last, however long it is, since it
+            # is copied in parts (#emit_copy). Interrupts are held off from the look at the line
+            # to the first part's start: one taken in between would make that part late. A copy
+            # holds the processor, so nothing comes during it.
+            #
+            # The cells' writes can then run past the blank, by the time interrupts take between
+            # them. Each waits for a moment the display is not reading video memory (STAT's mode 3,
+            # Pan Docs, "Accessing VRAM and OAM"), with interrupts held off from the wait to the
+            # write, as rt_cells_write_rest writes a cell.
+            # B + 1 blocks of 16, one a tile: the copy runs now, and holds the processor till it is
+            # done. In a game that plays a recording it is made in parts (PART_TILES), and an
+            # interrupt that came due in one is taken before the next: the console carries on from
+            # where the last part ended.
+            #
+            # The first part starts on the line the run looked at. Each one after starts with a
+            # look of its own, interrupts held off from the look to its start, and needs only that
+            # line: a part is under a line. A look past the blank ends the run at the parts
+            # copied. Their cells are written, the list's entry is
+            # made the tiles still to go, and the upload comes to it again, so a blank always
+            # sends something.
+            def emit_copy(asm, memory)
+              h = Console::GBCHardware
+              unless Clips.any?(memory)
+                asm.load(:a, :b)
+                return asm.load_high(h::HDMA5, :a)
+              end
+
+              asm.load(:e, :b) # blocks left, less one, interrupts off since the run's look at the line
+              asm.label("rt_paint_upload_part")
+              asm.load(:a, :e)
+              asm.cp_a(PART_TILES)
+              asm.jump_relative(:c, "rt_paint_upload_last_part")
+              asm.sub_a(PART_TILES)
+              asm.load(:e, :a)
+              asm.load(:a, PART_TILES - 1)
+              asm.load_high(h::HDMA5, :a)
+              asm.ei
+              asm.nop # an interrupt that came due in the part is taken here
+              asm.di
+              asm.load_high(:a, h::LY)
+              asm.cp_a(LAST_BLANK_LINE)
+              asm.jump_relative(:nc, "rt_paint_upload_missed")
+              asm.cp_a(h::SCREEN_HEIGHT)
+              asm.jump_relative(:nc, "rt_paint_upload_copy")
+              asm.load_high(:a, h::LCDC)
+              asm.bit(7, :a)
+              asm.jump_relative(:z, "rt_paint_upload_copy")
+              asm.label("rt_paint_upload_missed")
+              asm.ei
+              asm.load(:a, :b)
+              asm.sub_a(:e) # the blocks copied
+              asm.jump(:z, "rt_paint_upload_late")
+              emit_entry_cut(asm)
+              asm.jump_relative("rt_paint_upload_copied")
+              asm.label("rt_paint_upload_copy")
+              asm.jump_relative("rt_paint_upload_part")
+              asm.label("rt_paint_upload_last_part")
+              asm.load_high(h::HDMA5, :a)
+              asm.ei
+              asm.label("rt_paint_upload_copied")
+            end
+
+            # The list's entry being sent made the run less its first A tiles, which are copied, and
+            # the upload set to come to it again. B = A - 1 on the way out, the run whose cells are
+            # to be written; HL is kept. The entry is two bytes before the next one, whose place
+            # is on the stack.
+            def emit_entry_cut(asm)
+              asm.load(:b, :a)
+              asm.load(:d, :h)
+              asm.load(:e, :l)
+              asm.pop(:hl)
+              asm.dec(:hl)
+              asm.dec(:hl)
+              asm.push(:hl)
+              asm.add_a([:hl]) # its first cell, A on
+              asm.load([:hli], :a)
+              asm.load(:a, [:hl])
+              asm.adc_a(0) # the cell's top bit is the lowest of the second byte
+              RUN_LENGTH_SHIFT.succ.times { asm.sub_a(:b) } # and its length, in the bits above, A less
+              asm.load([:hl], :a)
+              asm.dec(:b)
+              asm.load(:h, :d)
+              asm.load(:l, :e)
+            end
+
+            def emit_start_window(asm, memory)
+              asm.di if Clips.any?(memory)
+            end
+
+            def emit_end_window(asm, memory)
+              asm.ei if Clips.any?(memory)
+            end
+
+            # A run of the screen's top rows that would start late in the blank waits for the
+            # next one: the display reaches those rows first, and the sound driver's wakes can
+            # take lines between a run's start and its cells' writes. It waits once only, then
+            # goes whatever the line, so a game whose every blank starts late still sends it.
+            #
+            # A = the line, in the blank, and DE = the run's entry. A is kept, C is spent.
+            def emit_top_rows_look(asm, memory)
+              asm.load(:c, :a)
+              asm.load(:a, :d)
+              asm.cp_a(SENDS_CLEAR_TILE)
+              asm.jump_relative(:nc, "rt_paint_upload_looked")
+              asm.and_a(1) # the cell's top bit
+              asm.jump_relative(:nz, "rt_paint_upload_looked")
+              asm.load(:a, :e)
+              asm.cp_a(TOP_ROWS * COLUMNS)
+              asm.jump_relative(:nc, "rt_paint_upload_looked")
+              asm.load(:a, :c)
+              asm.cp_a(TOP_ROWS_LAST_LINE + 1)
+              asm.jump_relative(:c, "rt_paint_upload_top_goes")
+              asm.load(:a, [memory[TOP_RUN_PUT_OFF]])
+              asm.and_a(:a)
+              asm.jump_relative(:nz, "rt_paint_upload_top_goes")
+              asm.inc(:a)
+              asm.load([memory[TOP_RUN_PUT_OFF]], :a)
+              asm.jump("rt_paint_upload_late")
+              asm.label("rt_paint_upload_top_goes")
+              asm.xor_a(:a)
+              asm.load([memory[TOP_RUN_PUT_OFF]], :a)
+              asm.label("rt_paint_upload_looked")
+              asm.load(:a, :c)
+            end
+
+            # A = the attributes a painted run's cells take, or a jump to +none+ where they have
+            # them already. HL at the run's last byte of rt_paint_cells.
+            def emit_painted_attributes(asm, memory, map_count, none:)
+              # Every run's cells take their attributes from the map up now.
+              return asm.load(:a, [memory[RUN_ATTRIBUTES]]) if map_count > 1
+
+              # A cell whose tile is in video memory's second bank has the attributes the clear
+              # tile's cells have, its bank and its square's palette, which are all its cell ever
+              # holds (#emit_start): only a run in the first bank has attributes to write.
+              asm.load(:a, [:hl])
+              asm.bit(TILE_BANK_BIT, :a)
+              emit_jump_past_cells(asm, memory, none)
+            end
+
+            # The same for a run of one colour: the clear tile is in the second bank, so only cells
+            # whose own tile is in the first have attributes to write.
+            def emit_solid_attributes(asm, memory, map_count, none:)
+              if map_count > 1
+                asm.load(:a, [memory[RUN_ATTRIBUTES]])
+              else
+                asm.load(:a, [:hl])
+                asm.bit(TILE_BANK_BIT, :a)
+                emit_jump_past_cells(asm, memory, none) # the clear tile's cells have them already
+              end
+              asm.or_a(Console::GBCHardware::ATTR_TILE_BANK)
+            end
+
+            # A jump on nz over a run's writes, which a game that plays a recording makes longer
+            # than a short jump reaches.
+            def emit_jump_past_cells(asm, memory, label)
+              Clips.any?(memory) ? asm.jump(:nz, label) : asm.jump_relative(:nz, label)
+            end
+
+            # In a game that plays a recording, HL saved, then interrupts held off where the
+            # line is in the blank and before its last, and a jump to +else_to+ where it is not.
+            # The line counter reads nought for nearly all of the last line, so that is never
+            # taken as one. A is kept.
+            def emit_hold_in_blank(asm, memory, else_to:)
+              h = Console::GBCHardware
+              emit_save_hl(asm, memory)
+              asm.di
+              asm.load(:l, :a)
+              asm.load_high(:a, h::LY)
+              asm.sub_a(h::SCREEN_HEIGHT)
+              asm.cp_a(LAST_BLANK_LINE - h::SCREEN_HEIGHT)
+              asm.load(:a, :l)
+              asm.jump(:nc, else_to)
+            end
+
+            # A run's cells written at once: all its numbers and attributes under one hold that
+            # starts before the blank's last line (#emit_hold_in_blank) and is done inside a line
+            # of it, and inside the time from one sample to the next. So a run sent late in the
+            # blank is still up before the display reaches it, the screen's top row too. A write
+            # loop would take several lines' time. These are its writes one after another, entered
+            # as many from the end as there are cells.
+            #
+            # rt_paint_number_cells: A into C cells of the grid from DE on, one more each cell.
+            # rt_paint_fill_cells: A into each of them. rt_paint_upload_attributes_held: A = the
+            # attributes, B = the run's length less one, DE = its first cell, interrupts held off.
+            def emit_cells_at_once(asm)
+              h = Console::GBCHardware
+              asm.label("rt_paint_upload_attributes_held")
+              asm.load(:c, :a)
+              asm.load(:a, 1)
+              asm.load_high(h::VBK, :a)
+              asm.load(:a, :c)
+              asm.load(:c, :b)
+              asm.inc(:c)
+              asm.call("rt_paint_fill_cells")
+              asm.label("rt_paint_upload_held_sent")
+              asm.ei
+              asm.jump("rt_paint_upload_sent")
+              { "rt_paint_number_cells" => true, "rt_paint_fill_cells" => false }.each do |routine, numbers|
+                emit_cell_run(asm, routine, numbers: numbers)
+              end
+            end
+
+            def emit_cell_run(asm, routine, numbers:)
+              asm.label(routine)
+              asm.push(:af)
+              asm.load(:a, COLUMNS)
+              asm.sub_a(:c) # the cells left out: a write is three bytes where it numbers, two where not
+              asm.load(:l, :a)
+              asm.add_a(:a)
+              asm.add_a(:l) if numbers
+              asm.load(:hl, "#{routine}_writes")
+              asm.add_a(:l)
+              asm.load(:l, :a)
+              asm.adc_a(:h)
+              asm.sub_a(:l)
+              asm.load(:h, :a)
+              asm.pop(:af)
+              asm.jump(:hl)
+              asm.label("#{routine}_writes")
+              COLUMNS.times do
+                asm.load([:de], :a)
+                asm.inc(:a) if numbers
+                asm.inc(:e) # a row of the grid never crosses a 256-byte page
+              end
+              asm.ret
+            end
+
+            def emit_save_hl(asm, memory)
+              asm.push(:hl) if Clips.any?(memory)
+            end
+
+            def emit_hl_back(asm, memory)
+              asm.pop(:hl) if Clips.any?(memory)
+            end
+
+            # Interrupts off and the display out of the way, at STAT in HL, for the write after.
+            def emit_write_window(asm, memory, wait)
+              return unless Clips.any?(memory)
+
+              asm.di
+              asm.label(wait)
+              asm.bit(1, [:hl])
+              asm.jump_relative(:nz, wait)
             end
 
             # The bank holding the tables, in view.
@@ -437,6 +698,11 @@ module VBlank
             MAP_TILE_CYCLES = 8
             LINE_CYCLES = 228
             LAST_BLANK_LINE = 153
+            # In a game that plays a recording a run's copy is made in parts of this many tiles: 16
+            # cycles a tile at the double speed (Pan Docs, "VRAM DMA transfers"). A part, an
+            # interrupt that came due in it and runs first, and the sample's own interrupt fit
+            # between two samples.
+            PART_TILES = 7
             def run_last_line(length, map_count: 1)
               run, tile = map_count > 1 ? [RUN_CYCLES + MAP_RUN_CYCLES, TILE_CYCLES + MAP_TILE_CYCLES] : [RUN_CYCLES, TILE_CYCLES]
               LAST_BLANK_LINE - ((run + (tile * length)) / LINE_CYCLES.to_f).ceil
@@ -2183,9 +2449,11 @@ module VBlank
               asm.load(:b, 0)
               asm.add_hl(:bc)
               asm.load(:b, :c)
+              emit_start_window(asm, memory) # no interrupt from the look at the line to the copy's start
               asm.load_high(:a, h::LY)
               asm.cp_a(h::SCREEN_HEIGHT)
               asm.jump_relative(:c, "rt_paint_upload_not_blank")
+              emit_top_rows_look(asm, memory) if Clips.any?(memory)
               asm.cp_a([:hl])
               asm.jump_relative(:z, "rt_paint_upload_in_time")
               asm.jump_relative(:c, "rt_paint_upload_in_time")
@@ -2226,13 +2494,12 @@ module VBlank
               asm.load(:de, "rt_paint_cells")
               asm.add_hl(:de)
               asm.bit(7, :c)
-              asm.jump_relative(:nz, "rt_paint_upload_solid")
+              Clips.any?(memory) ? asm.jump(:nz, "rt_paint_upload_solid") : asm.jump_relative(:nz, "rt_paint_upload_solid") # past the parts
               [h::SVBK, h::HDMA1, h::HDMA2, h::VBK, h::HDMA3, h::HDMA4].each do |register|
                 asm.load(:a, [:hli])
                 asm.load_high(register, :a)
               end
-              asm.load(:a, :b)
-              asm.load_high(h::HDMA5, :a) # B + 1 blocks of 16, one a tile: the copy runs now
+              emit_copy(asm, memory)
               asm.bit(KEEPS_CELL_BIT, :c)
               # Their cells show them already — in the palette of the map up then, which a game of
               # more than one map writes again.
@@ -2249,33 +2516,40 @@ module VBlank
               asm.load(:c, :b)
               asm.inc(:c)
               asm.push(:de)
+              if Clips.any?(memory)
+                emit_hold_in_blank(asm, memory, else_to: "rt_paint_upload_numbers_waiting")
+                asm.call("rt_paint_number_cells")
+                emit_hl_back(asm, memory)
+                asm.pop(:de)
+                emit_painted_attributes(asm, memory, map_count, none: "rt_paint_upload_held_sent")
+                asm.jump("rt_paint_upload_attributes_held")
+                asm.label("rt_paint_upload_numbers_waiting")
+                asm.ei
+                asm.load(:hl, h::STAT)
+              end
               asm.label("rt_paint_upload_numbers")
+              emit_write_window(asm, memory, "rt_paint_upload_numbers_wait")
               asm.load([:de], :a)
+              emit_end_window(asm, memory)
               asm.inc(:a)
               asm.inc(:e) # a row of the grid never crosses a 256-byte page
               asm.dec(:c)
               asm.jump_relative(:nz, "rt_paint_upload_numbers")
+              emit_hl_back(asm, memory)
               asm.pop(:de)
-              if map_count > 1
-                # Every run's cells take their attributes from the map up now.
-                asm.label("rt_paint_upload_map_attributes")
-                asm.load(:a, [memory[RUN_ATTRIBUTES]])
-              else
-                # A cell whose tile is in video memory's second bank has the attributes the clear
-                # tile's cells have, its bank and its square's palette, which are all its cell ever
-                # holds (#emit_start): only a run in the first bank has attributes to write.
-                asm.load(:a, [:hl])
-                asm.bit(TILE_BANK_BIT, :a)
-                asm.jump_relative(:nz, "rt_paint_upload_sent")
-              end
+              asm.label("rt_paint_upload_map_attributes") if map_count > 1
+              emit_painted_attributes(asm, memory, map_count, none: "rt_paint_upload_sent")
               asm.label("rt_paint_upload_attributes_of") # A = the attributes, B = the run's length less one
               asm.load(:c, :a)
               asm.load(:a, 1)
               asm.load_high(h::VBK, :a)
               asm.load(:a, :c)
               asm.inc(:b)
+              asm.load(:hl, h::STAT) if Clips.any?(memory) # HL has been read for the last time
               asm.label("rt_paint_upload_attributes")
+              emit_write_window(asm, memory, "rt_paint_upload_attributes_wait")
               asm.load([:de], :a)
+              emit_end_window(asm, memory)
               asm.inc(:e)
               asm.dec(:b)
               asm.jump_relative(:nz, "rt_paint_upload_attributes")
@@ -2293,6 +2567,7 @@ module VBlank
               # Single colours: the cells pointed at the clear tile, which every single colour
               # shown is.
               asm.label("rt_paint_upload_solid")
+              emit_end_window(asm, memory) # no copy to start
               asm.load(:de, 6) # past the copy's six, to the cell's place
               asm.add_hl(:de)
               asm.load(:a, [:hli])
@@ -2306,24 +2581,32 @@ module VBlank
               asm.load(:c, :b)
               asm.inc(:c)
               asm.push(:de)
+              if Clips.any?(memory)
+                emit_hold_in_blank(asm, memory, else_to: "rt_paint_upload_solid_waiting")
+                asm.call("rt_paint_fill_cells")
+                emit_hl_back(asm, memory)
+                asm.pop(:de)
+                emit_solid_attributes(asm, memory, map_count, none: "rt_paint_upload_held_sent")
+                asm.jump("rt_paint_upload_attributes_held")
+                asm.label("rt_paint_upload_solid_waiting")
+                asm.ei
+                asm.load(:hl, h::STAT)
+              end
               asm.label("rt_paint_upload_solid_numbers")
+              emit_write_window(asm, memory, "rt_paint_upload_solid_numbers_wait")
               asm.load([:de], :a)
+              emit_end_window(asm, memory)
               asm.inc(:e)
               asm.dec(:c)
               asm.jump_relative(:nz, "rt_paint_upload_solid_numbers")
+              emit_hl_back(asm, memory)
               asm.pop(:de)
-              if map_count > 1
-                asm.load(:a, [memory[RUN_ATTRIBUTES]])
-              else
-                asm.load(:a, [:hl])
-                asm.bit(TILE_BANK_BIT, :a)
-                asm.jump_relative(:nz, "rt_paint_upload_sent") # the clear tile's cells have them already
-              end
-              asm.or_a(h::ATTR_TILE_BANK)
+              emit_solid_attributes(asm, memory, map_count, none: "rt_paint_upload_sent")
               asm.jump_relative("rt_paint_upload_attributes_of")
               # The clear tile, in the colour E: each of its rows two bytes, the colour's low bit in
               # every pixel of the first and its high bit in the second.
               asm.label("rt_paint_upload_clear_tile")
+              emit_end_window(asm, memory) # no copy to start
               asm.load(:a, :e)
               asm.call("rt_paint_ink_bytes")
               asm.load(:a, 1)
@@ -2331,10 +2614,18 @@ module VBlank
               asm.load(:hl, CLEAR_AT)
               asm.load(:b, 8)
               asm.label("rt_paint_upload_clear_row")
+              if Clips.any?(memory)
+                asm.di
+                asm.label("rt_paint_upload_clear_wait")
+                asm.load_high(:a, h::STAT)
+                asm.and_a(0x02)
+                asm.jump_relative(:nz, "rt_paint_upload_clear_wait")
+              end
               asm.load(:a, :d)
               asm.load([:hli], :a)
               asm.load(:a, :e)
               asm.load([:hli], :a)
+              emit_end_window(asm, memory)
               asm.dec(:b)
               asm.jump_relative(:nz, "rt_paint_upload_clear_row")
               asm.pop(:hl)
@@ -2345,6 +2636,7 @@ module VBlank
               asm.and_a(:a) # carry clear: the list is done
               asm.ret
               asm.label("rt_paint_upload_late")
+              emit_end_window(asm, memory)
               asm.pop(:hl)
               2.times { asm.dec(:hl) } # back at the entry not sent
               asm.call("rt_paint_upload_stop")
@@ -2361,6 +2653,7 @@ module VBlank
               asm.inc(:a)
               asm.load_high(h::SVBK, :a)
               asm.jump("rt_bank_back")
+              emit_cells_at_once(asm) if Clips.any?(memory)
             end
           end
         end

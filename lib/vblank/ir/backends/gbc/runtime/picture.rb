@@ -113,8 +113,15 @@ module VBlank
             # so
             # a bit's byte is found by adding to the page's low byte.
             SHADOW_DIRTY = "rt picture shadow dirty"
+            # 1 where the last share kept its wakes held, so that the next one plays them.
+            SHARE_WAS_HELD = "rt picture share was held"
+            # Where the copies that can take several blanks had got to (#emit_upload_share_held).
+            UPLOAD_PROGRESS = "rt picture upload progress"
             SHADOW_DIRTY_BYTES = 16
             SHADOW_DIRTY_ANY = SHADOW_DIRTY_BYTES
+            # A pass that ends this many lines or fewer before the blank does not stop to keep
+            # where the copies are (#emit_upload_share_begin_call): it could miss the blank.
+            NEAR_BLANK_LINES = 8
             SHADOW_HALF_ROW_BYTES = 16
             # A background bent row by row (`scroll_each_row`): how far each of the screen's rows
             # sits along, worked out once a pass into a table of the bend's own (the lowering keeps
@@ -342,13 +349,13 @@ module VBlank
                      room_colors: false, lent_families: false, backdrop: nil, banked_colors: false, first_kept_list: nil,
                      tall_pieces: false, sprites_over_picture: false, indexes_in_banks: false, walks_colors: false,
                      channel_fades: false, shadow_map: false, drops_cells: false, lent_sprites: 0,
-                     walks_by_share: false, walk_asm: nil)
+                     walks_by_share: false, walk_asm: nil, share_asm: nil)
               emit_start(asm, memory, sprite_tiles: sprite_tiles, background_tiles: background_tiles,
                                       drawn_palettes: drawn_palettes, bar: !bar_rows.nil?, backdrop: backdrop,
                                       tall_pieces: tall_pieces)
               emit_rooms(asm, memory, colors: room_colors, in_bank: indexes_in_banks) if rooms
               emit_upload(asm, memory, groups: groups, bar: !bar_rows.nil?, label: rooms ? "rt_upload_now" : "rt_upload",
-                                       over_picture: sprites_over_picture, shadow: shadow_map)
+                                       over_picture: sprites_over_picture, shadow: shadow_map, share_asm: share_asm)
               emit_oam_dma_held(asm)
               PictureGroups.emit(asm, memory) if groups
               emit_tile_runs(asm, runs)
@@ -1717,7 +1724,8 @@ module VBlank
             # A game whose sprites are shown over a painted screen (+over_picture+) copies the sprite
             # table on every screen, since the sprites show there too, and leaves the picture that
             # much less of the blank.
-            def emit_upload(asm, memory, groups: false, bar: false, label: "rt_upload", over_picture: false, shadow: false)
+            def emit_upload(asm, memory, groups: false, bar: false, label: "rt_upload", over_picture: false, shadow: false,
+                            share_asm: nil)
               h = Console::GBCHardware
               pending = memory[PictureGroups::JOB] + PictureGroups::PENDING if groups
               asm.label(label)
@@ -2024,12 +2032,132 @@ module VBlank
 
               emit_cells_late(asm)
 
-              # rt_upload in as many blanks as it takes.
+              emit_upload_whole(asm, memory, share_asm)
+            end
+
+            # rt_upload in as many blanks as it takes. On the sound driver's timer a blank's share
+            # ends with the wakes held for it played (rt_timer_share_over), except where the blank
+            # sent no copies, its room taken by a long wake before it and the wake held in it. Those
+            # wakes stay held, so the next blank is all the copies'. Played there too, a wake that
+            # comes due about once a frame plays beside every blank and the copies stop. No two
+            # shares in a row keep them: kept longer, more wakes than the next blank has room
+            # for are left to play. Where the copies are all made at the blank after such a
+            # share, the pass ends there (rt_timer_share_caught_up).
+            def emit_upload_whole(asm, memory, share_asm)
+              h = Console::GBCHardware
+              shares = upload_shares?(memory)
+              if shares
+                memory.reserve(UPLOAD_PROGRESS, 1)
+                memory.reserve(SHARE_WAS_HELD, 1)
+              end
               asm.label("rt_upload_whole")
               asm.call("rt_upload")
               asm.ret(:nc)
+              if shares
+                asm.jump_relative("rt_upload_share_end")
+                asm.label("rt_upload_next_share")
+                asm.call("rt_upload")
+                asm.jump_relative(:c, "rt_upload_share_end")
+                asm.load(:a, [memory[SHARE_WAS_HELD]])
+                asm.and_a(:a)
+                asm.ret(:z)
+                asm.jump("rt_timer_share_caught_up")
+                asm.label("rt_upload_share_end")
+                asm.call_banked("rt_upload_share_held")
+                asm.dec(:b)
+                asm.jump_relative(:nz, "rt_upload_plays_wakes")
+                asm.label("rt_upload_holds_wakes") # the reader of a run takes this as a share with none played
+                asm.jump_relative("rt_upload_wait")
+                asm.label("rt_upload_plays_wakes")
+                asm.call("rt_timer_share_over")
+                asm.label("rt_upload_wait")
+              end
               asm.call("rt_sleep_until_vblank")
-              asm.jump_relative("rt_upload_whole")
+              asm.jump_relative(shares ? "rt_upload_next_share" : "rt_upload_whole")
+              return unless shares
+
+              emit_upload_share_begin(share_asm, memory)
+              emit_upload_share_held(share_asm, memory)
+              DriverTimer.emit_take_waiting(share_asm, memory)
+            end
+
+            # rt_upload_share_begin, in a bank: called as a pass ends, before its wait for the
+            # blank (#emit_upload_share_begin_call). It keeps where the copies are, so that the
+            # first share is judged as the ones after it are. A, B, H and L are spent.
+            def emit_upload_share_begin(asm, memory)
+              asm.label("rt_upload_share_begin")
+              asm.call("rt_upload_share_held")
+              asm.xor_a(:a)
+              asm.load([memory[SHARE_WAS_HELD]], :a)
+              asm.ret
+            end
+
+            def upload_shares?(memory) = DriverTimer.any?(memory) && !DriverTimer.blank?(memory)
+
+            # Where a pass ends, before its wait for the blank: the call of rt_upload_share_begin.
+            # It is left out where the blank is only a few lines off, since the time it takes could
+            # make the pass miss the blank. The places kept are then an earlier pass's, so the first
+            # share reads as having sent something, unless this pass has the same copies to make and
+            # it made none of them. A pass that ends inside a blank waits for the next one, and has
+            # the time. A, B, D, E, H and L are spent.
+            def emit_upload_share_begin_call(asm)
+              h = Console::GBCHardware
+              asm.load_high(:a, h::LY)
+              asm.sub_a(h::SCREEN_HEIGHT - NEAR_BLANK_LINES)
+              asm.cp_a(NEAR_BLANK_LINES)
+              asm.jump_relative(:c, "rt_upload_near_blank")
+              asm.call_banked("rt_upload_share_begin")
+              asm.label("rt_upload_near_blank")
+            end
+
+            # rt_upload_share_held, in a bank: B = 1 where the wakes held for a share's blank stay
+            # held, and SHARE_WAS_HELD is set to it. They stay held where the copies that can take
+            # several blanks are where the last share left them, and it did not keep them. Their
+            # places are kept as one sum (UPLOAD_PROGRESS), so two changes that cancel read as
+            # none, which holds the wakes a blank longer. A, H and L are spent. A call from the
+            # part always in view loses A and the flags on the way back, so the answer is in B.
+            def emit_upload_share_held(asm, memory)
+              asm.label("rt_upload_share_held")
+              asm.load(:b, 0)
+              places = { CELLS => 1, FAR_CELLS => 4, Paint::LIST_DONE => 2, MAP_JOB => 1, BAR_JOB => 1,
+                         PictureGroups::JOB => 3, SHADOW_DIRTY => SHADOW_DIRTY_BYTES + 1 }
+              places.each do |name, bytes|
+                next unless memory.reserved?(name)
+
+                asm.load(:hl, memory[name])
+                asm.load(:a, :b)
+                bytes.times do
+                  asm.add_a([:hl])
+                  asm.inc(:hl)
+                end
+                asm.load(:b, :a)
+              end
+              # A painted run sent in part keeps its place, and its entry says what is left.
+              if memory.reserved?(Paint::LIST_DONE)
+                asm.load(:hl, memory[Paint::LIST_DONE])
+                asm.load(:a, [:hli])
+                asm.load(:h, [:hl])
+                asm.load(:l, :a)
+                asm.load(:a, :b)
+                asm.add_a([:hl])
+                asm.inc(:hl)
+                asm.add_a([:hl])
+                asm.load(:b, :a)
+              end
+              asm.load(:hl, memory[UPLOAD_PROGRESS])
+              asm.load(:a, :b)
+              asm.cp_a([:hl])
+              asm.load([:hl], :a) # leaves Z as the compare set it
+              asm.load(:b, 0)
+              asm.load(:hl, memory[SHARE_WAS_HELD])
+              asm.jump_relative(:nz, "rt_upload_share_told")
+              asm.load(:a, [:hl])
+              asm.and_a(:a)
+              asm.jump_relative(:nz, "rt_upload_share_told")
+              asm.inc(:b)
+              asm.label("rt_upload_share_told")
+              asm.load([:hl], :b)
+              asm.ret
             end
 
             # Sprites. A pass's sprites are written into the copy of the table front-most first,

@@ -421,64 +421,184 @@ class TestGBCTimerWakeOrder < Minitest::Test
     assert_nil order_of(arrivals, [46_200, 56_000]).difference([46_100])
   end
 
-  # A pass whose copies take more than a frame: the blank at 30_800 ends the wait, one wake is
-  # held in that blank and the next, due after it, behind the first; the copies go on past the
-  # blank at 46_200. Both are played after the copies, the second though it is due after the
-  # blank that ended the pass. +copies+ is when they are done, +play+ what follows.
-  private def held_past_a_blank(copies:, play: %i[held_run timer_wake timer_wake wait_over], blank: 46_200)
+  # A pass whose copies take more than a frame: the blank at 30_800 ends the wait, and the wake
+  # held for it is played as that blank's share of the copies ends. A second wake, due at +due+ and
+  # held at +held+, waits for the next blank's share (46_200), whose interrupt is taken at +blank+.
+  # +copies+ is when the copies are all done, and +play+ what follows.
+  private def held_for_a_second_share(due:, held:, blank: 46_400, copies: 46_900, play: %i[held_run timer_wake wait_over])
     after = play.each_with_index.map { |kind, at| [kind, copies + 50 + (at * 100)] }
     arrivals = [[:wait_begins, 29_000], [:blank, 30_800], [:wake_decided, 31_000], [:wake_held, 31_020],
-                [:wake_decided, 35_200], [:wake_held, 35_250], [:blank, blank], [:copies_done, copies], *after]
-    order_of(arrivals.sort_by(&:last), [30_950, 35_100, 70_000]).difference([30_900, 35_000])
+                [:share_over, 31_600], [:timer_wake, 31_650], [:wake_decided, held - 20], [:wake_held, held],
+                [:blank, blank], [:copies_done, copies], *after]
+    order_of(arrivals.sort_by(&:last), [30_950, due, 90_000]).difference([30_900, due])
   end
 
-  def test_wakes_held_for_copies_that_run_past_a_second_blank_are_played_after_the_copies
-    assert_nil held_past_a_blank(copies: 46_400)
+  # The second wake is due after the blank that ended the wait, and is the pass's own all the same:
+  # the pass ends on the second blank.
+  def test_a_wake_held_for_a_second_shares_copies_is_played_after_them
+    assert_nil held_for_a_second_share(due: 45_900, held: 45_920)
+    assert_nil held_for_a_second_share(due: 46_200, held: 46_300)
   end
 
-  def test_a_wake_due_after_the_blank_played_after_copies_done_before_the_next_blank_is_refused
-    assert_match(/held for the next pass, was played by something else/, held_past_a_blank(copies: 36_000))
+  def test_a_wake_due_after_the_second_blank_and_played_with_its_copies_is_refused
+    assert_match(/held for the next pass, was played by something else/, held_for_a_second_share(due: 46_400, held: 46_500, blank: 46_600))
   end
 
-  def test_copies_done_just_before_the_second_blank_do_not_count_it
-    assert_match(/held for the next pass, was played by something else/, held_past_a_blank(copies: 46_190))
+  def test_copies_that_run_past_a_third_blank_do_not_keep_a_wake_held_for_the_second
+    assert_match(/wake 2.*copies ran past 1 more blank/, held_for_a_second_share(due: 46_200, held: 46_300, copies: 61_800))
   end
 
-  def test_copies_that_run_past_two_more_blanks_are_refused
-    assert_match(/held for the next pass, was played by something else/, held_past_a_blank(copies: 61_800))
-  end
-
-  def test_a_wake_held_past_a_second_blank_and_played_after_the_wait_is_over_is_refused
+  def test_a_wake_held_for_a_second_share_and_played_after_the_wait_is_over_is_refused
     assert_match(/after the game's own code \(wait_over\)/,
-                 held_past_a_blank(copies: 46_400, play: %i[wait_over held_run timer_wake timer_wake]))
+                 held_for_a_second_share(due: 46_200, held: 46_300, play: %i[wait_over held_run timer_wake]))
   end
 
-  # The second wake here is due on the second blank itself, and held once that blank has begun,
-  # before the processor has taken its interrupt. +copies+ is when the copies are done.
-  private def held_as_a_second_blank_begins(copies:)
-    arrivals = [[:wait_begins, 29_000], [:blank, 30_850], [:wake_decided, 31_000], [:wake_held, 31_020],
-                [:wake_decided, 46_250], [:wake_held, 46_300], [:blank, 46_400], [:copies_done, copies], [:held_run, copies + 50],
-                [:timer_wake, copies + 150], [:timer_wake, copies + 250], [:wait_over, copies + 350]]
-    order_of(arrivals.sort_by(&:last), [30_950, 46_220, 90_000]).difference([30_900, 46_200])
+  # The wake held for the first blank's copies is due after that blank (46_200), and is the pass's
+  # own only where the copies go on into the blanks after, which end the pass later. +after_hold+
+  # is what follows the hold, and +copies_done+ when the copies are all made.
+  private def held_through_shares(*after_hold, copies_done: 77_100)
+    arrivals = [[:wait_begins, 40_000], [:blank, 46_200], [:wake_decided, 46_300], [:wake_held, 46_320], *after_hold,
+                [:copies_done, copies_done], [:held_run, copies_done + 10], [:wait_over, copies_done + 300]]
+    order_of(arrivals.sort_by(&:last), [46_250, 100_000]).difference([46_240])
   end
 
-  def test_a_wake_held_as_a_second_blank_begins_is_played_after_the_copies_that_run_past_it
-    assert_nil held_as_a_second_blank_begins(copies: 46_900)
+  def test_a_wake_played_as_its_blanks_share_of_the_copies_ends_is_in_order
+    assert_nil held_through_shares([:share_over, 46_800], [:timer_wake, 46_850], [:blank, 61_600], [:blank, 77_000])
   end
 
-  def test_copies_that_run_past_a_third_blank_do_not_admit_a_wake_held_as_the_second_begins
-    assert_match(/held for the next pass, was played by something else/, held_as_a_second_blank_begins(copies: 61_800))
+  # The nearest wrong cartridges: the wake held until the last copy is made, with the end of each
+  # share marked or not.
+  def test_a_wake_still_held_after_the_copies_ran_past_its_blank_is_refused
+    [[], [[:share_over, 46_800]]].each do |marked|
+      found = held_through_shares(*marked, [:blank, 61_600], [:blank, 77_000], [:timer_wake, 77_150])
+
+      assert_match(/wake 1.*copies ran past 2 more blanks/, found)
+    end
   end
 
-  # The second wake here is due 200 cycles after the second blank, so it is not one of the pass's
-  # wakes, though its copies are still going.
-  def test_a_wake_due_after_the_second_blank_and_played_with_the_copies_is_refused
-    arrivals = [[:wait_begins, 29_000], [:blank, 30_850], [:wake_decided, 31_000], [:wake_held, 31_020],
-                [:wake_decided, 46_450], [:wake_held, 46_500], [:blank, 46_600], [:copies_done, 46_900], [:held_run, 46_950],
-                [:timer_wake, 47_050], [:timer_wake, 47_150], [:wait_over, 47_250]]
+  # A share that sent no copies keeps its wakes held, and the next one's end plays them.
+  def test_a_wake_kept_held_by_a_share_that_sent_nothing_is_played_at_the_next_shares_end
+    assert_nil held_through_shares([:share_held, 46_800], [:blank, 61_600], [:share_over, 62_200], [:timer_wake, 62_250],
+                                   [:blank, 77_000])
+  end
 
-    assert_match(/held for the next pass, was played by something else/,
-                 order_of(arrivals, [30_950, 46_420, 90_000]).difference([30_900, 46_400]))
+  # The nearest wrong cartridge: every share keeps its wakes, so none is played between blanks.
+  def test_a_wake_kept_held_by_two_shares_is_refused
+    found = held_through_shares([:share_held, 46_800], [:blank, 61_600], [:share_held, 62_200], [:blank, 77_000],
+                                [:share_over, 77_600], [:timer_wake, 77_650], copies_done: 92_500)
+
+    assert_match(/wake 1.*copies ran past 1 more blank/, found)
+  end
+
+  # A wake made to wait after a share that sent nothing is the pass's own where the copies are all
+  # made at the next blank: the pass ends there, and it is played with the held ones.
+  private def waiting_after_an_empty_share(due:, caught_up:)
+    arrivals = [[:wait_begins, 40_000], [:blank, 46_200], [:share_held, 46_800], [:wake_decided, due + 60], [:wake_waits, due + 80],
+                [:blank, 61_600], [:copies_done, 61_700], *([[:caught_up, 61_710]] if caught_up), [:held_run, 61_720],
+                [:timer_wake, 61_750], [:wait_over, 62_000]]
+    order_of(arrivals.sort_by(&:last), [due + 10, 100_000]).difference([due])
+  end
+
+  def test_a_wake_made_to_wait_after_an_empty_share_is_played_with_the_copies_it_missed
+    assert_nil waiting_after_an_empty_share(due: 47_000, caught_up: true)
+  end
+
+  # One held, and due after the blank the share before put the end off to, is the pass's own too:
+  # the copies are made a blank later, and the pass ends there.
+  def test_a_wake_held_past_an_end_moved_again_by_the_copies_is_played_with_them
+    arrivals = [[:wait_begins, 40_000], [:blank, 46_200], [:share_over, 46_800], [:blank, 61_600], [:share_held, 62_200],
+                [:wake_decided, 62_560], [:wake_held, 62_580], [:blank, 77_000], [:copies_done, 77_100], [:caught_up, 77_110],
+                [:held_run, 77_120], [:timer_wake, 77_150], [:wait_over, 77_500]]
+
+    assert_nil order_of(arrivals, [62_510, 100_000]).difference([62_500])
+  end
+
+  # The nearest wrong cartridge: the pass's end is not moved to the blank the copies are made at.
+  def test_a_wake_made_to_wait_and_played_with_the_copies_with_the_end_left_unmoved_is_refused
+    assert_match(/held for the next pass, was played by something else/, waiting_after_an_empty_share(due: 47_000, caught_up: false))
+  end
+
+  # The end of a share plays the wakes made to wait in its blank, and the wait goes on: a wake
+  # due after the next blank has begun waits too, before that share ends.
+  def test_a_wake_made_to_wait_after_an_earlier_shares_run_is_in_order
+    arrivals = [[:wait_begins, 40_000], [:blank, 46_200], [:wake_decided, 46_300], [:wake_waits, 46_320], [:share_over, 46_800],
+                [:waiting_run, 46_820], [:timer_wake, 46_850], [:blank, 61_600], [:wake_decided, 61_700], [:wake_waits, 61_720],
+                [:share_over, 62_200], [:waiting_run, 62_220], [:timer_wake, 62_250], [:blank, 77_000], [:copies_done, 77_100],
+                [:wait_over, 77_300]]
+
+    assert_nil order_of(arrivals, [46_250, 61_650, 100_000]).difference([46_240, 61_640])
+  end
+
+  # The wake made to wait after the blank at 46_200 is still waiting at the next one, though a
+  # blank's share of the copies ended in between: the end of a share plays what waits.
+  def test_a_wake_left_waiting_past_a_blank_after_a_shares_end_is_refused
+    arrivals = [[:wait_begins, 40_000], [:blank, 46_200], [:wake_decided, 46_300], [:wake_waits, 46_320], [:share_over, 46_800],
+                [:blank, 61_600], [:copies_done, 61_700], [:wait_over, 62_000], [:waiting_run, 62_050], [:timer_wake, 62_100]]
+
+    assert_match(/still waiting when a blank began/, order_of(arrivals, [46_250, 100_000]).difference([46_240]))
+  end
+
+  # After a share's end the pass ends on a later blank: a wake due before that blank is its own,
+  # held for its copies.
+  def test_a_wake_due_between_a_shares_end_and_the_next_blank_is_refused_the_wait
+    arrivals = [[:wait_begins, 40_000], [:blank, 46_200], [:share_over, 46_800], [:wake_decided, 50_100], [:wake_waits, 50_120],
+                [:blank, 61_600], [:copies_done, 61_700], [:wait_over, 62_000], [:waiting_run, 62_050], [:timer_wake, 62_100]]
+
+    assert_match(/not at the end of its pass/, order_of(arrivals, [50_050, 100_000]).difference([50_000]))
+  end
+
+  # Two blanks after a share's end and no wait over: the pass is running on, and a wake held
+  # then is held for those copies, not for a next pass.
+  def test_a_wake_held_two_blanks_after_a_shares_end_is_not_the_next_passs
+    arrivals = [[:wait_begins, 40_000], [:blank, 46_200], [:share_over, 46_800], [:blank, 61_600], [:blank, 77_000],
+                [:wake_decided, 77_100], [:wake_held, 77_120], [:copies_done, 77_200], [:wait_over, 77_500],
+                [:waiting_run, 77_550], [:timer_wake, 77_600]]
+
+    assert_match(/held for the blank's copies, was played by something else/,
+                 order_of(arrivals, [77_050, 100_000]).difference([77_040]))
+  end
+
+  # A wake that comes due while the held ones are being played is held behind them, and the same
+  # run plays it, the one at a share's end too.
+  private def joining_a_shares_run(*before_second_play)
+    arrivals = [[:wait_begins, 40_000], [:blank, 46_200], [:wake_decided, 46_300], [:wake_held, 46_320], [:share_over, 46_800],
+                [:wake_decided, 46_820], [:wake_held, 46_830], [:timer_wake, 46_850], *before_second_play, [:blank, 61_600],
+                [:copies_done, 61_700], [:held_run, 61_710], [:wait_over, 62_000]]
+    order_of(arrivals.sort_by(&:last), [46_250, 46_810, 100_000]).difference([46_240, 46_800])
+  end
+
+  def test_a_wake_held_behind_the_ones_a_shares_end_is_playing_is_played_by_that_run
+    assert_nil joining_a_shares_run([:timer_wake, 46_900])
+  end
+
+  def test_a_wake_held_behind_a_shares_run_and_played_after_the_games_code_is_refused
+    assert_match(/wake 2.*after the game's own code \(call_now\)/, joining_a_shares_run([:call_now, 46_880], [:timer_wake, 46_900]))
+  end
+
+  # After a share's end the pass ends on the blank the rest of the copies are made at (61_600): a
+  # wake due after that one is the next pass's, though it is held behind one still to be played.
+  private def held_behind_the_last_copies(*played_second)
+    arrivals = [[:wait_begins, 40_000], [:blank, 46_200], [:share_over, 46_800], [:wake_decided, 61_000], [:wake_held, 61_020],
+                [:blank, 61_600], [:copies_done, 61_700], [:held_run, 61_710], [:wake_decided, 61_750], [:wake_held, 61_760],
+                [:timer_wake, 61_800], *played_second]
+    order_of(arrivals.sort_by(&:last), [60_950, 61_740, 100_000]).difference([60_940, 61_730])
+  end
+
+  def test_a_wake_due_after_the_blank_the_last_copies_are_made_at_waits_for_the_next_pass
+    assert_nil held_behind_the_last_copies([:wait_over, 62_000], [:waiting_run, 62_050], [:timer_wake, 62_100])
+  end
+
+  def test_a_wake_due_after_the_blank_the_last_copies_are_made_at_and_played_with_them_is_refused
+    assert_match(/wake 2.*held for the next pass, was played by something else/,
+                 held_behind_the_last_copies([:timer_wake, 61_900], [:wait_over, 62_000]))
+  end
+
+  # A cartridge that puts the pass's end later when its copies are all made at that blank would
+  # play the next pass's wake in this one, as would one that leaves it held until then.
+  def test_a_wake_due_after_the_blank_and_played_where_no_copies_follow_it_is_refused
+    assert_match(/wake 1.*held for the next pass/,
+                 held_through_shares([:share_over, 46_800], [:timer_wake, 46_850], copies_done: 46_900))
+    assert_match(/wake 1.*held for the next pass/, held_through_shares([:timer_wake, 46_915], copies_done: 46_900))
   end
 
   # A title screen of tiles and then a game screen that is painted, so the first painted pass

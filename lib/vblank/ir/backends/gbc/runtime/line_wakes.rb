@@ -530,6 +530,7 @@ module VBlank
                 # blank, in a pass that took several, would hear it (rt_timer_restamp). The check
                 # below needs it too, to tell this pass's wakes from the next one's.
                 timer.emit_restamp_if_waited_on(asm, memory)
+                asm.label("rt_timer_held_play")
                 asm.di
                 asm.call("rt_wake_check")
                 asm.load(:a, 1)

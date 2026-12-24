@@ -368,6 +368,7 @@ module VBlank
                 asm.di
                 asm.jump_relative("rt_wait_vblank_buttons")
                 asm.label("rt_wait_vblank_sleep")
+                Picture.emit_upload_share_begin_call(asm) if Picture.upload_shares?(memory)
                 asm.call(pass_sleep)
                 asm.call("rt_upload_whole")
                 asm.call("rt_shown_is_passes")
@@ -568,6 +569,7 @@ module VBlank
                 asm.jump_relative("rt_wait_vblank_buttons")
               end
               asm.label("rt_wait_vblank_sleep")
+              Picture.emit_upload_share_begin_call(asm) if Picture.upload_shares?(memory)
               asm.call(pass_sleep)
               asm.call("rt_upload_whole")
               asm.call("rt_shown_is_passes")

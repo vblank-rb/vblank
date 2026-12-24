@@ -805,12 +805,74 @@ module VBlank
                 emit_restamp_if_waited_on(asm, memory)
                 asm.label("rt_timer_held_restamped")
               end
+              asm.label("rt_timer_held_play")
               asm.di
               emit_wakes_played(asm, plan, "rt_timer_run_held") do |again, done|
                 emit_held_turn(asm, memory, plan, again, done)
               end
               asm.load(:a, 1)
               asm.load([memory[COPIES_DONE]], :a)
+              asm.ret
+            end
+
+            # rt_timer_share_over: a blank's share of the copies is made and there is more for the
+            # blanks to come, so the pass ends on a later one (rt_upload_whole). A wake is held for
+            # the copies of the blank it came due at and, except over one share that sent none
+            # (Picture#emit_upload_whole), no further: held over, the wakes behind it
+            # would wait too, and the music would stop until the last copy was made. What the pass
+            # asked for is stamped with the next blank, so none of these wakes hears it, as the
+            # interpreter has it; then the wakes held are played, and after them any made to wait in
+            # this blank, which came due before the pass's end after all. Until the next blank's
+            # copies, wakes play on their moments. Nothing is done where no end is decided, as at a
+            # stop. A, B, C, D, E, H and L are spent.
+            def emit_share_over(asm, memory)
+              asm.label("rt_timer_share_over")
+              asm.load(:a, [memory[END_DECIDED]])
+              asm.and_a(:a)
+              asm.ret(:z)
+              asm.call("rt_timer_restamp_ahead")
+              # The reader of a run takes this as the share's end. It comes after the restamp: a
+              # wake asked about while the list is walked is judged by the end as it was.
+              asm.label("rt_timer_share_over_run")
+              asm.call("rt_timer_held_play")
+              asm.xor_a(:a) # the next blank's copies are not made yet (interrupts are still off)
+              asm.load([memory[COPIES_DONE]], :a)
+              asm.load(:a, [memory[WAITING_WAKES]])
+              asm.and_a(:a)
+              asm.jump(:nz, "rt_timer_run_waiting") # which comes back with interrupts on
+              asm.ei
+              asm.ret
+              emit_share_caught_up(asm, memory)
+            end
+
+            # rt_timer_share_caught_up: the copies are all made at the blank after one whose share
+            # sent none of them, so the pass ends on this blank. The wakes made to wait for the pass
+            # since the empty share came due before that end after all, and are held with the
+            # others (rt_timer_take_waiting): rt_timer_run_held_for_blank plays them, and gives back
+            # to the next pass any that came due after it. A, D, E, H and L are spent.
+            def emit_share_caught_up(asm, memory)
+              asm.label("rt_timer_share_caught_up")
+              asm.load(:a, [memory[END_DECIDED]])
+              asm.and_a(:a)
+              asm.ret(:z)
+              asm.call("rt_timer_restamp")
+              asm.label("rt_timer_share_caught_up_run") # the reader of a run takes this as the end moved here
+              asm.call_banked("rt_timer_take_waiting")
+              asm.ret
+            end
+
+            # rt_timer_take_waiting, in the bank of the upload's shares: the wakes waiting are
+            # counted as held for the blank. A, H and L are spent.
+            def emit_take_waiting(asm, memory)
+              asm.label("rt_timer_take_waiting")
+              asm.di
+              asm.load(:hl, memory[WAITING_WAKES])
+              asm.load(:a, [:hl])
+              asm.load([:hl], 0)
+              asm.load(:hl, memory[HELD_FOR_BLANK])
+              asm.add_a([:hl])
+              asm.load([:hl], :a)
+              asm.ei
               asm.ret
             end
 
@@ -1897,7 +1959,10 @@ module VBlank
 
               memory.in_game_view do
                 emit_publish(asm, memory, plan, level)
-                emit_restamp(asm, memory, plan) unless blank?(memory)
+                unless blank?(memory)
+                  emit_restamp(asm, memory, plan)
+                  emit_share_over(asm, memory)
+                end
               end
               emit_pick_up(asm, memory, plan)
             end
@@ -2468,12 +2533,21 @@ module VBlank
             def emit_restamp(asm, memory, plan)
               published = memory[PUBLISHED]
               end_frame = memory[END_FRAME]
+              asm.label("rt_timer_restamp_ahead") # the blank that ends the pass is the next one at least
+              emit_restamp_hold(asm, memory, plan)
+              asm.load(:hl, memory[Frame::FRAMES])
+              asm.load(:a, [:hli])
+              asm.load(:d, [:hl])
+              asm.load(:e, :a)
+              asm.inc(:de)
+              asm.jump_relative("rt_timer_restamp_listed")
               asm.label("rt_timer_restamp")
               emit_restamp_hold(asm, memory, plan)
               asm.load(:a, [memory[Frame::FRAMES]])
               asm.load(:e, :a)
               asm.load(:a, [memory[Frame::FRAMES] + 1])
               asm.load(:d, :a)
+              asm.label("rt_timer_restamp_listed")
               asm.load(:a, [published])
               asm.and_a(:a)
               asm.jump_relative(:z, "rt_timer_restamp_done")
