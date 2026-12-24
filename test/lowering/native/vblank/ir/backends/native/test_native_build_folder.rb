@@ -13,6 +13,8 @@ require "fileutils"
 class TestNativeBuildFolder < Minitest::Test
   RUBY = RbConfig.ruby.freeze
   BIN = VBlank.root.join("bin/vblank").to_s.freeze
+  # Windows starts only a file that ends so.
+  ENDING = (Gem.win_platform? ? ".exe" : "").freeze
 
   GAME = <<~RUBY
     require "vblank"
@@ -32,9 +34,9 @@ class TestNativeBuildFolder < Minitest::Test
 
       assert status.success?, out
       assert_equal %w[build tidy tidy.rb], Dir.children(dir).sort, out
-      assert_equal %w[.gitignore tidy], Dir.children(File.join(dir, "build")).sort
-      assert File.executable?(File.join(dir, "build", "tidy")), out
-      assert_includes out, "Built #{File.join('build', 'tidy')}\n"
+      assert_equal [".gitignore", "tidy#{ENDING}"], Dir.children(File.join(dir, "build")).sort
+      assert File.executable?(File.join(dir, "build", "tidy#{ENDING}")), out
+      assert_includes out, "Built #{File.join('build', 'tidy')}#{ENDING}\n"
     end
   end
 
@@ -48,8 +50,8 @@ class TestNativeBuildFolder < Minitest::Test
       out, status = Open3.capture2e(RUBY, BIN, "build", "shots.rb", "--format", "native", chdir: dir)
 
       assert status.success?, out
-      assert File.executable?(File.join(dir, "build", "shots-desktop")), out
-      assert_includes out, "Built #{File.join('build', 'shots-desktop')}\n"
+      assert File.executable?(File.join(dir, "build", "shots-desktop#{ENDING}")), out
+      assert_includes out, "Built #{File.join('build', 'shots-desktop')}#{ENDING}\n"
     end
   end
 end

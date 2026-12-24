@@ -2464,12 +2464,15 @@ module VBlank
 
     # Where the desktop program for +console+ goes where --output does not say. A program whose name
     # is a folder in the build folder, as a game called SHOTS is beside build/shots, ends in
-    # "-desktop". A shell build writes a folder, so it keeps its name.
+    # "-desktop". A shell build writes a folder, so it keeps its name. A program for Windows ends
+    # in .exe, without which Windows does not start it, whether --target names Windows or this
+    # computer is one.
     def native_program_path(game, game_file, console, target)
       ending = [("-#{options[:target]}" if target), ("-shell" if options[:shell])].join
       path = program_path(game, game_file, console, ending)
       path = "#{path}-desktop" if File.directory?(path) && !options[:shell]
-      target == :windows && !options[:shell] ? "#{path}.exe" : path
+      windows = target ? target == :windows : Gem.win_platform?
+      windows && !options[:shell] ? "#{path}.exe" : path
     end
 
     # The "ruby" format: the game as one Ruby file that plays in a window with Ruby, fiddle and SDL3
