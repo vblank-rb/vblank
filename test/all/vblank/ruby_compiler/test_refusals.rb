@@ -365,7 +365,7 @@ class TestRefusals < Minitest::Test
     refused("(..m).each", /A walk of a Range with no start/, on: :compiled) { m = 0; game_loop { (..m).each { |i| break if i > m + 3 }; m += 1 } }
     refused("for a, b", /`for` over more than one name/, on: :compiled) { m = 0; game_loop { for a, b in [[1, 2]] do m += a end } }
     refused("every leave", /`return` inside a verb's block, under a test the game makes,/, on: :compiled) { m = 0; pr = RefusedJumpP.new(1); game_loop { m += 1; m += pr.verb_leave(self, m) } }
-    refused("return 1,2", /`return` of more than one value/, on: :compiled) { m = 0; pr = RefusedJumpP.new(1); game_loop { m += 1; m += pr.many(m) } }
+    refused("return 1,2", /holds an Array, then is given whole numbers/, on: :compiled) { m = 0; pr = RefusedJumpP.new(1); game_loop { m += 1; m += pr.many(m) } }
   end
 
   def test_questions_of_arrays

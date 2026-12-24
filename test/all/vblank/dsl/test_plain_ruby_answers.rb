@@ -5281,6 +5281,23 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_two_values_of_one_return
+    agrees("a, b = a method that returns two values", reads: %i[a b c d e f g h i], passes: 6) do
+      board = AnswerPairs.new
+      n = a = b = c = d = e = f = g = h = i = 0
+      game_loop do
+        n += 1
+        h, i = board.from_block(n % 4)
+        a, b = board.place(n % 4)
+        c, d = board.swapped(n % 4)
+        e, f = board.nothing_or(n % 4)
+        e = e.nil? ? 1 : 2
+        pair = board.through((n + 1) % 4)
+        g = (pair[0] * 100) + pair[1]
+      end
+    end
+  end
+
   # The EQUALITY_QUESTIONS cases on a Ruby Array of two Structs, one with a field game code changes:
   # Ruby compares Structs by their fields.
   private def struct_equality_question(name)

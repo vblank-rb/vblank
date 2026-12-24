@@ -153,9 +153,9 @@ module VBlank
         unless @builder.statement_mark.container.equal?(@running.container) && (word == :break || home.known_way_out?)
           refuse_not_built!(node, "`#{word}` out of a block given to `#{@running.called}`, under a test the game makes,")
         end
-        refuse_not_built!(node, "`#{word}` of more than one value") if (node.arguments&.arguments&.size || 0) > 1
+        refuse_not_built!(node, "`#{word}` of more than one value") if word == :break && (node.arguments&.arguments&.size || 0) > 1
 
-        given = node.arguments&.arguments&.first
+        given = returned_line(node)
         if word == :break
           answer = given && value(given)
           refuse_not_built!(node, "A `break` that gives #{Kinds::Variable.class_words(answer)}") unless answer.nil? || plain_given?(answer)

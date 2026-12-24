@@ -1080,13 +1080,24 @@ module VBlank
 
       # What the `return` at +node+ gives, or a Proc's `next`, is the answer (+word+).
       def give_answer(node, word)
-        given = node.arguments&.arguments || []
-        refuse_not_built!(node, "`#{word}` of more than one value") if given.size > 1
-        answer = given.first && answer_line(given.first)
+        line = returned_line(node)
+        answer = line && answer_line(line)
         # A path that left earlier in the line gave an answer of its own, so this one's is kept beside it.
         return leave!(node, word, answer) if @played_depth.positive? || @exit.taken.positive?
 
         throw @answered, answer
+      end
+
+      # The one line that gives what `return` or a Proc's `next` at +node+ does, or nil where it
+      # gives nothing. More than one value is an Array of them, as in Ruby: `return a, b` is
+      # `return [a, b]`. The Array stands where the whole line does, so that nothing takes it for
+      # the value that begins it.
+      def returned_line(node)
+        given = node.arguments&.arguments || []
+        return given.first if given.size < 2
+
+        @returned_arrays ||= {}.compare_by_identity
+        @returned_arrays[node] ||= Prism.parse("x = 0, 0").value.statements.body.first.value.copy(elements: given, location: node.location)
       end
 
       # --- fields ---

@@ -840,3 +840,29 @@ class AnswerStartRoller < VBlank::Scene
 
   def update = nil
 end
+
+# A board whose methods give two values back.
+class AnswerPairs
+  def initialize = @cells = [10, 11, 12, 13]
+
+  def place(at) = return at, @cells[at]
+
+  def swapped(at) = return @cells[at], at
+
+  def nothing_or(at) = return nil, at
+
+  def through(at) = place(at)
+
+  def given(at) = yield(at)
+
+  # Leaves this method from inside the block of one of its own.
+  def from_block(at)
+    given(at) { |found| return found, found + 20 }
+    nil
+  end
+
+  def first_over(least)
+    @cells.each_with_index { |value, at| return at, value if value > least }
+    return 0, 0
+  end
+end
