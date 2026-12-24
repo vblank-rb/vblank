@@ -43,6 +43,8 @@ module VBlank
       # Does +name+ mean a variable the game declared (`var :hearts, 3`), and no local of that name?
       def declared_by_game?(name)
         return false unless @ruby_compiler_declared&.include?(name)
+        # A data pack's unpacking runs no setup, so no local of a game block can have the name.
+        return true unless @ruby_compiler_setup_parts
 
         @ruby_compiler_places.variable_of(game_block_key(name))&.handle&.name != name
       end

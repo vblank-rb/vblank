@@ -350,6 +350,29 @@ class TestDataPacks < Minitest::Test
     end
   end
 
+  # An unpacking runs no setup, so the name of a variable it declared means that variable.
+  def test_an_unpacking_asks_again_for_a_variable_it_declared
+    Dir.mktmpdir do |folder|
+      from = original(folder)
+      b = Builder.new
+      b.instance_eval do
+        pack = data_pack(from: from, version: "1") do |slots|
+          slots.numbers :sums, count: 1, width: :half, signed: false
+          slots.fill_from_copy do |_copy, filled|
+            var(:total, 4)
+            filled[:sums][0] = var(:total, 4) + 6
+          end
+        end
+        sums = table :sums, pack[:sums]
+        seen = 0
+        game_loop { seen = sums[0] }
+      end
+      b.finalize_program
+
+      assert_equal 10, game_player.run(b.program, frames: 2)[:seen]
+    end
+  end
+
   # A number whose place the routine works out as it runs, in a loop, goes to the same place.
   def test_an_unpacking_writes_halves_at_places_it_works_out
     Dir.mktmpdir do |folder|
