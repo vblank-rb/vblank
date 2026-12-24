@@ -314,10 +314,24 @@ module VBlank
         @console = @program.described_console_at(size) if @screen_as_asked
       end
 
+      # Does the scene routine +routine+ end on a screen drawn from tiles, which shows what it
+      # declares as layers? Asked once every body is built.
+      def tiled_screen_shows?(routine) # :nodoc:
+        IR::Modes::TILE_SCREENS.include?(@routine_end_screens[routine])
+      end
+
       # A background painted outside every scene scrolls on a screen drawn from tiles. A game with
       # none has nothing for the scroll to move.
-      private def refuse_painted_scrolls!
+      private def refuse_painted_background_changes!
+        refused = @painted_changes.to_a.reject { |routine, _refusal| tiled_screen_shows?(routine) }
+        refuse_lines_together(refused.map { |_routine, refusal| ArgumentError.new(refusal) })
         raise ArgumentError, @painted_scroll if @painted_scroll && !@tile_screen_written
+      end
+
+      # Stops the build for +errors+, each a line found refused once every line was read. The
+      # plain Ruby compiler names them all (RubyCompiler::PerFrameVerbs#refuse_lines_together).
+      private def refuse_lines_together(errors)
+        raise errors.first unless errors.empty?
       end
 
       # In a game whose scenes have sizes of their own, a scene with no screen line is refused, on

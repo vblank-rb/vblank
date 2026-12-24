@@ -54,9 +54,11 @@ module VBlank
       def initialize(builder, name:, scroll_x:, scroll_y:, walls: [],
                      cells: [0, 0], tile_index: {}, bitmap: false, map_names: nil,
                      solid_cells: [], tile_size: [8, 8], node: nil, tile_pictures: [], walks_areas: false,
-                     streams: false, solid_tiles: nil, held: false, area_tiles: nil, declared_gates: [])
+                     streams: false, solid_tiles: nil, held: false, area_tiles: nil, declared_gates: [],
+                     declared_in: nil)
         @builder = builder
         @declared_gates = declared_gates
+        @declared_in = declared_in # the scene's routine its line is in, or nil for outside every scene
         @held = held # its set_tile changes wait for the frame boundary (Builder::Tiled#background)
         @name = name
         @tile_pictures = tile_pictures
@@ -688,7 +690,7 @@ module VBlank
       # picture wrong in silence. Called once the whole program is declared (Builder::ColorLists),
       # for each list told `recolor` and each layer not told `draw_with` it.
       def refuse_unfollowed_changing_list!(list) # :nodoc:
-        return if @bitmap
+        return if @bitmap && !(@declared_in && @builder.tiled_screen_shows?(@declared_in))
 
         names = @tile_pictures.map { |pose| @builder.list_name_drawn_from(pose) }.uniq
         return unless names.include?(list)
@@ -1094,49 +1096,58 @@ module VBlank
       # pixels are simply part of the picture now. Drawing over them is what a `blit`
       # already does, so that is what the message says.
       def refuse_on_bitmap_screen!(verb, instead:)
-        return unless @bitmap
-
-        raise ArgumentError,
-              "background :#{@name} was declared under `screen :bitmap`, where a background is " \
-              "painted into the picture once — so there is no cell left for #{verb} to change. " \
-              "#{instead}, or use `screen :tiled`."
+        refuse_painted_change!(
+          "background :#{@name} was declared under `screen :bitmap`, where a background is " \
+          "painted into the picture once — so there is no cell left for #{verb} to change. " \
+          "#{instead}, or use `screen :tiled`."
+        )
       end
 
       # A box is a layer's, and a `screen :bitmap` has no layers: its background is painted into
       # the one picture where it is declared, and nothing draws it again.
       def refuse_box_on_bitmap_screen!(verb)
-        return unless @bitmap
-
-        raise ArgumentError,
-              "background :#{@name} is on a `screen :bitmap`, so #{verb} cannot hold it to a box. On this " \
-              "screen, a background is painted into the picture one time. To show only a part of it, draw " \
-              "that part with `blit`, or use `screen :tiled`."
+        refuse_painted_change!(
+          "background :#{@name} is on a `screen :bitmap`, so #{verb} cannot hold it to a box. On this " \
+          "screen, a background is painted into the picture one time. To show only a part of it, draw " \
+          "that part with `blit`, or use `screen :tiled`."
+        )
       end
 
       # ...and a `screen :bitmap` has no layer to switch off either.
       def refuse_switch_on_bitmap_screen!(verb)
-        return unless @bitmap
-
-        raise ArgumentError,
-              "background :#{@name} is on a `screen :bitmap`, so `#{verb}` cannot switch it off or on. On " \
-              "this screen, a background is painted into the picture one time. To remove it, paint the " \
-              "area again with `fill_rect` or `blit`, or use `screen :tiled`."
+        refuse_painted_change!(
+          "background :#{@name} is on a `screen :bitmap`, so `#{verb}` cannot switch it off or on. On " \
+          "this screen, a background is painted into the picture one time. To remove it, paint the " \
+          "area again with `fill_rect` or `blit`, or use `screen :tiled`."
+        )
       end
 
-      # A scroll moves a layer, and a `screen :bitmap` has none. A background a scene declares on
-      # one is only ever up there, so its line is refused where it is written. One declared outside
-      # every scene shows on a screen drawn from tiles too, where the game has one, and scrolls
-      # there; whether it has one is known once every line is read
-      # (Builder#refuse_painted_scrolls!).
+      # A scroll moves a layer, and a `screen :bitmap` has none. One declared outside every scene
+      # scrolls on a screen drawn from tiles all the same, where the game has one; whether it has
+      # one is known once every line is read (Builder#refuse_painted_background_changes!).
       def refuse_scroll_on_bitmap_screen!(verb)
         return unless @bitmap
 
         refusal = "background :#{@name} is on a `screen :bitmap`, so `#{verb}` cannot move it. On this screen, " \
                   "a background is painted into the picture one time. To show it in another place, draw that " \
                   "part with `blit`, or use `screen :tiled`."
+        return refuse_painted_change!(refusal) if @declared_in
+
         raise ArgumentError, refusal if @declared_gates.none?(&:nil?)
 
         @builder.note_painted_scroll(refusal + Messages::AuthorSource.at_author_line)
+      end
+
+      # Refuses a change of a background declared while the screen was painted. A scene's screen
+      # is the one it ends with, so a background it declares before its own `screen :tiled` line
+      # is a layer all the same: its refusal waits until every line is read
+      # (Builder#refuse_painted_background_changes!). One declared outside every scene is painted
+      # into the picture, and is refused where the line is.
+      private def refuse_painted_change!(refusal)
+        return unless @bitmap
+        raise ArgumentError, refusal unless @declared_in
+
+        @builder.note_painted_change(@declared_in, refusal + Messages::AuthorSource.at_author_line)
       end
 
       # Every map's walls, one grid after another, a byte a cell. A map with no walls of its

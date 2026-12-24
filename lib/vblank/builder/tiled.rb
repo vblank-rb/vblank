@@ -725,6 +725,7 @@ module VBlank
                              # The scenes this line of the game is on screen in, nil among them for
                              # outside every scene (Builder::SharedColors).
                              declared_gates: body_of_unpicked_scene? ? [] : [@current_scene_gate],
+                             declared_in: scene_routine_building,
                              tile_pictures: tiles.is_a?(Hash) ? tile_names.uniq : (set.by_key.values + set.by_number.values).uniq)
         @background_handles.last
       end

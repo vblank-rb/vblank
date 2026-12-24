@@ -257,6 +257,7 @@ module VBlank
       @building_routine = nil  # the routine whose body is being built, nil while the program block itself runs
       @scene_numbers = {}      # scene func name → the number that marks its body as the last scene to run
       @scene_screens = {}      # scene func name → the screen its body draws on
+      @routine_end_screens = {} # func name → the screen its body ends on, picked scene or not
       @default_screen_mode = nil # the screen the program block left set, which every routine's body starts on
       @hw_sprites = []         # live hardware sprites, drawn (into the sprite table) after every wait_vblank
       @sprite_objects = []     # every sprite and pool slot object, in the order the game declared them
@@ -812,7 +813,7 @@ module VBlank
       complete_late_scene_names # `call` of a Symbol in a body walked after the scene dispatches
       refuse_loop_gates_unmet! # ...and a game loop walked late picks the scenes it was given gates for
       refuse_scene_without_screen_line! # every scene's body is built by now
-      refuse_painted_scrolls! # ...and so is every `screen` line
+      refuse_painted_background_changes! # ...and so is every `screen` line
       refuse_numbers_followed_with_no_variable!
       refuse_starts_not_declared! unless starts_checked_by_compiler? # ...and so is every `var` and `list` a start can name
       drop_unwritten_handed_copies # ...and so is every line that gives a handed copy a number
@@ -949,6 +950,7 @@ module VBlank
       end
       refuse_other_screen_in_body!(setup) if setup
       @scene_screens[name] = @screen_mode if @building_scene
+      @routine_end_screens[name] = @screen_mode
       (@scenes_without_screen_line ||= []) << @scene_laid_out if @scene_laid_out && !@scene_screen_line_written
     ensure
       @console = laid_out if laid_out
@@ -1024,6 +1026,13 @@ module VBlank
     # (DSL::Background#refuse_scroll_on_bitmap_screen!).
     def note_painted_scroll(refusal) # :nodoc:
       @painted_scroll ||= refusal
+    end
+
+    # A change of a background declared under `screen :bitmap` in the scene routine +declared_in+,
+    # with the refusal it gets if that scene turns out not to end on a screen drawn from tiles
+    # (DSL::Background#refuse_painted_change!).
+    def note_painted_change(declared_in, refusal) # :nodoc:
+      (@painted_changes ||= []) << [declared_in, refusal]
     end
 
     # A cell change on a background declared `held: true`, kept until the frame boundary is
@@ -2540,6 +2549,9 @@ module VBlank
     # always there. The gate above gives the same thing as a run-time test; this gives it
     # as a name, which is what something deciding what has to be in memory at once needs.
     def declaring_scene = @building_scene
+
+    # The routine of the scene whose lines are being read, picked by a dispatch or not.
+    def scene_routine_building = @building_scene || (@scene_laid_out && @building_routine)
 
     # A scene's body that no dispatch picks, whose lines never run.
     def body_of_unpicked_scene? = !@scene_laid_out.nil? && @current_scene_gate.nil?

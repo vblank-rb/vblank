@@ -941,6 +941,15 @@ module VBlank
       # The first error kept after +count+ of them, or nil where there is none.
       def kept_error_after(count) = @ruby_compiler_kept_errors[count]
 
+      # The lines the builder finds refused as it finishes the game, named with those the walks
+      # kept (Builder#refuse_lines_together).
+      private def refuse_lines_together(errors)
+        return if errors.empty?
+
+        errors.each { |error| keep_walk_error(error) }
+        raise kept_error
+      end
+
       def kept_error
         errors = @ruby_compiler_kept_errors
         return if errors.empty?

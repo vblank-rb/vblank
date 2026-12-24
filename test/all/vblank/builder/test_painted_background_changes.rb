@@ -18,15 +18,30 @@ module PaintedBackgroundChangeGames
   REDS = Array.new(32) { |shade| VBlank::Graphics::Color.rgb(shade, 8, 8) }.freeze
   BRICK_PIXELS = Array.new(64, :red).freeze
 
+  # A scene class, whose `initialize` declares its background before its own `screen` line.
+  class DeclaringField < VBlank::Scene
+    def initialize(change)
+      @change = change
+      @updates = 0
+      @field = background :field, tiles: :ground, map: STRIPES
+      screen :tiled
+    end
+
+    def update
+      @change.call(@field, @updates) if @updates >= 2
+      @updates += 1
+    end
+  end
+
   # A field drawn from tiles, up as the game starts, and a painted title that runs +change+ on each
   # pass from the second. The field comes up after pass +leaving_on+, where given, and the game
   # halts on pass +halting_on+. +of+ is what the change is given: the field, a status bar over it,
   # a canvas shown over it, or the field and two backgrounds beside it. With +shades+ the painting
   # has the REDS in it too.
   private def title_game(change, halting_on:, leaving_on: 99, tear_free: false, map: STRIPES, held: false,
-                         of: :field, tiled: :tiled, from: :title, shades: false)
+                         of: :field, tiled: :tiled, from: :title, shades: false, top: tiled)
     VBlank.game("CHANGE", consoles: [game_console]) do
-      screen tiled
+      screen top
       colors :sand_colors, SAND
       colors :dusk, DUSK
       image :sand, width: 8, height: 8, data: SAND_PIXELS, colors: SAND
@@ -67,6 +82,7 @@ module PaintedBackgroundChangeGames
         when 1 then call :field
         end
         change.call(changed, pass) if from == :loop && mode == 0 && pass >= 2
+        change.call(changed, pass) if from == :every_screen && pass >= 2
         pass += 1
         mode = 1 if pass == leaving_on
         halt if pass >= halting_on
@@ -112,6 +128,34 @@ module PaintedBackgroundChangeGames
     end
     game_player.run(title_game(change, halting_on: 8, leaving_on: 4, **declared))
   end
+
+  private def own_screen_game(change, screen_first:, map:, ends_on: :tiled, unpicked: false)
+    VBlank.game("ORDER", consoles: [game_console]) do
+      screen :bitmap
+      colors :sand_colors, SAND
+      colors :dusk, DUSK
+      image :sand, width: 8, height: 8, data: SAND_PIXELS, colors: SAND
+      image :brick, width: 8, height: 8, data: BRICK_PIXELS, colors: BRICK
+      tiles :ground, "." => :sand, "o" => :brick
+      field = nil
+      mode = var :mode, 0
+      pass = var :pass, 0
+      scene(:idle) { screen :tiled } if unpicked
+      scene :field do
+        screen ends_on if screen_first
+        field = background :field, tiles: :ground, map: map
+        screen ends_on unless screen_first
+        change.call(field, pass) if pass >= 2
+      end
+      game_loop do
+        case mode
+        when 0 then call(unpicked ? :idle : :field)
+        end
+        pass += 1
+        halt if pass >= 6
+      end
+    end.program(console: game_console)
+  end
 end
 
 # The changes only some consoles can make beside a painted screen: the Game Boy Color refuses a
@@ -131,6 +175,17 @@ module PaintedBackgroundLayerChangeTests
   def test_a_status_bar_s_set_tile = assert_painting_left_alone(bar_set_tile, of: :bar)
   def test_a_turned_background = assert_painting_left_alone(turn, tiled: :rotozoom, from: :loop)
   def test_set_tile_on_a_big_map = assert_painting_left_alone(set_tile_along, map: WIDE)
+
+  # Declared before their scene's `screen` line, as after it.
+  def test_hide_and_a_box_on_a_background_declared_before_its_scene_s_screen_line
+    { hide: hide, show_only_inside: show_only_inside }.each do |verb, change|
+      before, after = [false, true].map do |screen_first|
+        game_player.run(own_screen_game(change, screen_first: screen_first, map: STRIPES)).screen.to_a
+      end
+
+      assert_equal after, before, verb.to_s
+    end
+  end
 end
 
 class TestPaintedBackgroundChanges < Minitest::Test
@@ -165,6 +220,170 @@ class TestPaintedBackgroundChanges < Minitest::Test
     game_player.run(painted_sign_game(:scroll_by, in_scene: false, tiled: true))
   end
 
+  # A scene's screen is the one it ends with, so a background it declares before its own
+  # `screen` line is a layer of that screen, and changes as one declared after the line does.
+  def test_a_background_declared_before_its_scene_s_screen_line_changes_as_one_declared_after_it
+    changes = {
+      scroll_by: ->(field, _pass) { field.scroll_by 3, 0 },
+      scroll_to: ->(field, _pass) { field.scroll_to 11, 5 },
+      set_tile: set_tile,
+      show_map: show_map,
+      draw_with: draw_with
+    }
+    changes.each do |verb, change|
+      map = verb == :show_map ? { day: STRIPES, night: NIGHT } : STRIPES
+      before, after = [false, true].map do |screen_first|
+        game_player.run(own_screen_game(change, screen_first: screen_first, map: map)).screen.to_a
+      end
+
+      assert_equal after, before, "#{verb}"
+    end
+  end
+
+  def test_a_change_of_a_background_a_painted_scene_declares_is_refused_after_a_later_screen_line
+    error = assert_raises(ArgumentError, VBlank::BuildError) do
+      own_screen_game(set_tile, screen_first: false, map: STRIPES, ends_on: :bitmap)
+    end
+
+    assert_match(/declared under `screen :bitmap`.*no cell left for set_tile/m, error.message)
+  end
+
+  def test_a_change_a_scene_class_makes_to_its_background_is_built_as_one_on_a_tiled_game_is
+    painted, tiled = %i[bitmap tiled].map do |screen|
+      game_player.run(scene_class_game(set_tile_along, screen_at_the_top: screen)).screen.to_a
+    end
+
+    assert_equal tiled, painted
+  end
+
+  def test_a_scene_that_no_dispatch_picks_changes_the_background_it_declares
+    game_player.run(own_screen_game(set_tile, screen_first: false, map: STRIPES, unpicked: true))
+  end
+
+  # A background outside every scene, declared while the game's screen is painted, is painted
+  # into it: its lines are refused where they are written, tiled screen or not.
+  def test_a_change_of_a_painted_background_outside_every_scene_is_refused_beside_a_tiled_screen
+    { set_tile: set_tile, hide: hide, show_only_inside: show_only_inside, draw_with: draw_with }.each do |verb, change|
+      error = assert_raises(ArgumentError, VBlank::BuildError) do
+        title_game(change, halting_on: 6, top: :bitmap, from: :every_screen)
+      end
+
+      assert_match(/:field .*`screen :bitmap`.*#{verb}/m, error.message, verb.to_s)
+    end
+  end
+
+  # Nothing draws the painted background again, so the list it was painted from can change for a
+  # sprite that follows it.
+  def test_a_list_a_sprite_follows_changes_beside_a_painted_background_drawn_from_it
+    game_player.run(painted_list_game)
+  end
+
+  def test_every_refused_change_of_a_painted_background_is_listed
+    error = assert_raises(ArgumentError, VBlank::BuildError) { two_painted_changes_game }
+
+    assert_match(/2 lines of game code.*set_tile.*hide/m, error.message)
+  end
+
+  def test_a_set_tile_of_a_painted_background_in_a_game_with_no_tiled_screen_is_refused
+    error = assert_raises(ArgumentError, VBlank::BuildError) { painted_sign_game(:set_tile, in_scene: false) }
+
+    assert_match(/declared under `screen :bitmap`.*no cell left for set_tile/m, error.message)
+  end
+
+  def test_tiles_from_a_changing_list_are_refused_where_the_scene_s_screen_line_comes_after_them
+    error = assert_raises(ArgumentError, VBlank::BuildError) do
+      VBlank.game("LIST", consoles: [game_console]) do
+        screen :bitmap
+        colors :sand_colors, SAND
+        image :sand, width: 8, height: 8, data: SAND_PIXELS, colors: :sand_colors
+        tiles :ground, "." => :sand
+        mode = var :mode, 0
+        scene :field do
+          background :field, tiles: :ground, map: ["." * 4] * 4
+          screen :tiled
+          other = background :other, tiles: :ground, map: ["." * 4] * 4
+          other.draw_with :sand_colors
+          recolor :sand_colors, :sand_colors
+        end
+        game_loop do
+          case mode
+          when 0 then call :field
+          end
+        end
+      end.program(console: game_console)
+    end
+
+    assert_match(/:field.*tiles drawn from :sand_colors/m, error.message)
+  end
+
+  private def painted_list_game
+    VBlank.game("LIST", consoles: [game_console]) do
+      screen :bitmap
+      colors :sand_colors, SAND
+      colors :dusk, DUSK
+      image :sand, width: 8, height: 8, data: SAND_PIXELS, colors: :sand_colors
+      tiles :ground, "." => :sand
+      background :field, tiles: :ground, map: ["." * 4] * 4
+      mode = var :mode, 0
+      pass = var :pass, 0
+      scene(:title) { screen :bitmap }
+      scene :field do
+        screen :tiled
+        hero = sprite :sand, at: [80, 80]
+        hero.draw_with :sand_colors
+      end
+      game_loop do
+        case mode
+        when 0 then call :title
+        when 1 then call :field
+        end
+        recolor :sand_colors, :dusk if pass == 4
+        pass += 1
+        mode = 1 if pass == 2
+        halt if pass >= 6
+      end
+    end.program(console: game_console)
+  end
+
+  private def two_painted_changes_game
+    VBlank.game("TWO", consoles: [game_console]) do
+      screen :bitmap
+      image :sand, width: 8, height: 8, data: SAND_PIXELS, colors: SAND
+      tiles :ground, "." => :sand
+      mode = var :mode, 0
+      scene :title do
+        screen :bitmap
+        field = background :field, tiles: :ground, map: ["." * 4] * 4
+        field.set_tile 1, 1, "."
+        field.hide
+      end
+      game_loop do
+        case mode
+        when 0 then call :title
+        end
+      end
+    end.program(console: game_console)
+  end
+
+  private def scene_class_game(change, screen_at_the_top:)
+    VBlank.game("CLASS", consoles: [game_console]) do
+      screen screen_at_the_top
+      image :sand, width: 8, height: 8, data: SAND_PIXELS, colors: SAND
+      image :brick, width: 8, height: 8, data: BRICK_PIXELS, colors: BRICK
+      tiles :ground, "." => :sand, "o" => :brick
+      pass = var :pass, 0
+      mode = var :mode, 0
+      field = scene DeclaringField, change
+      game_loop do
+        case mode
+        when 0 then field.update
+        end
+        pass += 1
+        halt if pass >= 6
+      end
+    end.program(console: game_console)
+  end
+
   private def assert_scroll_refused(verb, in_scene:)
     error = assert_raises(ArgumentError, VBlank::BuildError) { painted_sign_game(verb, in_scene: in_scene) }
 
@@ -182,7 +401,11 @@ class TestPaintedBackgroundChanges < Minitest::Test
       scene(:title) do
         screen :bitmap
         sign = background(:sign, tiles: :ground, map: ["o" * 8] * 8) if in_scene
-        verb == :scroll_by ? sign.scroll_by(1, 0) : sign.scroll_to(1, 0)
+        case verb
+        when :scroll_by then sign.scroll_by(1, 0)
+        when :scroll_to then sign.scroll_to(1, 0)
+        else sign.set_tile(0, 0, "o")
+        end
       end
       scene(:field) do
         screen(tiled ? :tiled : :bitmap)

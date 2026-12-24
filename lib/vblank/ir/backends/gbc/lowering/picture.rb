@@ -2431,11 +2431,12 @@ module VBlank
             end
 
             # The scenes the declarations of the background +name+ are in, nil among them for one
-            # outside every scene.
+            # outside every scene. None for one of a scene nobody calls in a game whose own screen
+            # is painted: no screen drawn from tiles puts it up.
             def scenes_up(name)
               @scenes_up ||= tiled_scenery.group_by(&:name)
                                           .transform_values { |declared| declared.map(&:scene).uniq.sort_by(&:to_s) }
-              @scenes_up.fetch(name)
+              @scenes_up.fetch(name, [])
             end
 
             # +steps+, or the equal steps #recolor_steps_of handed out first.
