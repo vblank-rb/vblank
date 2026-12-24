@@ -153,8 +153,20 @@ module VBlank
 
           # Wakes decided earlier than wake +index+ that had the fate +kind+ (:wake_held,
           # :wake_waits) and were not played yet at +position+: the ones a later wake queues behind.
-          def pending_at(position, index, kind)
-            (0...index).count { |earlier| fates[earlier]&.kind == kind && (@played[earlier].nil? || @played[earlier] > position) }
+          def pending_at(position, index, kind) = (0...index).count { |earlier| pending?(position, earlier, kind) }
+
+          def pending?(position, index, kind) = fates[index]&.kind == kind && (@played[index].nil? || @played[index] > position)
+
+          # The wakes still to be played by the routine that plays the waiting ones, as wake +index+
+          # is made to wait at +position+: those made to wait, and, while a run of it is in
+          # progress, those held for a blank's copies and moved to it
+          # (rt_timer_held_are_next_pass), which have no arrival of their own for that. They are
+          # moved as the copies before the run end, so a wake held once the run has begun is not
+          # one of them.
+          def waiting_ahead(position, index)
+            run = run_in_progress(position)
+            moved = run ? (0...index).count { |earlier| pending?(position, earlier, :wake_held) && @decided[earlier] < run } : 0
+            pending_at(position, index, :wake_waits) + moved
           end
 
           def fate_difference(where, index, position, due)
@@ -166,7 +178,7 @@ module VBlank
               return "#{where}, was held for the blank's copies #{lines_before_blank(fate)&.round(1).inspect} lines before the blank, " \
                      "where the runtime holds from #{@lines_held}" unless holds_allowed?(fate, holding)
             when :wake_waits
-              return "#{where}, was held for the next pass with the game not at the end of its pass" unless waits_allowed?(fate, pending_at(position, index, :wake_waits), due)
+              return "#{where}, was held for the next pass with the game not at the end of its pass" unless waits_allowed?(fate, waiting_ahead(position, index), due)
             else
               return nil
             end
@@ -178,7 +190,7 @@ module VBlank
             from = position + 1
             # Behind wakes still waiting, it can be one a run of the routine that plays them has
             # yet to reach, and that run started before this wake did.
-            from = run_in_progress(position) || from if fate.kind == :wake_waits && pending_at(position, index, :wake_waits).positive?
+            from = run_in_progress(position) || from if fate.kind == :wake_waits && waiting_ahead(position, index).positive?
             played_after_hold_difference(where, fate, @arrivals[from...play], due)
           end
 

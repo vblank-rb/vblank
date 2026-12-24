@@ -348,6 +348,13 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
     played(recording_game(every: 5, driver: { interrupts_per_second: 37 }), frames: 30)
   end
 
+  # At 200 wakes a second a wake held past its pass's end is moved to the waiting ones, and another
+  # comes due while their run has yet to play it: it waits behind the moved one. The first such
+  # wake is after nine seconds of play.
+  def test_a_wake_queued_behind_a_hold_moved_to_the_waiting_ones_agrees
+    played(recording_game(every: 1, work: 100, driver: { interrupts_per_second: 200 }), frames: 560)
+  end
+
   # How many lines after the start of its line each wake due on the blank's last line was decided.
   private def lateness_on_last_blank_line(program, frames:)
     run = played(program, frames: frames)

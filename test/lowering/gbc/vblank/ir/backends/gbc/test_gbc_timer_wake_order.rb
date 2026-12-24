@@ -312,6 +312,40 @@ class TestGBCTimerWakeOrder < Minitest::Test
     assert_match(/not at the end of its pass/, order_of(arrivals, [40_000, 60_000]).difference([39_900]))
   end
 
+  # A wake held for the copies past its pass's end is moved to the waiting ones with no arrival of
+  # its own, and the run that plays it plays too a wake that comes due while it is still to be
+  # played.
+  private def queued_behind_a_moved_hold(*before_second_play)
+    [[:wait_begins, 29_000], [:blank, 30_800], [:pass_renamed, 31_200], [:blank, 46_200], [:wake_decided, 46_500],
+     [:wake_held, 46_520], [:copies_done, 48_000], [:held_run, 48_100], [:wait_over, 48_500], [:waiting_run, 48_550],
+     [:wake_decided, 48_570], [:wake_waits, 48_580], [:timer_wake, 48_600], *before_second_play, [:timer_wake, 48_800]]
+  end
+
+  def test_a_wake_queued_behind_a_hold_moved_to_the_waiting_ones_is_played_by_their_run
+    assert_nil order_of(queued_behind_a_moved_hold, [46_400, 48_560, 61_000]).difference([46_300, 48_540])
+  end
+
+  # The nearest wrong cartridge: the run ends with it still waiting.
+  def test_a_wake_queued_behind_a_moved_hold_and_played_after_the_games_code_is_refused
+    order = order_of(queued_behind_a_moved_hold([:call_now, 48_700]), [46_400, 48_560, 61_000])
+
+    assert_match(/wake 2.*after the game's own code \(call_now\)/, order.difference([46_300, 48_540]))
+  end
+
+  # A wake held once a run is in progress is held for the copies of the blank to come, and was not
+  # moved to that run: a wake that waits behind it waits where no wake waits.
+  def test_a_wake_that_waits_behind_a_hold_made_after_the_run_began_is_refused
+    arrivals = [[:wait_begins, 29_000], [:blank, 30_800], [:wake_decided, 30_900], [:wake_held, 30_920],
+                [:waiting_run, 31_100], [:timer_wake, 31_150], [:pass_renamed, 31_200], [:pass_decided, 31_250],
+                [:wake_decided, 45_600], [:wake_held, 45_620],
+                [:wake_decided, 46_000], [:wake_waits, 46_020], [:blank, 46_200], [:copies_done, 46_300],
+                [:held_run, 46_310], [:timer_wake, 46_350], [:wait_over, 46_600], [:waiting_run, 46_650],
+                [:timer_wake, 46_700]]
+    order = order_of(arrivals, [30_890, 45_590, 45_990, 61_000])
+
+    assert_match(/wake 3.*not at the end of its pass/, order.difference([30_850, 45_580, 45_980]))
+  end
+
   # A wake that comes due while the waiting ones are being played queues behind them, and the same
   # run of the routine plays it.
   private def queued_behind_a_run(*before_second_play)
