@@ -544,6 +544,7 @@ module VBlank
 
       include ReadingVerbs::Setup
       include LoopPlaces
+      include CountedWhiles
       include KeptPlaces::Setup
       include FixedPicks::Building
       include PickedNames
@@ -1568,6 +1569,7 @@ module VBlank
         complete_colours_by_name(final: true)
         complete_picked_name_calls
         complete_picked_lines
+        complete_counted_whiles
         @ruby_compiler_late_scenes_by_name.each { |by_name| complete_scene_by_name(by_name) }
         @ruby_compiler_late_scenes_by_name.clear
         @ruby_compiler_scenes_by_name.each { |by_name| complete_scene_by_name(by_name) }

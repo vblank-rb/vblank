@@ -550,12 +550,13 @@ module VBlank
           answer.in_test = false
           statements = @builder.take_statements_since(mark)
           known = known_by(test)
+          counter = (@builder.while_counter(test) if counts_up_at_end?(node, stops_when) && statements.empty?)
           played_stop(test, stops_when).open_repeat(MOST_PASSES, test_statements: statements)
           begin
             begin
               # Asked on every round, so what it says holds at the top of each.
               note_on_side((stops_when ? known.failed : known.held).reject { |asked| written_since?(asked) })
-              node.statements && statement(node.statements)
+              with_counter(counter) { node.statements && statement(node.statements) }
             rescue Stopped
               nil
             end
@@ -565,6 +566,18 @@ module VBlank
         end
         unset_made_since(scope, before)
         played_loop_answer(node, answer)
+      end
+
+      # Is +node+ a `while` whose last line is `name += ...`, so its test may hold a counter
+      # (CountedWhiles)? Asked of the source, so a loop that cannot be one is built once.
+      private def counts_up_at_end?(node, stops_when)
+        last = node.statements&.body&.last
+        !stops_when && (last.is_a?(Prism::LocalVariableOperatorWriteNode) || last.is_a?(Prism::InstanceVariableOperatorWriteNode)) &&
+          last.binary_operator == :+
+      end
+
+      private def with_counter(counter, &body)
+        counter ? @builder.counting_while(counter, &body) : yield
       end
 
       # The test a loop the game runs stops on: +test+ itself for `until`, its opposite for `while`.
