@@ -398,6 +398,7 @@ module VBlank
 
         builder.compiled_places.refuse_changed_unreached!
         builder.refuse_constant_arguments_now_played!
+        builder.refuse_fixed_turn_numbers!
         builder.refuse_unplaced_parts!
         builder.refuse_scene_changes_outside!
         builder.compiled_places.refuse_unplaceable!

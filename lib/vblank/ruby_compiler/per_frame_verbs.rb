@@ -450,9 +450,43 @@ module VBlank
 
         if settings[:by].is_a?(Proc)
           refuse_by_with_parameters!(settings[:by])
+          @ruby_compiler_turn_place = turn_block_place(settings[:by])
           settings = settings.merge(by: game_answer_block(answer_only: :draw_in_order, &settings[:by]))
         end
         super(*things, **settings, &game_answer_block(answer_only: :draw_in_order, &key))
+      end
+
+      # The file and line of `by:`'s block, or nil where the walk made the block.
+      private def turn_block_place(by)
+        return if by.is_a?(WalkedBlock)
+
+        file, line = by.source_location
+        "#{File.basename(file)}:#{line}"
+      end
+
+      # A count the game writes only on a later line is still a plain number of setup's where the
+      # order is made, and the next build reads it from the console (RubyCompiler.next_build). So
+      # a number that `by:`'s block works out is kept for now, and refused once the build is
+      # settled.
+      private def fixed_turn_number_node!(fixed, given)
+        return super unless given.is_a?(Proc) && fixed.is_a?(Integer) && @ruby_compiler_turn_place
+
+        @ruby_compiler_fixed_turns << FixedTurn.new(place: @ruby_compiler_turn_place, number: fixed)
+        IR::Build.int(fixed)
+      end
+
+      # A `by:` block that worked out a plain number, and where it is written.
+      FixedTurn = Data.define(:place, :number)
+
+      # Refuses a `by:` whose block still works out a plain number in the settled build: nothing
+      # the game changes is in it.
+      def refuse_fixed_turn_numbers!
+        fixed = @ruby_compiler_fixed_turns&.first or return
+
+        raise ArgumentError,
+              "#{fixed.place}: draw_in_order was given by: #{fixed.number}. Nothing in the game changes " \
+              "this number, so the things cannot take turns by it. To fix this, give by: a number that " \
+              "the game changes, or remove by:."
       end
 
       def refuse_by_with_parameters!(by)
@@ -615,6 +649,7 @@ module VBlank
         @ruby_compiler_part_calls = 0
         @ruby_compiler_unplaced_parts = []
         @ruby_compiler_part_places = []
+        @ruby_compiler_fixed_turns = []
         @ruby_compiler_list_starts = {}
         @ruby_compiler_object_steps = {}
         @ruby_compiler_array_settings = {}.compare_by_identity

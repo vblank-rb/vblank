@@ -440,6 +440,7 @@ module VBlank
       def turn_number_node!(by, turns)
         return nil if by.nil?
 
+        given = by
         if by.is_a?(Proc) && !by.is_a?(RubyCompiler::WalkedBlock) && !by.arity.zero?
           raise ArgumentError, "draw_in_order was given a by: that takes a value. It must take none: `-> { round }`."
         end
@@ -459,12 +460,16 @@ module VBlank
                   "To fix this, give by: one expression, such as `-> { round / 2 }`."
           end
         end
-        unless by.is_a?(DSL::Value)
-          raise ArgumentError,
-                "draw_in_order was given by: #{by.inspect}. It must be a number of the game's, such as " \
-                "frames_since_power_on or a variable."
-        end
-        DSL::Value.node_for(by)
+        by.is_a?(DSL::Value) ? DSL::Value.node_for(by) : fixed_turn_number_node!(by, given)
+      end
+
+      # What `by:` gave, +fixed+, is no number the game keeps. +given+ is `by:` as the game wrote
+      # it.
+      def fixed_turn_number_node!(fixed, _given)
+        raise ArgumentError,
+              "draw_in_order was given by: #{fixed.inspect}. It must be a number of the game's, such as " \
+              "frames_since_power_on or a variable. To use a count that the game changes, give a lambda, " \
+              "such as `by: -> { round }`. The count is then read on each pass."
       end
 
       # Which one named starts in front for +take_turns+ (nil when the order does not take

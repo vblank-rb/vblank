@@ -137,6 +137,13 @@ module DrawInOrderGames
   end
 end
 
+# The count a game keeps for its turns, as an object of its own.
+class DrawInOrderClock
+  attr_accessor :round
+
+  def initialize = @round = 0
+end
+
 class TestDrawInOrder < Minitest::Test
   include Differential
   include DrawInOrderGames
@@ -711,7 +718,7 @@ class TestDrawInOrder < Minitest::Test
       image(:block_green, "#" => :green) { block }
       red = sprite :block_red, at: at
       green = sprite :block_green, at: [at[0] + 4, at[1]]
-      round = var :round, 0
+      round = 0
       if by_block
         draw_in_order(red, green, take_turns: :first) { round / 2 }
       else
@@ -734,6 +741,58 @@ class TestDrawInOrder < Minitest::Test
     end
   end
 
+  # A count an object keeps is read by the lambda the same way.
+  def test_taking_turns_by_a_field_the_game_adds_to
+    block = BLOCK
+    at = TURNS_AT
+    prog = program do
+      screen :tiled
+      image(:block_red, "#" => :red) { block }
+      image(:block_green, "#" => :green) { block }
+      red = sprite :block_red, at: at
+      green = sprite :block_green, at: [at[0] + 4, at[1]]
+      clock = DrawInOrderClock.new
+      draw_in_order red, green, take_turns: :first, by: -> { clock.round / 2 }
+      game_loop { clock.round += 1 }
+    end
+    seen = (1..5).map { |pass| game_player.run(prog, frames: pass + framework_drawing_lag).screen.pixel(*RED_GREEN) }
+
+    assert_equal seen[1], seen[2], "one front sprite for two passes"
+    refute_equal seen[1], seen[3], "the front sprite changes with the count"
+  end
+
+  # The bare name hands `by:` the number the name holds then, so it could never follow the count.
+  def test_the_bare_name_of_a_count_given_to_by_is_refused_naming_the_lambda
+    block = BLOCK
+    message = refusal do
+      screen :tiled
+      image(:a, "#" => :red) { block }
+      one = sprite :a, at: [0, 0]
+      two = sprite :a, at: [4, 0]
+      round = 0
+      draw_in_order one, two, take_turns: :first, by: round
+      game_loop { round += 1 }
+    end
+
+    assert_match(/by: -> \{ round \}/, message)
+  end
+
+  # A number that nothing in the game changes picks one order for ever.
+  def test_a_by_that_gives_a_number_the_game_never_changes_is_refused_naming_its_line
+    block = BLOCK
+    message = refusal do
+      screen :tiled
+      image(:a, "#" => :red) { block }
+      one = sprite :a, at: [0, 0]
+      two = sprite :a, at: [4, 0]
+      round = 4
+      draw_in_order one, two, take_turns: :first, by: -> { round / 2 }
+      game_loop { }
+    end
+
+    assert_match(/test_draw_in_order\.rb:\d+: draw_in_order was given by: 2/, message)
+  end
+
   def test_a_by_that_does_more_than_work_out_a_number_is_refused
     block = BLOCK
     error = assert_raises(ArgumentError) do
@@ -742,7 +801,7 @@ class TestDrawInOrder < Minitest::Test
         image(:a, "#" => :red) { block }
         one = sprite :a, at: [0, 0]
         two = sprite :a, at: [4, 0]
-        round = var :round, 0
+        round = 0
         draw_in_order one, two, take_turns: :first, by: -> { round > 1 ? 1 : 0 }
         game_loop { round += 1 }
       end
@@ -759,7 +818,7 @@ class TestDrawInOrder < Minitest::Test
         image(:a, "#" => :red) { block }
         one = sprite :a, at: [0, 0]
         two = sprite :a, at: [4, 0]
-        round = var :round, 0
+        round = 0
         draw_in_order one, two, take_turns: :first, by: ->(extra) { round }
         game_loop { round += 1 }
       end
