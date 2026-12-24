@@ -823,6 +823,17 @@ class AnswerRoller
   def heal = @game.roll(:hearts, 9..9)
 end
 
+# An object whose initialize counts a number in a repeat and reads it into another.
+class AnswerStartStar
+  def initialize(build)
+    @x = 0
+    build.repeat(5) { @x += 8 }
+    @next_x = @x + 1
+  end
+
+  def seen = @next_x
+end
+
 # A scene that rolls as it is made, above the loop.
 class AnswerStartRoller < VBlank::Scene
   def initialize = roll(:hearts, 9..9)

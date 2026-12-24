@@ -556,6 +556,670 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # --- a number the build knows, written on the console ---
+  #
+  # A line that leaves a place with one number, a Symbol, true or false leaves Ruby's local with it
+  # too, so later lines test it, count with it and make text with it as plain Ruby does.
+
+  def test_a_routine_that_sets_the_numbers_again_leaves_them_plain
+    agrees("new_game, then times, an Array and a lookup", reads: %i[x lives rows seen], passes: 3) do
+      x = 4
+      lives = 3
+      rows = 3
+      func(:new_game) do
+        lives = 3
+        x = 4
+        rows = 3
+      end
+      call :new_game
+      cells = 0
+      lives.times { cells += 1 }
+      bricks = Array.new(rows * 10, 1)
+      colors = [10, 20, 30]
+      label = colors[rows % 3]
+      seen = 0
+      game_loop do
+        x += 1
+        seen = cells * 1000 + bricks.sum * 10 + label + lives
+        lives -= 0 if pressed(:a)
+        rows += 0 if pressed(:b)
+      end
+    end
+  end
+
+  def test_a_flag_and_a_symbol_a_routine_sets_are_tested_above_the_loop
+    agrees("hard ? 8 : 3 and case mode after a reset", reads: %i[enemies start other seen], passes: 3) do
+      hard = false
+      mode = :title
+      score = 0
+      func(:reset) do
+        hard = false
+        mode = :title
+        score = 0
+      end
+      call :reset
+      enemies = hard ? 8 : 3
+      start = case mode
+              when :title then 10
+              when :play then 20
+              else 30
+              end
+      other = 0
+      other = 1 if mode == :title
+      seen = 0
+      game_loop do
+        seen = enemies + start + other + score
+        score += 1
+        hard = true if pressed(:a)
+        mode = :play if pressed(:b)
+      end
+    end
+  end
+
+  def test_a_number_a_routine_sets_is_looked_up_above_the_loop
+    agrees("level in a case, a range, a Hash and include?", reads: %i[music speed boss first seen], passes: 2) do
+      level = 1
+      func(:new_game) { level = 1 }
+      call :new_game
+      music = case level
+              when 1 then 10
+              when 2..5 then 20
+              else 30
+              end
+      speeds = { 1 => 2, 2 => 4 }
+      speed = speeds.key?(level) ? speeds[level] : 9
+      boss = [5, 10].include?(level) ? 1 : 0
+      first = 1 == level ? 1 : 0
+      seen = 0
+      game_loop do
+        seen = music + speed + boss + first
+        level += 1 if pressed(:a)
+      end
+    end
+  end
+
+  def test_a_symbol_a_routine_sets_is_copied_and_compared
+    agrees("now = mode, then now == :play", reads: %i[seen start], passes: 2) do
+      mode = :title
+      func(:begin_play) { mode = :play }
+      call :begin_play
+      now = mode
+      start = 0
+      start = 1 if mode == :play
+      seen = 0
+      game_loop { seen = now == :play ? 1 : 2 }
+    end
+  end
+
+  def test_numbers_flags_and_nil_a_routine_sets_are_copied
+    agrees("left = lives, lit = on", reads: %i[seen other target], passes: 2) do
+      lives = nil
+      func(:start) { lives = 3 }
+      call :start
+      left = lives
+      on = false
+      func(:power) { on = true }
+      call :power
+      lit = on
+      target = nil
+      func(:aim) { target = 7 }
+      call :aim
+      seen = 0
+      other = 0
+      game_loop do
+        seen = left
+        other = lit ? 1 : 2
+        lives -= 1
+        on = false
+      end
+    end
+  end
+
+  def test_a_routine_a_routine_always_calls_sets_a_number
+    agrees("new_game calls reset", reads: %i[seen], passes: 2) do
+      lives = 1
+      func(:reset) { lives = 5 }
+      func(:new_game) { call :reset }
+      call :new_game
+      seen = lives * 10
+      game_loop { lives += 0 if pressed(:a) }
+    end
+  end
+
+  def test_a_number_both_sides_of_a_test_set_is_known
+    agrees("if in a routine, the same number on both sides", reads: %i[seen], passes: 2) do
+      lives = 1
+      hard = 0
+      repeat(1) { hard += 1 }
+      func(:new_game) do
+        if hard > 0
+          lives = 5
+        else
+          lives = 5
+        end
+      end
+      call :new_game
+      seen = lives * 10
+      game_loop { lives += 0 if pressed(:a) }
+    end
+  end
+
+  def test_a_number_a_repeat_sets_is_left_plain
+    agrees("repeat(3) { lives = 3 }", reads: %i[seen], passes: 2) do
+      lives = 1
+      repeat(3) { lives = 3 }
+      cells = Array.new(lives, 2)
+      seen = 0
+      game_loop do
+        seen = cells.size * 10 + lives
+        lives += 0 if pressed(:a)
+      end
+    end
+  end
+
+  def test_a_number_one_side_of_a_test_sets_is_read_from_the_console
+    agrees("set under a played test", reads: %i[seen], passes: 2) do
+      lives = 1
+      hard = 0
+      repeat(1) { hard += 1 }
+      func(:new_game) { lives = 5 if hard > 0 }
+      call :new_game
+      got = lives * 10
+      seen = 0
+      game_loop do
+        seen = got + lives
+        lives += 0 if pressed(:a)
+      end
+    end
+  end
+
+  def test_a_line_above_the_loop_sets_a_number_the_console_counted
+    agrees("i = 0 again after a repeat counted it", reads: %i[i total seen], passes: 2) do
+      i = 0
+      total = 0
+      repeat(8) { i += 1 }
+      i = 0
+      while i < 4
+        total += i
+        i += 1
+      end
+      seen = 0
+      game_loop { seen = total * 10 + i }
+    end
+  end
+
+  def test_an_array_is_made_of_a_number_a_routine_sets
+    agrees("Array.new(3) { n * lives }", reads: %i[seen], passes: 2) do
+      mode = :title
+      start = 0
+      lives = 3
+      func(:new_game) do
+        mode = :title
+        lives = 3
+      end
+      call :new_game
+      start = 10 if mode == :title
+      hearts = Array.new(3) { |n| n * lives }
+      seen = 0
+      game_loop do
+        seen = start + hearts[1]
+        mode = :play if pressed(:a)
+      end
+    end
+  end
+
+  def test_text_is_made_of_a_number_a_routine_sets
+    agrees('text of lives after a reset', reads: %i[text_size seen], passes: 2) do
+      lives = 3
+      score = 0
+      func(:new_game) do
+        lives = 3
+        score = 0
+      end
+      call :new_game
+      text = "LIVES #{lives}"
+      text_size = text.size
+      seen = 0
+      game_loop do
+        score += lives
+        lives -= 1 if pressed(:a)
+        seen = score
+      end
+    end
+  end
+
+  def test_a_fraction_rolled_above_the_loop_takes_a_whole_number
+    agrees("roll on a fraction", reads: %i[seen full slower], passes: 3) do
+      shield = 1.5
+      roll :shield, 4..4
+      bar = shield / 2
+      same = shield
+      speed = 0.5
+      repeat(3) { speed += 0.5 }
+      slow = speed / 4
+      seen = 0
+      full = 0
+      slower = 0
+      game_loop do
+        seen = (bar * 10).to_i
+        full = (same * 10).to_i
+        slower = (slow * 10).to_i
+        shield += 1
+        speed += 1
+      end
+    end
+  end
+
+  def test_a_symbol_and_nil_rolled_above_the_loop_take_a_whole_number
+    agrees("roll on a Symbol and on nil", reads: %i[seen modes spares], passes: 3) do
+      shield = 1.5
+      roll :shield, 4..4
+      mode = :title
+      roll :mode, 7..7
+      spare = nil
+      roll :spare, 8..8
+      seen = 0
+      modes = 0
+      spares = 0
+      game_loop do
+        seen = (shield * 10).to_i
+        modes = mode == :title ? 1 : 2
+        spares = spare
+        shield += 1
+        spare += 1 if pressed(:a)
+      end
+    end
+  end
+
+  def test_a_timer_above_the_loop_that_sets_a_number
+    agrees("every above the loop", reads: %i[seen blink beat], passes: 4) do
+      blink = 0
+      beat = 0
+      seen = 0
+      every(1) { blink = 1 }
+      width = blink + 4
+      game_loop do
+        seen = width
+        blink = 0
+        every(2) { beat += 1 }
+      end
+    end
+  end
+
+  def test_an_instance_variable_given_a_counted_number_keeps_it
+    agrees("@level = level, then level += 1", reads: %i[seen other third], passes: 3) do
+      level = 0
+      repeat(3) { level += 1 }
+      @level = level
+      total = 0
+      1.times { repeat(3) { total += 1 } }
+      h = 0
+      repeat(9) { h += 1 }
+      seen = 0
+      other = 0
+      third = 0
+      game_loop do
+        seen = @level
+        other = total
+        third = case h
+                when 9 then 90
+                else 1
+                end
+        level += 1
+      end
+    end
+  end
+
+  # A number a scene's or an object's initialize counts is not read back.
+  def test_a_number_an_initialize_counts_is_read_after_it
+    known_gap("@x counted in initialize", gap: "a number an initialize counts", reads: %i[seen]) do
+      star = AnswerStartStar.new(self)
+      seen = 0
+      game_loop { seen = star.seen }
+    end
+  end
+
+  # --- a number the build cannot know, asked a question Ruby has no hook for ---
+
+  def test_a_case_on_a_counted_number_above_the_loop_is_refused
+    refused("case level after a repeat", /A `case` on .* writes `level` on the console/m) do
+      level = 0
+      repeat(3) { level += 1 }
+      music = case level
+              when 3 then 10
+              else 30
+              end
+      seen = 0
+      game_loop { seen = music + level }
+    end
+  end
+
+  def test_a_when_that_holds_a_counted_number_is_refused
+    refused("when level after a repeat", /A `case` on .* writes `level` on the console/m) do
+      level = 0
+      repeat(3) { level += 1 }
+      music = case 3
+              when level then 10
+              else 30
+              end
+      seen = 0
+      game_loop { seen = music + level }
+    end
+  end
+
+  def test_a_symbol_compared_with_a_value_above_the_loop_is_refused
+    refused(":play == mode, mode set in a counted loop", /A comparison of a Symbol .* writes `mode`/m) do
+      mode = :title
+      beat = 0
+      repeat(3) do
+        beat += 1
+        mode = :play if beat > 1
+      end
+      now = :play == mode
+      seen = 0
+      game_loop { seen = now ? 1 : 2 }
+    end
+  end
+
+  def test_a_search_for_a_counted_number_above_the_loop_is_refused
+    refused("[3].include?(level)", /A search for .* writes `level`/m) do
+      level = 0
+      repeat(3) { level += 1 }
+      boss = [:a, level].include?(level)
+      seen = 0
+      game_loop { seen = level + (boss ? 1 : 0) }
+    end
+  end
+
+  def test_text_made_with_a_counted_number_above_the_loop_is_refused
+    refused('text of level after a repeat', /Text made with .* writes `level`/m) do
+      level = 0
+      repeat(3) { level += 1 }
+      text = "LEVEL #{level}"
+      seen = 0
+      game_loop { seen = text.size + level }
+    end
+  end
+
+  def test_text_made_with_a_drawn_number_above_the_loop_is_refused
+    refused('text of lives drawn', /Text made with a value the game works out/) do
+      lives = rand(3..3)
+      text = "LIVES #{lives}"
+      seen = 0
+      game_loop { seen = text.size + lives }
+    end
+  end
+
+  def test_a_bare_flag_tested_above_the_loop_names_the_line_that_writes_it
+    refused("if on after a repeat", /writes `on` on the console/) do
+      on = false
+      count = 0
+      repeat(3) do
+        count += 1
+        on = true if count > 1
+      end
+      seen = 0
+      if on
+        seen = 1
+      end
+      game_loop { seen += 0 if pressed(:a) || on }
+    end
+  end
+
+  def test_a_draw_after_a_routines_write_reaches_the_variable
+    agrees("lives = rand after new_game, and lives = a drawn bonus", reads: %i[seen], passes: 3) do
+      lives = 1
+      foe = 0
+      func(:new_game) do
+        lives = 3
+        foe = 0
+      end
+      call :new_game
+      lives = rand(5..5)
+      bonus = rand(4..4)
+      foe = bonus
+      seen = 0
+      game_loop do
+        seen = lives * 100 + foe * 10 + bonus
+        lives -= 1
+        bonus += 5
+      end
+    end
+  end
+
+  def test_a_number_a_routine_works_out_from_known_numbers_is_plain
+    agrees("hard ? 1 : 3, level = first + 1, best = score if score > best", reads: %i[seen], passes: 3) do
+      hard = false
+      first = 2
+      level = 0
+      lives = 0
+      score = 0
+      best = 0
+      func(:new_game) do
+        lives = hard ? 1 : 3
+        level = first + 1
+        best = score if score > best
+        score = 0
+      end
+      call :new_game
+      medal = case best
+              when 0 then 1
+              else 2
+              end
+      cells = Array.new(level, 4)
+      label = "LIVES #{lives}"
+      seen = 0
+      game_loop do
+        seen = medal * 1000 + cells.size * 100 + label.size + best + score
+        hard = true if pressed(:b)
+        first += 1 if pressed(:a)
+        level += 0 if pressed(:a)
+        lives -= 1
+        score += 5
+      end
+    end
+  end
+
+  def test_a_blocks_own_name_is_not_the_counted_name_outside_it
+    agrees("map { |turn| } after a counted turn", reads: %i[seen], passes: 2) do
+      turn = 0
+      repeat(2) { turn += 1 }
+      names = [1, 2].map { |turn| "P#{turn}" }
+      seen = 0
+      game_loop { seen = names.size * 10 + turn }
+    end
+  end
+
+  def test_nil_a_routine_sets_is_nil_above_the_loop
+    agrees("target = nil in a routine", reads: %i[seen], passes: 2) do
+      target = 3
+      func(:reset) { target = nil }
+      call :reset
+      got = target.nil? ? 1 : 2
+      seen = 0
+      game_loop do
+        seen = got
+        target = 4 if pressed(:a)
+      end
+    end
+  end
+
+  def test_a_plain_number_given_after_a_routines_write_goes_to_the_variable
+    agrees("lives = 2 after new_game, then a repeat adds", reads: %i[seen lives], passes: 2) do
+      lives = 1
+      func(:new_game) { lives = 3 }
+      call :new_game
+      lives = 2
+      repeat(3) { lives += 1 }
+      got = lives
+      seen = 0
+      game_loop do
+        seen = got
+        lives += 1
+      end
+    end
+  end
+
+  def test_a_loop_of_no_turns_in_a_routine_writes_nothing
+    agrees("repeat(0) { lives = 9 }", reads: %i[seen], passes: 2) do
+      lives = 1
+      func(:none) { repeat(0) { lives = 9 } }
+      call :none
+      got = lives
+      seen = 0
+      game_loop do
+        seen = got * 10 + lives
+        lives += 1
+      end
+    end
+  end
+
+  def test_a_loop_that_can_end_early_leaves_its_numbers_unknown
+    agrees("while, break and next in a routine", reads: %i[seen], passes: 2) do
+      go = 0
+      repeat(1) { go += 1 }
+      a = 1
+      b = 1
+      c = 1
+      func(:try) do
+        while go < 1
+          a = 9
+          go += 1
+        end
+        repeat(3) do
+          break if go > 0
+
+          b = 9
+        end
+        repeat(3) do
+          next if go > 0
+
+          c = 9
+        end
+      end
+      call :try
+      got_a = a
+      got_b = b
+      got_c = c
+      seen = 0
+      game_loop do
+        seen = got_a * 100 + got_b * 10 + got_c
+        a += 1
+        b += 1
+        c += 1
+      end
+    end
+  end
+
+  def test_a_routine_that_calls_one_of_several_scenes_leaves_their_numbers_unknown
+    agrees("call level inside new_game", reads: %i[seen], passes: 2) do
+      lives = 1
+      level = :easy
+      scene(:easy) { lives = 5 }
+      scene(:hard) { lives = 7 }
+      func(:new_game) do
+        lives = 3
+        call level
+      end
+      level = :hard
+      call :new_game
+      got = lives
+      seen = 0
+      game_loop do
+        seen = got
+        level = :easy if pressed(:a)
+        lives += 1
+      end
+    end
+  end
+
+  def test_two_sides_that_leave_different_numbers_leave_neither
+    refused("n = 5 or n = 7 on an unknown test, then text", /Text made with .* writes `n`/m) do
+      hard = 0
+      repeat(1) { hard += 1 }
+      n = 3
+      func(:set) do
+        if hard > 5
+          n = 5
+        else
+          n = 7
+        end
+      end
+      call :set
+      text = "N #{n}"
+      seen = 0
+      game_loop do
+        seen = text.size
+        n += 1
+      end
+    end
+  end
+
+  # The first build reads `step` in `show` as the number it starts with, since no line that
+  # writes it has been built. The last build of the routine is the one to follow.
+  def test_a_routine_that_reads_a_number_a_later_routine_sets
+    agrees("lives = step, built before the routine that sets step", reads: %i[seen], passes: 2) do
+      step = 2
+      lives = 0
+      func(:show) { lives = step }
+      func(:faster) { step = 3 }
+      call :faster
+      call :show
+      got = lives
+      seen = 0
+      game_loop do
+        seen = got * 10 + step
+        lives += 1
+      end
+    end
+  end
+
+  def test_a_copy_of_a_counted_number_added_to_above_the_loop
+    agrees("@level = level, @level += 1, a routine adds", reads: %i[seen level], passes: 3) do
+      level = 0
+      repeat(3) { level += 1 }
+      @level = level
+      @level += 1
+      func(:up) { @level += 10 }
+      seen = 0
+      game_loop do
+        call :up
+        seen = @level
+        level += 1
+      end
+    end
+  end
+
+    # --- what the setting up reads stays as it was ---
+
+  def test_a_number_shown_above_the_loop_and_rolled_after_is_built
+    agrees("a picture of n, then roll :n", reads: %i[seen], passes: 2) do
+      screen :tiled
+      n = 3
+      draw_number n, 8, 8, :white
+      roll :n, 9..9
+      seen = 0
+      game_loop do
+        seen = n
+        n += 0 if pressed(:a)
+      end
+    end
+  end
+
+  def test_a_start_read_from_a_number_a_routine_adds_to
+    agrees("var(:y, n * 10) after a call that adds", reads: %i[seen], passes: 2) do
+      n = 1
+      func(:grow) { n += 1 }
+      call :grow
+      y = var(:y, n * 10)
+      seen = 0
+      game_loop do
+        seen = y
+        y += 0 if pressed(:a)
+      end
+    end
+  end
+
   # --- blocks ---
 
   # A block that reads its argument as `it` or `_1` is game code like any other.

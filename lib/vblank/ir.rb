@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "ir/int32"
+require_relative "ir/pure_values"             # What known numbers work out to, for the interpreter and the compiler
 require_relative "ir/constant_divisor"      # Dividing by a number written in the game, by multiplying
 require_relative "ir/program_error"         # A game that goes wrong, as every backend reports it
 require_relative "ir/faults"                # The sentence a program error is reported in

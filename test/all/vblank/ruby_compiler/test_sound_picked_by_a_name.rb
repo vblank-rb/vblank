@@ -363,6 +363,44 @@ class TestSoundPickedByAName < Minitest::Test
     assert_sounds_alike(scenes.call(proc { |tone| beep(tone) }), written)
   end
 
+  # `roll` writes the number it is handed the name of, above the loop and in it, and that number
+  # picks the sound.
+  def test_a_name_picked_by_a_rolled_number
+    picked = proc do
+      screen :bitmap
+      enable_sound
+      cries = %i[high low blip]
+      first = 0
+      pick = 0
+      roll :first, 0..2
+      n = 0
+      game_loop do
+        n += 1
+        roll :pick, 0..2
+        beep(cries[n < 3 ? first : pick]) if n < 20
+      end
+    end
+    written = proc do
+      screen :bitmap
+      enable_sound
+      first = rand(0..2)
+      n = 0
+      game_loop do
+        n += 1
+        pick = rand(0..2)
+        next if n >= 20
+
+        which = n < 3 ? first : pick
+        if which == 0 then beep(:high)
+        elsif which == 1 then beep(:low)
+        else beep(:blip)
+        end
+      end
+    end
+
+    assert_sounds_alike(picked, written)
+  end
+
   # A build with sound left out builds every sound verb as nothing, a picked name's too.
   def test_a_picked_name_builds_with_sound_left_out
     game = VBlank.game("HUSHPICK", consoles: %i[gba]) do

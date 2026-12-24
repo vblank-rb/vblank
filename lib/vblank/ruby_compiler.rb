@@ -53,6 +53,7 @@ require_relative "ruby_compiler/game_tests_on_way" # Whether a test on the way t
 require_relative "ruby_compiler/picked_names"     # A sound verb given a name the game picks as it plays
 require_relative "ruby_compiler/named_numbers"    # A verb handed a number of the game by its name
 require_relative "ruby_compiler/stale_reads"      # A use of a place the console has written
+require_relative "ruby_compiler/known_writes"     # What a statement the console runs leaves in a place
 require_relative "ruby_compiler/setup_writes"     # A number of the setting up written on the console
 require_relative "ruby_compiler/per_frame_verbs"  # The builder of a game built on the compiler
 require_relative "ruby_compiler/calls"            # A call per-frame code makes, run for real

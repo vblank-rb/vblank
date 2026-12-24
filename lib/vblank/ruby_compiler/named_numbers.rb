@@ -74,7 +74,7 @@ module VBlank
         held.instance_of?(Kinds::Variable) || held.instance_of?(Kinds::NilVariable) || number_held_by_setup?(held)
       end
 
-      def number_held_by_setup?(held) = SetupWrites.number?(held)
+      def number_held_by_setup?(held) = SetupWrites.plain_or_drawn?(held)
 
       # What the verb is handed for +local+: its name, where the variable the number is kept in has
       # that name and holds whole numbers. Else a verb that only reads is handed what reading the

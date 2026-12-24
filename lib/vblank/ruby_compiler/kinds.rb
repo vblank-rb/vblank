@@ -389,6 +389,9 @@ module VBlank
 
         attr_reader :kind, :handle
 
+        # The variable beside the number that is 1 where its place holds nil, or nil.
+        attr_reader :absent
+
         # +handle+ is the variable's DSL::Value; +kind+ what it holds (Kinds.of). +site+ is what the
         # place is known by from one build of the game to the next (Places::OrNilPlace), nil for one
         # that may never be given nil. +or_nil+ where it may hold nil, with +absent+ the variable
@@ -959,7 +962,10 @@ module VBlank
           # A value read from a place that holds fractions where whole numbers were given too feeds
           # this one.
           @builder.note_feeds(@site, value) if @site && @builder.marked_any?
-          write_unmarked(value, place)
+          mark = @builder.statement_mark
+          written = write_unmarked(value, place)
+          @builder.note_written_value(mark, handle, value)
+          written
         end
 
         private def write_unmarked(value, place)

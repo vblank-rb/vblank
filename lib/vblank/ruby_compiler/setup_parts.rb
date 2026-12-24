@@ -116,6 +116,7 @@ module VBlank
         traces.push(*watch_rebinds(setup))
         traces.push(*watch_endless_number_loops(setup))
         traces.push(*watch_bare_value_tests(setup))
+        traces.push(*watch_unhooked_questions(setup))
         traces.push(watch_srand_on_receiver) if writes_srand?
         yield
       ensure
@@ -205,11 +206,12 @@ module VBlank
           # may see a name the statement has changed since.
           trace = TracePoint.new(:line) do |point|
             trace.disable
-            next unless game_value_held_by?(test, point.binding)
+            value = value_held_by(test, point.binding)
+            next unless value.is_a?(DSL::Value)
 
             raise Refused, "#{File.basename(@file)}:#{lineno}: A test on a value the game works out cannot run above the " \
-                           "game loop. Ruby takes it as true, so the first side of the test would always be built. " \
-                           "To fix this, move the test into the `game_loop` or a `scene`."
+                           "game loop. #{writing_line_words(value)}Ruby takes it as true, so the first side of the test " \
+                           "would always be built. To fix this, move the test into the `game_loop` or a `scene`."
           end
           trace.enable(target: setup, target_line: lineno)
           trace
@@ -217,6 +219,44 @@ module VBlank
           nil
         end
       end
+
+      # A `case`, a comparison of a Symbol, a search or text on a game value, above the loop: Ruby
+      # answers each with no word to the value, so the build would answer wrongly in silence
+      # (StaleReads.unhooked_questions, read from the lines of the game block the setting up runs).
+      private def watch_unhooked_questions(setup)
+        own = StaleReads.own_block_reads(@block)
+        game = nil # The game block's own binding: the first of its blocks to run
+        entry = TracePoint.new(:b_call) { |point| game ||= point.binding }.tap { |trace| trace.enable(target: setup) }
+        lines = StaleReads.unhooked_questions(@block).group_by(&:line).filter_map do |lineno, questions|
+          TracePoint.new(:line) do |point|
+            here = point.binding
+            questions.each { |question| refuse_question_of_game_value!(question, here, game, own) }
+          end.tap { |trace| trace.enable(target: setup, target_line: lineno) }
+        rescue ArgumentError
+          nil
+        end
+        [entry, *lines]
+      end
+
+      private def refuse_question_of_game_value!(question, binding, game, own)
+        question.reads.each do |read|
+          value = value_held_by(read, binding)
+          next unless value.is_a?(DSL::Value)
+          # A block's own name (`|turn|`) hides the game block's: a line outside the block holds the
+          # game block's value, which is not the one asked of.
+          next if own.include?(read) && game&.local_variable_defined?(read.name) && game.local_variable_get(read.name).equal?(value)
+
+          raise Refused.at("#{File.basename(@file)}:#{question.line}", "#{question.what} a value the game works out, above the game loop,",
+                           why: "#{writing_line_words(value)}#{question.why}",
+                           fix: "To fix this, move the line into the `game_loop` or a `scene`.")
+        end
+      end
+
+      # The block gives the words naming the line that writes a variable on the console, by the
+      # variable's name, or nil.
+      def name_writing_lines(&block) = @writing_line_words = block
+
+      private def writing_line_words(value) = value.handle? ? @writing_line_words&.call(value.name) : nil
 
       # [line, node] for each statement of the game block that is alone on its lines and whose first
       # evaluated part is a test with no comparison on a name or a field (#first_tested_node).
@@ -269,17 +309,18 @@ module VBlank
           node.block.nil? && !node.name.end_with?("?", "!", "=")
       end
 
-      # Does +test+ (a local, an instance variable, or a field of a local) hold a game value in
-      # +binding+?
-      private def game_value_held_by?(test, binding)
+      # What +test+ (a local, an instance variable, or a field of a local) holds in +binding+,
+      # or nil where it is something else.
+      private def value_held_by(test, binding)
         case test
         when Prism::LocalVariableReadNode
-          binding.local_variable_defined?(test.name) && binding.local_variable_get(test.name).is_a?(DSL::Value)
+          binding.local_variable_get(test.name) if binding.local_variable_defined?(test.name)
         when Prism::InstanceVariableReadNode
-          binding.eval(test.slice).is_a?(DSL::Value)
-        else
-          holder = binding.local_variable_get(test.receiver.name) if binding.local_variable_defined?(test.receiver.name)
-          field_of(holder, test.name).is_a?(DSL::Value)
+          binding.eval(test.slice)
+        when Prism::CallNode
+          return unless bare_name?(test) && binding.local_variable_defined?(test.receiver.name)
+
+          field_of(binding.local_variable_get(test.receiver.name), test.name)
         end
       end
 
@@ -371,7 +412,7 @@ module VBlank
 
       # Remembers the variable the local +name+ holds before its line runs, if it holds one.
       private def note_variable_held(name, binding)
-        return unless binding.local_variable_defined?(name)
+        return if name.start_with?("@") || !binding.local_variable_defined?(name)
 
         held = binding.local_variable_get(name)
         @rebinds << [binding, name, held] if held.is_a?(DSL::Value) && held.handle?
@@ -409,9 +450,11 @@ module VBlank
           given = binding.local_variable_get(name)
           next if given.equal?(held)
 
-          # A local the build handed a variable is a plain number to Ruby: any value is written,
-          # a Symbol and another variable's too.
+          # A local the build handed a variable is a plain number to Ruby. A plain value it is given
+          # is left in it, and written by #report_local_writes; another variable's is stored.
           if (variable = @handed&.[](held))
+            next if SetupWrites.plain?(given)
+
             variable.write(given, File.basename(@file))
           elsif given.is_a?(Numeric) || (given.is_a?(DSL::Value) && !given.handle?)
             held.write_value(given)
@@ -435,11 +478,19 @@ module VBlank
       private def report_local_writes
         binding, written, place = @locals_written
         @locals_written = nil
-        written&.each { |name| @after_local_write&.call(binding, name, place) if binding.local_variable_defined?(name) }
+        written&.each do |name|
+          set = name.start_with?("@") ? binding.receiver.instance_variable_defined?(name) : binding.local_variable_defined?(name)
+          @after_local_write&.call(binding, name, place) if set
+        end
       end
 
-      # Line number → names of the locals a line of the game block writes with `=` or an operator
-      # such as `+=`, at any depth (a block that setup runs is written in the same tree).
+      LINE_WRITES = [Prism::LocalVariableWriteNode, Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableTargetNode,
+                     Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode, Prism::InstanceVariableWriteNode,
+                     Prism::InstanceVariableOperatorWriteNode].freeze
+      private_constant :LINE_WRITES
+
+      # Line number → names of the locals and instance variables a line of the game block writes, at
+      # any depth (a block that setup runs is written in the same tree).
       private def local_write_lines
         found = Hash.new { |hash, lineno| hash[lineno] = [] }
         queue = [@block.body]
@@ -447,8 +498,7 @@ module VBlank
           node = queue.shift
           next unless node.is_a?(Prism::Node)
 
-          found[node.location.start_line] << node.name if node.is_a?(Prism::LocalVariableWriteNode) ||
-                                                           node.is_a?(Prism::LocalVariableOperatorWriteNode)
+          found[node.location.start_line] << node.name if LINE_WRITES.include?(node.class)
           queue.concat(node.compact_child_nodes)
         end
         found
@@ -725,7 +775,8 @@ module VBlank
 
           value = binding.local_variable_get(name)
           seen = @seen.fetch(name, NOT_SEEN)
-          next if value.equal?(seen) || (Integer === value && value == seen)
+          # `seen` may be a variable's handle, which `==` would ask the game about.
+          next if value.equal?(seen) || (Integer === value && Integer === seen && value == seen)
 
           mark ||= @marker.call
           next if inside && !mark.container.equal?(inside)

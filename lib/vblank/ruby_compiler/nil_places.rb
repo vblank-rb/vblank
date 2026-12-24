@@ -143,6 +143,9 @@ module VBlank
           note_held_set_each_pass
         end
 
+        # The place of the value it holds beside nil, or nil where it has only held nil.
+        attr_reader :held
+
         def kind = @held&.kind
 
         # The variables beside the one the place keeps what it holds in.

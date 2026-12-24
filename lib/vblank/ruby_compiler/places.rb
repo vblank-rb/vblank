@@ -47,14 +47,23 @@ module VBlank
         %i[write read].find { |use| @known.include?(NamedUseKey.new(verb: verb, name: name, use: use)) }
       end
 
-      # A routine the setting up calls writes the local +name+ of the setting up (SetupWrites).
-      SetupCallWriteKey = Data.define(:routine, :name)
+      # The statements of +routine+, which the setting up calls, and the places its variables keep
+      # (KnownWrites::Step and Slot).
+      SetupRoutineKey = Data.define(:routine, :steps, :slots)
 
-      def note_setup_call_write(routine, name) = @written << SetupCallWriteKey.new(routine: routine, name: name)
+      # A verb given +name+ in the setting up wrote it where its local held no whole number.
+      SetupNamedWriteKey = Data.define(:name)
 
-      def setup_call_writes(routine)
-        known_of(SetupCallWriteKey).filter_map { |noted| noted.name if noted.routine == routine }
+      def note_setup_routine(routine, steps, slots)
+        @written << SetupRoutineKey.new(routine: routine, steps: steps, slots: slots)
       end
+
+      # What the last build found of +routine+, or nil.
+      def setup_routine(routine) = known_of(SetupRoutineKey).reverse_each.find { |noted| noted.routine == routine }
+
+      def note_setup_named_write(name) = @written << SetupNamedWriteKey.new(name: name)
+
+      def setup_named_write?(name) = known_of(SetupNamedWriteKey).any? { |noted| noted.name == name }
 
       def variable_of(key) = @variables[key]
 
@@ -306,7 +315,7 @@ module VBlank
 
       # The findings of a build that stand whatever it took a place for (Choices#found): those of choices, and which places
       # the game writes.
-      STANDING_FACTS = [ChoicePlace, ChoiceMember, RoomClass, Key, FieldKey, NamedUseKey, SetupCallWriteKey].freeze
+      STANDING_FACTS = [ChoicePlace, ChoiceMember, RoomClass, Key, FieldKey, NamedUseKey, SetupRoutineKey, SetupNamedWriteKey].freeze
 
       # The fields the objects of the class named +kind_name+ have, in the room an earlier build made
       # for them: each [name, its kind], the class of what it holds where that is an object. For a

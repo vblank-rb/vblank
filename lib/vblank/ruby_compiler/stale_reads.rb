@@ -2,9 +2,15 @@
 
 module VBlank
   module RubyCompiler
-    # A line of the setting up that uses a field, or a block's own local, after the console has
-    # written it. Ruby still holds the number from before, and only a local of the game block can
-    # be handed its variable (SetupWrites), so the game block is read for such a line.
+    # The game block's tree, read for what Ruby gives the build no hook for.
+    #
+    # A line that uses a field, or a block's own local, after the console has written it: Ruby
+    # still holds the number from before, and only a local of the game block can be handed its
+    # variable (SetupWrites).
+    #
+    # A `case`, a comparison of a Symbol, a search or text made with a value the game works out
+    # (.unhooked_questions): Ruby answers each from the object, with no word to it. Only the lines
+    # of the game block the setting up runs are read, not a method of the game's own.
     module StaleReads
       # The verbs whose block the build walks and does not run: a use in one is of the variable.
       WALKED_BLOCK_VERBS = %i[game_loop func scene repeat every after once_a_frame each_pass on_timer].freeze
@@ -23,6 +29,67 @@ module VBlank
           after = location.start_line > line || (location.start_line == line && walked_end && location.start_offset >= walked_end)
           after && uses?(node, key)
         end
+      end
+
+      # A question the setting up asks of a value that Ruby answers without a word to the value: the
+      # line it is on, what it is, why that is wrong for a game value, and the reads it asks.
+      Question = Data.define(:line, :what, :why, :reads)
+
+      # The reads under +node+ of a name that a block names itself (`|turn|`), by identity: it
+      # hides a local of the same name outside the block.
+      def self.own_block_reads(node)
+        found = Set.new.compare_by_identity
+        waiting = node.compact_child_nodes.map { |child| [child, []] }
+        while (each, own = waiting.pop)
+          found << each if each.is_a?(Prism::LocalVariableReadNode) && own.include?(each.name)
+          own += each.locals if each.is_a?(Prism::BlockNode) || each.is_a?(Prism::LambdaNode)
+          waiting.concat(each.compact_child_nodes.map { |child| [child, own] })
+        end
+        found
+      end
+
+      # The questions a line of the setting up under +node+ asks that Ruby has no hook for.
+      def self.unhooked_questions(node)
+        run_nodes(node).first.filter_map { |each| question(each) }
+      end
+
+      def self.question(node)
+        line = node.location.start_line
+        case node
+        when Prism::CaseNode
+          asked = [node.predicate, *node.conditions.grep(Prism::WhenNode).flat_map(&:conditions)]
+          Question.new(line: line, what: "A `case` on", why: "Ruby cannot tell which `when` the game will take.", reads: asked.compact)
+        when Prism::InterpolatedStringNode, Prism::InterpolatedSymbolNode
+          Question.new(line: line, what: "Text made with", why: "Ruby makes the text while the game is built, before the game has the number.",
+                       reads: reads_under(node))
+        when Prism::CallNode then call_question(node, line)
+        end
+      end
+
+      def self.call_question(node, line)
+        asked = node.arguments&.arguments
+        return unless asked&.size == 1
+
+        case node.name
+        when :==, :!=
+          return unless node.receiver.is_a?(Prism::SymbolNode)
+
+          Question.new(line: line, what: "A comparison of a Symbol with", why: "Ruby compares the value itself, so the answer is always the same.",
+                       reads: asked)
+        when :include?, :member?
+          Question.new(line: line, what: "A search for", why: "Ruby compares the value itself, so the answer can be wrong.", reads: asked)
+        end
+      end
+
+      # The locals and instance variables read anywhere under +node+.
+      def self.reads_under(node)
+        waiting = node.compact_child_nodes
+        found = []
+        while (each = waiting.pop)
+          found << each if each.is_a?(Prism::LocalVariableReadNode) || each.is_a?(Prism::InstanceVariableReadNode)
+          waiting.concat(each.compact_child_nodes)
+        end
+        found
       end
 
       # The block of the tree at +node+ that starts at +offset+, or nil: nil too for a walked one.

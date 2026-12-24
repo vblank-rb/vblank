@@ -92,6 +92,56 @@ class TestNumbersByName < Minitest::Test
     assert_equal 9, player[:seen]
   end
 
+  def test_a_name_a_var_line_declares_means_that_variable_and_not_the_local
+    player = play do
+      var :left, 100
+      left = 5
+      seen = 0
+      game_loop do
+        draw_rect_at :left, 8, 4, 4, WHITE
+        seen = left
+        left += 0 if pressed(:a)
+      end
+    end
+
+    assert_equal [WHITE, BLACK], [player.screen.pixel(101, 9), player.screen.pixel(6, 9)]
+    assert_equal 5, player[:seen]
+  end
+
+  # A library's own Hash, keyed by a handle while the setting up runs, is no look-up of the game's.
+  def test_a_hash_outside_the_games_files_may_be_keyed_by_a_number
+    library = VBlank.root.join("lib", "vblank", "version.rb").to_s
+    keyed = eval("->(value) { { value => 1 }.size }", nil, library, __LINE__) # rubocop:disable Security/Eval -- a file that is not the game's
+    player = play do
+      h = rand(9..9)
+      sizes = keyed.call(h)
+      seen = 0
+      game_loop { seen = sizes + h }
+    end
+
+    assert_equal 10, player[:seen]
+  end
+
+  # A scene made after the setting up counted a number draws it as it is made.
+  def test_a_scene_made_after_a_repeat_draws_the_number_counted
+    shown = lambda do |counted|
+      player = play do
+        screen :tiled
+        level = 3
+        if counted
+          level = 0
+          repeat(3) { level += 1 }
+        end
+        room = scene NumberShower, level
+        game_loop { room.update }
+      end
+      (0...24).flat_map { |y| (0...40).map { |x| player.screen.pixel(x, y) } }
+    end
+
+    assert_includes shown.call(true), WHITE
+    assert_equal shown.call(false), shown.call(true), "the scene draws another number than the one counted"
+  end
+
   def test_verbs_the_walk_refuses_are_refused
     assert_refused do
       game_loop do
@@ -349,6 +399,13 @@ class NamedRoller
     @game.roll(:hearts, 9..9)
     hearts
   end
+end
+
+# A scene that draws a number it is handed, as it is made.
+class NumberShower < VBlank::Scene
+  def initialize(number) = draw_number(number, 4, 4, :white)
+
+  def update = nil
 end
 
 # A part that draws where a number of the game says, which it names.
