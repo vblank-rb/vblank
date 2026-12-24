@@ -339,6 +339,25 @@ module VBlank
               asm.label("#{tag}_end")
             end
 
+            # +name+'s rows widened to take in the one row +mark_row+, a row's four bytes at a time.
+            def emit_widen_row(asm, memory, name, s, routine)
+              rows = memory[ROWS_OF.fetch(name)]
+              tag = "#{routine}_one_#{name.tr(' ', '_')}"
+              asm.lda(asm.direct(s.mark_row))
+              asm.asl
+              asm.asl
+              asm.cmp(asm.abs(rows))
+              asm.bcs("#{tag}_first")
+              asm.sta(asm.abs(rows))
+              asm.label("#{tag}_first")
+              asm.clc
+              asm.adc(4)
+              asm.cmp(asm.abs(rows + 2))
+              asm.bcc("#{tag}_end")
+              asm.sta(asm.abs(rows + 2))
+              asm.label("#{tag}_end")
+            end
+
             # The block for each row +name+'s rows mark as possibly holding a stretch, X the row's index (four
             # bytes a row). The block keeps X.
             def emit_each_row(asm, memory, name, tag)
@@ -754,7 +773,10 @@ module VBlank
             # another (LOGGING), so only the copy's key matters, and it is set to none. It
             # reads and writes the tiles by their number (X), as the routines that call it keep their
             # own numbers in the rest of the direct page.
-            # (+mask+ marks whether OP_HASH is nought: a routine that only reads the tiles.)
+            # (+mask+ is 1 where OP_HASH is not nought, 0 for a routine that only reads the tiles.)
+            # A row of tiles is walked with the tile's number in X and the accumulator one byte: a
+            # tile already this generation's costs a few reads; the rows marked in READIED and
+            # MAP_DIRTY are widened only where a tile is new, as only then is a stretch put in them.
             # rt_paint_mark_any (JSR): rt_paint_mark while paintings are written down, else this.
             # rt_paint_flush_logged (JSR): rt_paint_flush_keeping while they are written down.
             def emit_mark_now(asm, memory, s)
@@ -783,9 +805,12 @@ module VBlank
               # Painted at once, the screen is no longer what the last pass's log holds.
               asm.lda(NO_LAST_PASS)
               asm.sta(asm.abs(memory[LAST_PASS_END]))
+              asm.stz(asm.direct(s.mask))
               asm.lda(asm.abs(hash))
               asm.ora(asm.abs(hash + 2))
-              asm.sta(asm.direct(s.mask))
+              asm.beq("rt_paint_mark_now_reading")
+              asm.inc(asm.direct(s.mask))
+              asm.label("rt_paint_mark_now_reading")
               asm.lda(asm.direct(s.bottom))
               asm.dec
               3.times { asm.lsr }
@@ -793,7 +818,7 @@ module VBlank
               asm.lda(asm.direct(s.top))
               3.times { asm.lsr }
               asm.sta(asm.direct(s.mark_row))
-              [Paint::DIRTY, READIED, MAP_DIRTY].each { |name| emit_widen_rows(asm, memory, name, s, "rt_paint_mark_now") }
+              emit_widen_rows(asm, memory, Paint::DIRTY, s, "rt_paint_mark_now")
               asm.lda(asm.direct(s.mark_row))
               asm.label("rt_paint_mark_now_row")
               asm.asl
@@ -806,32 +831,81 @@ module VBlank
               asm.clc
               asm.adc(asm.direct(s.chunk))
               asm.sta(asm.direct(s.tile))
+              asm.tax
               asm.sec
               asm.adc(asm.direct(s.last))
               asm.sec
               asm.sbc(asm.direct(s.chunk))
               asm.sta(asm.direct(s.mark_count)) # the row's last tile and one
+              asm.sep(0x20)
               asm.label("rt_paint_mark_now_tile")
-              asm.ldx(asm.direct(s.tile))
               asm.lda(asm.long_x(memory[Paint::GENERATIONS]))
-              asm.and_a(0x00FF)
               asm.cmp(generation)
-              asm.beq("rt_paint_mark_now_ready")
-              PaintTurns.emit_touched_check(asm, memory, "rt_paint_mark_now") if PaintTurns.kept?(memory)
+              asm.branch_long(:bne, "rt_paint_mark_now_new")
+              asm.label("rt_paint_mark_now_ready")
+              asm.lda(asm.long_x(memory[PAINTED_IN]))
+              asm.cmp(generation)
+              asm.branch_long(:bne, "rt_paint_mark_now_unpainted")
+              asm.lda(asm.direct(s.mask))
+              asm.beq("rt_paint_mark_now_next") # read, not changed
+              asm.lda(1)
+              asm.sta(asm.long_x(memory[UNSENT]))
+              # Painted at once, the copy's tile has no key worked out: nought, which no key of
+              # paintings comes to (but by the chance any two keys have of meeting).
+              asm.label("rt_paint_mark_now_unknown")
+              asm.rep(0x20)
+              asm.txa
+              asm.asl
+              asm.asl
+              asm.tax
+              asm.lda(0)
+              asm.sta(asm.long_x(keys_copy))
+              asm.sta(asm.long_x(keys_copy, 2))
+              asm.ldx(asm.direct(s.tile))
+              asm.sep(0x20)
+              asm.label("rt_paint_mark_now_next")
+              asm.inx
+              asm.stx(asm.direct(s.tile))
+              asm.cpx(asm.direct(s.mark_count))
+              asm.branch_long(:bcc, "rt_paint_mark_now_tile")
+              asm.rep(0x20)
+              asm.lda(asm.direct(s.column))
+              asm.beq("rt_paint_mark_now_row_done")
+              [READIED, MAP_DIRTY].each { |name| emit_widen_row(asm, memory, name, s, "rt_paint_mark_now") }
+              asm.lda(asm.direct(s.mark_row))
+              asm.asl
+              asm.asl
+              asm.tax
+              emit_extend(asm, "rt_paint_mark_now_readied", asm.long_x(memory[READIED]), asm.long_x(memory[READIED], 2), s)
+              emit_extend(asm, "rt_paint_mark_now_map", asm.long_x(memory[MAP_DIRTY]), asm.long_x(memory[MAP_DIRTY], 2), s)
+              asm.label("rt_paint_mark_now_row_done")
+              asm.lda(asm.direct(s.mark_row))
+              asm.cmp(asm.direct(s.temp))
+              asm.beq("rt_paint_mark_now_done")
+              asm.inc
+              asm.sta(asm.direct(s.mark_row))
+              asm.brl("rt_paint_mark_now_row")
+              asm.label("rt_paint_mark_now_done")
+              asm.rts
+
+              # A tile new to the generation: made this generation's.
+              asm.label("rt_paint_mark_now_new")
+              asm.rep(0x20)
+              if PaintTurns.kept?(memory)
+                asm.lda(asm.long_x(memory[Paint::GENERATIONS]))
+                asm.and_a(0x00FF)
+                PaintTurns.emit_touched_check(asm, memory, "rt_paint_mark_now")
+              end
+              asm.lda(1)
+              asm.sta(asm.direct(s.column))
               asm.sep(0x20)
               asm.lda(generation)
               asm.sta(asm.long_x(memory[Paint::GENERATIONS]))
-              asm.rep(0x20)
-              asm.lda(1)
-              asm.sta(asm.direct(s.column))
+              asm.brl("rt_paint_mark_now_ready")
+
               # The copy's tile is this generation's so far, or made so: the clear colour, whose
               # key is SEED.
-              asm.label("rt_paint_mark_now_ready")
-              asm.lda(asm.long_x(memory[PAINTED_IN]))
-              asm.and_a(0x00FF)
-              asm.cmp(generation)
-              asm.beq("rt_paint_mark_now_painted")
-              asm.sep(0x20)
+              asm.label("rt_paint_mark_now_unpainted")
               asm.lda(generation)
               asm.sta(asm.long_x(memory[PAINTED_IN]))
               asm.lda(1)
@@ -848,48 +922,12 @@ module VBlank
                 asm.sta(asm.long_x(keys_copy, half * 2))
               end
               asm.label("rt_paint_mark_now_blank")
+              asm.ldx(asm.direct(s.tile))
               asm.lda(asm.direct(s.mask))
-              asm.bne("rt_paint_mark_now_unknown")
-              asm.bra("rt_paint_mark_now_next")
-              asm.label("rt_paint_mark_now_painted")
-              asm.lda(asm.direct(s.mask))
-              asm.beq("rt_paint_mark_now_next") # read, not changed
               asm.sep(0x20)
-              asm.lda(1)
-              asm.sta(asm.long_x(memory[UNSENT]))
-              asm.rep(0x20)
-              asm.txa
-              asm.asl
-              asm.asl
-              asm.tax
-              # Painted at once, the copy's tile has no key worked out: nought, which no key of
-              # paintings comes to (but by the chance any two keys have of meeting).
-              asm.label("rt_paint_mark_now_unknown")
-              asm.lda(0)
-              asm.sta(asm.long_x(keys_copy))
-              asm.sta(asm.long_x(keys_copy, 2))
-              asm.label("rt_paint_mark_now_next")
-              asm.inc(asm.direct(s.tile))
-              asm.lda(asm.direct(s.tile))
-              asm.cmp(asm.direct(s.mark_count))
-              asm.branch_long(:bcc, "rt_paint_mark_now_tile")
-              asm.lda(asm.direct(s.column))
-              asm.beq("rt_paint_mark_now_row_done")
-              asm.lda(asm.direct(s.mark_row))
-              asm.asl
-              asm.asl
-              asm.tax
-              emit_extend(asm, "rt_paint_mark_now_readied", asm.long_x(memory[READIED]), asm.long_x(memory[READIED], 2), s)
-              emit_extend(asm, "rt_paint_mark_now_map", asm.long_x(memory[MAP_DIRTY]), asm.long_x(memory[MAP_DIRTY], 2), s)
-              asm.label("rt_paint_mark_now_row_done")
-              asm.lda(asm.direct(s.mark_row))
-              asm.cmp(asm.direct(s.temp))
-              asm.beq("rt_paint_mark_now_done")
-              asm.inc
-              asm.sta(asm.direct(s.mark_row))
-              asm.brl("rt_paint_mark_now_row")
-              asm.label("rt_paint_mark_now_done")
-              asm.rts
+              asm.branch_long(:bne, "rt_paint_mark_now_unknown")
+              asm.brl("rt_paint_mark_now_next")
+              asm.widths(a16: true, xy16: true) # what the routines written after this one are entered with
             end
 
             # The key whose halves are +low+ and +high+, with the hash at +hash+ taken in, into

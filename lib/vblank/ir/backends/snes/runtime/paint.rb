@@ -1911,7 +1911,8 @@ module VBlank
                 asm.stz(asm.abs(memory[PaintLog::OP_HASH]))
                 asm.stz(asm.abs(memory[PaintLog::OP_HASH] + 2))
               end
-              asm.jsr(asm.abs(logged ? "rt_paint_mark_any" : "rt_paint_mark"))
+              ready = logged && memory.reserved?(SPRITES_AS_DRAWN) && !TextLayer.kept?(memory)
+              asm.jsr(asm.abs(ready ? "rt_paint_ready_to_read" : (logged ? "rt_paint_mark_any" : "rt_paint_mark")))
               asm.label("rt_paint_save_marked")
               asm.jsr(asm.abs("rt_paint_flush_logged")) if logged # the copy as the screen is now
               emit_into_copy(asm, bank)
@@ -2117,6 +2118,8 @@ module VBlank
               asm.plb
               asm.rtl
 
+              emit_ready_to_read(asm, memory, s) if logged && memory.reserved?(SPRITES_AS_DRAWN) && !TextLayer.kept?(memory)
+
               # rt_paint_patch_start (JSR): the buffer's place, and the patch's first row, its height,
               # its first tile across and how many tiles across it touches (+first_x+, +across+), and
               # the bytes of a row of it; the carry set for a patch too far off the screen to touch it.
@@ -2165,6 +2168,61 @@ module VBlank
               asm.rts
               asm.label("rt_paint_patch_far")
               asm.sec
+              asm.rts
+            end
+
+            # rt_paint_ready_to_read (JSR): the tiles of the rows +top+ up to +bottom+ and columns
+            # +chunk+ to +last+ made ready to be read, for a save: each this generation's already,
+            # which is every one a sprite drawn the pass before is over, costs a few reads, and
+            # the first that is not hands them all to the marking (rt_paint_mark_any). A routine
+            # that keeps the text layer's words out of the copy marks as ever, as a read there
+            # paints the words first.
+            def emit_ready_to_read(asm, memory, s)
+              logging = memory[PaintLog::LOGGING]
+              asm.label("rt_paint_ready_to_read")
+              asm.lda(asm.abs(logging))
+              asm.bne("rt_paint_ready_to_read_marks")
+              asm.lda(asm.direct(s.bottom))
+              asm.dec
+              3.times { asm.lsr }
+              asm.sta(asm.direct(s.temp))
+              asm.lda(asm.direct(s.top))
+              3.times { asm.lsr }
+              asm.sta(asm.direct(s.mark_row))
+              asm.label("rt_paint_ready_to_read_row")
+              asm.lda(asm.direct(s.mark_row))
+              5.times { asm.asl }
+              asm.clc
+              asm.adc(asm.direct(s.chunk))
+              asm.tax
+              asm.sec
+              asm.adc(asm.direct(s.last))
+              asm.sec
+              asm.sbc(asm.direct(s.chunk))
+              asm.sta(asm.direct(s.mark_count)) # the row's last tile and one
+              asm.sep(0x20)
+              asm.label("rt_paint_ready_to_read_tile")
+              asm.lda(asm.long_x(memory[GENERATIONS]))
+              asm.cmp(asm.abs(memory[GENERATION]))
+              asm.bne("rt_paint_ready_to_read_stale")
+              asm.lda(asm.long_x(memory[PaintLog::PAINTED_IN]))
+              asm.cmp(asm.abs(memory[GENERATION]))
+              asm.bne("rt_paint_ready_to_read_stale")
+              asm.inx
+              asm.cpx(asm.direct(s.mark_count))
+              asm.bcc("rt_paint_ready_to_read_tile")
+              asm.rep(0x20)
+              asm.lda(asm.direct(s.mark_row))
+              asm.cmp(asm.direct(s.temp))
+              asm.beq("rt_paint_ready_to_read_done")
+              asm.inc
+              asm.sta(asm.direct(s.mark_row))
+              asm.bra("rt_paint_ready_to_read_row")
+              asm.label("rt_paint_ready_to_read_stale")
+              asm.rep(0x20)
+              asm.label("rt_paint_ready_to_read_marks")
+              asm.jmp(asm.abs("rt_paint_mark_any"))
+              asm.label("rt_paint_ready_to_read_done")
               asm.rts
             end
 
