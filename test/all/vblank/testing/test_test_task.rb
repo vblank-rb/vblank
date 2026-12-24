@@ -215,7 +215,7 @@ class TestTestTask < Minitest::Test
       output
     end
 
-    assert_match(/The native lowering's run needs zig, and zig was not found/, out)
+    assert_match(/The native lowering's run needs zig\. zig was not found/, out)
     refute_match(/NameError/, out)
   end
 

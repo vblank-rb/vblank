@@ -283,14 +283,14 @@ module VBlank
         require_relative "../ir/backends/native/zig"
         IR::Backends::Native::Zig.version
       rescue IR::Backends::Computer::Error => e
-        abort "The native lowering's run needs zig, and #{e.message}"
+        abort "The native lowering's run needs zig. #{e.message}"
       end
 
       def refuse_js_run_without_node!
         require_relative "../ir/backends/js/node"
         IR::Backends::JS::Node.version
       rescue IR::Backends::JS::Node::Error => e
-        abort "The JavaScript lowering's run needs node, and #{e.message}"
+        abort "The JavaScript lowering's run needs node. #{e.message}"
       end
     end
   end
