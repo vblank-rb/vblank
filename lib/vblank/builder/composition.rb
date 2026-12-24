@@ -355,7 +355,7 @@ module VBlank
       def source_prefix(node)
         up = node
         up = up.parent while up && up.source.nil?
-        up ? "#{up.source[%r{[^/]+\.rb:\d+}] || up.source}: " : ""
+        up ? "#{Messages::AuthorSource.file_and_line(up.source)}: " : ""
       end
 
       def outside_walk_message(target, pool, node)

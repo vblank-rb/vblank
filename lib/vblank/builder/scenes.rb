@@ -548,7 +548,7 @@ module VBlank
       # The game's line that made the dispatch +node+, as `game.rb:11`.
       def pick_line(node)
         line = (@pick_lines || {})[node] || (@scene_case_sources || {})[node]&.first
-        File.basename(line.to_s)
+        Messages::AuthorSource.file_and_line(line.to_s)
       end
 
       # Notes the line of a dispatch that #scene_case_node did not make: a `call` of a name that can

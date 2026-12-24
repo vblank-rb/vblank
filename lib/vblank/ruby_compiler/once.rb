@@ -911,7 +911,7 @@ module VBlank
       # and the game would run it earlier, so a line that reads that object first would see other
       # values than in Ruby.
       def changing_once_message(refusal, note, shape)
-        place = refusal.message[/\A[^:]+:\d+/]
+        place = refusal.message[Refused::PLACE]&.delete_suffix(": ")
         does = shape == :fills_array ? "fills an Array" : "hands a block to another object"
         "#{place}: A `once` or `||=` that changes an object it did not make, and #{does}, is not built.\n" \
           "The `once` runs while the game plays, because it #{note.reason}. " \

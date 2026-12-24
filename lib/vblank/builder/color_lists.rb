@@ -61,7 +61,7 @@ module VBlank
           names_said = names.map { |name| ":#{name}" }.join(", ")
           # The file and line, as the other messages of a build give them, whether the game's source
           # came as a path or as a name.
-          line = source.to_s[%r{[^/]+\.rb:\d+}] || source
+          line = Messages::AuthorSource.file_and_line(source.to_s)
           where = place ? "set #{place} of the sets at #{line}, counting from 0 as showing: does" : "the set at #{line}"
           "#{where}. It names #{names_said}"
         end

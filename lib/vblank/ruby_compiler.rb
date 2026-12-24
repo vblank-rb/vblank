@@ -535,7 +535,7 @@ module VBlank
 
       where = builder.pending_conditions.filter_map(&:source).first
       written = builder.console_written_words(builder.pending_conditions)
-      raise Refused, "#{where ? "#{where[%r{[^/]+\.rb:\d+}] || where}: " : ""}A test on a value the game works out " \
+      raise Refused, "#{where ? "#{Messages::AuthorSource.file_and_line(where)}: " : ""}A test on a value the game works out " \
                      "cannot run above the game loop. #{written}Ruby takes it as true, so the first side of the `if` " \
                      "would always be built. To fix this, move the test into the `game_loop` or a `scene`."
     end

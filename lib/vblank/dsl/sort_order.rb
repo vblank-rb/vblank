@@ -87,7 +87,7 @@ module VBlank
       module_function
 
       # The line of the game being built, as a number, for a sort's routine name.
-      def author_line = Messages::AuthorSource.author_file_and_line.to_s[/:(\d+)\z/, 1].to_i
+      def author_line = Messages::AuthorSource.path_and_line(Messages::AuthorSource.author_source).last.to_i
 
       # The name of the routine that sorts +array+ by +key+ for +line+ (Messages::MadeNames
       # `array_sort`). The whole key is in it, so two sorts on one line by different keys are two.

@@ -627,8 +627,8 @@ module VBlank
         def drop_conditions_ruby_made_for(call, file)
           lines = call.location.start_line..call.location.end_line
           @pending_conditions.reject! do |test|
-            where = test.source&.match(/\A(.*):(\d+)\z/)
-            where && where[1] == file && lines.cover?(where[2].to_i)
+            path, line = Messages::AuthorSource.path_and_line(test.source)
+            line && path == file && lines.cover?(line)
           end
         end
 

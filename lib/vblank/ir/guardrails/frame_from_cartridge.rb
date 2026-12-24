@@ -176,7 +176,7 @@ module VBlank
           # The fix for a loop that is mostly copies of the same lines. The tree does not keep what
           # made the copies, so each cause is named with the fix that works for it.
           def copies_message(copies)
-            "Most of that code is copies. The line at #{File.basename(copies.line)} is in it #{copies.count} times. " \
+            "Most of that code is copies. The line at #{Messages::AuthorSource.file_and_line(copies.line)} is in it #{copies.count} times. " \
               "The build writes out a `times` or `each` loop of 64 rounds or fewer, one copy for each round, and " \
               "a method puts a copy at each call. If a `times` loop makes the copies, write `repeat(n) do |i|` " \
               "in place of `n.times do |i|`. If an `each` loop makes them, write `repeat(n) do |i|` and read " \

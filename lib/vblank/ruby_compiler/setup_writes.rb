@@ -147,7 +147,7 @@ module VBlank
         local, place = @ruby_compiler_handed&.fetch(variable_name, nil)
         return unless local
 
-        line = place.to_s[%r{[^/]+\.rb:\d+}] || place
+        line = Messages::AuthorSource.file_and_line(place.to_s)
         "#{line} writes `#{local}` on the console, so `#{local}` is such a value. "
       end
 
@@ -402,7 +402,7 @@ module VBlank
 
         setup = Source.tree_of(@ruby_compiler_setup)
         @ruby_compiler_stale_places.each do |key, place|
-          line = place.to_s[/:(\d+)\z/, 1]&.to_i or next
+          line = Messages::AuthorSource.path_and_line(place).last or next
           next if key.is_a?(Places::Key) && key.file != setup.file
 
           use = StaleReads.use_after(setup, key, line) or next

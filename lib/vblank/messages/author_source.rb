@@ -52,12 +52,24 @@ module VBlank
         where && file_and_line(where)
       end
 
-      # "hero.rb:42" from a line named with its directories ("/pong/hero.rb:42"). The line number
-      # comes off before File.basename reads the path: on Windows a name ending ":42" is a file and
-      # the name of a stream in it, and File.basename drops the stream.
+      # "hero.rb:42" from a line named with its directories ("/pong/hero.rb:42"), and the file's
+      # name alone where +where+ ends in no number.
       def file_and_line(where)
-        path, line = where.split(/:(\d+)\z/)
-        line ? "#{File.basename(path)}:#{line}" : File.basename(where)
+        path, line = path_and_line(where)
+        name = File.basename(path)
+        line ? "#{name}:#{line}" : name
+      end
+
+      # ["C:/pong/hero.rb", 42] from "C:/pong/hero.rb:42", and [+where+, nil] where it ends in no
+      # line number.
+      #
+      # Must be used to take such a text apart. A Windows path holds a colon of its own, after the
+      # drive. And File.basename must not be given the line number: on Windows a name ending ":42"
+      # is a file and the name of a stream in it, and File.basename drops the stream.
+      def path_and_line(where)
+        text = where.to_s
+        found = text.match(/\A(.*):(\d+)\z/m)
+        found ? [found[1], found[2].to_i] : [text, nil]
       end
     end
   end

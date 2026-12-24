@@ -1441,7 +1441,7 @@ module VBlank
       return unless pending
 
       where = pending.source
-      place = where ? "#{where[%r{[^/]+\.rb:\d+}] || where}: " : ""
+      place = where ? "#{Messages::AuthorSource.file_and_line(where)}: " : ""
       verb = pending.library_verb
       raise BuildError, "#{place}`#{verb}` does not work in a game block that is not compiled. " \
                         "There, Ruby takes each test in `#{verb}` as true, so the answer is wrong. " \

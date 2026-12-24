@@ -97,10 +97,10 @@ module VBlank
 
       # What the author wrote there, which shows more than a line number on its own.
       def line_text(source)
-        path, line = source.to_s.split(/:(\d+)\z/)
+        path, line = Messages::AuthorSource.path_and_line(source)
         return "" unless line && File.file?(path)
 
-        File.readlines(path, chomp: true).fetch(line.to_i - 1, "").strip
+        File.readlines(path, chomp: true).fetch(line - 1, "").strip
       end
     end
   end

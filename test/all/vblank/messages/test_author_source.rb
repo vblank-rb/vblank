@@ -20,6 +20,19 @@ class TestAuthorSource < Minitest::Test
     assert_operator deep - shallow, :<, CALLS * 10, "#{CALLS} calls read #{deep} frames at depth #{DEPTH} and #{shallow} at depth 1"
   end
 
+  def test_a_line_is_taken_apart_after_its_path_on_windows_and_on_macos
+    ["C:/pong/hero.rb", "/Users/ada/pong/hero.rb", "hero.rb"].each do |path|
+      assert_equal [path, 42], VBlank::Messages::AuthorSource.path_and_line("#{path}:42")
+      assert_equal [path, nil], VBlank::Messages::AuthorSource.path_and_line(path)
+    end
+  end
+
+  def test_a_line_is_named_by_its_file_and_number_on_windows_and_on_macos
+    ["C:/pong/hero.rb:42", "/Users/ada/pong/hero.rb:42", "hero.rb:42"].each do |where|
+      assert_equal "hero.rb:42", VBlank::Messages::AuthorSource.file_and_line(where)
+    end
+  end
+
   # The length of each backtrace this thread takes while CALLS calls are made by code +depth+ frames deep.
   private def frames_read_at_depth(depth)
     read = 0

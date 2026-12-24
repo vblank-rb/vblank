@@ -1194,10 +1194,7 @@ module VBlank
       # Where in the game's own source this went wrong — the first line of the caller
       # that is not inside the framework. Without it an error like this points at
       # value.rb, which is no help at all.
-      def at_dsl_line
-        frame = caller.find { |line| !line.include?("/lib/vblank/") }
-        frame ? " (at #{frame[%r{[^/]+\.rb:\d+}] || frame})" : ""
-      end
+      def at_dsl_line = Messages::AuthorSource.at_author_line
 
       # A new handle for +node+ carrying +bits+ fraction bits. An expression, so it never
       # names a variable.
