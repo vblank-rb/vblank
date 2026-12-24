@@ -374,11 +374,12 @@ module VBlank
       end
 
       # Is +node+ a constant, something picked from one with written arguments and a block that
-      # reads only the build, or a local that each line of its scope sets to one of those? A local
-      # the game writes a field of (`here.title = ...`) is not.
+      # reads only the build, or a local that each line of its scope sets to one of those? A
+      # constant or a local the game writes into (`CUT.title = ...`, `CUTS[:z] = ...`) is not:
+      # what it holds then can be words worked out from a number.
       def from_constant?(node, scopes)
         case node
-        when Prism::ConstantReadNode, Prism::ConstantPathNode then true
+        when Prism::ConstantReadNode, Prism::ConstantPathNode then !writes_into?(scopes.last, node.name)
         when Prism::CallNode
           node.receiver && from_constant?(node.receiver, scopes) &&
             (node.arguments.nil? || node.arguments.arguments.all? { |argument| literal?(argument) }) &&
@@ -393,7 +394,7 @@ module VBlank
         scope = scopes.fetch(node.depth)
         outer = scopes.drop(node.depth)
         writes = written_locals(scope).select { |write| write.name == node.name }
-        !writes_field_of?(scope, node.name) && writes.all? do |write|
+        !writes_into?(scope, node.name) && writes.all? do |write|
           write.is_a?(Prism::LocalVariableWriteNode) && from_constant?(write.value, outer)
         end
       end
@@ -414,13 +415,38 @@ module VBlank
       # The questions a game asks with no receiver that the build answers once and for all.
       BUILD_QUESTIONS = %i[built_for? built_for_computer? feature?].freeze
 
-      # Does a line under +node+ set a field or an item of the local +name+?
-      def writes_field_of?(node, name)
-        return true if node.is_a?(Prism::CallNode) && node.attribute_write? &&
-                       node.receiver.is_a?(Prism::LocalVariableReadNode) && node.receiver.name == name
+      # Does a line under +node+ set a field or an item of the constant or local +name+, or of
+      # something picked from it, or add to it?
+      def writes_into?(node, name)
+        written = written_into(node)
+        return true if written && picked_from(written) == name
 
-        node.compact_child_nodes.any? { |child| writes_field_of?(child, name) }
+        node.compact_child_nodes.any? { |child| writes_into?(child, name) }
       end
+
+      # What +node+ writes into: the receiver of a set of a field or an item, or of an adding call.
+      def written_into(node)
+        case node
+        when Prism::CallNode then node.receiver if node.attribute_write? || ADDING_CALLS.include?(node.name)
+        when *OPERATOR_WRITES then node.receiver
+        end
+      end
+
+      # The name of the constant or local +node+ is picked from: `CUTS` of `CUTS[:gba].title`.
+      def picked_from(node)
+        node = node.receiver while node.is_a?(Prism::CallNode) && node.receiver
+        case node
+        when Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::LocalVariableReadNode then node.name
+        end
+      end
+
+      # The methods that add to or change an Array, a Hash or a String where it is.
+      ADDING_CALLS = %i[<< push unshift insert concat replace store merge! update].freeze
+
+      # The writes of a field or an item that are not calls: `a.b += 1`, `a[0] ||= 1`, `a.b, c = x`.
+      OPERATOR_WRITES = [Prism::CallOperatorWriteNode, Prism::CallAndWriteNode, Prism::CallOrWriteNode,
+                         Prism::IndexOperatorWriteNode, Prism::IndexAndWriteNode, Prism::IndexOrWriteNode,
+                         Prism::CallTargetNode, Prism::IndexTargetNode].freeze
 
       # Every node under +node+ that sets a local.
       def written_locals(node, found = [])
