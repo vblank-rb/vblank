@@ -302,20 +302,7 @@ module VBlank
               asm.di
               asm.load_high(h::HDMA5, :a)
               asm.ei # from after the next instruction
-              asm.load_high(:a, h::STAT)
-              asm.and_a(Picture::STAT_MODE)
-              asm.dec(:a) # the blank's mode, 1
-              asm.jump_relative(:z, "rt_tiles_sent_in")
-              asm.dec(:a) # the scan's, 2, which every line has
-              asm.jump_relative(:nz, "rt_tiles_sent_late")
-              asm.load_high(:a, h::LY)
-              asm.and_a(:a)
-              asm.jump_relative(:z, "rt_tiles_sent_in")
-              asm.label("rt_tiles_sent_late")
-              asm.load_high(:a, h::LCDC) # with the screen off every write is in
-              asm.bit(7, :a)
-              asm.label("rt_tiles_sent_in")
-              asm.ret
+              emit_return_if_still_in_blank(asm, "rt_tiles_sent")
 
               asm.label("rt_tiles_copy_again")
               asm.load(:a, :b) # C = the blocks left less one: sixteen a part
@@ -340,6 +327,28 @@ module VBlank
               asm.call("rt_tiles_sent")
               asm.ret(:nz)
               asm.load(:b, 0)
+              asm.ret
+            end
+
+            # A return, Z where every write made to picture memory so far is in: the display is
+            # still in the blank's mode, or in line 0's scan of the sprite table, which comes before
+            # it first reads picture memory, or off. NZ where it had begun to draw. A and the flags
+            # are spent. +name+ starts the two labels it makes.
+            def emit_return_if_still_in_blank(asm, name)
+              h = Console::GBCHardware
+              asm.load_high(:a, h::STAT)
+              asm.and_a(Picture::STAT_MODE)
+              asm.dec(:a) # the blank's mode, 1
+              asm.jump_relative(:z, "#{name}_in")
+              asm.dec(:a) # the scan's, 2, which every line has
+              asm.jump_relative(:nz, "#{name}_late")
+              asm.load_high(:a, h::LY)
+              asm.and_a(:a)
+              asm.jump_relative(:z, "#{name}_in")
+              asm.label("#{name}_late")
+              asm.load_high(:a, h::LCDC) # with the screen off every write is in
+              asm.bit(7, :a)
+              asm.label("#{name}_in")
               asm.ret
             end
 

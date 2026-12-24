@@ -56,7 +56,9 @@ module VBlank
             # The view's columns past the grid's last column, from its first: on the map, then not.
             RUN2 = 30
             TRAIL2 = 31
-            BYTES = 32
+            # Not nought where the blank missed some of the list's cells (rt_big_view).
+            VIEW_MISSED = 32
+            BYTES = 33
 
             # The cells the screen shows, across and down, with the one the view is part way into.
             VIEW_COLS = (Console::GBCHardware::SCREEN_WIDTH / 8) + 1
@@ -72,7 +74,10 @@ module VBlank
             BUFFER_ALIGN = 32
 
             # The list for the blank: how many, then each cell's place in the grid, tile and colours.
+            STAGED = "the cells for the blank"
             STAGED_MOST = 64
+            # Cells in the list that leave no room for the column and the row a moved view writes.
+            STAGED_NO_ROOM_FOR_EDGES = STAGED_MOST - VIEW_COLS - VIEW_ROWS + 1
             STAGED_BYTES = 1 + (STAGED_MOST * 4)
 
             module_function
@@ -80,20 +85,54 @@ module VBlank
             def reserve(memory) = memory.reserve(STATE, BYTES)
 
             # +buffer+ and +staged+ are where the copy of the grid and the list for the blank are,
-            # or nil for a game with no map bigger than the grid. +repeats+ for a game with a big map
-            # that comes round past its edges.
-            def emit(asm, memory, buffer: nil, staged: nil, repeats: false)
+            # or nil for a game with no map bigger than the grid. +repeats+ for a game with a big
+            # map that comes round past its edges. +scrolls+ for a game that moves a view, and
+            # +held+ for one that puts a big map up where a scroll follows at once
+            # (rt_big_put_up_held).
+            def emit(asm, memory, buffer: nil, staged: nil, repeats: false, scrolls: false, held: false)
               at = memory[STATE]
               emit_want(asm)
               return emit_none(asm) unless buffer
 
-              emit_put_up(asm, memory, at, repeats)
+              emit_put_up(asm, memory, at, repeats, held)
               emit_copy_in(asm, at)
               emit_set(asm, at, staged, repeats)
-              emit_prepare(asm, memory, at, buffer, staged)
+              emit_prepare(asm, memory, at, buffer, staged, scrolls)
               emit_cells(asm, at, buffer, staged, repeats)
               emit_whole(asm, at, buffer, repeats)
-              emit_view(asm, staged)
+              emit_view(asm, at, staged)
+            end
+
+            # In the blank: a jump to +label+ where cells are still in the list, which is where the
+            # display began to draw before they were all in (rt_big_view).
+            def emit_jump_if_cells_wait(asm, memory, label)
+              return unless memory.reserved?(STAGED)
+
+              asm.load(:a, [memory[STAGED]])
+              asm.and_a(:a)
+              asm.jump_relative(:nz, label)
+            end
+
+            # At the top of rt_upload: where the blank before missed cells, it goes straight to
+            # +rest+, past what that blank sent. The scroll and the first row's bend are then set
+            # while the blank lasts, and the cells missed go in right after (#emit_view_if_missed).
+            def emit_jump_if_cells_missed(asm, memory, rest)
+              return unless memory.reserved?(STAGED)
+
+              asm.load(:a, [memory[STATE] + VIEW_MISSED])
+              asm.and_a(:a)
+              asm.jump_relative(:nz, rest)
+            end
+
+            # In the blank, past the scroll and the first row's bend: the cells a blank missed
+            # (rt_big_view), ahead of all that is left to send. They can take until the display is
+            # part way down the frame, so nothing that must be set before it draws comes after them.
+            def emit_view_if_missed(asm, memory)
+              return unless memory.reserved?(STAGED)
+
+              asm.load(:a, [memory[STATE] + VIEW_MISSED])
+              asm.and_a(:a)
+              asm.call(:nz, "rt_big_view")
             end
 
             def emit_none(asm)
@@ -120,7 +159,12 @@ module VBlank
             #
             # rt_big_show(map): the same with the view left where it is: the background handed
             # another of its maps (Reference#exec_show_map).
-            def emit_put_up(asm, memory, at, repeats)
+            #
+            # rt_big_put_up_held(map): rt_big_put_up with no view worked out, for a put-up where the
+            # lowering scrolls straight after: rt_background_scroll then works out the whole view
+            # once, where the game has it, instead of at the corner first and there after. The blank
+            # sends nothing of the view until that scroll has run, since only a wait sends it.
+            def emit_put_up(asm, memory, at, repeats, held)
               asm.label("rt_big_put_up")
               asm.xor_a(:a)
               asm.load(:hl, at + WANT)
@@ -131,6 +175,14 @@ module VBlank
               asm.label("rt_big_show")
               asm.load_hl_sp(2)
               asm.load(:a, [:hl])
+              if held # rt_big_show's work is a routine of its own, which the held put-up shares
+                asm.call("rt_big_named")
+                asm.jump("rt_big_prepare")
+                asm.label("rt_big_put_up_held")
+                asm.load_hl_sp(2)
+                asm.load(:a, [:hl])
+                asm.label("rt_big_named")
+              end
               asm.load(:e, :a)
               asm.load(:d, 0)
               asm.load(:hl, "art_big_maps")
@@ -151,7 +203,7 @@ module VBlank
               asm.load([memory[Picture::GRID_ROWS] + Picture::GRID_ROWS_REACHED], :a)
               asm.load(:a, 1)
               asm.load([at + ON], :a)
-              asm.jump("rt_big_prepare")
+              held ? asm.ret : asm.jump("rt_big_prepare")
             end
 
             # COL_WRAP and ROW_WRAP for the map just named: for one that comes round, the grid's size
@@ -342,9 +394,40 @@ module VBlank
               asm.jump("rt_big_cells")
             end
 
+            # A return where the view's cell (WANT) is the one the grid holds (DRAWN), its x and y
+            # two bytes each. A list too long to leave room for a column and a row works out the
+            # whole view here as it does for a view that moved: it goes in by the console's copy,
+            # where the processor writes a list's cells one at a time.
+            def emit_return_if_not_moved(asm, at, staged)
+              asm.load(:hl, at + WANT)
+              asm.load(:de, at + DRAWN)
+              4.times do |byte|
+                if byte.positive?
+                  asm.inc(:hl)
+                  asm.inc(:de)
+                end
+                asm.load(:a, [:de])
+                asm.cp_a([:hl])
+                asm.jump_relative(:nz, "rt_big_prepare_moved")
+              end
+              emit_return_if_list_leaves_room(asm, staged)
+              asm.jump("rt_big_prepare_whole")
+              asm.label("rt_big_prepare_moved")
+            end
+
+            def emit_return_if_list_leaves_room(asm, staged)
+              asm.load(:a, [staged])
+              asm.cp_a(STAGED_NO_ROOM_FOR_EDGES)
+              asm.ret(:c)
+            end
+
             # rt_big_prepare, in the pass: what the view's move needs worked out — one column and one
             # row for a cell's move, the whole view for anything else.
-            def emit_prepare(asm, memory, at, buffer, staged)
+            #
+            # In a game that moves a view (+scrolls+), a view still on the cell the grid holds
+            # returns at once (#emit_return_if_not_moved). Most passes of a smooth scroll stay on
+            # one cell, and so does the second scroll of a pass that put the map up.
+            def emit_prepare(asm, memory, at, buffer, staged, scrolls)
               asm.label("rt_big_prepare")
               asm.load(:a, [at + ON])
               asm.and_a(:a)
@@ -352,6 +435,7 @@ module VBlank
               asm.load(:a, [at + VALID])
               asm.and_a(:a)
               asm.jump(:z, "rt_big_prepare_whole")
+              emit_return_if_not_moved(asm, at, staged) if scrolls
               [[WANT, DRAWN, STEP_X], [WANT + 2, DRAWN + 2, STEP_Y]].each do |want, drawn, step|
                 asm.load(:hl, at + want)
                 asm.load(:de, at + drawn)
@@ -362,7 +446,7 @@ module VBlank
               end
               # Room in the list for a column and a row, or the whole view after all.
               asm.load(:a, [staged])
-              asm.cp_a(STAGED_MOST - VIEW_COLS - VIEW_ROWS + 1)
+              asm.cp_a(STAGED_NO_ROOM_FOR_EDGES)
               asm.jump(:nc, "rt_big_prepare_whole")
               asm.call("rt_big_drawn_is_wanted")
               asm.load(:a, 1)
@@ -404,6 +488,7 @@ module VBlank
               asm.xor_a(:a)
               asm.load([at + STAGING], :a)
               asm.load([staged], :a) # the whole copy goes in: nothing left to copy cell by cell
+              asm.load([at + VIEW_MISSED], :a)
               asm.inc(:a)
               asm.load([at + VALID], :a)
               asm.call("rt_big_whole")
@@ -918,33 +1003,98 @@ module VBlank
 
             # rt_big_view, in the blank: the list's cells into the console's grid — each tile into the
             # first bank of video memory and its colours into the second — and the list empty.
-            def emit_view(asm, staged)
-              h = Console::GBCHardware
+            #
+            # ### Why it looks at the display once they are written
+            #
+            # Picture memory takes no write while the display draws from it (Pan Docs, "Accessing
+            # VRAM and OAM"), and the processor writes these cells itself, after whatever else the
+            # blank had to take, so a long list can run past the blank. What was written after it is
+            # lost. So the display is looked at once the list is written, and where it had begun to
+            # draw the list is kept and the pass waits (#emit_jump_if_cells_wait). A list that goes
+            # in costs that one look, which the shorter write of each cell's bank pays for.
+            #
+            # ### Cells a blank missed
+            #
+            # The next blank writes the whole list again, ahead of all but the scroll and the first
+            # row's bend (#emit_view_if_missed), and this time each cell waits for a moment the
+            # display is not drawing, with interrupts held off from the look to the cell's two
+            # writes, as rt_cells_write_rest writes a cell. That gets to the end whatever sound
+            # takes of the blank. Every line the display draws ends with a gap where STAT reads mode
+            # 0, and the next line's sprite scan, 80 dots, comes before picture memory is read again
+            # (Pan Docs, "STAT"). The two writes take less than that, so none is lost. With
+            # interrupts off, the wait cannot step over a gap. A cell written so, in the row the
+            # display is drawing, can show part old and part new for that one frame.
+            def emit_view(asm, at, staged)
               asm.label("rt_big_view")
-              asm.load(:hl, staged)
-              asm.load(:a, [:hl])
+              asm.load(:a, [staged])
               asm.and_a(:a)
               asm.ret(:z)
               asm.load(:b, :a)
+              asm.load(:hl, staged + 1)
+              asm.load(:c, Console::GBCHardware::VBK & 0xFF)
+              asm.load(:a, [at + VIEW_MISSED])
+              asm.and_a(:a)
+              asm.jump_relative(:nz, "rt_big_view_missed_cell")
+              emit_view_cells(asm)
+              asm.call("rt_big_view_looked")
+              asm.jump_relative(:z, "rt_big_view_all_in")
+              asm.load(:a, 1)
+              asm.load([at + VIEW_MISSED], :a)
+              asm.ret
+
+              emit_missed_view_cells(asm)
+              asm.label("rt_big_view_all_in")
               asm.xor_a(:a)
-              asm.load([:hli], :a)
+              asm.load([staged], :a)
+              asm.load([at + VIEW_MISSED], :a)
+              asm.ret
+
+              asm.label("rt_big_view_looked")
+              TileCopies.emit_return_if_still_in_blank(asm, "rt_big_view_looked")
+            end
+
+            # B cells of the list from HL into the grid, C the low byte of the bank switch.
+            def emit_view_cells(asm)
               asm.label("rt_big_view_cell")
+              emit_view_cell_place(asm)
+              emit_view_cell_writes(asm)
+              asm.dec(:b)
+              asm.jump_relative(:nz, "rt_big_view_cell")
+            end
+
+            # The same, each cell at a moment the display is not drawing.
+            def emit_missed_view_cells(asm)
+              asm.label("rt_big_view_missed_cell")
+              emit_view_cell_place(asm)
+              asm.di
+              asm.label("rt_big_view_missed_wait")
+              asm.load_high(:a, Console::GBCHardware::STAT)
+              asm.and_a(0x02)
+              asm.jump_relative(:nz, "rt_big_view_missed_wait")
+              emit_view_cell_writes(asm)
+              asm.ei
+              asm.dec(:b)
+              asm.jump_relative(:nz, "rt_big_view_missed_cell")
+            end
+
+            # DE = the grid's address of the list's cell at HL.
+            def emit_view_cell_place(asm)
               asm.load(:a, [:hli])
               asm.load(:e, :a)
               asm.load(:a, [:hli])
               asm.load(:d, :a)
+            end
+
+            # The cell's tile and colours, from HL into DE in the two banks.
+            def emit_view_cell_writes(asm)
               asm.load(:a, [:hli])
               asm.load([:de], :a)
               asm.load(:a, 1)
-              asm.load_high(h::VBK, :a)
+              asm.load_high([:c], :a)
               asm.load(:a, [:hli])
               asm.load([:de], :a)
               asm.xor_a(:a)
-              asm.load_high(h::VBK, :a)
-              asm.dec(:b)
-              asm.jump_relative(:nz, "rt_big_view_cell")
-              asm.and_a(:a) # carry clear
-              asm.ret
+              asm.load_high([:c], :a)
             end
           end
         end

@@ -135,6 +135,20 @@ class PutUpTallRoom < VBlank::Scene
   end
 end
 
+# The room of PutUpRoom, which waits a frame as it comes back, before its view moves.
+class PutUpWaitingRoom < VBlank::Scene
+  def initialize(shared, map)
+    @shared = shared
+    @field = background :field, tiles: :columns, map: map
+  end
+
+  def update
+    wait_vblank if @shared.tick == PutUpGames::BACK + 1
+    @field.scroll_by 3, 0
+    @shared.state = 1 if @shared.tick == PutUpGames::AWAY
+  end
+end
+
 # A scene with nothing of its own, which goes back to the room.
 class PutUpBare < VBlank::Scene
   def initialize(shared) = @shared = shared
@@ -156,6 +170,24 @@ def put_up_room_game(title, map, step, park: nil)
     game_loop do
       shared.tick += 1
       room.park(park) if park && shared.tick == PutUpGames::BACK - 1
+      if shared.state == 0
+        room.update
+      else
+        bare.update
+      end
+    end
+  end
+end
+
+def put_up_waiting_game(map = PutUpGames::NARROW)
+  VBlank.game "PUTUPWAIT", consoles: PutUpGames::CONSOLES do
+    screen :tiled
+    PutUpGames.declare_tiles(self)
+    shared = PutUpShared.new(0, 0)
+    room = scene PutUpWaitingRoom, shared, map
+    bare = scene PutUpBare, shared
+    game_loop do
+      shared.tick += 1
       if shared.state == 0
         room.update
       else
@@ -656,6 +688,27 @@ class TestScrollOnPutUp < Minitest::Test
     assert_equal({ FIRST_BACK => 103 - (3 * lag), FIRST_BACK + 1 => 106 - (3 * lag) },
                  scrolls_shown(program, PutUpGames::NARROW, [FIRST_BACK, FIRST_BACK + 1]))
     assert_backends_agree(program, frames: [FIRST_BACK, FIRST_BACK + 1], name: "PUTUPPARK")
+  end
+
+  # The room waits on the pass it comes back on, so the display draws a frame between the put-up
+  # and the writes at the end of that pass: the put-up's own scroll is what that frame shows.
+  def test_a_room_that_waits_a_frame_as_it_comes_back_shows_its_kept_scroll_on_that_frame
+    program = program_of(put_up_waiting_game)
+    frames = [FIRST_BACK, FIRST_BACK + 1, FIRST_BACK + 2]
+
+    if framework_drawing_lag.zero?
+      assert_equal({ FIRST_BACK => scroll_after(AWAY, 3) }, scrolls_shown(program, PutUpGames::NARROW, [FIRST_BACK]))
+    end
+    assert_backends_agree(program, frames: frames, name: "PUTUPWAIT")
+  end
+
+  # A map wider than the console's grid comes into view a strip at a time, so the room that waits
+  # shows its first frame from the scroll written as the background goes up.
+  def test_a_wide_room_that_waits_a_frame_as_it_comes_back_shows_its_kept_scroll_on_that_frame
+    program = program_of(put_up_waiting_game(PutUpGames::WIDE))
+    frames = [FIRST_BACK, FIRST_BACK + 1, FIRST_BACK + 2]
+
+    assert_backends_agree(program, frames: frames, name: "PUTUPWAIT")
   end
 
   def test_a_background_put_up_again_after_a_painted_screen_shows_its_scroll_from_the_first_frame

@@ -168,6 +168,9 @@ module VBlank
           # its size (Lowering#paints_rects_by_edges?), so the runtime carries the entry for each.
           # +drops_cells+ means a grid put up takes out the cells still to write on the one it replaces
           # (Lowering::Picture#drops_cells_on_put_up?).
+          # +scrolls_view+ means it scrolls a background or a camera (Lowering::Picture#scrolls_view?), and
+          # +holds_big_views+ that it puts a big map up where its scroll follows at once
+          # (Lowering::Picture#holds_big_views?).
           # +shadow_map+ means it keeps a copy of each map in work memory (Lowering::Picture#shadow_map?), which every
           # cell it changes and every map put up is stored into (Picture::SHADOW_BANK).
           def sections(memory, main:, art:, music_level: nil, songs: false, rows_bent: false, music: nil, frame_begins: nil, runs: [],
@@ -177,7 +180,8 @@ module VBlank
                        sprites_over_picture: false, indexes_in_banks: false, byte_divides: false, saves: false, save_list_moves: false, list_packs: false,
                        clamps_outside: false, clamps_to_floor: false, far_words: false, walks_colors: false, channel_fades: false,
                        sprite_roles: nil, shadow_map: false, drops_cells: false, rects_by_edges: false, rects_by_size: false, far_copies: nil,
-                       walks_by_share: false, bank_runtime_routines: false, painted_at_corner: false)
+                       walks_by_share: false, bank_runtime_routines: false, painted_at_corner: false,
+                       scrolls_view: false, holds_big_views: false)
             # A game whose songs are kept in banks notes every bank the runtime puts in view, for the
             # music player to put back (SM83#select_rom_bank, Music::BANK_NOTED); one that plays a
             # recording writes down every bank put in view, for the timer to put back (Runtime::Clips).
@@ -216,7 +220,8 @@ module VBlank
                                       walks_by_share: walks_by_share, walk_asm: (banked if walks_colors), share_asm: shares,
                                       lent_sprites: (art.lent_sprite_count if art.lists_paged?),
                                       drops_cells: drops_cells)
-            BigMaps.emit(asm, memory, buffer: big_maps&.first, staged: big_maps&.last, repeats: art.big_maps_repeat?)
+            BigMaps.emit(asm, memory, buffer: big_maps&.first, staged: big_maps&.last, repeats: art.big_maps_repeat?,
+                                      scrolls: scrolls_view, held: holds_big_views)
             Paint.emit(asm, memory, painting: art.painting?, map_count: art.square_maps.length, bar: !bar_rows.nil?,
                                    rects_by_edges: rects_by_edges, rects_by_size: rects_by_size, at_corner: painted_at_corner)
             Sound.emit(asm, memory)

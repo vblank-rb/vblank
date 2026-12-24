@@ -92,6 +92,12 @@ module VBlank
             # Does the game ask for a cell on the frame being drawn (`now: true`)?
             def cells_shown_now? = @reachable.any? { |node| node.kind == :set_tile && node.now }
 
+            # Does the game move a view (a scroll or a camera)?
+            def scrolls_view? = @reachable.any? { |node| node.kind == :scroll_background || node.kind == :camera }
+
+            # Did a big map go up where its scroll follows at once (#big_put_up_routine)?
+            def holds_big_views? = !@holds_big_views.nil?
+
             # Does the game keep a shadow copy of its background map in work memory, and copy the
             # changed rows to video memory in the blank, instead of queueing each cell it changes?
             # It is for a game that sets cells from a loop, where a cell costs a store and a mark
@@ -1220,7 +1226,8 @@ module VBlank
             # A background goes up as its grid, or as a map bigger than the grid (Runtime::BigMaps),
             # with the view at its corner even when its grid is up already (Runtime::Picture's
             # rt_background_put_up_unscrolled), and then where the game has it scrolled
-            # (#emit_writes_on_put_up).
+            # (#emit_writes_on_put_up). A big map that is then scrolled goes up with no view worked
+            # out (#big_put_up_routine).
             #
             # +again+ for a line that can run more than once (#put_up_again?): the cells the game changed stay,
             # through rt_background_put_up_kept, or for a big map the game changes, its copy in memory
@@ -1293,7 +1300,8 @@ module VBlank
             def emit_big_put_up_from_memory(bg)
               emit_for_map_shown(bg) do |which|
                 cols, rows = TileMap.size_of(bg.every_map.fetch(which))
-                runtime_call("rt_big_put_up", [Build.int(@art.big_map_in_memory(cols, rows, changed_big_place(bg), repeats: !bg.streams?))])
+                runtime_call(big_put_up_routine(bg),
+                             [Build.int(@art.big_map_in_memory(cols, rows, changed_big_place(bg), repeats: !bg.streams?))])
               end
             end
 
@@ -2113,11 +2121,22 @@ module VBlank
             # A big background put up — or handed map number +which+ (+routine+ rt_big_show) — from its
             # map kept whole; one the game changes copied into work memory first.
             def big_put_up(bg, which, routine)
+              routine = big_put_up_routine(bg) if routine == "rt_big_put_up"
               return runtime_call(routine, [Build.int(big_map_of(bg, which))]) unless cells_changed?(bg)
 
               runtime_call("rt_big_copy_in", [Build.int(big_map_of(bg, which)), Build.int(changed_big_place(bg))])
               cols, rows = TileMap.size_of(bg.every_map.fetch(which))
               runtime_call(routine, [Build.int(@art.big_map_in_memory(cols, rows, changed_big_place(bg), repeats: !bg.streams?))])
+            end
+
+            # A big map whose scroll is written straight after it goes up
+            # (#emit_writes_on_put_up) goes up with no view worked out: the scroll works it out,
+            # once.
+            def big_put_up_routine(bg)
+              return "rt_big_put_up" unless @handover.writes_on_put_up(bg).any? { |write| write.kind == :scroll_background }
+
+              @holds_big_views = true
+              "rt_big_put_up_held"
             end
 
             # Where a big background the game changes is kept: room for the biggest of its maps.
@@ -2145,7 +2164,7 @@ module VBlank
 
               align = Runtime::BigMaps::BUFFER_ALIGN
               copy = @memory.reserve("the copy of a big map's grid", Runtime::BigMaps::BUFFER_BYTES + align - 1)
-              staged = @memory.reserve("the cells for the blank", Runtime::BigMaps::STAGED_BYTES)
+              staged = @memory.reserve(Runtime::BigMaps::STAGED, Runtime::BigMaps::STAGED_BYTES)
               @big_map_places = [(copy + align - 1) & -align, staged]
             end
 

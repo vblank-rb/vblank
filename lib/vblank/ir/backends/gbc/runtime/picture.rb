@@ -1588,13 +1588,15 @@ module VBlank
             # much less of the blank.
             #
             # In a game that copies tiles (TileCopies), a blank after one the tiles missed starts at
-            # rt_upload_rest, once they are in (#emit_upload_again).
+            # rt_upload_rest, once they are in (#emit_upload_again). So does one after cells of a
+            # big map missed theirs, ahead of the scroll (BigMaps#emit_jump_if_cells_missed).
             def emit_upload(asm, memory, groups: false, bar: false, label: "rt_upload", over_picture: false, shadow: false,
                             share_asm: nil)
               h = Console::GBCHardware
               pending = memory[PictureGroups::JOB] + PictureGroups::PENDING if groups
               copies = TileCopies.any?(memory)
               asm.label(label)
+              BigMaps.emit_jump_if_cells_missed(asm, memory, "rt_upload_rest")
               if over_picture
                 asm.call("rt_oam_dma_held")
               else
@@ -1606,7 +1608,7 @@ module VBlank
               asm.load(:a, [:hli])
               asm.or_a([:hl])
               asm.call(:nz, "rt_picture_write_palettes")
-              asm.label("rt_upload_rest") if copies
+              asm.label("rt_upload_rest")
               asm.load(:hl, memory[SCROLL])
               asm.load(:a, [:hli])
               asm.load_high(h::SCX, :a)
@@ -1617,6 +1619,7 @@ module VBlank
                 asm.load_high(h::WY, :a)
               end
               asm.call("rt_bends_first_row")
+              BigMaps.emit_view_if_missed(asm, memory)
               if groups
                 asm.call("rt_groups_upload")
                 asm.sbc_a(:a) # 0xFF while a group is still being copied in, nought once all are
@@ -1686,6 +1689,8 @@ module VBlank
                 asm.and_a(:a)
                 asm.jump_relative(:nz, "rt_upload_more")
               end
+              # ...or a big map's cells written past it.
+              BigMaps.emit_jump_if_cells_wait(asm, memory, "rt_upload_more")
               asm.pop(:af)
               asm.ret
               asm.label("rt_upload_more")
@@ -1723,7 +1728,9 @@ module VBlank
               asm.load(:a, [memory[BENDING]])
               asm.and_a(:a)
               asm.jump_relative(:z, "rt_bends_first_row_flat")
-              asm.load_high(:a, h::SCX)
+              # From memory, not read back from SCX: a line interrupt taken since the scroll was set
+              # can have left a bent row's place there.
+              asm.load(:a, [memory[SCROLL]])
               asm.load([memory[BEND_BASE]], :a)
               asm.load(:b, :a)
               asm.load(:a, [memory[BENDS_FROM]])
@@ -2040,6 +2047,14 @@ module VBlank
                   asm.add_a([:hl])
                   asm.inc(:hl)
                 end
+                asm.load(:b, :a)
+              end
+              # A big map's cells that missed their blank change the sum, as they miss and again as
+              # they go in, so the share that puts them in does not read as one that sent nothing.
+              if memory.reserved?(BigMaps::STAGED)
+                asm.load(:hl, memory[BigMaps::STATE] + BigMaps::VIEW_MISSED)
+                asm.load(:a, :b)
+                asm.add_a([:hl])
                 asm.load(:b, :a)
               end
               # A painted run sent in part keeps its place, and its entry says what is left.

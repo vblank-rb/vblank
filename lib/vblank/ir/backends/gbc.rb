@@ -474,6 +474,7 @@ module VBlank
                                              sprite_roles: lowering.sprite_roles,
                                              shadow_map: lowering.shadow_map?,
                                              drops_cells: lowering.drops_cells_on_put_up?,
+                                             scrolls_view: lowering.scrolls_view?, holds_big_views: lowering.holds_big_views?,
                                              rects_by_edges: lowering.paints_rects_by_edges?,
                                              rects_by_size: lowering.paints_rects_by_size?,
                                              painted_at_corner: lowering.puts_painted_at_corner?)
