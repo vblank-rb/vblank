@@ -3,8 +3,9 @@
 A game built for the Color too (`VBlank.game "NAME", consoles: %i[gba gbc]`, then
 `vblank build`, which makes both cartridges, or `--console gbc` for the Color's alone) is
 the same game on a smaller machine: a 160×144 screen (`screen_width`, `screen_height`),
-eight buttons, one background, forty sprites (ten on a row of the screen), and lists of
-four colours. Every verb has one of two answers there:
+eight buttons, one background, forty sprites (ten on a row of the screen), and colours in
+lists of four: eight lists for the screen behind the sprites, and eight for the sprites.
+Every verb has one of two answers there:
 
 - **works** — the same game, played the same way.
 - **refused** — the build stops before anything is made, naming the hardware the Color
@@ -13,7 +14,7 @@ four colours. Every verb has one of two answers there:
 
 The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 
-- `screen` — works: `screen :tiled` and `screen :bitmap` work. A painted (bitmap) screen is made of tiles internally. Each 8×8 square of the screen holds four colours. The screen holds eight sets of four colours. The build gives each square one set for each scene. If a game paints a colour at a place that it calculates as it runs, that colour can be in every square. If a scene does not clear the screen, its squares also keep the colours of the scene before it. The build refuses a game that can paint a fifth colour into a square, and names the square. It also refuses a game that needs more than eight sets, or whose colours cannot each keep one place in every set. `tear_free: true` keeps one picture, because a Game Boy Color always shows a painted picture whole. `backdrop:` works for the whole game. The Color keeps the backdrop as the first colour of each of its colour lists, so a scene that says a different backdrop is refused. A backdrop that follows a list of colours (`backdrop:` names a list) is not made yet: the build refuses it and says so. `screen :rotozoom` is refused: a Game Boy Color cannot turn or resize a background. `pixel_size: 2` is refused: a Game Boy Color cannot show a pixel bigger. `shown_rows:` is refused: a Game Boy Color cannot switch its screen off for some rows only.
+- `screen` — works: `screen :tiled` and `screen :bitmap` work. A painted (bitmap) screen is made of tiles internally. The limit of four colours is for each 8×8 square of the screen, not for the whole screen. The screen holds eight sets of four colours, and each square uses one set, so two squares can show different colours. The build gives each square one set for each scene. If a game paints a colour at a place that it calculates as it runs, that colour can be in every square. If a scene does not clear the screen, its squares also keep the colours of the scene before it. The build refuses a game that can paint a fifth colour into a square, and names the square. It also refuses a game that needs more than eight sets, or whose colours cannot each keep one place in every set. `tear_free: true` keeps one picture, because a Game Boy Color always shows a painted picture whole. `backdrop:` works for the whole game. The Color keeps the backdrop as the first colour of each of its colour lists, so a scene that says a different backdrop is refused. A backdrop that follows a list of colours (`backdrop:` names a list) is not made yet: the build refuses it and says so. `screen :rotozoom` is refused: a Game Boy Color cannot turn or resize a background. `pixel_size: 2` is refused: a Game Boy Color cannot show a pixel bigger. `shown_rows:` is refused: a Game Boy Color cannot switch its screen off for some rows only.
 - `setting` — works: the same as on the Advance.
 - `feature?` — works: the same as on the Advance.
 - `built_for_computer?` — works: false on a cartridge.
