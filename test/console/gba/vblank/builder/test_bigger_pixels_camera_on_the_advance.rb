@@ -12,7 +12,7 @@ class TestBiggerPixelsCameraOnTheAdvance < Minitest::Test
   def test_the_camera_moves_the_picture_as_the_interpreter_moves_it
     program = VBlank.game("BIGCAM", consoles: %i[gba]) do
       screen :bitmap, pixel_size: 2
-      step = var :step, 0
+      step = 0
       game_loop do
         clear_screen :blue
         fill_rect 0, 0, screen_width, 2, :white
@@ -30,7 +30,7 @@ class TestBiggerPixelsCameraOnTheAdvance < Minitest::Test
   def test_a_camera_moved_back_shows_the_backdrop_past_the_edge
     program = VBlank.game("BIGCAM", consoles: %i[gba]) do
       screen :bitmap, pixel_size: 2
-      step = var :step, 0
+      step = 0
       game_loop do
         clear_screen :blue
         fill_rect 0, 0, screen_width, 2, :white
@@ -48,7 +48,7 @@ class TestBiggerPixelsCameraOnTheAdvance < Minitest::Test
   def test_a_shaken_screen_is_shown_as_the_interpreter_shows_it
     program = VBlank.game("BIGCAM", consoles: %i[gba]) do
       screen :bitmap, pixel_size: 2
-      step = var :step, 0
+      step = 0
       game_loop do
         clear_screen :blue
         fill_rect 0, 0, screen_width, 2, :white

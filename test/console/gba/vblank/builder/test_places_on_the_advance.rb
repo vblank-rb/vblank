@@ -198,8 +198,8 @@ class TestPlacesOnTheAdvance < Minitest::Test
     program = fraction_place do
       place(:room, &shape)
       eye = viewer :eye, at: [0.0, 0.0, 0.0]
-      edge = var :edge, 120.75
-      game_loop { draw_place :room, seen_by: eye, window: [edge, 0, 240, 160] }
+      edge = 120.75
+      game_loop { edge += 1 if pressed(:a); draw_place :room, seen_by: eye, window: [edge, 0, 240, 160] } # a write, so that edge is a number the game keeps
     end
     screen = game_player.run(program, frames: 3).screen
 
@@ -218,6 +218,7 @@ class TestPlacesOnTheAdvance < Minitest::Test
           instance_exec(&shape)
         end
         eye = viewer :eye, at: [0.0, 0.0, 0.0]
+        # `var`: nothing writes it, and a plain number would be a constant.
         frame = var :frame, to
         game_loop do
           change_picture :room, slot: :wall, to: frame

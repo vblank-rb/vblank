@@ -30,7 +30,7 @@ module BlankClockSoundGames
       define_sound :ping, frequency: 1500, duty: :half, decay: :none, volume: 15
       effects = sound_effects :sfx, { chime: bell }
       tunes = songs :music, [music]
-      count = var(:count, 0)
+      count = 0
       game_loop do
         tunes.play 0, now: now if count == 0
         effects.play :chime if count == 1

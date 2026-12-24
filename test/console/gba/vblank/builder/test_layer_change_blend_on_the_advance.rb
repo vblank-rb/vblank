@@ -45,7 +45,7 @@ class TestLayerChangeBlendOnTheAdvance < Minitest::Test
       layer(:deep) { background :floor, tiles: :backset, map: Array.new(20) { "#" * 30 } }
       layer(:glass, transparency: 50) { sprite :ghost, at: [200, 140] if keeper }
       hero = layer(declared) { sprite :ghost, at: [64, 64] }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         hero.put_in_layer moved_to if pass == CHANGES_AT
@@ -66,7 +66,7 @@ class TestLayerChangeBlendOnTheAdvance < Minitest::Test
       layer(:deep) { background :floor, tiles: :backset, map: Array.new(20) { "#" * 30 } }
       layer(:ahead) { sprite :ghost, at: [200, 140] }
       hero = layer(declared) { sprite :ghost, at: [64, 64] }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         hero.put_in_layer moved_to if pass == CHANGES_AT

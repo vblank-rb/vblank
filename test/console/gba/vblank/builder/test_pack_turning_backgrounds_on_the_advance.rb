@@ -103,7 +103,7 @@ class TestPackTurningBackgroundsOnTheAdvance < Minitest::Test
   def test_resized_and_turned_as_the_game_runs_it_shows_as_the_drawn_one
     pictures = assert_shows_as_the_drawn_one("easing", frames: [2, 3, 5, 8, 12]) do |layer|
       layer.turns_around(*PIVOT, map_point: MIDDLE).scale(4.0)
-      spin = var :spin, 0
+      spin = 0
       game_loop do
         layer.scale = layer.scale.approach(1.0, 0.25)
         spin += 7
@@ -119,7 +119,7 @@ class TestPackTurningBackgroundsOnTheAdvance < Minitest::Test
     pictures = assert_shows_as_the_drawn_one("hidden, then shown", frames: [3, 9]) do |layer|
       layer.turns_around(*PIVOT, map_point: MIDDLE).scale(2.0)
       layer.show_only_inside(0, 0, 0, 0)
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         layer.show_everywhere if pass == 5
@@ -175,7 +175,7 @@ class TestPackTurningBackgroundsOnTheAdvance < Minitest::Test
   def test_read_at_start_resized_and_turned_as_the_game_runs_it_shows_as_the_drawn_one
     assert_read_at_start_shows_as_the_drawn_one("easing", frames: [2, 3, 5, 8, 12]) do |layer|
       layer.turns_around(*PIVOT, map_point: MIDDLE).scale(4.0)
-      spin = var :spin, 0
+      spin = 0
       game_loop do
         layer.scale = layer.scale.approach(1.0, 0.25)
         spin += 7
@@ -190,7 +190,7 @@ class TestPackTurningBackgroundsOnTheAdvance < Minitest::Test
       game = lambda do |layer|
         layer.turns_around(*PIVOT, map_point: MIDDLE).scale(2.0)
         layer.show_only_inside(0, 0, 0, 0)
-        pass = var :pass, 0
+        pass = 0
         game_loop do
           pass += 1
           layer.show_everywhere if pass == 5

@@ -24,7 +24,7 @@ class TestHardwareSpriteRotationOnTheAdvance < Minitest::Test
       background :field, tiles: :ground, map: floor_map
       disc = sprite :disc, at: at
       disc.face_angle(angle)
-      f = var :f, 0
+      f = 0
       game_loop do
         wait_vblank
         f += 1
@@ -70,7 +70,7 @@ class TestHardwareSpriteRotationOnTheAdvance < Minitest::Test
       tiles :ground, "#" => :floor
       background :field, tiles: :ground, map: Array.new(20, "#" * 30)
       disc = sprite :disc, at: [40, 40]
-      f = var :f, 0
+      f = 0
       game_loop do
         wait_vblank
         disc.turn(100)

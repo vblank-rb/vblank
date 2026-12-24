@@ -44,14 +44,14 @@ class TestBackgroundTileSetsOnTheAdvance < Minitest::Test
                                    map: { shrine: { hall: ground_map }, clearing: { glade: ground_map } }
       scenery = background :scenery, tiles: { shrine: :arches, clearing: :trees },
                                      map: { shrine: { hall_arch: scenery_map }, clearing: { glade_trees: scenery_map } }
-      where = var :room, 0
+      room = 0
       pass = 0
       game_loop do
         pass += 1
-        where = 1 if pass == 3
-        where = 0 if pass == 6
-        ground.show_map where
-        scenery.show_map where
+        room = 1 if pass == 3
+        room = 0 if pass == 6
+        ground.show_map room
+        scenery.show_map room
       end
     end
   end
@@ -99,6 +99,7 @@ class TestBackgroundTileSetsOnTheAdvance < Minitest::Test
       end
       grid = (0...20).map { |row| (0...30).map { |col| (row + col) % GROUPS } }
       ground = background :ground, tiles: sets, map: { shrine: { hall: grid }, clearing: { glade: grid } }
+      # `var`: kept under a name other than its local's.
       where = var :room, room
       tint(*tint) if tint
       game_loop { ground.show_map where }
@@ -199,6 +200,7 @@ class TestBackgroundTileSetsOnTheAdvance < Minitest::Test
       end
       grid = (0...32).map { |row| (0...32).map { |col| ((row * 32) + col) % BIG_SET } }
       ground = background :ground, tiles: sets, map: { shrine: { hall: grid }, clearing: { glade: grid } }
+      # `var`: kept under a name other than its local's.
       where = var :room, room
       game_loop { ground.show_map where }
     end
@@ -225,6 +227,7 @@ class TestBackgroundTileSetsOnTheAdvance < Minitest::Test
                                    map: { shrine: { hall: grid }, clearing: { glade: grid } }
       sign = background :sign, tiles: :signs, map: ["#"]
       sign.draw_with :lit
+      # `var`: nothing writes it, and a plain number would be a constant.
       where = var :room, 1
       game_loop { ground.show_map where }
     end
@@ -250,10 +253,10 @@ class TestBackgroundTileSetsOnTheAdvance < Minitest::Test
       grid = (0...20).map { "#" * 30 }
       state = 0
       tick = 0
-      where = var :room, 0
+      room = 0
       ground = lambda do
         background(:ground, tiles: { shrine: :shrine, clearing: :clearing },
-                            map: { shrine: { hall: grid }, clearing: { glade: grid } }).show_map where
+                            map: { shrine: { hall: grid }, clearing: { glade: grid } }).show_map room
       end
       scene(:one) do
         ground.call
@@ -262,14 +265,14 @@ class TestBackgroundTileSetsOnTheAdvance < Minitest::Test
       scene(:two) { ground.call }
       game_loop do
         tick += 1
-        where = 1 if tick == 3
+        room = 1 if tick == 3
         if tick == 6
           state = 1
-          where = 0
+          room = 0
         end
-        where = 1 if tick == 8
+        room = 1 if tick == 8
         state = 0 if tick == 10
-        where = 0 if tick == 12
+        room = 0 if tick == 12
         call({ 0 => :one, 1 => :two }, number: :state)
       end
     end

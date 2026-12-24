@@ -143,8 +143,8 @@ class TestRecolorOnTheAdvance < Minitest::Test
       slots = (0...4).map { |n| colors :"slot#{n}", SLOT }
       things = pool :thing, x: 0, y: 0, slot: 0, capacity: 4, image: :ship
       4.times { |n| things.spawn x: 40 + (n * 20), y: 40, slot: n }
-      room = var :room, 0
-      pass = var :pass, 0
+      room = 0
+      pass = 0
       game_loop do
         pass += 1
         room = 1 if pass == 3

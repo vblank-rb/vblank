@@ -31,7 +31,7 @@ class TestHideSpritesOnTheAdvance < Minitest::Test
       end
       scene(:play) { background :field, tiles: :sea, map: map }
       passes = 0
-      state = var :state, 0
+      state = 0
       sprite :hero, at: TestHideSpritesOnTheAdvance::HERO
       draw_text "HI", TestHideSpritesOnTheAdvance::TEXT[0], TestHideSpritesOnTheAdvance::TEXT[1], :white
       game_loop do

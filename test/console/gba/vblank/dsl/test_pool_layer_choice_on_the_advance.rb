@@ -49,6 +49,7 @@ class TestPoolLayerChoiceOnTheAdvance < Minitest::Test
       guards = layer(:upper) { pool :guards, x: 0, y: 0, capacity: 4, image: :guy }
       guards.spawn x: 96, y: 64
       guards.spawn x: 96, y: 96
+      # `var`: kept under a name other than its local's.
       depth = var :floor, floor
       game_loop { guards.put_in_layer %i[upper walking stairs], showing: depth }
     end
@@ -112,6 +113,7 @@ class TestPoolLayerChoiceOnTheAdvance < Minitest::Test
       tiles :floors, "#" => :floor
       tiles :arches, "#" => :arch
       layers :ground, :walking, :scenery, :upper
+      # `var`: read by its name, and nothing writes it.
       var :mode, mode
       guards = layer(:upper) { pool :guards, x: 0, y: 0, capacity: 4, image: :guy }
       guards.spawn x: 96, y: 64

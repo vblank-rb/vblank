@@ -77,8 +77,8 @@ class TestSceneHandoverScenariosOnTheAdvance < Minitest::Test
     # run while :state is 2.
     def across_a_bitmap_screen(tiled: -> {}, third: nil, each_pass: nil)
       instance_eval do
-        state = var :state, 0
-        tick = var :tick, 0
+        state = 0
+        tick = 0
         scene(:tiled_screen) do
           instance_exec(&tiled)
           state = 1 if tick == BITMAP_AWAY

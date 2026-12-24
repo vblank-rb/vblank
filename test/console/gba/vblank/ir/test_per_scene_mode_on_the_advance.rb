@@ -16,7 +16,7 @@ module PerSceneModeOnTheAdvanceGames
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      state = var :state, 0
+      state = 0
       scene :title do
         clear_screen :red
         state = 1 if pressed(:start)

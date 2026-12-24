@@ -46,7 +46,7 @@ class TestSoundDriverTimer < Minitest::Test
       sound_driver interrupts_per_second: wakes, **driver
       effects = sound_effects :sfx, { chime: effect }
       songs(:music, [tune]).play 0 if tune
-      count = var(:count, 0)
+      count = 0
       game_loop do
         asked_on.each { |pass| effects.play :chime if count == pass }
         count = count + 1
@@ -111,7 +111,7 @@ class TestSoundDriverTimer < Minitest::Test
       sound_driver interrupts_per_second: 240
       define_sound :ping, frequency: 1500, duty: :half, decay: :none, volume: 15
       effects = sound_effects :sfx, { chime: effect }
-      count = var(:count, 0)
+      count = 0
       game_loop do
         if count == 2
           repeat(300) { beep :ping }

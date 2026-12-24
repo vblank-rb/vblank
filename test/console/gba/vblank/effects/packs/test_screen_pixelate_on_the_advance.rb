@@ -137,7 +137,7 @@ class TestScreenPixelateOnTheAdvance < Minitest::Test
     watching = program do
       screen :bitmap
       frame = 0
-      reached = var :reached, 0
+      reached = 0
       game_loop do
         clear_screen :black
         9.times { |i| fill_rect 3 + (i * 25), 5 + (i * 13), 14, 9, %i[red green blue][i % 3] }
@@ -159,7 +159,7 @@ class TestScreenPixelateOnTheAdvance < Minitest::Test
     turning = program do
       screen :bitmap
       frame = 0
-      turned = var :turned, 0
+      turned = 0
       game_loop do
         clear_screen :black
         9.times { |i| fill_rect 3 + (i * 25), 5 + (i * 13), 14, 9, %i[red green blue][i % 3] }

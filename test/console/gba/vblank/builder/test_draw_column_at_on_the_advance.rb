@@ -64,7 +64,7 @@ class TestDrawColumnAtOnTheAdvance < Minitest::Test
   # building.
   def test_a_height_the_game_works_out_stretches_the_same_way
     run = game_player.run(program do
-      tall = var :tall, 0
+      tall = 0
       game_loop do
         tall = 8
         draw_column_at :bars, slice: 0, x: 10, top: 0, height: tall
@@ -120,11 +120,12 @@ class TestDrawColumnAtOnTheAdvance < Minitest::Test
     prog = program do
       image :thing, width: 1, height: 2, data: %i[white white]
       depth = list :depth, capacity: 8
-      col = var :col, 0
+      col = 0
       repeat(8) { depth << 0 } # a list starts empty; a depth record needs its slots up front
 
       game_loop do
         repeat(8) do |c|
+          # `var`: declared inside a scene's or routine's body.
           far = var :_far, 0
           far = 10
           far = 2 if c >= 4 # the right half is nearer than the thing

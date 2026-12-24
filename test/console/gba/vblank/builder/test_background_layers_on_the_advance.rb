@@ -86,9 +86,9 @@ module BackgroundLayersGames
       colors :inks, [:transparent, RED, 0x0000]
       image :black, width: 8, height: 8, places: [2] * 64, colors: :inks
       tiles :blacks, "b" => :black
-      angle = var :angle, 0
+      angle = 0
       background(:front, tiles: :blacks, map: Array.new(16) { "b" * 16 }).rotate!(angle)
-      game_loop {}
+      game_loop { angle += 1 if pressed(:a) } # a write, so that angle is a number the game keeps
     end.program(console: :gba)
   end
 

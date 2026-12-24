@@ -20,8 +20,10 @@ module SpotlightShowNowGames
       tiles :set, "#" => :white_tile
       background :room, tiles: :set, map: ["#" * 32] * 32
       light = spotlight at: [120, 80], radius: 10, dark: 100
+      # `var`: nothing writes it, and a plain number would be a constant.
       loops = var :shape_loops, 2
       light.shape do |row|
+        # `var`: declared inside a shape's block, which runs for every row.
         steps = var :shape_steps, 0
         repeat(loops) { steps += 1 }
         light.circle(row) + steps - 2
@@ -115,8 +117,10 @@ class TestSpotlightShowNow < Minitest::Test
       tiles :set, "#" => :white_tile
       background :room, tiles: :set, map: ["#" * 32] * 32
       light = spotlight at: [120, 80], radius: 10, dark: 100
+      # `var`: nothing writes it, and a plain number would be a constant.
       loops = var :shape_loops, 2
       light.shape do |row|
+        # `var`: declared inside a shape's block, which runs for every row.
         steps = var :shape_steps, 0
         repeat(loops) { steps += 1 }
         light.circle(row) + steps - 2

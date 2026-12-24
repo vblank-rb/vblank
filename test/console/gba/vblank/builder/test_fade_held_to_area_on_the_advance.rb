@@ -245,7 +245,7 @@ class TestFadeHeldToAreaOnTheAdvance < Minitest::Test
       image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :white_tile
       background :room, tiles: :set, map: ["#" * 32] * 32
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
         fade :black, step * 30, inside: [0, 0, 120, 160] if step < 3

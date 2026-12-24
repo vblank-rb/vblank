@@ -18,7 +18,7 @@ class TestScreenPixelSizeOnTheAdvance < Minitest::Test
       screen :bitmap, tear_free: tear_free, pixel_size: 2
       right = screen_width - 1
       bottom = screen_height - 1
-      x = var :x, 10
+      x = 10
       game_loop do
         clear_screen :blue
         fill_rect 0, 0, screen_width, 2, :white

@@ -108,6 +108,7 @@ class TestSpotlightShapeOnTheAdvance < Minitest::Test
   def test_a_shapes_own_variable_starts_every_row_afresh
     counting = lit_room do |light|
       light.shape do |row|
+        # `var`: declared inside a shape's block, which runs for every row.
         count = var :shape_count, 0
         count += 1
         (row - row) + (count * 20)
@@ -131,6 +132,7 @@ class TestSpotlightShapeOnTheAdvance < Minitest::Test
       reach = 10
       once_a_frame { reach += 5 }
       light.shape do |_row|
+        # `var`: declared inside a shape's block, which runs for every row.
         mine = var :shape_reach, 0
         mine = reach
         mine + 0

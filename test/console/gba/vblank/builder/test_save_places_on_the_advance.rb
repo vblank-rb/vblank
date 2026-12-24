@@ -21,6 +21,7 @@ module SavePlacesGames
     built(save_memory: save_memory) do
       screen :tiled, backdrop: :black
       records.each do |name, spec|
+        # `var`: the names are made while the game is built.
         kept = spec[:bytes] ? list(:"#{name}_list", capacity: spec[:bytes], width: :byte) : var(:"#{name}_var", 0)
         save_data(name, copies: spec.fetch(:copies, 1)) { keep kept }
       end
@@ -177,7 +178,7 @@ class TestSavePlacesOnTheAdvance < Minitest::Test
   private def flash_game
     built(save_memory: 64) do
       screen :tiled, backdrop: :black
-      hearts = var :hearts, 0
+      hearts = 0
       files = save_data(:file, copies: 2) { keep hearts }
       files[1].load
       game_loop do

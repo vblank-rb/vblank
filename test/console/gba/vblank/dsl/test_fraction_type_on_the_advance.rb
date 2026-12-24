@@ -52,6 +52,7 @@ class TestFractionTypeOnTheAdvance < Minitest::Test
     assert_backends_agree(build do
       screen :bitmap
       clear_screen :blue
+      # `var`: no loop to write it in, and plain numbers would be constants.
       speed = var :speed, 1.5
       pos = var :pos, 20.25
       pos += speed * speed     # 20.25 + 2.25 = 22.5 — the multiply that would overflow
@@ -63,5 +64,4 @@ class TestFractionTypeOnTheAdvance < Minitest::Test
   end
 
   # --- tables ---
-
 end

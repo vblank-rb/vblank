@@ -21,6 +21,7 @@ module MixerGames
     b.instance_eval do
       screen :bitmap
       instance_exec(&setup)
+      # `var`: kept under a name other than its local's.
       counter = var(:__f, 0)
       game_loop do
         wait_vblank
@@ -108,6 +109,7 @@ class TestMixerOnTheAdvance < Minitest::Test
       blip  = sample :blip, pcm: [10, -10] * 2000, rate: 8000
       music.play(loop: true)
       blip.play(loop: true)
+      # `var`: kept under a name other than its local's.
       counter = var(:__f, 0)
       game_loop do
         wait_vblank

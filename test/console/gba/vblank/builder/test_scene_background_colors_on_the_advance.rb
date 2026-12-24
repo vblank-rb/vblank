@@ -98,6 +98,7 @@ class TestSceneBackgroundColorsOnTheAdvance < Minitest::Test
       image :bar, width: 8, height: 8, data: BAR, colors: OWN
       colors :shimmer, SHIMMER
       tiles :light, "#" => :bar
+      # `var`: read by its name, and nothing writes it.
       var :mode, 0
       scene(:crowded) do
         background :ground, tiles: :stones, map: Array.new(20) { |r| Array.new(30) { |c| ("a".ord + ((r + c) % 18)).chr }.join }
@@ -164,6 +165,7 @@ class TestSceneBackgroundColorsOnTheAdvance < Minitest::Test
       image :bar, width: 8, height: 8, data: BAR, colors: OWN
       colors :shimmer, SHIMMER
       tiles :light, "#" => :bar
+      # `var`: read by its name, and nothing writes it.
       var :mode, 0
       scene(:both) do
         background :ground, tiles: :stones, map: Array.new(20) { |r| Array.new(30) { |c| ("a".ord + ((r + c) % 15)).chr }.join }

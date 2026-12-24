@@ -12,7 +12,7 @@ class TestBiggerPixelsPixelateOnTheAdvance < Minitest::Test
   def test_a_size_written_in_the_program_shows_the_blocks_the_interpreter_shows
     three = VBlank.game("BIGBLOCKS", consoles: %i[gba]) do
       screen :bitmap, pixel_size: 2
-      size = var :size, 1
+      size = 1
       game_loop do
         (0...8).each { |n| fill_rect n * 15, 0, 15, screen_height, n.even? ? :red : :cyan }
         fill_rect 3, 5, 40, 20, :yellow
@@ -24,7 +24,7 @@ class TestBiggerPixelsPixelateOnTheAdvance < Minitest::Test
     end.program
     eight = VBlank.game("BIGBLOCKS", consoles: %i[gba]) do
       screen :bitmap, pixel_size: 2
-      size = var :size, 1
+      size = 1
       game_loop do
         (0...8).each { |n| fill_rect n * 15, 0, 15, screen_height, n.even? ? :red : :cyan }
         fill_rect 3, 5, 40, 20, :yellow
@@ -43,7 +43,7 @@ class TestBiggerPixelsPixelateOnTheAdvance < Minitest::Test
   def test_a_size_the_game_works_out_shows_the_blocks_the_interpreter_shows
     program = VBlank.game("BIGBLOCKS", consoles: %i[gba]) do
       screen :bitmap, pixel_size: 2
-      size = var :size, 1
+      size = 1
       game_loop do
         (0...8).each { |n| fill_rect n * 15, 0, 15, screen_height, n.even? ? :red : :cyan }
         fill_rect 3, 5, 40, 20, :yellow
@@ -62,8 +62,8 @@ class TestBiggerPixelsPixelateOnTheAdvance < Minitest::Test
   def test_a_pixelate_out_reaches_the_biggest_block_on_its_last_frame
     game = VBlank.game("BIGWALK", consoles: %i[gba]) do
       screen :bitmap, pixel_size: 2
-      pass = var :pass, 0
-      biggest_at = var :biggest_at, 0
+      pass = 0
+      biggest_at = 0
       game_loop do
         pass += 1
         clear_screen :white
@@ -80,7 +80,7 @@ class TestBiggerPixelsPixelateOnTheAdvance < Minitest::Test
   def test_a_size_written_in_the_program_past_the_biggest_is_a_friendly_error
     error = assert_raises(ArgumentError) { VBlank.game("BIGBLOCKS", consoles: %i[gba]) do
       screen :bitmap, pixel_size: 2
-      size = var :size, 1
+      size = 1
       game_loop do
         (0...8).each { |n| fill_rect n * 15, 0, 15, screen_height, n.even? ? :red : :cyan }
         fill_rect 3, 5, 40, 20, :yellow

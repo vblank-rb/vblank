@@ -16,6 +16,7 @@ module ClockOnTheAdvanceGames
     b = Builder.new
     b.instance_eval do
       now = clock
+      # `var`: the names are made while the game is built.
       readings = TIME.to_h { |name| [name, var(name, -1)] }
       game_loop do
         readings[:hour] = now.hour

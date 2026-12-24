@@ -43,7 +43,7 @@ class TestShapedNoteOnTheBlankOnTheAdvance < Minitest::Test
         back.scroll_each_row { |row| row % 8 }
         front.scroll_each_row { |row| -(row % 8) }
       end
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         buzz.play if pass == 9

@@ -44,7 +44,7 @@ class TestSoundAtCallOnABlankWokenDriver < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: rate
       music = songs :music, [tune]
-      count = var(:count, 0)
+      count = 0
       game_loop do
         count += 1
         music.play 0, now: true if count == 6
@@ -72,7 +72,7 @@ class TestSoundAtCallOnABlankWokenDriver < Minitest::Test
       sound_driver interrupts_per_second: rate, **settings
       music = songs :music, [tune]
       sfx = sound_effects :sfx, { hit: hit }
-      count = var(:count, 0)
+      count = 0
       music.play 0, now: true
       sfx.play :hit, now: true
       game_loop do

@@ -162,8 +162,8 @@ class TestSpotlightOutsideNothingOnTheAdvance < Minitest::Test
       tiles :set, "#" => :white_tile, "r" => :red_tile
       layer(:ground) { background :room, tiles: :set, map: ["#" * 32] * 32 }
       layer(:ground) { sprite :guy, at: [100, 76] } if with_sprite
-      mode = var :mode, 0
-      turn = var :turn, 0
+      mode = 0
+      turn = 0
       spotlight at: [120, 80], radius: 40, outside: :nothing
       scene(:title) do
         layer(:water) { background :pond, tiles: :set, map: ["r" * 4] * 4 }

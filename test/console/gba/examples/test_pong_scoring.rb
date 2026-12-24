@@ -31,14 +31,16 @@ class TestPongScoring < Minitest::Test
   private def run_rally(ball_x:, ball_dx:, ball_row:, player_paddle_y:, cpu_paddle_y:, frames:)
     builder = VBlank.game("CONVERTED", consoles: %i[gba]) do
       screen :bitmap
+      # `var`: kept under a name other than its local's.
       bx     = var :ball_x, ball_x
-      by     = var :ball_y, ball_row
+      by     = ball_row
+      # `var`: kept under a name other than its local's.
       bdx    = var :ball_dx, ball_dx
-      ppad   = var :player_y, player_paddle_y
-      cpad   = var :cpu_y, cpu_paddle_y
-      pscore = var :player_score, 0
-      cscore = var :cpu_score, 0
-      fc     = var :frame, 0
+      ppad   = player_paddle_y
+      cpad   = cpu_paddle_y
+      player_score = 0
+      cpu_score = 0
+      fc     = 0
 
       game_loop do
         bx += bdx
@@ -53,11 +55,11 @@ class TestPongScoring < Minitest::Test
 
         # Off an edge: score and stop, so the count is exactly what happened.
         if bx <= 0
-          cscore += 1
+          cpu_score += 1
           halt
         end
         if bx >= SCREEN_W
-          pscore += 1
+          player_score += 1
           halt
         end
 

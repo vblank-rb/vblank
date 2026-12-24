@@ -26,7 +26,7 @@ class TestPackSlotViewsOnTheAdvance < Minitest::Test
   private def turning
     lambda do |layer|
       layer.turns_around(*PIVOT, map_point: MIDDLE).scale(2.0)
-      spin = var :spin, 0
+      spin = 0
       game_loop do
         spin += 11
         layer.rotate! spin

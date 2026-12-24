@@ -76,6 +76,7 @@ class TestPixelateOnTheAdvance < Minitest::Test
   def test_a_size_that_holds_a_fraction_is_its_whole_part
     seen = ->(run) { (0...32).map { |x| game_player.run(run, frames: 3).screen.pixel(x, 9) } }
     worked_out = tiled_room do
+      # `var`: no loop to write it in, and a plain number would be a constant.
       grown = var :grown, 4.5
       pixelate grown
     end
@@ -117,6 +118,7 @@ class TestPixelateOnTheAdvance < Minitest::Test
   def test_a_size_the_game_works_out_is_held_to_the_sizes_there_are
     worked_out = lambda do |start|
       tiled_room do
+        # `var`: nothing writes it, and a plain number would be a constant.
         size = var :size, start
         pixelate size
       end
@@ -572,7 +574,7 @@ class TestPixelateOnTheAdvance < Minitest::Test
       screen :tiled
       instance_exec(&ROOM_TILES)
       background(:room, tiles: :set, map: ROOM).scroll_to 5, 3
-      blocks = var :blocks, 1
+      blocks = 1
       game_loop do
         blocks += (16 - blocks).clamp(-2, 2)
         pixelate blocks
@@ -586,8 +588,8 @@ class TestPixelateOnTheAdvance < Minitest::Test
   # a painted title handing over to a game drawn from tiles is in blocks on both.
   def test_blocks_outlast_a_change_of_screen
     handover = program do
-      state = var :state, 0
-      ticks = var :ticks, 0
+      state = 0
+      ticks = 0
       scene :title do
         screen :bitmap
         clear_screen :black

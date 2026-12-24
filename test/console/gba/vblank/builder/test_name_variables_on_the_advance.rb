@@ -38,7 +38,7 @@ module NameVariablesOnTheAdvanceGames
       tiles :blue_set, "#" => :blue_art
       map = Array.new(20) { "#" * 30 }
       background :world, tiles: :red_set, map: map
-      mode = var :mode, :title
+      mode = :title
       b = self
       b.scene :title do
         background :backdrop, tiles: :blue_set, map: map

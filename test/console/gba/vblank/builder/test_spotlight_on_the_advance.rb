@@ -66,7 +66,7 @@ class TestSpotlightOnTheAdvance < Minitest::Test
   # as the game runs, it is worked out again before the next one.
   def test_a_light_the_game_moves_is_drawn_where_it_went
     moving = lit_room(radius: 20) do |light|
-      step = var :step, 0
+      step = 0
       once_a_frame do
         step += 1
         light.move_to 40 + step * 10, 30 + step * 5
@@ -200,8 +200,8 @@ class TestSpotlightOnTheAdvance < Minitest::Test
       tiles :set, "#" => :white_tile, "r" => :red_tile
       layer(:ground) { background :room, tiles: :set, map: ["#" * 32] * 32 }
       layer(:ground) { sprite :guy, at: [100, 76] } if with_sprite
-      mode = var :mode, back ? 1 : 0
-      turn = var :turn, 0
+      mode = back ? 1 : 0
+      turn = 0
       spotlight at: [120, 80], radius: 40, dark: 100
       scene(:title) do
         if title == :water
@@ -292,8 +292,8 @@ class TestSpotlightOnTheAdvance < Minitest::Test
       image(:red_tile, "#" => :red) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :white_tile, "r" => :red_tile
       layer(:ground) { background :room, tiles: :set, map: ["#" * 32] * 32 }
-      mode = var :mode, 1
-      turn = var :turn, 0
+      mode = 1
+      turn = 0
       spotlight at: [120, 80], radius: 40, dark: 100
       scene(:title) { layer(:water, transparency: 50) { background :pond, tiles: :set, map: ["r" * 32] * 32 } }
       scene(:playing) {}

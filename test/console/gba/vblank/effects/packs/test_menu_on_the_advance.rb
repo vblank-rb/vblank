@@ -100,6 +100,7 @@ class TestMenuOnTheAdvance < Minitest::Test
   # in a three-row walk it often does.
   private def counting_moves(repeat_every:)
     menu_program(repeat_every: repeat_every) do |m|
+      # `var`: declared inside the game loop, where a plain number would start again each pass.
       chose = var :chose, 0
       chose += 1 if m.moved
     end

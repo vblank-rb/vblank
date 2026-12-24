@@ -32,7 +32,7 @@ class TestGlidingNotesOnTheAdvance < Minitest::Test
         end
       end
       play_song :tune
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music_volume 50 if volume_at && pass == volume_at
@@ -52,7 +52,7 @@ class TestGlidingNotesOnTheAdvance < Minitest::Test
       enable_sound
       instrument :tone, pcm: (0...4000).map { |n| ((n % 23) * 9) - 100 }, rate: 8000, note: :C4
       sfx = sound_effects :sfx, { bend: Score.new(parts: [Score::Part.new(plays: :tone, notes: notes)], tempo: 150, ticks_per_beat: 4) }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         sfx.play :bend if pass == 2

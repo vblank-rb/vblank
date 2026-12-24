@@ -64,8 +64,8 @@ class TestTileRunsOnTheAdvance < Minitest::Test
       canvas = list :canvas, capacity: 64, width: :byte
       repeat(64) { canvas.push 0 }
       box = tiles :box, from: canvas, count: 2, colors: :ink
-      state = var :state, 0
-      frame = var :frame, 0
+      state = 0
+      frame = 0
       scene(:house) do
         background :house_box, tiles: :box, map: [[1, 2]]
         if frame == 2
@@ -151,7 +151,7 @@ class TestTileRunsOnTheAdvance < Minitest::Test
       repeat(64) { canvas.push 0 }
       box = tiles :box, from: canvas, count: 2, colors: :ink
       background :top_box, tiles: :box, map: [[1, 2]]
-      state = var :state, 0
+      state = 0
       frame = 0
       scene(:house) { state = 1 if frame == 3 }
       scene(:shop) do

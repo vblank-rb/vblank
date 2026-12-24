@@ -34,7 +34,7 @@ class TestRowRequestBesideTheMixOnTheAdvance < Minitest::Test
       instrument :piano, from: VBlank.root.join("examples/assets/piano.wav").to_s, note: :C4, holds_from: 0.3
       sfx = sound_effects :sfx, { blip: blip }
       buzz = sample :buzz, pcm: MusicFadeGame::BUZZ, rate: 8192
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         sfx.play :blip, sent_after_rows: row if pass == 4 || pass == 20

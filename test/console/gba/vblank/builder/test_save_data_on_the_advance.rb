@@ -72,6 +72,7 @@ module SaveDataOnTheAdvanceGames
   private def version(settings: %i[speed], order: %i[settings file], copies: 2, extra: {})
     built do
       screen :tiled, backdrop: :black
+      # `var`: the numbers are held in a Hash and written through it.
       state = { speed: var(:speed, 1), volume: var(:volume, 5), hearts: var(:hearts, 3) }
       state = state.merge(extra.to_h { |name, capacity| [name, list(name, capacity: capacity, width: :byte)] })
       declare = {
@@ -111,13 +112,14 @@ module SaveDataOnTheAdvanceGames
   private def journal_kept_as(record)
     built do
       screen :tiled, backdrop: :black
-      speed = var :speed, 1
+      speed = 1
       journal = list :journal, capacity: 12_000, width: :byte
       save_data(:settings) { keep speed }
       pages = save_data(record) { keep journal }
       was_empty = 0
       first_page = 0
       game_loop do
+        speed += 1 if pressed(:select) # a write, so that speed is a number the game keeps
         if pressed(:a)
           journal.push 9
           pages[0].save

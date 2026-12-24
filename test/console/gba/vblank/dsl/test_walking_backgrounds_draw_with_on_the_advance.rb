@@ -38,8 +38,8 @@ class TestWalkingBackgroundsDrawWithOnTheAdvance < Minitest::Test
                                    map: { shrine: { hall: left }, clearing: { glade: left_clearing } }
       scenery = background :scenery, tiles: { shrine: :scenery_shrine, clearing: :scenery_clearing },
                                      map: { shrine: { arch: right }, clearing: { trees: right } }
-      tick = var :tick, 0
-      room = var :room, 0
+      tick = 0
+      room = 0
       game_loop do
         tick += 1
         room = 1 if tick == 3
@@ -90,8 +90,8 @@ class TestWalkingBackgroundsDrawWithOnTheAdvance < Minitest::Test
       scenery = background :scenery, tiles: { shrine: :scenery_shrine, clearing: :scenery_clearing },
                                      map: { shrine: { arch: right }, clearing: { trees: right } }
       tint :blue, 40
-      tick = var :tick, 0
-      room = var :room, 0
+      tick = 0
+      room = 0
       game_loop do
         tick += 1
         if tick == 2
@@ -139,8 +139,8 @@ class TestWalkingBackgroundsDrawWithOnTheAdvance < Minitest::Test
       grid = Array.new(20) { "#" * 30 }
       ground = background :ground, tiles: { field: :field_tiles, house: :house_tiles },
                                    map: { field: { meadow: meadow }, house: { hall: grid } }
-      tick = var :tick, 0
-      room = var :room, 0
+      tick = 0
+      room = 0
       game_loop do
         tick += 1
         room = 1 if tick == 3

@@ -39,7 +39,7 @@ class TestRowBendOnTheAdvance < Minitest::Test
       image(:boat, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :stripes, "#" => :bar
       ripple = table :ripple, (0...64).map { |i| (Math.sin(i * 2 * Math::PI / 64) * 3).round }
-      phase = var :phase, 0
+      phase = 0
       layers.times do |i|
         water = background :"water#{i}", tiles: :stripes, map: Array.new(20) { "#" * 30 }
         water.scroll_each_row { |row| ripple[(row - phase + (i * 7)) % 64] }
@@ -154,8 +154,8 @@ class TestRowBendOnTheAdvance < Minitest::Test
         sky = background name, tiles: :stripes, map: Array.new(20) { "#" * 30 }
         sky.scroll_each_row { |row| (row + (i * 3)) % 5 }
       end
-      state = var :state, 0
-      passes = var :passes, 0
+      state = 0
+      passes = 0
       sea = scene RowBendSeaScene
       shore = scene RowBendShoreScene, true
       game_loop do

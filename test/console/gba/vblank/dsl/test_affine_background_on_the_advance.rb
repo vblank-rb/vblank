@@ -310,6 +310,7 @@ class TestAffineBackgroundOnTheAdvance < Minitest::Test
       screen :rotozoom
       image :white, "#" => :white do "########\n" * 8 end
       tiles :t, "#" => :white
+      # `var`: read by its name, and nothing writes it.
       var :state, 0
       scene :title do
         board = background(:board, tiles: :t, map: map).turns_around(40, 80).scale(4.0)

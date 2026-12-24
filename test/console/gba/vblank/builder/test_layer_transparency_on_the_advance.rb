@@ -200,7 +200,7 @@ class TestLayerTransparencyOnTheAdvance < Minitest::Test
       tiles :frontset, "#" => :front
       layers :deep, :glass
       layer(:deep) { background :floor, tiles: :backset, map: Array.new(20) { "#" * 30 } }
-      clear = var :clear, 100
+      clear = 100
       layer(:glass, transparency: worked_out ? 100 - (100 - clear) : clear) do
         background :pane, tiles: :frontset, map: Array.new(20) { "#" * 20 }
       end
@@ -450,7 +450,7 @@ class TestLayerTransparencyOnTheAdvance < Minitest::Test
       image(:dim_pane, "#" => rgb(16, 8, 2)) { tile }
       tiles :floors, "d" => :dim_floor
       tiles :panes, "d" => :dim_pane
-      where = var :where, first == :title ? 0 : 1
+      where = first == :title ? 0 : 1
       pass = 0
       layers :ground, :mist
       scene :title do
@@ -490,7 +490,7 @@ class TestLayerTransparencyOnTheAdvance < Minitest::Test
       tiles :frontset, "#" => :front
       full = Array.new(20) { "#" * 30 }
       layers :deep, :mist, :fog, :walkers
-      where = var :where, title ? 2 : 0
+      where = title ? 2 : 0
       pass = 0
       if title
         scene :title do
@@ -802,7 +802,7 @@ class TestLayerTransparencyOnTheAdvance < Minitest::Test
       when :declared
         bars.call
         layer(:glass) { sprite :ghost, at: [100, 16] }
-        game_loop {}
+        game_loop { depth += 1 if pressed(:a) } # a write, so that depth is a number the game keeps
       when :pool
         bars.call
         ghosts = layer(:glass) { pool :ghosts, x: 0, y: 0, capacity: 2, image: :ghost }
@@ -815,17 +815,18 @@ class TestLayerTransparencyOnTheAdvance < Minitest::Test
       when :showing
         bars.call
         ghost = layer(:front) { sprite :ghost, at: [100, 16] }
-        depth = var :depth, 0
+        depth = 0
         game_loop { ghost.put_in_layer %i[front glass], showing: depth }
       when :scene_sprite
         bars.call
         scene(:haunted) { layer(:glass) { sprite :ghost, at: [100, 16] } }
+        # `var`: read by its name, and nothing writes it.
         var :where, 0
         game_loop { call({ 0 => :haunted }, number: :where) }
       when :other_scene
         scene(:barred, &bars)
         scene(:haunted) { layer(:glass) { sprite :ghost, at: [100, 16] } }
-        where = var :where, 0
+        where = 0
         game_loop do
           where += (1 - where).clamp(-1, 1)
           call({ 0 => :barred, 1 => :haunted }, number: :where)

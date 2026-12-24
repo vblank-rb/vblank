@@ -38,8 +38,8 @@ module SceneBackgroundsOnTheAdvanceGames
       background :world, tiles: :red_set, map: map
       scene(:menu) { background :backdrop, tiles: :blue_set, map: map }
       scene(:walk) { nil }
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       game_loop do
         tick += 1
         state = 1 if tick > SWITCH_AT
@@ -90,8 +90,8 @@ class TestSceneBackgroundsOnTheAdvance < Minitest::Test
       map = Array.new(20) { "#" * 30 }
       scene(:one) { per_scene.times { |i| background :"one_#{i}", tiles: :red_set, map: map } }
       scene(:two) { per_scene.times { |i| background :"two_#{i}", tiles: :blue_set, map: map } }
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       game_loop do
         tick += 1
         state = 1 if tick > SWITCH_AT
@@ -133,8 +133,8 @@ class TestSceneBackgroundsOnTheAdvance < Minitest::Test
       background :backdrop, tiles: :green_set, map: full
       scene(:one) { per_scene.times { |i| background :"one_#{i}", tiles: :red_set, map: spotty } }
       scene(:two) { per_scene.times { |i| background :"two_#{i}", tiles: :blue_set, map: spotty } }
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       game_loop do
         tick += 1
         state = 1 if tick > SWITCH_AT
@@ -174,8 +174,8 @@ class TestSceneBackgroundsOnTheAdvance < Minitest::Test
       background :backdrop, tiles: :green_set, map: full
       scene(:one) { first.times { |i| background :"one_#{i}", tiles: :red_set, map: column.call(i) } }
       scene(:two) { second.times { |i| background :"two_#{i}", tiles: :blue_set, map: column.call(i) } }
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       game_loop do
         tick += 1
         state = 1 if tick > SWITCH_AT
@@ -209,8 +209,8 @@ class TestSceneBackgroundsOnTheAdvance < Minitest::Test
       full = Array.new(20) { "#" * 30 }
       scene(:one) { first.times { |i| background :"one_#{i}", tiles: :red_set, map: full } }
       scene(:two) { second.times { |i| background :"two_#{i}", tiles: :blue_set, map: spotty } }
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       game_loop do
         tick += 1
         state = 1 if tick > SWITCH_AT
@@ -261,7 +261,7 @@ class TestSceneBackgroundsOnTheAdvance < Minitest::Test
       # shows says the whole stack landed.
       spotty = Array.new(20) { |r| (0...30).map { |c| (r + c).even? ? "#" : " " }.join }
       layers :rays, :name, :sword, :ground, :scenery, :panel, :letters
-      ratio = var :ratio, 1.0
+      ratio = 1.0
 
       scene :title do
         layer(:rays) { background :rays, tiles: :ground, map: full }
@@ -276,9 +276,10 @@ class TestSceneBackgroundsOnTheAdvance < Minitest::Test
         layer(:letters) { background :letters, tiles: :letters, map: spotty }
       end
 
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       game_loop do
+        ratio += 1 if pressed(:a) # a write, so that ratio is a number the game keeps
         tick += 1
         state = 1 if tick > SWITCH_AT
         call({ 0 => :title, 1 => :play }, number: :state)
@@ -325,8 +326,8 @@ class TestSceneBackgroundsOnTheAdvance < Minitest::Test
 
       layer(:back) { background :back, tiles: :every, map: Array.new(20) { DIGIT_ROW } }
 
-      state = var :state, 0
-      waiting = var :waiting, SWITCH_AT
+      state = 0
+      waiting = SWITCH_AT
 
       scene :first do
         waiting -= 1
@@ -372,8 +373,8 @@ class TestSceneBackgroundsOnTheAdvance < Minitest::Test
       tiles :every, (0...16).to_h { |n| [n.to_s(16), :"art_#{n}"] }
       layers :ground, :scenery, :panel
 
-      state = var :state, 0
-      waiting = var :waiting, SWITCH_AT
+      state = 0
+      waiting = SWITCH_AT
 
       # Nothing but the countdown: no background, no sprite, no word of text.
       scene :title do
@@ -493,8 +494,8 @@ class TestSceneBackgroundsOnTheAdvance < Minitest::Test
       map = Array.new(64) { "#" * 64 }
       scene(:one) { 4.times { |i| background :"one_#{i}", tiles: :red_set, map: map } }
       scene(:two) { 4.times { |i| background :"two_#{i}", tiles: :blue_set, map: map } }
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       game_loop do
         tick += 1
         state = 1 if tick > SECOND_SCENE_AT
@@ -526,8 +527,8 @@ class TestSceneBackgroundsOnTheAdvance < Minitest::Test
       tiles :floor_tiles, "#" => :floor
       tiles :sky_tiles, "#" => :sky_blue, "o" => :sky_yellow
       grid = Array.new(20) { "#" * 30 }
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:one) do
         background :sky, tiles: :sky_tiles, map: ["#o" * 15] + ([" " * 30] * 19)
         background :ground, tiles: :floor_tiles, map: [" " * 30] + grid.drop(1)

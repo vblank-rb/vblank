@@ -19,7 +19,7 @@ class TestDrawColumnAtTearFreeOnTheAdvance < Minitest::Test
       screen :bitmap, tear_free: tear_free
       image :bars, width: 2, height: 4, data: BARS
       image(:ghost, "." => :transparent, "W" => :white) { "W\n.\n.\nW\n" }
-      at = var :at, 0
+      at = 0
       game_loop do
         # Repainted every pass, because this screen has two pages and the loop draws on
         # whichever one is hidden — a clear above the loop would paint only one of them.

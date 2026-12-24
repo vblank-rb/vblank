@@ -22,7 +22,7 @@ class TestScreenBackdropListOnTheAdvance < Minitest::Test
       colors :lit, [BLUE, :white]
       screen :tiled, backdrop: :screen_colors
       ScreenBackdropGames.declare_corner_tile(self)
-      state = var :state, 0
+      state = 0
       tick = 0
       scene(:title) { background :title, tiles: :corner_set, map: ["c"] }
       scene(:turn) do

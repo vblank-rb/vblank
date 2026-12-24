@@ -27,7 +27,7 @@ class TestInstrumentOnTheAdvance < Minitest::Test
     b.instance_eval do
       screen :bitmap
       piano = instrument :piano, pcm: [40, -40] * 2000, rate: 8000, note: :C4 # ~0.5s, lasts a while
-      counter = var(:__f, 0)
+      counter = 0
       game_loop do
         wait_vblank
         piano.play(:C4) if pressed(:a)

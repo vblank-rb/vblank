@@ -19,7 +19,7 @@ class TestBackgroundSwitch < Minitest::Test
       image(:red_tile, "#" => :red) { (["#" * 8] * 8).join("\n") }
       tiles :sky_set, "#" => :green_tile
       tiles :front_set, "#" => :red_tile
-      passes = var :passes, 0
+      passes = 0
       layers :back, :front
       layer(:back) { background :sky, tiles: :sky_set, map: Array.new(32) { "#" * 32 } }
       layer :front do
@@ -49,7 +49,7 @@ class TestBackgroundSwitch < Minitest::Test
       image(:red_tile, "#" => :red) { (["#" * 8] * 8).join("\n") }
       tiles :front_set, "#" => :red_tile
       sword = background :sword, tiles: :front_set, map: Array.new(16) { "#" * 16 }
-      state = var :state, 0
+      state = 0
       tick = 0
       scene(:field) { state = 1 if tick == 5 }
       scene(:painted) do
@@ -81,7 +81,7 @@ class TestBackgroundSwitch < Minitest::Test
       image(:tile, "#" => :red) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :tile
       sword = background :sword, tiles: :set, map: ["#" * 8]
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         passes += 1
         spotlight at: [120, 80], radius: 40, dark: 100

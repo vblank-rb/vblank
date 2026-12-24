@@ -15,7 +15,7 @@ class TestRedrawOnChangeOnTheAdvance < Minitest::Test
     b.instance_eval do
       screen :bitmap, tear_free: true
       clear_screen :black
-      n = var :n, 0
+      n = 0
       game_loop do
         n += 1
         draw_rect_at 10, 10, 20, 20, :red if n == 2

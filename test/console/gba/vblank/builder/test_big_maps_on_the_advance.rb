@@ -60,10 +60,10 @@ class TestBigMapsOnTheAdvance < Minitest::Test
       tiles :wilds, "r" => :moss, "g" => :sand, "b" => :b, "w" => :w
       tiles :arches, "r" => :arch, "g" => :post, "b" => :arch, "w" => :post
       tiles :trees, "r" => :bush, "g" => :vine, "b" => :bush, "w" => :vine
-      pass = var :pass, 0
-      room = var :room, 0
-      x = var :view_x, 16
-      y = var :view_y, 8
+      pass = 0
+      room = 0
+      x = 16
+      y = 8
       tint :blue, 20 if tinted
       declare = lambda do
         [background(:ground, tiles: { shrine: :ground, wilds: :wilds },
@@ -92,7 +92,7 @@ class TestBigMapsOnTheAdvance < Minitest::Test
         scenery.scroll_to x, y
       end
       if scene
-        state = var :state, 0
+        state = 0
         scene(:title) { state = 1 if pass == 3 }
         scene(:playing, **scene) { play.call(*declare.call) }
         game_loop do

@@ -35,7 +35,7 @@ class TestStillFramesOnTheAdvance < Minitest::Test
   def test_a_tint_begun_on_a_still_screen_shows
     prog = still_game do
       field = background :field, tiles: :set, map: RED_FIELD
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         field.scroll_to(*SCROLL)
         tick += 1
@@ -49,7 +49,7 @@ class TestStillFramesOnTheAdvance < Minitest::Test
   def test_a_tint_that_lifts_on_a_still_screen_shows_the_picture_again
     prog = still_game do
       field = background :field, tiles: :set, map: RED_FIELD
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         field.scroll_to(*SCROLL)
         tick += 1
@@ -67,8 +67,8 @@ class TestStillFramesOnTheAdvance < Minitest::Test
   # moved to ask for the picture.
   def test_a_scene_coming_back_on_a_still_screen_shows_a_background_nobody_scrolls_again
     prog = still_game do
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:bare) {}
       scene(:covered) do
         background(:below, tiles: :set, map: RED_FIELD).scroll_to(*SCROLL)
@@ -90,8 +90,8 @@ class TestStillFramesOnTheAdvance < Minitest::Test
   # wherever nothing is drawn is now the scene's.
   def test_a_scenes_own_backdrop_on_a_still_screen_shows
     prog = still_game do
-      state = var :state, 1
-      tick = var :tick, 0
+      state = 1
+      tick = 0
       scene(:sky) { screen :tiled, backdrop: :blue }
       scene(:covered) { background(:cover, tiles: :set, map: RED_FIELD).scroll_to(*SCROLL) }
       game_loop do
@@ -116,7 +116,7 @@ class TestStillFramesOnTheAdvance < Minitest::Test
       field = nil
       layer(:world) { field = background :field, tiles: :set, map: RED_FIELD }
       layer(:actors) { sprite :ball, at: [120, 90] }
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         field.scroll_to(*SCROLL)
         tick += 1
@@ -139,7 +139,7 @@ class TestStillFramesOnTheAdvance < Minitest::Test
       field = nil
       layer(:world) { field = background :field, tiles: :set, map: RED_FIELD }
       layer(:actors) { sprite :ball, at: [120, 90] }
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         field.scroll_to(*SCROLL)
         tick += 1
@@ -172,7 +172,7 @@ class TestStillFramesOnTheAdvance < Minitest::Test
       field = nil
       layer(:world) { field = background :field, tiles: :set, map: RED_FIELD }
       layer(:actors) { sprite :ball, at: [120, 90] }
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         field.scroll_to(*SCROLL)
         tick += 1
@@ -192,12 +192,12 @@ class TestStillFramesOnTheAdvance < Minitest::Test
       image(:blue_art, "#" => :blue) { SOLID_TILE }
       tiles :red_set, "#" => :red_art
       tiles :blue_set, "#" => :blue_art
-      amount = var :amount, from
+      amount = from
       deep = nil
       glass = nil
       layer(:deep) { deep = background :deep, tiles: :red_set, map: RED_FIELD }
       layer(:glass, transparency: amount) { glass = background :glass, tiles: :blue_set, map: RED_FIELD }
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         deep.scroll_to(*SCROLL)
         glass.scroll_to(*SCROLL)
@@ -236,7 +236,7 @@ class TestStillFramesOnTheAdvance < Minitest::Test
     prog = still_game do
       field = background :field, tiles: :set, map: RED_FIELD
       turner = background :turner, tiles: :set, map: STRIPES
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         field.scroll_to(*SCROLL)
         tick += 1
@@ -250,7 +250,7 @@ class TestStillFramesOnTheAdvance < Minitest::Test
   def test_a_picture_put_into_blocks_on_a_still_screen_shows
     prog = still_game do
       field = background :field, tiles: :set, map: CHECKERS
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         field.scroll_to(*SCROLL)
         tick += 1
@@ -267,8 +267,8 @@ class TestStillFramesOnTheAdvance < Minitest::Test
   # A new backdrop with no scenery up is laid straight over the whole picture, sprites and all.
   def test_a_scene_changing_the_backdrop_keeps_a_still_sprite
     prog = still_game do
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:first) { screen :tiled, backdrop: :black }
       scene(:second) { screen :tiled, backdrop: :blue }
       scene(:never) { background(:cover, tiles: :set, map: RED_FIELD).scroll_to(*SCROLL) }
@@ -289,8 +289,8 @@ class TestStillFramesOnTheAdvance < Minitest::Test
     prog = still_game do |ball|
       ball.hide
       field = background :field, tiles: :set, map: COLUMNS
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:covered) { background(:cover, tiles: :set, map: RED_FIELD) }
       scene(:bare) {}
       game_loop do

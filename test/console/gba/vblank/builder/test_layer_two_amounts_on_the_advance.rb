@@ -46,8 +46,8 @@ module LayerTwoAmountsGames
       tiles :windows, "#" => :window
       full = Array.new(20) { "#" * 30 }
       layers :back, :rays, :window
-      glow = var :glow, 0
-      where = var :where, 0
+      glow = 0
+      where = 0
       scene :title do
         layer(:back) { background :forest, tiles: :forests, map: full }
         layer(:rays, shows: 57 - glow, shows_behind: 57 + glow) { background :ray, tiles: :rays, map: full }
@@ -130,7 +130,7 @@ class TestLayerTwoAmountsOnTheAdvance < Minitest::Test
       image(:dim_pane, "#" => rgb(16, 8, 2)) { tile }
       tiles :floors, "d" => :dim_floor
       tiles :panes, "d" => :dim_pane
-      step = var :step, 0
+      step = 0
       layers :deep, :glass
       layer(:deep) { background :floor, tiles: :floors, map: Array.new(20) { "d" * 30 } }
       # 9 and 9 sixteenths at step 0, then one sixteenth less of the pane and one more of
@@ -164,8 +164,8 @@ class TestLayerTwoAmountsOnTheAdvance < Minitest::Test
       image(:walker, "#" => :red) { tile }
       tiles :floors, "d" => :dim_floor
       tiles :panes, "d" => :dim_pane
-      step = var :step, 0
-      pass = var :pass, 0
+      step = 0
+      pass = 0
       layers :ground, :mist, :walkers
       layer(:ground) { background :floor, tiles: :floors, map: Array.new(20) { "d" * 30 } }
       layer(:mist, shows: 57 - (step * 6), shows_behind: 57 + (step * 6)) do

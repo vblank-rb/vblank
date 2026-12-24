@@ -27,7 +27,7 @@ module SpriteDrawsWithOnTheAdvanceGames
       image :ship, width: 8, height: 8, data: SHIP, colors: OWN
       names = (1..15).map { |n| colors :"pulse#{n}", [:magenta, VBlank::Graphics::Color.rgb(n * 2, 31 - n, n), :white] }
       ship = sprite :ship, at: [40, 40]
-      step = var :step, -1
+      step = -1
       game_loop do
         ship.draw_with names, showing: step
         step += 1
@@ -119,6 +119,7 @@ class TestSpriteDrawsWithOnTheAdvance < Minitest::Test
     builder.instance_eval do
       screen :tiled
       image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+      # `var`: the colors are picked by a number the game keeps, and nothing writes it.
       step = var :step, PICKED
       %i[one two].each do |scene_name|
         scene(scene_name) do
@@ -127,8 +128,8 @@ class TestSpriteDrawsWithOnTheAdvance < Minitest::Test
           ship.draw_with names, showing: step
         end
       end
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       game_loop do
         tick += 1
         state = 1 if tick > SECOND_SCENE_AT
@@ -163,6 +164,7 @@ class TestSpriteDrawsWithOnTheAdvance < Minitest::Test
       image :ship, width: 8, height: 8, data: SHIP, colors: OWN
       image :badge, width: 8, height: 8, data: Array.new(64, :blue), colors: %i[transparent blue]
       sprite :badge, at: [100, 40]
+      # `var`: the colors are picked by a number the game keeps, and nothing writes it.
       step = var :step, PICKED
       %i[one two].each do |scene_name|
         scene(scene_name) do
@@ -171,8 +173,8 @@ class TestSpriteDrawsWithOnTheAdvance < Minitest::Test
           ship.draw_with names, showing: step
         end
       end
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       game_loop do
         tint :red, 50
         tick += 1

@@ -36,7 +36,9 @@ class TestSpriteLayerChoiceOnTheAdvance < Minitest::Test
       tiles :floors, "#" => :floor
       tiles :arches, "#" => :arch
       layers :stairs, :ground, :walking, :scenery, :upper
+      # `var`: read by its name, and nothing writes it.
       var :mode, 1
+      # `var`: nothing writes it, and a plain number would be a constant.
       depth = var :floor, floor
 
       scene(:title) { layer(:upper) { draw_text "HI", 8, 8, :white } }
@@ -72,7 +74,9 @@ class TestSpriteLayerChoiceOnTheAdvance < Minitest::Test
       tiles :floors, "#" => :floor
       tiles :arches, "#" => :arch
       layers :stairs, :ground, :walking, :scenery, :upper
+      # `var`: read by its name, and nothing writes it.
       var :mode, mode
+      # `var`: nothing writes it, and a plain number would be a constant.
       depth = var :floor, WALKING
       hero = layer(:upper) { sprite :guy, at: [96, 64] }
 
