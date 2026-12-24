@@ -45,8 +45,10 @@ module VBlank
           # --- building, the screen and settings ---
           screen: works("`screen :tiled` and `screen :bitmap` work. A Genesis has no painted screen, so a " \
                         "painted (bitmap) screen is made of tiles internally, which holds fifteen colours " \
-                        "and black: a game that paints more is refused. `tear_free: true` keeps one " \
-                        "picture, because the picture is copied to the console whole before it shows. " \
+                        "and black: a game that paints more is refused. `tear_free: true` changes nothing: " \
+                        "there is one picture, and what changed in it is copied to the console between " \
+                        "frames. A change to most of the screen takes several of those copies, and shows " \
+                        "from the top down (see `redraw_on_change`). " \
                         "A backdrop that follows a list of colours (`backdrop:` names a list) works: where " \
                         "the backdrop is a colour the list keeps in its own list of sixteen, the console " \
                         "shows it from there, and otherwise its colour is copied in with the list's. " \
