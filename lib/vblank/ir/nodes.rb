@@ -1340,6 +1340,16 @@ module VBlank
         kind :if
         category :control
         operands cond: :value, else: :branch
+
+        # :rub_out or :draw where this is one statement of the repaint of every sprite painted into
+        # the picture, at a frame boundary (Builder::Sprites#finalize_sprite_repaints), and nil
+        # otherwise. A backend that keeps watch on its picture can leave that repaint out where it
+        # would give the picture that is there already: the whole screen is painted, nothing has
+        # painted, kept or put back a patch since the last repaint of the whole screen, and each
+        # sprite is where it was, showing the same picture.
+        attr_accessor :sprite_repaint
+
+        def copy = super.tap { |made| made.sprite_repaint = sprite_repaint }
       end
 
       class Int

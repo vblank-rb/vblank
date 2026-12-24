@@ -64,7 +64,8 @@ module VBlank
               PaintDoubled.reserve(memory, band: c.shown_band,
                                            behind: PaintDoubledSend.behind_for?(band: c.shown_band, dims: c.dims, mosaic: c.mosaic))
             elsif c.painted
-              Paint.reserve(memory, chip: c.chip?, text_layer: c.text_layer, turns: c.paint_turns)
+              Paint.reserve(memory, chip: c.chip?, text_layer: c.text_layer, turns: c.paint_turns,
+                                    watched: c.watches_picture)
             end
             SoundProgram.reserve_blank_path(memory) if c.sound_program && c.sound_timer
             Frame.reserve(memory, controllers: c.controllers, counts_players: c.counts_players)

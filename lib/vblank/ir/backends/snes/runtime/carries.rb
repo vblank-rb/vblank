@@ -46,6 +46,8 @@ module VBlank
           # pixels (`screen :bitmap, pixel_size: 2`), shown on Mode 7 (PaintDoubled) in place of Paint.
           # +boxes+ holds a background to a box the game moves (BackgroundBox).
           # +sprites_over_picture+ shows sprites over a painted screen (Paint, "sprites over the picture").
+          # +watches_picture+ notes where anything painted into the picture, so a repaint of the sprites
+          # painted into it can be left out where nothing changed (IR::Nodes::If#sprite_repaint).
           # +collides+ asks whether two sprites' drawn pixels touch (Collide), whose scratch takes 52
           # bytes of the direct page the game's busiest variables would otherwise have.
           # +effect_clock_step+ is what the sound effects' timer adds a frame, or nil for effects that
@@ -68,7 +70,8 @@ module VBlank
                                 :paint_turns, :third_layer, :chip_envelopes, :mosaic, :recorded_pans, :shown_band,
                                 :doubled, :boxes, :sprites_over_picture, :effect_clock_step, :effect_tempo_step,
                                 :effects_cut_notes, :note_fades, :effect_count_at_song_start, :tune_tempo_steps,
-                                :driver_habits, :sound_program, :sound_timer, :keeps_last, :sound_rows, :sound_calls) do
+                                :driver_habits, :sound_program, :sound_timer, :keeps_last, :sound_rows, :sound_calls,
+                                :watches_picture) do
             # What +program+ needs on +board+. The rest are what the build chose: +screen_colors+ and
             # +sprite_colors+ bring colours in by scene, +sprite_tiles+ and +background_tiles+ tiles.
             # +handover+ is what each of its scenes hands the next (SceneHandover) and +stacking+ how
@@ -124,7 +127,9 @@ module VBlank
                   sound_timer: sound_program && !SNES::Runtime::SoundProgram.timer_clock(program).nil?,
                   keeps_last: sound_program && IR::Tunes.keeps_last_request?(program),
                   sound_rows: (IR::Tunes.row_request_count(program).nonzero? if sound_program),
-                  sound_calls: sound_program && program.walk.any? { |node| IR::Tunes::ROW_REQUESTS.include?(node.kind) && node.at_call })
+                  sound_calls: sound_program && program.walk.any? { |node| IR::Tunes::ROW_REQUESTS.include?(node.kind) && node.at_call },
+                  watches_picture: board.name != :super_fx && !Lowering::Paint.doubled?(program) &&
+                                   program.walk.any? { |node| node.kind == :if && node.sprite_repaint })
             end
 
             # A Super FX on the board (Chip).

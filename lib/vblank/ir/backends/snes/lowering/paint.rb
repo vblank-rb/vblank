@@ -833,6 +833,98 @@ module VBlank
                               "screen. So the camera has nothing to move. To fix this, say " \
                               "`screen :tiled`, or paint a picture for the camera to move."
 
+            # The painted sprites' repaint (IR::Nodes::If#sprite_repaint): the statements side by
+            # side that rub every sprite out and draw each again, written from the first of them,
+            # which the others then leave out. Where each sprite is as it was last drawn and nothing
+            # has painted since, none of it runs: running it would give the picture that is there.
+            def emit_sprite_repaint(node)
+              around = node.parent.children
+              at = around.index { |each| each.equal?(node) }
+              return if at.positive? && repaint_statement?(around[at - 1])
+
+              statements = around.drop(at).take_while { |each| repaint_statement?(each) }
+              unless @memory.reserved?(Runtime::Paint::SPRITES_AS_DRAWN)
+                return statements.each { |each| emit_control_flow_statement(each) }
+              end
+
+              emit_repaint_unless_unchanged(statements)
+            end
+
+            def repaint_statement?(node) = node.kind == :if && !node.sprite_repaint.nil?
+
+            def emit_repaint_unless_unchanged(statements)
+              draws = statements.select { |each| each.sprite_repaint == :draw }
+              sprites = draws.map { |each| drawn_from(each) }
+              as_drawn = @memory[Runtime::Paint::SPRITES_AS_DRAWN]
+              again = fresh_label("repaint")
+              done = fresh_label("repainted")
+              @asm.lda(@asm.abs(as_drawn))
+              @asm.branch_long(:beq, again)
+              jump_if_painting_held(again) # a repaint held to part of the screen keeps less of each patch
+              sprites.each { |sprite| jump_if_sprite_changed(sprite, again) }
+              jump(done)
+              place_label(again)
+              statements.each { |each| emit_control_flow_statement(each) }
+              sprites.each do |sprite|
+                next unless sprite.pose
+
+                value(sprite.pose)
+                store(@drawn_poses.fetch(sprite.drawn))
+              end
+              jump_if_painting_held(done)
+              @asm.lda(1)
+              @asm.sta(@asm.abs(as_drawn))
+              place_label(done)
+            end
+
+            # Jump to +label+ where painting is held to part of the screen (`inside`).
+            def jump_if_painting_held(label)
+              @asm.lda(@asm.abs(@memory[Runtime::Paint::AREA] + Runtime::Paint::AREA_PART))
+              @asm.branch_long(:bne, label)
+            end
+
+            # The picture each painted sprite that has more than one was last repainted showing:
+            # one number a sprite, shared by every frame boundary, since each draws over what the
+            # last one drew. Kept before any routine is made (#keep_column_numbers says why).
+            def keep_drawn_poses
+              return unless @memory.reserved?(Runtime::Paint::SPRITES_AS_DRAWN)
+
+              draws = @program.walk.select { |node| node.kind == :if && node.sprite_repaint == :draw }
+              posed = draws.map { |draw| drawn_from(draw) }.select(&:pose).map(&:drawn).uniq
+              @drawn_poses = posed.to_h { |drawn| [drawn, keep_local(:drawn_pose)] }
+            end
+
+            # What one painted sprite is drawn from, as its +draw+ statement says: the test it is
+            # drawn on, where it is, where it was last drawn, the variable marking it drawn, and
+            # which of its pictures it shows (nil where it has one).
+            DrawnFrom = Data.define(:shown, :x, :y, :last_x, :last_y, :drawn, :pose)
+
+            def drawn_from(draw)
+              body = draw.children
+              across, down = body.select { |each| each.kind == :copy }
+              pose = body.find { |each| each.kind == :blit_pose }
+              DrawnFrom.new(shown: draw.cond, x: across.src, y: down.src, last_x: across.dest, last_y: down.dest,
+                            drawn: body.find { |each| each.kind == :set }.var, pose: pose&.index)
+            end
+
+            # Jump to +label+ where +sprite+ is not as it was last drawn: it is to be drawn and is
+            # not, is somewhere else, or shows another picture than the one last drawn; or it is
+            # drawn and is not to be.
+            def jump_if_sprite_changed(sprite, label)
+              hidden = fresh_label("sprite_hidden")
+              checked = fresh_label("sprite_checked")
+              drawn = Build.var_ref(sprite.drawn)
+              jump_unless(sprite.shown, hidden)
+              same = [[drawn, Build.int(1)], [Build.var_ref(sprite.x), Build.var_ref(sprite.last_x)],
+                      [Build.var_ref(sprite.y), Build.var_ref(sprite.last_y)]]
+              same << [sprite.pose, Build.var_ref(@drawn_poses.fetch(sprite.drawn))] if sprite.pose
+              same.each { |now, before| jump_unless(Build.binop(:==, now, before), label) }
+              jump(checked)
+              place_label(hidden)
+              jump_unless(Build.binop(:==, drawn, Build.int(0)), label)
+              place_label(checked)
+            end
+
             # Reference#exec_save_region and #exec_restore_region.
             def emit_save_region(node) = emit_patch("rt_paint_save", node)
             def emit_restore_region(node) = emit_patch("rt_paint_restore", node)

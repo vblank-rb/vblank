@@ -646,6 +646,7 @@ module VBlank
               generations = s.right_planes
               fresh = s.left_planes
               asm.label("rt_paint_mark")
+              Paint.emit_picture_changed(asm, memory)
               asm.lda(asm.direct(s.bottom))
               asm.dec
               3.times { asm.lsr }
@@ -776,6 +777,7 @@ module VBlank
               asm.rts
 
               asm.label("rt_paint_mark_now")
+              Paint.emit_picture_changed(asm, memory)
               # Texts on the layer it covers painted first (TextLayer).
               asm.jsr(asm.abs("rt_paint_layer_check_now")) if TextLayer.kept?(memory)
               # Painted at once, the screen is no longer what the last pass's log holds.

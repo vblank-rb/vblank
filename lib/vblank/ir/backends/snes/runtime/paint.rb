@@ -192,6 +192,8 @@ module VBlank
             CLEAR_TILE_COPY = "rt paint clear tile"
             # The map as the pass leaves it: a word for each of the screen's cells.
             MAP_COPY = "rt paint map"
+            # 1 while the picture is what a repaint of every sprite on it would leave.
+            SPRITES_AS_DRAWN = "rt paint sprites as drawn"
             # Whether the map, or the clear tile, changed since the last blank sent them.
             MAP_CHANGED = "rt paint map changed"
             CLEAR_CHANGED = "rt paint clear changed"
@@ -272,7 +274,8 @@ module VBlank
             # none, and what the painted screen keeps beside it goes with the rest of work RAM's far
             # places; on a plain one it goes in the last bank, after the copy.
             # +turns+ keeps room for a second picture to swap with (PaintTurns).
-            def reserve(memory, chip: false, text_layer: false, turns: false)
+            def reserve(memory, chip: false, text_layer: false, turns: false, watched: false)
+              memory.reserve(SPRITES_AS_DRAWN, 2) if watched
               memory.reserve_last_bank("rt paint copy", COPY_BYTES) unless chip
               # Far from the chip's own memory when the chip paints, else in the last bank.
               far = ->(name, bytes) { chip ? memory.reserve_far(name, bytes) : memory.reserve_last_bank(name, bytes) }
@@ -750,6 +753,15 @@ module VBlank
               asm.rts
             end
 
+            # Something is about to paint into the picture, or to keep or put back a patch of it,
+            # so a repaint of the sprites may no longer leave it as it is (IR::Nodes::If#sprite_repaint):
+            # noted where that repaint can be left out. A patch counts even where nothing is painted
+            # with it: one kept or put back while painting is held to part of the screen leaves the
+            # rest of the sprite as it was.
+            def emit_picture_changed(asm, memory)
+              asm.stz(asm.abs(memory[SPRITES_AS_DRAWN])) if memory.reserved?(SPRITES_AS_DRAWN)
+            end
+
             # rt_paint_row_start (JSR): A = where row +y+ of pixels starts in the copy, in its first
             # row of tiles: its row of tiles × 2048, and two bytes for each row of pixels down it.
             def emit_row_start(asm, s)
@@ -827,6 +839,7 @@ module VBlank
             def emit_clear(asm, memory, s, logged)
               dirty = memory[DIRTY]
               asm.label("rt_paint_clear")
+              emit_picture_changed(asm, memory)
               asm.jsr(asm.abs("rt_paint_take_area"))
               asm.lda(asm.direct(s.area_left))
               asm.ora(asm.direct(s.area_top))
@@ -1850,6 +1863,7 @@ module VBlank
             # inside the area, its own pixels alone — nothing if none was kept.
             def emit_patches(asm, memory, s, bank, logged)
               asm.label("rt_paint_save")
+              emit_picture_changed(asm, memory)
               asm.jsr(asm.abs("rt_repeat_at_once")) if RepeatLog.kept?(memory) # it reads the screen
               asm.jsr(asm.abs("rt_paint_patch_start"))
               asm.branch_long(:bcc, "rt_paint_save_some")
@@ -1949,6 +1963,7 @@ module VBlank
               asm.rtl
 
               asm.label("rt_paint_restore")
+              emit_picture_changed(asm, memory)
               asm.jsr(asm.abs("rt_repeat_at_once")) if RepeatLog.kept?(memory) # it paints unwritten
               asm.jsr(asm.abs("rt_paint_patch_start"))
               asm.branch_long(:bcc, "rt_paint_restore_kept")

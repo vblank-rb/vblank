@@ -69,6 +69,7 @@ module VBlank
             when :clamp then emit_clamp(node)
             when :repeat
               with_invariant_reads_kept(node) { stepped_walk?(node) ? emit_stepped_walk(node) : emit_control_flow_statement(node) }
+            when :if then node.sprite_repaint ? emit_sprite_repaint(node) : emit_control_flow_statement(node)
             when *ControlFlow::STATEMENT_KINDS then emit_control_flow_statement(node)
             when :call then emit_call(node)
             when :call_one_of then emit_call_one_of(node)
@@ -380,6 +381,7 @@ module VBlank
             keep_turn_recordings_up
             keep_loop_running
             keep_column_numbers
+            keep_drawn_poses
             keep_order_tables
             make_chip_code
             routines = @called.flat_map do |name|

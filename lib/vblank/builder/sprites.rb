@@ -1053,8 +1053,16 @@ module VBlank
 
           repainted = @sprites.select { |sprite| declared.include?(sprite) || @routine_sprites.include?(sprite) }
           painted = IR::Stacking.order_by_stack(repainted, @layer_stack, &:layer)
-          nodes = painted.reverse.map(&:erase_node) + painted.map(&:draw_node)
-          nodes.each_with_index do |node, offset|
+          # Only these statements are marked as the repaint: a scene's own that rub sprites out
+          # are statements of their own. A boundary written before some sprite is declared draws
+          # fewer of them and leaves another picture than the rest, so it goes unmarked.
+          rubs = painted.reverse.map(&:erase_node)
+          draws = painted.map(&:draw_node)
+          if repainted.size == @sprites.size
+            rubs.each { |node| node.sprite_repaint = :rub_out }
+            draws.each { |node| node.sprite_repaint = :draw }
+          end
+          (rubs + draws).each_with_index do |node, offset|
             container.children.insert(at + 1 + offset, node)
             node.parent = container
           end
