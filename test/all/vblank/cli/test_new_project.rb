@@ -398,6 +398,18 @@ class TestNewProject < Minitest::Test
     end
   end
 
+  # The notes of a person and of an AI send them on to the guides, which the installed gem holds.
+  def test_the_notes_point_to_the_guides_in_the_gem
+    project("checkers") do |folder, _out, _dir|
+      %w[README.md AGENTS.md].each do |notes|
+        said = File.read(File.join(folder, notes))
+        assert_includes said, "guides/developing-a-game.md", notes
+        assert_includes said, "bundle show vblank", notes
+        said.scan(%r{guides/[\w-]+\.md}).each { |page| assert_path_exists VBlank.root.join(page).to_s }
+      end
+    end
+  end
+
   # The name does not choose the game. Each file that a person or their AI reads first says, near
   # its top, that the game there is an example to replace.
   def test_the_project_says_its_game_is_an_example_to_replace
