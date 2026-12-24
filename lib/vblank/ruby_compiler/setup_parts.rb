@@ -362,7 +362,9 @@ module VBlank
 
         TracePoint.new(:line) do |point|
           settle_rebinds
-          lines.fetch(point.lineno, []).each { |name| note_variable_held(name, point.binding) }
+          written = lines.fetch(point.lineno, [])
+          written.each { |name| note_variable_held(name, point.binding) }
+          @locals_written = [point.binding, written, "#{@file}:#{point.lineno}"] unless written.empty?
           item_lines.fetch(point.lineno, []).each { |name| note_items_held(name, point.binding) }
         end.tap { |trace| trace.enable(target: setup) }
       end
@@ -386,17 +388,40 @@ module VBlank
         hash.each { |key, held| @item_rebinds << [hash, key, held] if held.is_a?(DSL::Value) && held.handle? }
       end
 
+      # +handle+ was given to a local of the setting up for +variable+, which a line that gives the
+      # local anything now writes (#settle_rebinds).
+      def note_handed(handle, variable) = (@handed ||= {}.compare_by_identity)[handle] = variable
+
+      # The block is run after each line that writes a local, with a binding of the line, the
+      # local's name and the line.
+      def after_local_writes(&block) = @after_local_write = block
+
+      # Is what is recorded now no statement of a line of the setting up: a line's rebind being
+      # stored into its variable, which the local holds again after it, or what the build stores
+      # once the lines have run?
+      def outside_setup_line? = @settling || @finished
+
       # Stores what each line noted by #note_variable_held gave into the variable, and puts the
       # variable back under the name. A name given another variable is left as Ruby has it.
       private def settle_rebinds
+        @settling = true
         @rebinds.shift(@rebinds.size).each do |binding, name, held|
           given = binding.local_variable_get(name)
           next if given.equal?(held)
-          next unless given.is_a?(Numeric) || (given.is_a?(DSL::Value) && !given.handle?)
 
-          held.write_value(given)
+          # A local the build handed a variable is a plain number to Ruby: any value is written,
+          # a Symbol and another variable's too.
+          if (variable = @handed&.[](held))
+            variable.write(given, File.basename(@file))
+          elsif given.is_a?(Numeric) || (given.is_a?(DSL::Value) && !given.handle?)
+            held.write_value(given)
+          else
+            next
+          end
           binding.local_variable_set(name, held)
         end
+        @settling = false
+        report_local_writes
         @item_rebinds.shift(@item_rebinds.size).each do |hash, key, held|
           given = hash.fetch(key, held)
           next if given.equal?(held)
@@ -405,6 +430,12 @@ module VBlank
           held.write_value(given)
           hash[key] = held
         end
+      end
+
+      private def report_local_writes
+        binding, written, place = @locals_written
+        @locals_written = nil
+        written&.each { |name| @after_local_write&.call(binding, name, place) if binding.local_variable_defined?(name) }
       end
 
       # Line number → names of the locals a line of the game block writes with `=` or an operator
@@ -447,6 +478,7 @@ module VBlank
           stop_watching_within_line
           observe_locals(binding, nil, @last_names) if binding && @marker
           settle_rebinds
+          @finished = true
           @end_mark = @marker.call if @marker
           @marked.each_key { |name| finish_mark(name, binding) } if binding
         ensure

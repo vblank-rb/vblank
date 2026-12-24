@@ -47,6 +47,17 @@ module VBlank
         %i[write read].find { |use| @known.include?(NamedUseKey.new(verb: verb, name: name, use: use)) }
       end
 
+      # A routine the setting up calls writes the local +name+ of the setting up (SetupWrites).
+      SetupCallWriteKey = Data.define(:routine, :name)
+
+      def note_setup_call_write(routine, name) = @written << SetupCallWriteKey.new(routine: routine, name: name)
+
+      def setup_call_writes(routine)
+        known_of(SetupCallWriteKey).filter_map { |noted| noted.name if noted.routine == routine }
+      end
+
+      def variable_of(key) = @variables[key]
+
       # Does any verb take the number of +name+, as far as the builds before found? A local of the
       # pass of that name is kept in a variable from the line that sets it.
       def number_taken_by_name?(name)
@@ -290,7 +301,7 @@ module VBlank
 
       # The findings of a build that stand whatever it took a place for (Choices#found): those of choices, and which places
       # the game writes.
-      STANDING_FACTS = [ChoicePlace, ChoiceMember, RoomClass, Key, FieldKey, NamedUseKey].freeze
+      STANDING_FACTS = [ChoicePlace, ChoiceMember, RoomClass, Key, FieldKey, NamedUseKey, SetupCallWriteKey].freeze
 
       # The fields the objects of the class named +kind_name+ have, in the room an earlier build made
       # for them: each [name, its kind], the class of what it holds where that is an object. For a

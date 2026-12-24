@@ -233,6 +233,183 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # --- a number of the setting up written on the console ---
+
+  # A roll, a repeat and a routine run on the console, so the lines of the setting up after them
+  # read the number they left, as Ruby does.
+  def test_a_roll_above_the_loop_writes_the_number_of_that_name
+    agrees("roll above the loop", reads: %i[hearts seen], passes: 3) do
+      hearts = 3
+      seen = 0
+      roll :hearts, 9..9
+      game_loop { seen = hearts }
+    end
+  end
+
+  def test_a_roll_above_the_loop_is_added_to_in_the_loop
+    agrees("roll above, then +=", reads: %i[hearts seen], passes: 3) do
+      hearts = 3
+      seen = 0
+      roll :hearts, 9..9
+      game_loop do
+        hearts += 1
+        seen = hearts
+      end
+    end
+  end
+
+  def test_a_line_above_the_loop_reads_the_number_a_roll_left
+    agrees("x = hearts + 1 after a roll", reads: %i[x hearts], passes: 2) do
+      hearts = 3
+      x = 0
+      roll :hearts, 9..9
+      x = hearts + 1
+      game_loop { x += 0 if pressed(:a) }
+    end
+  end
+
+  def test_a_roll_in_a_repeat_above_the_loop
+    agrees("roll in a repeat above", reads: %i[x hearts], passes: 2) do
+      hearts = 3
+      x = 0
+      repeat(2) { roll :hearts, 9..9 }
+      x = hearts + 1
+      game_loop { x += 0 if pressed(:a) }
+    end
+  end
+
+  def test_a_roll_in_an_if_above_the_loop
+    agrees("roll in an if above", reads: %i[x hearts], passes: 2) do
+      hearts = 3
+      x = 0
+      start = 3
+      if start > 2
+        roll :hearts, 9..9
+      end
+      x = hearts + 1
+      game_loop { x += 0 if pressed(:a) }
+    end
+  end
+
+  def test_a_roll_in_a_routine_called_above_the_loop
+    agrees("roll in a func called above", reads: %i[x hearts], passes: 2) do
+      hearts = 3
+      x = 0
+      func(:heal) { roll :hearts, 9..9 }
+      call :heal
+      x = hearts + 1
+      game_loop { x += 0 if pressed(:a) }
+    end
+  end
+
+  def test_a_roll_as_a_scene_is_made
+    agrees("roll in initialize", reads: %i[x hearts], passes: 2) do
+      hearts = 3
+      x = 0
+      room = scene AnswerStartRoller
+      x = hearts + 1
+      game_loop do
+        room.update
+        x += 0 if pressed(:a)
+      end
+    end
+  end
+
+  def test_an_add_in_a_repeat_above_the_loop_is_read_by_the_next_line
+    agrees("repeat adds, setup reads", reads: %i[x level], passes: 2) do
+      level = 0
+      x = 0
+      repeat(3) { level += 1 }
+      x = level + 10
+      game_loop { x += 0 if pressed(:a) }
+    end
+  end
+
+  def test_an_add_in_a_routine_is_read_after_the_call
+    agrees("routine adds, setup reads", reads: %i[x level], passes: 2) do
+      level = 0
+      x = 0
+      func(:up) { level += 1 }
+      call :up
+      call :up
+      x = level + 10
+      game_loop { x += 0 if pressed(:a) }
+    end
+  end
+
+  def test_an_add_in_a_routine_called_by_a_routine_is_read_after_the_call
+    agrees("routine calls a routine", reads: %i[x level], passes: 2) do
+      level = 0
+      x = 0
+      func(:up) { level += 1 }
+      func(:twice) do
+        call :up
+        call :up
+      end
+      call :twice
+      x = level + 10
+      game_loop { x += 0 if pressed(:a) }
+    end
+  end
+
+  def test_a_routine_picked_by_a_number_the_setting_up_counted
+    agrees("call picked by a counted number", reads: %i[seen level], passes: 3) do
+      seen = 0
+      func(:near) { seen = 1 }
+      func(:far) { seen = 2 }
+      level = 0
+      repeat(1) { level += 1 }
+      call %i[near far], number: level
+      game_loop do
+        seen += 0 if pressed(:a)
+        level += 0 if pressed(:b)
+      end
+    end
+  end
+
+  # Ruby copies the number, so a write of the copy leaves the counted one as it was.
+  def test_a_copy_of_the_counted_number_is_a_number_of_its_own
+    agrees("x = level, then x += 1", reads: %i[x level], passes: 2) do
+      level = 0
+      x = 0
+      repeat(1) { level += 1 }
+      x = level
+      x += 5
+      game_loop { x += 0 if pressed(:a) }
+    end
+  end
+
+  def test_a_line_above_the_loop_that_sets_the_counted_number_sets_it
+    agrees("level = 7 after the repeat", reads: %i[seen level], passes: 2) do
+      level = 0
+      seen = 0
+      repeat(1) { level += 1 }
+      level = level + 6
+      game_loop { seen = level }
+    end
+  end
+
+  def test_a_line_above_the_loop_that_adds_to_the_counted_number
+    agrees("level += 2 after the repeat", reads: %i[seen level], passes: 2) do
+      level = 0
+      seen = 0
+      repeat(1) { level += 1 }
+      level += 2
+      game_loop { seen = level }
+    end
+  end
+
+  # A line that changes a number outside a repeat or a routine is worked out while building.
+  def test_a_plain_add_above_the_loop_stays_a_number_ruby_keeps
+    agrees("hearts += 1 above, then an Array made of it", reads: %i[seen], passes: 2) do
+      hearts = 1
+      hearts += 2
+      cells = Array.new(hearts, 4)
+      seen = 0
+      game_loop { seen = cells.size + hearts }
+    end
+  end
+
   # --- blocks ---
 
   # A block that reads its argument as `it` or `_1` is game code like any other.

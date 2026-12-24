@@ -822,3 +822,10 @@ class AnswerRoller
 
   def heal = @game.roll(:hearts, 9..9)
 end
+
+# A scene that rolls as it is made, above the loop.
+class AnswerStartRoller < VBlank::Scene
+  def initialize = roll(:hearts, 9..9)
+
+  def update = nil
+end

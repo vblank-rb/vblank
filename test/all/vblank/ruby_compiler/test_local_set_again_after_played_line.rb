@@ -121,11 +121,45 @@ class TestLocalSetAgainAfterPlayedLine < Minitest::Test
       speed = 2
       func(:move) { pos += speed }
       repeat(3) { call :move }
-      speed = 1 if pos > 0; speed += 4
+      speed = 1 if speed > 0; speed += 4
       game_loop { call :move }
     end
 
     assert_equal exp_positions(106, 5), seen
+  end
+
+  # `repeat` writes `pos` on the console, so Ruby's `pos` above the loop is the number from before
+  # it. A test of it there is refused.
+  private def refused_message(&game)
+    assert_raises(VBlank::RubyCompiler::Refused) { positions_by_pass(&game) }.message
+  end
+
+  def test_a_test_of_a_number_a_routine_wrote_in_a_repeat_is_refused
+    message = refused_message do
+      screen :bitmap
+      pos = 100
+      speed = 2
+      func(:move) { pos += speed }
+      repeat(3) { call :move }
+      speed = 1 if pos > 0; speed += 4
+      game_loop { call :move }
+    end
+
+    assert_match(/cannot run above the game loop.*writes `pos` on the console/, message)
+  end
+
+  def test_a_test_of_a_number_a_repeat_added_to_is_refused
+    message = refused_message do
+      screen :bitmap
+      pos = 0
+      speed = 2
+      func(:move) { pos += speed }
+      repeat(3) { pos += 1 }
+      speed = 1 if pos > 0; speed += 4
+      game_loop { call :move }
+    end
+
+    assert_match(/cannot run above the game loop.*writes `pos` on the console/, message)
   end
 
   def test_a_speed_written_before_a_repeat_whose_block_spans_lines

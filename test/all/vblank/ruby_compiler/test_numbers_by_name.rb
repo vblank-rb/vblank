@@ -206,6 +206,46 @@ class TestNumbersByName < Minitest::Test
     assert_match(/`draw_rect_at` is given a name the game picks/, error.message)
   end
 
+  # --- a number of the setting up ---
+
+  def test_a_verb_above_the_loop_reads_the_number_of_that_name
+    player = play do
+      left = 40
+      draw_rect_at :left, 20, 8, 8, :white
+      game_loop { wait_vblank }
+    end
+
+    assert_equal [WHITE, BLACK], [player.screen.pixel(40, 20), player.screen.pixel(0, 20)]
+  end
+
+  # Each verb handed a number the setting up counted shows what it shows handed the number.
+  def test_draw_number_shows_the_number_the_setting_up_counted
+    assert_counted_picture { |level, _| draw_number level, 4, 4, :white }
+  end
+
+  def test_fade_takes_the_amount_the_setting_up_counted
+    assert_counted_picture do |level, _|
+      fill_rect 0, 0, 40, 40, :white
+      fade :black, level * 20
+    end
+  end
+
+  def test_camera_moves_by_the_number_the_setting_up_counted
+    assert_counted_picture do |level, _|
+      fill_rect 100, 20, 8, 8, :white
+      camera level * 10, 0
+    end
+  end
+
+  def test_scroll_to_moves_by_the_number_the_setting_up_counted
+    assert_counted_picture(screen: :tiled) do |level, test|
+      image(:block, "#" => :white, "." => :black) { (["####...."] * 8).join("\n") }
+      tiles :ground, "b" => :block
+      ground = background :ground, tiles: :ground, map: ["b" * 32] * 32
+      ground.scroll_to level, 0
+    end
+  end
+
   # A Symbol Ruby takes for no local, such as a note's name, is left as it is.
   def test_a_name_that_no_local_can_have_is_left_as_it_is
     player = play do
@@ -223,6 +263,31 @@ class TestNumbersByName < Minitest::Test
     player = game_player
     player.run(program(&game), frames: 3)
     player
+  end
+
+  # The game, its setting up handed the number it counted in a repeat, shows what it shows
+  # handed the number written.
+  private def assert_counted_picture(screen: :bitmap, &game)
+    counted = picture(screen, counted: true, &game)
+
+    # Compared as a whole, so a failure does not print every pixel.
+    assert picture(screen, counted: false, &game) == counted, "the picture differs from the one the number gives"
+    refute_equal [BLACK], counted.uniq
+  end
+
+  private def picture(kind, counted:, &game)
+    test = self
+    player = play do
+      screen kind
+      level = 3
+      if counted
+        level = 0
+        repeat(3) { level += 1 }
+      end
+      instance_exec(level, test, &game)
+      game_loop { wait_vblank }
+    end
+    (0...160).step(2).flat_map { |y| (0...240).step(2).map { |x| player.screen.pixel(x, y) } }
   end
 
   private def program(&game)

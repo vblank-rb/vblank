@@ -478,6 +478,7 @@ module VBlank
       include KeptPlaces::Setup
       include FixedPicks::Building
       include PickedNames
+      include SetupWrites
 
       # A save record's `keep part:`, noted where it is written: a game whose objects live in a
       # room refuses it (#refuse_unplaceable_parts!), as it refuses `start_over` (#note_part_reset).

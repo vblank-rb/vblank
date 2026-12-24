@@ -80,6 +80,14 @@ module RubyAnswers
       @body = body
     end
 
+    # Runs the case's block, keeping a binding of it, for a verb written above the loop that sets a
+    # local of the block by its name (#roll).
+    def run_setup(&game)
+      file = game.source_location.first
+      kept = TracePoint.new(:line) { |point| @setup_binding ||= point.binding if point.self.equal?(self) && point.path == file }
+      kept.enable { instance_eval(&game) }
+    end
+
     def play
       @passes.times do
         @timer_reaches = Hash.new(0)
@@ -97,7 +105,7 @@ module RubyAnswers
     def held(*) = false
     # `roll` of a range of one number sets the game block's local of that name, as the game's
     # `roll` does.
-    def roll(name, range) = @body.binding.local_variable_set(name, range.begin)
+    def roll(name, range) = (@body&.binding || @setup_binding).local_variable_set(name, range.begin)
     def screen(*, **) = nil
     def clear_screen(*) = nil
     # What a game that draws sprites sets up, which plain Ruby has no picture for.
@@ -289,7 +297,8 @@ module RubyAnswers
     end
 
     # A `func` is built once, however often it is called, so its timers are the same whichever call reaches them.
-    def call(name)
+    def call(name, number: nil)
+      name = name[number] if number
       outside = [@timer_reaches, @timer_func]
       @timer_reaches = Hash.new(0)
       @timer_func = name
@@ -443,7 +452,7 @@ module RubyAnswers
       # Alone, as a build on the compiler is: setup may change what a game keeps outside it, which a build puts back.
       VBlank::RubyCompiler.building_alone do
         VBlank::Builder::Session.running_as_plain_ruby do
-          stage.instance_eval(&game)
+          stage.run_setup(&game)
           stage.play
         end
       end

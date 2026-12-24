@@ -1050,7 +1050,7 @@ module VBlank
         def refuse_changed_shown_arguments!
           @ruby_compiler_shown_arguments.each do |shown|
             binding = shown.binding
-            changed = shown.locals.any? { |local, held| !binding.local_variable_get(local).equal?(held) } ||
+            changed = shown.locals.any? { |local, held| !same_setup_number?(local, binding.local_variable_get(local), held) } ||
                       shown.fields.any? { |field, held| !Places.field_start(binding.receiver, field).equal?(held) } ||
                       !@ruby_compiler_places.changed_part(shown.reached).nil?
             next unless changed

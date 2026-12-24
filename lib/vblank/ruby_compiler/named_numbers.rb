@@ -28,6 +28,9 @@ module VBlank
 
       private
 
+      # The binding of the game block, where a local the walk cannot see is read by name.
+      def game_block_binding = @builder.setup_binding
+
       # Is +given+, set into a local of the pass named +name+, a number a verb takes by that name?
       # The local is then kept in a variable from the line that sets it.
       def taken_by_name?(name, given) = @places.number_taken_by_name?(name) && number_held_by_setup?(given)
@@ -54,11 +57,13 @@ module VBlank
       # The local of the game that `:name` means where the walk is, if it holds a number: a local of
       # the code walked, then one of the code around it, then one of the game block.
       def number_local_named(name)
+        return if @builder.declared_by_game?(name)
+
         depth = (0...pass_scope_count).find { |at| pass_scope(at).key?(name) }
         return (Local.new(name: name, depth: depth) if number_held_by_walk?(pass_scope(depth)[name].value)) if depth
 
         outer = @found.scopes.index { |scope| scope.locals.include?(name) }
-        binding = outer ? @binding : @builder.setup_binding
+        binding = outer ? @binding : game_block_binding
         # Asked of the list of locals: a Symbol such as `:C3` names none, and Ruby raises on it.
         return unless binding&.local_variables&.include?(name) && number_held_by_setup?(binding.local_variable_get(name))
 
@@ -69,17 +74,7 @@ module VBlank
         held.instance_of?(Kinds::Variable) || held.instance_of?(Kinds::NilVariable) || number_held_by_setup?(held)
       end
 
-      # Is +held+ what a local holds where it is a number of the game's: a plain value, or the
-      # variable of a draw (`x = rand(1..6)` above the loop), which VBlank named and the game did
-      # not? A local that holds a `var` handle is that variable already.
-      def number_held_by_setup?(held)
-        case held
-        when Integer, Float, Symbol, true, false, nil then true
-        # VBlank's own names start with two underscores.
-        when DSL::Value then held.handle? && held.name.start_with?("__")
-        else false
-        end
-      end
+      def number_held_by_setup?(held) = SetupWrites.number?(held)
 
       # What the verb is handed for +local+: its name, where the variable the number is kept in has
       # that name and holds whole numbers. Else a verb that only reads is handed what reading the
@@ -104,7 +99,7 @@ module VBlank
         return setup_variable(node, local.depth, local.name) if local.depth
 
         @builder.note_walking_body(self)
-        @places.write(@builder.game_block_key(local.name), @builder.setup_binding, place(node))
+        @places.write(@builder.game_block_key(local.name), game_block_binding, place(node))
       end
 
       def whole_number_named?(variable, name)
