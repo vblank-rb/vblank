@@ -62,6 +62,8 @@ module VBlank
         path = whole_game_tape || tape or
           raise ArgumentError, "The whole-game check names no tape. Set t.whole_game_tape in the Rakefile to a tape " \
                                "recorded from power-on."
+        # Both sides are built as C, so zig is asked for before the game is loaded.
+        Messages::OutsideProgram::ZIG.find!
         game = loaded_game
         WholeGameCheck.new(game, consoles: consoles_of(game), tape: Playthroughs::Tape.read(path)).run
       end
@@ -90,7 +92,8 @@ module VBlank
           desc "Check that the shell's game plays the whole tape as the all-in-one build does, both built as C"
           task(:whole_game) do
             run_whole_game_check
-          rescue WholeGameCheck::Failed, CopyError, BuildError, ArgumentError => e
+          rescue WholeGameCheck::Failed, Messages::OutsideProgram::Unusable, CopyError, BuildError,
+                 ArgumentError => e
             warn("shell:whole_game: #{e.message}")
             exit(1)
           end

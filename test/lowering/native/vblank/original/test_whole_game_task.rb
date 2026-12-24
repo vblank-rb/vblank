@@ -85,6 +85,29 @@ class TestWholeGameTask < Minitest::Test
     end
   end
 
+  # The PATH is emptied once the Ruby has loaded the library, as a Ruby for Windows can need
+  # libraries from a folder on it.
+  def test_the_task_asks_for_zig_before_it_reads_the_game
+    Dir.mktmpdir do |folder|
+      File.write(File.join(folder, "port.rb"), "raise 'THE GAME FILE WAS READ'\n")
+      File.write(File.join(folder, "Rakefile"), <<~RUBY)
+        require "vblank/original/shell_check_tasks"
+        require "vblank/live"
+        ENV["PATH"] = #{File.join(folder, 'empty').inspect}
+        VBlank::Original::ShellCheckTasks.new do |t|
+          t.game_file = #{File.join(folder, 'port.rb').inspect}
+          t.whole_game_tape = #{tape_file(folder).inspect}
+        end
+      RUBY
+      said, status = Open3.capture2e({ "RUBYOPT" => nil }, RbConfig.ruby, "-I", VBlank.root.join("lib").to_s,
+                                     "-S", "rake", "shell:whole_game", chdir: folder)
+
+      refute status.success?, said
+      assert_match "shell:whole_game: zig was not found.", said
+      refute_match "THE GAME FILE WAS READ", said
+    end
+  end
+
   def test_the_task_fails_saying_how_to_name_a_tape_when_none_is_named
     Dir.mktmpdir do |folder|
       task = whole_game_task(folder)
