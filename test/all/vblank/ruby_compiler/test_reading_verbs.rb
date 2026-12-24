@@ -329,6 +329,167 @@ module AnswerWordsHelp
   def self.label(game, words) = game.draw_text(words, 8, 8, :white)
 end
 
+# A boat whose `x` play moves and whose `big` it never writes.
+AnswerBoat = Struct.new(:big, :x)
+
+# The same boat as a class of the game's.
+class AnswerDinghy
+  attr_reader :big
+  attr_accessor :x
+
+  def initialize(big, x)
+    @big = big
+    @x = x
+  end
+end
+
+# A part with an Array, whose items play changes.
+AnswerCrate = Struct.new(:path)
+
+# Parts and a number that play changes, for the tests in `initialize` that read a block's local.
+class AnswerHarbor < VBlank::Scene
+  WORDS = %w[ONE TWO THREE].freeze
+  SPOTS = [AnswerBoat.new(true, 0), AnswerBoat.new(false, 9)].freeze
+  KEYS = { a: "JUMP", b: "RUN" }.freeze
+
+  def update
+    @level += 1 if pressed(:right) && @level < 2
+    @boats.first.x += 1
+    @rows.first.first.x += 1
+    @dinghies.first.x += 1
+    @crate.path[0] += 1
+    @open = !@open
+    @mode = @mode == :calm ? :rough : :calm
+  end
+
+  private
+
+  def moor
+    @level = 1
+    @open = false
+    @mode = :calm
+    @boats = [AnswerBoat.new(true, 0), AnswerBoat.new(false, 0)]
+    @rows = [[AnswerBoat.new(true, 0)], [AnswerBoat.new(false, 0)]]
+    @dinghies = [AnswerDinghy.new(true, 0), AnswerDinghy.new(false, 0)]
+    @crate = AnswerCrate.new([1, 2, 3])
+  end
+end
+
+# Each of these draws under a test whose answer play changes.
+class AnswerHarborByField < AnswerHarbor
+  def initialize
+    moor
+    WORDS.each_with_index { |word, level| draw_text word, 8, 8, :white if @level == level }
+  end
+end
+
+class AnswerHarborByNext < AnswerHarbor
+  def initialize
+    moor
+    WORDS.each_with_index do |word, level|
+      next unless level == @level
+
+      draw_text word, 8, 8, :white
+    end
+  end
+end
+
+class AnswerHarborByPartField < AnswerHarbor
+  def initialize
+    moor
+    @boats.each_with_index { |boat, at| draw_text "HI", 8, at * 16, :white if boat.x > 3 }
+  end
+end
+
+class AnswerHarborByRow < AnswerHarbor
+  def initialize
+    moor
+    @rows.each_with_index { |row, at| row.each { |boat| draw_text "HI", 8, at * 16, :white if boat.x > 3 } }
+  end
+end
+
+class AnswerHarborByPair < AnswerHarbor
+  def initialize
+    moor
+    [[@boats.first, 8]].each { |boat, at| draw_text "HI", at, 8, :white if boat.x > 3 }
+  end
+end
+
+class AnswerHarborByReader < AnswerHarbor
+  def initialize
+    moor
+    @dinghies.each_with_index { |dinghy, at| draw_text "HI", 8, at * 16, :white if dinghy.x > 3 }
+  end
+end
+
+class AnswerHarborByFlag < AnswerHarbor
+  def initialize
+    moor
+    WORDS.each { |word| draw_text word, 8, 8, :white if @open }
+  end
+end
+
+class AnswerHarborByName < AnswerHarbor
+  def initialize
+    moor
+    WORDS.each_with_index { |word, at| draw_text word, 8, at * 8, :white if @mode == :calm || at > 1 }
+  end
+end
+
+class AnswerHarborByNameSetInBlock < AnswerHarbor
+  def initialize
+    moor
+    WORDS.each_with_index do |word, at|
+      lit = at == @level
+      draw_text word, 8, 8, :white if lit
+    end
+  end
+end
+
+class AnswerHarborByCount < AnswerHarbor
+  def initialize
+    moor
+    [@crate].each { |crate| draw_text "P", 8, 8, :white if crate.path.size > 3 }
+  end
+
+  def update
+    super
+    @crate.path << 1 if @level < 2 && @crate.path.size < 5
+  end
+end
+
+# Each of these draws under a test whose answer play never changes, though play changes other
+# fields of the same objects, and fields of the same names on other objects. A name set before
+# a block from a number play changes is a copy, and a count of items that play changes is not
+# changed by it.
+class AnswerHarborFixed < AnswerHarbor
+  def initialize
+    moor
+    WORDS.each_with_index { |word, level| draw_text word, 8, level * 8, :white if level == 1 || word.length > 3 }
+    WORDS.each_with_index { |word, level| draw_text word, 56, level * 8, :white if word.size > 3 }
+    SPOTS.each_with_index { |spot, at| draw_text "S", 104, at * 8, :white if spot.x < 5 }
+    @boats.each_with_index { |boat, at| draw_text "B", 136, at * 8, :white if boat.big }
+    @dinghies.each_with_index { |dinghy, at| draw_text "B", 168, at * 8, :white unless dinghy.big }
+    @rows.each_with_index { |row, at| row.each { |boat| draw_text "B", 200, at * 8, :white if boat.big } }
+    KEYS.each { |key, _word| draw_text "J", 8, 64, :white if key == :a }
+    %i[x big].each_with_index { |kind, at| draw_text "K", 56, 64 + (at * 8), :white if kind == :x }
+    3.times { |at| draw_text "A", 104, 64 + (at * 8), :white if WORDS.any? { |word| word.length > at + 3 } }
+    [[@boats.first, 8]].each { |boat, _| draw_text "O", 136, 64, :white if boat.big }
+    2.times { |at| draw_text "I", 168, 64 + (at * 8), :white if @boats[at].big }
+    start = @level
+    2.times { |at| draw_text "C", 8, 40 + (at * 8), :white if at < start }
+    @start = @level
+    2.times { |at| draw_text "V", 40, 40 + (at * 8), :white if at < @start }
+    total = @level
+    2.times do |at|
+      draw_text "R", 72, 40 + (at * 8), :white if total + at < 10
+      total += 8
+    end
+    [@crate].each { |crate| 3.times { |at| draw_text "P", 104, 40 + (at * 8), :white if crate.path.size > at + 1 } }
+    [@crate].each { |crate| draw_text "E", 136, 40, :white unless crate.path.empty? }
+  end
+end
+
 module ReadingVerbsPictures
   include SharedConstants
 
@@ -669,6 +830,55 @@ class TestReadingVerbs < Minitest::Test
         game_loop { title.update }
       end
     end
+  end
+
+  # A test in `initialize` that reads a block's local can still read what play changes, beside the
+  # local or through a field of it.
+  def test_a_test_of_a_block_s_local_and_something_play_changes_is_refused
+    words = /`draw_text` under a test of a number that the game changes, in `initialize`/
+    [AnswerHarborByField, AnswerHarborByNext, AnswerHarborByPartField, AnswerHarborByRow, AnswerHarborByPair,
+     AnswerHarborByReader, AnswerHarborByFlag, AnswerHarborByName, AnswerHarborByNameSetInBlock,
+     AnswerHarborByCount].each do |scene_class|
+      refused(scene_class.name, words) do
+        screen :tiled
+        harbor = scene scene_class
+        game_loop { harbor.update }
+      end
+    end
+  end
+
+  def test_a_test_of_a_block_s_local_that_play_cannot_change_builds
+    answer = proc do
+      screen :tiled
+      draw_text "TWO", 8, 8, :white
+      draw_text "THREE", 8, 16, :white
+      draw_text "THREE", 56, 16, :white
+      draw_text "S", 104, 0, :white
+      draw_text "B", 136, 0, :white
+      draw_text "B", 168, 8, :white
+      draw_text "B", 200, 0, :white
+      draw_text "J", 8, 64, :white
+      draw_text "K", 56, 64, :white
+      draw_text "A", 104, 64, :white
+      draw_text "A", 104, 72, :white
+      draw_text "O", 136, 64, :white
+      draw_text "I", 168, 64, :white
+      draw_text "C", 8, 40, :white
+      draw_text "V", 40, 40, :white
+      draw_text "R", 72, 40, :white
+      draw_text "P", 104, 40, :white
+      draw_text "P", 104, 48, :white
+      draw_text "E", 136, 40, :white
+      game_loop {}
+    end
+    game = proc do
+      screen :tiled
+      harbor = scene AnswerHarborFixed
+      game_loop { harbor.update }
+    end
+    # From the third pass: a scene class shows its HUD one pass after the game block does.
+    area = [8, 8, 232, 72]
+    assert_equal pictures(:compiled, area, &answer).drop(2), pictures(:compiled, area, &game).drop(2)
   end
 
   def test_a_scene_that_shows_its_own_number_can_be_started_over

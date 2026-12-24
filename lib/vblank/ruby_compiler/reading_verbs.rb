@@ -1121,9 +1121,11 @@ module VBlank
           site = ReadingVerbs.site_of(setup.file, test)
           setup_depth = site.scopes.index { |scope| ReadingVerbs.same_node?(scope, setup.node) }
           reads = ReadingVerbs.locals_read(test)
-          # A local of a block inside setup is none of the game's places, and has no binding here: the places of the others say.
+          # A local of a block inside setup is none of the game's places, and has no binding
+          # here: the places of the others say, and the test asked part by part (SetupWordTests).
           if reads.any? { |depth, _local| depth < setup_depth }
-            return reads.any? { |depth, local| depth >= setup_depth && @ruby_compiler_places.played?(Places.key(setup.file, site.scopes[depth], local)) }
+            played = reads.any? { |depth, local| depth >= setup_depth && @ruby_compiler_places.played?(Places.key(setup.file, site.scopes[depth], local)) }
+            return played || test_reads_game?(setup, test, shown: true)
           end
 
           !always_true?(site, setup.file, test) && played_input?(site, setup.file, test)

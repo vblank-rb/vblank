@@ -2487,6 +2487,12 @@ module VBlank
       # Does per-frame code change +array+, an Array setup made, as far as this build has seen?
       def changed_array?(array) = @array_rooms.key?(array) || !array_key_of(array).nil?
 
+      # Does per-frame code change how many items +array+ has, as the builds before have seen?
+      def resized_array?(array)
+        path = path_of(array)
+        !path.nil? && @known.include?(ArraySizeKey.new(path: path))
+      end
+
       # The Arrays setup made that per-frame code changes, as far as this build has seen.
       def played_arrays = [*@array_rooms.keys, *@array_keys.filter_map { |key| object_at(key.path) }]
 
