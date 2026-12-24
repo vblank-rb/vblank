@@ -28,8 +28,11 @@ module VBlank
       # with nought only so that the console holds no old number: each place is written before it
       # is read.
       # The block says whether a statement runs only where a test of the game's own lets it.
-      def initialize(statements, zero_filled, &tested)
+      # +tables+ are the numbers of each table in the cartridge, by its name, for a number read
+      # from one. A table that is not there may hold any.
+      def initialize(statements, zero_filled, tables: {}, &tested)
         @tested = tested
+        @tables = tables
         @zero_filled = zero_filled
         @variable_writes = Hash.new { |writes, name| writes[name] = [] }
         @list_writes = Hash.new { |writes, name| writes[name] = [] }
@@ -94,6 +97,7 @@ module VBlank
         when :int then Set[value.value]
         when :var_ref then variable_numbers(value.name, seen, literals)
         when :list_get then list_numbers(value.name, seen, literals)
+        when :table_get then @tables[value.name]&.to_set
         end
       end
 

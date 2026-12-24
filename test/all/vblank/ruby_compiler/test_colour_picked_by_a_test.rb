@@ -122,16 +122,13 @@ class TestColourPickedByATest < Minitest::Test
   end
 
   # Only a verb that paints takes a picked name as its colour: any other keeps its own refusal.
-  def test_a_picked_song_name_is_refused_as_a_state_not_as_a_colour
-    refused("play_song of a picked name", /A state handed to `play_song`/, on: :compiled) do
+  def test_a_picked_font_name_is_refused_as_a_name_not_as_a_colour
+    refused("draw_text of a picked font", /`draw_text` is given a name the game picks/, on: :compiled) do
       screen :bitmap
-      enable_sound
-      song(:calm) { note :C4, :whole }
-      song(:storm) { note :G4, :whole }
       n = 0
       game_loop do
         n += 1
-        play_song n.even? ? :calm : :storm
+        draw_text "A", 0, 0, :white, font: (n.even? ? :default : :tiny)
       end
     end
   end

@@ -477,6 +477,7 @@ module VBlank
       include LoopPlaces
       include KeptPlaces::Setup
       include FixedPicks::Building
+      include PickedNames
 
       # A save record's `keep part:`, noted where it is written: a game whose objects live in a
       # room refuses it (#refuse_unplaceable_parts!), as it refuses `start_over` (#note_part_reset).
@@ -1455,6 +1456,7 @@ module VBlank
         complete_made_names
         complete_blits_by_name
         complete_colours_by_name(final: true)
+        complete_picked_name_calls
         @ruby_compiler_late_scenes_by_name.each { |by_name| complete_scene_by_name(by_name) }
         @ruby_compiler_late_scenes_by_name.clear
         @ruby_compiler_scenes_by_name.each { |by_name| complete_scene_by_name(by_name) }

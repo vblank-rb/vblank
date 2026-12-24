@@ -43,6 +43,9 @@ module VBlank
                              "It has #{known_keys.map(&:inspect).join(', ')}."
       end
 
+      # The names of the entries, or their numbers, for the compiler's pick by name.
+      def entry_keys = known_keys # :nodoc:
+
       private
 
       # The keys of the list, or an error where a silent build was given the data as a block and

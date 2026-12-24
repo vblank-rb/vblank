@@ -2,8 +2,8 @@
 
 require "test_helper"
 
-# `play` takes a name known while the game is built, so a walk that hands its names to `play` is
-# written out, a round a name, however many rounds Loops would otherwise make a loop of the game's.
+# A walk that hands its names to `play` is written out, a round a name, however many rounds Loops
+# would otherwise make a loop of the game's, so each round's `play` has its name.
 class TestLongWalkOfNamesPlayed < Minitest::Test
   NAMES = 80
 
@@ -70,22 +70,24 @@ class TestLongWalkOfNamesPlayed < Minitest::Test
   end
 
   # Writing a walk out costs a copy of its block a round, so it stops where the other long walks
-  # that must be written out stop.
-  def test_a_walk_of_more_names_than_are_ever_written_out_is_refused
-    names = Array.new(VBlank::RubyCompiler::Loops::MOST_ROUNDS_WRITTEN_OUT_WHOLE + 1) { |n| :"e#{n % NAMES}" }
+  # that must be written out stop. A longer walk is a loop of the game's, where each round's name
+  # is picked as it plays: the last two rounds here ask for their effects.
+  def test_a_walk_of_more_names_than_are_ever_written_out_plays_the_name_each_round_reads
+    most = VBlank::RubyCompiler::Loops::MOST_ROUNDS_WRITTEN_OUT_WHOLE
+    names = Array.new(most + 1) { |n| :"e#{n % NAMES}" }
     scores = effects(NAMES)
-    error = assert_raises(VBlank::RubyCompiler::Refused) do
-      b = Builder.new
-      b.instance_eval do
-        enable_sound
-        sfx = sound_effects :sfx, scores
-        game_loop do
-          names.each { |name| sfx.play name }
-        end
+    b = Builder.new
+    b.instance_eval do
+      enable_sound
+      sfx = sound_effects :sfx, scores
+      pass = 0
+      game_loop do
+        pass += 1
+        names.each_with_index { |name, i| sfx.play name if pass == FIRST_PASS && i >= most - 1 }
       end
-      b.finalize_program
     end
+    b.finalize_program
 
-    assert_match(/handed to `play`/, error.message)
+    assert_equal [:"sfx.e#{(most - 1) % NAMES}", :"sfx.e#{most % NAMES}"], started(b.program)
   end
 end

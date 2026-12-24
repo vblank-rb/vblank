@@ -25,6 +25,7 @@ module VBlank
         stop_number: ["keeps a number that a `raise` shows in its words. Every such line uses the same ones.", nil],
         picked: ["keeps the number the test picked.", nil],
         colour: ["keeps the colour this line draws in, which the game works out.", nil],
+        picked_name: ["keeps the number of the name this line gets, which the game picks.", nil],
         cell_number: ["keeps the cell number set_cell works out. Every such line of the routine uses this one.", nil],
         cell_block:["keeps a place or a size of this block of cells. It is worked out one time for all the block.",
                      "Unneeded if the place and the size are numbers or variables."],

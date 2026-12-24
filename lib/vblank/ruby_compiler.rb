@@ -49,6 +49,8 @@ require_relative "ruby_compiler/class_variables"  # Refuses a class variable in 
 require_relative "ruby_compiler/setup_state_reads"  # The class variables and globals a scene's initialize reads
 require_relative "ruby_compiler/loop_places"      # What a `repeat`'s number is known to be, where its block reads an Array
 require_relative "ruby_compiler/fixed_picks"      # A fixed name or number that picks a scene
+require_relative "ruby_compiler/game_tests_on_way" # Whether a test on the way to a line keeps a name out
+require_relative "ruby_compiler/picked_names"     # A sound verb given a name the game picks as it plays
 require_relative "ruby_compiler/per_frame_verbs"  # The builder of a game built on the compiler
 require_relative "ruby_compiler/calls"            # A call per-frame code makes, run for real
 require_relative "ruby_compiler/setup_handles"    # A handle of the library walked where a game calls it above its loop

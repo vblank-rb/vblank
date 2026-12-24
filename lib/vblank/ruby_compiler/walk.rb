@@ -54,6 +54,7 @@ module VBlank
       include StandIns::Walking
       include KeptPlaces
       include FixedPicks
+      include PickedNameCalls
 
       # Calls with no receiver that per-frame code cannot make, each with why and the fix.
       READS_TEXT_AS_CODE = ["The game runs on the console, and the console has no Ruby to read text as code.",
@@ -1811,6 +1812,7 @@ module VBlank
         return scene_update(node, receiver, arguments, keywords) if name == :update && @builder.scene_object_name(receiver)
 
         receiver = scene_or_game(node, receiver, name) if receiver.is_a?(DSL::Scene)
+        return picked_name_call(node, receiver, name, arguments, keywords) if picked_name_call?(receiver, name, arguments, keywords)
         return or_nil_call(node, receiver, name, arguments, keywords) if or_nil?(receiver)
         if words_asked?(receiver, arguments)
           return words_call(node, receiver, name, arguments, keywords)
@@ -2360,13 +2362,23 @@ module VBlank
       # +state+ with its number in a variable, which the calls of a colour by name test. A field of
       # a thing the game added to an Array is read from the Array, not from a variable, and which
       # names it can hold is followed once the program is built (StateFlow).
-      def state_in_variable(state)
+      def state_in_variable(state, why: :colour)
         return state if state.handle.handle?
 
-        number = @builder.hidden_variable(:colour)
+        number = @builder.hidden_variable(why)
         number.write_value(state.handle)
         @builder.note_state_unfollowed(number.name)
         Kinds::State.new(handle: number)
+      end
+
+      # A verb that takes only a name written on its line, given one the game picks. A number's
+      # own operators take no name at all.
+      def refuse_picked_name!(node, receiver, name)
+        refuse_not_built!(node, "A state handed to `#{name}`") if receiver.is_a?(DSL::Value)
+
+        refuse_not_built_with_fix!(node, "`#{name}` is given a name the game picks as it plays, which",
+                                   why: "`#{name}` takes only a name written on its line here.",
+                                   fix: "To fix this, write one `#{name}` line for each name, in the branches of an `if` or a `case`.")
       end
 
       def verb_call(node, receiver, name, arguments, keywords)
@@ -2377,7 +2389,7 @@ module VBlank
 
         refuse_two_kinds_for_colour!(node, name, arguments) if receiver.equal?(@builder)
 
-        refuse_not_built!(node, "A state handed to `#{name}`") if [*arguments, *keywords.values].any?(Kinds::State)
+        refuse_picked_name!(node, receiver, name) if [*arguments, *keywords.values].any?(Kinds::State)
         UnpackingHandles.refuse_unread_arguments!(place(node), name, arguments, keywords) if UnpackingHandles.handle?(receiver)
         keywords = faces_given_as_list(node, receiver, name, keywords)
         arguments = arguments.map { |given| verb_argument(node, name, given) }

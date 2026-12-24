@@ -168,6 +168,9 @@ module VBlank
       # below 0, or nil.
       def entries_below(name) = @below[name]
 
+      # The numbers of each table, by its name.
+      def numbers_by_name = @contents.each_value.to_h { |contents| [contents.name, contents.values] }
+
       # The statements that set aside each table that +read+, the names of the tables the program reads, names.
       def statements(read)
         @contents.each_value.select { |contents| read.include?(contents.name) }.map do |contents|

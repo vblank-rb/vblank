@@ -1200,11 +1200,24 @@ module VBlank
       # that holds a variable of the game (`@todo = builder.var(...)`) is the variable for good, so
       # a later write changes what it holds (`write_value`), as Ruby changes the object.
       def write_instance_field(node, given)
+        refuse_number_for_array_field!(node, given)
         held = library_handle_field(node)
         return write_field(node, @self, node.name, given) if held.nil? || (given.is_a?(DSL::Value) && given.handle?)
 
         held.write_value(given)
         given
+      end
+
+      # A number for an instance variable that setup gave an Array is one name for two kinds, which
+      # is refused. It is refused here, before the Arrays the name holds are put in their rows,
+      # whose own rules would name something else.
+      def refuse_number_for_array_field!(node, given)
+        return if library_walk? || @self.is_a?(Kinds::Made) || !(given.is_a?(Integer) || given.is_a?(DSL::Value))
+        return unless Places.field_set?(@self, node.name) && Places.field_start(@self, node.name).is_a?(Array)
+
+        raise Refused.at(place(node), "`#{node.name}`, which holds an Array, then is given whole numbers (another kind),",
+                         why: "A name the game changes keeps one kind of value, so the console knows how to read it.",
+                         fix: Refused::TWO_NAMES_FIX)
       end
 
       # The variable of the game that a field holds in the library's own code, or nil.

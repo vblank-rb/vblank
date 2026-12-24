@@ -220,6 +220,9 @@ module VBlank
       # The error for +what+ (a phrase, with code in backticks) at +place+ ("game.rb:42").
       def self.at(place, what, why:, fix:) = new("#{place}: #{what} cannot run on the console.\n#{why}\n#{fix}")
 
+      # The way out where one name holds a number and an Array.
+      TWO_NAMES_FIX = "To fix this, use two names, one for the number and one for the Array."
+
       # Like #at, for Ruby the compiler does not build yet, though no console lacks what it needs:
       # the words say it is not built, never that the console cannot run it.
       def self.not_built_with_fix(place, what, why:, fix:) = new("#{place}: #{what} is not built yet on the plain Ruby compiler.\n#{why}\n#{fix}")
