@@ -383,33 +383,60 @@ module VBlank
       # A light's shape asks its block each row's width or edges as the game plays
       # (`Spotlight#shape`).
       #
-      # The locals of setup that the game changes and the shape reads are declared first, as
-      # variables of the game. Declared while the shape is recorded, they would be taken as
-      # variables the shape declares itself, which start every row afresh.
+      # The locals and instance variables of setup that the game changes and the shape names are
+      # declared first, as variables of the game. Declared while the shape is recorded, they would
+      # be taken as variables the shape declares itself, which start every row afresh.
       def record_light_shape(light, &block)
-        declare_played_locals_read_by(block)
+        declare_played_names_of(block)
         super(light, &game_answer_block(&block))
       end
 
-      # Declares the game variable of each local of setup that +block+ reads and that per-frame code
-      # writes.
-      def declare_played_locals_read_by(block)
+      # Declares the game variable of each local and instance variable of setup that +block+ reads
+      # and that per-frame code writes, and of each one holding a number that +block+ writes.
+      def declare_played_names_of(block)
         return if block.nil? || block.is_a?(WalkedBlock) || RubyCompiler.records_itself?(block)
 
         found = Source.tree_of(block)
-        binding = block.binding
-        read_outer_locals(found.node, 0) do |node, entered|
-          key = Places.key(found.file, found.scopes.fetch(node.depth - entered), node.name)
-          @ruby_compiler_places.read(key, binding, Source.place(found.file, node))
+        setup_names_in(found.node, 0) do |node, entered|
+          place = Source.place(found.file, node)
+          if node.respond_to?(:depth)
+            key = Places.key(found.file, found.scopes.fetch(node.depth - entered), node.name)
+            declare_played_local(node, key, block.binding, place)
+          else
+            declare_played_field(node, block.binding.receiver, place)
+          end
         end
       end
 
-      # Gives +each+ the local reads under +node+ that reach past +entered+ scopes, the number of
-      # blocks, methods and classes between +node+'s own scope and where the walk began.
-      def read_outer_locals(node, entered, &each)
-        each.call(node, entered) if node.is_a?(Prism::LocalVariableReadNode) && node.depth >= entered
+      def declare_played_local(node, key, binding, place)
+        return @ruby_compiler_places.read(key, binding, place) if node.is_a?(Prism::LocalVariableReadNode)
+
+        @ruby_compiler_places.write(key, binding, place) if binding.local_variable_get(key.name).is_a?(Numeric)
+      end
+
+      def declare_played_field(node, object, place)
+        return @ruby_compiler_places.read_field(object, node.name, place) if node.is_a?(Prism::InstanceVariableReadNode)
+
+        # The number the shape's own line writes over, as the walk of that line would find it.
+        held = object.instance_variable_get(node.name) # rubocop:disable VBlank/ReachAround -- the compiler reading what setup made
+        @ruby_compiler_places.write_field(object, node.name, place) if held.is_a?(Numeric)
+      end
+
+      # The nodes that read or write a local, and those that read or write an instance variable.
+      LOCAL_NAMINGS = [Prism::LocalVariableReadNode, Prism::LocalVariableWriteNode, Prism::LocalVariableOperatorWriteNode,
+                       Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode, Prism::LocalVariableTargetNode].freeze
+      INSTANCE_VARIABLE_NAMINGS = [Prism::InstanceVariableReadNode, Prism::InstanceVariableWriteNode,
+                                   Prism::InstanceVariableOperatorWriteNode, Prism::InstanceVariableOrWriteNode,
+                                   Prism::InstanceVariableAndWriteNode, Prism::InstanceVariableTargetNode].freeze
+
+      # Gives +each+ the namings under +node+ of an instance variable, and of a local that reaches
+      # past +entered+ scopes, the number of blocks, methods and classes between +node+'s own scope
+      # and where the walk began.
+      def setup_names_in(node, entered, &each)
+        local = LOCAL_NAMINGS.include?(node.class) && node.depth >= entered
+        each.call(node, entered) if local || INSTANCE_VARIABLE_NAMINGS.include?(node.class)
         inside = entered + (Source::SCOPES.any? { |kind| node.is_a?(kind) } ? 1 : 0)
-        node.compact_child_nodes.each { |child| read_outer_locals(child, inside, &each) }
+        node.compact_child_nodes.each { |child| setup_names_in(child, inside, &each) }
       end
 
       # An order asks its block each thing's number before every frame is drawn. One given an Array

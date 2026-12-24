@@ -27,7 +27,35 @@ class TestSpotlightShapeOnTheAdvance < Minitest::Test
     end
   end
 
+  # The same room, where +said+ writes the game's loop.
+  private def lit_room_looping(&said)
+    program do
+      screen :tiled
+      image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
+      tiles :set, "#" => :white_tile
+      background :room, tiles: :set, map: ["#" * 32] * 32
+      instance_exec(spotlight(at: [120, 80], radius: 40, dark: 100), &said)
+    end
+  end
+
   private def shown(program, frames: 2) = game_player.run(program, frames: frames).screen
+
+  # An instance variable of the setup that the game changes is the game's, as a local is.
+  def test_a_shape_reads_an_instance_variable_that_the_game_changes
+    widening = lit_room_looping do |light|
+      @half = 20
+      light.shape { |_row| @half + 1 }
+      game_loop { @half += 1 }
+    end
+    from_a_local = lit_room_looping do |light|
+      half = 20
+      light.shape { |_row| half + 1 }
+      game_loop { half += 1 }
+    end
+
+    refute_empty lit_spans(shown(from_a_local, frames: 6))
+    assert_equal lit_spans(shown(from_a_local, frames: 6)), lit_spans(shown(widening, frames: 6))
+  end
 
   # A diamond, said as how far the light reaches either side of its middle on each row: 40 on the
   # middle row, one less for each row away, nothing past 40 rows.

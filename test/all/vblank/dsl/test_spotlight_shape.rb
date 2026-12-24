@@ -28,6 +28,17 @@ class TestSpotlightShape < Minitest::Test
     end
   end
 
+  # The same room, where +said+ writes the game's loop.
+  private def lit_room_looping(&said)
+    program do
+      screen :tiled
+      image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
+      tiles :set, "#" => :white_tile
+      background :room, tiles: :set, map: ["#" * 32] * 32
+      instance_exec(spotlight(at: [120, 80], radius: 40, dark: 100), &said)
+    end
+  end
+
   def test_a_shape_variable_the_game_also_uses_is_refused
     error = assert_raises(ArgumentError) do
       program do
@@ -48,7 +59,7 @@ class TestSpotlightShape < Minitest::Test
   def test_a_shape_that_changes_a_game_variable_is_refused
     error = assert_raises(ArgumentError) do
       lit_room do |light|
-        seen = var :seen, 0 # var: a plain number that only the shape touches is not refused
+        seen = var :seen, 0
         light.shape { |_row| seen += 1; 20 }
       end
     end
@@ -65,6 +76,39 @@ class TestSpotlightShape < Minitest::Test
     end
 
     assert_match(/changes the variable :kept/, error.message)
+  end
+
+  # A number held in a plain local or instance variable of the setup is the game's, as a `var` is:
+  # the shape changes it, and declares nothing.
+  def test_a_shape_that_changes_a_plain_number_of_the_setup_is_refused_saying_it_changes_it
+    loop_reads = lambda do |light|
+      seen = 0
+      light.shape { |_row| seen += 1; 20 }
+      m = 0
+      game_loop { m = seen }
+    end
+    shape_alone = lambda do |light|
+      seen = 0
+      light.shape { |_row| seen += 1; 20 }
+      game_loop {}
+    end
+    written_over = lambda do |light|
+      seen = 0
+      light.shape { |row| seen = row; 20 }
+      game_loop { seen += 1 }
+    end
+    instance_variable = lambda do |light|
+      @seen = 0
+      light.shape { |_row| @seen += 1; 20 }
+      m = 0
+      game_loop { m = @seen }
+    end
+
+    [loop_reads, shape_alone, written_over, instance_variable].each do |said|
+      error = assert_raises(ArgumentError) { lit_room_looping(&said) }
+
+      assert_match(/changes the variable :seen/, error.message)
+    end
   end
 
   # A random number moves the stream every other part of the game draws from too.
