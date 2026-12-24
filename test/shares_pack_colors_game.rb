@@ -12,12 +12,13 @@ module SharesPackColorsGame
   # A row on every console's screen, the Color's (144 rows) among them: the game names no console.
   BAR_TOP = 128
 
-  private def shares_pack_program(from, options: VBlank::Cartridge::Options.new, solid: false)
-    shares_pack_built(from, options: options, solid: solid).first
+  private def shares_pack_program(from, options: VBlank::Cartridge::Options.new, solid: false, turning: false)
+    shares_pack_built(from, options: options, solid: solid, turning: turning).first
   end
 
-  # The program and the pack file its build made.
-  private def shares_pack_built(from, options: VBlank::Cartridge::Options.new, solid: false)
+  # The program and the pack file its build made. With +turning+ tile 2 of the field takes turns
+  # through pictures of the original's tiles, one a pass.
+  private def shares_pack_built(from, options: VBlank::Cartridge::Options.new, solid: false, turning: false)
     cells = COLOR_SCREEN.cells.length
     told = solid ? { first_color_solid: true } : {}
     game = compiled_evaluated(options) do
@@ -33,6 +34,9 @@ module SharesPackColorsGame
           end
         end
       end
+      if turning
+        belt = tile_pictures :belt, tiles: { pack[:video].tile(2) => pack[:video].tiles(0, across: 4) }
+      end
       world = background :world, tiles: pack[:video], map: pack[:map], colors: pack[:palette], across: COLOR_SCREEN.across,
                                  **told
       image :mark_one, width: 8, height: 8, colors: :palette_0, places: pack[:video].tile(1), **told
@@ -46,6 +50,7 @@ module SharesPackColorsGame
       step = var :step, 0
       game_loop do
         world.draw_with(walks, showing: step)
+        belt&.show(step % 4)
         wait_vblank
         step = step + 1
       end

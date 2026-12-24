@@ -165,7 +165,11 @@ module VBlank
       # `tiles` given a list rather than a picture file. The run's tiles are keyed 1 to
       # +count+ in the order their bytes sit in the list, and any other keys are ordinary
       # tiles drawn beside them — a box's frame round the run, say.
-      def define_tile_run(name, tile_map)
+      #
+      # With +first_color_solid+, for the runs of a background that keeps each list's first colour
+      # (Nodes::TileRun#first_color_solid), the run holds its list with that colour in place 0. The
+      # game's own `tiles` never asks for it.
+      def define_tile_run(name, tile_map, first_color_solid: false)
         tile_map = tile_map.dup
         list = tile_map.delete(:from)
         count = tile_map.delete(:count)
@@ -178,7 +182,7 @@ module VBlank
                 "tiles :#{name}: black: has no use here. These tiles are painted as places in colors:, so place 0 " \
                 "is see-through and black at any other place is already solid. Remove black:."
         end
-        colors = tile_run_colors(name, given)
+        colors = first_color_solid ? colors_as_declared(given) : tile_run_colors(name, given)
         colors_name = given if given.is_a?(Symbol)
         refuse_tile_run_on_bitmap_screen!(name)
         refuse_bad_tile_run_count!(name, count, list)
@@ -199,6 +203,7 @@ module VBlank
         node = record(Build.tile_run(name, list: array ? name : list.name, tiles: images, colors: colors,
                                            colors_name: colors_name, console_format: own_form, held_in: held_in,
                                            tile_side: side))
+        node.first_color_solid = true if first_color_solid
         keep_array_pixels(node, array, name, what: "tiles", count: count * ((side / 8)**2), own_form: own_form)
         register_tile_run(name, what: "tiles")
 

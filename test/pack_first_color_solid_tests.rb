@@ -33,6 +33,18 @@ module PackFirstColorSolidGames
     SOLID_SCREEN.with(cells: cells)
   end
 
+  # The pictures each of the two tiles that take turns goes through, tiles of the original's video:
+  # tile 0 is all place 0 and tile 1 has all four places.
+  BELT = { 1 => [0, 1, 2, 3], 2 => [1, 0, 3, 2] }.freeze
+  BELT_LENGTH = 4
+
+  # +screen+ as it looks while each tile of BELT shows its picture number +picture+.
+  private def screen_showing(screen, picture)
+    video = screen.video.dup
+    BELT.each { |tile, pictures| video[tile] = screen.video.fetch(pictures.fetch(picture)) }
+    screen.with(video: video)
+  end
+
   # The colours each bank shows at each step of a fade, one list a bank and a step. A list of the
   # colours the fade walks to is the game's own: `color_walk` keeps a list's first colour as it is.
   FADE_STEPS = 4
@@ -43,11 +55,24 @@ module PackFirstColorSolidGames
   # The game loop: with +walked+ it draws the background with the lists of step N of its banks
   # (+banks+ of the palette's banks of four), one step a pass; +kept+ for lists of four, as a bank of
   # the pack is, and else of five, a colour nothing draws first, as the answer key's are.
-  def self.emit_fade_loop(builder, world, palette, walked:, kept:, black_moves: false, banks: (0...(palette.length / COLOR_BANK_SIZE)).to_a)
+  def self.emit_fade_loop(builder, world, palette, walked:, kept:, black_moves: false, banks: (0...(palette.length / COLOR_BANK_SIZE)).to_a,
+                          belt: nil)
     if walked
-      emit_walked_loop(builder, world, palette, kept: kept, black_moves: black_moves, banks: banks)
+      emit_walked_loop(builder, world, palette, kept: kept, black_moves: black_moves, banks: banks, belt: belt)
     else
       emit_waiting_loop(builder)
+    end
+  end
+
+  # A status bar of pictures of the pack's tiles 0 and 1, in the first bank's list, whose colors it
+  # shares with +world+. It stands on a row of every console's screen.
+  BAR_TOP = 128
+  def self.emit_shared_bar(builder, pack, world)
+    builder.instance_eval do
+      image :bar_one, width: 8, height: 8, colors: :palette_0, places: pack[:video].tile(0), first_color_solid: true
+      image :bar_two, width: 8, height: 8, colors: :palette_0, places: pack[:video].tile(1), first_color_solid: true
+      tiles :bar_tiles, "1" => :bar_one, "2" => :bar_two
+      status_bar :score, tiles: :bar_tiles, map: ["12" * 10], top: BAR_TOP, shares_colors_with: world
     end
   end
 
@@ -58,7 +83,7 @@ module PackFirstColorSolidGames
     end
   end
 
-  def self.emit_walked_loop(builder, world, palette, kept:, black_moves:, banks:)
+  def self.emit_walked_loop(builder, world, palette, kept:, black_moves:, banks:, belt: nil)
     builder.instance_eval do
       banks_of_four = palette.each_slice(COLOR_BANK_SIZE).to_a
       steps = banks.to_h do |at|
@@ -72,6 +97,7 @@ module PackFirstColorSolidGames
       step = var :step, 0
       game_loop do
         world.draw_with(steps, showing: step)
+        belt&.show(step % PackFirstColorSolidGames::BELT_LENGTH)
         wait_vblank
         step += 1
       end
@@ -81,12 +107,17 @@ module PackFirstColorSolidGames
   # The game of the pack: the Color original's map cells and colours through the pack, told
   # +set_cells+ and written +written+ by the game before its loop, and with +walked+ every bank
   # walked up from black by its name.
-  private def solid_game(from, color_screen, solid: true, set_cells: nil, written: false, walked: false, black_moves: false,
-                                 sprite_behind: false, cells_in_front: false)
+  private def solid_game(...) = solid_built(...).first
+
+  # The program and the pack file its build made. With +turning+ the tiles of BELT take turns
+  # through their pictures, one a pass.
+  private def solid_built(from, color_screen, solid: true, set_cells: nil, written: false, walked: false, black_moves: false,
+                                  sprite_behind: false, cells_in_front: false, turning: false, bar: false,
+                                  options: VBlank::Cartridge::Options.new)
     cells = color_screen.cells.length
     settings = { **(solid ? { first_color_solid: true } : {}), **(cells_in_front ? { cells_in_front: true } : {}),
                  **(set_cells ? { set_cells: set_cells } : {}) }
-    b = VBlank::Builder.new
+    b = VBlank::Builder.new(options: options)
     b.instance_eval do
       screen :tiled
       pack = data_pack from: from, version: "1" do |slots|
@@ -101,6 +132,11 @@ module PackFirstColorSolidGames
                                         in_front: (cells_in_front ? 1 : 0))
           end
         end
+      end
+      if turning
+        belt = tile_pictures :belt, tiles: PackFirstColorSolidGames::BELT.to_h { |tile, pictures|
+          [pack[:video].tile(tile), pictures.map { |picture| pack[:video].tile(picture) }]
+        }
       end
       world = nil
       declare = -> { world = background :world, tiles: pack[:video], map: pack[:map], colors: pack[:palette], across: color_screen.across, **settings }
@@ -119,16 +155,18 @@ module PackFirstColorSolidGames
       else
         declare.call
       end
+      PackFirstColorSolidGames.emit_shared_bar(self, pack, world) if bar
       world.set_cell 3, 1, TOLD_CELL if written
-      PackFirstColorSolidGames.emit_fade_loop(self, world, color_screen.palette, walked: walked, kept: true, black_moves: black_moves)
+      PackFirstColorSolidGames.emit_fade_loop(self, world, color_screen.palette, walked: walked, kept: true, black_moves: black_moves,
+                                                                             belt: belt)
     end
     b.finalize_program
-    b.program
+    [b.program, b.made_data_pack_file]
   end
 
   # The answer key. Every bank is a list of five, a colour nothing draws and then the bank's four,
   # each cell's places counted from 1.
-  private def solid_by_hand(color_screen, walked: false)
+  private def solid_by_hand(color_screen, walked: false, black_moves: false)
     b = VBlank::Builder.new
     b.instance_eval do
       screen :tiled
@@ -146,7 +184,8 @@ module PackFirstColorSolidGames
       tiles :by_hand, pictures
       world = background :world, tiles: :by_hand, map: drawn.each_slice(color_screen.across).to_a
       used = color_screen.cells.map { |_, attributes| attributes & 7 }.uniq
-      PackFirstColorSolidGames.emit_fade_loop(self, world, color_screen.palette, walked: walked, kept: false, banks: used)
+      PackFirstColorSolidGames.emit_fade_loop(self, world, color_screen.palette, walked: walked, kept: false, black_moves: black_moves,
+                                                                             banks: used)
     end
     b.finalize_program
     b.program
@@ -202,6 +241,65 @@ module PackFirstColorSolidTests
     end
   end
 
+  # The group shows the picture a pass asks for in the gap after that pass. Pass n asks for picture
+  # n - 1, so after n frames the screen shows it.
+  def test_tiles_taking_turns_show_their_banks_first_colour_at_place_zero_while_the_banks_are_walked
+    Dir.mktmpdir do |folder|
+      in_map = screen_with_told_cell(in_map: true)
+      from = color_original(folder, screen_with_told_cell(in_map: false))
+      program = solid_game(from, screen_with_told_cell(in_map: false), set_cells: [TOLD_CELL], written: true, walked: true, turning: true)
+
+      (2..(FADE_STEPS + 3)).each do |frames|
+        picture = (frames - 1) % BELT_LENGTH
+        by_hand = solid_by_hand(screen_showing(in_map, picture), walked: true)
+
+        assert_equal map_of(program_played(by_hand), SOLID_SCREEN, frames, player: VBlank::IR::Backends::Reference.new),
+                     map_of(program_played(program), SOLID_SCREEN, frames, player: VBlank::IR::Backends::Reference.new),
+                     "after #{frames} frames"
+        map_of(program, SOLID_SCREEN, frames)
+      end
+    end
+  end
+
+  # Every cell is in bank 0, whose first color starts as the backdrop and leaves it as the banks are
+  # walked, one tile taking turns. An empty cell past the map must keep the backdrop, so the bank's
+  # palette cannot be the one an empty cell is drawn from.
+  def test_a_bank_that_starts_black_leaves_the_backdrop_past_the_map_as_it_is_walked
+    Dir.mktmpdir do |folder|
+      in_map = screen_in_bank_zero_from_black
+      from = color_original(folder, in_map)
+      program = solid_game(from, in_map, walked: true, black_moves: true, turning: true)
+
+      (2..(FADE_STEPS + 3)).each do |frames|
+        picture = (frames - 1) % BELT_LENGTH
+        by_hand = solid_by_hand(screen_showing(in_map, picture), walked: true, black_moves: true)
+
+        assert_equal map_of(program_played(by_hand), in_map, frames, player: VBlank::IR::Backends::Reference.new),
+                     map_of(program_played(program), in_map, frames, player: VBlank::IR::Backends::Reference.new),
+                     "after #{frames} frames"
+        map_of(program, in_map, frames)
+      end
+    end
+  end
+
+  # The fade moves a bank's first color, which `color_walk` keeps as it is, so the bar that shares
+  # the background's colors has to move it too.
+  def test_a_bar_that_shares_the_colors_follows_a_fade_that_moves_a_banks_first_colour
+    Dir.mktmpdir do |folder|
+      from = color_original(folder, SOLID_SCREEN)
+      program = solid_game(from, SOLID_SCREEN, walked: true, bar: true)
+      shown = ->(frames) { game_player.run(program, frames: frames).screen.pixel(0, PackFirstColorSolidGames::BAR_TOP) }
+
+      refute_equal shown.(2), shown.(FADE_STEPS + 2), "the bar's first pixel is place 0 of its bank, which the fade moves"
+    end
+  end
+
+  # SOLID_SCREEN with every cell in bank 0, whose first color is black, the backdrop.
+  private def screen_in_bank_zero_from_black
+    SOLID_SCREEN.with(palette: [0, *SOLID_SCREEN.palette.drop(1)],
+                      cells: SOLID_SCREEN.cells.map { |tile, attributes| [tile, attributes & ~7] })
+  end
+
   def test_a_told_cell_shows_its_banks_first_colour_as_the_same_cell_in_the_map_does
     Dir.mktmpdir do |folder|
       in_map = solid_game(color_original(folder, screen_with_told_cell(in_map: true)), screen_with_told_cell(in_map: true))
@@ -235,6 +333,18 @@ module PackFirstColorSolidRefusedTests
       built_for_console = solid_game(color_original(folder, SOLID_SCREEN), SOLID_SCREEN).copy.tap { |program| program.console = game_console }
       error = assert_raises(VBlank::IR::Guardrails::ValidationError) do
         VBlank::IR::ProgramChecks.findings_for!(built_for_console).raise_on_error!
+      end
+
+      assert_includes error.message, "first_color_solid: true"
+      assert_includes error.message, VBlank::Console.described(game_console).title
+    end
+  end
+
+  def test_first_color_solid_with_tiles_taking_turns_is_refused_naming_the_console
+    Dir.mktmpdir do |folder|
+      program = solid_game(color_original(folder, SOLID_SCREEN), SOLID_SCREEN, turning: true).copy.tap { |copy| copy.console = game_console }
+      error = assert_raises(VBlank::IR::Guardrails::ValidationError) do
+        VBlank::IR::ProgramChecks.findings_for!(program).raise_on_error!
       end
 
       assert_includes error.message, "first_color_solid: true"

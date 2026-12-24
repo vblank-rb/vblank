@@ -424,7 +424,12 @@ module VBlank
         declaration!
         category :data
         operands name: :name, list: :name, tiles: :list, colors: :list, picture: :name, width: :int,
-                 height: :int, colors_name: :name, console_format: :flag, held_in: :name, tile_side: :int
+                 height: :int, colors_name: :name, console_format: :flag, held_in: :name, tile_side: :int,
+                 first_color_solid: :flag
+
+        # +first_color_solid+ is true for a run whose tiles a background told
+        # `first_color_solid: true` draws: place 0 shows the first colour of the run's list, not
+        # what is behind the tile. Absent on every other run.
 
         # A run of `tile_pictures` names the table its list only ever copies from, in +held_in+. A
         # console that can read that table with its copying engine is free to take the bytes from

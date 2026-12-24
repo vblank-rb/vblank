@@ -74,7 +74,11 @@ module VBlank
             def solid_run?(run) = !run.held_in.nil? && run.colors.length == Art::PLACES + 1
 
             def painted_tile(name, run, room = nil)
-              @art.run_tile(name, run_colors_shown(run), solid: solid_run?(run), swaps: painted_tile_swaps(name), room: room)
+              swaps = painted_tile_swaps(name)
+              return @art.run_tile(name, run_colors_shown(run), solid: solid_run?(run), swaps: swaps, room: room) unless run.first_color_solid
+
+              @art.first_color_run_tile(name, run.colors, swaps: swaps, room: room,
+                                                          any_first: !swaps.nil? && !empty_cells_shown_with?(room))
             end
 
             # A run of a data pack's tiles taking turns (Builder::PackTilePictures) is drawn from a bank

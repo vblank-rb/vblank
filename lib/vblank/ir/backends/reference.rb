@@ -2418,10 +2418,11 @@ module VBlank
         # `draw_with` finds the colours to swap in by the list each tile was drawn from (see
         # #tile_colors). Without it the swap finds nothing and the tiles keep their colours.
         def run_picture_from_places(run, places, width:, height:)
-          pixels = places.map { |place| place.zero? ? Graphics::Image::TRANSPARENT : run.colors.fetch(place, 0) }
+          solid = run.first_color_solid == true
+          pixels = places.map { |place| place.zero? && !solid ? Graphics::Image::TRANSPARENT : run.colors.fetch(place, 0) }
           Assets::Image.new(width: width, height: height, transparent: Graphics::Image::TRANSPARENT,
                             pixels: pixels.pack("v*"), colors: run.colors, places: places.pack("C*"),
-                            colors_name: run.colors_name)
+                            colors_name: run.colors_name, first_color_solid: solid)
         end
 
         def mutable_map(name)

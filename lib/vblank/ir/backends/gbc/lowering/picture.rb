@@ -2351,6 +2351,10 @@ module VBlank
               run = run_painting(name)
               if run
                 swapped = swaps && swaps[run.list_drawn_from]
+                if run.first_color_solid
+                  return @art.first_color_palette(run.colors.each_with_index.map { |color, place| swapped && swapped[place] || color })
+                end
+
                 own = run_colors_shown(run).drop(1).first(solid_run?(run) ? Art::PLACES : Art::OWN_COLORS)
                 places = run_places_drawn(run) || (1..own.length).to_a
                 shown = own.each_with_index.map { |color, i| swapped && swapped[places[i]] || color }

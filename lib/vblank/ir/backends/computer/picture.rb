@@ -522,10 +522,12 @@ module VBlank
           # reads it, +places+ being each pixel's place in the run's colors. It keeps the run's
           # list as its own, which is how a swap of colors finds it.
           def painted_image(run, places, width:, height:)
-            pixels = places.map { |place| place.zero? ? Graphics::Image::TRANSPARENT : run.colors.fetch(place, 0) }
+            # A pose's run (PoseRun) is a sprite's, whose place 0 is always see-through.
+            solid = run.respond_to?(:first_color_solid) && run.first_color_solid == true
+            pixels = places.map { |place| place.zero? && !solid ? Graphics::Image::TRANSPARENT : run.colors.fetch(place, 0) }
             Assets::Image.new(width: width, height: height, transparent: Graphics::Image::TRANSPARENT,
                               pixels: pixels.pack("v*"), colors: run.colors, places: places.pack("C*"),
-                              colors_name: run.colors_name)
+                              colors_name: run.colors_name, first_color_solid: solid)
           end
 
           # A strip with one pixel at each place a run's colors have. What a painted pixel shows

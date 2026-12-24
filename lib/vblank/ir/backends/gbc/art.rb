@@ -1314,6 +1314,23 @@ module VBlank
             end
           end
 
+          # A painted tile whose background keeps each bank's first colour
+          # (Nodes::TileRun#first_color_solid): its list of four or fewer is its palette, place for
+          # place, as the background's other tiles of that bank keep theirs (#kept_tile), so the two
+          # take one palette. As there, the palette can start with the backdrop only where every
+          # list drawn over it does, and +any_first+ marks that no empty cell shows while it is in.
+          def first_color_run_tile(name, colors, swaps:, room:, any_first:)
+            @run_tile_of[[name, room&.id]] ||= begin
+              keeps_backdrop = !swaps || swaps.last.all? { |shown| shown.first == @backdrop }
+              [run_tile_number(name),
+               background_palette_number(first_color_palette(colors), keeps_backdrop: keeps_backdrop, swaps: swaps,
+                                                                      room: room, any_first: any_first)]
+            end
+          end
+
+          # The palette of a list whose first colour is drawn as the others are.
+          def first_color_palette(colors) = padded(colors.map { |color| color & 0x7FFF })
+
           def run_tile_number(name) = @run_tile_numbers[name] ||= (@background_tiles << Array.new(16, 0)).length - 1
 
           def refuse_too_many_run_colors!(name, colors)

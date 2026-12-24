@@ -100,7 +100,7 @@ module VBlank
         record_pack_background_slot(tiles)
         moving = moving_pack_tiles_of(tiles)
         refuse_moving_table_tiles!(name, tiles) unless moving.empty?
-        refuse_first_color_solid_here!(name, tiles, moving, cell) if solid
+        refuse_first_color_solid_here!(name, tiles, cell) if solid
         if pack_left_out?
           return declare_pack_background_read_at_start(name, tiles: tiles, map: map, colors: colors, across: across,
                                                              tiles_a_side: tiles_a_side, words: words, set_cells: set_cells,
@@ -429,11 +429,9 @@ module VBlank
       # A Color palette holds four colours, so a bank of more has no place 0 of a palette to keep.
       MOST_FIRST_COLOR_SOLID_COLORS = 4  # :nodoc:
 
-      # The tiles it keeps one list of four colours for: 8x8 tiles, drawn from a bank's list, that
-      # stay as the map names them.
-      def refuse_first_color_solid_here!(name, tiles, moving, cell)
+      # The tiles it keeps one list of four colours for: 8x8 tiles, drawn from a bank's list.
+      def refuse_first_color_solid_here!(name, tiles, cell)
         problem = if tiles.layout.format.colors > MOST_FIRST_COLOR_SOLID_COLORS then "its tiles have #{tiles.layout.format.colors} colours"
-                  elsif !moving.empty? then "some of its tiles take turns through pictures"
                   elsif cell != Original::Slot::TILE_SIDE then "its cells are #{cell}x#{cell} pixels"
                   end
         return unless problem
@@ -575,7 +573,8 @@ module VBlank
         # The tiles that take turns through pictures are tiles of runs (PackTilePictures): the map's,
         # then those of the cells set_cell may write, in banks and turns the map may never name.
         drawn = [*cells.flatten, *told_cell_tiles(shape.name, set_cells, shape.words, side)].uniq
-        pictures = declare_moving_pack_tiles(shape.name, drawn.select { |tile| moving.key?(tile.tile) }, moving, shape.bank_lists)
+        pictures = declare_moving_pack_tiles(shape.name, drawn.select { |tile| moving.key?(tile.tile) }, moving, shape.bank_lists,
+                                             solid: shape.first_color_solid)
         rows = cells.map do |row|
           row.map do |tile|
             pictures.fetch(tile) do
@@ -840,7 +839,7 @@ module VBlank
                                                                     tiles_a_side: tiles_a_side, words: words, solid: solid)
         # The tiles that take turns through pictures follow, each a tile of a run (PackTilePictures).
         unless moving.empty?
-          runs, where = declare_pack_tile_runs_at_start(name, moving, where, first + stand_ins.length)
+          runs, where = declare_pack_tile_runs_at_start(name, moving, where, first + stand_ins.length, solid: solid)
           (@run_tiles_read_at_start ||= Set.new).merge(runs)
         end
         told = {}

@@ -10,6 +10,7 @@ require "named_console_runs"
 # this, and each names its own checked run of a console in #named_console_run.
 module PackSharedColorsAtStartTests
   include SharesPackColorsGame
+  include PackFirstColorSolidGames
 
   def test_left_out
     Dir.mktmpdir do |folder|
@@ -25,12 +26,38 @@ module PackSharedColorsAtStartTests
     end
   end
 
-  private def assert_plays_as_all_in_one(from, player, solid:, console: nil)
+  def test_left_out_with_place_zero_a_colour_and_a_tile_taking_turns
+    Dir.mktmpdir do |folder|
+      from = color_original(folder, PackFirstColorSolidGames::SOLID_SCREEN)
+      assert_plays_as_all_in_one(from, named_console_run, solid: true, console: :gbc, turning: true)
+    end
+  end
+
+  # A told cell written by `set_cell` whose tile takes turns, the banks walked.
+  def test_left_out_with_a_told_cell_taking_turns_at_place_zero
+    Dir.mktmpdir do |folder|
+      from = color_original(folder, screen_with_told_cell(in_map: false))
+      built = lambda do |options|
+        solid_built(from, screen_with_told_cell(in_map: false), set_cells: [PackFirstColorSolidGames::TOLD_CELL], written: true,
+                                                                walked: true, turning: true, options: options)
+      end
+      assert_left_out_plays_as_all_in_one(named_console_run, console: :gbc, &built)
+    end
+  end
+
+  private def assert_plays_as_all_in_one(from, player, solid:, console: nil, turning: false)
+    assert_left_out_plays_as_all_in_one(player, console: console) do |options|
+      shares_pack_built(from, options: options, solid: solid, turning: turning)
+    end
+  end
+
+  # The block builds the program and its pack file as the options say.
+  private def assert_left_out_plays_as_all_in_one(player, console:)
     options = lambda do |out|
       VBlank::Cartridge::Options.new(for_computer: true, pack_at_start: out, console: console)
     end
-    whole = shares_pack_built(from, options: options.(false), solid: solid)
-    left = shares_pack_built(from, options: options.(true), solid: solid)
+    whole = yield options.(false)
+    left = yield options.(true)
     (2..8).each do |frames|
       a = player.class.new.run(whole.first, frames: frames).screen
       b = player.class.new.hand_file(whole.last).run(left.first, frames: frames).screen

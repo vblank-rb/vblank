@@ -156,15 +156,16 @@ module VBlank
 
       # The runs of a background built all-in-one: for each group and each bank +cells+ (the
       # Console::CellTile each cell names, that +moving+ says take turns) name, a run of each turn
-      # of each key they name it in. Hands back the name of the run's tile for each CellTile.
-      def declare_moving_pack_tiles(name, cells, moving, bank_lists)
+      # of each key they name it in. Hands back the name of the run's tile for each CellTile. With
+      # +solid+, the background keeps each bank's first colour at place 0, and so do the runs.
+      def declare_moving_pack_tiles(name, cells, moving, bank_lists, solid: false)
         cells.group_by { |tile| [moving.fetch(tile.tile).first, tile.bank] }.each_with_object({}) do |((group, bank), drawn), names|
           list = moving_pack_bank_list(name, bank, bank_lists)
           places = moving_pack_picture_places(group)
           bytes = (0...group.pictures.first.length).flat_map do |picture|
             drawn.flat_map { |tile| moving_pack_tile_bytes(tile, places.fetch(moving.fetch(tile.tile).last).fetch(picture)) }
           end
-          names.merge!(declare_moving_pack_run(group, drawn, list, bytes, Original::Slot::TILE_SIDE))
+          names.merge!(declare_moving_pack_run(group, drawn, list, bytes, Original::Slot::TILE_SIDE, solid: solid))
         end
       end
 
@@ -221,9 +222,10 @@ module VBlank
 
       # A run of +group+ holding a +side+ tile for each of +drawn+, drawn in +list+, its pictures
       # +bytes+; one for each background and bank. Hands back the name of the run's tile for each.
-      def declare_moving_pack_run(group, drawn, list, bytes, side)
+      def declare_moving_pack_run(group, drawn, list, bytes, side, solid: false)
         run = :"#{group.name}_run_#{group.parts.length}"
-        group.parts << declare_tile_picture_run(run, count: drawn.length, colors: list, side: side, bytes: bytes, fast: group.fast)
+        group.parts << declare_tile_picture_run(run, count: drawn.length, colors: list, side: side, bytes: bytes, fast: group.fast,
+                                                     first_color_solid: solid)
         drawn.each_with_index.to_h { |cell, at| [cell, Messages::MadeNames.make(:tile_run_tile, run: run, number: at + 1)] }
       end
 
@@ -242,7 +244,7 @@ module VBlank
       # would hold the group's picture again for every bank of every background: a slot of sixteen
       # banks drawn by a hundred rooms keeps it sixteen hundred times, more than a console's
       # memory, where the all-in-one build keeps only the tiles its maps draw.
-      def declare_pack_tile_runs_at_start(name, moving, where, first)
+      def declare_pack_tile_runs_at_start(name, moving, where, first, solid: false)
         tiles = []
         groups = moving.values.map(&:first).uniq
         moving_tiles = groups.flat_map do |group|
@@ -253,7 +255,8 @@ module VBlank
           where.bank_names.each_with_index do |list, bank|
             run = :"#{group.name}_run_#{group.parts.length}" # one for each background and bank
             group.parts << declare_tile_picture_run(run, count: keys * TURNS.length, colors: list, side: Original::Slot::TILE_SIDE,
-                                                         bytes: nil, fast: group.fast, held: held, shown_in: shown_in)
+                                                         bytes: nil, fast: group.fast, held: held, shown_in: shown_in,
+                                                         first_color_solid: solid)
             tiles.concat(Array.new(keys * TURNS.length) { |at| Messages::MadeNames.make(:tile_run_tile, run: run, number: at + 1) })
           end
           moving.filter_map do |tile, (each, key)|
