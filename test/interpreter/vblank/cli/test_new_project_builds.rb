@@ -89,13 +89,16 @@ class TestNewProjectBuilds < Minitest::Test
     run!(folder, RUBY, BUNDLE, *words.drop(1), env: env)
   end
 
-  # A project with its gems installed and, as old.gba, the build from before a change.
+  # A project with its gems installed and, as build/old.gba, the build from before a change.
   private def in_installed_project
     in_project do |folder, dir|
+      written = Dir.children(folder)
       run!(folder, RUBY, BUNDLE, "install", "--local", env: BUNDLE_ENV)
       run_command(folder, dir, "bundle exec vblank build checkers.rb")
-      FileUtils.cp(File.join(folder, "checkers.gba"), File.join(folder, "old.gba"))
+      FileUtils.cp(File.join(folder, "build", "checkers.gba"), File.join(folder, "build", "old.gba"))
       yield folder, dir
+      added = Dir.children(folder) - written - ["Gemfile.lock"]
+      assert_empty added - %w[build .cache], "a command leaves nothing beside the game but build/"
     end
   end
 
@@ -110,7 +113,7 @@ class TestNewProjectBuilds < Minitest::Test
         out = run_command(folder, dir, command)
         assert_includes out, ROOT if command == "bundle show vblank"
       end
-      assert_equal 2, Dir.glob("shots/*.png", base: folder).size, "a picture for each moment of play.rb"
+      assert_equal 2, Dir.glob("build/shots/*.png", base: folder).size, "a picture for each moment of play.rb"
     end
   end
 
@@ -126,9 +129,9 @@ class TestNewProjectBuilds < Minitest::Test
 
       assert_operator films.size, :>=, 2, "a film of the game, and one beside an old build"
       films.each do |command|
-        FileUtils.rm_f(File.join(folder, "checkers.mp4"))
+        FileUtils.rm_f(File.join(folder, "build", "checkers.mp4"))
         run_command(folder, dir, command)
-        assert_path_exists File.join(folder, "checkers.mp4"), command
+        assert_path_exists File.join(folder, "build", "checkers.mp4"), command
       end
     end
   end

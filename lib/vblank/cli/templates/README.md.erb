@@ -44,8 +44,12 @@ and `vblank profile` will not work for the Game Boy Advance or the Game Boy Colo
 ## Play, build and test
 
     <%= bundle %>vblank run <%= project.game_file %>      # play it in a window
-    <%= bundle %>vblank build <%= project.game_file %>    # make <%= project.in_words(project.built_files) %>
+    <%= bundle %>vblank build <%= project.game_file %>    # make <%= project.in_words(project.built_files) %> in build/
     <%= bundle %>rake test<%= " " * (project.game_file.length + 8) %># run the test
+
+VBlank writes what it makes in `build/`, and never deletes anything in it. You can make everything
+there again, but not a save that an emulator left there, and not a copy of an older build that you
+keep there, such as `<%= project.old_build(project.consoles.first) %>`.
 
 In the example game, the arrow keys move the paddle. Hold X, which is the A button,
 to move it fast. Escape stops the game.
@@ -56,22 +60,22 @@ to move it fast. Escape stops the game.
 
 **What does it look like at this moment, with nobody playing?**
 
-    <%= bundle %>vblank run <%= project.game_file %> --script <%= project.script_file %> --no-window --pictures-in shots
+    <%= bundle %>vblank run <%= project.game_file %> --script <%= project.script_file %> --no-window --pictures-in build/shots
 
-This writes a picture to `shots/` for each `moment` in `<%= project.script_file %>`.
+This writes a picture to `build/shots/` for each `moment` in `<%= project.script_file %>`.
 
 **How does it move? How do I show somebody?**
 
     <%= bundle %>vblank film <%= project.game_file %> --script <%= project.script_file %>
 
-This makes a video, `<%= project.game_file.delete_suffix(".rb") %>.mp4`. It needs ImageMagick and ffmpeg
+This makes a video, `build/<%= project.game_file.delete_suffix(".rb") %>.mp4`. It needs ImageMagick and ffmpeg
 (on a Mac, `brew install imagemagick ffmpeg`; on Windows, the MSYS2 packages
 `mingw-w64-ucrt-x86_64-imagemagick` and `mingw-w64-ucrt-x86_64-ffmpeg`). To show two
 builds side by side,
 keep a copy of a build before you change the game, then add it with `--beside`:
 
     <%= bundle %>vblank build <%= project.game_file %>
-    cp <%= project.built_file(project.consoles.first) %> <%= project.old_build(project.consoles.first) %>
+    cp <%= project.built_path(project.consoles.first) %> <%= project.old_build(project.consoles.first) %>
     # change the game, then:
     <%= bundle %>vblank film <%= project.game_file %> --script <%= project.script_file %> --beside <%= project.old_build(project.consoles.first) %>
 
@@ -89,7 +93,7 @@ keep a copy of a build before you change the game, then add it with `--beside`:
 **Where do two builds differ?**
 
     <%= bundle %>vblank build <%= project.game_file %>
-    cp <%= project.built_file(project.compared_console) %> <%= project.old_build(project.compared_console) %>
+    cp <%= project.built_path(project.compared_console) %> <%= project.old_build(project.compared_console) %>
     # change the game, then:
     <%= bundle %>vblank compare <%= project.old_build(project.compared_console) %> <%= project.game_file %> --script <%= project.script_file %><%= project.console_flag(project.compared_console) %>
 <%- end -%>

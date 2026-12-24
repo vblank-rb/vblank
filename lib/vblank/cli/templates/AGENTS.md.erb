@@ -23,8 +23,8 @@ Do not keep the paddle because it is there.
 
 After a change that a player can see:
 
-1. Run `<%= bundle %>vblank run <%= project.game_file %> --script <%= project.script_file %> --no-window --pictures-in shots`.
-2. Open the pictures in `shots/` and look at them. Change `<%= project.script_file %>` if it
+1. Run `<%= bundle %>vblank run <%= project.game_file %> --script <%= project.script_file %> --no-window --pictures-in build/shots`.
+2. Open the pictures in `build/shots/` and look at them. Change `<%= project.script_file %>` if it
    does not reach the thing that you changed.
 3. Make a video for the person: `<%= bundle %>vblank film <%= project.game_file %> --script <%= project.script_file %>`.
    It needs ImageMagick and ffmpeg.
@@ -32,7 +32,7 @@ After a change that a player can see:
 Use these for other questions:
 
 - To show how it moves, or two builds side by side, use `vblank film`. For two builds,
-  keep the cartridge from before the change (`cp <%= project.built_file(project.consoles.first) %> <%= project.old_build(project.consoles.first) %>`).
+  keep the cartridge from before the change (`cp <%= project.built_path(project.consoles.first) %> <%= project.old_build(project.consoles.first) %>`).
   Then add `--beside <%= project.old_build(project.consoles.first) %>`.
 - If the game is slow, run `<%= bundle %>vblank profile <%= project.game_file %><%= project.console_flag %>`.
 <%- if project.memory_console -%>

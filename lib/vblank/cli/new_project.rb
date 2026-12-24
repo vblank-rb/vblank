@@ -127,13 +127,14 @@ module VBlank
         consoles.find { |console| VBlank::Console.for(console).compared_side_by_side? }
       end
 
-      # A name for a copy of an earlier build of +console+, to compare or film beside the game.
-      # It is never the name of a file that a build writes, whatever the case: a game titled OLD
-      # builds old.gba.
+      # Where a copy of an earlier build of +console+ goes, to compare or film beside the game:
+      # in the build folder, under a name that is never one a build writes, whatever the case,
+      # since a game titled OLD builds old.gba.
       def old_build(console)
         ending = VBlank::Console.described(console).extension
         copy = "old#{ending}"
-        built_files.any? { |file| file.casecmp?(copy) } ? "before#{ending}" : copy
+        name = built_files.any? { |file| file.casecmp?(copy) } ? "before#{ending}" : copy
+        File.join(Cartridge::BuildFolder::NAME, name)
       end
 
       # The game file alone. +bundled+ is whether a Gemfile beside it makes its commands
@@ -144,6 +145,9 @@ module VBlank
       def built_files = consoles.map { |console| built_file(console) }
 
       def built_file(console) = Cartridge::Game.filename_for(title, console: console, consoles: consoles)
+
+      # Where `vblank build` writes the cartridge of +console+, from the project's folder.
+      def built_path(console) = File.join(Cartridge::BuildFolder::NAME, built_file(console))
 
       # " --console gba" where a command that runs one cartridge needs to be told which.
       def console_flag(console = consoles.first) = consoles.size > 1 ? " --console #{console}" : ""

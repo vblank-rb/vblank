@@ -1,13 +1,3 @@
-# What the builds write, for every console, so one you add to the game later is covered too.
-<%- VBlank::Console.kits.map { |kit| kit.description.extension }.uniq.each do |ending| -%>
-/*<%= ending %>
-<%- end -%>
-/*.routines
-/*.bin
-/*.cue
-# What an emulator, a film and `--pictures-in` write.
-/*.sav
-/*.srm
-/*.mp4
-/shots/
+# What the builds write, and what VBlank keeps to build faster.
+/build/
 /.cache/

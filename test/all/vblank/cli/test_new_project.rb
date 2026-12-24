@@ -208,8 +208,19 @@ class TestNewProject < Minitest::Test
   # compare asks which console of a game for two, though it is the first one.
   def test_the_commands_name_a_console_where_a_game_has_two
     project("checkers") do |folder, _out, _dir|
-      assert_match(/vblank compare old\.gba checkers\.rb --script play\.rb --console gba/,
+      assert_match(/vblank compare build\/old\.gba checkers\.rb --script play\.rb --console gba/,
                    File.read(File.join(folder, "README.md")))
+    end
+  end
+
+  # What a build writes can be made again, but not a save an emulator left, and not the copy of an
+  # earlier build that the README says to keep there.
+  def test_the_readme_says_what_cannot_be_made_again
+    project("checkers") do |folder, _out, _dir|
+      said = File.read(File.join(folder, "README.md")).split("\n\n").grep(/\AVBlank writes what it makes in `build\/`/)
+
+      assert_equal 1, said.size
+      assert_match(/save.*build\/old\.gba/m, said.first)
     end
   end
 
@@ -392,11 +403,11 @@ class TestNewProject < Minitest::Test
     %w[old OLD old-adventures].each do |name|
       project(name, "--consoles", "snes", folder: name) do |folder, _out, _dir|
         notes = COMMAND_PAGES.map { |file| File.read(File.join(folder, file)) }.join
-        copies = notes.scan(/cp ([\w.-]+) ([\w.-]+)/)
+        copies = notes.scan(/cp ([\w.\/-]+) ([\w.\/-]+)/)
 
         refute_empty copies, name
         copies.each { |from, to| refute from.casecmp?(to), "#{name}: cp #{from} #{to}" }
-        refute_match(/(--beside|compare) old\.sfc/i, notes, name)
+        refute_match(/(--beside|compare) build\/old\.sfc/i, notes, name)
       end
     end
   end
@@ -407,8 +418,8 @@ class TestNewProject < Minitest::Test
       project("checkers", "--consoles", console) do |folder, _out, _dir|
         COMMAND_PAGES.each do |file|
           text = File.read(File.join(folder, file))
-          made = text =~ /cp checkers\.\w+ old\./
-          read = text =~ /(--beside|compare) old\./
+          made = text =~ /cp build\/checkers\.\w+ build\/old\./
+          read = text =~ /(--beside|compare) build\/old\./
 
           assert made && read && made < read, "#{file} for #{console}"
         end
@@ -416,13 +427,12 @@ class TestNewProject < Minitest::Test
     end
   end
 
-  # A console added later changes the game and nothing else the project ignores.
+  # Everything a build writes is in build/ and what VBlank keeps is in .cache/, so a console
+  # added later changes the game and nothing else the project ignores.
   def test_the_project_is_ready_for_a_console_added_later
     project("checkers") do |folder, _out, _dir|
-      ignored = File.read(File.join(folder, ".gitignore"))
-      VBlank::Console.kits.each do |kit|
-        assert_includes ignored, "/*#{kit.description.extension}\n"
-      end
+      ignored = File.readlines(File.join(folder, ".gitignore"), chomp: true).reject { it.start_with?("#") || it.empty? }
+      assert_equal %w[/build/ /.cache/], ignored
       readme = File.read(File.join(folder, "README.md"))
       assert_match(/two consoles or more.*need `--console NAME`/m, readme)
     end
