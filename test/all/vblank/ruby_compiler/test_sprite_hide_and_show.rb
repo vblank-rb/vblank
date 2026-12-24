@@ -14,7 +14,7 @@ class TestSpriteHideAndShow < Minitest::Test
       image(:box, "#" => :red) { BLOCK }
       clear_screen :white if mode == :bitmap
       hero = sprite :box, at: [50, 50]
-      n = var :n, 0
+      n = 0
       game_loop do
         wait_vblank
         n += 1

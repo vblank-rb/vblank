@@ -22,8 +22,11 @@ class TestHandleLocalSetInSeveralScenes < Minitest::Test
       scene :second do
         board = background :second_board, tiles: :second_tiles, map: ["#"]
       end
-      which = var :which, 1
-      game_loop { call({ 0 => :first, 1 => :second }, number: :which) }
+      which = 1
+      game_loop do
+        call({ 0 => :first, 1 => :second }, number: which)
+        which += 1 if pressed(:start) # a write, so that which is a number the game keeps
+      end
     end
     screen = game_player.run(program, frames: 3).screen
 
@@ -41,8 +44,11 @@ class TestHandleLocalSetInSeveralScenes < Minitest::Test
       scene :second do
         hero = sprite :right_hero, image: :dot, at: [64, 16]
       end
-      which = var :which, 1
-      game_loop { call({ 0 => :first, 1 => :second }, number: :which) }
+      which = 1
+      game_loop do
+        call({ 0 => :first, 1 => :second }, number: which)
+        which += 1 if pressed(:start) # a write, so that which is a number the game keeps
+      end
     end
     screen = game_player.run(program, frames: 3).screen
     white = VBlank::Testing.shown(VBlank::Graphics::Color.resolve(:white))
@@ -57,7 +63,7 @@ class TestHandleLocalSetInSeveralScenes < Minitest::Test
       screen :tiled
       image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
       hero = nil
-      seen = var :seen, 0
+      seen = 0
       scene :first do
         hero = sprite :left_hero, image: :dot, at: [8, 16]
       end
@@ -66,9 +72,9 @@ class TestHandleLocalSetInSeveralScenes < Minitest::Test
         seen = hero.x
         hero = sprite :right_hero, image: :dot, at: [64, 16]
       end
-      which = var :which, 0
+      which = 0
       game_loop do
-        call({ 0 => :first, 1 => :second }, number: :which)
+        call({ 0 => :first, 1 => :second }, number: which)
         which = 1
       end
     end
@@ -82,8 +88,8 @@ class TestHandleLocalSetInSeveralScenes < Minitest::Test
       screen :tiled
       image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
       hero = nil
-      which = var :which, 0
-      seen = var :seen, 0
+      which = 0
+      seen = 0
       scene :first do
         hero = sprite :only_hero, image: :dot, at: [8, 16]
         which = 1
@@ -91,7 +97,7 @@ class TestHandleLocalSetInSeveralScenes < Minitest::Test
       scene :second do
         seen = hero.x
       end
-      game_loop { call({ 0 => :first, 1 => :second }, number: :which) }
+      game_loop { call({ 0 => :first, 1 => :second }, number: which) }
     end
     assert_equal 8, game_player.run(program, frames: 8).var(:seen)
   end
@@ -109,11 +115,12 @@ class TestHandleLocalSetInSeveralScenes < Minitest::Test
       scene :second do
         hero = sprite :right_hero, image: :dot, at: [64, 16]
       end
-      which = var :which, 1
-      seen = var :seen, 0
+      which = 1
+      seen = 0
       game_loop do
-        call({ 0 => :first, 1 => :second }, number: :which)
+        call({ 0 => :first, 1 => :second }, number: which)
         seen = hero.x
+        which += 1 if pressed(:start) # a write, so that which is a number the game keeps
       end
     end
 

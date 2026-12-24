@@ -54,7 +54,7 @@ class TestLibrarySpriteHandle < Minitest::Test
       room = background(:room, tiles: :dungeon, map: [".....", "..#..", "....."])
       hero = sprite :hero, at: [8, 8]
       hero.blocked_by room
-      reached = var :reached, 0
+      reached = 0
       game_loop do
         wait_vblank
         hero.move :right, by: 1

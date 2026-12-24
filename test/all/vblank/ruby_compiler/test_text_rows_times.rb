@@ -11,9 +11,12 @@ class TestTextRowsTimes < Minitest::Test
       screen :tiled
       image(:tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :tile
-      mode = var :mode, 0
+      mode = 0
       scene(:title) { background :pond, tiles: :set, map: ["#" * 32] * 20 }
-      game_loop { call({ 0 => :title }, number: mode) }
+      game_loop do
+        call({ 0 => :title }, number: mode)
+        mode += 1 if pressed(:start) # a write, so that mode is a number the game keeps
+      end
     end
   end
 
@@ -29,9 +32,12 @@ class TestTextRowsTimes < Minitest::Test
       image(:tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       image(:other, "#" => :red) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :tile, "o" => :other
-      mode = var :mode, 0
+      mode = 0
       scene(:title) { background :pond, tiles: :set, map: [["#", "o", "#", "o"], ["o", "#", "o", "#"]] * 2 }
-      game_loop { call({ 0 => :title }, number: mode) }
+      game_loop do
+        call({ 0 => :title }, number: mode)
+        mode += 1 if pressed(:start) # a write, so that mode is a number the game keeps
+      end
     end
   end
 

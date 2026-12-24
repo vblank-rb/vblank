@@ -13,12 +13,15 @@ class TestLayerBlockAnswerInAScene < Minitest::Test
       screen :tiled
       image(:guy, "#" => :red) { (["#" * 8] * 8).join("\n") }
       layers :ground, :upper
-      mode = var :mode, 0
+      mode = 0
       scene(:room) do
         hero = layer(:upper) { sprite :guy, at: [4, 4] }
         hero.x = 20
       end
-      game_loop { call({ 0 => :room }, number: :mode) }
+      game_loop do
+        call({ 0 => :room }, number: mode)
+        mode += 1 if pressed(:start) # a write, so that mode is a number the game keeps
+      end
     end
     played = game_player.run(program, frames: 3)
 

@@ -12,12 +12,15 @@ class TestArrayNewOfSprites < Minitest::Test
     program = compiled_program do
       screen :tiled
       image(:dot, "#" => :white) { (["########"] * 8).join("\n") }
-      shown = var :shown, 0
+      shown = 0
       scene :one do
         dots = Array.new(3) { |n| sprite :"p#{n}", image: :dot, at: [8 + (n * 16), 16] }
         dots[1].x = 100
       end
-      game_loop { call({ 0 => :one }, number: :shown) }
+      game_loop do
+        call({ 0 => :one }, number: shown)
+        shown += 1 if pressed(:start) # a write, so that shown is a number the game keeps
+      end
     end
     screen = game_player.run(program, frames: 3).screen
     white = VBlank::Testing.shown(VBlank::Graphics::Color.resolve(:white))

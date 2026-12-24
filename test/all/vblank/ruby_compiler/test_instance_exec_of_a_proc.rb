@@ -32,7 +32,7 @@ class TestInstanceExecOfAProc < Minitest::Test
   def test_a_proc_that_calls_a_verb_of_the_game
     game = VBlank.game("EXEC", consoles: [game_console]) do
       screen :bitmap
-      seen = var(:seen, 0)
+      seen = 0
       body = proc { |by| seen = seen + by }
       game_loop { instance_exec(2, &body) }
     end

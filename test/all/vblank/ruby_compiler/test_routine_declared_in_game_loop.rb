@@ -15,8 +15,8 @@ class TestRoutineDeclaredInGameLoop < Minitest::Test
   def test_once_a_frame_counts_down_what_the_loop_set
     run = played(6) do
       screen :bitmap
-      phase = var :phase, 0
-      tally = var :tally, 0
+      phase = 0
+      tally = 0
       game_loop do
         if phase == 0
           tally = 40
@@ -36,8 +36,8 @@ class TestRoutineDeclaredInGameLoop < Minitest::Test
   def test_func_changes_what_the_loop_set
     run = played(4) do
       screen :bitmap
-      phase = var :phase, 0
-      tally = var :tally, 0
+      phase = 0
+      tally = 0
       game_loop do
         func(:down) { tally -= 1 }
         if phase == 0

@@ -8,8 +8,8 @@ class TestArrayOfTables < Minitest::Test
   def test_each_over_more_tables_than_a_walk_is_written_out_for_reads_each_one
     program = VBlank.game("TABLES", consoles: [game_console]) do
       screen :bitmap
-      at = var :at, 0
-      total = var :total, 0
+      at = 0
+      total = 0
       tables = Array.new(100) { |n| table :"row_#{n}", [n, n + 1, n + 2], width: :byte }
       game_loop do
         tables.each { |each_table| total += each_table[at] }

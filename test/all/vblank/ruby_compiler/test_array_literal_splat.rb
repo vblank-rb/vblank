@@ -8,7 +8,7 @@ class TestArrayLiteralSplat < Minitest::Test
     game = VBlank.game("SPLAT", consoles: [game_console]) do
       screen :bitmap
       first = [10, 20]
-      total = var :total, 0
+      total = 0
       game_loop do
         both = [*first, 3, *[4]]
         total = both[0] + both[1] + both[2] + both[3] + both.size

@@ -155,8 +155,8 @@ class TestVerbsInGameCode < Minitest::Test
   def test_a_wall_written_as_two_tests_turns_the_speed_and_runs_its_lines_at_each_turn
     plays_alike(spots: [[2, 11], [10, 11], [18, 11], [26, 11], [31, 11], [1, 41], [5, 41], [9, 41]], passes: 24) do
       screen :bitmap
-      x = var :x, 5
-      dx = var :dx, 3
+      x = 5
+      dx = 3
       turns = 0
       game_loop do
         x += dx

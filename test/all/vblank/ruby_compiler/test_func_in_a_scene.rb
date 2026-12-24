@@ -7,13 +7,16 @@ class TestFuncInAScene < Minitest::Test
   def test_a_func_written_in_a_scene_runs_when_the_scene_calls_it
     game = VBlank.game("SCENEFUNC", consoles: [game_console]) do
       screen :tiled, backdrop: :black
-      mode = var :mode, :level
-      tally = var :tally, 0
+      mode = :level
+      tally = 0
       scene :level do
         func(:count_up) { tally += 1 }
         call :count_up if held(:a)
       end
-      game_loop { call mode }
+      game_loop do
+        call mode
+        mode = :level if pressed(:start) # a write, so that mode is a number the game keeps
+      end
     end
     player = game_player
     player.hold(:a)

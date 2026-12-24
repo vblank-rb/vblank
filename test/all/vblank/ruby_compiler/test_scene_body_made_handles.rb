@@ -19,13 +19,14 @@ class TestSceneBodyMadeHandles < Minitest::Test
       colors :dusk, [:transparent, 0]
       image(:city_art, colors: :city, width: 8, height: 8, places: Array.new(64, 1))
       tiles :city_tiles, "#" => :city_art
-      state = var :state, 0
+      state = 0
       scene :town do
         wall = background :wall, tiles: :city_tiles, map: Array.new(4) { "#" * 32 }
         wall.draw_with :own
       end
       game_loop do
-        call({ 0 => :town }, number: :state)
+        call({ 0 => :town }, number: state)
+        state += 1 if pressed(:start) # a write, so that state is a number the game keeps
       end
     end
     seen = game_player.run(program, frames: 4)

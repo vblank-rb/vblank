@@ -12,10 +12,13 @@ class TestArrayNewOfPairs < Minitest::Test
       screen :bitmap
       scene(:first) { fill_rect 0, 0, 4, 4, :white }
       scene(:second) { fill_rect 8, 0, 4, 4, :white }
-      which = var :which, 1
+      which = 1
       names = %i[first second]
       scenes = Array.new(2) { |at| [at, names[at]] }.to_h
-      game_loop { call scenes, number: :which }
+      game_loop do
+        call scenes, number: which
+        which += 1 if pressed(:start) # a write, so that which is a number the game keeps
+      end
     end
     screen = game_player.run(program, frames: 2).screen
     white = VBlank::Testing.shown(VBlank::Graphics::Color.resolve(:white))
@@ -33,8 +36,11 @@ class TestArrayNewOfPairs < Minitest::Test
         marks = Array.new(2) { |at| [at, 8 * at] }.to_h
         fill_rect marks[1], 0, 4, 4, :white
       end
-      which = var :which, 1
-      game_loop { call({ 0 => :first, 1 => :second }, number: :which) }
+      which = 1
+      game_loop do
+        call({ 0 => :first, 1 => :second }, number: which)
+        which += 1 if pressed(:start) # a write, so that which is a number the game keeps
+      end
     end
     screen = game_player.run(program, frames: 2).screen
     white = VBlank::Testing.shown(VBlank::Graphics::Color.resolve(:white))

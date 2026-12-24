@@ -25,7 +25,7 @@ class TestMethodWrittenInTheGameBlock < Minitest::Test
     player = played_game(3, :compiled) do
       def step(number) = number + 2
 
-      at = var :at, 0
+      at = 0
       game_loop { at = step(at) }
     end
 

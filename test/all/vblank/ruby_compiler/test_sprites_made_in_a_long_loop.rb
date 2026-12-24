@@ -14,8 +14,11 @@ class TestSpritesMadeInALongLoop < Minitest::Test
       image(:dot, "#" => :white) { "########\n" * 8 }
       if scene
         scene(:play) { rounds.times { |i| sprite :dot, at: [i % 30 * 8, i / 30 * 8] } }
-        var :where, 0
-        game_loop { call({ 0 => :play }, number: :where) }
+        where = 0
+        game_loop do
+          call({ 0 => :play }, number: where)
+          where += 1 if pressed(:start) # a write, so that where is a number the game keeps
+        end
       else
         rounds.times { |i| sprite :dot, at: [i % 30 * 8, i / 30 * 8] }
         game_loop { wait_vblank }

@@ -16,7 +16,7 @@ class TestSetupLineWatch < Minitest::Test
         one: -> { 1 },
         two: -> { 2 }
       }
-      total = var :total, doubled.sum + table.fetch(:two).call
+      total = doubled.sum + table.fetch(:two).call
       game_loop { total += 1 }
     end
   end

@@ -13,11 +13,12 @@ class TestHashGrownInTheLoop < Minitest::Test
       screen :bitmap
       scene(:first) { fill_rect 0, 0, 4, 4, :white }
       scene(:second) { fill_rect 8, 0, 4, 4, :white }
-      which = var :which, 1
+      which = 1
       game_loop do
         scenes = 1.times.to_h { |k| [k, :first] }
         scenes[1] = :second
-        call scenes, number: :which
+        call scenes, number: which
+        which += 1 if pressed(:start) # a write, so that which is a number the game keeps
       end
     end
     screen = game_player.run(program, frames: 2).screen
@@ -31,11 +32,12 @@ class TestHashGrownInTheLoop < Minitest::Test
     error = assert_raises(VBlank::RubyCompiler::Refused) do
       compiled_program do
         screen :bitmap
-        n = var :n, 3
+        n = 3
         game_loop do
           h = { a: 1 }
           n.times { |k| h[k] = 2 }
           fill_rect h.size * 10, 0, 4, 4, :white
+          n += 1 if pressed(:a) # a write, so that n is a number the game keeps
         end
       end
     end

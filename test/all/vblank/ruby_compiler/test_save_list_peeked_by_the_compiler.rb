@@ -15,12 +15,13 @@ class TestSaveListPeekedByTheCompiler < Minitest::Test
       name.push 7
       name.push 9
       files = save_data(:file, copies: 2) { keep name }
-      first = var :first, 0
-      second = var :second, 0
-      typing = var :typing, 5
-      passes = var :passes, 0
+      first = 0
+      second = 0
+      typing = 5
+      passes = 0
       game_loop do
         passes += 1
+        typing += 1 if pressed(:a) # a write, so that typing is a number the game keeps
         files[1].save if passes == 1
         [0, 1].each_with_index do |_value, piece|
           letter = typing == 1 ? name[piece] : files[1].peek(name)[piece]

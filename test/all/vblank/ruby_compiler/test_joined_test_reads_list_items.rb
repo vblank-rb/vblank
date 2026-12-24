@@ -13,9 +13,12 @@ class TestJoinedTestReadsListItems < Minitest::Test
   def test_or_skips_the_read_once_the_left_decides
     player = played_game(2) do
       things = list :things, capacity: 4, full_of: 0
-      i = var :i, 9
+      i = 9
       seen = 0
-      game_loop { seen = 1 if i >= 4 || things[i] == 0 }
+      game_loop do
+        seen = 1 if i >= 4 || things[i] == 0
+        i += 1 if pressed(:a) # a write, so that i is a number the game keeps
+      end
     end
 
     assert_equal 1, player[:seen]
@@ -25,7 +28,7 @@ class TestJoinedTestReadsListItems < Minitest::Test
     player = played_game(2) do
       things = list :things, capacity: 4, full_of: 0
       things[1] = 7
-      i = var :i, 9
+      i = 9
       ok = true
       skipped = 1
       found = 0
@@ -42,9 +45,12 @@ class TestJoinedTestReadsListItems < Minitest::Test
   def test_unless_on_an_and
     player = played_game(2) do
       things = list :things, capacity: 4, full_of: 0
-      i = var :i, 9
+      i = 9
       seen = 0
-      game_loop { seen = 1 unless i < 4 && things[i] == 0 }
+      game_loop do
+        seen = 1 unless i < 4 && things[i] == 0
+        i += 1 if pressed(:a) # a write, so that i is a number the game keeps
+      end
     end
 
     assert_equal 1, player[:seen]
@@ -53,13 +59,15 @@ class TestJoinedTestReadsListItems < Minitest::Test
   def test_a_join_inside_another_test
     player = played_game(2) do
       things = list :things, capacity: 4, full_of: 0
-      i = var :i, 9
-      k = var :k, 0
+      i = 9
+      k = 0
       seen = 0
       other = 0
       game_loop do
         seen = 1 if k == 0 && (i >= 4 || things[i] == 0)
         other = 2 if k == 1 || (i < 4 && things[i] == 0)
+        i += 1 if pressed(:a) # a write, so that i is a number the game keeps
+        k += 1 if pressed(:a) # a write, so that k is a number the game keeps
       end
     end
 
@@ -69,8 +77,8 @@ class TestJoinedTestReadsListItems < Minitest::Test
   def test_a_join_in_a_ternary_and_an_elsif
     player = played_game(2) do
       things = list :things, capacity: 4, full_of: 0
-      i = var :i, 9
-      k = var :k, 1
+      i = 9
+      k = 1
       picked = 0
       chosen = 0
       game_loop do
@@ -82,6 +90,8 @@ class TestJoinedTestReadsListItems < Minitest::Test
         else
           chosen = 2
         end
+        i += 1 if pressed(:a) # a write, so that i is a number the game keeps
+        k += 1 if pressed(:a) # a write, so that k is a number the game keeps
       end
     end
 
@@ -91,7 +101,7 @@ class TestJoinedTestReadsListItems < Minitest::Test
   def test_a_join_kept_as_a_value
     player = played_game(2) do
       things = list :things, capacity: 4, full_of: 0
-      i = var :i, 9
+      i = 9
       by_and = 0
       by_or = 0
       game_loop do
@@ -99,6 +109,7 @@ class TestJoinedTestReadsListItems < Minitest::Test
         by_and = x ? 1 : 2
         y = i >= 4 || things[i] == 0
         by_or = 1 if y
+        i += 1 if pressed(:a) # a write, so that i is a number the game keeps
       end
     end
 
@@ -108,9 +119,12 @@ class TestJoinedTestReadsListItems < Minitest::Test
   def test_the_other_side_of_an_or_that_gives_an_item
     player = played_game(2) do
       things = list :things, capacity: 4, full_of: 3
-      i = var :i, 9
+      i = 9
       seen = 0
-      game_loop { seen = (i >= 4 && 5) || things[i] }
+      game_loop do
+        seen = (i >= 4 && 5) || things[i]
+        i += 1 if pressed(:a) # a write, so that i is a number the game keeps
+      end
     end
 
     assert_equal 5, player[:seen]
@@ -137,9 +151,9 @@ class TestJoinedTestReadsListItems < Minitest::Test
   def test_a_place_the_game_works_out_and_a_negative_one
     player = played_game(3) do
       things = list :things, capacity: 4, full_of: 0
-      k = var :k, 0
-      j = var :j, 0
-      n = var :n, -9
+      k = 0
+      j = 0
+      n = -9
       picked = 0
       stepped = 0
       lowest = 0
@@ -150,6 +164,7 @@ class TestJoinedTestReadsListItems < Minitest::Test
         j += 9
         stepped += 1 if j >= 4 || things[j] == 0
         lowest = 1 if n < 0 || things[n] == 0
+        n += 1 if pressed(:a) # a write, so that n is a number the game keeps
       end
     end
 
@@ -159,7 +174,7 @@ class TestJoinedTestReadsListItems < Minitest::Test
   def test_a_place_worked_out_by_min
     player = played_game(3) do
       things = list :things, capacity: 4, full_of: 0
-      k = var :k, 0
+      k = 0
       seen = 0
       game_loop do
         k += 1
@@ -176,7 +191,7 @@ class TestJoinedTestReadsListItems < Minitest::Test
       a = list :a, capacity: 4, full_of: 0
       b = list :b, capacity: 20, full_of: 0
       t = table :t, [1, 2, 3, 4]
-      i = var :i, 9
+      i = 9
       two = 0
       count = 0
       by_table = 0
@@ -184,6 +199,7 @@ class TestJoinedTestReadsListItems < Minitest::Test
         two = 1 if i >= 4 || (a[i] == 0 && b[i] == 0)
         count = 1 if i >= 4 || a[i] + 1 == 1
         by_table = 1 if i >= 4 || t[i] == 1
+        i += 1 if pressed(:a) # a write, so that i is a number the game keeps
       end
     end
 
@@ -194,9 +210,12 @@ class TestJoinedTestReadsListItems < Minitest::Test
   def test_an_item_at_a_place_inside_the_list_is_still_read
     player = played_game(2) do
       things = list :things, capacity: 3, full_of: 5
-      i = var :i, 9
+      i = 9
       seen = 0
-      game_loop { seen = 1 if i >= 4 || things[1] == 5 }
+      game_loop do
+        seen = 1 if i >= 4 || things[1] == 5
+        i += 1 if pressed(:a) # a write, so that i is a number the game keeps
+      end
     end
 
     assert_equal 1, player[:seen]

@@ -55,11 +55,12 @@ class TestChainGivingANumberOrFalse < Minitest::Test
     [[9, 6], [0, 3]].each do |start, total|
       player = played_game(3) do
         things = list :things, capacity: 4, full_of: 3
-        i = var :i, start
-        seen = var :seen, 0
+        i = start
+        seen = 0
         game_loop do
           x = i < 4 && things[i]
           seen += x ? 1 : 2
+          i += 1 if pressed(:a) # a write, so that i is a number the game keeps
         end
       end
 

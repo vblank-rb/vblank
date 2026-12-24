@@ -8,7 +8,7 @@ class TestCallOfANameSetInARoutine < Minitest::Test
   def test_a_name_given_only_in_a_routines_body_is_run
     game = VBlank.game("SETINFUNC", consoles: [game_console]) do
       screen :bitmap
-      ran = var :ran, 0
+      ran = 0
       mode = :title
       func(:title) { mode = :playing }
       func(:playing) { mode = :over }
@@ -22,7 +22,7 @@ class TestCallOfANameSetInARoutine < Minitest::Test
   def test_a_scene_name_given_only_in_a_scenes_body_is_run
     game = VBlank.game("SETINSCENE", consoles: [game_console]) do
       screen :bitmap
-      ran = var :ran, 0
+      ran = 0
       mode = :title
       scene(:title) { mode = :playing }
       scene(:playing) { mode = :over }

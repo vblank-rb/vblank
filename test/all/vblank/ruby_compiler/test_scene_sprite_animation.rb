@@ -19,15 +19,18 @@ class TestSceneSpriteAnimation < Minitest::Test
       end
       image(:on,  "#" => :red)  { SOLID_TILE }
       image(:off, "#" => :blue) { SOLID_TILE }
-      f = var :f, 0
-      var :state, 0
+      f = 0
+      state = 0
       if in_scene
         scene :play do
           sprite :blink, at: [40, 40], frames: %i[on off], rate: 4
           f += 1
           halt if f >= run
         end
-        game_loop { call({ 0 => :play }, number: :state) }
+        game_loop do
+          call({ 0 => :play }, number: state)
+          state += 1 if pressed(:start) # a write, so that state is a number the game keeps
+        end
       else
         sprite :blink, at: [40, 40], frames: %i[on off], rate: 4
         game_loop do

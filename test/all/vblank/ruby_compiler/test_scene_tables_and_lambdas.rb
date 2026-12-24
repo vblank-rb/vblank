@@ -65,7 +65,7 @@ class TestSceneTablesAndLambdas < Minitest::Test
     agrees("lambda reads a changed var", reads: %i[total across], passes: 4, on: COMPILER) do
       total = 0
       mode = :play
-      across = var :across, 4
+      across = 4
       scene(:play) do
         move = lambda { |amount| total += amount + across }
         across += 1

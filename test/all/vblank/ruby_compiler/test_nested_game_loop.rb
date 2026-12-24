@@ -23,8 +23,8 @@ class TestNestedGameLoop < Minitest::Test
       screen :tiled
       image(:dot, "#" => :white) { "########\n" * 8 }
       sprite :dot, at: [16, 16]
-      outer = var :outer, 0
-      inner = var :inner, 0
+      outer = 0
+      inner = 0
       game_loop do
         outer += 1
         game_loop { inner += 1 } if held(:down)
@@ -40,8 +40,8 @@ class TestNestedGameLoop < Minitest::Test
       screen :tiled
       image(:dot, "#" => :white) { "########\n" * 8 }
       sprite :dot, at: [16, 16]
-      outer = var :outer, 0
-      inner = var :inner, 0
+      outer = 0
+      inner = 0
       game_loop do
         outer += 1
         game_loop { inner += 1 } if held(:down)
@@ -58,8 +58,8 @@ class TestNestedGameLoop < Minitest::Test
       screen :tiled
       image(:dot, "#" => :white) { "########\n" * 8 }
       sprite :dot, at: [16, 16]
-      inner = var :inner, 0
-      pressed_inside = var :pressed_inside, 0
+      inner = 0
+      pressed_inside = 0
       game_loop do
         game_loop do
           inner += 1
@@ -78,8 +78,8 @@ class TestNestedGameLoop < Minitest::Test
       screen :tiled
       image(:dot, "#" => :white) { "########\n" * 8 }
       sprite :dot, at: [16, 16]
-      inner = var :inner, 0
-      step = var :step, 0
+      inner = 0
+      step = 0
       game_loop do
         step += 1
         n = 0
@@ -99,8 +99,8 @@ class TestNestedGameLoop < Minitest::Test
       screen :tiled
       image(:dot, "#" => :white) { "########\n" * 8 }
       sprite :dot, at: [16, 16]
-      inner = var :inner, 0
-      step = var :step, 0
+      inner = 0
+      step = 0
       game_loop do
         step += 1
         2.times { game_loop { inner += 1 } if step == 2 }
@@ -117,8 +117,8 @@ class TestNestedGameLoop < Minitest::Test
       screen :tiled
       image(:dot, "#" => :white) { "########\n" * 8 }
       sprite :dot, at: [16, 16]
-      outer = var :outer, 0
-      inner = var :inner, 0
+      outer = 0
+      inner = 0
       func(:main) do
         outer += 1
         game_loop { inner += 1 }
@@ -218,25 +218,31 @@ class TestNestedGameLoop < Minitest::Test
   def test_once_a_frame_choosing_a_scene_with_a_game_loop_by_a_case_is_refused
     refused_at("once_a_frame cases to a scene with a loop", __LINE__ + 8, "inside the scene :looping, which once_a_frame calls") do
       n = 0
-      mode = var :mode, 0
+      mode = 0
       once_a_frame do
         case mode
         when 0 then call :looping
         end
       end
       scene(:looping) { game_loop { n += 1 } }
-      game_loop { call({ 0 => :looping }, number: mode) }
+      game_loop do
+        call({ 0 => :looping }, number: mode)
+        mode += 1 if pressed(:start) # a write, so that mode is a number the game keeps
+      end
     end
   end
 
   def test_once_a_frame_calling_one_of_two_funcs_one_with_a_game_loop_is_refused
     refused_at("once_a_frame calls one of two funcs", __LINE__ + 4, "inside :second, which once_a_frame calls") do
       n = 0
-      pick = var :pick, 0
+      pick = 0
       func(:first) { n += 1 }
       func(:second) { game_loop { n += 1 } }
       once_a_frame { call({ 0 => :first, 1 => :second }, number: pick) }
-      game_loop { n += 1 }
+      game_loop do
+        n += 1
+        pick += 1 if pressed(:start) # a write, so that pick is a number the game keeps
+      end
     end
   end
 
@@ -246,8 +252,8 @@ class TestNestedGameLoop < Minitest::Test
       screen :tiled
       image(:dot, "#" => :white) { "########\n" * 8 }
       sprite :dot, at: [16, 16]
-      inner = var :inner, 0
-      outer = var :outer, 0
+      inner = 0
+      outer = 0
       game_loop do
         outer += 1
         every(2) { game_loop { inner += 1 } }
@@ -263,8 +269,8 @@ class TestNestedGameLoop < Minitest::Test
       screen :tiled
       image(:dot, "#" => :white) { "########\n" * 8 }
       sprite :dot, at: [16, 16]
-      inner = var :inner, 0
-      outer = var :outer, 0
+      inner = 0
+      outer = 0
       game_loop do
         outer += 1
         after(2) { game_loop { inner += 1 } }
@@ -278,7 +284,7 @@ class TestNestedGameLoop < Minitest::Test
   def test_a_game_loop_in_inside_runs_each_frame
     player = played do
       screen :bitmap
-      inner = var :inner, 0
+      inner = 0
       game_loop do
         inside(0, 0, 40, 40) { game_loop { inner += 1 } }
       end

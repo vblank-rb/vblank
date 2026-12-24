@@ -12,7 +12,7 @@ class TestMarkKeptInALocal < Minitest::Test
       square = sprite :square, at: [40, 40]
       marker = nil
       drawing_for_local_player { |_me| marker = mark(over: square, with: :square) }
-      ticks = var :ticks, 0
+      ticks = 0
       game_loop do
         ticks += 1 unless marker.nil?
       end

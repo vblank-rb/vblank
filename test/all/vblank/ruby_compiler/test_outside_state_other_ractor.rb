@@ -45,7 +45,7 @@ class TestOutsideStateOtherRactor < Minitest::Test
     Object.const_set(:OutsideMadeElsewhereToo, kind)
     begin
       player = played_game(2) do
-        hits = var(:hits, 0)
+        hits = 0
         keeper = OutsideMadeElsewhereToo
         game_loop do
           hits = hits + 1 if keeper.label == :other

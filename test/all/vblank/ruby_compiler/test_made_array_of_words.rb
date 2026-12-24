@@ -11,15 +11,18 @@ class TestMadeArrayOfWords < Minitest::Test
   private def build_made_words_game(in_scene:)
     VBlank.game("MADEWORDS", consoles: [game_console]) do
       screen :bitmap
-      n = var :n, 0
-      var :s, 0
+      n = 0
+      s = 0
       rows = lambda do
         random = Random.new(1)
         Array.new(3) { Array.new(2) { KEYS[random.rand(3)] }.join }
       end
       if in_scene
         scene(:a) { n = rows.call.size }
-        game_loop { call({ 0 => :a }, number: :s) }
+        game_loop do
+          call({ 0 => :a }, number: s)
+          s += 1 if pressed(:start) # a write, so that s is a number the game keeps
+        end
       else
         game_loop { n = rows.call.size }
       end

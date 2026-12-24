@@ -9,9 +9,9 @@ class TestSceneNamedByVar < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      title_passes = var :title_passes, 0
-      play_passes = var :play_passes, 0
-      ticks = var :ticks, 0
+      title_passes = 0
+      play_passes = 0
+      ticks = 0
       mode = var :mode, :title
       scene(:title) { title_passes += 1 }
       scene(:play) { play_passes += 1 }

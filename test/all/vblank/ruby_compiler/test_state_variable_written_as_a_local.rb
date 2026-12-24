@@ -9,7 +9,7 @@ class TestStateVariableWrittenAsALocal < Minitest::Test
     game = VBlank.game("STATEVAR", consoles: [game_console]) do
       screen :tiled, backdrop: :black
       state = var :state, :playing
-      over_seen = var :over_seen, 0
+      over_seen = 0
       game_loop do
         state = :over if pressed(:a)
         over_seen += 1 if state == :over
