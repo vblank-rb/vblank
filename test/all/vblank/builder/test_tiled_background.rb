@@ -208,6 +208,32 @@ class TestTiledBackground < Minitest::Test
     assert_equal Color.resolve(:red), game_player.run(b.program, frames: 2).screen.pixel(4, 0)
   end
 
+  # The console draws its sprites over its backgrounds whenever a background went up, so one put up
+  # while a sprite is on the screen does not cover it, on the frame it goes up or after.
+  def test_a_background_put_up_while_a_sprite_is_on_the_screen_stays_behind_it
+    b = Builder.new
+    b.instance_eval do
+      screen :tiled
+      image(:dot, "#" => :red) { Array.new(8, "#" * 8).join("\n") }
+      image(:ball, "#" => :white) { Array.new(8, "#" * 8).join("\n") }
+      tiles :over, "#" => :dot
+      sprite :ball, at: [4, 4]
+      3.times { wait_vblank }
+      background :late, tiles: :over, map: ["##", "##"]
+      game_loop { wait_vblank }
+    end
+    b.finalize_program
+    white = Color.resolve(:white)
+
+    (2..5).each do |frames|
+      screen = game_player.run(b.program, frames: frames).screen
+
+      assert_equal white, screen.pixel(5, 5), "the sprite at frame #{frames}"
+      assert_equal white, screen.pixel(11, 11), "the sprite's far corner at frame #{frames}"
+    end
+    assert_equal Color.resolve(:red), game_player.run(b.program, frames: 5).screen.pixel(13, 13), "the background"
+  end
+
   # In tile mode the console's tile hardware only handles 8x8 tiles, so a tileset
   # of another size gets a friendly build error naming the fix (rather than a black
   # screen). Bitmap mode has no such limit — it stamps any size — so this is only

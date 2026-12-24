@@ -368,6 +368,7 @@ end
 # Reference#put_up_background. A stamp only covers where it has solid pixels, so a background a
 # named layer puts behind one already up would land in front of it; the ones it belongs behind are
 # stamped again over it. A turned background is painted through its turn at the next rebuild.
+# Sprites on a screen of tiles are not painted over (Reference#sprites_over_tiles?).
 def rg_background_put_up(background)
   # A change still waiting to this background's name was made to cells put up again now; the
   # changes to every other background are kept, in the order made.
@@ -382,7 +383,7 @@ def rg_background_put_up(background)
   @rg_scenery_kept = false
   return rg_request_repaint if @rg_turns[rg_keeper_of(background)].turned || rg_bar?(background) ||
                                rg_held_above_row?(background) || rg_bar_showing || rg_held_to_box?(background) ||
-                               rg_placed_fade_in_picture?
+                               rg_placed_fade_in_picture? || (!rg_painted_screen? && rg_hook_any_sprite_kept)
 
   rg_background_stamp(background)
   rg_stamp_in_stack_order(background)

@@ -2002,10 +2002,9 @@ module VBlank
         # The sprites of this frame stay in front of scenery that arrived after them. They were
         # drawn as the frame began, from the pass before — the leaving scene's among them, which
         # is still on screen for this one frame on the console too, since its row of the table is
-        # written in the gap after the frame. Stamping the new scene's scenery covered them here,
-        # where the console draws sprites over whatever scenery is up whenever it arrived. So the
-        # picture is built again from the scenery and those sprites, as they were kept when they
-        # were drawn. A painted screen keeps its own sprites in its picture and is left alone.
+        # written in the gap after the frame. So the picture is built again from the scenery and
+        # those sprites, as they were kept when they were drawn (#put_up_background asks for it as
+        # well). A painted screen keeps its own sprites in its picture and is left alone.
         #
         # The same for a scene that brings no scenery but +took_down+ the last one's: wiping the
         # picture back to what every screen shows wiped those sprites too, where the console goes
@@ -2087,13 +2086,22 @@ module VBlank
           # and anything put up while one shows, which a stamp would paint over the bar's rows.
           # ...and so is anything put up while a fade placed in the stack is in the picture: a stamp
           # paints a background as drawn, and the fade reaches it or not by where it is in the stack.
+          # ...and so is anything put up while sprites are on a screen of tiles, which a stamp would
+          # paint over (#sprites_over_tiles?).
           return request_repaint if @bg_affine.key?(node.name) || node.bar? || node.above_row || bar_showing ||
-                                    @bg_box.key?(node.name) || placed_fade_in_picture?
+                                    @bg_box.key?(node.name) || placed_fade_in_picture? || sprites_over_tiles?
 
           stamp_background(node)
           in_stack_order(over).each { |bg| stamp_background(bg) }
           repaint_marked_cells
         end
+
+        # Are there sprites on a screen of tiles? The console draws them over its backgrounds as
+        # the screen is shown, whenever a background was put up, or sends them after the
+        # backgrounds every frame, so scenery put up later does not cover them: the view is built
+        # again with them on top. On a painted screen they are drawn into the one picture, or over
+        # it in a layer of their own.
+        def sprites_over_tiles? = !painted_screen? && !@obj_layer.empty?
 
         # A scene's scenery replaces the scene before's, rather than being drawn over it (see
         # IR::SceneHandover). A painted screen has no layers to switch off, so the picture

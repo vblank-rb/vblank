@@ -384,7 +384,8 @@ static void forget_held_tiles(int32_t background) {
  * are stamped again over it. A turned background is painted through its turn at the next rebuild,
  * and a status bar from its own top,
  * rather than stamped as drawn. So is anything put up while a placed fade is in the picture, which
- * a stamp leaves out. */
+ * a stamp leaves out, and anything put up under sprites on a screen of tiles, which a stamp would
+ * paint over (Reference#sprites_over_tiles?). */
 void rg_background_put_up(int32_t background) {
   forget_held_tiles(background);
   if (background_field(background, RG_BG_ON_ARRIVAL)) {
@@ -396,7 +397,8 @@ void rg_background_put_up(int32_t background) {
   scenery_kept = 0;
   if (turns[keeper_of(background)].turned || background_field(background, RG_BG_BAR_TOP) != RG_NOT_A_BAR ||
       background_field(background, RG_BG_ABOVE_ROW) != RG_NOT_A_BAR || bar_showing() >= 0 ||
-      boxes[keeper_of(background)].held || placed_fade_in_picture()) {
+      boxes[keeper_of(background)].held || placed_fade_in_picture() ||
+      (!painted_screen() && rg_hook_any_sprite_kept())) {
     request_repaint();
     return;
   }
