@@ -71,6 +71,39 @@ class TestClampEndsInOrder < Minitest::Test
     refute_empty ends_stops(program), "the byte wraps to a number below the floor"
   end
 
+  # A step of a fraction either way, from a speed that is never below 0.
+  def test_a_step_of_a_fraction_either_way_builds_no_stop
+    program = compiled_program do
+      screen :bitmap
+      speed = 1.6
+      y = 68.0
+      x = 0
+      game_loop do
+        x += 3
+        speed = 1.0 if x > 100
+        y += (x.to_f - y).clamp(-speed, speed)
+        fill_rect y.to_i, 0, 4, 4, :white
+      end
+    end
+    assert_empty ends_stops(program), "the speed is 0 or more on every pass"
+  end
+
+  def test_a_step_of_a_fraction_whose_speed_goes_below_nought_keeps_its_stop
+    program = compiled_program do
+      screen :bitmap
+      speed = 1.6
+      y = 68.0
+      x = 0
+      game_loop do
+        x += 3
+        speed = -0.5 if x > 100
+        y += (x.to_f - y).clamp(-speed, speed)
+        fill_rect y.to_i, 0, 4, 4, :white
+      end
+    end
+    refute_empty ends_stops(program), "0.5 is above -0.5"
+  end
+
   private
 
   def ends_stops(program)

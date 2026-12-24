@@ -275,13 +275,12 @@ module VBlank
         end
 
         # Is the comparison +cond+ false whatever each variable holds, given the range each stays
-        # in through the whole run? Only a plain comparison of two numbers, neither a fraction.
+        # in through the whole run? Only a plain comparison of two numbers. A fraction's range is
+        # of the number it is kept as, and the two sides of a comparison are kept at one scale.
         # A button test is no comparison.
         def always_false_in_run?(cond)
           return false unless @context.run_ranges && @context.prove_run
           return false unless cond.kind == :binop && COMPARISONS.include?(cond.op)
-          return false if cond.walk.any? { |node| node.kind == :var_ref && @context.fraction_var.call(node.name) }
-
           @context.prove_run.call do
             ranges = @context.run_ranges.call
             sides = [cond.lhs, cond.rhs].map { |side| ranges.range_of_value(side)&.then { |range| [range.begin, range.end] } }
