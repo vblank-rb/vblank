@@ -300,6 +300,25 @@ class TestArrayReadsAtBoundedVariables < Minitest::Test
     assert_match(/`held` can be given nil/, warnings_of(&game).join)
   end
 
+  # As above, and the later round does find a bound, a higher one: a mask of a variable that
+  # reaches 7 is below 8, where the 3 setup left kept it below 4.
+  def test_a_bound_a_later_round_finds_higher_is_given_up
+    game = proc do
+      screen :bitmap
+      n = 0
+      mask = 3
+      at = 0
+      game_loop do
+        n += 1
+        at = n & mask
+        draw_rect_at 0, 48, 1, 1, :white if held(%i[a b right left][at])
+        mask = 7 if pressed(:start)
+      end
+    end
+
+    assert_match(/`held` can be given nil/, warnings_of(&game).join)
+  end
+
   # A scene's or a routine's name read at a proved place is in no variable until `call` keeps it.
   def test_a_call_of_a_name_at_a_proved_place
     [false, true].each do |changed|
