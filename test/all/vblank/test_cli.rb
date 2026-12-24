@@ -1494,6 +1494,24 @@ class TestCLI < Minitest::Test
     end
   end
 
+  # More than two consoles are listed with commas, "DOS" with no "the", and the names --console
+  # takes come in one sentence.
+  def test_a_game_of_many_consoles_lists_them_in_one_sentence_each_way
+    listed = "MANY is for the Game Boy Advance, the Game Boy Color, the Super Nintendo and DOS. "
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "many.rb"), BOTH.sub('"BOTH"', '"MANY"').sub("%i[gba gbc]", "%i[gba gbc snes dos]"))
+
+      asked, = cli("profile", "many.rb", dir: dir)
+      chosen, status = cli("build", "many.rb", "--format", "ruby", dir: dir)
+
+      assert_includes asked, "#{listed}Say which cartridge to profile: add --console and one of these names: " \
+                             "gba, gbc, snes or dos."
+      assert status.success?, chosen
+      assert_includes chosen, "#{listed}This plays it as the Game Boy Advance. To play it as another one, add " \
+                              "--console and one of these names: gbc, snes or dos."
+    end
+  end
+
   # --format=gbc was how a Color cartridge was asked for before --console; it says what to write now.
   def test_format_gbc_is_refused_naming_console
     Dir.mktmpdir do |dir|

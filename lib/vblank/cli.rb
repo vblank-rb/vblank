@@ -1663,9 +1663,13 @@ module VBlank
       others = game.consoles - [console]
       return if others.empty?
 
-      ways = others.map { |name| "as the #{VBlank::Console.described(name).title}, add --console #{name}" }
-      say "#{game.title} is for the #{consoles_named(game)}. This plays it as the " \
-          "#{VBlank::Console.described(console).title}. To play it #{ways.join('. To play it ')}."
+      ways = if others.size == 1
+               "as #{console_in_sentence(others.first)}, add --console #{others.first}"
+             else
+               "as another one, add --console and one of these names: #{either_name(others)}"
+             end
+      say "#{game.title} is for #{consoles_named(game)}. This plays it as #{console_in_sentence(console)}. " \
+          "To play it #{ways}."
     end
 
     # The game built as Ruby, ready to play: a game that needs something the Ruby runtime cannot do
@@ -2383,14 +2387,29 @@ module VBlank
     # "PONG is for the Game Boy Advance and the Game Boy Color. Say which cartridge to play: add
     # --console gba or --console gbc."
     def consoles_choice_message(game, doing, offered)
-      return "#{game.title} is for the #{consoles_named(game)}. This command cannot #{doing} a cartridge for those consoles." if offered.empty?
+      is_for = "#{game.title} is for #{consoles_named(game)}."
+      return "#{is_for} This command cannot #{doing} a cartridge for those consoles." if offered.empty?
 
-      "#{game.title} is for the #{consoles_named(game)}. Say which cartridge to #{doing}: add --console " \
-        "#{offered.join(' or --console ')}."
+      which = if offered.size > 2
+                "add --console and one of these names: #{either_name(offered)}"
+              else
+                "add --console #{offered.join(' or --console ')}"
+              end
+      "#{is_for} Say which cartridge to #{doing}: #{which}."
     end
 
-    # The consoles +game+ is for, as a person names them: "Game Boy Advance and the Game Boy Color".
-    def consoles_named(game) = game.consoles.map { |name| VBlank::Console.described(name).title }.join(" and the ")
+    # The consoles +game+ is for, as a sentence lists them: "the Game Boy Advance, the Super
+    # Nintendo and DOS".
+    def consoles_named(game)
+      *first, last = game.consoles.map { |name| console_in_sentence(name) }
+      first.empty? ? last : "#{first.join(', ')} and #{last}"
+    end
+
+    # The console +name+ as a sentence says it: "the Super Nintendo", "DOS".
+    def console_in_sentence(name) = VBlank::Console.described(name).sentence_name
+
+    # The names --console takes, any one of +names+: "gbc, snes or dos".
+    def either_name(names) = "#{names[0...-1].join(', ')} or #{names.last}"
 
     # The file a build that is not a cartridge writes: the cartridge's name for +console+ with
     # +ending+ in place of the cartridge's ending, in the build folder.
