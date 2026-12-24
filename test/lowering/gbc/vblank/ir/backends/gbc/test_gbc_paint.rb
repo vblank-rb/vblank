@@ -195,7 +195,44 @@ class TestGBCPaint < Minitest::Test
     assert_equal blue, run.screen.pixel(7, 7)
   end
 
+  # The squares a pass paints go to the screen in the blank, each run's tiles and then the cells
+  # that show them. A wake of a timed sound driver can come between the two, and carry the cells'
+  # writes past the blank, where the console drops them: the square kept the tile of one colour it
+  # showed before, for good. Where the wakes fall depends on their rate, so two are tried.
+  def test_every_square_shows_where_a_timed_sound_driver_wakes_as_the_squares_go_up
+    [360, 1000].each do |rate|
+      checked(frames: 14, &painted_once_with_timed_sound(rate))
+    end
+  end
+
   private
+
+  def painted_once_with_timed_sound(rate)
+    proc do
+      screen :bitmap
+      enable_sound
+      sound_driver(interrupts_per_second: rate)
+      song(:tune) do
+        tempo 150
+        8.times do
+          note :C4, :eighth
+          note :G4, :eighth
+        end
+      end
+      tick = 0
+      game_loop do
+        tick += 1
+        play_song :tune if tick == 2
+        if tick == 12
+          fill_rect 0, 0, 160, 144, :green
+          fill_rect 0, 0, 2, 144, :blue
+          40.times do |i|
+            fill_rect((i * 7 % 20) * 8, (i * 5 % 18) * 8, 4, 4, i.even? ? :red : :yellow)
+          end
+        end
+      end
+    end
+  end
 
   def checked(frames:, &game)
     program = compiled_program(&game)

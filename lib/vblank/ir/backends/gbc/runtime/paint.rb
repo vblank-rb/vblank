@@ -517,11 +517,22 @@ module VBlank
             end
 
             def emit_start_window(asm, memory)
-              asm.di if Clips.any?(memory)
+              asm.di if Clips.any?(memory) || holds_through_run?(memory)
             end
 
             def emit_end_window(asm, memory)
               asm.ei if Clips.any?(memory)
+            end
+
+            # A timed sound driver with no recording: its wake can take lines, so one that came
+            # between the look at the line and a run's last write would carry that write past the
+            # blank, where the console drops it. So interrupts are held off for the whole run,
+            # which #run_last_line leaves the blank room for, and the wake waits. A recording's
+            # samples cannot wait that long (#emit_copy).
+            def holds_through_run?(memory) = DriverTimer.any?(memory) && !Clips.any?(memory)
+
+            def emit_run_release(asm, memory)
+              asm.ei if holds_through_run?(memory)
             end
 
             # A run of the screen's top rows that would start late in the blank waits for the
@@ -2554,6 +2565,7 @@ module VBlank
               asm.dec(:b)
               asm.jump_relative(:nz, "rt_paint_upload_attributes")
               asm.label("rt_paint_upload_sent")
+              emit_run_release(asm, memory)
               asm.pop(:hl)
               asm.jump("rt_paint_upload_next")
               if map_count > 1
@@ -2628,6 +2640,7 @@ module VBlank
               emit_end_window(asm, memory)
               asm.dec(:b)
               asm.jump_relative(:nz, "rt_paint_upload_clear_row")
+              emit_run_release(asm, memory)
               asm.pop(:hl)
               asm.jump("rt_paint_upload_next")
               asm.label("rt_paint_upload_done")
@@ -2637,6 +2650,7 @@ module VBlank
               asm.ret
               asm.label("rt_paint_upload_late")
               emit_end_window(asm, memory)
+              emit_run_release(asm, memory)
               asm.pop(:hl)
               2.times { asm.dec(:hl) } # back at the entry not sent
               asm.call("rt_paint_upload_stop")
