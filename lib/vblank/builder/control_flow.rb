@@ -250,7 +250,7 @@ module VBlank
       def repeat(count, stop_when: nil, &block)
         raise ArgumentError, "repeat needs a block: repeat(n) { |i| ... }" unless block
 
-        repeat_counting_in(declare_loop_counter, count, stop_when: stop_when, &block)
+        repeat_counting_in(declare_loop_counter, whole_part(count), stop_when: stop_when, &block)
       end
 
       # A repeat that counts in +index+, a variable the caller names: the loops of one routine that run one

@@ -351,6 +351,8 @@ module VBlank
                 "blit :#{name} was given showing:, but it draws one picture. showing: picks between " \
                 "several, so give it a list: blit [:#{name}, :other], #{x}, #{y}, showing: ..."
         end
+        x = whole_part(x)
+        y = whole_part(y)
         record(Build.blit(name, DSL::Value.node_for(x), DSL::Value.node_for(y)))
         ensure_var(x)
         ensure_var(y)

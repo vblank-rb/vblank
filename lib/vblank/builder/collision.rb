@@ -28,7 +28,7 @@ module VBlank
       # * `x` and `y` - the top-left corner, in pixels from the top left of the screen.
       # * `w` and `h` - the width and height in pixels.
       def box(x, y, w, h)
-        DSL::Box.new(self, x, y, w, h)
+        DSL::Box.new(self, whole_part(x), whole_part(y), whole_part(w), whole_part(h))
       end
 
       # Tile collision: the routine that asks a background's grid whether a box is clear of

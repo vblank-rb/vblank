@@ -580,6 +580,8 @@ module VBlank
       # * `y` - down, from 0 at the top edge.
       # * `c` - the colour: a name, a hex string such as `"#00FF00"`, or a colour from `rgb`.
       def pixel(x, y, c)
+        x = whole_part(x)
+        y = whole_part(y)
         validate_coords!(x, y)
         record(Build.pixel(DSL::Value.node_for(x), DSL::Value.node_for(y), c))
         ensure_var(x)
@@ -1348,6 +1350,7 @@ module VBlank
       # `draw_rect_at` when the game works any of them out as it runs. That one remembers
       # +verb+, the verb the author wrote, so a message about the line names it.
       def record_fixed_or_runtime_rect(verb, x, y, w, h, c)
+        x, y, w, h = [x, y, w, h].map { |operand| whole_part(operand) }
         fixed = [x, y, w, h].map { |operand| DSL::Value.fixed_number(operand) }
         return record_runtime_rect(x, y, w, h, c, written_as: verb) if fixed.include?(nil)
 
@@ -1357,6 +1360,7 @@ module VBlank
       # Record a rectangle whose four numbers are read as the program runs. +written_as+ is the
       # verb the author wrote, where it was not `draw_rect_at`.
       def record_runtime_rect(x, y, w, h, c, written_as: nil)
+        x, y, w, h = [x, y, w, h].map { |operand| whole_part(operand) }
         record(Build.draw_rect_at(DSL::Value.node_for(x), DSL::Value.node_for(y),
                                   DSL::Value.node_for(w), DSL::Value.node_for(h), c, written_as: written_as))
         ensure_var(x)
@@ -1700,6 +1704,10 @@ module VBlank
 
         colors.map { |spec| Graphics::Color.resolve(spec) }
       end
+
+      # +number+ as a verb that counts pixels or turns takes it: a fraction the game works out is
+      # the whole number at or below it, as its `floor` is.
+      private def whole_part(number) = number.is_a?(DSL::Value) ? number.to_i : number
 
       def validate_coords!(x, y)
         # Only a place written in the game is known while it is built; one the game works out
