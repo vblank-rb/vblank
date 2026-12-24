@@ -317,6 +317,23 @@ class TestNewProject < Minitest::Test
     end
   end
 
+  # Each character a shell reads as more than a letter of a name, with the line each system's shell
+  # reads as that one folder: PowerShell's on Windows, and a macOS or Linux shell's.
+  FOLDERS_TO_QUOTE = [
+    ["a,b", '"a,b"', "a,b"],
+    ["a$b", "'a$b'", 'a\$b'],
+    ["a`b", "'a`b'", 'a\`b'],
+    ["it's $b", "'it''s $b'", %q(it\'s\ \$b)]
+  ].freeze
+
+  def test_the_next_steps_quote_each_character_a_shell_reads
+    FOLDERS_TO_QUOTE.each do |folder, on_windows, elsewhere|
+      project("checkers", "--in", folder, folder: folder) do |_written, out, _dir|
+        assert_includes out, "  cd #{Gem.win_platform? ? on_windows : elsewhere}\n", folder
+      end
+    end
+  end
+
   def test_the_next_steps_of_one_file_quote_it_the_same_way
     project("checkers", "--single-file", "--in", "my games", folder: "my games") do |_folder, out, _dir|
       typed = Gem.win_platform? ? '"my games/checkers.rb"' : 'my\ games/checkers.rb'

@@ -168,12 +168,16 @@ module VBlank
         lines.join("\n")
       end
 
-      # +word+ as a person types it in a shell. On Windows that is PowerShell, cmd or Git Bash: all
-      # three read double quotes, and only Git Bash reads a backslash as macOS and Linux shells do.
+      # +word+ as a person types it in a shell. On Windows a name with a character no shell reads
+      # apart goes bare, and most others in double quotes, which PowerShell, cmd and Git Bash all
+      # read. PowerShell and Git Bash read a `$` or a backtick inside double quotes as more than a
+      # character, so such a name goes in single quotes, which cmd does not read. A single quote
+      # inside those is written twice, as PowerShell reads it and Git Bash does not.
       private def shell_word(word)
         return word.shellescape unless Gem.win_platform?
+        return word if word.match?(%r{\A[\w./:-]+\z})
 
-        word.match?(%r{\A[\w./:,-]+\z}) ? word : "\"#{word}\""
+        word.match?(/[$`]/) ? "'#{word.gsub("'", "''")}'" : "\"#{word}\""
       end
 
       # Writes +files+ (path in +folder+ => text). A file that is there already is refused unless
