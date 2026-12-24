@@ -314,8 +314,16 @@
       "data": 4829
     },
     "piano": {
-      "code": 13644,
+      "code": 13700,
       "data": 0
+    },
+    "piano@ps1": {
+      "code": 16980,
+      "data": 18712
+    },
+    "piano@snes": {
+      "code": 8671,
+      "data": 9817
     },
     "pixels": {
       "code": 9028,

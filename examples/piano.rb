@@ -14,20 +14,29 @@
 # Tiled mode: the two hands, their fingers, and the key-lights are hardware sprites
 # the console composites over the keyboard background.
 #
+# It is laid out on the Advance's 240×160 screen. On a bigger screen the keyboard stays at its
+# foot and takes more keys to run the whole width, the two hands stay together over the middle of
+# it, and the title stays at the top.
+#
+# It is not built for a Genesis, which sounds one recording at a time: a note asked for while
+# another sounds is not heard, so the chord and every other note of the melody would be missing.
+#
 # The art and sound are files imported next to this script, drawn and synthesized
 # by tools/make_piano_assets.rb (re-run it to change them):
 #   - assets/piano_right_rest.png + piano_right_f0..f3.png — the melody hand
 #   - assets/piano_left_rest.png  + piano_left_chord.png   — the chord hand
 #   - assets/piano.wav                                     — the one note, a sound the tool computes
 #
-# Run it to build examples/build/piano.gba:
+# Run it to build a cartridge for each console the game names, in examples/build/:
 #   ruby examples/piano.rb
 
 require_relative "../lib/vblank"
 
 module Piano
-  # --- Layout (pixels; the screen is 240x160, origin top-left) ---
+  # --- Layout (pixels, origin top-left), on the Advance's 240x160 screen ---
   KEY_W        = 16            # each white key is 16px wide (two 8px tiles)
+  KEYS_ACROSS  = 15            # the keys that screen holds
+  SCREEN_H     = 160           # and how tall it is
   HAND_Y       = 90            # both hands hover here, fingers reaching to the keys
   HILITE_Y     = 138           # the "this key is lit" patch, on the key face
   RIGHT_HAND_X = 8 * KEY_W     # the melody hand sits over keys 8..11
@@ -72,7 +81,7 @@ module Piano
   NOTE_STARTING.freeze
   FINGER_LIFTING.freeze
 
-  GAME = VBlank.game("PIANO", consoles: %i[gba dos]) do
+  GAME = VBlank.game("PIANO", consoles: %i[gba snes ps1 dos]) do
     # Tiled mode: the console composites the hands and the key-lights as hardware
     # sprites over the keyboard background — no framebuffer, no redraw by hand.
     screen :tiled
@@ -110,8 +119,15 @@ module Piano
     end
     tiles :keys, "L" => :key_left, "R" => :key_body
 
-    # 20 rows tall; the bottom five are the keyboard, the rest empty (dark backdrop).
-    rows = Array.new(15, " " * 30) + Array.new(5, "LR" * 15)
+    # A bigger screen holds more keys across, and has more room above them. +left+ moves the hands
+    # by whole keys, so that they stay over the middle of the keyboard, and +down+ moves them with
+    # the keyboard to the foot of the screen.
+    keys = screen_width / KEY_W
+    left = (keys - KEYS_ACROSS) / 2 * KEY_W
+    down = screen_height - SCREEN_H
+
+    # The bottom five rows of the screen are the keyboard, the rest empty (dark backdrop).
+    rows = Array.new((screen_height / 8) - 5, " " * (screen_width / 8)) + Array.new(5, "LR" * keys)
     layer(:keyboard) { background :keyboard, tiles: :keys, map: rows }
 
     # --- The hands' poses and the key-light, imported from files ---
@@ -134,6 +150,8 @@ module Piano
 
     # One note, pitched across the keys by `instrument`; the mixer lets the
     # two hands' notes sound at once.
+    # Sound is switched on by name: without it a Super Nintendo and a PlayStation stay silent.
+    enable_sound
     sound_driver
     piano = instrument :piano, from: "assets/piano.wav", note: :C4
 
@@ -142,16 +160,16 @@ module Piano
     # Each hand starts resting; the melody hand swaps to a finger pose per note, the
     # chord hand to its two-finger pose.
     rhand, lhand = layer :hands do
-      [sprite(:rhand, at: [RIGHT_HAND_X, HAND_Y],
+      [sprite(:rhand, at: [left + RIGHT_HAND_X, down + HAND_Y],
                       facing: { rest: :rh_rest, f0: :rh_f0, f1: :rh_f1, f2: :rh_f2, f3: :rh_f3 }),
-       sprite(:lhand, at: [LEFT_HAND_X, HAND_Y], facing: { rest: :lh_rest, chord: :lh_chord })]
+       sprite(:lhand, at: [left + LEFT_HAND_X, down + HAND_Y], facing: { rest: :lh_rest, chord: :lh_chord })]
     end
 
     # Key-lights: one for the melody (it hops from key to key), two fixed on the
     # chord's keys. They share one picture; each `sprite` call is its own object.
     melody_light, chord_lights = layer :lights do
-      [sprite(:key_light, at: [0, HILITE_Y], shown: false),
-       CHORD_KEYS.map { |k| sprite :key_light, at: [k * KEY_W, HILITE_Y], shown: false }]
+      [sprite(:key_light, at: [0, down + HILITE_Y], shown: false),
+       CHORD_KEYS.map { |k| sprite :key_light, at: [left + (k * KEY_W), down + HILITE_Y], shown: false }]
     end
 
     seq = 0
@@ -165,7 +183,7 @@ module Piano
         if note == letter
           piano.play(MEL_PITCH[letter])
           rhand.face(MEL_FACE[letter])
-          melody_light.move_to(MEL_KEY[letter] * KEY_W, HILITE_Y)
+          melody_light.move_to(left + (MEL_KEY[letter] * KEY_W), down + HILITE_Y)
           melody_light.show
         end
       end
