@@ -82,9 +82,9 @@ module VBlank
         @name = name
       end
 
-      # Loads group +which+ in place of the group that was loaded, and returns nil.
+      # Loads group `which` in place of the group that was loaded, and returns nil.
       #
-      # +which+ is a number, a variable or an expression. A number naming no group leaves no group
+      # `which` is a number, a variable or an expression. A number naming no group leaves no group
       # loaded. On a console that keeps its groups on a disc, the game waits while the group is read:
       # about a third of a second for each 100K, as a level loaded on the console's own games.
       #

@@ -193,7 +193,7 @@ module VBlank
       # frame to spin steadily or to steer. The angle wraps, so it can keep turning either way
       # (see #face_angle).
       #
-      # +degrees+ is a whole number. To turn by fractions, keep the angle in a number of your own,
+      # `degrees` is a whole number. To turn by fractions, keep the angle in a number of your own,
       # add the fraction to it, and give its `.to_i` to #angle=.
       #
       # On `screen :tiled`, or with `over_picture: true`. Only the Game Boy Advance and DOS can turn

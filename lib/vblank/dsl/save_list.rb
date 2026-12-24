@@ -25,7 +25,7 @@ module VBlank
         @record = nil
       end
 
-      # Adds +things+ to the list, as `keep` of a record does: the game's variables and lists, an
+      # Adds `things` to the list, as `keep` of a record does: the game's variables and lists, an
       # Array the game changes, or `part:`. On the plain Ruby compiler a plain number is kept as
       # the place it was read from, on the line that called `keep` on this list.
       #
@@ -43,7 +43,7 @@ module VBlank
         self
       end
 
-      # Gives what the list holds to +record+ (what `save_data` hands back), after what the record
+      # Gives what the list holds to `record` (what `save_data` hands back), after what the record
       # keeps already. A list is given to one record, once.
       #
       # ```ruby

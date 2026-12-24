@@ -695,7 +695,7 @@ module VBlank
         self - 1
       end
 
-      # This number multiplied by itself +power+ times, as Ruby's `**`, where the power is a whole
+      # This number multiplied by itself `power` times, as Ruby's `**`, where the power is a whole
       # number written in the game, from 0 to 32. A number holding a fraction keeps it.
       #
       # ```ruby
@@ -724,14 +724,14 @@ module VBlank
         self**power
       end
 
-      # The whole number of times +other+ goes into this one, rounded down, and what is left
+      # The whole number of times `other` goes into this one, rounded down, and what is left
       # over, as Ruby's `divmod`: `-7.divmod(2)` is `[-4, 1]`. Both are whole numbers.
       #
       # ```ruby
       # row, column = cell.divmod(30)
       # ```
       #--
-      # The remainder is Ruby's (`%`), so taking it away first leaves a number +other+ divides
+      # The remainder is Ruby's (`%`), so taking it away first leaves a number `other` divides
       # exactly: the divide then has nothing to round, whichever way the console's divide rounds.
       #++
       def divmod(other)
@@ -872,7 +872,7 @@ module VBlank
       # A test that holds while this whole number is odd: `(n & 1) != 0`. See #even?.
       def odd? = bitwise(:&, 1) != 0
 
-      # A test that holds while this number is from +min+ to +max+, both ends counted, as Ruby's
+      # A test that holds while this number is from `min` to `max`, both ends counted, as Ruby's
       # `between?` is: `n >= min && n <= max`.
       def between?(min, max) = (self >= min) & (self <= max)
 
