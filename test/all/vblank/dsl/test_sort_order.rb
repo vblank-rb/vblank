@@ -12,7 +12,12 @@ class TestSortOrder < Minitest::Test
 
   STARTS = [[30, 2], [10, 1], [50, 2], [20, 1], [40, 0]].freeze
 
-  private def ruby_order(kind) = STARTS.map { |x, y| kind.new(x, y) }.sort.map(&:x)
+  # The order a game's `sort!` gives: Ruby's, with level things kept as they were. Ruby's own `sort`
+  # says nothing of where level things go, and on Windows it turns them round.
+  private def ruby_order(kind)
+    things = STARTS.map { |x, y| kind.new(x, y) }
+    things.each_with_index.sort { |(a, i), (b, j)| (a <=> b).nonzero? || (i <=> j) }.map { |thing, _| thing.x }
+  end
 
   # The things are made from STARTS on the first pass, sorted with `sort!` each pass and drawn
   # as bars of their x. A Struct is named in each game block, which is how the build tells an
@@ -177,7 +182,7 @@ class TestSortOrder < Minitest::Test
     end, frames: 2)
 
     things = STARTS.map { |x, y| AnswerLow.new(x, y) }
-    ruby = [things.sort { |p, q| q.y <=> p.y }.first.x, things.max { |p, q| p.x <=> q.x }.x,
+    ruby = [things.sort_by.with_index { |thing, at| [-thing.y, at] }.first.x, things.max { |p, q| p.x <=> q.x }.x,
             things.min { |p, q| p.x <=> q.x }.x]
     assert_equal ruby, %i[first_x biggest_x smallest_x].map { |name| player[name] }
   end

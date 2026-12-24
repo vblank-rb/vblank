@@ -4864,13 +4864,14 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # No two are level where the answer is read: Ruby does not say which of two level things is first.
   def test_sort_with_a_comparing_block
     agrees("sort! { |p, q| q.y <=> p.y }", reads: %i[a]) do
       s = Array.new(capacity: 3)
       started = a = 0
       game_loop do
         if started == 0
-          [[30, 2], [10, 1], [50, 2]].each { |x, y| s << AnswerLow.new(x, y) }
+          [[30, 2], [10, 3], [50, 2]].each { |x, y| s << AnswerLow.new(x, y) }
           started = 1
         end
         s.sort! { |p, q| q.y <=> p.y }
@@ -4919,7 +4920,7 @@ class TestPlainRubyAnswers < Minitest::Test
       started = a = 0
       game_loop do
         if started == 0
-          [[30, 2], [10, 1], [50, 2]].each { |x, y| s << AnswerHigh.new(x, y) }
+          [[30, 2], [10, 3], [50, 2]].each { |x, y| s << AnswerHigh.new(x, y) }
           started = 1
         end
         s.sort!
