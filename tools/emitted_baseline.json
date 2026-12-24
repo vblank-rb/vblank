@@ -82,7 +82,7 @@
       "data": 3456
     },
     "everywhere@genesis": {
-      "code": 5978,
+      "code": 5986,
       "data": 792
     },
     "everywhere@snes": {
@@ -182,7 +182,7 @@
       "data": 7696
     },
     "level@genesis": {
-      "code": 4386,
+      "code": 4394,
       "data": 2404
     },
     "level@snes": {
@@ -206,7 +206,7 @@
       "data": 6272
     },
     "maze@genesis": {
-      "code": 3994,
+      "code": 4002,
       "data": 2108
     },
     "maze@snes": {
@@ -242,7 +242,7 @@
       "data": 0
     },
     "parallax@genesis": {
-      "code": 3298,
+      "code": 3306,
       "data": 4448
     },
     "parallax@snes": {
@@ -314,7 +314,7 @@
       "data": 10832
     },
     "scroll@genesis": {
-      "code": 3286,
+      "code": 3294,
       "data": 8472
     },
     "scroll@snes": {
@@ -390,7 +390,7 @@
       "data": 8784
     },
     "tiles@genesis": {
-      "code": 3406,
+      "code": 3414,
       "data": 2776
     },
     "tiles@snes": {
@@ -406,7 +406,7 @@
       "data": 17136
     },
     "tower@genesis": {
-      "code": 8518,
+      "code": 8526,
       "data": 3884
     },
     "tower@snes": {
@@ -430,7 +430,7 @@
       "data": 5376
     },
     "wanderers@genesis": {
-      "code": 6572,
+      "code": 6580,
       "data": 3152
     },
     "wanderers@ps1": {

@@ -827,6 +827,9 @@ module VBlank
               asm.branch(:ne, "rt_plane_map_rows")
               asm.move(:w, asm.d(7), asm.d(1))
               asm.sub(:w, asm.d(4), asm.d(1))
+              asm.cmp(:w, asm.d(5), asm.d(1))
+              asm.branch(:ls, "rt_plane_map_rows")
+              asm.move(:w, asm.d(5), asm.d(1)) # come round to the first row: the rows left and no more
               asm.label("rt_plane_map_rows")
               asm.sub(:w, asm.d(1), asm.d(5))
               asm.move(:w, asm.d(4), asm.d(0)) # from the row's cells in the cartridge
