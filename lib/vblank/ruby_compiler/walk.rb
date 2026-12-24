@@ -351,7 +351,8 @@ module VBlank
       # Where +node+ is, as an error points to it. The call that made this walk is written in the
       # file of the code that called, not in this walk's own (#called_from), and the walk reads its
       # arguments and answer at that node.
-      def place(node) = Source.place(node.equal?(@call_node) ? @caller_file : @found.file, node)
+      # A nil +node+ is a call above the loop, which no tree of the walk's holds (HandleNumbers).
+      def place(node) = node ? Source.place(node.equal?(@call_node) ? @caller_file : @found.file, node) : @setup_call_line
 
       # The file and line of +node+, as the build names where a statement came from: with the
       # directory, so a report can read the line the author wrote there.

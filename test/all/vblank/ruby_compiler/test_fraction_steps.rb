@@ -24,6 +24,17 @@ class TestFractionSteps < Minitest::Test
             ->(_hero, world, _s, m) { world.scroll_by m, 0 }
   end
 
+  # Above the loop the line runs once, and floors there the same: it is refused naming the line.
+  def test_a_step_by_a_fraction_above_the_loop_is_refused
+    { "`scroll_by` on a background" => ->(_hero, world, _s) { world.scroll_by 0.5, 0 },
+      "`move` on a sprite" => ->(hero, _world, _s) { hero.move 0.5, 0 },
+      "`move_to` on a sprite" => ->(hero, _world, _s) { hero.move_to 1.5, 0 },
+      "`turn` on a sprite" => ->(hero, _world, s) { hero.turn s } }.each do |verb, call|
+      error = assert_raises(VBlank::BuildError) { stepping_above_the_loop(call).program(console: :gba) }
+      assert_match(/\Atest_fraction_steps\.rb:\d+: #{Regexp.escape(verb)} cannot take a number that holds a fraction/, error.message)
+    end
+  end
+
   def test_a_sprite_turned_by_a_fraction_is_refused
     refused "`turn` on a sprite",
             ->(hero, _world, s, _m) { hero.turn s },
@@ -136,6 +147,20 @@ class TestFractionSteps < Minitest::Test
         s += 0.5
         instance_exec(Handles.new(hero, world, light, bar, s), &call)
       end
+    end
+  end
+
+  private def stepping_above_the_loop(call)
+    VBlank.game("STEP ABOVE THE LOOP", consoles: %i[gba]) do
+      screen :tiled
+      image(:dot, "#" => :white) { (["########"] * 8).join("\n") }
+      tiles :set, "a" => :dot
+      world = background :world, tiles: :set, map: ["a" * 32] * 32
+      hero = sprite :dot, at: [4, 4]
+      s = 4
+      s += 0.25
+      instance_exec(hero, world, s, &call)
+      game_loop { s += 0.5 }
     end
   end
 

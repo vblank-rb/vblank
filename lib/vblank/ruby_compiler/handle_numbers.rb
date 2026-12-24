@@ -88,6 +88,15 @@ module VBlank
         { move: [1], move_to: [0, 1], turn: [0], :angle= => [0], face_angle: [0], rotate!: [0],
           scroll_to: [0, 1], scroll_by: [0, 1], set_tile: [0, 1], music_volume: [0] })
 
+      # The same for a handle's method called above the game's loop, by the line of the game at
+      # +written_at+.
+      def refuse_setup_handle_numbers!(written_at, receiver, name, arguments, keywords)
+        @setup_call_line = Messages::AuthorSource.file_and_line(written_at)
+        refuse_handle_numbers!(nil, receiver, name, arguments, keywords)
+      ensure
+        @setup_call_line = nil
+      end
+
       private
 
       # Refuses what +receiver+'s method or verb +name+ cannot read as a whole number.

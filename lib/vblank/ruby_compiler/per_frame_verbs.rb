@@ -684,12 +684,13 @@ module VBlank
 
       # Walks +method+, a method of +receiver+ (this builder, or a handle of the library written as
       # game code), called above the game's loop with +arguments+ and +keywords+.
-      def walk_library_method_in_setup(receiver, method, arguments, keywords)
+      def walk_library_method_in_setup(receiver, method, arguments, keywords, written_at: nil)
         found = Source.method_tree(method)
         was_walking = @ruby_compiler_walking_setup_verb
         @ruby_compiler_walking_setup_verb = true
-        Walk.new(self, found, nil, @ruby_compiler_places, @ruby_compiler_settings, self_object: receiver)
-            .call_method(arguments, found.node, wanted: true, keywords: keywords)
+        walk = Walk.new(self, found, nil, @ruby_compiler_places, @ruby_compiler_settings, self_object: receiver)
+        walk.refuse_setup_handle_numbers!(written_at, receiver, method.name, arguments, keywords) if written_at
+        walk.call_method(arguments, found.node, wanted: true, keywords: keywords)
       ensure
         @ruby_compiler_walking_setup_verb = was_walking
       end

@@ -139,7 +139,9 @@ module VBlank
         method = receiver.method(name).super_method
         written_at = Messages::AuthorSource.author_source
         refuse_unfit_arguments!(method, arguments, keywords, written_at)
-        builder.at_source(written_at) { builder.walk_library_method_in_setup(receiver, method, arguments, keywords) }
+        builder.at_source(written_at) do
+          builder.walk_library_method_in_setup(receiver, method, arguments, keywords, written_at: written_at)
+        end
       end
 
       # Refuses a call of +method+ with a name it does not take, or with more or fewer +arguments+
