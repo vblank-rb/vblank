@@ -55,7 +55,7 @@ class TestTimedFadeByChannel < Minitest::Test
       pass = 0
       game_loop do
         pass += 1
-        events.each { |at, said| instance_exec(&said) if pass == at }
+        events.each { |at, said| instance_exec(pass, &said) if pass == at }
       end
     end
     builder.finalize_program
@@ -68,6 +68,18 @@ class TestTimedFadeByChannel < Minitest::Test
     player.each_vblank { |_frame| seen << SPOTS.map { |x, y| player.screen.pixel(x, y) } }
     player.run(program, frames: frames + 1)
     seen.drop(1).first(frames)
+  end
+
+  # Which look a fade has may be a test the game makes as it plays.
+  def test_a_look_the_game_picks_fades_as_the_same_look_written
+    written = game({ 3 => proc { fade_out :white, by_channel: true }, 30 => proc { fade_in :white, by_channel: false } })
+    picked = game({ 3 => proc { |pass| fade_out :white, by_channel: pass < 10 },
+                    30 => proc { |pass| fade_in :white, by_channel: pass < 10 } })
+    other = game({ 3 => proc { fade_out :white, by_channel: false }, 30 => proc { fade_in :white, by_channel: false } })
+    seen = watch(written, 55)
+
+    assert_equal seen, watch(picked, 55)
+    refute_equal seen, watch(other, 55), "the two looks differ in this game"
   end
 
   private def first_change_after(seen, at) = (at...seen.length).find { |i| seen[i] != seen[at - 1] }

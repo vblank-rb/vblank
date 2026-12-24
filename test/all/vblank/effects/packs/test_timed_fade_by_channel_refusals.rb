@@ -87,25 +87,6 @@ class TestTimedFadeByChannelRefusals < Minitest::Test
     refute_includes error.message, "screen_fade.rb"
   end
 
-  # Which look a fade has is settled while the game is built, so a value the game works out is
-  # refused, at the line that gave it.
-  private def assert_refused_at(line, &block)
-    error = assert_raises(ArgumentError, VBlank::BuildError) { built(&block) }
-
-    assert_includes error.message, "written in the game"
-    assert_includes error.message, "test_timed_fade_by_channel_refusals.rb:#{line}"
-    refute_includes error.message, "screen_fade.rb"
-  end
-
-  def test_by_channel_worked_out_by_the_game_is_refused_at_the_game_line
-    line = __LINE__ + 1
-    assert_refused_at(line) { |pass| fade_out :white, by_channel: pass > 3 }
-    line = __LINE__ + 1
-    assert_refused_at(line) { |pass| flash_screen :white, by_channel: pass > 3 }
-    line = __LINE__ + 1
-    assert_refused_at(line) { |pass| fade_in :white, by_channel: pass > 3 }
-  end
-
   def test_a_fade_in_that_names_a_color_is_taken_where_it_says_its_look_or_the_color_has_one
     built do |_|
       fade_out :white, by_channel: true
