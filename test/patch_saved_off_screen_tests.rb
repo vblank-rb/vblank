@@ -6,8 +6,8 @@ require "test_helper"
 # held there, though the second save writes over the first. Only a restore somewhere else shows it,
 # which a sprite never does, so the tree is built by hand.
 #
-# Asked on every console but the Super Nintendo, whose patch is kept as rows of tiles that hold no
-# mark for "nothing here", and is put back where it was kept from
+# The Super Nintendo keeps a patch as rows of tiles, so it goes back only the same distance into a
+# tile across as it was saved from. The places here agree in that
 # (Backends::SNES::Runtime::Paint#emit_patches).
 module PatchSavedOffScreenTests
   include VBlank::IR::Build

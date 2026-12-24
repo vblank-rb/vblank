@@ -196,6 +196,11 @@ module VBlank
             # down is at the start of the tile a row of tiles (32 tiles of 64 bytes) on.
             TILE_ROWS_BYTES = 16
             TILE_ROW_STEP = (32 * 64) - TILE_ROWS_BYTES
+            # What a patch holds before its rows: a word, nought where nothing was saved, and the
+            # place it was saved from, kept only where part of it was off the screen, which the
+            # word then says (PATCH_CLIPPED, its top bit).
+            PATCH_HEADER_BYTES = 6
+            PATCH_CLIPPED = 0x8001
             # 1 while the picture is what a repaint of every sprite on it would leave.
             SPRITES_AS_DRAWN = "rt paint sprites as drawn"
             # Whether the map, or the clear tile, changed since the last blank sent them.
@@ -1864,21 +1869,22 @@ module VBlank
             # then for each row of the patch each tile's row it touches, eight bytes. A row or a tile
             # off the screen is not kept, and is off the screen again when the patch is put back.
             # rt_paint_restore(buffer, x, y, w, h): the patch put back at the place it was kept from,
-            # inside the area, its own pixels alone — nothing if none was kept.
+            # inside the area, its own pixels alone — nothing if none was kept. Another place works
+            # where it is the same distance into a tile across, as the patch is rows of tiles; then
+            # the part that was on the screen as it was saved is put back (#emit_restore_clipped).
             def emit_patches(asm, memory, s, bank, logged)
               asm.label("rt_paint_save")
               emit_picture_changed(asm, memory)
               asm.jsr(asm.abs("rt_repeat_at_once")) if RepeatLog.kept?(memory) # it reads the screen
               asm.jsr(asm.abs("rt_paint_patch_start"))
-              asm.branch_long(:bcc, "rt_paint_save_some")
-              asm.rtl
-              asm.label("rt_paint_save_some")
+              asm.branch_long(:bcs, "rt_paint_save_none")
               asm.lda(1)
               asm.sta(asm.ind_long(s.pointer))
               # The tiles it reads, as far as they are on the screen, made ready: one of an older
               # generation is the clear colour, whatever the copy holds there.
               asm.lda(asm.direct(s.y))
               asm.bpl("rt_paint_save_top")
+              asm.jsr(asm.abs("rt_paint_save_clipped"))
               asm.lda(0)
               asm.label("rt_paint_save_top")
               asm.sta(asm.direct(s.top))
@@ -1888,6 +1894,7 @@ module VBlank
               asm.branch_long(:bmi, "rt_paint_save_none")
               asm.cmp(HEIGHT)
               asm.bcc("rt_paint_save_bottom")
+              asm.jsr(asm.abs("rt_paint_save_clipped"))
               asm.lda(HEIGHT)
               asm.label("rt_paint_save_bottom")
               asm.sta(asm.direct(s.bottom))
@@ -1896,6 +1903,7 @@ module VBlank
               asm.branch_long(:bcc, "rt_paint_save_none")
               asm.lda(asm.direct(s.first_x))
               asm.bpl("rt_paint_save_first")
+              asm.jsr(asm.abs("rt_paint_save_clipped"))
               asm.lda(0)
               asm.label("rt_paint_save_first")
               asm.sta(asm.direct(s.chunk))
@@ -1906,6 +1914,7 @@ module VBlank
               asm.branch_long(:bmi, "rt_paint_save_none")
               asm.cmp(COLUMNS)
               asm.bcc("rt_paint_save_last")
+              asm.jsr(asm.abs("rt_paint_save_clipped"))
               asm.lda(COLUMNS - 1)
               asm.label("rt_paint_save_last")
               asm.sta(asm.direct(s.last))
@@ -1920,8 +1929,13 @@ module VBlank
               asm.label("rt_paint_save_marked")
               asm.jsr(asm.abs("rt_paint_flush_logged")) if logged # the copy as the screen is now
               emit_save_rows(asm, s, bank)
-              asm.label("rt_paint_save_none")
               asm.rtl
+              # Nothing of it on the screen: nothing is kept, and the patch's first word says so.
+              asm.label("rt_paint_save_none")
+              asm.lda(0)
+              asm.sta(asm.ind_long(s.pointer))
+              asm.rtl
+              emit_save_clipped(asm, s)
 
               asm.label("rt_paint_restore")
               emit_picture_changed(asm, memory)
@@ -1933,8 +1947,10 @@ module VBlank
               asm.label("rt_paint_restore_kept")
               asm.lda(asm.ind_long(s.pointer))
               asm.branch_long(:beq, "rt_paint_restore_none")
+              asm.branch_long(:bmi, "rt_paint_restore_clipped")
               # The columns put back: the patch's, inside the area.
               asm.jsr(asm.abs("rt_paint_take_area"))
+              asm.label("rt_paint_restore_held")
               asm.lda(asm.direct(R.call(1)))
               asm.branch_long(:bmi, "rt_paint_restore_left_area")
               asm.cmp(asm.direct(s.area_left))
@@ -2017,6 +2033,7 @@ module VBlank
               asm.jsr(asm.abs("rt_paint_column_masks"))
               emit_restore_columns(asm, memory, s, bank)
               asm.rtl
+              emit_restore_clipped(asm, s)
 
               emit_ready_to_read(asm, memory, s) if logged && memory.reserved?(SPRITES_AS_DRAWN) && !TextLayer.kept?(memory)
 
@@ -2124,6 +2141,61 @@ module VBlank
               asm.jmp(asm.abs("rt_paint_mark_any"))
               asm.label("rt_paint_ready_to_read_done")
               asm.rts
+            end
+
+            # rt_paint_save_clipped (JSR, from a save): part of the patch is off the screen. Its
+            # first word says so with the top bit, and where it is saved from follows, so a restore
+            # elsewhere puts back only the part that was on the screen.
+            def emit_save_clipped(asm, s)
+              asm.label("rt_paint_save_clipped")
+              asm.lda(PATCH_CLIPPED)
+              asm.sta(asm.ind_long(s.pointer))
+              asm.ldy(2)
+              asm.lda(asm.direct(R.call(1)))
+              asm.sta(asm.ind_long_y(s.pointer))
+              asm.iny
+              asm.iny
+              asm.lda(asm.direct(R.call(2)))
+              asm.sta(asm.ind_long_y(s.pointer))
+              asm.rts
+            end
+
+            # A restore of a patch saved with part of it off the screen: the area it is held to,
+            # held also to where the screen was as it was saved, the rest of it holding nothing.
+            # Where it goes back to the place it was saved from, that takes nothing off.
+            def emit_restore_clipped(asm, s)
+              asm.label("rt_paint_restore_clipped")
+              asm.jsr(asm.abs("rt_paint_take_area"))
+              # How far from where it was saved, across and down.
+              asm.ldy(2)
+              [[1, s.tile], [2, s.mark_count]].each do |place, offset|
+                asm.lda(asm.direct(R.call(place)))
+                asm.sec
+                asm.sbc(asm.ind_long_y(s.pointer))
+                asm.sta(asm.direct(offset))
+                asm.iny
+                asm.iny
+              end
+              [[s.tile, s.area_left, s.area_right, WIDTH, "rt_paint_restore_clipped_across"],
+               [s.mark_count, s.area_top, s.area_bottom, HEIGHT, "rt_paint_restore_clipped_down"]].each do |offset, from, to, size, tag|
+                # From the offset on, where that is past what the area allows.
+                asm.lda(asm.direct(offset))
+                asm.bmi("#{tag}_start")
+                asm.cmp(asm.direct(from))
+                asm.bcc("#{tag}_start")
+                asm.sta(asm.direct(from))
+                asm.label("#{tag}_start")
+                # And no further than the screen's size past it.
+                asm.lda(asm.direct(offset))
+                asm.clc
+                asm.adc(size)
+                asm.branch_long(:bmi, "rt_paint_restore_none")
+                asm.cmp(asm.direct(to))
+                asm.bcs("#{tag}_end")
+                asm.sta(asm.direct(to))
+                asm.label("#{tag}_end")
+              end
+              asm.brl("rt_paint_restore_held")
             end
 
             # The patch's rows that are on the screen, copied a row at a time: each tile's eight
@@ -2268,7 +2340,7 @@ module VBlank
               asm.sbc(asm.direct(s.first_x))
               3.times { asm.asl }
               asm.clc
-              asm.adc(2)
+              asm.adc(PATCH_HEADER_BYTES)
               asm.tay
               asm.lda(asm.direct(s.top))
               asm.sec
@@ -2313,7 +2385,7 @@ module VBlank
 
             # The bytes a patch of +width+ by +height+ keeps: the word saying it was kept, and eight
             # bytes for each tile's row it can touch, wherever it is placed across.
-            def patch_bytes(width, height) = 2 + (height * (((width + 7) / 8) + 1) * 8)
+            def patch_bytes(width, height) = PATCH_HEADER_BYTES + (height * (((width + 7) / 8) + 1) * 8)
 
             # --- the end of a pass ---
 
