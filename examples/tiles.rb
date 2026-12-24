@@ -32,13 +32,16 @@
 # exactly as it was drawn. A game that remembers an opened door opens it again on the
 # way in, which is where it wants that decision anyway.
 #
-# Run it to build examples/build/tiles.gba:
+# The one file plays on the Game Boy Advance, the Super Nintendo, the Sega Genesis, the
+# PlayStation, DOS and the Game Boy Color.
+#
+# Run it to build the game for each of those consoles, in examples/build/:
 #   ruby examples/tiles.rb
 
 require_relative "../lib/vblank"
 
 module Tiles
-  GAME = VBlank.game("TILES", consoles: %i[gba snes genesis gbc]) do
+  GAME = VBlank.game("TILES", consoles: %i[gba snes genesis ps1 dos gbc]) do
     screen :tiled # tile mode: the console draws the background layer from tiles + a map
 
   # Four 8x8 tiles, hand-drawn like any other image. A second character in each

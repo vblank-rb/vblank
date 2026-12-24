@@ -62,6 +62,10 @@ class TestEveryExamplePlays < Minitest::Test
     "sparks" => Watch.new(frames: 48, held: {}),
     # The heart walked left over one post and past it, then right over both and past the other.
     "sprite_mover" => Watch.new(frames: 80, held: { 5..27 => %i[left], 31..76 => %i[right] }),
+    # The inner door opened, right into the cavern and the meadow, back, and the door shut.
+    "tiles" => Watch.new(frames: 24, held: {
+      3..3 => %i[a], 7..7 => %i[right], 11..11 => %i[right], 15..15 => %i[left], 19..19 => %i[b]
+    }),
     # The first player walks into the left and top walls and then the right and bottom ones; where
     # a build seats four, the others join by their own buttons and walk out to a corner each.
     "wanderers" => Watch.new(frames: 460, held: {
