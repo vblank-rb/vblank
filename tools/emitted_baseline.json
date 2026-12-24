@@ -37,6 +37,14 @@
       "code": 4942,
       "data": 0
     },
+    "buffered_bounce@genesis": {
+      "code": 4320,
+      "data": 44
+    },
+    "buffered_bounce@ps1": {
+      "code": 8940,
+      "data": 12
+    },
     "buffered_bounce@snes": {
       "code": 16177,
       "data": 555
