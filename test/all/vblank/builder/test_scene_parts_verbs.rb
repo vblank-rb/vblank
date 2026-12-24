@@ -73,6 +73,7 @@ class TestScenePartsVerbs < Minitest::Test
     colors: -> { colors :more, %i[transparent blue] },
     colors_in_use: -> { colors_in_use [:others] },
     colors_name_of: -> { colors_name_of :inked },
+    console: -> { console.list_colors },
     define_sound: -> { define_sound :ping, frequency: 440 },
     draw_in_order: -> { draw_in_order sprite(:block, at: [0, 0]), sprite(:inked, at: [8, 0]) },
     draw_number: -> { draw_number 7, 8, 8, :white, digits: 2 },
