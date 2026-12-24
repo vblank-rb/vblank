@@ -52,6 +52,26 @@ class TestDOSFlatSaves < Minitest::Test
     assert_in_delta plain, flat, 3, "the timer's ticks that came during a save were counted"
   end
 
+  # The drawing routines hold the picture's selector in ES from one pixel to the next, and a call
+  # back to real mode loads the segment registers again. So a save, made as the game starts and in
+  # a pass, must leave ES as it found it.
+  def test_a_game_that_saves_draws_its_pixels_after_each_save
+    game = VBlank.game("FLATDRAW", consoles: %i[dos], variants: { dos: :flat }) do
+      screen :bitmap
+      best = save_var :best, 5
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        best += 2 if pass == 3
+        pixel pass, 10, :red
+      end
+    end
+    run = DOS::CheckedRun.new
+    run.run(game.program(console: :dos), frames: 8)
+
+    assert_equal 7, run[:best]
+  end
+
   def test_a_recording_goes_on_sounding_through_saves
     run = DOS::CheckedRun.new
     run.run(saving_game(:flat, sound: true).program(console: :dos), frames: 60)

@@ -880,8 +880,9 @@ module VBlank
             # flag, which DOS sets for an error). rt_real_interrupt takes the interrupt's number in AL and calls it as
             # an interrupt; rt_real_far_call calls the far address the caller has put in the field +target+, as the
             # memory manager's routines are called. EBX, EBP, ESI and EDI are kept, and so are the interrupt flag and
-            # the interrupt controllers' masks as they were; DS, ES and SS come back as the data segment, FS as the first
-            # megabyte and GS as the art, the way the program holds them.
+            # the interrupt controllers' masks and ES as they were; DS and SS come back as the
+            # data segment, FS as the first megabyte and GS as the art, the way the program holds
+            # them.
             #
             # See "The timer during a call" atop this file for what the call does with the timer's ticks.
             def emit_real_interrupt(asm, memory)
@@ -901,6 +902,9 @@ module VBlank
               end
               asm.label("rt_real_call_made")
               asm.pushf
+              # ES is the picture's selector wherever a drawing routine draws, and a save is made
+              # between two of them.
+              asm.push(:es)
               %i[ebx ebp esi edi].each { |register| asm.push(register) }
               asm.in_byte(0x21)
               asm.mov(field.call(:game_master, 8), :al)
@@ -930,6 +934,7 @@ module VBlank
               end
               emit_real_keys_replayed(asm, memory)
               %i[edi esi ebp ebx].each { |register| asm.pop(register) }
+              asm.pop(:es)
               asm.popf # the interrupt flag as the caller had it
               asm.ret
             end
