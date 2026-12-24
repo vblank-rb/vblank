@@ -41,6 +41,19 @@ class TestMissingEmulator < Minitest::Test
     refute_includes said, "different Ruby"
   end
 
+  # Windows names no library it could not load, only a number: 126 for one it cannot find, 127 and
+  # 193 for one of the same name that is not the one. The extension is built all three times.
+  def test_a_built_extension_windows_cannot_load_is_told_to_put_its_libraries_on_path
+    ["126: The specified module could not be found.", "127: The specified procedure could not be found.",
+     "193: %1 is not a valid Win32 application."].each do |number|
+      said = advice("#{number}   - C:/gems/ruby_gba_emulator/ruby_gba_emulator_ext.so", bundled: true)
+
+      assert_includes said, "Game Boy Advance or Game Boy Color cartridge"
+      assert_includes said, "PATH", number
+      refute_includes said, "rake", number
+    end
+  end
+
   # An install that could not build the emulator left the reason beside it, and that comes first.
   def test_an_install_without_the_emulator_says_why_and_not_what_a_checkout_does
     said = advice("cannot load such file -- ruby_gba_emulator", bundled: false, not_built: "libmgba not found")

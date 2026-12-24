@@ -2,7 +2,7 @@
 
 module VBlank
   module Diagnostics
-    # Why the emulator would not load, and what to do about it: three failures that look the same
+    # Why the emulator would not load, and what to do about it: failures that look the same
     # and need different advice, told apart by facts about the process. Emulator works the facts out
     # and raises with #advice; a test hands them in, so each message can be asked for on its own
     # without arranging a machine where the emulator is missing in that way.
@@ -26,12 +26,17 @@ module VBlank
       # refuses; Linux names the one it cannot find.
       STALE_BUILD = /incompatible|libruby/i
 
+      # How Windows says the extension is there and cannot be loaded. It names no library, only a
+      # number: 126 for one it cannot find, 127 and 193 for another file of the same name.
+      UNLOADABLE_ON_WINDOWS = /\A(?:126|127|193): /
+
       def initialize(detail:, bundled:, not_built: nil) = super
 
       # The words a person is told, starting with what to run.
       def advice
         return not_built_advice if not_built
         return stale_advice if detail.match?(STALE_BUILD)
+        return unloadable_advice if detail.match?(UNLOADABLE_ON_WINDOWS)
         return unbuilt_advice if bundled
 
         missing_gem_advice
@@ -62,6 +67,17 @@ module VBlank
 
           Each Ruby keeps a build of its own, so you do this one time for each Ruby.
         STALE
+      end
+
+      def unloadable_advice
+        <<~UNLOADABLE
+          To run a Game Boy Advance or Game Boy Color cartridge, you must have an emulator.
+          The ruby-gba-emulator extension is built, but Windows cannot load a library that it
+          uses. Usually that library is libmgba.
+
+          To fix this, put the folder that holds libmgba's .dll file on PATH.
+          With MSYS2, that folder is C:\\msys64\\ucrt64\\bin.
+        UNLOADABLE
       end
 
       def unbuilt_advice
