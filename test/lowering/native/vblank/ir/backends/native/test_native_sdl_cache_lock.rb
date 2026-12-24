@@ -7,7 +7,7 @@ require "tmpdir"
 # The lock on the folder the desktop builds keep SDL compiled in (Native::Zig): taken shared by
 # every build and exclusively to compile SDL there and to clear it. zig is stood in for, so these
 # play where zig is not installed and take no time to compile.
-class TestZigSdlCacheLock < Minitest::Test
+class TestNativeSdlCacheLock < Minitest::Test
   include RunningChild
 
   # Far longer than the child takes. It only catches a lock that is never got.
