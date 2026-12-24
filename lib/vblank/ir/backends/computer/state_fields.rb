@@ -93,9 +93,8 @@ module VBlank
             # The pages drawn into, shown and painted (first, second, or 2 the scenery), whether the
             # display is held, a frame begun, the kind of screen, a rebuild owed and skipped, the picture
             # touched, the backdrop, the scene shown, the scenery kept, a sprite being painted, the
-            # pass's end placing writes, scenery taken down, the window's corner, and a mixed cell's
-            # two shares.
-            Field.new(name: "screen", count: 19),
+            # pass's end placing writes, the window's corner, and a mixed cell's two shares.
+            Field.new(name: "screen", count: 18),
             # How much of the top left of the picture the window shows, across and down (rg_screen_show_size).
             Field.new(name: "screen.shown_size", count: 2, with_screen_of_its_own: true),
             Field.new(name: "screen.page.first", count: :screen_cells),
