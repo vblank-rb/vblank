@@ -1720,9 +1720,26 @@ module VBlank
             # has no layer, and its line never runs.
             return unless @layout.screen.declared_background(node)
 
-            @background_drawing.emit_background_hardware(node)
-            emit_enable_late_layer(node)
-            emit_bar_beside(node)
+            emit_unless_painted_screen_up do
+              @background_drawing.emit_background_hardware(node)
+              emit_enable_late_layer(node)
+              emit_bar_beside(node)
+            end
+          end
+
+          # The block's code, run only while the display shows a screen of tiles or a turning one. A
+          # painted screen keeps its picture in the video memory the tiles and maps are in, so what
+          # a background's line sends would be drawn over the painting. A game with one kind of
+          # screen pays nothing.
+          def emit_unless_painted_screen_up
+            return yield unless @layout.modes.crosses_display_systems?
+
+            painted = @emitter.gensym
+            @primitives.load_var(ACC, MODE_STATE)
+            @emitter.emit(ASM.cmp_imm(ACC, MODE_TILED))
+            @emitter.emit_branch(:bcond, painted, cond: :lt)
+            yield
+            @emitter.place_label(painted)
           end
 
           BAR_SHOWN_EARLY = :__bar_shown_early # Note that the bar shown early is up

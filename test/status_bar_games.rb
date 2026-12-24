@@ -297,7 +297,20 @@ module BarAsPaintedScreenTakesOverTests
   # The bar's routine runs on the screen of tiles in the same pass that a painted screen takes over,
   # which wipes the display: no bar shows on the painted screen.
   def test_a_bar_put_up_in_the_pass_a_painted_screen_takes_over_does_not_show_on_it
-    prog = routine_bar_game do
+    assert_painted_screen_has_no_bar bar_over_painted_title(bar_runs_on_title: false)
+  end
+
+  # A routine that draws the screen may put the bar up on every pass, the painted screen's too. The
+  # bar's line does nothing there: it has no layer to show the bar on, and the painting stays whole.
+  def test_a_bar_whose_line_runs_while_a_painted_screen_is_up_leaves_the_painting_alone
+    assert_painted_screen_has_no_bar bar_over_painted_title(bar_runs_on_title: true)
+  end
+
+  # A screen of tiles for three passes, then a painted one. The bar's routine is called before the
+  # scene on every pass, or with +bar_runs_on_title+ false only as far as the pass of the change.
+  private def bar_over_painted_title(bar_runs_on_title:)
+    last_pass_with_bar = bar_runs_on_title ? 1000 : 4
+    routine_bar_game do
       state = var :state, 0
       tick = var :tick, 0
       scene(:play) { screen :tiled; background :field, tiles: :field_tiles, map: Array.new(32) { "#" * 32 } }
@@ -305,10 +318,13 @@ module BarAsPaintedScreenTakesOverTests
       game_loop do
         tick += 1
         state = 1 if tick == 4
-        call :put_up_bar if tick <= 4
+        call :put_up_bar if tick <= last_pass_with_bar
         call({ 0 => :play, 1 => :title }, number: :state)
       end
     end
+  end
+
+  private def assert_painted_screen_has_no_bar(prog)
     shown = picture(prog, 6)
 
     assert_equal BLUE, shown.pixel(20, 20), "the painted screen"
