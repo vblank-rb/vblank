@@ -1279,7 +1279,8 @@ module VBlank
             def emit_set_tile_block(node) = for_background(node) { |bg| emit_set_tile_block_of(bg, node) }
 
             def emit_set_tile_block_of(bg, node)
-              columns, rows = TileMap.size_of(bg.every_map.first)
+              # A map padded to cover a wider screen takes a block at the size it was written.
+              columns, rows = bg.written_size || TileMap.size_of(bg.every_map.first)
               base = (Runtime::Tiles.cell_command >> 16) + (layer_of(bg).odd? ? Runtime::Tiles::PLANE_B_AT - Runtime::Tiles::PLANE_A_AT : 0)
               word, skipped = emit_block_cell_word(bg, node)
               return unless word

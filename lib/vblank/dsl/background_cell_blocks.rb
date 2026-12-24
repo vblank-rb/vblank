@@ -42,9 +42,9 @@ module VBlank
         raise ArgumentError, unknown_tile_message(tile) if index.nil? && !tile.is_a?(Value)
         return emit_cells_one_by_one(col, row, across, down) { |c, r| set_tile(c, r, tile) } unless index && block_written_whole?
 
-        record_tile_block(col, row, across, down, tile: index) do |c, r|
-          record(IR::Build.set_tile(@name, Value.node_for(c), Value.node_for(r), index))
-        end
+        # Each cell written as set_tile writes it, so a map given empty cells to cover a wider
+        # screen keeps the block inside the size it was written.
+        record_tile_block(col, row, across, down, tile: index) { |c, r| write_tile_number(c, r, index, nil) }
       end
 
       # Fills a block of cells with one of the cells a background from the data pack was told.
@@ -191,9 +191,8 @@ module VBlank
       end
 
       # A block as one step is the cells and nothing more: not on a background whose changes wait
-      # for the end of the pass (held), nor one whose walls go with its tiles, nor one whose map has
-      # empty cells round it, which a block must stop short of (#write_tile_number).
-      def block_written_whole? = !@held && !walls_follow_tiles? && !@padded
+      # for the end of the pass (held), nor one whose walls go with its tiles.
+      def block_written_whole? = !@held && !walls_follow_tiles?
 
       # What `set_tile` refuses, a block refuses too.
       def refuse_unblocked_background!(verb)

@@ -39,6 +39,9 @@ class TestGenesisCellBlocks < Minitest::Test
   # than an ordinary one. Written a cell at a time, the box took more than a whole frame.
   MOST_OF_A_FRAME = 0.1
 
+  # A room the size of an Advance's screen: walls all round, floor inside.
+  ROOM = ["#" * 30, *Array.new(18, "##{'.' * 28}#"), "#" * 30].freeze
+
   VBlank::Testing::InRactors.share_constants(self)
 
   TAPE = VBlank::Playthroughs::Tape.parse(<<~TAPE)
@@ -96,6 +99,57 @@ class TestGenesisCellBlocks < Minitest::Test
     end
   end
 
+  # A room narrower than this console's screen, so given empty cells to cover it, with a speech
+  # box filled into it with one tile and put back, by turns.
+  def self.room_game
+    VBlank.game("CELL BLOCKS", consoles: %i[genesis]) do
+      screen :tiled
+      image(:stone_art, "#" => :gray) { Minitest::Test::SOLID_TILE }
+      image(:paper_art, "#" => :white) { Minitest::Test::SOLID_TILE }
+      tiles :set, "#" => :stone_art, "." => :paper_art
+      room = background :room, tiles: :set, map: ROOM
+      t = var :t, 0
+      game_loop do
+        t += 1
+        if t % (EVERY * 2) == EVERY
+          room.fill_tiles 1, 11, 28, 8, "#"
+        elsif (t % (EVERY * 2)).zero?
+          room.restore_cells 0, 10, 30, 10
+        end
+      end
+    end
+  end
+
+  # Blocks that cross the edges of the map as written, at places worked out as the game runs: the
+  # cells past it are not the game's, and stay empty.
+  def test_blocks_past_the_edge_of_a_narrow_room_show_what_the_interpreter_shows
+    game = VBlank.game("ROOM EDGES", consoles: %i[genesis]) do
+      screen :tiled
+      image(:stone_art, "#" => :gray) { Minitest::Test::SOLID_TILE }
+      image(:paper_art, "#" => :white) { Minitest::Test::SOLID_TILE }
+      tiles :set, "#" => :stone_art, "." => :paper_art
+      room = background :room, tiles: :set, map: ROOM
+      col = var :col, 26
+      row = var :row, 17
+      game_loop do
+        room.fill_tiles col, 3, 12, 2, "#"
+        room.fill_tiles 3, row, 2, 9, "#"
+        room.fill_tiles 34, 24, 4, 2, "#"
+        room.restore_cells col - 2, row - 2, 8, 8
+        col += 1 if col < 29
+        row += 1 if row < 19
+      end
+    end
+
+    game_player.run(game.program(console: :genesis), frames: 8)
+  end
+
+  def test_a_box_filled_into_a_narrow_room_fits_a_frame_with_lines_to_spare
+    rom = TestGenesisCellBlocks.room_game.build_rom(console: :genesis, out: StringIO.new, err: StringIO.new, profile: false)
+
+    assert_box_fits_a_frame(rom)
+  end
+
   def test_the_box_laid_and_put_back_shows_what_the_interpreter_shows
     Dir.mktmpdir do |folder|
       game_player.run(TestGenesisCellBlocks.game(folder).program(console: :genesis), frames: PASSES)
@@ -143,13 +197,18 @@ class TestGenesisCellBlocks < Minitest::Test
   def test_the_passes_that_lay_the_box_and_put_it_back_fit_a_frame_with_lines_to_spare
     Dir.mktmpdir do |folder|
       rom = TestGenesisCellBlocks.game(folder).build_rom(console: :genesis, out: StringIO.new, err: StringIO.new, profile: false)
-      still = rom.profile(out: StringIO.new, frames: PASSES)
-      frames = rom.profile(out: StringIO.new, tape: TAPE, frames: still.measured_frames)
 
-      assert_equal({ 1 => PASSES }, still.passes_by_frames, "every pass fits in one frame")
-      assert_empty frames.held.map(&:frame), "every frame shows a new picture"
-      assert_operator frames.busiest.awake_share, :<=, MOST_OF_A_FRAME,
-                      "the busiest pass takes #{(frames.busiest.awake_share * 100).round(1)}% of a frame"
+      assert_box_fits_a_frame(rom)
     end
+  end
+
+  private def assert_box_fits_a_frame(rom)
+    still = rom.profile(out: StringIO.new, frames: PASSES)
+    frames = rom.profile(out: StringIO.new, tape: TAPE, frames: still.measured_frames)
+
+    assert_equal({ 1 => PASSES }, still.passes_by_frames, "every pass fits in one frame")
+    assert_empty frames.held.map(&:frame), "every frame shows a new picture"
+    assert_operator frames.busiest.awake_share, :<=, MOST_OF_A_FRAME,
+                    "the busiest pass takes #{(frames.busiest.awake_share * 100).round(1)}% of a frame"
   end
 end

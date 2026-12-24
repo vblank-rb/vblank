@@ -60,6 +60,11 @@ class TestNarrowMapsOnWideScreens < Minitest::Test
     (first...run.screen.width).each { |x| assert_equal 0, run.screen.pixel(x, y), "empty at (#{x}, #{y})" }
   end
 
+  # Every row from +first+ to the screen's bottom edge is empty in column +x+.
+  private def assert_empty_below(run, first, x)
+    (first...run.screen.height).each { |y| assert_equal 0, run.screen.pixel(x, y), "empty at (#{x}, #{y})" }
+  end
+
   def test_a_room_as_big_as_an_advances_screen_shows_once
     test = self.class
     game = VBlank.game("NARROW", consoles: CONSOLES) do
@@ -156,12 +161,17 @@ class TestNarrowMapsOnWideScreens < Minitest::Test
       screen :tiled
       test.stone(self)
       room = background :room, tiles: :stone, map: ROOM
-      game_loop { room.fill_tiles 28, 8, 8, 1, "#" }
+      game_loop do
+        room.fill_tiles 28, 8, 8, 1, "#"
+        room.fill_tiles 3, 18, 1, 6, "#"
+      end
     end
     run = played(game)
 
     assert_wall run, 228, 68
     assert_empty_right_of run, ROOM_WIDTH, 68
+    assert_wall run, 28, 148
+    assert_empty_below run, ROOM_HEIGHT, 28
   end
 
   # Past the written map there are no walls, as ever: a hero walks out of a room open on the right.

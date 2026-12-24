@@ -598,8 +598,10 @@ module VBlank
       #
       # Its children are the same change written a cell at a time: two counted loops of SetTile,
       # the place's cells in rows, any cell off the map left alone as SetTile leaves it, and the
-      # loops' own variables set back to nought at the end. That is what the block means, and what
-      # a backend with no way of its own plays. A console whose games write a block of cells into
+      # loops' own variables set back to nought at the end. A map given empty cells to cover a wider
+      # screen is still the size it was written (Background#written_size): a cell past that is off
+      # the map too. That is what the block means, and what a backend with no way of its own plays.
+      # A console whose games write a block of cells into
       # video memory with one command in the blank does that instead, so a block costs the pass a
       # few words noted, not a test and a note for every cell (Genesis::Lowering::Picture#emit_set_tile_block).
       #
