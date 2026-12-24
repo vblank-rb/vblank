@@ -35,6 +35,41 @@ class TestNativeZig < Minitest::Test
     assert_match(/windows, linux, linux_arm/, error.message)
   end
 
+  # Two processes building one program at once: the one that ends second finds the first one's
+  # program in place, and it can be running already. Windows does not replace a running program.
+  def test_a_build_that_finds_its_program_running_uses_that_one
+    Dir.mktmpdir do |dir|
+      source = File.join(dir, "waits.c")
+      File.write(source, "// #{Process.pid} #{rand(1 << 30)}\n#include <stdio.h>\nint main(void) { return getchar() == EOF ? 0 : 1; }\n")
+      program = Zig.compile_without_sdl([source])
+      folder = File.dirname(program)
+      copy = File.join(dir, File.basename(program))
+      FileUtils.cp(program, copy, preserve: true)
+      FileUtils.rm_rf(folder)
+
+      second = Thread.new { Zig.compile_without_sdl([source]) }
+      sleep 0.001 until File.directory?(folder) || !second.alive? # it looked for the program, and compiles
+      FileUtils.cp(copy, program, preserve: true)
+      IO.popen([program], "w") do
+        assert_predicate second, :alive?, "the second build ended before the program was in place"
+        assert_equal program, second.value
+      end
+      assert_equal [File.basename(program)], Dir.children(folder)
+    end
+  end
+
+  # Only a program in place stands in for the one just built: any other refusal is an error.
+  def test_a_program_that_cannot_be_renamed_into_place_is_an_error
+    Dir.mktmpdir do |dir|
+      built = File.join(dir, "built")
+      File.write(built, "")
+      taken = File.join(dir, "taken")
+      FileUtils.mkdir(taken)
+
+      assert_raises(SystemCallError) { Computer::CachedBuild.rename_or_use_existing(built, taken) }
+    end
+  end
+
   # A game's C is kept in a folder named for what it holds and used again by the next build of the
   # same game, and folders nothing has used for hours are cleared away now and then. A folder made
   # hours ago and used again now is in use: clearing it took game.c from under the compiler, which

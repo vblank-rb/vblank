@@ -255,7 +255,7 @@ module VBlank
             **files.except(Lowering::GAME_FILE), Lowering::GAME_FILE => text }.each do |name, body|
             writing = File.join(dir, "#{name}.#{Process.pid}.#{rand(1 << 30)}")
             File.binwrite(writing, body)
-            File.rename(writing, File.join(dir, name))
+            Computer::CachedBuild.rename_or_use_existing(writing, File.join(dir, name))
           end
           path
         end

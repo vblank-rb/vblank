@@ -260,8 +260,7 @@ module VBlank
           FileUtils.mkdir_p(dir)
           writing = "#{path}.#{Process.pid}.#{rand(1 << 30)}"
           File.write(writing, "# frozen_string_literal: true\n#{text}")
-          File.rename(writing, path)
-          path
+          Computer::CachedBuild.rename_or_use_existing(writing, path)
         end
       end
     end

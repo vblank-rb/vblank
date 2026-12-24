@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "computer/error"
+require_relative "computer/cached_build"
 require_relative "computer/program_run"
 require_relative "computer/checked_program"
 require_relative "computer/statements"

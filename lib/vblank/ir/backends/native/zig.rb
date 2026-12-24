@@ -9,6 +9,7 @@ require "tmpdir"
 require_relative "../../../root"    # VBlank.root, read as this file loads
 require_relative "../../../cartridge/file_lock" # The SDL folder's lock, taken the other way
 require_relative "../computer/error" # Computer::Error, what a missing or wrong zig raises
+require_relative "../computer/cached_build" # How a program just built takes its place
 require_relative "../../../messages/outside_program" # Which zig is needed, and how to get it
 
 module VBlank
@@ -70,9 +71,13 @@ module VBlank
             Dir.mktmpdir("vblank-zig-local") do |local|
               capture_command(compiler_cache_env(local), "zig", "cc", *flags, "-o", building, *sources)
             end
-            File.rename(building, exe)
-            exe
+            Computer::CachedBuild.rename_or_use_existing(building, exe) { FileUtils.rm_f(debug_database_path(building)) }
           end
+
+          # Where zig writes a Windows program's debugging data: beside the program, named as it is
+          # with the last extension replaced. The program names that file inside itself, so the one
+          # for a program that is used stays where it is.
+          def debug_database_path(program) = "#{program.delete_suffix(File.extname(program))}.pdb"
 
           # Where Zig keeps what it compiles. Left to itself, zig cc writes every object file into
           # ~/.cache/zig, which every zig project on the machine shares and nothing ever prunes, and
@@ -452,7 +457,7 @@ module VBlank
             raise Computer::Error, "zig was not found. #{Messages::OutsideProgram::ZIG.how_to_get}"
           end
 
-          private_class_method :cache_key, :compiled_programs_dir, :capture_command,
+          private_class_method :cache_key, :compiled_programs_dir, :capture_command, :debug_database_path,
                                :compiler_cache_env, :compiler_cache_dir, :prune_compiled_programs,
                                :refresh_checker_flags_in_checkout, :working_in_checkout?, :hold_sdl_cache, :lock_sdl_cache_with_record,
                                :sdl_cache_key, :remove_unused_sdl_caches, :zig_build_with_sdl, :compile_sdl_into,

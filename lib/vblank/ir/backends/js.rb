@@ -366,8 +366,7 @@ module VBlank
           writing = "#{path}.#{Process.pid}.#{rand(1 << 30)}"
           File.write(writing, "#!/usr/bin/env node\n#{text}")
           FileUtils.chmod(0o755, writing)
-          File.rename(writing, path)
-          path
+          Computer::CachedBuild.rename_or_use_existing(writing, path)
         end
       end
     end
