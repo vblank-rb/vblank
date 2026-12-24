@@ -23,8 +23,8 @@ class TestIRGuardrailInterruptFromCartridge < Minitest::Test
       screen :bitmap
       enable_sound
       song(:tune) { voice(1) { note :C4, :quarter } }
-      total = var :total, 0
-      ticks = var :ticks, 0
+      total = 0
+      ticks = 0
       # A timer twice a frame keeps the interrupt's routine wanted in the quick memory.
       timer(:beat, per_second: 120).on_tick { ticks += 1 }
       func(:heavy, fast: insisted) do
@@ -60,8 +60,8 @@ class TestIRGuardrailInterruptFromCartridge < Minitest::Test
       screen :bitmap
       enable_sound
       song(:tune) { voice(1) { note :C4, :quarter } }
-      total = var :total, 0
-      ticks = var :ticks, 0
+      total = 0
+      ticks = 0
       timer(:beat, per_second: 120).on_tick { ticks += 1 }
       func(:tiny, fast: true) { total += 1 }
       play_song :tune

@@ -107,13 +107,14 @@ class TestRedrawEverythingGuardrail < Minitest::Test
     prog = program do
       screen :bitmap
       body = list :body, capacity: 64
-      paused = var :paused, 0
+      paused = 0
       func :repaint do
         clear_screen :black
         repeat(body.length) { |_i| draw_rect_at 0, 0, 8, 8, :green }
       end
       game_loop do
         wait_vblank
+        paused += 1 if pressed(:a) # a write, so that paused is a number the game keeps
         if paused == 1
           draw_rect_at 0, 0, 8, 8, :white
         else

@@ -54,10 +54,13 @@ class TestIRGuardrailRoutineNeverCalled < Minitest::Test
   def test_a_scene_nothing_switches_to_is_named_as_a_scene
     found = findings do
       screen :bitmap
-      var :state, 0
+      state = 0
       scene(:title) { clear_screen :black }
       scene(:credits) { clear_screen :white }
-      game_loop { call({ 0 => :title }, number: :state) }
+      game_loop do
+        call({ 0 => :title }, number: state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+      end
     end
 
     assert_equal 1, found.size
@@ -111,17 +114,20 @@ class TestIRGuardrailRoutineNeverCalled < Minitest::Test
   def test_routines_picked_by_number_are_quiet
     assert_empty(findings do
       screen :bitmap
-      pick = var :pick, 0
+      pick = 0
       func(:a) { clear_screen :black }
       func(:b) { clear_screen :white }
-      game_loop { call %i[a b], number: pick }
+      game_loop do
+        call %i[a b], number: pick
+        pick += 1 if pressed(:a) # a write, so that pick is a number the game keeps
+      end
     end)
   end
 
   def test_routines_named_by_a_variable_are_quiet
     assert_empty(findings do
       screen :bitmap
-      mode = var :mode, :idle
+      mode = :idle
       func(:idle) { mode = :chase }
       func(:chase) { mode = :idle }
       game_loop { call mode }
@@ -131,7 +137,7 @@ class TestIRGuardrailRoutineNeverCalled < Minitest::Test
   def test_scenes_named_by_a_variable_are_quiet
     assert_empty(findings do
       screen :bitmap
-      mode = var :mode, :title
+      mode = :title
       scene(:title) { mode = :playing }
       scene(:playing) { clear_screen :black }
       game_loop { call mode }

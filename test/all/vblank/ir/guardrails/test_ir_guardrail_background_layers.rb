@@ -115,7 +115,7 @@ class TestIRGuardrailBackgroundLayers < Minitest::Test
     square = filled_map(32, 32)
     b.instance_eval do
       image(:i_blue, "#" => :blue) { "########\n" * 8 }
-      var :state, 0
+      state = 0
       tiles :t, "#" => :i_blue
       scene(:title) do
         screen :rotozoom
@@ -127,7 +127,8 @@ class TestIRGuardrailBackgroundLayers < Minitest::Test
       end
       game_loop do
         wait_vblank
-        call({ 0 => :title, 1 => :play }, number: :state)
+        call({ 0 => :title, 1 => :play }, number: state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
       end
     end
     b.finalize_program
@@ -151,7 +152,7 @@ class TestIRGuardrailBackgroundLayers < Minitest::Test
     b.instance_eval do
       image(:i_blue, "#" => :blue) { "########\n" * 8 }
       screen :tiled
-      var :state, 0
+      state = 0
       tiles :t, "#" => :i_blue
       scene(:title) do
         background :rays, tiles: :t, map: map
@@ -163,7 +164,8 @@ class TestIRGuardrailBackgroundLayers < Minitest::Test
       end
       game_loop do
         wait_vblank
-        call({ 0 => :title, 1 => :play }, number: :state)
+        call({ 0 => :title, 1 => :play }, number: state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
       end
     end
     b.finalize_program
@@ -183,7 +185,7 @@ class TestIRGuardrailBackgroundLayers < Minitest::Test
     b.instance_eval do
       image(:i_blue, "#" => :blue) { "########\n" * 8 }
       screen :tiled
-      var :state, 0
+      state = 0
       tiles :t, "#" => :i_blue
       scene(:title) do
         %i[one two three].each { |name| background name, tiles: :t, map: map }
@@ -191,7 +193,8 @@ class TestIRGuardrailBackgroundLayers < Minitest::Test
       end
       game_loop do
         wait_vblank
-        call({ 0 => :title }, number: :state)
+        call({ 0 => :title }, number: state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
       end
     end
     b.finalize_program
@@ -213,7 +216,7 @@ class TestIRGuardrailBackgroundLayers < Minitest::Test
     b.instance_eval do
       image(:i_blue, "#" => :blue) { "########\n" * 8 }
       screen :tiled
-      var :state, 0
+      state = 0
       tiles :t, "#" => :i_blue
       scene(:title) do
         background :backdrop, tiles: :t, map: map
@@ -225,7 +228,8 @@ class TestIRGuardrailBackgroundLayers < Minitest::Test
       end
       game_loop do
         wait_vblank
-        call({ 0 => :title, 1 => :map_screen }, number: :state)
+        call({ 0 => :title, 1 => :map_screen }, number: state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
       end
     end
     b.finalize_program
@@ -245,7 +249,7 @@ class TestIRGuardrailBackgroundLayers < Minitest::Test
     b.instance_eval do
       image(:i_blue, "#" => :blue) { "########\n" * 8 }
       screen :tiled
-      var :state, 0
+      state = 0
       tiles :t, "#" => :i_blue
       scene(:title) do
         background(:sword, tiles: :t, map: square).scale(1.0)
@@ -253,7 +257,8 @@ class TestIRGuardrailBackgroundLayers < Minitest::Test
       end
       game_loop do
         wait_vblank
-        call({ 0 => :title }, number: :state)
+        call({ 0 => :title }, number: state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
       end
     end
     b.finalize_program
@@ -363,9 +368,12 @@ class TestIRGuardrailBackgroundLayers < Minitest::Test
     image(:dark, "#" => :black) { "########\n" * 8 }
     tiles :floor, "#" => :dark
     background :sky, tiles: :floor, map: ["#" * 4] * 4
-    var :state, 0
+    state = 0
     scene(:town) { background :town, tiles: :floor, map: ["#" * 4] * 4 }
-    game_loop { call({ 0 => :town }, number: :state) }
+    game_loop do
+      call({ 0 => :town }, number: state)
+      state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+    end
   end
 
   # A second scene with a background of its own takes turns with the first, and is not refused.
@@ -373,11 +381,11 @@ class TestIRGuardrailBackgroundLayers < Minitest::Test
     screen :tiled
     image(:dark, "#" => :black) { "########\n" * 8 }
     tiles :floor, "#" => :dark
-    state = var :state, 0
+    state = 0
     scene(:town) { background :town, tiles: :floor, map: ["#" * 4] * 4 }
     scene(:cave) { background :cave, tiles: :floor, map: ["#" * 4] * 4 }
     game_loop do
-      call({ 0 => :town, 1 => :cave }, number: :state)
+      call({ 0 => :town, 1 => :cave }, number: state)
       state = 1 - state
     end
   end

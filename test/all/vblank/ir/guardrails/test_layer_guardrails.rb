@@ -341,7 +341,7 @@ class TestLayerGuardrails < Minitest::Test
     program, = built do
       screen :tiled
       layers :actors
-      x = var :x, 0
+      x = 0
       layer(:actors) do
         sprite :red_guy, at: [10, 10]
         func(:move) { x += 1 }
@@ -356,7 +356,7 @@ class TestLayerGuardrails < Minitest::Test
     program, = built do
       screen :tiled
       layers :actors
-      x = var :x, 0
+      x = 0
       layer(:actors) do
         sprite :red_guy, at: [10, 10]
         once_a_frame { x += 1 }
@@ -456,7 +456,7 @@ class TestLayerGuardrails < Minitest::Test
     error = assert_raises(ArgumentError) do
       built do
         screen :bitmap
-        var :score, 0
+        _score = 0
         layers :ui
         layer(:ui) { draw_number :score, 8, 8, :white }
       end
@@ -533,7 +533,7 @@ class TestLayerGuardrails < Minitest::Test
       screen :tiled
       layers :world, :ui
       layer(:world) { sprite :red_guy, at: [10, 10] }
-      layer(:ui) { var :score, 0 }
+      layer(:ui) { _score = 0 }
       game_loop { nil }
     end
 

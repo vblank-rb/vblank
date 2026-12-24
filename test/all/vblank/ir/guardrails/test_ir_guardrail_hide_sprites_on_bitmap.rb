@@ -40,13 +40,16 @@ class TestIRGuardrailHideSpritesOnBitmap < Minitest::Test
   # The screen is read per scene: a tiled scene of a game whose title is a bitmap one can.
   def test_a_tiled_scene_in_a_game_with_a_bitmap_scene_is_not_flagged
     prog = program do
-      var :state, 0
+      state = 0
       scene(:title) { screen :bitmap }
       scene(:play) do
         screen :tiled
         hide_sprites
       end
-      game_loop { call({ 0 => :title, 1 => :play }, number: :state) }
+      game_loop do
+        call({ 0 => :title, 1 => :play }, number: state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+      end
     end
 
     assert_empty Check.new.detect(prog)

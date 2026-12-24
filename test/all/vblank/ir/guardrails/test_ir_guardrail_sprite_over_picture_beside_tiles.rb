@@ -16,7 +16,7 @@ class TestIRGuardrailSpriteOverPictureBesideTiles < Minitest::Test
     b.instance_eval do
       screen :bitmap
       image(:gun, "#" => :white) { "########\n" * 8 }
-      var :state, 0
+      state = 0
       scene(:play) do
         screen :bitmap
         sprite :gun, at: [100, 100], over_picture: true
@@ -24,7 +24,8 @@ class TestIRGuardrailSpriteOverPictureBesideTiles < Minitest::Test
       end
       scene(:map) { screen map_screen }
       game_loop do
-        call({ 0 => :play, 1 => :map }, number: :state)
+        call({ 0 => :play, 1 => :map }, number: state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
       end
     end
     b.finalize_program

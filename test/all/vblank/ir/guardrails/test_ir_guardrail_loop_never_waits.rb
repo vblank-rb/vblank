@@ -15,9 +15,10 @@ class TestIRGuardrailLoopNeverWaits < Minitest::Test
   # Nothing in it changes `n`, so once it starts it never ends.
   def test_a_while_whose_body_cannot_change_its_test_warns
     said = warnings_of do
-      n = var(:n, 0)
-      m = var(:m, 0)
+      n = 0
+      m = 0
       game_loop do
+        n += 1 if pressed(:a) # a write, so that n is a number the game keeps
         while n >= 0
           m += 1
         end
@@ -30,7 +31,7 @@ class TestIRGuardrailLoopNeverWaits < Minitest::Test
   # Only a button can end it, and the buttons are read between frames.
   def test_a_while_on_a_button_with_no_frame_wait_warns
     said = warnings_of do
-      m = var(:m, 0)
+      m = 0
       game_loop do
         until pressed(:start)
           m += 1
@@ -46,9 +47,10 @@ class TestIRGuardrailLoopNeverWaits < Minitest::Test
   def test_a_while_joined_with_and_whose_body_cannot_change_its_test_warns
     said = warnings_of do
       marks = list :marks, capacity: 8, width: :byte, full_of: 0
-      count = var(:count, 0)
-      m = var(:m, 0)
+      count = 0
+      m = 0
       game_loop do
+        count += 1 if pressed(:a) # a write, so that count is a number the game keeps
         while count < 5 && marks[count] != 9
           m += 1
         end
@@ -61,9 +63,10 @@ class TestIRGuardrailLoopNeverWaits < Minitest::Test
   # A counted loop is work done inside the pass, as `repeat` is.
   def test_a_counted_while_does_not_warn
     said = warnings_of do
-      limit = var(:limit, 10)
-      total = var(:total, 0)
+      limit = 10
+      total = 0
       game_loop do
+        limit += 1 if pressed(:a) # a write, so that limit is a number the game keeps
         i = 0
         while i < limit
           total += 1
@@ -90,7 +93,7 @@ class TestIRGuardrailLoopNeverWaits < Minitest::Test
   # Super Bomberman's stage layout: try again until a try succeeds, the flag cleared in the loop.
   def test_a_retry_loop_whose_body_clears_its_flag_does_not_warn
     said = warnings_of do
-      tries = var(:tries, 0)
+      tries = 0
       func :place do
         placing = true
         while placing
@@ -107,8 +110,8 @@ class TestIRGuardrailLoopNeverWaits < Minitest::Test
   # ...and the same with what ends it set in a routine the loop calls.
   def test_a_retry_loop_whose_called_routine_sets_its_test_does_not_warn
     said = warnings_of do
-      tries = var(:tries, 0)
-      done = var(:done, 0)
+      tries = 0
+      done = 0
       func(:try_once) do
         tries += 1
         done = 1 if tries > 3

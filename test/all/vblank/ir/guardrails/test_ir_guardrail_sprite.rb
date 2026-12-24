@@ -59,10 +59,11 @@ class TestSpriteGuardrails < Minitest::Test
     prog = program do
       screen :bitmap
       image(:heart, "#" => :red) { "##\n##" }
-      shake = var :shake, 0
+      shake = 0
       hero = sprite :heart, at: [40, 40]
       game_loop do
         wait_vblank
+        shake += 1 if pressed(:a) # a write, so that shake is a number the game keeps
         fill_rect shake, 0, 240, 160, :black
         hero.x += 1
       end
@@ -104,8 +105,9 @@ class TestSpriteGuardrails < Minitest::Test
     prog = program do
       screen :bitmap
       image(:heart, "#" => :red) { "##\n##" }
-      ready = var :ready, 1
+      ready = 1
       game_loop do
+        ready += 1 if pressed(:a) # a write, so that ready is a number the game keeps
         if ready == 0
           clear_screen :blue
         else

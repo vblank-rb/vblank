@@ -18,7 +18,7 @@ class TestIRGuardrailClockNeverAsked < Minitest::Test
   def test_reading_the_time_without_asking_warns_and_names_the_line
     warnings = build_warnings do
       screen :bitmap
-      hour = var :hour, 0
+      hour = 0
       game_loop { hour = clock.hour }
     end
 
@@ -31,7 +31,7 @@ class TestIRGuardrailClockNeverAsked < Minitest::Test
   def test_a_game_that_asks_is_not_warned
     warnings = build_warnings do
       screen :bitmap
-      hour = var :hour, 0
+      hour = 0
       game_loop do
         now = clock
         hour = now.hour if now.present? && now.set?

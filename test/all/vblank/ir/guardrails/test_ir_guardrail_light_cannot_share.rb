@@ -80,7 +80,7 @@ class TestIrGuardrailLightCannotShare < Minitest::Test
       tiles :set, "#" => :tile
       layer(:ground) { background :room, tiles: :set, map: ["#" * 32] * 20 }
       spotlight outside: :nothing if before == :light_showing_nothing_outside
-      var :mode, 0
+      mode = 0
       scene(:title) do
         title.each do |part|
           case part
@@ -99,7 +99,10 @@ class TestIrGuardrailLightCannotShare < Minitest::Test
           end
         end
       end
-      game_loop { call({ 0 => :title, 1 => :playing }, number: :mode) }
+      game_loop do
+        call({ 0 => :title, 1 => :playing }, number: mode)
+        mode += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+      end
     end.program(console: :gba)
     Check.new.detect(program)
   end
@@ -119,10 +122,13 @@ class TestIrGuardrailLightCannotShare < Minitest::Test
       image(:tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :tile
       layer(:ground) { background :room, tiles: :set, map: ["#" * 32] * 20 }
-      var :mode, 0
+      mode = 0
       scene(:title) { layer(:water, transparency: 40) { background :pond, tiles: :set, map: ["#" * 32] * 20 } }
       scene(:playing) { iris_out from: 150, by: 4 }
-      game_loop { call({ 0 => :title, 1 => :playing }, number: :mode) }
+      game_loop do
+        call({ 0 => :title, 1 => :playing }, number: mode)
+        mode += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+      end
     end
 
     refute_nil rom
@@ -157,7 +163,7 @@ class TestIrGuardrailLightCannotShare < Minitest::Test
       layer(:ground) { background :room, tiles: :set, map: ["#" * 32] * 20 }
       layer(:water, transparency: 40) { background :pond, tiles: :set, map: ["#" * 32] * 20 }
       spotlight outside: :nothing
-      turn = var :turn, 0
+      turn = 0
       game_loop do
         turn += 1
         iris_out from: 150, by: 4 if turn == 2
@@ -185,11 +191,12 @@ class TestIrGuardrailLightCannotShare < Minitest::Test
       image(:tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :tile
       layer(:ground) { background :room, tiles: :set, map: ["#" * 32] * 20 }
-      var :mode, 0
+      mode = 0
       scene(:playing) { iris_out from: 150, by: 4 }
       game_loop do
         fade :black, 50, under: :ui
-        call({ 0 => :playing }, number: :mode)
+        call({ 0 => :playing }, number: mode)
+        mode += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
       end
     end.program(console: :gba)
     found = Check.new.detect(program)

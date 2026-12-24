@@ -119,8 +119,11 @@ class TestIRGuardrailBitmapDrawOnTiled < Minitest::Test
       image(:blue_t, "#" => :blue) { SOLID_TILE }
       tiles :ground, "#" => :blue_t
       background :field, tiles: :ground, map: FIELD
-      x = var :x, 100
-      game_loop { fill_rect x, 70, 40, 20, :red }
+      x = 100
+      game_loop do
+        x += 1 if pressed(:a) # a write, so that x is a number the game keeps
+        fill_rect x, 70, 40, 20, :red
+      end
     end
 
     message = Check.new.detect(prog).first.message
@@ -140,7 +143,7 @@ class TestIRGuardrailBitmapDrawOnTiled < Minitest::Test
       image(:hero, "#" => :red) { SOLID_TILE }
       tiles :ground, "#" => :blue_t
       background :field, tiles: :ground, map: FIELD
-      score = var :score, 0
+      score = 0
       draw_text "SCORE", 8, 8, :white
       draw_number :score, 60, 8, :white, digits: 3
       hero = sprite :hero, at: [40, 40]
@@ -160,13 +163,16 @@ class TestIRGuardrailBitmapDrawOnTiled < Minitest::Test
       image(:blue_t, "#" => :blue) { SOLID_TILE }
       tiles :ground, "#" => :blue_t
       background :field, tiles: :ground, map: FIELD
-      var :state, 0
+      state = 0
       scene(:title) do
         screen :bitmap
         fill_rect 10, 10, 40, 20, :red
       end
       scene(:play) { }
-      game_loop { call({ 0 => :title, 1 => :play }, number: :state) }
+      game_loop do
+        call({ 0 => :title, 1 => :play }, number: state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+      end
     end
 
     assert_empty Check.new.detect(prog), "the title scene is a bitmap scene; its fill is correct"

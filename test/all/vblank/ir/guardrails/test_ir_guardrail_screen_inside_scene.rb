@@ -22,10 +22,14 @@ class TestIRGuardrailScreenInsideScene < Minitest::Test
   def test_a_screen_under_a_test_in_a_scene_is_flagged
     findings = Check.new.detect(program do
       screen :tiled
-      tick = var :tick, 0
+      tick = 0
       scene(:title) { screen :bitmap if tick > 3 }
-      var :state, 0
-      game_loop { call({ 0 => :title }, number: :state) }
+      state = 0
+      game_loop do
+        tick += 1 # a write, so that tick is a number the game keeps
+        call({ 0 => :title }, number: state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+      end
     end)
 
     assert_equal 1, findings.length
@@ -38,8 +42,11 @@ class TestIRGuardrailScreenInsideScene < Minitest::Test
       screen :tiled
       func(:switch) { screen :bitmap }
       scene(:title) { call :switch }
-      var :state, 0
-      game_loop { call({ 0 => :title }, number: :state) }
+      state = 0
+      game_loop do
+        call({ 0 => :title }, number: state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+      end
     end)
 
     assert_equal 1, findings.length
@@ -51,8 +58,11 @@ class TestIRGuardrailScreenInsideScene < Minitest::Test
       screen :tiled
       scene(:title) { screen :bitmap }
       scene(:play) { nil }
-      var :state, 0
-      game_loop { call({ 0 => :title, 1 => :play }, number: :state) }
+      state = 0
+      game_loop do
+        call({ 0 => :title, 1 => :play }, number: state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+      end
     end)
 
     assert_empty findings
@@ -63,10 +73,14 @@ class TestIRGuardrailScreenInsideScene < Minitest::Test
     assert_raises(VBlank::ROMError) do
       VBlank.build("SCRN", console: :gba, out: StringIO.new, err: err) do
         screen :tiled
-        tick = var :tick, 0
+        tick = 0
         scene(:title) { screen :bitmap if tick > 3 }
-        var :state, 0
-        game_loop { call({ 0 => :title }, number: :state) }
+        state = 0
+        game_loop do
+          tick += 1 # a write, so that tick is a number the game keeps
+          call({ 0 => :title }, number: state)
+          state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        end
       end
     end
 

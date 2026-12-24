@@ -26,24 +26,24 @@ class TestConsoleAnswers < Minitest::Test
   end
 
   SHOULDERS = VBlank.game("SHOULDERS", consoles: %i[gba gbc]) do
-    count = var :count, 0
+    count = 0
     game_loop { count += 1 if held(:l) }
   end
 
   X_BUTTON = VBlank.game("XBUTTON", consoles: %i[gba gbc snes]) do
-    count = var :count, 0
+    count = 0
     game_loop { count += 1 if held(:x) }
   end
 
   # How far L2 is pulled asks for L2, which only a PlayStation has.
   PULLED_L2 = VBlank.game("PULLEDL2", consoles: %i[gba ps1]) do
-    total = var :total, 0
+    total = 0
     game_loop { total += pulled(:l2) }
   end
 
   # Any button at all is not a button a console can lack.
   ANY_BUTTON = VBlank.game("ANYBUTTON", consoles: %i[gba gbc]) do
-    count = var :count, 0
+    count = 0
     game_loop { count += 1 if pressed(:any) }
   end
 

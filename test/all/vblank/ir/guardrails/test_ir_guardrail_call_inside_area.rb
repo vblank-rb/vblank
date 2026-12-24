@@ -62,15 +62,21 @@ class TestIRGuardrailCallInsideArea < Minitest::Test
   def test_it_flags_a_call_in_an_else_and_a_draw_in_a_routines_else
     called_from_else = program do
       screen :bitmap
-      on = var :on, 0
+      on = 0
       func(:draw_something) { fill_rect 0, 0, 240, 160, :red }
-      game_loop { inside(0, 0, 100, 100) { if on == 1 then pixel 1, 1, :blue else call :draw_something end } }
+      game_loop do
+        on += 1 if pressed(:a) # a write, so that on is a number the game keeps
+        inside(0, 0, 100, 100) { if on == 1 then pixel 1, 1, :blue else call :draw_something end }
+      end
     end
     drawn_in_else = program do
       screen :bitmap
-      on = var :on, 0
+      on = 0
       func(:draw_something) { if on == 1 then on = 0 else fill_rect 0, 0, 240, 160, :red end }
-      game_loop { inside(0, 0, 100, 100) { call :draw_something } }
+      game_loop do
+        on += 1 if pressed(:a) # a write, so that on is a number the game keeps
+        inside(0, 0, 100, 100) { call :draw_something }
+      end
     end
 
     assert_equal 1, Check.new.detect(called_from_else).size, "a call in the area's else"

@@ -48,12 +48,13 @@ class TestIRGuardrailTooManySprites < Minitest::Test
       image(:post, "#" => :red) { "########\n" * 8 }
       shared.times { |i| sprite :dot, at: [i % 30 * 8, 150] }
       layer(:middle) { sprite :post, at: [0, 140] } if wall
-      var :where, 0
+      where = 0
       scene(:title) { layer(:back) { title.times { |i| sprite :dot, at: [i % 30 * 8, i / 30 * 8] } } }
       scene(:play) { layer(:front) { play.times { |i| sprite :dot, at: [i % 30 * 8, i / 30 * 8] } } }
       scene(:over) {}
       game_loop do
-        call({ 0 => :title, 1 => :play, 2 => :over }, number: :where)
+        call({ 0 => :title, 1 => :play, 2 => :over }, number: where)
+        where += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
       end
     end
     b.finalize_program
@@ -135,11 +136,12 @@ class TestIRGuardrailTooManySprites < Minitest::Test
     b.instance_eval do
       screen :tiled
       image(:dot, "#" => :white) { "########\n" * 8 }
-      var :where, 0
+      where = 0
       scene(:title) { draw_in_order(*Array.new(title) { |i| sprite :"actor_#{i}", at: [i % 30 * 8, i / 30 * 8], facing: { down: :dot } }) }
       scene(:room) { room.times { |i| sprite :dot, at: [i % 30 * 8, i / 30 * 8] } }
       game_loop do
-        call({ 0 => :title, 1 => :room }, number: :where)
+        call({ 0 => :title, 1 => :room }, number: where)
+        where += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
       end
     end
     b.finalize_program

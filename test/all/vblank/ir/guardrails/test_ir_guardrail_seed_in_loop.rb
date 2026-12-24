@@ -101,14 +101,15 @@ class TestIRGuardrailSeedInLoop < Minitest::Test
     err = StringIO.new
     VBlank.build("SEED", console: :gba, code: "BSED", maker: "01", out: StringIO.new, err: err) do
       screen :bitmap
-      var :state, 0
+      state = 0
       scene :play do
         seed 42
         roll :x, 0..9
       end
       game_loop do
         wait_vblank
-        call({ 0 => :play }, number: :state)
+        call({ 0 => :play }, number: state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
       end
     end
     assert_match(/seed/i, err.string)

@@ -53,9 +53,12 @@ class TestIRGuardrailOrphanedCondition < Minitest::Test
   def test_a_comparison_used_with_if_in_the_game_loop_branches
     y = y_after_one_pass do
       screen :bitmap
-      x = var :x, 5
-      y = var :y, 0
-      game_loop { y = 1 if x > 3 }
+      x = 5
+      y = 0
+      game_loop do
+        x += 1 if pressed(:a) # a write, so that x is a number the game keeps
+        y = 1 if x > 3
+      end
     end
 
     assert_equal 1, y
@@ -64,9 +67,10 @@ class TestIRGuardrailOrphanedCondition < Minitest::Test
   def test_an_if_else_in_the_game_loop_takes_the_side_the_test_picks
     y = y_after_one_pass do
       screen :bitmap
-      x = var :x, 1
-      y = var :y, 7
+      x = 1
+      y = 7
       game_loop do
+        x += 1 if pressed(:a) # a write, so that x is a number the game keeps
         if x > 3
           y = 1
         else
@@ -81,10 +85,16 @@ class TestIRGuardrailOrphanedCondition < Minitest::Test
   def test_composed_conditions_in_the_game_loop_both_count
     y = y_after_one_pass do
       screen :bitmap
-      x = var :x, 5
-      z = var :z, 2
-      y = var :y, 0
-      game_loop { y = 1 if x > 3 && z < 10 }
+      x = 5
+      z = 2
+      y = 0
+      game_loop do
+        if pressed(:a) # a write of each, so that x and z are numbers the game keeps
+          x += 1
+          z += 1
+        end
+        y = 1 if x > 3 && z < 10
+      end
     end
 
     assert_equal 1, y
@@ -160,8 +170,11 @@ class TestIRGuardrailOrphanedCondition < Minitest::Test
   def test_a_comparison_alone_on_a_line_in_the_game_loop_is_warned_of
     said = loop_warnings do
       screen :bitmap
-      x = var :x, 5
-      game_loop { x > 3 }
+      x = 5
+      game_loop do
+        x += 1 if pressed(:a) # a write, so that x is a number the game keeps
+        x > 3
+      end
     end
 
     assert_match(/test on a line of its own does nothing/, said)
@@ -180,9 +193,10 @@ class TestIRGuardrailOrphanedCondition < Minitest::Test
   def test_a_test_branched_on_or_kept_in_the_game_loop_is_not_warned_of
     said = loop_warnings do
       screen :bitmap
-      x = var :x, 5
-      y = var :y, 0
+      x = 5
+      y = 0
       game_loop do
+        x += 1 if pressed(:a) # a write, so that x is a number the game keeps
         y = 1 if x > 3
         big = x > 3
         y = 2 if big
@@ -220,9 +234,12 @@ class TestIRGuardrailOrphanedCondition < Minitest::Test
     err = StringIO.new
     VBlank.build("GUARD", console: :gba, code: "BGRD", maker: "01", out: StringIO.new, err: err) do
       screen :bitmap
-      x = var :x, 5
-      y = var :y, 0
-      game_loop { y = 1 if x > 3 }
+      x = 5
+      y = 0
+      game_loop do
+        x += 1 if pressed(:a) # a write, so that x is a number the game keeps
+        y = 1 if x > 3
+      end
     end
 
     refute_match(/never used to branch/, err.string)
