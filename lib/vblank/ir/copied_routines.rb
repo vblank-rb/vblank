@@ -33,6 +33,12 @@ module VBlank
       # shift are not: a lowering writes a number there as quicker code than it has for a variable.
       OPEN_OPERATORS = %i[+ - & | ^ == != < <= > >=].freeze
 
+      # Where the two limits below came from: they were tried on one large game and on a few made-up
+      # games of a few lines each. Copies of a short method made one routine ran slower, on the Game
+      # Boy Color at half the frame rate, and the large game's copies are above both limits. So they
+      # are safe defaults, not any console's limit: a wrong one costs a game size or speed, and
+      # never changes what the game does.
+
       # A copy of fewer nodes than this is left as it is: setting its numbers before each call, and
       # the work a build can no longer do for a number it does not know, show in the time a pass
       # takes.
