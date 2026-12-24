@@ -192,19 +192,25 @@ class TestTestTask < Minitest::Test
 
   # A game's Rakefile loads the test task alone, not the whole library, so the refusal is played
   # in a Ruby of its own that loads only that, with a PATH that has no zig on it. A name the
-  # refusal reaches that nothing it loads defines shows there as a NameError.
+  # refusal reaches that nothing it loads defines shows there as a NameError. The PATH is set once
+  # that Ruby has started: a Ruby for Windows can need libraries from a folder on it to start, and
+  # to load the parts of its own that the refusal asks for.
   def test_a_native_run_without_zig_stops_saying_it_needs_zig
     out = Dir.mktmpdir do |dir|
       rakefile = File.join(dir, "Rakefile.rb")
       File.write(rakefile, <<~RUBY)
         require "vblank/testing/test_task"
+        require "digest"
+        require "open3"
+        require "tmpdir"
+        ENV["PATH"] = #{dir.dump}
         VBlank::Testing::TestTask.new(:walking) do |t|
           t.lowering = :native
           t.test_files = []
         end
         Rake::Task[:walking].invoke
       RUBY
-      settings = { "PATH" => dir, "TEST" => nil, "TESTOPTS" => nil, "CONSOLE" => nil }
+      settings = { "TEST" => nil, "TESTOPTS" => nil, "CONSOLE" => nil }
       output, = Open3.capture2e(settings, FileUtils::RUBY, "-I", VBlank.root.join("lib").to_s, rakefile)
       output
     end
