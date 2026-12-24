@@ -25,7 +25,7 @@ class TestFaceShowing < Minitest::Test
         :"pose#{n}"
       end
       hero = sprite :hero, at: [40, 40], facing: names.to_h { |name| [name, name] }
-      step = var :step, 0
+      step = 0
       game_loop do
         hero.face names.reverse, showing: step
         step += 1
@@ -65,7 +65,7 @@ class TestFaceShowing < Minitest::Test
       end
       hero = sprite :hero, at: [40, 40], facing: names.to_h { |name| [name, name] }
       frames = table :frames, [2, 0, 1, 0]
-      step = var :step, 0
+      step = 0
       game_loop do
         hero.face names, showing: frames[step]
         step += 1
@@ -122,7 +122,11 @@ class TestFaceShowing < Minitest::Test
     assert_match(/cannot face :c/, refused do
       instance_eval(&poses)
       hero = sprite :hero, at: [0, 0], facing: { a: :a, b: :b }
-      game_loop { hero.face %i[a c], showing: var(:n, 0) }
+      n = 0
+      game_loop do
+        n += 1 if pressed(:a) # a write, so that n is a number the game keeps
+        hero.face %i[a c], showing: n
+      end
     end)
     assert_match(/from 0 to 1/, refused do
       instance_eval(&poses)
@@ -137,7 +141,11 @@ class TestFaceShowing < Minitest::Test
     assert_match(/showing: picks/, refused do
       instance_eval(&poses)
       hero = sprite :hero, at: [0, 0], facing: { a: :a, b: :b }
-      game_loop { hero.face :a, showing: var(:n, 0) }
+      n = 0
+      game_loop do
+        n += 1 if pressed(:a) # a write, so that n is a number the game keeps
+        hero.face :a, showing: n
+      end
     end)
     assert_match(/showing: needs a number/, refused do
       instance_eval(&poses)

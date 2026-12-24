@@ -131,7 +131,7 @@ class TestPoolSprites < Minitest::Test
     game = VBlank.game("POOLTEST", consoles: [game_console]) do
       screen :tiled
       image(:ufo, "#" => :green) { "########\n" * 8 }
-      var :state, 0
+      state = 0
       scene :menu do
         # nothing drawn here
       end
@@ -141,7 +141,8 @@ class TestPoolSprites < Minitest::Test
       end
       game_loop do
         wait_vblank
-        call({ 0 => :menu, 1 => :play }, number: :state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ 0 => :menu, 1 => :play }, number: state)
       end
     end
     on_menu = game_player.run(game.program(console: game_console)) # state 0: the play pool is hidden
@@ -151,13 +152,17 @@ class TestPoolSprites < Minitest::Test
     game_on_play = VBlank.game("POOLTEST", consoles: [game_console]) do
       screen :tiled
       image(:ufo, "#" => :green) { "########\n" * 8 }
-      var :state, 1
+      state = 1
       scene(:menu) {}
       scene :play do
         wave = pool :enemy, x: 0, y: 0, capacity: 4, image: :ufo
         wave.spawn x: 50, y: 50 if wave.count == 0
       end
-      game_loop { wait_vblank; call({ 0 => :menu, 1 => :play }, number: :state) }
+      game_loop do
+        wait_vblank
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ 0 => :menu, 1 => :play }, number: state)
+      end
     end
     on_play = game_player.run(game_on_play.program(console: game_console))
     assert_equal GREEN, on_play.screen.pixel(52, 52), "the pool's sprite shows while its scene is active"

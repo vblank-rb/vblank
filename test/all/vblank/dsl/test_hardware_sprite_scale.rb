@@ -25,7 +25,7 @@ class TestHardwareSpriteScale < Minitest::Test
       block = sprite :block, at: AT
       block.scale(size) if size
       block.face_angle(angle) if angle
-      f = var :f, 0
+      f = 0
       game_loop do
         wait_vblank
         f += 1

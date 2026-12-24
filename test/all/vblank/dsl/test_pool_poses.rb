@@ -40,7 +40,7 @@ module PoolPosesGames
       screen :tiled
       image(:left1, "#" => :red) { "########\n" * 8 }
       image(:left2, "#" => :blue) { "########\n" * 8 }
-      var :state, 0
+      state = 0
       placed = 0
       scene :play do
         guards = pool :guard, x: 0, y: 0, capacity: 8, frames: %i[left1 left2], rate: 2
@@ -49,7 +49,10 @@ module PoolPosesGames
           placed = 1
         end
       end
-      game_loop { call({ 0 => :play }, number: :state) }
+      game_loop do
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ 0 => :play }, number: state)
+      end
     end
     game.program(console: game_console)
   end

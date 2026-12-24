@@ -55,7 +55,7 @@ module HardwareSpritesMultiGames
       tiles :ground, "#" => :floor
       background :field, tiles: :ground, map: FLOOR_MAP
       guy = sprite :guy, at: [40, 40], shown: shown
-      f = var :f, 0
+      f = 0
       game_loop do
         wait_vblank
         shown ? guy.hide : guy.show if f == 1
@@ -79,7 +79,7 @@ module HardwareSpritesMultiGames
       tiles :ground, "#" => :floor
       background :field, tiles: :ground, map: FLOOR_MAP
       guys = Array.new(6) { |i| sprite :guy, at: [20 + (i * 24), 40] }
-      f = var :f, 0
+      f = 0
       game_loop do
         wait_vblank
         guys.drop(2).each(&:hide) if f == 1

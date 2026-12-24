@@ -111,7 +111,7 @@ class TestSpriteFacing < Minitest::Test
       image(:big, "#" => :green) { "###\n###\n###" } # 3x3
       image(:small, "#" => :red) { "##\n##" }          # 2x2
       guy = sprite :guy, at: [40, 40], facing: { right: :big, left: :small }
-      ticks = var :ticks, 0
+      ticks = 0
       game_loop do
         ticks += 1
         guy.face :left if ticks == 3

@@ -21,7 +21,7 @@ class TestSpriteScreenEdges < Minitest::Test
     b = VBlank.game("EDGES", consoles: [game_console]) do
       image(:dot, "#" => :red) { "########\n" * 8 } # 8x8, fully opaque -> hitbox is the whole tile
       screen :bitmap
-      flag = var :flag, 0
+      flag = 0
       s = sprite(:dot, at: [100, 80])
       s.move_to(px, py)
       game_loop do
@@ -72,8 +72,8 @@ class TestSpriteScreenEdges < Minitest::Test
     b = VBlank.game("CLAMPED", consoles: [game_console]) do
       image(:dot, "#" => :red) { "########\n" * 8 }
       screen :bitmap
-      sx = var :sx, 0
-      sy = var :sy, 0
+      sx = 0
+      sy = 0
       s = sprite(:dot, at: [100, 80])
       s.move_to(px, py)
       game_loop do
@@ -100,8 +100,8 @@ class TestSpriteScreenEdges < Minitest::Test
   def test_a_box_also_answers_the_off_screen_tests
     b = VBlank.game("CONVERTED", consoles: [game_console]) do
       screen :bitmap
-      on_flag = var :on_flag, 0
-      off_flag = var :off_flag, 0
+      on_flag = 0
+      off_flag = 0
       game_loop do
         on_flag = 1 if box(10, 10, 20, 20).off_screen?   # on screen -> stays 0
         off_flag = 1 if box(-40, 10, 20, 20).off_screen? # fully off the left -> 1

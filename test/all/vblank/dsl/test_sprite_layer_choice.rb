@@ -62,8 +62,11 @@ class TestSpriteLayerChoice < Minitest::Test
       image(:guy, "#" => :red) { (["#" * 8] * 8).join("\n") }
       layers :ground, :upper
       hero = layer(:upper) { sprite :guy, at: [0, 0] }
-      floor = var :floor, 0
-      game_loop { hero.put_in_layer :ground, showing: floor }
+      floor = 0
+      game_loop do
+        floor += 1 if pressed(:a) # a write, so that floor is a number the game keeps
+        hero.put_in_layer :ground, showing: floor
+      end
     end
 
     assert_match(/names one layer/, error.message)
@@ -94,7 +97,7 @@ class TestSpriteLayerChoice < Minitest::Test
       layer(:ground) { background :world, tiles: :set, map: "###\n###\n###" }
       hero = layer(:back) { sprite :red, at: [4, 4] }
       layer(:front) { sprite :green, at: [6, 6] }
-      which = var :which, 0
+      which = 0
       step = 0
       game_loop do
         step += 1

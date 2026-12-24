@@ -282,7 +282,11 @@ class TestSpriteMessages < Minitest::Test
         image(:a, "#" => :red) { DOT }
         image(:b, "#" => :blue) { DOT }
         hero = sprite :hero, at: [0, 0], facing: { a: :a, b: :b }
-        game_loop { hero.face %i[a c], showing: var(:n, 0) }
+        n = 0
+        game_loop do
+          n += 1 if pressed(:a) # a write, so that n is a number the game keeps
+          hero.face %i[a c], showing: n
+        end
       end
 
       assert_match(/sprite :hero cannot face :c/, message)

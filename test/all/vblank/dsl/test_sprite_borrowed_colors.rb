@@ -62,8 +62,8 @@ module SpriteBorrowedColorsGames
     compiled_program do
       test.declare_ship_and_kinds(self)
       things = pool :thing, x: 0, y: 0, kind: 0, age: 0, capacity: 4, image: :ship
-      made = var :made, 0
-      tick = var :tick, 0
+      made = 0
+      tick = 0
       game_loop do
         tick += 1
         if tick % 3 == 1
@@ -85,8 +85,8 @@ module SpriteBorrowedColorsGames
     compiled_program do
       test.declare_ship_and_kinds(self)
       things = pool :thing, x: 0, y: 0, kind: 0, age: 0, capacity: 4, image: :ship
-      made = var :made, 0
-      tick = var :tick, 0
+      made = 0
+      tick = 0
       game_loop do
         tick += 1
         if tick % 3 == 1
@@ -110,8 +110,8 @@ module SpriteBorrowedColorsGames
       test.declare_ship_and_kinds(self)
       sprite(:ship, at: [200, 120]).draw_with :kind5
       things = pool :thing, x: 0, y: 0, kind: 0, age: 0, capacity: 4, image: :ship
-      made = var :made, 0
-      tick = var :tick, 0
+      made = 0
+      tick = 0
       game_loop do
         tick += 1
         if tick % 3 == 1
@@ -134,8 +134,8 @@ module SpriteBorrowedColorsGames
       test.declare_ship_and_kinds(self)
       watcher = sprite(:ship, at: [200, 120])
       things = pool :thing, x: 0, y: 0, kind: 0, age: 0, capacity: 4, image: :ship
-      made = var :made, 0
-      tick = var :tick, 0
+      made = 0
+      tick = 0
       game_loop do
         tick += 1
         if tick % 3 == 1
@@ -201,13 +201,13 @@ class TestSpriteBorrowedColors < Minitest::Test
       4.times { |n| things.spawn x: 10 + (n * 20), y: 40, kind: n * 3 }
       scene(:plain) { sprite :ship, at: [100, 100] }
       scene(:dotted) { sprite(:dot, at: [100, 100]).draw_with :kind9 }
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       game_loop do
         tick += 1
         state = (tick / 7) % 2
         things.each { |thing| thing.draw_with KIND_LISTS, showing: thing.kind }
-        call({ 0 => :plain, 1 => :dotted }, number: :state)
+        call({ 0 => :plain, 1 => :dotted }, number: state)
       end
     end
 
@@ -234,7 +234,7 @@ class TestSpriteBorrowedColors < Minitest::Test
         image :"ball#{n}", width: 8, height: 8, colors: :"step#{n}_0", places: Array.new(64) { |i| 1 + ((i % 8) / 4) }
         sprite :"ball#{n}", at: [10 + (n * 18), 60]
       end
-      step = var :step, 0
+      step = 0
       game_loop do
         step = (step + 1) % 8
         balls.each_with_index { |ball, n| ball.draw_with((0...8).map { |s| :"step#{n}_#{s}" }, showing: step) }

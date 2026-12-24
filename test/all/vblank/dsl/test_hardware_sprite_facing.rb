@@ -24,7 +24,7 @@ module HardwareSpriteFacingGames
       tiles :ground, "#" => :floor
       background :field, tiles: :ground, map: FLOOR_MAP
       pac = sprite :pac, at: [100, 40], facing: { right: :look_right, left: :look_left }
-      f = var :f, 0
+      f = 0
       game_loop do
         wait_vblank
         pac.move :left,  by: 4 if held(:left) # move AND face left  -> blue pose
@@ -81,7 +81,7 @@ class TestHardwareSpriteFacing < Minitest::Test
       image(:small, "#" => :red)  { SOLID_TILE }                 # 8x8
       image(:big,   "#" => :blue) { (["################"] * 16).join("\n") } # 16x16
       pac = sprite :pac, at: [40, 40], facing: { left: :big, right: :small }
-      ticks = var :ticks, 0
+      ticks = 0
       game_loop do
         ticks += 1
         pac.face :right if ticks == 3

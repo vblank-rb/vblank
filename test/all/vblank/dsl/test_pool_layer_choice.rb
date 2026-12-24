@@ -30,8 +30,11 @@ class TestPoolLayerChoice < Minitest::Test
       guards = layer(:upper) { pool :guards, x: 0, y: 0, capacity: 4, image: :guy }
       guards.spawn x: 96, y: 64
       guards.spawn x: 96, y: 96
-      floor = var :floor, depth
-      game_loop { guards.put_in_layer %i[upper walking], showing: floor }
+      floor = depth
+      game_loop do
+        floor += 1 if pressed(:a) # a write, so that floor is a number the game keeps
+        guards.put_in_layer %i[upper walking], showing: floor
+      end
     end
   end
 

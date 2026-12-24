@@ -29,7 +29,7 @@ module DirectionalAnimationGames
       hero = sprite :hero, at: [40, 40],
                           facing: { right: %i[rt0 rt1], down: %i[dn0 dn1] }, rate: rate
       hero.face face # face once, at setup — it holds while the frame animates
-      f = var :f, 0
+      f = 0
       game_loop do
         wait_vblank
         f += 1

@@ -23,15 +23,16 @@ module SpriteMoverGames
           ..#..
         ART
       end
-      x = var :x, 100
-      var :y, 60
-      f = var :f, 0
+      x = 100
+      y = 60
+      f = 0
       game_loop do
         wait_vblank
+        y += 1 if pressed(:a) # a write, so that y is a number the game keeps
         clear_screen :white
         x += 2 if held(:right)
         x = x.clamp(0, 235)
-        blit :heart, :x, :y
+        blit :heart, x, y
         f += 1
         halt if f >= frames
       end
@@ -62,15 +63,16 @@ module SpriteMoverGames
           ..#..
         ART
       end
-      x = var :x, 2
-      var :y, 60
-      f = var :f, 0
+      x = 2
+      y = 60
+      f = 0
       game_loop do
         wait_vblank
+        y += 1 if pressed(:a) # a write, so that y is a number the game keeps
         clear_screen :white
         x -= 2 if held(:left)
         x = x.clamp(-2, 237) # same half-off-edge clamp the example uses
-        blit :heart, :x, :y
+        blit :heart, x, y
         f += 1
         halt if f >= frames
       end

@@ -51,7 +51,7 @@ class TestSpriteDrawsWith < Minitest::Test
       image :ship, width: 8, height: 8, data: SHIP, colors: OWN
       colors :hurt, HURT
       ship = sprite :ship, at: [40, 40], draw_with: :hurt
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         each_pass.call(ship, tick) if each_pass
@@ -574,8 +574,11 @@ class TestSpriteDrawsWith < Minitest::Test
       end
       names = (1..16).map { |n| colors :"pulse#{n}", [:transparent, VBlank::Graphics::Color.rgb(n, 0, 0), :white] }
       ship = sprite :ship, at: [40, 40]
-      step = var :step, 0
-      game_loop { ship.draw_with names, showing: step }
+      step = 0
+      game_loop do
+        step += 1 if pressed(:a) # a write, so that step is a number the game keeps
+        ship.draw_with names, showing: step
+      end
     end
 
     assert_match(/no group is left/, error.message)
@@ -625,7 +628,7 @@ class TestSpriteDrawsWith < Minitest::Test
     builder_program = compiled_program do
       screen :tiled
       image :ship, width: 8, height: 8, data: SHIP, colors: OWN
-      step = var :step, PICKED
+      step = PICKED
       %i[one two].each do |scene_name|
         scene(scene_name) do
           names = shades[scene_name].each_with_index.map { |c, n| colors :"#{scene_name}_#{n}", [:transparent, c, :white] }
@@ -633,13 +636,14 @@ class TestSpriteDrawsWith < Minitest::Test
           ship.draw_with names, showing: step
         end
       end
-      state = var :state, 0
+      state = 0
       tick = 0
       game_loop do
+        step += 1 if pressed(:a) # a write, so that step is a number the game keeps
         tick += 1
         state = 1 if tick > SECOND_SCENE_AT
         state = 0 if tick > FIRST_SCENE_AGAIN_AT
-        call({ 0 => :one, 1 => :two }, number: :state)
+        call({ 0 => :one, 1 => :two }, number: state)
       end
     end
     builder_program
@@ -658,7 +662,7 @@ class TestSpriteDrawsWith < Minitest::Test
       image :ship, width: 8, height: 8, data: SHIP, colors: OWN
       image :badge, width: 8, height: 8, data: Array.new(64, :blue), colors: %i[transparent blue]
       sprite :badge, at: [100, 40]
-      step = var :step, PICKED
+      step = PICKED
       %i[one two].each do |scene_name|
         scene(scene_name) do
           names = shades[scene_name].each_with_index.map { |c, n| colors :"#{scene_name}_#{n}", [:transparent, c, :white] }
@@ -666,14 +670,15 @@ class TestSpriteDrawsWith < Minitest::Test
           ship.draw_with names, showing: step
         end
       end
-      state = var :state, 0
+      state = 0
       tick = 0
       game_loop do
+        step += 1 if pressed(:a) # a write, so that step is a number the game keeps
         tint :red, 50
         tick += 1
         state = 1 if tick > SECOND_SCENE_AT
         state = 0 if tick > FIRST_SCENE_AGAIN_AT
-        call({ 0 => :one, 1 => :two }, number: :state)
+        call({ 0 => :one, 1 => :two }, number: state)
       end
     end
     builder_program
@@ -685,7 +690,7 @@ class TestSpriteDrawsWith < Minitest::Test
     error = refused(GBA::LoweringError) do
       screen :tiled
       image :ship, width: 8, height: 8, data: SHIP, colors: OWN
-      step = var :step, 0
+      step = 0
       scene(:calm) { sprite :ship, at: [40, 40] }
       scene(:busy) do
         BADGES.times do |n|
@@ -696,9 +701,11 @@ class TestSpriteDrawsWith < Minitest::Test
         names = (1..16).map { |n| colors :"pulse#{n}", [:transparent, VBlank::Graphics::Color.rgb(n, 0, 0), :white] }
         sprite(:ship, at: [40, 40]).draw_with names, showing: step
       end
-      var :state, 0
+      state = 0
       game_loop do
-        call({ 0 => :calm, 1 => :busy }, number: :state)
+        step += 1 if pressed(:a) # a write, so that step is a number the game keeps
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ 0 => :calm, 1 => :busy }, number: state)
       end
     end
 
@@ -720,14 +727,14 @@ class TestSpriteDrawsWith < Minitest::Test
       image :ship, width: 8, height: 8, data: SHIP, colors: OWN
       firsts = (0...lists).map { |n| colors :"first#{n}", [:transparent, VBlank::Graphics::Color.rgb(8 * n, 31, 4), :white] }
       seconds = (0...lists).map { |n| colors :"second#{n}", [:transparent, VBlank::Graphics::Color.rgb(31, 8 * n, 20), :white] }
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:first) { sprite(:first_ship, image: :ship, at: [40, 40]).draw_with firsts, showing: tick % lists }
       scene(:second) { sprite(:second_ship, image: :ship, at: [80, 40]).draw_with seconds, showing: tick % lists }
       game_loop do
         tick += 1
         state = (tick / 6) % 2
-        call({ 0 => :first, 1 => :second }, number: :state)
+        call({ 0 => :first, 1 => :second }, number: state)
       end
     end
     builder_program

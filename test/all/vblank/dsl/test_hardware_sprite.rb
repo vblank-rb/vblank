@@ -22,7 +22,7 @@ module HardwareSpriteGames
       tiles :ground, "#" => :floor
       background :field, tiles: :ground, map: floor_map
       hero = sprite :hero, at: [start_x, start_y]
-      f = var :f, 0
+      f = 0
       game_loop do
         wait_vblank
         hero.x += step if held(:right)
