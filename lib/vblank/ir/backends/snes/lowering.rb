@@ -4539,6 +4539,12 @@ module VBlank
           end
 
           def value_of_shift_right(node)
+            number = TruncatingShift.number_of(node)
+            if number
+              value(number)
+              return emit_shift_toward_zero(node.bits)
+            end
+
             value(node.operand)
             emit_shift_right_of_r0(node.bits)
           end
@@ -4914,10 +4920,9 @@ module VBlank
             true
           end
 
-          # A quotient by a power of two written in the program, as a shift, turned round after for a
-          # negative one. A shift right rounds down and a quotient rounds towards nought, so a negative
-          # number has the size less one added first: -7 / 2 is (-7 + 1) >> 1, which is -3. By 1 or -1
-          # it is the number, or the number turned round. True when it was done so.
+          # A quotient by a power of two written in the program, as a shift, turned round after
+          # for a negative one (#emit_shift_toward_zero). By 1 or -1 it is the number, or the number
+          # turned round. True when it was done so.
           def emit_quotient_by_power_of_two(node)
             divisor = folded(node.rhs)
             size = divisor&.abs
@@ -4925,21 +4930,27 @@ module VBlank
             return false unless places
 
             value(node.lhs)
-            unless places.zero?
-              positive = fresh("positive")
-              @asm.lda(@asm.direct(R0 + 2))
-              @asm.bpl(positive)
-              @asm.clc
-              2.times do |half|
-                @asm.lda(@asm.direct(R0 + (2 * half)))
-                @asm.adc(((size - 1) >> (16 * half)) & 0xFFFF)
-                @asm.sta(@asm.direct(R0 + (2 * half)))
-              end
-              @asm.label(positive)
-              emit_shift_right_of_r0(places)
-            end
+            emit_shift_toward_zero(places) unless places.zero?
             emit_negate_r0 if divisor.negative?
             true
+          end
+
+          # R0 shifted down +places+, rounding toward zero, as a quotient and `to_i` round. A shift
+          # right rounds down, so a number below zero has the bits it shifts out added first: -7 / 2
+          # is (-7 + 1) >> 1, which is -3. A number that is not below zero branches over that.
+          def emit_shift_toward_zero(places)
+            add = (1 << places) - 1
+            positive = fresh("positive")
+            @asm.lda(@asm.direct(R0 + 2))
+            @asm.bpl(positive)
+            @asm.clc
+            2.times do |half|
+              @asm.lda(@asm.direct(R0 + (2 * half)))
+              @asm.adc((add >> (16 * half)) & 0xFFFF)
+              @asm.sta(@asm.direct(R0 + (2 * half)))
+            end
+            @asm.label(positive)
+            emit_shift_right_of_r0(places)
           end
 
           # The console divides 16 BITS BY A BYTE BY ITSELF: a number written to WRDIVL and WRDIVH and a

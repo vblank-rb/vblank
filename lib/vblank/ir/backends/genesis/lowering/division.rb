@@ -39,7 +39,7 @@ module VBlank
               size = divisor.abs
               value(node.lhs)
               bits = ConstantDivisor.shift_bits(size)
-              return emit_quotient_by_power_of_two(bits, size, negated: divisor.negative?) if bits
+              return emit_quotient_by_power_of_two(bits, negated: divisor.negative?) if bits
 
               emit_size_of_d0
               emit_unsigned_divide_by_word(size)
@@ -75,20 +75,25 @@ module VBlank
               ConstantDivisor.shift_bits(divisor.abs) || divisor.abs <= WIDEST_DIVU_DIVISOR
             end
 
-            # D0 divided by 2**+bits+ (+size+, 1 for none), truncating toward nought, and turned round
-            # when +negated+. An arithmetic shift rounds toward minus infinity, so a number below nought
-            # has one less than the size added first: -7 / 2 is (-7 + 1) >> 1, which is -3. True.
-            def emit_quotient_by_power_of_two(bits, size, negated:)
-              unless bits.zero?
-                positive = fresh("positive")
-                @asm.tst(:l, @asm.d(0))
-                @asm.branch(:pl, positive)
-                emit_add_to_d0(size - 1)
-                @asm.label(positive)
-                emit_shift_of_d0(:asr, bits)
-              end
+            # D0 divided by 2**+bits+, truncating toward nought, and turned round when +negated+.
+            # True.
+            def emit_quotient_by_power_of_two(bits, negated:)
+              emit_shift_toward_zero(bits) unless bits.zero?
               @asm.neg(:l, @asm.d(0)) if negated
               true
+            end
+
+            # D0 shifted down +bits+ places, rounding toward zero, as a quotient and `to_i`
+            # round. An arithmetic shift rounds toward minus infinity, so a number below zero has
+            # the bits it shifts out added first: -7 / 2 is (-7 + 1) >> 1, which is -3. A number
+            # that is not below zero takes the short branch over that.
+            def emit_shift_toward_zero(bits)
+              positive = fresh("positive")
+              @asm.tst(:l, @asm.d(0))
+              @asm.branch_near(:pl, positive)
+              emit_add_to_d0((1 << bits) - 1)
+              @asm.label(positive)
+              emit_shift_of_d0(:asr, bits)
             end
 
             # What is left of D0 after a power of two, with the divisor's sign. By a positive one it is

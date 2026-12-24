@@ -2404,6 +2404,11 @@ module VBlank
           # A shift right by a number written in the program is one instruction; any other count is
           # the runtime's shift.
           def value_of_shift_right(node)
+            number = TruncatingShift.number_of(node)
+            if number
+              value(number)
+              return emit_shift_toward_zero(node.bits)
+            end
             return if node.bits.is_a?(Integer) && node.bits.between?(0, 31) && emit_shift(node.operand, :asr, node.bits)
 
             runtime_call("rt_shr32", [node.operand, Build.int(node.bits)])
@@ -2542,10 +2547,14 @@ module VBlank
           end
 
           # D0 shifted by +count+ places, 0 to 31: one instruction up to 8, and the count put in a
-          # register beyond.
+          # register beyond. Sixteen places right is the top word moved down and given its sign
+          # (SWAP, EXT.L), a fifth of what the shift by a register takes.
           def emit_shift_of_d0(how, count)
             if count.between?(1, 8)
               emit_long_shift(how, count)
+            elsif how == :asr && count == 16
+              @asm.swap(@asm.d(0))
+              @asm.ext(:l, @asm.d(0))
             elsif count > 8
               @asm.moveq(count, @asm.d(1))
               emit_long_shift(how, @asm.d(1))

@@ -306,7 +306,7 @@
       "data": 0
     },
     "raycaster@snes": {
-      "code": 17067,
+      "code": 17027,
       "data": 2667
     },
     "rotozoom_bg": {
@@ -378,7 +378,7 @@
       "data": 8160
     },
     "sparks@genesis": {
-      "code": 6306,
+      "code": 6302,
       "data": 316
     },
     "sparks@ps1": {
@@ -434,11 +434,11 @@
       "data": 17136
     },
     "tower@genesis": {
-      "code": 8526,
+      "code": 8518,
       "data": 3884
     },
     "tower@snes": {
-      "code": 12682,
+      "code": 12666,
       "data": 8099
     },
     "two_rooms": {
@@ -458,7 +458,7 @@
       "data": 5376
     },
     "wanderers@genesis": {
-      "code": 6580,
+      "code": 6564,
       "data": 3152
     },
     "wanderers@ps1": {
