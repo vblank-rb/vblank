@@ -340,10 +340,10 @@ module VBlank
             # pass that began part way through one would end at a retrace nobody could name ahead of time:
             # the next, or the one after if the pass ran past it. Begun at a retrace, every pass that fits a
             # frame ends at the next one.
-            asm.call("rt_sleep_until_retrace")
             if memory.reserved?(Music::NEXT_WAKE)
-              asm.call("rt_music_mark_retrace")
+              asm.call("rt_sleep_and_mark_retrace")
             else
+              asm.call("rt_sleep_until_retrace")
               asm.mov(:eax, X86.mem(nil, memory[Frame::TIMER_TICKS], size: 32))
               asm.mov(X86.mem(nil, memory[Frame::TICKS_MARK], size: 32), :eax)
             end
@@ -423,10 +423,10 @@ module VBlank
             asm.mov(X86.mem(nil, memory[Frame::HELD], size: 32), :eax)
             asm.mov(X86.mem(nil, memory[Frame::KEY_PRESSED], size: 32), 0)
             asm.sti
-            asm.call("rt_sleep_until_retrace")
             if memory.reserved?(Music::NEXT_WAKE)
-              asm.call("rt_music_mark_retrace")
+              asm.call("rt_sleep_and_mark_retrace")
             else
+              asm.call("rt_sleep_until_retrace")
               asm.mov(:eax, X86.mem(nil, memory[Frame::TIMER_TICKS], size: 32))
               asm.mov(X86.mem(nil, memory[Frame::TICKS_MARK], size: 32), :eax)
             end
@@ -460,6 +460,35 @@ module VBlank
             asm.sti
           end
 
+          # rt_sleep_and_mark_retrace: the wait that begins a pass of a game on a sound driver's
+          # timer, the retrace waited for and then marked (rt_music_mark_retrace, which reads the
+          # timer's counter). A tick that came between the two would put the read late by the
+          # whole of its handler, and the clock set from the read with it. So each look at the
+          # card is made with interrupts off, and they stay off from the sight of the retrace to
+          # the end of the mark. Between looks they are on for one instruction, which is enough
+          # for a tick that waits to be taken. STI takes effect after the instruction that follows
+          # it, so the jump back is that instruction.
+          def emit_sleep_and_mark_retrace(asm)
+            retrace = Console::DOSHardware::RETRACE_BIT
+            asm.label("rt_sleep_and_mark_retrace")
+            asm.mov(:dx, Console::DOSHardware::INPUT_STATUS)
+            asm.label("rt_mark_retrace_ends")
+            asm.in_from_dx(:al)
+            asm.test(:al, retrace)
+            asm.jne("rt_mark_retrace_ends")
+            asm.label("rt_mark_retrace_begins")
+            asm.cli
+            asm.in_from_dx(:al)
+            asm.test(:al, retrace)
+            asm.jne("rt_retrace_seen")
+            asm.sti
+            asm.jmp("rt_mark_retrace_begins")
+            asm.label("rt_retrace_seen") # the retrace has been seen (DOS::SoundClock)
+            asm.call("rt_music_mark_retrace")
+            asm.sti
+            asm.ret
+          end
+
           # The end of a pass, stopping, and the wait for a retrace they share.
           # +frame_begins+ is the game's routine run at each frame boundary (its timers, TimerSteps), or nil.
           # +scenery+ is whether the game shows a screen of tiles, whose view is built as each pass ends where it is owed.
@@ -482,8 +511,9 @@ module VBlank
             asm.in_from_dx(:al)
             asm.test(:al, retrace)
             asm.je("rt_retrace_begins")
-            asm.label("rt_retrace_seen") # the retrace has been seen (DOS::SoundClock)
+            asm.label("rt_retrace_seen") unless timer # named once: see rt_sleep_and_mark_retrace
             asm.ret
+            emit_sleep_and_mark_retrace(asm) if timer
 
             asm.label("rt_wait_vblank")
             asm.mov(:eax, at.call(Frame::PASSES))
@@ -550,12 +580,12 @@ module VBlank
             end
             asm.call("rt_save_flush") if saves # what the pass saved, to the disk while there is only waiting to do
             asm.call("rt_walk_work") if walks
-            asm.call("rt_sleep_until_retrace")
             # The next pass's frames are counted from this retrace, so the time the picture takes to send, which
             # can run past a retrace, is counted in the pass after it and no frame is lost.
             if timer
-              asm.call("rt_music_mark_retrace")
+              asm.call("rt_sleep_and_mark_retrace")
             else
+              asm.call("rt_sleep_until_retrace")
               asm.mov(:eax, at.call(Frame::TIMER_TICKS))
               asm.mov(at.call(Frame::TICKS_MARK), :eax)
             end
