@@ -217,11 +217,10 @@ static void rg_hook_repaint_ending(void);                            /* the rebu
 static inline void rg_hook_stamp_scenery(void);                      /* the scenery up, onto the kept scenery */
 static int32_t rg_hook_scenery_up(void);                             /* 1: some scenery is up */
 static int32_t rg_hook_layer_holds_scenery(int32_t layer);           /* 1: scenery showing now is in that layer */
-static int32_t rg_hook_scene_take_down(int32_t brings_scenery);      /* 1: scenery came down */
+static void rg_hook_scene_take_down(int32_t brings_scenery);
 static inline int32_t rg_hook_block_size(void);                      /* the block scenery is painted in, 1 for none */
 static int32_t rg_hook_drawn_count(void);                            /* how many sprites the game last put on screen */
 static rg_drawn_sprite rg_hook_drawn_sprite(int32_t place);          /* the one at a place among them */
-static int32_t rg_hook_any_sprite_kept(void);                           /* 1: some sprite is kept for a rebuild */
 static const uint16_t *rg_hook_front_layer(void);                    /* the layer shown in front of the picture, or NULL */
 static int32_t rg_hook_shown_plain(void);                            /* 0: a feature reads the picture its own way */
 static const int64_t *rg_hook_shown_columns(void);                   /* the column each shows, or NULL for its own */
@@ -625,7 +624,7 @@ void rg_screen_request_rebuild(void) { request_repaint(); }
 /* Reference#painted_screen?: is the screen that is up one the game paints? To the display that
  * is a single background, whatever was painted on it, so it goes into blocks whole, as it is
  * read. A screen drawn from tiles is built a thing at a time. */
-static int32_t painted_screen(void) { return kind < 0 || kind == RG_BITMAP; }
+FEATURE_ONLY static int32_t painted_screen(void) { return kind < 0 || kind == RG_BITMAP; }
 
 /* Reference#exec_see_through: the amounts have been worked out again for the frame about to be
  * drawn. The painting reads them itself; what this owes is the picture, since one that neither
@@ -936,24 +935,9 @@ void rg_screen_show_backdrop(int32_t color) { show_backdrop(color); }
 
 void rg_scene_enter(int32_t scene) { current_scene = scene; }
 
-/* Whether the last scene to take over took any scenery down (Reference#take_down_scenery's
- * answer), which rg_scene_redraw_sprites asks. */
-static int32_t scenery_taken_down;
-
 /* The middle of Reference#take_over, and #take_down_scenery: the last scene's own scenery comes
  * down (rg_hook_scene_take_down). */
-void rg_scene_take_down(int32_t brings_scenery) { scenery_taken_down = rg_hook_scene_take_down(brings_scenery); }
-
-/* Reference#redraw_sprites_over_arrived_scenery: the sprites of this frame were drawn as it began,
- * the leaving scene's among them, and the scenery a scene put up after them covered them. The
- * display draws sprites over whatever scenery is up, so the picture is built again from the
- * scenery and the sprites kept when they were drawn. A painted screen is left alone. The same
- * for a scene that brings none but took the last one's down, which wiped those sprites too. */
-void rg_scene_redraw_sprites(int32_t brings_scenery) {
-  if (!brings_scenery && !scenery_taken_down) return;
-  if (painted_screen() || !rg_hook_any_sprite_kept()) return;
-  request_repaint();
-}
+void rg_scene_take_down(int32_t brings_scenery) { rg_hook_scene_take_down(brings_scenery); }
 
 /* --- reading it back --- */
 
@@ -1241,7 +1225,7 @@ static void visit_runs(void) {
 void rg_screen_visit_state(void) {
   int64_t numbers[] = {
     page_number(pixels), page_number(viewed), page_number(target), held, frames_begun, kind, owed, rebuild_skipped,
-    picture_touched, backdrop, current_scene, scenery_kept, painting_sprite, placing_at_pass_end, scenery_taken_down,
+    picture_touched, backdrop, current_scene, scenery_kept, painting_sprite, placing_at_pass_end,
     camera_x, camera_y, mixed_cells_by.painted, mixed_cells_by.under,
   };
   rg_state_numbers("screen", numbers, (int32_t)(sizeof numbers / sizeof numbers[0]));
@@ -1249,9 +1233,9 @@ void rg_screen_visit_state(void) {
   held = (int32_t)numbers[3], frames_begun = (int32_t)numbers[4], kind = (int32_t)numbers[5], owed = (int32_t)numbers[6];
   rebuild_skipped = (int32_t)numbers[7], picture_touched = (int32_t)numbers[8], backdrop = (int32_t)numbers[9];
   current_scene = (int32_t)numbers[10], scenery_kept = (int32_t)numbers[11], painting_sprite = (int32_t)numbers[12];
-  placing_at_pass_end = (int32_t)numbers[13], scenery_taken_down = (int32_t)numbers[14];
-  camera_x = (int32_t)numbers[15], camera_y = (int32_t)numbers[16];
-  mixed_cells_by = (shares){(int32_t)numbers[17], (int32_t)numbers[18]};
+  placing_at_pass_end = (int32_t)numbers[13];
+  camera_x = (int32_t)numbers[14], camera_y = (int32_t)numbers[15];
+  mixed_cells_by = (shares){(int32_t)numbers[16], (int32_t)numbers[17]};
 #if RG_SCREEN_OF_ITS_OWN
   /* Kept only by a game given a screen of its own, so every other game's states read as before. */
   int64_t shown_size[] = {shown_width, shown_height};

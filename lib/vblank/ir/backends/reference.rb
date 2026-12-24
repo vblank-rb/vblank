@@ -1982,10 +1982,9 @@ module VBlank
           # the same name in the scene leaving can hold tiles this scene's declaration has not.
           arrival.scenery.each { |bg| @bg_maps.delete(bg.name) }
           arrival.screen ? exec_screen(arrival.screen, backdrop: arrival.backdrop) : cross_to_scene_screen(arrival)
-          took_down = false
           if @bg_shown.any?(&:scene) || arrival.scenery.any?
             paint_owed_repaint
-            took_down = take_down_scenery
+            take_down_scenery
           end
           # Its picture groups are left as the scene left them, since they hold what its sprites
           # can show and its sprites are left as they were too: a scene given the screen back
@@ -1995,24 +1994,7 @@ module VBlank
           arrival.map_choices.each { |var| @vars[var] = 0 }
           (arrival.painted_tiles + arrival.painted_pictures).each { |run| copy_run_tiles(run) }
           arrival.scenery.each { |bg| put_up_background(bg) }
-          redraw_sprites_over_arrived_scenery(arrival, took_down: took_down)
           true
-        end
-
-        # The sprites of this frame stay in front of scenery that arrived after them. They were
-        # drawn as the frame began, from the pass before — the leaving scene's among them, which
-        # is still on screen for this one frame on the console too, since its row of the table is
-        # written in the gap after the frame. So the picture is built again from the scenery and
-        # those sprites, as they were kept when they were drawn (#put_up_background asks for it as
-        # well). A painted screen keeps its own sprites in its picture and is left alone.
-        #
-        # The same for a scene that brings no scenery but +took_down+ the last one's: wiping the
-        # picture back to what every screen shows wiped those sprites too, where the console goes
-        # on drawing them over the backdrop.
-        def redraw_sprites_over_arrived_scenery(arrival, took_down:)
-          return if (arrival.scenery.empty? && !took_down) || painted_screen? || @obj_layer.empty?
-
-          request_repaint
         end
 
         # The routine at position +which+ of the list. A number below 0 or past the end names
@@ -2059,11 +2041,9 @@ module VBlank
             # ...and a background its scene puts up shows everywhere, whatever box it had before.
             @bg_box.delete(node.name)
           end
-          # A layer can put this background behind one that is already on screen, and a
-          # stamp only covers where it has solid pixels — so painting it now would leave
-          # it in front. Painting the ones it belongs behind back over it settles the
-          # stack again. Nothing is repainted in a program whose backgrounds sit in the
-          # order they were declared, which is every program that names no layers.
+          # On a painted screen a layer can put this background behind one already stamped, and a
+          # stamp only covers where it has solid pixels, so the ones it belongs behind are stamped
+          # again over it.
           over = @bg_shown.select { |bg| behind?(node, bg) }
           @bg_shown << node
           put_up_early_bar unless painted_screen? || node.bar?
@@ -2083,26 +2063,20 @@ module VBlank
           # the picture back as originally drawn and throw the turn away. It still counts
           # as up: being on screen is what shows whose scene is showing, and a scene whose
           # only scenery turns had nothing else to show it.
-          # ...and so is a status bar, which is painted from its own top rather than the screen's,
-          # and anything put up while one shows, which a stamp would paint over the bar's rows.
-          # ...and so is anything put up while a fade placed in the stack is in the picture: a stamp
-          # paints a background as drawn, and the fade reaches it or not by where it is in the stack.
-          # ...and so is anything put up while sprites are on a screen of tiles, which a stamp would
-          # paint over (#sprites_over_tiles?).
-          return request_repaint if @bg_affine.key?(node.name) || node.bar? || node.above_row || bar_showing ||
-                                    @bg_box.key?(node.name) || placed_fade_in_picture? || sprites_over_tiles?
+          # On a screen of tiles the view is built again: which layer is in front is the order the
+          # backgrounds are written in, whenever each was put up, and the sprites and the cells in
+          # front stay over them. A painted screen is one picture, stamped onto, unless a stamp
+          # could not show this one:
+          # ...a status bar is painted from its own top rather than the screen's, and anything put
+          # up while one shows would be stamped over the bar's rows.
+          # ...and a fade placed in the stack reaches a background or not by where it is in the
+          # stack, where a stamp paints it as drawn.
+          return request_repaint if !painted_screen? || @bg_affine.key?(node.name) || node.bar? || node.above_row ||
+                                    bar_showing || @bg_box.key?(node.name) || placed_fade_in_picture?
 
           stamp_background(node)
           in_stack_order(over).each { |bg| stamp_background(bg) }
-          repaint_marked_cells
         end
-
-        # Are there sprites on a screen of tiles? The console draws them over its backgrounds as
-        # the screen is shown, whenever a background was put up, or sends them after the
-        # backgrounds every frame, so scenery put up later does not cover them: the view is built
-        # again with them on top. On a painted screen they are drawn into the one picture, or over
-        # it in a layer of their own.
-        def sprites_over_tiles? = !painted_screen? && !@obj_layer.empty?
 
         # A status bar shown before its own line runs goes up beside the first background put up,
         # and stays up until the display is wiped, as each cartridge puts it up
@@ -2113,26 +2087,28 @@ module VBlank
         end
 
         # A scene's scenery replaces the scene before's, rather than being drawn over it (see
-        # IR::SceneHandover). A painted screen has no layers to switch off, so the picture
-        # goes back to the backdrop and the scenery every screen shows, and the next scene's
-        # own is stamped from there.
+        # IR::SceneHandover). The picture goes back to the backdrop and the scenery every screen
+        # shows, and the next scene's own goes up from there. On a screen of tiles the view is
+        # built again from what is up. A painted screen has no layers to switch off, so the
+        # scenery kept is stamped onto it again.
         #
         # A fade placed in the stack is the game's, not the scene's, and stays until the game lifts
         # it: the display's blend is left as it was when a scene takes over. The backdrop and the
-        # stamps here are as drawn, so while such a fade is in the picture the picture is owed
+        # stamps are as drawn, so while such a fade is in the picture a painted one is owed
         # again, built with the fade on what it reaches (#repaint_view).
-        # True when it took any down.
         def take_down_scenery
           kept = @bg_shown.reject { |bg| @handover.on_arrival?(bg) }
-          return false if kept.length == @bg_shown.length
+          return if kept.length == @bg_shown.length
 
           @bg_shown = kept
           @scene_fb = nil
           @screen.clear(@backdrop)
-          in_stack_order(kept).each { |bg| stamp_background(bg) }
-          repaint_marked_cells
-          request_repaint if placed_fade_in_picture?
-          true
+          if painted_screen?
+            in_stack_order(kept).each { |bg| stamp_background(bg) }
+            request_repaint if placed_fade_in_picture?
+          else
+            request_repaint # built from what is still up, as a put-up builds it (#put_up_background)
+          end
         end
 
         # Nothing is up any more. Set when the display is wiped under everything — the one
@@ -3060,17 +3036,6 @@ module VBlank
           end
         end
 
-        # A stamp of a later background covers the cells in front of those already up, so their
-        # marked cells are painted again over the stamps. The view is not built again for it: that
-        # would show backgrounds not put up yet, and clear a painted screen. A painted screen is
-        # one picture, where what is put up later is drawn over what was there.
-        def repaint_marked_cells
-          return if painted_screen? || @bg_shown.none?(&:cells_in_front?)
-
-          paint_cells_in_front(@picture.depths, nil)
-          @screen.set_paint_see_through(nil)
-        end
-
         # Sprites in front (Nodes::Object#in_front): once everything else is painted, each sprite
         # marked in front is painted again, in draw order, so its drawn pixels are over the cells in
         # front as well (#paint_cells_in_front). The frame's draw list puts them after every other
@@ -3651,8 +3616,8 @@ module VBlank
           refuse_pictures_not_up!(@drawn)
           mark_slices_left_out(@drawn)
           # Kept whichever way the picture is made, with each sprite's depth and colours as they
-          # are now: a scene taking over later in this pass builds the picture again from it
-          # (see #redraw_sprites_over_arrived_scenery).
+          # are now: a scene taking over later in this pass builds the picture again from it,
+          # sprites and all, as the console goes on drawing them over what arrived.
           snapshot_object_layer
           return show_objects_over_picture if @present_over_picture && painted_screen?
 

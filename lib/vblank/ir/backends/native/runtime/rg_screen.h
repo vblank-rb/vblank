@@ -94,7 +94,6 @@ void rg_game_shade_amount(void);
  * up — or the last scene's is down — the sprites of this frame back over it. */
 void rg_scene_enter(int32_t scene);
 void rg_scene_take_down(int32_t brings_scenery);
-void rg_scene_redraw_sprites(int32_t brings_scenery);
 
 /* Where choice number +which+ is in a row that holds a sprite's own first and then +others+ more:
  * the lists of colors it can be drawn with, or the layers it can be put in. A number naming none

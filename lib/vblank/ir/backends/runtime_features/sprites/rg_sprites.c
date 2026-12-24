@@ -423,7 +423,7 @@ void rg_objects_add_turned(int32_t sprite, int32_t image, int32_t x, int32_t y, 
 void rg_objects_end(void) {
   mark_slices_left_out(drawing, drawing_count);
   /* Kept whichever way the picture is made: a scene taking over later in this pass builds the
-   * picture again from it (rg_scene_redraw_sprites). Compared as they are laid down, field by
+   * picture again from it (Reference#take_over). Compared as they are laid down, field by
    * field, so nothing is worked out for a frame where nothing moved. */
   int32_t moved = rebuilt_whole() && (drawing_count != sprite_layer_count ||
                   memcmp(sprite_layer, drawing, (size_t)drawing_count * sizeof drawing[0]) != 0);
@@ -646,9 +646,6 @@ static rg_drawn_sprite rg_sprites_drawn_sprite(int32_t place) {
   return (rg_drawn_sprite){rg_game_sprite_names[placed->sprite], rg_game_image_pictures[placed->image], placed->x,
                            placed->y};
 }
-
-/* Reference#redraw_sprites_over_arrived_scenery asks whether any sprite was kept when it was drawn. */
-static int32_t rg_sprites_any_sprite_kept(void) { return sprite_layer_count > 0; }
 
 /* Framebuffer#shown and #pixel, with sprites over a painted screen: the layer in front, while any
  * sprite is in it. */

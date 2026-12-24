@@ -78,9 +78,9 @@ module VBlank
           # Whether scenery showing now is in a see-through layer (Reference#layer_has_anything?).
           Hook.new(name: :layer_holds_scenery, way: :claim, params: %i[layer],
                    c_signature: "static int32_t rg_hook_layer_holds_scenery(int32_t layer)"),
-          # A scene takes over; a taker that takes scenery down answers true (Reference#take_down_scenery).
-          Hook.new(name: :scene_take_down, way: :claim, params: %i[brings_scenery],
-                   c_signature: "static int32_t rg_hook_scene_take_down(int32_t brings_scenery)"),
+          # A scene takes over, and the last one's scenery comes down (Reference#take_down_scenery).
+          Hook.new(name: :scene_take_down, way: :each, params: %i[brings_scenery],
+                   c_signature: "static void rg_hook_scene_take_down(int32_t brings_scenery)"),
           # The size of the blocks scenery and sprites are painted in, in pixels each way: 1 for no
           # blocks. Scenery or a sprite the game left as drawn ignores it.
           # Must be inline in C: only the tiled and sprites features ask it, and the compiler counts an
@@ -92,8 +92,6 @@ module VBlank
           Hook.new(name: :drawn_count, way: :one, default: 0, c_signature: "static int32_t rg_hook_drawn_count(void)"),
           Hook.new(name: :drawn_sprite, way: :one, params: %i[place], default: :null,
                    c_signature: "static rg_drawn_sprite rg_hook_drawn_sprite(int32_t place)"),
-          # Whether any sprite is kept for the next rebuild (Reference#redraw_sprites_over_arrived_scenery).
-          Hook.new(name: :any_sprite_kept, way: :claim, c_signature: "static int32_t rg_hook_any_sprite_kept(void)"),
           # The layer shown in front of the picture as it is read (sprites over a painted screen), a
           # screen's worth of cells holding RG_NOTHING_IN_FRONT where nothing is (nil in Ruby), or
           # null for no layer. Asked once a read.

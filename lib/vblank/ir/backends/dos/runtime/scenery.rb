@@ -278,7 +278,7 @@ module VBlank
                      runs: false, bars: [], alone: [], live_bends: nil, turned: [], scene_at: nil,
                      crosses: false, up_only: false, tiles_at: nil)
               showing = Showing.new(scene_at: scene_at, up_only: up_only)
-              emit_requests(asm, memory, backgrounds, held: held, crosses: crosses)
+              emit_requests(asm, memory, backgrounds, held: held, crosses: crosses, tiles: up_only)
               emit_paint_run(asm, memory, tiles_at) if runs
               emit_set_cell(asm, memory) if cells
               emit_held(asm, memory) if held
@@ -297,15 +297,17 @@ module VBlank
 
             def at(memory, name, size = 32) = X86.mem(nil, memory[name], size: size)
 
-            # rt_scenery_request: the view owed. rt_scenery_paint_owed: the view built if it is owed. Either way the
-            # corners of a pass that has ended go first (Reference#forget_expired_corners). rt_scenery_frame_ended:
-            # the pass that put anything up has ended (Reference#advance_frame). rt_scenery_put_up, with SI at the
-            # background's record and BX at its STATE: it shows from its corner, and is stamped.
-            # rt_scenery_scroll: EAX and ECX the background's new place, with BX at its STATE.
+            # rt_scenery_request: the view owed. rt_scenery_paint_owed: the view built if it is
+            # owed. Either way the corners of a pass that has ended go first
+            # (Reference#forget_expired_corners). rt_scenery_frame_ended: the pass that put anything
+            # up has ended (Reference#advance_frame). rt_scenery_put_up, with SI at the background's
+            # record and BX at its STATE: it shows from its corner, and on a screen of tiles the
+            # view is owed, while a painted screen has it stamped. rt_scenery_scroll: EAX and ECX
+            # the background's new place, with BX at its STATE.
             #
-            # A background put up again shows its cells as they are now, and a change held for it is forgotten
-            # (Reference#put_up_background): it was made to the cells the put-up stamps.
-            def emit_requests(asm, memory, backgrounds, held: false, crosses: false)
+            # A background put up again shows its cells as they are now, and a change held for it is
+            # forgotten (Reference#put_up_background): it was made to the cells the put-up shows.
+            def emit_requests(asm, memory, backgrounds, held: false, crosses: false, tiles: false)
               word = ->(name) { at(memory, name) }
               # rt_scenery_rebuild: the view owed and built again, since what it is built from has changed.
               asm.label("rt_scenery_rebuild")
@@ -349,6 +351,16 @@ module VBlank
               asm.jmp("rt_scenery_request")
               asm.label("rt_scenery_put_up")
               asm.call("rt_scenery_mark_up")
+              # On a screen of tiles the view is built again: which background is in front is the
+              # order the game wrote them in, whenever each was put up
+              # (Reference#put_up_background). A painted screen is stamped.
+              if tiles
+                if crosses
+                  asm.cmp(word.call(SCREEN_KIND), PAINTED)
+                  asm.je("rt_scenery_restamp")
+                end
+                asm.jmp("rt_scenery_request")
+              end
               # rt_scenery_restamp, with SI at a background's record and BX at its STATE: stamped, or built into the
               # view where a stamp would paint outside the part of the screen it is seen in (Reference#stamp_background).
               asm.label("rt_scenery_restamp")

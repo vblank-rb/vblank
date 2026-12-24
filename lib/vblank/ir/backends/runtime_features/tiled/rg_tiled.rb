@@ -365,10 +365,11 @@ def rg_background_landing_first(lands)
   first
 end
 
-# Reference#put_up_background. A stamp only covers where it has solid pixels, so a background a
-# named layer puts behind one already up would land in front of it; the ones it belongs behind are
-# stamped again over it. A turned background is painted through its turn at the next rebuild.
-# Sprites on a screen of tiles are not painted over (Reference#sprites_over_tiles?).
+# Reference#put_up_background. On a screen of tiles the view is built again: which background is
+# in front is the order the game wrote them in, whenever each was put up. A painted screen is one
+# picture, stamped onto, so the stamped ones a background belongs behind are stamped again over it.
+# A turned background is painted through its turn at the next rebuild, a status bar from its own
+# top, and a placed fade is in no stamp.
 def rg_background_put_up(background)
   # A change still waiting to this background's name was made to cells put up again now; the
   # changes to every other background are kept, in the order made.
@@ -382,13 +383,12 @@ def rg_background_put_up(background)
   rg_put_up_early_bar unless rg_painted_screen? || rg_bar?(background)
   rg_mark_from_corner(background)
   @rg_scenery_kept = false
-  return rg_request_repaint if @rg_turns[rg_keeper_of(background)].turned || rg_bar?(background) ||
-                               rg_held_above_row?(background) || rg_bar_showing || rg_held_to_box?(background) ||
-                               rg_placed_fade_in_picture? || (!rg_painted_screen? && rg_hook_any_sprite_kept)
+  return rg_request_repaint if !rg_painted_screen? || @rg_turns[rg_keeper_of(background)].turned ||
+                               rg_bar?(background) || rg_held_above_row?(background) || rg_bar_showing ||
+                               rg_held_to_box?(background) || rg_placed_fade_in_picture?
 
   rg_background_stamp(background)
   rg_stamp_in_stack_order(background)
-  rg_repaint_marked_cells
 end
 
 # Reference#exec_affine_background: the angle wraps into 0..359 as Ruby's % does.
@@ -1221,15 +1221,6 @@ def rg_paint_cells_in_front
   end
 end
 
-# Reference#repaint_marked_cells
-def rg_repaint_marked_cells
-  return if rg_painted_screen?
-
-  rg_paint_cells_in_front
-  rg_mix_nothing
-  rg_fade_nothing
-end
-
 # The end of Reference#repaint_view
 def rg_tiled_repaint_ending
   bar = @rg_bar_in_rebuild
@@ -1242,7 +1233,7 @@ def rg_tiled_repaint_ending
   rg_paint_held_over_sprites(held) if held
 end
 
-# Reference#scene_framebuffer: every background showing, stamped.
+# Reference#scene_framebuffer: every background up, stamped.
 def rg_tiled_stamp_scenery
   @rg_game_picture_sizes[RG_SIZE_BACKGROUNDS].times { |bg| rg_background_stamp(bg) if rg_scenery_up?(bg) }
 end
@@ -1257,22 +1248,22 @@ def rg_tiled_layer_holds_scenery(layer)
 end
 
 # Reference#take_down_scenery: the last scene's own scenery comes down, and the picture goes back
-# to the scenery every screen shows. Answers whether any came down.
+# to the scenery every screen shows.
 def rg_tiled_scene_take_down(brings_scenery)
   any_scene_owned = @rg_shown_backgrounds.any? { |bg| rg_background_field(bg, RG_BG_SCENE) != RG_EVERY_SCENE }
-  return false if !any_scene_owned && brings_scenery == 0
+  return if !any_scene_owned && brings_scenery == 0
 
   rg_screen_paint_owed_rebuild
   kept = @rg_shown_backgrounds.select { |bg| rg_background_field(bg, RG_BG_ON_ARRIVAL) == 0 }
-  return false if kept.length == @rg_shown_backgrounds.length
+  return if kept.length == @rg_shown_backgrounds.length
 
   @rg_shown_backgrounds = kept
   @rg_scenery_kept = false
   rg_clear_to(@rg_backdrop)
+  return rg_request_repaint unless rg_painted_screen?
+
   rg_stamp_in_stack_order(-1)
-  rg_repaint_marked_cells
   rg_request_repaint if rg_placed_fade_in_picture? # a placed fade stays across the change
-  true
 end
 
 # --- the state image (rg_tiled.c says what each field holds) ---

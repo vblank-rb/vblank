@@ -52,10 +52,7 @@ static int32_t rg_hook_layer_holds_scenery(int32_t layer) {
 #endif
 
 #ifndef RG_HOOK_SCENE_TAKE_DOWN_TAKEN
-static int32_t rg_hook_scene_take_down(int32_t brings_scenery) {
-  (void)brings_scenery;
-  return 0;
-}
+static void rg_hook_scene_take_down(int32_t brings_scenery) { (void)brings_scenery; }
 #endif
 
 /* Must be inline: only the tiled and sprites features ask it, and the compiler counts an unasked
@@ -74,10 +71,6 @@ static rg_drawn_sprite rg_hook_drawn_sprite(int32_t place) {
   (void)place;
   return (rg_drawn_sprite){0, 0, 0, 0};
 }
-#endif
-
-#ifndef RG_HOOK_ANY_SPRITE_KEPT_TAKEN
-static int32_t rg_hook_any_sprite_kept(void) { return 0; }
 #endif
 
 #ifndef RG_HOOK_FRONT_LAYER_TAKEN

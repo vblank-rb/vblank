@@ -1642,8 +1642,7 @@ module VBlank
              eval_call("rg_scene_take_down", Statements::Int.new(arrival.scenery.empty? ? 0 : 1)),
              *arrival.map_choices.map { |var| assign(var, Statements::Int.new(0)) },
              *(arrival.painted_tiles + arrival.painted_pictures).map { |run| tile_copy(run) },
-             *arrival.scenery.map { |bg| eval_call("rg_background_put_up", Statements::Int.new(entry_of(bg))) },
-             eval_call("rg_scene_redraw_sprites", Statements::Int.new(arrival.scenery.empty? ? 0 : 1))]
+             *arrival.scenery.map { |bg| eval_call("rg_background_put_up", Statements::Int.new(entry_of(bg))) }]
           end
 
           # The number rg_screen.c knows this one declaration by. A name gives the entry that

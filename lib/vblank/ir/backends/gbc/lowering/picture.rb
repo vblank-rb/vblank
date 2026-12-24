@@ -892,7 +892,8 @@ module VBlank
               painted = arrival.scenery.empty? ? @handover.always_up.painted_tiles : arrival.painted_tiles
               painted.each { |run| emit_run_copy(run) }
               # The sprites this pass placed, in front of the scenery the scene brought of its own,
-              # on a screen drawn from tiles (Reference#redraw_sprites_over_arrived_scenery).
+              # on a screen drawn from tiles, as the interpreter builds its view again
+              # (Reference#put_up_background).
               @asm.call("rt_sprites_on") if arrival.scenery.any? && SceneHandover.tiles?(screen)
             end
 

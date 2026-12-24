@@ -16,7 +16,6 @@ static int32_t showing(int32_t background);
 static int32_t scenery_up(int32_t background);
 static int32_t bar_showing(void);
 static int32_t row_held_alone_by_another(int32_t background);
-static void repaint_marked_cells(void);
 
 /* A background is painted onto a sheet of its own first when it is laid on the picture a part at a
  * time: inside a box it is held to, or in blocks (Reference#paint_scenery_in_blocks). While
@@ -393,13 +392,11 @@ static void forget_held_tiles(int32_t background) {
   held_tile_count = kept;
 }
 
-/* Reference#put_up_background. A stamp only covers where it has solid pixels, so a background a
- * named layer puts behind one already up would land in front of it; the ones it belongs behind
- * are stamped again over it. A turned background is painted through its turn at the next rebuild,
- * and a status bar from its own top,
- * rather than stamped as drawn. So is anything put up while a placed fade is in the picture, which
- * a stamp leaves out, and anything put up under sprites on a screen of tiles, which a stamp would
- * paint over (Reference#sprites_over_tiles?). */
+/* Reference#put_up_background. On a screen of tiles the view is built again: which background is
+ * in front is the order the game wrote them in, whenever each was put up. A painted screen is one
+ * picture, stamped onto, so the stamped ones a background belongs behind are stamped again over it.
+ * A turned background is painted through its turn at the next rebuild, a status bar from its own
+ * top, and a placed fade is in no stamp. */
 void rg_background_put_up(int32_t background) {
   forget_held_tiles(background);
   if (background_field(background, RG_BG_ON_ARRIVAL)) {
@@ -410,16 +407,15 @@ void rg_background_put_up(int32_t background) {
   if (!painted_screen() && background_field(background, RG_BG_BAR_TOP) == RG_NOT_A_BAR) put_up_early_bar();
   mark_from_corner(background);
   scenery_kept = 0;
-  if (turns[keeper_of(background)].turned || background_field(background, RG_BG_BAR_TOP) != RG_NOT_A_BAR ||
+  if (!painted_screen() || turns[keeper_of(background)].turned ||
+      background_field(background, RG_BG_BAR_TOP) != RG_NOT_A_BAR ||
       background_field(background, RG_BG_ABOVE_ROW) != RG_NOT_A_BAR || bar_showing() >= 0 ||
-      boxes[keeper_of(background)].held || placed_fade_in_picture() ||
-      (!painted_screen() && rg_hook_any_sprite_kept())) {
+      boxes[keeper_of(background)].held || placed_fade_in_picture()) {
     request_repaint();
     return;
   }
   rg_background_stamp(background);
   stamp_in_stack_order(background);
-  repaint_marked_cells();
 }
 
 /* Reference#exec_affine_background: the angle wraps into 0..359 as Ruby's % does. */
@@ -1022,14 +1018,6 @@ static void paint_cells_in_front(void) {
     }
 }
 
-/* Reference#repaint_marked_cells */
-static void repaint_marked_cells(void) {
-  if (painted_screen()) return;
-  paint_cells_in_front();
-  mix_nothing();
-  fade_nothing();
-}
-
 /* The end of Reference#repaint_view */
 static void rg_tiled_repaint_ending(void) {
   int32_t bar = bar_in_rebuild;
@@ -1059,27 +1047,29 @@ static int32_t rg_tiled_layer_holds_scenery(int32_t layer) {
 }
 
 /* Reference#take_down_scenery: the last scene's own scenery comes down, and the picture goes back
- * to the scenery every screen shows. A placed fade stays across the change, so while one is in the
- * picture the view is rebuilt with it. Answers whether any came down. */
-static int32_t rg_tiled_scene_take_down(int32_t brings_scenery) {
+ * to the scenery every screen shows: on a screen of tiles the view is built again from it, and a
+ * painted screen has it stamped again, or rebuilt while a placed fade is in the picture. */
+static void rg_tiled_scene_take_down(int32_t brings_scenery) {
   int32_t any_scene_owned = 0;
   for (int32_t i = 0; i < shown_count; i++)
     if (background_field(shown_backgrounds[i], RG_BG_SCENE) != RG_EVERY_SCENE) any_scene_owned = 1;
-  if (!any_scene_owned && !brings_scenery) return 0;
+  if (!any_scene_owned && !brings_scenery) return;
 
   rg_screen_paint_owed_rebuild();
   int32_t kept = 0;
   for (int32_t i = 0; i < shown_count; i++)
     if (!background_field(shown_backgrounds[i], RG_BG_ON_ARRIVAL)) shown_backgrounds[kept++] = shown_backgrounds[i];
-  if (kept == shown_count) return 0;
+  if (kept == shown_count) return;
 
   shown_count = kept;
   scenery_kept = 0;
   clear_to(backdrop);
+  if (!painted_screen()) {
+    request_repaint();
+    return;
+  }
   stamp_in_stack_order(-1);
-  repaint_marked_cells();
   if (placed_fade_in_picture()) request_repaint();
-  return 1;
 }
 
 /* --- the state image --- */

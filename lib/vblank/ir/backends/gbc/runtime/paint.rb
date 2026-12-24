@@ -195,7 +195,7 @@ module VBlank
             # picture, though it counts them as drawn, and on a tiled screen arrived at it puts
             # them up at the next sprite pass (rt_sprites_end) — or at once, over the scenery a
             # scene brings of its own (Lowering::Picture#emit_scene_arrival,
-            # Reference#redraw_sprites_over_arrived_scenery). The table is kept, so what the game
+            # Reference#put_up_background). The table is kept, so what the game
             # placed this pass is still what it placed. 0, and nothing changes, for the kind
             # already up.
             def emit_screen(asm, memory, painting:, bar: false)

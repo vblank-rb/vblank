@@ -1,0 +1,103 @@
+# frozen_string_literal: true
+
+# Which of two backgrounds is in front, on every console that shows two at one time: the Advance,
+# the Super Nintendo, the Genesis, the PlayStation and the PC (the Color shows one). Each console's
+# folder has a test file that includes these, so they are written once and played on every run that
+# plays games as any of them.
+module BackgroundOrderTests
+  include SharedConstants
+
+  # Which background is in front is the order they are written in, whenever each is put up: the
+  # console gives every layer its place as the game is built.
+  def test_a_background_written_before_another_stays_behind_it_when_put_up_after
+    [false, true].each do |sprite|
+      prog = ordered_game do
+        func(:put_late) { background :late, tiles: :greens, map: FULL_MAP }
+        func(:put_front) { background :front, tiles: :reds, map: CHECKED_MAP }
+        self.sprite :ball, at: [100, 100] if sprite
+        call :put_front
+        step = var :step, 0
+        game_loop do
+          step += 1
+          call :put_late if step == 3
+        end
+      end
+
+      assert_front_and_behind prog, front: :red, behind: :green
+    end
+  end
+
+  # ...one every screen shows, put up over a scene's own,
+  def test_a_shared_background_put_up_over_a_scenes_own_stays_behind_it
+    prog = ordered_game do
+      func(:put_late) { background :late, tiles: :greens, map: FULL_MAP }
+      state = var :state, 0
+      step = var :step, 0
+      scene(:one) { background :one, tiles: :reds, map: CHECKED_MAP }
+      scene(:two) { background :two, tiles: :blues, map: CHECKED_MAP }
+      game_loop do
+        step += 1
+        state = 1 if step == 2
+        call({ 0 => :one, 1 => :two }, number: :state)
+        call :put_late if step == 4
+      end
+    end
+
+    assert_front_and_behind prog, front: :blue, behind: :green
+  end
+
+  # ...and after a painted screen has handed over to a screen of tiles.
+  def test_a_shared_background_stays_behind_a_scenes_own_after_a_painted_screen
+    prog = ordered_game do
+      func(:put_late) { background :late, tiles: :greens, map: FULL_MAP }
+      state = var :state, 0
+      step = var :step, 0
+      scene(:title) do
+        screen :bitmap
+        fill_rect 10, 10, 30, 30, :white
+      end
+      scene(:play) do
+        screen :tiled
+        background :play, tiles: :blues, map: CHECKED_MAP
+      end
+      game_loop do
+        step += 1
+        state = 1 if step == 2
+        call({ 0 => :title, 1 => :play }, number: :state)
+        call :put_late if step == 4
+      end
+    end
+
+    assert_front_and_behind prog, front: :blue, behind: :green
+  end
+
+  CHECKED_MAP = Array.new(32) { |row| (0...32).map { |col| (row + col).even? ? "#" : " " }.join }.freeze
+  FULL_MAP = Array.new(32) { "#" * 32 }.freeze
+
+  # A game with a solid 8x8 picture and a tileset of each of three colours, red, green and blue,
+  # and +shape+ to write the rest.
+  private def ordered_game(&shape)
+    b = Builder.new
+    b.instance_eval do
+      screen :tiled
+      %i[red green blue].each do |color|
+        image(:"#{color}_art", "#" => color) { Array.new(8, "#" * 8).join("\n") }
+        tiles :"#{color}s", "#" => :"#{color}_art"
+      end
+      image(:ball, "#" => :white) { Array.new(8, "#" * 8).join("\n") }
+      instance_exec(&shape)
+    end
+    b.finalize_program
+    b.program
+  end
+
+  # A cell the front background draws shows it, and a cell it leaves empty shows the one behind.
+  private def assert_front_and_behind(program, front:, behind:)
+    [6, 9].each do |frames|
+      screen = game_player.run(program, frames: frames).screen
+
+      assert_equal Color.resolve(front), screen.pixel(4, 4), "a drawn cell at frame #{frames}"
+      assert_equal Color.resolve(behind), screen.pixel(12, 4), "an empty cell at frame #{frames}"
+    end
+  end
+end

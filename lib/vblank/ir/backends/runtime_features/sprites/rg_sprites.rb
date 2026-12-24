@@ -28,7 +28,6 @@ end
 # placed_object).
 RgPlaced = Struct.new(:sprite, :image, :x, :y, :level, :see_through, :fade_place, :turned, :angle, :size, :resizes, :cuts)
 
-
 RG_NO_PLACE = -1
 # The display counts the rows of a turned sprite's box in this many lines that come round.
 RG_TURNED_BOX_LINES = 256
@@ -39,7 +38,6 @@ def rg_mix_as_sprite(placed)
   rg_mix_as_layer(placed.see_through)
   @rg_painting_sprite = true
 end
-
 
 # The screen row the box row +row+ of a turned sprite lands on when the box's first row is at
 # +top+, or -1 for a line below the screen, where the box stands unseen (Reference::TurnedBox): the
@@ -396,8 +394,6 @@ def rg_draw_placed(placed)
   end
 end
 
-
-
 # Reference#scene_framebuffer: the backdrop, and every background showing stamped over it
 # (rg_hook_stamp_scenery). It is a picture of its own, so an area the game's drawing is held to
 # does not hold this.
@@ -413,7 +409,6 @@ def rg_keep_scenery
   @rg_area = outer
   @rg_scenery_kept = true
 end
-
 
 # The start of Reference#exec_present_objects. A game that draws its sprites straight onto the
 # picture has the scenery under them kept from here, as the interpreter does.
@@ -598,7 +593,6 @@ def rg_pixels_overlap(a_image, a_x, a_y, b_image, b_x, b_y)
   0
 end
 
-
 # --- a sprite in blocks (Reference::SpriteBlocks, which holds the rule and says why) ---
 #
 # The blocks are fixed to the screen, as a background's are. What differs is where a block takes
@@ -768,9 +762,6 @@ def rg_sprites_drawn_sprite(place)
   placed = @rg_drawing[place]
   [@rg_game_sprite_names[placed.sprite], @rg_game_image_pictures[placed.image], placed.x, placed.y]
 end
-
-# Reference#redraw_sprites_over_arrived_scenery asks whether any sprite was kept when it was drawn.
-def rg_sprites_any_sprite_kept = !@rg_sprite_layer.empty?
 
 # Framebuffer#shown and #pixel, with sprites over a painted screen: the layer in front, a colour or
 # nil for each cell, while any sprite is in it.

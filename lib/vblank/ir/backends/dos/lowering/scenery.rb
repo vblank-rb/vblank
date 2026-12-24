@@ -667,7 +667,7 @@ module VBlank
               return emit_built_put_up(node) if node.bar? || node.above_row
 
               @asm.call("rt_scenery_put_up")
-              emit_stamps_in_front(node)
+              emit_stamps_in_front(node) if painted_screen_possible?
             end
 
             # A status bar or a background held above a row put up, and built into the view rather than stamped, as the
@@ -842,11 +842,11 @@ module VBlank
               @asm.call("rt_scenery_rebuild")
             end
 
-            # A SCENE TAKING OVER (Reference#take_over, IR::SceneHandover): the view owed is built first where any scenery
-            # comes or goes; the last scene's own scenery down, the picture the backdrop again and what every screen
-            # shows stamped back, in the stack's order; what records which map each of this scene's own shows back at the
-            # first, with its box and its cells as declared; the tiles its scenery paints copied in from their lists as
-            # they are now; its own scenery put up; and the sprites drawn again over it where any are placed.
+            # A SCENE TAKING OVER (Reference#take_over, IR::SceneHandover): the view owed is built
+            # first where any scenery comes or goes; the last scene's own scenery down
+            # (#emit_stamps_kept); what records which map each of this scene's own shows back at the
+            # first, with its box and its cells as declared; the tiles its scenery paints copied in
+            # from their lists as they are now; its own scenery put up.
             def emit_scene_arrival(scene)
               return unless scenery_used?
 
@@ -874,8 +874,11 @@ module VBlank
               arrival.painted_tiles.each { |run| emit_paint_run(run.name) }
               arrival.scenery.each { |bg| emit_put_up(bg, background_number(bg)) }
               emit_bar_beside(nil) if @plan.handover.bar_put_up_on_arrival?(arrival)
-              emit_sprites_over_arrival(arrival)
             end
+
+            # Whether a background can ever be stamped: not in a game whose every screen is made of
+            # tiles, where the view is built again from the backgrounds up.
+            def painted_screen_possible? = !tiled_screen? || crosses_screens?
 
             # Reference#take_over: the scene's own screen first, since changing the kind wipes what went up before it; or,
             # for a scene that names none, the kind it draws on, which crosses only from the other kind
@@ -905,13 +908,20 @@ module VBlank
               @asm.label(done)
             end
 
-            # Reference#take_down_scenery: where any was taken down, the picture the backdrop again and every background
-            # still up stamped back in the stack's order.
+            # Reference#take_down_scenery: where any was taken down, the picture the backdrop again,
+            # and the view built again on a screen of tiles, or every background still up stamped
+            # back onto a painted one.
             def emit_stamps_kept(own)
               done = fresh_label("none_taken_down")
               @asm.cmp(runtime_at(Runtime::Scenery::TOOK_DOWN), 0)
               @asm.je(done)
               @asm.call("rt_scenery_wipe")
+              emit_restamps_kept(own) if painted_screen_possible?
+              @asm.call("rt_scenery_request") if tiled_screen? # does nothing while a painted screen is up
+              @asm.label(done)
+            end
+
+            def emit_restamps_kept(own)
               # In the stack's order, as the backgrounds are numbered (Stacking.order_by_stack, Reference#in_stack_order).
               kept = scenery_backgrounds.each_index.reject { |number| own.include?(number) && @plan.handover.on_arrival?(scenery_backgrounds[number]) }
               kept.each do |number|
@@ -924,7 +934,6 @@ module VBlank
                 @asm.call("rt_scenery_restamp")
                 @asm.label(not_up)
               end
-              @asm.label(done)
             end
 
             # +bg+ as declared again: no box, and where the game changes its cells or map, its first map laid out.
@@ -938,26 +947,11 @@ module VBlank
               @asm.call("rt_scenery_show_map")
             end
 
-            # Reference#redraw_sprites_over_arrived_scenery: the view owed again where scenery came or went and sprites
-            # were placed, so they are drawn over what arrived.
-            def emit_sprites_over_arrival(arrival)
-              return if sprite_objects.empty?
-
-              done = fresh_label("no_sprites_over_arrival")
-              unless arrival.scenery.any?
-                @asm.cmp(runtime_at(Runtime::Scenery::TOOK_DOWN), 0)
-                @asm.je(done)
-              end
-              @asm.cmp(X86.mem(nil, @memory[Runtime::Sprites::PLACED], size: 16), 0)
-              @asm.je(done)
-              @asm.call("rt_scenery_request")
-              @asm.label(done)
-            end
-
-            # A layer can put a background behind one already up, and a stamp covers wherever it has solid pixels,
-            # so each background up in front of +node+ is stamped again over it, back to front, which settles the
-            # stack (Reference#put_up_background). A game whose backgrounds go up in the order they are drawn
-            # stamps nothing more.
+            # On a painted screen a layer can put a background behind one already up, and a stamp
+            # covers wherever it has solid pixels, so each background up in front of +node+ is
+            # stamped again over it, back to front, which settles the stack
+            # (Reference#put_up_background). A game whose backgrounds go up in the order they are
+            # drawn stamps nothing more.
             def emit_stamps_in_front(node)
               stack = stacked_picture.stack
               depth = stack.index(node.layer) or return

@@ -160,7 +160,6 @@ def rg_screen_setup
   @rg_painted_places = nil
   @rg_painted_images = nil
   @rg_kept_colors = nil
-  @rg_scenery_taken_down = false # the last scene to take over took scenery down
   @rg_placing_at_pass_end = false # the end of a pass is placing the frame's writes (Reference @placing_at_pass_end)
   @rg_kind = -1 # the kind of screen up; none before the first `screen`
   @rg_rebuild_pending = false # a rebuild of the whole view is owed (Reference#request_repaint)
@@ -974,22 +973,9 @@ def rg_scene_enter(scene)
 end
 
 # The middle of Reference#take_over, and #take_down_scenery: the last scene's own scenery comes
-# down (rg_hook_scene_take_down). Whether this takeover took any down is kept for
-# rg_scene_redraw_sprites to ask.
+# down (rg_hook_scene_take_down).
 def rg_scene_take_down(brings_scenery)
-  @rg_scenery_taken_down = rg_hook_scene_take_down(brings_scenery)
-end
-
-# Reference#redraw_sprites_over_arrived_scenery: the sprites of this frame were drawn as it began,
-# the leaving scene's among them, and the scenery a scene put up after them covered them. The
-# display draws sprites over whatever scenery is up, so the picture is built again from the scenery
-# and the sprites kept when they were drawn. A painted screen is left alone. The same for a scene
-# that brings none but took the last one's down, which wiped those sprites too.
-def rg_scene_redraw_sprites(brings_scenery)
-  return if brings_scenery == 0 && !@rg_scenery_taken_down
-  return if rg_painted_screen? || !rg_hook_any_sprite_kept
-
-  rg_request_repaint
+  rg_hook_scene_take_down(brings_scenery)
 end
 
 # --- reading it back ---
@@ -1370,7 +1356,7 @@ def rg_screen_visit_state
     rg_page_number(@rg_pixels), rg_page_number(@rg_viewed), rg_page_number(@rg_target), @rg_screen_held,
     rg_state_flag(@rg_frames_begun), @rg_kind, rg_state_flag(@rg_rebuild_pending), rg_state_flag(@rg_rebuild_skipped),
     rg_state_flag(@rg_picture_touched), @rg_backdrop, @rg_scene, rg_state_flag(@rg_scenery_kept),
-    rg_state_flag(@rg_painting_sprite), rg_state_flag(@rg_placing_at_pass_end), rg_state_flag(@rg_scenery_taken_down),
+    rg_state_flag(@rg_painting_sprite), rg_state_flag(@rg_placing_at_pass_end),
     @rg_camera_x, @rg_camera_y, *@rg_mixed_cells_by
   ]
   rg_state_numbers("screen", numbers)
@@ -1378,9 +1364,9 @@ def rg_screen_visit_state
   @rg_screen_held = numbers[3]
   @rg_frames_begun, @rg_rebuild_pending, @rg_rebuild_skipped, @rg_picture_touched = numbers.values_at(4, 6, 7, 8).map { |n| n != 0 }
   @rg_kind, @rg_backdrop, @rg_scene = numbers.values_at(5, 9, 10)
-  @rg_scenery_kept, @rg_painting_sprite, @rg_placing_at_pass_end, @rg_scenery_taken_down = numbers[11, 4].map { |n| n != 0 }
-  @rg_camera_x, @rg_camera_y = numbers[15, 2]
-  @rg_mixed_cells_by = numbers[17, 2]
+  @rg_scenery_kept, @rg_painting_sprite, @rg_placing_at_pass_end = numbers[11, 3].map { |n| n != 0 }
+  @rg_camera_x, @rg_camera_y = numbers[14, 2]
+  @rg_mixed_cells_by = numbers[16, 2]
   if RG_SCREEN_OF_ITS_OWN # kept only by a game given a screen of its own
     shown_size = [@rg_shown_width, @rg_shown_height]
     rg_state_numbers("screen.shown_size", shown_size)
