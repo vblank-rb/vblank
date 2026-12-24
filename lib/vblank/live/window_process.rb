@@ -58,6 +58,9 @@ module VBlank
         else
           kept_open = helper_pipe ? { helper_pipe => helper_pipe } : {}
         end
+        # Ruby's exec on Windows drops what was printed and is still buffered, as a game file's
+        # puts is where the output is a pipe or a file.
+        $stdout.flush
         # Must come just before exec, which runs no at_exit hook and finishes no object.
         Diagnostics::Verifier.remove_save_dir
         told = launch.merge(build_fd: helper_pipe&.fileno, build_helper: helper_to_start(helper_command), stop_with_parent: !alive.nil?)

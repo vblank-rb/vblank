@@ -157,6 +157,27 @@ class TestCLI < Minitest::Test
     end
   end
 
+  # A game file is Ruby, and can print as it loads, itself or through a program it starts. Where the
+  # helper hands its messages to the window on its standard output, none of that may go among them.
+  # Both the command and the helper load the file, so each line is seen twice.
+  def test_run_plays_a_game_whose_file_prints
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "demo.rb"), <<~GAME)
+        puts "printed by Ruby"
+        system(#{RUBY.dump}, "-e", "puts 'printed by a child program'")
+        VBlank.game("DEMO", consoles: %i[gba]) do
+          game_loop { clear_screen :blue }
+        end
+      GAME
+      out, status = run_in_dummy_window(dir, "demo.rb", "--pictures", "5")
+
+      assert status.success?, out
+      assert_match(/4 frames in [\d.]+ s/, out)
+      assert_equal 2, out.scan("printed by Ruby").size, out
+      assert_equal 2, out.scan("printed by a child program").size, out
+    end
+  end
+
   # The guardrails print their findings themselves: the headline goes above them, once.
   def test_a_build_the_guardrails_stop_says_so_once_above_the_findings
     Dir.mktmpdir do |dir|
