@@ -906,8 +906,8 @@ module VBlank
             # within a width of the screen, where the sum cannot come round past the largest number.
             def emit_cut(asm)
               asm.label("rt_paint_cut")
-              # Across, then down: where it starts, its size, what is cut before it, and the two
-              # bounds.
+              # Across, then down: where it starts, its size, what is cut before it, and the
+              # two bounds.
               [[0, 2, 4, AREA_LEFT, AREA_RIGHT], [1, 3, 6, AREA_TOP, AREA_BOTTOM]].each do |start, size, cut, low, high|
                 starts_inside = "rt_paint_cut_starts_inside_#{start}"
                 ends_inside = "rt_paint_cut_ends_inside_#{start}"
@@ -1002,8 +1002,8 @@ module VBlank
               asm.move(:w, asm.d(7), asm.d(3))
               asm.subq(:w, 1, asm.d(3))
               # Two loops that hand on to each other, one for each half of a byte, so nothing asks
-              # which half a pixel is: most of a letter is pixels not drawn, and those must cost
-              # least.
+              # which half a pixel is: most of a letter is pixels not drawn, and those must
+              # cost least.
               asm.move(:l, asm.a(4), asm.d(1))
               asm.btst(0, asm.d(1))
               asm.branch(:ne, "rt_paint_draw_right")
