@@ -69,6 +69,11 @@ class OutsideIds
   def next_late = @@late = (self.class.class_variable_defined?(:@@late) ? @@late : 0) + 1 # rubocop:disable Style/ClassVars -- as above
 end
 
+# An object whose method finds a module by its name, which no line of setup's writes.
+class OutsideNamer
+  def count_named = Object.const_get(:OutsideLate).count
+end
+
 # A plain object of the game's.
 class OutsideBag
   attr_accessor :weight
@@ -84,7 +89,7 @@ module OutsideTables
            BIG: -> { Array.new(VBlank::RubyCompiler::OutsideState::BIG_DATA) { |at| [at] } },
            MAKER: -> { OutsideIds.new }, MAKERS: -> { [OutsideIds.new] }, MAKER_TABLE: -> { { a: OutsideIds.new } },
            TALLY_CALL: -> { OutsideHelpers::Tally.singleton_class.instance_method(:count_call).bind(OutsideHelpers::Tally) },
-           UP: -> { OutsideIds.singleton_class.instance_method(:up).bind(OutsideIds) }, NEXT: -> { -> { OutsideIds.up } } }.freeze
+           NAMERS: -> { [OutsideNamer.new] }, UP: -> { OutsideIds.singleton_class.instance_method(:up).bind(OutsideIds) }, NEXT: -> { -> { OutsideIds.up } } }.freeze
 
   # Its constants stay as made, not frozen as a test file's are: setup changes them, as a game's can.
   def self.const_added(_name) = nil
@@ -202,6 +207,12 @@ class TestOutsideState < Minitest::Test
         reset
         agrees_from_the_start(name, &game_reading(&change))
       end
+    end
+  end
+
+  def test_a_variable_a_method_of_an_object_in_an_array_finds_by_name_is_changed_once
+    alone do
+      agrees_from_the_start("a module found by name", &game_reading { OutsideTables::NAMERS[0].count_named })
     end
   end
 

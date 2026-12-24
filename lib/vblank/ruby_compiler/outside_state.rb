@@ -200,8 +200,13 @@ module VBlank
         found = []
         reached = {}.compare_by_identity
         queue = [[setup, "a local around the game's block"], *@reach.roots, *slots(@reach.globals), *class_variable_slots(setup)]
-        queue << [ConstantTable.new, "a constant of the game's"] if @reach.everything?
-        until queue.empty?
+        constants_queued = false
+        # A method read on the way can find a constant by name, so this is asked until the end.
+        until queue.empty? && (constants_queued || !@reach.everything?)
+          if !constants_queued && @reach.everything?
+            queue << [ConstantTable.new, "a constant of the game's"]
+            constants_queued = true
+          end
           object, words = queue.shift
           next if reached.key?(object) || !looked_at?(object)
 
