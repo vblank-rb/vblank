@@ -131,7 +131,7 @@ module VBlank
             # over by putting up the empty grid (#emit_scene_arrival)? That replaces the grid the
             # scene before it changed cells of.
             def puts_up_empty_grid_on_arrival?
-              return false unless @handover.always_up.scenery.reject(&:bar?).empty?
+              return false unless @handover.always_up.scenery.reject(&:bar?).all? { |bg| put_up_again?(bg) }
 
               @scenes.each_key.any? { |scene| @handover.arrival(scene).scenery.reject(&:bar?).empty? }
             end
@@ -156,7 +156,7 @@ module VBlank
             # every screen shows going up from a line that can run more than once (#put_up_again?), or put back
             # as a scene takes over with the cells the game changed (#puts_changed_cells_back?).
             def reserves_grid_kept?
-              puts_changed_cells_back? || @reachable.any? do |node|
+              puts_changed_cells_back? || (shows_tiles? && noted_backgrounds.any?) || @reachable.any? do |node|
                 node.kind == :background && !@handover.on_arrival?(node) && !painted_screen_for?(node) && put_up_again?(node)
               end
             end
@@ -840,14 +840,24 @@ module VBlank
             # tear-free screen is the same one page: a Color only ever shows a picture whole, and
             # the interpreter keeps one page for it too (Console::Description's painted_pages).
             def emit_screen(node)
-              emit_screen_change(node.mode)
+              emit_screen_change(node.mode, named: true)
             end
 
-            def emit_screen_change(mode)
+            # +named+ for a screen the game names, by a `screen` line or a scene's own, and not for the
+            # one a scene without a line arrives on.
+            def emit_screen_change(mode, named:)
               painted = mode == :bitmap
               runtime_call("rt_screen", [Build.int(painted ? Runtime::Paint::PAINTED : Runtime::Paint::TILED)])
-              return emit_bends_shown(nil) if painted # a painted screen has no background to bend
+              if painted
+                emit_bends_shown(nil) # a painted screen has no background to bend
+              else
+                emit_put_up_again_where_changed
+              end
+              emit_flag_set(@screen_named) if named && @screen_named
+            end
 
+            # After rt_screen: where it changed the display, what every screen shows goes up again.
+            def emit_put_up_again_where_changed
               always = @handover.always_up
               return if always.map_choices.empty? && always.scenery.empty?
 
@@ -858,7 +868,7 @@ module VBlank
                 load_constant(0)
                 store(var)
               end
-              always.scenery.each { |bg| background_put_up(bg) }
+              always.scenery.each { |bg| emit_put_up_after_screen_change(bg) }
               emit_bar_shown_early_noted
               @asm.label(unchanged)
             end
@@ -871,7 +881,7 @@ module VBlank
               runtime_call("rt_paint_map", [Build.int(@art.square_map_of(scene))]) if @art.square_maps.length > 1
               arrival = @handover.arrival(scene)
               screen = arrival_screen(arrival)
-              emit_screen_change(screen)
+              emit_screen_change(screen, named: !arrival.screen.nil?)
               emit_tile_room(arrival_room(scene)) # its own tiles, before its grids name them
               emit_lend_scene(scene)
               arrival.scenery.each { |bg| emit_held_background_colors(bg) }
@@ -893,7 +903,7 @@ module VBlank
                 return runtime_call("rt_background_put_up", [Build.int(0)])
               end
 
-              scenery.each { |bg| background_put_up(bg, as_shown: own.empty?) }
+              own.empty? ? emit_put_back(scenery.first) : own.each { |bg| background_put_up(bg) }
               emit_bar_beside_arrival(arrival)
               painted = arrival.scenery.empty? ? @handover.always_up.painted_tiles : arrival.painted_tiles
               painted.each { |run| emit_run_copy(run) }
@@ -1176,12 +1186,120 @@ module VBlank
             # any other is put up each time this runs. On a painted screen it is painted into the
             # picture here instead, as the interpreter stamps it (#paint_background).
             def emit_background(node)
+              return emit_background_by_screen_up(node) if painted_screen_for?(node) && @up_notes[node] && shows_tiles?
               return paint_background(node) if painted_screen_for?(node)
 
               return if @handover.on_arrival?(node)
 
               background_put_up(node, again: put_up_again?(node))
+              emit_background_up_note(node)
               emit_bar_beside(node)
+            end
+
+            # A line in a routine of a game whose own screen is painted, or that names none: it can
+            # still run with a scene's tiles up, and the interpreter looks at the screen up as it
+            # runs (Reference#exec_background).
+            def emit_background_by_screen_up(node)
+              tiles = fresh("line_on_tiles")
+              done = fresh("line_done")
+              @asm.load(:a, [@memory[Runtime::Paint::SCREEN_KIND]])
+              @asm.cp_a(Runtime::Paint::PAINTED)
+              @asm.jump(:nz, tiles)
+              paint_background(node)
+              @asm.jump(done)
+              @asm.label(tiles)
+              background_put_up(node, again: true)
+              @asm.label(done)
+              emit_background_up_note(node)
+            end
+
+            # Does any `screen` of the game put tiles up?
+            def shows_tiles? = @reachable.any? { |node| node.kind == :screen && SceneHandover.tiles?(node.mode) }
+
+            def noted_backgrounds = @handover.always_up.scenery.reject(&:bar?).select { |bg| put_up_again?(bg) }
+
+            # The backgrounds every screen shows whose lines can run after the setting up. Each is
+            # up only once its line has run (Reference#exec_background), so a byte each says it has,
+            # and one more says the game has named a screen (#emit_put_up_after_screen_change).
+            def keep_background_up_notes
+              @up_notes = {}.compare_by_identity
+              noted_backgrounds.each_with_index do |bg, index|
+                @up_notes[bg] = @memory.reserve("whether background #{index}, #{bg.name.inspect}, is up", 1)
+              end
+              @screen_named = @memory.reserve("whether the game has named a screen", 1) unless @up_notes.empty?
+            end
+
+            def emit_flag_set(address)
+              @asm.load(:a, 1)
+              @asm.load([address], :a)
+            end
+
+            # Jumps to +label+ where the byte at +address+ is nought (:z) or is not (:nz).
+            def emit_jump_on_flag(address, condition, label)
+              @asm.load(:a, [address])
+              @asm.or_a(:a)
+              @asm.jump(condition, label)
+            end
+
+            def emit_background_up_note(bg)
+              emit_flag_set(@up_notes.fetch(bg)) if @up_notes[bg]
+            end
+
+            # A change of screen puts up every background with no scene, as the interpreter does
+            # (Reference#put_up_always_up). The first screen the game names is no such change there,
+            # so a background whose line has not run stays down. A painting game powers on painted,
+            # and the Color does change at that screen, which takes down what a routine put up.
+            def emit_put_up_after_screen_change(bg)
+              note = @up_notes[bg] or return background_put_up(bg)
+
+              put = fresh("put_up_again")
+              done = fresh("put_up_done")
+              emit_jump_on_flag(@screen_named, :nz, put)
+              emit_jump_on_flag(note, :z, done)
+              @asm.label(put)
+              background_put_up(bg)
+              emit_background_up_note(bg)
+              @asm.label(done)
+            end
+
+            # A change to the cells of a background whose line has not run puts it up first. The
+            # console's grid is the only place a changed cell is held, so without this the change
+            # is lost when the line runs. The background then shows from this change, not its line.
+            def emit_put_up_for_change(bg)
+              note = @up_notes[bg] or return
+
+              up = fresh("up_already")
+              emit_jump_on_flag(note, :nz, up)
+              background_put_up(bg, again: true)
+              emit_background_up_note(bg)
+              @asm.label(up)
+            end
+
+            # Skips the block for a background whose line has not run.
+            def emit_where_up(bg)
+              note = @up_notes[bg] or return yield
+
+              skip = fresh("not_up_yet")
+              emit_jump_on_flag(note, :z, skip)
+              yield
+              @asm.label(skip)
+            end
+
+            # A scene with no scenery of its own shows what the game put up: +bg+, the one
+            # background with no scene, where it is up, and the empty grid where it is not
+            # (Reference#take_over).
+            def emit_put_back(bg)
+              note = @up_notes[bg] or return background_put_up(bg, as_shown: true)
+
+              none = fresh("none_up")
+              done = fresh("put_back_done")
+              emit_jump_on_flag(note, :z, none)
+              background_put_up(bg, as_shown: true)
+              @asm.jump(done)
+              @asm.label(none)
+              emit_bends_shown(nil)
+              runtime_call("rt_background_put_up", [Build.int(0)])
+              @asm.label(done)
             end
 
             # WHETHER +bg+'S line can run more than once (one in a routine, or in the game loop). Put up the second
@@ -1433,8 +1551,16 @@ module VBlank
             def emit_show_map(node) = each_declaration(node) { |bg| emit_show_map_for_declaration(bg, node) }
 
             def emit_show_map_for_declaration(bg, node)
-              return emit_show_changed_big_map(bg, node) if big?(bg) && cells_changed?(bg)
+              if big?(bg) && cells_changed?(bg)
+                emit_put_up_for_change(bg) # the map it names is held only in the copy a put-up makes
+                return emit_show_changed_big_map(bg, node)
+              end
 
+              # The line puts up the map named last (#emit_for_map_shown): nothing shows before it.
+              emit_where_up(bg) { emit_show_map_call(bg, node) }
+            end
+
+            def emit_show_map_call(bg, node)
               emit_area_room(bg, node.which) if bg.several_sets? && @plans_background_rooms
 
               routine = if bg.bar? then "rt_bar_show"
@@ -1757,12 +1883,20 @@ module VBlank
                 written = PickedTile.written(node, number)
                 return written && emit_set_tile(written)
               end
-              return each_declaration(node) { |bg| emit_set_picked_tile_on(bg, node) } if node.picked?
+              if node.picked?
+                return each_declaration(node) do |bg|
+                  emit_put_up_for_change(bg)
+                  emit_set_picked_tile_on(bg, node)
+                end
+              end
 
               each_declaration(node) do |bg|
                 # A tile only another scene's declaration of this name has, from a line written for
                 # that scene: this declaration's part of the line writes nothing.
-                emit_set_tile_for_declaration(bg, node) if node.tile.nil? || node.tile.negative? || node.tile < bg.tiles.length
+                next unless node.tile.nil? || node.tile.negative? || node.tile < bg.tiles.length
+
+                emit_put_up_for_change(bg)
+                emit_set_tile_for_declaration(bg, node)
               end
             end
 

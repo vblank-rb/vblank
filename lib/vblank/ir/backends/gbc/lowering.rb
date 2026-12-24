@@ -340,6 +340,7 @@ module VBlank
             keep_sprites_hidden_flag
             keep_shown_sorts
             keep_bar_shown_early_note
+            keep_background_up_notes
             keep_loop_running
             keep_patches
             keep_tile_runs
@@ -1282,6 +1283,7 @@ module VBlank
 
             index = node.index
             if (cells = stepped_cells_in(node, turns))
+              emit_put_up_for_change(declared_background!(node.children.first))
               emit_stepped_cells(cells)
               # The loop's own numbers, left as its turns would have left them: the column where the
               # last turn stopped, and the row the last turn was on.
