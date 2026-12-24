@@ -30,7 +30,8 @@ end
 # IR level (no DSL sugar) on every run; the same round-trip on the Advance's cartridge is in
 # test/lowering/gba/vblank/ir/test_backing_store_cartridge.rb. The proof is "after
 # cover-then-restore, every pixel is exactly what it was before" — including a patch hanging
-# off a screen edge.
+# off a screen edge. A patch saved partly off the screen and put back somewhere else is in
+# test/patch_saved_off_screen_tests.rb.
 class TestBackingStore < Minitest::Test
   include VBlank::IR::Build
   include BackingStoreGames
