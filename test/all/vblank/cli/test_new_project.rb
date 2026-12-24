@@ -73,6 +73,14 @@ class TestNewProject < Minitest::Test
     end
   end
 
+  # A project is the same bytes on every system. Windows writes a text file with line endings of
+  # its own unless told not to, and a project made there would then differ from one made elsewhere.
+  def test_the_files_end_their_lines_alike_on_every_system
+    project("checkers") do |folder, _out, _dir|
+      files_in(folder).each { |file| refute_includes File.binread(File.join(folder, file)), "\r", file }
+    end
+  end
+
   def test_it_ends_with_the_next_commands
     project("checkers") do |_folder, out, _dir|
       assert_match(/cd checkers\n +bundle install\n +bundle exec vblank run checkers\.rb/, out)

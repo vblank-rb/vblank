@@ -190,9 +190,11 @@ module VBlank
       def self.shown_path(path) = path.delete_prefix("./")
       private_class_method :shown_path
 
+      # Written byte for byte: a text file written on Windows gets line endings of its own, and
+      # a project is the same files on every system.
       def self.write_file(path, text)
         FileUtils.mkdir_p(File.dirname(path))
-        File.write(path, text)
+        File.binwrite(path, text)
       rescue SystemCallError => e
         # The checks before the first file pass what only the disk can refuse, as a full one does.
         raise Thor::Error, "vblank new cannot write #{shown_path(path)}. #{e.class.new.message}."
