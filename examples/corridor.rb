@@ -4,23 +4,32 @@
 # Corridor — a first-person crawl with a status bar, and the example that runs CLOSE TO THE
 # LINE on purpose.
 #
-# Every other example here is comfortable: the heaviest of them uses under half the frame.
-# This one is genuinely near the edge. It casts twice as many rays as examples/raycaster.rb,
-# draws them into a letterboxed view with a status bar underneath, and spends most of a frame
-# doing it. Build it and run `rom.profile` — how little of each frame is left over is the
-# point of the example.
+# Every other example is comfortable on the Game Boy Advance. This one is near the edge there.
+# It casts twice as many rays as examples/raycaster.rb, draws them into a letterboxed view with
+# a status bar underneath, and spends most of a frame doing it. Build it and run `rom.profile`
+# — how little of each frame is left over is the point of the example.
 #
-# What a frame is spent on is not what people guess. Nearly all of it is the ray
-# casting: sixty rays, each marching until it meets a wall, each one a handful of table reads
-# and a divide. The DRAWING is cheap by comparison — the sky and the floor are one transfer
-# each, and a wall column is one fill however tall it is. If you want the frame back, cast
-# fewer rays (NUM_COLS below); everything else is rounding. Cast MORE and it stops fitting:
-# eighty rays does not hold a frame, and `rom.profile` shows the rate drop when you run it.
+# What a frame is spent on, on the Advance, is not what people guess. Nearly all of it is the
+# ray casting: sixty rays, each marching until it meets a wall, each one a handful of table
+# reads and a divide. The DRAWING is cheap by comparison — the sky and the floor are one
+# transfer each, and a wall column is one fill however tall it is. If you want the frame back,
+# cast fewer rays; everything else is rounding. Cast twice as many and it stops fitting.
 #
-# `inside` IS WHY THE STATUS BAR IS FREE. The view is drawn inside a 240x128 window, so the
-# thirty-two rows under it are never touched by the sky, the floor or a wall column — those
-# pixels are not drawn and then covered, they are not drawn. Without it a near wall paints the
-# full height of the screen and the bar goes on top, and you pay for every pixel underneath.
+# `inside` IS WHY THE STATUS BAR IS FREE. The view is drawn inside a window above it, so the
+# rows under the view are never touched by the sky, the floor or a wall column — those pixels
+# are not drawn and then covered, they are not drawn. Without it a near wall paints the full
+# height of the screen and the bar goes on top, and you pay for every pixel underneath.
+#
+# Each console casts what it can (.layout):
+#
+# - Game Boy Advance: sixty rays, sixty pictures a second.
+# - PlayStation and DOS: sixty-four rays on their wider screens, at the screen's own rate.
+# - Super Nintendo: a half-size picture shown twice as big, thirty-two rays, a few pictures a
+#   second. Its painted screen costs the processor far more for each pixel, and the walk and
+#   the turn go further each picture to make up some of it.
+# - Sega Genesis: left out for now. VBlank's painting there is slow today: it fills a rectangle
+#   a byte at a time, so this view takes most of a second for each picture.
+# - Game Boy Color: left out. It has no painted screen.
 #
 # Walk with UP / DOWN, turn with LEFT / RIGHT. Gold is scattered through the maze; step on a
 # cell to take it, and the bar counts what you have. Build it:
@@ -44,17 +53,18 @@ module Corridor
   # The cells holding gold, as map indices. Walk onto one to take it.
   GOLD = [17, 22, 41, 46, 51, 54].freeze
 
-  NUM_COLS = 60 # sixty strips across the view, four pixels each: 240 wide
-  COL_W = 4
   STEPS_PER_CELL = 10         # a ray advances a tenth of a cell at a time...
   STEP = 1.0 / STEPS_PER_CELL
   STEPS = 50                  # ...50 times, so it sees five cells before it gives up
 
-  # The view is the top of the screen; the status bar has the rest.
-  VIEW_H = 128
-  BAR_H = 160 - VIEW_H
-  HORIZON = VIEW_H / 2        # the eye line: wall columns are centered here
+  # The view is the top of the screen; the status bar has the rest. These are the Advance's;
+  # .layout works out every screen's.
+  NUM_COLS = 60 # sixty strips across the view
+  COL_W = 4     # four pixels each: 240 wide
+  BAR_H = 32
+  VIEW_H = 160 - BAR_H
   WALK = 0.09                 # how far a step of walking moves, in cells
+  TURN_STEP = 4               # how far a step of turning turns
 
   # The direction tables. A full turn is 512 angle units. Cosine is the same curve read
   # a quarter turn (128) later.
@@ -62,12 +72,35 @@ module Corridor
   QUARTER = TURN / 4
   SIN = (0...TURN).map { |a| Math.sin(a * 2 * Math::PI / TURN) }
 
-  # How tall a wall one cell away stands in the view. The band keeps a wall you are
-  # nose-to-nose with from filling the world, and one at the far end from vanishing.
-  WALL_SCALE = 72
+  # Keeps a wall you are nose-to-nose with from being infinitely tall.
   SOFTEN = 0.5
-  MAX_H = VIEW_H - 8
-  MIN_H = 6
+
+  # Where the view and the bar go on a screen of +width+ by +height+. A strip's +angle+ is how far
+  # its ray turns from the strip before it, so the fan stays about as wide on every screen, and
+  # +half_fan+ is how far the first ray turns from straight ahead, half the whole fan.
+  Layout = Data.define(:cols, :col_w, :angle, :half_fan, :view_h, :bar_h, :horizon, :wall_scale, :tallest, :shortest)
+
+  # The layout for a screen. The Advance's is sixty strips of four pixels, a view 128 rows high
+  # and a bar of 32. A wider screen has more strips; the Super Nintendo's half-size picture has
+  # thirty-two, each turned twice as far, and a bar half as high. +cols+ and +col_w+, when given,
+  # are used as they are, for a test that casts more rays.
+  def self.layout(width, height, cols: nil, col_w: nil)
+    small = width < 240
+    cols ||= if small
+               width / 4
+             else
+               width > 240 ? 64 : NUM_COLS
+             end
+    col_w ||= width / cols
+    angle = small ? 4 : 2
+    bar_h = small ? BAR_H / 2 : BAR_H
+    view_h = height - bar_h
+    # A wall's height grows with the screen's width, as the fan's spread over it does, so walls
+    # keep their shape; the band keeps one inside the view up close and from vanishing far away.
+    Layout.new(cols: cols, col_w: col_w, angle: angle, half_fan: (cols - 1) * angle / 2, view_h: view_h,
+               bar_h: bar_h, horizon: view_h / 2, wall_scale: width * 3 / 10, tallest: view_h - 8,
+               shortest: small ? 3 : 6)
+  end
 
   SKY = VBlank::Graphics::Color.rgb(4, 6, 11)
   FLOOR = VBlank::Graphics::Color.rgb(10, 7, 4)
@@ -79,12 +112,23 @@ module Corridor
   WALL_SHADES = [NEAR, MID, FAR].freeze
 
   # The game, with the ray count left as a parameter. It is a parameter because it is the one
-  # knob that decides whether this fits in a frame, and the example is about that: at the
-  # sixty rays it ships with the console spends about four fifths of a frame, and at eighty it
-  # does not fit at all. A test plays both sides on the console to show it.
-  def self.game(name: "CORRIDOR", cols: NUM_COLS, col_w: COL_W)
-    VBlank.game(name, consoles: %i[gba]) do
-      screen :bitmap, tear_free: true # double-buffered: the whole view is repainted each frame
+  # knob that decides whether this fits in a frame on the Advance, and the example is about that:
+  # at the sixty rays it ships with the console spends most of a frame, and at a hundred and
+  # twenty it does not fit at all. A test plays both sides on the console to show it.
+  def self.game(name: "CORRIDOR", cols: nil, col_w: nil)
+    VBlank.game(name, consoles: %i[gba snes ps1 dos]) do
+      # Double-buffered: the whole view is repainted each pass. The Super Nintendo draws a picture
+      # half as wide and high and shows each pixel as a square of four, a quarter of the work.
+      screen :bitmap, tear_free: true, pixel_size: (built_for?(:snes) ? 2 : 1)
+      laid = Corridor.layout(screen_width, screen_height, cols: cols, col_w: col_w)
+      cols, col_w, angle, half_fan = laid.cols, laid.col_w, laid.angle, laid.half_fan
+      view_h, bar_h, horizon = laid.view_h, laid.bar_h, laid.horizon
+      wall_scale, tallest, shortest = laid.wall_scale, laid.tallest, laid.shortest
+      text_y = view_h + (bar_h == BAR_H ? 9 : 4)
+      # The Super Nintendo shows few pictures a second, so each one walks and turns further.
+      pace = built_for?(:snes) ? 3 : 1
+      walk = WALK * pace
+      turn = TURN_STEP * pace
       enable_sound
       sound_driver
       define_sound :chime, frequency: 1400, duty: :half, decay: :fast
@@ -107,22 +151,23 @@ module Corridor
 
       game_loop do
         # The status bar first, so the view is painted over a clean strip either way.
-        fill_rect 0, VIEW_H, 240, BAR_H, BAR
+        fill_rect 0, view_h, screen_width, bar_h, BAR
 
-        inside 0, 0, 240, VIEW_H do
+        inside 0, 0, screen_width, view_h do
           # The room: sky down to the eye line, boards below it. Two block fills, so the
           # backdrop costs the same however much of it a wall ends up covering.
-          fill_rect 0, 0, 240, HORIZON, SKY
-          fill_rect 0, HORIZON, 240, VIEW_H - HORIZON, FLOOR
+          fill_rect 0, 0, screen_width, horizon, SKY
+          fill_rect 0, horizon, screen_width, view_h - horizon, FLOOR
 
           repeat(cols) do |col|
-            # Fan the rays across the view: this column looks a little left or right of center,
-            # centered on the odd number in between so no ray points exactly straight ahead.
+            # Fan the rays across the view: this column looks a little left or right of center.
+            # The strips are an even number, so straight ahead falls between the two middle ones,
+            # half a step from each, and no ray points exactly along it.
             ang = view
-            ang += col * 2
-            ang -= cols - 1
+            ang += col * angle
+            ang -= half_fan
 
-            # Step vector for this ray. cos(ang) = sin[ang + QUARTER]; a quarter cell per step.
+            # Step vector for this ray. cos(ang) = sin[ang + QUARTER]; a tenth of a cell per step.
             dx = sin[ang + QUARTER] * STEP
             dy = sin[ang] * STEP
 
@@ -141,12 +186,12 @@ module Corridor
             end
 
             # Correct for the fan, so a flat wall reads flat instead of bowing outward.
-            seen = dist * sin[(col * 2) + (QUARTER - (cols - 1))]
+            seen = dist * sin[(col * angle) + (QUARTER - half_fan)]
 
             # The perspective divide: a wall twice as far covers half as much of the view.
-            col_h = (WALL_SCALE / (seen + SOFTEN)).to_i
-            col_h = col_h.clamp(MIN_H, MAX_H)
-            top = HORIZON
+            col_h = (wall_scale / (seen + SOFTEN)).to_i
+            col_h = col_h.clamp(shortest, tallest)
+            top = horizon
             top -= col_h / 2
 
             # Shade by distance, which is what reads as depth. Exactly one band runs.
@@ -164,11 +209,11 @@ module Corridor
 
         # Turning and walking, the same as any first-person game: the step is WALK cells in the
         # direction the player faces, and it is only taken if the cell it lands in is empty.
-        view -= 4 if held(:left)
-        view += 4 if held(:right)
+        view -= turn if held(:left)
+        view += turn if held(:right)
 
-        step_x = sin[view + QUARTER] * WALK
-        step_y = sin[view] * WALK
+        step_x = sin[view + QUARTER] * walk
+        step_y = sin[view] * walk
         step_x = -step_x if held(:down)
         step_y = -step_y if held(:down)
 
@@ -194,10 +239,10 @@ module Corridor
         end
 
         # The bar: how much gold, out of how much there is.
-        draw_text "GOLD", 8, VIEW_H + 9, :white
-        draw_number :score, 46, VIEW_H + 10, GOLD_C, digits: 2, font: :tiny
-        draw_text "OF", 66, VIEW_H + 9, :gray
-        draw_number GOLD.length, 82, VIEW_H + 10, :white, digits: 2, font: :tiny
+        draw_text "GOLD", 8, text_y, :white
+        draw_number :score, 46, text_y + 1, GOLD_C, digits: 2, font: :tiny
+        draw_text "OF", 66, text_y, :gray
+        draw_number GOLD.length, 82, text_y + 1, :white, digits: 2, font: :tiny
       end
     end
   end

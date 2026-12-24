@@ -69,6 +69,14 @@
       "code": 10470,
       "data": 0
     },
+    "corridor@ps1": {
+      "code": 12884,
+      "data": 3124
+    },
+    "corridor@snes": {
+      "code": 12150,
+      "data": 5203
+    },
     "cube3d": {
       "code": 37024,
       "data": 0

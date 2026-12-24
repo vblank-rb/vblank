@@ -7,9 +7,10 @@ require "test_helper"
 # and each example's own test says whether it plays right. It reads every example in, so it
 # stays on the main Ractor.
 #
-# An example in FIVE_CONSOLE_EXAMPLES is held to more: it names every one of FIVE_CONSOLES, which
-# every run checks, and it is played longer, with buttons held for part of the way. On every run
-# but the interpreter's own that is a build of the game held to the interpreter on every pass.
+# An example in FIVE_CONSOLE_EXAMPLES is held to more: it names every one of FIVE_CONSOLES but the
+# ones its line leaves out, which every run checks, and it is played longer, with buttons held for
+# part of the way. On every run but the interpreter's own that is a build of the game held to the
+# interpreter on every pass.
 class TestEveryExamplePlays < Minitest::Test
   runs_on_the_main_ractor!
 
@@ -20,17 +21,26 @@ class TestEveryExamplePlays < Minitest::Test
   FIVE_CONSOLES = %i[gba snes genesis ps1 dos].freeze
 
   # How long one example is watched, and the buttons held in each stretch of those frames.
-  Watch = Data.define(:frames, :held) do
+  # +left_out+ is the consoles it is not brought to: a console where its best version shows about
+  # five pictures a second or less, which the example's header says.
+  Watch = Data.define(:frames, :held, :left_out) do
+    def initialize(frames:, held:, left_out: []) = super
+
     def buttons(frame) = held.sum([]) { |stretch, keys| stretch.cover?(frame) ? keys : [] }
   end
 
-  # The examples that play on all of FIVE_CONSOLES. To bring one more: name the consoles in its
+  # The examples that play on FIVE_CONSOLES. To bring one more: name the consoles in its
   # `consoles:` and give it a line here, long enough to see what it animates go round.
   FIVE_CONSOLE_EXAMPLES = {
     # Two turns of the coin, walked up and left and then down and right.
     "animate" => Watch.new(frames: 48, held: { 7..20 => %i[left up], 27..44 => %i[right down] }),
     # Each ball reaches a wall and turns back, on the biggest screen too.
     "buffered_bounce" => Watch.new(frames: 120, held: {}),
+    # The corridor walked backwards to its west end, turned, and walked forward onto the gold in
+    # reach: the piece to the north, but the piece to the south on the Super Nintendo, which turns
+    # three times as far.
+    "corridor" => Watch.new(frames: 72, held: { 2..24 => %i[down], 25..56 => %i[left], 57..69 => %i[up] },
+                            left_out: %i[genesis]),
     # Ten digits drifting, long enough for them to reach the walls and turn back.
     "floating_digits" => Watch.new(frames: 120, held: {}),
     # One picture painted once and left standing.
@@ -74,7 +84,8 @@ class TestEveryExamplePlays < Minitest::Test
       games = by_example.fetch(example, [])
       refute_empty games, "#{example} is not the file name of an example with a game"
       games.each do |game|
-        assert_empty FIVE_CONSOLES - game.consoles, "#{example} is to name every one of these consoles"
+        brought_to = FIVE_CONSOLES - FIVE_CONSOLE_EXAMPLES[example].left_out
+        assert_equal brought_to, FIVE_CONSOLES & game.consoles, "#{example} is to name these consoles of the five"
       end
     end
   end
