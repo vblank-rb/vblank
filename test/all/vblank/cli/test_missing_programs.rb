@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "cli_playing"
+require "all/vblank/messages/test_outside_program" # StandInPrograms
 require "tmpdir"
 
 # A command that needs zig, node, ffmpeg or ImageMagick, where that program is not installed, does
@@ -9,6 +10,7 @@ require "tmpdir"
 # a person runs it, with a search path that holds only stand-ins for the programs.
 class TestMissingPrograms < Minitest::Test
   include CLIPlaying
+  include StandInPrograms
 
   # A game file that stops whatever reads it.
   UNREADABLE_GAME = "raise 'THE GAME FILE WAS READ'\n"
@@ -156,18 +158,5 @@ class TestMissingPrograms < Minitest::Test
     Dir.mkdir(File.join(dir, "films"))
     File.write(File.join(dir, "films", "walk.rb"), "parts 1..3\nside \"ours\", \"game.rb\", lowering: \"native\"\n")
     File.join(dir, "tools").tap { |tools| Dir.mkdir(tools) }
-  end
-
-  # A program called +name+ in +folder+ that prints +answer+, or prints +complaint+ and fails.
-  private def stand_in(folder, name, answer: "1.0", complaint: nil)
-    if Gem.win_platform?
-      lines = complaint ? ["echo #{complaint} 1>&2", "exit /b 1"] : ["echo #{answer}"]
-      File.write(File.join(folder, "#{name}.cmd"), ["@echo off", *lines, ""].join("\n"))
-    else
-      lines = complaint ? ["echo '#{complaint}' >&2", "exit 1"] : ["echo '#{answer}'"]
-      path = File.join(folder, name)
-      File.write(path, ["#!/bin/sh", *lines, ""].join("\n"))
-      File.chmod(0o755, path)
-    end
   end
 end

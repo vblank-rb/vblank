@@ -56,7 +56,7 @@ module VBlank
         return found if found.usable?
 
         why = " To see why it fails, run `#{found.command} #{version_switch}`." if found.fault == :broken
-        raise Unusable, "#{found.complaint} #{needed} #{how_to_get}#{why} Then run the command again."
+        raise Unusable, "#{found.complaint} #{needed}#{why} #{how_to_get} Then run the command again."
       end
 
       # How to install it, a sentence for each way.
