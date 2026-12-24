@@ -113,6 +113,20 @@ game_loop do
 end
 ```
 
+A test can also pick what a line is given: a name, a number, a String or a setting such as `leading_zeros:`, written on the line or kept in a variable first, for any verb and for your own methods.
+
+```ruby picture=loop frames=40
+screen :bitmap, tear_free: true
+beat = 0
+
+game_loop do
+  beat += 1
+  hurt = beat % 40 < 20
+  clear_screen :black
+  draw_text "HI", 112, 76, (hurt ? :red : :white)
+end
+```
+
 ## Repeat things
 
 `times`, `each` and ranges work as you expect. Here one loop draws eight bars that rise and fall.
