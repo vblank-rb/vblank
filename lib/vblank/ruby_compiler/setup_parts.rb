@@ -117,20 +117,16 @@ module VBlank
         traces.push(*watch_endless_number_loops(setup))
         traces.push(*watch_bare_value_tests(setup))
         traces.push(*watch_unhooked_questions(setup))
-        traces.push(watch_srand_on_receiver) if writes_srand?
+        traces.push(watch_srand_on_receiver) if srand_watch_needed?
         yield
       ensure
         traces&.each(&:disable)
         stop_watching_within_line
       end
 
-      # A TracePoint on every C call is dear, so the watch is set only where the game's file, or a
-      # game file it loaded (RubyCompiler.compiled_game_files), has the word `srand` in it.
-      def writes_srand?
-        [@file, *RubyCompiler.compiled_game_files].any? do |path|
-          File.file?(path) && File.read(path).include?("srand")
-        end
-      end
+      # A TracePoint on every C call is dear, so the watch is set only where a file of the game can
+      # lead to a `srand` (GameFiles.srand_watch_needed?).
+      def srand_watch_needed? = GameFiles.srand_watch_needed?(@file)
 
       # A watch on every call of `srand` that setup makes on `Kernel` or `Random`, in the game's own
       # code or in a method of it that setup calls. A bare `srand` reaches the game's own

@@ -805,9 +805,9 @@ module VBlank
       # The file the game's block is written in.
       def note_game_file(file) = @ruby_compiler_game_file = file
 
-      # Does a file of the game (its block's, or one loaded as game code in its folder) start a
-      # scene over (`start_over`) or keep a part (`keep part:`)? Only such a game pays for what
-      # #refuse_scene_changes_outside! needs.
+      # Does any of the game's code (GameFiles.code_of_game) start a scene over (`start_over`) or
+      # keep a part (`keep part:`)? Only such a game pays for what #refuse_scene_changes_outside!
+      # needs.
       def start_over_written_in_game_files?
         return @ruby_compiler_start_over_written unless @ruby_compiler_start_over_written.nil?
 
