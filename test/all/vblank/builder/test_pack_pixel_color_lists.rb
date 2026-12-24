@@ -42,7 +42,7 @@ module PackPixelColorListGames
       image :left, width: 8, height: 8, colors: :drawn, places: pack[:art].pixels(0, 64), see_through: 0
       image :right, width: 8, height: 8, colors: :drawn, places: pack[:art].pixels(64, 64), see_through: 0
       ship = sprite :ship, at: SHIP_AT, facing: { left: :left, right: :right }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         ship.face :right if pass == 2

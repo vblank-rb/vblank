@@ -31,7 +31,7 @@ class TestTileRuns < Minitest::Test
       colors :ink, [:transparent, :white]
       canvas = list :canvas, capacity: 64, width: :byte
       repeat(64) { canvas.push 0 }
-      state = var :state, 0
+      state = 0
       frame = 0
       scene(:talking) do
         box = tiles :box, from: canvas, count: 2, colors: :ink
@@ -48,7 +48,7 @@ class TestTileRuns < Minitest::Test
       end
       game_loop do
         frame += 1
-        call({ 0 => :talking, 1 => :walking }, number: :state)
+        call({ 0 => :talking, 1 => :walking }, number: state)
       end
     end
     b.finalize_program
@@ -83,10 +83,11 @@ class TestTileRuns < Minitest::Test
           box.changed
         end
       end
-      var :state, 0
+      state = 0
       game_loop do
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
         frame += 1
-        call({ 0 => :talking }, number: :state)
+        call({ 0 => :talking }, number: state)
       end
     end
     b.finalize_program
@@ -112,7 +113,7 @@ class TestTileRuns < Minitest::Test
       canvas = list :canvas, capacity: 64, width: :byte
       repeat(64) { canvas.push 0 } # see-through, unlike every pixel of the road's floor
       box = tiles :box, from: canvas, count: 2, colors: :ink
-      state = var :state, 0
+      state = 0
       frame = 0
       scene(:house) do
         background :house_box, tiles: :box, map: [[1, 2]]
@@ -125,7 +126,7 @@ class TestTileRuns < Minitest::Test
       end
       game_loop do
         frame += 1
-        call({ 0 => :house, 1 => :road }, number: :state)
+        call({ 0 => :house, 1 => :road }, number: state)
       end
     end
     b.finalize_program
@@ -535,7 +536,7 @@ class TestTileRuns < Minitest::Test
       colors :ink, [:transparent, :white]
       canvas = list :canvas, capacity: 32, width: :byte
       repeat(32) { canvas.push 0 }
-      state = var :state, 0
+      state = 0
       frame = 0
       scene(:talking) do
         tag = image :tag, from: canvas, width: 8, height: 8, colors: :ink
@@ -552,7 +553,7 @@ class TestTileRuns < Minitest::Test
       end
       game_loop do
         frame += 1
-        call({ 0 => :talking, 1 => :walking }, number: :state)
+        call({ 0 => :talking, 1 => :walking }, number: state)
       end
     end
     b.finalize_program
@@ -577,7 +578,7 @@ class TestTileRuns < Minitest::Test
       canvas = list :canvas, capacity: 32, width: :byte
       repeat(32) { canvas.push 0 }
       tag = image :tag, from: canvas, width: 8, height: 8, colors: :ink
-      state = var :state, 0
+      state = 0
       frame = 0
       scene(:house) do
         sprite :tag, at: [0, 0]
@@ -598,7 +599,7 @@ class TestTileRuns < Minitest::Test
       end
       game_loop do
         frame += 1
-        call({ 0 => :house, 1 => :shop }, number: :state)
+        call({ 0 => :house, 1 => :shop }, number: state)
       end
     end
     b.finalize_program
@@ -728,8 +729,11 @@ class TestTileRuns < Minitest::Test
           tag.changed
         end
       end
-      mode = var :mode, :files
-      game_loop { call mode }
+      mode = :files
+      game_loop do
+        mode = :files if pressed(:a) # a write, so that mode is a name the game keeps
+        call mode
+      end
     end
   end
 
@@ -747,8 +751,11 @@ class TestTileRuns < Minitest::Test
         image(:tag0, from: canvases[0], width: 16, height: 8, colors: %i[transparent white])
         image(:tag30, from: canvases[30], width: 16, height: 8, colors: %i[transparent white]).changed
       end
-      mode = var :mode, :one
-      game_loop { call mode }
+      mode = :one
+      game_loop do
+        mode = :two if pressed(:a) # a write, so that mode is a name the game keeps
+        call mode
+      end
     end
     b.finalize_program
 

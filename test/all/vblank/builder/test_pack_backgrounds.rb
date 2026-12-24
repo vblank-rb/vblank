@@ -289,7 +289,7 @@ class TestPackBackgrounds < Minitest::Test
         world = background :world, tiles: pack[:video], map: pack[:map], colors: pack[:palette], across: 1, cell: 8
         colors :first, first
         colors :second, second
-        step = var :step, 1
+        step = var :step, 1 # var: asked before the game loop, where a plain number is a constant
         world.draw_with({ palette_0: %i[first second], palette_1: %i[first second] }, showing: step)
         game_loop { wait_vblank }
       end.program
@@ -356,7 +356,7 @@ class TestPackBackgrounds < Minitest::Test
           image :"dot_#{at}", width: 8, height: 8, places: Array.new(64, 2), colors: bank
           sprite(:"dot_#{at}", at: [40 + (at * 20), 40]).draw_with bank
         end
-        pass = var :pass, 0
+        pass = 0
         game_loop do
           pass += 1
           recolor :palette_0, :first if pass >= 3
@@ -461,8 +461,9 @@ class TestPackBackgrounds < Minitest::Test
   def test_a_cell_changed_on_a_background_read_as_the_game_starts_is_refused
     Dir.mktmpdir do |folder|
       error = left_out_refusal(folder) do |world|
-        tile = var :tile, 0
+        tile = 0
         game_loop do
+          tile += 1 if pressed(:a) # a write, so that tile is a number the game keeps
           world.set_tile 0, 0, tile
           wait_vblank
         end

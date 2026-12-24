@@ -45,8 +45,11 @@ class TestBackgroundTileSets < Minitest::Test
       grid = (0...20).map { "#" * 30 }
       ground = background :ground, tiles: { shrine: :shrine, clearing: :clearing },
                                    map: { shrine: { hall: grid }, clearing: { glade: grid } }
-      where = var :room, room
-      game_loop { ground.show_map where }
+      where = room
+      game_loop do
+        where += 1 if pressed(:a) # a write, so that where is a number the game keeps
+        ground.show_map where
+      end
     end
   end
 
@@ -76,7 +79,7 @@ class TestBackgroundTileSets < Minitest::Test
       ground = background :ground, tiles: { shrine: :shrine, cellar: :shrine, clearing: :clearing },
                                    map: { shrine: { hall: (0...20).map { "#" * 30 } }, cellar: { stores: (0...20).map { "," * 30 } },
                                           clearing: { glade: (0...20).map { "#" * 30 } } }
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         ground.show_map :stores if tick == 2
@@ -114,10 +117,11 @@ class TestBackgroundTileSets < Minitest::Test
       grid = (0...20).map { "#" * 30 }
       ground = background :ground, tiles: { shrine: :shrine, clearing: :clearing },
                                    map: { shrine: { hall: grid }, clearing: { glade: grid } }
-      where = var :room, 1
-      pass = var :pass, 0
+      where = 1
+      pass = 0
       tint :blue, 50
       game_loop do
+        where += 1 if pressed(:a) # a write, so that where is a number the game keeps
         pass += 1
         fade :black, 0 if pass == 4
         ground.show_map where
@@ -142,8 +146,8 @@ class TestBackgroundTileSets < Minitest::Test
       tiles :shrine, "#" => :shrine_floor
       tiles :clearing, "#" => :clearing_grass
       grid = (0...20).map { "#" * 30 }
-      mode = var :mode, 1
-      pass = var :pass, 0
+      mode = 1
+      pass = 0
       scene(:title) { nil }
       scene(:play) do
         ground = background :ground, tiles: { shrine: :shrine, clearing: :clearing },
@@ -154,7 +158,7 @@ class TestBackgroundTileSets < Minitest::Test
         pass += 1
         mode = 0 if pass == 4
         mode = 1 if pass == 6
-        call({ 0 => :title, 1 => :play }, number: :mode)
+        call({ 0 => :title, 1 => :play }, number: mode)
       end
     end
   end
@@ -187,7 +191,7 @@ class TestBackgroundTileSets < Minitest::Test
       hero = sprite :guy, at: [80, 40]
       hero.blocked_by ground
       ground.show_map room
-      stood = var :stood, 0
+      stood = 0
       game_loop do
         hero.move :right, by: 2
         stood = hero.x
@@ -246,8 +250,11 @@ class TestBackgroundTileSets < Minitest::Test
       tiles :two, "#" => :b
       ground = background :ground, tiles: { shrine: :one, clearing: :two },
                                    map: { shrine: { hall: ["#"] }, clearing: { glade: ["#"] } }
-      which = var :which, 0
-      game_loop { ground.set_tile 0, 0, which }
+      which = 0
+      game_loop do
+        which += 1 if pressed(:a) # a write, so that which is a number the game keeps
+        ground.set_tile 0, 0, which
+      end
     end
 
     assert_match(/key of the tileset/, error.message)
@@ -336,8 +343,11 @@ class TestBackgroundTileSets < Minitest::Test
       end
       grid = (0...32).map { |row| (0...32).map { |col| ((row * 32) + col) % BIG_SET } }
       ground = background :ground, tiles: sets, map: { shrine: { hall: grid }, clearing: { glade: grid } }
-      where = var :room, room
-      game_loop { ground.show_map where }
+      where = room
+      game_loop do
+        where += 1 if pressed(:a) # a write, so that where is a number the game keeps
+        ground.show_map where
+      end
     end
   end
 
@@ -357,8 +367,8 @@ class TestBackgroundTileSets < Minitest::Test
       clearing = ManyTiles.declare(self, :clearing, 300, :blue, from: 300)
       ground = background :ground, tiles: { shrine: :shrine, clearing: :clearing },
                                    map: { shrine: { hall: shrine }, clearing: { glade: clearing } }
-      tick = var :tick, 0
-      where = var :room, 0
+      tick = 0
+      where = 0
       game_loop do
         tick += 1
         where = 1 if tick == test.class::WALK_AT
@@ -395,9 +405,9 @@ class TestBackgroundTileSets < Minitest::Test
         tiles set, "#" => art
       end
       grid = (0...20).map { "#" * 30 }
-      state = var :state, 0
-      tick = var :tick, 0
-      where = var :room, 0
+      state = 0
+      tick = 0
+      where = 0
       ground = lambda do
         background(:ground, tiles: { shrine: :shrine, clearing: :clearing },
                             map: { shrine: { hall: grid }, clearing: { glade: grid } }).show_map where
@@ -419,7 +429,7 @@ class TestBackgroundTileSets < Minitest::Test
         where = 1 if tick == 8
         state = 0 if tick == 10
         where = 0 if tick == 12
-        call({ 0 => :one, 1 => :two }, number: :state)
+        call({ 0 => :one, 1 => :two }, number: state)
       end
     end
   end

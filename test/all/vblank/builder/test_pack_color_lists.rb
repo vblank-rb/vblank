@@ -107,7 +107,7 @@ module PackColorListGames
       ship = sprite :ship, at: SHIP_AT
       ship.draw_with :shown
       walk = counted ? color_walk(:bank_2, **(counted == true ? COUNTED_WALK : counted)) : color_walk(:bank_2, from: :white, steps: WALK_STEPS)
-      step = var :step, 0
+      step = 0
       game_loop do
         recolor :shown, walk, showing: step
         step += 1

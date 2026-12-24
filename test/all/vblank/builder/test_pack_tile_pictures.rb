@@ -101,9 +101,9 @@ module PackTilePictureGames
                     colors: list
         sprite(list, at: [100 + (at * 16), 40]).draw_with list
       end
-      state = var :state, 0
-      pass = var :pass, 0
-      tick = var :tick, 0
+      state = 0
+      pass = 0
+      tick = 0
       # Before both scenes: the title draws from the slot :video too, and is declared first. With
       # +group_in_lair+ it is declared at the top of the lair instead, before the lair's background.
       conveyor = tile_pictures :conveyor, tiles: { pack[:video].tile(2) => pack[:belt].tiles(0, across: BELT.length) } unless group_in_lair
@@ -120,7 +120,7 @@ module PackTilePictureGames
         pass += 1
         CHANGING_LISTS.each_key { |list| recolor list, [:"#{list}_dusk"], showing: pass % 2 }
         state = 1 if pass == TITLE_PASSES
-        call({ 0 => :title, 1 => :lair }, number: :state)
+        call({ 0 => :title, 1 => :lair }, number: state)
       end
     end
     [game.program, game.made_data_pack_file]
@@ -167,7 +167,7 @@ module PackTilePictureGames
       lists.each { |name, colors| colors name, colors }
       belt = tile_pictures :belt, tiles: { pack[:video].tile(2) => pack[:belt].tiles(0, across: BELT.length) }
       title = background :title, tiles: pack[:video], map: pack[:map], colors: pack[:palette], across: 8
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         belt.show((tick / 2) % 3)
@@ -213,8 +213,8 @@ module PackTilePictureGames
         [pack[:video].tile(tile), Array.new(BELT.length) { |picture| pack[:belt].tile((quarter + picture) % BELT.length) }]
       end
       blocks = tile_pictures :blocks, tiles: keys
-      tick = var :tick, 0
-      var :where, 0
+      tick = 0
+      where = 0
       scene :stage do
         arena = background :arena, tiles: pack[:video], map: pack[:map], colors: pack[:palette], across: WRITTEN_MAP.length,
                                     cell: 16, set_cells: WRITTEN_CELLS
@@ -225,7 +225,10 @@ module PackTilePictureGames
         end
         blocks.show((tick / 2) % 3)
       end
-      game_loop { call({ 0 => :stage }, number: :where) }
+      game_loop do
+        where += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ 0 => :stage }, number: where)
+      end
     end
     [game.program, game.made_data_pack_file]
   end
@@ -287,7 +290,7 @@ module PackTilePictureGames
       belt = tile_pictures :belt, tiles: keys
       world = background :world, tiles: pack[:video], colors: pack[:palette],
                                  map: rooms.to_h { |room| [room, pack[:"#{room}_map"].as_map(across: ROOM_ACROSS)] }
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         belt.show((tick / 2) % 3)
@@ -315,16 +318,19 @@ module PackTilePictureGames
       keys = { pack[:video].tile(2) => pack[:belt].tiles(0, across: BELT.length) }
       keys[pack[:video].tile(3)] = Array.new(BELT.length) { |at| pack[:belt].tile((at + 1) % BELT.length) } if second_key
       belt = tile_pictures :belt, tiles: keys
-      tick = var :tick, 0
+      tick = 0
       if inside_scene
-        var :where, 0
+        where = 0
         scene :play do
           screen :tiled
           background :world, tiles: pack[:video], map: pack[:map], colors: pack[:palette], across: words.length
           tick += 1
           step.call(belt, tick)
         end
-        game_loop { call({ 0 => :play }, number: :where) }
+        game_loop do
+          where += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+          call({ 0 => :play }, number: where)
+        end
       else
         screen :tiled
         background :world, tiles: pack[:video], map: pack[:map], colors: pack[:palette], across: words.length
@@ -588,8 +594,11 @@ class TestPackTilePictures < Minitest::Test
         background :world, tiles: pack[:video], map: pack[:map], colors: pack[:palette], across: 4
         tile_pictures :belt, tiles: { pack[:video].tile(2) => pack[:belt].tiles(0, across: 3) }
       end
-      var :state, 0
-      game_loop { call({ 0 => :play }, number: :state) }
+      state = 0
+      game_loop do
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ 0 => :play }, number: state)
+      end
     end
 
     assert_match(/before/, error.message)

@@ -190,8 +190,8 @@ class TestStatusBarSharesColors < Minitest::Test
       colors :s1, %i[transparent white green]
       tiles :ground, "#" => :solid
       tiles :others, "#" => :other_art
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       field = nil
       unless bar_in_scene
         field = background :outer, tiles: :ground, map: Array.new(32) { "#" * 32 }
@@ -211,7 +211,7 @@ class TestStatusBarSharesColors < Minitest::Test
         tick += 1
         state = 1 if tick == 5
         state = 0 if tick == 9
-        call({ 0 => :play, 1 => :away }, number: :state)
+        call({ 0 => :play, 1 => :away }, number: state)
       end
     end
   end
@@ -234,8 +234,8 @@ class TestStatusBarSharesColors < Minitest::Test
       colors :s0, %i[transparent yellow green]
       colors :s1, %i[transparent white green]
       tiles :ground, "#" => :solid
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:title) { background :field, tiles: :ground, map: Array.new(32) { "#" * 32 } }
       scene(:play) do
         field = background :field, tiles: :ground, map: Array.new(32) { "#" * 32 }
@@ -247,7 +247,7 @@ class TestStatusBarSharesColors < Minitest::Test
         state = 1 if tick == 4
         state = 0 if tick == 10
         state = 1 if tick == 14
-        call({ 0 => :title, 1 => :play }, number: :state)
+        call({ 0 => :title, 1 => :play }, number: state)
       end
     end
     [2, 3, 12, 13].each do |frames|
@@ -267,8 +267,8 @@ class TestStatusBarSharesColors < Minitest::Test
       colors :s0, %i[transparent yellow white red]
       image :solid, width: 8, height: 8, data: Array.new(64, :red), colors: :shared
       tiles :ground, "#" => :solid
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       [%i[one first bar_one], %i[two second bar_two]].each do |name, field_name, bar_name|
         scene(name) do
           field = background field_name, tiles: :ground, map: Array.new(32) { "#" * 32 }
@@ -280,7 +280,7 @@ class TestStatusBarSharesColors < Minitest::Test
         tick += 1
         recolor :shared, %i[s0], showing: (tick / 5) % 2
         state = (tick / 8) % 2
-        call({ 0 => :one, 1 => :two }, number: :state)
+        call({ 0 => :one, 1 => :two }, number: state)
       end
     end
 
@@ -298,8 +298,8 @@ class TestStatusBarSharesColors < Minitest::Test
       colors :s1, %i[transparent white green]
       tiles :ground, "#" => :solid
       tiles :others, "#" => :other_art
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       field = nil
       scene(:play) do
         field = background :field, tiles: :ground, map: Array.new(32) { "#" * 32 }
@@ -315,7 +315,7 @@ class TestStatusBarSharesColors < Minitest::Test
         tick += 1
         state = (tick / 7) % 2
         call :walk if walked
-        call({ 0 => :play, 1 => :away }, number: :state)
+        call({ 0 => :play, 1 => :away }, number: state)
       end
     end
   end
@@ -335,8 +335,8 @@ class TestStatusBarSharesColors < Minitest::Test
       image :solid, width: 8, height: 8, data: Array.new(64, :red), colors: OWN
       colors :s0, %i[transparent yellow green]
       tiles :ground, "#" => :solid
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:title) { background :field, tiles: :ground, map: Array.new(32) { "#" * 32 } }
       scene(:play) do
         field = background :field, tiles: :ground, map: Array.new(32) { "#" * 32 }
@@ -346,7 +346,7 @@ class TestStatusBarSharesColors < Minitest::Test
       game_loop do
         tick += 1
         state = (tick / 7) % 2
-        call({ 0 => :title, 1 => :play }, number: :state)
+        call({ 0 => :title, 1 => :play }, number: state)
       end
     end
 
@@ -372,8 +372,8 @@ class TestStatusBarSharesColors < Minitest::Test
       colors :t1, %i[transparent cyan green]
       tiles :ground, "#" => :solid
       tiles :others, "#" => :other_art
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:upper) do
         field = background fields[0], tiles: :ground, map: Array.new(32) { "#" * 32 }
         status_bar bars[0], tiles: :ground, map: ["#" * 32] * 2, top: screen_height - 16, shares_colors_with: field
@@ -388,7 +388,7 @@ class TestStatusBarSharesColors < Minitest::Test
         tick += 1
         state = 1 if tick == 6
         state = 0 if tick == 13
-        call({ 0 => :upper, 1 => :lower }, number: :state)
+        call({ 0 => :upper, 1 => :lower }, number: state)
       end
     end
   end
@@ -421,7 +421,11 @@ class TestStatusBarSharesColors < Minitest::Test
     error = refused do |field|
       scene(:one) { status_bar :score, tiles: :ground, map: ["#"], top: 128, shares_colors_with: field }
       field.draw_with :s0
-      game_loop { call({ 0 => :one }, number: :pick) }
+      pick = 0
+      game_loop do
+        pick += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ 0 => :one }, number: pick)
+      end
     end
 
     assert_match(/outside every scene/, error.message)
@@ -437,7 +441,6 @@ class TestStatusBarSharesColors < Minitest::Test
         tiles :ground, "#" => :solid
         tiles :plates, "#" => :plate
         field = background :field, tiles: :ground, map: Array.new(32) { "#" * 32 }
-        var :pick, 0
         instance_exec(field, &setting)
       end
     end
@@ -478,8 +481,10 @@ class TestStatusBarSharesColors < Minitest::Test
         field.draw_with :s0
       end
       func(:hud) { status_bar :score, tiles: :ground, map: ["#"], top: 128, shares_colors_with: field }
+      pick = 0
       game_loop do
-        call({ 0 => :one }, number: :pick)
+        pick += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ 0 => :one }, number: pick)
         call :hud
       end
     end

@@ -232,7 +232,7 @@ module PackPoseBankColorGames
       ACTOR_POSES.each_with_index do |pose, at|
         sprite(:"actor_#{at}", at: [24 + (at * 40), 40 + (at * 8)], facing: { standing: pose }).draw_with colors_name_of(pose)
       end
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         recolor :palette_1, %i[other dusk], showing: pass % 3

@@ -32,7 +32,7 @@ class TestPictureGroups < Minitest::Test
     compiled_program(options: options) do
       screen :tiled
       paint.call(self)
-      seen = var :look, look
+      seen = var :look, look # var: the face is asked before the game loop too, where a plain number is a constant
       rooms = picture_groups :rooms, { 0 => %i[red_box], 1 => %i[blue_box], 2 => %i[red_box] }, **{ up_together: up_together }.compact
       boat = sprite :boat, facing: { red: :red_box, blue: :blue_box }, at: [40, 40]
       sprite :flag, facing: { white: :white_box }, at: [80, 40]
@@ -196,7 +196,7 @@ class TestPictureGroups < Minitest::Test
     b.instance_eval do
       screen :tiled
       paint.call(self)
-      var :state, 0
+      state = 0
       passes = 0
       scene(:sea) do
         rooms = picture_groups :rooms, { 0 => %i[red_box] }
@@ -204,8 +204,9 @@ class TestPictureGroups < Minitest::Test
         instance_exec(rooms, passes, &up)
       end
       game_loop do
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
         passes += 1
-        call({ 0 => :sea }, number: :state)
+        call({ 0 => :sea }, number: state)
       end
     end
     b.finalize_program
@@ -238,7 +239,7 @@ class TestPictureGroups < Minitest::Test
     b.instance_eval do
       screen :tiled
       paint.call(self)
-      state = var :state, 0
+      state = 0
       passes = 0
       scene(:sea, loads_first: true) do
         rooms = picture_groups :rooms, { 0 => %i[red_box], 1 => %i[blue_box] }
@@ -250,7 +251,7 @@ class TestPictureGroups < Minitest::Test
         passes += 1
         state = 1 if passes == 3
         state = 0 if passes == 5
-        call({ 0 => :sea, 1 => :port }, number: :state)
+        call({ 0 => :sea, 1 => :port }, number: state)
       end
     end
     b.finalize_program

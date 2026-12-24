@@ -117,8 +117,8 @@ module PackBackdropGames
     b.instance_eval do
       screen :tiled
       pack = test.backdrop_pack_of(self, from)
-      state = var :state, 0
-      level = var :level, 100
+      state = 0
+      level = 100
       tick = 0
       logos_backdrop, title_backdrop = written_out ? [BANKS[0][0], BANKS[1][0]] : [pack[:palette], pack[:palette].bank(1)]
       scene(:logos) do
@@ -136,7 +136,7 @@ module PackBackdropGames
         instance_exec(level, &each_pass)
         state = 1 if tick == TITLE_PASS
         state = 2 if tick == MENU_PASS
-        call({ 0 => :logos, 1 => :title, 2 => :menu }, number: :state)
+        call({ 0 => :logos, 1 => :title, 2 => :menu }, number: state)
       end
     end
     b.finalize_program

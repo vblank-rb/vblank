@@ -162,7 +162,7 @@ module PackBackgroundAreaGames
   # TOLD_WALK_PASS, and its bottom right written with place 0 on pass TOLD_CASTLE_PASS.
   def self.emit_written_places(builder, world)
     builder.instance_eval do
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         world.set_cell 0, 0, 1 if tick == TOLD_TOWN_PASS
@@ -205,7 +205,7 @@ module PackBackgroundAreaGames
   # the sixth.
   def self.emit_walk(builder, world)
     builder.instance_eval do
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         world.show_map :castle if tick == 3
@@ -221,7 +221,7 @@ module PackBackgroundAreaGames
     builder.instance_eval do
       image(:marker, "#" => :red) { (["#" * 8] * 8).join("\n") }
       hero = sprite :hero, at: [0, 0], facing: { still: :marker }
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         hero.x += 1
@@ -235,7 +235,7 @@ module PackBackgroundAreaGames
   # on the second pass, the game walks to the castle on the fourth and back on the sixth.
   def self.emit_turning_walk(builder, world, blocks)
     builder.instance_eval do
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         blocks.show 1 if tick == 2
@@ -251,7 +251,7 @@ module PackBackgroundAreaGames
   def self.emit_written_cells(builder, world)
     word = advance_word(*WRITTEN)
     builder.instance_eval do
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         world.set_cell 0, 0, word if tick == 2
@@ -367,7 +367,7 @@ module PackBackgroundAreaGames
   # every pass.
   def self.emit_world_scroll(builder, world)
     builder.instance_eval do
-      across = var :across, 0
+      across = 0
       game_loop do
         across += 1
         world.scroll_to across, across
@@ -378,7 +378,7 @@ module PackBackgroundAreaGames
   # The first room on the first passes, and each next room two passes after the one before.
   def self.emit_world_walk(builder, world, rooms)
     builder.instance_eval do
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         rooms.drop(1).each_with_index { |room, at| world.show_map room if tick == (2 * at) + 3 }
@@ -473,7 +473,7 @@ module PackBackgroundAreaGames
   # two passes, and a told cell written in each room as it is walked into.
   def self.emit_two_set_walk(builder, world, belts, told, rooms)
     builder.instance_eval do
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         belts.show((tick / 2) % 2)
@@ -505,7 +505,7 @@ module PackBackgroundAreaGames
       wrap = ->(slot) { by_area ? { town: slot } : slot }
       world = background :world, tiles: wrap.(pack[:town_video]), map: wrap.(pack[:town_map]),
                                  colors: wrap.(pack[:town_colors]), across: ACROSS, set_cells: wrap.([word])
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         world.set_cell 0, 0, word, now: played_now && tick > 1 if tick == 2

@@ -93,7 +93,7 @@ class TestScaledAndScrollingBackgrounds < Minitest::Test
     square = marked_map(32, 32, {}).map { |row| row.tr(" ", "#") }
     b.instance_eval do
       image(:i_blue, "#" => :blue) { "########\n" * 8 }
-      var :state, 0
+      state = 0
       tiles :t, "#" => :i_blue
       scene(:title) do
         screen :rotozoom
@@ -106,8 +106,9 @@ class TestScaledAndScrollingBackgrounds < Minitest::Test
         background :three, tiles: :t, map: full
       end
       game_loop do
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
         wait_vblank
-        call({ 0 => :title, 1 => :play }, number: :state)
+        call({ 0 => :title, 1 => :play }, number: state)
       end
     end
     b.finalize_program

@@ -60,7 +60,7 @@ module BigMapsGames
       screen :tiled
       test.tileset(self)
       pass = 0
-      mode = var :mode, 0
+      mode = 0
       playing_map = test.scrambled(100, 90)
       scene(:menu) { nil }
       scene(:playing) do
@@ -69,7 +69,7 @@ module BigMapsGames
       end
       game_loop do
         pass += 1
-        call({ 0 => :menu, 1 => :playing }, number: :mode)
+        call({ 0 => :menu, 1 => :playing }, number: mode)
         mode = 1 if pass == 10
       end
     end
@@ -89,8 +89,8 @@ class TestBigMaps < Minitest::Test
       screen :tiled
       test.tileset(self)
       ground = background :ground, tiles: :ground, map: map
-      x = var :view_x, start[0].to_f
-      y = var :view_y, start[1].to_f
+      x = start[0].to_f
+      y = start[1].to_f
       game_loop do
         x += step_x.to_f
         y += step_y.to_f
@@ -134,9 +134,9 @@ class TestBigMaps < Minitest::Test
       screen :tiled
       test.tileset(self)
       ground = background :ground, tiles: :ground, map: test.scrambled(120, 110)
-      pass = var :pass, 0
-      x = var :view_x, 0
-      y = var :view_y, 0
+      pass = 0
+      x = 0
+      y = 0
       game_loop do
         pass += 1
         if pass == 4
@@ -164,10 +164,10 @@ class TestBigMaps < Minitest::Test
       test.tileset(self)
       ground = background :ground, tiles: :ground,
                                    map: { hut: test.scrambled(30, 20, seed: 3), field: test.scrambled(110, 96) }
-      pass = var :pass, 0
-      room = var :room, 0
-      x = var :view_x, 0
-      y = var :view_y, 0
+      pass = 0
+      room = 0
+      x = 0
+      y = 0
       game_loop do
         pass += 1
         if pass == 4
@@ -219,10 +219,10 @@ class TestBigMaps < Minitest::Test
       ground = background :ground, tiles: { shrine: :ground, wilds: :wilds },
                                    map: { shrine: { hall: test.scrambled(30, 20, seed: 5) },
                                           wilds: { woods: test.scrambled(126, 126, seed: 9) } }
-      pass = var :pass, 0
-      room = var :room, 0
-      x = var :view_x, 0
-      y = var :view_y, 0
+      pass = 0
+      room = 0
+      x = 0
+      y = 0
       game_loop do
         pass += 1
         if pass == 3
@@ -251,10 +251,10 @@ class TestBigMaps < Minitest::Test
     program do
       screen :tiled
       test.tileset(self)
-      mode = var :mode, 0
-      pass = var :pass, 0
+      mode = 0
+      pass = 0
       outside_map = test.scrambled(100, 90)
-      x = var :view_x, start
+      x = start
       scene(:outside) do
         ground = background :ground, tiles: :ground, map: outside_map
         x += 5
@@ -265,7 +265,7 @@ class TestBigMaps < Minitest::Test
         pass += 1
         mode = 1 if pass == 6
         mode = 0 if pass == 8
-        call({ 0 => :outside, 1 => :inside }, number: :mode)
+        call({ 0 => :outside, 1 => :inside }, number: mode)
       end
     end
   end
@@ -296,9 +296,9 @@ class TestBigMaps < Minitest::Test
     program do
       screen :tiled
       test.tileset(self)
-      mode = var :mode, 0
-      pass = var :pass, 0
-      x = var :view_x, 0
+      mode = 0
+      pass = 0
+      x = 0
       forest_map = test.scrambled(100, 90, seed: 3)
       swamp_map = test.scrambled(100, 90, seed: 4)
       scene(:forest) do
@@ -314,7 +314,7 @@ class TestBigMaps < Minitest::Test
         x += 6
         mode = 1 if pass == 6
         mode = 0 if pass == 12
-        call({ 0 => :forest, 1 => :swamp }, number: :mode)
+        call({ 0 => :forest, 1 => :swamp }, number: mode)
       end
     end
   end
@@ -353,7 +353,7 @@ class TestBigMaps < Minitest::Test
       # stands in the screen at the same place less 500, showing where the hero stopped.
       hero.hide
       marker = sprite :hero_art, at: [0, 40]
-      stood = var :stood, 0
+      stood = 0
       game_loop do
         hero.move :right, by: 2
         stood = hero.x
@@ -410,8 +410,8 @@ class TestBigMaps < Minitest::Test
       screen :tiled
       test.tileset(self)
       ground = background :ground, tiles: :ground, map: test.scrambled(40, 20)
-      pass = var :pass, 0
-      x = var :view_x, 480
+      pass = 0
+      x = 480
       game_loop do
         pass += 1
         ground.set_tile 3, 2, "w" if pass == 4
@@ -431,7 +431,7 @@ class TestBigMaps < Minitest::Test
       screen :tiled
       test.tileset(self)
       ground = background :ground, tiles: :ground, map: map
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         spots.each_with_index { |(x, y), at| ground.scroll_to(x, y) if pass == at + 1 }

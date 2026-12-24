@@ -52,7 +52,7 @@ class TestTilePictures < Minitest::Test
                                                             right: %i[blue_tile green_tile red_tile] }
       tiles :field, "l" => water[:left], "r" => water[:right], "#" => :green_tile
       background :ground, tiles: :field, map: ["lr#"]
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         instance_exec(water, tick, &step)
@@ -104,8 +104,8 @@ class TestTilePictures < Minitest::Test
       test.solid(self, :red_tile, 1)
       test.solid(self, :blue_tile, 2)
       test.solid(self, :green_tile, 3)
-      tick = var :tick, 0
-      var :where, 0
+      tick = 0
+      where = 0
       scene :play do
         screen :tiled
         water = tile_pictures :water, colors: :pond, tiles: { left: %i[red_tile blue_tile green_tile],
@@ -115,7 +115,10 @@ class TestTilePictures < Minitest::Test
         tick += 1
         instance_exec(water, tick, &step)
       end
-      game_loop { call({ 0 => :play }, number: :where) }
+      game_loop do
+        where += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ 0 => :play }, number: where)
+      end
     end
     b.finalize_program
     b.program
@@ -165,7 +168,7 @@ class TestTilePictures < Minitest::Test
       tiles :far, "#" => :filler, "g" => :green_tile, "w" => water[:top]
       ground = background :ground, tiles: { near: :near, far: :far },
                                    map: { near: { pond: ["w##"] }, far: { lake: ["#gw"] } }
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         instance_exec(ground, water, tick, &step)
@@ -210,7 +213,7 @@ class TestTilePictures < Minitest::Test
       water = tile_pictures :water, colors: :pond, tiles: { left: %i[wet dry] }
       tiles :field, "l" => water[:left]
       background :ground, tiles: :field, map: ["l"]
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         instance_exec(water, tick, &step)

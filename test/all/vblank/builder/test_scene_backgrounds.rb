@@ -25,8 +25,10 @@ end
 
 # The same, counting each row it is asked for in the game's number :rows.
 class CountingBendScene < VBlank::Scene
+  game_variables rows: :rows
+
   def initialize(map)
-    @rows = var(:rows, 0)
+    @rows = 0
     background(:one, tiles: :set, map: map).scroll_each_row do |row|
       @rows += 1
       row >= 30 ? 3 : 0
@@ -69,12 +71,12 @@ module SceneBackgroundGames
       map = Array.new(20) { "#" * 30 }
       scene(:one) { per_scene.times { |i| background :"one_#{i}", tiles: :red_set, map: map } }
       scene(:two) { per_scene.times { |i| background :"two_#{i}", tiles: :blue_set, map: map } }
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       game_loop do
         tick += 1
         state = 1 if tick > SWITCH_AT
-        call({ 0 => :one, 1 => :two }, number: :state)
+        call({ 0 => :one, 1 => :two }, number: state)
       end
     end
   end
@@ -89,8 +91,8 @@ module SceneBackgroundGames
       image(:red_art, "#" => :red) { tile }
       image(:blue_art, "#" => :blue) { tile }
       tiles :room, "#" => :red_art, "o" => :blue_art
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:room) do
         hall = background :hall, tiles: :room, map: Array.new(20) { "#" * 30 }
         hall.set_tile 15, 10, "o" if tick == 2 # the cell under the middle of the screen
@@ -99,7 +101,7 @@ module SceneBackgroundGames
       scene(:walk) { state = 0 if tick == SWITCH_AT + 3 }
       game_loop do
         tick += 1
-        call({ 0 => :room, 1 => :walk }, number: :state)
+        call({ 0 => :room, 1 => :walk }, number: state)
       end
     end
   end
@@ -122,12 +124,12 @@ module SceneBackgroundGames
       background :backdrop, tiles: :green_set, map: full
       scene(:one) { per_scene.times { |i| background :"one_#{i}", tiles: :red_set, map: spotty } }
       scene(:two) { per_scene.times { |i| background :"two_#{i}", tiles: :blue_set, map: spotty } }
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       game_loop do
         tick += 1
         state = 1 if tick > SWITCH_AT
-        call({ 0 => :one, 1 => :two }, number: :state)
+        call({ 0 => :one, 1 => :two }, number: state)
       end
     end
   end
@@ -156,8 +158,11 @@ module SceneBackgroundGames
           field = background :field, tiles: :set, map: striped
           field.scroll_by 1, 0
         end
-        var :state, 0
-        game_loop { call({ 0 => :play }, number: :state) }
+        state = 0
+        game_loop do
+          state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+          call({ 0 => :play }, number: state)
+        end
       else
         field = background :field, tiles: :set, map: striped
         game_loop { field.scroll_by 1, 0 }
@@ -193,16 +198,17 @@ module SceneBackgroundGames
       image(:blue_art, "#" => :blue) { tile }
       tiles :set, "#" => :red_art, "." => :blue_art
       map = Array.new(20) { "#" * 30 }
-      tick = var :tick, 0
+      tick = 0
       scene(:play) do
         room = background :room, tiles: :set, map: map
         # One cell turns blue on the second frame and must stay blue after that.
         room.set_tile 0, 0, "." if tick == 2
       end
-      var :state, 0
+      state = 0
       game_loop do
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
         tick += 1
-        call({ 0 => :play }, number: :state)
+        call({ 0 => :play }, number: state)
       end
     end
   end
@@ -221,8 +227,8 @@ module SceneBackgroundGames
       image(:blue_art, "#" => :blue) { tile }
       tiles :set, "#" => :red_art, "." => :blue_art
       map = Array.new(20) { "#" * 30 }
-      tick = var :tick, 0
-      state = var :state, 0
+      tick = 0
+      state = 0
       scene(:play) do
         room = background :room, tiles: :set, map: map
         room.set_tile 0, 0, "." if tick == 2
@@ -232,7 +238,7 @@ module SceneBackgroundGames
         tick += 1
         state = 1 if tick == 4 # away...
         state = 0 if tick == 7 # ...and back
-        call({ 0 => :play, 1 => :away }, number: :state)
+        call({ 0 => :play, 1 => :away }, number: state)
       end
     end
   end
@@ -248,9 +254,9 @@ module SceneBackgroundGames
       image(:red_art, "#" => :red) { tile }
       image(:blue_art, "#" => :blue) { tile }
       tiles :set, "#" => :red_art, "." => :blue_art
-      tick = var :tick, 0
-      state = var :state, 0
-      seen = var :seen, 0
+      tick = 0
+      state = 0
+      seen = 0
       scene(:play) do
         rooms = background :rooms, tiles: :set,
                                    map: { hall: Array.new(20) { "#" * 30 }, cave: Array.new(20) { "." * 30 } }
@@ -263,7 +269,7 @@ module SceneBackgroundGames
         tick += 1
         state = 1 if tick == 4 # away...
         state = 0 if tick == 7 # ...and back
-        call({ 0 => :play, 1 => :away }, number: :state)
+        call({ 0 => :play, 1 => :away }, number: state)
       end
     end
   end
@@ -284,13 +290,13 @@ module SceneBackgroundGames
         screen :bitmap
         clear_screen :black
       end
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       game_loop do
         tick += 1
         state = 1 if tick == 3 # away to the bitmap screen
         state = 0 if tick == 6 # ...and back
-        call({ 0 => :tiled_one, 1 => :bitmap_one }, number: :state)
+        call({ 0 => :tiled_one, 1 => :bitmap_one }, number: state)
       end
     end
   end
@@ -314,7 +320,7 @@ module SceneBackgroundGames
       striped = Array.new(32) { (0...32).map { |c| (c % 4).zero? ? "o" : "#" }.join }
       plain = Array.new(32) { "#" * 32 }
       layers :drifting, :still
-      var :state, 0
+      state = 0
 
       scene :title do
         drift = layer(:drifting) { background :drift, tiles: :both, map: striped }
@@ -329,7 +335,8 @@ module SceneBackgroundGames
       end
 
       game_loop do
-        call({ 0 => :title, 1 => :play }, number: :state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ 0 => :title, 1 => :play }, number: state)
       end
     end
   end
@@ -346,10 +353,11 @@ module SceneBackgroundGames
       tiles :blue_set, "#" => :blue_art
       map = Array.new(20) { "#" * 30 }
       background :field, tiles: :red_set, map: map
-      state = var :state, 0
+      state = 0
       play = scene NothingScene
       never = scene BentBackgroundScene, :cover, :blue_set, map, 30, 3
       game_loop do
+        state += 1 if pressed(:start) # a write, so that state is a number the game keeps
         if state == 0
           play.update
         else
@@ -370,11 +378,14 @@ module SceneBackgroundGames
       tiles :red_set, "#" => :red_art
       tiles :blue_set, "#" => :blue_art
       background :field, tiles: :red_set, map: Array.new(20) { "#" * 30 }
-      var :state, 0
+      state = 0
       builder = self
       scene(:play) { nil }
       scene(:never) { cover.call(builder) }
-      game_loop { call({ 0 => :play }, number: :state) }
+      game_loop do
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ 0 => :play }, number: state)
+      end
     end
   end
 
@@ -454,8 +465,11 @@ class TestSceneBackgrounds < Minitest::Test
       layers :o0, :o1, :o2, :t0, :t1, :t2
       scene(:one) { 3.times { |i| layer(:"o#{i}") { background :"one_#{i}", tiles: :red_set, map: map } } }
       scene(:two) { 3.times { |i| layer(:"t#{i}") { background :"two_#{i}", tiles: :blue_set, map: map } } }
-      var :state, 0
-      game_loop { call({ 0 => :one, 1 => :two }, number: :state) }
+      state = 0
+      game_loop do
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ 0 => :one, 1 => :two }, number: state)
+      end
     end
 
     GBA.new.lower(prog) # six layers over two scenes is three at a time, and fits
@@ -511,8 +525,8 @@ class TestSceneBackgrounds < Minitest::Test
       left = scene BentBackgroundScene, :one, :set, map, 30, 3
       right = scene BentBackgroundScene, :two, :set, map, 90, 5
       plain = scene BentBackgroundScene, :three, :set, map, 0, nil
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       game_loop do
         tick += 1
         state = 1 if tick > 5
@@ -534,8 +548,9 @@ class TestSceneBackgrounds < Minitest::Test
       map = Array.new(32) { "#" * 32 }
       bent = scene CountingBendScene, map
       plain = scene BentBackgroundScene, :two, :set, map, 0, nil
-      state = var :state, 1
+      state = 1
       game_loop do
+        state += 1 if pressed(:start) # a write, so that state is a number the game keeps
         if state == 0
           bent.update
         else
@@ -553,8 +568,8 @@ class TestSceneBackgrounds < Minitest::Test
       map = Array.new(32) { "#" * 32 }
       bent = scene BentBackgroundScene, :logo, :set, map, 40, 4
       plain = scene BentBackgroundScene, :island, :set, map, 0, nil
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       game_loop do
         tick += 1
         state = 1 if tick > SWITCH_AT
@@ -663,13 +678,13 @@ class TestSceneBackgrounds < Minitest::Test
       status_bar :border, tiles: :shared_tiles, map: under, top: 120
       scene(:one) { background :one, tiles: :first_tiles, map: first }
       scene(:two) { background :two, tiles: :second_tiles, map: second }
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       game_loop do
         tick += 1
         state = 1 if tick == test.class::TILES_SWITCH_AT
         state = 0 if tick == test.class::TILES_SWITCH_AT * 2
-        call({ 0 => :one, 1 => :two }, number: :state)
+        call({ 0 => :one, 1 => :two }, number: state)
       end
     end
   end
@@ -709,9 +724,9 @@ class TestSceneBackgrounds < Minitest::Test
       screen :tiled
       row = lists.map { |name, colored| ManyTiles.declare_listed(self, :"#{name}_set", colored) }.first
       colors :dusk, dusk if dusk
-      state = var :state, 0
-      tick = var :tick, 0
-      dim = var :dim, 0
+      state = 0
+      tick = 0
+      dim = 0
       scene(:one) do
         first = background :one, tiles: :one_set, map: Array.new(4) { row }
         first.draw_with({ one_set_list0: :dusk }) if dusk && tick == 1
@@ -724,7 +739,7 @@ class TestSceneBackgrounds < Minitest::Test
         state = 1 if tick == switch
         state = 0 if tick == switch * 3
         fade :black, dim
-        call({ 0 => :one, 1 => :two }, number: :state)
+        call({ 0 => :one, 1 => :two }, number: state)
       end
     end
   end
@@ -759,11 +774,11 @@ class TestSceneBackgrounds < Minitest::Test
         screen :tiled
         image(:floor, "#" => :red) { SOLID_TILE }
         tiles :world_tiles, "#" => :floor
-        state = var :state, 0
+        state = 0
         instance_exec(["#" * 32], &block)
         game_loop do
           state = 1 - state
-          call scenes.each_with_index.to_h { |name, value| [value, name] }, number: :state
+          call scenes.each_with_index.to_h { |name, value| [value, name] }, number: state
         end
       end
     end.message
@@ -786,7 +801,7 @@ class TestSceneBackgrounds < Minitest::Test
         screen :tiled
         image(:floor, "#" => :red) { SOLID_TILE }
         tiles :world_tiles, "#" => :floor
-        state = var :state, 0
+        state = 0
         first = scene BentBackgroundScene, :world, :world_tiles, ["#" * 32], 0, first_slide
         second = scene BentBackgroundScene, :world, :world_tiles, ["#" * 32], 0, second_slide
         game_loop do
@@ -836,19 +851,20 @@ class TestSceneBackgrounds < Minitest::Test
       image(:door, "#" => :green) { SOLID_TILE }
       tiles :world_tiles, "#" => :floor, "w" => :wall
       tiles :world_and_door, "#" => :floor, "w" => :wall, "d" => :door
-      state = var :state, 0
-      tick = var :tick, 0
-      door_at = var :door_at, 1
+      state = 0
+      tick = 0
+      door_at = 1
       scene(:level_one) { background :world, tiles: :world_tiles, map: Array.new(20) { "#w" * 15 } }
       scene(:level_two) do
         second = background :world, tiles: :world_and_door, map: Array.new(20) { "w#" * 15 }
         second.set_tile door_at, 0, "d" if tick == test.class::NAME_SWITCH_AT + 2
       end
       game_loop do
+        door_at += 1 if pressed(:a) # a write, so that door_at is a number the game keeps
         tick += 1
         state = 1 if tick == test.class::NAME_SWITCH_AT
         state = 0 if tick == test.class::NAME_SWITCH_AT * 2
-        call({ 0 => :level_one, 1 => :level_two }, number: :state)
+        call({ 0 => :level_one, 1 => :level_two }, number: state)
       end
     end
   end
@@ -878,9 +894,9 @@ class TestSceneBackgrounds < Minitest::Test
       image(:door, "#" => :green) { SOLID_TILE }
       tiles :world_and_door, "#" => :floor, "w" => :wall, "d" => :door
       tiles :world_tiles, "#" => :floor, "w" => :wall
-      state = var :state, 0
-      tick = var :tick, 0
-      room = var :room, 0
+      state = 0
+      tick = 0
+      room = 0
       scene(:level_one) do
         first = background :world, tiles: :world_and_door,
                                    map: { hall: Array.new(20) { "#w" * 15 }, cellar: Array.new(20) { "ww" * 15 } }
@@ -894,7 +910,7 @@ class TestSceneBackgrounds < Minitest::Test
       game_loop do
         tick += 1
         state = 1 if tick == test.class::NAME_SWITCH_AT * 2
-        call({ 0 => :level_one, 1 => :level_two }, number: :state)
+        call({ 0 => :level_one, 1 => :level_two }, number: state)
       end
     end
   end
@@ -911,8 +927,8 @@ class TestSceneBackgrounds < Minitest::Test
       image(:door, "#" => :green) { SOLID_TILE }
       tiles :world_tiles, "#" => :floor, "w" => :wall
       tiles :world_and_door, "#" => :floor, "w" => :wall, "d" => :door
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       second = nil
       scene(:level_one) do
         background :world, tiles: :world_tiles, map: Array.new(20) { "#w" * 15 }
@@ -926,7 +942,7 @@ class TestSceneBackgrounds < Minitest::Test
       game_loop do
         tick += 1
         state = 1 if tick == test.class::NAME_SWITCH_AT
-        call({ 0 => :level_one, 1 => :level_two }, number: :state)
+        call({ 0 => :level_one, 1 => :level_two }, number: state)
       end
     end
   end
@@ -960,15 +976,15 @@ class TestSceneBackgrounds < Minitest::Test
       image(:hero_art, "#" => :red) { SOLID_TILE }
       tiles :walls, "#" => :wall_art
       sprite :hero_art, at: [16, 16]
-      tick = var :tick, 0
-      state = var :state, 0
+      tick = 0
+      state = 0
       scene(:hall) { background :room, tiles: :walls, map: Array.new(5) { "#" * 10 } }
       scene(:away) { nil }
       game_loop do
         tick += 1
         state = 1 if tick == 5
         state = 0 if tick == 7
-        call({ 0 => :hall, 1 => :away }, number: :state)
+        call({ 0 => :hall, 1 => :away }, number: state)
       end
     end
   end
@@ -997,10 +1013,13 @@ class TestSceneBackgrounds < Minitest::Test
       tiles :blue_set, "#" => :blue_art
       map = Array.new(20) { "#" * 30 }
       background :field, tiles: :red_set, map: map
-      var :state, 0
+      state = 0
       scene(:play) { nil }
       scene(:never) { background :cover, tiles: :blue_set, map: map }
-      game_loop { call({ 0 => :play }, number: :state) }
+      game_loop do
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ 0 => :play }, number: state)
+      end
     end
   end
 
@@ -1036,11 +1055,14 @@ class TestSceneBackgrounds < Minitest::Test
       tiles :red_set, "#" => :red_art
       tiles :blue_set, "#" => :blue_art
       map = Array.new(20) { "#" * 30 }
-      var :state, 0
+      state = 0
       play = -> { scene(:play) { background :room, tiles: :red_set, map: map } }
       never = -> { scene(:never) { background :room, tiles: :blue_set, map: map } }
       never_first ? [never, play].each(&:call) : [play, never].each(&:call)
-      game_loop { call({ 0 => :play }, number: :state) }
+      game_loop do
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ 0 => :play }, number: state)
+      end
     end
   end
 
@@ -1065,10 +1087,13 @@ class TestSceneBackgrounds < Minitest::Test
       tiles :blue_set, "#" => :blue_art
       map = Array.new(20) { "#" * 30 }
       background :room, tiles: :red_set, map: map
-      var :state, 0
+      state = 0
       scene(:play) { nil }
       scene(:never) { background :room, tiles: :blue_set, map: map }
-      game_loop { call({ 0 => :play }, number: :state) }
+      game_loop do
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ 0 => :play }, number: state)
+      end
     end
 
     assert_equal RED, game_player.run(prog, frames: 4).screen.pixel(*MIDDLE)

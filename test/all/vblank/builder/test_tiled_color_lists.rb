@@ -148,7 +148,7 @@ class TestTiledColorLists < Minitest::Test
           end
         end
         scene(:bare) { draw_text "HI", 8, 8, :white }
-        state = var :state, 0
+        state = 0
         tick = 0
         game_loop do
           tick += 1
@@ -160,7 +160,7 @@ class TestTiledColorLists < Minitest::Test
           state = scenes if bare_at && tick == bare_at
           screens = scenes.times.to_h { |k| [k, :"screen#{k}"] }
           screens[scenes] = :bare
-          call screens, number: :state
+          call screens, number: state
         end
       end
     end
@@ -203,7 +203,7 @@ class TestTiledColorLists < Minitest::Test
       end
       tiles :set, (0...7).to_h { |n| [n.to_s, :"tile#{n}"] }
       row = (0...7).map(&:to_s).join * ((screen_width / 56) + 1)
-      state = var :state, -1
+      state = -1
       tick = 0
       scene(:board) do
         board = background :board, tiles: :set, map: Array.new((screen_height / 8) + 1) { row }
@@ -212,7 +212,7 @@ class TestTiledColorLists < Minitest::Test
       game_loop do
         tick += 1
         state = 0 if tick == 5
-        call({ 0 => :board }, number: :state)
+        call({ 0 => :board }, number: state)
       end
     end
     b.finalize_program
@@ -234,14 +234,14 @@ class TestTiledColorLists < Minitest::Test
       colors :dusk, dusk
       image :tile, width: 8, height: 8, colors: :day, places: QUARTERS
       tiles :set, "0" => :tile
-      state = var :state, 0
+      state = 0
       tick = 0
       scene(:dim) { background(:dim, tiles: :set, map: ["0"]).draw_with :dusk }
       scene(:plain) { background :plain, tiles: :set, map: ["0"] }
       game_loop do
         tick += 1
         state = (tick / 4) % 2
-        call({ 0 => :dim, 1 => :plain }, number: :state)
+        call({ 0 => :dim, 1 => :plain }, number: state)
       end
     end
     b.finalize_program
@@ -264,18 +264,19 @@ class TestTiledColorLists < Minitest::Test
       colors :dusk, dusk
       image :tile, width: 8, height: 8, colors: :day, places: QUARTERS
       tiles :set, "0" => :tile
-      state = var :state, 0
+      state = 0
       tick = 0
-      never = var :never, 0
+      never = 0
       scene(:dim) { background(:dim, tiles: :set, map: ["0"]).draw_with :dusk }
       scene(:plain) do
         plain = background :plain, tiles: :set, map: ["0"]
         plain.draw_with :dusk if never == 1
       end
       game_loop do
+        never += 1 if pressed(:a) # a write, so that never is a number the game keeps
         tick += 1
         state = (tick / 4) % 2
-        call({ 0 => :dim, 1 => :plain }, number: :state)
+        call({ 0 => :dim, 1 => :plain }, number: state)
       end
     end
     b.finalize_program
