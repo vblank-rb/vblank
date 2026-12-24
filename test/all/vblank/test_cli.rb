@@ -107,7 +107,7 @@ class TestCLI < Minitest::Test
     require "vblank"
     VBlank.game("OOPS", consoles: %i[gba]) do
       screen :bitmap
-      count = var :count, 0
+      count = 0
       game_loop { count += 1 while count }
     end
   GAME
@@ -215,7 +215,7 @@ class TestCLI < Minitest::Test
     require "vblank"
     VBlank.game "SETS", consoles: %i[gba] do
       screen :bitmap
-      var :floors, Integer(setting(:floors))
+      _floors = Integer(setting(:floors))
       game_loop { wait_vblank }
     end
   RUBY
@@ -239,8 +239,8 @@ class TestCLI < Minitest::Test
     require "vblank"
     VBlank.game "TWOSETS", consoles: %i[gba] do
       screen :bitmap
-      var :floors, Integer(setting(:floors))
-      var :ammo, Integer(setting(:ammo))
+      _floors = Integer(setting(:floors))
+      _ammo = Integer(setting(:ammo))
       game_loop { wait_vblank }
     end
   RUBY
@@ -274,8 +274,8 @@ class TestCLI < Minitest::Test
                                   ammo: { settings: { ammo: "9" } },
                                   menu_only: { features: %i[menu], settings: { floors: "1" } } } do
     screen :bitmap
-    var :floors, Integer(setting(:floors))
-    var :ammo, Integer(setting(:ammo, "5"))
+    _floors = Integer(setting(:floors))
+    _ammo = Integer(setting(:ammo, "5"))
     game_loop { wait_vblank }
   end
   RUBY
@@ -368,7 +368,7 @@ class TestCLI < Minitest::Test
         require "vblank"
         VBlank.game "LOUD", consoles: %i[gba], slices: { floor_one: { settings: { floors: "1" } } } do
           screen :bitmap
-          var :floors, Integer(setting(:floors))
+          _floors = Integer(setting(:floors))
           enable_sound
           sample :clip, pcm: [1, -1] * 4000, rate: 8000
           game_loop { wait_vblank }
@@ -489,12 +489,13 @@ class TestCLI < Minitest::Test
     require "vblank"
     Scened = VBlank.game "SCENED", consoles: %i[gba], code: "BSCN", maker: "01" do
       screen :bitmap
-      var :state, 0
+      state = 0
       scene(:title) { clear_screen :blue }
       scene(:play)  { clear_screen :red }
       game_loop do
         wait_vblank
-        call({ 0 => :title, 1 => :play }, number: :state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ 0 => :title, 1 => :play }, number: state)
       end
     end
   RUBY
@@ -575,7 +576,7 @@ class TestCLI < Minitest::Test
         Loopy = VBlank.game "LOOPY", consoles: %i[gba], code: "BLPY", maker: "01" do
           screen :bitmap
           clear_screen :black
-          t = var :t, 0
+          t = 0
           game_loop do
             repeat(50) { |i| t += i }
             fill_rect 0, 0, 40, 8, :green
@@ -594,7 +595,7 @@ class TestCLI < Minitest::Test
       require "vblank"
       Dumpy = VBlank.game "DUMPY", consoles: %i[gba], code: "BDMP", maker: "01" do
         screen :bitmap
-        t = var :t, 0
+        t = 0
         func(:bump) { t += 3 }
         func(:other) { t += 5 }
         game_loop do
@@ -865,7 +866,7 @@ class TestCLI < Minitest::Test
   BOTH = <<~GAME
     require "vblank"
     VBlank.game("BOTH", consoles: %i[gba gbc]) do
-      x = var :x, screen_width / 2
+      x = screen_width / 2
       game_loop { x += 1 }
     end
   GAME
@@ -1395,7 +1396,7 @@ class TestCLI < Minitest::Test
       File.write(File.join(dir, "broken.rb"), <<~GAME)
         require "vblank"
         VBlank.game("BROKEN", consoles: %i[gba gbc]) do
-          var :floors, Integer(setting(:floors))
+          _floors = Integer(setting(:floors))
           game_loop { clear_screen :blue }
         end
       GAME
@@ -1500,7 +1501,7 @@ class TestCLI < Minitest::Test
       File.write(File.join(dir, "shoulders.rb"), <<~GAME)
         require "vblank"
         VBlank.game("SHOULDERS", consoles: %i[gba gbc]) do
-          count = var :count, 0
+          count = 0
           game_loop { count += 1 if held(:l) }
         end
       GAME
@@ -1547,12 +1548,12 @@ class TestCLI < Minitest::Test
         require "vblank"
         VBlank.game("TIMERS", consoles: %i[gba]) do
           screen :bitmap
-          %i[a b c].each do |name|
-            t = timer name, per_second: 60
-            snap = var :"snap_\#{name}", 0
-            snap = t.ticks
+          timers = %i[a b c].map { |name| timer name, per_second: 60 }
+          snap = 0
+          game_loop do
+            timers.each { |t| snap = t.ticks }
+            halt
           end
-          halt
         end
       GAME
       out, status = cli("build", "timers.rb", dir: dir)
@@ -1592,8 +1593,8 @@ class TestCLI < Minitest::Test
       File.write(File.join(dir, "atlas.rb"), <<~GAME)
         require "vblank"
         VBlank.game("ATLAS", consoles: %i[gba gbc]) do
-          at = var :at, 0
-          height = var :height, 0
+          at = 0
+          height = 0
           heights = Array.new(1200) { |n| table :"heights_\#{n}", [n % 100, n / 100, *Array.new(13) { |i| i }], width: :byte }
           game_loop do
             heights.each { |t| height = t[at] }
@@ -1693,7 +1694,7 @@ class TestCLI < Minitest::Test
         VBlank.game "TABLED", consoles: %i[gba] do
           screen :bitmap
           places = table :places, (0...300).map { |i| i % 200 }, width: :half
-          n = var :n, 0
+          n = 0
           game_loop do
             n += 1
             draw_rect_at places[n], 20, 4, 4, :green
@@ -1790,7 +1791,7 @@ class TestCLI < Minitest::Test
     Dir.mktmpdir do |dir|
       File.write(File.join(dir, "extra_state.rb"), <<~RUBY)
         module ExtraState
-          def self.declare(builder) = builder.var(:score, 0)
+          def self.bumped(score) = score + 1
         end
       RUBY
       File.write(File.join(dir, "multi.rb"), <<~RUBY)
@@ -1799,8 +1800,8 @@ class TestCLI < Minitest::Test
 
         Multi = VBlank.game "MULTI", consoles: %i[gba], code: "BMLT", maker: "01" do
           screen :bitmap
-          score = ExtraState.declare(self)
-          game_loop { score += 1 }
+          score = 0
+          game_loop { score = ExtraState.bumped(score) }
         end
       RUBY
 

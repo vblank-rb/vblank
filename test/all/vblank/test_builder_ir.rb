@@ -17,18 +17,22 @@ class TestBuilderIR < Minitest::Test
 
   def test_variable_ops_change_the_variables_as_named
     played = game_player.run(tree {
-      x = var :x, 5
-      y = var :y, 10
-      z = var :z, 0
-      x.write_increase 3        # a plain number: 8
-      x.write_decrease y        # another variable: -2
-      z.write_value x           # -2
-      z = -z # 2
-      w = var :w, 0
-      w.write_value z
-      w = w.abs # 2
-      z = -z.abs # -2
-      x = x.clamp(0, 100)      # -2 is below 0: 0
+      x = 5
+      y = 10
+      z = 0
+      w = 0
+      game_loop do
+        y += 1 if pressed(:a) # a write, so that y is a number the game keeps
+        x += 3                # a plain number: 8
+        x -= y                # another variable: -2
+        z = x                 # -2
+        z = -z # 2
+        w = z
+        w = w.abs # 2
+        z = -z.abs # -2
+        x = x.clamp(0, 100)  # -2 is below 0: 0
+        halt
+      end
     })
 
     assert_equal 0, played[:x]
@@ -39,12 +43,15 @@ class TestBuilderIR < Minitest::Test
 
   def test_clamp_keeps_a_number_inside_its_range_from_either_side
     played = game_player.run(tree {
-      low = var :low, -5
-      high = var :high, 150
-      inside = var :inside, 40
-      low = low.clamp(0, 100)
-      high = high.clamp(0, 100)
-      inside = inside.clamp(0, 100)
+      low = -5
+      high = 150
+      inside = 40
+      game_loop do
+        low = low.clamp(0, 100)
+        high = high.clamp(0, 100)
+        inside = inside.clamp(0, 100)
+        halt
+      end
     })
 
     assert_equal [0, 100, 40], [played[:low], played[:high], played[:inside]]
@@ -52,9 +59,12 @@ class TestBuilderIR < Minitest::Test
 
   def test_the_built_tree_runs_in_the_interpreter
     got = tree do
-      x = var :x, 10
-      x += 100         # 110
-      x = x.clamp(0, 20)   # -> 20
+      x = 10
+      game_loop do
+        x += 100         # 110
+        x = x.clamp(0, 20)   # -> 20
+        halt
+      end
     end
     assert_equal 20, game_player.run(got)[:x]
   end
@@ -66,8 +76,12 @@ class TestBuilderIR < Minitest::Test
       pixel 10, 20, :red
       fill_rect 5, 5, 4, 3, :green
       fill_rect 100, 50, 2, 12, :gray
-      ball_x = var :ball_x, 70
-      draw_rect_at :ball_x, 40, 4, 4, :white # a variable x position
+      ball_x = 70
+      game_loop do
+        ball_x += 1 if pressed(:a) # a write, so that ball_x is a number the game keeps
+        draw_rect_at ball_x, 40, 4, 4, :white # a variable x position
+        halt
+      end
     }).screen
     color = ->(name) { VBlank::Testing.shown(name) } # as the console shows it
 
@@ -115,7 +129,7 @@ class TestBuilderIR < Minitest::Test
   # past five.
   private def counting_game
     tree do
-      x = var :x, 0
+      x = 0
       func :bump do
         x += 1
       end
@@ -141,7 +155,7 @@ class TestBuilderIR < Minitest::Test
   def test_scenes_picked_by_a_number_run_the_one_the_number_names
     scenes = lambda do |state|
       tree do
-        var :state, state
+        picked = state
         scene :title do
           clear_screen :black
         end
@@ -149,7 +163,8 @@ class TestBuilderIR < Minitest::Test
           clear_screen :white
         end
         game_loop do
-          call({ 0 => :title, 1 => :playing }, number: :state)
+          picked += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+          call({ 0 => :title, 1 => :playing }, number: picked)
         end
       end
     end
@@ -161,7 +176,7 @@ class TestBuilderIR < Minitest::Test
 
   def test_a_press_test_runs_its_body_once_however_long_the_button_is_held
     got = tree do
-      go = var :go, 0
+      go = 0
       game_loop { go += 1 if pressed(:start) }
     end
 
@@ -171,7 +186,7 @@ class TestBuilderIR < Minitest::Test
 
   def test_the_built_control_flow_tree_runs_in_the_interpreter
     got = tree do
-      x = var :x, 0
+      x = 0
       func :bump do
         x += 1
       end
@@ -242,7 +257,7 @@ class TestBuilderIR < Minitest::Test
     got = tree do
       screen :bitmap
       enable_sound
-      score = var :score, 0
+      score = 0
       func :award do
         score += 1
         beep :high

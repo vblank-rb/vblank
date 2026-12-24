@@ -119,7 +119,7 @@ class TestEffectsRegistry < Minitest::Test
     i = game_player.run(program do
       screen :bitmap
       clear_screen :blue
-      frame = var :frame, 0
+      frame = 0
       game_loop do
         frame += 1
         shake_screen intensity: 4, frames: 4 if frame == 1
@@ -343,8 +343,8 @@ class TestEffectsRegistry < Minitest::Test
   def test_a_once_a_frame_body_runs_once_on_every_frame
     i = game_player.run(program do
       screen :bitmap
-      ticks = var :ticks, 0
-      frame = var :frame, 0
+      ticks = 0
+      frame = 0
       once_a_frame { ticks += 1 }
       game_loop do
         frame += 1
@@ -360,11 +360,11 @@ class TestEffectsRegistry < Minitest::Test
   def test_it_runs_on_frames_the_games_own_code_does_not
     i = game_player.run(program do
       screen :bitmap
-      state = var :state, 0
-      ticks = var :ticks, 0
+      state = 0
+      ticks = 0
       title_ran = 0
       play_ran = 0
-      frame = var :frame, 0
+      frame = 0
 
       once_a_frame { ticks += 1 }
 
@@ -376,7 +376,7 @@ class TestEffectsRegistry < Minitest::Test
 
       game_loop do
         frame += 1
-        call({ 0 => :title, 1 => :playing }, number: :state)
+        call({ 0 => :title, 1 => :playing }, number: state)
         halt if frame >= 4
       end
     end)
@@ -389,7 +389,7 @@ class TestEffectsRegistry < Minitest::Test
   def test_a_program_with_no_game_loop_never_runs_it
     i = game_player.run(program do
       screen :bitmap
-      ticks = var :ticks, 0
+      ticks = 0
       once_a_frame { ticks += 1 }
       halt
     end)

@@ -22,7 +22,7 @@ module ScenePresentationGames
     b = Builder.new
     b.instance_eval do
       screen :tiled
-      state = var :state, 0
+      state = 0
       image(:reddot, "#" => :red) { "########\n" * 8 }   # an 8x8 red block
       image(:bluedot, "#" => :blue) { "########\n" * 8 } # an 8x8 blue block
 
@@ -37,7 +37,7 @@ module ScenePresentationGames
 
       game_loop do
         wait_vblank
-        call({ 0 => :playing, 1 => :over }, number: :state)
+        call({ 0 => :playing, 1 => :over }, number: state)
       end
     end
     b.finalize_program

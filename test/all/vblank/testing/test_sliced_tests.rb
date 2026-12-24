@@ -24,11 +24,24 @@ class TestSlicedTests < Minitest::Test
     VBlank.game("BOARDS", consoles: %i[gba gbc snes genesis ps1 dos], slices: SLICES,
                           features: { opening: [], red_field: [], blue_field: [] }) do
       screen :bitmap
-      var :floor, setting(:floor, 1)
-      var :opening, 1 if feature?(:opening)
-      var :red, 1 if feature?(:red_field)
-      var :blue, 1 if feature?(:blue_field)
-      game_loop { wait_vblank }
+      floor = setting(:floor, 1)
+      opening = 1 if feature?(:opening)
+      red = 1 if feature?(:red_field)
+      blue = 1 if feature?(:blue_field)
+      game_loop do
+        wait_vblank
+        # Writes, so that each is a number the game keeps and a build says which of them it holds.
+        floor += 1 if pressed(:a)
+        if feature?(:opening)
+          opening += 1 if pressed(:a)
+        end
+        if feature?(:red_field)
+          red += 1 if pressed(:a)
+        end
+        if feature?(:blue_field)
+          blue += 1 if pressed(:a)
+        end
+      end
     end
   end
 

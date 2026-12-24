@@ -122,8 +122,11 @@ class TestPlainWords < Minitest::Test
   def test_the_glyph_routine_a_font_gets_is_named_from_what_the_author_typed
     rom = VBlank.build("DIGIT", console: :gba, code: "DIGI", maker: "01", out: nil, err: nil) do
       screen :bitmap
-      var :score, 0
-      game_loop { draw_number :score, 10, 10, :white, digits: 3 }
+      score = 0
+      game_loop do
+        score += 1 if pressed(:a) # a write, so that score is a number the game keeps
+        draw_number score, 10, 10, :white, digits: 3
+      end
     end
 
     made_up = rom.built.routines.keys.grep(/digit/)
@@ -140,7 +143,7 @@ class TestPlainWords < Minitest::Test
   def test_the_routines_a_save_data_record_gets_are_named_from_the_record
     rom = VBlank.build("SAVEWORDS", console: :gba, out: nil, err: nil) do
       screen :bitmap
-      hearts = var :hearts, 3
+      hearts = 3
       files = save_data(:file, copies: 3) { keep hearts }
       game_loop do
         files[0].save if pressed(:a)
@@ -269,7 +272,7 @@ class TestPlainWords < Minitest::Test
     VBlank.build("LAYER", console: :gba, code: "ALAY", maker: "01", out: StringIO.new, err: StringIO.new) do
       screen :bitmap
       layers :world, :ui
-      score = var :score, 0
+      score = 0
       layer(:ui) { draw_number score, 8, 8, :white }
       game_loop { score += 1 }
     end

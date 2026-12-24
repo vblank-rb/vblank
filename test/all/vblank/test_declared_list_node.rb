@@ -9,7 +9,7 @@ class TestDeclaredListNode < Minitest::Test
   def test_a_list_declared_late_and_one_never_declared_are_answered_as_a_full_walk_answers
     builder = VBlank::Builder.new
     builder.instance_eval do
-      total = var(:total, 0)
+      total = 0
       repeat(3) do
         total = (total + 1) * 2 + (total % 5)
       end
@@ -25,7 +25,7 @@ class TestDeclaredListNode < Minitest::Test
   def test_a_look_for_a_list_walks_no_value_nodes
     builder = VBlank::Builder.new
     builder.instance_eval do
-      total = var(:total, 0)
+      total = 0
       repeat(3) { total = (total + 1) * 2 + (total % 5) }
     end
     walked = 0

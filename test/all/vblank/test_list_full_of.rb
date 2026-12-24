@@ -35,7 +35,7 @@ class TestListFullOf < Minitest::Test
   def test_a_list_full_of_a_fraction_holds_fractions
     result = interpret do
       speeds = list :speeds, capacity: 3, full_of: 1.5
-      doubled = var :doubled, 0.0
+      doubled = 0.0
       game_loop { doubled = speeds[2] * 2 }
     end
 

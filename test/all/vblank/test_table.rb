@@ -18,9 +18,11 @@ class TestTable < Minitest::Test
   def test_reads_a_value_at_a_constant_index
     i = interpret do
       squares = table :squares, [0, 1, 4, 9, 16, 25], width: :byte
-      out = var :out, 0
-      out = squares[3]
-      halt
+      out = 0
+      game_loop do
+        out = squares[3]
+        halt
+      end
     end
     assert_equal 9, i[:out]
   end
@@ -28,10 +30,13 @@ class TestTable < Minitest::Test
   def test_reads_at_a_runtime_index
     i = interpret do
       t = table :t, [10, 20, 30, 40], width: :byte
-      idx = var :idx, 2
-      out = var :out, 0
-      out = t[idx]
-      halt
+      idx = 2
+      out = 0
+      game_loop do
+        idx += 1 if pressed(:a) # a write, so that idx is a number the game keeps
+        out = t[idx]
+        halt
+      end
     end
     assert_equal 30, i[:out]
   end
@@ -43,16 +48,18 @@ class TestTable < Minitest::Test
     places = [0, 4095, 4096, 8191, 8192, 11_999]
     i = interpret do
       t = table :big, (0...12_000).map { |n| (n * 7919) % 65_536 }, width: :half
-      at = var :at, 0
-      places.each_with_index do |place, n|
-        out = var :"out_#{n}", 0
-        at = place
-        out = t[at]
+      at = 0
+      out = Array.new(places.length, 0)
+      game_loop do
+        places.each_with_index do |place, n|
+          at = place
+          out[n] = t[at]
+        end
+        halt
       end
-      halt
     end
     places.each_with_index do |place, n|
-      assert_equal (place * 7919) % 65_536, i[:"out_#{n}"], "entry #{place}"
+      assert_equal (place * 7919) % 65_536, i.list(:out)[n], "entry #{place}"
     end
   end
 
@@ -70,20 +77,30 @@ class TestTable < Minitest::Test
     i = interpret do
       tables = { halves: table(:halves, halves, width: :half, signed: false),
                  bytes: table(:bytes, bytes, width: :byte, signed: false), words: table(:words, words, width: :word) }
-      at = var :at, 0
-      reads.each do |name, places|
-        places.each_with_index do |place, n|
-          out = var :"#{name}_#{n}", 0
+      at = 0
+      halves_read = Array.new(reads[:halves].length, 0)
+      bytes_read = Array.new(reads[:bytes].length, 0)
+      words_read = Array.new(reads[:words].length, 0)
+      game_loop do
+        reads[:halves].each_with_index do |place, n|
           at = place
-          out = tables.fetch(name)[at]
+          halves_read[n] = tables.fetch(:halves)[at]
         end
+        reads[:bytes].each_with_index do |place, n|
+          at = place
+          bytes_read[n] = tables.fetch(:bytes)[at]
+        end
+        reads[:words].each_with_index do |place, n|
+          at = place
+          words_read[n] = tables.fetch(:words)[at]
+        end
+        halt
       end
-      halt
     end
     { halves: ->(at) { halves[at % halves.length] }, bytes: ->(at) { bytes[at.clamp(0, bytes.length - 1)] },
       words: ->(at) { words[at.clamp(0, words.length - 1)] } }.each do |name, entry|
       reads.fetch(name).each_with_index do |place, n|
-        assert_equal entry[place], i[:"#{name}_#{n}"], "#{name} entry #{place}"
+        assert_equal entry[place], i.list(:"#{name}_read")[n], "#{name} entry #{place}"
       end
     end
   end
@@ -95,24 +112,28 @@ class TestTable < Minitest::Test
     places = [0, 3, 4_096, 4_999]
     i = interpret do
       sound = table :sound, values, width: :byte
-      at = var :at, 0
-      places.each_with_index do |place, n|
-        out = var :"read_#{n}", 0
-        at = place
-        out = sound[at]
+      at = 0
+      read = Array.new(places.length, 0)
+      game_loop do
+        places.each_with_index do |place, n|
+          at = place
+          read[n] = sound[at]
+        end
+        halt
       end
-      halt
     end
 
-    places.each_with_index { |place, n| assert_equal values[place], i[:"read_#{n}"], "entry #{place}" }
+    places.each_with_index { |place, n| assert_equal values[place], i.list(:read)[n], "entry #{place}" }
   end
 
   def test_signed_values_round_trip
     i = interpret do
       t = table :sines, [0, 127, -128, -1], width: :byte # signed is inferred (a negative present)
-      out = var :out, 0
-      out = t[2]
-      halt
+      out = 0
+      game_loop do
+        out = t[2]
+        halt
+      end
     end
     assert_equal(-128, i[:out])
   end
@@ -121,10 +142,13 @@ class TestTable < Minitest::Test
   def test_a_build_time_sine_table
     i = interpret do
       sin = table :sin, (0...256).map { |a| (Math.sin(a * Math::PI / 128) * 256).round }, width: :half
-      var :q, 64
-      out = var :out, 0
-      out = sin[:q] # sin at a quarter turn (64/256) is the peak, +256
-      halt
+      q = 64
+      out = 0
+      game_loop do
+        q += 1 if pressed(:a) # a write, so that q is a number the game keeps
+        out = sin[:q] # sin at a quarter turn (64/256) is the peak, +256
+        halt
+      end
     end
     assert_equal 256, i[:out]
   end
@@ -132,9 +156,11 @@ class TestTable < Minitest::Test
   def test_power_of_two_table_wraps_the_index
     i = interpret do
       t = table :t, [100, 200, 300, 400], width: :half # 4 entries: index 5 wraps to 1
-      out = var :out, 0
-      out = t[5]
-      halt
+      out = 0
+      game_loop do
+        out = t[5]
+        halt
+      end
     end
     assert_equal 200, i[:out]
   end
@@ -142,11 +168,13 @@ class TestTable < Minitest::Test
   def test_non_power_of_two_table_clamps_the_index
     i = interpret do
       t = table :t, [7, 8, 9], width: :half # 3 entries: past-the-end clamps to the last, below-zero to the first
-      hi = var :hi, 0
-      lo = var :lo, 0
-      hi = t[9]
-      lo = t[-4]
-      halt
+      hi = 0
+      lo = 0
+      game_loop do
+        hi = t[9]
+        lo = t[-4]
+        halt
+      end
     end
     assert_equal 9, i[:hi]
     assert_equal 7, i[:lo]

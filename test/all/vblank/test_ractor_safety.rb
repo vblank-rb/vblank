@@ -66,7 +66,7 @@ class TestRactorSafety < Minitest::Test
         screen :bitmap
         clear_screen :blue
         font(:mine) { glyph "A", "###\n#.#\n###" }
-        x = var :x, 0
+        x = 0
         game_loop do
           x += 1
           fill_rect 10, 10, 20, 20, :red

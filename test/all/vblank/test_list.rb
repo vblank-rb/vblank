@@ -29,13 +29,15 @@ class TestList < Minitest::Test
       body.push 10
       body.push 20
       body.push 30
-      a = var :a, 0
-      b = var :b, 0
-      c = var :c, 0
-      a = body[0]
-      b = body[1]
-      c = body[2]
-      halt
+      a = 0
+      b = 0
+      c = 0
+      game_loop do
+        a = body[0]
+        b = body[1]
+        c = body[2]
+        halt
+      end
     end
 
     assert_equal 10, result[:a]
@@ -49,15 +51,17 @@ class TestList < Minitest::Test
       body.push 1
       body.push 2
       body.push 3
-      after_pushes = var :after_pushes, 0
-      after_shift = var :after_shift, 0
-      after_pop = var :after_pop, 0
-      after_pushes = body.length
-      body.shift
-      after_shift = body.length
-      body.pop
-      after_pop = body.length
-      halt
+      after_pushes = 0
+      after_shift = 0
+      after_pop = 0
+      game_loop do
+        after_pushes = body.length
+        body.shift
+        after_shift = body.length
+        body.pop
+        after_pop = body.length
+        halt
+      end
     end
 
     assert_equal 3, result[:after_pushes]
@@ -72,11 +76,13 @@ class TestList < Minitest::Test
       body.push 20
       body.push 30
       body.shift # drops 10
-      first = var :first, 0
-      len = var :len, 0
-      first = body.first
-      len = body.length
-      halt
+      first = 0
+      len = 0
+      game_loop do
+        first = body.first
+        len = body.length
+        halt
+      end
     end
 
     assert_equal 20, result[:first], "the front is now the second item pushed"
@@ -90,11 +96,13 @@ class TestList < Minitest::Test
       body.push 20
       body.push 30
       body.pop # drops 30
-      last = var :last, 0
-      len = var :len, 0
-      last = body.last
-      len = body.length
-      halt
+      last = 0
+      len = 0
+      game_loop do
+        last = body.last
+        len = body.length
+        halt
+      end
     end
 
     assert_equal 20, result[:last], "the back is now the second-to-last item pushed"
@@ -108,13 +116,15 @@ class TestList < Minitest::Test
       body.push 20
       body.push 30
       body[1] = 99
-      a = var :a, 0
-      b = var :b, 0
-      c = var :c, 0
-      a = body[0]
-      b = body[1]
-      c = body[2]
-      halt
+      a = 0
+      b = 0
+      c = 0
+      game_loop do
+        a = body[0]
+        b = body[1]
+        c = body[2]
+        halt
+      end
     end
 
     assert_equal [10, 99, 30], [result[:a], result[:b], result[:c]]
@@ -130,10 +140,10 @@ class TestList < Minitest::Test
       body.push 30
       # Copy each item, in order, into a second list — so the order is observable.
       seen = list :seen, capacity: 8
-      s0 = var :s0, 0
-      s1 = var :s1, 0
-      s2 = var :s2, 0
-      count = var :count, 0
+      s0 = 0
+      s1 = 0
+      s2 = 0
+      count = 0
       game_loop do
         body.each { |cell| seen.push cell }
         s0 = seen[0]
@@ -151,7 +161,7 @@ class TestList < Minitest::Test
   def test_each_over_an_empty_list_runs_the_body_no_times
     result = interpret do
       body = list :body, capacity: 8
-      ran = var :ran, 0
+      ran = 0
       game_loop do
         body.each { |_cell| ran = 1 }
         halt
@@ -165,16 +175,20 @@ class TestList < Minitest::Test
 
   def test_push_and_index_accept_variables_and_value_expressions
     result = interpret do
-      v = var :v, 42
+      v = 42
       body = list :body, capacity: 8
-      body.push v            # push a Value
-      body.push :v           # push by variable name (a Symbol)
-      i = var :i, 1
-      by_value = var :by_value, 0
-      by_symbol = var :by_symbol, 0
-      by_value = body[i] # index with a Value
-      by_symbol = body[:i]
-      halt
+      i = 1
+      by_value = 0
+      by_symbol = 0
+      game_loop do
+        v += 1 if pressed(:a) # a write, so that v is a number the game keeps
+        i += 1 if pressed(:a) # a write, so that i is a number the game keeps
+        body.push v            # push a Value
+        body.push :v           # push by variable name (a Symbol)
+        by_value = body[i] # index with a Value
+        by_symbol = body[:i]
+        halt
+      end
     end
 
     assert_equal 42, result[:by_value]
@@ -193,9 +207,11 @@ class TestList < Minitest::Test
       body.push 1
       body.push 2
       body.push 3
-      len = var :len, 0
-      len = body.length
-      halt
+      len = 0
+      game_loop do
+        len = body.length
+        halt
+      end
     end
 
     assert_equal 3, result[:len], "three fit"
@@ -214,10 +230,10 @@ class TestList < Minitest::Test
   def test_a_list_declared_again_holds_the_capacity_of_the_last_declaration
     builder = Builder.new
     builder.instance_eval do
-      n = var :n, 0
-      kept = var :kept, 0
-      far = var :far, 0
-      at = var :at, 6
+      n = 0
+      kept = 0
+      far = 0
+      at = 6
       scene(:big) do
         list :marks, capacity: 8, full_of: 0
         rows = list :rows, capacity: 8, full_of: 0
@@ -238,7 +254,10 @@ class TestList < Minitest::Test
         kept = marks.length
         n = 3
       end
-      game_loop { call({ 0 => :big, 1 => :small, 2 => :emptied, 3 => :big }, number: :n) }
+      game_loop do
+        at += 1 if pressed(:a) # a write, so that at is a number the game keeps
+        call({ 0 => :big, 1 => :small, 2 => :emptied, 3 => :big }, number: n)
+      end
     end
     builder.finalize_program
     player = game_player
@@ -292,9 +311,11 @@ class TestList < Minitest::Test
       interpret do
         body = list :body, capacity: 8
         body.push 10
-        oops = var :oops, 0
-        oops = body[5] # only index 0 exists
-        halt
+        oops = 0
+        game_loop do
+          oops = body[5] # only index 0 exists
+          halt
+        end
       end
     end
     assert_match(/out of range/i, err.message)
@@ -320,10 +341,13 @@ class TestList < Minitest::Test
         interpret do
           body = list :body, capacity: 8, width: :half
           body.push 10
-          at = var :at, far
-          oops = var :oops, 0
-          oops = body[at]
-          halt
+          at = far
+          oops = 0
+          game_loop do
+            at += 1 if pressed(:a) # a write, so that at is a number the game keeps
+            oops = body[at]
+            halt
+          end
         end
       end
       assert_match(/out of range/i, err.message, "reading at #{far}")
@@ -336,9 +360,12 @@ class TestList < Minitest::Test
         interpret do
           body = list :body, capacity: 8
           body.push 10
-          at = var :at, far
-          body[at] = at + 1
-          halt
+          at = far
+          game_loop do
+            at += 1 if pressed(:a) # a write, so that at is a number the game keeps
+            body[at] = at + 1
+            halt
+          end
         end
       end
       assert_match(/out of range/i, err.message, "writing at #{far}")
@@ -352,10 +379,13 @@ class TestList < Minitest::Test
       err = assert_raises(Reference::ProgramError) do
         interpret do
           row = list :row, capacity: 4, full_of: 3
-          at = var :at, far
-          oops = var :oops, 0
-          oops = row[at]
-          halt
+          at = far
+          oops = 0
+          game_loop do
+            at += 1 if pressed(:a) # a write, so that at is a number the game keeps
+            oops = row[at]
+            halt
+          end
         end
       end
       assert_match(/out of range/i, err.message, "reading at #{far}")
@@ -388,14 +418,17 @@ class TestList < Minitest::Test
     result = interpret do
       row = list :row, capacity: 8, width: :byte, full_of: 0
       8.times { |n| row[n] = (n * 3) - 4 }
-      at = var :at, 13
-      masked = var :masked, 0
-      left = var :left, 0
-      total = var :total, 0
-      masked = row[at & 7]
-      left = row[at % 6]
-      repeat(8) { |n| total += row[n] }
-      halt
+      at = 13
+      masked = 0
+      left = 0
+      total = 0
+      game_loop do
+        at += 1 if pressed(:a) # a write, so that at is a number the game keeps
+        masked = row[at & 7]
+        left = row[at % 6]
+        repeat(8) { |n| total += row[n] }
+        halt
+      end
     end
 
     assert_equal 11, result[:masked], "13 & 7 is 5"
@@ -406,10 +439,13 @@ class TestList < Minitest::Test
       err = assert_raises(Reference::ProgramError, how) do
         interpret do
           row = list :row, capacity: 8, full_of: 0
-          at = var :at, 8
-          oops = var :oops, 0
-          oops = read.call(row, at)
-          halt
+          at = 8
+          oops = 0
+          game_loop do
+            at += 1 if pressed(:a) # a write, so that at is a number the game keeps
+            oops = read.call(row, at)
+            halt
+          end
         end
       end
       assert_match(/out of range/i, err.message, how)
@@ -473,13 +509,15 @@ class TestList < Minitest::Test
       hurt.push 0
       hurt.push 100
       hurt.push 127
-      a = var :a, 0
-      b = var :b, 0
-      c = var :c, 0
-      a = hurt[0]
-      b = hurt[1]
-      c = hurt[2]
-      halt
+      a = 0
+      b = 0
+      c = 0
+      game_loop do
+        a = hurt[0]
+        b = hurt[1]
+        c = hurt[2]
+        halt
+      end
     end
 
     assert_equal [0, 100, 127], [result[:a], result[:b], result[:c]]
@@ -494,8 +532,8 @@ class TestList < Minitest::Test
       wait = list :wait, capacity: 4, width: :byte
       wait.push 3
       wait[0] = wait[0] - 7
-      a = var :a, 0
-      b = var :b, 0
+      a = 0
+      b = 0
       game_loop do
         a = wait[0]
         b = 1 if wait[0] <= 0
@@ -515,11 +553,13 @@ class TestList < Minitest::Test
       hurt = list :hurt, capacity: 4, width: :byte
       hurt.push 200
       hurt.push 300
-      a = var :a, 0
-      b = var :b, 0
-      a = hurt[0]
-      b = hurt[1]
-      halt
+      a = 0
+      b = 0
+      game_loop do
+        a = hurt[0]
+        b = hurt[1]
+        halt
+      end
     end
 
     assert_equal(-56, result[:a], "200 does not fit a byte that can go below nothing")
@@ -542,11 +582,13 @@ class TestList < Minitest::Test
       big = list :big, capacity: 4, width: :half
       big.push 32_767
       big.push(-32_768)
-      a = var :a, 0
-      b = var :b, 0
-      a = big[0]
-      b = big[1]
-      halt
+      a = 0
+      b = 0
+      game_loop do
+        a = big[0]
+        b = big[1]
+        halt
+      end
     end
 
     assert_equal 32_767, result[:a]

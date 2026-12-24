@@ -130,7 +130,7 @@ class TestCartridgeCheck < Minitest::Test
   # A plain repeat beside the pool's walk: only the walk's own count is left out of the comparison.
   private def walking_and_repeating
     compiled_program do
-      total = var :total, 0
+      total = 0
       guards = pool :guard, x: 0, capacity: 4
       guards.spawn(x: 3)
       game_loop do
@@ -159,7 +159,7 @@ class TestCartridgeCheck < Minitest::Test
   # Two things of a pool walked every pass, each adding its place to a variable of the game's.
   private def walking
     compiled_program do
-      total = var :total, 0
+      total = 0
       guards = pool :guard, x: 0, capacity: 4
       guards.spawn(x: 3)
       guards.spawn(x: 5)
