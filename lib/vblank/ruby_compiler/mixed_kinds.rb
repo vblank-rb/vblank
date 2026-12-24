@@ -121,6 +121,9 @@ module VBlank
         # A test of whether the place holds nil now.
         def nil_test = DSL::Condition.new(@builder, IR::Build.binop(:==, @tag.node, IR::Build.int(NIL)))
 
+        # A test of whether the place holds true or false now.
+        def flag_test = DSL::Condition.new(@builder, IR::Build.binop(:==, @tag.node, IR::Build.int(FLAG)))
+
         # A test of whether the place holds a whole number now.
         def number_test = DSL::Condition.new(@builder, IR::Build.binop(:==, @tag.node, IR::Build.int(NUMBER)))
 

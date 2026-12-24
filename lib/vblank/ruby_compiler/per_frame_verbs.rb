@@ -2406,16 +2406,17 @@ module VBlank
       # The game stops here where a place holds true or false, which it can only where some line of
       # the game gives a place one (#mark_flag_stops_unreached).
       def stop_for_flag!(message)
-        (@ruby_compiler_flag_stops ||= []) << record_stop(message)
+        record_flag_stop(message)
         raise Stopped
       end
+
+      # A stop for true or false in a place that also holds numbers, not warned of where the game
+      # gives no place true or false (#mark_flag_stops_unreached).
+      def record_flag_stop(message) = (@ruby_compiler_flag_stops ||= []) << record_stop(message)
 
       # A kind byte is written that says true or false (Kinds::Mixed::FLAG).
       def note_flag_byte = @ruby_compiler_flag_bytes = true
 
-      # A place of whole numbers and fractions keeps the byte beside it that a place of true or
-      # false and numbers keeps, so its code has a side for true or false. Where the game gives no
-      # place true or false, no pass runs that side, and the build does not warn of its stop.
       # The stops of #record_nil_stop and #record_stop that are checks of a number the game works
       # out, marked once every line is walked, so that no build warns of them.
       def mark_checked_stops
@@ -2448,6 +2449,9 @@ module VBlank
         @ruby_compiler_nil_stops.each { |stop, flag| stop.checked = true if sources.past_end_alone?(flag) }
       end
 
+      # A place of whole numbers and fractions keeps the byte beside it that a place of true or
+      # false and numbers keeps, so its code has a side for true or false. Where the game gives no
+      # place true or false, no pass runs that side, and the build does not warn of its stop.
       def mark_flag_stops_unreached
         return if @ruby_compiler_flag_bytes
 

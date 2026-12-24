@@ -32,6 +32,24 @@ module VBlank
         refuse_not_built!(node, "`#{name}` of a value that is true or false, then a number, and #{Kinds::Variable.class_words(arguments.first)},")
       end
 
+      # +given+, what the verb or handle method +name+ is handed at +node+, where it is a place that
+      # holds a whole number or a fraction (`x = 1`, then `x += 0.5`): one number, the fraction the
+      # place holds now, as a place that started as 1.0 would hand over. The game stops where the
+      # place holds true, false or nil, as the verb does in Ruby. Anything else is as it is.
+      def number_for_verb(node, name, given)
+        return given unless mixed?(given) && given.fraction? && !given.words? && !given.symbol?
+
+        held = @builder.hidden_variable(:copy, like: given.fraction)
+        held.write_value(given.number.to_f)
+        given.fraction_test.record_branch { held.write_value(given.fraction) }
+        given.flag_test.record_branch { @builder.record_flag_stop("#{place(node)}: `#{name}` is given true or false, and it needs a number (TypeError)") }
+        if given.nilable?
+          message = "#{place(node)}: `#{name}` is given nil, and it needs a number. To fix this, test the value for nil before this line."
+          given.nil_test.record_branch { @builder.record_stop(message) }
+        end
+        held
+      end
+
       # +name+ asked of +receiver+, which holds a number or a flag as the game plays.
       def mixed_call(node, receiver, name, arguments, keywords)
         return opposite(truth(receiver)) if name == :!

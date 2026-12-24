@@ -1816,6 +1816,12 @@ module VBlank
           return answer unless answer.equal?(NOT_ANSWERED)
         end
         return choice_call(node, receiver, name, arguments, keywords) if choice?(receiver)
+        # A handle's own method is walked as game code, and takes a number as a verb does
+        # (#verb_argument).
+        if any_given?(arguments, keywords) { |given| mixed?(given) } && !library_walk? && Calls.walked_handle_method?(receiver, name)
+          arguments = arguments.map { |given| number_for_verb(node, name, given) }
+          keywords = keywords.transform_values { |given| number_for_verb(node, name, given) }
+        end
         if any_given?(arguments, keywords) { |given| or_nil?(given) }
           answer = or_nil_argument_call(node, receiver, name, arguments, keywords)
           return answer unless answer.equal?(NOT_ANSWERED)
@@ -2408,6 +2414,7 @@ module VBlank
       # +given+, what the verb +name+ is handed: a written-out Array of numbers is the numbers, each as it was when
       # the Array was made (PlayedArray).
       def verb_argument(node, name, given)
+        return number_for_verb(node, name, given) if mixed?(given) && !library_walk?
         return list_given_to_verb(node, name, given) if given.is_a?(ArrayRoom) && LIST_VERBS.include?(name)
         return unchanged_list_for_verb(node, name, given) if unchanged_list_given?(name, given)
         return given unless given.is_a?(PlayedArray)
