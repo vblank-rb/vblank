@@ -42,6 +42,7 @@ class TestIRGuardrailOrphanedCondition < Minitest::Test
   def test_a_comparison_never_used_to_branch_is_refused
     error = refusal_for do
       screen :bitmap
+      # `var`: Ruby compares two plain numbers itself above the loop, with nothing to refuse.
       x = var :x, 5
       x > 3 # built, never `.then`-ed — the native-if slip
       game_loop { halt }
@@ -103,6 +104,7 @@ class TestIRGuardrailOrphanedCondition < Minitest::Test
   def test_a_composed_condition_never_branched_is_refused
     error = refusal_for do
       screen :bitmap
+      # `var`: Ruby compares two plain numbers itself above the loop, with nothing to refuse.
       x = var :x, 5
       z = var :z, 2
       (x > 3) && (z < 10) # the two operands are consumed by `&&`; the result is not
@@ -134,6 +136,7 @@ class TestIRGuardrailOrphanedCondition < Minitest::Test
   def test_the_refusal_names_the_authors_file_and_line
     error = refusal_for do
       screen :bitmap
+      # `var`: Ruby compares two plain numbers itself above the loop, with nothing to refuse.
       x = var :x, 5
       x > 3
       game_loop { halt }

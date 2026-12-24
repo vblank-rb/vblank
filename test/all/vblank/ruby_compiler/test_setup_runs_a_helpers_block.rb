@@ -4,6 +4,9 @@ require "test_helper"
 
 # A game's setup runs a Proc a helper made, with `instance_exec`: what its lines do to a `var`
 # line's number is what the game block's own lines do, so `x += 100` starts the variable at 200.
+#
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or about
+# its handle.
 class TestSetupRunsAHelpersBlock < Minitest::Test
   private def started(&helper)
     game = VBlank.game("HELPER", consoles: [game_console]) do

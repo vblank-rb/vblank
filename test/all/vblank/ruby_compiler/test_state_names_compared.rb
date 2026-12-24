@@ -8,6 +8,9 @@ NamedFoe = Struct.new(:state, :hp)
 
 # A state held by name, in a pool field or a variable the game keeps, compared with a Symbol on the plain Ruby
 # compiler (RubyCompiler::Arithmetic), held to Ruby's own answers (RubyAnswers).
+#
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or about
+# its handle.
 class TestStateNamesCompared < Minitest::Test
   include RubyAnswers
 

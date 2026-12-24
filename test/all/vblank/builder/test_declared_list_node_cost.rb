@@ -5,6 +5,9 @@ require "test_helper"
 # Asking which list a name is (Builder#declared_list_node) is done for every list a game's test
 # reads while the game is still being read, so a large game asks it many thousands of times. It
 # stops at the declaration instead of reading every node of the program first.
+#
+# The `var` lines in this file stay: the tree is hand-built, where a plain number is not a game
+# number.
 class TestDeclaredListNodeCost < Minitest::Test
   # A builder whose program counts the nodes a walk of it gives out.
   class Counted

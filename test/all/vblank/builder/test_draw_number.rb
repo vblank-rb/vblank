@@ -9,6 +9,9 @@ require "stringio"
 # runtime digit machinery must land the same pixels as the trusted text path, in
 # every run. The same check on the Advance's cartridge, and the ARM it emits for a run-time
 # digit, are in test/lowering/gba/vblank/builder/test_draw_number_cartridge.rb.
+#
+# The `var` lines in this file stay: the trees are hand-built, where a plain number is not a game
+# number.
 class TestDrawNumber < Minitest::Test
   W = Builder::Text::GLYPH_WIDTH # 6px per digit column
 

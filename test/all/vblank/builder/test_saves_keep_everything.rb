@@ -22,6 +22,8 @@ end
 # refuses a cartridge where some of the game's own state is kept by no save_data record — a
 # forgotten `keep` becomes a friendly error at build time instead of a load that quietly puts
 # back only part of the game.
+#
+# The `var` lines in this file stay: a number declared inside a routine's body.
 class TestSavesKeepEverything < Minitest::Test
   include RubyAnswers
 

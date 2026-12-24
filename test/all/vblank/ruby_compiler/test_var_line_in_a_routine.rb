@@ -4,6 +4,9 @@ require "test_helper"
 
 # A `var` line written in a routine, or a scene, makes the variable once as the game starts, and
 # the name it is given is that variable: `steps += 1` changes it on every pass.
+#
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or about
+# its handle.
 class TestVarLineInARoutine < Minitest::Test
   private def played(frames, &game)
     program = VBlank.game("VARINFUNC", consoles: [game_console], &game).program(console: game_console)

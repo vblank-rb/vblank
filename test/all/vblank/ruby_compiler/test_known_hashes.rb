@@ -41,6 +41,9 @@ class KnownHashKey
 end
 
 # A Hash setup made, read and walked by per-frame code (RubyCompiler::KnownHashes).
+#
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or about
+# its handle.
 class TestKnownHashes < Minitest::Test
   include RubyAnswers
 

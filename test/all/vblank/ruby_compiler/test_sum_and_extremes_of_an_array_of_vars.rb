@@ -5,6 +5,9 @@ require "ruby_answers"
 
 # `sum`, `min`, `max` and `minmax` of an Array of `var`s that setup made, whole or cut with `first`:
 # the answer is the variables' numbers as the pass reads them.
+#
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or about
+# its handle.
 class TestSumAndExtremesOfAnArrayOfVars < Minitest::Test
   include RubyAnswers
 

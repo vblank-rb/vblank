@@ -5,6 +5,8 @@ require "test_helper"
 # A variable kept a byte or two wide holds what a list's slot of that width holds: the low bits, read
 # back with their sign. What it holds is the same on every lowering; only what a console pays for
 # it differs (test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_variable_widths.rb).
+#
+# The `var` lines in this file stay: their subject is widths and `var` handles, on hand-built trees.
 class TestVariableWidths < Minitest::Test
   private def played(&game)
     b = Builder.new

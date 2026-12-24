@@ -10,6 +10,8 @@ VBlank.require_game_file "../../../plain_ruby_game_parts"
 # change to one part plays that part again, with the parts that read what it wrote, and takes the
 # rest from the cache. The answer key is the whole routine played on the interpreter: the pack
 # put together from the parts is that pack, byte for byte.
+#
+# The `var` lines in this file stay: the case is an unpacking routine that calls a game verb.
 class TestPackCacheParts < Minitest::Test
   include MadeUpOriginal
 

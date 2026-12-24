@@ -523,6 +523,7 @@ module SaveDataGames
   end
 end
 
+# The `var` lines in this file stay: refusals above the game loop, and lines on hand-built trees.
 class TestSaveData < Minitest::Test
   include SaveDataGames
 

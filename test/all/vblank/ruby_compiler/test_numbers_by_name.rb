@@ -6,6 +6,9 @@ require "test_helper"
 # reads the plain number of that name (VBlank::RubyCompiler::NamedNumbers). The forms Ruby can
 # answer are in test_plain_ruby_answers.rb. Here are the shapes plain Ruby cannot run, and a test
 # that every public verb that writes a number by name is played by one of these games.
+#
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or about
+# its handle.
 class TestNumbersByName < Minitest::Test
   # Every public verb that writes the number it is given the name of, and the test that plays it.
   # A verb of this list that a game cannot call is refused, which its test asserts.

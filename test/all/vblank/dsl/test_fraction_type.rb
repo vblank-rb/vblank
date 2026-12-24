@@ -10,6 +10,8 @@ require "differential"
 #
 # The behaviour is asserted by putting the answer on screen as a marker and reading where
 # it landed, so these tests say what a program does rather than which nodes it built.
+#
+# The `var` lines in this file stay: the refusals are about `var` handles, on hand-built trees.
 class TestFractionType < Minitest::Test
   include Differential
 

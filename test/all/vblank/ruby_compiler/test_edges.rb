@@ -257,6 +257,9 @@ class EdgeSecondB
 end
 
 # A part for the programs about objects, rooms and Arrays.
+#
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or about
+# its handle.
 class EdgeSecondList < Array; end
 
 # A part for the programs about objects, rooms and Arrays.

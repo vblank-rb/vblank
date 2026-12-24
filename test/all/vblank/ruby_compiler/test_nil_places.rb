@@ -123,6 +123,9 @@ class NilRank
 end
 
 # nil in the places of a game on the plain Ruby compiler, held to Ruby's own answers.
+#
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or about
+# its handle.
 class TestNilPlaces < Minitest::Test
   include RubyAnswers
 

@@ -15,6 +15,8 @@ require "differential"
 # IR-backend tests.) Guardrail tests assert a friendly error for misuse. A couple
 # of the same programs confirmed on the Advance's cartridge are in
 # test/lowering/gba/vblank/dsl/test_dsl_expression_cartridge.rb.
+#
+# The `var` lines in this file stay: the trees are hand-built, and the refusals are about handles.
 class TestDSLExpression < Minitest::Test
   include VBlank::IR::Build # constructors, for the guardrail trees
   include Differential

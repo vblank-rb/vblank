@@ -16,6 +16,9 @@ require "stringio"
 # tests are about the surface over it: that a name means what it says wherever it is written,
 # that each instance of a pool keeps its own, and that the set of names is complete even when
 # one of them is first used deep inside another routine.
+#
+# The `var` lines in this file stay: the trees are hand-built, where a plain number is not a game
+# number.
 class TestNameVariables < Minitest::Test
   include CompiledProgram
   include Differential

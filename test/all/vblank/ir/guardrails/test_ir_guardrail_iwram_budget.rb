@@ -414,7 +414,7 @@ class TestIRGuardrailIwramBudget < Minitest::Test
         lives = 3
         a = 1
         b = 2
-        fillers = Array.new(2200) { |i| var :"filler#{i}", 0 }
+        fillers = Array.new(2200) { |i| var :"filler#{i}", 0 } # `var`: hidden names the message must leave out
         game_loop do
           fillers.each_index { |at| fillers[at] += 1 }
           lives -= 1
@@ -441,9 +441,9 @@ class TestIRGuardrailIwramBudget < Minitest::Test
         def bump(number) = number + 1
 
         packed = table :packed, [10, 20, 30], width: :byte
-        at = var :at, 0
-        total = var :total, 0
-        counters = Array.new(fillers) { |i| var :"filler#{i}", 0 }
+        at = 0
+        total = 0
+        counters = Array.new(fillers) { |i| var :"filler#{i}", 0 } # `var`: a name each, to fill the memory
         game_loop do
           counters.each_index { |at| counters[at] += 1 }
           one = packed[at]
@@ -470,9 +470,9 @@ class TestIRGuardrailIwramBudget < Minitest::Test
       def bump(number) = number + 1
 
       packed = table :packed, [10, 20, 30], width: :byte
-      at = var :at, 0
-      total = var :total, 0
-      counters = Array.new(fillers) { |i| var :"filler#{i}", 0 }
+      at = 0
+      total = 0
+      counters = Array.new(fillers) { |i| var :"filler#{i}", 0 } # `var`: a name each, to fill the memory
       game_loop do
         counters.each_index { |at| counters[at] += 1 }
         total += packed[at] + packed[at + 1] + packed[at + 2] + packed[at + 3] +

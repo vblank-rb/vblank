@@ -16,7 +16,7 @@ class TestIRGuardrailHandedNameWritten < Minitest::Test
 
   def test_a_block_argument_written_is_said_naming_the_variable_left_alone
     said = build_warnings do
-      shut = [var(:left_door, 1), var(:right_door, 1)]
+      shut = [var(:left_door, 1), var(:right_door, 1)] # `var`: the warning names each
       game_loop { shut.each { |flag| flag = 0 } }
     end
 
@@ -30,9 +30,12 @@ class TestIRGuardrailHandedNameWritten < Minitest::Test
     said = build_warnings do
       def hurt(hp) = hp = hp - 1
 
-      lives = var :lives, 3
-      shown = var :shown, 0
-      game_loop { shown = hurt(lives) }
+      lives = 3
+      shown = 0
+      game_loop do
+        lives += 1 if pressed(:a) # a write, so that lives is a number the game keeps
+        shown = hurt(lives)
+      end
     end
 
     assert_match(/`hp`/, said)
@@ -41,8 +44,8 @@ class TestIRGuardrailHandedNameWritten < Minitest::Test
 
   def test_a_local_taken_from_a_hash_and_written_is_said
     said = build_warnings do
-      states = { left: var(:left_state, 0) }
-      shown = var :shown, 0
+      states = { left: var(:left_state, 0) } # `var`: a number kept in a Hash
+      shown = 0
       game_loop do
         state = states.fetch(:left)
         state = state + 1
@@ -57,7 +60,7 @@ class TestIRGuardrailHandedNameWritten < Minitest::Test
   def test_a_handed_name_added_to_is_said
     said = build_warnings do
       shifts = [var(:left_shift, 0)]
-      shown = var :shown, 0
+      shown = 0
       game_loop do
         shifts.each do |shift|
           shift += 1
@@ -72,7 +75,7 @@ class TestIRGuardrailHandedNameWritten < Minitest::Test
 
   def test_a_line_said_once_however_many_times_it_is_recorded
     said = build_warnings do
-      shut = [var(:left_door, 1), var(:right_door, 1)]
+      shut = [var(:left_door, 1), var(:right_door, 1)] # `var`: the warning names each
       game_loop { shut.each { |flag| flag = 0 } }
     end
 
@@ -81,12 +84,18 @@ class TestIRGuardrailHandedNameWritten < Minitest::Test
 
   def test_a_name_moved_while_setting_up_says_nothing
     said = build_warnings do
-      hero_x = var :hero_x, 1
-      enemy_x = var :enemy_x, 2
+      hero_x = 1
+      enemy_x = 2
       target = hero_x
       target = enemy_x
       shown = 0
-      game_loop { shown = target }
+      game_loop do
+        if pressed(:a) # a write of each, so that both are numbers the game keeps
+          hero_x += 1
+          enemy_x += 1
+        end
+        shown = target
+      end
     end
 
     refute_match(/`target`/, said)
@@ -94,7 +103,7 @@ class TestIRGuardrailHandedNameWritten < Minitest::Test
 
   def test_a_game_variable_written_says_nothing
     said = build_warnings do
-      hp = var :hp, 3
+      hp = 3
       game_loop { hp = hp - 1 }
     end
 
@@ -103,7 +112,7 @@ class TestIRGuardrailHandedNameWritten < Minitest::Test
 
   def test_a_copy_of_a_number_changed_says_nothing
     said = build_warnings do
-      hp = var :hp, 3
+      hp = 3
       game_loop do
         left = hp
         left = left - 1

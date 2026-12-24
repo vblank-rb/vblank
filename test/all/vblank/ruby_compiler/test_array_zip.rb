@@ -5,6 +5,9 @@ require "ruby_answers"
 
 # `zip` of Arrays that setup makes and nothing changes: an Array of pairs known when the game
 # is built.
+#
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or about
+# its handle.
 class TestArrayZip < Minitest::Test
   include RubyAnswers
 

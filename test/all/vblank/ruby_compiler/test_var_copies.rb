@@ -29,6 +29,9 @@ VarCopyStruct = Struct.new(:n)
 # A number a game gives a place that takes the number of a `var` line's variable, which to Ruby is
 # another name for it (RubyCompiler::VarCopies). Ruby cannot write through the other name, so the
 # games here read the variable or give a name a number of its own.
+#
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or about
+# its handle.
 class TestVarCopies < Minitest::Test
   include RubyAnswers
 

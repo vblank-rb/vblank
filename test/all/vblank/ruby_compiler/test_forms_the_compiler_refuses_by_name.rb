@@ -5,6 +5,9 @@ require "ruby_answers"
 
 # Forms of game code the compiler refuses in its own words, naming the line: a jump out of game
 # code, a number given nil by a method, an Array of vars, a capacity the game works out.
+#
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or about
+# its handle.
 class TestFormsTheCompilerRefusesByName < Minitest::Test
   include RubyAnswers
 

@@ -4,6 +4,9 @@ require "test_helper"
 
 # Above the game loop the code runs as Ruby, and Ruby takes any object as true. A game value tested
 # bare, with no comparison, is such an object, so the build stops and names the line.
+#
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or about
+# its handle.
 class TestSetupTestOnBareGameValue < Minitest::Test
   Counter = Struct.new(:hp)
 

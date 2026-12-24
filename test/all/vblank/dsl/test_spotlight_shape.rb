@@ -9,6 +9,9 @@ require "compiled_program"
 # frame, and the console skips them on a frame where nothing they read has changed, so a shape
 # that could change anything or carry anything from one row to the next would show differently
 # there. Those shapes are refused, and the refusals are asserted too.
+#
+# The `var` lines in this file stay: the refusals are about a number the game keeps that a shape
+# also uses.
 class TestSpotlightShape < Minitest::Test
   include CompiledProgram
   WHITE = Color.resolve(:white)

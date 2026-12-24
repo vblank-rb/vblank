@@ -64,6 +64,9 @@ end
 #
 # The same text on the Advance's cartridge, read in the emulator, is in
 # test/lowering/gba/vblank/builder/test_tiled_text_cartridge.rb.
+#
+# The `var` lines in this file stay: the trees are hand-built, and a number is drawn by its `var`
+# name.
 class TestTiledText < Minitest::Test
   include VBlank::Console::Hardware
   include TiledTextGames

@@ -472,7 +472,7 @@ class TestPlainRubyAnswers < Minitest::Test
       x = 0
       seen = 0
       repeat(5) { x += 8 }
-      y = var(:y, x)
+      y = var(:y, x) # `var`: the case is where a `var` line's start comes from
       game_loop { seen = y }
     end
   end
@@ -1245,7 +1245,7 @@ class TestPlainRubyAnswers < Minitest::Test
       n = 1
       func(:grow) { n += 1 }
       call :grow
-      y = var(:y, n * 10)
+      y = var(:y, n * 10) # `var`: as above, after a routine adds
       seen = 0
       game_loop do
         seen = y

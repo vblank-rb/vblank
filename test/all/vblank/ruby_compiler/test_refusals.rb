@@ -98,6 +98,9 @@ class RefusedMadeHand; def initialize(o) = (@o = 1; o.take(self)); attr_reader :
 class RefusedMadeTaker; def initialize = @t = 1; def take(x) = @t += 1; attr_reader :t; end
 
 # A part for the programs about objects made as the game plays.
+#
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or about
+# its handle.
 class RefusedMadeEx < ArgumentError; end
 
 # A part for the programs about objects made as the game plays.

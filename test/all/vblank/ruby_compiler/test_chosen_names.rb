@@ -22,6 +22,9 @@ class ChosenNamePart
 end
 
 # A kind of that part, which has the names of its parent's fields.
+#
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or about
+# its handle.
 class ChosenNameChild < ChosenNamePart
 end
 

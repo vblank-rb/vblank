@@ -40,7 +40,7 @@ class TestSpriteRepaint < Minitest::Test
       starter = sprite :heart, at: [130, 30]
       turner = sprite :turning, at: [160, 30], facing: { left: :left, right: :right }
       walker = sprite :heart, at: [-4, -3]
-      t = var :t, 0
+      t = 0
       game_loop do
         t += 1
         fill_rect 42, 28, 40, 4, :black if t == 4
@@ -87,7 +87,7 @@ class TestSpriteRepaint < Minitest::Test
       right = sprite :block, at: [-13, 97]
       down = sprite :block, at: [117, -9]
       across = sprite :block, at: [-15, -10]
-      t = var :t, 0
+      t = 0
       game_loop do
         t += 1
         right.x += 9 if t < 30
@@ -112,8 +112,8 @@ class TestSpriteRepaint < Minitest::Test
       image(:heart, "#" => :red, "." => :transparent) { HEART }
       clear_screen :blue
       held = sprite :heart, at: [80, 60]
-      t = var :t, 0
-      where = var :where, 0
+      t = 0
+      where = 0
       scene :quiet do
         held.x += 0
       end
@@ -147,7 +147,7 @@ class TestSpriteRepaint < Minitest::Test
       image(:right, "#" => :white, "." => :transparent) { RIGHT }
       clear_screen :blue
       turner = sprite :turning, at: [100, 60], facing: { left: :left, right: :right }
-      t = var :t, 0
+      t = 0
       game_loop do
         t += 1
         if t == 5
@@ -166,7 +166,7 @@ class TestSpriteRepaint < Minitest::Test
       image(:right, "#" => :white, "." => :transparent) { RIGHT }
       clear_screen :blue
       turner = sprite :turning, at: [100, 60], facing: { left: :left, right: :right }
-      t = var :t, 0
+      t = 0
       game_loop do
         t += 1
         turner.face :right if t == 3
@@ -186,7 +186,7 @@ class TestSpriteRepaint < Minitest::Test
       image(:right, "#" => :white, "." => :transparent) { RIGHT }
       clear_screen :blue
       sprite :flap, at: [100, 60], frames: [:left, :right], rate: 3
-      t = var :t, 0
+      t = 0
       game_loop do
         t += 1
         wait_vblank if t % 4 == 0
@@ -211,7 +211,7 @@ class TestSpriteRepaint < Minitest::Test
       image(:heart, "#" => :red, "." => :transparent) { HEART }
       clear_screen :blue
       held = sprite :heart, at: [100, 60]
-      t = var :t, 0
+      t = 0
       game_loop do
         t += 1
         held.hide if t == 3
@@ -226,7 +226,7 @@ class TestSpriteRepaint < Minitest::Test
       image(:heart, "#" => :red, "." => :transparent) { HEART }
       clear_screen :blue
       held = sprite :heart, at: [16, 16]
-      t = var :t, 0
+      t = 0
       game_loop do
         t += 1
         held.y += 1 if t == 5
@@ -243,7 +243,7 @@ class TestSpriteRepaint < Minitest::Test
       image(:heart, "#" => :red, "." => :transparent) { HEART }
       clear_screen :blue
       held = sprite :heart, at: [16, 16]
-      t = var :t, 0
+      t = 0
       game_loop do
         t += 1
         inside(0, 0, 18, 18) { wait_vblank if t == 5 }
@@ -262,7 +262,7 @@ class TestSpriteRepaint < Minitest::Test
       clear_screen :blue
       sprite :heart, at: [100, 60]
       front = sprite :left, at: [101, 60]
-      t = var :t, 0
+      t = 0
       game_loop do
         t += 1
         inside(0, 0, 20, 20) { front.hide } if t == 5
@@ -288,7 +288,7 @@ class TestSpriteRepaint < Minitest::Test
       image(:wide, "#" => :black) { WIDE }
       clear_screen :blue
       sprite :heart, at: [100, 60]
-      t = var :t, 0
+      t = 0
       game_loop do
         t += 1
         blit :left, 101, 61 if t == 3
@@ -315,7 +315,7 @@ class TestSpriteRepaint < Minitest::Test
       image(:heart, "#" => :red, "." => :transparent) { HEART }
       clear_screen :blue
       sprite :heart, at: [100, 60]
-      t = var :t, 0
+      t = 0
       game_loop do
         t += 1
         tint :green, 50 if t == 3
@@ -331,7 +331,7 @@ class TestSpriteRepaint < Minitest::Test
       image(:heart, "#" => :red, "." => :transparent) { HEART }
       clear_screen :blue
       sprite :heart, at: [100, 60]
-      t = var :t, 0
+      t = 0
       game_loop do
         t += 1
         camera t, 0 if t > 4
@@ -349,7 +349,7 @@ class TestSpriteRepaint < Minitest::Test
       screen :bitmap
       image(:heart, "#" => :red, "." => :transparent) { HEART }
       clear_screen :blue
-      t = var :t, 0
+      t = 0
       func :make do
         held = sprite :heart, at: [50, 50]
         held.x += 1 if t == 9
@@ -370,7 +370,7 @@ class TestSpriteRepaint < Minitest::Test
       clear_screen :blue
       sprite :heart, at: [80, 60]
       passing = sprite :left, at: [72, 61]
-      t = var :t, 0
+      t = 0
       game_loop do
         t += 1
         passing.x += 1 if t % 3 == 0
@@ -384,7 +384,7 @@ class TestSpriteRepaint < Minitest::Test
       image(:heart, "#" => :red, "." => :transparent) { HEART }
       clear_screen :blue
       sprite :heart, at: [100, 60]
-      t = var :t, 0
+      t = 0
       game_loop do
         t += 1
         repeat(200) { |i| fill_rect i, i / 2, 40, 30, :black } if t == 5
@@ -406,8 +406,8 @@ class TestSpriteRepaint < Minitest::Test
       image(:right, "#" => :white, "." => :transparent) { RIGHT }
       clear_screen :blue
       sprite :heart, at: [80, 60]
-      t = var :t, 0
-      where = var :where, 0
+      t = 0
+      where = 0
       scene :one do
         mine = sprite :left, at: [82, 61]
         mine.x += 0
@@ -437,7 +437,7 @@ class TestSpriteRepaint < Minitest::Test
       clear_screen :blue
       blips = [Blip.new(100, 60)]
       sprite :heart, at: [101, 61]
-      t = var :t, 0
+      t = 0
       game_loop do
         t += 1
         blips.each { |blip| blit :left, blip.x, blip.y } if t == 5
@@ -455,7 +455,7 @@ class TestSpriteRepaint < Minitest::Test
       clear_screen :blue
       turner = sprite :turning, at: [100, 60], facing: { left: :left, right: mirror(:left) }
       over = sprite :wide, at: [101, 62]
-      t = var :t, 0
+      t = 0
       game_loop do
         t += 1
         turner.face :right if t == 4
@@ -472,7 +472,7 @@ class TestSpriteRepaint < Minitest::Test
       image(:heart, "#" => :red, "." => :transparent) { HEART }
       image(:wide, "#" => :black) { WIDE }
       clear_screen :blue
-      t = var :t, 0
+      t = 0
       front = sprite :heart, at: [100, 60]
       layer :back do
         sprite :wide, at: [98, 61]
@@ -499,7 +499,7 @@ class TestSpriteRepaint < Minitest::Test
       image(:left, "#" => :white, "." => :transparent) { LEFT }
       clear_screen :blue
       sprite :heart, at: [100, 60]
-      t = var :t, 0
+      t = 0
       game_loop do
         t += 1
         late = sprite :left, at: [101, 60]

@@ -282,6 +282,9 @@ end
 # exactly the places the model can't see — a mask too big to ride inside an instruction, a
 # shift count worked out as the game runs, a count past the end of the number — so those are
 # what the programs are built out of.
+#
+# The `var` lines in this file stay: the trees are hand-built, and each answer is read by a computed
+# name.
 class TestBitOperations < Minitest::Test
   include BitOperationsCases
 

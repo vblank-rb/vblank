@@ -5,6 +5,9 @@ require "test_helper"
 # A Range written in setup with a number the game works out as an end (`0..span`) is a pair of
 # ends, and Ruby asks the end `<=>` to make it. That one question is answered; a sort, a max or a
 # `<=>` of the game's own on such a number is refused in the compiler's words.
+#
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or about
+# its handle.
 class TestRangeOfGameNumbersInSetup < Minitest::Test
   def test_a_literal_range_with_a_game_number_end_builds
     game = VBlank.game("RANGEOK", consoles: [game_console]) do

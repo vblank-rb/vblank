@@ -5,6 +5,9 @@ require "ruby_answers"
 
 # What a scene's block builds while the game is built: a Hash made by `to_h` with a block, an Array
 # made by `flat_map`, and a lambda that reads a variable of the scene.
+#
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or about
+# its handle.
 class TestSceneTablesAndLambdas < Minitest::Test
   include RubyAnswers
 

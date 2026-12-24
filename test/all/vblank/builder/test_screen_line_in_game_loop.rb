@@ -15,7 +15,7 @@ module ScreenLineInGameLoopGames
     program do
       backdrop ? screen(:tiled, backdrop: backdrop) : screen(:tiled)
       image(:hero, "#" => :red) { (["########"] * 8).join("\n") }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         backdrop ? screen(:tiled, backdrop: backdrop) : screen(:tiled)
         sprite :hero, at: [20, 10]
@@ -31,7 +31,7 @@ module ScreenLineInGameLoopGames
     program do
       tick = timer :tick, per_second: 1
       tick.on_tick { screen :bitmap }
-      pass = var :pass, 0
+      pass = 0
       fill_rect 10, 10, 20, 20, :red
       game_loop do
         pass += 1
@@ -47,7 +47,7 @@ module ScreenLineInGameLoopGames
     program do
       screen :tiled
       image(:hero, "#" => :red) { (["########"] * 8).join("\n") }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         screen :tiled if pass >= 1
@@ -61,7 +61,7 @@ module ScreenLineInGameLoopGames
     program do
       screen :tiled
       image(:hero, "#" => :red) { (["########"] * 8).join("\n") }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         repeat(2) { screen :tiled }
@@ -75,7 +75,7 @@ module ScreenLineInGameLoopGames
     program do
       screen :tiled
       image(:hero, "#" => :red) { (["########"] * 8).join("\n") }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         every(3) { screen :tiled }
@@ -89,7 +89,7 @@ module ScreenLineInGameLoopGames
     program do
       screen :tiled
       image(:hero, "#" => :red) { (["########"] * 8).join("\n") }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         after(6) { screen :tiled }
@@ -103,7 +103,7 @@ module ScreenLineInGameLoopGames
     program do
       screen :tiled
       image(:hero, "#" => :red) { (["########"] * 8).join("\n") }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         once_a_frame { screen :tiled }
@@ -117,7 +117,7 @@ module ScreenLineInGameLoopGames
     program do
       screen :tiled
       image(:hero, "#" => :red) { (["########"] * 8).join("\n") }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         each_pass { screen :tiled }
@@ -131,7 +131,7 @@ module ScreenLineInGameLoopGames
     program do
       screen :tiled
       image(:hero, "#" => :red) { (["########"] * 8).join("\n") }
-      pass = var :pass, 0
+      pass = 0
       func(:ask) { screen :tiled }
       game_loop do
         pass += 1
@@ -146,7 +146,7 @@ module ScreenLineInGameLoopGames
   private def screen_in_each_scene_game
     program do
       image(:hero, "#" => :red) { (["########"] * 8).join("\n") }
-      pass = var :pass, 0
+      pass = 0
       scene(:title) do
         screen :tiled
         sprite :hero, at: [20, 10]
@@ -169,7 +169,7 @@ module ScreenLineInGameLoopGames
   private def painted_game
     program do
       screen :bitmap
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         screen :bitmap
         clear_screen :green
@@ -182,7 +182,7 @@ module ScreenLineInGameLoopGames
   # With no `screen` line above the loop, the game's screen is the one it starts on.
   private def painted_loop_line_game
     program do
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         screen :bitmap
         clear_screen :green
@@ -195,7 +195,7 @@ module ScreenLineInGameLoopGames
   # The loop's line is the only `screen` line of the game, so it is what makes the screen tear-free.
   private def tear_free_loop_line_game
     program do
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         screen :bitmap, tear_free: true
         clear_screen :green

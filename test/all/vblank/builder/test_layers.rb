@@ -47,6 +47,8 @@ module LayersGames
   end
 end
 
+# The `var` lines in this file stay: the tree is hand-built, to check that `var` in a layer is not
+# warned of.
 class TestLayers < Minitest::Test
   include LayersGames
 

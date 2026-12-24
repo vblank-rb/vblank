@@ -6,6 +6,9 @@ require "ruby_answers"
 # A pool handle's `func` and `each` blocks are game code the cartridge runs for each thing. On the compiler they are walked
 # as game code, not run once while the game builds. The answers are those today's front end
 # gave, written out.
+#
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or about
+# its handle.
 class TestPoolBlocks < Minitest::Test
   include RubyAnswers
 

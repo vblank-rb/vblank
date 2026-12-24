@@ -72,6 +72,9 @@ end
 #
 # Where the Advance's cartridge puts the same text, read back in the emulator, is in
 # test/lowering/gba/vblank/builder/test_text_placement_cartridge.rb.
+#
+# The `var` lines in this file stay: the trees are hand-built, where a plain number is not a game
+# number.
 class TestTextPlacement < Minitest::Test
   include TextPlacementGames
 

@@ -6,6 +6,8 @@ require "test_helper"
 # tests cover that list. Where each is kept is a lowering's business, and the behavior of the
 # operations themselves — that `add` really adds — is covered by the backend tests, which run
 # the lowered ROM.
+#
+# The `var` lines in this file stay: their subject is `var` itself, on hand-built trees.
 class TestVariables < Minitest::Test
   # Build through the DSL and hand back the Builder for inspection.
   private def build_with_builder(&block)

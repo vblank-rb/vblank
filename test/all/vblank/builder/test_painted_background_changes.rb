@@ -60,8 +60,8 @@ module PaintedBackgroundChangeGames
         three = background :three, tiles: :ground, map: ["o" * 2] * 2
         changed = [field, two, three]
       end
-      mode = var :mode, 0
-      pass = var :pass, 0
+      mode = 0
+      pass = 0
       scene :title do
         screen :bitmap, tear_free: tear_free
         # Painted on the first two passes only, both pages of a tear-free screen, so that
@@ -138,8 +138,8 @@ module PaintedBackgroundChangeGames
       image :brick, width: 8, height: 8, data: BRICK_PIXELS, colors: BRICK
       tiles :ground, "." => :sand, "o" => :brick
       field = nil
-      mode = var :mode, 0
-      pass = var :pass, 0
+      mode = 0
+      pass = 0
       scene(:idle) { screen :tiled } if unpicked
       scene :field do
         screen ends_on if screen_first
@@ -148,6 +148,7 @@ module PaintedBackgroundChangeGames
         change.call(field, pass) if pass >= 2
       end
       game_loop do
+        mode += 1 if pressed(:a) # a write, so that mode is a number the game keeps
         case mode
         when 0 then call(unpicked ? :idle : :field)
         end
@@ -297,7 +298,7 @@ class TestPaintedBackgroundChanges < Minitest::Test
         colors :sand_colors, SAND
         image :sand, width: 8, height: 8, data: SAND_PIXELS, colors: :sand_colors
         tiles :ground, "." => :sand
-        mode = var :mode, 0
+        mode = 0
         scene :field do
           background :field, tiles: :ground, map: ["." * 4] * 4
           screen :tiled
@@ -306,6 +307,7 @@ class TestPaintedBackgroundChanges < Minitest::Test
           recolor :sand_colors, :sand_colors
         end
         game_loop do
+          mode += 1 if pressed(:a) # a write, so that mode is a number the game keeps
           case mode
           when 0 then call :field
           end
@@ -324,8 +326,8 @@ class TestPaintedBackgroundChanges < Minitest::Test
       image :sand, width: 8, height: 8, data: SAND_PIXELS, colors: :sand_colors
       tiles :ground, "." => :sand
       background :field, tiles: :ground, map: ["." * 4] * 4
-      mode = var :mode, 0
-      pass = var :pass, 0
+      mode = 0
+      pass = 0
       scene(:title) { screen :bitmap }
       scene :field do
         screen :tiled
@@ -350,7 +352,7 @@ class TestPaintedBackgroundChanges < Minitest::Test
       screen :bitmap
       image :sand, width: 8, height: 8, data: SAND_PIXELS, colors: SAND
       tiles :ground, "." => :sand
-      mode = var :mode, 0
+      mode = 0
       scene :title do
         screen :bitmap
         field = background :field, tiles: :ground, map: ["." * 4] * 4
@@ -358,6 +360,7 @@ class TestPaintedBackgroundChanges < Minitest::Test
         field.hide
       end
       game_loop do
+        mode += 1 if pressed(:a) # a write, so that mode is a number the game keeps
         case mode
         when 0 then call :title
         end
@@ -371,10 +374,11 @@ class TestPaintedBackgroundChanges < Minitest::Test
       image :sand, width: 8, height: 8, data: SAND_PIXELS, colors: SAND
       image :brick, width: 8, height: 8, data: BRICK_PIXELS, colors: BRICK
       tiles :ground, "." => :sand, "o" => :brick
-      pass = var :pass, 0
-      mode = var :mode, 0
+      pass = 0
+      mode = 0
       field = scene DeclaringField, change
       game_loop do
+        mode += 1 if pressed(:a) # a write, so that mode is a number the game keeps
         case mode
         when 0 then field.update
         end
@@ -397,7 +401,7 @@ class TestPaintedBackgroundChanges < Minitest::Test
       tiles :ground, "o" => :brick
       sign = nil
       sign = background(:sign, tiles: :ground, map: ["o" * 8] * 8) unless in_scene
-      mode = var :mode, 0
+      mode = 0
       scene(:title) do
         screen :bitmap
         sign = background(:sign, tiles: :ground, map: ["o" * 8] * 8) if in_scene
@@ -411,6 +415,7 @@ class TestPaintedBackgroundChanges < Minitest::Test
         screen(tiled ? :tiled : :bitmap)
       end
       game_loop do
+        mode += 1 if pressed(:a) # a write, so that mode is a number the game keeps
         case mode
         when 0 then call :title
         when 1 then call :field

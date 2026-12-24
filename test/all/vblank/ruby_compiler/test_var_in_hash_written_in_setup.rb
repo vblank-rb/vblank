@@ -5,6 +5,9 @@ require "ruby_answers"
 
 # A Hash of `var` lines, written above the game loop as it is inside it: the item is the game's
 # variable, and the number written reaches the game.
+#
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or about
+# its handle.
 class TestVarInHashWrittenInSetup < Minitest::Test
   include RubyAnswers
 

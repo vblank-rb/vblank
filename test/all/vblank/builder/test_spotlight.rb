@@ -15,6 +15,9 @@ require "test_helper"
 # What a light draws asks for the console's window and darkening, which a Game Boy Color's
 # hardware does not have, so those tests are in test/console/gba/; this file keeps what a light
 # refuses.
+#
+# The `var` lines in this file stay: the refusal is for a number the game keeps, given above the
+# game loop.
 class TestSpotlight < Minitest::Test
   private def program(&block)
     VBlank.game("FADES", consoles: %i[gba], &block)

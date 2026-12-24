@@ -4,6 +4,9 @@ require "test_helper"
 
 # An Array of `var`s that setup made. A place of it written in the game is that variable,
 # so `vars[at] += 1` changes the variable as `count += 1` does on one kept in a local.
+#
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or about
+# its handle.
 class TestArrayOfVars < Minitest::Test
   private def played(frames, &game)
     program = VBlank.game("VARSARR", consoles: [game_console], &game).program(console: game_console)

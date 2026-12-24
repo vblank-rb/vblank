@@ -7,6 +7,9 @@ require "test_helper"
 # node, and anything that can't be a value is a friendly error. The headline
 # property is interchangeability: a Value and its :symbol build the SAME IR at
 # every verb, so you can hold Values and pass them anywhere.
+#
+# The `var` lines in this file stay: the trees are hand-built, to compare the name and handle forms
+# of a `var`.
 class TestValueCoercion < Minitest::Test
   include VBlank::IR::Build
 

@@ -7,6 +7,8 @@ require "ruby_answers"
 # What a scene class's `initialize` can do: every verb a game can write is on one of the two lists here, and is called in an `initialize`. A
 # new verb goes on one: where a scene's `initialize` cannot use it and it records no statement to be refused by, it asks
 # SceneParts#refuse_verb_in_scene_setup! first.
+#
+# The `var` lines in this file stay: the table tries each verb, `var` among them.
 class TestScenePartsVerbs < Minitest::Test
   include DslVerbs
   include RubyAnswers

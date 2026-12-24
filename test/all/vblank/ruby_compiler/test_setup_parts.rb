@@ -23,6 +23,9 @@ end
 # There is no Ruby answer here: `part` and `start_over` are VBlank's verbs. The answer is the rule
 # `.claude/dsl/variables.md` gives (what a part holds is what is made from its line on), and each
 # case names the numbers that rule gives.
+#
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or about
+# its handle.
 class TestSetupParts < Minitest::Test
   include RubyAnswers
 

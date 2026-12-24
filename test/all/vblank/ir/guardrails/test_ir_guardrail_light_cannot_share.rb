@@ -6,6 +6,9 @@ require "compiled_program"
 # A spotlight beside something that needs the same part of the display: a see-through
 # layer, a fade placed in the stack, a bitmap screen, or no frames to work the light out
 # before. Each is refused; a plain fade beside a light is not.
+#
+# The `var` lines in this file stay: `number: :mode` reads the number by the name it was declared
+# with.
 class TestIrGuardrailLightCannotShare < Minitest::Test
   include CompiledProgram
   Check = VBlank::IR::Guardrails::Checks::LightCannotShare

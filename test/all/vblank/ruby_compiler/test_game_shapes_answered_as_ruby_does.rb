@@ -32,6 +32,8 @@ end
 # A Struct a game freezes in setup.
 ShapesFrozenPoint = Struct.new(:x)
 
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or about
+# its handle.
 class TestGameShapesAnsweredAsRubyDoes < Minitest::Test
   include RubyAnswers
 

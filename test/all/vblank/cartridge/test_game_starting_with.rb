@@ -119,6 +119,7 @@ class TestGameStartingWith < Minitest::Test
           mode = :playing if waited == 2
         end
         scene :playing do
+          # `var`: declared inside a scene's body, and set once at power-on.
           hero_x = var :hero_x, 10
           hero_y = var :hero_y, 20
           clear_screen :black
@@ -148,7 +149,7 @@ class TestGameStartingWith < Minitest::Test
     game = VBlank.game("ROUTINE", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
       func :step do
-        steps = var :steps, 0
+        steps = var :steps, 0 # `var`: declared inside a routine's body
         steps += 1
       end
       game_loop { call :step }

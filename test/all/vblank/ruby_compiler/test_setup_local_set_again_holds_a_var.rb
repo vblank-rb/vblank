@@ -5,6 +5,9 @@ require "test_helper"
 # A local of setup that holds a `var` and is given a number or a worked-out number again
 # changes that variable, as plain Ruby assignment does in game code (`x = y`, `x += n`): the name
 # keeps holding the variable, and the variable keeps the new number.
+#
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or about
+# its handle.
 class TestSetupLocalSetAgainHoldsAVar < Minitest::Test
   private def reading(*names, &game)
     program = VBlank.game("REVAR", consoles: [game_console], &game).program(console: game_console)

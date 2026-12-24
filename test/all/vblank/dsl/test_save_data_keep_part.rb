@@ -211,8 +211,8 @@ class TestSaveDataKeepPart < Minitest::Test
         screen :tiled
         save_data(:game) { keep part: :plya }
         part :play
-        var :score, 0
-        game_loop { nil }
+        score = 0
+        game_loop { score += 1 }
       end
     end
 
@@ -225,7 +225,7 @@ class TestSaveDataKeepPart < Minitest::Test
       built do
         screen :tiled
         part :play
-        score = var :score, 0
+        score = 0
         part :settings
         save_data(:game) { keep part: :play }
         save_data(:scores) { keep score }

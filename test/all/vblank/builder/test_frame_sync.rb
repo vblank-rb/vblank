@@ -38,7 +38,7 @@ class TestFrameSync < Minitest::Test
   def test_a_game_loop_is_paced_once_per_frame_with_no_sync_written
     program, = build do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       game_loop { n += 1 }
     end
 
@@ -51,7 +51,7 @@ class TestFrameSync < Minitest::Test
   def test_a_hand_written_sync_does_not_double_the_pace
     program, err = build do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       game_loop do
         wait_vblank
         n += 1
@@ -77,7 +77,7 @@ class TestFrameSync < Minitest::Test
   def test_a_sync_inside_a_repeat_is_honoured
     passes, err = passes_in_long_run do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       game_loop do
         n += 1
         repeat(3) { wait_vblank }
@@ -91,7 +91,7 @@ class TestFrameSync < Minitest::Test
   def test_syncs_inside_nested_repeats_are_honoured
     passes, = passes_in_long_run do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       game_loop do
         n += 1
         repeat(2) { repeat(1) { wait_vblank } }
@@ -104,10 +104,11 @@ class TestFrameSync < Minitest::Test
   def test_a_sync_inside_an_if_is_honoured
     passes, = passes_in_long_run do
       screen :bitmap
-      n = var :n, 0
-      slow = var :slow, 1
+      n = 0
+      slow = 1
       game_loop do
         n += 1
+        slow += 1 if pressed(:a) # a write, so that slow is a number the game keeps
         wait_vblank if slow == 1
       end
     end
@@ -118,7 +119,7 @@ class TestFrameSync < Minitest::Test
   def test_a_sync_inside_every_is_honoured
     passes, = passes_in_long_run do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       game_loop do
         n += 1
         every(2) { wait_vblank }
@@ -132,7 +133,7 @@ class TestFrameSync < Minitest::Test
   def test_a_sync_inside_after_is_honoured
     passes, = passes_in_long_run do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       game_loop do
         n += 1
         after(2) { wait_vblank }
@@ -147,7 +148,7 @@ class TestFrameSync < Minitest::Test
   def test_a_sync_in_a_func_the_loop_calls_is_honoured
     passes, = passes_in_long_run do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       func(:pause) { wait_vblank }
       game_loop do
         n += 1
@@ -224,13 +225,14 @@ class TestFrameSync < Minitest::Test
   def test_a_sync_straight_in_a_scene_does_not_double_the_pace
     passes, err = passes_in_long_run do
       screen :bitmap
-      n = var :n, 0
-      state = var :state, 0
+      n = 0
+      state = 0
       scene :play do
         wait_vblank
         n += 1
       end
       game_loop do
+        state = 1 if pressed(:a) # a write, so that state is a number the game keeps
         case state
         when 0 then call :play
         end
@@ -244,13 +246,14 @@ class TestFrameSync < Minitest::Test
   def test_a_sync_inside_a_repeat_in_a_scene_is_honoured
     passes, = passes_in_long_run do
       screen :bitmap
-      n = var :n, 0
-      state = var :state, 0
+      n = 0
+      state = 0
       scene :play do
         n += 1
         repeat(2) { wait_vblank }
       end
       game_loop do
+        state = 1 if pressed(:a) # a write, so that state is a number the game keeps
         case state
         when 0 then call :play
         end
@@ -264,8 +267,8 @@ class TestFrameSync < Minitest::Test
   def test_a_sync_inside_a_repeat_moves_a_job_on_a_step
     program, = build do
       screen :bitmap
-      n = var :n, 0
-      steps = var :steps, 0
+      n = 0
+      steps = 0
       job = each_pass(:counting) { steps += 1 }
       job.start
       game_loop do
@@ -283,8 +286,8 @@ class TestFrameSync < Minitest::Test
   def test_a_while_that_waits_in_a_func_for_a_job_ends
     program, = build do
       screen :bitmap
-      n = var :n, 0
-      steps = var :steps, 0
+      n = 0
+      steps = 0
       func(:pause) { wait_vblank }
       job = each_pass(:closing) do |closing|
         steps += 1
@@ -307,8 +310,8 @@ class TestFrameSync < Minitest::Test
   def test_a_repeat_that_stops_when_a_job_has_ends
     program, = build do
       screen :bitmap
-      n = var :n, 0
-      steps = var :steps, 0
+      n = 0
+      steps = 0
       job = each_pass(:closing) do |closing|
         steps += 1
         closing.stop if steps == 4
@@ -370,7 +373,7 @@ class TestFrameSync < Minitest::Test
   def test_a_held_frame_in_once_a_frame_takes_one_frame
     passes, = passes_in_long_run do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       once_a_frame { hold_frame if n == 1 }
       game_loop { n += 1 }
     end
@@ -383,8 +386,8 @@ class TestFrameSync < Minitest::Test
   def test_a_sync_written_in_a_tick_handler_takes_its_frame
     program, err = build do
       screen :bitmap
-      n = var :n, 0
-      ended = var :ended, 0
+      n = 0
+      ended = 0
       timer(:beat, per_second: 15).on_tick do
         wait_vblank
         ended += 1
@@ -403,7 +406,7 @@ class TestFrameSync < Minitest::Test
   def test_a_sync_in_a_func_only_a_tick_handler_calls_is_left_out
     program, err = build do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       func(:pause) { wait_vblank }
       timer(:beat, per_second: 60).on_tick { call :pause }
       game_loop { n += 1 }
@@ -417,7 +420,7 @@ class TestFrameSync < Minitest::Test
   def test_a_sync_in_a_func_a_tick_handler_and_the_loop_call_is_left_out
     program, err = build do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       func(:pause) { wait_vblank }
       func(:between) { call :pause }
       timer(:beat, per_second: 60).on_tick { call :between }
@@ -437,7 +440,7 @@ class TestFrameSync < Minitest::Test
   def test_a_sync_in_a_func_called_every_pass_is_told_of
     passes, err = passes_in_long_run do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       func(:tick) do
         wait_vblank
         n += 1
@@ -452,7 +455,7 @@ class TestFrameSync < Minitest::Test
   def test_a_func_that_waits_some_of_the_time_is_not_told_of
     _, err = build do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       func(:held) { hold_frame }
       func(:tested) { wait_vblank if n == 9 }
       func(:repeated) { wait_vblank }
@@ -472,7 +475,7 @@ class TestFrameSync < Minitest::Test
   def test_manual_timing_leaves_the_developers_sync_in_charge
     program, err = build(frame_sync: :manual) do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       game_loop do
         wait_vblank
         n += 1
@@ -488,7 +491,7 @@ class TestFrameSync < Minitest::Test
   def test_manual_timing_without_a_sync_runs_unpaced
     program, = build(frame_sync: :manual) do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       game_loop { n += 1 }
     end
 
@@ -504,7 +507,7 @@ class TestFrameSync < Minitest::Test
   def test_a_repeat_inside_the_loop_is_not_frame_paced
     program, = build do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       game_loop { repeat(4) { n += 1 } }
     end
 
@@ -533,7 +536,7 @@ class TestFrameSync < Minitest::Test
   def test_the_missing_sync_warning_does_not_fire
     _program, err = build do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       game_loop { n += 1 }
     end
 

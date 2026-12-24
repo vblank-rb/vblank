@@ -46,6 +46,9 @@ end
 ProcPoint = Struct.new(:x, :y)
 
 # A Proc that setup made, called by per-frame code (RubyCompiler::Procs).
+#
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or about
+# its handle.
 class TestProcs < Minitest::Test
   include RubyAnswers
 
