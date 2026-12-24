@@ -71,12 +71,13 @@ module VBlank
             def emit_overlap(asm, memory)
               at = ->(name, size = 32) { X86.mem(nil, memory[name], size: size) }
               asm.label("rt_pixels_overlap")
-              asm.pop(:di) # where to come back to
+              back = asm.flat? ? :edi : :di # where to come back to: a call pushes it as wide as the code is
+              asm.pop(back)
               PLACES.first(6).each do |name|
                 asm.pop(:eax)
                 asm.mov(at.call(name), :eax)
               end
-              asm.push(:di)
+              asm.push(back)
               asm.push(:es)
               asm.mov_segment(:ax, :art)
               asm.mov(:es, :ax)
