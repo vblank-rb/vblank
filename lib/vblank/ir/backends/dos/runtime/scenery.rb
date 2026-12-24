@@ -110,15 +110,20 @@ module VBlank
             RUN_WORDS = ["rt scenery run list", "rt scenery run item", "rt scenery run byte", "rt scenery run pixels",
                          "rt scenery run mask", "rt scenery run left", "rt scenery run entry", "rt scenery run header"].freeze
 
-            # A background's place in the data segment: its scroll, whether it shows from its corner, the place the
-            # view was last built showing it from, and whether it has been put up; for a status bar, whether it covers
-            # the sprites (Reference @bar_covers); and whether it is held to a box (`box_background`), and the box,
-            # its left, top, right and bottom, kept to the screen (Reference#screen_box).
+            # A background's place in the data segment: its scroll, whether it shows from its
+            # corner, the place the view was last built showing it from, and whether it has been put
+            # up; for a status bar, whether it covers the sprites (Reference @bar_covers); and
+            # whether it is held to a box (`box_background`), and the box, its left, top, right and
+            # bottom, kept to the screen (Reference#screen_box).
             #
             # A STATUS BAR'S TOP is kept as its scroll: it is shown from the map's top-left corner, that many rows down
             # the screen, so its scroll is nought across and its top less than nought down (`place_bar`), and it is
             # placed, shown from its corner and built into the view as a scroll is.
             STATE_BYTES = 68
+            # The backgrounds the view holds (#emit_unless_showing): +scene_at+ is where the number
+            # of the scene up is kept, or nil in a game with no scenes, and +up_only+ whether only
+            # those put up are held.
+            Showing = Data.define(:scene_at, :up_only)
             SCROLL_X = 0
             SCROLL_Y = 4
             FROM_CORNER = 8
@@ -262,21 +267,25 @@ module VBlank
             # places of the records of the backgrounds at that level, in the order they are drawn, and whether a sprite
             # can be at that level and is drawn into the view (Sprites::LEVELS). +backgrounds+ is how many there are.
             # +cells+, +held+ and +maps+ say whether the game changes a cell, holds a change for the frame's end, or
-            # shows another map. +bars+ is the record of each status bar, and +alone+ each background shown alone above
-            # its row, as [its record, its row, whether it keeps the sprites out too]. +live_bends+ is the game's routine
-            # that works its bends out as the view is built before its first wait, or nil. +turned+ is each background that
-            # can turn, as a Turned. +scene_at+ is where the number of the scene up is kept, in a game with scenes. +crosses+
-            # is whether the game shows both kinds of screen.
-            def emit(asm, memory, levels:, backgrounds:, cells: false, held: false, maps: false, runs: false, bars: [], alone: [],
-                     live_bends: nil, turned: [], scene_at: nil, crosses: false, tiles_at: nil)
+            # shows another map. +bars+ is the record of each status bar, and +alone+ each
+            # background shown alone above its row, as [its record, its row, whether it keeps the
+            # sprites out too]. +live_bends+ is the game's routine that works its bends out as the
+            # view is built before its first wait, or nil. +turned+ is each background that can
+            # turn, as a Turned. +scene_at+ is where the number of the scene up is kept, in a game
+            # with scenes. +crosses+ is whether the game shows both kinds of screen, and +up_only+
+            # whether it shows a screen of tiles, where the view holds only the backgrounds put up.
+            def emit(asm, memory, levels:, backgrounds:, cells: false, held: false, maps: false,
+                     runs: false, bars: [], alone: [], live_bends: nil, turned: [], scene_at: nil,
+                     crosses: false, up_only: false, tiles_at: nil)
+              showing = Showing.new(scene_at: scene_at, up_only: up_only)
               emit_requests(asm, memory, backgrounds, held: held, crosses: crosses)
               emit_paint_run(asm, memory, tiles_at) if runs
               emit_set_cell(asm, memory) if cells
               emit_held(asm, memory) if held
               emit_show_map(asm, memory) if maps
               emit_backdrop(asm, memory)
-              emit_view(asm, memory, levels, backgrounds, bars, alone, live_bends, scene_at)
-              emit_clipped_window(asm, memory, scene_at)
+              emit_view(asm, memory, levels, backgrounds, bars, alone, live_bends, showing)
+              emit_clipped_window(asm, memory, showing)
               emit_blocked_window(asm, memory) if blocks?(memory)
               emit_wipe(asm, memory)
               turned.each { |background| emit_turned_window(asm, memory, background) }
@@ -690,7 +699,7 @@ module VBlank
             # backdrop and where each background shows from, so where the picture is still the view last built
             # (BUILT) and none of those has changed, building it again would make the same picture, and is left.
             # Placing sprites that are drawn into the view builds it again (rt_scenery_rebuild).
-            def emit_view(asm, memory, levels, backgrounds, bars, alone, live_bends, scene_at = nil)
+            def emit_view(asm, memory, levels, backgrounds, bars, alone, live_bends, showing)
               asm.label("rt_scenery_view")
               asm.cmp(at(memory, BUILT), 0)
               asm.je("rt_scenery_view_build")
@@ -731,8 +740,8 @@ module VBlank
               asm.push(:gs)
               asm.mov_segment(:ax, :art)
               asm.mov(:gs, :ax)
-              emit_view_bar(asm, memory, bars, scene_at)
-              emit_view_alone(asm, memory, alone, scene_at)
+              emit_view_bar(asm, memory, bars, showing)
+              emit_view_alone(asm, memory, alone, showing)
               levels.each_with_index do |(records, sprites), level|
                 records.each do |record|
                   asm.mov(:si, record)
@@ -743,25 +752,32 @@ module VBlank
                 asm.mov(:al, level)
                 asm.call("rt_sprites_at_level")
               end
-              emit_view_over_sprites(asm, memory, bars, alone, scene_at)
+              emit_view_over_sprites(asm, memory, bars, alone, showing)
               asm.pop(:gs)
               asm.ret
             end
 
-            # To +label+ unless the background whose record SI is at (GS at the art) is showing: one every screen shows,
-            # or a scene's own while that scene is up (SceneHandover#showing), whether or not it has been put up yet, as
-            # the interpreter paints it. Changes EAX.
-            def emit_unless_showing(asm, scene_at, label)
-              return unless scene_at
+            # To +label+ unless the background whose record SI is at (GS at the art) is on the
+            # screen (Reference#scenery_up): one every screen shows, or a scene's own while that
+            # scene is up (SceneHandover#showing), and on a screen of tiles one that has been put
+            # up. A status bar shown before its own line runs is put up beside the others
+            # (Lowering::Scenery#emit_bar_beside). Changes EAX and BX.
+            def emit_unless_showing(asm, showing, label)
+              if showing.up_only
+                asm.mov(:bx, X86.mem(:si, field(:state), seg: :gs, size: 16))
+                asm.cmp(X86.mem(:bx, SHOWN, size: 32), 0)
+                asm.je(label)
+              end
+              return unless showing.scene_at
 
-              showing = "#{label}_showing"
+              shown = "#{label}_showing"
               asm.movzx(:eax, X86.mem(:si, field(:scene), seg: :gs, size: 16))
               asm.test(:eax, :eax)
-              asm.je(showing)
+              asm.je(shown)
               asm.dec(:eax)
-              asm.cmp(:eax, X86.mem(nil, scene_at, size: 32))
+              asm.cmp(:eax, X86.mem(nil, showing.scene_at, size: 32))
               asm.jne(label)
-              asm.label(showing)
+              asm.label(shown)
             end
 
             # rt_scenery_wipe: the picture the backdrop again, every row marked, and no longer the view as built, as a
@@ -784,14 +800,14 @@ module VBlank
             # A status bar first (Reference#repaint_view): the one showing, from its top to the screen's bottom, and
             # the rows above its top are where the backgrounds are seen. Its top is where it was declared while it
             # shows from its corner, and where it was last placed after.
-            def emit_view_bar(asm, memory, bars, scene_at = nil)
+            def emit_view_bar(asm, memory, bars, showing)
               asm.mov(at(memory, SCENERY_ROWS), memory.screen.height)
               asm.mov(at(memory, BAR_RECORD, 16), 0)
               bars.each_with_index do |record, nth|
                 down = "rt_scenery_view_bar_#{nth}_down"
                 asm.mov(:si, record)
                 asm.mov(:bx, X86.mem(:si, field(:state), seg: :gs, size: 16))
-                emit_unless_showing(asm, scene_at, down)
+                emit_unless_showing(asm, showing, down)
                 emit_bar_top(asm, "rt_scenery_view_bar_#{nth}")
                 asm.mov(at(memory, SCENERY_ROWS), :eax)
                 asm.mov(at(memory, BAR_RECORD, 16), :si)
@@ -812,12 +828,12 @@ module VBlank
             end
 
             # The row of a background shown alone above its row, if one is up: the others are seen only below it.
-            def emit_view_alone(asm, memory, alone, scene_at = nil)
+            def emit_view_alone(asm, memory, alone, showing)
               asm.mov(at(memory, ALONE_ROW), 0)
               alone.each_with_index do |(record, row, _without_sprites), nth|
                 down = "rt_scenery_view_alone_#{nth}_down"
                 asm.mov(:si, record)
-                emit_unless_showing(asm, scene_at, down)
+                emit_unless_showing(asm, showing, down)
                 asm.cmp(at(memory, ALONE_ROW), 0)
                 asm.jne(down) # the first one up, as the interpreter finds it
                 asm.mov(at(memory, ALONE_ROW), row)
@@ -829,7 +845,7 @@ module VBlank
             # Over the sprites drawn into the view: a status bar that covers them, its rows from the backdrop up again
             # (Reference#paint_bar_over_sprites), and a background shown alone without them, its rows above its row
             # (Reference#paint_held_over_sprites).
-            def emit_view_over_sprites(asm, memory, bars, alone, scene_at = nil)
+            def emit_view_over_sprites(asm, memory, bars, alone, showing)
               unless bars.empty?
                 asm.mov(:si, at(memory, BAR_RECORD, 16))
                 asm.test(:si, :si)
@@ -848,7 +864,7 @@ module VBlank
 
                 down = "rt_scenery_view_held_#{nth}_down"
                 asm.mov(:si, record)
-                emit_unless_showing(asm, scene_at, down)
+                emit_unless_showing(asm, showing, down)
                 asm.mov(:eax, at(memory, SCENERY_ROWS))
                 asm.cmp(:eax, row)
                 asm.jle("rt_scenery_view_held_#{nth}_rows")
@@ -889,10 +905,10 @@ module VBlank
             # part of the screen it is seen in (CLIP_LEFT and the rest), or not at all where that is nothing: the rows
             # above a status bar's top, and above its own row where it is held above one; below the row of another
             # shown alone above its row; and inside its box, where it is held to one.
-            def emit_clipped_window(asm, memory, scene_at = nil)
+            def emit_clipped_window(asm, memory, showing)
               clip = ->(name) { at(memory, name) }
               asm.label("rt_scenery_clipped_window")
-              emit_unless_showing(asm, scene_at, "rt_scenery_clipped_nothing")
+              emit_unless_showing(asm, showing, "rt_scenery_clipped_nothing")
               asm.mov(:bx, X86.mem(:si, field(:state), seg: :gs, size: 16))
               asm.mov(:eax, clip.call(SCENERY_ROWS))
               emit_clip_rows(asm, memory, 0, :eax)

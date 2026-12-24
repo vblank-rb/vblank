@@ -13,6 +13,7 @@ static int32_t background_field(int32_t background, int32_t field) {
 }
 
 static int32_t showing(int32_t background);
+static int32_t scenery_up(int32_t background);
 static int32_t bar_showing(void);
 static int32_t row_held_alone_by_another(int32_t background);
 static void repaint_marked_cells(void);
@@ -419,6 +420,21 @@ static int32_t showing(int32_t background) {
   return scene == RG_EVERY_SCENE || scene == current_scene;
 }
 
+/* Whether +background+ is among those put up. */
+static int32_t put_up(int32_t background) {
+  for (int32_t i = 0; i < shown_count; i++)
+    if (shown_backgrounds[i] == background) return 1;
+  return 0;
+}
+
+/* Reference#scenery_up: whether +background+ is showing and is on the screen as the view is
+ * built: put up, or the status bar that goes up beside the first one put up. */
+static int32_t scenery_up(int32_t background) {
+  if (!showing(background)) return 0;
+  if (painted_screen() || put_up(background)) return 1;
+  return shown_count > 0 && background == rg_game_picture_sizes[RG_SIZE_EARLY_BAR];
+}
+
 /* Reference#exec_scroll_background. The interpreter builds the view again every time; this builds
  * it again only when the scroll the picture shows is not the one it was built with, so a frame
  * that sets the same scroll again costs nothing. What the picture shows is what scroll_shown
@@ -481,7 +497,7 @@ static int32_t bar_top_shown(int32_t bar) {
 /* Reference#bar_showing: the status bar on screen, or -1. */
 static int32_t bar_showing(void) {
   for (int32_t bg = 0; bg < rg_game_picture_sizes[RG_SIZE_BACKGROUNDS]; bg++)
-    if (showing(bg) && background_field(bg, RG_BG_BAR_TOP) != RG_NOT_A_BAR) return bg;
+    if (scenery_up(bg) && background_field(bg, RG_BG_BAR_TOP) != RG_NOT_A_BAR) return bg;
   return -1;
 }
 
@@ -502,7 +518,7 @@ static int64_t rows_shown_of(int32_t background) {
  * where +background+ is another, or RG_NOT_A_BAR. */
 static int32_t row_held_alone_by_another(int32_t background) {
   for (int32_t bg = 0; bg < rg_game_picture_sizes[RG_SIZE_BACKGROUNDS]; bg++)
-    if (bg != background && showing(bg) && background_field(bg, RG_BG_ALONE)) return background_field(bg, RG_BG_ABOVE_ROW);
+    if (bg != background && scenery_up(bg) && background_field(bg, RG_BG_ALONE)) return background_field(bg, RG_BG_ABOVE_ROW);
   return RG_NOT_A_BAR;
 }
 
@@ -960,7 +976,7 @@ static void rg_tiled_repaint_began(void) {
 
 static void rg_tiled_paint_level(int32_t level) {
   for (int32_t bg = 0; bg < rg_game_picture_sizes[RG_SIZE_BACKGROUNDS]; bg++) {
-    if (!showing(bg) || background_field(bg, RG_BG_LEVEL) != level) continue;
+    if (!scenery_up(bg) || background_field(bg, RG_BG_LEVEL) != level) continue;
     blend_as_background(bg);
     paint_scenery(bg);
   }
@@ -986,22 +1002,14 @@ static void paint_bar_over_sprites(int32_t bar) {
   paint_status_bar(bar);
 }
 
-/* Whether +background+ is among those put up. */
-static int32_t put_up(int32_t background) {
-  for (int32_t i = 0; i < shown_count; i++)
-    if (shown_backgrounds[i] == background) return 1;
-  return 0;
-}
-
 /* Reference#paint_cells_in_front: once every level is painted, each background's cells whose tiles
  * are in front of the sprites painted again, level by level, so their drawn pixels are over every
- * sprite. With +put_up_only+, those of the backgrounds put up. */
-static void paint_cells_in_front(int32_t put_up_only) {
+ * sprite. */
+static void paint_cells_in_front(void) {
   for (int32_t level = 0, levels = rg_game_picture_sizes[RG_SIZE_DEPTHS]; level < levels; level++)
     for (int32_t bg = 0; bg < rg_game_picture_sizes[RG_SIZE_BACKGROUNDS]; bg++) {
       int32_t front = background_field(bg, RG_BG_FRONT);
-      if (front == RG_NOT_IN_FRONT || !showing(bg) || background_field(bg, RG_BG_LEVEL) != level) continue;
-      if (put_up_only && !put_up(bg)) continue;
+      if (front == RG_NOT_IN_FRONT || !scenery_up(bg) || background_field(bg, RG_BG_LEVEL) != level) continue;
       blend_as_background(bg);
       tiles_painted_only = rg_game_tiles_in_front + front;
       paint_scenery(bg);
@@ -1012,7 +1020,7 @@ static void paint_cells_in_front(int32_t put_up_only) {
 /* Reference#repaint_marked_cells */
 static void repaint_marked_cells(void) {
   if (painted_screen()) return;
-  paint_cells_in_front(1);
+  paint_cells_in_front();
   mix_nothing();
   fade_nothing();
 }
@@ -1021,19 +1029,19 @@ static void repaint_marked_cells(void) {
 static void rg_tiled_repaint_ending(void) {
   int32_t bar = bar_in_rebuild;
   bar_in_rebuild = -1;
-  paint_cells_in_front(0);
+  paint_cells_in_front();
   if (bar >= 0 && bar_covers[keeper_of(bar)]) paint_bar_over_sprites(bar);
   for (int32_t bg = 0; bg < rg_game_picture_sizes[RG_SIZE_BACKGROUNDS]; bg++)
-    if (showing(bg) && background_field(bg, RG_BG_ALONE) == RG_SHOWN_WITHOUT_SPRITES) {
+    if (scenery_up(bg) && background_field(bg, RG_BG_ALONE) == RG_SHOWN_WITHOUT_SPRITES) {
       paint_held_over_sprites(bg);
       return;
     }
 }
 
-/* Reference#scene_framebuffer: every background showing, stamped. */
+/* Reference#scene_framebuffer: every background up, stamped. */
 static void rg_tiled_stamp_scenery(void) {
   for (int32_t bg = 0; bg < rg_game_picture_sizes[RG_SIZE_BACKGROUNDS]; bg++)
-    if (showing(bg)) rg_background_stamp(bg);
+    if (scenery_up(bg)) rg_background_stamp(bg);
 }
 
 static int32_t rg_tiled_scenery_up(void) { return shown_count > 0; }

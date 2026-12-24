@@ -2144,6 +2144,18 @@ module VBlank
           @handover.showing(@scene)
         end
 
+        # Of the scenery #showing_scenery names, what is on the screen as the view is built. On a
+        # screen of tiles a background is a layer the console switches on as its line runs, so one
+        # whose line has not run is not there to see. A status bar whose line is in a routine or the
+        # game loop goes up beside the first background put up (IR::SceneHandover#bar_shown_early).
+        # A painted screen is one picture, built again with all of it.
+        def scenery_up
+          return showing_scenery if painted_screen?
+
+          early = @handover.bar_shown_early unless @bg_shown.empty?
+          showing_scenery.select { |bg| bg.equal?(early) || @bg_shown.include?(bg) }
+        end
+
         # Put a different tile in one cell. The map a background was declared with is the
         # program and never changes; what changes is this run's own copy of it, made the
         # first time a cell of that background is written and read by everything that
@@ -2524,7 +2536,7 @@ module VBlank
         end
 
         # The status bar on screen now, or nil. The build lets one show at a time.
-        def bar_showing = showing_scenery.find(&:bar?)
+        def bar_showing = scenery_up.find(&:bar?)
 
         # How many rows from the top the backgrounds under a status bar are seen in: down to the
         # bar's top, or the whole screen while no bar shows.
@@ -2973,7 +2985,7 @@ module VBlank
             # Scenery first, then the objects that share this level — an object is drawn
             # over the scenery it sits with, which is what lets a picture put scenery in
             # front of one object and behind another.
-            showing_scenery.each do |bg|
+            scenery_up.each do |bg|
               next if bg.bar? || levels.of_scenery(bg) != level
 
               set_blend_for(bg.name, kept)
@@ -2988,7 +3000,7 @@ module VBlank
           end
           paint_cells_in_front(levels, kept)
           paint_bar_over_sprites(bar, kept) if bar && @bar_covers[bar.name]
-          held = showing_scenery.find(&:hides_sprites)
+          held = scenery_up.find(&:hides_sprites)
           paint_held_over_sprites(held, kept) if held
           paint_sprites_in_front(kept)
           @screen.set_paint_fade(nil, nil)
@@ -3002,7 +3014,7 @@ module VBlank
         # it: true on the Color, which shows one background. A console that stacked a second one under it
         # would have this paint it over that one's pixels, so it must be given a place of its own first.
         def paint_first_colors_under_sprites(kept)
-          showing_scenery.each do |bg|
+          scenery_up.each do |bg|
             next if bg.bar? || !bg.first_color_solid
 
             set_blend_for(bg.name, kept)
@@ -3025,9 +3037,9 @@ module VBlank
         # priority bit in each cell draws (the Genesis: the planes' marked cells over every sprite
         # and every cell not marked, plane A's over plane B's), with every sprite in front of every
         # background, which is the only stack such a console's build draws.
-        def paint_cells_in_front(levels, kept, of: showing_scenery)
+        def paint_cells_in_front(levels, kept)
           (0...levels.count).each do |level|
-            of.each do |bg|
+            scenery_up.each do |bg|
               next if bg.bar? || levels.of_scenery(bg) != level || bg.in_front.nil? || bg.in_front.empty?
 
               set_blend_for(bg.name, kept)
@@ -3048,8 +3060,7 @@ module VBlank
         def repaint_marked_cells
           return if painted_screen? || @bg_shown.none?(&:cells_in_front?)
 
-          up = showing_scenery.select { |bg| @bg_shown.include?(bg) }
-          paint_cells_in_front(@picture.depths, nil, of: up)
+          paint_cells_in_front(@picture.depths, nil)
           @screen.set_paint_see_through(nil)
         end
 
@@ -3259,7 +3270,7 @@ module VBlank
         # to a box, which is how a display that switches layers line by line shows it. The row, where
         # such a background is up and +bg+ is another, or nil.
         def row_held_alone_by_another(bg)
-          showing_scenery.find { |held| held.alone && !held.equal?(bg) }&.above_row
+          scenery_up.find { |held| held.alone && !held.equal?(bg) }&.above_row
         end
 
         # A background held to a BOX, and the rule is the display's window: a switch for each pixel
@@ -3983,7 +3994,7 @@ module VBlank
         def scene_framebuffer
           @scene_fb ||= begin
             fb = framebuffer_like_screen(fill: @backdrop) # the backdrop the empty parts of the scene show
-            drawing_into(fb) { showing_scenery.each { |bg| stamp_background(bg) } }
+            drawing_into(fb) { scenery_up.each { |bg| stamp_background(bg) } }
             fb
           end
         end

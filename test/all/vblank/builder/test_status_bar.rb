@@ -177,6 +177,22 @@ class TestStatusBar < Minitest::Test
     assert_backends_agree(prog, frames: [1, 2], name: "BARLOOP")
   end
 
+  # A bar whose line is one of the program's own, reached some frames in, is not on the screen
+  # before then, in a game that builds its view again each pass as this one's scroll makes it.
+  def test_a_bar_declared_after_a_wait_does_not_show_before_its_line_runs
+    prog = program do
+      StatusBarGames.draw_movable_bar_art(self)
+      field = background :field, tiles: :field_tiles, map: Array.new(32) { "#" * 32 }
+      3.times { wait_vblank }
+      status_bar :score, tiles: :bar_tiles, map: ["#" * 32, "#" * 32], top: screen_height - 16
+      game_loop { field.scroll_to 0, 0 }
+    end
+    bottom = screen_height - 4
+
+    [1, 2].each { |frames| assert_equal RED, picture(prog, frames).pixel(8, bottom), "frame #{frames}" }
+    assert_equal GREEN, picture(prog, 5).pixel(8, bottom), "the bar, once its line has run"
+  end
+
   # ...and a bar whose routine the loop first calls some passes in shows from the first frame too,
   # and stays as the routine puts it up.
   def test_a_bar_put_up_later_in_the_game_loop_shows_from_the_first_frame

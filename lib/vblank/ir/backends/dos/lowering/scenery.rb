@@ -115,7 +115,7 @@ module VBlank
                 live_bends: Scenery.bends_in(@program).empty? ? nil : "game bends live", turned: scenery_turned,
                 cells: scenery_kinds.include?(:set_tile), held: Scenery.holds_cells?(@program),
                 maps: scenery_kinds.include?(:show_map) || scenery_backgrounds.any? { |bg| put_back_on_arrival?(bg) },
-                scene_at: (place_of(@scene) if @scene), crosses: crosses_screens?,
+                scene_at: (place_of(@scene) if @scene), crosses: crosses_screens?, up_only: tiled_screen?,
                 runs: Scenery.paints_tiles?(@program), tiles_at: tiles_at }
             end
 

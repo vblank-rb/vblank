@@ -225,11 +225,18 @@ module VBlank
                      rebuilt_every_frame? ? 1 : 0, @see_through.size,
                      Modes.resolve(@program).crosses_display_systems? ? 1 : 0, Blocks.largest_for(@program.pixel_size || 1),
                      @tile_runs.size, @tile_runs.each_value.sum { |run| run_pixels(run) }, @images.size,
-                     sprites_over_picture? ? 1 : 0]),
+                     sprites_over_picture? ? 1 : 0, early_bar_entry]),
              runtime_array("always_up", "int32_t", @handover.always_up.scenery.map { |bg| entry_of(bg) }),
              runtime_array("sines", "int32_t", (0...450).map { |degrees| Affine.sine(degrees) }),
              runtime_array("turn_rules", "int32_t", [Build::SCALE_ONE, Affine::ONE_TH, Affine::MAX, Affine::MIN_SCALE]),
              runtime_array("border_pixels", "int16_t", border_pixels)]
+          end
+
+          # Which background is the status bar shown before its own line runs
+          # (IR::SceneHandover#bar_shown_early), or -1.
+          def early_bar_entry
+            bar = @handover.bar_shown_early
+            bar ? entry_of(bar) : -1
           end
 
           # The border round the game's screen, where the console shows that screen in the middle of a

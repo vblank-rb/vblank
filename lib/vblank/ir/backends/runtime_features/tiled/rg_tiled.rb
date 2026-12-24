@@ -402,6 +402,14 @@ def rg_showing?(background)
   scene == RG_EVERY_SCENE || scene == @rg_scene
 end
 
+# Reference#scenery_up (rg_tiled.c)
+def rg_scenery_up?(background)
+  return false unless rg_showing?(background)
+  return true if rg_painted_screen? || @rg_shown_backgrounds.include?(background)
+
+  !@rg_shown_backgrounds.empty? && background == @rg_game_picture_sizes[RG_SIZE_EARLY_BAR]
+end
+
 # Reference#exec_scroll_background
 # The interpreter builds the view again every time; this builds it again only when the scroll the
 # picture shows is not the one it was built with, so a frame that sets the same scroll again costs
@@ -466,7 +474,7 @@ end
 
 # Reference#bar_showing: the status bar on screen, or nil.
 def rg_bar_showing
-  @rg_game_picture_sizes[RG_SIZE_BACKGROUNDS].times.find { |bg| rg_showing?(bg) && rg_bar?(bg) }
+  @rg_game_picture_sizes[RG_SIZE_BACKGROUNDS].times.find { |bg| rg_scenery_up?(bg) && rg_bar?(bg) }
 end
 
 # Reference#scenery_rows
@@ -488,7 +496,7 @@ def rg_held_above_row?(background) = rg_background_field(background, RG_BG_ABOVE
 # where +background+ is another, or nil.
 def rg_row_held_alone_by_another(background)
   alone = @rg_game_picture_sizes[RG_SIZE_BACKGROUNDS].times.find do |bg|
-    bg != background && rg_showing?(bg) && rg_background_field(bg, RG_BG_ALONE) != 0
+    bg != background && rg_scenery_up?(bg) && rg_background_field(bg, RG_BG_ALONE) != 0
   end
   alone && rg_background_field(alone, RG_BG_ABOVE_ROW)
 end
@@ -1166,7 +1174,7 @@ end
 
 def rg_tiled_paint_level(level)
   @rg_game_picture_sizes[RG_SIZE_BACKGROUNDS].times do |bg|
-    next if !rg_showing?(bg) || rg_background_field(bg, RG_BG_LEVEL) != level
+    next if !rg_scenery_up?(bg) || rg_background_field(bg, RG_BG_LEVEL) != level
 
     rg_blend_as_background(bg)
     rg_paint_scenery(bg)
@@ -1194,12 +1202,11 @@ def rg_paint_bar_over_sprites(bar)
 end
 
 # Reference#paint_cells_in_front (rg_tiled.c)
-def rg_paint_cells_in_front(put_up_only)
+def rg_paint_cells_in_front
   @rg_game_picture_sizes[RG_SIZE_DEPTHS].times do |level|
     @rg_game_picture_sizes[RG_SIZE_BACKGROUNDS].times do |bg|
       front = rg_background_field(bg, RG_BG_FRONT)
-      next if front == RG_NOT_IN_FRONT || !rg_showing?(bg) || rg_background_field(bg, RG_BG_LEVEL) != level
-      next if put_up_only && !@rg_shown_backgrounds.include?(bg)
+      next if front == RG_NOT_IN_FRONT || !rg_scenery_up?(bg) || rg_background_field(bg, RG_BG_LEVEL) != level
 
       rg_blend_as_background(bg)
       @rg_tiles_painted_only = front
@@ -1213,7 +1220,7 @@ end
 def rg_repaint_marked_cells
   return if rg_painted_screen?
 
-  rg_paint_cells_in_front(true)
+  rg_paint_cells_in_front
   rg_mix_nothing
   rg_fade_nothing
 end
@@ -1222,17 +1229,17 @@ end
 def rg_tiled_repaint_ending
   bar = @rg_bar_in_rebuild
   @rg_bar_in_rebuild = nil
-  rg_paint_cells_in_front(false)
+  rg_paint_cells_in_front
   rg_paint_bar_over_sprites(bar) if bar && @rg_bar_covers[rg_keeper_of(bar)]
   held = @rg_game_picture_sizes[RG_SIZE_BACKGROUNDS].times.find do |bg|
-    rg_showing?(bg) && rg_background_field(bg, RG_BG_ALONE) == RG_SHOWN_WITHOUT_SPRITES
+    rg_scenery_up?(bg) && rg_background_field(bg, RG_BG_ALONE) == RG_SHOWN_WITHOUT_SPRITES
   end
   rg_paint_held_over_sprites(held) if held
 end
 
 # Reference#scene_framebuffer: every background showing, stamped.
 def rg_tiled_stamp_scenery
-  @rg_game_picture_sizes[RG_SIZE_BACKGROUNDS].times { |bg| rg_background_stamp(bg) if rg_showing?(bg) }
+  @rg_game_picture_sizes[RG_SIZE_BACKGROUNDS].times { |bg| rg_background_stamp(bg) if rg_scenery_up?(bg) }
 end
 
 def rg_tiled_scenery_up = !@rg_shown_backgrounds.empty?

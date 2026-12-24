@@ -76,6 +76,7 @@ RG_SIZE_RUNS = 7
 RG_SIZE_RUN_PIXELS = 8
 RG_SIZE_IMAGES = 9
 RG_SIZE_SPRITES_OVER_PICTURE = 10
+RG_SIZE_EARLY_BAR = 11
 
 RG_NOBODY_ASKED = -1
 RG_NO_CELL = -1        # A cell of a saved patch that hung off the picture

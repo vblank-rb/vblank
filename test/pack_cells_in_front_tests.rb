@@ -50,6 +50,11 @@ module PackCellsInFrontGames
   # is in front is over the cells in front as well.
   HAND_COLOR = MadeUpOriginalLayouts::PALETTE[14]
 
+  # The frames a game waits before it puts up a second background, and the row of cells the second
+  # one of #front_game's `patch_after:` is on, well below the sprite.
+  LATE_PASS = 4
+  PATCH_ROW = 10
+
   # A second area, for a background walking between areas: the same cells, each mark the other way.
   FAR_CELLS = CELLS.map { |tile, front| [tile, !front] }.freeze
   # The passes the walking game (#front_areas_game_and_file) writes WRITTEN in the first area on,
@@ -162,7 +167,7 @@ module PackCellsInFrontGames
   # (POINTER_PLACES) is over the walker. Hands back the program and the pack file the build made
   # (nil with the pack left out).
   private def front_game_and_file(folder, map: :console, cells_in_front: true, written: false, pointer: false,
-                                  options: VBlank::Cartridge::Options.new)
+                                  patch_after: nil, options: VBlank::Cartridge::Options.new)
     from = front_original(folder)
     tile, front = WRITTEN
     word = map == :console ? GENESIS_FRONT_CELL.(tile, front) : VBlank::Original::MapCell.number(tile: tile, in_front: front)
@@ -194,6 +199,12 @@ module PackCellsInFrontGames
       end
       image :walker, width: SPRITE_SIDE, height: SPRITE_SIDE, data: Array.new(SPRITE_SIDE * SPRITE_SIDE, SPRITE_COLOR)
       sprite :walker, at: SPRITE_AT
+      if patch_after
+        image(:brick, "#" => :red) { "########\n" * 8 }
+        tiles :bricks, "#" => :brick
+        patch_after.times { wait_vblank }
+        background :patch, tiles: :bricks, map: Array.new(PATCH_ROW, "  ") + ["##"]
+      end
       passes = var :passes, 0
       game_loop do
         machine.set_cell WRITTEN_AT % ACROSS, WRITTEN_AT / ACROSS, word if written && passes == WRITTEN_PASS
@@ -407,7 +418,7 @@ end
 # background over the first (the Color shows one): a plain background declared after the marked
 # one covers its other cells and not those in front.
 module PackCellsInFrontUnderABackgroundTests
-  include PackCellsInFrontGames
+  include PackCellsInFrontFieldGames
 
   def test_cells_in_front_stay_over_a_background_declared_after_theirs
     Dir.mktmpdir do |folder|
@@ -445,6 +456,33 @@ module PackCellsInFrontUnderABackgroundTests
     end
   end
 
+  def test_a_later_backgrounds_marked_cells_do_not_show_before_it_is_put_up
+    Dir.mktmpdir do |folder|
+      program, behind, later = later_marked_game(folder)
+      [1, 2, 3, 7].each do |frames|
+        screen = game_player.run(program, frames: frames).screen
+        wanted = later_marked_pixels(behind, later, both: frames > LATE_PASS)
+
+        assert_equal wanted, shown_pixels(screen, wanted), "frame #{frames}"
+      end
+    end
+  end
+
+  # A sprite that moves leaves behind what was up when it was there, and nothing of a background
+  # put up since.
+  def test_a_moving_sprite_leaves_nothing_of_a_background_not_put_up_yet
+    program = moving_sprite_game
+    red = VBlank::Graphics::Color.resolve(:red)
+
+    (1..3).each do |frames|
+      screen = game_player.run(program, frames: frames).screen
+      reds = (0...64).select { |x| screen.pixel(x, 3) == red }
+
+      assert_empty reds, "the top row at frame #{frames}"
+    end
+    assert_equal red, game_player.run(program, frames: 7).screen.pixel(100, 3), "the background, once put up"
+  end
+
   # A scene's status bar coming down puts the backgrounds every screen shows up again, and the
   # cells in front stay over the one declared after theirs.
   def test_cells_in_front_stay_over_a_later_background_after_a_scene_change
@@ -455,6 +493,62 @@ module PackCellsInFrontUnderABackgroundTests
 
       assert_equal wanted, shown_pixels(screen, wanted)
     end
+  end
+
+  # A scrolled-to-nowhere pair: a marked background of empty cells but one, well away from the
+  # sprite, and a later one of marked cells over the sprite, put up LATE_PASS frames in.
+  private def later_marked_game(folder)
+    behind = Array.new(32 * 32) { [0, false] }
+    behind[(5 * 32) + 10] = [3, true]
+    later = Array.new(32 * 32) { [0, false] }
+    [0, 1, 32, 33].each { |at| later[at] = [3, true] }
+    program = field_game(folder, [behind, later]) do |pack|
+      background :behind, tiles: pack[:video], map: pack[:map0], colors: pack[:palette], across: 32,
+                          cells_in_front: true
+      image :walker, width: SPRITE_SIDE, height: SPRITE_SIDE, data: Array.new(SPRITE_SIDE * SPRITE_SIDE, SPRITE_COLOR)
+      sprite :walker, at: SPRITE_AT
+      LATE_PASS.times { wait_vblank }
+      background :later, tiles: pack[:video], map: pack[:map1], colors: pack[:palette], across: 32,
+                         cells_in_front: true
+      game_loop { wait_vblank }
+    end
+    [program, behind, later]
+  end
+
+  # The pixels of the top left of the screen for the two maps of #later_marked_game, the later one
+  # counted only with +both+: a marked cell's drawn pixel over the sprite, the sprite, or nothing.
+  private def later_marked_pixels(behind, later, both:)
+    left, top = SPRITE_AT
+    (0...48).flat_map do |y|
+      (0...96).map do |x|
+        drawn = [(later if both), behind].compact.filter_map { |cells| map_pixel(cells, 32, x, y).first }.first
+        under = x.between?(left, left + SPRITE_SIDE - 1) && y.between?(top, top + SPRITE_SIDE - 1)
+        [[x, y], drawn || (under ? SPRITE_COLOR : 0)]
+      end
+    end.to_h
+  end
+
+  # A sprite that moves a cell a frame along the top row, and a background over that row put up
+  # LATE_PASS frames in. No background scrolls or marks a cell, so the sprite is drawn over a kept
+  # picture of the backgrounds.
+  private def moving_sprite_game
+    b = VBlank::Builder.new
+    b.instance_eval do
+      screen :tiled
+      image(:brick, "#" => :red) { "########\n" * 8 }
+      image(:ball, "#" => :white) { "########\n" * 8 }
+      tiles :bricks, "#" => :brick
+      background :floor, tiles: :bricks, map: Array.new(10, "  ") + ["##"]
+      ball = sprite :ball, at: [0, 0]
+      LATE_PASS.times do |pass|
+        wait_vblank
+        ball.x = 8 * (pass + 1)
+      end
+      background :late, tiles: :bricks, map: ["#" * 32]
+      game_loop { wait_vblank }
+    end
+    b.finalize_program
+    b.program
   end
 
   # The made-up map with its cells in front and a background of red all over declared after it,
@@ -581,6 +675,20 @@ end
 # Played on each console whose build draws a sprite told `in_front: true` over the cells in front.
 module PackSpritesInFrontTests
   include PackCellsInFrontGames
+
+  # The sprite in front stays over the marked cells on the frame another background goes up, as on
+  # every frame, though the interpreter paints the marked cells again after that background.
+  def test_a_sprite_in_front_stays_over_the_cells_in_front_as_another_background_goes_up
+    Dir.mktmpdir do |folder|
+      program = front_game(folder, pointer: true, patch_after: LATE_PASS)
+      (1..6).each do |frames|
+        screen = game_player.run(program, frames: frames).screen
+        wanted = wanted_pixels(pointer: true)
+
+        assert_equal wanted, shown_pixels(screen, wanted), "frame #{frames}"
+      end
+    end
+  end
 
   # A sprite in front is drawn over the cells in front as well as over the walker, though it was
   # declared first; through its see-through places the walker shows, or the cell in front over it.
