@@ -236,8 +236,8 @@ class TestCommandLineFilm < Minitest::Test
 
       refute status.success?, out
       assert_includes out, "A film needs ImageMagick and ffmpeg."
-      assert_includes out, "brew install ffmpeg"
-      assert_includes out, "apt install imagemagick"
+      assert_includes out, VBlank::Messages::OutsideProgram::FFMPEG.how_to_get
+      assert_includes out, VBlank::Messages::OutsideProgram::IMAGEMAGICK.how_to_get
       refute_includes out, "THE GAME WAS BUILT"
       refute_path_exists File.join(dir, "build")
     end

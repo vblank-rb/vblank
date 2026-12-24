@@ -420,9 +420,7 @@ class TestFilm < Minitest::Test
                                                  search_path: only_imagemagick)
     end
     assert_match(/ffmpeg/, error.message)
-    assert_match(/brew install ffmpeg/, error.message)
-    assert_match(/apt install ffmpeg/, error.message)
-    assert_match(/winget install Gyan\.FFmpeg/, error.message)
+    assert_includes error.message, Film::FFMPEG.how_to_get
     refute_match(/ImageMagick/, error.message)
     refute opened, "no cartridge was opened"
   end
@@ -433,9 +431,8 @@ class TestFilm < Minitest::Test
                                                  search_path: Dir.mktmpdir("film-path", scratch))
     end
     assert_match(/ImageMagick and ffmpeg/, error.message)
-    assert_match(/brew install imagemagick/, error.message)
-    assert_match(/brew install ffmpeg/, error.message)
-    assert_match(/winget install ImageMagick\.ImageMagick/, error.message)
+    assert_includes error.message, Film::IMAGEMAGICK.how_to_get
+    assert_includes error.message, Film::FFMPEG.how_to_get
   end
 
   # Windows has a `convert.exe` of its own, which changes a disk's format: it is never ImageMagick.

@@ -63,7 +63,7 @@ class TestMissingPrograms < Minitest::Test
     each_command([%w[film game.rb]], working: %w[magick], broken: %w[ffmpeg]) do |words, out|
       assert_includes out, "A film needs ffmpeg.", words
       assert_includes out, "ffmpeg does not work: `ffmpeg -version` failed.", words
-      assert_includes out, "winget install Gyan.FFmpeg", words
+      assert_includes out, VBlank::Messages::OutsideProgram::FFMPEG.how_to_get, words
       refute_includes out, "ImageMagick", words
       refute_includes out, SHIM_REFUSAL, words
     end
@@ -127,7 +127,7 @@ class TestMissingPrograms < Minitest::Test
   private def assert_names_zig(out, words)
     assert_includes out, "zig 0.17", words
     assert_includes out, "mise use zig@0.17.0", words
-    assert_includes out, "winget install zig.zig", words
+    assert_includes out, VBlank::Messages::OutsideProgram::ZIG.how_to_get, words
   end
 
   # Run each of +commands+ (the words after `vblank`) in a folder whose game file cannot be read,

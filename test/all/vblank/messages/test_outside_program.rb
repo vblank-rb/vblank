@@ -25,6 +25,17 @@ class TestOutsideProgram < Minitest::Test
 
   OutsideProgram = VBlank::Messages::OutsideProgram
 
+  def test_the_way_to_install_is_mise_and_the_system_asked_about_alone
+    mise = "To install zig with mise, run `mise use zig@0.17.0` in the project's folder. "
+
+    assert_equal "#{mise}To install zig on a Mac, run `brew install zig`.", OutsideProgram::ZIG.how_to_get(:mac)
+    assert_equal "#{mise}To install zig on Linux, get it from https://ziglang.org/download/.",
+                 OutsideProgram::ZIG.how_to_get(:linux)
+    assert_equal "#{mise}To install zig on Windows, run `winget install zig.zig --version 0.17.1`.",
+                 OutsideProgram::ZIG.how_to_get(:windows)
+    assert_equal "To install ffmpeg on Linux, run `sudo apt install ffmpeg`.", OutsideProgram::FFMPEG.how_to_get(:linux)
+  end
+
   # "Run the command again" is about the command the person ran, so how to see the failure comes
   # before how to install.
   def test_how_to_see_why_comes_before_how_to_install

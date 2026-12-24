@@ -149,7 +149,7 @@ class TestImageImport < Minitest::Test
       adapter.rgb_pixels(TWO_BY_TWO, width: 2, height: 2)
     end
     assert_match(/imagemagick/i, err.message)
-    assert_match(/brew install|apt-get install/i, err.message)
+    assert_includes err.message, VBlank::Messages::OutsideProgram::IMAGEMAGICK.how_to_get
   end
 
   # Windows has a `convert.exe` of its own, which changes a disk's format: it is never ImageMagick.

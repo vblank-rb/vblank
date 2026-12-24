@@ -43,6 +43,12 @@ module VBlank
       # On Windows a program is a file with an ending (zig.exe). Read once as the file loads.
       ON_WINDOWS = Gem.win_platform?
 
+      # Which system this is, for how to install: :windows, :mac or :linux. Read once too.
+      SYSTEM = if ON_WINDOWS then :windows
+               elsif RUBY_PLATFORM.include?("darwin") then :mac
+               else :linux
+               end
+
       # The program in the folders of +search_path+ (a PATH's), asked its version.
       def find(search_path = ENV.fetch("PATH", ""))
         path = path_in(search_path) or return Found.new(self, nil, nil, :missing)
@@ -59,12 +65,15 @@ module VBlank
         raise Unusable, "#{found.complaint} #{needed}#{why} #{how_to_get} Then run the command again."
       end
 
-      # How to install it, a sentence for each way.
-      def how_to_get
+      # How to install it: with mise where it can, and on +system+ (:windows, :mac or :linux).
+      def how_to_get(system = SYSTEM)
+        on_system = case system
+                    when :windows then "on Windows, run `#{on_windows}`."
+                    when :mac then "on a Mac, run `#{on_mac}`."
+                    when :linux then "on Linux, #{on_linux}."
+                    end
         [("To install #{name} with mise, run `#{with_mise}` in the project's folder." if with_mise),
-         "To install #{name} on a Mac, run `#{on_mac}`.",
-         "To install #{name} on Linux, #{on_linux}.",
-         "To install #{name} on Windows, run `#{on_windows}`."].compact.join(" ")
+         "To install #{name} #{on_system}"].compact.join(" ")
       end
 
       # The path of the first of +commands+ in the folders of +search_path+, or nil.

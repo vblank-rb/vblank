@@ -164,7 +164,7 @@ class TestCommandLineFilmMistakes < Minitest::Test
         out, status = film_with_no_programs(dir, *words)
 
         refute status.success?, out
-        assert_includes out, "brew install ffmpeg", words.join(" ")
+        assert_includes out, VBlank::Messages::OutsideProgram::FFMPEG.how_to_get, words.join(" ")
         refute_includes out, "RAN", words.join(" ")
       end
     end

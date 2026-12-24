@@ -342,7 +342,7 @@ class TestCommandLineFilmFiles < Minitest::Test
       out, status = film_with_no_programs(dir, "walk")
 
       refute status.success?, out
-      assert_includes out, "brew install ffmpeg"
+      assert_includes out, VBlank::Messages::OutsideProgram::FFMPEG.how_to_get
       refute_includes out, "opened"
     end
   end
