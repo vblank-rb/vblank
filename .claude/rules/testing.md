@@ -104,6 +104,8 @@ again in another language is held to), `runtime_sounds.rb` (the sound such a run
 to, sample for sample against the native one's), `midpoint_circle.rb` (the answer key for a light's
 rows), `many_rooms_game.rb` (a scene of many rooms with sprite pictures grouped by room),
 `status_bar_games.rb` (small games with a status bar, for the verb's and its handle's tests),
+`set_search_path.rb` (run by path with `-r`, for a test that starts a Ruby with no program on its
+search path, never required),
 `closed_to_writes.rb` (a folder or a file closed to writes by the system's permissions, `icacls` on
 Windows where `chmod` does nothing to a folder, for the tests of a refusal to write),
 `sprite_box_fields.rb` (a sea with a moving hollow box sprite and a cell of rock, built for any console, for each console's test of a comparison's `ignoring_sprites:`),

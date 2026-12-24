@@ -230,9 +230,9 @@ class TestCommandLineFilm < Minitest::Test
   def test_a_missing_program_is_named_with_how_to_install_it_before_the_game_is_built
     with_game_and_scripts do |dir|
       File.write(File.join(dir, "shout.rb"), SHOUTING_GAME)
-      nothing_installed = { "PATH" => File.join(dir, "empty") }
+      nothing_installed = ruby_with_search_path(File.join(dir, "empty"))
 
-      out, status = Open3.capture2e(nothing_installed, RUBY, BIN, "film", "shout.rb", chdir: dir)
+      out, status = Open3.capture2e(*nothing_installed, BIN, "film", "shout.rb", chdir: dir)
 
       refute status.success?, out
       assert_includes out, "A film needs ImageMagick and ffmpeg."

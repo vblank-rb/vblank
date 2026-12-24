@@ -13,6 +13,7 @@ module CLIPlaying
   # built, which is not something a worker may touch — and these tests run in a pool.
   RUBY = RbConfig.ruby.freeze
   BIN = VBlank.root.join("bin/vblank").to_s.freeze
+  SET_SEARCH_PATH = VBlank.root.join("test/set_search_path.rb").to_s.freeze
 
   # A white box on a blue ground, that walks while RIGHT is down and keeps the furthest it
   # has been in save memory. Two settings make a second game of it that differs in one
@@ -73,6 +74,18 @@ module CLIPlaying
   RUBY
 
   LIB = VBlank.root.join("lib").to_s.freeze
+
+  # The environment and the first words of a command that starts a Ruby whose search path is
+  # +folder+ alone, as on a computer with none of the programs installed.
+  #
+  # On macOS and Linux that is the environment it starts with. A Ruby for Windows can need
+  # libraries from a folder on the search path to start at all, and that folder can hold the
+  # programs too, so there it starts as usual and sets its path before it runs the program.
+  private def ruby_with_search_path(folder)
+    return [{ "PATH" => folder }, RUBY] unless Gem.win_platform?
+
+    [{ "VBLANK_TEST_SEARCH_PATH" => folder }, RUBY, "-r", SET_SEARCH_PATH]
+  end
 
   # Run the command in +dir+, and hand back what it printed and how it ended.
   def cli(*args, dir:)

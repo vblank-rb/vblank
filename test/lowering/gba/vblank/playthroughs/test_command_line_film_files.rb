@@ -69,6 +69,12 @@ module FilmProjects
     Open3.capture2e(env, RUBY, BIN, "film", *args, chdir: dir)
   end
 
+  # film, run where no program is on the search path.
+  private def film_with_no_programs(dir, *args)
+    env, *ruby = ruby_with_search_path(File.join(dir, "empty"))
+    Open3.capture2e(env, *ruby, BIN, "film", *args, chdir: dir)
+  end
+
   private def assert_film(dir, *args, env: {})
     out, status = film(dir, *args, env: env)
     assert status.success?, "vblank film #{args.join(' ')}:\n#{out}"
@@ -333,7 +339,7 @@ class TestCommandLineFilmFiles < Minitest::Test
     film_project do |dir|
       write(dir, "films/walk.rb", "parts 1..2\nside(\"ours\") { raise \"opened\" }\n")
 
-      out, status = film(dir, "walk", env: { "PATH" => File.join(dir, "empty") })
+      out, status = film_with_no_programs(dir, "walk")
 
       refute status.success?, out
       assert_includes out, "brew install ffmpeg"

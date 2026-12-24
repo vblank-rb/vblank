@@ -161,7 +161,7 @@ class TestCommandLineFilmMistakes < Minitest::Test
       write(dir, "films/walk.rb", "raise \"THE FILM RAN\"\n")
 
       [["walk"], ["films/walk.rb"]].each do |words|
-        out, status = film(dir, *words, env: { "PATH" => File.join(dir, "empty") })
+        out, status = film_with_no_programs(dir, *words)
 
         refute status.success?, out
         assert_includes out, "brew install ffmpeg", words.join(" ")
