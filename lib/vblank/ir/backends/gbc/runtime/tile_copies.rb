@@ -6,8 +6,8 @@ module VBlank
       class GBC
         module Runtime
           # Tiles put into picture memory in the blank after a pass: the runs the game painted from
-          # lists and the groups of `tile_pictures` it showed (Lowering::TileRuns), by the console's
-          # own copy.
+          # lists and the groups of `tile_pictures` it showed (Lowering::TileRuns), then the sprite
+          # tiles it loaded (SpriteTileLoads), all by the console's own copy.
           #
           # ### Why each copy is looked at once it is made
           #
@@ -40,7 +40,8 @@ module VBlank
             RESUME_AT = 1   # Where the copy that missed is listed, a word; high byte 0 for none
             PARTS_IN = 3    # How many parts of it are in
             RUNS_OWED = 4   # Not nought once a run is owed its copy
-            STATE_BYTES = 5
+            RUNS_STATE_BYTES = 5
+            LOADS_STATE_BYTES = 4
 
             MISSED = 1 # A copy missed this blank
             AGAIN = 2  # The copies going on from the one that missed
@@ -54,22 +55,26 @@ module VBlank
 
             module_function
 
-            def reserve(memory) = memory.reserve(STATE, STATE_BYTES)
+            def reserve(memory, runs:, loads:)
+              return unless runs || loads
+
+              memory.reserve(STATE, runs ? RUNS_STATE_BYTES : LOADS_STATE_BYTES)
+            end
 
             def any?(memory) = memory.reserved?(STATE)
 
             # rt_tile_copies. In a game with nothing to copy it returns at once.
             # +runs+ are the game's painted runs and groups (Lowering::TileRuns#run_uploads).
             def emit(asm, memory, runs)
+              loads = SpriteTileLoads.any?(memory)
               asm.label("rt_tile_copies")
               return asm.ret unless any?(memory)
 
-              asm.load(:a, [memory[STATE] + RUNS_OWED])
-              asm.and_a(:a)
-              asm.ret(:z)
+              emit_return_unless_owed(asm, memory, runs, loads)
               asm.load_high(:a, Memory::CURRENT_BANK)
               asm.push(:af)
-              emit_runs(asm, memory, runs)
+              emit_runs(asm, memory, runs, loads) unless runs.empty?
+              emit_loads(asm, memory, after_runs: !runs.empty?) if loads
               asm.label("rt_tile_copies_out")
               asm.pop(:af)
               asm.load_high(Memory::CURRENT_BANK, :a)
@@ -80,7 +85,18 @@ module VBlank
               emit_missed(asm, memory)
               emit_resume(asm, memory)
               emit_copy(asm, memory)
-              emit_runs_table(asm, runs)
+              emit_runs_table(asm, runs) unless runs.empty?
+            end
+
+            # A game with one kind of copy alone asks for it before it keeps the bank in view. E =
+            # how many loads there are, in a game with only those.
+            def emit_return_unless_owed(asm, memory, runs, loads)
+              return if loads && !runs.empty?
+
+              asm.load(:a, [loads ? memory[SpriteTileLoads::QUEUE] : memory[STATE] + RUNS_OWED])
+              asm.and_a(:a)
+              asm.ret(:z)
+              asm.load(:e, :a) if loads
             end
 
             # The runs: numbers, not instructions, so a run of many tiles costs the part of the
@@ -97,8 +113,13 @@ module VBlank
             #
             # HL is where the table is read, and DE the run's flag, or with +held+ the byte after
             # it.
-            def emit_runs(asm, memory, runs)
+            def emit_runs(asm, memory, runs, loads)
               held = runs.first.held
+              if loads
+                asm.load(:a, [memory[STATE] + RUNS_OWED])
+                asm.and_a(:a)
+                asm.jump_relative(:z, "rt_tile_loads")
+              end
               asm.load(:hl, "rt_tile_runs_table")
               asm.label("rt_tile_runs_next")
               asm.load(:a, [:hli])
@@ -133,7 +154,7 @@ module VBlank
               asm.jump_relative("rt_tile_copies_missed")
               asm.label("rt_tile_runs_all_in") # A = 0
               asm.load([memory[STATE] + RUNS_OWED], :a)
-              asm.jump_relative("rt_tile_copies_out")
+              asm.jump_relative("rt_tile_copies_out") unless loads
             end
 
             # The run's stretches from HL, one after another, and past the end where one missed.
@@ -176,6 +197,42 @@ module VBlank
               asm.load_high(high, :a)
             end
 
+            # The loads the pass noted (SpriteTileLoads), in order: HL reads the queue, and E is how
+            # many are left. Where one missed, the count left is of it and those after it.
+            def emit_loads(asm, memory, after_runs:)
+              h = Console::GBCHardware
+              queue = memory[SpriteTileLoads::QUEUE]
+              if after_runs
+                asm.label("rt_tile_loads")
+                asm.load(:a, [queue])
+                asm.and_a(:a)
+                asm.jump_relative(:z, "rt_tile_copies_out")
+                asm.load(:e, :a)
+              end
+              asm.load(:hl, queue + 1)
+              emit_resume_call(asm, memory)
+              asm.label("rt_tile_loads_next")
+              asm.load(:a, [:hli])
+              asm.load_high(Memory::CURRENT_BANK, :a)
+              asm.select_rom_bank
+              asm.load(:a, [:hli])
+              asm.load_high(h::VBK, :a)
+              emit_place(asm, h::HDMA2, h::HDMA1)
+              emit_place(asm, h::HDMA4, h::HDMA3)
+              asm.load(:a, [:hli])
+              asm.load(:c, :a)
+              asm.call("rt_tiles_copy")
+              asm.jump_relative(:nz, "rt_tile_loads_missed")
+              asm.dec(:e)
+              asm.jump_relative(:nz, "rt_tile_loads_next")
+              asm.label("rt_tile_loads_missed")
+              asm.load(:a, :e) # nought once all are in, and the flags are left as they were
+              asm.load([queue], :a)
+              asm.jump_relative(:z, "rt_tile_copies_out")
+              asm.dec(:hl) # an entry is a byte longer than a stretch
+              asm.jump_relative("rt_tile_copies_missed")
+            end
+
             # The copy whose place in its list ends at HL missed, with B parts of it in.
             def emit_missed(asm, memory)
               asm.label("rt_tile_copies_missed")
@@ -194,7 +251,7 @@ module VBlank
               asm.jump_relative("rt_tile_copies_out")
             end
 
-            # B = 0 for a run tried from HL, or HL and B where the last blank left off.
+            # B = 0 for a list tried from HL, or HL and B where the last blank left off.
             def emit_resume_call(asm, memory)
               asm.load(:a, [memory[STATE] + RESUME_AT + 1])
               asm.load(:b, :a)

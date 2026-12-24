@@ -110,7 +110,7 @@ class TestGBCCopyCheckedAfter < Minitest::Test
     emit_jump_into_nops(asm)
     emit_check(asm)
     memory = GBC::Memory.new
-    GBC::Runtime::TileCopies.reserve(memory)
+    GBC::Runtime::TileCopies.reserve(memory, runs: false, loads: true)
     GBC::Runtime::TileCopies.emit_copy(asm, memory)
   end
 

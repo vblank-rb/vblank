@@ -51,9 +51,11 @@ module VBlank
 
           # How far the blank got with the tiles a pass changed (Runtime::TileCopies).
           def tile_copies(kinds)
-            return unless kinds.include?(:tile_run)
+            runs = kinds.include?(:tile_run)
+            loads = kinds.include?(:load_sprite_tiles)
+            return unless runs || loads
 
-            item("the tiles still to copy") { |memory| Runtime::TileCopies.reserve(memory) }
+            item("the tiles still to copy") { |memory| Runtime::TileCopies.reserve(memory, runs: runs, loads: loads) }
           end
 
           # The recordings' player (Clips#any?), and what the music player keeps beside it to put a

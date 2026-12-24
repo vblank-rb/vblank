@@ -1638,7 +1638,6 @@ module VBlank
               asm.load_high(h::LCDC, :a)
               asm.call("rt_bar_covers_first_row") if memory.reserved?(BAR_COVERS)
               asm.call("rt_tile_copies") # the tiles the pass changed
-              asm.call("rt_sprite_tile_loads") if SpriteTileLoads.any?(memory)
               # The cells a big map's view brought in (Runtime::BigMaps).
               asm.call("rt_big_view")
               # A grid being put up, and a painted screen's tiles: as much of each as the blank holds.
@@ -2031,7 +2030,7 @@ module VBlank
               asm.load(:b, 0)
               places = { CELLS => 1, FAR_CELLS => 4, Paint::LIST_DONE => 2, MAP_JOB => 1, BAR_JOB => 1,
                          PictureGroups::JOB => 3, SHADOW_DIRTY => SHADOW_DIRTY_BYTES + 1,
-                         TileCopies::STATE => TileCopies::RUNS_OWED }
+                         TileCopies::STATE => TileCopies::LOADS_STATE_BYTES }
               places.each do |name, bytes|
                 next unless memory.reserved?(name)
 

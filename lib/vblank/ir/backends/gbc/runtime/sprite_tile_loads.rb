@@ -11,10 +11,10 @@ module VBlank
           # The Color's picture memory cannot be written while the display reads it, so a load is
           # only noted where the game asks for it: the bank its tiles are in, where they are there,
           # where they go in sprite memory and how many. That is a few stores, whatever the tiles.
-          # In the blank, rt_sprite_tile_loads puts each noted load's bank in view and has the
-          # console's own copy (rt_gdma) move its tiles, sixteen bytes a tile, straight from the
-          # cartridge: nothing is copied through work memory, and nothing is repacked, since the
-          # cartridge keeps the tiles in the Color's own form (Lowering::SpriteTiles).
+          # In the blank, each noted load's bank is put in view and the console's own copy moves its
+          # tiles, sixteen bytes a tile, straight from the cartridge (Runtime::TileCopies): nothing
+          # is copied through work memory, and nothing is repacked, since the cartridge keeps the
+          # tiles in the Color's own form (Lowering::SpriteTiles).
           #
           # A pass can note MOST_LOADS loads. A blank is short, and a pass noting more than that
           # stops the game and says so (CartridgeFaults::TILE_LOADS_FULL), as a pass changing too
@@ -35,50 +35,7 @@ module VBlank
 
             def any?(memory) = memory.reserved?(QUEUE)
 
-            def emit(asm, memory)
-              h = Console::GBCHardware
-              queue = memory[QUEUE]
-              asm.label("rt_sprite_tile_loads")
-              asm.load(:a, [queue])
-              asm.and_a(:a)
-              asm.ret(:z)
-              asm.load(:b, :a)
-              asm.load_high(:a, Memory::CURRENT_BANK)
-              asm.push(:af)
-              asm.load(:hl, queue + 1)
-              asm.label("rt_sprite_tile_loads_next")
-              asm.load(:a, [:hli])
-              asm.load_high(Memory::CURRENT_BANK, :a)
-              asm.select_rom_bank
-              asm.load(:a, [:hli])
-              asm.load_high(h::VBK, :a)
-              asm.push(:bc)
-              asm.load(:a, [:hli])
-              asm.load(:c, :a)
-              asm.load(:a, [:hli])
-              asm.load(:b, :a)
-              asm.load(:a, [:hli])
-              asm.load(:e, :a)
-              asm.load(:a, [:hli])
-              asm.load(:d, :a)
-              asm.load(:a, [:hli])
-              asm.push(:hl)
-              asm.load(:h, :b)
-              asm.load(:l, :c)
-              asm.load(:c, :a)
-              asm.call("rt_gdma")
-              asm.pop(:hl)
-              asm.pop(:bc)
-              asm.dec(:b)
-              asm.jump_relative(:nz, "rt_sprite_tile_loads_next")
-              asm.xor_a(:a)
-              asm.load([queue], :a)
-              asm.load_high(h::VBK, :a)
-              asm.pop(:af)
-              asm.load_high(Memory::CURRENT_BANK, :a)
-              asm.select_rom_bank
-              asm.ret
-
+            def emit(asm)
               # rt_sprite_tile_loads_full: a pass noted more loads than the queue holds.
               asm.label("rt_sprite_tile_loads_full")
               asm.load(:a, Frame::TILE_LOADS_FULL)

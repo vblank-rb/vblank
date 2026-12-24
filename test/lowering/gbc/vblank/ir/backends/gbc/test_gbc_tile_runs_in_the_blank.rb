@@ -170,11 +170,24 @@ class TestGBCTileRunsInTheBlank < Minitest::Test
     end
   end
 
+  # Loads of sprite tiles and groups on the same passes, and loads over one another: the game goes
+  # on, and no pass takes more than a few frames. Their copies end in the blank's last lines, so a
+  # wake of the sound driver can come due just after the blank that ends the pass, and plays then.
+  def test_loads_and_groups_on_the_same_passes_never_hold_the_game_up
+    [mixed_load_game(load: 128, group: 100), overlapping_loads_game].each_with_index do |program, game|
+      GBC::CheckedRun.new.run(program, frames: 60)
+      run = GBC::HeadlessRun.new.run(program, frames: 240)
+
+      assert_equal 240, run[:pass], "game #{game}"
+      assert_operator (5...240).map { |pass| run.frames_took(pass) }.max, :<=, 4, "game #{game}"
+    end
+  end
+
   # An interrupt taken between a copy and the read of the mode would have a later mode read than the
   # copy ended in, and a copy that is in would be made again. The console holds the processor for
   # the whole of a copy, so one that comes due then is waiting as it ends.
   def test_no_interrupt_comes_between_a_copy_and_the_look_at_the_mode
-    tried = [big_run_game(sound: true), every_pass_game(groups: GROUP_SIZES, sound: :driver)]
+    tried = [big_run_game(sound: true), big_load_game, every_pass_game(groups: GROUP_SIZES, sound: :driver)]
     tried = tried.flat_map { |program| tries_of_copies(program) }
 
     assert_operator tried.size, :>=, 100
@@ -194,7 +207,7 @@ class TestGBCTileRunsInTheBlank < Minitest::Test
     games = [groups_game, every_pass_game(groups: GROUP_SIZES, sound: :driver), every_pass_game(groups: [50]),
              painted_game, big_run_game, every_pass_game(groups: [40], sound: :driver, changing_palettes: false, bar: true),
              every_pass_game(groups: [28], sound: :driver), every_pass_game(groups: [42], sound: :driver),
-             split_run_game(size: 10, sound: true),
+             split_run_game(size: 10, sound: true), big_load_game,
              every_pass_game(groups: [24, 12, 12], sound: :driver, changing_palettes: false)]
     tried = games.flat_map { |program| tries_of_copies(program) }
     in_time = BLANK_CYCLES + OAM_SCAN_CYCLES
@@ -534,6 +547,64 @@ class TestGBCTileRunsInTheBlank < Minitest::Test
     end
   end
 
+  # A set of `load` sprite tiles loaded and a group of `group` tiles shown, both every fourth pass,
+  # beside a song on the sound driver.
+  private def mixed_load_game(load:, group:)
+    test = self
+    program_of do
+      test.declare_colors(self)
+      shown = test.declare_groups(self, [group])
+      3.times { |p| image :"art#{p}", width: 8, height: 8 * load, colors: :front0, places: Array.new(64 * load, p + 1) }
+      set = sprite_tiles :ball_tiles, count: load, colors: :front0
+      image :face, tiles_from: :ball_tiles, pieces: [[0, 0, 0]]
+      face = sprite :face, at: [40, 20]
+      enable_sound
+      sound_driver
+      song(:tune) { tempo 150; 8.times { note :C4, :eighth; note :G4, :eighth } }
+      pass = 0
+      game_loop do
+        pass += 1
+        play_song :tune if pass == 3
+        face.x = pass & 63
+        if pass % 4 == 0
+          3.times { |p| set.copy_from(:"art#{p}", at: 0, count: load, to: 0) if (pass / 4) % 3 == p }
+          shown.each { |one| one.show((pass / 4) % 3) }
+        end
+      end
+    end
+  end
+
+  # Four sets of sprite tiles, of 64, 32, 64 and 32, all loaded every third pass.
+  private def overlapping_loads_game
+    sizes = [64, 32, 64, 32]
+    program_of do
+      screen :tiled
+      colors :ball, %i[transparent red green white]
+      sets = sizes.each_with_index.map do |size, l|
+        3.times { |p| image :"a#{l}_#{p}", width: 8, height: 8 * size, colors: :ball, places: Array.new(64 * size, p + 1) }
+        sprite_tiles :"set#{l}", count: size, colors: :ball
+      end
+      faces = sizes.each_index.map do |l|
+        image :"face#{l}", tiles_from: :"set#{l}", pieces: [[0, 0, 0]]
+        sprite :"face#{l}", at: [20 * l, 20]
+      end
+      enable_sound
+      sound_driver
+      song(:tune) { tempo 150; 8.times { note :C4, :eighth; note :G4, :eighth } }
+      pass = 0
+      game_loop do
+        pass += 1
+        play_song :tune if pass == 3
+        faces.each { |face| face.x = pass & 63 }
+        if pass % 3 == 0
+          3.times do |p|
+            sets.each_with_index { |set, l| set.copy_from(:"a#{l}_#{p}", at: 0, count: sizes[l], to: 0) if (pass / 3) % 3 == p }
+          end
+        end
+      end
+    end
+  end
+
   # A board of 118 tiles painted from an Array, its rows swaying, wiped every 20 passes, beside a
   # song on the sound driver and a looping recording, with Arrays that fill the half always in
   # view.
@@ -651,6 +722,26 @@ class TestGBCTileRunsInTheBlank < Minitest::Test
           canvas.fill((pass & 4) == 0 ? 0x0F : 0xF0)
           box.changed
         end
+      end
+    end
+  end
+
+  # A load of 128 sprite tiles, more than any blank holds, on every pass, beside a recording.
+  private def big_load_game
+    program_of do
+      screen :tiled
+      colors :ball, %i[transparent red green white]
+      image :art, width: 8, height: 8 * 128, colors: :ball, places: Array.new(64 * 128, 1)
+      set = sprite_tiles :ball_tiles, count: 128, colors: :ball
+      image :face, tiles_from: :ball_tiles, pieces: [[0, 0, 0], [8, 0, 127]]
+      sprite :face, at: [40, 40]
+      enable_sound
+      hum = sample :hum, pcm: ([80] * 16) + ([-80] * 16)
+      pass = 0
+      game_loop do
+        pass += 1
+        hum.play(loop: true) if pass == 3
+        set.copy_from :art, at: 0, count: 128, to: 0
       end
     end
   end

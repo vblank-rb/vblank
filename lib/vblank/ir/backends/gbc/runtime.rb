@@ -101,7 +101,7 @@ module VBlank
             # What the blank's and the lines' interrupts, the painter and the sound program read
             # stays in the half always in view, since other banks are in view while they run.
             memory.always_in_view do
-              TileCopies.reserve(memory) if tile_runs
+              TileCopies.reserve(memory, runs: tile_runs, loads: tile_loads)
               # With a request list, the sound program's places come before the picture's, so a
               # game near the end of the always-there half puts the picture's there last.
               reserve_sound(memory, driver_timer, sound) if driver_timer
@@ -231,7 +231,7 @@ module VBlank
             memory.in_sound_view { Clips.emit(asm, memory, counts: clips.timer_counts, entry_bytes: clips.entry_bytes, lines: clips.rows_bent?) } if shown
             Rumble.emit(asm, memory) if Rumble.any?(memory)
             KeptSprites.emit(asm, memory, lends: art.lends?, tall_pieces: art.tall_pieces?, roles: sprite_roles) if KeptSprites.any?(memory)
-            SpriteTileLoads.emit(asm, memory) if SpriteTileLoads.any?(memory)
+            SpriteTileLoads.emit(asm) if SpriteTileLoads.any?(memory)
             emit_start(asm, memory)
             emit_main(asm, main)
             emit_frame_begins(asm, frame_begins)
