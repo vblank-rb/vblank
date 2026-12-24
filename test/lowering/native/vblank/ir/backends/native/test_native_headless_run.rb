@@ -117,6 +117,25 @@ class TestNativeHeadlessRun < Minitest::Test
     end)
   end
 
+  # A program that prints a line no run understands, and then takes half a minute to end whatever
+  # becomes of its streams.
+  class SlowToEndRun < HeadlessRun
+    private
+
+    def headless_program(_program) = "slow-to-end"
+    def program_command(_exe) = [{}, RbConfig.ruby, "-e", '$stdout.puts("sound @ nowhere 1"); $stdout.flush; sleep 30', "--"]
+  end
+
+  # A run can end while its program is still going: here at a line it cannot read, elsewhere when
+  # whoever plays the game has seen enough. The program is stopped then, and not waited for.
+  def test_a_run_that_ends_early_does_not_wait_for_its_program
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    error = assert_raises(VBlank::IR::Backends::Computer::Error) { SlowToEndRun.new.run(moving_dot, frames: 3) }
+
+    assert_match(/a sound moment of a kind there is not/, error.message)
+    assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 15
+  end
+
   # A dot that moves three across every pass, on a screen cleared first: where the dot is says
   # which pass the picture is of.
   private def moving_dot

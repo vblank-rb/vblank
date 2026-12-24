@@ -649,6 +649,8 @@ module VBlank
               end
               refuse_failed_run!(exe, waiter.value, complaint.value)
               record_end(rows)
+            ensure
+              stop_program(waiter)
             end
           end
 
@@ -781,13 +783,23 @@ module VBlank
           # written, so a variable the game names and never writes is here, at 0, and not there.
           def variables_now = @vars
 
+          # Stops the program of +waiter+ (the thread Open3 waits for it with) where it is still
+          # going. A run can end before its program does, by an error or by whoever plays the game
+          # raising in its block. Open3 then closes the program's streams and waits for it to end,
+          # for as long as that takes, and node has been seen never to finish ending.
+          def stop_program(waiter)
+            Process.kill(:KILL, waiter.pid) if waiter.alive?
+          rescue Errno::ESRCH
+            nil # it ended by itself in the meantime
+          end
+
           # The next line the program printed, or nil once it has finished; a program that has
           # had as long as a frame may take since +frame+, and has not reached the next, is
           # stopped.
           def next_line(stdout, waiter, exe, frame)
             remaining = @frame_due - Process.clock_gettime(Process::CLOCK_MONOTONIC)
             unless remaining.positive? && stdout.wait_readable(remaining)
-              Process.kill(:KILL, waiter.pid)
+              stop_program(waiter)
               raise Computer::Error, "#{File.basename(exe)} had not reached the frame after frame #{frame} " \
                                 "in #{@longest_frame} seconds, and was stopped"
             end
