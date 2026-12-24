@@ -22,6 +22,11 @@ module VBlank
           # Every routine is handed the list's place in BX, and its numbers in EAX, ECX and EDX (rt_list_drop
           # which end in AL; rt_list_sort the other list's place in DI and which way in DL). Each keeps BX, BP
           # and the segment registers and may change the rest.
+          #
+          # A read of an item is among the things a game does most, so in a 32-bit build its
+          # routines are 32-bit code: the list and the slot are reached through ESI, whose upper
+          # half is made nought from BX (movzx), and each header word is widened as it is loaded, so
+          # none of them carries a prefix byte.
           module Lists
             FIELD_BYTES = 2 # how many bytes each of the header's numbers is
             CAPACITY = 0
@@ -52,6 +57,37 @@ module VBlank
             # rt_list_read_slot: EAX from the slot at SI, widened by its sign. rt_list_write_slot: EDX into it.
             # Each of the two takes CL as rt_list_slot left it.
             def emit_slots(asm)
+              asm.code32? ? emit_slot_place_wide(asm) : emit_slot_place(asm)
+              slot = asm.code32? ? :esi : :si
+
+              asm.label("rt_list_read_slot")
+              asm.cmp(:cl, 1)
+              asm.ja("rt_list_read_four")
+              asm.je("rt_list_read_two")
+              asm.movsx(:eax, X86.mem(slot, 0, size: 8))
+              asm.ret
+              asm.label("rt_list_read_two")
+              asm.movsx(:eax, X86.mem(slot, 0, size: 16))
+              asm.ret
+              asm.label("rt_list_read_four")
+              asm.mov(:eax, X86.mem(slot, 0, size: 32))
+              asm.ret
+
+              asm.label("rt_list_write_slot")
+              asm.cmp(:cl, 1)
+              asm.ja("rt_list_write_four")
+              asm.je("rt_list_write_two")
+              asm.mov(X86.mem(slot, 0, size: 8), :dl)
+              asm.ret
+              asm.label("rt_list_write_two")
+              asm.mov(X86.mem(slot, 0, size: 16), :dx)
+              asm.ret
+              asm.label("rt_list_write_four")
+              asm.mov(X86.mem(slot, 0, size: 32), :edx)
+              asm.ret
+            end
+
+            def emit_slot_place(asm)
               asm.label("rt_list_slot")
               asm.add(:ax, X86.mem(:bx, FRONT, size: 16))
               asm.cmp(:ax, X86.mem(:bx, CAPACITY, size: 16))
@@ -64,31 +100,25 @@ module VBlank
               asm.add(:si, :bx)
               asm.add(:si, HEADER)
               asm.ret
+            end
 
-              asm.label("rt_list_read_slot")
-              asm.cmp(:cl, 1)
-              asm.ja("rt_list_read_four")
-              asm.je("rt_list_read_two")
-              asm.movsx(:eax, X86.mem(:si, 0, size: 8))
-              asm.ret
-              asm.label("rt_list_read_two")
-              asm.movsx(:eax, X86.mem(:si, 0, size: 16))
-              asm.ret
-              asm.label("rt_list_read_four")
-              asm.mov(:eax, X86.mem(:si, 0, size: 32))
-              asm.ret
-
-              asm.label("rt_list_write_slot")
-              asm.cmp(:cl, 1)
-              asm.ja("rt_list_write_four")
-              asm.je("rt_list_write_two")
-              asm.mov(X86.mem(:si, 0, size: 8), :dl)
-              asm.ret
-              asm.label("rt_list_write_two")
-              asm.mov(X86.mem(:si, 0, size: 16), :dx)
-              asm.ret
-              asm.label("rt_list_write_four")
-              asm.mov(X86.mem(:si, 0, size: 32), :edx)
+            # #emit_slot_place in 32-bit code: ESI at the slot, and ECX changed whole for its low
+            # byte.
+            def emit_slot_place_wide(asm)
+              header = ->(field, size = 16) { X86.mem(:esi, field, size: size) }
+              asm.label("rt_list_slot")
+              asm.movzx(:eax, :ax)
+              asm.movzx(:esi, :bx)
+              asm.movzx(:ecx, header.call(FRONT))
+              asm.add(:eax, :ecx)
+              asm.movzx(:ecx, header.call(CAPACITY))
+              asm.cmp(:eax, :ecx)
+              asm.jb("rt_list_slot_within")
+              asm.sub(:eax, :ecx) # once round the ring
+              asm.label("rt_list_slot_within")
+              asm.mov(:cl, header.call(SHIFT, 8))
+              asm.shl(:eax, :cl)
+              asm.lea(:esi, X86.mem(:esi, HEADER, index: :eax))
               asm.ret
             end
 
@@ -115,8 +145,13 @@ module VBlank
             # ECX the list's length, and the game stopped unless the index in EAX is inside it. Compared as
             # numbers with no sign, so an index below nought is past the end too.
             def emit_index_check(asm)
-              asm.xor(:ecx, :ecx)
-              asm.mov(:cx, X86.mem(:bx, LENGTH, size: 16))
+              if asm.code32?
+                asm.movzx(:esi, :bx)
+                asm.movzx(:ecx, X86.mem(:esi, LENGTH, size: 16))
+              else
+                asm.xor(:ecx, :ecx)
+                asm.mov(:cx, X86.mem(:bx, LENGTH, size: 16))
+              end
               asm.cmp(:eax, :ecx)
               asm.jae("rt_list_index_fault")
             end

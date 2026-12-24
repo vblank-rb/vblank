@@ -140,7 +140,7 @@ module VBlank
             # leaves that list's place in BX, so this list's place goes in last.
             def emit_list_call(routine, node, **numbers)
               emit_values_into(numbers.keys, numbers.values.map { |operand| value_node(operand) }) unless numbers.empty?
-              @asm.mov(:bx, list_place(node.name))
+              @asm.mov(flat? ? :ebx : :bx, list_place(node.name)) # the whole register takes no prefix in 32-bit code
               @asm.call(routine)
             end
 
