@@ -32,9 +32,18 @@ module OutsideHelpers
     include Counting
   end
 
+  # A helper's own tally of the calls made of it, in a file that is not the game's.
+  class Tally
+    @@calls = 0 # rubocop:disable Style/ClassVars -- the class variable setup changes
+
+    def self.count_call = @@calls += 1 # rubocop:disable Style/ClassVars -- as above
+    def self.calls = @@calls # rubocop:disable Style/ClassVars -- as above
+  end
+
   def self.reset
     LIST.clear
     Base.class_variable_set(:@@count, 0)
     Counting.class_variable_set(:@@hits, 0)
+    Tally.class_variable_set(:@@calls, 0)
   end
 end

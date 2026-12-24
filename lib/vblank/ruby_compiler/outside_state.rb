@@ -2,9 +2,11 @@
 
 module VBlank
   module RubyCompiler
-    # What the game keeps outside its build, as setup first found it: the locals around the game's block (in a game's
-    # file, the file's own), the constants and globals setup's code names (OutsideReach), the variables of the game's
-    # own classes and modules it names (`@cache`, `@@count`), and everything those reach.
+    # What the game keeps outside its build, as setup first found it: the locals around the game's
+    # block (in a game's file, the file's own), the constants and globals setup's code names
+    # (OutsideReach), the variables of the game's own classes and modules it names or whose methods
+    # it can run (`@cache`), the class variables of all of them (`@@count`), and everything those
+    # reach.
     #
     # Ruby runs setup once. The compiler runs it again each time a build learns more about the game (GameBlock), and
     # what setup keeps in a local is made afresh each time. What it keeps outside is not: an Array a module holds would
@@ -49,6 +51,11 @@ module VBlank
 
       # A global setup's code names, by its name.
       GlobalSlot = Data.define(:name)
+
+      # The class variables of +owner+, a class or module of the game's. Each one's are looked at,
+      # whatever setup names: a method reaches them with no line that names the class
+      # (`IDS.next_id`, a Method or a Proc a constant holds).
+      ClassVariableSlot = Data.define(:owner)
 
       # An object of Ruby's own whose state no Ruby method shows, taken as changed each time it is asked.
       Unseen = Data.define(:object)
@@ -178,7 +185,7 @@ module VBlank
       # How a person would name what changed in +seen+ (Seen): the name in a table, or the variable of a module, that
       # holds something else now; or the object itself.
       def changed_words(seen)
-        return seen.words unless ConstantTable === seen.object || Module === seen.object # rubocop:disable Style/CaseEquality -- the object's kind, whatever its class says
+        return seen.words unless ConstantTable === seen.object || ClassVariableSlot === seen.object || Module === seen.object # rubocop:disable Style/CaseEquality -- the object's kind, whatever its class says
 
         now = shape_of(seen.object)
         before = (seen.shape.items + seen.shape.fields).each_slice(2).to_h
@@ -192,7 +199,7 @@ module VBlank
       def seen_now(setup)
         found = []
         reached = {}.compare_by_identity
-        queue = [[setup, "a local around the game's block"], *@reach.roots, *slots(@reach.globals)]
+        queue = [[setup, "a local around the game's block"], *@reach.roots, *slots(@reach.globals), *class_variable_slots(setup)]
         queue << [ConstantTable.new, "a constant of the game's"] if @reach.everything?
         until queue.empty?
           object, words = queue.shift
@@ -210,22 +217,39 @@ module VBlank
       # Each global named in +names+ as a GlobalSlot, with its words.
       def slots(names) = names.map { |name| [GlobalSlot.new(name: name), "`#{name}`"] }
 
+      # A ClassVariableSlot, with its words, for each class and module written in a file of this
+      # game that has class variables of its own. A class of another game's, or of a test helper's,
+      # keeps its own. None for a game that writes no class variable, so that one pays nothing for
+      # them.
+      def class_variable_slots(setup)
+        block_file = File.expand_path(setup.source_location.first)
+        return [] unless Ractor.main? && GameFiles.class_variables_in_game?(block_file)
+
+        files = GameFiles.code_of_game(block_file).to_set { |file| File.expand_path(file) }
+        owners = HeldBy.game_modules { |file| files.include?(File.expand_path(file)) }
+        owners.reject { |owner| Module.instance_method(:class_variables).bind_call(owner, false).empty? }
+              .map { |owner| [ClassVariableSlot.new(owner: owner), "`#{HeldBy.ruby_name(owner)}`"] }
+      end
+
       # The objects +object+ holds, by its +shape+, each with how a person would name it, given +words+ for +object+.
       def within(object, words, shape)
         case object
         when ConstantTable then shape.items.each_slice(2).map { |name, value| [value, "`#{name}`"] }
         when GlobalSlot then [[shape.items.first, words]]
+        when ClassVariableSlot then variables_within(object.owner, shape)
         # A module's class variables are its own and its ancestors', which setup reaches through it.
-        when Module then shape.fields.each_slice(2).map { |name, value| [value, "`#{object.name}`'s `#{name}`"] } +
-                         object.ancestors.drop(1).map { |ancestor| [ancestor, "`#{ancestor.name}`"] }
+        when Module then variables_within(object, shape) + object.ancestors.drop(1).map { |ancestor| [ancestor, "`#{HeldBy.ruby_name(ancestor)}`"] }
         else shape.values.grep_v(Copy).map { |value| [value, words.start_with?("what ") ? words : "what #{words} holds"] }
         end
       end
 
+      # The value of each variable of +owner+ in +shape+, with how a person would name it.
+      def variables_within(owner, shape) = shape.fields.each_slice(2).map { |name, value| [value, "`#{HeldBy.ruby_name(owner)}`'s `#{name}`"] }
+
       # Is +object+ one whose state the game keeps outside its build? Not a deeply frozen object, which cannot change,
       # nor one of a library's, which keeps its own, nor one of Ruby's whose state no game reads back.
       def looked_at?(object)
-        return true if ConstantTable === object || GlobalSlot === object || !(Kernel === object) # rubocop:disable Style/CaseEquality -- a kind's own test, whatever the object's class says
+        return true if ConstantTable === object || GlobalSlot === object || ClassVariableSlot === object || !(Kernel === object) # rubocop:disable Style/CaseEquality -- a kind's own test, whatever the object's class says
         # A module is shareable whatever its variables hold, so it is looked at where a file of the game's names it.
         return games?(OutsideReach.file_of(object)) if Module === object # rubocop:disable Style/CaseEquality -- as above
         return false if Ractor.shareable?(object) || UNREAD.any? { |kind| kind === object } # rubocop:disable Style/CaseEquality -- as above
@@ -252,7 +276,8 @@ module VBlank
         case object
         when ConstantTable then Shape.new(items: constants_now, fields: [])
         when GlobalSlot then Shape.new(items: [TOPLEVEL_BINDING.eval("defined?(#{object.name}) ? #{object.name} : nil")], fields: [])
-        when Module then Shape.new(items: [], fields: fields_of(object) + object.class_variables(false).flat_map { |name| [name, object.class_variable_get(name)] })
+        when ClassVariableSlot then Shape.new(items: [], fields: class_variables_of(object.owner))
+        when Module then Shape.new(items: [], fields: fields_of(object) + class_variables_of(object))
         when Array then Shape.new(items: Array.instance_method(:[]).bind_call(object, 0..), fields: fields_of(object)) # rubocop:disable VBlank/ReachAround -- Ruby's own items, whatever the game's class says
         when Hash then Shape.new(items: [*object.to_a.flatten(1), object.default, object.default_proc, object.compare_by_identity?], fields: fields_of(object))
         when String then Shape.new(items: [Copy.new(value: String.new(object)), object.encoding], fields: fields_of(object))
@@ -264,6 +289,10 @@ module VBlank
         else Shape.new(items: fields_only?(object) ? [] : [Unseen.new(object: object)], fields: fields_of(object))
         end
       end
+
+      # Each class variable +owner+ defines, its name then its value. Those of its ancestors are
+      # theirs.
+      def class_variables_of(owner) = owner.class_variables(false).flat_map { |name| [name, owner.class_variable_get(name)] }
 
       # Does +object+ keep nothing but its instance variables: an object of a class of Ruby's written in a file, or a plain
       # Object (a sentinel, `Object.new`)?
@@ -374,7 +403,7 @@ module VBlank
         when Struct then items.each_with_index { |value, at| Struct.instance_method(:[]=).bind_call(object, at, value) } # rubocop:disable VBlank/ReachAround -- Ruby's own members
         when Set then object.replace(items)
         end
-        put_back_fields(object, seen.shape.fields)
+        ClassVariableSlot === object ? put_back_class_variables(object.owner, seen.shape.fields.each_slice(2).to_h) : put_back_fields(object, seen.shape.fields) # rubocop:disable Style/CaseEquality -- as above
       rescue FrozenError
         # An object frozen since: it is found changed, and refused.
         nil
@@ -412,11 +441,17 @@ module VBlank
         was = fields.each_slice(2).to_h
         return was.each { |name, value| object.binding.local_variable_set(name, value) } if Proc === object # rubocop:disable Style/CaseEquality -- as above
 
-        fields_of(object).each_slice(2) { |name, _| object.remove_instance_variable(name) unless was.key?(name) } # rubocop:disable VBlank/ReachAround -- everything an object keeps
-        (Module === object ? object.class_variables(false) : []).each { |name| object.remove_class_variable(name) unless was.key?(name) } # rubocop:disable Style/CaseEquality -- as above
-        was.each do |name, value|
-          name.start_with?("@@") ? object.class_variable_set(name, value) : object.instance_variable_set(name, value) # rubocop:disable VBlank/ReachAround -- everything an object keeps
-        end
+        class_variables, variables = was.partition { |name, _| name.start_with?("@@") }.map(&:to_h)
+        fields_of(object).each_slice(2) { |name, _| object.remove_instance_variable(name) unless variables.key?(name) } # rubocop:disable VBlank/ReachAround -- everything an object keeps
+        variables.each { |name, value| object.instance_variable_set(name, value) } # rubocop:disable VBlank/ReachAround -- everything an object keeps
+        put_back_class_variables(object, class_variables) if Module === object # rubocop:disable Style/CaseEquality -- as above
+      end
+
+      # Sets each class variable +owner+ defines back to its value in +was+, and takes away each one
+      # set since.
+      def put_back_class_variables(owner, was)
+        owner.class_variables(false).each { |name| owner.remove_class_variable(name) unless was.key?(name) }
+        was.each { |name, value| owner.class_variable_set(name, value) }
       end
     end
   end

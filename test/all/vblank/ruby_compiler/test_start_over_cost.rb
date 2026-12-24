@@ -114,8 +114,12 @@ class TestStartOverCost < Minitest::Test
     scenes = counts[:scene_lines]
     assert_operator scenes, :>, 0
     assert_equal 2 * scenes, counts[:snapshots], "two reads of the places for each scene made"
-    assert_operator counts[:module_walks], :<=, scenes, "the game's classes are listed once for each build"
+    # Looking for class variables to put back lists them once more for the game, and only where its
+    # code writes one. A scene of another test file in this process counts as its code.
+    for_class_variables = VBlank::RubyCompiler::GameFiles.class_variables_in_game?(File.expand_path(__FILE__)) ? 1 : 0
+    assert_operator counts[:module_walks], :<=, scenes + for_class_variables, "the game's classes are listed once for each build"
   end
+
   # A snapshot looks at no row of a table a game keeps in a constant, so what it looks at does not
   # grow with the table: a table of two thousand rows more adds one Array to each snapshot.
   def test_what_a_snapshot_looks_at_does_not_grow_with_a_table_a_game_keeps

@@ -47,6 +47,28 @@ module OutsideSealed
   end
 end
 
+# A class whose class variables and class-level variable only its objects change, and a Method or a
+# Proc.
+class OutsideIds
+  @@made = 0 # rubocop:disable Style/ClassVars -- the class variable setup changes
+  @count = 0
+
+  class << self
+    attr_accessor :count
+
+    def up = @@made += 1 # rubocop:disable Style/ClassVars -- as above
+
+    def reset
+      @@made = 0 # rubocop:disable Style/ClassVars -- as above
+      @count = 0
+    end
+  end
+
+  def next_made = @@made += 1 # rubocop:disable Style/ClassVars -- as above
+  def next_count = self.class.count += 1
+  def next_late = @@late = (self.class.class_variable_defined?(:@@late) ? @@late : 0) + 1 # rubocop:disable Style/ClassVars -- as above
+end
+
 # A plain object of the game's.
 class OutsideBag
   attr_accessor :weight
@@ -59,7 +81,10 @@ module OutsideTables
   MADE = { TABLE: -> { Hash.new { 0 } }, PLAIN: -> { { hits: 0 } }, POINT: -> { OutsidePoint.new(0) }, WORDS: -> { +"ab" },
            DICE: -> { Random.new(4) }, NAMES: -> { Set[:a] }, BAG: -> { OutsideBag.new }, BOX: -> { [1] },
            SPOT: -> { OutsideSpot.new(list: []) }, IDS: -> { {}.compare_by_identity },
-           BIG: -> { Array.new(VBlank::RubyCompiler::OutsideState::BIG_DATA) { |at| [at] } } }.freeze
+           BIG: -> { Array.new(VBlank::RubyCompiler::OutsideState::BIG_DATA) { |at| [at] } },
+           MAKER: -> { OutsideIds.new }, MAKERS: -> { [OutsideIds.new] }, MAKER_TABLE: -> { { a: OutsideIds.new } },
+           TALLY_CALL: -> { OutsideHelpers::Tally.singleton_class.instance_method(:count_call).bind(OutsideHelpers::Tally) },
+           UP: -> { OutsideIds.singleton_class.instance_method(:up).bind(OutsideIds) }, NEXT: -> { -> { OutsideIds.up } } }.freeze
 
   # Its constants stay as made, not frozen as a test file's are: setup changes them, as a game's can.
   def self.const_added(_name) = nil
@@ -93,6 +118,8 @@ class TestOutsideState < Minitest::Test
     OutsideCount.held = nil
     OutsideLate.forget
     OutsideTally.reset
+    OutsideIds.reset
+    OutsideIds.class_exec { remove_class_variable(:@@late) if class_variable_defined?(:@@late) }
     OutsideTables.fill
     OutsideHelpers.reset
     Object.module_exec { remove_const(:OUTSIDE_TOP) if const_defined?(:OUTSIDE_TOP, false) }
@@ -156,6 +183,39 @@ class TestOutsideState < Minitest::Test
         reset
         agrees_from_the_start(name, &game_reading(&change))
       end
+    end
+  end
+
+  # Setup reaches a class's own variables through nothing that names the class: an object, a Method
+  # or a Proc a constant holds.
+  def test_a_class_s_variables_reached_through_a_constant_s_value_are_changed_once
+    alone do
+      {
+        "an object's class variable" => -> { OutsideTables::MAKER.next_made },
+        "an object in an Array" => -> { OutsideTables::MAKERS[0].next_made },
+        "an object in a Hash" => -> { OutsideTables::MAKER_TABLE[:a].next_made },
+        "an object's class-level variable" => -> { OutsideTables::MAKER.next_count },
+        "a class variable an object sets first" => -> { OutsideTables::MAKER.next_late },
+        "a Method" => -> { OutsideTables::UP.call },
+        "a Proc" => -> { OutsideTables::NEXT.call }
+      }.each do |name, change|
+        reset
+        agrees_from_the_start(name, &game_reading(&change))
+      end
+    end
+  end
+
+  # Another game's class variable, or a test helper's, is not this game's to put back.
+  def test_a_class_variable_of_a_file_that_is_not_the_games_is_not_put_back
+    alone do
+      built_program(:compiled) do
+        OutsideTables::TALLY_CALL.call
+        n = 0
+        func(:f) { n = once { 1 } }
+        game_loop { call :f }
+      end
+
+      assert_operator OutsideHelpers::Tally.calls, :>, 1
     end
   end
 

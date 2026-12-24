@@ -64,6 +64,10 @@ module VBlank
       # (`keep part:`)? +block_file+ is the file of the game's block.
       def start_over_in_game?(block_file) = code_of_game(block_file).any? { |file| scan(file).starts_over }
 
+      # Does any of the game's code write a class variable (`@@count`)? +block_file+ is the file of
+      # the game's block. Only the main Ractor can ask.
+      def class_variables_in_game?(block_file) = code_of_game(block_file).any? { |file| scan(file).class_variables.any? }
+
       def game_file?(file)
         file.end_with?(".rb") && RubyCompiler.game_code_path?(file) && !file.start_with?(*SITE_LIBRARIES) && File.file?(file)
       end

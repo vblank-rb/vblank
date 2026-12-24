@@ -279,6 +279,10 @@ require SplitGameFiles.write("again/first.rb", SplitGameFiles.game("SplitAgainFi
 require SplitGameFiles.write("again/second.rb", SplitGameFiles.game("SplitAgainSecondGame", above: "require_relative 'seeder'",
                                                                                             body: "SplitAgainSeeder.seed"))
 
+# A part with a class no line of setup reaches: it has a `name` of its own, and a class variable.
+SplitGameFiles.write("own_name/part.rb", "class SplitOwnName\n  @@hits = 0\n  def self.name(id) = id\nend\n")
+require SplitGameFiles.write("own_name/game.rb", SplitGameFiles.game("SplitOwnNameGame", above: "require_relative 'part'"))
+
 # A gem's file that a game's file loads.
 SplitGameFiles.write("gemmed/vendor/gems/thing.rb", "module SplitThing\nend\n")
 require SplitGameFiles.write("gemmed/game.rb", SplitGameFiles.game("SplitGemmedGame", above: "require_relative 'vendor/gems/thing'"))
@@ -403,6 +407,10 @@ class TestSplitGame < Minitest::Test
 
   def test_a_game_is_not_refused_for_the_class_variable_of_a_test_beside_it
     assert SplitTestedGame.game.program(console: :gba)
+  end
+
+  def test_a_class_with_a_name_of_its_own_beside_a_class_variable_builds
+    assert SplitOwnNameGame.game.program(console: :gba)
   end
 
   def test_a_scene_started_over_whose_setup_reads_a_class_variable_of_a_part_is_refused

@@ -31,6 +31,7 @@ module VBlank
       # Reads the code +setup+, the game's block, can run. Nothing is read where +outside+ is false: a game played in a
       # Ractor of its own reads no constant that is not deeply frozen and no global, and sets no module's variable.
       def initialize(setup, outside: true)
+        @outside = outside
         @roots = []
         @globals = Set.new
         @everything = false
@@ -115,10 +116,13 @@ module VBlank
       end
 
       # The trees of +kind+'s own methods written in the game's files, and of the blocks on their lines (a Data's or
-      # `define_method`'s).
+      # `define_method`'s). The first time, +kind+ joins the roots: a method can change its
+      # variables (`@@made`, `self.class.count`) with no line that names it, as one of an object a
+      # constant holds does.
       def methods_of(kind)
         return [] unless Module === kind && @classes.add?(kind) # rubocop:disable Style/CaseEquality -- as above
 
+        @roots << [kind, "`#{HeldBy.ruby_name(kind) || 'a class with no name'}`"] if @outside
         # A module's own methods (`def self.x`, `class << self`) are its singleton class's, which no constant names.
         named = (kind.ancestors + kind.singleton_class.ancestors).select { |owner| games?(OutsideReach.file_of(owner)) }
         owners = named + named.map(&:singleton_class)
