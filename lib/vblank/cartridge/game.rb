@@ -338,8 +338,8 @@ module VBlank
       # starts already. A new handle, this one unchanged. A variable that holds names starts at a
       # name (`mode: :playing`), so this picks the scene too; a list starts holding the items given.
       #
-      # game_player.run(Cave.game.starting_with(mode: :playing, lives: 1, trail: [5, 6]).program,
-      # frames: 10)
+      #   started = Cave.game.starting_with(mode: :playing, lives: 1, trail: [5, 6])
+      #   game_player.run(started.program, frames: 10)
       #
       # A variable a scene or routine declares takes a start too, since a `var` line's start is set
       # once at power-on wherever it is written; a list one declares is refused, since its body
