@@ -47,6 +47,11 @@ class TestEveryExamplePlays < Minitest::Test
     "font_styles" => Watch.new(frames: 4, held: {}),
     # The same number in two fonts, painted once and left standing.
     "fonts" => Watch.new(frames: 4, held: {}),
+    # The cursor tapped two cells left and one back, one up, one down by a button held, and one more
+    # down.
+    "grid_cursor" => Watch.new(frames: 20, held: {
+      3..3 => %i[left], 5..5 => %i[left], 7..7 => %i[right], 9..9 => %i[up], 11..14 => %i[down], 16..16 => %i[down]
+    }),
     # One picture painted once and left standing.
     "pixels" => Watch.new(frames: 4, held: {}),
     # A spark a frame until every slot is taken, then past it, the oldest given up for each new one.

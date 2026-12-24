@@ -185,6 +185,10 @@
       "code": 4360,
       "data": 44
     },
+    "grid_cursor@ps1": {
+      "code": 9004,
+      "data": 12
+    },
     "grid_cursor@snes": {
       "code": 15004,
       "data": 555

@@ -11,7 +11,11 @@
 # There's no "* cell size" arithmetic and no whole-screen redraw — the same
 # incremental, tear-safe move a tile game like Snake makes, but spelled out plainly.
 #
-# Run it to build examples/build/grid_cursor.gba:
+# The one file plays on the Game Boy Advance, the Super Nintendo, the Sega Genesis, the
+# PlayStation, DOS and the Game Boy Color. The board is counted from each screen's own size, so a
+# bigger screen has more cells.
+#
+# Run it to build the game for each of those consoles, in examples/build/:
 #   ruby examples/grid_cursor.rb
 
 require_relative "../lib/vblank"
@@ -21,11 +25,11 @@ module GridCursor
 
   # The game as a block the builder runs, so a test can drive the exact program
   # that ships — the headless interpreter runs THIS, the console runs the ROM.
-  GAME = VBlank.game("GRIDCURS", consoles: %i[gba snes genesis gbc]) do
+  GAME = VBlank.game("GRIDCURS", consoles: %i[gba snes genesis ps1 dos gbc]) do
     screen :bitmap
     clear_screen :black
 
-    cols = screen_width / CELL  # 30 cells across an Advance's screen
+    cols = screen_width / CELL  # 30 cells across an Advance's screen, 40 across a PlayStation's
     rows = screen_height / CELL # 20 cells down
 
     # The board: a field of black cells. `over: :black` is the color a cell returns
