@@ -82,6 +82,15 @@ here = CUTS.find { |console, _| built_for?(console) }.last
 draw_text here.title, :center, 8, :white
 ```
 
+## Names and files
+
+- A name is clear when you read it alone. `board(few: true)` does not say few
+  what.
+- An option says what it holds. Give the value itself (`board(palette: GREYS)`),
+  not a yes or no that the method must turn into the value.
+- When a game is longer than a few hundred lines, put each part in a file of its
+  own. Bring the file in with `require_relative`.
+
 ## How to write the game
 
 - Game code is plain Ruby: variables, `if`, loops, Arrays, Structs and methods.
