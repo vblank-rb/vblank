@@ -342,6 +342,12 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
     played(recording_game(every: 3, driver: { interrupts_per_second: Game::WAKES }), frames: 285)
   end
 
+  # With bent rows a row's interrupt comes every line and a wake takes a bit over twice as long, so
+  # one is held for the blank's copies from further before the blank.
+  def test_a_wake_a_bent_screen_makes_long_leaves_the_copies_in_the_blank
+    played(recording_game(every: 5, driver: { interrupts_per_second: 37 }), frames: 30)
+  end
+
   # How many lines after the start of its line each wake due on the blank's last line was decided.
   private def lateness_on_last_blank_line(program, frames:)
     run = played(program, frames: frames)

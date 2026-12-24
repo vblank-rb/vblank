@@ -32,12 +32,12 @@ class TestGBCTimerWakeOrder < Minitest::Test
   # DriverTimer::LINES_HELD_BEFORE_BLANK says. This builds a cartridge held for +lines+ instead,
   # which
   # the check (which has the number as the runtime is written) holds to the written one.
-  private def holding_for(lines)
-    written = DriverTimer::LINES_HELD_BEFORE_BLANK
-    DriverTimer.module_eval { remove_const(:LINES_HELD_BEFORE_BLANK) && const_set(:LINES_HELD_BEFORE_BLANK, lines) }
+  private def holding_for(lines, held: :LINES_HELD_BEFORE_BLANK)
+    written = DriverTimer.const_get(held)
+    DriverTimer.module_eval { remove_const(held) && const_set(held, lines) }
     yield
   ensure
-    DriverTimer.module_eval { remove_const(:LINES_HELD_BEFORE_BLANK) && const_set(:LINES_HELD_BEFORE_BLANK, written) }
+    DriverTimer.module_eval { remove_const(held) && const_set(held, written) }
   end
 
   # The most copies the build lets a pass a frame long make, with wakes held for them and
@@ -145,6 +145,19 @@ class TestGBCTimerWakeOrder < Minitest::Test
     end
 
     assert_match(/held for the blank's copies \d+\.\d lines before the blank, where the runtime holds from #{DriverTimer::LINES_HELD_BEFORE_BLANK}/, error.message)
+  end
+
+  # Bent rows hold from further before the blank, and a cartridge that holds from a line further
+  # still is refused there too.
+  def test_a_cartridge_that_holds_a_bent_screens_wakes_a_line_longer_than_the_runtime_does_is_refused
+    nearest = DriverTimer::LINES_HELD_BEFORE_BLANK_BESIDE_BENT_ROWS + 1
+    error = holding_for(nearest, held: :LINES_HELD_BEFORE_BLANK_BESIDE_BENT_ROWS) do
+      assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+        played(bent_rows_game(450).program(console: :gbc), frames: 120)
+      end
+    end
+
+    assert_match(/where the runtime holds from #{DriverTimer::LINES_HELD_BEFORE_BLANK_BESIDE_BENT_ROWS}/, error.message)
   end
 
   # The interpreter's wakes are put on the cartridge's clock by the screen's own frame, so a timer

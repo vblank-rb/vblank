@@ -30,6 +30,7 @@ module VBlank
           # the runtime is written: read once, where this file loads. A test that builds a cartridge
           # holding for longer than that shows the check refuses it.
           LINES_HELD_BEFORE_BLANK = Runtime::DriverTimer::LINES_HELD_BEFORE_BLANK
+          LINES_HELD_BEFORE_BLANK_BESIDE_BENT_ROWS = Runtime::DriverTimer::LINES_HELD_BEFORE_BLANK_BESIDE_BENT_ROWS
 
           # The pass a run ends in, where it plays or stops a recording: the entries the log holds
           # up to it (+finished+), and its calls as the interpreter (+want+) and the cartridge
@@ -234,11 +235,18 @@ module VBlank
               first_blank + ((Rational(moment, @interpreter_frame) - 1) * spacing)
             end
             order = TimerWakeOrder.new(sound_arrivals, sound_raises, line_cycles: spacing / Console::GBCHardware::LINES,
-                                                                      lines_held_before_blank: LINES_HELD_BEFORE_BLANK,
+                                                                      lines_held_before_blank: lines_held_before_blank,
                                                                       frame_start: first_blank,
                                                                       by_raises: !sound_timer_has_recording?,
                                                                       records_missed: sound_records_missed)
             order.difference(cycles) || wake_entries_difference(order, cycles.size)
+          end
+
+          # Where the game bends rows the runtime holds from further before the blank
+          # (Runtime::DriverTimer.lines_held_before_blank).
+          def lines_held_before_blank
+            bent = read_program.walk.any? { |node| node.kind == :scroll_rows }
+            bent ? LINES_HELD_BEFORE_BLANK_BESIDE_BENT_ROWS : LINES_HELD_BEFORE_BLANK
           end
 
           # How many of the processor's cycles a frame of the screen is: the cartridge runs the

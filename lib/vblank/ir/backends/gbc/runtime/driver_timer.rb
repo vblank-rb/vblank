@@ -61,6 +61,7 @@ module VBlank
             # is numbered, what its count adds a wake from each tick of its own; +effect_step+ is
             # what the effects' count adds a wake, Tunes::CLOCK_MODULUS for a tick on every wake.
             # +sends_beside_rows+ is whether listing a request lets a bent row's interrupt in.
+            # +lines_held_before_blank+ is how long before the blank a wake is held for its copies.
             # +uses_line_interrupt+ is whether the driver's wakes let it in too; the blank's do
             # only where the lines of the game's calls are kept (+stamps_calls+).
             # +blank+ is whether the blank raises the wakes, and +driver+ whether they are the
@@ -71,7 +72,7 @@ module VBlank
                                :starts_on_tick, :silent_stops_ticks, :effects_at_once,
                                :keeps_last_request, :rows, :request_room,
                                :uses_line_interrupt, :sends_beside_rows, :blank, :switching, :delays,
-                               :stamps_calls, :driver, :counts, :walks_several, :shape_step)
+                               :stamps_calls, :driver, :counts, :walks_several, :shape_step, :lines_held_before_blank)
 
             # The plan of a program whose driver names a timer, or nil.
             def self.plan_of(program, songs)
@@ -95,7 +96,8 @@ module VBlank
                        delays: delay_cycles.map { |cycles| (cycles * clock.unit).to_i },
                        stamps_calls: stamps_calls_in?(program), driver: true, counts: true,
                        walks_several: walks_several?(program, songs, wakes),
-                       shape_step: (program.described_console.sound_shape_step(wakes) if IR::Tunes.steps_by_frame?(program)))
+                       shape_step: (program.described_console.sound_shape_step(wakes) if IR::Tunes.steps_by_frame?(program)),
+                       lines_held_before_blank: lines_held_before_blank(program))
             end
 
             # What a driver on the blank keeps for requests with a moment inside a frame, at a row
@@ -186,7 +188,12 @@ module VBlank
                        rows: [], request_room: ((sites + 1) * 2).clamp(LEAST_REQUESTS, MOST_REQUESTS),
                        uses_line_interrupt: false, sends_beside_rows: line_interrupt_used_by?(program), blank: true,
                        switching: false, delays: [], stamps_calls: false, driver: false, counts: false,
-                       walks_several: false, shape_step: nil)
+                       walks_several: false, shape_step: nil, lines_held_before_blank: nil)
+            end
+
+            def self.lines_held_before_blank(program)
+              bent = program.walk.any? { |node| node.kind == :scroll_rows }
+              bent ? LINES_HELD_BEFORE_BLANK_BESIDE_BENT_ROWS : LINES_HELD_BEFORE_BLANK
             end
 
             # Whether the game bends a background's rows or has a status bar cover its sprites,
@@ -278,8 +285,10 @@ module VBlank
             # TAC: running, counting the processor's clock over 1024.
             TIMER_RUNNING = 0x04
             # How many screen lines before the blank a wake that comes due waits for the blank's
-            # long copies: about what a wake of a full tune takes.
+            # long copies: about what a wake of a full tune takes. Where rows are bent, a row's
+            # interrupt comes every line and a wake takes a bit over twice as long.
             LINES_HELD_BEFORE_BLANK = 10
+            LINES_HELD_BEFORE_BLANK_BESIDE_BENT_ROWS = 25
 
             # 1 in a game whose blank plays the wake, with the request list but no timer
             # (Plan#blank).
@@ -1407,8 +1416,8 @@ module VBlank
               asm.cp_a([:hl])
               asm.jump_relative(:z, "#{name}_holds")
               asm.load_high(:a, Console::GBCHardware::LY)
-              asm.sub_a(Console::GBCHardware::SCREEN_HEIGHT - LINES_HELD_BEFORE_BLANK)
-              asm.cp_a(LINES_HELD_BEFORE_BLANK)
+              asm.sub_a(Console::GBCHardware::SCREEN_HEIGHT - plan.lines_held_before_blank)
+              asm.cp_a(plan.lines_held_before_blank)
               asm.jump_relative(:c, "#{name}_near_blank")
               # A blank that has begun and whose interrupt is not taken yet, which a wake holds
               # off until it ends: its copies would run into the frame.
