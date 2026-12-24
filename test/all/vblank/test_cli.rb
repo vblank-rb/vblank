@@ -1023,14 +1023,16 @@ class TestCLI < Minitest::Test
   end
 
   # With no tape and no script, a person is at the controls: the window takes the keys, and the game
-  # plays as Ruby with YJIT on, the same way a script plays it.
+  # plays as Ruby with YJIT on, the same way a script plays it. A Ruby built without YJIT (as some
+  # are on Windows) plays it with none, and says so.
   def test_run_with_no_tape_or_script_is_a_person_playing_as_ruby_with_yjit
     Dir.mktmpdir do |dir|
       cli("new", "demo", "--single-file", dir: dir)
       out, status = run_in_dummy_window(dir, "demo.rb", "--pictures", "3", "--console", "gba")
 
       assert status.success?, out
-      assert_match(/in Ruby #{Regexp.escape(RUBY_VERSION)} with YJIT\./o, out)
+      jit = defined?(RubyVM::YJIT) ? "YJIT" : "no JIT"
+      assert_match(/in Ruby #{Regexp.escape(RUBY_VERSION)} with #{jit}\./, out)
       assert_match(/Press P to pause/, out)
       refute_match(/No window|Played \d+ frames/, out)
     end
