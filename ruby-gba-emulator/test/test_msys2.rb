@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
+require "open3"
+require "rbconfig"
 require "tmpdir"
 require "fileutils"
 require_relative "../lib/ruby_gba_emulator/msys2"
@@ -45,6 +47,48 @@ class TestMSYS2 < Minitest::Test
 
   def test_no_compiler_on_the_path_finds_nothing
     assert_nil MSYS2.find(path: "")
+  end
+
+  # RubyGems runs make after an extension's extconf.rb, and where there is none says only that
+  # there is no such file.
+  def test_a_windows_build_with_no_make_is_told_the_folders_to_put_on_path
+    with_files("bin/gcc.exe") do |root|
+      said = MSYS2.missing_make_message(windows: true, make: "make", path: "#{root}/bin")
+
+      assert_includes said, "not on PATH"
+      assert_includes said, 'C:\msys64\ucrt64\bin;C:\msys64\usr\bin'
+    end
+  end
+
+  def test_a_build_that_finds_make_is_told_nothing
+    with_files("usr/bin/make.exe") do |root|
+      assert_nil MSYS2.missing_make_message(windows: true, make: "make", path: "#{root}/usr/bin")
+    end
+  end
+
+  def test_no_other_system_is_told_about_msys2
+    assert_nil MSYS2.missing_make_message(windows: false, make: "make", path: "")
+  end
+
+  # Each extension's own extconf.rb, run with a search path that has the compiler and no make.
+  if Gem.win_platform?
+    def test_each_extension_stops_its_build_where_there_is_no_make
+      msys2 = MSYS2.find
+      skip "this compiler is not MSYS2's" unless msys2
+      scripts = Dir.glob(File.expand_path("../../ruby-*-emulator/ext/*/extconf.rb", __dir__))
+      assert_operator scripts.size, :>=, 5
+
+      path = [msys2.compiler_folder, "#{ENV.fetch('SystemRoot')}/System32"].join(File::PATH_SEPARATOR)
+      scripts.each do |script|
+        Dir.mktmpdir do |folder|
+          out, status = Open3.capture2e({ "PATH" => path, "MAKE" => nil, "make" => nil }, RbConfig.ruby, script,
+                                        chdir: folder)
+
+          refute status.success?, "#{script}\n#{out}"
+          assert_includes out, "make, and it is not on PATH", script
+        end
+      end
+    end
   end
 
   private

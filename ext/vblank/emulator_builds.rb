@@ -26,6 +26,10 @@ module EmulatorBuilds
   # On Windows a tool is a file with an ending (gcc.exe). Read once as the file loads.
   ON_WINDOWS = Gem.win_platform?
 
+  # What every extconf.rb reads beside its own folder's files: where MSYS2 is, and what a build
+  # says where Windows has no make.
+  SHARED_BUILD_FILE = File.join("ruby-gba-emulator", "lib", "ruby_gba_emulator", "msys2.rb").freeze
+
   class Failed < StandardError; end
 
   module_function
@@ -105,9 +109,17 @@ module EmulatorBuilds
   # same source itself. Two builds in one folder delete each other's test programs, so each finds
   # libpng and libzip missing, and the extension links without them and crashes the first time it
   # opens a cartridge.
+  #
+  # The copy is laid out as the gem is, since each extconf.rb also reads SHARED_BUILD_FILE of the
+  # Advance's folder, which stands beside its own.
   def with_copy_of_source(folder, extension)
-    Dir.mktmpdir("vblank-emulator-build") do |copy|
+    Dir.mktmpdir("vblank-emulator-build") do |dir|
+      copy = File.join(dir, File.basename(folder))
+      FileUtils.mkdir_p(copy)
       %w[ext lib].each { |part| FileUtils.cp_r(File.join(folder, part), copy) }
+      shared = File.join(dir, SHARED_BUILD_FILE)
+      FileUtils.mkdir_p(File.dirname(shared))
+      FileUtils.cp(File.join(ROOT, SHARED_BUILD_FILE), shared)
       yield File.join(copy, "ext", extension)
     end
   end

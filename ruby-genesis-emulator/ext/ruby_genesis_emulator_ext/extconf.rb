@@ -16,6 +16,10 @@ $srcs = %w[ruby_genesis_emulator_ext.c libretro_frontend.c]
 require_relative "../../lib/ruby_genesis_emulator/built_from"
 $defs << %(-DRUBY_GENESIS_EMULATOR_BUILT_FROM='"#{RubyGenesisEmulator.source_fingerprint(__dir__)}"')
 
+# RubyGems runs make next, and says nothing of use where there is none.
+require_relative "../../../ruby-gba-emulator/lib/ruby_gba_emulator/msys2"
+RubyGBAEmulator::MSYS2.refuse_missing_make!
+
 # Installed as lib/ruby_genesis_emulator/ruby_genesis_emulator_ext.<dlext>, where
 # `require "ruby_genesis_emulator/ruby_genesis_emulator_ext"` finds it (ruby-gba-emulator's
 # extconf.rb says why the directory is in the name).

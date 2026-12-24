@@ -16,7 +16,39 @@ module RubyGBAEmulator
       def search_path(path) = [compiler_folder, usr_bin, path].join(File::PATH_SEPARATOR)
     end
 
+    # What a person is told where Windows has no make to build an extension with.
+    MISSING_MAKE_MESSAGE = <<~'MESSAGE'
+      To build this extension, you must have make, and it is not on PATH.
+      Put the two bin folders of MSYS2 on PATH. Then run the command again.
+      In PowerShell:
+          $env:PATH = "C:\msys64\ucrt64\bin;C:\msys64\usr\bin;$env:PATH"
+      In Git Bash:
+          export PATH="$PATH:/c/msys64/ucrt64/bin:/c/msys64/usr/bin"
+      MSYS2 keeps make in its package named make.
+    MESSAGE
+
     module_function
+
+    # Stops an extension's extconf.rb where there is no make (#missing_make_message). RubyGems runs
+    # make next, and without it says only that there is no such file.
+    def refuse_missing_make!
+      message = missing_make_message
+      abort(message) if message
+    end
+
+    # MISSING_MAKE_MESSAGE where a build on Windows has no make to run, or nil. +make+ is the one
+    # RubyGems runs. RubyInstaller's Ruby puts make on PATH itself and has its own words for what
+    # is missing.
+    def missing_make_message(windows: Gem.win_platform?, make: ENV["MAKE"] || ENV["make"] || "make",
+                             path: ENV.fetch("PATH", ""))
+      return if !windows || defined?(RubyInstaller::Runtime)
+
+      name = make.split.first
+      found = path.split(File::PATH_SEPARATOR).any? do |folder|
+        ["", ".exe"].any? { |ending| File.file?(File.expand_path("#{name}#{ending}", folder)) }
+      end
+      MISSING_MAKE_MESSAGE unless found
+    end
 
     # The MSYS2 around the compiler on +path+, or nil when that compiler is not MSYS2's.
     def find(path: ENV.fetch("PATH", ""))

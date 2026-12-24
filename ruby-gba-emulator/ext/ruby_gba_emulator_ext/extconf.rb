@@ -182,6 +182,8 @@ end
 require_relative "../../lib/ruby_gba_emulator/built_from"
 $defs << %(-DRUBY_GBA_EMULATOR_BUILT_FROM='"#{RubyGBAEmulator.source_fingerprint(__dir__)}"')
 
+RubyGBAEmulator::MSYS2.refuse_missing_make!
+
 # BUILD INTO lib/ruby_gba_emulator/, which is what makes this an ordinary extension gem.
 #
 # The name given here is the require path AND where the built library is installed. It used to

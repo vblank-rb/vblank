@@ -11,6 +11,8 @@ require_relative "../../../../../ext/vblank/emulator_builds"
 class TestEmulatorBuilds < Minitest::Test
   runs_on_the_main_ractor! # the gemspec test changes the working folder of the whole process
 
+  RBCONFIG_RUBY = RbConfig.ruby.freeze
+
   def test_a_failed_build_leaves_its_reason_and_does_not_stop
     Dir.mktmpdir do |folder|
       EmulatorBuilds.attempt(folder, out: StringIO.new) { raise "a C compiler is not installed" }
@@ -78,6 +80,18 @@ class TestEmulatorBuilds < Minitest::Test
       refute copy.start_with?(folder)
       assert_path_exists File.join(copy, "extconf.rb")
       assert_path_exists File.join(copy, "..", "..", "lib", "ruby_gba_emulator", "built_from.rb")
+    end
+  end
+
+  # An extconf.rb asks the Advance's folder what to say where there is no make, so a copy of
+  # another emulator's source must still find it.
+  def test_each_emulators_extension_is_configured_on_a_copy_of_its_source
+    EmulatorBuilds.emulator_folders.each do |name|
+      extension = "#{name.tr('-', '_')}_ext"
+      EmulatorBuilds.with_copy_of_source(VBlank.root.join(name).to_s, extension) do |copy|
+        EmulatorBuilds.run(copy, RBCONFIG_RUBY, "extconf.rb")
+        assert_path_exists File.join(copy, "Makefile"), name
+      end
     end
   end
 
