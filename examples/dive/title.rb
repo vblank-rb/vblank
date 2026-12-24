@@ -142,11 +142,8 @@ module Dive
     def breathe
       @swelling = false if @sun.scale >= BIGGEST
       @swelling = true if @sun.scale <= SMALLEST
-      if @swelling
-        @sun.scale(@sun.scale + (BIGGEST - @sun.scale).clamp(-BREATH, BREATH))
-      else
-        @sun.scale(@sun.scale + (SMALLEST - @sun.scale).clamp(-BREATH, BREATH))
-      end
+      toward = @swelling ? BIGGEST : SMALLEST
+      @sun.scale(@sun.scale + (toward - @sun.scale).clamp(-BREATH, BREATH))
     end
 
     # The water's own colours, in the order the shimmer lists follow: a swap goes by PLACE,

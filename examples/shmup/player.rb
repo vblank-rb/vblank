@@ -86,11 +86,7 @@ module Shmup
       @ship.move :left,  by: SPEED if @build.held(:left)
       @ship.move :right, by: SPEED if @build.held(:right)
       @ship.clamp_to_screen # keep the ship on screen — it works out its own size
-      if @build.held(:left) || @build.held(:right)
-        show_look 1
-      else
-        show_look 0
-      end
+      show_look(@build.held(:left) || @build.held(:right) ? 1 : 0)
 
       glow_while_safe
       fire_when_ready

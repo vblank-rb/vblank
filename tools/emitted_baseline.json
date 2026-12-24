@@ -86,7 +86,7 @@
       "data": 5044
     },
     "dive": {
-      "code": 59004,
+      "code": 58944,
       "data": 0
     },
     "everywhere": {
@@ -402,7 +402,7 @@
       "data": 3977
     },
     "shmup": {
-      "code": 36796,
+      "code": 36712,
       "data": 0
     },
     "snake": {
