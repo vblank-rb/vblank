@@ -263,7 +263,7 @@ module VBlank
       end
 
       # A path as typed from the folder the command runs in.
-      def shown_path(path) = Pathname(path).relative_path_from(Pathname(File.realpath(Dir.pwd))).to_s
+      def shown_path(path) = Messages::ShownPath.typed_from(path, File.realpath(Dir.pwd))
 
       def no_films_line(project)
         folders = project.folders.map { |folder| "#{folder.path}/" }.join(" or ")

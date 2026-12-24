@@ -82,6 +82,16 @@ class TestShownPath < Minitest::Test
     end
   end
 
+  # A mistake is told with its file named from the folder the command was typed in. No relative
+  # path leads from one drive to another (Windows), nor to a path that is not a full one, and the
+  # file is then named as it is.
+  def test_a_mistake_in_a_file_no_relative_path_leads_to_names_it_as_it_is
+    path = Gem.win_platform? ? "Q:/games/cave.rb" : "games/cave.rb"
+    error = VBlank::Messages::SourceError.new(path, 3, "this line is not Ruby that can be read.")
+
+    assert_equal "#{path} line 3: this line is not Ruby that can be read.", error.relative_to(File.expand_path("/home/pat")).message
+  end
+
   def test_a_file_outside_the_game_folder_is_shown_by_its_name
     shown = VBlank::Messages::ShownPath
 

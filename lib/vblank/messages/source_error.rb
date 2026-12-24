@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require "pathname"
-
 module VBlank
   module Messages
     # A mistake in a Ruby file of a person's own (a game, a script, a film), told as the file, the
@@ -58,7 +56,7 @@ module VBlank
 
       # The same error with its file named from +folder+, as a person there would type it.
       def relative_to(folder)
-        shown = Pathname(path).relative_path_from(Pathname(folder)).to_s
+        shown = ShownPath.typed_from(path, folder)
         self.class.new(shown, line, problem.gsub(path, shown))
       end
     end
