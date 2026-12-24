@@ -34,6 +34,7 @@ spread through the code.
 | `row_reuse` | gives every Array made a row of its own |
 | `copies_left_out` | copies a played value where Ruby read it |
 | `copies_dropped` | keeps every variable the compiler made, none sharing a slot |
+| `copied_routines_merged` | keeps a routine for each set of numbers a method was built with |
 | `library_fields_unsearched` | searches the game's objects for a path to a library object whose field a walked method reads |
 | `narrow_tables` | keeps every table entry as a signed word |
 | `place_checks` | tests a place against the Array's size before use |

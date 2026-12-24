@@ -791,7 +791,10 @@ module VBlank
           end
         end
         made_fields_taken!(receiver) if building
-        @builder.hoist_into_routine(mark, hoisted_name(receiver, method), variables_before, answer, reused: locals.map(&:last)) unless building || inline
+        unless building || inline
+          @builder.hoist_into_routine(mark, hoisted_name(receiver, method), variables_before, answer,
+                                      from: [receiver.__id__, method.original_name], reused: locals.map(&:last))
+        end
         @builder.free_call_locals(locals, answer)
         answer
       end

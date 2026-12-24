@@ -877,6 +877,7 @@ module VBlank
       drop_checks_known_to_pass # before the copies a check read go, so a check on a copy is still seen
       drop_unread_pass_locals # after the boot sets join the program, and after the copies a local fed
       draw_random_numbers_into_copies # after the copies above, which may leave a draw's copy in place
+      merge_copied_routines # before the sharing below, while each copy's variables are still its own
       share_pass_local_slots # last of the passes that leave a copy out: what is left is what shares
       declare_save_memory
       resolve_save_data_peeks
@@ -1965,6 +1966,10 @@ module VBlank
     # Checks of an Array's size that the lines before them have answered, left out (IR::KnownSizes). The plain Ruby compiler
     # makes them, and turns this on where its shortcut is.
     def drop_checks_known_to_pass = nil
+
+    # Copies of a method's routine that differ only in numbers, made one (IR::CopiedRoutines). The
+    # plain Ruby compiler makes such copies, and does this.
+    def merge_copied_routines = nil
 
     # Whether copies of routines may share a variable with another routine's (IR::SharedSlots). A program built in
     # parts (a data pack's unpacking) turns it off: a part must be the same text built alone as built with the others,

@@ -67,6 +67,16 @@ the profile line (`rom.profile`) says which a loop became. `break`, `break value
 and `next` and `break` in `game_loop` mean Ruby's jumps. `begin`, `rescue`, `ensure` and `retry`
 are compiled for the errors the game raises and for the errors Ruby raises as the game plays (the stop kind, below).
 
+**A method handed many known numbers** (in each round of a loop written out, say) is walked once for each, so its
+numbers are all worked out in Ruby, and then the routines that came out alike are made one. Where two differ only in
+numbers written in places a variable can stand, or in the names of the variables each made for itself, one routine
+takes those as variables set before each call (`IR::CopiedRoutines`, the shortcut `copied_routines_merged`). It is
+done only to a long method built many times, where it takes thousands of nodes out of the program: the copies of a
+short method keep their numbers written in, which is the quicker code. A copy that differs in anything else (a
+picture, a color, a list, a multiplier, the shape of its lines) keeps a routine of its own, and so does a routine
+that can reach itself by calls. `IR::RoutineFlows` works out which variables' numbers go into a routine or come out
+of it, and those are copied around the call.
+
 **Errors.** Ruby raises an error as a line runs, and so does the game. A `raise`, and an error
 Ruby itself would raise (a method on nil, `sort!` on Structs with no `<=>`, a write to a frozen
 Struct, a `Rational` from a negative power), is compiled as a **stop**: on the pass the line runs,

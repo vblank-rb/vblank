@@ -24,6 +24,7 @@ module VBlank
                     "Unneeded if the method reads it before the number it was given from changes."],
         stop_number: ["keeps a number that a `raise` shows in its words. Every such line uses the same ones.", nil],
         picked: ["keeps the number the test picked.", nil],
+        handed: ["keeps a number that a call gives to its method, which is built as one routine for many calls.", nil],
         colour: ["keeps the colour this line draws in, which the game works out.", nil],
         picked_name: ["keeps the number of the name this line gets, which the game picks.", nil],
         list_entry: ["keeps the number of the list entry that the picked name stands for.", nil],

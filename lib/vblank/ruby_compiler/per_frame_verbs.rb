@@ -648,6 +648,7 @@ module VBlank
         @ruby_compiler_statements_recorded = 0
         @ruby_compiler_color_write_out = nil
         @ruby_compiler_hoisted = {} # the routines #hoist_into_routine made, by name, each the variables it writes
+        @ruby_compiler_routine_origins = {} # ...and what each was made from, for #merge_copied_routines
         @ruby_compiler_hoisted_shapes = {} # the same, by what each holds
         @ruby_compiler_call_locals = [] # the variables each call being walked made for its locals
         @ruby_compiler_free_locals = {} # variables of finished calls free to hold a local again, by #local_copy_key
@@ -1089,7 +1090,7 @@ module VBlank
       # numbers is built once, however many lines call it. Except where the call's +answer+ names a
       # variable the call made for itself: the routine writes the first call's, so a second call's
       # answer would read one nothing writes. That call gets a routine of its own.
-      def hoist_into_routine(mark, hint, variables_before, answer, reused: [])
+      def hoist_into_routine(mark, hint, variables_before, answer, from:, reused: [])
         children = mark.container.children
         start = index_of_mark(children, mark) + 1
         return unless at_least_statements?(children, start, HOIST_AT_STATEMENTS)
@@ -1102,11 +1103,37 @@ module VBlank
           name = :"#{hint}_#{@ruby_compiler_hoisted.size + 1}"
           @unique_names << name # numbered by the routines made before it (Original::PartPrograms)
           @ruby_compiler_hoisted[name] = own
+          @ruby_compiler_routine_origins[name] = from
           @ruby_compiler_hoisted_shapes[shape] ||= name
           @container_stack.first.add_child(IR::Build.func(name, *body))
           register_pool_routine(name, body)
         end
         record(IR::Build.call(name))
+      end
+
+      # The routines made from one method on one object, each call's numbers worked into its copy,
+      # made one routine where only those numbers differ (IR::CopiedRoutines). A data pack's
+      # unpacking keeps each part's routines as they were written, since a part is built alone too.
+      def merge_copied_routines
+        return if unpacking_builder? || !shortcuts.enabled?(:copied_routines_merged)
+
+        origins = @ruby_compiler_routine_origins
+        held_as = ->(name) { [@fraction_vars[name], @kept_widths[name]] }
+        unnamed = IR::CopiedRoutines.merge!(@program, origins, temporaries_of_the_build,
+                                            kept: instance_routines.keys, kept_as: held_as) do |name, like, source|
+          ensure_var(name)
+          note_hidden_variable(name, :handed, source: source)
+          @fraction_vars[name] = @fraction_vars[like] if @fraction_vars.key?(like)
+          @kept_widths[name] = @kept_widths[like] if @kept_widths.key?(like)
+        end
+        forget_dropped_variables(unnamed)
+      end
+
+      # The variables the build made to hold a number part way through a method: no line of the
+      # game can name one, so a routine's own may be another's once the two are one routine.
+      private def temporaries_of_the_build
+        made = @variables.select { |name| name.start_with?(IR::Build::KEPT_VARIABLE_PREFIX, "__repeat_") }
+        [*@pass_locals, *@field_copies, *made].uniq - @kept_pass_locals.to_a
       end
 
       # A routine hoisted out of lines that call a routine of a pool is a routine of the pool too:

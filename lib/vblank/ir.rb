@@ -41,6 +41,8 @@ require_relative "ir/unneeded_copies"       # A kept copy whose number cannot ch
 require_relative "ir/sunk_starts"           # A sprite start set again moves to the ways that do not write it
 require_relative "ir/known_sizes"            # A check of an Array's size that the lines before it have answered
 require_relative "ir/shared_slots"          # Kept copies never alive together, given one variable
+require_relative "ir/routine_flows"         # The variables that are one routine's own
+require_relative "ir/copied_routines"       # Copies of a method that differ only in numbers, made one routine
 require_relative "ir/handed_over_slots"     # Numbers a routine hands another, given one variable between them
 require_relative "ir/scratch_slots"         # The build's numbers that can share a place
 require_relative "ir/liveness"              # What a kept copy's life looks like, for a lowering to place it by
