@@ -76,7 +76,8 @@ class TestPixelateOnTheAdvance < Minitest::Test
   def test_a_size_that_holds_a_fraction_is_its_whole_part
     seen = ->(run) { (0...32).map { |x| game_player.run(run, frames: 3).screen.pixel(x, 9) } }
     worked_out = tiled_room do
-      # `var`: no loop to write it in, and a plain number would be a constant.
+      # `var`: this block is run by a helper's block, where a plain number stays a Ruby value though
+      # `once_a_frame` writes it.
       grown = var :grown, 4.5
       pixelate grown
     end
@@ -118,7 +119,8 @@ class TestPixelateOnTheAdvance < Minitest::Test
   def test_a_size_the_game_works_out_is_held_to_the_sizes_there_are
     worked_out = lambda do |start|
       tiled_room do
-        # `var`: nothing writes it, and a plain number would be a constant.
+        # `var`: this block is run by a helper's block, where a plain number stays a Ruby value
+        # though `once_a_frame` writes it.
         size = var :size, start
         pixelate size
       end

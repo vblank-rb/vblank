@@ -17,12 +17,14 @@ class TestVerifierMemory < Minitest::Test
     builder = Builder.new
     builder.instance_eval do
       screen :bitmap
-      # `var`: no loop to write it in, and plain numbers would be constants.
-      answer = var :answer, ANSWER
-      doubled = var :doubled, 0
-      doubled += answer
-      doubled += answer # doubled = 2 * answer
-      halt
+      answer = ANSWER
+      doubled = 0
+      game_loop do
+        answer += 1 if pressed(:a) # a write, so that answer is a number the game keeps
+        doubled += answer
+        doubled += answer # doubled = 2 * answer
+        halt
+      end
     end
     builder.finalize_program
     backend = GBA.new
@@ -78,13 +80,13 @@ class TestVerifierMemory < Minitest::Test
     builder = Builder.new
     builder.instance_eval do
       screen :bitmap
-      # `var`: no loop to write it in, and a plain number would be a constant.
-      hurt = var :hurt, 2
-      hurt -= 3
-      # `var`: no loop to write it in, and a plain number would be a constant.
-      cold = var :cold, 0
-      cold -= 40
-      halt
+      hurt = 2
+      cold = 0
+      game_loop do
+        hurt -= 3
+        cold -= 40
+        halt
+      end
     end
     builder.finalize_program
     builder.program

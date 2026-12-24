@@ -36,10 +36,8 @@ class TestSpriteLayerChoiceOnTheAdvance < Minitest::Test
       tiles :floors, "#" => :floor
       tiles :arches, "#" => :arch
       layers :stairs, :ground, :walking, :scenery, :upper
-      # `var`: read by its name, and nothing writes it.
-      var :mode, 1
-      # `var`: nothing writes it, and a plain number would be a constant.
-      depth = var :floor, floor
+      mode = 1
+      depth = floor
 
       scene(:title) { layer(:upper) { draw_text "HI", 8, 8, :white } }
       scene(:room) do
@@ -49,6 +47,8 @@ class TestSpriteLayerChoiceOnTheAdvance < Minitest::Test
         hero.put_in_layer %i[upper walking stairs], showing: depth
       end
       game_loop do
+        mode += 1 if pressed(:a) # a write, so that mode is a number the game keeps
+        depth += 1 if pressed(:a) # a write, so that depth is a number the game keeps
         call({ 0 => :title, 1 => :room }, number: :mode)
       end
     end
@@ -65,7 +65,7 @@ class TestSpriteLayerChoiceOnTheAdvance < Minitest::Test
   # A hero declared once, for every room, in a game with a plain room (a floor and nothing
   # over it) and the arched one. The ground floor is one depth from the front in the plain
   # room and two in the arched one, so the console has to be told which room is up.
-  private def two_rooms(mode)
+  private def two_rooms(at_start)
     program do
       screen :tiled
       image(:floor, "#" => :white) { (["#" * 8] * 8).join("\n") }
@@ -74,10 +74,8 @@ class TestSpriteLayerChoiceOnTheAdvance < Minitest::Test
       tiles :floors, "#" => :floor
       tiles :arches, "#" => :arch
       layers :stairs, :ground, :walking, :scenery, :upper
-      # `var`: read by its name, and nothing writes it.
-      var :mode, mode
-      # `var`: nothing writes it, and a plain number would be a constant.
-      depth = var :floor, WALKING
+      mode = at_start
+      depth = WALKING
       hero = layer(:upper) { sprite :guy, at: [96, 64] }
 
       scene(:plain) do
@@ -88,6 +86,8 @@ class TestSpriteLayerChoiceOnTheAdvance < Minitest::Test
         layer(:scenery) { background :arch_bg, tiles: :arches, map: (0...20).map { ("#" * 13) + (" " * 17) } }
       end
       game_loop do
+        mode += 1 if pressed(:a) # a write, so that mode is a number the game keeps
+        depth += 1 if pressed(:a) # a write, so that depth is a number the game keeps
         hero.put_in_layer %i[upper walking stairs], showing: depth
         call({ 0 => :plain, 1 => :room }, number: :mode)
       end

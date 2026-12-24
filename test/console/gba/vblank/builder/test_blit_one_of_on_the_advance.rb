@@ -30,10 +30,12 @@ class TestBlitOneOfOnTheAdvance < Minitest::Test
       image(:calm, "#" => :green) { FOUR }
       image(:hurt, "#" => :blue) { FOUR }
       image(:dying, "#" => :red) { FOUR }
-      # `var`: the picture is picked by a number the game keeps, and nothing writes it.
-      state = var :state, pick
+      state = pick
       blit %i[calm hurt dying], 40, 40, showing: state
-      game_loop { wait_vblank }
+      game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
+        wait_vblank
+      end
     end
     b.finalize_program
     b.program

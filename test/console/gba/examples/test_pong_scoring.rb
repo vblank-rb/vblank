@@ -31,11 +31,9 @@ class TestPongScoring < Minitest::Test
   private def run_rally(ball_x:, ball_dx:, ball_row:, player_paddle_y:, cpu_paddle_y:, frames:)
     builder = VBlank.game("CONVERTED", consoles: %i[gba]) do
       screen :bitmap
-      # `var`: kept under a name other than its local's.
-      bx     = var :ball_x, ball_x
+      bx     = ball_x
       by     = ball_row
-      # `var`: kept under a name other than its local's.
-      bdx    = var :ball_dx, ball_dx
+      bdx    = ball_dx
       ppad   = player_paddle_y
       cpad   = cpu_paddle_y
       player_score = 0
@@ -85,7 +83,7 @@ class TestPongScoring < Minitest::Test
     r = run_rally(ball_x: 40, ball_dx: -2, ball_row: 100,
                   player_paddle_y: 90, cpu_paddle_y: 0, frames: 30)
     assert_equal 0, r[:cpu_score], "a lined-up paddle stops the ball"
-    assert_equal 2, r[:ball_dx],   "and sends it back to the right"
+    assert_equal 2, r[:bdx],   "and sends it back to the right"
   end
 
   def test_ball_past_a_mispositioned_cpu_paddle_scores_for_the_player
@@ -101,7 +99,7 @@ class TestPongScoring < Minitest::Test
     r = run_rally(ball_x: 200, ball_dx: 2, ball_row: 100,
                   player_paddle_y: 0, cpu_paddle_y: 90, frames: 30)
     assert_equal 0, r[:player_score], "a lined-up CPU paddle stops the ball"
-    assert_equal(-2, r[:ball_dx],     "and sends it back to the left")
+    assert_equal(-2, r[:bdx],     "and sends it back to the left")
   end
 
   # --- the red sting, in the real example ---

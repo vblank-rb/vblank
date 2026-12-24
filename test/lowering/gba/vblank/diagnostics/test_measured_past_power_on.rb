@@ -20,10 +20,10 @@ class TestMeasuredPastPowerOn < Minitest::Test
       save_data :file, copies: 7 do
         keep keepsake
       end
-      # `var`: read by its name, and nothing writes it.
-      var :where, 0
+      where = 0
       scene(:play) { clear_screen :black }
       game_loop do
+        where += 1 if pressed(:a) # a write, so that where is a number the game keeps
         call({ 0 => :play }, number: :where)
       end
     end
@@ -34,14 +34,14 @@ class TestMeasuredPastPowerOn < Minitest::Test
   private def slow_at_first_rom
     game = VBlank.game "SLOWFIRST", consoles: %i[gba] do
       screen :bitmap
-      # `var`: read by its name, and nothing writes it.
-      var :where, 0
+      where = 0
       passes = 0
       scene(:play) do
         passes += 1
         repeat(60_000) { pixel 1, 1, :red } if passes < 100
       end
       game_loop do
+        where += 1 if pressed(:a) # a write, so that where is a number the game keeps
         call({ 0 => :play }, number: :where)
       end
     end

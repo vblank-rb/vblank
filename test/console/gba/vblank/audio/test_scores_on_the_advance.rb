@@ -139,9 +139,8 @@ class TestScoresOnTheAdvance < Minitest::Test
   def test_the_song_played_is_the_one_a_number_names
     scores = [notes_every_ten_ticks(:C4), notes_every_ten_ticks(:E4), notes_every_ten_ticks(:G4)]
     program = game(scores) do |music, pass|
-      # `var`: no loop to write it in, and a plain number would be a constant.
-      track = var :track, 2
-      track = 1 if pass == 15
+      track = 2
+      track = 1 if pass >= 15
       music.play track
     end
 
@@ -151,9 +150,8 @@ class TestScoresOnTheAdvance < Minitest::Test
 
   def test_a_number_naming_no_song_leaves_the_music_alone
     program = game([notes_every_ten_ticks(:C4, :E4)]) do |music, pass|
-      # `var`: no loop to write it in, and a plain number would be a constant.
-      track = var :track, 0
-      track = 7 if pass == 5
+      track = 0
+      track = 7 if pass >= 5
       music.play track
     end
 
@@ -164,8 +162,8 @@ class TestScoresOnTheAdvance < Minitest::Test
   def test_the_song_a_number_picks_plays_its_recording
     scores = [notes_every_ten_ticks(:C4, plays: :piano), notes_every_ten_ticks(:G4, plays: :harp)]
     program = game(scores) do |music, _|
-      # `var`: no loop to write it in, and a plain number would be a constant.
-      track = var :track, 1
+      track = 1
+      track += 1 if pressed(:a) # a write, so that track is a number the game keeps
       music.play track
     end
     sounding = []

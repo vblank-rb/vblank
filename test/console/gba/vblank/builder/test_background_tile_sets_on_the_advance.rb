@@ -99,10 +99,12 @@ class TestBackgroundTileSetsOnTheAdvance < Minitest::Test
       end
       grid = (0...20).map { |row| (0...30).map { |col| (row + col) % GROUPS } }
       ground = background :ground, tiles: sets, map: { shrine: { hall: grid }, clearing: { glade: grid } }
-      # `var`: kept under a name other than its local's.
-      where = var :room, room
+      where = room
       tint(*tint) if tint
-      game_loop { ground.show_map where }
+      game_loop do
+        where += 1 if pressed(:a) # a write, so that where is a number the game keeps
+        ground.show_map where
+      end
     end
   end
 
@@ -200,9 +202,11 @@ class TestBackgroundTileSetsOnTheAdvance < Minitest::Test
       end
       grid = (0...32).map { |row| (0...32).map { |col| ((row * 32) + col) % BIG_SET } }
       ground = background :ground, tiles: sets, map: { shrine: { hall: grid }, clearing: { glade: grid } }
-      # `var`: kept under a name other than its local's.
-      where = var :room, room
-      game_loop { ground.show_map where }
+      where = room
+      game_loop do
+        where += 1 if pressed(:a) # a write, so that where is a number the game keeps
+        ground.show_map where
+      end
     end
   end
 
@@ -227,9 +231,11 @@ class TestBackgroundTileSetsOnTheAdvance < Minitest::Test
                                    map: { shrine: { hall: grid }, clearing: { glade: grid } }
       sign = background :sign, tiles: :signs, map: ["#"]
       sign.draw_with :lit
-      # `var`: nothing writes it, and a plain number would be a constant.
-      where = var :room, 1
-      game_loop { ground.show_map where }
+      where = 1
+      game_loop do
+        where += 1 if pressed(:a) # a write, so that where is a number the game keeps
+        ground.show_map where
+      end
     end
   end
 

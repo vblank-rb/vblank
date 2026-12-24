@@ -72,7 +72,8 @@ module SaveDataOnTheAdvanceGames
   private def version(settings: %i[speed], order: %i[settings file], copies: 2, extra: {})
     built do
       screen :tiled, backdrop: :black
-      # `var`: the numbers are held in a Hash and written through it.
+      # `var`: `keep` takes the ones a test names, and it reads a plain number only where that is
+      # written out.
       state = { speed: var(:speed, 1), volume: var(:volume, 5), hearts: var(:hearts, 3) }
       state = state.merge(extra.to_h { |name, capacity| [name, list(name, capacity: capacity, width: :byte)] })
       declare = {

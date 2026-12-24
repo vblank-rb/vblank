@@ -17,7 +17,8 @@ class TestClockSetToOnTheAdvance < Minitest::Test
     b = Builder.new
     b.instance_eval do
       now = clock
-      # `var`: read by their names, and nothing writes these.
+      # `var`: the first reading is a variable's starting value, made before the save is read back,
+      # and the second is made after it. Plain numbers read both at the start.
       var :hour_at_power_on, now.hour
       before_the_loop = var :hour_before_the_loop, -1
       before_the_loop = now.hour

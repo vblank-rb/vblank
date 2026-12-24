@@ -16,16 +16,21 @@ module ClockOnTheAdvanceGames
     b = Builder.new
     b.instance_eval do
       now = clock
-      # `var`: the names are made while the game is built.
-      readings = TIME.to_h { |name| [name, var(name, -1)] }
+      hour = -1
+      minute = -1
+      second = -1
+      year = -1
+      month = -1
+      day = -1
+      weekday = -1
       game_loop do
-        readings[:hour] = now.hour
-        readings[:minute] = now.minute
-        readings[:second] = now.second
-        readings[:year] = now.year
-        readings[:month] = now.month
-        readings[:day] = now.day
-        readings[:weekday] = now.weekday
+        hour = now.hour
+        minute = now.minute
+        second = now.second
+        year = now.year
+        month = now.month
+        day = now.day
+        weekday = now.weekday
       end
     end
     b.finalize_program

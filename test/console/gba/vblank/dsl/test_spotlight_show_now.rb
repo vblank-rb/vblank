@@ -20,17 +20,16 @@ module SpotlightShowNowGames
       tiles :set, "#" => :white_tile
       background :room, tiles: :set, map: ["#" * 32] * 32
       light = spotlight at: [120, 80], radius: 10, dark: 100
-      # `var`: nothing writes it, and a plain number would be a constant.
-      loops = var :shape_loops, 2
+      loops = 2
       light.shape do |row|
-        # `var`: declared inside a shape's block, which runs for every row.
-        steps = var :shape_steps, 0
+        steps = 0
         repeat(loops) { steps += 1 }
         light.circle(row) + steps - 2
       end
       waited = 0
       turns = 0
       game_loop do
+        loops += 1 if pressed(:a) # a write, so that loops is a number the game keeps
         turns += 1
         repeat(3) do
           light.radius += 5
@@ -117,16 +116,15 @@ class TestSpotlightShowNow < Minitest::Test
       tiles :set, "#" => :white_tile
       background :room, tiles: :set, map: ["#" * 32] * 32
       light = spotlight at: [120, 80], radius: 10, dark: 100
-      # `var`: nothing writes it, and a plain number would be a constant.
-      loops = var :shape_loops, 2
+      loops = 2
       light.shape do |row|
-        # `var`: declared inside a shape's block, which runs for every row.
-        steps = var :shape_steps, 0
+        steps = 0
         repeat(loops) { steps += 1 }
         light.circle(row) + steps - 2
       end
       passes = 0
       game_loop do
+        loops += 1 if pressed(:a) # a write, so that loops is a number the game keeps
         passes = 0
         repeat(3) do
           passes += 1

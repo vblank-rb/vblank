@@ -4,7 +4,8 @@ require "test_helper"
 
 require "differential"
 
-# The tests of vblank/dsl/test_fraction_type.rb that only the Game Boy Advance can play, kept apart so that the
+# The tests of vblank/dsl/test_fraction_type.rb that only the Game Boy Advance can play, kept
+# apart so that the
 # Game Boy Color's run never loads them (test/console/gba); the rest are in that file.
 #
 # Numbers that carry a fraction, declared by writing a Float and then carried through
@@ -52,7 +53,9 @@ class TestFractionTypeOnTheAdvance < Minitest::Test
     assert_backends_agree(build do
       screen :bitmap
       clear_screen :blue
-      # `var`: no loop to write it in, and plain numbers would be constants.
+      # `var`: a plain number needs a write in a loop, and the check below needs a game that keeps
+      # going
+      # round its loop, or has none.
       speed = var :speed, 1.5
       pos = var :pos, 20.25
       pos += speed * speed     # 20.25 + 2.25 = 22.5 — the multiply that would overflow

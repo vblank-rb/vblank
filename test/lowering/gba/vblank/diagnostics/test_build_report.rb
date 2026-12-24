@@ -16,7 +16,7 @@ class TestBuildReport < Minitest::Test
     VBlank.build("BRPT", console: :gba, code: "BRPT", maker: "01", out: nil, err: nil) do
       screen :bitmap, tear_free: true
       clear_screen :black
-      x = var :x, 0 # `var`: a plain number would not give the same game.
+      x = 0
       func(:the_big_one) { 45.times { |a| 45.times { |b| x += 1 + ((a + b).even? ? 5 : -5) } } }
       func(:the_other_big_one) { 45.times { |a| 45.times { |b| x += 2 + ((a + b).even? ? 5 : -5) } } }
       game_loop do
@@ -62,7 +62,7 @@ class TestBuildReport < Minitest::Test
   # up — the split is a decision nobody wrote, so the report is the only place it shows.
   def test_it_says_what_each_scene_keeps_while_it_is_up
     rom = VBlank.build("BRSETS", console: :gba, out: StringIO.new, err: StringIO.new, profile: false) do
-      x = var :x, 0 # `var`: a plain number would not give the same game.
+      x = 0
       where = 0
       func(:title_work) { 45.times { |a| 45.times { |b| x += 1 + ((a + b).even? ? 5 : -5) } } }
       func(:play_work) { 45.times { |a| 45.times { |b| x += 2 + ((a + b).even? ? 5 : -5) } } }
@@ -85,7 +85,7 @@ class TestBuildReport < Minitest::Test
   # does not fit missed play's share, not the whole game's: the title's routine took none of it.
   def test_it_says_which_scenes_share_a_routine_did_not_fit_in
     rom = VBlank.build("BRMISS", console: :gba, out: StringIO.new, err: StringIO.new, profile: false) do
-      x = var :x, 0 # `var`: a plain number would not give the same game.
+      x = 0
       where = 0
       func(:title_work) { 35.times { |a| 35.times { |b| x += 1 + ((a + b).even? ? 5 : -5) } } }
       func(:play_work) { 35.times { |a| 35.times { |b| x += 2 + ((a + b).even? ? 5 : -5) } } }
@@ -123,14 +123,14 @@ class TestBuildReport < Minitest::Test
   def test_it_names_the_line_that_emits_the_most_not_the_most_statements
     rom = VBlank.build("BRCOST", console: :gba, maker: "01", out: StringIO.new, err: StringIO.new) do
       screen :tiled
-      x = var :x, 0 # `var`: a plain number would not give the same game.
+      x = 0
       scene(:play) do
         1200.times { |n| image(:"pic#{n}", "#" => :red) { "########\n" * 8 } }
         45.times { |a| 45.times { |b| x = (x * (((a ^ b) ^ 1) + 3)) + (x / 7) } }
         sprite :pic0, at: [0, 0]
       end
-      mode = var :mode, :play # `var`: nothing writes it, and a plain name would be a constant.
-      game_loop { call mode }
+      mode = :play
+      game_loop { mode = :play if pressed(:a); call mode } # a write, so that mode is kept
     end
     note = report_for(rom)[/did not fit.*?\)/m]
 
@@ -150,7 +150,9 @@ class TestBuildReport < Minitest::Test
     rom = VBlank.build("BRSHARE", console: :gba, maker: "01", out: StringIO.new, err: StringIO.new) do
       screen :tiled
       image(:dot, "#" => :red) { "########\n" * 8 }
-      x = var :x, 3 # `var`: a plain number would not give the same game.
+      # `var`: a handle's arithmetic is written into each statement that uses it, which is the
+      # shared value this test measures. A plain number's is worked out once.
+      x = var :x, 3
       heavy = (x * 37) + (x / 7) + (x * x)
       slot = 0
       func(:play) do
@@ -361,8 +363,7 @@ class TestBuildReport < Minitest::Test
       image(:tile, "#" => :green) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :tile
       layers :far, :mid, :near
-      # `var`: read by its name, and nothing writes it.
-      var :state, 0
+      state = 0
       grid = (0...20).map { "#" * 30 }
       %i[title play].each do |scene_name|
         scene scene_name do
@@ -371,7 +372,10 @@ class TestBuildReport < Minitest::Test
           layer(:near) { background :"#{scene_name}_near", tiles: :set, map: grid }
         end
       end
-      game_loop { call({ 0 => :title, 1 => :play }, number: :state) }
+      game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
+        call({ 0 => :title, 1 => :play }, number: :state)
+      end
     end
     text = report_for(rom)
 

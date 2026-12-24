@@ -21,7 +21,10 @@ module SavePlacesGames
     built(save_memory: save_memory) do
       screen :tiled, backdrop: :black
       records.each do |name, spec|
-        # `var`: the names are made while the game is built.
+        # `var`: one number a record, by a computed name, in a block run once a record, where a
+        # plain
+        # number the game changes is refused. An Array would keep a list, taking other room in save
+        # memory.
         kept = spec[:bytes] ? list(:"#{name}_list", capacity: spec[:bytes], width: :byte) : var(:"#{name}_var", 0)
         save_data(name, copies: spec.fetch(:copies, 1)) { keep kept }
       end

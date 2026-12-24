@@ -64,10 +64,12 @@ class TestRoutineLines < Minitest::Test
     builder = Builder.new
     builder.instance_eval do
       y = 0
-      # `var`: read by its name, and nothing writes it.
-      var :state, 0
+      state = 0
       scene(:play) { repeat(50) { y += 1 } }
-      game_loop { call({ 0 => :play }, number: :state) }
+      game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
+        call({ 0 => :play }, number: :state)
+      end
     end
     builder.finalize_program
     result = VBlank::Diagnostics::Profiler.run(assemble_rom(builder.program, name: "LOOPED"), frames: 5, picture: false,

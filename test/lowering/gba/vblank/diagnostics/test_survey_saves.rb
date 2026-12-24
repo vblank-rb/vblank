@@ -26,14 +26,14 @@ class TestSurveySaves < Minitest::Test
       files = save_data :file, copies: 1 do
         keep score
       end
-      # `var`: read by its name, and nothing writes it.
-      var :where, 0
+      where = 0
       scene(:title) { clear_screen :black }
       scene(:play) do
         score += 1
         files[0].save if pressed(:a)
       end
       game_loop do
+        where += 1 if pressed(:a) # a write, so that where is a number the game keeps
         call({ 0 => :title, 1 => :play }, number: :where)
       end
     end

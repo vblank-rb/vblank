@@ -15,10 +15,10 @@ class TestSplitHints < Minitest::Test
   private def big_loop_with_a_busy_part
     builder = Builder.new
     builder.instance_eval do
-      # `var`: nothing reads it, and a plain number nothing reads is left out of the game.
-      x = var :x, 0
+      x = 0
       y = 0
       game_loop do
+        x += 1 if pressed(:a) # a write, so that x can reach the number the block asks for
         if x == 99_999
           40.times { 60.times { |n| x += 1 + (n.even? ? 5 : -5) } }
         end
@@ -65,9 +65,11 @@ class TestSplitHints < Minitest::Test
   def test_a_routine_that_missed_and_does_little_gets_no_hint
     builder = Builder.new
     builder.instance_eval do
-      # `var`: nothing reads it, and a plain number nothing reads is left out of the game.
-      x = var :x, 0
-      game_loop { 40.times { 60.times { |n| x += 1 + (n.even? ? 5 : -5) } } if x == 99_999 }
+      x = 0
+      game_loop do
+        x += 1 if pressed(:a) # a write, so that x can reach the number the block asks for
+        40.times { 60.times { |n| x += 1 + (n.even? ? 5 : -5) } } if x == 99_999
+      end
     end
     builder.finalize_program
     result = VBlank::Diagnostics::Profiler.run(assemble_rom(builder.program, name: "IDLE"), frames: 10, picture: false)

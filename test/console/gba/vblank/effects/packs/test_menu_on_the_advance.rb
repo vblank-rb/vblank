@@ -95,17 +95,6 @@ class TestMenuOnTheAdvance < Minitest::Test
 
   # ---- held-button repeat ----
 
-  # Counting the moves rather than reading the row the walk ended on: a menu that
-  # raced down the list one row a frame can land on the right row by coincidence, and
-  # in a three-row walk it often does.
-  private def counting_moves(repeat_every:)
-    menu_program(repeat_every: repeat_every) do |m|
-      # `var`: declared inside the game loop, where a plain number would start again each pass.
-      chose = var :chose, 0
-      chose += 1 if m.moved
-    end
-  end
-
   # ---- choosing ----
 
   # ---- the pick is remembered ----

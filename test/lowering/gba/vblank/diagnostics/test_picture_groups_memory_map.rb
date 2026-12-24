@@ -40,11 +40,9 @@ class TestPictureGroupsMemoryMap < Minitest::Test
       screen :tiled
       PICTURES.each_with_index { |name, n| image name, width: 64, height: 64, data: art.call(n) }
       sprite :badge, facing: { still: :art_0 }, at: [0, 0]
-      # `var`: read by its name, and nothing writes it.
-      var :state, 0
+      state = 0
+      room = 0
       scene(:harbor) do
-        # `var`: declared inside a scene's or routine's body.
-        room = var :room, 0
         rooms = picture_groups :rooms, { 0 => %i[art_1 art_2], 1 => %i[art_3], 2 => %i[art_4 art_5 art_6] },
                                up_together: [[0, 1], [1, 2]]
         gulls = pool :gull, x: 0, y: 0, look: 0, capacity: 3, facing: PICTURES[1..6].to_h { |name| [name, name] }
@@ -52,7 +50,11 @@ class TestPictureGroupsMemoryMap < Minitest::Test
         rooms.show room
         gulls.each { |gull| gull.face PICTURES[1..6], showing: gull.look }
       end
-      game_loop { call({ 0 => :harbor }, number: :state) }
+      game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
+        room += 1 if pressed(:a) # a write, so that room is a number the game keeps
+        call({ 0 => :harbor }, number: :state)
+      end
     end
   end
 
@@ -171,10 +173,12 @@ class TestPictureGroupsMemoryMap < Minitest::Test
       VBlank.build("CROWDED", console: :gba, out: StringIO.new, err: StringIO.new) do
         screen :tiled
         PICTURES.each_with_index { |name, n| image name, width: 64, height: 64, data: art.call(n) }
-        # `var`: read by its name, and nothing writes it.
-        var :state, 0
+        state = 0
         instance_exec(&block)
-        game_loop { call({ 0 => :gallery }, number: :state) }
+        game_loop do
+          state += 1 if pressed(:a) # a write, so that state is a number the game keeps
+          call({ 0 => :gallery }, number: :state)
+        end
       end
     end.message
   end

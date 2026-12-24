@@ -218,9 +218,9 @@ class TestPlacesOnTheAdvance < Minitest::Test
           instance_exec(&shape)
         end
         eye = viewer :eye, at: [0.0, 0.0, 0.0]
-        # `var`: nothing writes it, and a plain number would be a constant.
-        frame = var :frame, to
+        frame = to
         game_loop do
+          frame += 1 if pressed(:a) # a write, so that frame is a number the game keeps
           change_picture :room, slot: :wall, to: frame
           draw_place :room, seen_by: eye
         end

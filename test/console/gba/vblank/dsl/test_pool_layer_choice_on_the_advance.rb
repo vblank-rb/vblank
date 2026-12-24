@@ -49,9 +49,11 @@ class TestPoolLayerChoiceOnTheAdvance < Minitest::Test
       guards = layer(:upper) { pool :guards, x: 0, y: 0, capacity: 4, image: :guy }
       guards.spawn x: 96, y: 64
       guards.spawn x: 96, y: 96
-      # `var`: kept under a name other than its local's.
-      depth = var :floor, floor
-      game_loop { guards.put_in_layer %i[upper walking stairs], showing: depth }
+      depth = floor
+      game_loop do
+        depth += 1 if pressed(:a) # a write, so that depth is a number the game keeps
+        guards.put_in_layer %i[upper walking stairs], showing: depth
+      end
     end
   end
 
@@ -104,7 +106,7 @@ class TestPoolLayerChoiceOnTheAdvance < Minitest::Test
   # Rooms of both kinds in one cartridge: one pool declared for every scene, and two scenes, a
   # field whose arch the guards walk under and a house whose top layer is furniture they stand
   # in front of. Each scene moves the pool as it takes over.
-  private def two_rooms(mode)
+  private def two_rooms(at_start)
     program do
       screen :tiled
       image(:floor, "#" => :white) { (["#" * 8] * 8).join("\n") }
@@ -113,8 +115,7 @@ class TestPoolLayerChoiceOnTheAdvance < Minitest::Test
       tiles :floors, "#" => :floor
       tiles :arches, "#" => :arch
       layers :ground, :walking, :scenery, :upper
-      # `var`: read by its name, and nothing writes it.
-      var :mode, mode
+      mode = at_start
       guards = layer(:upper) { pool :guards, x: 0, y: 0, capacity: 4, image: :guy }
       guards.spawn x: 96, y: 64
       guards.spawn x: 96, y: 96
@@ -130,6 +131,7 @@ class TestPoolLayerChoiceOnTheAdvance < Minitest::Test
         guards.put_in_layer :upper
       end
       game_loop do
+        mode += 1 if pressed(:a) # a write, so that mode is a number the game keeps
         call({ 0 => :field, 1 => :house }, number: :mode)
       end
     end

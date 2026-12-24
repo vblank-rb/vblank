@@ -39,8 +39,7 @@ class TestSpriteMemoryMap < Minitest::Test
       screen :tiled
       PICTURES.each_with_index { |name, n| image name, width: 64, height: 64, data: art.call(n) }
       sprite :badge, facing: { still: :art_0 }, at: [0, 0]
-      # `var`: read by its name, and nothing writes it.
-      var :state, 0
+      state = 0
       scene(:playing) do
         pool :gull, x: 0, y: 0, capacity: 3, frames: PICTURES[1..4], rate: 2
         sprite :boat, facing: { still: :art_5 }, at: [40, 40]
@@ -50,7 +49,10 @@ class TestSpriteMemoryMap < Minitest::Test
         PICTURES[6..17].each_with_index { |name, n| sprite :"statue_#{n}", facing: { still: name }, at: [n * 8, 40] }
         sprite :hero, frames: PICTURES[18..25], rate: 2, at: [100, 100]
       end
-      game_loop { call({ 0 => :playing, 1 => :menu }, number: :state) }
+      game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
+        call({ 0 => :playing, 1 => :menu }, number: :state)
+      end
     end
   end
 
@@ -163,13 +165,15 @@ class TestSpriteMemoryMap < Minitest::Test
         screen :tiled
         PICTURES.each_with_index { |name, n| image name, width: 64, height: 64, data: art.call(n) }
         sprite :badge, facing: { still: :art_0 }, at: [0, 0]
-        # `var`: read by its name, and nothing writes it.
-        var :state, 0
+        state = 0
         scene(:gallery) do
           PICTURES[1..16].each_with_index { |name, n| sprite :"statue_#{n}", facing: { still: name }, at: [n * 8, 40] }
           pool :gull, x: 0, y: 0, capacity: 2, image: :art_17
         end
-        game_loop { call({ 0 => :gallery }, number: :state) }
+        game_loop do
+          state += 1 if pressed(:a) # a write, so that state is a number the game keeps
+          call({ 0 => :gallery }, number: :state)
+        end
       end
     end
     gallery = screens(error.sprite_memory).fetch(:gallery)

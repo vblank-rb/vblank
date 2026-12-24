@@ -98,13 +98,15 @@ class TestSceneBackgroundColorsOnTheAdvance < Minitest::Test
       image :bar, width: 8, height: 8, data: BAR, colors: OWN
       colors :shimmer, SHIMMER
       tiles :light, "#" => :bar
-      # `var`: read by its name, and nothing writes it.
-      var :mode, 0
+      mode = 0
       scene(:crowded) do
         background :ground, tiles: :stones, map: Array.new(20) { |r| Array.new(30) { |c| ("a".ord + ((r + c) % 18)).chr }.join }
         background(:rays, tiles: :light, map: ["#"]).draw_with :shimmer
       end
-      game_loop { call({ 0 => :crowded }, number: :mode) }
+      game_loop do
+        mode += 1 if pressed(:a) # a write, so that mode is a number the game keeps
+        call({ 0 => :crowded }, number: :mode)
+      end
     end
     error = assert_raises(GBA::LoweringError) { GBA.new.lower(prog) }
     assert_includes error.message, ":crowded"
@@ -165,13 +167,15 @@ class TestSceneBackgroundColorsOnTheAdvance < Minitest::Test
       image :bar, width: 8, height: 8, data: BAR, colors: OWN
       colors :shimmer, SHIMMER
       tiles :light, "#" => :bar
-      # `var`: read by its name, and nothing writes it.
-      var :mode, 0
+      mode = 0
       scene(:both) do
         background :ground, tiles: :stones, map: Array.new(20) { |r| Array.new(30) { |c| ("a".ord + ((r + c) % 15)).chr }.join }
         background(:rays, tiles: :light, map: ["#"]).draw_with :shimmer
       end
-      game_loop { call({ 0 => :both }, number: :mode) }
+      game_loop do
+        mode += 1 if pressed(:a) # a write, so that mode is a number the game keeps
+        call({ 0 => :both }, number: :mode)
+      end
     end
     error = assert_raises(GBA::LoweringError) { GBA.new.lower(prog) }
     assert_includes error.message, "no group is left"

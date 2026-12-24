@@ -83,12 +83,12 @@ class TestAnalyzer < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      # `var`: read by its name, and nothing writes it.
-      var :state, 0
+      state = 0
       scene(:title) { clear_screen :blue }
       scene(:play) { clear_screen :red }
       game_loop do
         wait_vblank
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
         call({ 0 => :title, 1 => :play }, number: :state)
       end
     end
@@ -297,11 +297,13 @@ class TestAnalyzer < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      # `var`: read by its name, and nothing writes it.
-      var :state, 0
+      state = 0
       scene(:title) { clear_screen :blue }
       scene(:play) { clear_screen :red }
-      game_loop { call({ 0 => :title, 1 => :play }, number: :state) }
+      game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
+        call({ 0 => :title, 1 => :play }, number: :state)
+      end
     end
     b.finalize_program
     b.program

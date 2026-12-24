@@ -23,18 +23,25 @@ module ListFullOfOnTheAdvanceGames
     ring = list :ring, capacity: 3, full_of: 4
     ring.shift
     ring.push 6
-    # `var`: the names are made while the game is built.
-    readings = READINGS.to_h { |name| [name, var(name, 0)] }
+    bytes_held = 0
+    byte_first = 0
+    byte_last = 0
+    half_last = 0
+    word_first = 0
+    word_last = 0
+    after_first = 0
+    ring_first = 0
+    ring_last = 0
     game_loop do
-      readings[:bytes_held] = bytes.length
-      readings[:byte_first] = bytes[0]
-      readings[:byte_last] = bytes[4098]
-      readings[:half_last] = halves[2]
-      readings[:word_first] = words[0]
-      readings[:word_last] = words[1]
-      readings[:after_first] = after[0]
-      readings[:ring_first] = ring[0]
-      readings[:ring_last] = ring[2]
+      bytes_held = bytes.length
+      byte_first = bytes[0]
+      byte_last = bytes[4098]
+      half_last = halves[2]
+      word_first = words[0]
+      word_last = words[1]
+      after_first = after[0]
+      ring_first = ring[0]
+      ring_last = ring[2]
     end
   end
 end

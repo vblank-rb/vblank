@@ -820,9 +820,11 @@ class TestLayerTransparencyOnTheAdvance < Minitest::Test
       when :scene_sprite
         bars.call
         scene(:haunted) { layer(:glass) { sprite :ghost, at: [100, 16] } }
-        # `var`: read by its name, and nothing writes it.
-        var :where, 0
-        game_loop { call({ 0 => :haunted }, number: :where) }
+        where = 0
+        game_loop do
+          where += 1 if pressed(:a) # a write, so that where is a number the game keeps
+          call({ 0 => :haunted }, number: :where)
+        end
       when :other_scene
         scene(:barred, &bars)
         scene(:haunted) { layer(:glass) { sprite :ghost, at: [100, 16] } }

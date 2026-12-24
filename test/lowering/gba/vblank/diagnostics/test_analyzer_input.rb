@@ -250,8 +250,7 @@ class TestAnalyzerInput < Minitest::Test
   def test_a_button_the_scene_keeps_handling_is_still_measured
     program = build do
       screen :bitmap
-      # `var`: read by its name, and nothing writes it.
-      var :state, 0
+      state = 0
       x = 0
       scene(:playing) do
         if held(:left)
@@ -259,6 +258,7 @@ class TestAnalyzerInput < Minitest::Test
         end
       end
       game_loop do
+        state = 0 if state > 0 # a write no button makes, so that state is a number the game keeps
         call({ 0 => :playing }, number: :state)
       end
     end

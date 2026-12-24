@@ -25,8 +25,7 @@ class TestHandOvers < Minitest::Test
       pictures.times do |n|
         image(:"art#{n}", width: 64, height: 64, colors: colors, places: Array.new(64 * 64) { random.rand(16) })
       end
-      # `var`: read by its name, and nothing writes it.
-      var :state, 0
+      state = 0
       sum = 0
       scene(:title) {}
       scene(:play, loads_first: loads_first) do
@@ -34,6 +33,7 @@ class TestHandOvers < Minitest::Test
         repeat(WORK) { |i| sum = sum + (i * 3) } if work_in == :scene
       end
       game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
         call({ 0 => :title, 1 => :play }, number: :state)
         repeat(WORK) { |i| sum = sum + (i * 3) } if work_in == :loop
       end

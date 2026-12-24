@@ -119,8 +119,7 @@ class TestSpriteDrawsWithOnTheAdvance < Minitest::Test
     builder.instance_eval do
       screen :tiled
       image :ship, width: 8, height: 8, data: SHIP, colors: OWN
-      # `var`: the colors are picked by a number the game keeps, and nothing writes it.
-      step = var :step, PICKED
+      step = PICKED
       %i[one two].each do |scene_name|
         scene(scene_name) do
           names = shades[scene_name].each_with_index.map { |c, n| colors :"#{scene_name}_#{n}", [:transparent, c, :white] }
@@ -131,6 +130,7 @@ class TestSpriteDrawsWithOnTheAdvance < Minitest::Test
       state = 0
       tick = 0
       game_loop do
+        step += 1 if pressed(:a) # a write, so that step is a number the game keeps
         tick += 1
         state = 1 if tick > SECOND_SCENE_AT
         state = 0 if tick > FIRST_SCENE_AGAIN_AT
@@ -164,8 +164,7 @@ class TestSpriteDrawsWithOnTheAdvance < Minitest::Test
       image :ship, width: 8, height: 8, data: SHIP, colors: OWN
       image :badge, width: 8, height: 8, data: Array.new(64, :blue), colors: %i[transparent blue]
       sprite :badge, at: [100, 40]
-      # `var`: the colors are picked by a number the game keeps, and nothing writes it.
-      step = var :step, PICKED
+      step = PICKED
       %i[one two].each do |scene_name|
         scene(scene_name) do
           names = shades[scene_name].each_with_index.map { |c, n| colors :"#{scene_name}_#{n}", [:transparent, c, :white] }
@@ -176,6 +175,7 @@ class TestSpriteDrawsWithOnTheAdvance < Minitest::Test
       state = 0
       tick = 0
       game_loop do
+        step += 1 if pressed(:a) # a write, so that step is a number the game keeps
         tint :red, 50
         tick += 1
         state = 1 if tick > SECOND_SCENE_AT

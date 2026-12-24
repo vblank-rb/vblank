@@ -125,8 +125,6 @@ class TestDrawColumnAtOnTheAdvance < Minitest::Test
 
       game_loop do
         repeat(8) do |c|
-          # `var`: declared inside a scene's or routine's body.
-          far = var :_far, 0
           far = 10
           far = 2 if c >= 4 # the right half is nearer than the thing
           depth[c] = far

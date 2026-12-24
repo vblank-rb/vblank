@@ -11,10 +11,13 @@ class TestSettings < Minitest::Test
   # A game whose number of floors is a setting, kept in a variable so a run can read it back.
   CUTS = VBlank.game("CUTS", consoles: %i[gba], maker: "01") do
     screen :bitmap
-    # `var`: read by their names, and nothing writes these.
-    var :floors, setting(:floors, 60)
-    var :start, setting(:start, :title) == :title ? 0 : 1
-    game_loop { wait_vblank }
+    floors = setting(:floors, 60)
+    start = setting(:start, :title) == :title ? 0 : 1
+    game_loop do
+      floors += 1 if pressed(:a) # a write, so that floors is a number the game keeps
+      start += 1 if pressed(:a) # a write, so that start is a number the game keeps
+      wait_vblank
+    end
   end
 
   private def floors(**settings) = game_player.run(CUTS.program(settings: settings), frames: 1)[:floors]
@@ -53,9 +56,11 @@ class TestSettings < Minitest::Test
   def test_a_setting_with_no_default_has_to_be_given
     required = VBlank.game("NEEDS", consoles: %i[gba], maker: "01") do
       screen :bitmap
-      # `var`: read by its name, and nothing writes it.
-      var :floors, setting(:floors)
-      game_loop { wait_vblank }
+      floors = setting(:floors)
+      game_loop do
+        floors += 1 if pressed(:a) # a write, so that floors is a number the game keeps
+        wait_vblank
+      end
     end
 
     assert_match(/:floors has no default/, assert_raises(ArgumentError) { required.program }.message)
