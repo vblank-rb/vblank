@@ -246,7 +246,7 @@ class TestBackgroundDrawsWith < Minitest::Test
       end
       tiles :wall, "#" => :bar
       step = 0
-      showing = var :showing, 0
+      showing = 0
       3.times do |s|
         scene :"room#{s}" do
           rays = background :rays, tiles: :wall, map: Array.new(20) { "#" * 30 }
@@ -255,7 +255,7 @@ class TestBackgroundDrawsWith < Minitest::Test
         end
       end
       game_loop do
-        call 3.times.to_h { |s| [s, :"room#{s}"] }, number: :showing
+        call 3.times.to_h { |s| [s, :"room#{s}"] }, number: showing
         step += 1
       end
     end
@@ -293,7 +293,7 @@ class TestBackgroundDrawsWith < Minitest::Test
       colors :shimmer, SHIMMER
       tiles :wall, "#" => :bar
       rays = background :rays, tiles: :wall, map: Array.new(20) { "#" * 30 }
-      hurt = var :hurt, 0
+      hurt = 0
       game_loop do
         rays.draw_with :shimmer
         hurt += (60 - hurt).clamp(-20, 20) # it moves every frame, so the table is rewritten every frame
@@ -430,7 +430,7 @@ class TestBackgroundDrawsWith < Minitest::Test
       tiles :scene, "~" => :water, "o" => :cloud
       backdrop = background :backdrop, tiles: :scene, map: Array.new(20) { ("~" * 15) + ("o" * 15) }
       step = 0
-      hurt = var :hurt, 0
+      hurt = 0
       game_loop do
         backdrop.draw_with({ sea: %i[sea0 sea1], sky: %i[sky0 sky1] }, showing: step)
         step += 1

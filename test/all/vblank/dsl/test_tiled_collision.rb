@@ -61,8 +61,8 @@ class TestTiledCollision < Minitest::Test
   # but it can still step left (open floor).
   def test_can_move_reports_whether_a_wall_blocks_the_way
     prog = scene(hero_at: [24, 16]) do |hero| # already flush against the wall at x32
-      went_right = var :went_right, 0
-      went_left = var :went_left, 0
+      went_right = 0
+      went_left = 0
       game_loop do
         wait_vblank
         went_right = 1 if hero.can_move?(:right, by: 2)
@@ -111,7 +111,7 @@ class TestTiledCollision < Minitest::Test
     with_dungeon_tiles do |hero|
       room = background :room, tiles: :dungeon, map: HALL
       hero.blocked_by room
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         wait_vblank
         tick += 1
@@ -140,8 +140,8 @@ class TestTiledCollision < Minitest::Test
     with_dungeon_tiles do |hero|
       room = background :room, tiles: :dungeon, map: { hall: HALL, yard: Array.new(5) { "." * 10 } }
       hero.blocked_by room
-      tick = var :tick, 0
-      where = var :where, 0
+      tick = 0
+      where = 0
       game_loop do
         wait_vblank
         tick += 1
@@ -167,8 +167,8 @@ class TestTiledCollision < Minitest::Test
   # ...and the same for a scene taking over again: its room goes up as declared, door shut.
   private def a_door_shut_again_by_its_scene
     with_dungeon_tiles do |hero|
-      tick = var :tick, 0
-      state = var :state, 0
+      tick = 0
+      state = 0
       scene(:hall) do
         room = background :room, tiles: :dungeon, map: HALL
         hero.blocked_by room
@@ -184,7 +184,7 @@ class TestTiledCollision < Minitest::Test
           state = 0
           hero.x = 16
         end
-        call({ 0 => :hall, 1 => :away }, number: :state)
+        call({ 0 => :hall, 1 => :away }, number: state)
       end
     end
   end
@@ -206,7 +206,7 @@ class TestTiledCollision < Minitest::Test
       image(:floor_t, "#" => rgb(8, 8, 8)) { SOLID_TILE }
       image(:hero_t, "#" => :red) { SOLID_TILE }
       tiles :dungeon, "#" => :wall_t, "." => :floor_t, solid: ["#"]
-      state = var :state, 0
+      state = 0
       tick = 0
       hero = sprite :hero_t, at: [16, 16]
       { one: 4, two: 8 }.each do |level, wall_at|
@@ -222,7 +222,7 @@ class TestTiledCollision < Minitest::Test
           state = 1
           hero.x = 16
         end
-        call({ 0 => :one, 1 => :two }, number: :state)
+        call({ 0 => :one, 1 => :two }, number: state)
       end
     end
   end

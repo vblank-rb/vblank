@@ -22,6 +22,10 @@ class TestShowMap < Minitest::Test
   CAVE = Array.new(6) { "......" }
   MIXED = ["######", "..####", "######", "######", "######", "######"]
 
+  # What a test's steering keeps from pass to pass: a map's number, a room it noticed, and a number
+  # past every map.
+  Kept = Struct.new(:where, :here, :far)
+
   private def rooms_program(&steering)
     builder = Builder.new
     builder.instance_eval do
@@ -31,9 +35,10 @@ class TestShowMap < Minitest::Test
       tiles :dungeon, "#" => :wall, "." => :floor
       rooms = background :rooms, tiles: :dungeon, map: { hall: HALL, cave: CAVE, mixed: MIXED }
       frames = 0
+      kept = Kept.new(0, 0, 900)
       game_loop do
         frames += 1
-        instance_exec(rooms, frames, &steering)
+        instance_exec(rooms, frames, kept, &steering)
       end
     end
     builder.finalize_program
@@ -66,7 +71,7 @@ class TestShowMap < Minitest::Test
       image(:wall, "#" => :red) { SOLID_TILE }
       image(:floor, "#" => :blue) { SOLID_TILE }
       tiles :dungeon, "#" => :wall, "." => :floor
-      frames = var :frames, 0
+      frames = 0
       func(:put_up_rooms) do
         rooms = background :rooms, tiles: :dungeon, map: { hall: HALL, cave: CAVE }
         rooms.show_map :cave if frames == 2
@@ -92,7 +97,7 @@ class TestShowMap < Minitest::Test
       image(:wall, "#" => :red) { SOLID_TILE }
       image(:floor, "#" => :blue) { SOLID_TILE }
       tiles :dungeon, "#" => :wall, "." => :floor
-      frames = var :frames, 0
+      frames = 0
       func(:put_up_rooms) do
         rooms = background :rooms, tiles: :dungeon, map: { hall: BIG_HALL, cave: BIG_CAVE }
         rooms.show_map :cave if frames == 2
@@ -127,8 +132,8 @@ class TestShowMap < Minitest::Test
       image(:wall, "#" => :red) { SOLID_TILE }
       image(:floor, "#" => :blue) { SOLID_TILE }
       tiles :dungeon, "#" => :wall, "." => :floor
-      frames = var :frames, 0
-      state = var :state, 0
+      frames = 0
+      state = 0
       rooms = background :rooms, tiles: :dungeon, map: { hall: hall, cave: cave }
       scene(:play) { nil }
       scene(:pause) { nil }
@@ -136,7 +141,7 @@ class TestShowMap < Minitest::Test
         rooms.show_map :cave if frames == 1
         state = 1 if frames == 3
         state = 0 if frames == 6
-        call({ 0 => :play, 1 => :pause }, number: :state)
+        call({ 0 => :play, 1 => :pause }, number: state)
         frames += 1
       end
     end
@@ -151,10 +156,9 @@ class TestShowMap < Minitest::Test
   end
 
   def test_a_map_can_be_named_by_a_number_the_game_works_out
-    program = rooms_program do |rooms, frames|
-      where = var :where, 0
-      where = 1 if frames == 2 # ...which is the cave, second of the three
-      rooms.show_map where
+    program = rooms_program do |rooms, frames, kept|
+      kept.where = 1 if frames == 2 # ...which is the cave, second of the three
+      rooms.show_map kept.where
     end
 
     assert_equal Color.resolve(:blue), cell_of(program, frames: 6)
@@ -195,9 +199,9 @@ class TestShowMap < Minitest::Test
   # picture stays as it was rather than filling the cells with whatever followed the maps in
   # the cartridge. So a room number that ran off the end needs no test around it.
   def test_a_number_naming_no_map_leaves_the_picture_alone
-    program = rooms_program do |rooms, frames|
-      far = var :far, 900
-      rooms.show_map far if frames == 2
+    program = rooms_program do |rooms, frames, kept|
+      kept.far += 1 if pressed(:a) # a write, so that far is a number the game keeps
+      rooms.show_map kept.far if frames == 2
       rooms.show_map(-3) if frames == 4
     end
 
@@ -289,13 +293,12 @@ class TestShowMap < Minitest::Test
   end
 
   def test_a_program_can_branch_on_which_room_it_is_in
-    program = rooms_program do |rooms, frames|
-      here = var :here, 0
+    program = rooms_program do |rooms, frames, kept|
       rooms.show_map :cave if frames == 2
-      here = 7 if rooms.showing == rooms.map_number(:cave)
+      kept.here = 7 if rooms.showing == rooms.map_number(:cave)
     end
 
-    assert_equal 7, game_player.run(program, frames: 6)[:here]
+    assert_equal 7, game_player.run(program, frames: 6)[:kept_here]
   end
 
   # --- the console draws the same thing ---
@@ -315,10 +318,9 @@ class TestShowMap < Minitest::Test
   end
 
   def test_both_backends_agree_on_a_number_the_game_worked_out
-    program = rooms_program do |rooms, frames|
-      where = var :where, 0
-      where = 2 if frames == 3
-      rooms.show_map where
+    program = rooms_program do |rooms, frames, kept|
+      kept.where = 2 if frames == 3
+      rooms.show_map kept.where
     end
     assert_backends_agree(program, frames: 7)
   end

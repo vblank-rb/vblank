@@ -97,7 +97,7 @@ module RoomCellGames
   # game that writes nothing.
   def self.emit_room_walk(builder, rooms, open)
     builder.instance_eval do
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         open&.call(HALL_CHEST) if pass == OPEN_IN_HALL
@@ -121,7 +121,7 @@ module RoomCellGames
       screen :tiled
       RoomCellGames.declare_room_tiles(self)
       ground = background :ground, tiles: :house_tiles, map: map
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         ground.set_tile(*HALL_CHEST, "o") if writes && pass == OPEN_IN_HALL
@@ -146,7 +146,7 @@ module RoomCellGames
       screen :tiled
       RoomCellGames.declare_room_tiles(self)
       ground = background :ground, tiles: :house_tiles, map: map
-      count = var :count, 0
+      count = 0
       opening = lambda do
         repeat LOOPED_CELLS do |at|
           ground.set_tile at, 2, "o"
@@ -168,7 +168,7 @@ module RoomCellGames
   # castle's last cell takes place 0 on OPEN_IN_PIT, and the town comes up again on WALK_BACK.
   def self.emit_pack_room_walk(builder, world, writes: true)
     builder.instance_eval do
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         (town_at, town_place), (castle_at, castle_place) = PACK_WRITES.values

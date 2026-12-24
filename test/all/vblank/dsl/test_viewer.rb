@@ -19,7 +19,7 @@ class TestViewer < Minitest::Test
     builder = VBlank::Builder.new
     builder.instance_eval do
       eye = viewer :eye, at: [0.0, 0.0, 0.0]
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         instance_exec(eye, passes, &block)
         passes += 1
@@ -96,8 +96,8 @@ class TestViewer < Minitest::Test
     builder = VBlank::Builder.new
     builder.instance_eval do
       eye = viewer :eye, at: [0.0, 0.0, 0.0]
-      passes = var :passes, 0
-      spin = var :spin, fraction ? 0.0 : 0
+      passes = 0
+      spin = fraction ? 0.0 : 0
       game_loop do
         turns.each_with_index do |(kind, direction, degrees), k|
           if passes == k

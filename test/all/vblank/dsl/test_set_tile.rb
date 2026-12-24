@@ -26,7 +26,7 @@ class TestSetTile < Minitest::Test
       image(:floor, "#" => :blue) { SOLID_TILE }
       tiles :dungeon, "#" => :wall, "." => :floor
       room = background :room, tiles: :dungeon, map: Array.new(6) { "######" }
-      frames = var :frames, 0
+      frames = 0
       game_loop do
         wait_vblank
         frames += 1
@@ -53,9 +53,10 @@ class TestSetTile < Minitest::Test
       tiles :paints, "r" => :red_tile, "g" => :green_tile, "b" => :blue_tile
       board = background :board, tiles: :paints, map: Array.new(6) { "rrrrrr" }
       chosen = table :chosen, picks
-      pass = var :pass, 0
-      column = var :column, 2
+      pass = 0
+      column = 2
       game_loop do
+        column += 1 if pressed(:a) # a write, so that column is a number the game keeps
         board.set_tile column + 1, 1, chosen[pass]
         pass += 1
         wait_vblank
@@ -103,7 +104,7 @@ class TestSetTile < Minitest::Test
       image(:floor, "#" => :blue) { SOLID_TILE }
       tiles :dungeon, "#" => :wall, "." => :floor
       room = background :room, tiles: :dungeon, map: Array.new(6) { "######" }
-      where = var :where, 0
+      where = 0
       game_loop do
         wait_vblank
         if where < 4
@@ -140,9 +141,10 @@ class TestSetTile < Minitest::Test
       image(:floor, "#" => :blue) { SOLID_TILE }
       tiles :dungeon, "#" => :wall, "." => :floor
       room = background :room, tiles: :dungeon, map: Array.new(6) { "######" }
-      far = var :far, 900
+      far = 900
       game_loop do
         wait_vblank
+        far += 1 if pressed(:a) # a write, so that far is a number the game keeps
         room.set_tile far, 1, "."
         room.set_tile(-5, 1, ".")
       end
@@ -164,7 +166,7 @@ class TestSetTile < Minitest::Test
       image(:wall, "#" => :red) { SOLID_TILE }
       image(:floor, "#" => :blue) { SOLID_TILE }
       tiles :dungeon, "#" => :wall, "." => :floor
-      frames = var :frames, 0
+      frames = 0
       func(:put_up_room) do
         room = background :room, tiles: :dungeon, map: Array.new(6) { "######" }
         room.set_tile 3, 1, "." if frames == 2
@@ -206,15 +208,15 @@ class TestSetTile < Minitest::Test
       image(:floor, "#" => :blue) { SOLID_TILE }
       tiles :dungeon, "#" => :wall, "." => :floor
       room = background :room, tiles: :dungeon, map: map
-      frames = var :frames, 0
-      state = var :state, 0
+      frames = 0
+      state = 0
       scene(:play) { nil }
       scene(:pause) { nil }
       game_loop do
         room.set_tile 3, 1, "." if frames == 1
         state = 1 if frames == 3
         state = 0 if frames == 6
-        call({ 0 => :play, 1 => :pause }, number: :state)
+        call({ 0 => :play, 1 => :pause }, number: state)
         frames += 1
       end
     end
@@ -245,7 +247,7 @@ class TestSetTile < Minitest::Test
       tiles :dungeon, "#" => :wall, "." => :floor
       # Only its width matters, and few rows keep it inside what a Color keeps of a map it changes.
       room = background :room, tiles: :dungeon, map: Array.new(8) { "#" * 64 }
-      opened = var :opened, 0
+      opened = 0
       game_loop do
         wait_vblank
         if opened == 0

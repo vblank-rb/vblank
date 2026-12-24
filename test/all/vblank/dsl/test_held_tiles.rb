@@ -22,7 +22,7 @@ module HeldTilesGames
       tiles :frame, "#" => :wall, "." => :floor
       box = background :box, tiles: :frame, map: Array.new(HeldTilesGames::ROWS) { "#" * HeldTilesGames::COLS },
                              held: held
-      frames = var :frames, 0
+      frames = 0
       game_loop do
         frames += 1
         box.set_tile 3, 1, "." if frames == HeldTilesGames::OPEN_AT
@@ -42,8 +42,8 @@ module HeldTilesGames
       tiles :frame, "#" => :wall, "." => :floor
       box = background :box, tiles: :frame, map: Array.new(HeldTilesGames::ROWS) { "#" * HeldTilesGames::COLS },
                              held: held
-      size = var :size, 0
-      spin = var :spin, 0
+      size = 0
+      spin = 0
       game_loop do
         size += 1
         size = 1 if size > HeldTilesGames::COLS
@@ -77,15 +77,15 @@ module HeldTilesGames
                              held: true
       scene(:first) { background :first_room, tiles: :room, map: ["gg"] }
       scene(:second) { background :second_room, tiles: :room, map: ["gg"] }
-      frames = var :frames, 0
-      state = var :state, 0
+      frames = 0
+      state = 0
       game_loop do
         frames += 1
         if frames == HeldTilesGames::OPEN_AT
           hud.set_tile 3, 1, "."
           state = 1
         end
-        call({ 0 => :first, 1 => :second }, number: :state)
+        call({ 0 => :first, 1 => :second }, number: state)
       end
     end
   end
@@ -100,9 +100,9 @@ module HeldTilesGames
       image(:wall, "#" => :red) { Minitest::Test::SOLID_TILE }
       image(:floor, "#" => :blue) { Minitest::Test::SOLID_TILE }
       tiles :frame, "#" => :wall, "." => :floor
-      frames = var :frames, 0
-      state = var :state, 0
-      painted = var :painted, 0
+      frames = 0
+      state = 0
+      painted = 0
       scene(:room) do
         room = background :room, tiles: :frame, map: Array.new(HeldTilesGames::ROWS) { "#" * HeldTilesGames::COLS },
                                  held: true
@@ -121,8 +121,8 @@ module HeldTilesGames
       game_loop do
         frames += 1
         # Two choices, so the painted scene arrives in the pass the room's cell changed.
-        call({ 0 => :room }, number: :state)
-        call({ 1 => :paint }, number: :state)
+        call({ 0 => :room }, number: state)
+        call({ 1 => :paint }, number: state)
       end
     end
   end
@@ -138,7 +138,7 @@ module HeldTilesGames
       tiles :frame, "#" => :wall, "." => :floor, "g" => :grass
       box = background :box, tiles: :frame, map: Array.new(HeldTilesGames::ROWS) { "#" * HeldTilesGames::COLS },
                              held: true
-      frames = var :frames, 0
+      frames = 0
       game_loop do
         frames += 1
         if frames == 1
@@ -253,11 +253,11 @@ class TestHeldTiles < Minitest::Test
       screen :tiled
       image(:wall, "#" => :red) { SOLID_TILE }
       tiles :frame, "#" => :wall
-      state = var :state, 0
+      state = 0
       scene(:first) { background :box, tiles: :frame, map: ["##"], held: true }
       scene(:second) { background :box, tiles: :frame, map: ["##"] }
       game_loop do
-        call({ 0 => :first, 1 => :second }, number: :state)
+        call({ 0 => :first, 1 => :second }, number: state)
         state = 1
       end
     end

@@ -12,7 +12,7 @@ class TestBackgroundSwitchRefusals < Minitest::Test
       image(:tile, "#" => :red) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :tile
       sword = background :sword, tiles: :set, map: ["#" * 8]
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         passes += 1
         sword.hide if passes == 5

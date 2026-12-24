@@ -23,12 +23,21 @@ class RowBendShoreScene < VBlank::Scene
   def update = nil
 end
 
-# A sea whose bend keeps its row in the game's number +sea_row+.
+# How far the bars have gone, handed to a bend to read as it is now.
+RowBendScrolled = Struct.new(:across)
+
+# The row a bend was last asked, shared by the two scenes.
+RowBendSeaRow = Struct.new(:row)
+
+# The sea's row as the shore's bend finds it on its top row and on its next.
+RowBendSawRows = Struct.new(:top, :next)
+
+# A sea whose bend keeps its row in +sea+.
 class RowBendKeepsRowScene < VBlank::Scene
-  def initialize(sea_row)
-    @sea_row = sea_row
+  def initialize(sea)
+    @sea = sea
     background(:sea, tiles: :stripes, map: Array.new(20) { "#" * 30 }).scroll_each_row do |row|
-      @sea_row = row
+      @sea.row = row
       0
     end
   end
@@ -36,15 +45,14 @@ class RowBendKeepsRowScene < VBlank::Scene
   def update = nil
 end
 
-# A shore whose bend notes the sea's row, in the game's numbers :top_saw and :next_saw.
+# A shore whose bend notes the sea's row in +saw+.
 class RowBendReadsRowScene < VBlank::Scene
-  def initialize(sea_row)
-    @sea_row = sea_row
-    @top_saw = var(:top_saw, -1)
-    @next_saw = var(:next_saw, -1)
+  def initialize(sea, saw)
+    @sea = sea
+    @saw = saw
     background(:shore, tiles: :stripes, map: Array.new(20) { "#" * 30 }).scroll_each_row do |row|
-      @top_saw = @sea_row if row == 0
-      @next_saw = @sea_row if row == 1
+      @saw.top = @sea.row if row == 0
+      @saw.next = @sea.row if row == 1
       0
     end
   end
@@ -99,11 +107,11 @@ module RowBendGames
       end
       tiles :stripes, "#" => :bar
       water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 32 }
-      across = var :across, 0
-      water.scroll_each_row { |row| bend.call(row, across) }
+      scrolled = RowBendScrolled.new(0)
+      water.scroll_each_row { |row| bend.call(row, scrolled) }
       game_loop do
-        across += 3
-        water.scroll_to across, 0
+        scrolled.across += 3
+        water.scroll_to scrolled.across, 0
       end
     end
     game.program(console: game_console)
@@ -118,7 +126,7 @@ module RowBendGames
       image(:bar, "#" => :red) { (["#" * 8] * 8).join("\n") }
       image(:boat, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :stripes, "#" => :bar
-      asked = var :asked, 0
+      asked = 0
       passes = 0
       water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
       water.scroll_each_row do |row|
@@ -239,7 +247,7 @@ class TestRowBend < Minitest::Test
   # however the rest of the game calls it, so a build has to make it even when nothing else does.
   def test_a_routine_called_only_from_the_block_bends_the_rows
     program = bars_program do |water|
-      amount = var :amount, 0
+      amount = 0
       func(:pick_amount) { amount = 3 }
       water.scroll_each_row do |_row|
         call :pick_amount
@@ -398,14 +406,14 @@ class TestRowBend < Minitest::Test
 
   # Every row of a band has one answer, so a build may ask the block once a band (RowBends#bands).
   def test_a_bend_in_bands_shows_on_the_frame_of_the_scroll_it_goes_with
-    program = scroll_cancelled_by_bend { |row, across| row >= 40 ? across * -1 : 0 }
+    program = scroll_cancelled_by_bend { |row, scrolled| row >= 40 ? scrolled.across * -1 : 0 }
 
     assert_bent_rows_stand_still(program)
   end
 
   # A block that works on the row itself is asked for every row.
   def test_a_bend_of_every_row_shows_on_the_frame_of_the_scroll_it_goes_with
-    program = scroll_cancelled_by_bend { |row, across| (row >= 40 ? across * -1 : 0) + ((row % 2) * 0) }
+    program = scroll_cancelled_by_bend { |row, scrolled| (row >= 40 ? scrolled.across * -1 : 0) + ((row % 2) * 0) }
 
     assert_bent_rows_stand_still(program)
   end
@@ -437,7 +445,7 @@ class TestRowBend < Minitest::Test
         ART
       end
       tiles :stripes, "#" => :bar
-      state = var :state, 0
+      state = 0
       passes = 0
       sea = scene RowBendSeaScene
       shore = scene RowBendShoreScene, second_bends
@@ -509,7 +517,7 @@ class TestRowBend < Minitest::Test
   # the interpreter, which runs that block per row of its own.
   def test_a_block_that_does_more_bends_the_same_rows
     program = bars_program do |water|
-      shift = var :shift, 0
+      shift = 0
       water.scroll_each_row do |row|
         shift = row % 8
         shift
@@ -533,11 +541,13 @@ class TestRowBend < Minitest::Test
       screen :tiled
       image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
       tiles :stripes, "#" => :bar
-      sea_row = var :sea_row, 0
+      sea_row = RowBendSeaRow.new(0)
+      saw = RowBendSawRows.new(-1, -1)
       sea = scene RowBendKeepsRowScene, sea_row
-      shore = scene RowBendReadsRowScene, sea_row
-      state = var :state, 0
+      shore = scene RowBendReadsRowScene, sea_row, saw
+      state = 0
       game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
         if state == 0
           sea.update
         else
@@ -548,7 +558,7 @@ class TestRowBend < Minitest::Test
     b.finalize_program
     run = game_player.run(b.program, frames: 4)
 
-    assert_equal [0, VBlank::Console.described(game_console).screen_height - 1], [run[:top_saw], run[:next_saw]]
+    assert_equal [0, VBlank::Console.described(game_console).screen_height - 1], [run[:saw_top], run[:saw_next]]
   end
 
   # A bend written for a name the game never declares as a background bends nothing: the interpreter
@@ -577,10 +587,10 @@ class TestRowBend < Minitest::Test
       image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
       tiles :stripes, "#" => :bar
       water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
-      waiting = var :waiting, 0
-      steps = var :steps, 0
-      walks = var :walks, 0
-      answered = var :answered, 0
+      waiting = 0
+      steps = 0
+      walks = 0
+      answered = 0
       func(:walk) do
         repeat(4) do
           steps += 1

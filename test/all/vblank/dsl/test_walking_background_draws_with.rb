@@ -44,7 +44,7 @@ class TestWalkingBackgroundDrawsWith < Minitest::Test
   # In the shrine: the dark list borrowed on the third pass, and the shrine's own back on the sixth.
   private def borrowed_and_given_back
     two_areas do |ground|
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         ground.draw_with({ shrine_own: :shrine_dark }) if tick == 3
@@ -80,8 +80,8 @@ class TestWalkingBackgroundDrawsWith < Minitest::Test
   # area's colours: the shrine arrives dark.
   private def walking_while_borrowed
     two_areas do |ground|
-      tick = var :tick, 0
-      room = var :room, 0
+      tick = 0
+      room = 0
       game_loop do
         tick += 1
         ground.draw_with({ shrine_own: :shrine_dark }) if tick == 3
@@ -116,8 +116,8 @@ class TestWalkingBackgroundDrawsWith < Minitest::Test
   # draw_with again, and the shrine shows the dark list it was told last.
   private def walking_back_to_a_borrowed_list
     two_areas do |ground|
-      tick = var :tick, 0
-      room = var :room, 0
+      tick = 0
+      room = 0
       game_loop do
         tick += 1
         ground.draw_with({ shrine_own: :shrine_dark }) if tick == 3
@@ -141,8 +141,8 @@ class TestWalkingBackgroundDrawsWith < Minitest::Test
   # borrowed.
   private def walking_while_borrowed_under_a_tint
     two_areas do |ground|
-      tick = var :tick, 0
-      room = var :room, 0
+      tick = 0
+      room = 0
       tint :blue, 50
       game_loop do
         tick += 1

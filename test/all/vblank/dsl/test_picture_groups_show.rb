@@ -34,7 +34,8 @@ class TestPictureGroupsShow < Minitest::Test
 
   def test_a_number_with_a_fraction_is_refused
     message = refused do |rooms|
-      room = var :room, 0.5
+      room = 0.5
+      room += 1.0 if pressed(:a) # a write, so that room is a number the game keeps
       rooms.show room
     end
 

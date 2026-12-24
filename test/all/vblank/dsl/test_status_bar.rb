@@ -157,7 +157,7 @@ class TestStatusBarHandle < Minitest::Test
       tiles :field_tiles, "#" => :red_art
       tiles :bar_tiles, "#" => :green_art, "o" => :blue_art
       background :field, tiles: :field_tiles, map: Array.new(32) { "#" * 32 }
-      step = var :step, 0
+      step = 0
       func(:put_up_bar) do
         bar = status_bar :score, tiles: :bar_tiles, map: ["#" * 32, "#" * 32], top: screen_height - BAR_HEIGHT
         bar.set_tile 3, 0, "o" if step == 2
@@ -185,7 +185,7 @@ class TestStatusBarHandle < Minitest::Test
       tiles :field_tiles, "#" => :red_art
       tiles :bar_tiles, "#" => :green_art, "o" => :blue_art
       background :field, tiles: :field_tiles, map: Array.new(32) { "#" * 32 }
-      step = var :step, 0
+      step = 0
       func(:put_up_bar) do
         bar = status_bar :score, tiles: :bar_tiles, top: screen_height - BAR_HEIGHT,
                                  map: { green: ["#" * 32, "#" * 32], blue: ["o" * 32, "o" * 32] }

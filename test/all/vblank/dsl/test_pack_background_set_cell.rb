@@ -219,7 +219,7 @@ module PackBackgroundSetCellGames
   def self.emit_text_loop(builder, world, base, blank_at, letter: base, space: base + 2, worked: ->(at) { base + at }, now: false)
     builder.instance_eval do
       letters = table :letters, [0, 1, 2, 9]
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         wait_vblank
         pass += 1
@@ -253,10 +253,11 @@ module PackBackgroundSetCellGames
     turned = ADVANCE_CELL.(FIRST_FONT_TILE, mirrored: true, upside_down: true)
     from = original(folder, :gba, PLACES.map(&LOW_HALF_FIRST).join, words)
     pack_game_and_file(from, PLACES.length, words, across: 4, set_cells: [base, base + 1, turned], options: options) do |world|
-      which = var :which, turned
-      pass = var :pass, 0
+      which = turned
+      pass = 0
       game_loop do
         wait_vblank
+        which += 1 if pressed(:a) # a write, so that which is a number the game keeps
         pass += 1
         if pass == 2
           world.set_cell 2, 1, base + 1
@@ -275,10 +276,11 @@ module PackBackgroundSetCellGames
     turned = SNES_CELL.(2, mirrored: true)
     from = original(folder, :snes, SNES_VIDEO.map(&MadeUpOriginalLayouts::FOUR_PLANES).join, words)
     pack_game_and_file(from, 20, words, across: 2, cell: 16, set_cells: [letter, turned], options: options) do |world|
-      which = var :which, letter
-      pass = var :pass, 0
+      which = letter
+      pass = 0
       game_loop do
         wait_vblank
+        which += 1 if pressed(:a) # a write, so that which is a number the game keeps
         pass += 1
         if pass == 2
           world.set_cell 0, 0, turned
@@ -295,8 +297,8 @@ module PackBackgroundSetCellGames
     from = original(folder, :genesis, PLACES.map(&MadeUpOriginalLayouts::HIGH_HALF_FIRST).join, words)
     pack_game_and_file(from, PLACES.length, words, across: 4, set_cells: told, options: options) do |world|
       line = table :line, numbers
-      pass = var :pass, 0
-      at = var :at, 0
+      pass = 0
+      at = 0
       game_loop do
         wait_vblank
         pass += 1
@@ -325,8 +327,8 @@ module PackBackgroundSetCellGames
         slots.colors :palette, at: COLORS_AT, count: 32
       end
       letters = table :letters, [0, 1]
-      var :state, 0
-      pass = var :pass, 0
+      state = 0
+      pass = 0
       scene :title do
         face = background :face, tiles: pack[:video], map: pack[:map], colors: pack[:palette], across: 4,
                                  set_cells: base..(base + 1)
@@ -338,7 +340,8 @@ module PackBackgroundSetCellGames
       game_loop do
         wait_vblank
         pass += 1
-        call({ 0 => :title }, number: :state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ 0 => :title }, number: state)
       end
     end
     b.finalize_program
@@ -565,7 +568,7 @@ class TestPackBackgroundSetCell < Minitest::Test
       expected = game_player.run(advance_text_game(folder).first, frames: 5).screen.to_a
       program, = map_cells_game_and_file(folder, :gbc, set_cells: ->(pack) { pack[:changes] }, changes: 40) do |world|
         letters = table :letters, [36, 37, 39]
-        pass = var :pass, 0
+        pass = 0
         game_loop do
           wait_vblank
           pass += 1
@@ -612,7 +615,7 @@ class TestPackBackgroundSetCell < Minitest::Test
       notes = nil
       map_cells_game_and_file(folder, :gbc, set_cells: ->(pack) { pack[:changes] }, changes: 3) do |world|
         notes = hidden_variable_notes
-        pass = var :pass, 0
+        pass = 0
         beat = timer :beat, per_second: 4
         beat.on_tick { world.set_cell 2, 0, pass & 1 }
         game_loop do
@@ -642,7 +645,7 @@ class TestPackBackgroundSetCell < Minitest::Test
     notes = nil
     program, = map_cells_game_and_file(folder, :gbc, set_cells: ->(pack) { pack[:changes] }, changes: 3) do |world|
       notes = hidden_variable_notes
-      pass = var :pass, 0
+      pass = 0
       cells = 8
       written = (0...lines).to_a
       written = written.last(cells) if only_last

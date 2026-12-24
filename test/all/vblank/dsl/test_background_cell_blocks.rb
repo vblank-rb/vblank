@@ -30,10 +30,12 @@ class TestBackgroundCellBlocks < Minitest::Test
       image(:grass, "#" => :green) { Minitest::Test::SOLID_TILE }
       tiles :set, "#" => :wall, "." => :floor, "g" => :grass
       room = background :room, tiles: :set, map: TestBackgroundCellBlocks::MAP
-      t = var :t, 0
-      left = var :left, -1
-      top = var :top, -1
+      t = 0
+      left = -1
+      top = -1
       game_loop do
+        left += 1 if pressed(:a) # a write, so that left is a number the game keeps
+        top += 1 if pressed(:a)  # a write, so that top is a number the game keeps
         t += 1
         if t == 2
           if blocks
@@ -84,8 +86,8 @@ class TestBackgroundCellBlocks < Minitest::Test
     Dir.mktmpdir do |folder|
       blocks, one_by_one = [true, false].map do |blocks|
         program, = map_cells_game_and_file(folder, :gbc, set_cells: ->(pack) { pack[:changes] }, changes: 3) do |world|
-          t = var :t, 0
-          place = var :place, 0
+          t = 0
+          place = 0
           game_loop do
             t += 1
             place = t % 3

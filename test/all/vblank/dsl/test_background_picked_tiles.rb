@@ -15,7 +15,7 @@ class TestBackgroundPickedTiles < Minitest::Test
       end
       tiles :set, images
       field = background :field, tiles: :set, map: Array.new(20) { Array.new(30) { 0 } }, held: held
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
         10.times { |at| field.set_tile at * 3, (at % 4) + 2, step - 3 + at }
@@ -39,7 +39,7 @@ class TestBackgroundPickedTiles < Minitest::Test
       numbers = table :numbers, [1, 4, 2, 200, 3, 6, 0, 5]
       below = table :below, [1, -1, 0, -30_000, 3, -2, 2, 4]
       inside = table :inside, [1, 0, 3, 2, 0, 3, 1, 2]
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
         8.times do |at|
