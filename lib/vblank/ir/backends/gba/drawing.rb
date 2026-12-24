@@ -560,6 +560,12 @@ module VBlank
           # such a screen comes through here at power-on too, before its own first statement,
           # which is why what this reads is written before the screen is set up at all (see
           # PaletteTint#emit_changed_lists_at_power_on).
+          #
+          # A pass writes the sprites' rows at its start, before a scene takes over, so clearing
+          # the table here takes those rows too: on the pass a screen drawn from tiles takes over
+          # from a painted one no sprite shows, and the next pass writes them. A game that halts
+          # on that pass shows none, where the interpreter shows them if the scene puts a
+          # background up.
           def emit_objects_again
             return unless @layout.has_objects
 
