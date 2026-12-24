@@ -22,6 +22,9 @@ class TestNewProject < Minitest::Test
   # A line of a Ruby backtrace, which no refusal shows.
   BACKTRACE = /^\s+from |\.rb:\d+:in /
 
+  # Far longer than the command takes. It only stops one that would never end.
+  SECONDS_TO_REFUSE = 60
+
   private def cli(*args, dir:) = Open3.capture2e(RUBY, BIN, "new", *args, chdir: dir)
 
   # What `vblank new` says when it refuses +args+, after checking that it did and in plain words.
@@ -285,6 +288,26 @@ class TestNewProject < Minitest::Test
   end
 
   # With no folder named, each file's path would start at the top of the disk.
+  # A drive letter with no drive: no folder above the one named exists, not even the first. Only
+  # Windows has such a path. The command is stopped here if it does not end by itself.
+  if Gem.win_platform?
+    def test_a_folder_on_a_drive_that_is_not_there_is_refused
+      drive = ("D".."Z").to_a.reverse.find { |letter| !Dir.exist?("#{letter}:/") }
+      Dir.mktmpdir do |dir|
+        out = Open3.popen2e(RUBY, BIN, "new", "checkers", "--in", "#{drive}:/games", chdir: dir) do |_, output, command|
+          ended = command.join(SECONDS_TO_REFUSE)
+          Process.kill(:KILL, command.pid) unless ended
+          assert ended, "vblank new did not end"
+          refute command.value.success?
+          output.read
+        end
+
+        refute_match BACKTRACE, out
+        assert_includes out, "there is no #{drive}:/"
+      end
+    end
+  end
+
   def test_in_with_no_folder_is_refused
     Dir.mktmpdir do |dir|
       [["checkers", "--in", ""], ["checkers", "--single-file", "--in", ""]].each do |args|

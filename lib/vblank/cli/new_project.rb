@@ -236,8 +236,11 @@ module VBlank
 
       def self.refuse_file_in_place_of_folder!(paths)
         paths.each do |path|
-          parent = File.dirname(path)
-          parent = File.dirname(parent) until File.exist?(parent)
+          parent = nearest_there(File.dirname(path))
+          unless File.exist?(parent)
+            raise Thor::Error, "vblank new cannot write #{shown_path(path)}, because there is " \
+                               "no #{parent}. Name another folder with --in DIR."
+          end
           next if File.directory?(parent)
 
           raise Thor::Error, "#{parent} is a file, so no folder can be made there. " \
@@ -245,6 +248,14 @@ module VBlank
         end
       end
       private_class_method :refuse_file_in_place_of_folder!
+
+      # +path+, or the nearest folder above it that is there. A path on a drive that is not there, as
+      # Windows can name, has none: then the last folder, which is above itself, is given.
+      def self.nearest_there(path)
+        path = File.dirname(path) until File.exist?(path) || path == File.dirname(path)
+        path
+      end
+      private_class_method :nearest_there
 
       def self.refuse_overwrite!(there)
         return if there.empty?
@@ -264,8 +275,7 @@ module VBlank
           end
 
           # The file, or where it is not there yet, the folder it is made in.
-          there = path
-          there = File.dirname(there) until File.exist?(there)
+          there = nearest_there(path)
           next if File.writable?(there)
 
           raise Thor::Error, "vblank new cannot write #{shown_path(path)}, because " \
