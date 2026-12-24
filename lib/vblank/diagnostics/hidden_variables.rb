@@ -27,6 +27,7 @@ module VBlank
         handed: ["keeps a number that a call gives to its method, which is built as one routine for many calls.", nil],
         colour: ["keeps the colour this line draws in, which the game works out.", nil],
         picked_name: ["keeps the number of the name this line gets, which the game picks.", nil],
+        picked_value: ["keeps the number this line gets, which the game picks from the few it can be.", nil],
         list_entry: ["keeps the number of the list entry that the picked name stands for.", nil],
         cell_number: ["keeps the cell number set_cell works out. Every such line of the routine uses this one.", nil],
         cell_col: ["keeps the column of a cell the game works out, to compare it with the width of the map.", nil],
