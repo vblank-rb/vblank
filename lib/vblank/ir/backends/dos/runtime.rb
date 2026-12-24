@@ -1451,8 +1451,9 @@ module VBlank
           #
           # A row, and above all a row's pixels, is where the time goes, so a 32-bit program names
           # them by whole registers and addresses: its pixels by ESI, and EDI with EBX, counted in
-          # ECX, and the numbers on the stack by EBP, each a 32-bit word. The one prefix left in the
-          # loop over pixels names the picture's segment on the store.
+          # ECX, and the numbers on the stack by EBP, each a 32-bit word. The prefixes left in the
+          # loop over pixels name a segment: the picture's on the store, and inside an area the
+          # stack's on the two compares with its edges.
           def emit_blit_routine(asm, memory, edges, name: "rt_blit", marks: true, from_art: true)
             flat = asm.flat?
             edges = wide_edges(edges) if flat

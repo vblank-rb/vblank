@@ -15,6 +15,10 @@ class TestDOSHotLoops < Minitest::Test
   # instruction and costs no clock of its own.
   PREFIXES = [0x26, 0x2E, 0x36, 0x3E, 0x64, 0x65, 0x66, 0x67].freeze
 
+  # Every byte that can come before an instruction's opcode: those, and the lock and repeat ones,
+  # which are read past to find the others after them.
+  ANY_PREFIX = (PREFIXES + [0xF0, 0xF2, 0xF3]).freeze
+
   # The operand-size and address-size prefixes alone, for a loop that also reaches the stack's
   # segment and the picture's by their names.
   SIZE_PREFIXES = [0x66, 0x67].freeze
@@ -25,12 +29,22 @@ class TestDOSHotLoops < Minitest::Test
   # rt_list_get and the routines it goes through.
   LIST_READ = /\Art_list_(get|slot|slot_within|read_slot|read_two|read_four)\z/
 
+  # rt_list_set and the routines it goes through.
+  LIST_WRITE = /\Art_list_(set|slot|slot_within|write_slot|write_two|write_four)\z/
+
   def test_a_list_read_has_no_prefixed_instruction
     assert_empty prefixed_in(reading_lists, LIST_READ)
   end
 
+  # A half is stored as 16 bits, which takes the operand-size prefix, and nothing else has one.
+  def test_a_list_write_has_a_prefixed_instruction_only_where_it_stores_a_half
+    found = prefixed_in(writing_lists, LIST_WRITE)
+
+    assert_equal ["rt_list_write_two"], found.map { |line| line[/\A\w+/] }, found.join(", ")
+  end
+
   def test_a_turned_background_pixel_has_no_operand_or_address_size_prefix
-    rom = turning.build_rom(console: :dos, out: StringIO.new, err: StringIO.new, profile: false)
+    rom = turning.build_rom(console: :dos, variant: VBlank::Console::NO_VARIANT, out: StringIO.new, err: StringIO.new, profile: false)
 
     assert_empty prefixed_in(rom, TURNED_PIXEL, SIZE_PREFIXES)
   end
@@ -69,7 +83,8 @@ class TestDOSHotLoops < Minitest::Test
   end
 
   # A sprite's pixels and a picture's (`blit`, here held inside an area), each a screen pixel a
-  # turn. The one prefix left names the picture's segment on the pixel's store.
+  # turn. The prefixes left name a segment: the picture's on the pixel's store, and inside an area
+  # the stack's on the two compares with the area's edges.
   BLIT_PIXEL = /\Art_(sprite_)?blit_(pixel|next)\z/
 
   # What each row of a picture costs before its pixels, drawn or left out.
@@ -165,6 +180,24 @@ class TestDOSHotLoops < Minitest::Test
     end
   end
 
+  # A list of each width, each written at an index worked out as the game runs.
+  def writing_lists
+    VBlank.build("SETPFX", console: :dos, out: StringIO.new, err: StringIO.new) do
+      screen :bitmap
+      bytes = list :bytes, capacity: 8, width: :byte, full_of: 1
+      halves = list :halves, capacity: 8, width: :half, full_of: 2
+      words = list :words, capacity: 8, full_of: 3
+      k = var :k, 0
+      game_loop do
+        bytes[k] = k
+        halves[k] = k
+        words[k] = k
+        k += 1
+        k = 0 if k > 7
+      end
+    end
+  end
+
   # The bytes each prefixed instruction of the routines +named+ starts with, of those that ran over
   # thirty passes of +rom+, as hex: one for each place in the code, however often it ran.
   def prefixed_in(rom, named, prefixes = PREFIXES)
@@ -182,7 +215,13 @@ class TestDOSHotLoops < Minitest::Test
     end
     inside = ran.select { |at| at < places.code && routine_at(labels, at) =~ named }
     assert_operator inside.size, :>, 5, "the routine ran"
-    inside.select { |at| prefixes.include?(code.getbyte(at)) }.sort.map { |at| "#{routine_at(labels, at)}: #{code.byteslice(at, 4).unpack1('H*')}" }
+    prefixed = inside.select { |at| prefix_bytes(code, at).intersect?(prefixes) }.sort
+    prefixed.map { |at| "#{routine_at(labels, at)}: #{code.byteslice(at, 4).unpack1('H*')}" }
+  end
+
+  # The prefix bytes of the instruction at +at+, all of them: `36 67 8B` has two.
+  def prefix_bytes(code, at)
+    (at...code.bytesize).lazy.map { |index| code.getbyte(index) }.take_while { |byte| ANY_PREFIX.include?(byte) }.to_a
   end
 
   def routine_at(labels, at) = labels[(labels.bsearch_index { |_, start| start > at } || labels.size) - 1]&.first.to_s
