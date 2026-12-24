@@ -307,6 +307,7 @@ class TestChoicesCost < Minitest::Test
     emitted_size do
       x = 0
       y = 0
+      # `var`: the test is about a kept width.
       none = var(:none, 1, width: :byte)
       k = 0
       m = 0

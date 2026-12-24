@@ -84,7 +84,7 @@ class TestBackgroundDrawsWithCartridge < Minitest::Test
       colors :shimmer, SHIMMER
       tiles :wall, "#" => :bar
       rays = background :rays, tiles: :wall, map: Array.new(20) { "#" * 30 }
-      state = var :state, 0
+      state = 0
       scene(:title) { rays.draw_with :shimmer if pressed(:a) }
       scene(:turn) do
         screen :rotozoom

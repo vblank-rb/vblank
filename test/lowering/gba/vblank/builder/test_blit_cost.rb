@@ -59,6 +59,7 @@ class TestBlitCost < Minitest::Test
       game = VBlank.game("BLITCOST", consoles: %i[gba]) do
         screen :bitmap
         image(:ship, "r" => :red, "." => :transparent) { art }
+        # `var`: nothing writes it, and a plain number would be a constant.
         x = var :x, 2
         game_loop do
           count.times { |k| blit :ship, x + ((k % 8) * 20), 10 + ((k / 8) * 20) }
@@ -90,6 +91,7 @@ class TestBlitCost < Minitest::Test
     builder.instance_eval do
       screen :bitmap
       image :ship, width: 2, height: 4, transparent: true, data: colors
+      # `var`: nothing writes it, and a plain number would be a constant.
       x = var :x, 3
       game_loop do
         blit :ship, x, 10
@@ -117,7 +119,7 @@ class TestBlitCost < Minitest::Test
     builder.instance_eval do
       screen :bitmap, tear_free: tear_free
       %i[ship other third fourth].each { |name| image(name, "r" => :red, "." => :transparent) { art } }
-      x = var :x, 3
+      x = 3
       game_loop do
         sites.times { instance_exec(x, &statement) }
         x += 1

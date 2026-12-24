@@ -21,7 +21,7 @@ class TestBigMapsCartridge < Minitest::Test
       tiles :ground, "#" => :floor
       ground = background :ground, tiles: :ground, map: ["#" * 126] * 30
       pass = 0
-      x = var :view_x, 0
+      x = 0
       game_loop do
         pass += 1
         x = ((pass & 1) * 760)

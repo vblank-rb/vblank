@@ -82,9 +82,9 @@ class TestTimerCartridge < Minitest::Test
     rom = VBlank.build("TICKNUM", console: :gba, out: nil, err: nil) do
       screen :bitmap
       clear_screen :black
-      shown = var :shown, 7
+      shown = 7
       timer(:beat, per_second: 60).on_tick { draw_number shown, 8, 8, :white, digits: 1 }
-      game_loop {}
+      game_loop { shown += 1 if pressed(:select) } # a write, so that shown is a number the game keeps
     end
     v = assert_emulator_loads_rom(rom, frames: 10)
     lit = (8...13).to_a.product((8...15).to_a).count { |x, y| v.white?(x, y) }
@@ -178,14 +178,14 @@ class TestTimerCartridge < Minitest::Test
     b = Builder.new(options: VBlank::Cartridge::Options.new(frame_sync: :manual))
     b.instance_eval do
       screen :tiled
-      last_count = var :last_count, 0
-      last_press = var :last_press, 0
-      now_press = var :now_press, 0
-      presses = var :presses, 0
-      depth = var :depth, 0
-      runs = var :runs, 0
-      late_count = var :late_count, 0
-      late_press = var :late_press, 0
+      last_count = 0
+      last_press = 0
+      now_press = 0
+      presses = 0
+      depth = 0
+      runs = 0
+      late_count = 0
+      late_press = 0
       timer(:beat, per_second: 60).on_tick do
         late_count += 1 if frames_since_power_on != last_count
         now_press = 0
@@ -221,12 +221,12 @@ class TestTimerCartridge < Minitest::Test
       image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
       tiles :stripes, "#" => :bar
       water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
-      ticking = var :ticking, 0
-      mine = var :mine, 0
-      turns = var :turns, 0
-      passes = var :passes, 0
-      short = var :short, 0
-      done = var :done, 0
+      ticking = 0
+      mine = 0
+      turns = 0
+      passes = 0
+      short = 0
+      done = 0
       func(:own_turn) { mine += 1 if ticking == 0 }
       func(:any_turn) { turns += 1 }
       func(:tally) do
@@ -267,12 +267,12 @@ class TestTimerCartridge < Minitest::Test
       image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
       tiles :stripes, "#" => :bar
       water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
-      depth = var :depth, 0
-      outer = var :outer, 0
-      inner = var :inner, 0
-      finished = var :finished, 0
-      bad = var :bad, 0
-      done = var :done, 0
+      depth = 0
+      outer = 0
+      inner = 0
+      finished = 0
+      bad = 0
+      done = 0
       func(:outer_turn) { outer += 1 if depth == 1 }
       func(:inner_turn) { inner += 1 if depth > 1 }
       beat = timer :beat, per_second: 60

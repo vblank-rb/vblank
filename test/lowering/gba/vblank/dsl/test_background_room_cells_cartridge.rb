@@ -81,8 +81,8 @@ class TestBackgroundRoomCellsCartridge < Minitest::Test
       screen :tiled
       RoomCellGames.declare_room_tiles(self)
       ground = background :ground, tiles: :house_tiles, map: maps
-      pass = var :pass, 0
-      line = var :line, 0
+      pass = 0
+      line = 0
       game_loop do
         pass += 1
         line = read_scanline if pass == 4

@@ -26,6 +26,7 @@ class TestDefaultFontAtAWorkedOutColumnCartridge < Minitest::Test
 
   def test_words_at_a_worked_out_column_match_the_same_words_written
     worked = program_drawing do
+      # `var`: no loop to write it in, and a plain number would be a constant.
       left = var(:left, 40)
       draw_text "HELLO 42", left, 40, :white
     end
@@ -36,11 +37,13 @@ class TestDefaultFontAtAWorkedOutColumnCartridge < Minitest::Test
 
   def test_a_number_at_a_worked_out_column_matches_the_same_number_written
     worked = program_drawing do
+      # `var`: no loop to write it in, and plain numbers would be constants.
       left = var(:left, 40)
       count = var(:count, 307)
       draw_number count, left, 40, :white, digits: 4
     end
     written = program_drawing do
+      # `var`: no loop to write it in, and a plain number would be a constant.
       count = var(:count, 307)
       draw_number count, 40, 40, :white, digits: 4
     end
@@ -50,6 +53,7 @@ class TestDefaultFontAtAWorkedOutColumnCartridge < Minitest::Test
 
   def test_the_cartridge_draws_lit_pixels_for_the_words
     worked = program_drawing do
+      # `var`: no loop to write it in, and a plain number would be a constant.
       left = var(:left, 40)
       draw_text "HI", left, 40, :white
     end
@@ -59,6 +63,7 @@ class TestDefaultFontAtAWorkedOutColumnCartridge < Minitest::Test
   end
   def test_words_at_a_worked_out_column_and_row_match_the_same_words_written
     worked = program_drawing do
+      # `var`: no loop to write it in, and plain numbers would be constants.
       left = var(:left, 40)
       top = var(:top, 40)
       draw_text "HELLO 42", left, top, :white

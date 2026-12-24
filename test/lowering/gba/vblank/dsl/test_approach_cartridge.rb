@@ -17,6 +17,7 @@ class TestApproachCartridge < Minitest::Test
     builder = VBlank::Builder.new
     builder.instance_eval do
       screen :bitmap
+      # `var`: no loop to write it in, and plain numbers would be constants.
       floor = var :floor, 50
       ceiling = var :ceiling, 10
       below = var :below, 0
@@ -25,6 +26,7 @@ class TestApproachCartridge < Minitest::Test
       below = below.clamp(floor, ceiling)
       between = between.clamp(floor, ceiling)
       above = above.clamp(floor, ceiling)
+      # `var`: no loop to write it in, and plain numbers would be constants.
       source = var :source, 0
       made = var :made, 0
       made = source.clamp(floor, ceiling)
@@ -40,8 +42,8 @@ class TestApproachCartridge < Minitest::Test
     builder = VBlank::Builder.new
     builder.instance_eval do
       screen :bitmap
-      x = var :x, 0
-      f = var :f, 0
+      x = 0
+      f = 0
       game_loop do
         wait_vblank
         clear_screen :black
@@ -68,11 +70,13 @@ class TestApproachCartridge < Minitest::Test
     builder = VBlank::Builder.new
     builder.instance_eval do
       screen :bitmap
-      x = var :x, 0
-      speed = var :speed, 7
-      limit = var :limit, 60
-      f = var :f, 0
+      x = 0
+      speed = 7
+      limit = 60
+      f = 0
       game_loop do
+        limit += 1 if pressed(:a) # a write, so that limit is a number the game keeps
+        speed += 1 if pressed(:a) # a write, so that speed is a number the game keeps
         wait_vblank
         clear_screen :black
         x = x.approach(200, speed) # a step the game holds in a variable

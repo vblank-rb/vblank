@@ -57,8 +57,8 @@ class TestSceneBackgroundsCartridge < Minitest::Test
       background :backdrop, tiles: :green_set, map: full
       scene(:one) { first.times { |i| background :"one_#{i}", tiles: :red_set, map: column.call(i) } }
       scene(:two) { second.times { |i| background :"two_#{i}", tiles: :blue_set, map: column.call(i) } }
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       game_loop do
         tick += 1
         state = 1 if tick > SWITCH_AT
@@ -93,8 +93,8 @@ class TestSceneBackgroundsCartridge < Minitest::Test
       full = Array.new(20) { "#" * 30 }
       scene(:one) { first.times { |i| background :"one_#{i}", tiles: :red_set, map: full } }
       scene(:two) { second.times { |i| background :"two_#{i}", tiles: :blue_set, map: spotty } }
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       game_loop do
         tick += 1
         state = 1 if tick > SWITCH_AT
@@ -198,7 +198,7 @@ class TestSceneBackgroundsCartridge < Minitest::Test
       # shows says the whole stack landed.
       spotty = Array.new(20) { |r| (0...30).map { |c| (r + c).even? ? "#" : " " }.join }
       layers :rays, :name, :sword, :ground, :scenery, :panel, :letters
-      ratio = var :ratio, 1.0
+      ratio = 1.0
 
       scene :title do
         layer(:rays) { background :rays, tiles: :ground, map: full }
@@ -213,9 +213,10 @@ class TestSceneBackgroundsCartridge < Minitest::Test
         layer(:letters) { background :letters, tiles: :letters, map: spotty }
       end
 
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       game_loop do
+        ratio += 1 if pressed(:a) # a write, so that ratio is a number the game keeps
         tick += 1
         state = 1 if tick > SWITCH_AT
         call({ 0 => :title, 1 => :play }, number: :state)
@@ -303,8 +304,8 @@ class TestSceneBackgroundsCartridge < Minitest::Test
 
       layer(:back) { background :back, tiles: :every, map: Array.new(20) { "0123456789abcdef".chars.cycle.first(30).join } }
 
-      state = var :state, 0
-      waiting = var :waiting, SWITCH_AT
+      state = 0
+      waiting = SWITCH_AT
 
       scene :first do
         waiting -= 1
@@ -362,8 +363,8 @@ class TestSceneBackgroundsCartridge < Minitest::Test
       tiles :every, (0...16).to_h { |n| [n.to_s(16), :"art_#{n}"] }
       layers :ground, :scenery, :panel
 
-      state = var :state, 0
-      waiting = var :waiting, SWITCH_AT
+      state = 0
+      waiting = SWITCH_AT
 
       # Nothing but the countdown: no background, no sprite, no word of text.
       scene :title do
@@ -541,6 +542,7 @@ class TestSceneBackgroundsCartridge < Minitest::Test
       tiles :marks, "n" => :near_art, "f" => :far_art
       layers :sword
 
+      # `var`: read by its name, and nothing writes it.
       var :state, 0
       scene :title do
         sword = layer(:sword) do
@@ -591,8 +593,8 @@ class TestSceneBackgroundsCartridge < Minitest::Test
       map = Array.new(64) { "#" * 64 }
       scene(:one) { 4.times { |i| background :"one_#{i}", tiles: :red_set, map: map } }
       scene(:two) { 4.times { |i| background :"two_#{i}", tiles: :blue_set, map: map } }
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       game_loop do
         tick += 1
         state = 1 if tick > SECOND_SCENE_AT
@@ -617,14 +619,14 @@ class TestSceneBackgroundsCartridge < Minitest::Test
       tiles :red_set, "#" => :red_art
       tiles :blue_set, "#" => :blue_art
       big = Array.new(64) { "#" * 64 }
-      runs = var :runs, 0
+      runs = 0
       scene(:small) { background :little, tiles: :red_set, map: ["#"] }
       scene(:big) do
         4.times { |i| background :"big_#{i}", tiles: :blue_set, map: big }
         runs += 1
       end
-      state = var :state, first
-      tick = var :tick, 0
+      state = first
+      tick = 0
       game_loop do
         tick += 1
         state = 1 if tick > SWITCH_AT

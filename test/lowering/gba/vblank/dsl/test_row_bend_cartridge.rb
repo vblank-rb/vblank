@@ -61,6 +61,7 @@ class TestRowBendCartridge < Minitest::Test
   # the block runs in the frame and only its answer is handed over.
   def test_a_block_that_does_more_is_fed_by_the_copier_too
     program = bars_program do |water|
+      # `var`: no loop to write it in, and a plain number would be a constant.
       shift = var :shift, 0
       water.scroll_each_row do |row|
         shift = row % 4
@@ -201,11 +202,11 @@ class TestRowBendCartridge < Minitest::Test
       image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
       tiles :stripes, "#" => :bar
       water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
-      waiting = var :waiting, 0
-      place = var :place, 1
-      twos = var :twos, 0
-      passes = var :passes, 0
-      done = var :done, 0
+      waiting = 0
+      place = 1
+      twos = 0
+      passes = 0
+      done = 0
       scene(:first_place) { wait_vblank if waiting == 1 }
       scene(:second_place) { twos += 1 if waiting == 1 }
       func(:visit) do

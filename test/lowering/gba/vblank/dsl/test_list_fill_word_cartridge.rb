@@ -21,14 +21,15 @@ class TestListFillWordCartridge < Minitest::Test
       sprite :dot, at: [0, 0]
       canvas = list :canvas, capacity: SIZE, width: :byte, fast: false
       repeat(SIZE) { canvas.push 0 }
+      # `var`: nothing writes these, and plain numbers would be constants.
       shade = var :shade, 0x77
       start = var :start, 5
-      first = var :first, 0
-      before = var :before, 0
-      inside = var :inside, 0
-      after = var :after, 0
-      last = var :last, 0
-      held = var :held, 0
+      first = 0
+      before = 0
+      inside = 0
+      after = 0
+      last = 0
+      held = 0
       if fill == :run
         game_loop do
           canvas.fill 0xFF, from: start, count: start - 2

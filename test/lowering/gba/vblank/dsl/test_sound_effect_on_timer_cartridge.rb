@@ -34,7 +34,7 @@ class TestSoundEffectOnTimerCartridge < Minitest::Test
       sound_driver interrupts_per_second: wakes, **counts
       list = sound_effects :sfx, { chime: effect }
       tunes = songs(:music, [tune]) if song_on
-      count = var(:count, 0)
+      count = 0
       game_loop do
         tunes.play 0 if song_on && count == song_on
         stop_music if stop_on && count == stop_on

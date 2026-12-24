@@ -235,8 +235,8 @@ class TestAffineBackgroundCartridge < Minitest::Test
       image :white, "#" => :white do "########\n" * 8 end
       image :red, "#" => :red do "########\n" * 8 end
       tiles :t, "#" => :white, "$" => :red
-      state = var :state, 0
-      waiting = var :waiting, VISIT
+      state = 0
+      waiting = VISIT
 
       scene :zoomed do
         background(:board, tiles: :t, map: map).scale(2.0)

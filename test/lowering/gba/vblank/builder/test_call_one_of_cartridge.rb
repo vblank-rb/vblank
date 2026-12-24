@@ -26,12 +26,14 @@ class TestCallOneOfCartridge < Minitest::Test
       screen :bitmap
       moved = 0
       left = 0
-      here = var :here, 0
-      there = var :there, 1
+      here = 0
+      there = 1
       b = self
       b.func(:in_quick_memory, fast: true) { moved += 1 }
       b.func(:in_cartridge, fast: false) { left += 1 }
       game_loop do
+        here += 1 if pressed(:a) # a write, so that here is a number the game keeps
+        there += 1 if pressed(:a) # a write, so that there is a number the game keeps
         b.call %i[in_quick_memory in_cartridge], number: here
         b.call %i[in_quick_memory in_cartridge], number: there
       end
@@ -50,6 +52,7 @@ class TestCallOneOfCartridge < Minitest::Test
       screen :bitmap
       low = 0
       high = 0
+      # `var`: the names are made while the game is built.
       picks = %i[pick_low pick_gap pick_high pick_past pick_below].zip([-1, 0, 1, 2, -2]).map { |name, n| var name, n }
       b = self
       b.func(:on_low) { low += 1 }
@@ -70,11 +73,13 @@ class TestCallOneOfCartridge < Minitest::Test
     rom = VBlank.build("PICKLONG", console: :gba, code: "BPK4", maker: "01", out: StringIO.new, err: StringIO.new) do
       screen :bitmap
       n = 0
-      last = var :last, 256
-      past = var :past, 257
+      last = 256
+      past = 257
       names.each_with_index { |name, i| func(name) { n = i } }
       b = self
       game_loop do
+        last += 1 if pressed(:a) # a write, so that last is a number the game keeps
+        past += 1 if pressed(:a) # a write, so that past is a number the game keeps
         b.call names, number: last
         b.call names, number: past
       end
@@ -93,10 +98,10 @@ class TestCallOneOfCartridge < Minitest::Test
     rom = VBlank.build("PICKWHERE", console: :gba, code: "BPK5", maker: "01", out: StringIO.new, err: StringIO.new) do
       screen :bitmap
       n = 0
-      which = var :which, 0
+      which = 0
       b = self
       b.func(:busy, fast: true) { b.repeat(200) { n += 1 } }
-      game_loop { b.call [:busy], number: which }
+      game_loop { which += 1 if pressed(:a); b.call [:busy], number: which } # a write, so that which is a number the game keeps
     end
     busy = VBlank::Diagnostics::Profiler.run(rom, frames: 30, picture: false).lines.find { |line| line.name == :busy }
 
@@ -172,6 +177,7 @@ class TestCallOneOfCartridge < Minitest::Test
     program_with do
       screen :bitmap
       n = 0
+      # `var`: nothing writes it, and a plain number would be a constant.
       which = var :which, 0
       names.each { |name| func(name) { n += 1 } }
       b = self

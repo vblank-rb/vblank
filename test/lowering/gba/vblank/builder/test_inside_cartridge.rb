@@ -32,7 +32,7 @@ class TestInsideCartridge < Minitest::Test
   # A dozen short columns finish inside a frame with room to spare.
   def test_the_console_clips_where_the_interpreter_clips
     prog = program do
-      tall = var :tall, 0
+      tall = 0
       game_loop do
         clear_screen :black
         tall = 90
@@ -56,7 +56,7 @@ class TestInsideCartridge < Minitest::Test
   # one a first-person view actually draws on.
   def test_the_tear_free_console_clips_where_the_interpreter_clips
     prog = program(tear_free: true) do
-      tall = var :tall, 0
+      tall = 0
       game_loop do
         tall = 240
         inside(*AREA) do
@@ -96,8 +96,9 @@ class TestInsideCartridge < Minitest::Test
   def test_a_tear_free_picture_cut_at_odd_edges_shows_what_the_interpreter_shows
     prog = program(tear_free: true) do
       image :stripes, width: 8, height: 4, data: STRIPES * 4
-      x = var :x, 18
+      x = 18
       game_loop do
+        x += 1 if pressed(:a) # a write, so that x is a number the game keeps
         clear_screen :black
         inside(41, 20, 118, 40) do
           blit :stripes, x * 2, 30

@@ -25,7 +25,7 @@ class TestDrawColumnAtOnTheAdvanceCartridge < Minitest::Test
   # for debugging a renderer built on this.
   def test_the_console_draws_the_same_pixels_as_the_interpreter
     prog = program do
-      tall = var :tall, 0
+      tall = 0
       game_loop do
         tall = 40
         draw_column_at :bars, slice: 0, x: 10, top: 10, height: tall

@@ -118,8 +118,8 @@ class TestTintCartridge < Minitest::Test
       screen :bitmap
       image(:ground, "#" => :green) { tile }
       tiles :grass, "#" => :ground
-      state = var :state, 0
-      ticks = var :ticks, 0
+      state = 0
+      ticks = 0
       scene :painted do
         screen :bitmap
         clear_screen :green
@@ -168,7 +168,7 @@ class TestTintCartridge < Minitest::Test
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap, tear_free: tear_free
-      level = var :level, 90 # short of full, which fills its tables and walks no colors
+      level = 90 # short of full, which fills its tables and walks no colors
       colors.times { |i| pixel i, 0, i + 1 } # one pixel per color, painted once at boot
       game_loop do
         # The same two statements either way, so the loop itself cancels. One walks the
@@ -295,7 +295,7 @@ class TestTintCartridge < Minitest::Test
       end
       tiles :set, lists.each_index.to_h { |n| [(97 + n).chr, :"tile#{n}"] }
       background :field, tiles: :set, map: [lists.each_index.map { |n| (97 + n).chr }.join] * 4
-      turn = var :turn, 0
+      turn = 0
       game_loop do
         turn = 1 - turn
         tint first, level if turn == 0

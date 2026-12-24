@@ -69,7 +69,7 @@ class TestSpriteBorrowedColorsCartridge < Minitest::Test
       (GROUPS_LENT + 1).times { |n| things.spawn x: ((n % 10) * 20) + 10, y: ((n / 10) * 20) + 40, kind: n }
       colors :hero_colors, [:transparent, VBlank::Graphics::Color.rgb(1, 2, 30), VBlank::Graphics::Color.rgb(30, 2, 1)]
       hero = sprite(:hero, image: :ship, at: [120, 120], shown: false)
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         hero.show if tick == 8

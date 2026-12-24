@@ -34,6 +34,7 @@ class TestTiledTextCartridge < Minitest::Test
 
   def test_the_hud_renders_on_the_console
     prog = hud_program do
+      # `var`: read by its name, and nothing writes it.
       var :score, 42
       draw_number :score, 100, 20, :white, digits: 2
     end

@@ -28,7 +28,7 @@ class TestHardwareSpriteRotationCartridge < Minitest::Test
       background :field, tiles: :ground, map: floor_map
       disc = sprite :disc, at: at
       disc.face_angle(angle)
-      f = var :f, 0
+      f = 0
       game_loop do
         wait_vblank
         f += 1
@@ -98,7 +98,7 @@ class TestHardwareSpriteRotationCartridge < Minitest::Test
       background :field, tiles: :ground, map: floor_map
       sprite(:quarter, at: [40, 40]).face_angle(90)
       sprite(:half, at: [100, 40]).face_angle(180)
-      f = var :f, 0
+      f = 0
       game_loop do
         wait_vblank
         f += 1

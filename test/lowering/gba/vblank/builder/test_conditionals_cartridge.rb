@@ -32,9 +32,10 @@ class TestConditionalsCartridge < Minitest::Test
 
   def test_equal_builds
     rom = build do
-      x = var :x, 0
-      state = var :state, 0
+      x = 0
+      state = 0
       game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
         x = 1 if state == 0
       end
     end
@@ -43,9 +44,10 @@ class TestConditionalsCartridge < Minitest::Test
 
   def test_not_equal_builds
     rom = build do
-      x = var :x, 0
-      state = var :state, 1
+      x = 0
+      state = 1
       game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
         x = 1 if state != 0
       end
     end
@@ -58,9 +60,10 @@ class TestConditionalsCartridge < Minitest::Test
 
   def test_greater_builds
     rom = build do
-      winner = var :winner, 0
-      score = var :score, 5
+      winner = 0
+      score = 5
       game_loop do
+        score += 1 if pressed(:a) # a write, so that score is a number the game keeps
         winner = 1 if score > 3
       end
     end
@@ -69,7 +72,7 @@ class TestConditionalsCartridge < Minitest::Test
 
   def test_less_builds
     rom = build do
-      y = var :y, 0
+      y = 0
       game_loop do
         y = 10 if y < 10
       end
@@ -79,9 +82,10 @@ class TestConditionalsCartridge < Minitest::Test
 
   def test_at_least_builds
     rom = build do
-      state = var :state, 0
-      score = var :score, 5
+      state = 0
+      score = 5
       game_loop do
+        score += 1 if pressed(:a) # a write, so that score is a number the game keeps
         state = 2 if score >= 5
       end
     end
@@ -90,9 +94,10 @@ class TestConditionalsCartridge < Minitest::Test
 
   def test_at_most_builds
     rom = build do
-      dy = var :dy, 0
-      y = var :y, 0
+      dy = 0
+      y = 0
       game_loop do
+        y += 1 if pressed(:a) # a write, so that y is a number the game keeps
         dy = 1 if y <= 0
       end
     end
@@ -105,10 +110,12 @@ class TestConditionalsCartridge < Minitest::Test
 
   def test_greater_variable_against_variable
     rom = build do
-      cpu_y = var :cpu_y, 0
+      cpu_y = 0
+      # `var`: nothing reads it, and a plain number nothing reads is left out of the game.
       ball_y = var :ball_y, 100
-      cpu_center = var :cpu_center, 80
+      cpu_center = 80
       game_loop do
+        cpu_center += 1 if pressed(:a) # a write, so that cpu_center is a number the game keeps
         cpu_y += 1 if ball_y > cpu_center
       end
     end
@@ -117,10 +124,12 @@ class TestConditionalsCartridge < Minitest::Test
 
   def test_less_variable_against_variable
     rom = build do
-      cpu_y = var :cpu_y, 0
+      cpu_y = 0
+      # `var`: nothing reads it, and a plain number nothing reads is left out of the game.
       ball_y = var :ball_y, 50
-      cpu_center = var :cpu_center, 80
+      cpu_center = 80
       game_loop do
+        cpu_center += 1 if pressed(:a) # a write, so that cpu_center is a number the game keeps
         cpu_y -= 1 if ball_y < cpu_center
       end
     end
@@ -133,9 +142,10 @@ class TestConditionalsCartridge < Minitest::Test
 
   def test_equal_emits_bne_to_skip
     rom = build do
-      x = var :x, 0
-      state = var :state, 0
+      x = 0
+      state = 0
       game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
         x = 1 if state == 0
       end
     end
@@ -147,9 +157,10 @@ class TestConditionalsCartridge < Minitest::Test
 
   def test_greater_emits_ble_to_skip
     rom = build do
-      winner = var :winner, 0
-      score = var :score, 5
+      winner = 0
+      score = 5
       game_loop do
+        score += 1 if pressed(:a) # a write, so that score is a number the game keeps
         winner = 1 if score > 3
       end
     end
@@ -161,7 +172,7 @@ class TestConditionalsCartridge < Minitest::Test
 
   def test_less_emits_bge_to_skip
     rom = build do
-      y = var :y, 0
+      y = 0
       game_loop do
         y = 10 if y < 10
       end
@@ -178,7 +189,8 @@ class TestConditionalsCartridge < Minitest::Test
 
   def test_at_least_a_large_immediate
     rom = build do
-      ball_dy = var :ball_dy, 0
+      ball_dy = 0
+      # `var`: nothing reads it, and a plain number nothing reads is left out of the game.
       ball_y = var :ball_y, 156
       game_loop do
         ball_dy = 0 if ball_y >= 156
@@ -193,9 +205,10 @@ class TestConditionalsCartridge < Minitest::Test
 
   def test_nested_conditionals
     rom = build do
-      score = var :score, 5
-      state = var :state, 1
+      score = 5
+      state = 1
       game_loop do
+        score += 1 if pressed(:a) # a write, so that score is a number the game keeps
         if score >= 5
           state = 2 if state == 1
         end
@@ -211,7 +224,8 @@ class TestConditionalsCartridge < Minitest::Test
   def test_conditionals_run_in_mgba
     rom = build do
       screen :bitmap
-      ball_x = var :ball_x, 120
+      ball_x = 120
+      # `var`: nothing reads it, and a plain number nothing reads is left out of the game.
       ball_y = var :ball_y, 80
       game_loop do
         clear_screen :black

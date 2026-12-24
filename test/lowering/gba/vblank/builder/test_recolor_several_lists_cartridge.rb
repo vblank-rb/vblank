@@ -40,8 +40,8 @@ class TestRecolorSeveralListsCartridge < Minitest::Test
   # the effect starts, :trim while it is in force, and :words goes back to its own under it.
   private def game_under(&effect)
     several_lists_game do |sets|
-      pass = var :pass, 0
-      level = var :level, 0
+      pass = 0
+      level = 0
       game_loop do
         pass += 1
         level = 50 if pass == 4
@@ -134,8 +134,8 @@ class TestRecolorSeveralListsCartridge < Minitest::Test
       ground = background :ground, tiles: { field: :field_tiles, house: :house_tiles },
                                    map: { field: { meadow: [" " * 30, " " * 30, "g" * 30] },
                                           house: { hall: [" " * 30, " " * 30, "f" * 30] } }
-      pass = var :pass, 0
-      room = var :room, 0
+      pass = 0
+      room = 0
       game_loop do
         pass += 1
         room = 1 if pass == 4
@@ -188,8 +188,8 @@ class TestRecolorSeveralListsCartridge < Minitest::Test
         title = background :title, tiles: :title_set, map: ["sws"]
         title.draw_with({ sign: :sign, words: :words })
       end
-      state = var :state, 0
-      pass = var :pass, 0
+      state = 0
+      pass = 0
       game_loop do
         pass += 1
         state = 1 if pass == 5

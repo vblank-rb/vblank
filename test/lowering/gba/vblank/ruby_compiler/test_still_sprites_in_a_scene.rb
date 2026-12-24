@@ -21,7 +21,7 @@ class TestStillSpritesInAScene < Minitest::Test
     proc do
       screen :tiled
       letters.times { |i| image :"letter#{i}", width: 16, height: 16, data: Array.new(256, YELLOW) }
-      state = var :state, 0
+      state = 0
       scene :title do
         if shown_in_once
           once { letters.times { |i| sprite(:"letter#{i}", at: [(i * 16) + 8, 40]) } }

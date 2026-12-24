@@ -36,8 +36,8 @@ class TestWalkingBackgroundOrderCartridge < Minitest::Test
       ground = walking.call if walking_first
       staying.call
       ground ||= walking.call
-      pass = var :pass, 0
-      room = var :room, 0
+      pass = 0
+      room = 0
       game_loop do
         pass += 1
         room = 1 if pass == WALKS_OUT

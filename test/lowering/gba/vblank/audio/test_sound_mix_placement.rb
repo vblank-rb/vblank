@@ -51,7 +51,7 @@ class TestSoundMixPlacement < Minitest::Test
     program = VBlank.game("BEEPONLY", consoles: %i[gba]) do
       screen :bitmap
       enable_sound
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         beep 440, duty: :half, decay: :medium, volume: 8 if pass == 3

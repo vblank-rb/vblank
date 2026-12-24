@@ -58,7 +58,7 @@ class TestTintLiftedByFadeCartridge < Minitest::Test
   # told to hold another set before the tint and another after the fade.
   private def one_followed_list
     game do
-      pass = var :pass, 0
+      pass = 0
       title = background :title, tiles: :sign_set, map: ["sss"]
       title.draw_with :sign
       sprite(:sign_sprite, at: [40, 40]).draw_with :sign
@@ -80,7 +80,7 @@ class TestTintLiftedByFadeCartridge < Minitest::Test
   # A background drawn with another list, one nothing recolours, from the second pass.
   private def one_borrowed_list
     game do
-      pass = var :pass, 0
+      pass = 0
       title = background :title, tiles: :sign_set, map: ["sss"]
       game_loop do
         pass += 1
@@ -99,8 +99,8 @@ class TestTintLiftedByFadeCartridge < Minitest::Test
   # title is up through the tint and the fade, and the menu, drawn as drawn, from two passes after.
   private def a_scenes_borrowed_list
     game do
-      pass = var :pass, 0
-      state = var :state, 0
+      pass = 0
+      state = 0
       scene(:title) { background(:title, tiles: :sign_set, map: ["sss"]).draw_with :borrowed }
       scene(:menu) { background :choices, tiles: :sign_set, map: [" s s"] }
       game_loop do
@@ -127,7 +127,7 @@ class TestTintLiftedByFadeCartridge < Minitest::Test
       screen :tiled, backdrop: :screen_colors
       ScreenBackdropGames.declare_corner_tile(self)
       background :title, tiles: :corner_set, map: ["c"]
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         recolor :screen_colors, :lit if pass == 2
@@ -154,10 +154,11 @@ class TestTintLiftedByFadeCartridge < Minitest::Test
       screen :tiled
       pack = test.backdrop_pack_of(self, from)
       test.pack_cell_of(self, pack, :world)
-      pass = var :pass, 0
-      state = var :state, 0
+      pass = 0
+      state = 0
       scene(:title) { screen :tiled, backdrop: pack[:palette].bank(1) }
       game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
         pass += 1
         tint :red, 50 if pass == TINT_PASS
         fade :black, 25 if pass == LIFT_PASS

@@ -42,14 +42,17 @@ class TestDefaultFontAtAWorkedOutColumnCost < Minitest::Test
 
   def test_one_word_costs_the_font_tables_and_a_routine
     empty = bytes_of {}
+    # `var`: nothing writes it, and a plain number would be a constant.
     worked = bytes_of { left = var(:left, 4); draw_text "HELLO WORLD", left, 40, :white }
 
     assert_operator worked - empty, :<=, ONE_WORD_BYTES
   end
 
   def test_nine_more_words_cost_little_more_than_one
+    # `var`: nothing writes it, and a plain number would be a constant.
     one = bytes_of { left = var(:left, 4); draw_text WORDS.first, left, 10, :white }
     ten = bytes_of do
+      # `var`: nothing writes it, and a plain number would be a constant.
       left = var(:left, 4)
       WORDS.each_with_index { |word, at| draw_text word, left, 10 + (at * 10), :white }
     end
@@ -58,8 +61,10 @@ class TestDefaultFontAtAWorkedOutColumnCost < Minitest::Test
   end
 
   def test_a_number_beside_words_costs_a_routine_and_no_second_font
+    # `var`: nothing writes it, and a plain number would be a constant.
     words = bytes_of { left = var(:left, 4); draw_text "HELLO WORLD", left, 40, :white }
     both = bytes_of do
+      # `var`: nothing writes these, and plain numbers would be constants.
       left = var(:left, 4)
       count = var(:count, 4)
       draw_text "HELLO WORLD", left, 40, :white
@@ -74,6 +79,7 @@ class TestDefaultFontAtAWorkedOutColumnCost < Minitest::Test
   def test_a_written_column_builds_the_same_bytes_as_before
     assert_equal 2784, bytes_of { draw_text "HELLO WORLD", 40, 40, :white }
     assert_equal 14_632, bytes_of { WORDS.each_with_index { |word, at| draw_text word, 10, 10 + (at * 10), :white } }
+    # `var`: nothing writes it, and a plain number would be a constant.
     assert_equal 1226, bytes_of { count = var(:count, 4); draw_number count, 10, 10, :white, digits: 4 }
   end
   # A row the game works out is stored where a written one is, so it adds one store: measured
@@ -81,10 +87,12 @@ class TestDefaultFontAtAWorkedOutColumnCost < Minitest::Test
   ROW_BYTES = 8
 
   def test_a_worked_out_row_adds_a_store_and_no_routine
+    # `var`: nothing writes these, and plain numbers would be constants.
     column = bytes_of { left = var(:left, 4); draw_text "HELLO WORLD", left, 40, :white }
     both = bytes_of { left = var(:left, 4); top = var(:top, 4); draw_text "HELLO WORLD", left, top, :white }
     number = bytes_of { left = var(:left, 4); count = var(:count, 4); draw_number count, left, 10, :white, digits: 4 }
     number_both = bytes_of do
+      # `var`: nothing writes these, and plain numbers would be constants.
       left = var(:left, 4)
       top = var(:top, 4)
       count = var(:count, 4)

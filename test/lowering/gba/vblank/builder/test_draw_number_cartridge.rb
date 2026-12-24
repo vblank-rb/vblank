@@ -17,6 +17,7 @@ class TestDrawNumberCartridge < Minitest::Test
     builder.instance_eval do
       screen :bitmap
       clear_screen :black
+      # `var`: read by its name, and nothing writes it.
       var :score, 42
       draw_number :score, 40, 20, :white, digits: 4 # live path
       draw_number 42, 40, 40, :white, digits: 4     # the same number, folded to glyphs

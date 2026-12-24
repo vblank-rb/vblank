@@ -47,7 +47,7 @@ class TestPlayNowCartridge < Minitest::Test
         screen :bitmap
         enable_sound
         music = songs :music, [at_once]
-        pass = var :pass, 0
+        pass = 0
         game_loop do
           pass += 1
           music.play 0, **options if pass == ASKED_ON
@@ -75,7 +75,7 @@ class TestPlayNowCartridge < Minitest::Test
       screen :bitmap
       enable_sound
       music = songs :music, [once]
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music.play 0, now: true if pass >= ASKED_ON

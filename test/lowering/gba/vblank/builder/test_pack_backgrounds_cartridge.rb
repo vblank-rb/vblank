@@ -30,7 +30,7 @@ class TestPackBackgroundsCartridge < Minitest::Test
         image :"dot_#{at}", width: 8, height: 8, places: Array.new(64, 2), colors: bank
         sprite(:"dot_#{at}", at: [40 + (at * 20), 40]).draw_with bank
       end
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         recolor :palette_0, :first if pass >= 3
@@ -70,7 +70,7 @@ class TestPackBackgroundsCartridge < Minitest::Test
         end
         layer = background :layer, tiles: pack[:pictures], map: pack[:cells], colors: pack[:table], across: SIDE
         layer.turns_around(*PIVOT, map_point: MIDDLE).scale(4.0)
-        spin = var :spin, 0
+        spin = 0
         game_loop do
           layer.scale = layer.scale.approach(1.0, 0.25)
           spin += 7

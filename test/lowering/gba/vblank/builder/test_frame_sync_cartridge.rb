@@ -13,7 +13,7 @@ class TestFrameSyncCartridge < Minitest::Test
     require_emulator!
     rom = VBlank.build("PAUSE", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       game_loop do
         n += 1
         repeat(3) { wait_vblank }

@@ -38,6 +38,7 @@ class TestFontAuthoringCartridge < Minitest::Test
         width = k == 1 ? 8 : 9
         [k.to_s, [Array.new(width) { |x| x == k || x == width - 1 ? 1 : 0 }]]
       }
+      # `var`: no loop to write it in, and a plain number would be a constant.
       count = var :count, 7
       draw_number count, 40, 40, :red, digits: 1, font: :ruler
       halt

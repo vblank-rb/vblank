@@ -97,6 +97,7 @@ class TestScoresCartridge < Minitest::Test
     scores = [held_note(plays: :piano, plays_once: true), notes_every_ten_ticks(:G4, plays: :harp)]
     named_on = lambda do |on|
       game(scores) do |music, pass|
+        # `var`: no loop to write it in, and a plain number would be a constant.
         track = var :track, 0
         track = 1 if pass == on
         music.play track
@@ -133,7 +134,7 @@ class TestScoresCartridge < Minitest::Test
       instrument :harp, pcm: [40, -40] * 4000, rate: 8000, note: :C4
       music = songs :music, [song]
       sfx = sound_effects :sfx, { ping: ping }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music.play 0
@@ -166,6 +167,7 @@ class TestScoresCartridge < Minitest::Test
   def test_the_console_starts_a_song_that_ended_over_after_another_song
     scores = [held_note(plays: :piano, plays_once: true), notes_every_ten_ticks(:G4, plays: :harp)]
     program = game(scores) do |music, pass|
+      # `var`: no loop to write it in, and a plain number would be a constant.
       track = var :track, 0
       track = 1 if pass == 40
       track = 0 if pass == 50
@@ -238,6 +240,7 @@ class TestScoresCartridge < Minitest::Test
   def test_the_console_plays_the_song_a_number_picks
     scores = [notes_every_ten_ticks(:C4, plays: :piano), notes_every_ten_ticks(:G4, plays: :harp)]
     rom = assemble_rom(game(scores) do |music, _|
+      # `var`: no loop to write it in, and a plain number would be a constant.
       track = var :track, 1
       music.play track
     end, name: "SCOREPICK")
@@ -267,6 +270,7 @@ class TestScoresCartridge < Minitest::Test
   def test_the_console_leaves_the_music_alone_for_a_number_naming_no_song
     scores = [notes_every_ten_ticks(:C4, plays: :piano), notes_every_ten_ticks(:G4, plays: :harp)]
     rom = assemble_rom(game(scores) do |music, pass|
+      # `var`: no loop to write it in, and a plain number would be a constant.
       track = var :track, 1
       track = 9 if pass == 10
       music.play track

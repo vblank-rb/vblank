@@ -47,7 +47,7 @@ class TestListCopyFromCartridge < Minitest::Test
       sprite :dot, at: [0, 0]
       pictures = table :pictures, (0...4096).map { |n| (n * 5) & 0x7F }, width: :byte
       pieces = Array.new(18) { |n| list :"piece#{n}", capacity: 64, width: :byte, fast: false }
-      letter = var :letter, 0
+      letter = 0
       game_loop do
         letter = (letter + 1) & 63
         pieces.each { |piece| piece.copy_from pictures, at: letter * 64, count: 64 }

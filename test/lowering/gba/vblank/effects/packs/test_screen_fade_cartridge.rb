@@ -19,7 +19,7 @@ class TestScreenFadeCartridge < Minitest::Test
   def test_a_fade_darkens_and_lifts_on_the_console
     prog = program do
       screen :bitmap
-      frame = var :frame, 0
+      frame = 0
       game_loop do
         clear_screen :red
         frame += 1
@@ -52,7 +52,7 @@ class TestScreenFadeCartridge < Minitest::Test
   def test_a_coloured_flash_shows_and_lifts_on_the_console
     prog = program do
       screen :bitmap, tear_free: true
-      frame = var :frame, 0
+      frame = 0
       game_loop do
         clear_screen :green
         frame += 1

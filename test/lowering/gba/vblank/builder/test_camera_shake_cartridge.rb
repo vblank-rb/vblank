@@ -61,7 +61,7 @@ class TestCameraShakeCartridge < Minitest::Test
   def test_a_camera_moving_every_pass_on_a_tear_free_screen_moves_the_page_drawn_with_it
     game = VBlank.game("PAGECAM", consoles: %i[gba]) do
       screen :bitmap, tear_free: true
-      step = var :step, 0
+      step = 0
       game_loop do
         clear_screen :blue
         fill_rect 0, 0, screen_width, 2, :white

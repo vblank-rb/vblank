@@ -37,6 +37,7 @@ class TestSaveJobsSnapshotCost < Minitest::Test
   private def saving_game(full:, ring: false, odd_before: 0)
     VBlank.game("SNAPSHOT", consoles: %i[gba]) do
       screen :bitmap
+      # `var`: nothing writes these, and plain numbers would be constants.
       hearts = var :hearts, 3
       coins = var :coins, 10
       room = var :room, 2

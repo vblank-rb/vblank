@@ -45,10 +45,12 @@ class TestBitOperationsCartridge < Minitest::Test
   # stack just because the number was written first.
   def test_a_number_on_the_left_costs_what_it_costs_on_the_right
     left = emitted do |value|
+      # `var`: nothing writes it, and a plain number would be a constant.
       masked = var :masked, 0
       masked = 0x0F & value
     end
     right = emitted do |value|
+      # `var`: nothing writes it, and a plain number would be a constant.
       masked = var :masked, 0
       masked = value & 0x0F
     end
@@ -63,7 +65,9 @@ class TestBitOperationsCartridge < Minitest::Test
   def emitted(&shape)
     program = build_program do
       screen :bitmap
+      # `var`: nothing writes it, and a plain number would be a constant.
       value = var :value, 0x3C
+      # `var`: read by its name, and nothing writes it.
       var :masked, 0
       instance_exec(value, &shape)
       halt

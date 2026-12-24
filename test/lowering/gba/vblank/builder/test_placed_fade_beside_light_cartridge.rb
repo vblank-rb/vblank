@@ -31,8 +31,8 @@ class TestPlacedFadeBesideLightCartridge < Minitest::Test
       layer(:ground) { sprite :faded, image: :green_guy, at: [100, 76] }
       layer(:water) { sprite :kept, image: :red_guy, at: [132, 76] }
       spotlight outside: outside if outside == :nothing
-      mode = var :mode, 0
-      turn = var :turn, 0
+      mode = 0
+      turn = 0
       scene(:title) { fade :black, 50, under: :water }
       scene(:lit) { iris_out from: 150, by: 8 if turn == LIT_ON }
       game_loop do

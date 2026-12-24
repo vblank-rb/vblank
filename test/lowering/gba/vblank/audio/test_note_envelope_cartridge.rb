@@ -71,7 +71,7 @@ class TestNoteEnvelopeCartridge < Minitest::Test
       screen :bitmap
       enable_sound
       tone = sample :tone, pcm: RECORDING, rate: RATE, note: :C4
-      started = var :started, 0
+      started = 0
       game_loop do
         if started == 0
           started = 1

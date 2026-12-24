@@ -43,7 +43,7 @@ class TestInputCartridge < Minitest::Test
     # Every button should be accepted without error
     %i[a b select start right left up down r l].each do |btn|
       rom = build do
-        x = var :x, 0
+        x = 0
         game_loop do
           x = 1 if held(btn)
         end
@@ -54,7 +54,7 @@ class TestInputCartridge < Minitest::Test
 
   def test_held_emits_conditional_branch
     rom = build do
-      y = var :y, 0
+      y = 0
       game_loop do
         y = 1 if held(:up)
       end
@@ -70,13 +70,13 @@ class TestInputCartridge < Minitest::Test
   # two statements skips farther, by what the extra statement takes.
   def test_held_branch_skips_correct_distance
     one = build do
-      x = var :x, 0
+      x = 0
       game_loop do
         x = 42 if held(:a)
       end
     end
     two = build do
-      x = var :x, 0
+      x = 0
       game_loop do
         if held(:a)
           x = 42
@@ -108,7 +108,7 @@ class TestInputCartridge < Minitest::Test
 
   def test_pressed_emits_beq
     rom = build do
-      state = var :state, 0
+      state = 0
       game_loop do
         state = 1 if pressed(:start)
       end

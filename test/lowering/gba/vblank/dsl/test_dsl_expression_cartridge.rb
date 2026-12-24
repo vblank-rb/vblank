@@ -13,8 +13,9 @@ class TestDSLExpressionCartridge < Minitest::Test
   def test_then_gates_a_draw_on_hardware
     rom = build do
       screen :bitmap
-      x = var :x, 5
+      x = 5
       game_loop do
+        x += 1 if pressed(:a) # a write, so that x is a number the game keeps
         clear_screen :black
         pixel 10, 10, :red if x > 3
         pixel 20, 20, :blue if x < 3
@@ -28,8 +29,9 @@ class TestDSLExpressionCartridge < Minitest::Test
   def test_and_else_on_hardware
     rom = build do
       screen :bitmap
-      x = var :x, 5
+      x = 5
       game_loop do
+        x += 1 if pressed(:a) # a write, so that x is a number the game keeps
         clear_screen :black
         if x > 1 && x < 9
           pixel 10, 10, :red

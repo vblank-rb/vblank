@@ -57,6 +57,7 @@ class TestProportionalFontCartridge < Minitest::Test
     builder.instance_eval do
       screen :bitmap
       clear_screen :black
+      # `var`: read by its name, and nothing writes it.
       var :n, 7
       draw_number :n, 40, 20, :white, digits: 1, font: :hud # live -> data-driven loop
       draw_number 7,  40, 40, :white, digits: 1, font: :hud # fixed -> draw_text "7" unroll

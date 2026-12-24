@@ -58,6 +58,7 @@ class TestPerSceneModeCartridge < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
+      # `var`: read by its name, and nothing writes it.
       var :state, 0
       func :paint do
         clear_screen :white
@@ -92,7 +93,7 @@ class TestPerSceneModeCartridge < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      state = var :state, 0
+      state = 0
 
       func :unrelated do
         flash_screen :red, frames: 4 # never called — presence alone must not break anything
@@ -141,8 +142,9 @@ class TestPerSceneModeCartridge < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
+      # `var`: read by its name, and nothing writes it.
       var :state, 0
-      zoom = var :zoom, 1.0
+      zoom = 1.0
       scene :title do
         screen :rotozoom
         image(:dark, "#" => :blue) { (["########"] * 8).join("\n") }
