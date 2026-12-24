@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "many_tiles"
 require "tmpdir"
 
 # THE 320 x 240 SCREEN (`variants: { dos: :mode_x }`), in DOSBox, held to the interpreter pixel for pixel on
@@ -18,6 +19,34 @@ class TestDOSModeX < Minitest::Test
   end
 
   private def colors(*names) = names.map { |name| VBlank::Graphics::Color.resolve(name) }
+
+  # 1100 tiles of 64 pixels are 70K, more than a 16-bit program's one segment of pictures and
+  # tables.
+  TILES = 1100
+
+  # Public, as the games call back through it.
+  def many_tiles(game, count)
+    ManyTiles.declare(game, :many, count, :red)
+  end
+
+  # The screen is a 32-bit program's, as the plain one is, so a big game can have it: tiles past 64K
+  # scroll over the whole 240 rows, with a sprite over them near the bottom.
+  def test_a_game_with_more_than_64k_of_tiles_has_the_screen_too
+    test = self
+    checked(frames: 12) do
+      screen :tiled, backdrop: :black
+      map = test.many_tiles(self, TILES)
+      field = background :field, tiles: :many, map: map
+      image :bars, width: 2, height: 4, data: BARS
+      ship = sprite :bars, at: [30, 232]
+      step = var :step, 0
+      game_loop do
+        step += 1
+        field.scroll_to step * 13, step * 29
+        ship.x += 3
+      end
+    end
+  end
 
   def test_the_game_is_told_the_screen_is_240_rows
     run = checked do
@@ -122,6 +151,35 @@ class TestDOSModeX < Minitest::Test
     end
 
     assert_equal colors(:red, :blue, :green, :green), [[55, 235], [55, 199], [55, 236], [21, 233]].map { |x, y| run.screen.pixel(x, y) }
+  end
+
+  # A sprite walked far past the bottom and far above the top: its patch is kept and put back a row
+  # at a time, and a row off the screen is no row of the picture.
+  def test_a_sprite_far_off_the_screen_leaves_the_picture_whole
+    checked(frames: 12) do
+      screen :bitmap
+      image :bars, width: 2, height: 4, data: BARS
+      clear_screen :blue
+      falls = sprite :bars, at: [100, 236]
+      rises = sprite :bars, at: [200, 2]
+      game_loop do
+        falls.y += 90
+        rises.y -= 300
+      end
+    end
+  end
+
+  # Blocks of pixels are made along the rows past 64K from the picture's start as along those
+  # before.
+  def test_the_picture_in_blocks_reaches_the_low_rows
+    checked(frames: 3) do
+      screen :bitmap
+      clear_screen :blue
+      fill_rect 3, 211, 200, 29, :red
+      fill_rect 90, 228, 40, 12, :white
+      pixelate 7
+      halt
+    end
   end
 
   def test_sprites_stand_over_the_picture_in_the_low_rows

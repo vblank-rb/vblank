@@ -657,10 +657,9 @@ module VBlank
       MODE_X = Variant.new(name: :mode_x, title: "Mode X, a 320 × 240 screen",
                            changes: { screen_width: 320, screen_height: 240,
                                       cycles_a_frame: DOSHardware::LINES_A_FRAME.fetch(:mode_x) * DOSHardware::DOTS_A_LINE },
-                           build: { video_mode: :mode_x, memory: :segmented },
+                           build: { video_mode: :mode_x, memory: :flat },
                            note: "the VGA card with its four memory planes written one at a time, which " \
-                                 "gives 320 × 240 pixels of 256 colours with square pixels. The program is " \
-                                 "16-bit for now")
+                                 "gives 320 × 240 pixels of 256 colours with square pixels")
       VESA_640X480 = Variant.new(name: :vesa_640x480, title: "a 640 × 480 screen",
                                  changes: { screen_width: 640, screen_height: 480,
                                             cycles_a_frame: DOSHardware::LINES_A_FRAME.fetch(:vesa_640x480) *

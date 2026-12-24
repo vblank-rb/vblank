@@ -101,8 +101,9 @@ module VBlank
       #   real-mode segment holds. It still needs no extender. The numbers stay in one segment of
       #   64K, and so do the pictures, which are reached by a place of 16 bits; the code, the
       #   tables and the tiles' pixels do not. 16-bit real mode is the variant :sixteen_bit, for a
-      #   386 or a machine a memory manager or Windows already has in protected mode. Mode X and
-      #   the 640 x 480 screen are 16-bit too.
+      #   386 or a machine a memory manager or Windows already has in protected mode. Mode X is
+      #   a 32-bit program too: its picture is more than 64K, and is reached a row a selector
+      #   (Runtime::Rows). The 640 x 480 screen is not made yet.
       # - MODE X IS 60 HZ, NOT 70. The table said "about 70 Hz in 13h and Mode X". Mode 13h draws its 200 lines
       #   with the card's 400-line timing (each line twice, 449 lines of 800 dots). Mode X's 240 lines are
       #   drawn with 480-line timing (525 lines of 800 dots), as the 640 x 480 mode is: more lines a frame
@@ -223,11 +224,11 @@ module VBlank
           if flat
             # The start is 16-bit code at the top of the image, and the tables of the switch follow it
             # (Runtime::Flat); the game's code and the runtime's after them are 32-bit.
-            asm.selectors = Runtime::Flat::SELECTORS
+            asm.selectors = Runtime::Flat.selectors(memory.screen, real_call: real_call)
             Runtime::Flat.emit_real_mode_start(asm, memory, extended_art: extended_art, real_call: real_call)
             Runtime::Flat.emit_tables(asm, Runtime::Flat.handlers_by_irq(timer: "rt_timer", keyboard: "rt_keyboard",
                                                                                     sound_blaster: (Lowering::Sound.samples?(program) ? "rt_sample_irq" : nil)),
-                                      real_call: real_call)
+                                      screen: memory.screen, real_call: real_call)
           else
             asm.jmp("start")
           end
@@ -332,23 +333,16 @@ module VBlank
                 "of #{MOST_ART_BYTES} and does not make more yet. To fix this, use fewer or smaller pictures."
             else
               "This game's pictures and tables are #{bytes} bytes. A 16-bit DOS program keeps them in one segment " \
-                "of #{MOST_ART_BYTES}. #{sixteen_bit_fix(screen, 'which keeps its tables outside this limit')}"
+                "of #{MOST_ART_BYTES}. #{sixteen_bit_fix('which keeps its tables outside this limit')}"
             end
           raise Lowering::NotMadeYet.new(message, part: "pictures and tables past one segment of #{MOST_ART_BYTES / 1024}K")
         end
 
         # How a game that does not fit a 16-bit program is mended: the plain build is a 32-bit
-        # program, +which+ says what that one gains. A screen variant is a 16-bit program for now,
-        # so the fix is to leave it out.
-        def self.sixteen_bit_fix(screen, which)
-          if screen.mode == :mode_13h
-            return "To fix this, remove dos: sixteen_bit from variants: or from --variant, and the game builds " \
-                   "as a 32-bit program, #{which}."
-          end
-
-          "The #{screen.width} × #{screen.height} screen (variants: { dos: #{screen.mode.inspect} }) is a 16-bit " \
-            "program for now. To fix this, remove dos: from variants: or from --variant, and the game builds " \
-            "for the 320 × 200 screen as a 32-bit program, #{which}."
+        # program, +which+ says what that one gains.
+        def self.sixteen_bit_fix(which)
+          "To fix this, remove dos: sixteen_bit from variants: or from --variant, and the game builds " \
+            "as a 32-bit program, #{which}."
         end
 
         private
@@ -384,7 +378,7 @@ module VBlank
           return if bytes <= MOST_CODE_BYTES
 
           raise Lowering::NotMadeYet.new("This game's code is #{bytes} bytes. A 16-bit DOS program keeps its code in one " \
-                                         "segment of #{MOST_CODE_BYTES}. #{DOS.sixteen_bit_fix(screen, 'which has no such limit')}",
+                                         "segment of #{MOST_CODE_BYTES}. #{DOS.sixteen_bit_fix('which has no such limit')}",
                                          part: "code past one segment of #{MOST_CODE_BYTES / 1024}K")
         end
       end

@@ -170,7 +170,11 @@ module VBlank
           def mov(destination, source)
             # A segment register takes the low 16 bits of a register, so 32-bit code names the
             # 32-bit one and needs no prefix.
-            return emit_modrm(0x8E, destination, nil, source, size: REGISTERS_32.include?(source) ? 32 : 16) if segment?(destination)
+            if segment?(destination)
+              # Read from memory it is 16 bits whatever the code is, and so has no prefix either.
+              wide = REGISTERS_32.include?(source) || (code32? && source.is_a?(Mem))
+              return emit_modrm(0x8E, destination, nil, source, size: wide ? 32 : 16)
+            end
             return emit_modrm(0x8C, source, nil, destination, size: 16) if segment?(source)
 
             return move_accumulator(destination, source) if accumulator_with_address?(destination, source)
@@ -433,6 +437,7 @@ module VBlank
             emit([size == 8 ? opcode : opcode + 1].pack("C"))
           end
           private :port_instruction
+
           # rep outsb: CX bytes from DS:SI sent to the port in DX, one after another.
           def outs_bytes
             address_size_prefix(false)

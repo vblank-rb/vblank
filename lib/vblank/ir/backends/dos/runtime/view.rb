@@ -300,7 +300,7 @@ module VBlank
               asm.push(:ds)
               if Rows.apart?(screen)
                 asm.mov(:ax, :es)
-                asm.sub(:ax, Rows.row_paragraphs(screen))
+                asm.sub(:ax, Rows::SELECTOR_STEP)
                 asm.mov(:ds, :ax)
                 asm.xor(:si, :si)
               else
@@ -316,26 +316,35 @@ module VBlank
 
             # The row just made, which ends at ES:DI, put in blocks across: from the picture's first column
             # (LEFT), each block's first pixel spread over the block, the last one cut off by the screen's
-            # edge. Nothing for a picture as drawn. Changes AX, CX, DX and DI.
+            # edge. Nothing for a picture as drawn. A 32-bit program's row ends at ES:EDI, which may
+            # be past 64K. Changes AX, CX, DX and DI.
             def emit_spread_blocks(asm, memory, block: nil)
               width = memory.screen.width
-              word = ->(name) { X86.mem(nil, memory[name], size: 16) }
+              flat = asm.flat?
+              word = ->(name) { X86.mem(nil, memory[name], size: 16, wide: flat) }
+              at, count = flat ? %i[edi ecx] : %i[di cx]
+              load_count = ->(source) { flat ? asm.movzx(count, source) : asm.mov(count, source) }
               asm.cmp(block || word.call(SHOWN_BLOCK), 1)
               asm.je("rt_picture_row_done")
-              asm.sub(:di, width)
-              asm.add(:di, word.call(LEFT))
+              asm.sub(at, width)
+              if flat
+                asm.movzx(:eax, word.call(LEFT))
+                asm.add(at, :eax)
+              else
+                asm.add(at, word.call(LEFT))
+              end
               asm.mov(:dx, width)
               asm.sub(:dx, word.call(LEFT)) # the pixels left in the row
               asm.je("rt_picture_row_done")
               asm.label("rt_picture_row_block")
-              asm.mov(:al, X86.mem(:di, 0, seg: :es, size: 8))
-              asm.mov(:cx, word.call(SHOWN_BLOCK))
+              asm.mov(:al, X86.mem(at, 0, seg: :es, size: 8))
+              load_count.call(word.call(SHOWN_BLOCK))
               asm.cmp(:cx, :dx)
               asm.jbe("rt_picture_row_block_fits")
-              asm.mov(:cx, :dx)
+              load_count.call(:dx)
               asm.label("rt_picture_row_block_fits")
               asm.sub(:dx, :cx)
-              asm.stos(8, rep: true)
+              asm.stos(8, rep: true, wide: flat)
               asm.test(:dx, :dx)
               asm.jne("rt_picture_row_block")
             end
@@ -376,7 +385,7 @@ module VBlank
             def emit_counted_row_start(asm, screen, picture)
               asm.mov(:ax, :bx)
               if Rows.apart?(screen)
-                asm.mov(:dx, Rows.row_paragraphs(screen))
+                asm.mov(:dx, Rows::SELECTOR_STEP)
                 asm.mul(:dx)
                 asm.mov_segment(:dx, picture)
                 asm.add(:ax, :dx)
@@ -393,7 +402,7 @@ module VBlank
             # picture. Changes AX and DX; nothing in the data segment can be read after it.
             def emit_row_from(asm, screen)
               if Rows.apart?(screen)
-                asm.mov(:dx, Rows.row_paragraphs(screen))
+                asm.mov(:dx, Rows::SELECTOR_STEP)
                 asm.mul(:dx)
                 asm.mov_segment(:dx, :back)
                 asm.add(:ax, :dx)

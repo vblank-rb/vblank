@@ -189,7 +189,7 @@ module VBlank
               asm.mov(word.call(ROW_PIXELS), :eax)
               asm.push(:ebp)
               asm.mov(:ebp, word.call(ROW))
-              Rows.emit_row_start(asm, screen, :ebp) # ES:DI the row of the picture
+              Rows.emit_row_start(asm, memory, :ebp) # ES:DI the row of the picture
               asm.pop(:ebp)
               # ECX the first column drawn, EBX its block's first column.
               asm.mov(:ecx, word.call(BOX_X))

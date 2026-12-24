@@ -190,6 +190,10 @@ module VBlank
             # real-mode segment is, so each place has a descriptor of its own.
             SCRATCH_ROWS = 2
 
+            # The pictures that have a descriptor for each row as well, where a picture is too big
+            # for a segment (Runtime::Rows): after the others, a picture's rows one after the other.
+            ROW_PICTURES = %i[back shown].freeze
+
             # What each descriptor is made from while the program starts: the name of a segment of the program, whose
             # number the loader fixes (the base is that number times 16), or a place of its own. +code+ is where
             # the program was loaded, which is where CS points.
@@ -310,12 +314,36 @@ module VBlank
 
             module_function
 
+            # The names that have a descriptor, in the table's order: those of a call back to real
+            # mode are last, and only where there is one.
+            def descriptor_names(real_call) = real_call ? NAMES : NAMES - REAL_CALL_NAMES
+
+            # The selectors +screen+'s program loads by name. Where its pictures are in rows, a
+            # picture's name is its first row's selector, which reaches the whole of it too (no
+            # limit), and the picture moved on by the scratch rows is the selector of that many rows
+            # on.
+            def selectors(screen, real_call:)
+              return SELECTORS unless Rows.apart?(screen)
+
+              rows = ROW_PICTURES.each_with_index.to_h { |name, number| [name, row_selector(number, screen, real_call: real_call)] }
+              SELECTORS.merge(rows).merge(shown_scratch: rows.fetch(:shown) + (SCRATCH_ROWS * Rows::SELECTOR_STEP))
+            end
+
+            # A picture's descriptors: a row each, and the spare one after them (Runtime::Rows).
+            def rows_of_descriptors(screen) = screen.height + 1
+
+            # The selector of the first row of the +number+th of ROW_PICTURES.
+            def row_selector(number, screen, real_call:)
+              (descriptor_names(real_call).size + 1 + (number * rows_of_descriptors(screen))) * Rows::SELECTOR_STEP
+            end
+
             # The tables the start loads, as data right after the start's code: the GDT with each base still nought,
             # its six-byte pointer (a limit and where the table is), the same for the IDT, whose gates are the
             # handlers of the build (+handlers+, name to label), and the faults'. +handlers+ is what the program
             # has: the sound handler only where the build has sound.
-            def emit_tables(asm, handlers, real_call: false)
-              names = real_call ? NAMES : NAMES - REAL_CALL_NAMES
+            def emit_tables(asm, handlers, screen:, real_call: false)
+              names = descriptor_names(real_call)
+              row_count = Rows.apart?(screen) ? ROW_PICTURES.size * rows_of_descriptors(screen) : 0
               asm.label("rt_gdt")
               asm.bytes("\0" * 8)
               names.each do |name|
@@ -323,8 +351,9 @@ module VBlank
                 base = { video: VIDEO_BASE, flat0: FIRST_MEGABYTE_BASE }.fetch(name, 0)
                 asm.bytes(descriptor(base, access, REAL_CALL_NAMES.include?(name) ? LIMIT_64K_FLAGS : FLAGS_AND_LIMIT))
               end
+              asm.bytes(descriptor(0, DATA_ACCESS) * row_count)
               asm.label("rt_gdtr")
-              asm.word(((names.size + 1) * 8) - 1)
+              asm.word(((names.size + 1 + row_count) * Rows::SELECTOR_STEP) - 1)
               asm.dword(0)
 
               asm.label("rt_idt")
@@ -379,6 +408,7 @@ module VBlank
               asm.int(0x10)
               asm.pop(:bp) if real_call
               asm.pop(:bx)
+              ModeX.emit_mode_registers(asm) if memory.screen.mode == :mode_x
               asm.cli
               # Each descriptor's base is where the loader put its segment, times 16. The art of a game that keeps it above
               # 1 MB is where the memory manager's block is, or at the first megabyte's end (EXTENDED_BASE).
@@ -388,6 +418,7 @@ module VBlank
               end
               emit_art_base_from_cells(asm) if extended_art
               emit_base_from_segment(asm, :shown_scratch, from: :shown, paragraphs_on: SCRATCH_ROWS * memory.screen.width / 16)
+              emit_row_bases(asm, memory.screen, real_call: real_call) if Rows.apart?(memory.screen)
               # The program tells a reader where its numbers are, as the 16-bit build does.
               asm.mov_segment(:ax, :data)
               asm.xor(:cx, :cx)
@@ -569,6 +600,30 @@ module VBlank
               asm.add(:ax, paragraphs_on) unless paragraphs_on.zero?
               emit_base_into_descriptor(asm, name)
             end
+
+            # The bases of the rows' descriptors: the picture's first byte, and a row further on for
+            # each. Changes EAX, ECX, EDX and DI.
+            def emit_row_bases(asm, screen, real_call:)
+              ROW_PICTURES.each_with_index do |name, number|
+                asm.mov_segment(:ax, name)
+                asm.movzx(:eax, :ax)
+                asm.shl(:eax, 4)
+                asm.mov_offset(:di, "rt_gdt")
+                asm.add(:di, row_selector(number, screen, real_call: real_call))
+                asm.mov(:cx, rows_of_descriptors(screen))
+                asm.label("rt_row_bases_#{name}")
+                asm.mov(:edx, :eax)
+                asm.mov(X86.mem(:di, 2, seg: :cs, size: 16), :dx)
+                asm.shr(:edx, 16)
+                asm.mov(X86.mem(:di, 4, seg: :cs, size: 8), :dl)
+                asm.mov(X86.mem(:di, 7, seg: :cs, size: 8), :dh)
+                asm.add(:eax, screen.width)
+                asm.add(:di, Rows::SELECTOR_STEP)
+                asm.dec(:cx)
+                asm.jne("rt_row_bases_#{name}")
+              end
+            end
+            private_class_method :emit_row_bases
 
             # The segment in AX made a base: times 16 written into the three places a descriptor keeps it.
             def emit_base_into_descriptor(asm, name)

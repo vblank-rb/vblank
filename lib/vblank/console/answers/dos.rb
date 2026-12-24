@@ -31,8 +31,8 @@ module VBlank
           # --- building, the screen and settings ---
           screen: works("`screen :bitmap` and `screen :tiled` work: the processor draws both into a picture in " \
                         "memory that the VGA card shows. The game's screen is the card's whole picture, 320 × 200 " \
-                        "in mode 13h (the variant :mode_x is 320 × 240, and is a 16-bit program for now; :vesa_640x480 is " \
-                        "640 × 480, which is not made yet), so a " \
+                        "in mode 13h (the variant :mode_x is 320 × 240; :vesa_640x480 is 640 × 480, which is not made " \
+                        "yet), so a " \
                         "game laid out from `screen_width` and `screen_height` fills it. A painted picture has a " \
                         "colour of fifteen bits in each pixel, kept as one of 256 colours in the card's palette. " \
                         "`tear_free: true` changes nothing: every painted screen is drawn in memory and sent to the card " \
@@ -266,7 +266,7 @@ module VBlank
             It is a 32-bit program for a 486, and its pictures are held to 64K. `variants: { dos: :sixteen_bit }`
             makes a 16-bit one, for a 386, or for a machine that a memory manager or Windows already has in
             protected mode. Its code is held to 64K, and its pictures and tables together to another 64K.
-            `:mode_x` is a 16-bit program too.
+            `:mode_x`, the 320 × 240 screen, is a 32-bit program too.
 
             `examples/everywhere.rb` is one game file built for the Advance and DOS among others: it lays
             itself out from `screen_width` and `screen_height`, and asks `built_for?(:dos)` to give DOS's

@@ -191,7 +191,7 @@ class TestX86 < Minitest::Test
     [-> { smsw(:dx) }, "0f 01 e2"],
     [-> { mov_to_cr0(:eax) }, "0f 22 c0"],
     [-> { mov(:ds, :ax) }, "66 8e d8"],
-    [-> { mov(:ds, :eax) }, "8e d8"],
+    [-> { mov(:ds, :eax) }, "8e d8"], [-> { mov(:es, mem(:eax, size: 16)) }, "8e 00"],
     [-> { out_to_dx(:ax) }, "66 ef"], [-> { in_from_dx(:ax) }, "66 ed"], [-> { out_to_dx(:eax) }, "ef"],
     [-> { iret }, "cf"]
   ].freeze

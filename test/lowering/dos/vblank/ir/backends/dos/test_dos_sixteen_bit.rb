@@ -188,11 +188,13 @@ class TestDOSSixteenBit < Minitest::Test
     assert_match(/takes one variant at a time/, error.message)
   end
 
-  def test_a_mode_x_game_with_code_past_64k_is_told_its_screen_is_a_16_bit_program
-    error = refusal(long_game, :mode_x)
+  # The 320 x 240 screen is a 32-bit program's too, so it has no such limit.
+  def test_a_mode_x_game_with_code_past_64k_is_a_32_bit_program
+    program = long_game.program(console: :dos, variant: :mode_x)
 
-    assert_match(/320 × 240 screen .*is a 16-bit program for now/, error.message)
-    refute_match(/smaller/, error.message)
+    assert_predicate DOS::Screen.of(program), :flat?
+    assert_operator DOS.new.build(program).bytes.bytesize, :>, 64 * 1024
+    assert_operator DOS::CheckedRun.new.run(program, frames: 3)[:passes], :>=, 1
   end
 
   private

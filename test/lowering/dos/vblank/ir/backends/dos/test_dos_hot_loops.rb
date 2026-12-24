@@ -17,7 +17,12 @@ class TestDOSHotLoops < Minitest::Test
 
   # Every byte that can come before an instruction's opcode: those, and the lock and repeat ones,
   # which are read past to find the others after them.
-  ANY_PREFIX = (PREFIXES + [0xF0, 0xF2, 0xF3]).freeze
+  REPEATS = [0xF2, 0xF3].freeze
+  ANY_PREFIX = (PREFIXES + [0xF0] + REPEATS).freeze
+
+  # The opcodes that load a segment register: MOV to one and POP into one, the 386's own two bytes.
+  SEGMENT_LOADS = [0x8E, 0x07, 0x17, 0x1F].freeze
+  SEGMENT_POPS = [0xA1, 0xA9].freeze
 
   # The operand-size and address-size prefixes alone, for a loop that also reaches the stack's
   # segment and the picture's by their names.
@@ -107,10 +112,42 @@ class TestDOSHotLoops < Minitest::Test
     DOS::CheckedRun.new.run(drawing_pictures.built.source_program, frames: 40)
   end
 
+  # The copy of the changed rows to the card on the 320 x 240 screen, a plane at a time.
+  SHOW_ROW = /\Art_show_plane_\d_row\z/
+
+  def test_the_copy_to_the_card_of_the_320_by_240_screen_has_no_prefixed_instruction
+    assert_empty prefixed_in(drawing_pictures(variant: :mode_x), SHOW_ROW)
+  end
+
+  # The 320 x 240 screen was a 16-bit program's, and this game's pass cost it about 194,000 of a
+  # 486's clocks. As a 32-bit program it is to cost no more. Counted as DOSBox's instructions, a
+  # clock for each prefix, and 8 more for each segment register load, which is 9 clocks in protected
+  # mode (Intel, i486 Programmer's Reference Manual).
+  CLOCKS_A_PASS_OF_PICTURES = 194_000
+
+  def test_a_pass_of_pictures_on_the_320_by_240_screen_costs_no_more_than_the_16_bit_program_did
+    assert_operator clocks_a_pass(twelve_pictures), :<=, CLOCKS_A_PASS_OF_PICTURES
+  end
+
   private
 
-  def drawing_pictures
-    VBlank.build("BLITPFX", console: :dos, out: StringIO.new, err: StringIO.new) do
+  # A screenful cleared, twelve pictures and a rectangle drawn each pass.
+  def twelve_pictures
+    VBlank.build("MXCLOCKS", console: :dos, variant: :mode_x, out: StringIO.new, err: StringIO.new) do
+      screen :bitmap
+      image(:dots, "#" => :red, "." => :transparent) { "########........\n" * 16 }
+      x = var :x, 0
+      game_loop do
+        x = (x + 3) & 127
+        clear_screen :blue
+        12.times { |n| blit :dots, x + (n * 16), 8 + (n * 18) }
+        fill_rect x, 200, 60, 30, :white
+      end
+    end
+  end
+
+  def drawing_pictures(variant: nil)
+    VBlank.build("BLITPFX", console: :dos, variant: variant, out: StringIO.new, err: StringIO.new) do
       screen :bitmap
       image(:dots, "#" => :red, "." => :transparent) { "#.#.#.#.\n" * 8 }
       walker = sprite :dots, at: [-4, -4], over_picture: true
@@ -201,22 +238,45 @@ class TestDOSHotLoops < Minitest::Test
   # The bytes each prefixed instruction of the routines +named+ starts with, of those that ran over
   # thirty passes of +rom+, as hex: one for each place in the code, however often it ran.
   def prefixed_in(rom, named, prefixes = PREFIXES)
-    profiler = VBlank::Diagnostics::DOSProfiler
-    places = rom.built
-    code = rom.buffer.byteslice(rom.buffer.byteslice(8, 2).unpack1("v") * 16, places.code)
-    labels = places.labels.sort_by(&:last)
-    VBlank::Diagnostics::Emulator.load_dos!
-    ran = VBlank::Diagnostics::Emulator.with_cartridge(rom, file_name: "GAME.EXE") do |core|
-      profiler.start_program(core, [])
-      core.run_frame while core.frames < 3600 && VBlank::Diagnostics::DOSMemory.read32(core, places.waits_counted_at) <= 10
-      core.take_processor_time
-      30.times { core.run_frame }
-      profiler.offsets_in_code(core, places, core.take_processor_time).map(&:first)
-    end
-    inside = ran.select { |at| at < places.code && routine_at(labels, at) =~ named }
+    code, labels, ran = ran_over_frames(rom, 30)
+    inside = ran.map(&:first).select { |at| at < code.bytesize && routine_at(labels, at) =~ named }
     assert_operator inside.size, :>, 5, "the routine ran"
     prefixed = inside.select { |at| prefix_bytes(code, at).intersect?(prefixes) }.sort
     prefixed.map { |at| "#{routine_at(labels, at)}: #{code.byteslice(at, 4).unpack1('H*')}" }
+  end
+
+  # What a pass of +rom+ costs a 486 (CLOCKS_A_PASS_OF_PICTURES), the waiting left out.
+  def clocks_a_pass(rom)
+    profiler = VBlank::Diagnostics::DOSProfiler
+    code, labels, ran, passes = ran_over_frames(rom, 120)
+    clocks = ran.sum do |at, times|
+      next 0 if at >= code.bytesize || routine_at(labels, at) =~ profiler::WAITS
+
+      prefixes = prefix_bytes(code, at)
+      opcode = code.getbyte(at + prefixes.size)
+      loads = SEGMENT_LOADS.include?(opcode) || (opcode == 0x0F && SEGMENT_POPS.include?(code.getbyte(at + prefixes.size + 1)))
+      extra = (prefixes - REPEATS).size + (loads ? 8 : 0)
+      times + (prefixes.intersect?(REPEATS) ? extra : times * extra)
+    end
+    clocks.fdiv(passes)
+  end
+
+  # The code of +rom+, where its routines start, each place that ran over +frames+ frames with the
+  # instructions run there, and the passes made.
+  def ran_over_frames(rom, frames)
+    profiler = VBlank::Diagnostics::DOSProfiler
+    places = rom.built
+    code = rom.buffer.byteslice(rom.buffer.byteslice(8, 2).unpack1("v") * 16, places.code)
+    VBlank::Diagnostics::Emulator.load_dos!
+    VBlank::Diagnostics::Emulator.with_cartridge(rom, file_name: "GAME.EXE") do |core|
+      waits = -> { VBlank::Diagnostics::DOSMemory.read32(core, places.waits_counted_at) }
+      profiler.start_program(core, [])
+      core.run_frame while core.frames < 3600 && waits.call <= 10
+      core.take_processor_time
+      before = waits.call
+      frames.times { core.run_frame }
+      [code, places.labels.sort_by(&:last), profiler.offsets_in_code(core, places, core.take_processor_time), waits.call - before]
+    end
   end
 
   # The prefix bytes of the instruction at +at+, all of them: `36 67 8B` has two.

@@ -248,8 +248,8 @@ module VBlank
               asm.mov(:cx, placed)
               asm.test(:cx, :cx)
               asm.je("rt_sprites_drawn")
-              Rows.emit_push_picture_segment(asm, memory.screen)
-              Rows.emit_picture_segment(asm, memory.screen, :shown)
+              Rows.emit_push_picture_segment(asm, memory)
+              Rows.emit_picture_segment(asm, memory, :shown)
               asm.mov(:bp, memory[TABLE])
               asm.label("rt_sprites_draw")
               asm.push(:cx)
@@ -260,7 +260,7 @@ module VBlank
               asm.add(:bp, entry_bytes(memory))
               asm.dec(:cx)
               asm.jne("rt_sprites_draw")
-              Rows.emit_pop_picture_segment(asm, memory.screen)
+              Rows.emit_pop_picture_segment(asm, memory)
               asm.label("rt_sprites_drawn")
               asm.ret
             end

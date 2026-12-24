@@ -23,8 +23,10 @@ module VBlank
           # the plane's own column, written to consecutive bytes of the window. Four passes of a quarter of
           # the pixels each.
           #
-          # The game still draws into its own picture in ordinary memory, a byte a pixel, a row after a row
-          # (Rows), and only this copy knows about planes.
+          # The game still draws into its own picture in ordinary memory, a byte a pixel, a row
+          # after a row, and only this copy knows about planes. The picture is more than a segment
+          # holds (Rows), so it is a 32-bit program's, and this copy reaches it by 32 bits of
+          # offset.
           module ModeX
             SEQUENCER = Console::DOSHardware::SEQUENCER_INDEX
             MISC_OUTPUT = 0x3C2
@@ -38,6 +40,8 @@ module VBlank
             TIMING_480_LINES = 0xE3
             CRTC_VALUES = [0x0D06, 0x3E07, 0x4109, 0xEA10, 0xAC11, 0xDF12, 0x0014, 0xE715, 0x0616, 0xE317].freeze
             PLANES = 4
+            # How many of a plane's pixels one write sends.
+            PIXELS_A_WRITE = 4
 
             # What the copy keeps while DS is at a row of the picture: rows left, the first row's paragraphs
             # into the picture, and where it goes in the window.
@@ -87,64 +91,69 @@ module VBlank
               screen = memory.screen
               top = X86.mem(nil, memory[Frame::CHANGED_TOP], size: 16)
               bottom = X86.mem(nil, memory[Frame::CHANGED_BOTTOM], size: 16)
-              kept = ->(name, seg) { X86.mem(nil, memory[name], seg: seg, size: 16) }
+              kept = ->(name) { X86.mem(nil, memory[name], size: 32) }
               asm.label("rt_show_picture")
-              asm.mov(:ax, bottom)
-              asm.sub(:ax, top)
+              asm.movzx(:eax, bottom)
+              asm.movzx(:ecx, top)
+              asm.sub(:eax, :ecx)
               asm.jbe("rt_show_picture_done")
-              asm.mov(kept.call(ROWS, nil), :ax)
-              asm.mov(:ax, top)
-              asm.mov(:cx, Rows.row_paragraphs(screen))
-              asm.mul(:cx)
-              asm.mov(kept.call(FROM, nil), :ax)
-              asm.mov(:ax, top)
-              asm.mov(:cx, screen.width / PLANES)
-              asm.mul(:cx)
-              asm.mov(kept.call(TO, nil), :ax)
+              asm.mov(kept.call(ROWS), :eax)
+              asm.mov(:eax, screen.width)
+              asm.imul(:eax, :ecx)
+              asm.mov(kept.call(FROM), :eax)
+              asm.mov(:eax, screen.width / PLANES)
+              asm.imul(:eax, :ecx)
+              asm.mov(kept.call(TO), :eax)
               asm.mov(top, screen.height)
               asm.mov(bottom, 0)
               asm.push(:ds)
               asm.push(:es)
-              asm.push(:si)
-              asm.push(:di)
-              asm.push(:bx)
-              asm.mov(:ax, VIDEO)
-              asm.mov(:es, :ax)
-              PLANES.times { |plane| emit_show_plane(asm, memory, shown, plane, kept) }
-              asm.pop(:bx)
-              asm.pop(:di)
-              asm.pop(:si)
+              asm.push(:ebx)
+              asm.push(:esi)
+              asm.push(:edi)
+              asm.mov_segment(:eax, :video)
+              asm.mov(:es, :eax)
+              asm.mov_segment(:eax, shown)
+              asm.mov(:ds, :eax) # the picture whole, from its first row
+              PLANES.times { |plane| emit_show_plane(asm, memory, plane) }
+              asm.pop(:edi)
+              asm.pop(:esi)
+              asm.pop(:ebx)
               asm.pop(:es)
               asm.pop(:ds)
               asm.label("rt_show_picture_done")
               asm.ret
             end
 
-            # One plane of the rows: BX the row's paragraphs into the picture, DI where it goes in the window,
-            # DX the rows left. Two pixels of the plane are read and written at a time, and the row is written
-            # out, an instruction for each read and each write with its column in it: a loop would count and
-            # add for every pair, twice the work, and this is the slowest thing a pass does. What was kept is
-            # read through SS, since DS is at the row.
-            def emit_show_plane(asm, memory, shown, plane, kept)
+            # One plane of the rows: ESI the row's place in the picture, EDI where it goes in the
+            # window, EBX the rows left. Four pixels of the plane are gathered in EAX and written at
+            # once, which needs no prefix, and the row is written out, an instruction for each read
+            # with its column in it: a loop would count and add for every write, and this is the
+            # slowest thing a pass does. What was kept is read through SS, since DS is at the
+            # picture.
+            def emit_show_plane(asm, memory, plane)
               screen = memory.screen
+              kept = ->(name) { X86.mem(nil, memory[name], seg: :ss, size: 32, wide: true) }
+              pixel = ->(column) { X86.mem(:esi, column) }
               asm.mov(:dx, SEQUENCER)
               asm.mov(:ax, ((1 << plane) << 8) | Console::DOSHardware::MAP_MASK)
               asm.out_to_dx(:ax)
-              asm.mov(:bx, kept.call(FROM, :ss))
-              asm.mov(:di, kept.call(TO, :ss))
-              asm.mov(:dx, kept.call(ROWS, :ss))
+              asm.mov(:esi, kept.call(FROM))
+              asm.mov(:edi, kept.call(TO))
+              asm.mov(:ebx, kept.call(ROWS))
               asm.label("rt_show_plane_#{plane}_row")
-              asm.mov_segment(:ax, shown)
-              asm.add(:ax, :bx)
-              asm.mov(:ds, :ax)
-              plane.step(screen.width - 1, PLANES * 2) do |column|
-                asm.mov(:al, X86.mem(nil, column))
-                asm.mov(:ah, X86.mem(nil, column + PLANES))
-                asm.stos(16)
+              plane.step(screen.width - 1, PLANES * PIXELS_A_WRITE) do |column|
+                asm.mov(:al, pixel.call(column + (2 * PLANES)))
+                asm.mov(:ah, pixel.call(column + (3 * PLANES)))
+                asm.shl(:eax, 16)
+                asm.mov(:al, pixel.call(column))
+                asm.mov(:ah, pixel.call(column + PLANES))
+                asm.stos(32, wide: true)
               end
-              asm.add(:bx, Rows.row_paragraphs(screen))
-              asm.dec(:dx)
+              asm.add(:esi, screen.width)
+              asm.dec(:ebx)
               asm.jne("rt_show_plane_#{plane}_row")
+              asm.label("rt_show_plane_#{plane}_sent")
             end
           end
         end

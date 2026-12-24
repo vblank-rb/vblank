@@ -198,7 +198,7 @@ module VBlank
               asm.jae("rt_sprite_turned_row_done")
               if Rows.apart?(screen)
                 asm.mov(:ecx, :eax)
-                Rows.emit_row_start(asm, screen, :ecx)
+                Rows.emit_row_start(asm, memory, :ecx)
               else
                 asm.mov(:ecx, screen.width)
                 asm.imul(:eax, :ecx)

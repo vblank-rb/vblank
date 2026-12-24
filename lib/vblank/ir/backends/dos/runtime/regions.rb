@@ -19,14 +19,15 @@ module VBlank
             module_function
 
             def emit(asm, memory, edges)
-              emit_save(asm, memory.screen)
+              emit_save(asm, memory)
               Runtime.emit_blit_routine(asm, memory, edges, name: "rt_restore_region", from_art: false)
             end
 
             # rt_save_region: the patch at offset SI of the data segment filled from the game's picture, its
             # top left at x in EAX and y in ECX. On the stack, from BP: the x of its left edge, the y of the
             # row to keep next, its width, and the rows left. Changes every register but the segment ones (Rows says what ES is then).
-            def emit_save(asm, screen)
+            def emit_save(asm, memory)
+              screen = memory.screen
               frame = ->(offset, size) { X86.mem(:bp, offset, size: size) }
               asm.label("rt_save_region")
               asm.sub(:sp, 12)
@@ -49,7 +50,7 @@ module VBlank
               asm.mov(:ebx, frame.call(0, 32))
               # Where the row's first pixel is in the picture, which is used only for a pixel on the screen.
               if Rows.apart?(screen)
-                Rows.emit_row_start(asm, screen, :ecx)
+                Rows.emit_row_start(asm, memory, :ecx)
                 asm.mov(:di, :bx)
               else
                 asm.mov(:eax, screen.width)
