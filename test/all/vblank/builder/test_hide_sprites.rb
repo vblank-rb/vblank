@@ -24,7 +24,7 @@ class TestHideSprites < Minitest::Test
       image :hero, "#" => :red do
         Array.new(8) { "#" * 8 }.join("\n")
       end
-      passes = var :passes, 0
+      passes = 0
       sprite :hero, at: TestHideSprites::HERO
       draw_text "HI", 100, 40, :white
       game_loop do
@@ -48,8 +48,8 @@ class TestHideSprites < Minitest::Test
       tiles :sea, "#" => :sea_art
       scene(:title) {}
       scene(:play) { background :field, tiles: :sea, map: Array.new(20) { "#" * 30 } }
-      passes = var :passes, 0
-      state = var :state, 0
+      passes = 0
+      state = 0
       sprite :hero, at: TestHideSprites::HERO
       game_loop do
         passes += 1
@@ -57,7 +57,7 @@ class TestHideSprites < Minitest::Test
           state = 1
           hide_sprites
         end
-        call({ 0 => :title, 1 => :play }, number: :state)
+        call({ 0 => :title, 1 => :play }, number: state)
       end
     end
   end

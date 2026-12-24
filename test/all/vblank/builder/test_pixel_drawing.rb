@@ -115,12 +115,17 @@ class TestPixelDrawing < Minitest::Test
   def test_fill_rect_takes_numbers_the_game_works_out
     program = build_program do
       screen :bitmap
-      x = var :x, 40
-      w = var :w, 4
-      var :h, 3
-      clear_screen :blue
-      fill_rect x, 20, w * 2 + 1, :h, :red
-      halt
+      x = 40
+      w = 4
+      h = 3
+      game_loop do
+        x += 1 if pressed(:a) # a write, so that x is a number the game keeps
+        w += 1 if pressed(:a) # a write, so that w is a number the game keeps
+        h += 1 if pressed(:a) # a write, so that h is a number the game keeps
+        clear_screen :blue
+        fill_rect x, 20, w * 2 + 1, h, :red
+        halt
+      end
     end
 
     picture = game_player.run(program).screen
@@ -137,7 +142,7 @@ class TestPixelDrawing < Minitest::Test
   def test_fill_rect_follows_a_number_that_changes
     program = build_program do
       screen :bitmap
-      x = var :x, 10
+      x = 10
       game_loop do
         clear_screen :blue
         x += 2

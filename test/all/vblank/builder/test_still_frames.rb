@@ -96,7 +96,7 @@ class TestStillFrames < Minitest::Test
   def test_a_sprite_that_moves_on_a_screen_whose_scroll_stands_still_is_drawn_where_it_is
     prog = still_game do |ball|
       field = background :field, tiles: :set, map: RED_FIELD
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         field.scroll_to(*SCROLL)
         tick += 1
@@ -112,7 +112,7 @@ class TestStillFrames < Minitest::Test
   def test_a_sprite_hidden_on_a_screen_whose_scroll_stands_still_is_gone
     prog = still_game do |ball|
       field = background :field, tiles: :set, map: RED_FIELD
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         field.scroll_to(*SCROLL)
         tick += 1
@@ -128,7 +128,7 @@ class TestStillFrames < Minitest::Test
   def test_a_tile_set_on_a_still_screen_shows
     prog = still_game do
       field = background :field, tiles: :set, map: RED_FIELD
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         field.scroll_to(*SCROLL)
         tick += 1
@@ -142,7 +142,7 @@ class TestStillFrames < Minitest::Test
   def test_another_map_on_a_still_screen_shows
     prog = still_game do
       field = background :field, tiles: :set, map: { first: RED_FIELD, second: BLUE_FIELD }
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         field.scroll_to(*SCROLL)
         tick += 1
@@ -163,8 +163,8 @@ class TestStillFrames < Minitest::Test
       tiles :clearing, "#" => :clearing_grass
       ground = background :ground, tiles: { shrine: :shrine, clearing: :clearing },
                                    map: { shrine: { hall: RED_FIELD }, clearing: { glade: RED_FIELD } }
-      tick = var :tick, 0
-      where = var :room, 0
+      tick = 0
+      where = 0
       game_loop do
         ground.scroll_to(*SCROLL)
         tick += 1
@@ -184,7 +184,7 @@ class TestStillFrames < Minitest::Test
       colors :shimmer, %i[transparent yellow white]
       tiles :wall, "#" => :bar
       rays = background :rays, tiles: :wall, map: RED_FIELD
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         rays.scroll_to(*SCROLL)
         tick += 1
@@ -201,7 +201,7 @@ class TestStillFrames < Minitest::Test
       colors :ink, %i[transparent white red blue]
       board = canvas :board, width: 64, height: 16, colors: :ink
       front = background :front, tiles: :board, map: board.cells
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         front.scroll_to(*SCROLL)
         tick += 1
@@ -218,8 +218,8 @@ class TestStillFrames < Minitest::Test
   # The scene's own background is put up as the scene arrives, and its scroll said every frame.
   private def scenes_with_and_without_a_cover(cover_first:)
     still_game do
-      state = var :state, cover_first ? 1 : 0
-      tick = var :tick, 0
+      state = cover_first ? 1 : 0
+      tick = 0
       scene(:bare) {}
       scene(:covered) do
         cover = background :cover, tiles: :set, map: BLUE_FIELD
@@ -228,7 +228,7 @@ class TestStillFrames < Minitest::Test
       game_loop do
         tick += 1
         state = cover_first ? 0 : 1 if tick == CHANGE_AT
-        call({ 0 => :bare, 1 => :covered }, number: :state)
+        call({ 0 => :bare, 1 => :covered }, number: state)
       end
     end
   end
@@ -247,8 +247,8 @@ class TestStillFrames < Minitest::Test
   # picture shows is what changes. Columns of two colours, so the corner and the scroll differ.
   def test_a_scene_coming_back_on_a_still_screen_shows_its_background_where_it_is_scrolled
     prog = still_game do
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:bare) {}
       scene(:covered) { background(:cover, tiles: :set, map: COLUMNS).scroll_to(*SCROLL) }
       game_loop do
@@ -256,7 +256,7 @@ class TestStillFrames < Minitest::Test
         state = 1 if tick == 2
         state = 0 if tick == 5
         state = 1 if tick == CHANGE_AT + 4
-        call({ 0 => :bare, 1 => :covered }, number: :state)
+        call({ 0 => :bare, 1 => :covered }, number: state)
       end
     end
 
@@ -265,14 +265,14 @@ class TestStillFrames < Minitest::Test
 
   def test_one_scenes_background_replaced_by_anothers_on_a_still_screen_shows
     prog = still_game do
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:first) { background(:red_field, tiles: :set, map: RED_FIELD).scroll_to(*SCROLL) }
       scene(:second) { background(:blue_field, tiles: :set, map: BLUE_FIELD).scroll_to(*SCROLL) }
       game_loop do
         tick += 1
         state = 1 if tick == CHANGE_AT
-        call({ 0 => :first, 1 => :second }, number: :state)
+        call({ 0 => :first, 1 => :second }, number: state)
       end
     end
 
@@ -310,7 +310,7 @@ class TestStillFrames < Minitest::Test
   def test_a_fade_begun_on_a_still_screen_shows
     prog = still_game do
       field = background :field, tiles: :set, map: RED_FIELD
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         field.scroll_to(*SCROLL)
         tick += 1
@@ -324,7 +324,7 @@ class TestStillFrames < Minitest::Test
   def test_a_fade_that_lifts_on_a_still_screen_shows_the_picture_again
     prog = still_game do
       field = background :field, tiles: :set, map: RED_FIELD
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         field.scroll_to(*SCROLL)
         tick += 1

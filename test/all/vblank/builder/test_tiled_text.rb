@@ -32,15 +32,16 @@ module TiledTextGames
     b = Builder.new
     b.instance_eval do
       screen :tiled
-      blink = var :blink, 1
-      var :state, 0
+      blink = 1
+      state = 0
       draw_text "A", 100, 20, :white # always on: the control
       # Declared once, in a scene the loop dispatches (one nothing dispatches is built every pass).
       scene :prompt do
         draw_text "B", 140, 20, :white if blink == 1 # only while blink is 1
       end
       game_loop do
-        call({ 0 => :prompt }, number: :state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ 0 => :prompt }, number: state)
         if blink == 1
           blink = 0
         else
@@ -135,8 +136,8 @@ class TestTiledText < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :tiled
-      score = var :score, 0
-      draw_number :score, 100, 20, :white, digits: 1
+      score = 0
+      draw_number score, 100, 20, :white, digits: 1
       game_loop do
         wait_vblank            # composites the score's current digit
         score += 1
@@ -207,8 +208,8 @@ class TestTiledText < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :tiled
-      blink = var :blink, 1
-      var :state, 0
+      blink = 1
+      state = 0
       scene :prompt do
         if blink == 1
           draw_text "A", 100, 20, :white
@@ -217,7 +218,8 @@ class TestTiledText < Minitest::Test
         end
       end
       game_loop do
-        call({ 0 => :prompt }, number: :state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ 0 => :prompt }, number: state)
         if blink == 1
           blink = 0
         else
@@ -268,8 +270,11 @@ class TestTiledText < Minitest::Test
       b = Builder.new
       b.instance_eval do
         screen :tiled
-        hp = var :hp, 10
+        hp = 10
         draw_number hp - 1, 10, 10, :white # an expression can't be tracked per frame
+        game_loop do
+          hp += 1 if pressed(:a) # a write, so that hp is a number the game keeps
+        end
       end
     end
     assert_match(/follows a variable/, err.message)

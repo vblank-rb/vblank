@@ -14,8 +14,9 @@ class TestDrawRectAtFarOff < Minitest::Test
       b = Builder.new
       b.instance_eval do
         screen :bitmap
-        left = var :left, across
+        left = across
         game_loop do
+          left += 1 if pressed(:a) # a write, so that left is a number the game keeps
           clear_screen :black
           draw_rect_at left, 22, 2, 1, :white
         end
@@ -33,8 +34,9 @@ class TestDrawRectAtFarOff < Minitest::Test
       b = Builder.new
       b.instance_eval do
         screen :bitmap
-        across = var :across, wide
+        across = wide
         game_loop do
+          across += 1 if pressed(:a) # a write, so that across is a number the game keeps
           clear_screen :black
           draw_rect_at 100, 20, across, 4, :white
         end
@@ -50,9 +52,11 @@ class TestDrawRectAtFarOff < Minitest::Test
       b = Builder.new
       b.instance_eval do
         screen :bitmap
-        across = var :across, wide
-        left = var :left, -2_147_483_640
+        across = wide
+        left = -2_147_483_640
         game_loop do
+          left += 1 if pressed(:a) # a write, so that left is a number the game keeps
+          across += 1 if pressed(:a) # a write, so that across is a number the game keeps
           clear_screen :black
           draw_rect_at 100, 20, across, 4, :white
           draw_rect_at left, 30, across, 4, :white
@@ -69,9 +73,11 @@ class TestDrawRectAtFarOff < Minitest::Test
       b = Builder.new
       b.instance_eval do
         screen :bitmap, tear_free: true
-        left = var :left, across
-        top = var :top, down
+        left = across
+        top = down
         game_loop do
+          left += 1 if pressed(:a) # a write, so that left is a number the game keeps
+          top += 1 if pressed(:a) # a write, so that top is a number the game keeps
           clear_screen :black
           draw_rect_at left, top, 6, 4, :white
         end
@@ -86,8 +92,9 @@ class TestDrawRectAtFarOff < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      top = var :top, 2_147_483_645
+      top = 2_147_483_645
       game_loop do
+        top += 1 if pressed(:a) # a write, so that top is a number the game keeps
         clear_screen :black
         draw_rect_at 20, top, 6, 4, :white
       end

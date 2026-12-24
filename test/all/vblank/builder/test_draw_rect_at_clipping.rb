@@ -76,8 +76,11 @@ class TestDrawRectAtClipping < Minitest::Test
 
   def test_a_run_time_width_straddling_the_right_edge
     prog = program do
-      w = var :w, 20
-      game_loop { draw_rect_at 236, 60, w, 8, :red }
+      w = 20
+      game_loop do
+        w += 1 if pressed(:a) # a write, so that w is a number the game keeps
+        draw_rect_at 236, 60, w, 8, :red
+      end
     end
     assert_backends_agree(prog, name: "DRWW")
   end
@@ -96,8 +99,11 @@ class TestDrawRectAtClipping < Minitest::Test
 
   def test_a_run_time_width_straddling_the_right_edge_tear_free
     prog = program(tear_free: true) do
-      w = var :w, 20
-      game_loop { draw_rect_at 236, 60, w, 8, :red }
+      w = 20
+      game_loop do
+        w += 1 if pressed(:a) # a write, so that w is a number the game keeps
+        draw_rect_at 236, 60, w, 8, :red
+      end
     end
     assert_backends_agree(prog, name: "TFWW")
   end
@@ -109,8 +115,11 @@ class TestDrawRectAtClipping < Minitest::Test
   # actually crosses an edge, as it does here.
   def test_a_fixed_width_moving_position_straddling_the_right_edge_tear_free
     prog = program(tear_free: true) do
-      x = var :x, 236
-      game_loop { draw_rect_at x, 60, 8, 8, :red }
+      x = 236
+      game_loop do
+        x += 1 if pressed(:a) # a write, so that x is a number the game keeps
+        draw_rect_at x, 60, 8, 8, :red
+      end
     end
     assert_backends_agree(prog, name: "TFFW")
   end

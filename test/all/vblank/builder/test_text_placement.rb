@@ -46,9 +46,12 @@ module TextPlacementGames
         glyph "8", "#####\n#...#\n#####\n#...#\n#####"
       end
       screen :tiled
-      score = var :score, 18
+      score = 18
       draw_number score, 100, Y, :white, digits: 2, font: :digits
-      game_loop { halt }
+      game_loop do
+        score += 1 if pressed(:a) # a write, so that score is a number the game keeps
+        halt
+      end
     end
     b.finalize_program
     b.program
@@ -204,12 +207,20 @@ class TestTextPlacement < Minitest::Test
   # placed is the field the digits are right-aligned in, not the digits themselves.
   def test_a_number_places_its_field_so_the_ones_column_stays_put
     one_digit = bitmap_screen do
-      var :score, 5
-      draw_number :score, :center, Y, :white, digits: 3
+      score = 5
+      game_loop do
+        score += 1 if pressed(:a) # a write, so that score is a number the game keeps
+        draw_number score, :center, Y, :white, digits: 3
+        halt
+      end
     end
     two_digits = bitmap_screen do
-      var :score, 42
-      draw_number :score, :center, Y, :white, digits: 3
+      score = 42
+      game_loop do
+        score += 1 if pressed(:a) # a write, so that score is a number the game keeps
+        draw_number score, :center, Y, :white, digits: 3
+        halt
+      end
     end
 
     cell = Fonts.get(:default).cell_w

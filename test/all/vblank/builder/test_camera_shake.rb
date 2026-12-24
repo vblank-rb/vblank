@@ -19,7 +19,7 @@ module CameraShakeGames
       screen :bitmap
       clear_screen :blue
       fill_rect 100, 70, 40, 20, :red
-      frame = var :frame, 0
+      frame = 0
       game_loop do
         frame += 1
         shake_screen intensity: intensity, frames: length if frame == 3
@@ -38,7 +38,7 @@ module CameraShakeGames
       background :field, tiles: :ground, map: (["#" * 32] * 20)
       image(:hero, "#" => :green) { (["########"] * 8).join("\n") }
       sprite :hero, at: [100, 60]
-      frame = var :frame, 0
+      frame = 0
       game_loop do
         frame += 1
         shake_screen intensity: intensity, frames: length if frame == 3

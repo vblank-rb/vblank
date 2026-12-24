@@ -33,7 +33,7 @@ class TestPaintedSquares < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      state = var :state, 0
+      state = 0
       { warm: WARM, cool: COOL }.each do |name, colors|
         scene name do
           clear_screen :black
@@ -42,7 +42,7 @@ class TestPaintedSquares < Minitest::Test
       end
       game_loop do
         state = 1 if pressed(:a)
-        call({ 0 => :warm, 1 => :cool }, number: :state)
+        call({ 0 => :warm, 1 => :cool }, number: state)
       end
     end
     b.finalize_program
@@ -66,7 +66,7 @@ class TestPaintedSquares < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      state = var :state, 0
+      state = 0
       scene :first do
         clear_screen :black
         fill_rect 8, 16, 2, 8, :red
@@ -78,7 +78,7 @@ class TestPaintedSquares < Minitest::Test
       end
       game_loop do
         state = 1 if pressed(:a)
-        call({ 0 => :first, 1 => :second }, number: :state)
+        call({ 0 => :first, 1 => :second }, number: state)
       end
     end
     b.finalize_program
@@ -100,20 +100,23 @@ class TestPaintedSquares < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      inner = var :inner, 0
-      var :state, 0
+      inner = 0
+      state = 0
       scene :inner do
         clear_screen :black
         pixel 15, 23, :green
         %i[green blue cyan].each_with_index { |color, i| fill_rect 40 + (i * 2), 0, 2, 8, color }
       end
       scene :outer do
-        call({ 0 => :inner }, number: :inner)
+        call({ 0 => :inner }, number: inner)
         fill_rect 8, 16, 2, 8, :red
         fill_rect 10, 16, 2, 8, :orange
       end
-      inner = 0
-      game_loop { call({ 0 => :outer }, number: :state) }
+      game_loop do
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        inner += 1 if pressed(:start) # a write, so that inner is a number the game keeps
+        call({ 0 => :outer }, number: state)
+      end
     end
     b.finalize_program
     b.program
@@ -133,7 +136,7 @@ class TestPaintedSquares < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      paddle = var :paddle, 40
+      paddle = 40
       game_loop do
         clear_screen :black
         %i[red green blue].each_with_index { |color, i| fill_rect 8 + (i * 2), 16, 2, 4, color }
@@ -158,7 +161,7 @@ class TestPaintedSquares < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      ball = var :ball, 0
+      ball = 0
       game_loop do
         clear_screen :black
         %i[red green blue].each_with_index { |color, i| fill_rect i * 8, 40, 8, 8, color }

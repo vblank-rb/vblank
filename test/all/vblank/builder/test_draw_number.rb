@@ -40,12 +40,13 @@ class TestDrawNumber < Minitest::Test
   def many_number_lines(game, lines:)
     game.instance_eval do
       screen :bitmap
-      score = var :score, 37
+      score = 37
       func(:more_lines) { lines.times { |k| draw_number score * 2 + k, 120, 8 + (k * 9), :yellow } }
       game_loop do
+        score += 1 if pressed(:a) # a write, so that score is a number the game keeps
         clear_screen :black
         lines.times { |k| draw_number score + k, 8, 8 + (k * 9), :white }
-        draw_number :score, 60, 8, :white
+        draw_number score, 60, 8, :white
         draw_number score - 30, 60, 17, :white, leading_zeros: true
         call :more_lines
         wait_vblank
@@ -97,9 +98,13 @@ class TestDrawNumber < Minitest::Test
     fb = interpret_screen do
       screen :bitmap
       clear_screen :black
-      var :score, 42
-      draw_number :score, 40, 20, :white, digits: 4
+      score = 42
       draw_text "42", 40 + 2 * W, 40, :white
+      game_loop do
+        score += 1 if pressed(:a) # a write, so that score is a number the game keeps
+        draw_number score, 40, 20, :white, digits: 4
+        halt
+      end
     end
     assert_bands_match(fb, x: 40 + 2 * W, w: 2 * W, y1: 20, y2: 40)
   end
@@ -109,9 +114,13 @@ class TestDrawNumber < Minitest::Test
     fb = interpret_screen do
       screen :bitmap
       clear_screen :black
-      var :score, 102
-      draw_number :score, 40, 20, :white, digits: 4
+      score = 102
       draw_text "102", 40 + 1 * W, 40, :white
+      game_loop do
+        score += 1 if pressed(:a) # a write, so that score is a number the game keeps
+        draw_number score, 40, 20, :white, digits: 4
+        halt
+      end
     end
     assert_bands_match(fb, x: 40 + 1 * W, w: 3 * W, y1: 20, y2: 40)
   end
@@ -120,9 +129,13 @@ class TestDrawNumber < Minitest::Test
     fb = interpret_screen do
       screen :bitmap
       clear_screen :black
-      score = var :score, 41
-      draw_number score + 1, 40, 20, :white, digits: 4
+      score = 41
       draw_text "42", 40 + 2 * W, 40, :white
+      game_loop do
+        score += 1 if pressed(:a) # a write, so that score is a number the game keeps
+        draw_number score + 1, 40, 20, :white, digits: 4
+        halt
+      end
     end
     assert_bands_match(fb, x: 40 + 2 * W, w: 2 * W, y1: 20, y2: 40)
   end
@@ -133,9 +146,13 @@ class TestDrawNumber < Minitest::Test
     fb = interpret_screen do
       screen :bitmap
       clear_screen :black
-      var :score, 5
-      draw_number :score, 40, 20, :white, digits: 4
+      score = 5
       draw_text "5", 40 + 3 * W, 40, :white # the ones column
+      game_loop do
+        score += 1 if pressed(:a) # a write, so that score is a number the game keeps
+        draw_number score, 40, 20, :white, digits: 4
+        halt
+      end
     end
     # the three leading columns show background, not "000"
     assert_region_is(fb, 40, 20, 3 * W, 7, :black)
@@ -147,9 +164,13 @@ class TestDrawNumber < Minitest::Test
     fb = interpret_screen do
       screen :bitmap
       clear_screen :black
-      var :score, 0
-      draw_number :score, 40, 20, :white, digits: 4
+      score = 0
       draw_text "0", 40 + 3 * W, 40, :white
+      game_loop do
+        score += 1 if pressed(:a) # a write, so that score is a number the game keeps
+        draw_number score, 40, 20, :white, digits: 4
+        halt
+      end
     end
     assert_region_is(fb, 40, 20, 3 * W, 7, :black) # no leading zeros
     assert_bands_match(fb, x: 40 + 3 * W, w: W, y1: 20, y2: 40)
@@ -178,13 +199,21 @@ class TestDrawNumber < Minitest::Test
   def test_leading_zeros_keep_no_flag_for_a_digit_shown
     blanked = built do
       screen :bitmap
-      var :score, 42
-      draw_number :score, 8, 8, :white
+      score = 42
+      game_loop do
+        score += 1 if pressed(:a) # a write, so that score is a number the game keeps
+        draw_number score, 8, 8, :white
+        halt
+      end
     end
     zeros = built do
       screen :bitmap
-      score = var :score, 42
-      draw_number score, 8, 8, :white, leading_zeros: true
+      score = 42
+      game_loop do
+        score += 1 if pressed(:a) # a write, so that score is a number the game keeps
+        draw_number score, 8, 8, :white, leading_zeros: true
+        halt
+      end
     end
 
     assert_equal 3, hidden_numbers(blanked).length

@@ -26,7 +26,7 @@ module TextTwoColorsGames
   private def label(on:, plain_flag: false)
     build_program do
       screen on
-      flag = var :flag, 0
+      flag = 0
       if on == :bitmap
         game_loop do
           clear_screen :black
@@ -54,7 +54,7 @@ module TextTwoColorsGames
   private def bitmap_label(words, tear_free:, colors:)
     build_program do
       screen :bitmap, tear_free: tear_free
-      flag = var :flag, 0
+      flag = 0
       game_loop do
         clear_screen :black
         flag = 1 if held(:a)
@@ -144,8 +144,8 @@ class TestTextTwoColors < Minitest::Test
   def test_the_long_way_round_really_does_cost_twice_as_much
     written_out = build_program do
       screen :tiled
-      flag = var :flag, 0
-      var :state, 0
+      flag = 0
+      state = 0
       # A tiled screen declares its text once: in a scene, which is built once and shown by the
       # loop's dispatch (a scene nothing dispatches is a routine, which is built every pass).
       scene :label do
@@ -155,7 +155,11 @@ class TestTextTwoColors < Minitest::Test
           draw_text WORDS, X, Y, :gray
         end
       end
-      game_loop { call({ 0 => :label }, number: :state) }
+      game_loop do
+        flag += 1 if pressed(:a) # a write, so that flag is a number the game keeps
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ 0 => :label }, number: state)
+      end
     end
 
     assert_equal 2 * WORDS.length, sprites_in(written_out),
@@ -175,9 +179,11 @@ class TestTextTwoColors < Minitest::Test
   def test_a_composed_test_works_the_same_way
     program = build_program do
       screen :bitmap
-      a = var :a, 1
-      b = var :b, 1
+      a = 1
+      b = 1
       game_loop do
+        a += 1 if pressed(:a) # a write, so that a is a number the game keeps
+        b += 1 if pressed(:a) # a write, so that b is a number the game keeps
         clear_screen :black
         draw_text WORDS, X, Y, %i[gray white], showing: a == 1 && b == 1
       end
@@ -200,8 +206,11 @@ class TestTextTwoColors < Minitest::Test
     error = assert_raises(ArgumentError) do
       build_program do
         screen :bitmap
-        flag = var :flag, 0
-        game_loop { draw_text WORDS, X, Y, :gray, showing: flag == 1 }
+        flag = 0
+        game_loop do
+          flag += 1 if pressed(:a) # a write, so that flag is a number the game keeps
+          draw_text WORDS, X, Y, :gray, showing: flag == 1
+        end
       end
     end
 
@@ -212,8 +221,11 @@ class TestTextTwoColors < Minitest::Test
     error = assert_raises(ArgumentError) do
       build_program do
         screen :bitmap
-        flag = var :flag, 0
-        game_loop { draw_text WORDS, X, Y, %i[gray white red], showing: flag == 1 }
+        flag = 0
+        game_loop do
+          flag += 1 if pressed(:a) # a write, so that flag is a number the game keeps
+          draw_text WORDS, X, Y, %i[gray white red], showing: flag == 1
+        end
       end
     end
 
