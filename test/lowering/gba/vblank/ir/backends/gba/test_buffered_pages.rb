@@ -33,7 +33,7 @@ class TestBufferedPages < Minitest::Test
     b.instance_eval do
       screen :bitmap, tear_free: true
       clear_screen :black
-      n = var :n, 0
+      n = 0
       game_loop do
         draw_rect_at n * 20, 4, 8, 100, :red
         n += 1
@@ -137,7 +137,7 @@ class TestBufferedPages < Minitest::Test
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      n = var :n, 0
+      n = 0
       game_loop do
         draw_rect_at n * 20, 4, 8, 100, :red
         n += 1

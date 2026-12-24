@@ -22,10 +22,10 @@ class TestGBAPoolLayouts < Minitest::Test
                             widths: { y: :half, dx: :byte, hits: :byte, rise: :half }, layout: layout
       sparks = pool :spark, x: 0, age: 0, capacity: 5, widths: { age: :byte }, layout: layout
       seeds = pool :seed, x: 0, age: 0, capacity: 6, widths: { age: :byte }, layout: layout
-      fired = var :fired, 0
-      total = var :total, 0
-      oldest = var :oldest, 0
-      step = var :step, 0
+      fired = 0
+      total = 0
+      oldest = 0
+      step = 0
       things.func(:step) do |e|
         e.x += e.dx
         things.each do |other|

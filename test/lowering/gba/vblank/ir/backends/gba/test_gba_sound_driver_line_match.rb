@@ -35,7 +35,7 @@ class TestGBASoundDriverLineMatch < Minitest::Test
         sea = background :sea, tiles: :stone, map: Array.new(4) { "#" * 8 }
         sea.scroll_each_row { |row| row & 7 }
       end
-      count = var(:count, 0)
+      count = 0
       game_loop do
         hum.play(loop: true) if recording && count == 1
         asked_on.each { |pass| sfx.play :hit if count == pass }

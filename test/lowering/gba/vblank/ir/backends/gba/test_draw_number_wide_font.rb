@@ -39,6 +39,7 @@ class TestDrawNumberWideFont < Minitest::Test
     b.instance_eval do
       screen :bitmap, **screen_options
       font :big, glyphs: glyphs, spacing: 3
+      # `var`: read by its name, and nothing writes it.
       var :score, 1987
       both = lambda do
         clear_screen :blue
@@ -88,6 +89,7 @@ class TestDrawNumberWideFont < Minitest::Test
       b.instance_eval do
         screen :bitmap
         font :figures, glyphs: glyphs
+        # `var`: read by its name, and nothing writes it.
         var :score, 1987
         game_loop { draw_number :score, 40, 20, :white, digits: 4, font: :figures }
       end

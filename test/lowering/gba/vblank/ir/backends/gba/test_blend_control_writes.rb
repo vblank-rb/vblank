@@ -32,8 +32,8 @@ class TestBlendControlWrites < Minitest::Test
       image(:red_tile, "#" => :red) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :white_tile, "r" => :red_tile
       layer(:ground) { background :room, tiles: :set, map: ["#" * 32] * 32 }
-      mode = var :mode, numbers.fetch(from)
-      turn = var :turn, 0
+      mode = numbers.fetch(from)
+      turn = 0
       spotlight at: [120, 80], radius: 40, dark: 100
       scene(:title) { layer(:water, transparency: 50) { background :pond, tiles: :set, map: ["r" * 32] * 32 } }
       scene(:dim) do

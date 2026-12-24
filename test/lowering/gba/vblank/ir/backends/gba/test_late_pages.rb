@@ -161,7 +161,7 @@ class TestLatePages < Minitest::Test
           call({ 0 => :menu, 1 => :play }, number: :state)
         end
       else
-        mode = var :mode, :menu
+        mode = :menu
         game_loop do
           after(5) { mode = stay }
           call mode

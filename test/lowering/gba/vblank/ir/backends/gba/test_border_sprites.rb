@@ -30,7 +30,7 @@ module BorderGames
   # right a pixel a frame.
   PAINTED = Ractor.make_shareable(VBlank.game("BORDERP", consoles: %i[gbc gba], variants: { gba: :color_screen }) do
     screen :bitmap
-    x = var :x, 0
+    x = 0
     game_loop do
       clear_screen :black
       fill_rect 0, 0, 40, 8, :red

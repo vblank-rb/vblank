@@ -219,9 +219,10 @@ class TestCopyEngine < Minitest::Test
     program = VBlank.game("COPYENGINE", consoles: %i[gba]) do
       screen :bitmap
       image :dot, width: 8, height: 8, data: Array.new(64, :red)
-      x = var :x, 10
+      x = 10
       hero = sprite :dot, at: [20, 20]
       game_loop do
+        x += 1 if pressed(:a) # a write, so that x is a number the game keeps
         clear_screen :black
         fill_rect 10, 10, 40, 3, :green
         draw_rect_at x, 40, 9, 6, :white
@@ -236,8 +237,9 @@ class TestCopyEngine < Minitest::Test
     program = dsl_program do
       screen :bitmap, tear_free: true
       image :dot, width: 8, height: 8, data: Array.new(64, :red)
-      x = var :x, 10
+      x = 10
       game_loop do
+        x += 1 if pressed(:a) # a write, so that x is a number the game keeps
         clear_screen :black
         fill_rect 10, 10, 40, 4, :green
         draw_rect_at x, 40, 30, 6, :white
@@ -256,8 +258,9 @@ class TestCopyEngine < Minitest::Test
       tiles :room, "#" => :brick, "." => :floor
       room = background :room, tiles: :room, map: { hall: ["#.", ".#"], cave: ["..", "##"] }
       sprite :dot, at: [20, 20]
-      level = var :level, 0
+      level = 0
       game_loop do
+        level += 1 if pressed(:a) # a write, so that level is a number the game keeps
         room.show_map level
         tint :red, level
       end

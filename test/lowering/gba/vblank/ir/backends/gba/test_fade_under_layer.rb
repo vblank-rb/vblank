@@ -148,7 +148,7 @@ class TestFadeUnderLayer < Minitest::Test
       tiles :terrain, "." => :grass
       layer(:world) { background :field, tiles: :terrain, map: (0...32).map { "." * 32 } }
       layer(:ui) { draw_text "SCORE", 8, 8, :white }
-      whole = var :whole, 0
+      whole = 0
       game_loop do
         if whole == 1
           fade :black, 100
@@ -250,7 +250,7 @@ class TestFadeUnderLayer < Minitest::Test
       tiles :terrain, "." => :grass
       layer(:world) { background :field, tiles: :terrain, map: (0...32).map { "." * 32 } }
       layer(:ui) { draw_text "SCORE", 8, 8, :white }
-      started = var :started, 0
+      started = 0
       game_loop do
         fade_out under: under, frames: 4 if started == 0
         started = 1

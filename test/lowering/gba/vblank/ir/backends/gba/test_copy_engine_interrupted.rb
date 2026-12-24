@@ -52,6 +52,7 @@ class TestCopyEngineInterrupted < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
+      # `var`: nothing reads it, and a plain number nothing reads is left out of the game.
       hits = var :hits, 0
       timer(:beat, per_second: 8000).on_tick do
         if fills
@@ -94,7 +95,7 @@ class TestCopyEngineInterrupted < Minitest::Test
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      passes = var :passes, 0
+      passes = 0
       timer(:beat, per_second: 16_000).on_tick { fill_rect 0, 140, 16, 16, :blue }
       game_loop do
         if passes.even?

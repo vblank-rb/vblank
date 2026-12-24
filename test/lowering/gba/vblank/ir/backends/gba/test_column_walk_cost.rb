@@ -29,7 +29,7 @@ class TestColumnWalkCost < Minitest::Test
       else
         image :bars, width: 2, height: 8, data: %i[red red green green blue blue white white] * 2
       end
-      tall = var :tall, 0
+      tall = 0
       game_loop do
         clear_screen :gray
         heights.each_with_index do |height, x|
@@ -149,7 +149,7 @@ class TestColumnWalkCost < Minitest::Test
     b.instance_eval do
       screen :bitmap, tear_free: tear_free
       image(:marks, "." => :transparent, "#" => :white) { STRETCHES }
-      tall = var :tall, 0
+      tall = 0
       # The direct screen is one page, so it is cleared once and every pass paints the same
       # picture over it: read part way through a pass, it still shows all of it. The tear-free
       # screen has two pages and shows only a finished one, so it clears each pass.
@@ -185,7 +185,7 @@ class TestColumnWalkCost < Minitest::Test
       screen :bitmap, tear_free: true
       image :short, width: 1, height: 4, data: %i[red green blue white]
       image :tall, width: 1, height: 12, data: %i[red green blue white] * 3
-      tall = var :tall, 0
+      tall = 0
       game_loop do
         clear_screen :gray
         tall = 24
@@ -207,7 +207,7 @@ class TestColumnWalkCost < Minitest::Test
     b.instance_eval do
       screen :bitmap, tear_free: true
       image :bars, width: 2, height: 8, data: %i[red red green green blue blue white white] * 2
-      tall = var :tall, 0
+      tall = 0
       clock = timer :clock, per_second: 30
       clock.on_tick { draw_column_at :bars, slice: 0, x: 200, top: 0, height: 20 }
       game_loop do

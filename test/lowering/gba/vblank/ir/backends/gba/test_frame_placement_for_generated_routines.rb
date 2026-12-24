@@ -25,6 +25,7 @@ class TestFramePlacementForGeneratedRoutines < Minitest::Test
       cold = 0
       flag = 0
       list :filler, capacity: filler, width: :byte, fast: true if filler
+      # `var`: nothing writes it, and a plain number would be a constant.
       where = var :where, 0
       if scenes
         scene(:title) { cold += 1 }

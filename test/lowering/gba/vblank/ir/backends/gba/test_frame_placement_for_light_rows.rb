@@ -20,7 +20,7 @@ class TestFramePlacementForLightRows < Minitest::Test
       tiles :set, "#" => :white_tile
       background :room, tiles: :set, map: ["#" * 32] * 32
       light = spotlight at: [120, 80], radius: 40, dark: 75
-      step = var :step, 0
+      step = 0
       cold = 0
       list :filler, capacity: filler, width: :byte, fast: true if filler
       game_loop do

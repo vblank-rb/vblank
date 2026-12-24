@@ -19,7 +19,7 @@ class TestGBATicksPerWake < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: 60
       music = songs :music, [tune]
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0 if count == 3
         count = count + 1

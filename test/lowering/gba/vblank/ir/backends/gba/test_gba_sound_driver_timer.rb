@@ -24,7 +24,7 @@ class TestGBASoundDriverTimer < Minitest::Test
       sound_driver interrupts_per_second: wakes, **driver
       sfx = sound_effects :sfx, { hit: hit }
       music = songs :music, [tune]
-      count = var(:count, 0)
+      count = 0
       game_loop do
         asked_on.each { |pass| sfx.play :hit if count == pass }
         music.play 0 if count == (song_on || -1)
@@ -101,7 +101,7 @@ class TestGBASoundDriverTimer < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: wakes
       sfx = sound_effects :sfx, { hit: hit }
-      count = var(:count, 0)
+      count = 0
       game_loop do
         sfx.play :hit, sent_after_rows: 10 if count == 12
         sfx.play :hit, sent_after_rows: 140 if count == 30
@@ -131,7 +131,7 @@ class TestGBASoundDriverTimer < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: 477
       sfx = sound_effects :sfx, { hit: hit, quiet: quiet }
-      count = var(:count, 0)
+      count = 0
       game_loop do
         if count == 12
           repeat(32) { sfx.play :quiet }
@@ -181,7 +181,7 @@ class TestGBASoundDriverTimer < Minitest::Test
       image(:wall, "#" => :red) { "########\n" * 8 }
       tiles :stone, "#" => :wall
       sea = background :sea, tiles: :stone, map: Array.new(4) { "#" * 8 }
-      count = var(:count, 0)
+      count = 0
       sea.scroll_each_row { |row| row & 7 }
       game_loop do
         sfx.play :hit if count == 9 || count == 60
@@ -210,6 +210,7 @@ class TestGBASoundDriverTimer < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: 121 if timer
       music = songs :music, [tune]
+      # `var`: nothing reads it, and a plain number nothing reads is left out of the game.
       on = var(:on, playing ? 1 : 0)
       game_loop { music.play 0 if on == 1 }
     end
@@ -219,6 +220,7 @@ class TestGBASoundDriverTimer < Minitest::Test
     VBlank.build("GBACOST", console: :gba, out: nil, err: nil) do
       screen :bitmap
       enable_sound
+      # `var`: nothing reads it, and a plain number nothing reads is left out of the game.
       on = var(:on, 0)
       game_loop { on = 0 if on == 1 }
     end

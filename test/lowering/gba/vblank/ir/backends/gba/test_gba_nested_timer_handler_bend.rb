@@ -33,13 +33,13 @@ class TestGBANestedTimerHandlerBend < Minitest::Test
       water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
       sound_driver interrupts_per_second: 300
       sfx = sound_effects :sfx, { hit: hit }
-      who = var :who, 0
-      counted = var :counted, 0
-      other = var :other, 0
-      bad = var :bad, 0
-      runs = var :runs, 0
-      passes = var :passes, 0
-      kept = var :kept, 0
+      who = 0
+      counted = 0
+      other = 0
+      bad = 0
+      runs = 0
+      passes = 0
+      kept = 0
       func(:own_turn) { counted += 1 if who == 1 }
       func(:any_turn) { other += 1 }
       func(:tally) do
@@ -70,6 +70,7 @@ class TestGBANestedTimerHandlerBend < Minitest::Test
         row % 8
       end
       game_loop do
+        kept += 1 if pressed(:a) # a write, so that kept is a number the game keeps
         sfx.play :hit if passes == 3
         passes += 1
       end

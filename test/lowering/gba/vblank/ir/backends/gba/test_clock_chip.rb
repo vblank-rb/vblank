@@ -28,6 +28,7 @@ class TestClockChip < Minitest::Test
     VBlank.build("CLOCK", console: :gba, out: StringIO.new, err: StringIO.new, profile: false) do
       screen :bitmap
       now = clock
+      # `var`: the names are made while the game is built.
       kept = READINGS.to_h { |name| [name, var(name, -1)] }
       game_loop do
         kept[:hour] = now.hour
@@ -106,10 +107,12 @@ class TestClockChip < Minitest::Test
     VBlank.build("SETCLOCK", console: :gba, out: StringIO.new, err: StringIO.new, profile: false) do
       screen :bitmap
       now = clock
+      # `var`: read by their names, and nothing writes these.
       var :hour_at_power_on, now.hour
       before_the_loop = var :hour_before_the_loop, -1
       before_the_loop = now.hour
       passes = 0
+      # `var`: the names are made while the game is built.
       kept = READINGS.to_h { |name| [name, var(name, -1)] }
       game_loop do
         now.set_to(**SATURDAY) if passes == set_on_pass
@@ -183,7 +186,7 @@ class TestClockChip < Minitest::Test
     VBlank.build("ASKING", console: :gba, out: StringIO.new, err: StringIO.new, profile: false) do
       screen :bitmap
       now = clock
-      hour = var :hour, -1
+      hour = -1
       game_loop do
         hour = now.hour if held(:a)
       end

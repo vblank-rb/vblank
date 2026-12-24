@@ -19,6 +19,7 @@ class TestDrawNumberBuffered < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap, tear_free: true
+      # `var`: read by its name, and nothing writes it.
       var :score, 42
       game_loop do
         wait_vblank

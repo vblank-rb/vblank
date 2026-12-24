@@ -22,8 +22,8 @@ class TestGBASoundRequestsLatched < Minitest::Test
       enable_sound
       sfx = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]
-      count = var(:count, 0)
-      busy = var(:busy, 0)
+      count = 0
+      busy = 0
       game_loop do
         if count == pass_asked
           asks == :song ? music.play(0) : sfx.play(:chime) unless late
@@ -94,7 +94,7 @@ class TestGBASoundRequestsLatched < Minitest::Test
         asks == :song ? music.play(0) : sfx.play(:chime)
         wait_vblank if waits == :after
       end
-      count = var(:count, 0)
+      count = 0
       game_loop { count = count + 1 }
     end
   end
@@ -153,7 +153,7 @@ class TestGBASoundRequestsLatched < Minitest::Test
       sfx = sound_effects :sfx, { chime: chime }
       tick = timer :tick, per_second: 7
       tick.on_tick { sfx.play(:chime) }
-      count = var(:count, 0)
+      count = 0
       game_loop do
         halt if count == 3
         count = count + 1
@@ -212,7 +212,7 @@ class TestGBASoundRequestsLatched < Minitest::Test
       enable_sound
       sfx = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]
-      count = var(:count, 0)
+      count = 0
       game_loop do
         if count == SLOW_PASS
           repeat(100) { stop_music }

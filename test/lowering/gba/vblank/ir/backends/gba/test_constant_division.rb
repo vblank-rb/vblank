@@ -38,10 +38,12 @@ class TestConstantDivision < Minitest::Test
     builder.instance_eval do
       screen :bitmap
       DIVIDE_CASES.each_with_index do |(n, d), i|
+        # `var`: the names are made while the game is built.
         slot = var(:"q#{i}", 0)
         slot = var(:"qn#{i}", n) / d
       end
       WRAP_CASES.each_with_index do |(n, d), i|
+        # `var`: the names are made while the game is built.
         slot = var(:"w#{i}", 0)
         slot = var(:"wn#{i}", n) % d
       end
@@ -104,6 +106,7 @@ class TestConstantDivision < Minitest::Test
   def test_a_constant_divisor_emits_less_than_one_the_game_works_out
     fixed = emitted_bytes do
       screen :bitmap
+      # `var`: nothing writes these, and plain numbers would be constants.
       n = var :n, 1000
       out = var(:out, 0)
       out = n / 100
@@ -111,6 +114,7 @@ class TestConstantDivision < Minitest::Test
     end
     computed = emitted_bytes do
       screen :bitmap
+      # `var`: nothing writes these, and plain numbers would be constants.
       n = var :n, 1000
       d = var :d, 100
       out = var(:out, 0)
@@ -125,6 +129,7 @@ class TestConstantDivision < Minitest::Test
   def test_a_constant_wrap_emits_less_than_one_the_game_works_out
     fixed = emitted_bytes do
       screen :bitmap
+      # `var`: nothing writes these, and plain numbers would be constants.
       n = var :n, 1000
       out = var(:out, 0)
       out = n % 100
@@ -132,6 +137,7 @@ class TestConstantDivision < Minitest::Test
     end
     computed = emitted_bytes do
       screen :bitmap
+      # `var`: nothing writes these, and plain numbers would be constants.
       n = var :n, 1000
       d = var :d, 100
       out = var(:out, 0)
@@ -147,9 +153,13 @@ class TestConstantDivision < Minitest::Test
   def test_a_divisor_the_game_works_out_still_divides
     program = program_for do
       screen :bitmap
+      # `var`: no loop to write it in, and plain numbers would be constants.
       d = var :d, 7
       out = var(:out, 0)
+      # `var`: arithmetic on numbers the game keeps. A plain number would be worked out
+      # as the game builds.
       out = var(:n, -100) / d
+      # `var`: no loop to write it in, and a plain number would be a constant.
       left = var(:left, 0)
       left = var(:m, -100) % d
       halt
@@ -171,8 +181,10 @@ class TestConstantDivision < Minitest::Test
   def test_dividing_by_one_is_left_alone_and_still_correct
     program = program_for do
       screen :bitmap
+      # `var`: no loop to write it in, and a plain number would be a constant.
       out = var(:out, 0)
       out = var(:n, -100) / 1
+      # `var`: no loop to write it in, and a plain number would be a constant.
       back = var(:back, 0)
       back = var(:m, -100) / -1
       halt

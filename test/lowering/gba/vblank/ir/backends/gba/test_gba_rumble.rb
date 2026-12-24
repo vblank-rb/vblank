@@ -13,7 +13,7 @@ class TestGBARumble < Minitest::Test
   private def bumper(frames: 10, pattern: "##..#.#.", halts: false)
     VBlank.build("BUMPER", console: :gba, err: StringIO.new, out: StringIO.new) do
       screen :tiled, backdrop: :black
-      hits = var :hits, 0
+      hits = 0
       game_loop do
         if pressed(:a)
           rumble frames: frames, pattern: pattern
@@ -53,7 +53,7 @@ class TestGBARumble < Minitest::Test
     program = Builder.new.tap do |b|
       b.instance_eval do
         screen :tiled, backdrop: :black
-        pass = var :pass, 0
+        pass = 0
         game_loop do
           pass += 1
           rumble frames: 10, pattern: "##..#.#." if pass == 2
@@ -67,7 +67,7 @@ class TestGBARumble < Minitest::Test
 
     rom = VBlank.build("BUMPER", console: :gba, err: StringIO.new, out: StringIO.new) do
       screen :tiled, backdrop: :black
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         rumble frames: 10, pattern: "##..#.#." if pass == 2
@@ -101,8 +101,8 @@ class TestGBARumble < Minitest::Test
     rom = VBlank.build("BOTH", console: :gba, err: StringIO.new, out: StringIO.new) do
       screen :tiled, backdrop: :black
       now = clock
-      hour = var :hour, -1
-      second = var :second, -1
+      hour = -1
+      second = -1
       game_loop do
         hour = now.hour
         second = now.second
@@ -114,7 +114,7 @@ class TestGBARumble < Minitest::Test
                                                clock: Time.new(2026, 10, 22, 21, 7, 5),
                                                keys: ->(played) { played + 1 == PRESS ? key : 0 })
     felt = Array.new(PRESS + 40) { v.step.motor_on? ? "#" : "." }.join
-  
+
     assert_equal "##..#.#.##", felt[/#.*#/], "the motor runs the pattern for the ten frames"
     assert_equal 21, v.var(:hour), "the clock reads right beside it"
     assert_operator v.var(:second), :>=, 5

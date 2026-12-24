@@ -25,7 +25,7 @@ class TestFadeByStepsCartridge < Minitest::Test
       tiles :ground, "#" => :stripes
       field = background :field, tiles: :ground, map: ["#" * 32] * 32
       guy = sprite :blob, at: [64, 40]
-      pass = var :pass, 0
+      pass = 0
       asked = table :amounts, AMOUNTS
       game_loop do
         instance_exec(pass, field, guy, asked, &each_pass)
@@ -110,8 +110,8 @@ class TestFadeByStepsCartridge < Minitest::Test
     builder = Builder.new
     builder.instance_eval do
       screen :bitmap, tear_free: true
-      pass = var :pass, 0
-      mode = var :mode, 0
+      pass = 0
+      mode = 0
       scene(:painted) do
         screen :bitmap, tear_free: true
         clear_screen rgb(3, 17, 29)

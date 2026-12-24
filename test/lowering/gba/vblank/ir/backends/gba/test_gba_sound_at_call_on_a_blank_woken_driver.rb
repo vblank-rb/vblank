@@ -49,9 +49,11 @@ class TestGBASoundAtCallOnABlankWokenDriver < Minitest::Test
       sound == :driver ? sound_driver(interrupts_per_second: rate, **settings) : legacy_sound
       music = songs :music, [tune]
       sfx = sound_effects :sfx, { hit: hit, bell: bell }
-      count = var(:count, 0)
+      count = 0
+      # `var`: nothing reads it, and a plain number nothing reads is left out of the game.
       work = var(:work, 0)
       asked = var(:asked, 0)
+      # `var`: nothing writes it, and a plain number would be a constant.
       which = var(:which, 0)
       if setup
         asked += 1
@@ -215,7 +217,8 @@ class TestGBASoundAtCallOnABlankWokenDriver < Minitest::Test
       enable_sound
       sound == :driver ? sound_driver(interrupts_per_second: rate) : legacy_sound
       music = songs :music, [tune]
-      count = var(:count, 0)
+      count = 0
+      # `var`: nothing reads it, and a plain number nothing reads is left out of the game.
       work = var(:work, 0)
       asked = var(:asked, 0)
       game_loop do

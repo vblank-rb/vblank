@@ -141,11 +141,11 @@ class TestAddressRegister < Minitest::Test
   def test_a_run_of_variable_work_names_the_base_once
     loads = base_loads_in(:body) do
       screen :bitmap
-      a = var :a, 1
-      b = var :b, 2
+      a = 1
+      b = 2
       c = 3
       func(:body) { c = a + b }
-      game_loop { call :body }
+      game_loop { b += 1 if pressed(:select); a += 1 if pressed(:select); call :body } # writes, so that b and a are numbers the game keeps
     end
     assert_equal 1, loads, "three variables reached one after another want the base once"
   end
@@ -153,10 +153,10 @@ class TestAddressRegister < Minitest::Test
   def test_a_branch_makes_the_far_side_name_the_base_again
     loads = base_loads_in(:body) do
       screen :bitmap
-      a = var :a, 1
+      a = 1
       b = 2
       func(:body) { if a > 0 then b = 1 else b = 2 end }
-      game_loop { call :body }
+      game_loop { a += 1 if pressed(:select); call :body } # a write, so that a is a number the game keeps
     end
     assert_equal 2, loads,
                  "the test at the top, and the arm that is jumped to, which cannot lean on what the " \
@@ -188,12 +188,12 @@ class TestAddressRegister < Minitest::Test
   def test_a_chain_of_variable_arithmetic_still_works_out
     program = dsl_program do
       screen :bitmap
-      a = var :a, 5
-      b = var :b, 7
+      a = 5
+      b = 7
       c = 0
       d = 0
       func(:sums) { c = a + b; d = c * a; c = d - b }
-      game_loop { call :sums; halt }
+      game_loop { a += 1 if pressed(:select); b += 1 if pressed(:select); call :sums; halt } # writes, so that b and a are numbers the game keeps
     end
     run = Reference.new.run(program)
     assert_equal 53, run[:c], "(5 + 7) * 5 - 7"
@@ -322,10 +322,10 @@ class TestAddressRegister < Minitest::Test
     runs = list_base_runs_in(:body) do
       screen :bitmap
       xs = list :xs, capacity: 8
-      a = var :a, 1
+      a = 1
       func(:body) { xs[0] = 1; if a > 0 then xs[1] = 2 else xs[2] = 3 end }
       k = 0
-      game_loop { call :body; k = xs[k & 7] }
+      game_loop { a += 1 if pressed(:select); call :body; k = xs[k & 7] } # a write, so that a is a number the game keeps
     end
     assert_equal 2, runs.length,
                  "the arm that is jumped to cannot lean on what the code before the branch left; " \
@@ -351,7 +351,7 @@ class TestAddressRegister < Minitest::Test
       screen :bitmap
       xs = list :xs, capacity: 8
       ys = list :ys, capacity: 8
-      total = var :total, 0
+      total = 0
       func(:sums) do
         4.times { |k| xs << k + 1 }
         4.times { |k| ys << xs[k] * 2 }

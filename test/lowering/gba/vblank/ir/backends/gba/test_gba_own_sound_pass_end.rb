@@ -25,6 +25,7 @@ class TestGBAOwnSoundPassEnd < Minitest::Test
       define_sound :ping, frequency: 1500, duty: :half, decay: :none, volume: 15
       music = songs :music, [tune, tune]
       music.play 0
+      # `var`: each body is handed the count and writes it.
       instance_exec(var(:count, 0), music, &body)
     end
   end
@@ -33,8 +34,8 @@ class TestGBAOwnSoundPassEnd < Minitest::Test
   # asked for well after the blank that started the pass.
   private def loop_game(turns: 300, **options, &body)
     game(**options) do |count|
-      work = var(:work, 0)
-      started = var(:started, 0)
+      work = 0
+      started = 0
       game_loop do
         started = started + 1
         repeat(turns) { work = work + 1 }
@@ -301,7 +302,7 @@ class TestGBAOwnSoundPassEnd < Minitest::Test
 
   private def strike_blanks(turns)
     built = game do |count|
-      work = var(:work, 0)
+      work = 0
       game_loop do
         if count == 6
           repeat(turns) { work = work + 1 }
@@ -337,7 +338,7 @@ class TestGBAOwnSoundPassEnd < Minitest::Test
       define_sound :ping, frequency: 1500, duty: :half, decay: :none, volume: 15
       music = songs :music, [two]
       music.play 0
-      count = var(:count, 0)
+      count = 0
       game_loop do
         beep :ping if count >= 1
         count = count + 1
@@ -468,7 +469,7 @@ class TestGBAOwnSoundPassEnd < Minitest::Test
       define_sound :ping, frequency: 1500, duty: :half, decay: :none, volume: 15
       music = songs :music, [two]
       music.play 0
-      count = var(:count, 0)
+      count = 0
       game_loop do
         beep :ping if count == 5
         count = count + 1
@@ -524,7 +525,7 @@ class TestGBAOwnSoundPassEnd < Minitest::Test
   def test_a_waiting_handlers_noise_does_not_strike_a_plain_handlers_beep
     built = game do |count|
       define_sound :hit, frequency: 700, duty: :half
-      work = var(:work, 0)
+      work = 0
       waits = timer :waits, per_second: 7
       plain = timer :plain, per_second: 50
       waits.on_tick do
@@ -567,7 +568,7 @@ class TestGBAOwnSoundPassEnd < Minitest::Test
       define_sound :ping, frequency: 1500, duty: :half, decay: :none, volume: 15
       music = songs :music, [SoundMomentsGame.long_two_part_tune]
       music.play 0
-      count = var(:count, 0)
+      count = 0
       game_loop do
         beep :ping if count == 5
         count = count + 1

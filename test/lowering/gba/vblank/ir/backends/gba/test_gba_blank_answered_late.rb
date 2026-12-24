@@ -48,7 +48,7 @@ class TestGBABlankAnsweredLate < Minitest::Test
       play_song :tune
       buzz = sample :buzz, pcm: Array.new(64) { 0 }, rate: 8192
       own_timers.times { |at| timer :"clock#{at}", per_second: 10 + at }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         buzz.play if pass == 9

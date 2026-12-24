@@ -74,9 +74,9 @@ class TestConditionBranches < Minitest::Test
   # across a number too big to ride in an instruction, each answer folded into a total.
   def test_a_cartridge_works_out_what_the_interpreter_does
     assert_same_totals do
-      a = var :a, -4
-      b = var :b, 2
-      big = var :big, 70_000
+      a = -4
+      b = 2
+      big = 70_000
       total = 0
       n = 0
       game_loop do
@@ -107,8 +107,8 @@ class TestConditionBranches < Minitest::Test
   # path when the branch wants the answer one side settles and another when it does not.
   def test_every_shape_of_join_agrees_with_the_interpreter
     assert_same_totals do
-      a = var :a, -3
-      b = var :b, 3
+      a = -3
+      b = 3
       total = 0
       n = 0
       game_loop do
@@ -135,7 +135,7 @@ class TestConditionBranches < Minitest::Test
   def test_every_test_of_a_place_agrees_with_the_interpreter
     assert_same_totals do
       xs = list :xs, capacity: 8
-      a = var :a, -70_000
+      a = -70_000
       total = 0
       n = 0
       game_loop do
@@ -175,6 +175,7 @@ class TestConditionBranches < Minitest::Test
   def test_a_loop_stops_where_the_interpreter_stops
     assert_same_totals do
       total = 0
+      # `var`: compared above the game loop, where a plain number is a constant.
       limit = var :limit, 3
       other = var :other, 100
       repeat(9, stop_when: total > limit) { total += 1 }
@@ -192,10 +193,11 @@ class TestConditionBranches < Minitest::Test
   def test_a_chance_in_a_join_agrees_with_the_interpreter
     assert_same_totals do
       seed 7
-      a = var :a, 0
+      a = 0
       total = 0
       n = 0
       game_loop do
+        a += 1 if pressed(:select) # a write, so that a is a number the game keeps
         total += 1 if (a > 100) & chance(50)
         total += 2 if (a < 100) | chance(50)
         total = (total * 3) + rand(1..1000)
@@ -211,7 +213,7 @@ class TestConditionBranches < Minitest::Test
     assert_same_totals do
       xs = list :xs, capacity: 8
       3.times { xs.push 0 }
-      a = var :a, 0
+      a = 0
       total = 0
       n = 0
       game_loop do

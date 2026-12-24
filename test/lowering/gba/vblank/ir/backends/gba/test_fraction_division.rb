@@ -120,6 +120,7 @@ class TestFractionDivision < Minitest::Test
     per_frame = [20, 40].map do |count|
       program = program_for do
         screen :bitmap
+        # `var`: nothing writes these, and plain numbers would be constants.
         a = var :a, numerator
         b = var :b, divisor
         # A number of its own for each divide, so the rounds differ and stay written out: rounds
@@ -343,6 +344,7 @@ class TestFractionDivision < Minitest::Test
   def test_a_whole_number_can_be_divided_by_one_holding_a_fraction
     state = interpret do
       screen :bitmap
+      # `var`: no loop to write it in, and plain numbers would be constants.
       dist = var :dist, 2.5
       height = var(:height, 0)
       height = (160 / dist).to_i
@@ -355,6 +357,7 @@ class TestFractionDivision < Minitest::Test
   def test_the_answer_of_a_whole_over_a_fraction_still_holds_a_fraction
     state = interpret do
       screen :bitmap
+      # `var`: no loop to write it in, and plain numbers would be constants.
       dist = var :dist, 2.0
       tenths = var(:tenths, 0)
       tenths = ((90 / dist) * 10).to_i # 45.0 -> 450
@@ -375,6 +378,7 @@ class TestFractionDivision < Minitest::Test
   def test_a_program_that_never_divides_a_fraction_does_not_carry_the_routine
     without = emitted_bytes do
       screen :bitmap
+      # `var`: nothing writes these, and plain numbers would be constants.
       dist = var :dist, 2.5
       height = var(:height, 0)
       height = (dist * 4).to_i
@@ -382,6 +386,7 @@ class TestFractionDivision < Minitest::Test
     end
     with = emitted_bytes do
       screen :bitmap
+      # `var`: nothing writes these, and plain numbers would be constants.
       dist = var :dist, 2.5
       height = var(:height, 0)
       height = (160 / dist).to_i

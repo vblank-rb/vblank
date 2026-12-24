@@ -246,7 +246,7 @@ class TestFastCodePlacement < Minitest::Test
           "########\n" * 8
         end
       end
-      state = var :state, up
+      state = up
       scene :menu, fast: menu_fast do
         cursor = sprite :cursor, at: [20, 20]
         cursor.move :right
@@ -466,6 +466,7 @@ class TestFastCodePlacement < Minitest::Test
     builder = Builder.new
     builder.instance_eval do
       screen :bitmap
+      # `var`: read by its name, and nothing writes it.
       var :state, 0
       score = 0
       func(:tally) { score += 1 }
@@ -631,6 +632,7 @@ class TestFastCodePlacement < Minitest::Test
     builder = Builder.new
     builder.instance_eval do
       screen :bitmap
+      # `var`: the names are made while the game is built.
       CROWD.times { |n| var :"v#{n}", 7 }
       last = 0
       func(:work, fast: true) { last += 1 }
@@ -696,8 +698,8 @@ class TestFastCodePlacement < Minitest::Test
       screen :bitmap
       clear_screen :black
       list :big, capacity: 7000, fast: true # eats nearly all of the quick memory, and insists on it
-      big = var :b, 0
-      func(:work, fast: true) { 8.times { 50.times { |step| big += 1 + (step.even? ? 5 : -5) } } }
+      b = 0
+      func(:work, fast: true) { 8.times { 50.times { |step| b += 1 + (step.even? ? 5 : -5) } } }
       game_loop { wait_vblank; call :work }
     end
     builder.finalize_program
@@ -715,8 +717,8 @@ class TestFastCodePlacement < Minitest::Test
       screen :bitmap
       clear_screen :black
       list :big, capacity: 7000, fast: true
-      big = var :b, 0
-      func(:work, fast: true) { 8.times { 50.times { |step| big += 1 + (step.even? ? 5 : -5) } } }
+      b = 0
+      func(:work, fast: true) { 8.times { 50.times { |step| b += 1 + (step.even? ? 5 : -5) } } }
       game_loop { wait_vblank; call :work }
     end
     builder.finalize_program

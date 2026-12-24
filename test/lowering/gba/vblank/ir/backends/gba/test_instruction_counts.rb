@@ -29,6 +29,7 @@ class TestInstructionCounts < Minitest::Test
   # estimate price a statement and its operands separately without counting either twice.
   def test_a_statement_is_charged_for_its_own_instructions_and_not_its_operands
     program, emitted = counts do
+      # `var`: nothing writes it, and a plain number would be a constant.
       x = var :x, 3
       y = 0
       game_loop { y = x }
@@ -42,6 +43,7 @@ class TestInstructionCounts < Minitest::Test
   # for a load and a store, however the two are divided between the nodes.
   def test_the_parts_of_a_statement_add_up_to_what_it_emitted
     program, emitted = counts do
+      # `var`: nothing writes it, and a plain number would be a constant.
       x = var :x, 3
       y = 0
       game_loop { y = x + 2 }
@@ -60,8 +62,9 @@ class TestInstructionCounts < Minitest::Test
   # read sits in sixty-nine places.
   def test_a_node_the_tree_shares_is_counted_once_per_use
     program, emitted = counts do
+      # `var`: nothing writes it, and a plain number would be a constant.
       x = var :x, 3
-      y = var :y, 0
+      y = 0
       game_loop { 8.times { y += x } }
     end
 
@@ -78,6 +81,7 @@ class TestInstructionCounts < Minitest::Test
   # instructions that set the jump up and none of the routine.
   def test_a_call_into_a_routine_is_not_straight
     program, emitted = counts do
+      # `var`: nothing writes these, and plain numbers would be constants.
       x = var :x, 300
       d = var :d, 7
       y = 0
@@ -91,6 +95,7 @@ class TestInstructionCounts < Minitest::Test
   # jumping over one of them.
   def test_a_comparison_is_not_straight
     program, emitted = counts do
+      # `var`: nothing writes it, and a plain number would be a constant.
       x = var :x, 3
       y = 0
       game_loop { y = 1 if x > 3 }
@@ -103,6 +108,7 @@ class TestInstructionCounts < Minitest::Test
   # there is nothing to jump to and the count is the whole story.
   def test_a_divide_the_build_settles_is_straight
     program, emitted = counts do
+      # `var`: nothing writes it, and a plain number would be a constant.
       x = var :x, 300
       y = 0
       game_loop { y = x / 100 }

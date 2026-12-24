@@ -27,7 +27,7 @@ class TestGBASetCellCost < Minitest::Test
       end
       tiles :set, images
       field = background :field, tiles: :set, map: Array.new(28) { Array.new(32) { 0 } }
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
         WRITES.times do |at|
@@ -74,7 +74,7 @@ class TestGBASetCellCost < Minitest::Test
       end
       tiles :set, images
       field = background :field, tiles: :set, map: Array.new(20) { Array.new(30) { 0 } }
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
         10.times { |at| field.set_tile at * 3, (at % 4) + 2, step - 3 + at }
@@ -99,7 +99,7 @@ class TestGBASetCellCost < Minitest::Test
         end
         tiles :set, images
         field = background :field, tiles: :set, map: Array.new(size) { Array.new(size) { 0 } }, held: held
-        step = var :step, 0
+        step = 0
         game_loop do
           step += 1
           6.times { |at| field.set_tile (at * 3) + 1, 4, step + at - 2 }

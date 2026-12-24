@@ -15,8 +15,8 @@ class TestGameLoopInRoutine < Minitest::Test
     builder.instance_eval do
       screen :bitmap, tear_free: true
       t = 0
-      dots = var :dots, 0
-      where = var :where, 0
+      dots = 0
+      where = 0
       func(:play_work) { dots += 0 }
       scene(:title) { draw_rect_at t * 2, 10, 2, 2, :red }
       scene(:play) { call :play_work }

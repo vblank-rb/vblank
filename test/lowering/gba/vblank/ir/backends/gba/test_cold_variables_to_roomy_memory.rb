@@ -25,7 +25,9 @@ class TestColdVariablesToRoomyMemory < Minitest::Test
     builder.instance_eval do
       screen :bitmap
       clear_screen :black
+      # `var`: a plain number does not build the same cartridge here.
       hot = var(:hot_total, 0)
+      # `var`: the names are made while the game is built.
       hots = Array.new(hot_count) { |index| var(:"hot_#{index}", 0) }
       cold = Array.new(cold_count) { |index| var(:"cold_#{index}", 0) }
       func(:rarely) { cold.each_index { |at| cold[at] += 1 } }

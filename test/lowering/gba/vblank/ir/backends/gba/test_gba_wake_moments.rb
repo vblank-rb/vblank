@@ -87,8 +87,8 @@ class TestGBAWakeMoments < Minitest::Test
       sfx = sound_effects :sfx, { hit: hit }
       timers.times { |at| timer :"clock#{at}", per_second: 10 + at }
       if hold
-        held = var(:held, 0)
-        spun = var(:spun, 0)
+        held = 0
+        spun = 0
         timer(:hold, per_second: hold_rate).on_tick do
           if held < holds
             held = held + 1
@@ -96,7 +96,8 @@ class TestGBAWakeMoments < Minitest::Test
           end
         end
       end
-      count = var(:count, 0)
+      count = 0
+      # `var`: nothing reads it, and a plain number nothing reads is left out of the game.
       work = var(:work, 0)
       game_loop do
         asked_on.each { |pass| sfx.play :hit, **stamp if count == pass }
@@ -402,8 +403,8 @@ class TestGBAWakeMoments < Minitest::Test
       sound_driver interrupts_per_second: Rational(16_777_216, 280_896)
       sfx = sound_effects :sfx, { hit: hit }
       music = songs :music, [tune]
-      count = var(:count, 0)
-      mode = var(:mode, 0)
+      count = 0
+      mode = 0
       scene(:title) { music.play 0 if count == 2 }
       scene(:play) { sfx.play :hit if count % 9 == 4 }
       game_loop do
@@ -427,7 +428,7 @@ class TestGBAWakeMoments < Minitest::Test
       sound_driver interrupts_per_second: Rational(16_777_216, 280_896)
       buzz = sample :buzz, pcm: Array.new(4096) { |n| ((n % 32) * 4) - 64 }, rate: 8192
       sfx = sound_effects :sfx, { hit: hit }
-      count = var(:count, 0)
+      count = 0
       game_loop do
         buzz.play(loop: true) if count == 1
         sfx.play :hit if count % 9 == 4
@@ -513,7 +514,8 @@ class TestGBAWakeMoments < Minitest::Test
       sound_driver interrupts_per_second: Rational(Console.cycles_a_second, FRAME), first_wake_at: first
       sfx = sound_effects :sfx, { hit: hit }
       timer :clock0, per_second: 10
-      count = var(:count, 0)
+      count = 0
+      # `var`: nothing reads it, and a plain number nothing reads is left out of the game.
       work = var(:work, 0)
       game_loop do
         asked_on.each { |pass| sfx.play :hit if count == pass }
@@ -569,7 +571,7 @@ class TestGBAWakeMoments < Minitest::Test
       image(:ship, "#" => :white) { (["########"] * 8).join("\n") }
       tiles :set, "#" => :bar
       water = background :water, tiles: :set, map: Array.new(20) { "#" * 30 }
-      pass = var(:pass, 0)
+      pass = 0
       water.scroll_each_row { |row| (row + pass) % 8 }
       ship = sprite(:ship, at: [40, 0])
       game_loop do
@@ -708,7 +710,7 @@ class TestGBAWakeMoments < Minitest::Test
         enable_sound
         sound_driver interrupts_per_second: once_a_frame_rate
         music = songs :music, [SoundMomentsGame.tune, SoundMomentsGame.tune]
-        count = var(:count, 0)
+        count = 0
         game_loop do
           music.play 0 if count == 2
           if count == 9
@@ -801,7 +803,7 @@ class TestGBAWakeMoments < Minitest::Test
       sound_driver interrupts_per_second: once_a_frame_rate
       sfx = sound_effects :sfx, { hit: hit }
       music = songs :music, [SoundMomentsGame.long_two_part_tune]
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0 if count == 2
         sfx.play :hit if count == 5
@@ -833,7 +835,7 @@ class TestGBAWakeMoments < Minitest::Test
         enable_sound
         sound_driver interrupts_per_second: rate
         music = songs :music, [SoundMomentsGame.tune]
-        count = var(:count, 0)
+        count = 0
         game_loop do
           music.play 0 if count == 2
           stop_music if count == 9
