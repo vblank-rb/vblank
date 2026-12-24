@@ -177,6 +177,16 @@ Each thing then also has a collision box (its x and y plus the picture's size), 
 `s.clamp_to_screen` work for each. `drawn_as` on a Struct with no `x` or `y` is refused. An Array
 made inside a `scene` belongs to the scene: its sprites show only while that scene is active.
 
+**Such an Array holds one kind of thing**, so keep an Array for each kind. A number or `nil` in it
+is refused. Two Structs, or a Struct and its subclass, can share one only where nothing tells them
+apart: the same members, picture and widths, and no method, constant or module of its own in one
+that the other lacks (each can have its own `initialize`). Where an Array holds two classes, a line
+that asks a thing its class is refused (`is_a?`, `class`, `case` with a class, `==` with another
+thing), so give the Struct a field for its kind.
+
+The build warns where the game makes a drawn thing and no Array draws it, and where an Array that
+holds one starts with `nil`, a number or a plain Struct.
+
 **An Array is drawn where the game makes it.** For `Array.new(capacity: 4)` that is the line of
 the `Array.new`. For `[...]`, or an Array from `map`, it is the line that makes the first of its
 things, so `drops = []` with a `drops << Drop.new(...)` further down stands at the `<<`. The things

@@ -268,6 +268,7 @@ module VBlank
       # Ruby works out every field whether or not anything reads it after, so a field nothing reads
       # is no number thrown away (Walk#unused_until_asked).
       def make_object(node, kind, fields)
+        @builder.note_thing_made_in_play(kind, place(node)) if kind < Struct && !DSL::StructSettings.drawing_of(kind).empty?
         site = making_site(node, kind)
         made = Kinds::Made.new(kind, fields, made_here: true, sites: [site].freeze)
         return place_in_room!(node, made) if @builder.room_class?(kind)
@@ -468,7 +469,9 @@ module VBlank
           refuse_argument_count!(node, name, arguments, 1)
           made.members? ? compare_members(node, made, arguments.first, :eql?) : same_object_or_refuse!(node, made, name, arguments.first)
         when :nil?, :! then false
-        when :class then made.kind
+        when :class
+          note_class_asked(node, made, "`class`")
+          made.kind
         when :itself then made
         when :frozen?
           refuse_not_built!(node, "`frozen?` on #{Kinds::Variable.kind_words(made.kind)} made as the game plays") unless made.kind <= Data
@@ -477,6 +480,7 @@ module VBlank
           refuse_argument_count!(node, name, arguments, 1)
           kind = arguments.first
           refuse_not_built!(node, "`#{name}` given #{kind.inspect}") unless kind.is_a?(Module)
+          note_class_asked(node, made, "`#{name}`")
           name == :instance_of? ? made.kind.equal?(kind) : made.kind <= kind || false
         when *IDENTITY_METHODS then refuse_identity!(node, made, name)
         else refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.kind_words(made.kind)} made as the game plays")
@@ -582,6 +586,8 @@ module VBlank
       # `==` of a Struct or Data, or +relation+ `eql?`: the same class, and each member so to the
       # other's.
       def compare_members(node, made, other, relation = :==)
+        # Only against another object does the answer turn on the class.
+        [made, other].each { |each| note_class_asked(node, each, "`#{relation}`") } if made?(other) || other.is_a?(Struct)
         kind = made_kind(made)
         return false unless made_kind(other).equal?(kind) && (made?(other) || other.is_a?(Struct) || other.is_a?(Data))
         return true if made.equal?(other)

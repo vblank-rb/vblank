@@ -22,6 +22,92 @@ module VBlank
     class DrawnArray
       attr_reader :array, :pool, :room, :written, :place, :kind
 
+      # What to do with the values that are no thing of the Array's Struct.
+      KEEP_APART = "Keep the other values in an Array of their own."
+
+      # Refuses +array+, of +kind+'s things drawn as sprites, where setup put anything else in it: a
+      # second kind would be shown with +kind+'s picture, and a number or nil is no thing to show.
+      def self.refuse_other_things!(array, kind, written, place)
+        other = array.reject { |item| interchangeable?(kind, item.class) }
+        return if other.empty?
+
+        item = other.first
+        case item
+        when Struct then refuse_second_kind!(place, written, kind, item.class)
+        when nil then refuse_other_value!(place, written, kind, "nil", "To take a thing out, use `delete_if`.")
+        when true, false then refuse_other_value!(place, written, kind, item.inspect)
+        when Numeric then refuse_other_value!(place, written, kind, "the number #{item}", "Keep the numbers in an Array of their own.")
+        else refuse_other_value!(place, written, kind, Kinds::Variable.class_words(item))
+        end
+      end
+
+      # May a thing of +other+ be held in an Array of +kind+'s things, shown with its picture and
+      # run with its code? Only where nothing tells the two apart: the same members, picture and
+      # widths, and no method, constant or module of a class's own that the other lacks. Each may
+      # have an `initialize` of its own, which runs before the thing is in the Array.
+      def self.interchangeable?(kind, other)
+        kind.equal?(other) || (other.is_a?(Class) && !!(other < Struct) && traits_of(kind) == traits_of(other))
+      end
+
+      # What tells the things of the Struct +kind+ from the things of another.
+      def self.traits_of(kind)
+        # What the library itself puts in front of a game's class is the same for each, and no
+        # trait of the game's.
+        below = kind.ancestors.take_while { |each| !each.equal?(Struct) } -
+                [DSL::StructSettings::MadeCopy, InitializeWatch::Wrapper]
+        [kind.members, DSL::StructSettings.drawing_of(kind), DSL::StructSettings.widths_of(kind),
+         own_methods(kind, below), own_constants(below), below.grep_v(Class)]
+      end
+
+      # Each method that the classes and modules of +below+ give +kind+, by name, to where it is
+      # written. The reader and writer that Ruby makes for each member of a Struct are not these,
+      # and nor is `initialize`.
+      def self.own_methods(kind, below)
+        names = below.flat_map { |each| each.instance_methods(false) + each.private_instance_methods(false) }.uniq
+        (names - %i[initialize initialize_copy]).each_with_object({}) do |name, found|
+          next unless kind.method_defined?(name) || kind.private_method_defined?(name)
+
+          method = kind.instance_method(name)
+          next if method.source_location.nil? && kind.members.include?(name.name.delete_suffix("=").to_sym)
+
+          found[name] = [method.owner, method.original_name]
+        end
+      end
+
+      # Each constant of the classes and modules of +below+, but the two that `drawn_as` and
+      # `narrow` set, which #traits_of compares by what they say.
+      def self.own_constants(below)
+        set_by_settings = [DSL::StructSettings::DRAWING_CONSTANT, DSL::StructSettings::WIDTHS_CONSTANT]
+        below.each_with_object({}) do |each, found|
+          (each.constants(false) - set_by_settings).each { |name| found[name] ||= each }
+        end
+      end
+      private_class_method :traits_of, :own_methods, :own_constants
+
+      # Refuses the Array +written+, of +kind+'s things drawn as sprites, that also holds things of
+      # the Struct +other+. +place+ is the line to name, nil where no line of the game names it.
+      def self.refuse_second_kind!(place, written, kind, other)
+        refuse_mixed!(place, written, kind, Kinds::Variable.kind_words(other),
+                      why: "An Array of things drawn as sprites holds one kind, and shows each with that Struct's picture.",
+                      fix: "To fix this, keep each kind in an Array of its own: one for #{kind.name} things and one for " \
+                           "#{other.name} things.")
+      end
+
+      # The same, where it also holds +holds+ (words for a value that has no picture); +apart+ says
+      # what to do with it.
+      def self.refuse_other_value!(place, written, kind, holds, apart = KEEP_APART)
+        refuse_mixed!(place, written, kind, holds, why: "Each thing in such an Array is shown as a sprite, with a picture.",
+                                                   fix: "To fix this, put only #{kind.name} things in it. #{apart}")
+      end
+
+      def self.refuse_mixed!(place, written, kind, holds, why:, fix:)
+        what = "The Array `#{written}` of #{kind.name} things drawn as sprites, which also holds #{holds},"
+        raise Refused.at(place, what, why: why, fix: fix) if place
+
+        raise Refused.new("#{what} cannot run on the console.\n#{why}\n#{fix}")
+      end
+      private_class_method :refuse_mixed!
+
       # +array+ is setup's Array of the Struct +kind+; +capacity+ how many things it holds at most,
       # +sized_by_setup+ where the game gave none and it is the number setup put in; +name+ the
       # pool's name; +settings+ what setup gave the Array (ArraySettings::Given).
@@ -37,7 +123,8 @@ module VBlank
         drawing = DSL::StructSettings.drawing_of(kind)
         layer = drawing[:layer]
         drawing = drawing.except(:layer)
-        @room = PoolRoom.new(builder, kind, place)
+        @room = PoolRoom.new(builder, kind, written, place)
+        array.each { |item| @room.note_class(item.class) }
         fields = @room.declared_fields
         widths = DSL::StructSettings.widths_of(kind).merge(@room.tag_widths)
         made = lambda do
@@ -122,15 +209,49 @@ module VBlank
       # The fields the builds before found hold fractions are kept as fractions
       # (Places::DrawnFractionKey), and those found to hold whole numbers beside fractions keep each
       # as given, with a byte beside it (Places::DrawnMixedFractionKey).
-      def initialize(builder, kind, place)
+      def initialize(builder, kind, written, place)
         @builder = builder
         @kind = kind
+        @written = written
         @place = place
+        @classes = [kind]
+        @class_asked = nil
         @fractions = builder.compiled_places.drawn_fractions(kind.name)
         @mixed = builder.compiled_places.drawn_mixed_fractions(kind.name)
         @holders = []
         @holder_count = 0
         @removed_room = nil
+      end
+
+      # The classes whose things the Array holds: +kind+, and any that nothing tells apart from it
+      # (DrawnArray.interchangeable?).
+      attr_reader :classes
+
+      # A thing of the class +held+ is in the Array, from setup or added as the game plays.
+      def note_class(held)
+        @classes |= [held]
+        refuse_class_question!
+      end
+
+      # The line at +place+ asks a thing of the Array its class, with +asked+, such as "`is_a?`".
+      def note_class_question(asked, place)
+        @class_asked ||= [asked, place]
+        refuse_class_question!
+      end
+
+      # Refuses a line that asks a thing its class where the Array holds two: the pool keeps each
+      # thing's fields, and not its class. Asked whichever comes first in the walk, the line or the
+      # second class.
+      private def refuse_class_question!
+        return if @classes.size < 2 || @class_asked.nil?
+
+        asked, place = @class_asked
+        first, second = @classes
+        raise Refused.at(place, "A line that asks the class of a thing, with #{asked}, in the Array `#{@written}`, " \
+                                "which holds #{first.name} things and #{second.name} things,",
+                         why: "The console keeps the fields of each thing of such an Array, and not its class.",
+                         fix: "To fix this, give the Struct a field for its kind, such as `kind`, set it as you " \
+                              "make each thing, and test that field.")
       end
 
       # The kind of number each field of the Struct holds. A field that keeps each number as given
@@ -595,6 +716,12 @@ module VBlank
 
       def pool_thing?(value) = value.is_a?(Kinds::Made) && value.in_room? && value.room.is_a?(PoolRoom)
 
+      # The line at +node+ asks +value+ its class with +asked+: refused where +value+ is a thing of
+      # a drawn Array that holds two classes (PoolRoom#note_class_question).
+      def note_class_asked(node, value, asked)
+        value.room.note_class_question(asked, place(node)) if pool_thing?(value)
+      end
+
       # +value+, a new object of the Array's Struct, added after the others as a new thing of the pool.
       def add_drawn(node, array, value)
         if array.sized_by_setup?
@@ -602,14 +729,33 @@ module VBlank
                            why: "The console keeps a fixed number of sprites for it, set aside before the game starts.",
                            fix: "To fix this, make it with `Array.new(capacity: 16)`, and add each thing with `<<`.")
         end
-        unless value.is_a?(Kinds::Made) && value.value? && value.fresh? && value.kind.equal?(array.kind)
+        unless value.is_a?(Kinds::Made) && value.value? && value.fresh? && DrawnArray.interchangeable?(array.kind, value.kind)
+          refuse_added_beside!(node, array, value)
           refuse_not_built!(node, "#{Kinds::Variable.class_words(value).sub(/\Aa/, 'A')} added to #{drawn_words(array)}, where it is not " \
                                   "a new #{array.kind.name} made on this line,")
         end
 
+        array.room.note_class(value.kind)
         values = array.room.accepted_fields(array.kind.members.to_h { |member| [member, settled(value.value_of(member), node)] }, place(node))
         array.pool.spawn_with(values, during_walk: array.walking? || @builder.building_callable_routine?)
         array
+      end
+
+      # Refuses +value+ where it is no thing of the Struct +array+ draws: another kind, a number
+      # or nil.
+      def refuse_added_beside!(node, array, value)
+        kind = value.is_a?(Kinds::Made) ? value.kind : nil
+        return if kind && DrawnArray.interchangeable?(array.kind, kind)
+
+        written = array.written
+        DrawnArray.refuse_second_kind!(place(node), written, array.kind, kind) if kind
+        holds = case value
+                when nil, true, false then value.inspect
+                when Numeric then "the number #{value}"
+                when DSL::Value then "a number"
+                else Kinds::Variable.class_words(value)
+                end
+        DrawnArray.refuse_other_value!(place(node), written, array.kind, holds)
       end
 
       # Walks `Pool#each` of +pool+ at +node+, as a game's own `each` of it is walked, and runs the

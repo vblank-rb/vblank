@@ -16,6 +16,12 @@ module VBlank
     # `drawn_as`, or in a constant above the game that the game only reads. To draw such a table,
     # copy its things: `STARTS.map(&:dup)`.
     #
+    # An Array of things drawn as sprites holds one kind of thing, so keep an Array for each kind.
+    # Two Structs, or a Struct and its subclass, share one only where nothing tells them apart: the
+    # same members, picture and widths, and no method, constant or module of its own in one that
+    # the other lacks. A line then cannot ask a thing its class: give the Struct a field for its
+    # kind. A thing that no such Array holds is not on the screen.
+    #
     # `ArrayOfThings` is only the name of this page. A game writes `Array.new(capacity: 30)`, and
     # never the name.
     #

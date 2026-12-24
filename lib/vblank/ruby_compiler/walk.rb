@@ -1054,7 +1054,7 @@ module VBlank
         found = Constants.read(name, place: place(node), nesting: @found.nesting, allow: @settings.allow,
                                      folders: [File.dirname(File.expand_path(@found.file)), @builder.game_folder].map { |folder| "#{folder}/" })
         @builder.made_arrays.note_constant(found, name) if found.instance_of?(Array)
-        @places.note_constant_array(found) if found.instance_of?(Array)
+        @places.note_constant_array(found, name, place(node)) if found.instance_of?(Array)
         note_constant_part(found, name)
         found
       end
@@ -1087,7 +1087,7 @@ module VBlank
           Constants.refuse_with_own_words!(found.name.to_sym, place(node))
         end
         @builder.made_arrays.note_constant(found, node.slice) if found.instance_of?(Array)
-        @places.note_constant_array(found) if found.instance_of?(Array)
+        @places.note_constant_array(found, node.slice, place(node)) if found.instance_of?(Array)
         @places.note_constant_part(found, owner, node.name) if Kinds::MadeVariable.keepable?(found) && owner.name
         found
       end
@@ -1847,6 +1847,7 @@ module VBlank
         # A pool's thing, as a draw order's block is handed one: its fields and its verbs
         # (DrawnArrayCalls::THING_VERBS).
         return Calls.apply(receiver, name, arguments, keywords) if pool_thing_verb?(receiver, name)
+        @places.note_array_used(receiver) if receiver.instance_of?(Array)
         if receiver.is_a?(ArrayRoom) || receiver.instance_of?(Array)
           answer = array_call(node, receiver, name, arguments, keywords)
           return answer unless answer.equal?(NOT_ANSWERED)

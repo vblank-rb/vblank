@@ -43,7 +43,10 @@ module VBlank
       # `capacity:`, or any call outside a build, is the NoMethodError Ruby gives.
       module ThingVerbs
         def blocked_by(background)
-          ArraySettings.change(self, :blocked_by) { |given| given.with(blocked_by: background) }
+          ArraySettings.change(self, :blocked_by) do |given|
+            DSL::Background.refuse_other_wall!(background)
+            given.with(blocked_by: background)
+          end
         end
 
         def put_in_layer(which, showing: nil)
@@ -80,8 +83,7 @@ module VBlank
 
       # Can +array+ come to be drawn: it holds things drawn as sprites, or nothing yet?
       def drawn_or_empty?(array)
-        first = array.first
-        array.empty? || (Struct === first && !DSL::StructSettings.drawing_of(first.class).empty?)
+        array.empty? || DSL::StructSettings.drawn_thing?(array.first)
       end
 
       # Ruby's own `new` of +kind+, with the settings among +keywords+ kept by the Array it makes.

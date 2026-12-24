@@ -49,6 +49,9 @@ module VBlank
         end
       end
 
+      # Is +thing+ one of a Struct `drawn_as` a picture?
+      def self.drawn_thing?(thing) = Struct === thing && !drawing_of(thing.class).empty?
+
       def self.note_made(thing)
         building = Builder::Session.builder
         building.note_thing_made(thing) if building.respond_to?(:note_thing_made)
@@ -94,6 +97,7 @@ module VBlank
       def drawing(owner, image, settings)
         refuse_drawn_data!(owner)
         refuse_unknown_drawing!(settings)
+        refuse_non_hash_facing!(settings[:facing])
         refuse_no_place!(owner) unless (%i[x y] - owner.members).empty?
         settings.merge(image.nil? ? {} : { image: image })
       end
@@ -172,6 +176,13 @@ module VBlank
         refuse_game_code!("`drawn_as` does not take a Data. A drawn thing moves and changes as the game " \
                                 "plays, and a Data never changes. To fix this, write `Struct.new` in place of " \
                                 "`Data.define`.")
+      end
+
+      def refuse_non_hash_facing!(facing)
+        return if facing.nil? || facing.is_a?(Hash)
+
+        refuse_game_code!("`drawn_as`'s `facing:` takes each direction and its picture, such as " \
+                                "`facing: { left: :fish_left }`, and it was given #{facing.inspect}.")
       end
 
       def refuse_no_place!(owner)

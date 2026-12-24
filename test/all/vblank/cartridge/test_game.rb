@@ -137,6 +137,7 @@ class TestGame < Minitest::Test
     g = VBlank.game("FROMSYMBOL", consoles: [game_console], &:halt)
 
     refute game_player.run(g.program).stopped_at_budget?, "the game is its one verb, and it ran"
+    assert g.build_rom(out: StringIO.new, err: StringIO.new), "and it builds a cartridge"
   end
 
   def test_build_rom_returns_a_written_cartridge

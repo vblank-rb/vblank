@@ -804,7 +804,9 @@ module VBlank
           when ArrayRoom, Walk::PlayedArray then Array
           when Walk::PlayedRange then Range
           when Kinds::State then Symbol
-          when Kinds::Made then value.kind
+          when Kinds::Made
+            note_class_asked(node, value, "`case` or `===`")
+            value.kind
           when DSL::Condition then return test_class_question(kind, value)
           when DSL::Value
             return test_class_question(kind, value) if value.boolean?

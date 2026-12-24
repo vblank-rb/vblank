@@ -38,6 +38,7 @@ module VBlank
       # build ends, however it ends: a part made after it finds no game being built.
       def initialize(block, options: Options.new, progress: Messages::Progress.silent, settings: {}, screen_as_asked: false)
         make = -> { Builder.new(options: options, progress: progress, settings: settings, screen_as_asked: screen_as_asked) }
+        @smaller_build = !options.features_built.nil? || !options.starts.empty? || !settings.empty?
         # A game on the plain Ruby compiler is built again from the start while a build finds a
         # place its per-frame code writes that the build did not know of (RubyCompiler.next_build),
         # or a once the game makes as it plays (RubyCompiler.build_onces_known). A game on today's
@@ -172,6 +173,7 @@ module VBlank
            IR::Guardrails::Checks::OnceMadeAsPlayed.new(onces_made_as_played),
            IR::Guardrails::Checks::ObjectRoomGuessed.new(guessed_object_rooms),
            IR::Guardrails::Checks::ArrayRoomGuessed.new(guessed_array_rooms),
+           IR::Guardrails::Checks::DrawnThingInNoArray.new(undrawn_things),
            IR::Guardrails::Checks::NoColourInField.new(colours_no_field_can_draw),
            IR::Guardrails::Checks::PlayedTextLarge.new(large_played_texts),
            IR::Guardrails::Checks::OutsideDataCopied.new(copied_outside_data),
@@ -196,6 +198,11 @@ module VBlank
       def dropped_syncs = @builder.dropped_syncs
 
       def handed_name_writes = @builder.handed_name_writes
+
+      # The Structs drawn as sprites that the game makes things of and does not draw
+      # (RubyCompiler::UndrawnThing). None for a smaller build than the whole game, which may leave
+      # out what draws them.
+      def undrawn_things = RubyCompiler.compiling?(@builder) && !@smaller_build ? @builder.undrawn_things : []
 
       # The onces of a game on the plain Ruby compiler that run as the game plays, each a
       # RubyCompiler::Once::Note, and none for a builder that is not on the compiler.

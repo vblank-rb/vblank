@@ -146,7 +146,17 @@ module VBlank
       def refuse_other_object!(node, room, value)
         return if room.holds_object?(value)
 
+        refuse_drawn_beside!(node, room, value, room.object_room.kind_words)
         refuse_not_built!(node, "An Array that holds #{room.object_room.kind_words}, then is given #{Kinds::Variable.class_words(value)},")
+      end
+
+      # Refuses +value+, a thing of a Struct drawn as sprites, added to +room+, an Array that holds
+      # +holds+ already: the Array would draw neither.
+      def refuse_drawn_beside!(node, room, value, holds)
+        kind = value.is_a?(Kinds::Made) ? value.kind : value.class
+        return if DSL::StructSettings.drawing_of(kind).empty?
+
+        DrawnArray.refuse_other_value!(place(node), room.written, kind, holds)
       end
 
       # +value+, an object, given to +room+, an Array of numbers or one that is empty: an empty Array of setup's holds
@@ -161,7 +171,10 @@ module VBlank
         raise Making::NeedsRoom.new(kind, @builder) unless drawn || @builder.room_class?(kind)
 
         held = room.kind ? "holds #{ArrayRoom::KINDS.fetch(room.kind)}" : "is empty to start with"
-        refuse_not_built!(node, "An Array that #{held}, then is given #{Kinds::Variable.class_words(value)},") unless object_learnt?(room)
+        unless object_learnt?(room)
+          refuse_drawn_beside!(node, room, value, room.or_nil? ? "nil" : ArrayRoom::KINDS.fetch(room.kind, "other values")) if room.kind
+          refuse_not_built!(node, "An Array that #{held}, then is given #{Kinds::Variable.class_words(value)},")
+        end
 
         @places.note_found(Places::ArrayKindKey.new(path: @places.path_of(room.array), kind: kind.name))
         room

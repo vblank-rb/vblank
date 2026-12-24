@@ -326,6 +326,7 @@ module VBlank
         @roots = []
         @root_names = {}.compare_by_identity
         @constant_arrays = {}.compare_by_identity
+        @used_arrays = {}.compare_by_identity
         @block_self_objects_cache = nil
         @block_selves = []
         @made = []
@@ -415,12 +416,51 @@ module VBlank
       end
       private :setup_arrays
 
-      # Does +array+, an Array setup made, hold things of a Struct that is `drawn_as` a picture?
-      def drawn_things_array?(array)
-        first = array.first
-        Struct === first && !DSL::StructSettings.drawing_of(first.class).empty?
-      end
+      # Does +array+, an Array setup made, hold things of a Struct that is `drawn_as` a picture? Its
+      # first item says: a row of a table such as `[3, Walker.new(8, 8)]` is no Array of things.
+      def drawn_things_array?(array) = DSL::StructSettings.drawn_thing?(array.first)
       private :drawn_things_array?
+
+      # The Structs some Array of the build draws things of.
+      def drawn_classes = @array_rooms.values.grep(DrawnArray).flat_map { |drawn| drawn.room.classes }.uniq
+
+      # The game's lines use the Array +array+, which setup made.
+      def note_array_used(array) = @used_arrays[array] = true
+
+      # The Arrays the game uses that hold a thing drawn as sprites after a first item that is nil,
+      # a number or a plain Struct, and so draw none of their things. A row of a table, an item of
+      # another Array, is not one. Each with its name, the first thing, and the line that read it
+      # where it is a constant's.
+      def misplaced_drawn_arrays
+        held = (setup_arrays + @constant_arrays.keys).uniq(&:__id__)
+        rows = {}.compare_by_identity
+        held.each { |outer| outer.each { |item| rows[item] = true if Array === item } } # rubocop:disable Style/CaseEquality -- any value
+        held.filter_map do |array|
+          next if rows.key?(array) || !(@used_arrays.key?(array) || @array_rooms.key?(array))
+
+          thing = thing_after_other_first(array) or next
+          written, line = @constant_arrays[array]
+          path = path_of(array)
+          [array, path ? written_place(path) : written, thing, line]
+        end
+      end
+
+      private def thing_after_other_first(array)
+        return if array.empty? || DSL::StructSettings.drawn_thing?(array.first)
+
+        first = array.first
+        return unless first.nil? || Numeric === first || Struct === first # rubocop:disable Style/CaseEquality -- any value
+
+        array.find { |item| DSL::StructSettings.drawn_thing?(item) }
+      end
+
+      # The constant Arrays of things drawn as sprites that the game's lines read and that no pool
+      # holds: each as the Struct, the constant's name and the line that read it.
+      def drawn_constant_arrays
+        @constant_arrays.filter_map do |array, (written, line)|
+          [array.first.class, written, line] if drawn_things_array?(array) && !@array_rooms.key?(array)
+        end
+      end
 
       # The first known ArrayKey whose path leads to +array+, or nil. While a walk runs, the objects the known paths
       # lead to are listed once and found by identity, since the walk asks it of every Array it
@@ -1274,6 +1314,7 @@ module VBlank
         pool = @builder.array_pools.pool_of(ArrayPools::Setup.new(path: path))
         return @array_rooms[array] = pool.setup_row(array, path, place) if pool
 
+        refuse_two_kinds_added!(path, place)
         drawn = drawn_kind_of(array, path)
         return @array_rooms[array] = drawn_array(array, drawn, path, place) if drawn
 
@@ -1311,8 +1352,36 @@ module VBlank
       def drawn_kind_of(array, path)
         learnt = array_kind_learnt(path)
         kind = learnt.is_a?(String) ? @builder.class_named(learnt) : array.find { |item| Kinds::MadeVariable.keepable?(item) }&.class
+        kind ||= drawn_classes_added(path).first
         kind && !DSL::StructSettings.drawing_of(kind).empty? ? kind : nil
       end
+
+      # Refuses the Array known by +path+ where the game's lines add things drawn as sprites to it,
+      # and things of another kind too: no kind is learnt, and the Array would draw nothing.
+      def refuse_two_kinds_added!(path, place)
+        kinds = @known.grep(ArrayKindKey).select { |key| key.path == path }.map(&:kind).uniq
+        return if kinds.size < 2
+
+        drawn = kinds.grep(String).map { |name| @builder.class_named(name) }
+                     .find { |each| !DSL::StructSettings.drawing_of(each).empty? } or return
+        other = kinds.find { |kind| !kind.is_a?(String) || !DrawnArray.interchangeable?(drawn, @builder.class_named(kind)) } or return
+        DrawnArray.refuse_second_kind!(place, written_place(path), drawn, @builder.class_named(other)) if other.is_a?(String)
+        DrawnArray.refuse_other_value!(place, written_place(path), drawn, ArrayRoom::KINDS.fetch(other, "other values"))
+      end
+
+      # The Structs that the game's lines add to the Array known by +path+, where every one is drawn
+      # as sprites and nothing tells them apart; otherwise none. By name, so each build chooses the
+      # same one.
+      def drawn_classes_added(path)
+        names = @known.grep(ArrayKindKey).select { |key| key.path == path }.map(&:kind).uniq
+        return [] unless names.all?(String)
+
+        kinds = names.sort.map { |name| @builder.class_named(name) }
+        return [] if kinds.empty? || kinds.any? { |each| DSL::StructSettings.drawing_of(each).empty? }
+
+        kinds.all? { |each| DrawnArray.interchangeable?(kinds.first, each) } ? kinds : []
+      end
+      private :drawn_classes_added
 
       # +array+, of +kind+'s things drawn as sprites, as the pool it is kept as (DrawnArray). It starts empty and is
       # given a room.
@@ -1326,6 +1395,7 @@ module VBlank
                            why: "The console keeps a fixed number of sprites for it, set aside before the game starts.",
                            fix: "To fix this, make it with `Array.new(capacity: 16)`, and add each thing with `<<`.")
         end
+        DrawnArray.refuse_other_things!(array, kind, written, place || @builder.array_sprite_place(array)&.made_at)
         refuse_shared_setup_things!(array, kind, written, place)
         refuse_things_made_before_game!(array, kind, written, place)
         if array.size > capacity
@@ -2318,7 +2388,7 @@ module VBlank
       end
 
       # The game read +array+ by the name of a constant, which holds it for as long as the game runs.
-      def note_constant_array(array) = @constant_arrays[array] = true
+      def note_constant_array(array, name, line) = @constant_arrays[array] ||= [name.to_s, line]
 
       # How many places setup's locals reach hold the Array at +path+: a local of the game block, a part's field, an item of
       # another Array, a Struct's member, a constant the game reads. An Array held in one place only has no other name by which anything can keep it.

@@ -733,9 +733,10 @@ module VBlank
       def self.refuse_other_wall!(given) # :nodoc:
         return if given.respond_to?(:solid_lookup)
 
-        raise ArgumentError, "`blocked_by` takes a background, whose solid tiles are the walls, and it was " \
-                             "given something else. To fix this, name the solid tiles with `solid:` on " \
-                             "`tiles`, and give their background, as in `hero.blocked_by ground`."
+        Refused.refuse_at_author_line!("`blocked_by` takes a background, whose solid tiles are the walls, and " \
+                                       "it was given something else. To fix this, name the solid tiles with " \
+                                       "`solid:` on `tiles`, and give their background, as in " \
+                                       "`hero.blocked_by ground`.")
       end
 
       # Where the walls are, as something a mover can ask rather than something it has to

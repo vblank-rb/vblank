@@ -131,9 +131,58 @@ module VBlank
         path.start_with?(VBlank::LIBRARY_FOLDER) && !RubyCompiler.library_game_line?(path, location.lineno)
       end
 
-      # Walks +name+ of +receiver+, a handle, as the game's code above the loop.
+      # Walks +name+ of +receiver+, a handle, as the game's code above the loop. The line of the
+      # game that calls it is the one a refusal in it names, and the one its statements are stamped
+      # with, as for a call inside the loop.
       def walk(receiver, name, arguments, keywords)
-        Builder::Session.builder.walk_library_method_in_setup(receiver, receiver.method(name).super_method, arguments, keywords)
+        builder = Builder::Session.builder
+        method = receiver.method(name).super_method
+        written_at = Messages::AuthorSource.author_source
+        refuse_unfit_arguments!(method, arguments, keywords, written_at)
+        builder.at_source(written_at) { builder.walk_library_method_in_setup(receiver, method, arguments, keywords) }
+      end
+
+      # Refuses a call of +method+ with a name it does not take, or with more or fewer +arguments+
+      # than it takes, naming +written_at+: the walk would name the library's own `def`.
+      def refuse_unfit_arguments!(method, arguments, keywords, written_at)
+        return unless written_at
+
+        refuse_unknown_names!(method, keywords, written_at)
+        refuse_unfit_count!(method, arguments, written_at)
+      end
+
+      private def refuse_unknown_names!(method, keywords, written_at)
+        parameters = method.parameters
+        return if keywords.empty? || parameters.any? { |kind, _name| kind == :keyrest }
+
+        unknown = keywords.keys - parameters.filter_map { |kind, name| name if %i[key keyreq].include?(kind) }
+        return if unknown.empty?
+
+        written = unknown.map { |name| "`#{name}:`" }.join(" and ")
+        refuse_call!(method, written_at, "does not take #{written}. To fix this, write the value alone, " \
+                                         "or leave it out if `#{method.name}` takes none.")
+      end
+
+      private def refuse_unfit_count!(method, arguments, written_at)
+        kinds = method.parameters.map(&:first)
+        least = kinds.count(:req)
+        most = least + kinds.count(:opt) unless kinds.include?(:rest)
+        return if arguments.size >= least && (most.nil? || arguments.size <= most)
+
+        taken = most == least ? count_words(least) : "#{least} or more arguments"
+        taken = "#{least} to #{most} arguments" if most && most != least
+        refuse_call!(method, written_at, "takes #{taken}, and it was given #{count_words(arguments.size)}. " \
+                                         "To fix this, give it what it takes.")
+      end
+
+      private def count_words(count)
+        return "no argument" if count.zero?
+
+        count == 1 ? "1 argument" : "#{count} arguments"
+      end
+
+      private def refuse_call!(method, written_at, problem)
+        raise Refused.new("#{Messages::AuthorSource.file_and_line(written_at)}: `#{method.name}` #{problem}")
       end
     end
   end

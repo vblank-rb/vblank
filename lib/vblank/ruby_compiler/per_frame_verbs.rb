@@ -1715,6 +1715,54 @@ module VBlank
                          fix: "To fix this, add a thing to it with `<<` in the game's code, or leave it out of `draw_in_order`.")
       end
 
+      # A thing of the Struct +kind+ that the game does not draw, made or read by the line +place+.
+      # +why+ is :alone for a thing no Array holds; :first_item for one in the Array +written+,
+      # whose first item +first+ says what it is; :constant for one the game loop reads from the
+      # constant Array +written+.
+      UndrawnThing = Data.define(:kind, :place, :why, :written, :first)
+
+      # A thing of the Struct +kind+, drawn as sprites, made as the game plays by the line +line+.
+      def note_thing_made_in_play(kind, line) = (@ruby_compiler_made_in_play ||= {})[kind] ||= line
+
+      # The things of Structs drawn as sprites that the game does not draw (UndrawnThing), for
+      # IR::Guardrails::Checks::DrawnThingInNoArray.
+      def undrawn_things = @ruby_compiler_undrawn_things || []
+
+      # Of each Struct that no Array draws: one for each Array that begins with something else, or
+      # one for the Struct. Where another Array draws it, a thing elsewhere is often a place to copy
+      # from (`wave = [3, Fish.new(40, 60)]`), and nothing here tells that from a mistake.
+      private def note_undrawn_things
+        drawn = @ruby_compiler_places.drawn_classes
+        first_items = misplaced_things.reject { |each| drawn.include?(each.kind) }
+        said = first_items.map(&:kind) | drawn
+        @ruby_compiler_undrawn_things = first_items.uniq { |each| [each.kind, each.written] } +
+                                        things_alone.reject { |each| said.include?(each.kind) }.uniq(&:kind)
+      end
+
+      private def misplaced_things
+        @ruby_compiler_places.misplaced_drawn_arrays.map do |array, written, thing, line|
+          first = array.first
+          words = case first
+                  when nil then "nil"
+                  when Numeric then "the number #{first}"
+                  else Kinds::Variable.kind_words(first.class)
+                  end
+          line = array_sprite_place(array)&.made_at || @ruby_compiler_thing_places&.[](thing)&.made_at || line
+          UndrawnThing.new(kind: thing.class, place: line, why: :first_item, written: written, first: words)
+        end
+      end
+
+      # The things kept by no Array: those setup made, those the game loop makes, and those of a
+      # constant Array it reads.
+      private def things_alone
+        alone = (@ruby_compiler_thing_places || {}).map { |thing, at| [thing.class, at.made_at] }
+        alone += (@ruby_compiler_made_in_play || {}).to_a
+        alone.map { |kind, line| UndrawnThing.new(kind: kind, place: line, why: :alone, written: nil, first: nil) } +
+          @ruby_compiler_places.drawn_constant_arrays.map do |kind, written, line|
+            UndrawnThing.new(kind: kind, place: line, why: :constant, written: written, first: nil)
+          end
+      end
+
       # The most rounds a loop of +count+ (a node) goes, or nil where its tree does not say.
       def most_rounds(count) = count.kind == :int ? count.value : number_below(count)&.pred
 
@@ -2894,7 +2942,11 @@ module VBlank
         walk_late_loop
         super(emitted, default_screen_mode, holding_back: holding_back) if RoomSearch.emit_full_room_code!(self, object_rooms)
         # The first call ends once every line of the game is walked.
-        @ruby_compiler_places.make_unmet_drawn_rooms(@ruby_compiler_sprite_places || {}) if holding_back
+        return unless holding_back
+
+        made = @ruby_compiler_sprite_places || {}
+        @ruby_compiler_places.make_unmet_drawn_rooms(made)
+        note_undrawn_things
       end
 
       def recorded_loop_gates = @ruby_compiler_places.loop_gates

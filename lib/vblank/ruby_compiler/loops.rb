@@ -770,6 +770,7 @@ module VBlank
 
         arguments, keywords = arguments(node)
         receiver = receiver_or_stop(node, settled(receiver, node), node.name)
+        @places.note_array_used(receiver) if receiver.instance_of?(Array)
         if %i[upto downto].include?(node.name) && Kinds.of(receiver) == :number
           arguments = arguments.map { |given| or_stop(given, "#{place(node)}: comparison of Integer with nil failed (ArgumentError)") }
         end
