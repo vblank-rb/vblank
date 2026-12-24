@@ -1,9 +1,43 @@
 # frozen_string_literal: true
 
+require "rbconfig"
+require "tmpdir"
+
 # A program running beside the test, for a test of what such a program shares with it: the
-# emulators' tests that a file can be removed while a program started meanwhile still runs.
+# emulators' tests that a file can be removed while a program started meanwhile still runs, and
+# the tests of code that can wait for ever, which only another process can give up on.
 module RunningChild
   RUBY_EXECUTABLE = RbConfig.ruby.freeze
+  LIBRARY_FOLDER = VBlank.root.join("lib").to_s.freeze
+
+  # Runs the Ruby +code+ in a process of its own, with this checkout's library, and hands back what
+  # it printed. One still running after +seconds+ is stopped and the test fails: a lock that is
+  # never got blocks its own process where a time limit inside it cannot reach.
+  private def ruby_within(seconds, code, *args, env: {})
+    Dir.mktmpdir do |dir|
+      printed = File.join(dir, "printed")
+      child = Process.spawn(env, RUBY_EXECUTABLE, "-I", LIBRARY_FOLDER, "-e", code, *args,
+                            out: printed, err: %i[child out])
+      status = status_within(child, seconds)
+      flunk "still running after #{seconds} seconds:\n#{File.read(printed)}" unless status
+
+      assert status.success?, File.read(printed)
+      File.read(printed)
+    end
+  end
+
+  # How +child+ ended, or nil where it was still running after +seconds+ and is now stopped.
+  private def status_within(child, seconds)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + seconds
+    until (ended = Process.wait2(child, Process::WNOHANG))
+      next sleep(0.02) if Process.clock_gettime(Process::CLOCK_MONOTONIC) <= deadline
+
+      Process.kill(:KILL, child)
+      Process.wait(child)
+      return nil
+    end
+    ended.last
+  end
 
   # A child that lives until its input closes, so it is certainly still running throughout the block.
   private def with_running_child

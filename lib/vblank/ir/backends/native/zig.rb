@@ -7,6 +7,7 @@ require "tmpdir"
 # Must load these two here, not lean on the library's front door: a game's Rakefile loads this
 # file alone to ask whether zig is installed (Testing::TestTask#refuse_native_run_without_zig!).
 require_relative "../../../root"    # VBlank.root, read as this file loads
+require_relative "../../../cartridge/file_lock" # The SDL folder's lock, taken the other way
 require_relative "../computer/error" # Computer::Error, what a missing or wrong zig raises
 
 module VBlank
@@ -155,6 +156,10 @@ module VBlank
           # nothing is being built in a folder while its files go. Clearing is skipped when
           # another build is running, and happens after a later one.
           #
+          # Going from one to the other lets go of the lock first (Cartridge::FileLock), so another
+          # build can be in the folder in between: each reads the record again once it holds the
+          # lock, and clearing takes the lock only where no build holds it.
+          #
           # The name of the folder carries a hash of the build file and the zig version, so a change
           # to either compiles SDL again into a new folder (#remove_unused_sdl_caches).
           def with_sdl_cache(target, most_bytes: SDL_CACHE_MOST_BYTES, &block)
@@ -186,11 +191,11 @@ module VBlank
           # under the exclusive lock first, by whichever build finds it so.
           def lock_sdl_cache_with_record(lock, kept, target, key, mode)
             loop do
-              lock.flock(mode)
+              Cartridge::FileLock.unlock_then_lock(lock, mode)
               record = File.join(kept, SDL_CACHE_RECORD)
               return if File.exist?(record)
 
-              lock.flock(File::LOCK_EX)
+              Cartridge::FileLock.unlock_then_lock(lock, File::LOCK_EX)
               compile_sdl_into(kept, record, target) unless File.exist?(record)
               remove_unused_sdl_caches(key)
             end
@@ -229,7 +234,7 @@ module VBlank
           # what is not on its record. +lock+ is let go of to be taken exclusively and not waited for.
           def clear_if_big(lock, kept, most_bytes)
             return if folder_bytes(kept) <= most_bytes
-            return unless lock.flock(File::LOCK_EX | File::LOCK_NB)
+            return unless Cartridge::FileLock.unlock_then_lock(lock, File::LOCK_EX | File::LOCK_NB)
 
             listed = File.readlines(File.join(kept, SDL_CACHE_RECORD), chomp: true)
             (cache_entries(kept) - listed).each { |entry| FileUtils.rm_rf(File.join(kept, entry)) }

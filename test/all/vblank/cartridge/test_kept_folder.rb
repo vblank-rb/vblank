@@ -4,10 +4,13 @@ require "test_helper"
 require "tmpdir"
 require "fileutils"
 require "json"
+require "running_child"
 
 # A cache folder a game asks for by name is kept tidy for free: its own place, limits a game or a
 # person may set, entries removed on use, and nothing removed from a folder VBlank did not make.
 class TestKeptFolder < Minitest::Test
+  include RunningChild
+
   KeptFolder = VBlank::Cartridge::KeptFolder
   DAY = 86_400
 
@@ -232,6 +235,20 @@ class TestKeptFolder < Minitest::Test
     threads.each(&:join)
 
     assert_equal 1, builds.size
+  end
+
+  # A build takes the entry's lock exclusively after looking with it shared. In a process of its
+  # own, stopped where the lock is never got.
+  def test_an_entry_is_built_and_then_found_by_a_process_of_its_own
+    code = <<~RUBY
+      require "vblank"
+
+      folder = VBlank::Cartridge::KeptFolder.for("things", entries: :folders, from: ARGV[0], env: {})
+      2.times { folder.entry("abc") { |into| puts "built"; File.write(File.join(into, "core"), "x") } }
+      puts "found"
+    RUBY
+
+    assert_equal "built\nfound\n", ruby_within(60, code, @game_file)
   end
 
   def test_an_entry_is_refused_in_a_folder_of_files

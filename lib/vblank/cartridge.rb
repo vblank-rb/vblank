@@ -27,6 +27,7 @@ require_relative "cartridge/evaluated_game"  # The one place a game's block beco
 require_relative "cartridge/build_request"   # What a console's build is handed once the game is checked
 require_relative "cartridge/advance_build"   # The Game Boy Advance's build, which lowers to ARM
 require_relative "cartridge/lowered_build"   # The Game Boy Color's and Super Nintendo's builds
+require_relative "cartridge/file_lock"      # A held lock, taken the other way
 require_relative "cartridge/cache_folder"   # The one folder a game's caches are kept in
 require_relative "cartridge/write_access"   # Whether this user can write at a place
 require_relative "cartridge/build_folder"   # The folder a build writes what a person opens in

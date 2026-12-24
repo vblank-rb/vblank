@@ -110,7 +110,8 @@ search path, never required),
 Windows where `chmod` does nothing to a folder, for the tests of a refusal to write),
 `sprite_box_fields.rb` (a sea with a moving hollow box sprite and a cell of rock, built for any console, for each console's test of a comparison's `ignoring_sprites:`),
 `ractor_workers.rb` (for a test that starts Ractor workers by hand: quiet about Ractors being experimental, and a worker's error raised as it was; and `while_swapped`, a library method stood in for by a test on the main Ractor while workers may call it),
-`running_child.rb` (a program running beside a test, for the tests that a file an emulator held can
+`running_child.rb` (a program running beside a test, for the tests of code that can wait for ever,
+and for the tests that a file an emulator held can
 be removed while that program runs),
 `compared_without_advance_emulator.rb` (two cartridges of a console that does not play in the Advance's emulator, compared in a child process where that emulator cannot load, for the Genesis's and the Super Nintendo's tests),
 `ps1_pass_work.rb` (a PlayStation game whose pass is a loop of work, and the turns of it, measured in the emulator as the test runs, that end every pass a given range of lines past the blank, for the profile's, the pad's and the checked run's tests of passes longer than a frame),

@@ -216,7 +216,7 @@ module VBlank
           lock.flock(File::LOCK_SH)
           next touch_entry(target) if File.directory?(target)
 
-          lock.flock(File::LOCK_EX)
+          FileLock.unlock_then_lock(lock, File::LOCK_EX)
           next touch_entry(target) if File.directory?(target)
 
           build_into_hidden_folder_and_rename(target, name.to_s) { |building| yield building }
