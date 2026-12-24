@@ -178,9 +178,16 @@ module VBlank
 
         unkept = kinds.find { |kind| !ArrayRoom::KINDS.key?(kind) }
         words = kinds.index(nil) ? Kinds::Variable.class_words(items.compact.find { |item| Kinds.of(item).nil? && !item.is_a?(Kinds::OrNil) }) : nil
-        words ||= unkept ? Kinds::Variable::KIND_WORDS.fetch(unkept, "values") : "whole numbers and fractions"
+        words ||= unkept ? Kinds::Variable::KIND_WORDS.fetch(unkept, "values") : mixed_kind_words(kinds)
         raise Refused.not_built_yet(place, "An Array that holds #{words}, in a place that holds several Arrays,")
       end
+
+      # What an Array holds whose items are of +kinds+, two or more of those a place can keep.
+      def self.mixed_kind_words(kinds)
+        *others, last = ArrayRoom::KINDS.values_at(*ArrayRoom::KINDS.keys.select { |kind| kinds.include?(kind) })
+        "#{others.join(", ")} and #{last}"
+      end
+      private_class_method :mixed_kind_words
 
       # A build that settles took no place for what it is not.
       def refuse_undecided!

@@ -5341,13 +5341,21 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # A name and a number cannot be kept in one Array that two places give, so the pair is refused.
   def test_a_pair_of_a_name_and_a_number_from_two_returns_is_refused
-    refused("return [:red, at] and [:blue, cell]", /in a place that holds several Arrays, cannot run on the console yet/) do
+    refused("return [:red, at] and [:blue, cell]", /holds whole numbers and Symbols, in a place that holds several Arrays/) do
       board = AnswerPairs.new
       n = c = d = 0
       game_loop do
         n += 1
         color, d = board.named(n % 4)
         c = color == :red ? 1 : 2
+      end
+    end
+    refused("three kinds in one Array", /holds whole numbers, fractions and Symbols, in a place that holds several Arrays/) do
+      board = AnswerPairs.new
+      n = d = 0
+      game_loop do
+        n += 1
+        d = board.three_kinds(n % 4)[2]
       end
     end
   end

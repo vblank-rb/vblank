@@ -954,6 +954,11 @@ class AnswerPairs
     [:blue, @cells[at]]
   end
 
+  def three_kinds(at)
+    return [:red, 1.5, at] if at > 2
+    [:blue, 2.5, at]
+  end
+
   def sized(at)
     return nil if at.zero?
     return [at] if at > 2
