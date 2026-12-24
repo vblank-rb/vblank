@@ -16,7 +16,11 @@ class TestDOSFlatScenery < Minitest::Test
   # 1100 tiles of 64 pixels are 70K by themselves, and the see-through ones of the second background come after them.
   TILES = 1100
 
-  private def program_of(&game) = VBlank.game("DOSGAME", consoles: %i[dos], variants: { dos: :none }, &game).program(console: :dos)
+  # These games are about the plain 32-bit build (their tiles are more than the 16-bit program
+  # makes), so they name it, whatever variant the run plays games as.
+  private def program_of(&game)
+    VBlank.game("DOSGAME", consoles: %i[dos], &game).program(console: :dos, variant: VBlank::Console::NO_VARIANT)
+  end
   private def checked(frames:, &game) = DOS::CheckedRun.new.run(program_of(&game), frames: frames)
 
   # Public, as the games call back through it.
