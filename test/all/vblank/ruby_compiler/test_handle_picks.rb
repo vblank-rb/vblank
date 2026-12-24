@@ -619,6 +619,24 @@ class TestHandlePicks < Minitest::Test
     end
   end
 
+  def test_an_array_written_out_in_the_line_read_at_a_place_the_game_works_out
+    agrees("[left, right][turn % 2].x += 2", reads: %i[turn lx rx], passes: 6) do
+      screen :tiled
+      image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      left = sprite :left_dot, image: :dot, at: [8, 16]
+      right = sprite :right_dot, image: :dot, at: [64, 16]
+      turn = 0
+      lx = 0
+      rx = 0
+      game_loop do
+        turn += 1
+        [left, right][turn % 2].x += 2
+        lx = left.x
+        rx = right.x
+      end
+    end
+  end
+
   # Ruby gives nil past the end, and nil has no `x`: the game stops, in Ruby's own words.
   def test_an_array_of_sprites_read_past_its_end_stops_the_game
     stops("bodies[turn].x past the end", /undefined method 'x' for nil/, passes: 4) do

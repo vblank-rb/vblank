@@ -566,6 +566,10 @@ module VBlank
       # How a message names the Array that the call at +node+ asks: as the line wrote it.
       def written_array(node) = (node.respond_to?(:receiver) && node.receiver ? node.receiver : node).slice.lines.first.strip
 
+      # What the game calls the Array the line at +node+ reads: its name, or, where it is written
+      # out in the line (`[hero, world][k]`), the line's own words.
+      def array_named(node) = written_array(node)[/\A[^\[.]+/] || written_array(node)
+
       # The kind of +array+'s items, nil aside, where a table holds them.
       def kind_in_table(node, array, use)
         items = array.compact

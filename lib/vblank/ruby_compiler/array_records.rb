@@ -81,7 +81,7 @@ module VBlank
       # Ruby gives nil past either end, which no place that holds a record can hold yet: the game stops, whether or not
       # it tests the answer for nil.
       def no_record_message(node, name)
-        "#{place(node)}: The Array `#{written_array(node)[/\A[^\[.]+/]}` has no such item, so `#{name}` gives nil in Ruby. The game " \
+        "#{place(node)}: The Array `#{array_named(node)}` has no such item, so `#{name}` gives nil in Ruby. The game " \
           "stops there. To fix this, compare the place with `size` before this line, or test the answer for nil."
       end
 

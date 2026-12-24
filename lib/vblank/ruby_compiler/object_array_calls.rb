@@ -22,7 +22,7 @@ module VBlank
       # know there is an item at +given+, the answer is one or nil, as Ruby's is, and a line that
       # uses nil as a handle stops the game.
       def read_handle_item(node, array, given, name)
-        table = HandleArrayTable.new(@builder, array, written: written_array(node)[/\A[^\[.]+/], place: place(node))
+        table = HandleArrayTable.new(@builder, array, written: array_named(node), place: place(node))
         return read_handle_or_nil(node, table, given) unless sure_place?(table, given)
 
         at = array_place(node, table, given) { no_object_message(node, table, name) } or return nil
@@ -58,7 +58,7 @@ module VBlank
         raise Making::NeedsRoom.new(kind, @builder) unless @builder.room_class?(kind)
 
         @builder.array_tables.note_read(array, place(node))
-        ObjectArrayTable.new(@builder, array, @builder.object_room_holding(array.first, place(node)), written: written_array(node)[/\A[^\[.]+/],
+        ObjectArrayTable.new(@builder, array, @builder.object_room_holding(array.first, place(node)), written: array_named(node),
                                                                                                       place: place(node))
       end
 
