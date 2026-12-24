@@ -99,7 +99,8 @@ module VBlank
         @reaped = true
         @io.close unless @io.closed?
         status = wait_for_helper(grace)
-        unless status
+        # Windows has no TERM (asking for it raises), so there the helper is killed outright.
+        unless status || Gem.win_platform?
           signal_helper(:TERM)
           status = wait_for_helper(TERM_SECONDS)
         end
