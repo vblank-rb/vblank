@@ -88,14 +88,19 @@ class TestWrittenGames < Minitest::Test
   end
 
   # A written game can hold an original's data, so it is its owner's alone.
-  def test_a_kept_game_and_its_folder_are_the_owners_alone
-    Dir.mktmpdir do |root|
-      slot = kept_slot(File.join(root, "written games"))
+  #
+  # Windows keeps who may open a file in access lists, not in a mode, so this and the other asks
+  # about a mode are made where files have one.
+  unless Gem.win_platform?
+    def test_a_kept_game_and_its_folder_are_the_owners_alone
+      Dir.mktmpdir do |root|
+        slot = kept_slot(File.join(root, "written games"))
 
-      assert_equal 0o700, File.stat(slot.folder).mode & 0o777
-      assert_equal 0o700, File.stat(File.dirname(slot.folder)).mode & 0o777
-      assert_equal 0o600, File.stat(slot.script_path).mode & 0o777
-      assert_equal 0o600, File.stat(slot.record_path).mode & 0o777
+        assert_equal 0o700, File.stat(slot.folder).mode & 0o777
+        assert_equal 0o700, File.stat(File.dirname(slot.folder)).mode & 0o777
+        assert_equal 0o600, File.stat(slot.script_path).mode & 0o777
+        assert_equal 0o600, File.stat(slot.record_path).mode & 0o777
+      end
     end
   end
 
@@ -183,16 +188,18 @@ class TestWrittenGames < Minitest::Test
   end
 
   # A kept game anyone else can write to is never played: it is built again.
-  def test_a_kept_game_others_can_write_to_is_not_current
-    Dir.mktmpdir do |root|
-      slot = kept_slot(root)
-      File.chmod(0o620, slot.script_path)
+  unless Gem.win_platform?
+    def test_a_kept_game_others_can_write_to_is_not_current
+      Dir.mktmpdir do |root|
+        slot = kept_slot(root)
+        File.chmod(0o620, slot.script_path)
 
-      refute slot.current?(console: :gba, settings: { shade: "2" }, library: LIBRARY_ONE)
-      File.chmod(0o600, slot.script_path)
-      File.chmod(0o770, slot.folder)
+        refute slot.current?(console: :gba, settings: { shade: "2" }, library: LIBRARY_ONE)
+        File.chmod(0o600, slot.script_path)
+        File.chmod(0o770, slot.folder)
 
-      refute slot.current?(console: :gba, settings: { shade: "2" }, library: LIBRARY_ONE)
+        refute slot.current?(console: :gba, settings: { shade: "2" }, library: LIBRARY_ONE)
+      end
     end
   end
 
@@ -308,7 +315,7 @@ class TestWrittenGames < Minitest::Test
       slot = kept_slot(File.join(root, "kept"))
 
       assert_path_exists File.join(root, "kept", VBlank::Cartridge::KeptFolder::MARKER)
-      assert_equal 0o700, File.stat(File.join(root, "kept")).mode & 0o777
+      assert_equal 0o700, File.stat(File.join(root, "kept")).mode & 0o777 unless Gem.win_platform?
       assert_path_exists slot.folder
     end
   end
