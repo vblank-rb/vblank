@@ -74,13 +74,14 @@ class TestPlainRubyAnswers < Minitest::Test
   def test_a_setup_number_set_again_inside_a_block_setup_runs
     agrees("speed += 1 inside 2.times above the loop", reads: %i[m s], passes: 3) do
       speed = 1
-      shown = var :shown, speed * 2
+      shown = speed * 2
       2.times { speed += 1 }
       m = s = 0
       game_loop do
         speed += 1
         m = speed
         s = shown
+        shown += 0 # a write, so that shown is a number the game keeps
       end
     end
   end

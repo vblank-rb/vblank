@@ -31,7 +31,7 @@ class TestApproachOnANumber < Minitest::Test
   def test_a_number_worked_out_while_building_wraps_in_32_bits_as_a_kept_number_does
     program = compiled_program do
       screen :bitmap
-      kept = var :kept, 2_000_000_000
+      kept = var :kept, 2_000_000_000 # var: a plain number is worked out while building, as `known` is below
       kept = kept.approach(-2_000_000_000, 2_000_000_000)
       game_loop do
         known = 2_000_000_000

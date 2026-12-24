@@ -184,7 +184,7 @@ class TestGameBlock < Minitest::Test
       },
       "instance_variable_get" => lambda {
         VBlank.game("PEEK", consoles: %i[gba]) do
-          score = var :score, 0
+          score = var :score, 0 # var: a handle, whose name the call would look into
           game_loop { score.instance_variable_get(:@name) }
         end
       }

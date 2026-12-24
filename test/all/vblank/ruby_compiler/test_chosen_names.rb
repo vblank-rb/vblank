@@ -146,11 +146,14 @@ class TestChosenNames < Minitest::Test
   def test_a_number_marked_unsaved_is_none_a_save_must_keep
     error = assert_raises(ArgumentError) do
       built_program(:compiled) do
-        hearts = var :hearts, 3
+        hearts = 3
         save_data(:file) { keep hearts }
         saves_keep_everything
         part = ChosenNamePart.new
-        game_loop { part.step }
+        game_loop do
+          part.step
+          hearts += 1 if pressed(:a) # a write, so that hearts is a number the game keeps
+        end
       end
     end
     assert_match(/part_kept/, error.message)
@@ -218,7 +221,7 @@ class TestChosenNames < Minitest::Test
     error = assert_raises(ArgumentError) do
       built_program(:compiled) do
         game_variables :scratch, saved: false
-        hearts = var :hearts, 3
+        hearts = 3
         save_data(:file) { keep hearts }
         saves_keep_everything
         @scratch = 0
@@ -226,6 +229,7 @@ class TestChosenNames < Minitest::Test
         game_loop do
           @scratch += 1
           @kept += 1
+          hearts += 1 if pressed(:a) # a write, so that hearts is a number the game keeps
         end
       end
     end

@@ -128,10 +128,13 @@ class TestPoolFieldWrites < Minitest::Test
   def test_a_fraction_the_game_works_out_written_to_a_field_plays_as_on_the_old_front_end
     assert_answers(3, { shown: 1.25 }) do
       shown = 0.0
-      step = var(:step, 0.5)
+      step = 0.5
       things = pool :thing, x: 0.0, capacity: 2
       things.spawn(x: 1.0)
-      game_loop { things.each { |thing| thing.x = step * 2.5; shown = thing.x } }
+      game_loop do
+        step += 0.5 if pressed(:a) # a write, so that step is a number the game keeps
+        things.each { |thing| thing.x = step * 2.5; shown = thing.x }
+      end
     end
   end
 

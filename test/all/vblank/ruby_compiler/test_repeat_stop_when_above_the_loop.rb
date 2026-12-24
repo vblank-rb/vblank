@@ -17,9 +17,12 @@ class TestRepeatStopWhenAboveTheLoop < Minitest::Test
     run = played do
       screen :bitmap
       total = 0
-      limit = var :limit, 3
+      limit = 3
       repeat(9, stop_when: total > limit) { total += 1 }
-      game_loop { halt }
+      game_loop do
+        limit += 1 if pressed(:a) # a write, so that limit is a number the game keeps
+        halt
+      end
     end
 
     assert_equal 4, run[:total], "the loop stops on the turn after the number passes the limit"
@@ -29,9 +32,12 @@ class TestRepeatStopWhenAboveTheLoop < Minitest::Test
     run = played do
       screen :bitmap
       total = 0
-      other = var :other, 100
+      other = 100
       repeat(9, stop_when: (total > 7) | (other < 0)) { total += 1 }
-      game_loop { halt }
+      game_loop do
+        other += 1 if pressed(:a) # a write, so that other is a number the game keeps
+        halt
+      end
     end
 
     assert_equal 8, run[:total]

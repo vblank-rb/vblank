@@ -267,7 +267,7 @@ class TestBlockSelves < Minitest::Test
     game = VBlank.game("SELVES", consoles: [game_console]) do
       screen :bitmap
       total = BlockSelfTotal.new
-      shown = var(:shown, 0)
+      shown = var(:shown, 0) # var: a part's field writes it, which would change only a copy of a plain number
       instance_exec(total, shown, &loop)
       func(:bonus) { total.n += 275 }
     end

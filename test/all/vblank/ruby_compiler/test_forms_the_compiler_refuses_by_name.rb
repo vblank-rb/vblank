@@ -29,7 +29,7 @@ class TestFormsTheCompilerRefusesByName < Minitest::Test
 
   def test_a_begin_end_while_with_a_jump_in_it_under_a_game_test
     refused("begin ... break ... end while", /`begin ... end while` with a jump in it/, on: :compiled) do
-      hp = var :hp, 3
+      hp = 3
       game_loop do
         begin
           break if hp == 0

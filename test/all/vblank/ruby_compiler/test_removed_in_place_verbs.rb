@@ -69,7 +69,7 @@ class TestRemovedInPlaceVerbs < Minitest::Test
     error = assert_raises(VBlank::RubyCompiler::Refused) do
       compiled_program do
         screen :bitmap
-        speed = var :speed, 3
+        speed = var :speed, 3 # var: these verbs were methods of a var's handle
         game_loop do
           change.call(speed)
           fill_rect speed, 0, 4, 4, :white

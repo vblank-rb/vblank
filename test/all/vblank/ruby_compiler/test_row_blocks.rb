@@ -38,7 +38,7 @@ class TestRowBlocks < Minitest::Test
   # Each pass goes four pixels toward the spot and holds there, on both axes.
   def test_rows_of_a_place_a_target_and_an_axis
     player = played_game(6, :compiled) do
-      camera = RowCamera.new(var(:cam_x, 5), var(:cam_y, 7), [0, 0], [50, 40])
+      camera = RowCamera.new(5, 7, [0, 0], [50, 40])
       cx = 0
       cy = 0
       game_loop do
@@ -55,10 +55,11 @@ class TestRowBlocks < Minitest::Test
   # A row holding a number the game keeps is taken apart into the block's names like any other row.
   def test_rows_of_two_with_a_kept_number
     player = played_game(3, :compiled) do
-      kept = var(:row_kept, 5)
+      kept = 5
       m = 0
       game_loop do
         [[kept, 3], [kept, 4]].each { |place, wanted| m += wanted + place }
+        kept += 1 if pressed(:a) # a write, so that kept is a number the game keeps
       end
     end
 
@@ -68,11 +69,12 @@ class TestRowBlocks < Minitest::Test
   # A row with a number the game keeps and a sum of its own, three names for three items.
   def test_rows_of_three_with_a_sum
     player = played_game(2, :compiled) do
-      kept = var(:row_kept, 5)
+      kept = 5
       aim = [30, 25]
       m = 0
       game_loop do
         [[kept, aim[0] - 10, 0], [kept, aim[1] - 6, 1]].each { |place, wanted, axis| m += (wanted * 10) + axis + place }
+        kept += 1 if pressed(:a) # a write, so that kept is a number the game keeps
       end
     end
 

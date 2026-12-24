@@ -9,9 +9,9 @@ class TestRangeOfGameNumbersInSetup < Minitest::Test
   def test_a_literal_range_with_a_game_number_end_builds
     game = VBlank.game("RANGEOK", consoles: [game_console]) do
       screen :bitmap
-      span = var :span, 3
+      span = var :span, 3 # var: a plain number is a constant above the loop, and the end must be a game number
       reach = 0..span
-      far = var :far, 0
+      far = 0
       game_loop do
         far = 1 if reach.is_a?(Range)
         halt

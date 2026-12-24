@@ -10,6 +10,7 @@ class TestWithIndexOfSlices < Minitest::Test
 
   def test_a_slice_is_walked_in_turn_with_its_place
     agrees("each_slice.with_index", reads: %i[total turns], passes: 6, on: COMPILER) do
+      # var: numbers the game keeps each by itself, which plain numbers nothing writes are not.
       many = Array.new(8) { |n| var :"slice_number_#{n}", n + 1 }
       pass = 0
       total = turns = 0

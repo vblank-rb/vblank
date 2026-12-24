@@ -73,7 +73,7 @@ class SetupSpritesByRepeat < VBlank::Scene
 
   def initialize
     @made = 0
-    @count = var(:count, 1)
+    @count = var(:count, 1) # var: a plain number is still a plain Integer here, and the loop is worked out while building
     repeat(@count) do |at|
       sprite :block, at: [8 + at * 16, 40]
     end

@@ -41,7 +41,7 @@ class TestVarCopies < Minitest::Test
         number
       end
       at = var :at, 4
-      seen = var :seen, 0
+      seen = 0
       game_loop { seen = next_after(at) }
     end
 
@@ -68,7 +68,7 @@ class TestVarCopies < Minitest::Test
   def test_a_local_given_a_new_number_leaves_the_variable
     player = played_game(2, :compiled) do
       h = var(:hp, 5)
-      seen = var(:seen, 0)
+      seen = 0
       game_loop do
         x = h
         x += 2

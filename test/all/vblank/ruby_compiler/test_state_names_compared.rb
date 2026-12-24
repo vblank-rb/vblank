@@ -158,13 +158,15 @@ class TestStateNamesCompared < Minitest::Test
   def test_two_named_places_compared_with_each_other
     old = compiled_answers(3) do
       m = 0
-      a = var(:a, :idle)
-      b = var(:b, :idle)
+      a = :idle
+      b = :idle
       guards = pool :guard, state: :idle, capacity: 2
       guards.spawn(state: :idle)
       game_loop do
         m += 1 if a == b
         m += 10 if a != :run
+        a = :run if pressed(:a) # a write, so that a is a number the game keeps
+        b = :run if pressed(:a) # a write, so that b is a number the game keeps
         guards.each do |g|
           m += 100 if g.state == :idle
           m += 1000 if g.state != :run

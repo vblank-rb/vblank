@@ -41,7 +41,7 @@ class TestListItemValues < Minitest::Test
   def test_a_tests_answer_into_a_slot_is_refused_naming_the_pick_that_works
     assert_refused("true or false", "? 1 : 0") do
       answers = list :answers, capacity: 4, full_of: 0
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         answers[1] = pass == 1
         pass += 1
@@ -59,7 +59,7 @@ class TestListItemValues < Minitest::Test
   def test_a_tests_answer_filling_a_list_is_refused
     assert_refused("true or false") do
       answers = list :answers, capacity: 4, full_of: 0
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         answers.fill(pass > 2)
         pass += 1
@@ -114,7 +114,7 @@ class TestListItemValues < Minitest::Test
 
   def test_a_ternary_into_a_field_picks_the_number_too
     run = played(frames: 3) do
-      holder = Holder.new(var(:held_x, 9))
+      holder = Holder.new(9)
       pass = 0
       game_loop do
         holder.x = pass == 1 ? 3 : 4
@@ -122,7 +122,7 @@ class TestListItemValues < Minitest::Test
       end
     end
 
-    assert_equal 4, run[:held_x]
+    assert_equal 4, run[:holder_x]
   end
 
   # A test with no else gives nil when false. Whether it is false is known only as the game

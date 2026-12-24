@@ -41,9 +41,12 @@ class TestPictureGroupsShow < Minitest::Test
       image(:blue_box, "#" => :blue) { Array.new(8) { "#" * 8 }.join("\n") }
       rooms = picture_groups :rooms, { 0 => %i[red_box], 1 => %i[blue_box] }, up_together: [[0, 1]]
       sprite :blue_box, at: [40, 40]
-      room = var :room, 1.5
+      room = 1.5
       rooms.show room
-      game_loop { rooms.show room }
+      game_loop do
+        rooms.show room
+        room += 0.5 if pressed(:a) # a write, so that room is a number the game keeps
+      end
     end
     b.finalize_program
 

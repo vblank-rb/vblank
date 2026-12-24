@@ -8,6 +8,7 @@ class TestSaveDataKeepingAWorkedOutNumberNamesItsLine < Minitest::Test
     error = assert_raises(ArgumentError) do
       VBlank.game("KEEPSUM", consoles: [game_console]) do
         screen :bitmap
+        # var: two plain numbers add up to a plain 4 up here, a mistake told in other words.
         hearts = var :hearts, 3
         coins = var :coins, 1
         save_data(:game) do

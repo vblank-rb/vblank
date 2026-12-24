@@ -48,7 +48,7 @@ class TestSpotlightShape < Minitest::Test
   def test_a_shape_that_changes_a_game_variable_is_refused
     error = assert_raises(ArgumentError) do
       lit_room do |light|
-        seen = var :seen, 0
+        seen = var :seen, 0 # var: a plain number that only the shape touches is not refused
         light.shape { |_row| seen += 1; 20 }
       end
     end
@@ -59,7 +59,7 @@ class TestSpotlightShape < Minitest::Test
   def test_a_shape_that_copies_into_a_game_variable_is_refused
     error = assert_raises(ArgumentError) do
       lit_room do |light|
-        kept = var :kept, 0
+        kept = var :kept, 0 # var: `copy_variable!` names it, and a plain number that nothing reads is not kept
         light.shape { |_row| copy_variable! :kept, :__spotlight_x; 20 }
       end
     end

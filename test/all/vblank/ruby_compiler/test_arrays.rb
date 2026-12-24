@@ -802,7 +802,7 @@ class TestCompiledArrays < Minitest::Test
   def test_an_item_setup_worked_out_names_a_number_the_game_works_out
     refused("items[axis] = table[n]", /An Array that holds a number the game works out, and that the game changes/, on: :compiled) do
       steps = table :worked_steps, [4, 5, 6], width: :half
-      n = var :worked_n, 1
+      n = var :worked_n, 1 # var: setup reads the table at it, where a plain number is a constant
       items = [1, 2]
       2.times { |axis| items[axis] = steps[n] }
       game_loop do

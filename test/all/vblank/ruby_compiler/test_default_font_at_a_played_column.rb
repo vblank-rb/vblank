@@ -137,7 +137,7 @@ class TestDefaultFontAtAPlayedColumn < Minitest::Test
       builder = VBlank::Builder.new
       builder.instance_eval do
         screen :tiled
-        left = var(:left, 40)
+        left = var(:left, 40) # var: no compiler runs this Builder, so a plain number is a constant
         draw_text "HI", left, 40, :white
       end
     end

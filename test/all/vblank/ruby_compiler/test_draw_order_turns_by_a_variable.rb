@@ -15,7 +15,7 @@ class TestDrawOrderTurnsByAVariable < Minitest::Test
       image(:two, "#" => :green) { block }
       red = sprite :one, at: [60, 60]
       green = sprite :two, at: [64, 60]
-      round = var :round, 0
+      round = var :round, 0 # var: `by:` above the loop reads a plain count as a constant
       draw_in_order red, green, take_turns: :first, by: round
       game_loop { round += 1 }
     end

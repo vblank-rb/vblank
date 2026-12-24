@@ -61,9 +61,12 @@ class TestChosenNameOfAHashField < Minitest::Test
     error = assert_raises(VBlank::DSL::Refused) do
       VBlank.game("CLASH", consoles: [game_console]) do
         screen :bitmap
-        var :tally_ratios_kill, 0
+        tally_ratios_kill = 0
         summary = FloorEndRatios.new
-        game_loop { summary.count(3) }
+        game_loop do
+          summary.count(3)
+          tally_ratios_kill += 1 if pressed(:a) # a write, so that tally_ratios_kill is a number the game keeps
+        end
       end.program(console: game_console)
     end
 
@@ -117,11 +120,14 @@ class TestChosenNameOfAHashField < Minitest::Test
   def test_a_hash_field_marked_unsaved_keeps_nothing_in_a_save
     built = VBlank.game("SCRATCH", consoles: [game_console]) do
       screen :bitmap
-      hearts = var :hearts, 3
+      hearts = 3
       save_data(:file) { keep hearts }
       saves_keep_everything
       room = FloorEndScratch.new
-      game_loop { room.count }
+      game_loop do
+        room.count
+        hearts += 1 if pressed(:a) # a write, so that hearts is a number the game keeps
+      end
     end
 
     assert_equal 2, game_player.run(built.program(console: game_console), frames: 2)[:room_scratch_kill]

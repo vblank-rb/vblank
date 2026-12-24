@@ -147,7 +147,7 @@ class TestLibraryWalkState < Minitest::Test
     game = VBlank.game("NODE", consoles: [game_console]) do
       uses LibraryWalkPacks::HandsOnNumberNode
       screen :bitmap
-      x = var :x, 0
+      x = var :x, 0 # var: the verb is handed the number's expression, which a plain number above the loop does not have
       check_node_of(x)
       game_loop { check_node_of(x) }
     end

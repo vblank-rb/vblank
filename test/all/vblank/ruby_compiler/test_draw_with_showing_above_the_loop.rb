@@ -16,7 +16,7 @@ class TestDrawWithShowingAboveTheLoop < Minitest::Test
       image :a, width: 8, height: 8, colors: :mine, places: Array.new(64, 1)
       tiles :set, "#" => :a
       world = background :world, tiles: :set, map: ["#"]
-      step = var :step, 1
+      step = var :step, 1 # var: a plain number that nothing writes is a constant, and the list would be picked while building
       world.draw_with({ mine: %i[mine other] }, showing: step)
       game_loop { wait_vblank }
     end
