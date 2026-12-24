@@ -2314,8 +2314,8 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  def test_a_changing_object_a_method_makes_in_a_scene_is_refused
-    refused("c = AnswerCounters.make in a scene", /`call\ :answer_made_unkept`\ names\ a\ scene,\ and\ a\ scene\ runs\ only\ from\ a\ dispatch\ that\ picks\ scenes/) do
+  def test_a_counter_a_method_makes_in_a_scene_is_new_each_pass
+    agrees("c = AnswerCounters.make in a scene", reads: %i[m], passes: 5) do
       m = 0
       scene(:answer_made_unkept) do
         c = AnswerCounters.make
@@ -2328,18 +2328,22 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # Handed back nil, `||=` keeps nothing, so Ruby runs the right side again on the next pass,
   # making a new counter each time.
-  def test_an_object_made_under_or_equals_handing_back_nil_is_refused
-    refused("@lost ||= shop.lost in a scene", /`call\ :answer_kept_nothing`\ names\ a\ scene,\ and\ a\ scene\ runs\ only\ from\ a\ dispatch\ that\ picks\ scenes/) do
+  def test_an_object_made_under_or_equals_that_hands_back_nil_is_made_each_pass
+    agrees("@lost ||= shop.lost in a scene", reads: %i[m], passes: 5) do
       shop = AnswerCounterShop.new(AnswerCounter.new)
-      scene(:answer_kept_nothing) { @lost ||= shop.lost }
+      m = 0
+      scene(:answer_kept_nothing) do
+        @lost ||= shop.lost
+        m += 1
+      end
       mode = :answer_kept_nothing
       game_loop { call mode }
     end
   end
 
   # Two lines keeping different parts in one name: which runs first decides what Ruby keeps.
-  def test_two_methods_kept_in_one_name_are_refused
-    refused("@either ||= AnswerCounters.make or shop.fresh", /`call\ :answer_kept_twice`\ names\ a\ scene,\ and\ a\ scene\ runs\ only\ from\ a\ dispatch\ that\ picks\ scenes/) do
+  def test_two_methods_kept_in_one_name_keep_the_one_that_ran_first
+    agrees("@either ||= AnswerCounters.make or shop.fresh", reads: %i[m], passes: 5) do
       shop = AnswerCounterShop.new(AnswerCounter.new)
       m = 0
       scene(:answer_kept_twice) do

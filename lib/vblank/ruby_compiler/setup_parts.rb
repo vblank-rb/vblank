@@ -46,6 +46,25 @@ module VBlank
         @seen = {}
       end
 
+      # The nodes that write a local, an instance variable or a constant.
+      WRITES = [Prism::LocalVariableWriteNode, Prism::LocalVariableTargetNode, Prism::LocalVariableOperatorWriteNode,
+                Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode, Prism::InstanceVariableWriteNode,
+                Prism::InstanceVariableTargetNode, Prism::InstanceVariableOperatorWriteNode,
+                Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode, Prism::ConstantWriteNode,
+                Prism::ConstantTargetNode, Prism::ConstantOperatorWriteNode, Prism::ConstantOrWriteNode,
+                Prism::ConstantAndWriteNode].freeze
+
+      # The nodes of the game block's tree, at any depth, that write +name+.
+      def writing_nodes(name)
+        found = []
+        waiting = [@block]
+        while (node = waiting.pop)
+          found << node if WRITES.include?(node.class) && node.name == name
+          waiting.concat(node.compact_child_nodes)
+        end
+        found
+      end
+
       # A number a local of the game block held, and where in the statements setup had recorded when
       # it was seen to hold it (Builder#statement_mark).
       Assigned = Data.define(:number, :mark)

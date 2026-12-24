@@ -111,6 +111,7 @@ module VBlank
       # rather than where `call` was written.
       #++
       def call(name, number: nil)
+        pick, name = name, name.value if name.is_a?(FixedPick)
         return call_by_name(name, number) if name.is_a?(DSL::Value)
         return call_one_of(name, number) if name.is_a?(Array)
         return call_from_hash(name, number) if name.is_a?(Hash)
@@ -120,8 +121,20 @@ module VBlank
                 "`call :#{name}` was given `number:`, but it calls one routine. `number:` picks one " \
                 "routine from a list. To pick one, give a list: `call [:#{name}, :other], number: ...`."
         end
-        record(Build.call(name))
+        node = Build.call(name)
+        answer = record(node)
+        dispatch_fixed_pick(node, [[0, name]], 0, pick, ScenePicker::NAME) if pick
+        answer
       end
+
+      # A name or a number that picks a routine and is fixed while the game is built, on a line
+      # that reads it from somewhere and does not write it out: `mode = :title` and then
+      # `call mode`, with no line yet that changes `mode`. The compiler hands `call` or a `case`
+      # one of these (RubyCompiler::FixedPicks). +value+ is the name or number. +keep+ notes the
+      # place it was read from as one the game keeps, and answers true where the next build will
+      # read a variable there; it is nil where the line read no place that can be one, such as a
+      # constant.
+      FixedPick = Data.define(:value, :keep)  # :nodoc:
 
       # Asks for a listing of the machine code of a routine, printed after the game is built.
       #
@@ -254,7 +267,7 @@ module VBlank
       # and a copy of the working-out made for it would be a second variable saying the same thing.
       # A `call` of a func stays a chain too: a routine named in a dispatch is taken for a scene.
       def scene_case?(subject, arms)
-        return false unless scene_subject?(subject)
+        return false unless subject.is_a?(FixedPick) || scene_subject?(subject)
 
         arms.all? { |values, name| values.all?(Integer) && declared_scene?(name) }
       end
@@ -272,7 +285,9 @@ module VBlank
       # share runs the first, as in Ruby.
       def emit_scene_case(subject, arms)
         clauses = arms.flat_map { |values, name| values.map { |value| [value, name] } }.uniq(&:first)
-        record(scene_case_node(subject.node.name, clauses, ScenePicker::CASE, Messages::AuthorSource.author_source))
+        source = Messages::AuthorSource.author_source
+        variable = subject.is_a?(FixedPick) ? fixed_pick_variable(subject.value, source) : subject.node.name
+        record(scene_case_node(variable, clauses, ScenePicker::CASE, source))
         nil
       end
 
@@ -375,10 +390,11 @@ module VBlank
       # dozen questions a pass. Keys from 0 up are read straight, so a Hash from 0 is the list.
       #++
       def call_from_hash(routines, number)
+        pick, number = number, number.value if number.is_a?(FixedPick)
         refuse_bad_routine_hash!(routines, number)
         refuse_hash_number_past_keys!(routines, number)
         fixed = DSL::Value.fixed_number(number)
-        return record(Build.call(routines.fetch(fixed))) if fixed
+        return call_fixed_key(routines, fixed, pick) if fixed
 
         ensure_var(number) unless number.is_a?(Symbol) # a name is looked up at finalize, once every variable is declared
         dispatch = HashDispatch.new(node: Build.call_one_of(routines.values, which: DSL::Value.node_for(number)),
@@ -390,6 +406,14 @@ module VBlank
 
         (@hash_dispatches ||= []) << dispatch
         nil
+      end
+
+      # A Hash whose number is fixed while the game is built calls the routine of that number.
+      def call_fixed_key(routines, key, pick)
+        node = Build.call(routines.fetch(key))
+        answer = record(node)
+        dispatch_fixed_pick(node, routines.to_a, key, pick, ScenePicker::HASH) if pick
+        answer
       end
 
       # A Hash given to `call` with a number the game works out, recorded as a placeholder
@@ -412,6 +436,126 @@ module VBlank
         @hash_dispatches = []
       end
 
+      # A `call` of one routine, recorded as +node+, whose name or number was a FixedPick (+pick+).
+      # +clauses+ is what it picks from (`[[number, name]]`) and +value+ the number picked. +picker+
+      # and +source+ are what the author wrote and where.
+      PickedCall = Data.define(:node, :clauses, :value, :pick, :picker, :source) do
+        def name = clauses.assoc(value).last
+      end
+
+      # Where the routine picked is a scene, the call is the dispatch that runs scenes, over a
+      # variable that holds the number. That waits until every dispatch outside a body is in the
+      # tree (#resolve_picked_calls!); a call recorded after that is resolved as its line runs.
+      def dispatch_fixed_pick(node, clauses, value, pick, picker)
+        picked = PickedCall.new(node: node, clauses: clauses, value: value, pick: pick, picker: picker,
+                                source: Messages::AuthorSource.author_source)
+        return swap_picked_call!(picked) if @picked_calls_resolved
+
+        (@picked_calls ||= []) << picked
+      end
+
+      # Every routine the game declared outside a routine's body is declared by now, and every other
+      # dispatch of the game loop has its scenes. Must run before the scene dispatches are read
+      # (#scan_scene_gates).
+      def resolve_picked_calls!
+        @picked_calls_resolved = true
+        (@picked_calls || []).each { |picked| swap_picked_call!(picked) }
+      end
+
+      # Where the place the pick was read from is now noted as one the game keeps, the call is
+      # left as it is: this build is refused at its end and thrown away, and the next one reads a
+      # variable there, as in a game that changes it. A call of a func, and one taken back out of
+      # the tree, are left alone.
+      def swap_picked_call!(picked)
+        return unless declared_scene?(picked.name)
+        return unless picked.node.parent&.children&.any? { |child| child.equal?(picked.node) }
+        return if picked.pick.keep&.call
+
+        refuse_funcs_beside_scenes!(picked.source, picked.clauses.map(&:last))
+        clauses = picked.picker == ScenePicker::NAME ? name_pick_clauses(picked.name) : picked.clauses
+        variable = fixed_pick_variable(picked.value, picked.source)
+        swap_node(picked.node, scene_case_node(variable, clauses, picked.picker, picked.source))
+        nil
+      end
+
+      # What `call mode` picks from where the name is fixed: +name+ as 0, and after it every other
+      # scene. As in a game that changes the name, a scene that is not picked is then hidden.
+      def name_pick_clauses(name)
+        others = @functions.keys.filter_map { |routine| routine.to_s[/\A_scene_(.+)/, 1]&.to_sym }
+        others.select! { |other| other != name && declared_scene?(other) }
+        [name, *others].each_with_index.map { |scene, number| [number, scene] }
+      end
+
+      # A variable of the builder's own that holds +value+ from the start of the game and that
+      # no line writes, for a scene picked by a name or a number that no variable of the game holds.
+      def fixed_pick_variable(value, source)
+        handle = at_source(source) { hidden_variable(:scene_pick) }
+        at_boot(Build.set(handle.node.name, Build.int(value)))
+        (@fixed_pick_variables ||= []) << handle.node.name
+        handle.node.name
+      end
+
+      # The variables that pick a scene and that no line of the game writes, by name. The plain
+      # Ruby compiler adds those it made for a FixedPick (RubyCompiler::FixedPicks::Building).
+      def fixed_pick_variables = @fixed_pick_variables || []
+
+      # Where no line of the game picks a scene, a `case` that misses is the line meant to, and the
+      # game would show no scene at all. Beside another line that picks, it is a `case` a game
+      # leaves switched off. Refused at the end of the build and not on its line: a later line may
+      # change the value, and the next build then reads a variable there.
+      def refuse_missed_case!
+        message = @missed_cases&.compact&.first or return
+        raise ArgumentError, message if scene_picks.empty?
+      end
+
+      # Does a scene that no line picks hide its sprites and its text? So a game with a fixed pick
+      # or a `case` that misses, which names scenes by lines that pick nothing.
+      def hides_unpicked_scenes? = !@missed_cases.nil? || fixed_pick_variables.any?
+
+      # The dispatches of scenes the game holds.
+      def scene_picks
+        @program.walk.select { |node| node.kind == :case && node.clauses.any? { |_, target| target.to_s.start_with?("_scene_") } }
+      end
+
+      # A scene picked by a fixed name or number must be picked by the game's one line that picks a
+      # scene. What a scene shows is held to one variable (#scan_scene_gates), and a second line
+      # would run its scene with what it shows held to another's. Must run before
+      # #refuse_scene_picked_in_routine!, whose fix would only meet this one.
+      def refuse_fixed_pick_beside_another_pick!
+        picks = scene_picks
+        return if picks.size < 2
+
+        unchanged = fixed_pick_variables
+        fixed = picks.find { |node| unchanged.include?(node.var) } or return
+        raise ArgumentError, second_pick_message(fixed, picks.find { |node| !node.equal?(fixed) })
+      end
+
+      def second_pick_message(first, second)
+        here, there = [first, second].map { |node| pick_line(node) }
+        picked = if there == here
+                   "The line at #{here} picks more than one scene."
+                 else
+                   "The line at #{here} picks a scene, and so does the line at #{there}."
+                 end
+
+        "#{picked} A game shows one scene at a time. To fix this, keep the scene's name in one variable that " \
+          "each side sets, such as `mode = :title`, and write `call mode` one time. Put what is drawn over " \
+          "every scene in a `func`."
+      end
+
+      # The game's line that made the dispatch +node+, as `game.rb:11`.
+      def pick_line(node)
+        line = (@pick_lines || {})[node] || (@scene_case_sources || {})[node]&.first
+        File.basename(line.to_s)
+      end
+
+      # Notes the line of a dispatch that #scene_case_node did not make: a `call` of a name that can
+      # be a scene or a func.
+      def note_pick_line(node, line)
+        (@pick_lines ||= {}.compare_by_identity)[node] = line
+        node
+      end
+
       # A placeholder taken back out of the tree after it was recorded (a test worked out again
       # by a game `while`, its first working out dropped) is left alone.
       def resolve_hash_dispatch!(dispatch)
@@ -423,7 +567,7 @@ module VBlank
         replacement = if scenes.empty?
                         hash_table_call(dispatch, handle)
                       else
-                        hash_scene_case(dispatch, handle, names.select { |name| @functions.key?(name) })
+                        hash_scene_case(dispatch, handle)
                       end
         swap_node(dispatch.node, replacement)
         nil
@@ -451,14 +595,20 @@ module VBlank
       # declared as that body is built, after this. A name that never comes to be a scene is
       # refused when the targets are checked (#check_target_defined!). +funcs+ are the names
       # that are funcs.
-      def hash_scene_case(dispatch, handle, funcs)
-        unless funcs.empty?
-          raise ArgumentError, "The Hash given to `call`#{dispatch.where} names scenes and other routines together. " \
-                               ":#{funcs.first} is a func. A Hash picks scenes only, or other routines only. To " \
-                               "fix this, give the scenes a Hash of their own."
-        end
+      def hash_scene_case(dispatch, handle)
+        refuse_funcs_beside_scenes!(dispatch.source, dispatch.routines.values)
         refuse_scene_number!(dispatch, handle)
         scene_case_node(handle.node.name, dispatch.routines.to_a, ScenePicker::HASH, dispatch.source)
+      end
+
+      # A Hash picks scenes only, or other routines only: one of +names+ that is a func is refused.
+      def refuse_funcs_beside_scenes!(source, names)
+        func = names.find { |name| @functions.key?(name) } or return
+        where = source ? " at #{source}" : ""
+
+        raise ArgumentError, "The Hash given to `call`#{where} names scenes and other routines together. " \
+                             ":#{func} is a func. A Hash picks scenes only, or other routines only. To " \
+                             "fix this, give the scenes a Hash of their own."
       end
 
       # The number that picks a scene is read by everything that asks which scene is up, so it
@@ -632,6 +782,9 @@ module VBlank
       # a missing target surfaces as a clear error at build time. Walking the whole
       # tree (not just statement children) reaches targets nested in else-branches.
       def verify_targets_defined!
+        refuse_fixed_pick_beside_another_pick!
+        refuse_missed_case!
+
         refuse_scene_picked_in_routine!
         @program.walk { |node| node.callees.each { |target| check_target_defined!(target) } }
         refuse_unpicked_scene_setups!
@@ -696,11 +849,10 @@ module VBlank
 
       # `call :title` where :title is a scene, outside a dispatch that picks scenes (#scene_case?).
       def scene_called_by_name_message(name)
-        "`call :#{name}` names a scene, and a scene runs only from a dispatch that picks scenes. " \
-          "To fix this, put the call in a `case` on a game variable, after the `scene :#{name}` line: " \
-          "`case state`, then `when 0 then call :#{name}`. A name is a game variable when game code changes " \
-          "it, such as `state = 1` in a scene. Each `when` must be a whole number, and each must call one " \
-          "scene. Or keep the scene's name in a variable, `mode = :#{name}`, and write `call mode`."
+        "`call :#{name}` names a scene, and a scene runs only from a dispatch that picks scenes. To fix this, " \
+          "keep the name in a variable, such as `mode = :#{name}`, and write `call mode`. Or put the call in a " \
+          "`case` after the `scene :#{name}` line: `case state`, then `when 0 then call :#{name}`. Each `when` " \
+          "must call one scene and do nothing else."
       end
     end
   end

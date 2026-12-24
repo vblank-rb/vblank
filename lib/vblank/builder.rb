@@ -781,6 +781,7 @@ module VBlank
       refuse_library_tests_taken_as_true!
       resolve_hash_dispatches! # a Hash given to `call` is a scene dispatch or a call by number
       convert_scene_name_dispatches # `call mode` over scene names is a scene dispatch over them
+      resolve_picked_calls! # ...and so is a `call` of a scene by a name no line of the game changes
       @scene_gates = recorded_loop_gates.merge(scan_scene_gates) # which state value each scene is shown for (from the scene dispatch)
       fill_in_scene_gates! # ...which what a scene's `initialize` declared is held to
 
@@ -2536,6 +2537,7 @@ module VBlank
     def body_of_unpicked_scene? = !@scene_laid_out.nil? && @current_scene_gate.nil?
 
     def gated_by_scene(active_node)
+      return Build.int(0) if body_of_unpicked_scene? && hides_unpicked_scenes?
       return active_node unless @current_scene_gate
 
       Build.binop(:*, active_node, scene_up(@current_scene_gate))

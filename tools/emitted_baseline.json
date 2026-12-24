@@ -154,11 +154,11 @@
       "data": 555
     },
     "hero": {
-      "code": 83520,
+      "code": 83484,
       "data": 0
     },
     "hero@snes": {
-      "code": 52570,
+      "code": 52526,
       "data": 13831
     },
     "jukebox": {
@@ -234,7 +234,7 @@
       "data": 7330
     },
     "panorama": {
-      "code": 130172,
+      "code": 130032,
       "data": 0
     },
     "parallax": {

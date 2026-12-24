@@ -13,6 +13,42 @@ end
 class TestSceneNames < Minitest::Test
   include RubyAnswers
 
+  FIRST_SCENE = :title
+
+  # No line changes what picks here yet. The scene still runs on every pass, as in Ruby.
+  def test_a_name_no_line_changes_picks_its_scene
+    agrees("call mode, never set again", reads: %i[m], passes: 4, on: COMPILER) do
+      mode = :title
+      m = 0
+      scene(:title) { m += 1 }
+      scene(:play) { m += 10 }
+      game_loop { call mode }
+    end
+  end
+
+  def test_a_number_no_line_changes_picks_its_scene
+    agrees("case state, never set again", reads: %i[m], passes: 4, on: COMPILER) do
+      state = 1
+      m = 0
+      scene(:title) { m += 1 }
+      scene(:play) { m += 10 }
+      game_loop do
+        case state
+        when 0 then call :title
+        when 1 then call :play
+        end
+      end
+    end
+  end
+
+  def test_a_constant_name_picks_its_scene
+    agrees("call FIRST_SCENE", reads: %i[m], passes: 4, on: COMPILER) do
+      m = 0
+      scene(:title) { m += 1 }
+      game_loop { call TestSceneNames::FIRST_SCENE }
+    end
+  end
+
   def test_a_case_of_symbols_picks_scenes
     agrees("case mode when :one then call :title", reads: %i[m], passes: 10, on: COMPILER) do
       mode = :one

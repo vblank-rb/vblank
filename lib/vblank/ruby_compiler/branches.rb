@@ -434,14 +434,59 @@ module VBlank
       # Does the `case` at +node+ pick scenes by +subject+, a number: each `when` whole numbers, or constants of
       # them, and one `call` of a scene? Recorded as the one dispatch that runs scenes, where it does.
       def scenes_picked?(node, subject)
-        return false unless node.else_clause&.statements.nil? && subject.is_a?(Order::Taken) && node.conditions.all? { |clause| scene_clause?(clause) }
+        return false unless node.else_clause&.statements.nil? && node.conditions.all? { |clause| scene_clause?(clause) }
+        return fixed_scenes_picked?(node, subject) if subject.is_a?(Integer) || subject.is_a?(Symbol)
+        return false unless subject.is_a?(Order::Taken)
 
         # The subject itself, never a copy of it: nothing is recorded between where it was read and this dispatch, so
         # no copy is ever needed for the answer, and the scene's pictures are shown by the game's own variable
         # as the pass leaves it. A copy made at the start of the pass would show the scene the pass began in.
         picked = subject.value
         arms = node.conditions.map { |clause| [clause.conditions.map { |each| scene_number(each, picked) }, called_name(clause)] }
-        return false unless @builder.record_scene_dispatch(picked.is_a?(Kinds::State) ? picked.handle : picked, arms)
+        record_scenes_picked(node, picked.is_a?(Kinds::State) ? picked.handle : picked, arms)
+      end
+
+      # The same, where what picks is fixed while the game builds (`state = 0`, and no line that
+      # changes it): Ruby runs the scene the `when` names, so the dispatch is recorded too, over a
+      # variable (FixedPicks). A value the line writes out (`case 0`) stays the chain of tests, as
+      # does a `case` none of whose `when` holds the value: it runs nothing (#note_case_miss).
+      def fixed_scenes_picked?(node, subject)
+        return false if [Prism::IntegerNode, Prism::SymbolNode].any? { |kind| node.predicate.is_a?(kind) }
+
+        picked = node.conditions.map { |clause| [clause.conditions.map { |each| value(each) }, called_name(clause)] }
+        values = picked.flat_map(&:first)
+        return false unless values.all? { |each| each.instance_of?(subject.class) }
+        return false unless picked.all? { |_, name| @builder.scene_named?(name) }
+
+        return note_case_miss(node, subject, values) unless values.include?(subject)
+
+        pick = fixed_pick(node.predicate, scene_case_number(node, subject))
+        # Noted as a place the game keeps: this build is refused at its end, and the next one reads
+        # a variable there.
+        return false if pick.keep&.call
+
+        arms = picked.map { |given, name| [given.map { |each| scene_case_number(node, each) }, name] }
+        record_scenes_picked(node, pick, arms)
+      end
+
+      # Tells the builder that no `when` of the `case` at +node+ holds +subject+, with the words
+      # that refuse it where the value is written out (Builder::Scenes#refuse_missed_case!).
+      # Answers false: the `case` is no dispatch.
+      def note_case_miss(node, subject, values)
+        if set_from_literals?(node.predicate)
+          message = "#{place(node)}: `case #{node.predicate.slice}` is given #{subject.inspect}, and no `when` has " \
+                    "#{subject.inspect}. Its `when` values are #{values.uniq.map(&:inspect).join(', ')}. To fix this, " \
+                    "give one of those values."
+        end
+        @builder.note_missed_case(message)
+        false
+      end
+
+      # The number that picks a scene for +given+, a whole number or a Symbol.
+      def scene_case_number(node, given) = given.is_a?(Symbol) ? @builder.state_number(given, place(node)) : given
+
+      def record_scenes_picked(node, subject, arms)
+        return false unless @builder.record_scene_dispatch(subject, arms)
 
         arms.each { |_, name| @builder.note_routine_call(@routine, [name], live_locals?, place(node)) }
         forget_known_fields!
@@ -475,12 +520,16 @@ module VBlank
         fault = scene_case_fault(node, subject, wanted)
         raise Refused, scene_case_message(node, fault) if fault
 
-        @builder.note_scene_case_fault(scene_case_message(node, scene_subject_fault(subject)))
+        given = subject.is_a?(Order::Taken) ? subject.value : subject
+        # A fixed number or name is nothing wrong in itself: where no `when` holds it, nothing runs.
+        return if given.is_a?(Integer) || given.is_a?(Symbol)
+
+        @builder.note_scene_case_fault(scene_case_message(node, scene_subject_fault(given)))
       end
 
       def scene_case_message(node, fault)
-        "#{place(node)}: This `case` cannot run a scene, because #{fault}. A `case` that runs scenes picks by one whole number or Symbol that the " \
-          "game changes. Each `when` is whole numbers or Symbols, and each side is one `call` of a scene. To fix this, write the `case` that way, and " \
+        "#{place(node)}: This `case` cannot run a scene, because #{fault}. A `case` that runs scenes picks by one whole number or Symbol. " \
+          "Each `when` is whole numbers or Symbols, and each side is one `call` of a scene. To fix this, write the `case` that way, and " \
           "put any other code before or after it."
       end
 
@@ -514,12 +563,11 @@ module VBlank
         "`call :#{name}` on the `when #{written}` side calls no scene" unless @builder.scene_named?(name)
       end
 
-      def scene_subject_fault(subject)
-        given = subject.is_a?(Order::Taken) ? subject.value : subject
+      # Why +given+, what a `case` picks by, picks no scene.
+      def scene_subject_fault(given)
         kind = Kinds.of(given)
         return "the number it picks by can be nil" if or_nil?(given)
         return "it picks by #{Kinds::Variable::KIND_WORDS.fetch(kind) { Kinds::Variable.class_words(given) }}" unless %i[number state].include?(kind)
-        return "the number it picks by never changes" unless played?(given)
 
         "the number it picks by is worked out, and not one that the game keeps"
       end

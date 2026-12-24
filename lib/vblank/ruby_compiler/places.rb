@@ -39,6 +39,8 @@ module VBlank
       # (`:x`), keyed by the path setup's locals reach the object by: the same from one build of
       # the game to the next, though each build makes its objects again.
       FieldKey = Data.define(:path, :name)
+      # The place +place+ picks a scene (FixedPicks), and is a variable from the next build on.
+      FixedPickKey = Data.define(:place)
 
       # An Array setup made whose items per-frame code changes, by its path as a field's object is;
       # one whose size it changes too; and the kind of number the game was found to give an Array that
@@ -468,6 +470,18 @@ module VBlank
       def known?(key) = @known.include?(key)
 
       def note_found(key) = @written << key
+
+      # The place +key+ picks a scene and no line walked so far writes it (FixedPicks).
+      def note_fixed_pick(key)
+        note_found(key)
+        note_found(FixedPickKey.new(place: key))
+      end
+
+      # The variables of the places #note_fixed_pick noted that no line of this build wrote, by
+      # name. Asked once every line is walked.
+      def unwritten_picked_variables
+        known_of(FixedPickKey).filter_map { |noted| @variables[noted.place]&.handle&.name unless @written.include?(noted.place) }
+      end
 
       # What the builds before found of the kind +kind+, a class of key.
       def known_of(kind) = (@known_of ||= {})[kind] ||= @known.grep(kind)
@@ -1134,6 +1148,10 @@ module VBlank
         @write_lines ||= known_of(WriteLineKey).to_h { |key| [[key.path, key.name], key] }
         @write_lines[[path, name]]
       end
+
+      # The key of +object+'s field +name+, for a place noted as one the game keeps before any line
+      # writes it (FixedPicks), or nil where no local of setup reaches the object.
+      def field_key_reached(object, name, place) = path_of(object) && field_key(object, name, place)
 
       # The variable a write of +object+'s field +name+ goes into. +first_answer_method+ is
       # WriteLineKey's.

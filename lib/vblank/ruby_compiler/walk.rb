@@ -52,6 +52,7 @@ module VBlank
       include MadeNameCalls
       include StandIns::Walking
       include KeptPlaces
+      include FixedPicks
 
       # Calls with no receiver that per-frame code cannot make, each with why and the fix.
       READS_TEXT_AS_CODE = ["The game runs on the console, and the console has no Ruby to read text as code.",
@@ -2346,6 +2347,7 @@ module VBlank
         end
         calls_routine = name == :call && receiver.equal?(@builder)
         note_routine_call(node, arguments) if calls_routine
+        arguments, keywords = mark_fixed_picks(node, arguments, keywords) if calls_routine && !library_walk?
         @builder.note_part_reset(place(node)) if name == :start_over && receiver.equal?(@builder)
         forget_known_fields! unless verb_keeps_known_fields?(receiver, name)
         booted = @builder.boot_count

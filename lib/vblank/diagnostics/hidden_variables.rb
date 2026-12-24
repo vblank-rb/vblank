@@ -53,6 +53,7 @@ module VBlank
                        "Unneeded if the part is made above the game loop."],
         moved_to: ["keeps the place a thing taken out of an Array drawn as sprites is moved to, so the places that held it follow it.", nil],
         kept_field: ["keeps the field of a thing that a place holds, read from where the thing is now.", nil],
+        scene_pick: ["keeps the name or number that picks a scene, as no line of the game changes it.", nil],
         scene_up: ["keeps which scene shows its parts: the one that ran its `update` last.", nil],
         scene_ran: ["keeps which scene ran its `update` in this pass, so that a second one stops the game.", nil],
         truth: ["keeps a second hidden variable for nil, or for false beside a number.",

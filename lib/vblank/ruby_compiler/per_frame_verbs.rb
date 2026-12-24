@@ -448,6 +448,7 @@ module VBlank
       include ReadingVerbs::Setup
       include LoopPlaces
       include KeptPlaces::Setup
+      include FixedPicks::Building
 
       # A save record's `keep part:`, noted where it is written: a game whose objects live in a
       # room refuses it (#refuse_unplaceable_parts!), as it refuses `start_over` (#note_part_reset).
@@ -1427,6 +1428,7 @@ module VBlank
         @ruby_compiler_late_scenes_by_name.each { |by_name| complete_scene_by_name(by_name) }
         @ruby_compiler_late_scenes_by_name.clear
         @ruby_compiler_scenes_by_name.each { |by_name| complete_scene_by_name(by_name) }
+        remove_stops_no_name_reaches
       end
 
       # Refuses a `call` of a Symbol that can be the name of a scene and of a `func` too: Ruby runs
@@ -2763,6 +2765,7 @@ module VBlank
         # A name a routine's body gives the variable is known once that body is walked, so a
         # dispatch made before it is made again over every name then.
         made, before = @ruby_compiler_name_dispatches[by_name]
+        scenes = scenes_of_name_call(by_name, scenes)
         return if before == [*scenes, *funcs]
 
         current = made || by_name.dispatch
@@ -2782,10 +2785,12 @@ module VBlank
       # its own name.
       def name_dispatch_node(by_name, arms, scenes)
         variable = by_name.handle.node.name
-        return scene_case_node(variable, arms, Builder::Scenes::ScenePicker::NAME, Messages::AuthorSource.author_source) if arms.all? { |_, name| scenes.include?(name) }
+        # The line of the `call`: this runs as the build ends, where no line of the game is running.
+        line = by_name.call.place.to_s
+        return scene_case_node(variable, arms, Builder::Scenes::ScenePicker::NAME, line) if arms.all? { |_, name| scenes.include?(name) }
 
         ensure_var(variable)
-        IR::Build.case_(variable, arms.map { |number, name| [number, scenes.include?(name) ? :"_scene_#{name}" : name] })
+        note_pick_line(IR::Build.case_(variable, arms.map { |number, name| [number, scenes.include?(name) ? :"_scene_#{name}" : name] }), line)
       end
 
       # The first step of the builder's end: the game block has run, so setup's objects change only
