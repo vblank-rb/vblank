@@ -63,6 +63,13 @@ class TestNumberRanges < Minitest::Test
     assert_nil ranges.variable(:__obj1_x)
   end
 
+  # A picture and a sprite have names of their own, so a variable may have the same one.
+  def test_a_variable_is_bounded_though_a_picture_and_a_sprite_have_its_name
+    ranges = NumberRanges.new(cursor_game)
+
+    assert_equal 0..63, ranges.variable(:cursor)
+  end
+
   def test_a_value_has_the_range_of_what_it_is_made_of
     program = built
     ranges = NumberRanges.new(program)
@@ -294,6 +301,19 @@ class TestNumberRanges < Minitest::Test
         leftover = ((climbing * 7) % 13) - 6
       end
     end
+  end
+
+  private def cursor_game
+    b = Builder.new(options: VBlank::Cartridge::Options.new(console: VBlank::Testing.console))
+    b.instance_eval do
+      screen :tiled
+      image(:cursor, "#" => :white) { (["########"] * 8).join("\n") }
+      sprite :cursor, at: [8, 8]
+      cursor = 0
+      game_loop { cursor = (cursor + 1) & 63 }
+    end
+    b.finalize_program
+    b.program
   end
 
   private def sprite_game

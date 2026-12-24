@@ -70,6 +70,18 @@ module VBlank
         # and ends no frame (a timer's tick can run at a wait).
         UNSAFE_BETWEEN = %i[call call_one_of case wait_vblank loop].freeze
 
+        # The operands that name a picture, a sprite, a background, a sound or a routine, never a
+        # variable. A game may give one of those and a variable the same name (`sprite :cursor`
+        # beside `cursor = 0`).
+        THING_NAME_FIELDS = Ractor.make_shareable({
+                                                    bitmap: %i[name], blit: %i[name], blit_pose: %i[poses],
+                                                    object: %i[name declared poses], pixels_overlap: %i[a_poses b_poses],
+                                                    background: %i[name], scroll_background: %i[name],
+                                                    func: %i[name], call: %i[target], define_sound: %i[name],
+                                                    song: %i[name], play_song: %i[name], sample: %i[name],
+                                                    play_sample: %i[name]
+                                                  })
+
         # The program's fields naming where each sprite and background keeps its state, for the readers
         # that look at a running game by name (ReadingByName). They read a variable at the width it is
         # kept, so they say nothing of what a variable holds, and a variable they name is no less
@@ -234,12 +246,15 @@ module VBlank
         end
 
         # Every name a statement holds, however deep in its operands, and the ones
-        # Reach::VARIABLES_OF knows it names. A list or a routine's name is caught too, which
-        # is harmless: it is never a variable written by a bounded statement, or if it is, that
-        # variable is not proven.
+        # Reach::VARIABLES_OF knows it names, apart from the operands that name a thing
+        # (THING_NAME_FIELDS). A list's name is caught too, which is harmless: it is never a
+        # variable written by a bounded statement, or if it is, that variable is not proven.
         def names_in(node)
           found = [*Reach::VARIABLES_OF[node.kind]&.call(node)]
+          things = THING_NAME_FIELDS[node.kind]
           node.attrs.each do |field, value|
+            next if things&.include?(field)
+
             symbols_in(value, found) unless !@readings_whole && node.kind == :program && READING_FIELDS.include?(field)
           end
           found
