@@ -346,6 +346,7 @@ module VBlank
         root.walk do |node|
           case node.kind
           when :blit, :draw_column_at then names << node.name
+          when :background then names.concat(node.tiles) # stamped tile by tile
           when :fill_face then names.concat(node.pictures)
           when :blit_pose, :object then names.concat(node.poses)
           end

@@ -16,6 +16,10 @@ class TestPaintedBackgroundCartridge < Minitest::Test
     assert_same_picture(scene_sign_game(halting_on: 2), halting_on: 2)
   end
 
+  def test_the_background_is_stamped_on_both_pages_of_a_tear_free_scene
+    assert_same_picture(scene_sign_game(halting_on: 2, tear_free: true), halting_on: 2)
+  end
+
   def test_the_background_is_stamped_again_after_the_tiled_scene
     assert_same_picture(scene_sign_game(halting_on: 8, back: true), halting_on: 8)
   end
