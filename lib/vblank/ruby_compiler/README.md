@@ -157,3 +157,6 @@ How it is tested is in `.claude/rules/ruby-compiler.md`. What an author can writ
 `docs/research/ruby-compiler-prior-art.md`. It names each hard problem here as the research and
 other compilers name it, says how they solve it, and says which file already answers the same
 question.
+
+A file that works something out about a game ends its class comment with a `Method:` line: the known
+method it uses and who to read, or that it is our own and what forced it.

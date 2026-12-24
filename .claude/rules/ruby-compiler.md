@@ -39,3 +39,18 @@ paths:
   - A value of the walk's own (a `PlayedRange`, `ENDS_BY_LEAVING`) handed to Ruby's `===` or kept as a game's.
   - A check that a real build makes and a test's does not.
   - A shape that built before, refused now.
+
+# Say where a method comes from
+
+- **Look the problem up first**, in `docs/research/ruby-compiler-prior-art.md`, then on the web if it is not there.
+  Most problems here have a name and a standard answer.
+- **A file that works something out about a game ends its class comment with one `Method:` line**, so nobody has to
+  find out again which parts are known practice and which are ours:
+  - Known: its usual name, and who to read. `Method: interval analysis with widening (Cousot and Cousot, 1977).`
+  - Known, with a change: the same, then what differs and why. `Method: procedure cloning, as Shed Skin does it.
+    Ours also copies by value where a verb needs a number fixed while building.`
+  - Ours: say so, and what forced it. `Method: our own. Nothing found restarts a program from a chosen line, as
+    start_over does.` "Nothing found" is written only after looking.
+- One or two lines, no more: a name and a pointer, not a bibliography. Never name a source nobody opened.
+- A new problem gets its row on the research page in the same commit.
+- Files that only read syntax, word a refusal or tie others together need no line.
