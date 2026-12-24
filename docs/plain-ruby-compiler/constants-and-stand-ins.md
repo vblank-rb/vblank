@@ -7,7 +7,7 @@ Part of [the plain Ruby compiler](../plain-ruby-compiler.md).
 ```ruby
 random = Random.new(0x5EED)
 game_loop do
-  sparks << Spark.new(random.rand(0..(screen_width - 2)), 0, random.rand(1..3))
+  sparks << Spark.new(random.rand(0..(screen_width - 2)), 0, random.rand(1..3) * pace)
 end
 ```
 

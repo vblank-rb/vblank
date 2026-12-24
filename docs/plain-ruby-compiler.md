@@ -10,20 +10,23 @@ it. The deep dives, linked at the end, give each rule in full.
 screen. This is the center of the file:
 
 ```ruby
-Spark = Struct.new(:x, :y, :vy)
+Spark = Struct.new(:x, :y, :vy) do
+  drawn_as :spark                         # each spark is a sprite, at its x and y
+  narrow vy: :byte                        # its speed is small, so a byte holds it
+end
 
-GAME = VBlank.game("SPARKS", consoles: %i[gba snes gbc dos]) do
-  screen :bitmap
+GAME = VBlank.game("SPARKS", consoles: %i[gba snes genesis ps1 dos gbc]) do
+  screen :tiled
+  image(:spark, "#" => :yellow, "." => :transparent) { "##......\n" * 2 + "........\n" * 6 }
   random = Random.new(0x5EED)             # setup: runs once, as Ruby, while the game builds
   sparks = Array.new(capacity: 32)        # setup: Ruby makes the Array
+  pace = screen_height / 100              # setup: a number, from the console's screen
 
   game_loop do                            # per-frame: compiled
-    clear_screen :black
     sparks.shift if sparks.size == 32
-    sparks << Spark.new(random.rand(0..(screen_width - 2)), 0, random.rand(1..3))
+    sparks << Spark.new(random.rand(0..(screen_width - 2)), 0, random.rand(1..3) * pace)
     sparks.delete_if do |s|
       s.y += s.vy                         # a write to a place: s.y lives on the console
-      draw_rect_at s.x, s.y, 2, 2, :yellow
       s.y >= screen_height
     end
   end

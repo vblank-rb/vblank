@@ -2,7 +2,7 @@
 
 require "digest"
 require "test_helper"
-ShareableConstants.require_file(VBlank.root.join("examples/sparks").to_s)
+ShareableConstants.require_file(VBlank.root.join("test/painted_sparks").to_s)
 ShareableConstants.require_file(VBlank.root.join("examples/tiles").to_s)
 ShareableConstants.require_file(VBlank.root.join("examples/buffered_bounce").to_s)
 
@@ -16,13 +16,13 @@ class TestSNESSuperFXBoard < Minitest::Test
   SNESROM = VBlank::Cartridge::SNESROM
   H = VBlank::Console::SNESHardware
 
-  # The SHA-256 of each example's plain cartridge. A plain cartridge must not change by a byte
+  # The SHA-256 of each game's plain cartridge. A plain cartridge must not change by a byte
   # because another board exists; a change to the SNES lowering that is meant to change plain
   # cartridges records new digests here, in the same commit.
   PLAIN_DIGESTS = {
     Tiles => "e7bcf3982b29b899f7f4eb13ae70bc523c44497fe9ff77e474a4370b07365eab",
     BufferedBounce => "641f82c17ed6faa7e4fef109cb8a5ca1e1fe3a085cf93cb423190613bdee730c",
-    Sparks => "dd8fda64e43329d6496ab011d27596b7fe35f95acda69d3f44c02eb2b55776fe"
+    PaintedSparks => "dd8fda64e43329d6496ab011d27596b7fe35f95acda69d3f44c02eb2b55776fe"
   }.freeze
 
   def test_a_plain_cartridge_is_byte_for_byte_what_it_was
@@ -33,7 +33,7 @@ class TestSNESSuperFXBoard < Minitest::Test
   end
 
   def test_the_header_says_super_fx_board
-    bytes = Sparks::GAME.build_rom(console: :snes, variant: :superfx, profile: false, out: nil, err: nil).bytes
+    bytes = PaintedSparks::GAME.build_rom(console: :snes, variant: :superfx, profile: false, out: nil, err: nil).bytes
 
     assert_equal 0x20, bytes.getbyte(H::MAP_MODE_AT), "LoROM, read slowly"
     assert_equal 0x14, bytes.getbyte(H::CARTRIDGE_TYPE_AT), "ROM, a Super FX and its RAM"
@@ -50,7 +50,7 @@ class TestSNESSuperFXBoard < Minitest::Test
   end
 
   def test_a_game_plays_on_the_super_fx_board_as_on_the_interpreter
-    run = game_player.run(Sparks::GAME.program(console: :snes, variant: :superfx), frames: 60)
+    run = game_player.run(PaintedSparks::GAME.program(console: :snes, variant: :superfx), frames: 60)
 
     assert yellow_dot_seen?(run), "sparks are falling"
   end

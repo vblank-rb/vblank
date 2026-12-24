@@ -83,8 +83,8 @@ game_loop do
 end
 ```
 
-Worked examples in the repository: `examples/sparks.rb` (a bitmap screen, the walk drawing each
-spark), and `examples/shmup/enemies.rb` (a Struct `drawn_as facing: ..., rate: 8` whose enemies flap
+Worked examples in the repository: `examples/sparks.rb` (a tiled screen, each spark a sprite by
+`drawn_as :spark`), and `examples/shmup/enemies.rb` (a Struct `drawn_as facing: ..., rate: 8` whose enemies flap
 and turn to face the ship they dive at).
 
 ## What a pool is

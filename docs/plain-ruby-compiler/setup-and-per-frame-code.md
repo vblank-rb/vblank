@@ -7,7 +7,7 @@ Two lines of `examples/sparks.rb` show the split:
 ```ruby
 random = Random.new(0x5EED)   # setup: real Ruby, runs once while the game builds
 game_loop do                  # per-frame: compiled, runs as the game plays
-  sparks << Spark.new(random.rand(0..(screen_width - 2)), 0, random.rand(1..3))
+  sparks << Spark.new(random.rand(0..(screen_width - 2)), 0, random.rand(1..3) * pace)
 end
 ```
 

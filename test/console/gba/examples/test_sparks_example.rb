@@ -5,11 +5,9 @@ require "stringio"
 
 ShareableConstants.require_file(VBlank.root.join("examples/sparks").to_s)
 
-# The sparks example: a pool of particles walked every frame on a bitmap screen — the one
-# example whose frame is a pool walk, so the corpus tools (rake cost:check, cost:ranking,
-# cost:regimes) reach the walk's own regimes. These assert BEHAVIOUR: sparks appear and
-# fall. The shower on the Advance's cartridge, read in the emulator, is in
-# test/lowering/gba/examples/test_sparks_example_cartridge.rb.
+# The sparks example: a pool of particles walked every frame, each drawn as a sprite. These
+# assert what a player sees: sparks appear and fall. The shower on the Advance's cartridge, read
+# in the emulator, is in test/lowering/gba/examples/test_sparks_example_cartridge.rb.
 class TestSparksExample < Minitest::Test
   YELLOW = Color.resolve(:yellow)
 
