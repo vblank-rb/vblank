@@ -233,17 +233,25 @@ class TestFilm < Minitest::Test
     tools = Dir.mktmpdir("film-path", scratch)
     if windows?
       recorder = VBlank.root.join("test", "recording_ffmpeg.rb")
-      batch_tool(tools, "magick", %(echo magick>> "#{log}"), %("#{program_path('magick')}" %*))
-      batch_tool(tools, "ffmpeg", %("#{RbConfig.ruby}" "#{recorder}" "#{log}" "#{handed}" "#{program_path('ffmpeg')}" %*))
+      batch_tool(tools, "magick", version_answer, %(echo magick>> "#{log}"), %("#{program_path('magick')}" %*))
+      batch_tool(tools, "ffmpeg", version_answer,
+                 %("#{RbConfig.ruby}" "#{recorder}" "#{log}" "#{handed}" "#{program_path('ffmpeg')}" %*))
     else
-      shell_tool(tools, "magick", %(echo magick >> "#{log}"), %(exec "#{program_path('magick')}" "$@"))
-      shell_tool(tools, "ffmpeg", %(echo "ffmpeg $*" >> "#{log}"), %(tee "#{handed}" | exec "#{program_path('ffmpeg')}" "$@"))
+      shell_tool(tools, "magick", version_answer, %(echo magick >> "#{log}"), %(exec "#{program_path('magick')}" "$@"))
+      shell_tool(tools, "ffmpeg", version_answer, %(echo "ffmpeg $*" >> "#{log}"),
+                 %(tee "#{handed}" | exec "#{program_path('ffmpeg')}" "$@"))
     end
     tools
   end
 
   # Windows has no `#!` scripts and no fork, so a test writes its tool wrappers another way there.
   private def windows? = Gem.win_platform?
+
+  # The line a stand-in starts with: asked its version, as a film asks before it starts, it
+  # answers and does nothing else.
+  private def version_answer
+    windows? ? %(if "%~1"=="-version" (echo 1.0& exit /b 0)) : %([ "$1" = "-version" ] && echo 1.0 && exit 0)
+  end
 
   # A program called +name+ in +folder+: a shell script of +lines+.
   private def shell_tool(folder, name, *lines)
@@ -363,7 +371,7 @@ class TestFilm < Minitest::Test
   def test_an_ffmpeg_that_stops_early_is_named
     tools = Dir.mktmpdir("film-path", scratch)
     linked_tool(tools, "magick")
-    windows? ? batch_tool(tools, "ffmpeg", "exit /b 1") : shell_tool(tools, "ffmpeg", "exit 1")
+    windows? ? batch_tool(tools, "ffmpeg", version_answer, "exit /b 1") : shell_tool(tools, "ffmpeg", version_answer, "exit 1")
 
     error = assert_raises(ArgumentError) do
       Film.make(File.join(scratch, "never.mp4"), sides: logged_sides(File.join(scratch, "early.log")), parts: [1..20],
@@ -435,7 +443,8 @@ class TestFilm < Minitest::Test
     skip_for_machine "only Windows has a convert program that is not ImageMagick" unless windows?
 
     tools = Dir.mktmpdir("film-path", scratch)
-    %w[convert.exe ffmpeg.exe].each { |name| File.write(File.join(tools, name), "") }
+    File.write(File.join(tools, "convert.exe"), "")
+    batch_tool(tools, "ffmpeg", version_answer)
 
     error = assert_raises(Film::MissingTool) do
       Film.make(File.join(scratch, "never.mp4"), sides: { "ours" => -> { flunk "opened" } }, parts: [1..2],

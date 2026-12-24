@@ -14,3 +14,4 @@ require_relative "messages/build_stopped"  # The first line of a build that stop
 require_relative "messages/source_error"   # A mistake in a person's own file, with its line
 require_relative "messages/shown_path"      # How a line is named in a file handed to other people
 require_relative "messages/author_source"  # The first line outside the framework, to blame for a mistake
+require_relative "messages/outside_program" # A program VBlank runs: found, asked its version, and how to get it

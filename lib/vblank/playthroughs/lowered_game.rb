@@ -37,6 +37,16 @@ module VBlank
         end
       end
 
+      # The program the way +way+ needs installed, or nil for none: zig builds a game as C, and
+      # node runs it as JavaScript. A command asks before it reads the game, since a big game
+      # takes a minute to read and check.
+      def self.program_needed(way)
+        case way
+        when "native", LOGIC then Messages::OutsideProgram::ZIG
+        when "web" then Messages::OutsideProgram::NODE
+        end
+      end
+
       # More frames than any playing gets to: the playing decides when it is over (#finish).
       UNENDING = 1 << 30
 

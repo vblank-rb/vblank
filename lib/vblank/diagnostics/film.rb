@@ -82,21 +82,12 @@ module VBlank
       LABEL_FONT_PATHS = ["/System/Library/Fonts/Supplemental/Arial.ttf",
                           "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"].freeze
 
-      # On Windows a program is a file with an ending (magick.exe). Read once as the file loads.
-      ON_WINDOWS = Gem.win_platform?
+      # The programs a film runs.
+      IMAGEMAGICK = Messages::OutsideProgram::IMAGEMAGICK
+      FFMPEG = Messages::OutsideProgram::FFMPEG
 
-      # A program Film runs, by the name a person knows it by: the commands that are it, the package
-      # to install on a Mac or Linux, and winget's name for it, which is how Windows installs it.
-      Tool = Data.define(:name, :commands, :package, :winget_package)
-
-      # ImageMagick 7 is `magick`; 6, which Linux machines still ship, is `convert`. Windows has a
-      # `convert.exe` of its own that changes a disk's format, so only `magick` is looked for there.
-      IMAGEMAGICK = Tool.new(name: "ImageMagick", commands: (ON_WINDOWS ? %w[magick] : %w[magick convert]).freeze,
-                             package: "imagemagick", winget_package: "ImageMagick.ImageMagick")
-      FFMPEG = Tool.new(name: "ffmpeg", commands: %w[ffmpeg].freeze, package: "ffmpeg", winget_package: "Gyan.FFmpeg")
-
-      # Raised before any frame is played, when ImageMagick or ffmpeg is not installed.
-      class MissingTool < StandardError; end
+      # Raised before any frame is played, when ImageMagick or ffmpeg cannot be used.
+      MissingTool = Messages::OutsideProgram::Unusable
 
       # Make the film and write it to +path+, which is handed back. +search_path+ is where the
       # programs are looked for, the folders of a PATH; left out, it is this process's.
@@ -170,43 +161,32 @@ module VBlank
       end
 
       # The command of each program a film needs, ImageMagick and ffmpeg, found in +search_path+ (a
-      # PATH's folders), or MissingTool naming every one not found. A caller that has a long build
-      # to do before it films asks first, so a missing program stops it at once.
+      # PATH's folders), or MissingTool naming every one that cannot be used. A caller that has a
+      # long build to do before it films asks first, so it stops at once.
       def self.find_commands!(search_path = ENV.fetch("PATH", ""))
-        folders = search_path.split(File::PATH_SEPARATOR).reject(&:empty?)
-        found = [IMAGEMAGICK, FFMPEG].to_h do |tool|
-          [tool, tool.commands.lazy.map { |command| find_command(folders, command) }.find(&:itself)]
+        found = [IMAGEMAGICK, FFMPEG].map { |program| program.find(search_path) }
+        unusable = found.reject(&:usable?)
+        raise MissingTool, unusable_programs_message(unusable) unless unusable.empty?
+
+        found.to_h { |one| [one.program, one.path] }
+      end
+
+      def self.unusable_programs_message(unusable)
+        names = unusable.map { |one| one.program.name }.join(" and ")
+        missing, there = unusable.partition(&:missing?)
+        what = there.map(&:complaint)
+        unless missing.empty?
+          them = if missing.size < unusable.size
+                   missing.first.program.name
+                 else
+                   missing.size == 1 ? "it" : "them"
+                 end
+          what.unshift("This computer does not have #{them}.")
         end
-        missing = found.select { |_, command| command.nil? }.keys
-        raise MissingTool, missing_tools_message(missing) unless missing.empty?
-
-        found
+        installs = unusable.map { |one| one.program.how_to_get }
+        "A film needs #{names}. #{(what + installs).join(' ')} Then make the film again."
       end
-
-      def self.find_command(folders, command)
-        paths = folders.product(program_file_names(command)).map { |folder, name| File.join(folder, name) }
-        paths.find { |path| File.file?(path) && File.executable?(path) }
-      end
-
-      # The file names the program +command+ can have. On Windows they end as PATHEXT lists
-      # (.exe, .cmd and so on).
-      def self.program_file_names(command)
-        return [command] unless ON_WINDOWS
-
-        [command, *ENV.fetch("PATHEXT", ".EXE").split(";").map { |ending| command + ending.downcase }]
-      end
-
-      def self.missing_tools_message(missing)
-        names = missing.map(&:name).join(" and ")
-        them = missing.size == 1 ? "it" : "them"
-        installs = missing.map do |tool|
-          "To install #{tool.name} on a Mac, run `brew install #{tool.package}`. " \
-            "To install #{tool.name} on Linux, run `sudo apt install #{tool.package}`. " \
-            "To install #{tool.name} on Windows, run `winget install #{tool.winget_package}`."
-        end
-        "A film needs #{names}. This computer does not have #{them}. #{installs.join(' ')} Then make the film again."
-      end
-      private_class_method :find_command, :program_file_names, :missing_tools_message
+      private_class_method :unusable_programs_message
 
       # The picture in the PPM file +ppm+ (binary, eight bits a channel), as a Shot.
       def self.shot_from_ppm(ppm)

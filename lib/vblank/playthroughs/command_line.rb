@@ -159,6 +159,7 @@ module VBlank
         labels = film_labels(files)
         sound = film_sound_asked(labels)
         Diagnostics::Film.find_commands!(search_path)
+        LoweredGame.program_needed(CommandLine.shown_way_named(options[:on]))&.find!
         presses = film_presses
         cartridges = film_cartridges(files)
         tape = film_tape(presses, cartridges.first, progress)

@@ -57,6 +57,7 @@ module VBlank
         # Write the film to +path+, handed back. +search_path+ is where ImageMagick and ffmpeg are
         # looked for (see Film.make).
         def make(path, search_path: ENV.fetch("PATH", ""))
+          refuse_unusable_programs!(search_path)
           Film.make(path, sides: side_openers, parts: parts, keys: ->(frame) { buttons_on(frame) }, scale: scale,
                           sound: sound, search_path: search_path)
         end
@@ -85,6 +86,16 @@ module VBlank
         end
 
         private
+
+        # The programs the film needs, asked for before any side reads its game: the film's own
+        # two, and that of each way a side is shown.
+        def refuse_unusable_programs!(search_path)
+          Film.find_commands!(search_path)
+          ways = sides.values.map { |side| (side.lowering if side.is_a?(Side)) || lowering }
+          ways.uniq.each do |way|
+            Playthroughs::LoweredGame.program_needed(Playthroughs::CommandLine.shown_way_named(way))&.find!
+          end
+        end
 
         # The shell's side and the all-in-one build's beside it (FilmShell), sharing one shell built
         # when the first of them opens; none without a shell.

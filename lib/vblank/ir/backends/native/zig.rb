@@ -9,6 +9,7 @@ require "tmpdir"
 require_relative "../../../root"    # VBlank.root, read as this file loads
 require_relative "../../../cartridge/file_lock" # The SDL folder's lock, taken the other way
 require_relative "../computer/error" # Computer::Error, what a missing or wrong zig raises
+require_relative "../../../messages/outside_program" # Which zig is needed, and how to get it
 
 module VBlank
   module IR
@@ -25,11 +26,6 @@ module VBlank
         # a hash of the sources, every file in every folder headers are found in, every flag,
         # and zig's own version, so a change to any of them builds again.
         module Zig
-          # The zig this backend is written against. The SDL package the desktop build fetches
-          # wants this one too, and zig changes enough between versions that "whatever is
-          # installed" is not a promise anybody could keep.
-          VERSION = "0.17."
-
           # What every compile is held to. The generated C is written to give no warnings at
           # all, so any warning is a mistake in the generator and stops the build. The two
           # conversion warnings are the ones that matter most: a number squeezed into something
@@ -379,13 +375,12 @@ module VBlank
                .max_by { |dir| File.mtime(dir) }
           end
 
-          # The installed zig's version, refusing one this backend was not written against.
+          # The installed zig's version, refusing a zig that is not there, does not run, or is not
+          # the one this backend is written against (Messages::OutsideProgram::ZIG).
           def version
-            found = capture_command("zig", "version").strip
-            return found if found.start_with?(VERSION)
-
-            raise Computer::Error, "this needs zig #{VERSION}x, and the zig installed is #{found}. Pin it for this " \
-                                  "project in mise (zig = \"0.17.0\") and run `mise install`."
+            Messages::OutsideProgram::ZIG.find!.version
+          rescue Messages::OutsideProgram::Unusable => e
+            raise Computer::Error, e.message
           end
 
           # Whether the zig this backend is written against is installed, so a C build can be made
@@ -454,7 +449,7 @@ module VBlank
 
             raise Computer::Error, "#{command.first(2).join(' ')} failed:\n#{err}#{out}"
           rescue Errno::ENOENT
-            raise Computer::Error, "zig was not found. This project installs it through mise: run `mise install`."
+            raise Computer::Error, "zig was not found. #{Messages::OutsideProgram::ZIG.how_to_get}"
           end
 
           private_class_method :cache_key, :compiled_programs_dir, :capture_command,

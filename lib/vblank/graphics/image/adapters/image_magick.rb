@@ -18,7 +18,7 @@ module VBlank
           # ImageMagick 7 ships the `magick` command; older installs only have
           # `convert`. Try them in that order. Windows has a `convert.exe` of its
           # own that changes a disk's format, so only `magick` is tried there.
-          BINARIES = (Gem.win_platform? ? %w[magick] : %w[magick convert]).freeze
+          BINARIES = Messages::OutsideProgram::IMAGEMAGICK.commands
 
           # @param binary [String, nil] force a specific command (mainly for tests);
           #   nil resolves one from path on first use.
@@ -109,13 +109,11 @@ module VBlank
           end
 
           def unavailable_error
-            BackendUnavailable.new(
-              "ImageMagick is not installed, so images cannot be imported. Install " \
-              "ImageMagick, then try the build again. On macOS, run " \
-              "`brew install imagemagick`. On Debian or Ubuntu, run " \
-              "`sudo apt-get install imagemagick`. On Windows, run " \
-              "`winget install ImageMagick.ImageMagick`.",
-            )
+            program = Messages::OutsideProgram::IMAGEMAGICK
+            found = program.find
+            what = found.fault == :broken ? found.complaint : "#{program.name} is not installed."
+            BackendUnavailable.new("#{what} Images cannot be imported without it. #{program.how_to_get} " \
+                                   "Then try the build again.")
           end
         end
       end

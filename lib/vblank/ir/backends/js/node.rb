@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require "open3"
+require_relative "../../../messages/outside_program" # Which node is needed, and how to get it
 
 module VBlank
   module IR
@@ -9,26 +9,17 @@ module VBlank
         # Runs the windowless program (JS#build_headless) with node, the JavaScript a machine runs
         # without a browser. Only the tests need it: a page needs nothing but a browser.
         module Node
-          # The oldest node the runtime is written for: it uses nothing newer than what node 18
-          # carries, which every supported node has.
-          OLDEST = 18
-
-          # Raised when node is missing or too old.
+          # Raised when node is not there, does not run or is too old.
           class Error < StandardError; end
 
           module_function
 
-          # The installed node's version, refusing one older than OLDEST.
+          # The installed node's version, refusing a node that cannot be used
+          # (Messages::OutsideProgram::NODE).
           def version
-            out, status = Open3.capture2e("node", "--version")
-            raise Error, "node could not tell its version:\n#{out}" unless status.success?
-
-            found = out.strip
-            return found if found.delete_prefix("v").to_i >= OLDEST
-
-            raise Error, "this needs node #{OLDEST} or later, and the node installed is #{found}."
-          rescue Errno::ENOENT
-            raise Error, "node was not found. Install node #{OLDEST} or later to play the JavaScript lowering's tests."
+            Messages::OutsideProgram::NODE.find!.version
+          rescue Messages::OutsideProgram::Unusable => e
+            raise Error, e.message
           end
 
           # Runs +script+ with node, handing it +args+ and feeding it +input+, and gives back what

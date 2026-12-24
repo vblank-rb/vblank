@@ -1943,6 +1943,8 @@ module VBlank
     # Play the script or the tape on the game in +game_file+, the way +way+ names. Whether there is a
     # window is said first, before the game is built, since a big build takes a minute.
     def play_unattended(game_file, way)
+      lowered = VBlank::Playthroughs::CommandLine::WAYS.fetch(way)
+      refuse_unusable_program!(VBlank::Playthroughs::LoweredGame.program_needed(lowered))
       window = options[:window].nil? ? way != VBlank::Playthroughs::LoweredGame::LOGIC && $stdout.tty? : options[:window]
       say window ? "A window shows the play. #{runner_words(way).delete_suffix(',')} runs the game." : no_window_line(way)
       refuse_export_for_other_console!
@@ -1961,6 +1963,14 @@ module VBlank
     rescue VBlank::IR::Backends::Ruby::RuntimeGap => e
       raise Thor::Error, "VBlank cannot play #{game&.title || game_file} as Ruby yet. The game needs a part of VBlank " \
                          "that does not work in Ruby yet: #{e.part}. Give another way with --on, such as --on native."
+    end
+
+    # Stops the command where +program+ (a Messages::OutsideProgram, or nil for none) cannot be
+    # used, before the game is read.
+    def refuse_unusable_program!(program)
+      program&.find!
+    rescue VBlank::Messages::OutsideProgram::Unusable => e
+      raise Thor::Error, e.message
     end
 
     # The console whose cartridge a tape is written out for: mGBA's script and BizHawk's movie are
@@ -2436,6 +2446,7 @@ module VBlank
     # build folder, named like the cartridge, with .exe where the program is for Windows and no
     # ending elsewhere.
     def build_native(game_file)
+      refuse_unusable_program!(VBlank::Messages::OutsideProgram::ZIG)
       game = load_game(game_file)
       console = console_to_play(game)
       target = options[:target]&.tr("-", "_")&.to_sym
