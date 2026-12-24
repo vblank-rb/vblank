@@ -22,7 +22,11 @@
 # Its companions: examples/scroll.rb (one layer, the camera on its own) and
 # examples/hero.rb (a sprite over a scrolling world).
 #
-# Run it to build examples/build/parallax.gba:
+# The one file plays on the Game Boy Advance, the Super Nintendo, the Sega Genesis, the
+# PlayStation and DOS. The ground stands along the bottom of each screen, and a taller or wider
+# screen shows more sky.
+#
+# Run it to build the game for each of those consoles, in examples/build/:
 #   ruby examples/parallax.rb
 
 require_relative "../lib/vblank"
@@ -37,19 +41,22 @@ module Parallax
   end
 
   # NEAR layer map (32x32): see-through (spaces) up top so the sky shows, a row of
-  # trees standing on the grass, then a grass line and dirt below. Only the bottom of
-  # this reaches the 160px-tall screen; the rest sits below it.
-  GROUND = (0...32).map do |r|
-    (0...32).map do |c|
-      if    r >= 19 then "d"                    # dirt
-      elsif r == 18 then "g"                    # the grass line
-      elsif r == 17 && c % 5 == 1 then "T"      # trees, standing on the grass
-      else " "                                  # see-through — the far sky shows here
-      end
-    end.join
+  # trees standing on the grass, then a grass line and dirt below. The trees are the third
+  # row of tiles up from the bottom of a screen +screen_rows+ tiles tall.
+  def self.ground(screen_rows)
+    trees = screen_rows - 3
+    (0...32).map do |r|
+      (0...32).map do |c|
+        if    r >= trees + 2 then "d"             # dirt
+        elsif r == trees + 1 then "g"             # the grass line
+        elsif r == trees && c % 5 == 1 then "T"   # trees, standing on the grass
+        else " "                                  # see-through — the far sky shows here
+        end
+      end.join
+    end
   end
 
-  GAME = VBlank.game("PARALLAX", consoles: %i[gba snes genesis]) do
+  GAME = VBlank.game("PARALLAX", consoles: %i[gba snes genesis ps1 dos]) do
     screen :tiled # tile mode: two background layers, composited by the hardware
 
     # --- FAR layer tiles: sky and clouds (fully opaque; it's the backmost layer) ---
@@ -124,7 +131,8 @@ module Parallax
     layers :distance, :foreground # the stack, back to front
 
     far  = layer(:distance)   { background :sky,    tiles: :heavens, map: SKY }
-    near = layer(:foreground) { background :ground, tiles: :scenery, map: GROUND }
+    ground = Parallax.ground(screen_height / 8) # a tile is 8 pixels tall
+    near = layer(:foreground) { background :ground, tiles: :scenery, map: ground }
 
     game_loop do
       # Hold a direction; the near layer moves twice as far as the far one, so the

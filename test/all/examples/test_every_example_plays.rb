@@ -56,6 +56,8 @@ class TestEveryExamplePlays < Minitest::Test
     "level" => Watch.new(frames: 70, held: { 1..20 => %i[right], 21..40 => %i[down], 41..60 => %i[left] }),
     # The hero walked right into a pillar, down beside it, then left to the wall.
     "maze" => Watch.new(frames: 70, held: { 1..20 => %i[right], 21..40 => %i[down], 41..60 => %i[left] }),
+    # The near layer slid right until it comes round, on a screen of any width, then back left.
+    "parallax" => Watch.new(frames: 200, held: { 1..150 => %i[right], 151..190 => %i[left] }),
     # One picture painted once and left standing.
     "pixels" => Watch.new(frames: 4, held: {}),
     # The world panned left and up past its own edge, then right and down until the far edge shows,
